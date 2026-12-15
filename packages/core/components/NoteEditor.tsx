@@ -10,6 +10,7 @@ import {
 import type { NoteCommentThread } from "../hooks/useNoteComments"
 import { type RichTextEditorInputProps, useRichTextEditor } from "../hooks/useRichTextEditor"
 import { NOTE_LABELS } from "../lib/noteLabels"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 import type { NoteConflictNoticeProps } from "./NoteConflictNotice"
 import type { NoteToolbarProps } from "./NoteToolbar"
 import type { NoteLayoutProps } from "./NoteViewer"
@@ -52,6 +53,7 @@ export function NoteEditor({
 	elements: { Layout, Input, Toolbar, ConflictNotice },
 }: NoteEditorProps & { elements: NoteEditorElements }) {
 	// retain the restored draft and stable event handlers for the editor's lifetime
+	useVisitAction("visit_note_opened", note.id, { mode: "edit" })
 	const [initialHtml] = useState(() => controller?.getDraft().html ?? note.html)
 	const [isReloading, setIsReloading] = useState(false)
 	const isReloadingRef = useRef(false)
@@ -81,6 +83,7 @@ export function NoteEditor({
 
 	// replace a draft only after a deliberate reload returns an editable note successfully
 	async function handleReload(): Promise<void> {
+		visitAction("visit_note_action", { action: "reload" })
 		if (isReloadingRef.current) {
 			return
 		}

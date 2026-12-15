@@ -6,6 +6,7 @@ import {
 	inspectionRepositories,
 } from "@carlnotes/db/schema/inspections"
 
+import { trackBotEvent } from "@carlnotes/server/analytics"
 import { isGitHubAppDelivery } from "@carlnotes/server/githubApp"
 import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
@@ -27,9 +28,13 @@ function removedIds(event: string, data: Delivery): number[] | null {
 	if (event === "installation" && (data.action === "suspend" || data.action === "deleted")) {
 		return null
 	}
+
+	// select repositories removed from the installation
 	if (event === "installation_repositories" && data.action === "removed") {
 		return (data.repositories_removed ?? []).map((repository) => repository.id)
 	}
+
+	// handle loss of repository access
 	if (
 		event === "repository" &&
 		data.repository &&
@@ -37,89 +42,123 @@ function removedIds(event: string, data: Delivery): number[] | null {
 	) {
 		return [data.repository.id]
 	}
+
+	// ignore events that leave repository access intact
 	return []
 }
 
 /** Verify raw bytes, fence the installations, then run idempotent cache cleanup before acknowledging. */
-export async function githubAppWebhook(c: AppContext): Promise<Response> {
-	const bytes = new Uint8Array(await c.req.arrayBuffer())
-	if (!isGitHubAppDelivery(bytes, c.req.header("x-hub-signature-256") ?? "")) {
-		return c.json({ error: "Invalid signature" }, 401)
-	}
-	const id = c.req.header("x-github-delivery")
-	const event = c.req.header("x-github-event") ?? ""
-	if (!id || id.length > 100) {
-		return c.json({ error: "Missing delivery" }, 400)
-	}
-	if (event === "ping") {
-		return c.json({ ok: true })
-	}
-	const parsed = eventData.safeParse(await new Response(bytes).json().catch(() => null))
-	if (!parsed.success) {
-		return c.json({ error: "Invalid event" }, 400)
+export async function githubAppWebhook(webhookContext: AppContext): Promise<Response> {
+	const webhookBodyBytes = new Uint8Array(await webhookContext.req.arrayBuffer())
+	if (!isGitHubAppDelivery(webhookBodyBytes, webhookContext.req.header("x-hub-signature-256") ?? "")) {
+		return webhookContext.json({ error: "Invalid signature" }, 401)
 	}
 
-	// Mark access unavailable first. A failed cleanup can be retried without resending a pause notification.
-	const data = parsed.data
-	if (event === "push") {
-		await queuePush(id, data)
-		return c.json({ ok: true })
+	// validate the delivery identity before claiming it
+	const deliveryId = webhookContext.req.header("x-github-delivery")
+	const githubEventName = webhookContext.req.header("x-github-event") ?? ""
+	if (!deliveryId || deliveryId.length > 100) {
+		return webhookContext.json({ error: "Missing delivery" }, 400)
 	}
-	const ids = removedIds(event, data)
-	if (ids?.length === 0) {
-		return c.json({ ok: true })
+	if (githubEventName === "ping") {
+		return webhookContext.json({ ok: true })
 	}
-	await db.transaction(async (tx) => {
-		const [delivery] = await tx.insert(githubAppDeliveries).values({ id }).onConflictDoNothing().returning()
-		if (!delivery) {
+
+	// validate the signed payload before touching grants
+	const deliveryParseResult = eventData.safeParse(await new Response(webhookBodyBytes).json().catch(() => null))
+	if (!deliveryParseResult.success) {
+		return webhookContext.json({ error: "Invalid event" }, 400)
+	}
+
+	// count a push only after its claim commits
+	const webhookDelivery = deliveryParseResult.data
+	if (githubEventName === "push") {
+		if (await queuePush(deliveryId, webhookDelivery)) {
+			trackBotEvent("github_app_webhook_processed", "webhook", { entryPoint: "webhook", kind: "push" })
+		}
+		return webhookContext.json({ ok: true })
+	}
+
+	// skip events that leave repository access unchanged
+	const removedRepositoryIds = removedIds(githubEventName, webhookDelivery)
+	if (removedRepositoryIds?.length === 0) {
+		return webhookContext.json({ ok: true })
+	}
+
+	// claim revocations and schedule cleanup in one transaction
+	const isDeliveryProcessed = await db.transaction(async (transaction) => {
+		const [claimedDelivery] = await transaction
+			.insert(githubAppDeliveries)
+			.values({ id: deliveryId })
+			.onConflictDoNothing()
+			.returning()
+		// skip a delivery another transaction has already claimed
+		if (!claimedDelivery) {
 			return
 		}
-		const revoked = await tx
+
+		// restrict revocation to the affected grants
+		const revokedGrants = await transaction
 			.update(grants)
 			.set({ revokedAt: new Date() })
 			.where(
 				and(
-					eq(grants.installationId, data.installation.id),
-					ids ? inArray(grants.githubRepositoryId, ids) : undefined,
+					eq(grants.installationId, webhookDelivery.installation.id),
+					removedRepositoryIds ? inArray(grants.githubRepositoryId, removedRepositoryIds) : undefined,
 					isNull(grants.revokedAt),
 				),
 			)
 			.returning({ id: grants.id })
 		await queueRevokedRepositories(
-			tx,
-			revoked.map((row) => row.id),
-			id,
+			transaction,
+			revokedGrants.map((revokedGrant) => revokedGrant.id),
+			deliveryId,
 		)
+		return true
 	})
-	return c.json({ ok: true })
+
+	// count only newly claimed deliveries after the transaction commits
+	if (isDeliveryProcessed) {
+		trackBotEvent("github_app_webhook_processed", "webhook", { entryPoint: "webhook", kind: "installation" })
+	}
+	return webhookContext.json({ ok: true })
 }
 
-async function queuePush(id: string, data: Delivery): Promise<void> {
-	const repository = data.repository
-	if (!repository?.default_branch || data.deleted || data.ref !== `refs/heads/${repository.default_branch}`) {
-		return
+async function queuePush(deliveryId: string, webhookDelivery: Delivery): Promise<boolean> {
+	// ignore deletions and pushes outside the default branch
+	const repository = webhookDelivery.repository
+	if (
+		!repository?.default_branch ||
+		webhookDelivery.deleted ||
+		webhookDelivery.ref !== `refs/heads/${repository.default_branch}`
+	) {
+		return false
 	}
-	// Resolve the live SHA when the worker takes the pending change. No pushed filenames or SHAs are trusted.
-	await db.transaction(async (tx) => {
-		const [claimed] = await tx
+	// leave commit selection to the worker
+	return db.transaction(async (transaction) => {
+		const [claimedDelivery] = await transaction
 			.insert(githubAppDeliveries)
-			.values({ id })
+			.values({ id: deliveryId })
 			.onConflictDoNothing()
 			.returning({ id: githubAppDeliveries.id })
-		if (!claimed) {
-			return
+
+		// skip repeated delivery IDs
+		if (!claimedDelivery) {
+			return false
 		}
-		const active = tx
+
+		// match only active grants for the pushed repository
+		const activeGrantIdsQuery = transaction
 			.select({ id: grants.id })
 			.from(grants)
 			.where(
 				and(
-					eq(grants.installationId, data.installation.id),
+					eq(grants.installationId, webhookDelivery.installation.id),
 					eq(grants.githubRepositoryId, repository.id),
 					isNull(grants.revokedAt),
 				),
 			)
-		await tx
+		await transaction
 			.update(inspectionRepositories)
 			.set({
 				firstPushAt: sql`coalesce(${inspectionRepositories.firstPushAt},now())`,
@@ -129,9 +168,10 @@ async function queuePush(id: string, data: Delivery): Promise<void> {
 			.where(
 				and(
 					eq(inspectionRepositories.githubRepositoryId, repository.id),
-					inArray(inspectionRepositories.githubGrantId, active),
+					inArray(inspectionRepositories.githubGrantId, activeGrantIdsQuery),
 					isNull(inspectionRepositories.pausedAt),
 				),
 			)
+		return true
 	})
 }

@@ -1,3 +1,4 @@
+import { trackBotEvent } from "@carlnotes/server/analytics"
 // read the receipts of an event's accepted pushes once the push service has tried to deliver them. a phone the
 // service no longer knows is retired, and any other receipt error is reported by its code, never with its token
 
@@ -61,6 +62,12 @@ export async function checkPushReceipts(pushEvent: PushEvent): Promise<PushRecei
 
 		// count an error, and report one that is not an unregistered phone
 		pushReceiptCheck.errorCount += sendIds.length
+		trackBotEvent("push_delivery_failed", "worker", {
+			kind: pushEvent.kind,
+			entryPoint: "worker",
+			reason: failureKind(receiptError),
+			count: sendIds.length,
+		})
 		if (receiptError !== DEVICE_NOT_REGISTERED_ERROR_CODE) {
 			reportReceiptError(pushEvent, receiptError)
 		}
@@ -71,6 +78,7 @@ export async function checkPushReceipts(pushEvent: PushEvent): Promise<PushRecei
 		await db.delete(pushDevices).where(inArray(pushDevices.id, unregisteredPushDeviceIds))
 		pushReceiptCheck.retiredCount = unregisteredPushDeviceIds.length
 	}
+	trackBotEvent("push_receipt_checked", "worker", { ...pushReceiptCheck, kind: pushEvent.kind, entryPoint: "worker" })
 	return pushReceiptCheck
 }
 
@@ -89,4 +97,8 @@ function reportReceiptError(pushEvent: PushEvent, receiptError: string): void {
 		eventId: toPushEventId(pushEvent),
 		receiptError,
 	})
+}
+
+function failureKind(receiptErrorCode: string): string {
+	return receiptErrorCode === DEVICE_NOT_REGISTERED_ERROR_CODE ? "retired" : "receipt"
 }

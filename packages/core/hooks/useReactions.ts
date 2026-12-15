@@ -11,6 +11,7 @@ import {
 	toSocialTargetKey,
 } from "@carlnotes/contracts/social"
 import { useEffect, useState } from "react"
+import { visitAction } from "../lib/visitActions"
 
 // how a platform reaches the reaction routes. the web and the mobile app call the api, and the MCP view calls a tool,
 // which has no read of a summary
@@ -73,7 +74,11 @@ export function useReactions({
 
 	// save the user's own reaction, or remove it with no type, and keep the summary the write returned
 	async function save(reactionType: ReactionType | null): Promise<ReactionWriteResult> {
+		// record the reaction choice and submit it to the server
+		visitAction("visit_social_action", { action: "reaction" })
 		const reactionWriteResult = await client.save(target, reactionType)
+
+		// publish the updated summary after a successful save
 		if (reactionWriteResult.status === "saved") {
 			setSummary(reactionWriteResult.summary)
 			onSummaryChange?.(reactionWriteResult.summary)

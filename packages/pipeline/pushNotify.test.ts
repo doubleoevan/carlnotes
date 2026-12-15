@@ -2,6 +2,7 @@
 // is recorded so a retry skips it, and how a failed send ends
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as analytics from "@carlnotes/server/analytics"
 import * as expoPush from "@carlnotes/server/expoPush"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { sendChatMentionPush, sendScanPush } from "./pushNotify"
@@ -190,6 +191,7 @@ test("a Scan push skips a failed Scan, a Scan with nothing new, and a Scan with 
 
 // a rate limit or a server error is retryable, a rejected request is final, and a retryable ticket error is retryable
 test("a failed send says whether another attempt can help", async () => {
+	const trackBotEventSpy = spyOn(analytics, "trackBotEvent").mockImplementation(() => {})
 	stubDatabase([...SCAN_PUSH_ROWS, { sqlPattern: /from "push_devices"/, rows: LIVE_PUSH_DEVICE_ROWS }])
 	const sendSpy = spyOn(expoPush, "sendPushMessageChunk")
 
@@ -206,6 +208,11 @@ test("a failed send says whether another attempt can help", async () => {
 		{ status: "error", message: "credentials", details: { error: "InvalidCredentials" } },
 	])
 	expect(await sendScanPush("scan-1")).toEqual({ outcome: "retryable", pushError: "MessageRateExceeded" })
+	const pushFailures = trackBotEventSpy.mock.calls.filter(([eventName]) => eventName === "push_delivery_failed")
+	expect(pushFailures).toHaveLength(4)
+	expect(pushFailures[0]?.[2]).toMatchObject({ outcome: "retryable", count: 3 })
+	expect(pushFailures[1]?.[2]).toMatchObject({ outcome: "rejected", count: 3 })
+	expect(JSON.stringify(trackBotEventSpy.mock.calls)).not.toMatch(/ticket-1|credentials|too many requests|scan-1|Token/)
 })
 
 // the message a mention push reads: in a Topic's room, by alex, replying to sam's message 7

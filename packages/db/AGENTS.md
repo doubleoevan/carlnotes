@@ -515,3 +515,7 @@ The API and recording worker read the same audience through `topicUpdatesScope.t
 Dashboard snapshot generations live in Postgres. The source-table withdrawal triggers clear both platform windows in the transaction that changes public eligibility.
 
 `encryptedColumnTypes.test.ts` checks the encrypted types in `schema/columns.ts`. Keep tests outside `schema/` because Drizzle loads every TypeScript file in that directory when generating migrations.
+
+## Telemetry
+
+The two nullable numeric documents in `schema/inspections.ts` hold stage milliseconds and source read observations. Keep internal offsets out of aggregates. Generate changes through Drizzle.

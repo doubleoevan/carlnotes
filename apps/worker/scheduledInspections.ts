@@ -1,3 +1,4 @@
+import { trackBotEvent } from "@carlnotes/server/analytics"
 // the sweep's scheduled Inspections: each inspection Topic whose kind's frequencyDays have passed is read once a day at
 // its default branch, a quiet repository starts nothing, and a moved commit or changed module paths ask the start
 // gate, whose refusal for budget sends the owner one notice a UTC month. it runs under the sweep's job lease
@@ -164,6 +165,7 @@ async function admitScheduledInspection(
 	})
 	signal.throwIfAborted()
 	if (startResult.status === "started") {
+		trackBotEvent("inspection_requested", "worker", { entryPoint: "worker", trigger: "scheduled" })
 		await settlePush(inspectionRepository, now)
 	}
 	if (startResult.status === "started" && quote?.reasons.includes("coverage")) {

@@ -146,6 +146,7 @@ export type AdminDailySpendCutoffs = {
 
 // one row of the Inspections section: an inspection kind's UTC week, which starts on Monday at 00:00 UTC
 export type AdminInspectionWeekRow = {
+	measurements?: { name: string; mean: number; samples: number }[]
 	// the week's Monday as its ISO date
 	weekStart: string
 	inspectionKind: InspectionKind

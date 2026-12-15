@@ -1,7 +1,10 @@
 // the route a request's transaction is named by, a request passing through untouched if nothing traces it,
 // the Server-Timing header outside production, and the request log line's counts and missed keys
-import { afterEach, expect, test } from "bun:test"
+
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { countCacheRead, countRequestStatement } from "@carlnotes/db/queryTracing"
+import * as monitoring from "@carlnotes/server/monitoring"
+import { safeLogAttributes } from "@carlnotes/server/monitoringOperations"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { Hono } from "hono"
 import { toRequestLogLine, toRequestRoute, traceRequest } from "./requestTracing"
@@ -120,4 +123,49 @@ test("the request log line names a cache miss by its key", () => {
 	expect(toRequestLogLine({ ...requestReport, cacheHitCount: 1, cacheMissCount: 0, missedCacheKeys: [] })).toBe(
 		"GET /api/rooms/mention-count 200 12ms queries=1 hits=1 misses=0",
 	)
+})
+
+test("unsampled requests count accepted, refused and failed responses without paths or poll noise", async () => {
+	// count the outcome once without a query scope when production has no tracing client
+	Bun.env.NODE_ENV = "production"
+	const recordOperationSpy = spyOn(monitoring, "recordOperation").mockImplementation(() => {})
+	try {
+		// simulate accepted, refused and failed requests
+		const testApp = new Hono()
+			.use(traceRequest)
+			.get("/api/topics/:id", (requestContext) => requestContext.body(null, 204))
+			.get("/api/denied", (requestContext) => requestContext.body(null, 403))
+			.get("/api/unavailable", (requestContext) => requestContext.body(null, 503))
+			.get("*", (requestContext) => requestContext.body(null, 204))
+
+		// exercise the routes alongside health and asset requests
+		for (const requestPath of [
+			"/api/topics/private?q=private",
+			"/api/denied",
+			"/api/unavailable",
+			"/assets/private.js",
+			"/api/health/ready",
+		]) {
+			await testApp.request(requestPath)
+		}
+		expect(
+			recordOperationSpy.mock.calls.map(([operationName, operationOutcome]) => [operationName, operationOutcome]),
+		).toEqual([
+			["api_request", "succeeded"],
+			["api_request", "rejected"],
+			["api_request", "failed"],
+		])
+		for (const [operationName, operationOutcome, requestDurationMs] of recordOperationSpy.mock.calls) {
+			expect(requestDurationMs).toBeGreaterThanOrEqual(0)
+			expect(
+				safeLogAttributes({ operation: operationName, outcome: operationOutcome, durationMs: requestDurationMs }),
+			).toEqual({
+				operation: operationName,
+				outcome: operationOutcome,
+				durationMs: requestDurationMs,
+			})
+		}
+	} finally {
+		recordOperationSpy.mockRestore()
+	}
 })

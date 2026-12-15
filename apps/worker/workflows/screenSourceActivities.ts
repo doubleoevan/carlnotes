@@ -34,7 +34,7 @@ const DROPPED_CONNECTION_CODES = new Set([
  * and the owner should be told so. A fetch that failed for a reason the next attempt may pass, such as a rate limit or
  * a timeout, is thrown as a retryable failure that the workflow retries.
  */
-export async function screenSource(sourceId: string): Promise<void> {
+export async function screenSource(sourceId: string): Promise<"ready" | "rejected" | "unchecked"> {
 	// a Source that is no longer saved is marked non-retryable
 	// instead of having the workflow ask for it again on a schedule
 	const [source] = await db.select().from(sources).where(eq(sources.id, sourceId))
@@ -46,7 +46,7 @@ export async function screenSource(sourceId: string): Promise<void> {
 	const pageUrl = source.config.url
 	if (typeof pageUrl !== "string") {
 		await failSource(sourceId, "this source has no url to read")
-		return
+		return "rejected"
 	}
 
 	// the fetch is the Topic owner's spend, and a spent monthly budget fetches nothing
@@ -65,7 +65,7 @@ export async function screenSource(sourceId: string): Promise<void> {
 	// the owner sees why the page was not checked, and saving the Source again checks it
 	if (paidFetch.status === "budgetSpent") {
 		await failSource(sourceId, `${SCAN_SPENT_BUDGET_LABEL} This page was not checked.`)
-		return
+		return "unchecked"
 	}
 
 	// a malformed, non-http, or internal url is rejected before any request goes out
@@ -76,11 +76,12 @@ export async function screenSource(sourceId: string): Promise<void> {
 			throw toRetryableScreenFailure(fetched.message)
 		}
 		await failSource(sourceId, `this page could not be read: ${fetched.message}`)
-		return
+		return "rejected"
 	}
 
 	// a page that can be read readies the Source
 	await db.update(sources).set({ status: "ready", error: null }).where(eq(sources.id, sourceId))
+	return "ready"
 }
 
 /**

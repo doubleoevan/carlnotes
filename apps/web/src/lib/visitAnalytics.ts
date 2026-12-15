@@ -3,34 +3,44 @@
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "@carlnotes/contracts/analyticsEvents"
 import { toClientTelemetry } from "@carlnotes/contracts/clientTelemetry"
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
+import { toReportedPath } from "@carlnotes/contracts/reportedPath"
 import {
+	badgeVisitKind,
 	type FilmVisitEvents,
 	toPlayerVisitEvent,
 	toReportedEvent as toReportedVisitEvent,
 	toVisitRef,
+	visitProperties,
 } from "@carlnotes/contracts/visitAnalytics"
+import { configureVisitActions, visitPageAction } from "@carlnotes/core/lib/visitActions"
 import type { CaptureResult, PostHog } from "posthog-js"
+import { recordBrowserAction } from "./browserMonitoring"
 
-let client: PostHog | undefined
+let visitAnalyticsClient: PostHog | undefined
 let starting: Promise<void> | undefined
-const queued: { event: string; properties: AnalyticsEventProperties; timestamp: Date }[] = []
+const queuedVisits: { event: string; properties: AnalyticsEventProperties; timestamp: Date }[] = []
 
 // send a visit event, or queue it with its page and time until the client loads. no key sends nothing
-function sendVisit(event: string, properties?: AnalyticsEventProperties): void {
+function sendVisit(visitEventName: string, visitPropertiesInput?: AnalyticsEventProperties): void {
 	if (!import.meta.env.VITE_POSTHOG_KEY) {
 		return
 	}
 
 	// a loaded client sends at once
-	if (client) {
-		client.capture(event, properties)
+	if (visitAnalyticsClient) {
+		visitAnalyticsClient.capture(visitEventName, visitPropertiesInput)
 	} else {
 		// before the load, queue the event with the page it happened on
-		const queuedProperties: AnalyticsEventProperties = { ...properties }
+		const queuedProperties: AnalyticsEventProperties = { ...visitPropertiesInput }
 		if (typeof window !== "undefined") {
-			queuedProperties.$pathname = window.location.pathname
+			queuedProperties.$pathname = toReportedPath(window.location.pathname)
 		}
-		queued.push({ event, properties: queuedProperties, timestamp: new Date() })
+
+		// keep the most recent hundred events during startup
+		if (queuedVisits.length >= 100) {
+			queuedVisits.shift()
+		}
+		queuedVisits.push({ event: visitEventName, properties: queuedProperties, timestamp: new Date() })
 	}
 }
 
@@ -47,16 +57,20 @@ export function startVisitAnalytics(): Promise<void> {
 	starting ??= import("posthog-js")
 		.then(({ default: posthog }) => {
 			initializeVisitAnalytics(posthog, projectKey)
-			client = posthog
+			visitAnalyticsClient = posthog
 
 			// the queued events, sent at the times they happened
-			for (const { event, properties, timestamp } of queued.splice(0)) {
-				posthog.capture(event, properties, { timestamp })
+			for (const {
+				event: queuedEventName,
+				properties: queuedVisitProperties,
+				timestamp: visitTimestamp,
+			} of queuedVisits.splice(0)) {
+				posthog.capture(queuedEventName, queuedVisitProperties, { timestamp: visitTimestamp })
 			}
 		})
 		.catch(() => {
 			// a failed load drops the queue and lets a later start try again
-			queued.length = 0
+			queuedVisits.length = 0
 			starting = undefined
 		})
 	return starting
@@ -85,7 +99,8 @@ function initializeVisitAnalytics(posthog: PostHog, projectKey: string): void {
 
 	// attach the same platform dimensions as server and native events
 	posthog.register({
-		...toClientTelemetry((name) => (name === "user-agent" ? navigator.userAgent : null)),
+		$process_person_profile: false,
+		...toClientTelemetry((headerName) => (headerName === "user-agent" ? navigator.userAgent : null)),
 		environment: import.meta.env.DEV ? "development" : "production",
 	})
 
@@ -104,9 +119,14 @@ export function captureVisit(): void {
 	}
 
 	// the page's url without its query, and the ref that opened it if it is a known one
+	visitPageAction(window.location.pathname)
 	const visitRef = toVisitRef(window.location.search)
+	if (visitRef === "inspection-badge" && /^\/topics\/[^/]+(?:\/[^/]+)?\/?$/.test(window.location.pathname)) {
+		const badgeInspectionKind = badgeVisitKind(new URLSearchParams(window.location.search).get("badgeKind"))
+		sendVisit("visit_inspection_badge_clicked", { kind: badgeInspectionKind })
+	}
 	sendVisit("$pageview", {
-		$current_url: window.location.origin + window.location.pathname,
+		$current_url: window.location.origin + toReportedPath(window.location.pathname),
 		...(visitRef ? { ref: visitRef } : {}),
 	})
 }
@@ -114,8 +134,12 @@ export function captureVisit(): void {
 /**
  * Reports one visit event by name. A no-op if VITE_POSTHOG_KEY is not set.
  */
-export function captureVisitEvent(event: VisitAnalyticsEvent, properties: AnalyticsEventProperties = {}): void {
-	sendVisit(event, properties)
+export function captureVisitEvent(
+	visitEventName: VisitAnalyticsEvent,
+	visitPropertiesInput: AnalyticsEventProperties = {},
+): void {
+	recordBrowserAction(visitEventName)
+	sendVisit(visitEventName, visitProperties(visitEventName, visitPropertiesInput))
 }
 
 /**
@@ -146,3 +170,5 @@ export { toPublicTopicProperties } from "@carlnotes/contracts/visitAnalytics"
 
 /** Redacts SDK events using the shared visit privacy policy. */
 export const toReportedEvent: (event: CaptureResult | null) => CaptureResult | null = toReportedVisitEvent
+
+configureVisitActions(captureVisitEvent)

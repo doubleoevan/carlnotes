@@ -62,3 +62,11 @@ test("a sweep run still sends its warning while Redis cannot say", async () => {
 		["condition:hourly-signups", true],
 	])
 })
+
+test("deduplicate sweep errors without copying provider text into Redis", async () => {
+	// repeat an error containing a private path
+	const redisMessage = "inspection:provider failed on /private/file"
+	expect(await takeSweepReportSlot(redisMessage)).toBeTrue()
+	expect(await takeSweepReportSlot(redisMessage)).toBeFalse()
+	expect([...fakeRedisServer.slotFreesAtByKey.keys()]).toEqual([expect.stringMatching(/^sweep-report:[a-f0-9]{64}$/)])
+})

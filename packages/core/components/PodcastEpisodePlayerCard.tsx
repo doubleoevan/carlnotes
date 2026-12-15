@@ -1,6 +1,7 @@
 import type { PodcastEpisode } from "@carlnotes/contracts/podcast"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { toChapterIndexAt } from "../lib/podcastEpisodePlayback"
+import { visitAction } from "../lib/visitActions"
 import {
 	playPodcastEpisodeAudio,
 	togglePlayback,
@@ -70,6 +71,7 @@ export function PodcastEpisodePlayerCard<T>({
 							size="lg"
 							isPlaying={isAudioLoaded && player.isPlaying}
 							onPress={() => {
+								visitAction("visit_episode_control", { action: "playToggle" })
 								if (isAudioLoaded) {
 									togglePlayback()
 								} else {

@@ -1,0 +1,15 @@
+{
+	"hooks": {
+		"PostToolUse": [
+			{
+				"matcher": "apply_patch|Edit|Write",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "root=$(git rev-parse --show-toplevel) || exit 2; bash \"$root/scripts/check-edits.sh\""
+					}
+				]
+			}
+		]
+	}
+}

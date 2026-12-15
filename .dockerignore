@@ -22,6 +22,7 @@ apps/docs/.astro
 # agent and editor tooling, none of which the image runs
 .agents
 .claude
+.codex
 .opencode
 .gemini
 .vscode

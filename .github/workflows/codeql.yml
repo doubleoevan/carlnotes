@@ -24,6 +24,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: github.event_name == 'schedule'
+        uses: ./.github/actions/setup-bun
+        continue-on-error: true
+      - id: monitor
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: bun apps/worker/scheduledCheckIn.ts codeql start
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
       # run the extended security queries over the TypeScript with no build step
       - uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
@@ -37,3 +46,14 @@ jobs:
       - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
         with:
           category: "/language:javascript-typescript"
+
+      - name: Finish scheduled check-in
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
+        run: bun apps/worker/scheduledCheckIn.ts codeql finish
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          POSTHOG_API_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          START_TIME: ${{ steps.monitor.outputs.start }}
+          CHECK_IN: ${{ steps.monitor.outputs.check }}
+          RESULT: ${{ job.status }}

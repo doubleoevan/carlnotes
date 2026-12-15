@@ -1,3 +1,4 @@
+import { trackBotEvent } from "@carlnotes/server/analytics"
 // send email through Resend's HTTP API. every call first takes a slot from a rate limit that every process shares, an
 // account email from the account emails' own limit
 
@@ -100,30 +101,44 @@ export function reportDroppedAddresses(emailKind: EmailKind, droppedCount: numbe
 /**
  * Sends one email, returning whether Resend accepted it.
  */
-export async function sendEmail(message: EmailMessage): Promise<boolean> {
+export async function sendEmail(emailMessage: EmailMessage): Promise<boolean> {
+	const isEmailAccepted = await deliverEmail(emailMessage)
+	trackBotEvent("email_delivery", "email", {
+		entryPoint: "worker",
+		kind: emailMessage.emailKind,
+		outcome: isEmailAccepted ? "accepted" : "failed",
+		count: isEmailAccepted ? 1 : 0,
+		acceptedCount: isEmailAccepted ? 1 : 0,
+		rejectedCount: isEmailAccepted ? 0 : 1,
+	})
+	return isEmailAccepted
+}
+async function deliverEmail(emailMessage: EmailMessage): Promise<boolean> {
 	// log, report, and skip without a key and a verified from-address
-	const resendConfig = toResendConfig(message.emailKind)
+	const resendConfig = toResendConfig(emailMessage.emailKind)
 	if (!resendConfig) {
 		return false
 	}
 
 	// wait for the rate limit slot, then post the email to Resend
-	const recipientDomain = message.to.split("@")[1] ?? "an unknown domain"
+	const recipientDomain = emailMessage.to.split("@")[1] ?? "an unknown domain"
 	try {
-		await waitForEmailSlot(message.emailKind)
-		const response = await fetch(RESEND_EMAIL_URL, {
+		await waitForEmailSlot(emailMessage.emailKind)
+		const emailResponse = await fetch(RESEND_EMAIL_URL, {
 			method: "POST",
 			headers: toResendHeaders(resendConfig.apiKey),
-			body: JSON.stringify(toResendEmailBody(message, resendConfig.fromEmail)),
+			body: JSON.stringify(toResendEmailBody(emailMessage, resendConfig.fromEmail)),
 			signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
 		})
-		if (!response.ok) {
+		if (!emailResponse.ok) {
 			// a subscriber silently not receiving their scan email is reported.
-			const errorBody = await response.text()
-			console.error(`resend ${message.emailKind} to ${recipientDomain} failed: ${response.status} ${errorBody}`)
-			reportError(new Error(`resend rejected the send with ${response.status}`), "email", {
-				status: String(response.status),
-				emailKind: message.emailKind,
+			const errorBody = await emailResponse.text()
+			console.error(
+				`resend ${emailMessage.emailKind} to ${recipientDomain} failed: ${emailResponse.status} ${errorBody}`,
+			)
+			reportError(new Error(`resend rejected the send with ${emailResponse.status}`), "email", {
+				status: String(emailResponse.status),
+				emailKind: emailMessage.emailKind,
 				recipientDomain,
 				resendError: toResendErrorName(errorBody),
 			})
@@ -131,11 +146,13 @@ export async function sendEmail(message: EmailMessage): Promise<boolean> {
 		}
 
 		// log the message id, so a send that never arrives can be traced in resend
-		console.log(`resend accepted ${message.emailKind} to ${recipientDomain} as ${await toResendMessageId(response)}`)
+		console.log(
+			`resend accepted ${emailMessage.emailKind} to ${recipientDomain} as ${await toResendMessageId(emailResponse)}`,
+		)
 		return true
-	} catch (error) {
-		console.error(`resend ${message.emailKind} to ${recipientDomain} threw`, error)
-		reportError(error, "email", { emailKind: message.emailKind, recipientDomain })
+	} catch (deliveryError) {
+		console.error(`resend ${emailMessage.emailKind} to ${recipientDomain} threw`, deliveryError)
+		reportError(deliveryError, "email", { emailKind: emailMessage.emailKind, recipientDomain })
 		return false
 	}
 }
@@ -206,7 +223,24 @@ export async function sendScanEmailCall({ scanId, messages }: SendScanEmailCallO
 /**
  * Sends a retryable delivery after its email kind's rate limit slot, without logging private request or error text.
  */
-export async function sendIdempotentEmailCall({
+export async function sendIdempotentEmailCall(
+	emailBatch: Parameters<typeof deliverBatch>[0],
+): Promise<ResendCallResult> {
+	const batchDeliveryResult = await deliverBatch(emailBatch)
+	const acceptedCount = batchDeliveryResult.outcome === "accepted" ? emailBatch.messages.length : 0
+
+	// keep retries visible without adding them to the delivery totals
+	trackBotEvent("email_delivery", "email", {
+		entryPoint: "worker",
+		kind: emailBatch.messages[0]?.emailKind ?? "topic-scan",
+		outcome: batchDeliveryResult.outcome,
+		count: acceptedCount,
+		acceptedCount,
+		rejectedCount: batchDeliveryResult.outcome === "rejected" ? emailBatch.messages.length : 0,
+	})
+	return batchDeliveryResult
+}
+async function deliverBatch({
 	deliveryId,
 	messages,
 	hasStableKey = false,

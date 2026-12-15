@@ -1,3 +1,4 @@
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Check, Mail, MessageSquare } from "lucide-react"
 import type * as React from "react"
@@ -90,7 +91,10 @@ export function ShareTargetOptions({
 					<AnchorLink
 						key={shareTarget.label}
 						href={shareTarget.toUrl(encodedUrl, encodedTitle)}
-						onClick={() => onPlatformOptionClick?.(shareTarget.label.toLowerCase())}
+						onClick={() => {
+							visitAction("visit_share_row_selected", { row: shareTarget.label.toLowerCase().replace(".", "_") })
+							onPlatformOptionClick?.(shareTarget.label.toLowerCase())
+						}}
 						className={SHARE_OPTION_CLASS}
 					>
 						{shareTarget.icon}
@@ -149,7 +153,7 @@ export function DisabledShareOption({
 
 // the clipboard option, which shows a confirmation in place
 export function CopyLinkOption({
-	label,
+	label: copyLinkLabel,
 	icon,
 	className,
 	isCopied,
@@ -162,9 +166,16 @@ export function CopyLinkOption({
 	onCopy: () => void
 }) {
 	return (
-		<button type="button" onClick={onCopy} className={cn(className, isCopied && "text-link")}>
+		<button
+			type="button"
+			onClick={() => {
+				visitAction("visit_share_row_selected", { row: copyLinkLabel === "Copy RSS" ? "rss" : "copy-link" })
+				onCopy()
+			}}
+			className={cn(className, isCopied && "text-link")}
+		>
 			{icon}
-			{isCopied ? "Copied" : label}
+			{isCopied ? "Copied" : copyLinkLabel}
 			{isCopied && <Check className="ml-auto size-4" />}
 		</button>
 	)

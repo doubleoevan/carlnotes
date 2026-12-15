@@ -42,3 +42,51 @@ test("analytics is a no-op without its key", () => {
 		restoreEnvSettings()
 	}
 })
+
+test("all three senders strip nested content and isolate account fields at transport capture", () => {
+	// replace the provider before importing the singleton in a fresh Bun process
+	const analyticsProbeResult = Bun.spawnSync(
+		[
+			process.execPath,
+			"-e",
+			`
+	import {mock} from "bun:test"
+
+	// intercept analytics before loading the server senders
+	const events=[]
+	mock.module("posthog-node",()=>({PostHog:class{capture(event){events.push(event);throw Error("private") } shutdown(){ throw Error("private") }}}))
+	const api=await import("./analytics")
+
+	// exercise account, visitor, tool and worker events with private fields
+	const properties={query:"private",content:"private",headers:{authorization:"private"},plan:"free",userId:"private01234567890123456789",count:0}
+	api.trackEvent("account_updated","account",{plan:"free",count:0,query:"private"})
+	api.trackVisitorEvent("news_requested",properties)
+	api.trackBotEvent("mcp_tool_called","private",{...properties,clientName:"private",tool:"search",outcome:"ok"})
+	api.trackBotEvent("workflow_finished","worker",properties)
+	// flush failures without exposing provider errors
+	await api.shutdownAnalytics()
+	console.log(JSON.stringify(events))
+	`,
+		],
+		{ cwd: import.meta.dir, env: { PATH: process.env.PATH, POSTHOG_API_KEY: "fixture" } },
+	)
+
+	// check that the account keeps its plan and measured zero
+	expect(analyticsProbeResult.exitCode).toBe(0)
+	expect(analyticsProbeResult.stderr.toString()).not.toContain("private")
+	expect(analyticsProbeResult.stderr.toString()).toContain("analytics shutdown failed")
+	const capturedEvents = JSON.parse(analyticsProbeResult.stdout.toString())
+	expect(capturedEvents).toHaveLength(4)
+	expect(capturedEvents[0].properties).toEqual({ plan: "free", count: 0 })
+
+	// disable profiles and remove account details from anonymous events
+	for (const capturedEvent of capturedEvents.slice(1)) {
+		expect(capturedEvent.properties.$process_person_profile).toBe(false)
+		expect(capturedEvent.properties.plan).toBeUndefined()
+		expect(capturedEvent.properties.count).toBe(0)
+	}
+
+	// conceal the unrecognized client name and private fields
+	expect(capturedEvents[2].distinctId).toBe("other")
+	expect(JSON.stringify(capturedEvents)).not.toContain("private")
+})

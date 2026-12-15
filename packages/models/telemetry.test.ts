@@ -57,7 +57,7 @@ startTelemetry()
 await Sentry.startSpan({ name: "GET /api/topics/:id", op: "http.server", forceTransaction: true }, async (requestSpan) => {
 	await traceRequestStage("topic_page.reads", async () => startQuerySpan("select 1", requestSpan)())
 	const modelCallSpan = getLangfuseTracerProvider().getTracer("ai").startSpan("ai.generateText")
-	context.with(trace.setSpan(context.active(), modelCallSpan), () => startQuerySpan("select 2", requestSpan)())
+	context.with(trace.setSpan(context.active(), modelCallSpan), () => startQuerySpan("update private_table set password = $1", requestSpan)())
 	modelCallSpan.end()
 })
 await Sentry.flush(1000)
@@ -71,7 +71,7 @@ const toParentName = (statement) => {
 }
 
 // report one line and exit
-console.log(JSON.stringify({ stageQueryParent: toParentName("select 1"), modelCallQueryParent: toParentName("select 2") }))
+console.log(JSON.stringify({ stageQueryParent: toParentName("select"), modelCallQueryParent: toParentName("update") }))
 process.exit(0)
 `
 

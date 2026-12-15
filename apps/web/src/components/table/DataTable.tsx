@@ -2,6 +2,8 @@ import { type DataTableElements, DataTable as SharedDataTable } from "@carlnotes
 import type { SortedTableProps } from "@carlnotes/core/lib/tableElements"
 import { cn } from "@carlnotes/nightshift/classNames"
 import type { ReactNode } from "react"
+import { useScrollRegionTabStop } from "@/hooks/useScrollRegionTabStop"
+import { SCROLL_REGION_FOCUS_CLASS } from "@/lib/styleClasses"
 import { TABLE_CLASS, TABLE_HEAD_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
 import { SortableHeader } from "./SortableHeader"
 import { TableCard } from "./TableCard"
@@ -44,11 +46,14 @@ export function DataTable<Row>({
 
 // semantic DOM elements for the same table composition used by native screens
 export const DATA_TABLE_ELEMENTS: DataTableElements = {
-	Table: ({ children }) => (
-		<div className={TABLE_SCROLL_CLASS}>
-			<table className={TABLE_CLASS}>{children}</table>
-		</div>
-	),
+	Table: function ScrollableTable({ children }) {
+		const tableScrollRegion = useScrollRegionTabStop<HTMLDivElement>()
+		return (
+			<div {...tableScrollRegion} className={cn(TABLE_SCROLL_CLASS, SCROLL_REGION_FOCUS_CLASS)}>
+				<table className={TABLE_CLASS}>{children}</table>
+			</div>
+		)
+	},
 	Head: ({ children }) => <thead className={TABLE_HEAD_CLASS}>{children}</thead>,
 	Body: ({ children }) => <tbody>{children}</tbody>,
 	Foot: ({ children }) => <tfoot className="text-muted-foreground">{children}</tfoot>,

@@ -48,3 +48,5 @@ from `apps/docs/dist`, so it runs no process of its own, and nothing imports it.
 for mail without a subject Topic, written or fuzzy Topic names, same-thread confirmation, privacy, Plus/Premium
 eligibility, and the shared daily limit. The old email-forwarding URL redirects here. Both email and MCP guides state
 that chats and emails are encrypted and visible only to the sender.
+
+[Telemetry coverage](telemetry-coverage.md) maps actions, jobs and workflows to events, errors, spans and metrics.

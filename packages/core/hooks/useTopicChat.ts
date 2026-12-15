@@ -1,3 +1,4 @@
+import { visitAction } from "../lib/visitActions"
 // the chat panel's conversation state, owned by one hook so the panel components stay pure view
 
 import { showClientError } from "@carlnotes/client/apiClient"
@@ -370,11 +371,13 @@ export function useTopicChat({
 
 	// cut the chat turn in progress. the text already on screen stays there
 	function stop(): void {
+		visitAction("visit_chat_action", { action: "stop" })
 		abortRef.current?.abort()
 	}
 
 	// wipe the conversation and chat attachments server-side, then locally once the server confirms
 	async function clear(): Promise<boolean> {
+		visitAction("visit_chat_action", { action: "clear" })
 		const isCurrentChat = toCurrentChatGuard()
 		if ((await sendClearChat(page)) && isCurrentChat()) {
 			chatConversationGates.clearChatHistoryCursor()

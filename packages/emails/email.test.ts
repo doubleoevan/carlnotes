@@ -3,6 +3,7 @@
 // addresses
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
+import * as analytics from "@carlnotes/server/analytics"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import {
@@ -286,8 +287,14 @@ test("an account email that draws a 429 is sent again after Resend's wait under 
 			new Response(JSON.stringify({ name: "rate_limit_exceeded" }), { status: 429, headers: { "retry-after": "3" } }),
 	)
 
+	const trackBotEventSpy = spyOn(analytics, "trackBotEvent").mockImplementation(() => {})
 	// the second call leaves after the three seconds, with the key and the body of the first
 	expect(await sendAccountEmail({ ...toTestMessage(1), emailKind: "verification" })).toBe(true)
+	expect(trackBotEventSpy.mock.calls.map((botEventArguments) => botEventArguments[2]?.outcome)).toEqual([
+		"retryable",
+		"accepted",
+	])
+	expect(JSON.stringify(trackBotEventSpy.mock.calls)).not.toMatch(/@|rate_limit_exceeded|verification\//)
 	expect(sleepSpy.mock.calls).toEqual([[3000]])
 	expect(sentResendCalls).toHaveLength(2)
 	expect(sentResendCalls[1]).toEqual(sentResendCalls[0])
@@ -394,4 +401,52 @@ test("an account email does not wait while another call holds the shared slot", 
 	expect(sleepSpy).not.toHaveBeenCalled()
 	await sendEmail({ ...toTestMessage(1), emailKind: "notifications" })
 	expect(sleepSpy).toHaveBeenCalledTimes(1)
+})
+
+test("every mail kind reports only counts and outcomes for accepted and refused responses", async () => {
+	configureResend()
+	const trackBotEventSpy = spyOn(analytics, "trackBotEvent").mockImplementation(() => {})
+	spyOn(monitoring, "reportError").mockImplementation(() => {})
+	for (const emailKind of [
+		"verification",
+		"password-reset",
+		"email-change",
+		"topic-invite",
+		"team-invite",
+		"topic-scan",
+		"manual-scan",
+		"inspection",
+		"inspection-notice",
+		"notifications",
+		"flag-content",
+		"personal-sources",
+	] as const) {
+		// isolate delivery totals from transient attempts
+		for (const [responseStatus, deliveryOutcome, acceptedCount, rejectedCount] of [
+			[200, "accepted", 2, 0],
+			[422, "rejected", 0, 2],
+			[503, "retryable", 0, 0],
+		] as const) {
+			stubResend(() =>
+				Response.json(responseStatus === 200 ? { id: "private" } : { name: "validation_error", message: "private" }, {
+					status: responseStatus,
+				}),
+			)
+			const emailMessage = { ...toTestMessage(1), emailKind, subject: "private" }
+			const sendScanEmailResult = await sendScanEmailCall({
+				scanId: "private",
+				messages: [emailMessage, { ...emailMessage, to: "user2@example.com" }],
+			})
+			expect(sendScanEmailResult.outcome).toBe(deliveryOutcome)
+			expect(trackBotEventSpy).toHaveBeenLastCalledWith("email_delivery", "email", {
+				kind: emailKind,
+				entryPoint: "worker",
+				outcome: sendScanEmailResult.outcome,
+				count: acceptedCount,
+				acceptedCount,
+				rejectedCount,
+			})
+		}
+	}
+	expect(JSON.stringify(trackBotEventSpy.mock.calls)).not.toMatch(/@|private|validation_error/)
 })

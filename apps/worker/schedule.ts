@@ -1,4 +1,7 @@
 import { deleteExpiredRecentUpdatesVideoRecordings } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
+import { trackBotEvent } from "@carlnotes/server/analytics"
+import { recordOperation } from "@carlnotes/server/monitoring"
+import { recoverWorkflowOutcomes } from "./workflowOutcomes"
 // scans every Topic scheduled by its frequency and emails its new Findings to subscribers
 
 import { toLastCompletedUtcDay } from "@carlnotes/contracts/time"
@@ -180,6 +183,7 @@ const SWEEP_STAGES: SweepStage[] = [
 export async function runSweep(): Promise<string[]> {
 	const failedStageNames: string[] = []
 	for (const sweepStage of SWEEP_STAGES) {
+		const stageStartedAtMs = performance.now()
 		try {
 			await sweepStage.run()
 		} catch (error) {
@@ -187,8 +191,20 @@ export async function runSweep(): Promise<string[]> {
 			console.error(`the sweep's ${sweepStage.name} stage failed`, error)
 			reportError(error, sweepStage.reportedStage, { ...sweepStage.extra, sweepStage: sweepStage.name })
 			failedStageNames.push(sweepStage.name)
+		} finally {
+			// record the stage outcome even when the sweep continues after a failure
+			const stageOutcome = failedStageNames.includes(sweepStage.name) ? "failed" : "succeeded"
+			const sweepStageName = sweepStage.name.replaceAll(" ", "_")
+			recordOperation(sweepStageName, stageOutcome, performance.now() - stageStartedAtMs)
+			trackBotEvent("sweep_stage_finished", "worker", {
+				stage: sweepStageName,
+				outcome: stageOutcome,
+				entryPoint: "worker",
+			})
 		}
 	}
+
+	// return the failed stages to the sweep
 	return failedStageNames
 }
 
@@ -217,6 +233,7 @@ async function runCronSweep(): Promise<void> {
 	try {
 		// a run with a failed stage exits with code 1, so the sweep's cron monitor counts the run as failed
 		const failedStageNames = await runSweep()
+		await recoverWorkflowOutcomes().catch(() => recordOperation("workflow_recovery", "failed", 0))
 		if (failedStageNames.length > 0) {
 			process.exitCode = 1
 		}

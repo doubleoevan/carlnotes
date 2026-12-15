@@ -1,3 +1,4 @@
+import { trackEvent } from "@carlnotes/server/analytics"
 // storing and deleting the attachments a user sends with a chat turn, different from the topic attachments that an
 // owner uploads, with their routes
 
@@ -59,11 +60,11 @@ export async function storeTopicChatAttachments(
 		// one failed attachment never stops the rest
 		try {
 			// only a kept attachment that actually stored uses up a limit slot
-			if (
-				(await storeTopicChatAttachment(userId, topicId, chatTurnId, attachment, isAttachmentKept, chatRoute)) &&
-				isAttachmentKept
-			) {
-				remainingAttachmentSlots -= 1
+			if (await storeTopicChatAttachment(userId, topicId, chatTurnId, attachment, isAttachmentKept, chatRoute)) {
+				trackEvent("chat_attachment_added", userId, { entryPoint: "api", isKept: isAttachmentKept })
+				if (isAttachmentKept) {
+					remainingAttachmentSlots -= 1
+				}
 			}
 		} catch (error) {
 			// a failed store never surfaces to the user, so the log and the report are the only record of it

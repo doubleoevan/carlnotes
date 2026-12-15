@@ -58,6 +58,8 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		"cost",
 		"isPassStoppedAtBudget",
 		"inspectedLineCount",
+		"sourceReadMetrics",
+		"stageDurationsMs",
 		"createdAt",
 		"updatedAt",
 	]

@@ -3,6 +3,7 @@ import { KEEP_ONE_SOURCE_MESSAGE, toCustomSourceOption } from "@carlnotes/contra
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { useEffect, useRef, useState } from "react"
 import { toExcludedSources } from "../lib/topicSourceEditor"
+import { visitAction } from "../lib/visitActions"
 import type { TopicFields } from "./useTopicFields"
 
 const MAX_SUGGESTIONS = 3
@@ -12,17 +13,22 @@ export type TopicSourceEditorState<Attachment> = Pick<
 	TopicFields<Attachment>,
 	"defaultSourceKeys" | "keptSources" | "addedSources" | "setKeptSources" | "setAddedSources"
 > & {
+	// expose the controls for entering a custom source
 	isAdding: boolean
 	setIsAdding: (isAdding: boolean) => void
 	newOptionKey: string
 	setNewOptionKey: (key: string) => void
 	newValue: string
 	setNewValue: (value: string) => void
+
+	// describe the current suggestion and available slots
 	isSuggestingSources: boolean
 	newOption: ReturnType<typeof toCustomSourceOption>
 	isFull: boolean
 	hasTopicWords: boolean
 	sourceSlotsLeft: number
+
+	// group suggestion, removal and editing actions
 	handleSuggestSources: () => Promise<void>
 	removeSource: (remove: () => void) => void
 	handleAddDefaultSource: (key: string) => void
@@ -78,6 +84,9 @@ export function useTopicSourceEditor<Attachment>(
 		if (isFull || isSuggestingSources) {
 			return
 		}
+
+		// count only a suggestion request that can start
+		visitAction("visit_source_action", { action: "suggest" })
 		setIsSuggestingSources(true)
 		try {
 			const suggestions = await fetchSourceSuggestions({
@@ -124,9 +133,11 @@ export function useTopicSourceEditor<Attachment>(
 				.slice(0, availableSourceCount)
 			setAddedSources([...currentTopicFields.addedSources, ...newSuggestedSources])
 		} catch (error) {
+			// report the failed suggestion and offer another attempt
 			console.error("source suggestions failed", error)
 			onNotice("Carl couldn't think of any.\n Try again in a moment.")
 		} finally {
+			// release the suggestion controls after either outcome
 			setIsSuggestingSources(false)
 		}
 	}
@@ -151,6 +162,7 @@ export function useTopicSourceEditor<Attachment>(
 
 	// stage the selected source and reset the picker, skipping an exact duplicate
 	const handleAddSource = (): void => {
+		visitAction("visit_source_action", { action: "add" })
 		const value = newValue.trim()
 		const isDuplicateSource = toExcludedSources(keptSources, addedSources, promptSourceUrls).some(
 			(source) => source.sourceOption === newOptionKey && source.value === value,

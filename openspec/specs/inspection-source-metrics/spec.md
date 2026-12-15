@@ -1,0 +1,129 @@
+# inspection-source-metrics Specification
+
+## Purpose
+Define comparable measurements of Inspection stages and source reading so maintainers can evaluate a replacement reader using identical inputs without paid services.
+
+## Requirements
+
+### Requirement: An Inspection retains stage durations
+
+Each Inspection SHALL store elapsed milliseconds for every reached stage and timed step on its own Neon row. The measurements SHALL contain only finite nonnegative counts and durations. The same measurements SHALL appear on the Inspection trace when monitoring is active. Missing observations SHALL stay absent. Repeated delivery of a transition SHALL have no effect on totals.
+
+#### Scenario: An Inspection publishes before rendering ends
+
+- **WHEN** an Inspection reaches pinning, snapshotting, reading, finding, comparing, recording, rendering and done
+- **THEN** the row and trace give the elapsed duration of each real stage, including waits, with done as the end marker
+- **AND** the email and rendering durations remain distinct from publication and a later failure of either leaves success intact
+
+#### Scenario: A stage ends early
+
+- **WHEN** a pause, stop, failure, deletion or recovery ends work in a stage
+- **THEN** the row retains the previous stages and the elapsed part of the active stage
+- **AND** no duration appears for a stage that never started
+
+#### Scenario: An activity is retried across workers
+
+- **WHEN** a repeated stage write, resumed checkpoint or late completion arrives
+- **THEN** each distinct interval counts once and an older attempt cannot overwrite a newer measurement
+- **AND** monitoring failure changes neither status, reservation nor charge
+
+### Requirement: Source reading has a stable numeric contract
+
+The primary read SHALL report parse wall milliseconds, peak resident bytes of the reader child and all descendants, files parsed, failed and reused, mapped symbols, resolved and unresolved imports, and static check candidate count for the Inspection kind. The parent SHALL measure the child boundary and count results from the returned Repository map and checks. Replacing the parser SHALL require no change to telemetry, the benchmark or admin reads.
+
+#### Scenario: A full read returns a map
+
+- **WHEN** two files return three symbols, two resolved references and one unresolved reference
+- **THEN** the Inspection row and trace contain those counts, two parsed files, no failures, no reuse and the measured child wall time and peak process-tree resident bytes
+- **AND** duplicate imports of the same target within one file count once and reverse edges contribute nothing
+
+#### Scenario: An incremental read reuses an entry
+
+- **WHEN** a three-file map reuses one unchanged entry and parses the other two
+- **THEN** the counts are two parsed, one reused and zero failed, with symbols and references counted over all three
+- **AND** preview reads, rechecks and secondary indexes add nothing to the primary count
+
+#### Scenario: A reader reports an individual file failure
+
+- **WHEN** four eligible files produce two fresh entries, one reused entry and one explicit failure
+- **THEN** the row reports two parsed, one reused and one failed even if a returned entry has no symbols
+- **AND** a file excluded before parsing and an unresolved import do not count as failed files
+
+#### Scenario: Candidate counts use the selected inspection kind
+
+- **WHEN** Performance, Quality or Security finishes its static checks
+- **THEN** the measurement counts bounded candidates before verification, with a measured zero if the checks found none
+- **AND** Tech Stack counts the statically identified dependency candidates before release enrichment and verified actions
+
+### Requirement: A stopped reader keeps its observations
+
+On success, rejection, timeout, cancellation or a killed child the parent SHALL retain the elapsed time, available peak usage and confirmed counts once, even without a final reply. The Inspection row SHALL keep partial measurements independently of the monitoring configuration. A missing measurement SHALL never be fabricated. The primary result or failure SHALL remain unchanged.
+
+#### Scenario: A child dies without a reply
+
+- **WHEN** the reader exits by signal after the parent observed progress
+- **THEN** the parent records elapsed time, available peak resident bytes and confirmed progress on the Inspection and its trace when enabled
+- **AND** unknown file, symbol, import and candidate counts remain absent
+
+#### Scenario: A read fails before a map arrives
+
+- **WHEN** the child times out, sends an invalid response or rejects the read
+- **THEN** the elapsed time and available observations survive the failure and the subsequent exit records no duplicate
+- **AND** no reader error text, path or repository identifier enters the measurements
+
+#### Scenario: A retry succeeds after a killed attempt
+
+- **WHEN** an interrupted read is retried successfully
+- **THEN** the failed attempt count, cumulative work duration and highest observed peak remain available
+- **AND** the complete map contributes its counts once, with partial observations distinguishable from complete measurements
+
+#### Scenario: An incomplete attempt follows a complete read
+
+- **WHEN** a complete read took 50 milliseconds and a later read dies after 20 milliseconds
+- **THEN** the primary sample still reports 50 milliseconds, the partial sample reports 20, and the cumulative time is 70 across two attempts
+- **AND** replaying the failed attempt's completion leaves the totals and both samples unchanged
+
+### Requirement: The benchmark reads only the snapshot and source
+
+A Bun command SHALL accept one local directory or public GitHub repository and an inspection kind. It SHALL use the production selection, limits, in-memory snapshot and source reading contract. It SHALL never execute repository code, call a model, enrich releases, start a workflow, write a snapshot to storage, connect to a database or report telemetry.
+
+#### Scenario: An offline fixture runs without credentials
+
+- **WHEN** the command reads the local model-calls evaluation tree with networking disabled and no secrets
+- **THEN** it prints a Markdown table and equivalent JSON with units, kind, outcome and the numeric measurements
+- **AND** the counts agree with the production reader on the same cold input and no file outside the selected tree is followed
+
+#### Scenario: A public repository is pinned
+
+- **WHEN** a public GitHub repository is supplied with or without an explicit commit
+- **THEN** the command pins one commit, reads only permitted GitHub snapshot inputs and reports the same fields as local mode
+- **AND** private repositories, arbitrary hosts, conflicting inputs and unsafe or oversized inputs fail without reading through an installation grant
+
+#### Scenario: A benchmark fails or changes reader
+
+- **WHEN** a replacement reader returns the same map or a reader dies partway through
+- **THEN** the output schema stays identical and the failed ordinary invocation exits nonzero with the available measurements and a bounded reason
+- **AND** JSON-only mode emits parseable JSON without paths, names, text or diagnostics
+
+#### Scenario: A nested reader allocates memory
+
+- **WHEN** the reader starts a grandchild holding a known allocation
+- **THEN** the recorded peak includes the grandchild and the parent at the same instant
+- **AND** equivalent Linux and macOS measurements produce the same byte count on the row and in both output formats
+
+### Requirement: Benchmark sizes, repeated runs and scaled limits
+
+The benchmark SHALL count prepared UTF-8 bytes, files and lines, and report peak resident bytes and parse wall milliseconds per decimal MB. A positive `--runs` count SHALL repeat cold reads on the same snapshot and report the median of each measured number in both formats. It SHALL preserve missing measurements separately from zero.
+
+#### Scenario: Repeat an offline read
+
+- **WHEN** a fixture has multibyte text and a last line without a terminator
+- **THEN** the size counts bytes and includes that line
+- **AND** even run counts average the middle pair for each measurement
+
+#### Scenario: Scale to the first limit
+
+- **WHEN** scaled mode repeats prepared files at unique paths in 25 MB increments by default
+- **THEN** each step reports the actual whole-file size, peak tree RSS in bytes, elapsed parse time and result
+- **AND** a timeout or kill ends the series successfully with the limiting step and the largest size that completed every run
+- **AND** a lowered limit on an evaluation fixture exercises two or more steps without increasing a production limit

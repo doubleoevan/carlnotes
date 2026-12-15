@@ -1,5 +1,6 @@
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
 import { toReportImageLabel } from "@carlnotes/core/lib/socialLabels"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Flag } from "lucide-react"
 import { ReportIssueDialog } from "@/components/common/lazyReportIssueDialog"
@@ -68,7 +69,14 @@ function ReportTopicOption({
 }) {
 	const reportFlag = useSubjectReportFlag({ subjectKind, subjectId: topicId }, onClick)
 	return (
-		<button type="button" onClick={reportFlag.press} className={SHARE_OPTION_CLASS}>
+		<button
+			type="button"
+			onClick={() => {
+				visitAction("visit_share_row_selected", { row: subjectKind })
+				reportFlag.press()
+			}}
+			className={SHARE_OPTION_CLASS}
+		>
 			<Flag className={cn("size-4", reportFlag.isReported && ACTIVE_ICON_CLASS)} />
 			{subjectKind === "topicImage" ? toReportImageLabel(reportFlag.isReported) : reportFlag.label}
 		</button>

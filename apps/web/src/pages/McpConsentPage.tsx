@@ -1,6 +1,7 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { fetchMcpConsentClient, sendMcpConsent } from "@carlnotes/client/mcpClient"
 import type { McpConsentClient } from "@carlnotes/contracts/aiAgentIdentity"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/primitives/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/primitives/dialog"
@@ -40,6 +41,7 @@ export function McpConsentPage() {
 			return
 		}
 		setIsSubmitting(true)
+		visitAction("visit_consent_choice", { isAccepted })
 		try {
 			// send the address bar's own query. the router's copy keeps one value of a repeated parameter, which breaks the
 			// signature

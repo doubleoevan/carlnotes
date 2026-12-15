@@ -358,8 +358,13 @@ export const auth = betterAuth({
 			delete: {
 				// delete the Redis copy of each session that Better Auth deletes from Postgres,
 				// including a session that the user's active-sessions list missed
-				after: async (session) => {
-					await deleteRedisKeys(session.token)
+				after: async (authSession, authHookContext) => {
+					await deleteRedisKeys(authSession.token)
+
+					// count a deliberate sign-out from the deleted row without fetching the session again
+					if (authHookContext?.path === "/sign-out") {
+						trackEvent("signed_out", authSession.userId, { entryPoint: "api" })
+					}
 				},
 			},
 			update: {

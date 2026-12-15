@@ -42,6 +42,7 @@ export function ShareTeam({
 
 	// create the invite token inside the click handler and pass its invite url to the share sheet
 	async function handleShareInvite(): Promise<void> {
+		captureVisitEvent("visit_share_row_selected", { row: "invite" })
 		handleShareOptionClick("invite")
 		let invite: Awaited<ReturnType<typeof sendCreateTeamInvite>>
 		try {

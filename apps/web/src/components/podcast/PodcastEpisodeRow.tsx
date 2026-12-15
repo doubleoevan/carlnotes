@@ -38,11 +38,14 @@ const elements: PodcastEpisodeRowElements = {
 			</button>
 		</PodcastEpisodeTooltip>
 	),
-	Title: ({ podcastEpisode, path, children }) => (
+	Title: ({ podcastEpisode, path: episodePath, children }) => (
 		<div className="truncate text-sm font-bold">
 			<PodcastEpisodeTooltip podcastEpisode={podcastEpisode}>
-				{path ? (
-					<AnchorLink href={path} className="relative z-10 hover:underline">
+				{episodePath ? (
+					<AnchorLink
+						href={episodePath}
+						className="relative z-10 inline-block max-w-full truncate align-middle leading-6 hover:underline"
+					>
 						{children}
 					</AnchorLink>
 				) : (

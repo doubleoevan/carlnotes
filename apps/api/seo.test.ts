@@ -1,11 +1,12 @@
 // tests for the document routes, the seo files they serve, and a topic's description
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { hasSubstringsInOrder } from "@carlnotes/contracts/textOrderTestFixtures"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import type { PublicTopic } from "@carlnotes/contracts/topics"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import * as analytics from "@carlnotes/server/analytics"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { documentsRoute } from "./documents"
 import { loadDocsPages, toLlmsFullTxt, toLlmsTxt, toSecurityTxt, toSitemapXml, toTopicDescription } from "./seo"
@@ -145,6 +146,7 @@ test("the sitemap leaves the component browser out", async () => {
 		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials</loc>")
 		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials/day</loc>")
 		expect(sitemapXml.split("<loc>https://carlnotes.com/trust</loc>")).toHaveLength(2)
+		// exclude the separate docs and component sites
 		expect(sitemapXml).not.toContain("/docs/")
 		expect(sitemapXml).not.toContain("/nightshift")
 	} finally {
@@ -203,7 +205,10 @@ test("/feed.xml serves the site feed as rss", async () => {
 	// read no releases, so the feed holds the blog alone
 	stubConnectionPool()
 
-	// request the feed
+	// capture the visit locally without opening a provider connection
+	const trackVisitorEventSpy = spyOn(analytics, "trackVisitorEvent").mockImplementation(() => {})
+	const restoreAnalyticsSettings = saveEnvSettings(["POSTHOG_API_KEY"])
+	Bun.env.POSTHOG_API_KEY = "test"
 	try {
 		const response = await documentsRoute.request("/feed.xml")
 
@@ -213,7 +218,20 @@ test("/feed.xml serves the site feed as rss", async () => {
 		const feedXml = await response.text()
 		expect(feedXml).toContain("<rss")
 		expect(feedXml).toContain("/blog/")
+
+		// count the serialized items and UTF-8 bytes without retaining XML
+		const feedItemCount = feedXml.split("<item>").length - 1
+		expect(feedItemCount).toBeGreaterThan(0)
+		await documentsRoute.request("/feed.xml", { method: "HEAD" })
+		expect(trackVisitorEventSpy.mock.calls).toEqual([
+			[
+				"feed_served",
+				{ entryPoint: "feed", format: "site", count: feedItemCount, bytes: new TextEncoder().encode(feedXml).length },
+			],
+		])
 	} finally {
+		trackVisitorEventSpy.mockRestore()
+		restoreAnalyticsSettings()
 		// put the pool's own query back, whether the assertions pass or not
 		restoreConnectionPool()
 	}
@@ -230,6 +248,7 @@ test("/.well-known/security.txt serves the contact file", async () => {
 	expect(securityTxt.match(/^Contact: .+$/gm)).toEqual(["Contact: mailto:security@carlnotes.com"])
 	expect(securityTxt).toContain("Preferred-Languages: en")
 	expect(readFileSync(new URL("../../SECURITY.md", import.meta.url), "utf8")).toContain("mailto:security@carlnotes.com")
+	// verify the expiration remains in the future
 	const expiresAt = securityTxt.match(/Expires: (.+)/)?.[1]
 	expect(new Date(expiresAt ?? 0).getTime()).toBeGreaterThan(Date.now())
 })

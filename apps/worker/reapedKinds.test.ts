@@ -425,7 +425,8 @@ test("an Inspection that was already started again is failed, and its recording 
 	expect(startSpy).not.toHaveBeenCalled()
 	const failQuery = sentQueries.find(({ text }) => text.startsWith('update "inspections" set "status"'))
 	expect(failQuery?.values).toEqual(expect.arrayContaining(["failed", "reaped", "inspection-1"]))
-	expect(failQuery?.text).not.toContain('"stage"')
+	expect(failQuery?.text).not.toContain(', "stage" =')
+	expect(failQuery?.text).toContain('"stage_durations_ms" =')
 	expect(failRecordingSpy.mock.calls).toEqual([[{ podcastEpisodeId: "episode-9", reason: "reaped" }]])
 	expect(spendReservations.releaseUserSpendReservation).toHaveBeenCalledWith({
 		userId: "owner-1",

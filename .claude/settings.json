@@ -4,8 +4,7 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "bash scripts/check-comment-groups.sh" },
-          { "type": "command", "command": "bash scripts/check-structure.sh" }
+          { "type": "command", "command": "root=$(git rev-parse --show-toplevel) || exit 2; bash \"$root/scripts/check-edits.sh\"" }
         ]
       }
     ]
@@ -50,8 +49,7 @@
       "Bash(bunx tsc:*)",
       "Bash(bunx biome:*)",
       "Bash(bash scripts/preflight.sh:*)",
-      "Bash(bash scripts/check-comment-groups.sh:*)",
-      "Bash(bash scripts/check-structure.sh:*)",
+      "Bash(bash scripts/check-edits.sh:*)",
       "Bash(openspec:*)",
       "Bash(coderabbit:*)",
       "Bash(gemini:*)",

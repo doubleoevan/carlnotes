@@ -3,6 +3,7 @@
 import type { ComponentType, ReactNode } from "react"
 import { useInspectionFinding } from "../hooks/useInspectionFinding"
 import { useInspectionFindingActions } from "../hooks/useInspectionFindingActions"
+import { useVisitAction } from "../lib/visitActions"
 import {
 	InspectionFindingInfo,
 	type InspectionFindingInfoElements,
@@ -39,6 +40,7 @@ export function InspectionFindingPopup({
 	// the finding, and its updates and thumbs
 	const { data: finding, isPending } = useInspectionFinding({ topicId, inspectionFindingId })
 	const { updatingFindingId, errorLine, updateFinding, rateFinding } = useInspectionFindingActions({ topicId })
+	useVisitAction("visit_inspection_detail_opened", finding?.id)
 	if (isPending) {
 		return <elements.Loading />
 	}

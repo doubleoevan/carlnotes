@@ -457,3 +457,9 @@ The Scan smoke test renders its model prompt samples through `scanPromptChecks.t
 
 `dashboards/platformDashboard.ts` builds Week and Day from fourteen completed UTC days of public views and accepted plays. `workflows/buildDashboardSnapshots.ts` also registers `buildPlatformDashboardWorkflow` on the Dashboard queue. The sweep starts one build per completed day and prompt wording. Publication and visibility changes coalesce into a rebuild. Both paths write missing notes or replace notes whose facts or prompt changed. Weekly and Daily Specials use the platform key independently of personal Dashboard allowances.
 The platform build retries a superseded nightly read and writes and purges only changed windows.
+
+## Telemetry
+
+`workflows/workflowTelemetry.ts` collects deterministic stage intervals. `workflowOutcomes.ts` emits only from worker code and recovers external closures at sweep time. `scheduledCheckIn.ts` pairs scheduled start and end IDs. See [deployment](../docs/deployment.md#checking-telemetry) for UTC monitors, retention and rollback.
+
+`inspectionFindingActivity.ts` owns the finding pass, its checkpoint, primary reader measurements and shutdown retry. `workflows/runInspectionActivities.ts` registers the activity under its existing name.

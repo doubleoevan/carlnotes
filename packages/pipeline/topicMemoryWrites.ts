@@ -4,6 +4,7 @@ import { type DbTransaction, db } from "@carlnotes/db"
 import { hasUnconvertedPersonalSources } from "@carlnotes/db/personalSourcesAuthority"
 import { lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { scans } from "@carlnotes/db/schema/scans"
+import { trackBotEvent } from "@carlnotes/server/analytics"
 import { eq } from "drizzle-orm"
 import {
 	type ApplyTopicMemoryWriteOptions,
@@ -38,7 +39,8 @@ export async function saveTopicMemoryUpdates({
 	writeResults,
 	replacements,
 }: SaveTopicMemoryUpdatesOptions): Promise<void> {
-	await db.transaction(async (transaction) => {
+	const savedWriteResults = writeResults ?? new Map<EmbeddedTopicMemoryWrite, string>()
+	const hasAppliedUpdates = await db.transaction(async (transaction) => {
 		// serialize with feedback and changes to public evidence
 		const topic = await lockPersonalSourcesTopic(transaction, topicId)
 		const scan = topic && (await loadTopicMemoryScan(scanId, transaction))
@@ -61,7 +63,7 @@ export async function saveTopicMemoryUpdates({
 			now,
 			signal,
 			mergedPairs,
-			writeResults,
+			writeResults: savedWriteResults,
 			replacements,
 		})
 		signal.throwIfAborted()
@@ -75,7 +77,15 @@ export async function saveTopicMemoryUpdates({
 			})
 			.where(eq(scans.id, scanId))
 		signal.throwIfAborted()
+		return true
 	})
+	if (hasAppliedUpdates) {
+		trackBotEvent("topic_memories_extracted", "worker", {
+			entryPoint: "worker",
+			scanId,
+			count: new Set(savedWriteResults.values()).size,
+		})
+	}
 }
 
 // verify that all source Findings are still eligible before any write can use them

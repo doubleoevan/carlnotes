@@ -2,6 +2,7 @@
 // a missing receipt are reported by their code with no token
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as analytics from "@carlnotes/server/analytics"
 import * as expoPush from "@carlnotes/server/expoPush"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { checkPushReceipts } from "./pushReceipts"
@@ -21,6 +22,7 @@ const PENDING_SEND_ROWS = [
 ]
 
 test("receipts are recorded, an unregistered phone is retired, and other errors are reported by code", async () => {
+	const trackBotEventSpy = spyOn(analytics, "trackBotEvent").mockImplementation(() => {})
 	// the pending sends, and the service's receipts for three of them
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith('select "id", "ticket_id", "push_device_id" from "push_notification_sends"')
@@ -50,6 +52,14 @@ test("receipts are recorded, an unregistered phone is retired, and other errors 
 		retiredCount: 1,
 	})
 
+	expect(trackBotEventSpy).toHaveBeenLastCalledWith("push_receipt_checked", "worker", {
+		kind: "topic-scan",
+		entryPoint: "worker",
+		okCount: 1,
+		errorCount: 3,
+		retiredCount: 1,
+	})
+	expect(JSON.stringify(trackBotEventSpy.mock.calls)).not.toMatch(/private|ExponentPushToken|ticket-|scan-1|device-/)
 	// each send's receipt is written, the unregistered phone is deleted, and the pending read names the Scan
 	const receiptUpdates = sentQueries.filter((sentQuery) =>
 		sentQuery.text.startsWith('update "push_notification_sends"'),

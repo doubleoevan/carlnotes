@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 // request tracing through Sentry: the traces sampler, a request's transaction, and the stage and query spans
 
 import type { Span } from "@sentry/bun"
@@ -102,10 +103,164 @@ export function startQuerySpan(statement: string, requestSpan: Span): () => void
 	const activeSpan = Sentry.getActiveSpan()
 	const parentSpan = activeSpan && Sentry.getRootSpan(activeSpan) === requestSpan ? activeSpan : requestSpan
 	const querySpan = Sentry.startInactiveSpan({
-		name: statement,
+		name:
+			statement
+				.trim()
+				.match(/^(select|insert|update|delete)\b/i)?.[1]
+				?.toLowerCase() ?? "query",
 		op: "db",
 		attributes: { "db.system": "postgresql" },
 		parentSpan,
 	})
 	return () => querySpan.end()
+}
+
+/** Attaches measured counts to the active isolated activity. */
+export function recordInspectionMeasurements(inspectionMeasurements: Record<string, number>): void {
+	// skip measurements outside a trace
+	const activitySpan = Sentry.getActiveSpan()
+	if (!activitySpan) {
+		return
+	}
+
+	// attach nonnegative counts and durations without internal offsets
+	for (const [measurementName, measurementValue] of Object.entries(inspectionMeasurements)) {
+		if (
+			measurementName !== "offset" &&
+			/^[a-zA-Z_]{1,48}$/.test(measurementName) &&
+			Number.isSafeInteger(measurementValue) &&
+			measurementValue >= 0
+		) {
+			// attach the validated measurement to the activity span
+			activitySpan.setAttribute(`inspection.${measurementName}`, measurementValue)
+		}
+	}
+}
+
+type WorkflowTimeline = {
+	start: number
+	end: number
+	outcome: string
+
+	// associate measured steps with the traces of related executions
+	measurements?: Record<string, number>
+	parentRunId?: string
+	previousRunId?: string
+	stages: { name: string; start: number; end: number; count: number; failed: number }[]
+}
+
+/** Reconstructs the workflow timeline after eviction, outside workflow code. */
+export function traceWorkflowTimeline(runId: string, workflowType: string, workflowTimeline: WorkflowTimeline): void {
+	if (!Sentry.isInitialized()) {
+		return
+	}
+	Sentry.continueTrace(workflowContext(runId, workflowType), () => {
+		// use the same opaque identifiers as the originating traces
+		const workflowSpan = Sentry.startInactiveSpan({
+			attributes: {
+				"workflow.outcome": workflowTimeline.outcome,
+				...(workflowTimeline.parentRunId && {
+					"workflow.parent_trace_id": workflowHash(workflowTimeline.parentRunId).slice(0, 32),
+				}),
+				...(workflowTimeline.previousRunId && {
+					"workflow.previous_trace_id": workflowHash(workflowTimeline.previousRunId).slice(0, 32),
+				}),
+			},
+			name: workflowType,
+			op: "workflow",
+			startTime: workflowTimeline.start / 1000,
+			forceTransaction: true,
+		})
+		// attach the stored inspection steps to the workflow root
+		for (const [measurementName, measurementValue] of Object.entries(workflowTimeline.measurements ?? {})) {
+			workflowSpan.setAttribute(`inspection.${measurementName}`, measurementValue)
+		}
+
+		for (const workflowStage of workflowTimeline.stages) {
+			const stageSpan = Sentry.startInactiveSpan({
+				parentSpan: workflowSpan,
+				name: workflowStage.name,
+				op: "workflow.stage",
+				startTime: workflowStage.start / 1000,
+				attributes: { count: workflowStage.count },
+			})
+			stageSpan.setStatus({ code: workflowStage.failed ? 2 : 1 })
+			stageSpan.end(workflowStage.end / 1000)
+		}
+		workflowSpan.setStatus({ code: ["failed", "partial", "stopped"].includes(workflowTimeline.outcome) ? 2 : 1 })
+		workflowSpan.end(workflowTimeline.end / 1000)
+	})
+}
+
+export function traceActivity<ActivityResult>(
+	runId: string,
+	workflowType: string,
+	activityType: string,
+	attemptNumber: number,
+	queueWaitMs: number,
+	runActivity: () => Promise<ActivityResult>,
+): Promise<ActivityResult> {
+	if (!Sentry.isInitialized()) {
+		return runActivity()
+	}
+	// count activity waits and retries even on unsampled traces
+	try {
+		const activityAttributes = { workflow: workflowType, activity: activityType }
+		Sentry.metrics.distribution("activity.queue_wait", queueWaitMs, {
+			unit: "millisecond",
+			attributes: activityAttributes,
+		})
+		if (attemptNumber > 1) {
+			Sentry.metrics.count("activity.retry", 1, { attributes: activityAttributes })
+		}
+	} catch {
+		// keep activity execution independent of metric delivery
+	}
+
+	return Sentry.continueTrace(workflowContext(runId, workflowType), () =>
+		Sentry.startSpan(
+			{ name: workflowType, op: "workflow.attempt", attributes: { attempt: attemptNumber, queueWaitMs } },
+			() => Sentry.startSpan({ name: activityType, op: "activity" }, runActivity),
+		),
+	)
+}
+
+// keep the workflow and activity attempts on one trace across worker eviction
+export function workflowContext(runId: string, workflowType: string): { sentryTrace: string; baggage: undefined } {
+	const runIdHash = workflowHash(runId)
+	const traceSampleRate = Number(Bun.env.SENTRY_TRACES_SAMPLE_RATE ?? 0.1)
+	const isSampled =
+		workflowType === "runInspectionWorkflow" || Number.parseInt(runIdHash.slice(0, 8), 16) / 2 ** 32 < traceSampleRate
+	return {
+		baggage: undefined,
+		sentryTrace: `${runIdHash.slice(0, 32)}-${runIdHash.slice(32, 48)}-${isSampled ? 1 : 0}`,
+	}
+}
+
+function workflowHash(runId: string): string {
+	return createHash("sha256").update(runId).digest("hex")
+}
+
+// keep health checks and badge rates independent of inbound context
+export function resolveTraceSampleRate(
+	spanName: string,
+	defaultSampleRate: number,
+	inheritSampleRate: (sampleRateValue: number) => number,
+	httpRequest?: { method?: string; headers?: Record<string, string | undefined> },
+): number {
+	if (spanName === "runInspectionWorkflow") {
+		return 1
+	}
+	const localSampleRate = toTracesSampleRate({ spanName: spanName, tracesSampleRate: defaultSampleRate })
+
+	// sample external requests locally and let internal activities inherit the workflow trace
+	const isHttpRequest = Boolean(httpRequest?.method) || /^(?:GET|HEAD|POST|PATCH|PUT|DELETE|OPTIONS) /.test(spanName)
+	const requestHeaders = httpRequest?.headers
+	const isSameOrigin =
+		requestHeaders?.["sec-fetch-site"] === "same-origin" &&
+		(requestHeaders.origin === undefined || requestHeaders.origin === "https://carlnotes.com")
+	// inherit the trace decision only for trusted requests at the default rate
+	return localSampleRate === defaultSampleRate && (!isHttpRequest || isSameOrigin)
+		? inheritSampleRate(localSampleRate)
+		: localSampleRate
 }

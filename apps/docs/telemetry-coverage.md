@@ -1,0 +1,398 @@
+# Telemetry coverage
+
+Use the table below when adding an action. Follow the row from the control through the request to any background work.
+Check a successful action and the nearest refusal, cancellation or retry. Registration tests catch omissions in the table.
+They cannot tell whether a person completed a particular action.
+
+## Reading an event
+
+- Visit events belong to the anonymous web or mobile visit. Use the committed navigation and the result the client actually displayed. Keep query strings and search text on the device. Count empty search results as zero.
+- Account events use the existing server identity. A successful request count can include repeated writes. For changed state, count the transition where the write succeeds. For eligible views and Link Clicks, use the same gate as the counter. A media request alone does not mean playback began.
+- The server counts every successful widget GET, with the public referring hostname when available. The browser counts links and Follow separately. A cached badge can have more tagged arrivals than origin requests.
+- Visitor and worker events disable person processing. Keep only approved identifiers, kinds, outcomes, public hostnames, counts and durations. Drop text, paths, prompts, code, symbols, private names, credentials, addresses and SDK request context. Never add a query, even for debugging. See [deployment settings](deployment.md#checking-telemetry).
+- Use `operation.count` for volume by outcome and `operation.duration` for latency in milliseconds. Use trace fields to explain a slow sample. The structured server log has the fixed body `operation`. PostHog owns web vitals. The default trace fraction is 0.1. Inspection workflows force sampling. A missing key disables its sender.
+
+## Reading an Inspection week
+
+Open a kind’s count in the admin console. The last twelve weeks use each Inspection’s start on the UTC calendar, starting Monday.
+Each mean uses its own number of observations. A measured zero counts. An unavailable field has no sample.
+Deleted Topics still contribute. A failed read can contribute elapsed time without contributing a file count.
+Only admin reads expose these aggregates. The cost and finding shares use their existing populations.
+
+- Stage names measure elapsed milliseconds at the database transition. `offset` and `lastMerged` are bookkeeping and never appear in the table.
+- `snapshotMs` covers snapshot work. `parseWallMs` includes process start, IPC and map validation. `peakResidentBytes` is the largest sampled simultaneous sum of the map child and its descendants in bytes, floored by the child's observed high-water mark. Sampling can miss a brief peak.
+- `filesParsed`, `filesReused`, `filesFailedToParse` and `filesCompleted` count new parses, reused files, explicit failures and confirmed progress. `symbolsMapped`, `importsResolved` and `importsUnresolved` count the map’s symbol, reference and unresolved entries. `staticCheckCandidates` and `staticCheckMs` describe the kind’s candidate pass before model verification.
+- `readAttemptCount`, `completedReadCount` and `failedReadCount` count reads. `totalParseWallMs` adds elapsed time across observed attempts. `maxPeakResidentBytes` takes their maximum. A later failure leaves the latest complete map intact and adds `partial_` fields for observed values.
+
+## Comparing readers
+
+Run `bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --kind performance`.
+Add `--json` for one JSON record. For a public repository, replace the path option with `--github https://github.com/OWNER/NAME --commit SHA` using a full 40-digit commit.
+Use one input and the same inspection kind and runtime on each comparison. An ordinary failed read exits nonzero. Unknown values appear as a dash or JSON null.
+Add `--runs 5` for per-field medians over five cold reads of one prepared snapshot. The report counts UTF-8 bytes, files and physical lines including a final unterminated line. Peak resident bytes per MB and parse milliseconds per MB use 1,000,000 bytes per MB. Rates on an empty input are unavailable.
+
+With `--scaled` the command copies whole files under numbered paths in 25 MB steps. It reports the actual sizes, peaks and parse times for the map alone. The first interruption ends the series with a successful process exit. `largestCompletedBytes` excludes any step where a run stopped. Use `--step-mb 1 --memory-limit-mb 125` for a short fixture run. The default limits are 805 MB and 90,000 ms. Lower the time limit with `--time-limit-ms`.
+
+An ordinary run stops after the static candidates. It runs no eval, model call, enrichment or database write.
+
+Three fresh Performance runs on macOS arm64 with Bun 1.4.4 at `43a12527` plus this change took 3, 1 and 1 ms to prepare the local fixture and 13, 10 and 9 ms to read it.
+Peaks were 25,133,056, 24,707,072 and 24,576,000 bytes. All three returned 9 files, 21 symbols, 7 resolved references, 1 unresolved reference and 8 candidates. The static checks took 1 ms each.
+With `--runs 3` the same 3,140 bytes, 9 files and 89 lines gave a median of 11 ms and 25,001,984 peak bytes. The default scaled run completed 25,000,007 bytes, using 448,839,680 peak bytes in 568 ms. The next step stopped at 50,000,413 input bytes, 839,942,144 peak bytes and 1,024 ms. A time or memory limit is sampled, so an observed peak can be higher than the limit.
+These readings are a comparison point on this machine. Repeat them before drawing a performance conclusion.
+
+## Coverage inventory
+
+This is one table for the feature author and reviewer. Its first four groups come from `apps/web/src/routes`, `apps/mobile/app`, the Hono registrations and `apps/api/mcp`. Cross-checking those sources gives 30 TanStack route files, 28 production Expo screens, 179 explicit POST/PUT/PATCH/DELETE registrations and 53 tool names. Auth dispatch, state-changing GETs, Hono HTML, 30 Starlight pages, deliveries and jobs appear separately. Count each concrete pattern in a grouped row. Ignore layouts, redirects without rendering, dev Storybook, test helpers, polls as a user action and static file variants. An automatic read inherits API measurements but never fakes a product view.
+
+**PostHog key.** `=` keeps an existing signal. `~` extends a known signal or closes a missing adapter. `+` adds one. Several names in a row are conditional on the action or outcome. Template targets expand over the existing social contract unions. Keep legacy wire spellings. All web views include page leave and vitals. A row that also lists an action fires that signal only on the action. Both means each platform that offers the action. MCP tools retain their wrapper and emit any applicable additional product event once. For every Temporal row, `workflow_finished` counts the terminal logical workflow by kind and outcome. Keep this separate from domain events and execution metrics. Repeated appearances of one event in page, action, API or tool rows describe the same emission when the trigger is the same. Registration checks expand grouped entries. Action tests separately exercise trigger and outcome.
+
+**Sentry key.** Each named profile includes sanitized unexpected errors, operation counts by outcome and elapsed milliseconds where the operation is instrumented. The last column names additional measurements or approved dimensions. A label such as version, method, role, position, action or kind means a validated short identifier, enum or count.
+
+- **Web** adds browser errors and sampled route and action traces. **Mobile** keeps Expo crash, navigation and display coverage and adds action detail. **Both** combines those profiles. No client Logs. Server-backed actions also have the API profile.
+- **API** keeps route errors and sampled request, query and stage spans and adds structured Logs. **Tool** adds named MCP spans and bounded outcomes to API. **Delivery** adds acceptance, failure and retry spans and Logs. **Asset** keeps server trace exclusions and adds safe error logs and counters.
+- **Workflow** adds independent roots, the listed stage spans, attempt metrics, errors and worker Logs. **Cron** keeps existing check-ins and adds job traces and Logs. **New cron** adds check-ins as well. **Stage** includes errors, spans and Logs under the enclosing job. Job times use UTC.
+
+| Page, action or operation | PostHog | Sentry errors, traces and logs | Measures and dimensions beyond defaults |
+| --- | --- | --- | --- |
+| Web `/` · Mobile `/` | =`$pageview` =`$screen` =`home_view` =`home_card_open` | Both | navigation, display |
+| Web `/topics` · Mobile `/topics` | =`$pageview` =`$screen` +`visit_topic_section_selected` | Both | navigation, display |
+| Web `/search` · Mobile `/search` | =`$pageview` =`$screen` +`visit_search_result_opened` | Both | navigation, display |
+| Web `/plans` · Mobile `/plans` | =`$pageview` =`$screen` =`visit_cta_clicked` | Both | navigation, display |
+| Web `/account` · Mobile `/account` | =`$pageview` =`$screen` +`visit_account_section_opened` | Both | navigation, display |
+| Web `/activity` · Mobile `/activity` | =`$pageview` =`$screen` +`visit_activity_opened` | Both | navigation, display |
+| Web `/teams` · Mobile `/teams` | =`$pageview` =`$screen` +`visit_team_section_selected` | Both | navigation, display |
+| Web `/teams/specials` · Mobile `/teams/specials` | =`$pageview` =`$screen` ~`social_dashboard_view` | Both | navigation, display |
+| Web `/teams/:teamId` · Mobile `/teams/:teamId` | =`$pageview` =`$screen` +`visit_team_section_selected` | Both | navigation, display |
+| Web `/teams/:teamId/specials` · Mobile `/teams/:teamId/specials` | =`$pageview` =`$screen` ~`social_dashboard_view` | Both | navigation, display |
+| Web `/profiles/:userId` · Mobile `/profiles/:userId` | =`$pageview` =`$screen` +`visit_profile_section_selected` | Both | navigation, display |
+| Web `/profiles/:userId/specials/topics` · Mobile `/profiles/:userId/specials/topics` | =`$pageview` =`$screen` ~`social_dashboard_view` | Both | navigation, display |
+| Web `/profiles/:userId/specials/podcasts` · Mobile `/profiles/:userId/specials/podcasts` | =`$pageview` =`$screen` ~`social_dashboard_view` | Both | navigation, display |
+| Web `/specials` · Mobile `/specials` | =`$pageview` =`$screen` +`visit_platform_dashboard_viewed` | Both | navigation, display |
+| Web `/specials/day` · Mobile `/specials/day` | =`$pageview` =`$screen` +`visit_platform_dashboard_viewed` | Both | navigation, display |
+| Web `/topics/:topicId` and `/topics/:topicId/:topicSlug` · Mobile `/topics/:topicId` | =`$pageview` =`$screen` =`visit_topic_viewed` | Both | navigation, display |
+| Web `/topics/:topicId/:topicSlug/episodes/:season/:episodeNumber` · Mobile `/topics/:topicId/episodes/:season/:episodeNumber` | =`$pageview` =`$screen` =`visit_episode_played` | Both | navigation, display |
+| Web `/topics/:topicId/:topicSlug/posts/:topicPostId` and `/topics/:topicId/:topicSlug/posts/:topicPostId/:postSlug` · Mobile `/topics/:topicId/posts/:topicPostId` | =`$pageview` =`$screen` +`visit_topic_post_editor_opened` | Both | navigation, display |
+| Web `/invite/:token` · Mobile `/invite/:token` | =`$pageview` =`$screen` +`visit_invite_opened` | Both | navigation, display |
+| Web `/login` · Mobile `/sign-in` | =`$pageview` =`$screen` +`visit_sign_in_method_selected` | Both | navigation, display |
+| Web `/signup` · Mobile `/sign-up` | =`$pageview` =`$screen` +`visit_sign_up_method_selected` | Both | navigation, display |
+| Web `/reset-password` | =`$pageview` | Web | navigation |
+| Web `/privacy` | =`$pageview` | Web | navigation |
+| Web `/terms` | =`$pageview` | Web | navigation |
+| Web `/trust` | =`$pageview` | Web | navigation |
+| Web `/admin` | =`$pageview` +`visit_admin_section_opened` | Web | navigation |
+| Web `/mcp/consent` | =`$pageview` +`visit_consent_choice` | Web | navigation |
+| Web `/embed/topics/:topicId` | =`$pageview` +`topic_widget_rendered` +`visit_topic_widget_subscribe_clicked` | API only, no browser Sentry | public host, request ms |
+| Mobile `/settings` | =`$screen` +`visit_account_section_opened` | Mobile | navigation |
+| Mobile `/open-web` | =`$screen` +`visit_web_link_opened` | Mobile | navigation |
+| Mobile `/chat` | =`$screen` +`visit_chat_opened` | Mobile | navigation |
+| Mobile `/teams/:teamId/chat` | =`$screen` +`visit_chat_opened` | Mobile | navigation |
+| Mobile `/topics/:topicId/chat` | =`$screen` +`visit_chat_opened` | Mobile | navigation |
+| Mobile `/teams/:teamId/notes/:noteId` | =`$screen` +`visit_note_opened` | Mobile | navigation |
+| Mobile `/topics/:topicId/notes/:noteId` | =`$screen` +`visit_note_opened` | Mobile | navigation |
+| Navigation • unmatched route or error boundary on either client | +`visit_navigation_failed` | Both | route kind, reason |
+| Home, Topic, Team, profile • section, filter, sort, related link, next page | +`visit_list_action` | Both | list kind, action, page, count |
+| Search • no query text, deliberate submit or settled query, result and pagination | +`visit_search_run` +`visit_search_result_opened` | Both | result count, kind, rank, ready ms |
+| Topic and Team • new, edit, schedule, invite, accept, cancel, save, delete confirmation | +`visit_editor_action` | Both | entity, action, outcome |
+| Topic • Source, attachment, AI Agent, import, setup instructions, sender summary, entry, annotation | +`visit_source_action` | Both | kind, action, count |
+| Account settings • email, notification preference and terms | +`visit_account_section_opened` +`notifications_email_changed` +`terms_accepted` | Both and API | setting kind, enabled |
+| User blocks • direct or alongside a report, undo | +`user_blocked` +`user_unblocked` | API and Tool | accepted change |
+| Push notifications • preferences, delivery and opens | +`visit_push_enabled` +`visit_push_disabled` +`visit_push_opened` | Mobile and Delivery | kind, accepted and failed counts |
+| Account • Add to AI setup, copy, open provider, connect, key controls | +`visit_ai_agent_action` | Both | provider kind, action |
+| Account • sign-in failure, verification and reset flow | +`visit_auth_action` | Both | method, step, outcome |
+| Topic • Inspection creation and repeat estimates shown | +`visit_inspection_estimate_shown` | Both | kind, mode, ready ms |
+| Inspection • report shown in dialog, sheet or info, subject/filter/order change | +`visit_inspection_report_card_viewed` +`visit_inspection_filter_changed` | Both | kind, subject, action |
+| Inspection • Audit log, Inspection Finding detail, Binder and Repository Memory opened | +`visit_inspection_detail_opened` | Both | detail kind, count |
+| Inspection • Fix Prompt shown, copy single, Rule, Sweep or export, save text on web or share on mobile | +`visit_fix_prompt_opened` +`visit_fix_prompt_copied` +`visit_fix_prompt_exported` | Both | format, part, action, fix group count |
+| Inspection • README copy and attributed Topic arrival | +`visit_inspection_badge_copied` +`visit_inspection_badge_clicked` | Both | format, kind |
+| Topic Widget • copy selected snippet | +`visit_topic_widget_copied` | Both | format |
+| Widget • in-frame Finding, title and player links | ~`visit_finding_clicked` +`visit_topic_widget_link_clicked` | Web | link kind |
+| Topic • Journal and Scan history opened | +`visit_journal_opened` +`visit_scan_history_opened` | Both | kind, page, count |
+| Finding • open, dismiss, rating note, bookmark and read selection | =`visit_finding_clicked` +`visit_finding_action` | Both | kind, action, public host |
+| Podcast Episode • play, complete, switch format, subscribe dialog and chapters | =`visit_episode_played` =`visit_episode_completed` =`visit_episode_format_switched` =`visit_podcast_subscribe_clicked` +`visit_episode_control` | Both | format, action, startup ms, played ms |
+| Topic Video • section, dialog, seek, captions, fullscreen and playback error | =`visit_episode_video_section_toggled` =`visit_episode_video_dialog_opened` +`visit_episode_control` | Both | origin, action, stall count and ms |
+| Tutorial video • first play | =`visit_video_played` | Both | video and opener kinds |
+| Topic Post • edit, link mode, preview, publish and discussion playback | +`visit_topic_post_editor_opened` +`visit_topic_post_action` ~`social_topic_post_discussion_play` +`visit_topic_post_discussion_completed` | Both | kind, action, played ms |
+| Chat • private, new Topic, chat room, voice and Topic Post, proposal choice | +`visit_chat_opened` +`visit_chat_action` =`chat_suggested_reply_shown` =`chat_suggested_reply_accepted` | Both | kind, method, first reply ms |
+| Notes • list, detail, sharing, comment thread and sync conflict | +`visit_note_opened` +`visit_note_action` | Both | visibility, action, reason |
+| Comments, Reactions, mentions and reports | =`social_{target}_hot_takes_view` =`social_mention_badge_open` +`visit_social_action` | Both | target, action, count |
+| News • open list, window and page | =`social_news_window_change` =`social_news_page_open` | Both | window, page, result count |
+| Brews News reel • open player, first playback, final ended | +`visit_recent_updates_video_opened` +`visit_recent_updates_video_played` +`visit_recent_updates_video_completed` | Both | window, clip count, startup and played ms |
+| Subject Dashboards • selections and sharing | ~`social_dashboard_item_kind_change` ~`social_dashboard_format_change` ~`social_dashboard_range_change` ~`social_dashboard_share` | Both | Dashboard kind, selection |
+| Site-wide Specials (Platform Dashboard) • day or week, change chart and open ranked entry | +`visit_platform_dashboard_selection_changed` +`visit_platform_dashboard_result_opened` | Both | window, chart kind, rank |
+| Share menus • Topic, Team, profile, Podcast Episode, Topic Video, Dashboard, Topic Post, invite and widget | ~`visit_share_clicked` +`visit_share_row_selected` | Both | kind, row, outcome |
+| Admin • Inspection week details, counts, reports, model settings and controls | +`visit_admin_action` | Web | section, action, ready ms |
+| Email links • invite, verification, reset, Topic, unsubscribe and notifications landing | +`visit_email_link_opened` | Both | link kind |
+| Web • /blog, /blog/:slug, /releases, /releases/:tag, /api/unsubscribe landing | +`$pageview` +`$pageleave` | Web | navigation ms, vitals |
+| Web • /docs missing page | +`$pageview` +`$pageleave` | Web | navigation ms, vitals |
+| Docs • `/docs/account/` `add-to-ai`, `notifications`, `plans-and-limits`, `reporting-and-blocking`, `specials` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| Docs • `/docs/feed/` `chat`, `coffee-break`, `editing-a-topic-in-chat`, `hot-takes`, `making-a-topic-in-chat`, `open-mic`, `reading-your-feed`, `searching`, `tasting-notes` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| Docs • `/docs/` `get-the-app`, `index`, `quickstart` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| Docs • `/docs/teams/` `group-chat`, `teaming-up` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| Docs • `/docs/topics/` `adding-sources`, `attachments`, `brew-diary`, `email-carl`, `health-code-inspections`, `personal-sources`, `security-faq`, `send-ai-chats-to-carlnotes`, `topic-and-podcast-visions`, `topic-widget`, `writing-a-prompt` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| `DELETE /api/admin/fix-prompt-model-recommendations/:id` · `POST /api/admin/fix-prompt-model-recommendations` · `PUT /api/admin/fix-prompt-model-recommendations/:id` | +`fix_prompt_recommendation_changed` | API | operation |
+| `POST /api/admin/inspection-models` | +`inspection_models_changed` | API | kind |
+| `POST /api/admin/mobile-minimum-versions/:platform` | +`minimum_app_version_changed` | API | platform |
+| `POST /api/admin/reports/:id/resolve` | +`report_resolved` | API | kind |
+| `POST /api/admin/spend-control-settings` | +`spend_controls_changed` | API | field count |
+| `POST /api/admin/users/:id/budget` | +`user_budget_changed` | API | operation |
+| `POST /api/admin/users/:id/plan` | +`admin_plan_changed` | API | plan |
+| `POST /api/admin/users/:id/role` | +`user_role_changed` | API | role |
+| `DELETE /api/admin/users/:id/block` · `POST /api/admin/users/:id/block` | +`admin_block_changed` | API | enabled |
+| `POST /api/signup-gate` · `POST /api/signup-gate/app` · `POST /api/signup-gate/app-challenge` | +`signup_gate_checked` =`signup_gate_rejected` | API | kind, outcome |
+| `POST /api/avatars/decode-failures` | +`avatar_decode_failed` | API | count |
+| `POST /api/avatars` · `POST /api/teams/:id/avatar` | +`avatar_changed` | API | kind, operation |
+| `POST /api/billing/checkout` · `POST /api/billing/store/checkout` | =`checkout_started` | API | plan, interval |
+| `POST /api/billing/portal` | +`billing_portal_opened` | API | outcome |
+| `POST /api/billing/store/sync` | +`store_synced` ~`subscription_started` ~`plan_changed` ~`subscription_canceled` | API | provider |
+| `POST /api/webhooks/revenuecat` · `POST /api/webhooks/stripe` | +`billing_webhook_processed` =`subscription_started` =`plan_changed` =`subscription_canceled` | API | provider, outcome |
+| `PUT /api/billing/repositories` | +`billing_repositories_changed` | API | count |
+| `DELETE /api/chat-attachments/:id` | +`chat_attachment_deleted` | API | kind |
+| `DELETE /api/chat/new-topic` · `DELETE /api/teams/:id/chat` · `DELETE /api/topics/:id/chat` | +`chat_cleared` | API | chat kind |
+| `POST /api/chat/new-topic` · `POST /api/teams/:id/chat` · `POST /api/topics/:id/chat` | ~`chat_turn_sent` =`chat_budget_reached` =`social_topic_post_chat` +`chat_attachment_added` | API | chat kind, first token ms |
+| `POST /api/chat/public-topic-speech` · `POST /api/chat/speech` | +`chat_speech_requested` | API | kind, first audio ms |
+| `DELETE /api/teams/:id/room/attachments/:attachmentId` · `DELETE /api/topics/:id/room/attachments/:attachmentId` | +`room_attachment_deleted` | API | room kind |
+| `DELETE /api/teams/:id/room/messages` · `DELETE /api/topics/:id/rooms/:teamId/messages` | +`room_cleared` | API | room kind |
+| `DELETE /api/teams/:id/room/messages/:messageId` · `DELETE /api/topics/:id/room/messages/:messageId` | +`room_message_deleted` | API | room kind |
+| `POST /api/teams/:id/room/mentions-seen` · `POST /api/topics/:id/rooms/:teamId/mentions-seen` | +`room_mentions_seen` | API | room kind |
+| `POST /api/teams/:id/room` · `POST /api/topics/:id/rooms/:teamId` | =`room_message_sent` +`room_attachment_added` | API | room kind, count |
+| `POST /api/chat/spoken-events` | =`spoken_question_sent` =`spoken_answer_played` | API | recording, transcription, first audio ms |
+| `POST /api/chat/transcription` | +`voice_transcribed` | API | duration ms |
+| `POST /api/profiles/:userId/view` | +`profile_view_counted` | API | caller kind |
+| `POST /api/teams/:id/view` | +`team_view_counted` | API | caller kind |
+| `POST /api/topicPosts/:id/link-click` | +`topic_post_link_clicked` | API | caller kind |
+| `POST /api/topicPosts/:id/view` | +`topic_post_viewed` | API | caller kind, kind |
+| `POST /api/topics/:id/view` | +`topic_view_counted` | API | caller kind |
+| `PATCH /api/home-order` | +`home_order_changed` | API | section, applied count |
+| `PATCH /api/topics/:id/home-order` | +`topic_home_order_changed` | API | position |
+| `POST /api/github-app/connect` | +`github_app_connection_started` | API | outcome |
+| `POST /api/webhooks/github-app` | +`github_app_webhook_processed` | API | kind, count |
+| `POST /api/inspection-provider` | +`inspection_provider_changed` | API | operation |
+| `POST /api/topics/:id/inspection-findings/:findingId/dismiss` | +`inspection_finding_dismissed` | API | kind, reason |
+| `POST /api/topics/:id/inspection-findings/:findingId/mark-fixed` | +`inspection_finding_marked_fixed` | API | kind |
+| `POST /api/topics/:id/inspection-findings/:findingId/rating` | +`inspection_finding_rated` | API | kind, rating |
+| `POST /api/topics/:id/inspection-findings/:findingId/restore` | +`inspection_finding_restored` | API | kind |
+| `POST /api/topics/:id/repository/check` | +`inspection_repository_checked` | API | pause reason |
+| `PUT /api/topics/:id/repository/module-paths` | +`inspection_modules_changed` | API | module count |
+| `POST /api/inspection-topics` | ~`topic_created` +`inspection_requested` | API | kind, creation |
+| `POST /api/inspection-topics/preview` | +`inspection_repository_checked` +`inspection_estimate_prepared` | API | kind, mode, outcome |
+| `POST /api/topics/:id/inspections` | +`inspection_requested` | API | kind, manual |
+| `POST /api/topics/:id/inspections/estimate` | +`inspection_estimate_prepared` | API | kind, mode |
+| `POST /api/topics/:id/inspections/stop` | +`inspection_stop_requested` | API | stopped or idle |
+| `POST /api/invite/:token` · `POST /api/invites/:id/accept` | =`invite_accepted` =`topic_subscribed` | API | kind, page kind |
+| `POST /api/teams/:id/invites` · `POST /api/topics/:id/invites` · `POST /api/teams/:id/invites/user` · `POST /api/topics/:id/invites/user` | ~`invite_created` ~`invite_reused` | API | source, page kind |
+| `POST /api/invites/:id/decline` | =`invite_declined` | API | page kind |
+| `POST /api/recent-updates-video` | +`recent_updates_video_requested` | API | clip count |
+| `POST /api/recent-updates-video/media/:id/played` | +`recent_updates_video_part_played` | API | part kind |
+| `DELETE /api/notes/:id/comments/:commentId` | +`note_comment_deleted` | API | count |
+| `POST /api/notes/:id/comments` | =`note_comment_added` | API | count |
+| `DELETE /api/notes/:id` | +`note_deleted` | API | visibility |
+| `PATCH /api/notes/:id` | +`note_updated` | API | field count |
+| `POST /api/notes/:id/read` | +`note_read` | API | version |
+| `POST /api/teams/:id/notes` · `POST /api/topics/:id/notes` | =`note_created` | API | page kind |
+| `PUT /api/notes/:id/body` | +`note_body_saved` | API | version, outcome |
+| `DELETE /api/personal-sources/ai-agents/connections/:aiAgentId` | =`ai_agent_disconnected` | API | count |
+| `DELETE /api/personal-sources/ai-agents/keys/:keyId` | =`ai_agent_api_key_revoked` | API | count |
+| `POST /api/personal-sources/ai-agents/keys` | =`ai_agent_api_key_created` | API | count |
+| `POST /api/personal-sources/ai-agents/nudge` | =`personal_sources_nudge_dismissed` | API | count |
+| `POST /api/topics/:id/personal-sources/imports` | =`personal_source_entry_received` +`personal_sources_imported` | API | entry count |
+| `POST /api/webhooks/resend/inbound` | +`personal_sources_email_received` | API | outcome |
+| `DELETE /api/topics/:id/personal-sources/entries/:entryId` | =`personal_source_entry_deleted` | API | origin |
+| `DELETE /api/topics/:id/personal-sources/sources/:sourceId` | =`source_removed` | API | kind |
+| `POST /api/topics/:id/personal-sources/ai-agents` | =`source_added` | API | kind |
+| `POST /api/personal-sources/sends` | =`personal_source_entry_received` =`personal_sources_send_rejected` =`personal_sources_quota_reached` | API | reason, count |
+| `PATCH /api/podcast-episodes/:id/home-order` | +`episode_home_order_changed` | API | position |
+| `POST /api/episodes/:id/image` · `POST /api/episodes/:id/video/image` · `POST /api/topics/:id/image` | =`topic_image_upload` | API | target kind |
+| `POST /api/episodes/:id/image/regenerate` · `POST /api/episodes/:id/video/image/regenerate` · `POST /api/topics/:id/image/regenerate` | +`topic_image_render_requested` | API | target kind |
+| `DELETE /api/episodes/:id` | +`episode_removed` | API | kind |
+| `PATCH /api/episodes/:id` | +`episode_updated` | API | field count |
+| `POST /api/episodes/:id/chapters/:position/rating` | +`episode_chapter_rated` | API | rating |
+| `POST /api/episodes/:id/listen` | ~`episode_played` ~`episode_completed` | API | format, played ms |
+| `PUT /api/topics/:id/podcast` | =`podcast_toggled` | API | enabled |
+| `POST /api/topics/:id/podcast-feed/reset` | =`podcast_feed_reset` | API | count |
+| `PATCH /api/podcast-episodes/:id/video/home-order` | =`episode_video_home_order_change` | API | position |
+| `PATCH /api/podcast-episodes/:id/profile-order` · `PATCH /api/podcast-episodes/:id/video/profile-order` · `PATCH /api/profile-order` · `PATCH /api/topic-posts/:id/profile-order` · `PATCH /api/topics/:id/profile-order` | ~`social_profile_order_change` | API | kind, position |
+| `DELETE /api/push-devices` | +`push_device_unregistered` | API | platform |
+| `POST /api/push-devices` | +`push_device_registered` | API | platform |
+| `POST /api/users/me/push-preferences` | +`push_preferences_changed` | API | kind, enabled |
+| `POST /api/webhooks/github` | +`release_webhook_processed` | API | outcome |
+| `DELETE /api/flag-content` | +`content_flag_removed` | API | kind |
+| `POST /api/flag-content` | +`user_blocked` =`content_flagged` =`social_{subject}_flag` | API | kind |
+| `POST /api/comment-mentions/seen` | =`social_mention_seen` | API | count |
+| `DELETE /api/comments/:id` | =`social_hot_take_delete` | API | kind |
+| `PATCH /api/comments/:id` | +`social_comment_edited` | API | kind |
+| `POST /api/comments` | =`social_{target}_hot_take` | API | kind |
+| `PUT /api/comments/:id/share` | =`social_hot_take_share` | API | enabled |
+| `PUT /api/reactions` | =`social_{target}_react` =`social_reaction_delete` | API | kind |
+| `DELETE /api/teams/:id` | =`team_deleted` | API | count |
+| `DELETE /api/teams/:id/invites/:inviteId` | +`team_invite_revoked` | API | kind |
+| `DELETE /api/teams/:id/join-requests/me` | +`team_join_cancelled` | API | count |
+| `DELETE /api/teams/:id/members/:userId` | =`team_member_removed` | API | self |
+| `DELETE /api/teams/:id/topics/:topicId` | =`team_topic_removed` | API | count |
+| `PATCH /api/teams/:id` | +`team_updated` | API | field count |
+| `PATCH /api/teams/:id/topics` | =`team_topic_added` =`team_topic_removed` | API | count |
+| `POST /api/teams` | =`team_created` | API | visibility |
+| `POST /api/teams/:id/join-requests` | =`team_join_requested` | API | count |
+| `POST /api/teams/:id/join-requests/:userId/approve` | =`team_join_approved` | API | count |
+| `POST /api/teams/:id/members/:userId/member-visibility` | +`team_member_visibility_changed` | API | visibility |
+| `POST /api/teams/:id/members/:userId/role` | +`team_member_role_changed` | API | role |
+| `POST /api/teams/:id/topics` | =`team_topic_added` | API | count |
+| `POST /api/users/me/terms-acceptance` | +`terms_accepted` | API | version |
+| `DELETE /api/attachments/:id` | +`attachment_deleted` | API | kind |
+| `PATCH /api/attachments/:id/context` | +`attachment_context_changed` | API | kind |
+| `POST /api/topics/:id/attachments/url` · `POST /api/topics/:id/attachments` | ~`attachment_added` | API | kind, count |
+| `POST /api/topic-findings/:id/bookmark` | =`finding_bookmarked` =`finding_unbookmarked` | API | count |
+| `POST /api/topic-findings/:id/consume` | =`finding_read` =`finding_unread` | API | count |
+| `POST /api/topic-findings/:id/feedback` | =`finding_feedback_sent` | API | count |
+| `POST /api/topic-findings/:id/rating` | ~`finding_rated` +`finding_rating_cleared` | API | rating |
+| `POST /api/topic-findings/:id/view` | ~`finding_opened` +`finding_view_recorded` | API | view kind |
+| `POST /api/topics/:id/scan` | =`scan_requested` =`scan_quota_reached` | API | trigger, reason |
+| `POST /api/topics/:id/scan/stop` | =`scan_stopped` | API | outcome |
+| `DELETE /api/topics/:id/invite` | +`topic_invite_revoked` | API | kind |
+| `DELETE /api/topics/:id/subscription` | =`topic_unsubscribed` | API | source |
+| `POST /api/topics/:id/subscription` | =`topic_subscribed` =`topic_unsubscribed` | API | source |
+| `POST /api/topics/:id/subscription-email` | =`email_digest_toggled` | API | enabled |
+| `PUT /api/topics/:id/inspection-journal/:memoryId/feedback` | +`repository_memory_rated` | API | rating |
+| `PUT /api/topics/:id/journal/:memoryId/feedback` | +`topic_memory_rated` +`inspection_field_note_rated` | API | rating |
+| `DELETE /api/topics/:id` | =`topic_deleted` | API | owner flag |
+| `DELETE /api/topics/:id/sources/:sourceId` | =`source_removed` | API | kind |
+| `PATCH /api/topics/:id` | =`topic_updated` ~`source_added` ~`source_removed` | API | field count, Source kind |
+| `POST /api/topics` | =`topic_created` ~`source_added` | API | Source count |
+| `POST /api/topics/suggest-sources` | =`sources_suggested` | API | count |
+| `POST /api/topic-posts/:id/discussion/regenerate` | =`social_topic_post_discussion_regenerate` | API | count |
+| `PATCH /api/topic-posts/:id/home-order` | +`topic_post_home_order_changed` | API | position |
+| `POST /api/topic-posts/:id/image` | =`social_topic_post_image_upload` | API | kind |
+| `POST /api/topic-posts/:id/image/regenerate` | +`topic_post_image_requested` | API | kind |
+| `POST /api/topic-posts/:id/body-images` | +`topic_post_body_image_uploaded` | API | count |
+| `POST /api/topic-posts/:id/summary/regenerate` | +`topic_post_summary_requested` | API | count |
+| `DELETE /api/topic-posts/:id` | =`social_topic_post_delete` | API | kind |
+| `POST /api/topics/:id/topic-posts` | +`topic_post_draft_created` | API | count |
+| `PUT /api/topic-posts/:id` | +`topic_post_saved` +`link_topic_post_created` | API | kind, version |
+| `POST /api/unsubscribe` | =`email_unsubscribed` | API | method |
+| `DELETE /api/users/:id/block` | +`user_unblocked` | API | count |
+| `POST /api/users/:id/block` | +`user_blocked` | API | count |
+| `POST /api/usernames` | +`username_changed` | API | operation |
+| `DELETE /api/admin/users/:id` · `DELETE /api/users/me` | +`account_close_requested` | API | admin flag |
+| `POST /api/users/me/invite-access` | +`invite_access_changed` | API | kind |
+| `POST /api/users/me/notifications-email` | +`notifications_email_changed` | API | enabled |
+| `POST /api/topic-posts/:id/publish` | =`social_topic_post_publish` =`social_topic_post_edit` | API | kind |
+| GET and POST `/api/auth/*` • email and social sign-up, login, callbacks, verification | =`signup_completed` =`login_completed` +`email_verified` | API | method, CTA kind |
+| Auth • sign out, edit account, change password or email, request and confirm reset | +`signed_out` +`account_updated` +`password_changed` +`email_change_requested` +`password_reset_requested` +`password_reset_completed` | API | operation, outcome |
+| Auth • OAuth authorize, consent, exchange, refresh, revoke, registration | =`mcp_connected` +`oauth_operation_completed` | API | operation, outcome |
+| GET /api/github-app/setup and /api/github-app/callback | +`github_app_setup_completed` +`github_app_connected` | API | grant count |
+| GET /api/github-app/repositories and /api/topics/:id/repository/modules | +`inspection_selection_loaded` | API | kind, option count |
+| GET /api/search | +`search_run` | API | total and page result counts, kind, page |
+| GET /api/topics/:id/inspection-report-card, /inspection-findings, /inspection-findings/by-id and /inspection-findings/:findingId under the same Topic | +`inspection_results_read` | API | read kind, count |
+| GET /api/topics/:id/fix-prompt and /api/topics/:id/inspection-findings/:findingId/fix-prompt | +`fix_prompt_read` | API | export or single, fix group count |
+| GET /api/topics/:id/podcast-feed • token creation or reuse | +`podcast_feed_requested` | API | format, outcome |
+| GET /api/attachments/:id/download, /api/chat-attachments/:id/download and Team or Topic room attachments/:attachmentId/download | +`attachment_downloaded` | API | kind, bytes |
+| GET /api/topic-posts/:id/link-preview, /api/topic-findings/:id/link-preview and room link previews | +`link_preview_requested` | API | kind, outcome |
+| GET /api/topics/:id/journal and /api/topics/:id/inspection-journal | +`journal_read` | API | kind, count |
+| GET /api/topics/:id/personal-sources/email, /personal-sources, entries, context, titles, recommendations and annotation reads | +`personal_sources_read` | API | read kind, count |
+| GET /api/updates/opener, /api/updates/recap, /api/topic-updates/recap, /api/profiles/:userId/recap | +`updates_recap_requested` | API | kind, count |
+| GET /api/news, /api/home/topic-updates, profile news and topic-updates, Team topic-updates | +`news_requested` | API | window, count |
+| GET /api/recent-updates-video and /api/recent-updates-video/media/:id/:part | +`recent_updates_video_read` | API | part, bytes |
+| GET /api/episodes/:id/audio.mp3, /video.mp4, /captions.vtt, /transcript.html, /chapters.json, Topic Post discussion audio | +`media_requested` ~`episode_played` | API | format, response kind, bytes |
+| GET /api/teams/:id/room/events and /api/topics/:id/rooms/:teamId/events | +`room_connected` | API | room kind, first event ms |
+| GET /api/admin/console and subreads, /api/admin/inspections, context, calls, users, Teams, reports and recommendations | +`admin_section_read` | API | section, row count |
+| GET /badge/:file • SVG produced at origin | +`inspection_badge_served` | API | kind, pending or graded, bytes |
+| GET /topic-widget.js • resize script | +`topic_widget_script_served` | Asset | origin count, bytes |
+| GET /feed.xml and /topics/:id/feed.xml | =`feed_fetched` =`crawler_fetched` +`feed_served` | API | RSS kind, count, bytes |
+| GET /topics/:id/podcast.xml and /topics/:id/podcast-video.xml | =`feed_fetched` =`crawler_fetched` +`feed_served` | API | format, episode count, bytes |
+| GET /podcast-feeds/:tokenFile and /podcast-video-feeds/:tokenFile | =`podcast_feed_added` ~`feed_fetched` +`feed_served` | API | format, episode count, bytes |
+| GET /api/podcast-feeds/:token/episodes/:id/:file | =`episode_played` +`media_requested` | API | format, range kind, bytes |
+| GET page, preview card, sitemap, llms files • recognized bot | =`crawler_fetched` =`link_unfurled` | API | route kind, status |
+| /mcp and /mcp/t/:topicId • transport, resource and session lifecycle | +`mcp_request_completed` | API | method kind, outcome |
+| MCP UI resource read • search, topic, findings, suggest-topics, updates, scan, news, topic-posts, topic-post, dashboard, note, team, profile, activity, account, topics, topic-memories | +`mcp_view_served` | Tool | view kind, bytes |
+| Email • verification, password-reset, email-change, topic-invite, team-invite | +`email_delivery` | Delivery | kind, accepted count |
+| Email • topic-scan, manual-scan, inspection, inspection-notice, notifications, flag-content, personal-sources | +`email_delivery` | Delivery | kind, accepted and rejected counts |
+| Push • Expo accepted ticket, receipt and invalid device cleanup | +`push_sent` +`push_receipt_checked` +`push_delivery_failed` | Delivery | kind, ticket and receipt counts |
+| Mobile • permission grant or loss, notification response from cold or warm app | +`visit_push_enabled` +`visit_push_disabled` +`visit_push_opened` | Mobile | notification kind, open ms |
+| Mobile • store purchase, restore and manage subscription | +`visit_store_action` | Mobile | action, outcome, elapsed ms |
+| MCP `add_topic_attachment` | =`mcp_tool_called` ~`attachment_added` | Tool | outcome |
+| MCP `block_user` | =`mcp_tool_called` +`user_blocked` +`user_unblocked` | Tool | outcome |
+| MCP `bookmark_finding` | =`mcp_tool_called` =`finding_bookmarked` =`finding_unbookmarked` | Tool | outcome |
+| MCP `create_inspection` | =`mcp_tool_called` +`inspection_repository_checked` +`inspection_estimate_prepared` ~`topic_created` +`inspection_requested` | Tool | outcome |
+| MCP `create_topic` | =`mcp_tool_called` ~`topic_created` ~`source_added` | Tool | outcome |
+| MCP `delete_hot_take` | =`mcp_tool_called` =`social_hot_take_delete` | Tool | outcome |
+| MCP `delete_note` | =`mcp_tool_called` +`note_deleted` | Tool | outcome |
+| MCP `dismiss_inspection_finding` | =`mcp_tool_called` +`inspection_finding_dismissed` | Tool | outcome |
+| MCP `edit_topic` | =`mcp_tool_called` =`topic_edited` =`source_added` =`source_removed` =`podcast_toggled` =`team_topic_added` =`team_topic_removed` | Tool | outcome |
+| MCP `follow_topic` | =`mcp_tool_called` ~`topic_subscribed` ~`topic_unsubscribed` | Tool | outcome |
+| MCP `list_teams` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `list_topics` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `mark_finding_consumed` | =`mcp_tool_called` ~`finding_read` ~`finding_unread` | Tool | outcome |
+| MCP `mark_inspection_finding_fixed` | =`mcp_tool_called` +`inspection_finding_marked_fixed` | Tool | outcome |
+| MCP `post_hot_take` | =`mcp_tool_called` =`social_{target}_hot_take` | Tool | outcome |
+| MCP `post_to_team_room` | =`mcp_tool_called` ~`room_message_sent` | Tool | outcome |
+| MCP `rate_finding` | =`mcp_tool_called` ~`finding_rated` +`finding_rating_cleared` | Tool | outcome |
+| MCP `read_account` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_activity` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_dashboard` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_finding_rating_note` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_fix_prompt` | =`mcp_tool_called` +`fix_prompt_read` | Tool | result count where available |
+| MCP `read_hot_takes` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_inspection_findings` | =`mcp_tool_called` +`inspection_results_read` | Tool | result count where available |
+| MCP `read_inspection_report_card` | =`mcp_tool_called` +`inspection_results_read` | Tool | result count where available |
+| MCP `read_inspection_upgrades` | =`mcp_tool_called` +`inspection_results_read` | Tool | result count where available |
+| MCP `read_news` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_notes` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_profile` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_scan_status` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_team` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_topic_context` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_topic_feed` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_topic_memories` | =`mcp_tool_called` +`journal_read` | Tool | result count where available |
+| MCP `read_topic_post` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_topic_posts` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_updates` | =`mcp_tool_called` =`updates_requested` =`finding_read` | Tool | result count where available |
+| MCP `read_upgrade_fix_prompt` | =`mcp_tool_called` +`fix_prompt_read` | Tool | result count where available |
+| MCP `report_content` | =`mcp_tool_called` =`content_flagged` =`social_{subject}_flag` +`user_blocked` | Tool | outcome |
+| MCP `request_to_join_team` | =`mcp_tool_called` ~`team_join_requested` | Tool | outcome |
+| MCP `respond_to_invite` | =`mcp_tool_called` =`invite_accepted` =`invite_declined` =`topic_subscribed` | Tool | outcome |
+| MCP `save_note` | =`mcp_tool_called` =`note_created` +`note_updated` +`note_body_saved` | Tool | outcome |
+| MCP `save_reaction` | =`mcp_tool_called` =`social_{target}_react` =`social_reaction_delete` | Tool | outcome |
+| MCP `search` | =`mcp_tool_called` +`search_run` | Tool | result count |
+| MCP `search_topic_findings` | =`mcp_tool_called` +`search_run` | Tool | result count |
+| MCP `send_finding_feedback` | =`mcp_tool_called` =`finding_feedback_sent` | Tool | outcome |
+| MCP `send_invite` | =`mcp_tool_called` ~`invite_created` ~`invite_reused` | Tool | outcome |
+| MCP `send_to_topic` | =`mcp_tool_called` =`personal_source_entry_received` =`personal_sources_send_rejected` =`personal_sources_quota_reached` | Tool | outcome |
+| MCP `set_topic_image` | =`mcp_tool_called` =`topic_image_upload` | Tool | outcome |
+| MCP `start_scan` | =`mcp_tool_called` =`scan_requested` =`scan_quota_reached` | Tool | outcome |
+| MCP `stop_scan` | =`mcp_tool_called` =`scan_stopped` | Tool | outcome |
+| MCP `suggest_sources` | =`mcp_tool_called` ~`sources_suggested` | Tool | outcome |
+| MCP `suggest_topics` | =`mcp_tool_called` =`topics_suggested` | Tool | outcome |
+| Temporal `runTopicScanWorkflow` | +`workflow_finished` ~`scan_completed` =`first_scan_completed` | Workflow • ingest, review, finish, stop or fail, start children | Sources, kept Findings |
+| Temporal `updateTopicMemoriesWorkflow` • Takeaways per Scan | +`workflow_finished` +`topic_memories_extracted` +`topic_memories_extraction_failed` | Workflow • read, extract, reconcile, save | extracted count per Scan |
+| Temporal `backfillTopicMemoriesWorkflow` | +`workflow_finished` +`topic_memories_backfill_finished` | Workflow • page, update, pause, continue | Scans, failures |
+| Temporal `sendScanEmailWorkflow` | +`workflow_finished` +`scan_email_sent` +`scan_email_failed` | Workflow • outline wait, manual report or plan, batches, failure report | accepted, skipped, failed |
+| Temporal `sendScanPushWorkflow` | +`workflow_finished` +`scan_push_finished` | Workflow • send, receipt wait, check, report | accepted, invalid, failed |
+| Temporal `sendChatMentionPushWorkflow` | +`workflow_finished` +`chat_mention_push_finished` | Workflow • send, receipt wait, check, report | accepted, invalid, failed |
+| Temporal `recordPodcastEpisodeWorkflow` | +`workflow_finished` +`episode_recorded` +`episode_recording_failed` | Workflow • plan, outline, segments, script, chapters, encode, publish, image, start Topic Video | chapter counts, audio ms |
+| Temporal `recordInspectionPodcastEpisodeWorkflow` | +`workflow_finished` +`inspection_episode_recorded` +`inspection_episode_recording_failed` | Workflow • plan, outline, script, chapters, encode, publish, image, start Topic Video | chapter counts, audio ms |
+| Temporal `recordRecentUpdatesVideoWorkflow` | +`workflow_finished` +`recent_updates_video_recorded` +`recent_updates_video_recording_failed` | Workflow • intro, outro, settle each | bookends, fallback count |
+| Temporal `renderTopicPodcastEpisodeVideoWorkflow` | +`workflow_finished` +`episode_video_rendered` ~`episode_video_render_failed` | Workflow • mark rendering, render parts, join, store, finalize | shots, frames, video ms, bytes |
+| Temporal `rebuildTopicPodcastEpisodeVideoWorkflow` | +`workflow_finished` =`episode_video_rebuilt` +`episode_video_rebuild_failed` | Workflow • read, redraw, join, replace | parts, bytes |
+| Temporal `backfillTopicPodcastEpisodeVideosWorkflow` | +`workflow_finished` +`topic_video_backfill_finished` | Workflow • select, page, wait, dispatch, continue | eligible, rendered, failed |
+| Temporal `renderTopicImageWorkflow` | +`workflow_finished` +`topic_image_rendered` +`topic_image_render_failed` =`topic_image_generate` =`topic_image_regenerate` =`social_topic_post_image_regenerate` | Workflow • scene, draw, store, publish or fail | kind, bytes |
+| Temporal `backfillTopicImagesWorkflow` | +`workflow_finished` +`topic_image_backfill_finished` | Workflow • page, derive or start child, continue | selected, updated, failed |
+| Temporal `publishTopicPostWorkflow` | +`workflow_finished` +`topic_post_publication_finished` | Workflow • summary, image start, delay, start discussion | step failure count |
+| Temporal `summarizeTopicPostWorkflow` | +`workflow_finished` +`topic_post_summary_finished` | Workflow • quiet wait, rewrite | rewrite count |
+| Temporal `recordTopicPostDiscussionWorkflow` | +`workflow_finished` +`topic_post_discussion_recorded` +`topic_post_discussion_failed` | Workflow • script, audio, publish or fail | audio ms, bytes |
+| Temporal `receivePersonalSourcesEmail` | +`workflow_finished` +`personal_sources_email_finished` =`personal_sources_email_unregistered` =`personal_sources_email_unfiled` =`personal_source_entry_received` =`personal_sources_quota_reached` | Workflow • receive, match, save, reply, wait, continue | matches, saved entries |
+| Temporal `summarizePersonalSourcesContext` and `distillPersonalSourcesContext` | +`workflow_finished` +`personal_sources_summary_finished` =`personal_sources_context_built` | Workflow • read, rebuild, wait for change, continue | summaries, retries |
+| Temporal `processAttachment` | +`workflow_finished` +`attachment_processed` +`attachment_processing_failed` | Workflow • extract, verbatim or chunk summaries, finalize or fail | characters, chunks |
+| Temporal `screenSourceWorkflow` | +`workflow_finished` +`source_screened` +`source_screening_failed` | Workflow • screen, save status or fail | kind, reason |
+| Temporal `buildDashboardSnapshotsWorkflow` | +`workflow_finished` +`dashboard_snapshots_finished` | Workflow • list, build, summaries, share images, expire counts, rebuild or continue | subjects, changed, failed |
+| Temporal `buildPlatformDashboardWorkflow` | +`workflow_finished` +`platform_dashboard_finished` | Workflow • build, summarize, rebuild or continue | window, jobs, failures |
+| Temporal `closeAccountWorkflow` | +`workflow_finished` =`account_deleted` +`account_close_failed` | Workflow • Topic batches, purge, rebuild, delete, report | Topics, failures |
+| Temporal `runInspectionWorkflow` | +`workflow_finished` +`inspection_started` +`inspection_stopped` +`inspection_succeeded` +`inspection_failed` | Workflow • pin, snapshot, context, map, checks, finder, recheck, compare, field notes, titles, ranks, recording, publish, email, rendering | section 6 measurements |
+| scan-sweep • `*/15 * * * *` UTC | +`scheduled_job_finished` | Cron | started, skipped, failed |
+| Sweep • leases, spend cutoffs, queue checks, undispatched Scans, Reaper, pending Sources, scheduled Scans, Personal sources recovery | +`sweep_stage_finished` | Stage | dispatched, reaped, recovered, skipped |
+| Sweep • grant revocations, inventory refresh, resume, schedule Inspections and expire stored objects | +`sweep_stage_finished` +`inspection_requested` | Stage | started, unchanged, paused, expired |
+| Sweep • viewer and daily counts, expired reel recordings, object deletions, Unchecked Images | +`sweep_stage_finished` | Stage | rows, retries, failures |
+| Sweep • report reminders, notifications emails, Dashboard builds, daily spend check and Firecrawl credit check | +`sweep_stage_finished` | Stage | eligible, accepted, refused |
+| reset-monthly-budgets • `5 0 * * *` UTC | +`scheduled_job_finished` | Cron | users reset, failures |
+| Scheduled UI tests • `0 9 * * *` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
+| Scheduled CodeQL • `17 6 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
+| Scheduled evals • `0 10 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
+| Release jobs • migrate, docs-sync, edge-purge, inspections-release | +`release_job_finished` | Stage | elapsed ms, outcome |

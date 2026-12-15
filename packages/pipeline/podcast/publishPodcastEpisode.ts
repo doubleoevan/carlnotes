@@ -102,7 +102,7 @@ export async function publishPodcastEpisode({
 	recordedChapterPositions,
 	inspectionChapterSources,
 	inspectionVisuals,
-}: PublishPodcastEpisodeOptions): Promise<void> {
+}: PublishPodcastEpisodeOptions): Promise<"published" | "failed" | "removed"> {
 	// publish only a recording Podcast Episode. a retry after a saved publish writes nothing, and a row that failed or
 	// was removed while its workflow went on publishes nothing and keeps no audio
 	const recordedAudioKeys = [
@@ -111,8 +111,7 @@ export async function publishPodcastEpisode({
 	]
 	const [podcastEpisode] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
 	if (podcastEpisode?.status !== "recording") {
-		await deleteStoppedRecordingAudio(podcastEpisode?.status, recordedAudioKeys)
-		return
+		return stoppedRecordingOutcome(podcastEpisode?.status, recordedAudioKeys)
 	}
 
 	// throw an error if the Podcast Episode has no Topic or no script
@@ -170,8 +169,7 @@ export async function publishPodcastEpisode({
 			.select({ status: podcastEpisodes.status })
 			.from(podcastEpisodes)
 			.where(eq(podcastEpisodes.id, podcastEpisodeId))
-		await deleteStoppedRecordingAudio(stoppedPodcastEpisode?.status, recordedAudioKeys)
-		return
+		return stoppedRecordingOutcome(stoppedPodcastEpisode?.status, recordedAudioKeys)
 	}
 
 	// delete the recorded chapters' audio, which the join left in place for a retried join to read, and the audio of
@@ -208,6 +206,7 @@ export async function publishPodcastEpisode({
 		season: publishedAt.getUTCFullYear(),
 		podcastEpisodeNumber,
 	})
+	return "published"
 }
 
 /**
@@ -263,10 +262,15 @@ export async function failPodcastEpisode({ podcastEpisodeId, reason }: FailPodca
 }
 
 // delete the audio that a recording stored, if its row failed or was removed. a published row keeps the audio it plays
-async function deleteStoppedRecordingAudio(status: string | undefined, recordedAudioKeys: string[]): Promise<void> {
-	if (status === "failed" || status === "removed") {
+async function stoppedRecordingOutcome(
+	recordingStatus: string | undefined,
+	recordedAudioKeys: string[],
+): Promise<"published" | "failed" | "removed"> {
+	if (recordingStatus === "failed" || recordingStatus === "removed") {
 		await deleteStoredObjects(recordedAudioKeys)
 	}
+	// recognize a committed publish even if this attempt lost the race
+	return recordingStatus === "published" ? "published" : recordingStatus === "failed" ? "failed" : "removed"
 }
 
 // write the published row and its chapters in one transaction, with the replaced short Podcast Episodes removed.

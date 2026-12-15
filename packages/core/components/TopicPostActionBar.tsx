@@ -15,6 +15,7 @@ import { type ComponentType, type ReactNode, useState } from "react"
 import { type TopicPostTopicAction, toTopicPostTopicAction } from "../lib/topicActions"
 import { isTopicPostPublishShown, TOPIC_POST_LABELS, toTopicPostStatusLabel } from "../lib/topicPosts"
 import { toTopicPostFailureMessage } from "../lib/topicPostWriteFailures"
+import { visitAction } from "../lib/visitActions"
 
 // the Topic's button: Join Team, Team Up, or Follow, with the read of the Topic again once it changes the Topic
 export type TopicPostTopicButtonProps = {
@@ -78,6 +79,7 @@ export function TopicPostActionBar({
 	// publish the draft or the edit. a refused publish keeps the Topic Post as it is
 	const [isPublishing, setIsPublishing] = useState(false)
 	async function handlePublish(): Promise<void> {
+		visitAction("visit_topic_post_action", { action: "publish" })
 		setIsPublishing(true)
 		try {
 			const topicPostWriteResult = await publishTopicPost(topicPost.id)

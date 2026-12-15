@@ -35,14 +35,20 @@ export function PublishedResultDetails(props: PublishedResultDetailsProps) {
 }
 
 /** Uses the Topic updates title styling for every linked result. */
-export function ResultTitleLink({ path, title, accessibleLabel }: ResultTitleProps) {
+export function ResultTitleLink({
+	path: resultPath,
+	title: resultTitle,
+	accessibleLabel,
+	onOpenTitle,
+}: ResultTitleProps) {
 	return (
 		<AnchorLink
-			href={path}
+			onClick={onOpenTitle}
+			href={resultPath}
 			aria-label={accessibleLabel}
 			className="text-foreground line-clamp-2 max-w-full text-left text-sm font-semibold whitespace-normal hover:underline"
 		>
-			{title}
+			{resultTitle}
 		</AnchorLink>
 	)
 }

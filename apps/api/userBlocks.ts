@@ -6,6 +6,7 @@ import { deleteRedisKeys } from "@carlnotes/db/redis"
 import { userBlocks } from "@carlnotes/db/schema/userBlocks"
 import { users } from "@carlnotes/db/schema/users"
 import { clearUnseenCommentMentions } from "@carlnotes/db/unseenCommentMentions"
+import { trackEvent } from "@carlnotes/server/analytics"
 import { and, desc, eq, or } from "drizzle-orm"
 import { Hono } from "hono"
 import { toUnseenChatMentionCountKey } from "./chat/mentions"
@@ -30,7 +31,10 @@ export async function saveUserBlock(
 	}
 
 	// the user block, and the cached count it changes
-	await db.insert(userBlocks).values({ blockerUserId, blockedUserId }).onConflictDoNothing()
+	const blockInsertResult = await db.insert(userBlocks).values({ blockerUserId, blockedUserId }).onConflictDoNothing()
+	if (blockInsertResult.rowCount) {
+		trackEvent("user_blocked", blockerUserId, { entryPoint: "api" })
+	}
 	await deleteRedisKeys(toUnseenChatMentionCountKey(blockerUserId))
 	// a user block hides each one's comments from the other, so both read their comment mentions again
 	await clearUnseenCommentMentions([blockerUserId, blockedUserId])
@@ -41,9 +45,17 @@ export async function saveUserBlock(
  * Removes the blocker's user block of a user.
  */
 export async function deleteUserBlock(blockerUserId: string, blockedUserId: string): Promise<void> {
-	await db
+	// remove the block for this pair of accounts
+	const blockDeleteResult = await db
 		.delete(userBlocks)
 		.where(and(eq(userBlocks.blockerUserId, blockerUserId), eq(userBlocks.blockedUserId, blockedUserId)))
+
+	// count an unblock only when the pair existed
+	if (blockDeleteResult.rowCount) {
+		trackEvent("user_unblocked", blockerUserId, { entryPoint: "api" })
+	}
+
+	// clear the mention counts affected by the block
 	await deleteRedisKeys(toUnseenChatMentionCountKey(blockerUserId))
 	await clearUnseenCommentMentions([blockerUserId, blockedUserId])
 }

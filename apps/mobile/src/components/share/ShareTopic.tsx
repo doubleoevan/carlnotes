@@ -149,6 +149,7 @@ export function ShareTopicSheet({
 							icon={ShareIcon}
 							isDisabled={actions.isSharingInvite}
 							onPress={() => {
+								captureVisitEvent("visit_share_row_selected", { row: "invite" })
 								handleShare("invite")
 								void actions.handleShareInvite()
 							}}
@@ -159,6 +160,7 @@ export function ShareTopicSheet({
 						icon={ShareIcon}
 						isDisabled={!actions.canSend}
 						onPress={() => {
+							captureVisitEvent("visit_share_row_selected", { row: "share-sheet" })
 							handleShare("share-sheet")
 							void openShareSheet({ title: actions.sharedName, url: actions.sharedUrl })
 						}}
@@ -177,6 +179,7 @@ export function ShareTopicSheet({
 						icon={Link}
 						isCopied={actions.copiedLabel === "page"}
 						onPress={() => {
+							captureVisitEvent("visit_share_row_selected", { row: "copy-link" })
 							handleShare("copy-link")
 							void actions.handleCopy({ label: "page", url: actions.sharedUrl })
 						}}
@@ -189,6 +192,7 @@ export function ShareTopicSheet({
 							isDisabled={!actions.isPublic}
 							isCopied={actions.copiedLabel === "rss"}
 							onPress={() => {
+								captureVisitEvent("visit_share_row_selected", { row: "rss" })
 								handleShare("rss")
 								void actions.handleCopy({ label: "rss", url: `${SITE_URL}${toTopicFeedPath(topic.id)}` })
 							}}
@@ -198,6 +202,7 @@ export function ShareTopicSheet({
 					<TopicWidgetShareOption
 						topicWidgetShareOptionState={topicWidgetShareOptionState}
 						onPress={() => {
+							captureVisitEvent("visit_share_row_selected", { row: "topic-widget" })
 							handleShare("topic-widget")
 							setIsTopicWidgetOpen(true)
 						}}
@@ -211,13 +216,19 @@ export function ShareTopicSheet({
 								label={reportFlag.label}
 								icon={Flag}
 								isActive={reportFlag.isReported}
-								onPress={reportFlag.press}
+								onPress={() => {
+									captureVisitEvent("visit_share_row_selected", { row: "topic" })
+									reportFlag.press()
+								}}
 							/>
 							<ShareOption
 								label={toReportImageLabel(imageReportFlag.isReported)}
 								icon={Flag}
 								isActive={imageReportFlag.isReported}
-								onPress={imageReportFlag.press}
+								onPress={() => {
+									captureVisitEvent("visit_share_row_selected", { row: "topicImage" })
+									imageReportFlag.press()
+								}}
 							/>
 						</>
 					)}

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite"
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
 import {
 	restoreConnectionPool,
@@ -11,6 +11,7 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 import { COFFEE_MUG_CUP_PATH, COFFEE_MUG_HANDLE_PATH } from "@carlnotes/nightshift/coffeeMug"
 import { colors } from "@carlnotes/nightshift/colors"
+import * as analytics from "@carlnotes/server/analytics"
 import { documentsRoute } from "../documents"
 
 afterEach(restoreConnectionPool)
@@ -127,3 +128,27 @@ for (const [name, rows] of [
 		expect(queries).toHaveLength(1)
 	})
 }
+
+test("only a successful GET of the badge sends a visitor event with no Topic identity", async () => {
+	const trackVisitorEventSpy = spyOn(analytics, "trackVisitorEvent").mockImplementation(() => {})
+	try {
+		// exclude HEAD requests, missing files and guarded topics from the render count
+		stubInspectionReadmeBadgeRead("performance", [], false)
+		const badgePath = "/badge/secret.svg"
+
+		// exclude metadata requests and unknown formats
+		await documentsRoute.request(badgePath, { method: "HEAD" })
+		await documentsRoute.request("/badge/secret.txt")
+		expect(trackVisitorEventSpy).not.toHaveBeenCalled()
+
+		// verify the cache policy and count one served badge
+		const badgeResponse = await documentsRoute.request(badgePath)
+		expect(badgeResponse.headers.get("Cache-Control")).toBe("max-age=300")
+		const badgeBytes = (await badgeResponse.arrayBuffer()).byteLength
+		expect(trackVisitorEventSpy.mock.calls).toEqual([
+			["inspection_badge_served", { entryPoint: "web", kind: "performance", isGraded: false, bytes: badgeBytes }],
+		])
+	} finally {
+		trackVisitorEventSpy.mockRestore()
+	}
+})

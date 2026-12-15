@@ -1,3 +1,4 @@
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 // the phone's notification permission: reading it, asking for it with the badge, the Android channels each kind of
 // push posts to, and the in-context sheet that explains the notifications before the system asks. a grant that lets
 // iOS show no alert counts as refused
@@ -30,9 +31,9 @@ const { publish, useStoreVersion } = toStoreListeners()
  * Reads the phone's permission and shares it with every screen that shows it.
  */
 async function readPushPermission(): Promise<PushPermission> {
-	pushPermission = toPushPermission(await Notifications.getPermissionsAsync(), Platform.OS)
+	setPushPermissionState(toPushPermission(await Notifications.getPermissionsAsync(), Platform.OS))
 	publish()
-	return pushPermission
+	return pushPermission ?? "undetermined"
 }
 
 /**
@@ -49,14 +50,14 @@ export async function askForPushPermission(): Promise<PushPermission> {
 			})
 		}
 	}
-	const permissions = await Notifications.requestPermissionsAsync({
+	const pushPermissions = await Notifications.requestPermissionsAsync({
 		ios: { allowAlert: true, allowSound: true, allowBadge: true },
 	})
 
 	// share the permission read
-	pushPermission = toPushPermission(permissions, Platform.OS)
+	setPushPermissionState(toPushPermission(pushPermissions, Platform.OS))
 	publish()
-	return pushPermission
+	return pushPermission ?? "undetermined"
 }
 
 /**
@@ -114,5 +115,20 @@ export function usePushPermission(): PushPermission | null {
 	}, [])
 
 	// the last read, shared by every screen
-	return pushPermission
+	return pushPermission ?? "undetermined"
+}
+
+function setPushPermissionState(nextPushPermission: PushPermission): void {
+	// establish a baseline on the first read
+	if (pushPermission !== null && pushPermission !== nextPushPermission) {
+		// count changes into or out of the granted state
+		if (nextPushPermission === "granted") {
+			visitAction("visit_push_enabled")
+		} else if (pushPermission === "granted") {
+			visitAction("visit_push_disabled")
+		}
+	}
+
+	// remember the permission for the next check
+	pushPermission = nextPushPermission
 }

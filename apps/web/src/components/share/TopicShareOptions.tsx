@@ -199,6 +199,7 @@ export function TopicShareOptions({
 					isCopied={copiedLabel === INVITE_LABEL}
 					label={isShareSheetAvailable ? INVITE_SHARE_LABEL : INVITE_LABEL}
 					onShare={() => {
+						captureVisitEvent("visit_share_row_selected", { row: "invite" })
 						handleShareOptionClick("invite")
 						return shareInvite()
 					}}
@@ -210,6 +211,7 @@ export function TopicShareOptions({
 					<button
 						type="button"
 						onClick={() => {
+							captureVisitEvent("visit_share_row_selected", { row: "share-sheet" })
 							handleShareOptionClick("share-sheet")
 							void shareTopic()
 						}}
@@ -260,6 +262,7 @@ export function TopicShareOptions({
 				})}
 				disabledReason={disabledReason}
 				onClick={() => {
+					captureVisitEvent("visit_share_row_selected", { row: "topic-widget" })
 					handleShareOptionClick("topic-widget")
 					onAddTopicWidget()
 				}}

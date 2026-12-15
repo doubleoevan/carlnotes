@@ -6,6 +6,7 @@ import {
 	TOPIC_WIDGET_HEIGHT_REQUEST_MESSAGE,
 	TOPIC_WIDGET_SCRIPT_PATH,
 } from "@carlnotes/contracts/topicWidgets"
+import { trackVisitorEvent } from "@carlnotes/server/analytics"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { Hono } from "hono"
 import { PUBLIC_FILE_HEADERS } from "../edgeCache"
@@ -63,9 +64,18 @@ export function toTopicWidgetScript(widgetOrigin: string): string {
 
 // the script, served as JavaScript with this app's origin written in, kept an hour by the browser and a day by the
 // edge, which a release purges
-export const topicWidgetScriptRoute = new Hono().on(["GET", "HEAD"], TOPIC_WIDGET_SCRIPT_PATH, (context) =>
-	context.body(toTopicWidgetScript(new URL(appUrl()).origin), 200, {
-		"Content-Type": "text/javascript; charset=utf-8",
-		...PUBLIC_FILE_HEADERS,
-	}),
+export const topicWidgetScriptRoute = new Hono().on(
+	["GET", "HEAD"],
+	TOPIC_WIDGET_SCRIPT_PATH,
+	(scriptRequestContext) => {
+		// count only origin responses that include the script
+		const widgetScript = toTopicWidgetScript(new URL(appUrl()).origin)
+		if (scriptRequestContext.req.method === "GET") {
+			trackVisitorEvent("topic_widget_script_served", { entryPoint: "web", bytes: Buffer.byteLength(widgetScript) })
+		}
+		return scriptRequestContext.body(widgetScript, 200, {
+			"Content-Type": "text/javascript; charset=utf-8",
+			...PUBLIC_FILE_HEADERS,
+		})
+	},
 )

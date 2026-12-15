@@ -8,6 +8,7 @@ import {
 	toSearchRequest,
 } from "@carlnotes/contracts/search"
 import { loadUserAccess } from "@carlnotes/db/quotas"
+import { trackEvent, trackVisitorEvent } from "@carlnotes/server/analytics"
 import type { SQL } from "drizzle-orm"
 import { Hono } from "hono"
 import { type AppEnv, currentUser } from "../currentUser"
@@ -28,7 +29,12 @@ import { searchTopicPosts } from "./topicPostSearch"
 export const SEARCH_KIND_LIMIT = 50
 
 // who is searching, the client address a visitor's embedding counts under, and the search
-export type SearchSiteOptions = { userId: string | null; clientAddress: string | null; searchRequest: SearchRequest }
+export type SearchSiteOptions = {
+	entryPoint?: "api" | "mcp"
+	userId: string | null
+	clientAddress: string | null
+	searchRequest: SearchRequest
+}
 
 // what every kind's reader takes: who is searching, the query, the most rows to read, and the filters. the tag filter
 // narrows what belongs to a topic, and the finding filter narrows findings
@@ -65,6 +71,7 @@ export async function searchSite({
 	userId,
 	clientAddress,
 	searchRequest,
+	entryPoint = "api",
 }: SearchSiteOptions): Promise<SearchResultsPage> {
 	// too short a query matches most of every table
 	const query = searchRequest.q
@@ -95,7 +102,15 @@ export async function searchSite({
 	// rank the rows together and cut the page, then read the podcast episodes of the page's finding topics alone
 	const rankedRows = toRankedSearchRows({ searchRows: searchRowsByKind.flat(), query, sort: searchRequest.sort })
 	const searchPage = toSearchPage(rankedRows, searchRequest)
-	return { ...searchPage, podcastEpisodes: await loadFindingTopicPodcastEpisodes(searchPage.rows, userId) }
+	const podcastEpisodes = await loadFindingTopicPodcastEpisodes(searchPage.rows, userId)
+	// exclude the query and every filter
+	const searchResultProperties = { resultCount: searchPage.rows.length, total: rankedRows.length, entryPoint }
+	if (userId) {
+		trackEvent("search_run", userId, searchResultProperties)
+	} else {
+		trackVisitorEvent("search_run", searchResultProperties)
+	}
+	return { ...searchPage, podcastEpisodes }
 }
 
 // the kinds the filters leave. unread and bookmarked are marks only a finding has, so either view leaves the findings

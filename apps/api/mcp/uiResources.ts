@@ -9,6 +9,7 @@ import {
 import { MCP_VIEWS, type McpView, toMcpUiResourceUri } from "@carlnotes/contracts/mcpViews"
 import { STORED_MCP_VIEW_VERSIONS, type StoredMcpViewVersion } from "@carlnotes/contracts/mcpViewVersions"
 import { getResourceContent, toMcpViewBundleKey, toPodcastEpisodeFileUrl } from "@carlnotes/db/store"
+import { trackVisitorEvent } from "@carlnotes/server/analytics"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { reportError } from "@carlnotes/server/monitoring"
 import { RESOURCE_MIME_TYPE, RESOURCE_URI_META_KEY } from "@modelcontextprotocol/ext-apps/server"
@@ -67,15 +68,23 @@ export function registerMcpUiResources(
 	// register one resource, whose html the read builds
 	const registerUiResource = (
 		mcpView: McpView,
-		{ name, uri, readHtml }: { name: string; uri: string; readHtml: () => Promise<string> },
+		{
+			name: uiResourceName,
+			uri: uiResourceUri,
+			readHtml,
+		}: { name: string; uri: string; readHtml: () => Promise<string> },
 	): void => {
 		mcpServer.registerResource(
-			name,
-			uri,
+			uiResourceName,
+			uiResourceUri,
 			{ mimeType: RESOURCE_MIME_TYPE, description: MCP_VIEW_DESCRIPTIONS[mcpView], _meta: uiResourceMeta },
-			async (): Promise<ReadResourceResult> => ({
-				contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: await readHtml(), _meta: uiResourceMeta }],
-			}),
+			async (): Promise<ReadResourceResult> => {
+				const viewHtml = await readHtml()
+				trackVisitorEvent("mcp_view_served", { entryPoint: "mcp", kind: mcpView })
+				return {
+					contents: [{ uri: uiResourceUri, mimeType: RESOURCE_MIME_TYPE, text: viewHtml, _meta: uiResourceMeta }],
+				}
+			},
 		)
 	}
 	for (const mcpView of MCP_VIEWS) {

@@ -34,10 +34,16 @@ export async function setRating(
 			: (note ??
 				sql<string | null>`case when ${findings.ratedByUserId} = ${userId} then ${findings.ratingNote}
 				when ${findings.ratingNote} is not null then '' end`)
+
+	// skip a second clear when the finding has no rating
 	const [ratedFindingRow] = await db
 		.update(findings)
 		.set({ rating, ratingNote, ...snapshot })
-		.where(eq(findings.id, findingId))
+		.where(
+			rating === null
+				? sql`${findings.id}=${findingId} and ${findings.rating} is not null`
+				: eq(findings.id, findingId),
+		)
 		.returning({ topicId: findings.topicId })
 
 	// save the topic's vectors again. a rating to or from down changes its mean and its shown count, and a failed save
@@ -46,9 +52,12 @@ export async function setRating(
 		await saveTopicVectorsReportingFailure(ratedFindingRow.topicId)
 	}
 
-	// track the rating event. clearing a rating is not one
-	if (rating !== null) {
-		trackEvent("finding_rated", userId, analyticsProperties)
+	// distinguish clearing a rating from setting one
+	if (ratedFindingRow) {
+		trackEvent(rating === null ? "finding_rating_cleared" : "finding_rated", userId, {
+			...analyticsProperties,
+			rating: rating ?? "clear",
+		})
 	}
 	return true
 }
@@ -70,6 +79,8 @@ export async function loadFindingRatingNote(
 		.orderBy(desc(findingFeedback.createdAt), desc(findingFeedback.id))
 		.limit(1)
 		.as("legacy_note")
+
+	// fall back to the latest feedback from the same account
 	const [result] = await db
 		.select({ note: sql<string | null>`coalesce(${findings.ratingNote}, ${legacyNote.note})` })
 		.from(findings)
@@ -214,11 +225,14 @@ export async function setFindingsConsumed(
 
 	// Watching a chapter consumes its Finding once. Only an explicit dismissal writes a view.
 	if (cause === "playback") {
+		// ignore findings already marked as read
 		const inserted = await db
 			.insert(consumptions)
 			.values(findingIds.map((findingId) => ({ userId, findingId })))
 			.onConflictDoNothing()
 			.returning({ findingId: consumptions.findingId })
+
+		// count only the findings newly read during playback
 		if (inserted.length) {
 			trackEvent("finding_read", userId, { ...analyticsProperties, findingCount: inserted.length, cause })
 		}

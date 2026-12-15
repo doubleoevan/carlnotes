@@ -58,7 +58,7 @@ export async function publishInspectionPodcastEpisode({
 	inspectionId,
 	findingHighlights,
 	...publishOptions
-}: PublishInspectionPodcastEpisodeOptions): Promise<void> {
+}: PublishInspectionPodcastEpisodeOptions): ReturnType<typeof publishPodcastEpisode> {
 	// the pinned Inspection, and the recorded chapters in their published order
 	const pinned = await loadPinnedInspection(inspectionId)
 	const inspectionChapters = await loadRecordedInspectionChapters(publishOptions)
@@ -106,7 +106,7 @@ export async function publishInspectionPodcastEpisode({
 		findingHighlights,
 		findingStills: toFindingStills(findingLinesRows, snapshotFiles, pinned.inspectionKind),
 	})
-	await publishPodcastEpisode({ ...publishOptions, plannedFindings: [], inspectionChapterSources, inspectionVisuals })
+	return publishPodcastEpisode({ ...publishOptions, plannedFindings: [], inspectionChapterSources, inspectionVisuals })
 }
 
 // each finding chapter's GitHub url: its code still's shown lines at the pinned commit by its id

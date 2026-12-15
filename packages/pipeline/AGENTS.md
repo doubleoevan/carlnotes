@@ -825,3 +825,11 @@ the visuals of `topicVideo/inspectionVisuals.ts`, read once from the snapshot an
 `bun run inspection-findings:backfill-titles` runs `scripts/backfill-inspection-finding-titles.ts` for older findings.
 
 `topicVideo/inspectionDiagramMotion.ts` animates the paths that `topicVideo/inspectionChapterImages.ts` highlights.
+
+## Telemetry
+
+`inspections/prepareInspectionSnapshot.ts` prepares selected files in memory. `inspectionSourceReader.ts` measures `inspectionMapChild.ts` and its descendants through `processTree.ts` and procfs. A reader may attach `failedPaths` to a complete map reply. The parent validates the paths and records only their count. `inspectionMeasurements.ts` merges observations. `staticCheckCounts.ts` counts candidate batches. Run `bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree` without service settings.
+
+Use `--runs 3` for medians or `--scaled` for the first tree limit. `scripts/inspectionReaderBenchmark.ts` counts prepared bytes and lines and builds the synthetic copies.
+
+`inspections/pinnedInspection.ts` loads the pinned repository row, snapshot and checkpoint for the Inspection activities. `inspectionStages.ts` owns transitions and reservations.

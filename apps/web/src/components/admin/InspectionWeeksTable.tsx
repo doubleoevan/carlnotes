@@ -3,6 +3,7 @@ import type { AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
 import type { TableColumn } from "@carlnotes/core/components/DataTable"
 import { toCentsLabel, toMonthDayLabel, toSharePercentLabel } from "@carlnotes/core/lib/labels"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { useState } from "react"
 import { DataTable } from "@/components/table/DataTable"
 import { SubtableCountButton } from "@/components/table/SubtableCountButton"
@@ -68,18 +69,26 @@ const INSPECTION_WEEK_SORT_VALUES = {
  */
 export function InspectionWeeksTable({ inspectionWeeks }: { inspectionWeeks: AdminInspectionWeekRow[] }) {
 	// Keep the expanded week visible even when the parent table has scrolled sideways.
-	const [openWeek, setOpenWeek] = useState<string | null>(null)
-	const columns = INSPECTION_WEEK_COLUMNS.map((column) =>
-		column.key !== "inspections"
-			? column
+	const [openInspectionWeek, setOpenInspectionWeek] = useState<string | null>(null)
+	const inspectionWeekColumns = INSPECTION_WEEK_COLUMNS.map((inspectionWeekColumn) =>
+		inspectionWeekColumn.key !== "inspections"
+			? inspectionWeekColumn
 			: {
-					...column,
-					render: (row: AdminInspectionWeekRow) => (
+					...inspectionWeekColumn,
+					render: (inspectionWeek: AdminInspectionWeekRow) => (
 						<SubtableCountButton
-							count={row.inspectionCount}
-							isOpen={openWeek === weekKey(row)}
-							ariaLabel={`Show ${INSPECTION_KIND_NAMES[row.inspectionKind]} inspections for the week of ${row.weekStart}`}
-							onClick={() => setOpenWeek(openWeek === weekKey(row) ? null : weekKey(row))}
+							count={inspectionWeek.inspectionCount}
+							isOpen={openInspectionWeek === inspectionWeekKey(inspectionWeek)}
+							ariaLabel={`Show ${INSPECTION_KIND_NAMES[inspectionWeek.inspectionKind]} inspections for the week of ${inspectionWeek.weekStart}`}
+							onClick={() => {
+								visitAction("visit_admin_action", {
+									action: "inspectionWeek",
+									isOpen: openInspectionWeek !== inspectionWeekKey(inspectionWeek),
+								})
+								setOpenInspectionWeek(
+									openInspectionWeek === inspectionWeekKey(inspectionWeek) ? null : inspectionWeekKey(inspectionWeek),
+								)
+							}}
 						/>
 					),
 				},
@@ -88,14 +97,14 @@ export function InspectionWeeksTable({ inspectionWeeks }: { inspectionWeeks: Adm
 		<DataTable
 			className="@container"
 			rows={inspectionWeeks}
-			columns={columns}
+			columns={inspectionWeekColumns}
 			valueByKey={INSPECTION_WEEK_SORT_VALUES}
 			initialSort={{ key: "week", isDescending: true }}
-			getRowId={weekKey}
-			renderDetails={(row) =>
-				openWeek === weekKey(row) && (
+			getRowId={inspectionWeekKey}
+			renderDetails={(inspectionWeek) =>
+				openInspectionWeek === inspectionWeekKey(inspectionWeek) && (
 					<div className="sticky left-4 w-[100cqw]">
-						<InspectionWeekDetails week={row} />
+						<InspectionWeekDetails week={inspectionWeek} />
 					</div>
 				)
 			}
@@ -103,11 +112,11 @@ export function InspectionWeeksTable({ inspectionWeeks }: { inspectionWeeks: Adm
 	)
 }
 
-function weekKey(row: AdminInspectionWeekRow): string {
-	return `${row.inspectionKind}/${row.weekStart}`
+function inspectionWeekKey(inspectionWeek: AdminInspectionWeekRow): string {
+	return `${inspectionWeek.inspectionKind}/${inspectionWeek.weekStart}`
 }
 
 // a share as a whole percent, or a dash for a week with nothing to count
-function toShareLabel(share: number | null): string {
-	return share === null ? "—" : toSharePercentLabel(share)
+function toShareLabel(findingShare: number | null): string {
+	return findingShare === null ? "—" : toSharePercentLabel(findingShare)
 }

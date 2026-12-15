@@ -37,11 +37,26 @@ ARG VITE_TURNSTILE_SITE_KEY
 # already uses, and public for the same reason: a project key can post events and can never read them back
 ARG VITE_POSTHOG_KEY
 ARG VITE_POSTHOG_HOST
+ARG VITE_SENTRY_DSN
+ARG VITE_DEPLOYMENT_ENVIRONMENT
+ARG VITE_SENTRY_RELEASE
+ARG VITE_SENTRY_TRACES_SAMPLE_RATE
 
 # refuse to build without the Turnstile site key.
 # Vite would otherwise inline undefined and ship a signup form whose widget never loads.
 RUN test -n "$VITE_TURNSTILE_SITE_KEY" || (echo "VITE_TURNSTILE_SITE_KEY build arg is required" >&2; exit 1)
 RUN bun run build:ui
+
+# Only the deployment builder mounts this secret. A local build never invokes the uploader.
+ARG SENTRY_ORG
+ARG SENTRY_PROJECT
+RUN --mount=type=secret,id=SENTRY_AUTH_TOKEN,required=false \
+    if [ "$VITE_DEPLOYMENT_ENVIRONMENT" = prd ] && [ -n "$VITE_SENTRY_DSN" ] && [ -s /run/secrets/SENTRY_AUTH_TOKEN ]; then \
+        token="$(cat /run/secrets/SENTRY_AUTH_TOKEN)" || exit 1; \
+        test -n "$token" || exit 0; \
+        test -n "$SENTRY_ORG" && test -n "$SENTRY_PROJECT" || { echo "Missing Sentry upload destination" >&2; exit 1; }; \
+        SENTRY_AUTH_TOKEN="$token" bunx --bun --package @sentry/cli@2.43.0 sentry-cli sourcemaps upload --no-rewrite --release "$VITE_SENTRY_RELEASE" "logs/client-maps/$VITE_SENTRY_RELEASE"; \
+    fi
 
 # fail the build on a package the web server build leaves external that apps/web does not declare. the runtime stage's
 # production install links only what apps/web declares, so the image would otherwise fail every page render
@@ -53,7 +68,7 @@ RUN bun run build:docs
 
 # the Nightshift component browser, a static Storybook the app service serves at /nightshift. it writes into
 # apps/web/dist/nightshift after build:ui, and Storybook is a dev dependency, so only the built output moves forward
-RUN bun run build:storybook
+RUN VITE_SENTRY_DSN= bun run build:storybook
 
 # the runtime includes only what serving a request needs: production dependencies, the workspaces Bun executes, and the
 # built web app and docs. the toolchain and every dev dependency stay behind in the build stage

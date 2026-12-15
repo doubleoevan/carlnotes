@@ -1,4 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
+import { REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { SessionLayout } from "@/components/session/SessionLayout"
@@ -22,14 +24,22 @@ export function LoginPage() {
 	const handleLogin = async (email: string, password: string): Promise<void> => {
 		setIsSubmitting(true)
 		setError(null)
-		const { error: signInError } = await authClient().signIn.email({ email, password })
-		if (signInError) {
+		visitAction("visit_sign_in_method_selected", { method: "email" })
+		try {
+			const { error: signInError } = await authClient().signIn.email({ email, password })
+			if (!signInError) {
+				// reload the session cache on the destination page
+				window.location.href = redirectPath
+				return
+			}
 			setError(signInError.message ?? "Log in failed.")
-			setIsSubmitting(false)
-			return
+		} catch {
+			setError(REQUEST_FAILED_TEXT)
 		}
-		// full navigation, not client-side. the session client's cache otherwise still shows signed-out
-		window.location.href = redirectPath
+
+		// allow another attempt after a rejection or a dropped request
+		visitAction("visit_auth_action", { action: "failed", method: "email" })
+		setIsSubmitting(false)
 	}
 
 	return (

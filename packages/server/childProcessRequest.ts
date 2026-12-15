@@ -19,6 +19,11 @@ type RunChildProcessRequestOptions<Request, Reply, Result> = {
 	toResult: (reply: Reply) => Result
 	toTimeLimitError: () => Error
 	toExitError: (exitedProcess: { exitCode: number; signalCode: Bun.Subprocess["signalCode"] }) => Error
+	silent?: boolean
+	// isolate subprocesses whose helpers must stop with them
+	separateProcessGroup?: boolean
+	beforeStop?: (childProcess: Bun.Subprocess) => void
+	onProgress?: (childMessage: unknown) => boolean
 	afterSpawn?: (childProcess: Bun.Subprocess) => void
 }
 
@@ -44,6 +49,7 @@ export function runChildProcessRequest<Request, Reply, Result>(
 			// stop the timer and the child process
 			isSettled = true
 			clearTimeout(timeLimitTimer)
+			runOptions.beforeStop?.(childProcess)
 			childProcess.kill(runOptions.killSignal)
 			settlePromise()
 		}
@@ -70,9 +76,26 @@ export function runChildProcessRequest<Request, Reply, Result>(
 		// the child process says it is ready, then replies, or exits without a reply
 		const childProcess = Bun.spawn([process.execPath, runOptions.scriptPath], {
 			env: runOptions.env,
-			stdio: [runOptions.stdin ?? "ignore", "inherit", "inherit"],
+			detached: runOptions.separateProcessGroup ?? false,
+			stdio: [
+				runOptions.stdin ?? "ignore",
+				runOptions.silent ? "ignore" : "inherit",
+				runOptions.silent ? "ignore" : "inherit",
+			],
 			serialization: "advanced",
-			ipc: (reply: ReadyReply | Reply) => (isReadyReply(reply) ? sendRequest() : settleWithReply(reply)),
+			ipc: (childMessage: ReadyReply | Reply): void => {
+				// ignore late replies and let the caller consume progress updates
+				if (isSettled || runOptions.onProgress?.(childMessage)) {
+					return
+				}
+
+				// send the request on readiness and settle on the final reply
+				if (isReadyReply(childMessage)) {
+					sendRequest()
+				} else {
+					settleWithReply(childMessage)
+				}
+			},
 		})
 
 		// a child process still running at its time limit is stopped
@@ -88,8 +111,8 @@ export function runChildProcessRequest<Request, Reply, Result>(
 }
 
 // whether a child process's message says it is ready for its request
-function isReadyReply(reply: unknown): reply is ReadyReply {
-	return (reply as ReadyReply).status === "ready"
+function isReadyReply(childMessage: unknown): childMessage is ReadyReply {
+	return (childMessage as ReadyReply | null)?.status === "ready"
 }
 
 /**

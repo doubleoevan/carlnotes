@@ -32,11 +32,14 @@ import "../src/globals.css"
 
 // main.ts aliases the auth client to its hand-written mock. every other api client is automocked, so each function is
 // a spy that returns nothing until a story sets what it returns
+// keep the sign-up form offline when a story opens the email option
+sb.mock(import("../src/components/session/TurnstileWidget.tsx"))
 sb.mock(import("@carlnotes/client/activityClient"))
 sb.mock(import("@carlnotes/client/aiAgentClient"))
 sb.mock(import("@carlnotes/client/personalSourcesClient"))
 sb.mock(import("@carlnotes/client/apiClient"))
 sb.mock(import("@carlnotes/client/billingClient"))
+sb.mock(import("@carlnotes/client/searchClient"))
 sb.mock(import("@carlnotes/client/topicImageClient"))
 sb.mock(import("@carlnotes/client/userBlockClient"))
 sb.mock(import("@carlnotes/client/chatClient"))

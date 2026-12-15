@@ -4,6 +4,7 @@ import { type ComponentType, type ReactNode, useState } from "react"
 import { useAvatar } from "../hooks/useAvatar"
 import { type UsernameChange, useUsernameChange } from "../hooks/useUsernameChange"
 import { REQUEST_FAILED_TEXT, SAVE_FAILED_TEXT } from "../lib/sessionCopy"
+import { useVisitAction } from "../lib/visitActions"
 
 type Container = ComponentType<{ children: ReactNode; className?: string }>
 export type AccountFieldElements = {
@@ -80,6 +81,7 @@ export function ProfileFields({
 	onUsernameChanged?: () => void
 }) {
 	// retain an externally controlled username in the web profile dialog
+	useVisitAction("visit_account_section_opened", true, { kind: "profile" })
 	const fallbackUsernameChange = useUsernameChange(onUsernameChanged)
 	const accountUsernameChange = usernameChange ?? fallbackUsernameChange
 	const { avatarSource, hasProviderPhoto, isAvatarUnchecked, setAvatarSource } = useAvatar()

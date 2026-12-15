@@ -3,10 +3,12 @@ import type { FindingSearchRow } from "@carlnotes/contracts/search"
 import type { ComponentType, ReactNode } from "react"
 import type { TopicFeedHandlers } from "../hooks/useTopicFindingActions"
 import { toTimeAgoLabel } from "../lib/chatMessages"
+import { visitAction } from "../lib/visitActions"
 import type { TopicImageProps } from "./TopicImage"
 
 export type TopicFindingResultRowProps = Pick<FindingSearchRow, "finding" | "topic"> & {
 	rank: number
+	isSearchResult?: boolean
 	occurredAt: string
 	podcastEpisode?: PodcastEpisode | null
 	topicFeedHandlers: TopicFeedHandlers
@@ -31,12 +33,25 @@ export function TopicFindingResultRow({
 	finding,
 	topic,
 	occurredAt,
+	isSearchResult,
+	topicFeedHandlers,
 	elements: { TopicResource, TopicImage, DotSeparatedTexts },
-	...props
+	...resultRowProps
 }: TopicFindingResultRowProps & { elements: TopicFindingResultRowElements }) {
+	// The same component appears in News. Only a search result counts here.
+	const resultFeedHandlers = isSearchResult
+		? {
+				...topicFeedHandlers,
+				openTopicFinding: (topicFindingId: string) => {
+					visitAction("visit_search_result_opened", { kind: "finding", rank: resultRowProps.rank })
+					topicFeedHandlers.openTopicFinding(topicFindingId)
+				},
+			}
+		: topicFeedHandlers
 	return (
 		<TopicResource
-			{...props}
+			topicFeedHandlers={resultFeedHandlers}
+			{...resultRowProps}
 			resource={finding}
 			topic={topic}
 			isBookmarkOnLine

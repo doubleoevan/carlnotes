@@ -2,6 +2,25 @@
 import { expect, test } from "bun:test"
 import { toReportedPath } from "./reportedPath"
 
+test("API telemetry preserves the collection and removes Post and Scan identifiers", () => {
+	// distinguish the two collections even when the request includes private data
+	expect(toReportedPath("/api/topicPosts/post-1/view?private")).toBe("/api/topicPosts/:id/view")
+	expect(toReportedPath("/api/scans/scan-1")).toBe("/api/scans/:id")
+})
+
+test("shared Specials and published docs keep their public paths", () => {
+	// distinguish the fixed page from a Team dashboard
+	expect(toReportedPath("/teams/specials/?page=private")).toBe("/teams/specials")
+	expect(toReportedPath("/teams/secret/specials")).toBe("/teams/:teamId/specials")
+
+	// retain only public page names and drop accidental private links
+	expect(toReportedPath("/docs/")).toBe("/docs")
+	expect(toReportedPath("/docs/index")).toBe("/docs")
+	expect(toReportedPath("/docs/account/notifications/?email=private")).toBe("/docs/account/notifications")
+	expect(toReportedPath("/docs/account/private/")).toBe("/unknown")
+	expect(toReportedPath("/docs/quickstart/private")).toBe("/unknown")
+})
+
 // both clients route notes beneath their parent and may attach private query text
 test("note routes and query strings never include private identities", () => {
 	expect(toReportedPath("/topics/private-topic/notes/private-note?draft=secret#selection")).toBe(
@@ -41,10 +60,10 @@ test("a topic's slug is reported by its shape", () => {
 	expect(toReportedPath("/topics/bffe43c2")).toBe("/topics/:id")
 })
 
-// a route named like a built-in object key is not a route with an id, so it reports as it is
-test("a route named like an object key is reported unchanged", () => {
-	expect(toReportedPath("/constructor/x")).toBe("/constructor/x")
-	expect(toReportedPath("/toString/x")).toBe("/toString/x")
+// discard arbitrary segments from unknown paths
+test("unknown paths use a fixed name", () => {
+	expect(toReportedPath("/constructor/x")).toBe("/unknown")
+	expect(toReportedPath("/toString/x")).toBe("/unknown")
 })
 
 // a feed token opens a listener's private feed, so no report may include a feed token

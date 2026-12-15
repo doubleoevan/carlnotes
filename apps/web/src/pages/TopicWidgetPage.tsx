@@ -16,6 +16,7 @@ import { AnchorLink, LinkBaseUrlContext, LinkOpenerContext, LinkRefContext } fro
 import { Button } from "@/components/primitives/button"
 import { TableCard } from "@/components/table/TableCard"
 import { TopicLatestPodcastEpisodeSections } from "@/components/topic/TopicLatestPodcastEpisodeSections"
+import { captureVisitEvent } from "@/lib/visitAnalytics"
 import { McpViewFindingTitle } from "@/mcpViews/McpViewFindingCells"
 import { McpViewShell } from "@/mcpViews/McpViewShell"
 import { McpViewTopicHeader } from "@/mcpViews/McpViewTopicHeader"
@@ -120,7 +121,12 @@ function TopicWidgetCard({ topic, description }: { topic: TopicWidgetTopic; desc
 				topic={headerTopic}
 				action={
 					<Button asChild size="sm">
-						<AnchorLink href={toTopicPath(topic)}>Follow</AnchorLink>
+						<AnchorLink
+							onClick={() => captureVisitEvent("visit_topic_widget_subscribe_clicked")}
+							href={toTopicPath(topic)}
+						>
+							Follow
+						</AnchorLink>
 					</Button>
 				}
 			/>
@@ -189,6 +195,7 @@ function SubscribeLink({ path, format, className }: { path: string; format: Podc
 
 // open a link in a new tab, because a link out of a frame on another site never navigates the frame
 function openInNewTab(url: string): void {
+	captureVisitEvent("visit_topic_widget_link_clicked")
 	window.open(url, "_blank", "noopener")
 }
 

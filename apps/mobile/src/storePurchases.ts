@@ -11,6 +11,7 @@ import {
 } from "@carlnotes/contracts/storeBilling"
 import type { PlanPrice } from "@carlnotes/core/components/PlanCard"
 import { isFullStoreOffering, type StoreOffering } from "@carlnotes/core/lib/storefrontPurchaseRules"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { readStoreOffering, setStoreOffering } from "@carlnotes/core/stores/purchaseOffersStore"
 import { Linking } from "react-native"
 import Purchases, { type PurchasesError, type PurchasesPackage } from "react-native-purchases"
@@ -123,6 +124,7 @@ export function restoreStorePurchases(): Promise<{ billing: BillingState; isRest
 		// log the store in as the user, restore, and sync with the storefront
 		await logInStoreUser()
 		const customerInfo = await Purchases.restorePurchases()
+		visitAction("visit_store_action", { action: "restore" })
 		const billing = await sendStoreSubscriptionSync(readStoreOffering()?.storefrontCountryCode ?? null)
 		return { billing, isRestored: toActiveStoreProductId(customerInfo.entitlements.active) !== null }
 	})
@@ -133,6 +135,7 @@ export function restoreStorePurchases(): Promise<{ billing: BillingState; isRest
  * subscription page. The app links nowhere for a plan billed on the web.
  */
 export async function openPlanManagement(storeProvider: StoreProvider): Promise<void> {
+	visitAction("visit_store_action", { action: "manage" })
 	// this build's store names the subscription's own page if the customer read succeeds, and the store's general page
 	// works anywhere
 	const managementUrl =
@@ -173,6 +176,7 @@ async function buyStorePlan({ plan, billingInterval }: PurchaseStorePlanOptions)
 	// open the store's sheet
 	try {
 		await Purchases.purchasePackage(storePackage, null, productChangeInfo)
+		visitAction("visit_store_action", { action: "purchase" })
 	} catch (error) {
 		// a canceled sheet buys nothing and needs no sync
 		if ((error as PurchasesError).userCancelled) {
@@ -189,10 +193,13 @@ async function buyStorePlan({ plan, billingInterval }: PurchaseStorePlanOptions)
 
 // log the store in as the signed-in user's RevenueCat app user id, which only the api knows
 async function logInStoreUser(): Promise<void> {
+	// require a store identity for the current account
 	const { revenueCatAppUserId } = await fetchBillingState()
 	if (!revenueCatAppUserId) {
 		throw new Error("the billing state names no RevenueCat app user id")
 	}
+
+	// switch store accounts only when the identities differ
 	if ((await Purchases.getAppUserID()) !== revenueCatAppUserId) {
 		await Purchases.logIn(revenueCatAppUserId)
 	}

@@ -15,6 +15,20 @@ afterEach(() => {
 	mock.restore()
 })
 
+test("the archive preserves a literal replacement character and omits invalid UTF-8", async () => {
+	// pack each entry from the original bytes
+	const validSourceText = 'const symbol = "\uFFFD"'
+	const sourceArchive = toGzippedTar([
+		{ header: { name: `${TOP_FOLDER}/valid.ts` }, content: Buffer.from(validSourceText) },
+		{ header: { name: `${TOP_FOLDER}/invalid.ts` }, content: Buffer.from([0xff]) },
+	])
+	const decodedArchiveFiles = await readArchiveFiles(sourceArchive, {
+		...INSPECTION_ARCHIVE_LIMITS,
+		filePaths: ["valid.ts", "invalid.ts"],
+	})
+	expect([...decodedArchiveFiles]).toEqual([["valid.ts", validSourceText]])
+})
+
 test("keeps the listed regular files, and skips a link, a device, a folder, and a path that climbs out", async () => {
 	// a listed file, a link and a hard link to it, a device, a folder, and a listed path that climbs out of the top
 	// folder, beside a file that is not listed
@@ -92,12 +106,12 @@ test("writes no file to a disk", async () => {
 })
 
 // a gzipped tar of the entries, packed as it is read
-function toGzippedTar(entries: { header: Headers; content?: string }[]): Readable {
+function toGzippedTar(archiveEntries: { header: Headers; content?: string | Buffer }[]): Readable {
 	const tarPack = pack()
 	void (async () => {
 		// add the entries a batch at a time, so the reader drains the packed bytes as they are made
-		for (const [i, { header, content }] of entries.entries()) {
-			tarPack.entry({ size: content?.length ?? 0, ...header }, content)
+		for (const [i, { header: archiveEntryHeader, content: archiveEntryContent }] of archiveEntries.entries()) {
+			tarPack.entry({ size: archiveEntryContent?.length ?? 0, ...archiveEntryHeader }, archiveEntryContent)
 			if (i % 1000 === 999) {
 				await new Promise((resolve) => setImmediate(resolve))
 			}

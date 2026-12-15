@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
-# blocking hook: a package.json lives at the root, in apps/<name>, or in packages/<name>. the inspection evaluation's
-# fixture repositories hold their own under their tree folders, which no workspace reads. .opencode holds the cli's own
-# bundled install, which .gitignore keeps out. the check is repo-wide, so the edited path the hook passes is not read
+set -euo pipefail
 
-# list the package.json files we own, tracked plus not-yet-staged, honoring .gitignore so node_modules and the
-# tool-managed .opencode/package.json stay out. keep the ones outside the root and the workspace folders
+# allow workspace manifests and the inspection eval's fixture repositories
 allowed='^(package\.json|apps/[^/]+/package\.json|packages/[^/]+/package\.json|evals/inspection-findings/repositories/[^/]+/tree/(.+/)?package\.json)$'
-disallowed_paths=$(git ls-files --cached --others --exclude-standard '*package.json' | grep -Ev "$allowed" || true)
 
-# block when one sits anywhere else, naming each path
-if [[ -n "$disallowed_paths" ]]; then
-  while IFS= read -r disallowed_path; do
-    echo "structure: $disallowed_path is outside a workspace. workspaces: a package.json lives at the root, in apps/<name>, or in packages/<name>" >&2
-  done <<< "$disallowed_paths"
-  exit 2
-fi
+# check the supplied paths or audit all tracked and untracked manifests when run directly
+if (( $# )); then
+  printf '%s\0' "$@"
+else
+  git ls-files --cached --others --exclude-standard -z -- '*package.json'
+fi | (
+  # name each misplaced manifest without splitting filenames on whitespace
+  status=0
+  while IFS= read -r -d '' file; do
+    if [[ "$file" == *package.json && ! "$file" =~ $allowed ]]; then
+      echo "structure: $file is outside a workspace. workspaces: a package.json lives at the root, in apps/<name>, or in packages/<name>" >&2
+      status=2
+    fi
+  done
+  exit "$status"
+) || exit 2

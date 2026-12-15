@@ -416,3 +416,9 @@ has a React Native Storybook story; the device comparison runs on the rebuilt de
 Both apps read the signed-in layout badges from `GET /api/badges` in one foreground poll. The web browser opens an
 anonymous storage connection on play intent. The native player manages its own connection and reads the episode
 before playback.
+
+## Telemetry on shared controls
+
+The web references are SearchPage, ShareOptions and the Fix Prompt dialog. The apps reuse core’s Inspection controls and shared visit dispatch.
+Native search results and share sheets use their own platform callbacks. Web counts a text download at dispatch. Mobile counts handoff to a share destination.
+Permission and notification responses use native APIs. These changes add no visible controls. The device checks above remain outstanding until run on a development build.

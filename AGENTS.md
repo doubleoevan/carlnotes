@@ -151,6 +151,12 @@ Generated or archived paths that burn context:
 
 ## Verification
 
+`.codex/hooks.json`, `.claude/settings.json` and `.opencode/plugin/guardrails.mjs` share one check.
+The [agent edit hooks](apps/docs/ai-scaffolding.md#edit-checks-for-coding-agents) and preflight run
+`bash scripts/check-edits.sh`. Git selects tracked changes since the merge base with `origin/main` or local
+`main` when no remote ref exists. The command includes untracked files that Git has not ignored.
+CI supplies the pull request base or the commit before the push.
+
 `bun run check` is the gate: Biome, adopted component conventions, the package boundary check, the dependency pin
 check (`scripts/check-dependency-pins.ts`), the dead-code check (`bunx knip`), the component parity check against the
 contracts and `apps/mobile/parity.md`, the client parity check against `apps/mobile/parity.md`, the purchase path
@@ -210,7 +216,10 @@ package that the web server build leaves external but `apps/web` does not declar
   colors, icons, button variants, dividers, truncation, and overflow. Fix omissions without waiting for the user to
   identify them. A platform convention or accessibility need can justify an adaptation; implementation convenience
   cannot. Record the web references, necessary adaptations, and unverified gaps. Follow `apps/mobile/AGENTS.md`.
-- Comment every logical group: `//` comment line(s) above every group of 2+ statements, one line preferred.
+- Put a single-line `//` comment in imperative voice above each logical group of two or more statements.
+  Every `.ts` file you add or change must pass `scripts/check-comment-groups.sh`. Keep consecutive statement
+  lines without a comment to eight or fewer. Run `bash scripts/check-edits.sh` to check comments and workspace
+  structure. The edit hooks and `bun run check` run this same command.
 - A `package.json` lives at the root, in `apps/<name>/`, or in `packages/<name>/`, and in the inspection eval's fixture
   trees under `evals/inspection-findings/repositories/`, which no workspace reads. The module map above has the import
   order. A universal package (`contracts`, `client`, `core`, `nightshift`) depends only on universal packages and holds
@@ -279,3 +288,5 @@ backfill. The Brew diary opens the shared Journal through web and Expo adapters.
 Run `bun run litellm:restart` to recreate the local model proxy after a configuration change.
 `scripts/rotate-encryption-keys.ts` rotates encrypted records through `bun run encryption:rotate` in the selected
 environment or `bun run encryption:rotate:prd` in production.
+
+Every feature change updates [telemetry coverage](apps/docs/telemetry-coverage.md) with its PostHog events, error handling, traces, logs and measurements. Test each action on every supported client and its server outcome.

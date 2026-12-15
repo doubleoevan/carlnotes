@@ -34,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      check: ${{ steps.monitor.outputs.check }}
+      start: ${{ steps.monitor.outputs.start }}
       web: ${{ steps.select.outputs.web }}
       mcp: ${{ steps.select.outputs.mcp }}
       native: ${{ steps.select.outputs.native }}
@@ -47,6 +49,11 @@ jobs:
           persist-credentials: false
       # the exact Bun that the CI gate uses, and the locked dependencies
       - uses: ./.github/actions/setup-bun
+      - id: monitor
+        if: github.event_name == 'schedule'
+        run: bun apps/worker/scheduledCheckIn.ts ui-tests start
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
       # the selection reads the last green run of this workflow with the run's own read-only token
       - id: select
         run: bun run visual:select
@@ -132,3 +139,13 @@ jobs:
           path: ui-tests/output
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Finish scheduled check-in
+        if: always() && github.event_name == 'schedule'
+        run: bun apps/worker/scheduledCheckIn.ts ui-tests finish
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          POSTHOG_API_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          START_TIME: ${{ needs.select.outputs.start }}
+          CHECK_IN: ${{ needs.select.outputs.check }}
+          RESULT: ${{ (needs.select.result == 'success' && needs.web.result == 'success' && job.status) || 'failure' }}

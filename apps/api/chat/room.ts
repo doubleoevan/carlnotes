@@ -286,6 +286,9 @@ function trackChatRoomMessage({
 	isSpoken,
 	analyticsProperties,
 }: TrackChatRoomMessageOptions): void {
+	if (hasAttachment) {
+		trackEvent("room_attachment_added", userId, analyticsProperties)
+	}
 	trackEvent("room_message_sent", userId, {
 		...analyticsProperties,
 		teamId,

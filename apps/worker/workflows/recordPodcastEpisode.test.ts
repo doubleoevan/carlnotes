@@ -181,6 +181,7 @@ test("a recording started again writes no script, records its saved script's cha
 		},
 		publishPodcastEpisode: async ({ recordedChapterPositions }) => {
 			publishedChapterPositions.push(recordedChapterPositions)
+			return "published"
 		},
 	}
 

@@ -41,6 +41,7 @@ export function InspectionReadmeBadge({ topic, elements, score, gradedAt }: Insp
 			<Trigger imageUrl={imageUrl} label={`Open ${inspectionKindName} badge options`} onPress={() => setIsOpen(true)} />
 			{isOpen && (
 				<CopyFormatsDialog
+					copyEvent="visit_inspection_badge_copied"
 					key={topic.id}
 					title="README badge"
 					formatLabel="Badge format"

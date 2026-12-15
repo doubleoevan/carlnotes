@@ -4,11 +4,12 @@ import { toFindingDisplayDate } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicImageUrls } from "@carlnotes/contracts/topicImages"
 import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
+import { useSearchResult } from "@carlnotes/core/hooks/useSearchResult"
 import type { TopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
 import { applySearchFindingChanges } from "@carlnotes/core/lib/topicFindingChanges"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { Coffee, type LucideIcon } from "lucide-react-native"
-import { type ReactNode, useState } from "react"
+import type { ReactNode } from "react"
 import { toUserAvatarImagePath } from "@/apiImages"
 import { Avatar } from "@/components/branding/Avatar"
 import { DotSeparatedTexts } from "@/components/common/DotSeparatedTexts"
@@ -35,20 +36,21 @@ export function SearchResultsList({ pages, state }: { pages: SearchResultsPage[]
 	const lastPage = searchPages.at(-1)
 	return (
 		<TopicFindingListCard>
-			{searchPages.flatMap((page) =>
-				page.rows.map((searchRow, index) => {
+			{searchPages.flatMap((searchPage) =>
+				searchPage.rows.map((searchRow, searchRowIndex) => {
 					// carry only search-specific metadata into the existing feed row
-					const rank = (page.page - 1) * page.pageSize + index + 1
-					const isLast = page === lastPage && index === page.rows.length - 1
+					const searchResultRank = (searchPage.page - 1) * searchPage.pageSize + searchRowIndex + 1
+					const isLast = searchPage === lastPage && searchRowIndex === searchPage.rows.length - 1
 					return searchRow.kind === "finding" ? (
 						<TopicFindingResultRow
+							isSearchResult
 							key={searchRow.id}
 							finding={searchRow.finding}
 							topic={searchRow.topic}
 							occurredAt={toFindingDisplayDate(searchRow)}
-							rank={rank}
+							rank={searchResultRank}
 							isLast={isLast}
-							podcastEpisode={page.podcastEpisodes.find((episode) => episode.topicId === searchRow.topic.id)}
+							podcastEpisode={searchPage.podcastEpisodes.find((episode) => episode.topicId === searchRow.topic.id)}
 							topicFeedHandlers={state.handlers}
 							isPending={state.pendingChanges.some((change) => change.findingId === searchRow.id)}
 						/>
@@ -56,7 +58,7 @@ export function SearchResultsList({ pages, state }: { pages: SearchResultsPage[]
 						<LinkedSearchResultRow
 							key={`${searchRow.kind}:${searchRow.id}`}
 							searchRow={searchRow}
-							rank={rank}
+							rank={searchResultRank}
 							isLast={isLast}
 						/>
 					)
@@ -69,7 +71,7 @@ export function SearchResultsList({ pages, state }: { pages: SearchResultsPage[]
 // preserve native navigation, touch targets, and separators inside the shared row
 function LinkedSearchResultRow({
 	searchRow,
-	rank,
+	rank: searchResultRank,
 	isLast,
 }: {
 	searchRow: LinkedSearchRow
@@ -78,29 +80,32 @@ function LinkedSearchResultRow({
 }) {
 	// a tap on a topic's row, anywhere but its title and its image, opens the topic's note, and one on a Topic Post's
 	// row opens the post's popup
-	const [isPopupOpen, setIsPopupOpen] = useState(false)
-	const hasPopup = searchRow.kind === "topic" || searchRow.kind === "topicPost"
-	const onPress = hasPopup ? () => setIsPopupOpen(true) : undefined
-	const titleAside = toSearchRowTitleAside(searchRow, { isOpen: isPopupOpen, onOpenChange: setIsPopupOpen })
+	const {
+		trackOpen: trackSearchResultOpen,
+		onPress: handleSearchResultPress,
+		popup: searchResultPopup,
+	} = useSearchResult(searchRow.kind, searchResultRank)
+	const searchResultTitleAside = toSearchRowTitleAside(searchRow, searchResultPopup)
 	if (searchRow.kind === "podcastEpisode" || searchRow.kind === "topicPost") {
 		return (
 			<PublishedResultRow
+				onOpenTitle={trackSearchResultOpen}
 				{...toPublishedResultDetails(searchRow)}
 				videoSurface="search"
-				rank={rank}
-				onPress={onPress}
-				titleAside={titleAside}
+				rank={searchResultRank}
+				onPress={handleSearchResultPress}
+				titleAside={searchResultTitleAside}
 				className={cn(!isLast && "border-b border-dashed border-separator-strong")}
 			/>
 		)
 	}
 	return (
 		<TitleAndDetailsRow
-			rank={rank}
-			onPress={onPress}
-			titleAside={titleAside}
+			rank={searchResultRank}
+			onPress={handleSearchResultPress}
+			titleAside={searchResultTitleAside}
 			className={cn(!isLast && "border-b border-dashed border-separator-strong")}
-			title={<ResultTitleLink path={searchRow.path} title={searchRow.name} />}
+			title={<ResultTitleLink onOpenTitle={trackSearchResultOpen} path={searchRow.path} title={searchRow.name} />}
 			details={<SearchRowLine searchRow={searchRow} />}
 		/>
 	)

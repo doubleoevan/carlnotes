@@ -12,6 +12,7 @@ import { type ReactNode, useEffect, useState } from "react"
 import type { DashboardProps } from "../components/Dashboard"
 import { PlatformDashboardCharts } from "../components/PlatformDashboardCharts"
 import type { DashboardChartName, DashboardPoint } from "../lib/dashboardCharts"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 import { toDashboardAiSummaryRefetchInterval } from "./useDashboardSnapshot"
 
 type Options = Pick<DashboardProps, "elements" | "seriesColors" | "onItemPress"> & {
@@ -21,27 +22,34 @@ type Options = Pick<DashboardProps, "elements" | "seriesColors" | "onItemPress">
 }
 
 /** Loads the window and keeps each chart on the same published snapshot. */
-export function usePlatformDashboard({ window, initialPage, renderRankedLinks, ...dashboardProps }: Options) {
+export function usePlatformDashboard({
+	window: dashboardWindow,
+	initialPage,
+	renderRankedLinks,
+	...dashboardProps
+}: Options) {
+	useVisitAction("visit_platform_dashboard_viewed", dashboardWindow, { window: dashboardWindow })
 	const client = useQueryClient()
-	const [choices, setChoices] = useState<Partial<Record<DashboardChartName, PlatformDashboardSelection>>>({})
+	const [chartChoices, setChartChoices] = useState<Partial<Record<DashboardChartName, PlatformDashboardSelection>>>({})
 	const [focus, setFocus] = useState<{ point: DashboardPoint; playFormat: "audio" | "video" | "both" | null } | null>(
 		null,
 	)
 	const page = useQuery({
-		queryKey: ["platformDashboard", window, "page"],
-		queryFn: ({ signal }) => fetchPlatformDashboardPage(window, signal),
+		queryKey: ["platformDashboard", dashboardWindow, "page"],
+		queryFn: ({ signal }) => fetchPlatformDashboardPage(dashboardWindow, signal),
 		initialData: initialPage,
 		refetchOnMount: !initialPage || !!initialPage.isAiSummaryPending,
-		refetchInterval: !choices.bar || choices.bar === "topic" ? toDashboardAiSummaryRefetchInterval : false,
+		refetchInterval: !chartChoices.bar || chartChoices.bar === "topic" ? toDashboardAiSummaryRefetchInterval : false,
 	})
 	// A Topics read is already included in the page. Share each other selection between its charts.
-	const selections = [...new Set(Object.values(choices))].filter((selection) => selection !== "topic")
+	const selections = [...new Set(Object.values(chartChoices))].filter((selection) => selection !== "topic")
 	const seriesQueries = useQueries({
 		queries: selections.map((selection) => ({
-			queryKey: ["platformDashboard", window, page.data?.version, selection],
-			queryFn: ({ signal }: { signal: AbortSignal }) => fetchPlatformDashboardSeries(window, selection, signal),
+			queryKey: ["platformDashboard", dashboardWindow, page.data?.version, selection],
+			queryFn: ({ signal }: { signal: AbortSignal }) =>
+				fetchPlatformDashboardSeries(dashboardWindow, selection, signal),
 			enabled: !!page.data,
-			refetchInterval: selection === choices.bar ? toDashboardAiSummaryRefetchInterval : (false as const),
+			refetchInterval: selection === chartChoices.bar ? toDashboardAiSummaryRefetchInterval : (false as const),
 		})),
 	})
 	const hasVersionChanged = seriesQueries.some(
@@ -60,13 +68,13 @@ export function usePlatformDashboard({ window, initialPage, renderRankedLinks, .
 		const timer = setTimeout(
 			() => {
 				void client
-					.invalidateQueries({ queryKey: ["platformDashboard", window] })
+					.invalidateQueries({ queryKey: ["platformDashboard", dashboardWindow] })
 					.then(() => setRevisionAttempts((n) => n + 1))
 			},
 			500 * 2 ** revisionAttempts,
 		)
 		return () => clearTimeout(timer)
-	}, [client, window, hasVersionChanged, revisionAttempts])
+	}, [client, dashboardWindow, hasVersionChanged, revisionAttempts])
 
 	// Publish only reads from this page version. An out-of-date chart waits for its replacement.
 	const reads = new Map<
@@ -104,20 +112,36 @@ export function usePlatformDashboard({ window, initialPage, renderRankedLinks, .
 		isRefreshing: page.isRefetching || seriesQueries.some((seriesQuery) => seriesQuery.isRefetching),
 		refresh: () => {
 			setRevisionAttempts(0)
-			return client.invalidateQueries({ queryKey: ["platformDashboard", window] })
+			return client.invalidateQueries({ queryKey: ["platformDashboard", dashboardWindow] })
 		},
 		charts: (
 			<PlatformDashboardCharts
 				{...dashboardProps}
-				window={window}
+				onItemPress={(dashboardItemPath) => {
+					visitAction("visit_platform_dashboard_result_opened", { window: dashboardWindow })
+					dashboardProps.onItemPress(dashboardItemPath)
+				}}
+				window={dashboardWindow}
 				page={page.data}
 				isPending={page.isPending}
-				choices={choices}
+				choices={chartChoices}
 				reads={reads}
 				renderRankedLinks={renderRankedLinks}
 				focus={focus}
 				onPointFocus={setFocus}
-				onSelect={(name, selection) => setChoices((currentChoices) => ({ ...currentChoices, [name]: selection }))}
+				onSelect={(dashboardChoiceName, dashboardSelection) => {
+					if ((chartChoices[dashboardChoiceName] ?? "topic") !== dashboardSelection) {
+						visitAction("visit_platform_dashboard_selection_changed", {
+							window: dashboardWindow,
+							selection: dashboardSelection,
+							kind: dashboardChoiceName,
+						})
+					}
+					setChartChoices((currentDashboardChoices) => ({
+						...currentDashboardChoices,
+						[dashboardChoiceName]: dashboardSelection,
+					}))
+				}}
 			/>
 		),
 	}

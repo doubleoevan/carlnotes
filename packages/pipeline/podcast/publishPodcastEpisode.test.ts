@@ -103,7 +103,7 @@ test("a recording row publishes through an update that names the recording statu
 	const clearStatusReadsSpy = spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
 	const clearVisitorPagesSpy = spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
 	const { sentQueries, deletedKeys } = stubPublish("recording", true)
-	await publishPodcastEpisode(PUBLISH_OPTIONS)
+	expect(await publishPodcastEpisode(PUBLISH_OPTIONS)).toBe("published")
 	expect(clearStatusReadsSpy).toHaveBeenCalledWith("scan", "topic-1")
 	expect(clearVisitorPagesSpy.mock.calls).toEqual([["topic-1"]])
 
@@ -156,7 +156,7 @@ test("a Scan's podcast episode stores its vector from its chapters' resources", 
 	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
 	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
 	const { sentQueries } = stubPublish("recording", true)
-	await publishPodcastEpisode(PUBLISH_OPTIONS)
+	expect(await publishPodcastEpisode(PUBLISH_OPTIONS)).toBe("published")
 	expect(sentQueries.some(({ text }) => text.startsWith('insert into "episode_vectors"'))).toBe(true)
 })
 
@@ -170,7 +170,7 @@ test("an inspection's podcast episode, which may narrate a private repository's 
 
 test("a late publish never writes over a failed row", async () => {
 	const { sentQueries, deletedKeys } = stubPublish("failed", false)
-	await publishPodcastEpisode(PUBLISH_OPTIONS)
+	expect(await publishPodcastEpisode(PUBLISH_OPTIONS)).toBe("failed")
 
 	// nothing is written, and the audio that the recording stored after the row failed goes
 	expect(sentQueries.some((sentQuery) => /^(update|insert)/.test(sentQuery.text))).toBe(false)
@@ -180,7 +180,7 @@ test("a late publish never writes over a failed row", async () => {
 // the reaper may fail the row after the publish read it as recording
 test("a row that stops recording between the publish's read and its save publishes nothing", async () => {
 	const { sentQueries, deletedKeys } = stubPublish("recording", false)
-	await publishPodcastEpisode(PUBLISH_OPTIONS)
+	expect(await publishPodcastEpisode(PUBLISH_OPTIONS)).toBe("failed")
 
 	// the update changed no row, so no chapter is written and the feed is not told of a new podcast episode
 	expect(sentQueries.some((sentQuery) => sentQuery.text.startsWith('insert into "episode_chapters"'))).toBe(false)
@@ -190,7 +190,7 @@ test("a row that stops recording between the publish's read and its save publish
 
 test("a retry after a saved publish writes nothing and keeps the published audio", async () => {
 	const { sentQueries, deletedKeys } = stubPublish("published", false)
-	await publishPodcastEpisode(PUBLISH_OPTIONS)
+	expect(await publishPodcastEpisode(PUBLISH_OPTIONS)).toBe("published")
 	expect(sentQueries.some((sentQuery) => /^(update|insert)/.test(sentQuery.text))).toBe(false)
 	expect(deletedKeys).toEqual([])
 })
@@ -199,7 +199,7 @@ test("a retry after a saved publish writes nothing and keeps the published audio
 // recording, and its update finds the row the first attempt published
 test("a publish that an overlapping attempt saved first keeps the published audio", async () => {
 	const { sentQueries, deletedKeys } = stubPublish("recording", false, "published")
-	await publishPodcastEpisode(PUBLISH_OPTIONS)
+	expect(await publishPodcastEpisode(PUBLISH_OPTIONS)).toBe("published")
 	expect(sentQueries.some((sentQuery) => sentQuery.text.startsWith('insert into "episode_chapters"'))).toBe(false)
 	expect(deletedKeys).toEqual([])
 })

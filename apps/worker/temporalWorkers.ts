@@ -1,3 +1,9 @@
+import { INSPECTION_WORKFLOW } from "@carlnotes/contracts/inspectionWork"
+import { saveInspectionSteps } from "@carlnotes/pipeline/inspections/inspectionMeasurements"
+import { recordOperation } from "@carlnotes/server/monitoring"
+import { traceActivity } from "@carlnotes/server/monitoringTracing"
+import { finishWorkflow, withWorkflowTelemetryDeadline } from "./workflowOutcomes"
+import type { WorkflowTimeline } from "./workflows/workflowTelemetry"
 // what every queue group's Temporal Workers share: one Worker per task queue on the connection, created with the
 // shutdown grace and the data converter, and what a replica starts for films
 
@@ -27,6 +33,66 @@ export function createWorker(
 	return Worker.create({
 		connection,
 		dataConverter: TEMPORAL_DATA_CONVERTER,
+		sinks: {
+			telemetry: {
+				finish: {
+					callDuringReplay: false,
+					async fn(workflowInfo, workflowTimeline: WorkflowTimeline) {
+						// store elapsed steps even when the telemetry providers are disabled
+						const inspectionMeasurements =
+							workflowInfo.workflowType === INSPECTION_WORKFLOW
+								? ((await withWorkflowTelemetryDeadline(
+										saveInspectionSteps(workflowInfo.workflowId, workflowTimeline.stages),
+									)) ?? undefined)
+								: undefined
+
+						// link related runs only after leaving the replayable workflow
+						const outcomeDelivery = finishWorkflow(workflowInfo.runId, workflowInfo.workflowType, {
+							...workflowTimeline,
+							measurements: inspectionMeasurements,
+							parentRunId: workflowInfo.parent?.runId,
+							previousRunId: workflowInfo.continuedFromExecutionRunId,
+						})
+						await withWorkflowTelemetryDeadline(outcomeDelivery)
+					},
+				},
+			},
+		},
+		interceptors: {
+			workflowModules: workflowsUrl ? [new URL("./workflows/workflowTelemetry.ts", import.meta.url).pathname] : [],
+			activity: [
+				(activityContext) => ({
+					inbound: {
+						async execute(activityInput, executeActivity) {
+							// separate attempt duration from queue wait
+							const activityStartedAtMs = Date.now()
+							const {
+								activityType,
+								workflowType,
+								attempt: activityAttempt,
+								currentAttemptScheduledTimestampMs,
+							} = activityContext.info
+							let activityOutcome = "succeeded"
+							try {
+								return await traceActivity(
+									activityContext.info.workflowExecution?.runId ?? activityContext.info.activityId,
+									workflowType ?? "workflow",
+									activityType,
+									activityAttempt,
+									Math.max(0, activityStartedAtMs - currentAttemptScheduledTimestampMs),
+									() => executeActivity(activityInput),
+								)
+							} catch (activityError) {
+								activityOutcome = "failed"
+								throw activityError
+							} finally {
+								recordOperation(activityType, activityOutcome, Date.now() - activityStartedAtMs)
+							}
+						},
+					},
+				}),
+			],
+		},
 		...(workflowsUrl && { workflowsPath: workflowsUrl.pathname }),
 		shutdownGraceTime: SHUTDOWN_GRACE_MS,
 		...workerOptions,

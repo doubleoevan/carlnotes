@@ -86,6 +86,8 @@
 				// the schedule, reset:monthly-budgets, db:migrate, docs:embed, edge:purge, and inspections:release scripts run their
 				// jobs through it
 				"runMonitoredJob.ts",
+				// the three scheduled GitHub Actions start and finish their monitors here
+				"scheduledCheckIn.ts",
 				// each queue group's module (mainWorkers.ts, topicVideoWorkers.ts, and inspectionWorkers.ts) names its
 				// workflow files by a new URL and passes them to Temporal as a path, not as an import
 				"workflows/receivePersonalSourcesEmail.ts",
@@ -124,6 +126,8 @@
 			"entry": [
 				// vite.mcpViews.config.ts swaps the visit analytics module for this one by path
 				"src/mcpViews/mcpViewVisitAnalytics.ts",
+				// Vite emits this entry for pages served outside the router
+				"src/lib/documentVisits.ts",
 				// vite.mcpViews.config.ts swaps the voice detector for this one by path
 				"src/mcpViews/mcpViewVoiceActivity.ts",
 				// vite.mcpViews.config.ts swaps the Topic Post editor for this one by path
@@ -136,6 +140,8 @@
 				"src/mcpViews/mcpViewChatMarkdown.tsx",
 				// vite.mcpViews.config.ts swaps the HEIC decoder for this one by name
 				"src/mcpViews/mcpViewHeicTo.ts",
+				// the local Chrome smoke:browser-telemetry script
+				"src/lib/browserMonitoring.smoke.ts",
 				// the smoke:mcp-views script, and the page mcpViewTestHost.ts bundles for the browser
 				"src/mcpViews/testHost/mcpViews.smoke.ts",
 				"src/mcpViews/testHost/hostPage.ts"

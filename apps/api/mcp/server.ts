@@ -1,3 +1,4 @@
+import { recordOperation } from "@carlnotes/server/monitoring"
 // the mcp server. one handler serves /mcp and the topic-bound /mcp/t/:topicId with the same tools
 
 import {
@@ -71,14 +72,33 @@ export const mcpClientsRoute = new Hono<AppEnv>().get(
 )
 
 // serve one request with the tools registered for the tool caller the rate limit resolved
-async function handleMcpRequest(context: Context<AppEnv>, routeTopicId: string | null): Promise<Response> {
+async function handleMcpRequest(mcpRequestContext: Context<AppEnv>, routeTopicId: string | null): Promise<Response> {
+	// default to failure if the handler throws
+	const requestStartedAtMs = performance.now()
+	let requestOutcome = "failed"
+	try {
+		// classify the response before returning it
+		const mcpResponse = await serveMcpRequest(mcpRequestContext, routeTopicId)
+		requestOutcome = mcpResponse.ok ? "succeeded" : mcpResponse.status < 500 ? "rejected" : "failed"
+		return mcpResponse
+	} finally {
+		// measure every attempt and count its outcome
+		recordOperation("mcp_request", requestOutcome, performance.now() - requestStartedAtMs)
+		trackBotEvent("mcp_request_completed", "mcp", {
+			entryPoint: "mcp",
+			outcome: requestOutcome,
+			kind: routeTopicId ? "topic" : "general",
+		})
+	}
+}
+async function serveMcpRequest(mcpRequestContext: Context<AppEnv>, routeTopicId: string | null): Promise<Response> {
 	// the rate limit counts requests, so a request holds one JSON-RPC message
-	if (await isJsonRpcBatch(context.req.raw)) {
-		const error = { code: ProtocolErrorCode.InvalidRequest, message: BATCH_REJECTED_TEXT }
-		return context.json({ jsonrpc: "2.0", id: null, error }, 400)
+	if (await isJsonRpcBatch(mcpRequestContext.req.raw)) {
+		const batchRequestError = { code: ProtocolErrorCode.InvalidRequest, message: BATCH_REJECTED_TEXT }
+		return mcpRequestContext.json({ jsonrpc: "2.0", id: null, error: batchRequestError }, 400)
 	}
 
-	const toolCaller = context.get("toolCaller") ?? (await resolveToolCaller(context.req.raw))
+	const toolCaller = mcpRequestContext.get("toolCaller") ?? (await resolveToolCaller(mcpRequestContext.req.raw))
 	const mcpServer = new McpServer(
 		{
 			name: SERVER_NAME,
@@ -90,7 +110,7 @@ async function handleMcpRequest(context: Context<AppEnv>, routeTopicId: string |
 		{ instructions: SERVER_INSTRUCTIONS },
 	)
 	trackToolCalls(mcpServer, toolCaller)
-	registerTools({ mcpServer, toolCaller, routeTopicId, clientAddress: resolveClientAddress(context.req.raw) })
+	registerTools({ mcpServer, toolCaller, routeTopicId, clientAddress: resolveClientAddress(mcpRequestContext.req.raw) })
 
 	// connect a stateless transport. no session id, and a json response to each post
 	const transport = new WebStandardStreamableHTTPServerTransport({
@@ -98,7 +118,7 @@ async function handleMcpRequest(context: Context<AppEnv>, routeTopicId: string |
 		enableJsonResponse: true,
 	})
 	await mcpServer.connect(transport)
-	return transport.handleRequest(context.req.raw)
+	return transport.handleRequest(mcpRequestContext.req.raw)
 }
 
 // whether a POST's body is a JSON array. a body that does not parse is no batch
@@ -130,15 +150,18 @@ export function trackToolCalls(mcpServer: McpServer, toolCaller: ToolCaller): vo
 			toolName,
 			config as never,
 			(async (...handlerArguments: unknown[]) => {
+				const toolStartedAtMs = performance.now()
 				// report the result's outcome, and return it with the caller's viewable images signed. a thrown error reports
 				// as failed, and its text stays out of the result
 				try {
 					const toolResult = await handler(...handlerArguments)
 					const signedResult = await toResultWithViewableImagesSigned(toolResult, toToolCallerUserId(toolCaller))
+					recordOperation(toolName, toolResult.isError ? "rejected" : "succeeded", performance.now() - toolStartedAtMs)
 					trackToolCall(toolCaller, toolName, toolResult.isError ? "rejected" : "ok")
 					return signedResult
 				} catch (error) {
 					// report the error's own text to monitoring alone
+					recordOperation(toolName, "failed", performance.now() - toolStartedAtMs)
 					trackToolCall(toolCaller, toolName, "failed")
 					reportError(error, "api-route", { tool: toolName })
 					return toTextResult(TOOL_FAILED_TEXT, true)

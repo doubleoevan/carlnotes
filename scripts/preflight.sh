@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# run the same checks as the coding agents before the repository-wide checks
+bash scripts/check-edits.sh
+
 # lint and format check
 bunx biome check .
 
@@ -55,5 +58,8 @@ bun test --coverage
 # build the MCP view bundle and run each MCP view in this machine's Chrome, under the test host. bun test leaves this
 # file out, since it needs the bundle and a browser
 bun run smoke:mcp-views
+
+# Test the shipped analytics and error hooks in Chrome with every request intercepted locally.
+bun run smoke:browser-telemetry
 
 echo "preflight green"

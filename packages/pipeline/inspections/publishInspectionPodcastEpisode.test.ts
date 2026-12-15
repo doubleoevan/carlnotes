@@ -159,8 +159,8 @@ function stubPublish(
 	const snapshotSpy = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(
 		new Map([["src/orders.ts", fileText]]),
 	)
-	const publishSpy = spyOn(publishPodcastEpisode, "publishPodcastEpisode").mockResolvedValue(undefined)
-	return { publishSpy, snapshotSpy }
+	const publishPodcastEpisodeSpy = spyOn(publishPodcastEpisode, "publishPodcastEpisode").mockResolvedValue("published")
+	return { publishSpy: publishPodcastEpisodeSpy, snapshotSpy }
 }
 
 test("each finding chapter links its shown lines at the pinned commit and draws its own visual", async () => {

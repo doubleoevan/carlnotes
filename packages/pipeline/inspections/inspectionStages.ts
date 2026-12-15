@@ -1,6 +1,3 @@
-// an Inspection workflow's steps outside its paid calls: the pinned row each activity reads, the commit's snapshot and
-// tree, each stage with the reservation it holds, the renewal while the recording waits, the success, the failure with
-// its recording, and the reaper's restart. each stage write clears the Topic's status read
 import type { InspectionKind, topicVideoStatuses } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_RECORDING_RESERVATION_CENTS,
@@ -11,7 +8,6 @@ import {
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
-import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -23,118 +19,26 @@ import {
 	replaceUserSpendReservation,
 	reserveWholeUserSpend,
 } from "@carlnotes/models/spendReservations"
+import { trackBotEvent } from "@carlnotes/server/analytics"
+import { recordInspectionMeasurements } from "@carlnotes/server/monitoringTracing"
 import { and, eq, sql } from "drizzle-orm"
 import { failPodcastEpisode } from "../podcast/publishPodcastEpisode"
 import { failInspection, startInspectionWorkflow } from "./dispatchInspection"
-import { createStoredCheckpointStore, type InspectionCheckpointStore } from "./inspectionCheckpoint"
+import { closeInspectionStage } from "./inspectionMeasurements"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
-import { readInspectionSnapshot } from "./inspectionSnapshot"
-import { inspectionRepositoryReader } from "./installedRepositoryReader"
+import type { PinnedInspectionRow } from "./pinnedInspection"
 import { publishRepositoryTakeaways } from "./repositoryJournal"
-import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
+
+export {
+	type InspectionCommit,
+	loadPinnedInspection,
+	type PinnedInspectionRow,
+	readInspectionCommit,
+	toPinnedCheckpointStore,
+} from "./pinnedInspection"
 
 // the stages that hold the recording's reservation instead of what the reserved amount has left
 const RECORDING_STAGES = new Set<InspectionStage>(["recording", "rendering"])
-
-// a pinned Inspection as its activities read it
-export type PinnedInspectionRow = {
-	inspectionPayer?: "platform" | "customer"
-	cost: string
-	hasReadEvidence?: boolean
-	readMode?: "full" | "incremental"
-	readReasons?: string[] | null
-	readAlias?: string | null
-	// pin the work to the original Inspection and Topic
-	inspectionId: string
-	topicId: string
-	ownerId: string
-	inspectionKind: InspectionKind
-	// the pinned commit, the module paths it reads, and when it started
-	commitSha: string
-	modulePaths: string[] | null
-	startedAt: Date
-	// the repository, with the visibility that the pin read
-	repository: RepositoryName & { githubRepositoryId: number; visibility: string }
-}
-
-// the commit's snapshot of inspectable files by path, and its whole tree
-export type InspectionCommit = { snapshotFiles: Map<string, string>; treeEntries: RepositoryTreeEntry[] }
-
-/**
- * Returns a pinned Inspection with its Inspection Repository. Throws an error for a deleted Topic or a row with no pin.
- */
-export async function loadPinnedInspection(inspectionId: string): Promise<PinnedInspectionRow> {
-	// the row and its Inspection Repository
-	const [row] = await db
-		.select({
-			topicId: inspections.topicId,
-			ownerId: inspections.ownerId,
-			inspectionKind: inspections.inspectionKind,
-			commitSha: inspections.commitSha,
-			modulePaths: pinnedModulePaths,
-			startedAt: inspections.startedAt,
-			githubRepositoryId: inspectionRepositories.githubRepositoryId,
-			githubOwner: authorizedRepositoryColumns.githubOwner,
-			githubName: authorizedRepositoryColumns.githubName,
-			visibility: inspections.repositoryVisibility,
-			cost: inspections.cost,
-			hasReadEvidence: sql<boolean>`${inspections.readEvidence} is not null`,
-			readMode: inspections.readMode,
-			readReasons: inspections.readReasons,
-			readAlias: inspections.readAlias,
-			inspectionPayer: inspections.inspectionPayer,
-		})
-		.from(inspections)
-		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		.where(eq(inspections.id, inspectionId))
-
-	// a deleted Topic has no Inspection Repository, and a row the pin never reached has no commit
-	if (!row?.topicId || !row.commitSha) {
-		throw new Error(`inspection ${inspectionId} has no Inspection Repository or no pinned commit`)
-	}
-	const { githubRepositoryId, githubOwner, githubName, visibility, topicId, commitSha, ...pinnedFields } = row
-	return {
-		inspectionId,
-		topicId,
-		commitSha,
-		...pinnedFields,
-		repository: { githubRepositoryId, githubOwner, githubName, visibility },
-	}
-}
-
-/**
- * Returns the pinned commit's stored snapshot and its tree listing, which the finding work, the rechecks, and the
- * comparison read.
- */
-export async function readInspectionCommit(
-	{
-		topicId,
-		repository,
-		commitSha,
-		modulePaths,
-		inspectionKind,
-	}: Pick<PinnedInspectionRow, "inspectionKind" | "topicId" | "repository" | "commitSha" | "modulePaths">,
-	reader?: RepositoryReader,
-): Promise<InspectionCommit> {
-	reader ??= await inspectionRepositoryReader(topicId)
-	const [snapshotFiles, treeEntries] = await Promise.all([
-		readInspectionSnapshot({ reader, inspectionKind, topicId, repository, commitSha, modulePaths }),
-		reader.listTree(repository, commitSha),
-	])
-	return { snapshotFiles, treeEntries }
-}
-
-/**
- * Returns the pinned Inspection's checkpoint store, whose writes charge it against the cents its start reserved.
- */
-export function toPinnedCheckpointStore(
-	{ inspectionId, ownerId, topicId, commitSha, modulePaths, inspectionKind }: PinnedInspectionRow,
-	reservedCents: number,
-	heartbeat?: (step: number) => void,
-): InspectionCheckpointStore {
-	const charge = { inspectionId, ownerId, reservedCents }
-	return createStoredCheckpointStore({ inspectionKind, topicId, commitSha, modulePaths, charge, heartbeat })
-}
 
 /**
  * Writes an Inspection's stage and replaces its reservation: what the reserved amount has left before the recording,
@@ -142,7 +46,7 @@ export function toPinnedCheckpointStore(
  */
 export async function writeInspectionStage({
 	inspectionId,
-	stage,
+	stage: inspectionStage,
 	reservedCents,
 }: {
 	inspectionId: string
@@ -150,7 +54,7 @@ export async function writeInspectionStage({
 	reservedCents: number
 }): Promise<void> {
 	// A provider rejection during optional work must stop publication too.
-	if (stage === "recording") {
+	if (inspectionStage === "recording") {
 		// a paused provider cannot start a recording
 		const [paused] = await db
 			.select({ reason: inspections.providerPause })
@@ -161,37 +65,58 @@ export async function writeInspectionStage({
 		}
 	}
 	// the stage, with the cost and owner the reservation reads
-	const [stageRow] = await db.update(inspections).set({ stage }).where(eq(inspections.id, inspectionId)).returning({
-		topicId: inspections.topicId,
-		ownerId: inspections.ownerId,
-		cost: inspections.cost,
-		inspectionPayer: inspections.inspectionPayer,
-		isPlatformSponsored: inspections.isPlatformSponsored,
-	})
-	if (!stageRow) {
+	const [inspectionStageRow] = await db
+		.update(inspections)
+		.set({ stage: inspectionStage, stageDurationsMs: closeInspectionStage(inspectionStage) })
+
+		// prevent delayed attempts from reopening closed work and allow rendering after publication
+		.where(
+			and(
+				eq(inspections.id, inspectionId),
+				inspectionStage === "done" || inspectionStage === "rendering"
+					? and(eq(inspections.status, "succeeded"), sql`${inspections.stage} in ('recording','rendering')`)
+					: eq(inspections.status, "running"),
+			),
+		)
+		.returning({
+			stageDurationsMs: inspections.stageDurationsMs,
+			topicId: inspections.topicId,
+			ownerId: inspections.ownerId,
+			cost: inspections.cost,
+			inspectionPayer: inspections.inspectionPayer,
+			isPlatformSponsored: inspections.isPlatformSponsored,
+		})
+	if (!inspectionStageRow) {
 		return
 	}
 
+	recordInspectionMeasurements(inspectionStageRow.stageDurationsMs ?? {})
+
 	// the reservation the stage holds: none once done
 	const reservationId = toInspectionWorkflowId(inspectionId)
-	const userId = stageRow.ownerId
-	if (stage === "done" || stageRow.isPlatformSponsored) {
+	const userId = inspectionStageRow.ownerId
+	if (inspectionStage === "done" || inspectionStageRow.isPlatformSponsored) {
 		await releaseUserSpendReservation({ userId, reservationId })
-	} else if (RECORDING_STAGES.has(stage)) {
+	} else if (RECORDING_STAGES.has(inspectionStage)) {
 		// the recording's 1,500 cents from its stage on
 		await renewInspectionRecordingReservation({ inspectionId, ownerId: userId })
 	} else {
 		// what the reserved amount has left before the recording
 		const maxDollars =
-			stageRow.inspectionPayer === "customer"
+			inspectionStageRow.inspectionPayer === "customer"
 				? INSPECTION_RECORDING_RESERVATION_CENTS / 100
-				: Math.max(0, reservedCents / 100 - Number(stageRow.cost))
+				: Math.max(0, reservedCents / 100 - Number(inspectionStageRow.cost))
 		await replaceUserSpendReservation({ userId, kind: "inspection", reservationId, maxDollars })
 	}
 
+	// report a successful start after reservation renewal, including retries
+	if (inspectionStage === "pinning") {
+		trackBotEvent("inspection_started", "worker", { entryPoint: "worker", inspectionId })
+	}
+
 	// the status read shows the new stage on the next poll
-	if (stageRow.topicId) {
-		await clearStatusReads("inspection", stageRow.topicId)
+	if (inspectionStageRow.topicId) {
+		await clearStatusReads("inspection", inspectionStageRow.topicId)
 	}
 }
 
@@ -219,6 +144,8 @@ export async function renewInspectionRecordingReservation({
  * inspected commit. Clears the Topic's status read.
  */
 export async function succeedInspection({ inspectionId, topicId, commitSha }: PinnedInspectionRow): Promise<void> {
+	let hasPublishedInspection = false
+	let stageDurationsMs: Record<string, number> | null | undefined
 	// the status and the inspected commit together
 	await db.transaction(async (transaction) => {
 		// publishing takeaways references this Topic. use the same lock order as Topic deletion
@@ -234,7 +161,7 @@ export async function succeedInspection({ inspectionId, topicId, commitSha }: Pi
 		// a stale completion cannot publish evidence for a detached Inspection
 		const [completedInspection] = await transaction
 			.update(inspections)
-			.set({ status: "succeeded" })
+			.set({ status: "succeeded", stageDurationsMs: closeInspectionStage() })
 			.where(
 				and(
 					eq(inspections.id, inspectionId),
@@ -247,7 +174,10 @@ export async function succeedInspection({ inspectionId, topicId, commitSha }: Pi
 				inspectionPackageChanges: inspections.inspectionPackageChanges,
 				readReasons: inspections.readReasons,
 				readEvidence: inspections.readEvidence,
+				durations: inspections.stageDurationsMs,
 			})
+		stageDurationsMs = completedInspection?.durations
+		hasPublishedInspection = Boolean(completedInspection)
 		if (!completedInspection || completedInspection.readReasons?.includes("incomplete")) {
 			return
 		}
@@ -281,6 +211,10 @@ export async function succeedInspection({ inspectionId, topicId, commitSha }: Pi
 			.where(eq(inspectionRepositories.topicId, topicId))
 	})
 
+	if (hasPublishedInspection) {
+		recordInspectionMeasurements(stageDurationsMs ?? {})
+		trackBotEvent("inspection_succeeded", "worker", { entryPoint: "worker", inspectionId })
+	}
 	// the status read shows the success on the next poll
 	await clearStatusReads("inspection", topicId)
 }
@@ -311,22 +245,35 @@ export async function endFailedInspection({
 	failureReason: InspectionFailureReason
 }): Promise<void> {
 	// the row's Topic and owner
-	const [row] = await db
+	const [inspectionRow] = await db
 		.select({ topicId: inspections.topicId, ownerId: inspections.ownerId, status: inspections.status })
 		.from(inspections)
 		.where(eq(inspections.id, inspectionId))
-	if (!row) {
+	if (!inspectionRow) {
 		return
 	}
 
 	// a running row is failed, one with no Topic as deleted, and a row that already ended keeps its status
-	if (row.status === "running" && row.topicId) {
-		await failInspection({ inspectionId, topicId: row.topicId, failureReason })
-	} else if (row.status === "running") {
-		await db
+	if (inspectionRow.status === "running" && inspectionRow.topicId) {
+		await failInspection({ inspectionId, topicId: inspectionRow.topicId, failureReason })
+	} else if (inspectionRow.status === "running") {
+		// close the last stage of an inspection whose topic was deleted
+		const [detachedInspectionRow] = await db
 			.update(inspections)
-			.set({ status: "failed", failureReason: "topicDeleted" })
-			.where(eq(inspections.id, inspectionId))
+			.set({ status: "failed", failureReason: "topicDeleted", stageDurationsMs: closeInspectionStage() })
+			.where(and(eq(inspections.id, inspectionId), eq(inspections.status, "running")))
+			.returning({ durations: inspections.stageDurationsMs })
+
+		// report the failure only if this attempt closed the inspection
+		if (detachedInspectionRow) {
+			recordInspectionMeasurements(detachedInspectionRow.durations ?? {})
+			trackBotEvent("inspection_failed", "worker", { entryPoint: "worker", inspectionId, reason: "topicDeleted" })
+		}
+	}
+
+	// close email or rendering after cancellation without changing a published result
+	if (inspectionRow.status === "succeeded") {
+		await writeInspectionStage({ inspectionId, stage: "done", reservedCents: 0 })
 	}
 
 	// its recording fails with it, which leaves a podcast episode that ended alone
@@ -339,7 +286,10 @@ export async function endFailedInspection({
 	}
 
 	// the reservation goes either way
-	await releaseUserSpendReservation({ userId: row.ownerId, reservationId: toInspectionWorkflowId(inspectionId) })
+	await releaseUserSpendReservation({
+		userId: inspectionRow.ownerId,
+		reservationId: toInspectionWorkflowId(inspectionId),
+	})
 }
 
 // a running Inspection the reaper starts again: its row, its owner, its kind, the stage it reached, and what it spent

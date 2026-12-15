@@ -26,6 +26,8 @@ jobs:
       # persist-credentials false keeps the checkout token out of .git/config, so bun install and the gate can't read it
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # include the PR base and earlier commits in a multi-commit push
+          fetch-depth: 0
           persist-credentials: false
       # install the exact Bun the Dockerfile pins and the locked dependencies
       - uses: ./.github/actions/setup-bun
@@ -37,6 +39,8 @@ jobs:
         timeout-minutes: 10
       # the exact gate the .githooks/pre-push hook runs, so local and CI cannot diverge
       - run: bash scripts/preflight.sh
+        env:
+          EDIT_CHECKS_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
       # publish the test coverage that the gate wrote. an upload failure or a Codecov outage never blocks a push
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:

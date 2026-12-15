@@ -90,7 +90,7 @@ the Scan tools' results, `updates.ts` the updates list, and `mcpViewVersions.ts`
 view versions stored in object storage that `bun run mcp-views:freeze` writes. `mcpViewStoredResults.test.ts` type
 checks what a stored bundle reads against the tool results. `pagination.ts` holds the page sizes a paged list offers,
 and `topicEdits.ts` turns a saved topic's fields into the editable draft a topic edit starts from. `analyticsEvents.ts`
-holds the event types: the user events keyed to a user, the bot events keyed to a bot's or an app's name, the browser's
+exports the event types from `serverAnalyticsEvents.ts` for each server population and defines the browser’s
 visit events, the entry points, and an event's properties; the clients that send them are `@carlnotes/server/analytics`.
 `userAgent.ts` reads a request's device properties and names a known crawler, unfurler, podcast app, or feed reader from
 a token list, and `isCountedUserAgent` says whether a request counts as a viewer or a listener: not a crawler or an
@@ -280,3 +280,9 @@ stored evidence. `inspectionKinds.ts` defines the inspection kinds, finding type
 default estimate cents, and `inspectionEstimates.ts` the size limits, the reservation and start cents, each model's
 short- and long-context cost ratios, and the default estimate. `inspections.ts` exports them alongside the request and
 response schemas.
+
+## Telemetry
+
+`telemetryPrivacy.ts` shapes reports and event properties. `publicHostname.ts` validates public hostnames. Update the visit and event contracts together.
+
+`inspectionMeasurements.ts` names the reader observations and timed Inspection steps used by storage, the benchmark and the admin console.

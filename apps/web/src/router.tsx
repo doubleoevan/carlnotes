@@ -1,9 +1,17 @@
 import { createRouter } from "@tanstack/react-router"
+import { startBrowserMonitoring } from "./lib/browserMonitoring"
 import { configureWebApiClient } from "./lib/webApiClient"
 import { RouteErrorPage } from "./pages/RouteErrorPage"
 import { routeTree } from "./routeTree.gen"
 
 // configure the api client. this module loads before any route on the server and in the browser
+if (typeof window !== "undefined") {
+	void startBrowserMonitoring(
+		new URL(window.location.href),
+		import.meta.env.VITE_SENTRY_DSN,
+		import.meta.env.PROD && import.meta.env.VITE_DEPLOYMENT_ENVIRONMENT === "prd",
+	)
+}
 configureWebApiClient()
 
 /**

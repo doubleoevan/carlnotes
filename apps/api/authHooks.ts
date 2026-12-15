@@ -6,10 +6,11 @@ import type { AnalyticsEntryPoint } from "@carlnotes/contracts/analyticsEvents"
 import { toClientTelemetry } from "@carlnotes/contracts/clientTelemetry"
 import { toCanonicalEmail } from "@carlnotes/contracts/emails"
 import { MOBILE_APP_SCHEME_ORIGIN } from "@carlnotes/contracts/mobileApp"
+import { SITE_URL } from "@carlnotes/contracts/site"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import { toProviderUsername } from "@carlnotes/contracts/usernames"
 import { countRateLimitHit } from "@carlnotes/db/redisRateLimits"
-import { trackBotEvent, trackEvent } from "@carlnotes/server/analytics"
+import { trackBotEvent, trackEvent, trackVisitorEvent } from "@carlnotes/server/analytics"
 import { APIError } from "better-auth"
 import { createAuthMiddleware, getSessionFromCtx } from "better-auth/api"
 import { loadOAuthClientName } from "./mcp/oauthClientNames"
@@ -118,27 +119,102 @@ function toUrl(urlText: string): URL | null {
 	}
 }
 
+function isCompletedAuthRequest(
+	authPath: string,
+	authResult: unknown,
+	authResponseHeaders: Headers | undefined,
+	hasNewSession: boolean,
+): boolean {
+	// distinguish a response from a redirect thrown by Better Auth
+	if (authResult instanceof Response) {
+		return (
+			authResult.ok ||
+			isCompletedAuthRedirect(authPath, authResult.status, authResult.headers.get("location"), hasNewSession)
+		)
+	}
+
+	// check the status of a thrown redirect without exposing its location
+	if (authResult instanceof Error) {
+		const redirectStatus = "statusCode" in authResult ? authResult.statusCode : null
+		return isCompletedAuthRedirect(
+			authPath,
+			redirectStatus,
+			authResponseHeaders?.get("location") ?? null,
+			hasNewSession,
+		)
+	}
+	return true
+}
+
+// recognize the redirect returned by a Response or thrown by a Better Auth endpoint
+function isCompletedAuthRedirect(
+	authPath: string,
+	redirectStatus: unknown,
+	redirectLocation: string | null,
+	hasNewSession: boolean,
+): boolean {
+	if (typeof redirectStatus !== "number" || redirectStatus < 300 || redirectStatus >= 400 || !redirectLocation) {
+		return false
+	}
+
+	// exclude failed callbacks before accepting an existing session
+	if (!URL.canParse(redirectLocation, SITE_URL)) {
+		return false
+	}
+	const authRedirectUrl = new URL(redirectLocation, SITE_URL)
+	if (authRedirectUrl.searchParams.has("error")) {
+		return false
+	}
+
+	// count verification and authorized redirects without requiring a new session
+	if (authPath === "/verify-email") {
+		return true
+	}
+	// accept signed consent and successful authorization code callbacks
+	if (authPath === "/oauth2/authorize") {
+		if (authRedirectUrl.pathname === "/mcp/consent") {
+			return Boolean(authRedirectUrl.searchParams.get("sig"))
+		}
+		return authRedirectUrl.pathname !== "/login" && Boolean(authRedirectUrl.searchParams.get("code"))
+	}
+	return hasNewSession
+}
+
 /**
  * Reports a sign-in's method, and an app's connection once it trades its code for a token, after a request.
  */
-export const afterAuthRequest = createAuthMiddleware(async (context) => {
+export const afterAuthRequest = createAuthMiddleware(async (authHookContext) => {
 	// report a new session by the path that made it: the password form, the oauth provider in the callback, or the
 	// provider whose ID token the app posted
-	const newSession = context.context.newSession
-	const loginMethod = toLoginMethod(context.path, context.body)
+	const newSession = authHookContext.context.newSession
+	if (
+		!isCompletedAuthRequest(
+			authHookContext.path,
+			authHookContext.context.returned,
+			authHookContext.context.responseHeaders,
+			Boolean(newSession),
+		)
+	) {
+		return
+	}
+
+	// attribute the completed request to its session when available
+	recordAuthAction(authHookContext.path, newSession?.user.id ?? authHookContext.context.session?.user.id)
+	const loginMethod = toLoginMethod(authHookContext.path, authHookContext.body)
 	if (newSession && loginMethod) {
 		trackEvent("login_completed", newSession.user.id, {
 			plan: (newSession.user as { plan?: string }).plan ?? "free",
-			...toClientTelemetry((name) => context.headers?.get(name)),
-			entryPoint: toEntryPoint(context.headers, context.body),
+			...toClientTelemetry((headerName) => authHookContext.headers?.get(headerName)),
+			entryPoint: toEntryPoint(authHookContext.headers, authHookContext.body),
 			method: loginMethod,
 		})
 	}
 
 	// report an app's authorization once it trades its code for a token. a refresh reports nothing
-	const requestBody = context.body instanceof FormData ? Object.fromEntries(context.body.entries()) : context.body
+	const requestBody =
+		authHookContext.body instanceof FormData ? Object.fromEntries(authHookContext.body.entries()) : authHookContext.body
 	const clientId = typeof requestBody?.client_id === "string" ? requestBody.client_id : null
-	if (context.path !== "/oauth2/token" || requestBody?.grant_type !== "authorization_code" || !clientId) {
+	if (authHookContext.path !== "/oauth2/token" || requestBody?.grant_type !== "authorization_code" || !clientId) {
 		return
 	}
 	// name the app by its registration. an unregistered client gets no token, and an unnamed one has no name to report
@@ -246,4 +322,39 @@ export function toGithubProfileUser(profile: { email?: string | null; login: str
 } {
 	const providerUsername = toProviderUsername(profile.login)
 	return { ...toCanonicalProfileEmail(profile), ...(providerUsername ? { username: providerUsername } : {}) }
+}
+
+// record authentication actions even when the response omits the account
+function recordAuthAction(authPath: string, userId?: string): void {
+	const publicAuthEventsByPath = {
+		"/request-password-reset": "password_reset_requested",
+		"/reset-password": "password_reset_completed",
+		"/verify-email": "email_verified",
+		"/change-email": "email_change_requested",
+		"/oauth2/authorize": "oauth_operation_completed",
+		"/oauth2/token": "oauth_operation_completed",
+		"/oauth2/consent": "oauth_operation_completed",
+		"/oauth2/revoke": "oauth_operation_completed",
+		"/oauth2/register": "oauth_operation_completed",
+	} as const
+	const accountAuthEventsByPath = {
+		"/update-user": "account_updated",
+		"/change-password": "password_changed",
+		"/set-password": "password_changed",
+	} as const
+
+	// attribute public actions to the account or visitor
+	if (Object.hasOwn(publicAuthEventsByPath, authPath)) {
+		const authEvent = publicAuthEventsByPath[authPath as keyof typeof publicAuthEventsByPath]
+		if (userId) {
+			trackEvent(authEvent, userId, { entryPoint: "api" })
+		} else {
+			trackVisitorEvent(authEvent, { entryPoint: "api" })
+		}
+	}
+
+	// require an account for changes to its settings
+	if (userId && Object.hasOwn(accountAuthEventsByPath, authPath)) {
+		trackEvent(accountAuthEventsByPath[authPath as keyof typeof accountAuthEventsByPath], userId, { entryPoint: "api" })
+	}
 }

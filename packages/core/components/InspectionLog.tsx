@@ -4,6 +4,7 @@ import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionTopicPage"
 import { toCentsLabel, toScanTimestamp } from "../lib/labels"
+import { useVisitAction } from "../lib/visitActions"
 
 // the Audit log's words: its title, its pages' name, the line of a Topic with no Inspection, and a row's status
 const INSPECTION_LOG_COPY = {
@@ -51,6 +52,7 @@ export function InspectionLog({
 }) {
 	// the page shown and its rows
 	const [pageNumber, setPageNumber] = useState(1)
+	useVisitAction("visit_scan_history_opened", true, { kind: "inspection" })
 	const inspectionLog = topic.inspectionLog ?? []
 	const pageCount = Math.ceil(inspectionLog.length / INSPECTION_LOG_PAGE_SIZE)
 	const pageEntries = inspectionLog.slice(

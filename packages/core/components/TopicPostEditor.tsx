@@ -31,6 +31,7 @@ import {
 	toTopicPostWordCountLabel,
 } from "../lib/topicPosts"
 import { isLinkTopicPostRejection, toTopicPostFailureMessage } from "../lib/topicPostWriteFailures"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 import type { NoteToolbarProps } from "./NoteToolbar"
 import type { NoteEditorInstance } from "./NoteViewer"
 
@@ -169,6 +170,7 @@ export function TopicPostEditor({
 }) {
 	// the body the rich text input opens on, with each image on its own line, its word count, and whether Done's save is
 	// on its way. a return to written mode opens it on the note
+	useVisitAction("visit_topic_post_editor_opened", topicPost.id, { kind: toTopicPostKind(topicPost.kind) })
 	const [initialHtml] = useState(() => toEditorHtml(topicPost.html, imageWidthLimit))
 	const [writtenHtml, setWrittenHtml] = useState(initialHtml)
 	const [wordCount, setWordCount] = useState(topicPost.wordCount)
@@ -255,6 +257,7 @@ export function TopicPostEditor({
 
 	// save what waits, then leave the editor. a failed save keeps the editor open
 	async function handleDone(): Promise<void> {
+		visitAction("visit_editor_action", { action: "done" })
 		setIsDoneSaving(true)
 		try {
 			if (await topicPostSave.saveNow()) {
@@ -360,4 +363,8 @@ export function TopicPostEditor({
 function toEditorHtml(html: string, imageWidthLimit: number | undefined): string {
 	const editorHtml = toBlockImageHtml(toApiBodyImageHtml(html))
 	return imageWidthLimit ? toWidthLimitedImageHtml(editorHtml, imageWidthLimit) : editorHtml
+}
+
+function toTopicPostKind(topicPostKind: TopicPostResponse["kind"]): string {
+	return topicPostKind ?? "written"
 }

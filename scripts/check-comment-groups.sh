@@ -3,12 +3,11 @@
 # .tsx/JSX is exempt. Declarative markup isn't the statement-groups this rule targets
 MAX=8
 
-# file path from $1 (opencode plugin) or from hook stdin json (claude code, requires jq)
+# require an explicit path so the check never depends on an editor's input format
 file="${1:-}"
 if [[ -z "$file" ]]; then
-  # stdin mode needs jq to read the path: fail loud, never fail open on a missing gate
-  command -v jq >/dev/null 2>&1 || { echo "comment-groups: jq required for hook mode (brew install jq)" >&2; exit 2; }
-  file=$(jq -r '.tool_input.file_path // empty' 2>/dev/null)
+  echo "comment-groups: expected a file path" >&2
+  exit 2
 fi
 [[ "$file" == *.ts ]] || exit 0
 [[ -f "$file" ]] || exit 0
@@ -22,7 +21,9 @@ run=0
 max_run=0
 in_import=0
 in_block_comment=0
-while IFS= read -r line; do
+
+# count the final statement even when the file ends without a newline
+while IFS= read -r line || [[ -n "$line" ]]; do
   trimmed="${line#"${line%%[![:space:]]*}"}"
   # inside a block comment or jsdoc. skip its body lines until the closing */
   if (( in_block_comment )); then

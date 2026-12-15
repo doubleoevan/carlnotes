@@ -4,6 +4,7 @@ import { DEFAULT_PAGE_SIZE } from "@carlnotes/contracts/pagination"
 import { SEARCH_MIN_CHARS, type SearchResultsPage, searchRequestPayload } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import { useTopicFindingActions } from "@carlnotes/core/hooks/useTopicFindingActions"
+import { useVisitAction } from "@carlnotes/core/lib/visitActions"
 import { type InfiniteData, type UseQueryResult, useQuery } from "@tanstack/react-query"
 import { Search } from "lucide-react-native"
 import { type ComponentRef, useEffect, useRef, useState } from "react"
@@ -114,7 +115,7 @@ function useSearchResults({ filters, searchText }: Pick<TopicFeedControlsProps, 
 	// keep one server page mounted and reset pagination when the query or filters change
 	const searchKey = JSON.stringify(searchRequest)
 	const pageNumber = selection.key === searchKey ? selection.page : 1
-	const query = useQuery({
+	const searchResultsQuery = useQuery({
 		queryKey: ["site-search", session?.user.id, searchRequest, pageNumber],
 		queryFn: async ({ signal }) => ({
 			pages: [await searchSite(searchRequestPayload.parse({ ...searchRequest, page: pageNumber }), signal)],
@@ -124,14 +125,27 @@ function useSearchResults({ filters, searchText }: Pick<TopicFeedControlsProps, 
 		enabled: isScreenActive && queryText.length >= SEARCH_MIN_CHARS,
 		gcTime: 0,
 	})
+	// use the search key only to deduplicate visible result pages
+	useVisitAction(
+		"visit_search_run",
+		isScreenActive && searchResultsQuery.isSuccess && queryText.length >= SEARCH_MIN_CHARS
+			? `${searchKey}:${pageNumber}`
+			: null,
+		{ resultCount: searchResultsQuery.data?.pages[0]?.rowCount ?? 0 },
+	)
 	// keep the current page reachable when a confirmed action removes its last result
-	const pageCount = query.data?.pages[0]?.pageCount
+	const pageCount = searchResultsQuery.data?.pages[0]?.pageCount
 	useEffect(() => {
 		if (pageCount !== undefined && pageNumber > Math.max(1, pageCount)) {
 			setSelection({ key: searchKey, page: Math.max(1, pageCount) })
 		}
 	}, [pageCount, pageNumber, searchKey])
-	return { query, queryText, pageNumber, openPage: (page) => setSelection({ key: searchKey, page }) }
+	return {
+		query: searchResultsQuery,
+		queryText,
+		pageNumber,
+		openPage: (requestedPageNumber) => setSelection({ key: searchKey, page: requestedPageNumber }),
+	}
 }
 
 /**

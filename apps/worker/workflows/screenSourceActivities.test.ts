@@ -40,16 +40,20 @@ test("a url Source's fetch is its Topic owner's spend, and a spent budget fails 
 	})
 	const reserveSpy = spyOn(spendReservations, "reserveUserSpend").mockResolvedValue({ release: mock(async () => {}) })
 	const sentQueries = stubSourceReads()
-	await screenSource("source-1")
+	expect(await screenSource("source-1")).toBe("ready")
 	const spendWrite = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "spends"'))
 	expect(spendWrite?.values).toEqual(expect.arrayContaining(["sourceScreenFetch", 0.001, "owner-1", "topic-1"]))
 	expect(sentQueries.at(-1)?.values).toContain("ready")
+
+	// reject an invalid Source without sending the stored reason to telemetry
+	fetchContentSpy.mockRejectedValueOnce(new FetchStatusError("private", 403))
+	expect(await screenSource("source-1")).toBe("rejected")
 
 	// an owner whose budget is spent: no fetch, and the Source is failed with the reason
 	fetchContentSpy.mockClear()
 	reserveSpy.mockResolvedValue("rejected")
 	const spentBudgetQueries = stubSourceReads()
-	await screenSource("source-1")
+	expect(await screenSource("source-1")).toBe("unchecked")
 	expect(fetchContentSpy).not.toHaveBeenCalled()
 
 	// the last write fails the Source, and its reason says that the page was not checked

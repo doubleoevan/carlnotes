@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { DEGRADED_RENDER_HEADER } from "@carlnotes/contracts/seo"
 import * as analytics from "@carlnotes/server/analytics"
 import * as monitoring from "@carlnotes/server/monitoring"
-import { DOCS_BUNDLE_ROOT, UI_SERVER_ENTRY } from "./bundlePaths"
+import { DOCS_BUNDLE_ROOT, UI_CLIENT_ROOT, UI_SERVER_ENTRY } from "./bundlePaths"
 import { RENDERED_EDGE_CACHE_CONTROL } from "./edgeCache"
 import server from "./index"
 import {
@@ -95,6 +95,36 @@ test("a hashed asset is cached immutably", async () => {
 	expect(response.cacheControl).toBe("public, max-age=31536000, immutable")
 })
 
+test("docs pages share one visit script lookup per build", async () => {
+	const documentScriptName = "document-visits.js"
+	const guideHtml = "<html><head></head><body>Guide</body></html>"
+	for (const isAnalyticsConfigured of [false, true]) {
+		// prepare a published document with and without the optional client
+		const bundleDirectory = await createBundleDirectory()
+		const guideDirectory = join(bundleDirectory, DOCS_BUNDLE_ROOT, "quickstart")
+		await mkdir(guideDirectory, { recursive: true })
+		await writeFile(join(guideDirectory, "index.html"), guideHtml)
+		if (isAnalyticsConfigured) {
+			await writeFile(join(bundleDirectory, UI_CLIENT_ROOT, documentScriptName), "")
+		}
+
+		// serve concurrent requests from the same build
+		const bunFileSpy = spyOn(Bun, "file")
+		const pageResponses = await withWorkingDirectory(bundleDirectory, () =>
+			Promise.all([request("/docs/quickstart/"), request("/docs/quickstart/")]),
+		)
+		const scriptLookups = bunFileSpy.mock.calls.filter(([assetPath]) => String(assetPath).endsWith(documentScriptName))
+		bunFileSpy.mockRestore()
+
+		// check that each document receives exactly the configured script
+		expect(scriptLookups).toHaveLength(1)
+		for (const pageResponse of pageResponses) {
+			expect(pageResponse.status).toBe(200)
+			expect(pageResponse.body.split(documentScriptName)).toHaveLength(isAnalyticsConfigured ? 2 : 1)
+		}
+	}
+})
+
 // a docs path matching no built file gets the docs site's own 404 page, never the ui's page
 test("an unknown docs path responds with the docs 404 page", async () => {
 	const bundleDirectory = await createBundleDirectory()
@@ -166,7 +196,7 @@ test("a page rendered without a read it needs responds 503 with no edge copy", a
 	expect(response.headers.get("CDN-Cache-Control")).toBeNull()
 	expect(response.headers.get("Retry-After")).toBe("60")
 	expect(response.headers.has(DEGRADED_RENDER_HEADER)).toBe(false)
-	expect(reportErrorSpy).toHaveBeenCalledWith(expect.any(Error), "page-render", { path: "/topics/abc123" })
+	expect(reportErrorSpy).toHaveBeenCalledWith(expect.any(Error), "page-render", { path: "/topics/:id" })
 })
 
 // a page the ui's server renders as a 500 reaches the client as a 500, and is reported once with its path
@@ -181,5 +211,5 @@ test("a page rendered as a 500 is reported once and responds 500", async () => {
 	// the client gets the 500, and Sentry gets one page-render report
 	expect(response.status).toBe(500)
 	expect(reportErrorSpy).toHaveBeenCalledTimes(1)
-	expect(reportErrorSpy).toHaveBeenCalledWith(expect.any(Error), "page-render", { path: "/topics/abc123" })
+	expect(reportErrorSpy).toHaveBeenCalledWith(expect.any(Error), "page-render", { path: "/topics/:id" })
 })

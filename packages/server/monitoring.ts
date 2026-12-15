@@ -1,10 +1,14 @@
+import { apiTraceTarget, safeReport } from "@carlnotes/contracts/telemetryPrivacy"
 // error monitoring through Sentry: its start, the error reports and their hourly limit, and the threshold warnings
 
 import type { ClientTelemetry } from "@carlnotes/contracts/clientTelemetry"
 import { HOUR_MS } from "@carlnotes/contracts/time"
 import * as Sentry from "@sentry/bun"
+import { safeLogAttributes } from "./monitoringOperations"
 import { redactEvent, redactTransaction, withoutUrlSecrets } from "./monitoringRedaction"
-import { toTracesSampleRate } from "./monitoringTracing"
+import { resolveTraceSampleRate } from "./monitoringTracing"
+
+export { recordOperation } from "./monitoringOperations"
 
 /**
  * Labels request errors with isolated client telemetry.
@@ -86,10 +90,16 @@ export function startMonitoring(): void {
 	const tracesSampleRate = Number(Bun.env.SENTRY_TRACES_SAMPLE_RATE ?? DEFAULT_TRACES_SAMPLE_RATE)
 	Sentry.init({
 		dsn: Bun.env.SENTRY_DSN,
+		tracePropagationTargets: [apiTraceTarget],
 		environment,
 		release: toSentryRelease(Bun.env),
 		tracesSampler: (samplingContext) =>
-			samplingContext.inheritOrSampleWith(toTracesSampleRate({ spanName: samplingContext.name, tracesSampleRate })),
+			resolveTraceSampleRate(
+				samplingContext.name,
+				tracesSampleRate,
+				samplingContext.inheritOrSampleWith.bind(samplingContext),
+				samplingContext.normalizedRequest,
+			),
 		dataCollection: {
 			userInfo: false,
 			cookies: false,
@@ -100,10 +110,16 @@ export function startMonitoring(): void {
 			databaseQueryData: false,
 			stackFrameVariables: false,
 		},
-		beforeSend: redactEvent,
+
+		// restrict SDK logs to sanitized operation records
+		beforeSendLog: (sentryLog) =>
+			sentryLog.message === "operation"
+				? { ...sentryLog, attributes: safeLogAttributes(sentryLog.attributes ?? {}) }
+				: null,
+		beforeSend: (monitoringEvent) => safeReport(redactEvent(monitoringEvent)),
 		// a streamed trace skips beforeSendTransaction, so traces send whole, as transactions
 		traceLifecycle: "static",
-		beforeSendTransaction: redactTransaction,
+		beforeSendTransaction: (monitoringEvent) => safeReport(redactTransaction(monitoringEvent)),
 		// model calls are traced in Langfuse alone, so Sentry's AI SDK integration is left out
 		integrations: (defaultIntegrations) => defaultIntegrations.filter((integration) => integration.name !== "VercelAI"),
 		// a console call is never sent as a breadcrumb, and an outgoing request's breadcrumb loses the secrets in its url
@@ -361,8 +377,8 @@ export async function shutdownMonitoring(): Promise<void> {
 	// a flush failure must never flip the outcome the run earned
 	try {
 		await Sentry.flush(SHUTDOWN_FLUSH_MS)
-	} catch (error) {
-		console.error("monitoring shutdown failed", error)
+	} catch {
+		console.error("monitoring shutdown failed")
 	}
 }
 
@@ -372,9 +388,13 @@ type ExitOnFatalErrorOptions = { error: unknown; stage: ReportedStage; message: 
 /**
  * Logs and reports an error that stops the process, waits for the report to send, and exits with code 1.
  */
-export async function exitOnFatalError({ error, stage, message }: ExitOnFatalErrorOptions): Promise<void> {
-	console.error(message, error)
-	reportError(error, stage)
+export async function exitOnFatalError({
+	error: fatalError,
+	stage: failureStage,
+	message: fatalErrorMessage,
+}: ExitOnFatalErrorOptions): Promise<void> {
+	console.error(fatalErrorMessage)
+	reportError(fatalError, failureStage)
 	await shutdownMonitoring()
 	process.exit(1)
 }

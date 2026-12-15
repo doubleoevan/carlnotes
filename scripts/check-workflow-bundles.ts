@@ -16,9 +16,11 @@ const WORKFLOWS_DIRECTORY = join(import.meta.dir, "..", "apps", "worker", "workf
 function toWorkflowPaths(): string[] {
 	return readdirSync(WORKFLOWS_DIRECTORY)
 		.filter(
-			(name) =>
-				name.endsWith(".ts") &&
-				!/Activities\.ts$|\.test\.ts$|TestFixtures\.ts$|^stageTimeouts\.ts$|^backfillTopicCursor\.ts$/.test(name),
+			(workflowFileName) =>
+				workflowFileName.endsWith(".ts") &&
+				!/^(?:workflowTelemetry)\.ts$|Activities\.ts$|\.test\.ts$|TestFixtures\.ts$|^stageTimeouts\.ts$|^backfillTopicCursor\.ts$/.test(
+					workflowFileName,
+				),
 		)
 		.map((name) => join(WORKFLOWS_DIRECTORY, name))
 }
@@ -30,7 +32,11 @@ const workflowPaths = toWorkflowPaths()
 const failures: string[] = []
 for (const workflowsPath of workflowPaths) {
 	try {
-		await bundleWorkflowCode({ workflowsPath, failureConverterPath })
+		await bundleWorkflowCode({
+			workflowsPath,
+			failureConverterPath,
+			workflowInterceptorModules: [join(WORKFLOWS_DIRECTORY, "workflowTelemetry.ts")],
+		})
 	} catch (error) {
 		// the failure keeps the path with the bundler's own words
 		failures.push(`${workflowsPath}\n${error instanceof Error ? error.message : String(error)}`)

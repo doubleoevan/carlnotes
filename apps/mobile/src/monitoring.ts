@@ -1,5 +1,6 @@
 import type { TolerantReadIssue } from "@carlnotes/client/apiClient"
 import { MOBILE_APP_BUNDLE_IDENTIFIER } from "@carlnotes/contracts/mobileApp"
+import { apiTraceTarget, safeReport } from "@carlnotes/contracts/telemetryPrivacy"
 import * as Sentry from "@sentry/react-native"
 import * as Application from "expo-application"
 import * as Updates from "expo-updates"
@@ -26,8 +27,9 @@ export function startMonitoring(): void {
 		sendDefaultPii: false,
 		tracesSampleRate: 0.1,
 		integrations: [navigationIntegration],
-		beforeSend: redactMobileEvent,
-		beforeSendTransaction: redactMobileEvent,
+		beforeSend: (mobileErrorEvent) => safeReport(redactMobileEvent(mobileErrorEvent)),
+		beforeSendTransaction: (mobileTransactionEvent) => safeReport(redactMobileEvent(mobileTransactionEvent)),
+		tracePropagationTargets: [apiTraceTarget],
 		beforeBreadcrumb: (breadcrumb) => (isPrivateBreadcrumbCategory(breadcrumb.category) ? null : breadcrumb),
 		initialScope: { tags: deviceTelemetry },
 	})

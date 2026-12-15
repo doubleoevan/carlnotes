@@ -2,6 +2,7 @@
 // hourly counts that monitoring keeps in memory start from zero on every run, and without the slot a condition that
 // holds would send a new warning on each run
 
+import { createHash } from "node:crypto"
 import { HOUR_MS } from "@carlnotes/contracts/time"
 import { takeRateLimitSlot } from "@carlnotes/db/redisRateLimits"
 
@@ -13,6 +14,13 @@ const SWEEP_REPORT_SLOT_KEY_PREFIX = "sweep-report:"
  * if this call took the slot, and true if Redis could not say, so a Redis outage never silences the sweep.
  */
 export async function takeSweepReportSlot(reportKey: string): Promise<boolean> {
-	const waitMs = await takeRateLimitSlot({ key: `${SWEEP_REPORT_SLOT_KEY_PREFIX}${reportKey}`, slotMs: HOUR_MS })
-	return waitMs === null || waitMs === 0
+	// keep condition keys stable and hash errors before they reach Redis
+	const reportKeySuffix = reportKey.startsWith("condition:")
+		? reportKey
+		: createHash("sha256").update(reportKey).digest("hex")
+	const reportWaitMs = await takeRateLimitSlot({
+		key: `${SWEEP_REPORT_SLOT_KEY_PREFIX}${reportKeySuffix}`,
+		slotMs: HOUR_MS,
+	})
+	return reportWaitMs === null || reportWaitMs === 0
 }

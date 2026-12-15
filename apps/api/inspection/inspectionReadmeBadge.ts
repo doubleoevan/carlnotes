@@ -11,7 +11,9 @@ import { readInspectionReportCard } from "./inspectionReportCardRead"
 /**
  * Shows the inspection type and score for every Topic visibility while the repository grant is valid.
  */
-export async function readInspectionReadmeBadge(topicId: string): Promise<string | null> {
+export async function readInspectionReadmeBadge(
+	topicId: string,
+): Promise<{ svg: string; kind: string; isGraded: boolean } | null> {
 	// check for a completed inspection independently of a provisional score
 	const successfulInspectionQuery = db
 		.select({ id: inspections.id })
@@ -25,11 +27,16 @@ export async function readInspectionReadmeBadge(topicId: string): Promise<string
 		.from(topics)
 		.where(and(eq(topics.id, topicId), toInspectionRepositoryGrantFilter()))
 	const readmeBadgeLabel = toInspectionReadmeBadgeLabel(topic?.inspectionKind)
-	if (!topic || !readmeBadgeLabel) {
+	if (!topic?.inspectionKind || !readmeBadgeLabel) {
 		return null
 	}
 
 	// read the latest grade after the first successful inspection
 	const inspectionReportCard = topic.hasSuccessfulInspection ? await readInspectionReportCard(topicId) : null
-	return toInspectionReadmeBadgeSvg(readmeBadgeLabel, inspectionReportCard?.score ?? null, toInspectionScoreText)
+	const inspectionScore = inspectionReportCard?.score ?? null
+	return {
+		svg: toInspectionReadmeBadgeSvg(readmeBadgeLabel, inspectionScore, toInspectionScoreText),
+		kind: topic.inspectionKind,
+		isGraded: inspectionScore !== null,
+	}
 }

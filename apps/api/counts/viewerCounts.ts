@@ -1,3 +1,4 @@
+import { trackEvent, trackVisitorEvent } from "@carlnotes/server/analytics"
 // counting the viewers of a topic, a profile, and a team and a podcast episode's listeners, buffering the day's views
 // and plays into the daily counts, and reading the counts for the pages
 
@@ -49,6 +50,11 @@ export async function countTopicView(requestSender: RequestSender, topicId: stri
 			addViewer({ kind: "topic", id: topicId }, element),
 			addDailyView({ itemKind: "topic", itemId: topicId, element, place: requestSender.place }),
 		])
+		if (requestSender.userId) {
+			trackEvent("topic_view_counted", requestSender.userId, { entryPoint: "api" })
+		} else {
+			trackVisitorEvent("topic_view_counted", { entryPoint: "api" })
+		}
 	}
 }
 
@@ -83,9 +89,17 @@ export async function countPodcastEpisodeListen({
  * unfurler, a visitor with no address, and a Redis failure all count nothing.
  */
 export async function countFindingDailyView(requestSender: RequestSender, findingId: string): Promise<void> {
+	// count only eligible daily views
 	const element = toCountedElement(requestSender)
 	if (element) {
 		await addDailyView({ itemKind: "finding", itemId: findingId, element, place: requestSender.place })
+
+		// attribute the finding view to the user or visitor
+		if (requestSender.userId) {
+			trackEvent("finding_view_recorded", requestSender.userId, { entryPoint: "api" })
+		} else {
+			trackVisitorEvent("finding_view_recorded", { entryPoint: "api" })
+		}
 	}
 }
 
@@ -103,6 +117,13 @@ export async function countProfileView(requestSender: RequestSender, profileUser
 	const [userRow] = await db.select({ id: users.id }).from(users).where(eq(users.id, profileUserId))
 	if (userRow) {
 		await addViewer({ kind: "profile", id: profileUserId }, element)
+
+		// record the view after counting an existing profile
+		if (requestSender.userId) {
+			trackEvent("profile_view_counted", requestSender.userId, { entryPoint: "api" })
+		} else {
+			trackVisitorEvent("profile_view_counted", { entryPoint: "api" })
+		}
 	}
 }
 
@@ -120,6 +141,13 @@ export async function countTeamView(requestSender: RequestSender, teamId: string
 	const teamPageAccess = await loadTeamPageAccess(requestSender.userId, teamId)
 	if (teamPageAccess?.canOpen) {
 		await addViewer({ kind: "team", id: teamId }, element)
+
+		// record the team view only after granting access
+		if (requestSender.userId) {
+			trackEvent("team_view_counted", requestSender.userId, { entryPoint: "api" })
+		} else {
+			trackVisitorEvent("team_view_counted", { entryPoint: "api" })
+		}
 	}
 }
 

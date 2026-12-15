@@ -30,6 +30,7 @@ import {
 	toFixPromptText,
 } from "../lib/fixPromptDialog"
 import { toTabClassName } from "../lib/tabClasses"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 import type { TableColumn } from "./DataTable"
 import type { FixPromptExportScope } from "./FixPromptButton"
 
@@ -181,24 +182,28 @@ function FixPromptParts({
 	elements: FixPromptPanelElements
 }) {
 	// the format chosen, the first offered at first, and the copy's confirmation
-	const formatChoices = toFixPromptFormatChoices(fixPrompt)
-	const [format, setFormat] = useState<FixPromptFormat>(formatChoices[0]?.value ?? "agentPrompt")
+	const fixPromptFormatChoices = toFixPromptFormatChoices(fixPrompt)
+	const [fixPromptFormat, setFixPromptFormat] = useState<FixPromptFormat>(
+		fixPromptFormatChoices[0]?.value ?? "agentPrompt",
+	)
 	const { copiedLabel, markCopied } = useCopyFeedback()
-	const fixPromptText = toFixPromptText(fixPrompt, format)
-	const selectedFormat = fixPrompt.formats.find((promptFormat) => promptFormat.format === format)
+	useVisitAction("visit_fix_prompt_opened", true)
+	const fixPromptText = toFixPromptText(fixPrompt, fixPromptFormat)
+	const selectedPromptFormat = fixPrompt.formats.find((promptFormat) => promptFormat.format === fixPromptFormat)
 
 	// keep a format the select offers, which every choice is
-	const handleFormatChange = (value: string): void => {
-		const formatChoice = formatChoices.find((choice) => choice.value === value)
+	const handleFormatChange = (formatValue: string): void => {
+		const formatChoice = fixPromptFormatChoices.find((promptFormatChoice) => promptFormatChoice.value === formatValue)
 		if (formatChoice) {
-			setFormat(formatChoice.value)
+			setFixPromptFormat(formatChoice.value)
 		}
 	}
 
 	// copy the chosen format's text alone, and confirm a copy the clipboard accepted
 	const handleCopy = async (): Promise<void> => {
 		if (await copyToClipboard(fixPromptText)) {
-			markCopied(format)
+			visitAction("visit_fix_prompt_copied", { format: fixPromptFormat })
+			markCopied(fixPromptFormat)
 		}
 	}
 	return (
@@ -210,11 +215,11 @@ function FixPromptParts({
 			)}
 			<Row
 				start={
-					formatChoices.length > 1 && (
+					fixPromptFormatChoices.length > 1 && (
 						<Select
 							label={FIX_PROMPT_COPY.formatLabel}
-							value={format}
-							choices={formatChoices}
+							value={fixPromptFormat}
+							choices={fixPromptFormatChoices}
 							onChange={handleFormatChange}
 						/>
 					)
@@ -226,20 +231,21 @@ function FixPromptParts({
 					/>
 				}
 			/>
-			{selectedFormat?.rule &&
-				selectedFormat.sweep &&
+			{selectedPromptFormat?.rule &&
+				selectedPromptFormat.sweep &&
 				(
 					[
-						["Rule", selectedFormat.rule],
-						["Sweep", selectedFormat.sweep],
+						["Rule", selectedPromptFormat.rule],
+						["Sweep", selectedPromptFormat.sweep],
 					] as const
-				).map(([name, text]) => (
+				).map(([promptPartName, promptPartText]) => (
 					<Button
-						key={name}
-						label={copiedLabel === name ? `${name} copied` : `Copy ${name}`}
+						key={promptPartName}
+						label={copiedLabel === promptPartName ? `${promptPartName} copied` : `Copy ${promptPartName}`}
 						onPress={async () => {
-							if (await copyToClipboard(text)) {
-								markCopied(name)
+							if (await copyToClipboard(promptPartText)) {
+								visitAction("visit_fix_prompt_copied", { format: fixPromptFormat, part: promptPartName })
+								markCopied(promptPartName)
 							}
 						}}
 					/>
@@ -324,6 +330,7 @@ function FixPromptExportParts({
 	// copy the text, and confirm a copy the clipboard accepted
 	const handleCopy = async (): Promise<void> => {
 		if (await copyToClipboard(text)) {
+			visitAction("visit_fix_prompt_copied", { part: "export", fixGroupCount })
 			markCopied(FIX_PROMPT_EXPORT_COPY.textLabel)
 		}
 	}

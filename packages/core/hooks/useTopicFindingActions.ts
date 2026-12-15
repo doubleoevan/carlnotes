@@ -30,6 +30,7 @@ import {
 	applyTopicPageChanges,
 	type TopicFindingChange,
 } from "../lib/topicFindingChanges"
+import { visitAction } from "../lib/visitActions"
 
 // the handlers existing feed components share
 export type TopicFeedHandlers = {
@@ -65,16 +66,19 @@ export function useTopicFindingActions({
 	const queryClient = useQueryClient()
 	const pendingFindings = useRef(new Set<string>()).current
 	const mutationKey = useMemo(() => ["topic-finding", userId], [userId])
-	const mutation = useMutation({
+	const topicFindingMutation = useMutation({
 		mutationKey,
 		retry: false,
 		networkMode: "always",
 		mutationFn: (change: TopicFindingWrite) =>
 			sendFindingChange({ change, shouldThrowOnError: shouldUpdateOptimistically }),
 		onSuccess: (_response, change) => {
+			// refresh the saved note after a rating change
 			if (change.kind === "rating") {
 				void queryClient.invalidateQueries({ queryKey: ["finding-rating-note", userId, change.findingId] })
 			}
+
+			// commit the optimistic change or reload the feed
 			if (shouldUpdateOptimistically) {
 				commitFindingChange({ queryClient, userId, change })
 			} else {
@@ -90,23 +94,24 @@ export function useTopicFindingActions({
 
 	// reject repeated presses synchronously, before a render can disable the control
 	const handleChange = useCallback(
-		(change: TopicFindingChange): void => {
+		(topicFindingChange: TopicFindingChange): void => {
 			// keep a saved reaction's summary in the caches with no write or read of its own
-			if (change.kind === "reactions") {
-				writeFindingChange({ queryClient, userId, change })
-				onChangeConfirmed?.(change)
+			if (topicFindingChange.kind === "reactions") {
+				writeFindingChange({ queryClient, userId, change: topicFindingChange })
+				onChangeConfirmed?.(topicFindingChange)
 				return
 			}
 
 			// allow independent actions while suppressing a repeated press
-			const pendingKey = toPendingFindingKey(change)
+			const pendingKey = toPendingFindingKey(topicFindingChange)
 			if (shouldUpdateOptimistically && pendingFindings.has(pendingKey)) {
 				return
 			}
 			pendingFindings.add(pendingKey)
-			mutation.mutate(change)
+			visitAction("visit_finding_action", { action: topicFindingChange.kind })
+			topicFindingMutation.mutate(topicFindingChange)
 		},
-		[mutation.mutate, shouldUpdateOptimistically, pendingFindings, queryClient, userId, onChangeConfirmed],
+		[topicFindingMutation.mutate, shouldUpdateOptimistically, pendingFindings, queryClient, userId, onChangeConfirmed],
 	)
 	const handlers = useMemo(() => toFindingHandlers(handleChange), [handleChange])
 	const pendingChanges = useMutationState<TopicFindingChange>({
@@ -125,10 +130,12 @@ export function usePageTopicFeedHandlers(
 	reloadPage: () => void | Promise<void>,
 	onFindingChange: (change: TopicFindingChange) => void,
 ): TopicFeedHandlers {
+	// share the query client across finding handlers
 	const queryClient = useQueryClient()
 	return useMemo(
 		() =>
 			toFindingHandlers((change) => {
+				// forward reaction summaries directly to the caller
 				if (change.kind === "reactions") {
 					onFindingChange(change)
 					return

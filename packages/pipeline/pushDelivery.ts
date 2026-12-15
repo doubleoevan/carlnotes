@@ -1,3 +1,4 @@
+import { trackBotEvent } from "@carlnotes/server/analytics"
 // deliver push notifications through the Expo push service: one push per phone in the service's chunks, each
 // accepted push recorded with its event, recipient, and phone as its chunk returns, so a retry sends only to the
 // phones that are not recorded yet
@@ -160,10 +161,13 @@ async function sendPushChunk(
 	try {
 		const pushTickets = await sendPushMessageChunk(pushMessageChunk)
 		return { ...(await settlePushTickets(pushEvent, chunkPushTargets, pushTickets)), isRequestFailed: false }
-	} catch (error) {
+	} catch (pushDeliveryError) {
 		// the other projects' tokens, which the service names in its error
-		const foreignExpoPushTokens = toForeignProjectPushTokens(error)
-		if (foreignExpoPushTokens.size > 0) {
+		const foreignExpoPushTokens = toForeignProjectPushTokens(pushDeliveryError)
+		if (
+			foreignExpoPushTokens.size > 0 &&
+			pushMessageChunk.some((pushMessage) => foreignExpoPushTokens.has(String(pushMessage.to)))
+		) {
 			await db.delete(pushDevices).where(inArray(pushDevices.expoPushToken, [...foreignExpoPushTokens]))
 
 			// the chunk again with the app's own tokens alone
@@ -173,14 +177,29 @@ async function sendPushChunk(
 			const ownPushMessages = pushMessageChunk.filter(
 				(pushMessage) => !foreignExpoPushTokens.has(String(pushMessage.to)),
 			)
+			trackBotEvent("push_delivery_failed", "worker", {
+				kind: pushEvent.kind,
+				entryPoint: "worker",
+				reason: "project",
+				count: chunkPushTargets.length - ownPushTargets.length,
+			})
 			return ownPushTargets.length > 0
 				? sendPushChunk(pushEvent, ownPushTargets, ownPushMessages)
 				: { acceptedCount: 0, retryableError: null, rejectedError: null, isRequestFailed: false }
 		}
 
 		// any other failed request is retryable if waiting can fix it, and final otherwise
-		const pushError = withoutPushTokens(error instanceof Error ? error.message : String(error))
-		return isRetryablePushServiceError(error)
+		const pushError = withoutPushTokens(
+			pushDeliveryError instanceof Error ? pushDeliveryError.message : String(pushDeliveryError),
+		)
+		const isRetryable = isRetryablePushServiceError(pushDeliveryError)
+		trackBotEvent("push_delivery_failed", "worker", {
+			kind: pushEvent.kind,
+			entryPoint: "worker",
+			outcome: isRetryable ? "retryable" : "rejected",
+			count: chunkPushTargets.length,
+		})
+		return isRetryable
 			? { acceptedCount: 0, retryableError: pushError, rejectedError: null, isRequestFailed: true }
 			: { acceptedCount: 0, retryableError: null, rejectedError: pushError, isRequestFailed: true }
 	}
@@ -226,6 +245,7 @@ async function settlePushTickets(
 		}
 
 		// an unregistered phone is retired
+		trackBotEvent("push_delivery_failed", "worker", { kind: pushEvent.kind, entryPoint: "worker" })
 		const ticketError = pushTicket.details?.error ?? "unknown"
 		if (ticketError === DEVICE_NOT_REGISTERED_ERROR_CODE) {
 			unregisteredPushDeviceIds.push(pushTarget.pushDeviceId)
@@ -333,7 +353,7 @@ async function recordPushSends(
 	// the event's own column, and the other kind's left null
 	const eventColumns =
 		pushEvent.kind === "topic-scan" ? { scanId: pushEvent.scanId } : { roomMessageId: pushEvent.chatMessageId }
-	await db
+	const insertPushSendsResult = await db
 		.insert(pushNotificationSends)
 		.values(
 			acceptedSends.map(({ pushTarget, ticketId }) => ({
@@ -345,4 +365,7 @@ async function recordPushSends(
 			})),
 		)
 		.onConflictDoNothing()
+	for (let pushMessageIndex = 0; pushMessageIndex < (insertPushSendsResult.rowCount ?? 0); pushMessageIndex++) {
+		trackBotEvent("push_sent", "worker", { kind: pushEvent.kind, entryPoint: "worker" })
+	}
 }

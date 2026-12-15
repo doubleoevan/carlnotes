@@ -38,6 +38,7 @@ import {
 	withSecurityModelUnavailable,
 } from "../lib/newInspection"
 import { toPickerModules, toPickerTotal, withToggledModule } from "../lib/newInspectionModules"
+import { useVisitAction } from "../lib/visitActions"
 import { InspectionRepositoryPicker } from "./InspectionRepositoryPicker"
 import { InspectionWorkspacesSection } from "./InspectionWorkspacesSection"
 import { NewInspectionTopicFields } from "./NewInspectionTopicFields"
@@ -283,6 +284,7 @@ export function NewInspectionDialog({
 	const topicName = toNewInspectionTopicName(state, settings)
 	const isPreviewing = pendingAction === "previewInspection"
 	const validPreview = state.refusal ? null : state.inspectionPreview
+	useInspectionEstimateVisit(isPreviewing, validPreview?.estimateCents)
 	const isBusy = pendingAction !== null
 	const isCreating = pendingAction === "createInspectionTopic"
 	return (
@@ -446,4 +448,8 @@ function CustomerModelLine({
 	Line: NewInspectionDialogElements["Line"]
 }) {
 	return customerModelId ? <Line tone="muted" text={toCustomerModelLine(customerModelId)} /> : null
+}
+
+function useInspectionEstimateVisit(isEstimatePending: boolean, estimatedCostCents?: number | null): void {
+	useVisitAction("visit_inspection_estimate_shown", isEstimatePending ? null : estimatedCostCents)
 }

@@ -30,11 +30,21 @@ const elements = {
 } satisfies PublishedResultDetailsElements & { Row: typeof TitleAndDetailsRow; TitleLink: typeof ResultTitleLink }
 
 /** Uses the Topic updates title styling for every linked result. */
-export function ResultTitleLink({ path, title, accessibleLabel }: ResultTitleProps) {
+export function ResultTitleLink({
+	path: resultPath,
+	title: resultTitle,
+	accessibleLabel,
+	onOpenTitle,
+}: ResultTitleProps) {
 	return (
-		<AnchorLink href={path} accessibilityLabel={accessibleLabel ?? title} hitSlop={toTouchTargetHitSlop(20)}>
+		<AnchorLink
+			onPress={onOpenTitle}
+			href={resultPath}
+			accessibilityLabel={accessibleLabel ?? resultTitle}
+			hitSlop={toTouchTargetHitSlop(20)}
+		>
 			<Text numberOfLines={2} className="text-sm font-semibold text-card-foreground">
-				{title}
+				{resultTitle}
 			</Text>
 		</AnchorLink>
 	)

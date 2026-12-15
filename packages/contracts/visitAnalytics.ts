@@ -1,18 +1,15 @@
 import type { AnalyticsEventProperties, VisitAnalyticsEvent } from "./analyticsEvents"
 import type { Visibility } from "./enums"
 import type { PodcastEpisodeFormat } from "./podcast"
+import { publicHostname } from "./publicHostname"
 import { toReportedPath } from "./reportedPath"
+import type { SearchRow } from "./search"
+import { safeProperties } from "./telemetryPrivacy"
 import { toDiscussionTopicPostId } from "./topicPostDiscussions"
 import { TOPIC_WIDGET_REF } from "./topicWidgets"
 
-// the property of a web vitals event with one metric in it, which repeats the page's url
-const WEB_VITALS_METRIC_PATTERN = /^\$web_vitals_\w+_event$/
-
-// a value that reads as an absolute url
-const ABSOLUTE_URL_PATTERN = /^https?:\/\//
-
 // the refs a page view reports, each naming where the link that opened the page came from
-const VISIT_REFS: ReadonlySet<string> = new Set([TOPIC_WIDGET_REF])
+const VISIT_REFS: ReadonlySet<string> = new Set([TOPIC_WIDGET_REF, "inspection-badge"])
 
 /**
  * Returns the ref a page's query names if it is a known one, for its page view to report.
@@ -25,35 +22,87 @@ export function toVisitRef(search: string): string | undefined {
 /**
  * Shapes recognized route IDs and slugs and removes query strings and fragments from reported paths and URLs.
  */
-export function toReportedEvent<Event extends { properties?: Record<string, unknown> }>(
-	capturedEvent: Event | null,
-): Event | null {
+export function toReportedEvent<CapturedEvent extends { event?: string; properties?: Record<string, unknown> }>(
+	capturedEvent: CapturedEvent | null,
+): CapturedEvent | null {
 	if (!capturedEvent?.properties) {
 		return capturedEvent
 	}
 
-	// the event's own paths and urls, then each web vitals metric's
-	rewritePathsAndUrls(capturedEvent.properties)
-	for (const [propertyName, metric] of Object.entries(capturedEvent.properties)) {
-		if (WEB_VITALS_METRIC_PATTERN.test(propertyName) && typeof metric === "object" && metric !== null) {
-			rewritePathsAndUrls(metric as Record<string, unknown>)
+	// rebuild from typed product fields plus the minimum needed by the transport
+	const capturedProperties = capturedEvent.properties
+	const reportedProperties: Record<string, unknown> = visitProperties(capturedEvent.event, capturedProperties)
+	for (const [propertyName, propertyValue] of Object.entries(capturedProperties)) {
+		// filter fields inside each web vital separately
+		if (
+			/^\$web_vitals_(LCP|INP|CLS|FCP)_event$/.test(propertyName) &&
+			propertyValue &&
+			typeof propertyValue === "object"
+		) {
+			// filter each nested web vital field separately
+			const webVitalFields: Record<string, unknown> = {}
+			for (const [webVitalField, webVitalValue] of Object.entries(propertyValue)) {
+				addVisitField(webVitalFields, webVitalField, webVitalValue)
+			}
+
+			// retain the metric under its original name
+			reportedProperties[propertyName] = webVitalFields
+		} else {
+			addVisitField(reportedProperties, propertyName, propertyValue)
 		}
 	}
+
+	// replace the incoming properties with the sanitized fields
+	capturedEvent.properties = reportedProperties
 	return capturedEvent
 }
 
-// shape known route IDs and slugs and remove query strings and fragments in place
-function rewritePathsAndUrls(properties: Record<string, unknown>): void {
-	for (const [propertyName, value] of Object.entries(properties)) {
-		// a path is named for one, such as $pathname and $prev_pageview_pathname
-		if (typeof value === "string" && propertyName.endsWith("pathname")) {
-			properties[propertyName] = toReportedPath(value)
-		}
+function addVisitField(
+	reportedProperties: Record<string, unknown>,
+	propertyName: string,
+	propertyValue: unknown,
+): void {
+	// disable person profiles on anonymous visits
+	if (propertyName === "$process_person_profile") {
+		reportedProperties[propertyName] = false
+	}
 
-		// a url is reported as its origin and its path's shape, so a token in its query string or fragment never leaves
-		if (typeof value === "string" && ABSOLUTE_URL_PATTERN.test(value) && URL.canParse(value)) {
-			const parsedUrl = new URL(value)
-			properties[propertyName] = `${parsedUrl.origin}${toReportedPath(parsedUrl.pathname)}`
+	// retain only finite durations and vital measurements
+	if (
+		typeof propertyValue === "number" &&
+		Number.isFinite(propertyValue) &&
+		/^(?:value|delta|\$duration|\$web_vitals_(LCP|INP|CLS|FCP)_value)$/.test(propertyName)
+	) {
+		reportedProperties[propertyName] = propertyValue
+	}
+
+	// check metric names and transport identifiers separately
+	if (typeof propertyValue !== "string") {
+		return
+	}
+	if (propertyName === "name" && ["LCP", "INP", "CLS", "FCP"].includes(propertyValue)) {
+		reportedProperties[propertyName] = propertyValue
+	}
+
+	// preserve the fields required for delivery
+	if (propertyName === "token" || propertyName === "distinct_id") {
+		reportedProperties[propertyName] = propertyValue
+	}
+
+	// replace dynamic path segments in page and screen names
+	if (["$pathname", "$prev_pageview_pathname", "$screen_name"].includes(propertyName)) {
+		reportedProperties[propertyName] = toReportedPath(propertyValue)
+	}
+
+	// reduce external URLs to public hostnames
+	if (["$current_url", "$referrer", "$session_entry_url", "navigationURL"].includes(propertyName)) {
+		const referrerHostname = publicHostname(propertyValue)
+		// retain a route only for the CarlNotes host
+		if (referrerHostname) {
+			reportedProperties[propertyName] =
+				referrerHostname === "carlnotes.com"
+					? `https://carlnotes.com${toReportedPath(new URL(propertyValue).pathname)}`
+					: referrerHostname
 		}
 	}
 }
@@ -110,25 +159,202 @@ type PlayerVisitEvent = { event: VisitAnalyticsEvent; properties: AnalyticsEvent
 
 /**
  * Returns what a play or a finish in the podcast player reports: a podcast episode's own event, a Topic Post
- * Discussion's play with its post and its Topic if the Topic is public, and nothing for a discussion's finish.
+ * Discussion's play and finish with its post and its Topic if the Topic is public.
  */
 export function toPlayerVisitEvent(
-	event: "visit_episode_played" | "visit_episode_completed",
+	episodeVisitEvent: "visit_episode_played" | "visit_episode_completed",
 	episode: { id: string; topicId: string; topicVisibility: Visibility },
 ): PlayerVisitEvent | null {
 	// a podcast episode reports its own event
 	const discussionTopicPostId = toDiscussionTopicPostId(episode.id)
 	if (!discussionTopicPostId) {
-		return { event, properties: toPublicPodcastEpisodeProperties(episode) }
+		return { event: episodeVisitEvent, properties: toPublicPodcastEpisodeProperties(episode) }
 	}
 
-	// a discussion reports its play alone, by ids
-	if (event !== "visit_episode_played") {
-		return null
-	}
+	// identify discussions by their public IDs
 	return {
-		event: "social_topic_post_discussion_play",
+		event:
+			episodeVisitEvent === "visit_episode_played"
+				? "social_topic_post_discussion_play"
+				: "visit_topic_post_discussion_completed",
 		properties:
 			episode.topicVisibility === "public" ? { objectId: discussionTopicPostId, topicId: episode.topicId } : {},
 	}
+}
+
+// use the same actions for platform menus, SDK queueing and final delivery
+const shareMenuRows = [
+	"x_com",
+	"bluesky",
+	"linkedin",
+	"reddit",
+	"text",
+	"email",
+	"share-sheet",
+	"copy-link",
+	"invite",
+	"rss",
+	"topic-widget",
+	"topic",
+	"topicImage",
+] as const
+const searchResultKinds = [
+	"finding",
+	"topic",
+	"team",
+	"user",
+	"topicPost",
+	"podcastEpisode",
+] as const satisfies readonly SearchRow["kind"][]
+
+// define the permitted fields for search, sharing and exports
+type VisitEventFields = {
+	visit_search_run: { resultCount: number }
+	visit_search_result_opened: { kind: SearchRow["kind"]; rank: number }
+	visit_share_row_selected: { row: (typeof shareMenuRows)[number] }
+	visit_fix_prompt_exported: { action: "share" | "download" }
+	visit_topic_widget_copied: { format: "HTML" | "Embed_URL" | "Prompt" }
+	visit_inspection_badge_copied: { format: "HTML" | "Image_URL" | "Prompt" | "Markdown" }
+}
+
+// require a validation rule for every declared field
+type VisitFieldRules = {
+	[VisitEventName in keyof VisitEventFields]: {
+		[VisitFieldName in keyof VisitEventFields[VisitEventName]]: VisitEventFields[VisitEventName][VisitFieldName] extends number
+			? "count"
+			: readonly VisitEventFields[VisitEventName][VisitFieldName][]
+	}
+}
+
+// constrain each value to the choices offered by its control
+const visitFieldRules: VisitFieldRules = {
+	visit_search_run: { resultCount: "count" },
+	visit_search_result_opened: { kind: searchResultKinds, rank: "count" },
+	visit_share_row_selected: { row: shareMenuRows },
+	visit_fix_prompt_exported: { action: ["download", "share"] },
+	visit_topic_widget_copied: { format: ["HTML", "Embed_URL", "Prompt"] },
+	visit_inspection_badge_copied: { format: ["HTML", "Image_URL", "Markdown", "Prompt"] },
+}
+
+/** Restrict high-risk actions to the exact fields each control owns. */
+export function visitProperties(
+	visitEventName: string | undefined,
+	capturedProperties: Record<string, unknown>,
+): AnalyticsEventProperties {
+	// restrict completed discussions to their public identifiers
+	if (visitEventName === "visit_topic_post_discussion_completed") {
+		return safeProperties({ objectId: capturedProperties.objectId, topicId: capturedProperties.topicId })
+	}
+
+	// apply the rules for the selected action
+	if (visitEventName && Object.hasOwn(visitActionFields, visitEventName)) {
+		return actionProperties(visitActionFields[visitEventName as keyof typeof visitActionFields], capturedProperties)
+	}
+
+	// use the shared privacy filter for other events
+	if (!visitEventName || !Object.hasOwn(visitFieldRules, visitEventName)) {
+		return safeProperties(capturedProperties)
+	}
+	return actionProperties(visitFieldRules[visitEventName as keyof VisitEventFields], capturedProperties)
+}
+
+// accept only control values and exclude arbitrary actions, responses and labels
+const badgeInspectionKinds = ["quality", "security", "performance", "upgrades", "unknown"] as const
+
+// restrict landing metadata from both clients to the published Inspection kinds
+export function badgeVisitKind(badgeKind: unknown): string {
+	return badgeInspectionKinds.find((inspectionKind) => inspectionKind === badgeKind) ?? "unknown"
+}
+
+const dashboardWindows = ["day", "week"] as const
+const authMethods = ["email", "apple", "google", "github"] as const
+type VisitActionFields = Record<string, readonly string[] | "flag" | "count">
+const visitActionFields = {
+	visit_activity_opened: {},
+	visit_admin_section_opened: {},
+	visit_chat_opened: {},
+	visit_fix_prompt_opened: {},
+	visit_inspection_detail_opened: {},
+	visit_inspection_estimate_shown: {},
+	visit_invite_opened: {},
+	visit_navigation_failed: {},
+	visit_profile_section_selected: {},
+	visit_push_disabled: {},
+	visit_push_enabled: {},
+	visit_push_opened: {},
+	visit_recent_updates_video_completed: {},
+	visit_recent_updates_video_opened: {},
+	visit_recent_updates_video_played: {},
+	visit_team_section_selected: {},
+	visit_topic_section_selected: {},
+	visit_topic_widget_link_clicked: {},
+	visit_topic_widget_subscribe_clicked: {},
+	visit_web_link_opened: {},
+	visit_inspection_badge_clicked: { kind: badgeInspectionKinds },
+	visit_account_section_opened: { kind: ["profile"] },
+	visit_admin_action: { action: ["inspectionWeek"], isOpen: "flag" },
+	visit_ai_agent_action: { action: ["update"] },
+	visit_auth_action: { action: ["failed"], method: authMethods },
+	visit_chat_action: { action: ["clear", "stop"] },
+	visit_consent_choice: { isAccepted: "flag" },
+	visit_editor_action: { action: ["done"] },
+	visit_email_link_opened: { kind: ["reset-password", "unsubscribe"] },
+	visit_episode_control: { action: ["playToggle"] },
+	visit_finding_action: { action: ["opened", "consumed", "rating", "bookmark"] },
+	visit_fix_prompt_copied: {
+		format: ["agentPrompt", "githubIssue"],
+		part: ["Rule", "Sweep", "export"],
+		fixGroupCount: "count",
+	},
+	visit_inspection_filter_changed: { kind: ["issueType", "status"] },
+	visit_inspection_report_card_viewed: { kind: badgeInspectionKinds },
+	visit_journal_opened: { kind: ["binder", "journal"] },
+	visit_list_action: { action: ["page"], kind: ["journal"], page: "count" },
+	visit_note_action: { action: ["link", "reload"] },
+	visit_note_opened: { mode: ["read", "edit"] },
+	visit_platform_dashboard_viewed: { window: dashboardWindows },
+	visit_platform_dashboard_result_opened: { window: dashboardWindows },
+	visit_platform_dashboard_selection_changed: {
+		window: dashboardWindows,
+		selection: ["topic", "finding", "topicPost", "video", "audio"],
+		kind: ["bar", "pie", "wordCloud", "trend", "map"],
+	},
+	visit_scan_history_opened: { kind: ["inspection"] },
+	visit_sign_in_method_selected: { method: authMethods },
+	visit_sign_up_method_selected: { method: authMethods },
+	visit_social_action: { action: ["reaction"] },
+	visit_source_action: { action: ["add", "suggest"] },
+	visit_store_action: { action: ["purchase", "restore", "manage"] },
+	visit_topic_post_action: { action: ["publish"] },
+	visit_topic_post_editor_opened: { kind: ["link", "written"] },
+} as const satisfies Partial<Record<VisitAnalyticsEvent, VisitActionFields>>
+
+function actionProperties(
+	actionRules: VisitActionFields,
+	capturedProperties: Record<string, unknown>,
+): AnalyticsEventProperties {
+	// read only the fields named by this action
+	const allowedActionProperties: AnalyticsEventProperties = {}
+	for (const [propertyName, fieldRule] of Object.entries(actionRules)) {
+		const propertyValue = capturedProperties[propertyName]
+		if (fieldRule === "flag" && typeof propertyValue === "boolean") {
+			allowedActionProperties[propertyName] = propertyValue
+		}
+
+		// require whole nonnegative counts
+		if (
+			fieldRule === "count" &&
+			typeof propertyValue === "number" &&
+			Number.isSafeInteger(propertyValue) &&
+			propertyValue >= 0
+		) {
+			allowedActionProperties[propertyName] = propertyValue
+		}
+
+		// accept only the choices declared for this control
+		if (typeof fieldRule !== "string" && typeof propertyValue === "string" && fieldRule.includes(propertyValue)) {
+			allowedActionProperties[propertyName] = propertyValue
+		}
+	}
+	return allowedActionProperties
 }

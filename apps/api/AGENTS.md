@@ -1085,3 +1085,9 @@ The profile and Team note at `GET /api/topic-updates/recap` reads the visible fi
 `inspection/inspectionRepositoryChecks.ts` holds its repository reads: the reader a request uses, the read with its
 refusals, and the refusal of a repository over the limit or already inspected under the kind.
 `inspection/createInspectionTopic.ts` saves the Topic and starts its first inspection.
+
+## Telemetry
+
+`operationTelemetry.ts` counts registered successful request patterns. Use the commit site for state transitions. `operationTelemetry.test.ts` checks API writes and MCP registrations against the guide. `topicWidget/renderTopicWidgetPage.ts` counts embed responses and discards Referer before SSR.
+
+`documentVisits.ts` strips tracking parameters before redirection and adds the anonymous client to configured document responses.

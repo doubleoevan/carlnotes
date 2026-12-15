@@ -9,7 +9,8 @@ import {
 import { db } from "@carlnotes/db"
 import { users } from "@carlnotes/db/schema/users"
 import { refreshSessionUser } from "@carlnotes/db/sessions"
-import { eq } from "drizzle-orm"
+import { trackEvent } from "@carlnotes/server/analytics"
+import { and, eq, sql } from "drizzle-orm"
 import { type Context, Hono } from "hono"
 import { type AppEnv, currentUser } from "./currentUser"
 
@@ -59,8 +60,22 @@ export const termsAcceptanceRoute = new Hono<AppEnv>().post("/users/me/terms-acc
 	}
 
 	// write the version and the time to the row, then to the user's sessions
-	const termsAcceptedAt = new Date()
-	await db.update(users).set({ termsAcceptedVersion: TERMS_VERSION, termsAcceptedAt }).where(eq(users.id, userId))
+	let termsAcceptedAt = new Date()
+	const acceptanceUpdateResult = await db
+		.update(users)
+		.set({ termsAcceptedVersion: TERMS_VERSION, termsAcceptedAt })
+		.where(and(eq(users.id, userId), sql`${users.termsAcceptedVersion} is distinct from ${TERMS_VERSION}`))
+	if (acceptanceUpdateResult.rowCount) {
+		trackEvent("terms_accepted", userId, { entryPoint: "api" })
+	} else {
+		// return the persisted timestamp on repeated acceptance
+		const [storedAcceptance] = await db
+			.select({ acceptedAt: users.termsAcceptedAt })
+			.from(users)
+			.where(eq(users.id, userId))
+		termsAcceptedAt = storedAcceptance?.acceptedAt ?? termsAcceptedAt
+	}
+	// refresh the session with the stored acceptance time
 	await refreshSessionUser(userId)
 	return context.json({ termsVersion: TERMS_VERSION, termsAcceptedAt: termsAcceptedAt.toISOString() })
 })

@@ -21,6 +21,8 @@ export const authClientStub = {
 		error: null,
 		refetch: fn(),
 	})).mockName("authClient.useSession"),
+	signIn: { social: fn(async () => ({ error: null })), email: fn(async () => ({ error: null })) },
+	signUp: { email: fn(async () => ({ error: null })) },
 	signOut: fn(async () => ({ data: null, error: null })).mockName("authClient.signOut"),
 }
 
@@ -30,3 +32,5 @@ export const authClientStub = {
 export function authClient(): typeof authClientStub {
 	return authClientStub
 }
+
+export const passSignupGate = fn(async () => true)

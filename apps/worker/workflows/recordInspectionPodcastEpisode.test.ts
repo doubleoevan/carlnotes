@@ -93,6 +93,7 @@ function toRecordingStubs(speechTier: SpeechTier): RecordingRunRecord & {
 		publishInspectionPodcastEpisode: async (publishInput) => {
 			recordStep("publish")
 			record.publishInputs.push(publishInput)
+			return "published"
 		},
 
 		// the failure, the image, and the topic video pause

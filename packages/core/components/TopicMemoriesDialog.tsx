@@ -9,6 +9,7 @@ import {
 } from "@carlnotes/contracts/topicMemories"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { type TopicMemoriesClient, useTopicMemories } from "../hooks/useTopicMemories"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 import type { InspectionFilterProps } from "./InspectionFilter"
 import type { Rating } from "./RatingThumbs"
 import { type RatingWithFeedbackProps, toRatingFeedback } from "./RatingWithFeedback"
@@ -110,12 +111,13 @@ export function toScanHistoryCounts(
 }
 
 /** Reads and renders the Journal content inside the web dialog or native sheet. */
-export function TopicMemoriesDialog(props: Parameters<typeof JournalEntries>[0]) {
+export function TopicMemoriesDialog(journalProps: Parameters<typeof JournalEntries>[0]) {
+	useVisitAction("visit_journal_opened", true, { kind: journalProps.copy?.isInspection ? "binder" : "journal" })
 	const [selectedIndex, setSelectedIndex] = useState(0)
 	const [tags, setTags] = useState(allCodebaseTags)
-	const { NoteTabs, NoteFilter } = props.elements
-	if (!props.copy?.isInspection) {
-		return <JournalEntries {...props} />
+	const { NoteTabs, NoteFilter } = journalProps.elements
+	if (!journalProps.copy?.isInspection) {
+		return <JournalEntries {...journalProps} />
 	}
 
 	// Mount only the selected source. Its own query, pager and feedback must never carry over to the other tab.
@@ -135,12 +137,12 @@ export function TopicMemoriesDialog(props: Parameters<typeof JournalEntries>[0])
 	}
 	return (
 		<NoteTabs
-			labels={[props.copy.title, CODEBASE_COPY.title]}
+			labels={[journalProps.copy.title, CODEBASE_COPY.title]}
 			selectedIndex={selectedIndex}
 			onSelect={setSelectedIndex}
 		>
 			{selectedIndex === 0 ? (
-				<JournalEntries key={props.copy.isInspecting ? "running" : "inspection"} {...props} />
+				<JournalEntries key={journalProps.copy.isInspecting ? "running" : "inspection"} {...journalProps} />
 			) : (
 				<>
 					<NoteFilter
@@ -156,9 +158,9 @@ export function TopicMemoriesDialog(props: Parameters<typeof JournalEntries>[0])
 					/>
 					<JournalEntries
 						key={source}
-						topicId={props.topicId}
-						userId={props.userId}
-						elements={props.elements}
+						topicId={journalProps.topicId}
+						userId={journalProps.userId}
+						elements={journalProps.elements}
 						copy={showAll ? CODEBASE_COPY : { ...CODEBASE_COPY, emptyLine: "No codebase notes match these filters." }}
 						client={client}
 					/>
@@ -246,7 +248,14 @@ function JournalEntries({
 			{journal.hasSaveError && <Message isError>Carl couldn’t save that feedback. Try again.</Message>}
 			{isError && <Retry onPress={() => void refetch()} />}
 			{pageCount > 1 && (
-				<Pagination pageNumber={journal.pageNumber} pageCount={pageCount} onOpenPage={journal.handleOpenPage} />
+				<Pagination
+					pageNumber={journal.pageNumber}
+					pageCount={pageCount}
+					onOpenPage={(journalPageNumber) => {
+						visitAction("visit_list_action", { action: "page", kind: "journal", page: journalPageNumber })
+						journal.handleOpenPage(journalPageNumber)
+					}}
+				/>
 			)}
 		</>
 	)

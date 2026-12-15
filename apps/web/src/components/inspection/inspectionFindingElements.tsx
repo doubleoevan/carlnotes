@@ -86,7 +86,7 @@ export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
 					<AnchorLink
 						href={href}
 						isUserContent
-						className={cn(STANDALONE_LINK_CLASS, "inline-flex items-start gap-1 text-sm font-semibold")}
+						className={cn(STANDALONE_LINK_CLASS, "inline-flex min-h-6 items-center gap-1 text-sm font-semibold")}
 					>
 						{title}
 						<ExternalLink className="mt-0.5 size-3.5 shrink-0" />
@@ -122,7 +122,10 @@ export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
 				<span className="-ml-0.5 whitespace-nowrap">
 					{"at "}
 					<CommitTooltip subject={commit.subject}>
-						<AnchorLink href={commit.url} className={cn(STANDALONE_LINK_CLASS, "font-mono")}>
+						<AnchorLink
+							href={commit.url}
+							className={cn(STANDALONE_LINK_CLASS, "inline-flex min-h-6 items-center font-mono")}
+						>
 							{commit.label}
 						</AnchorLink>
 					</CommitTooltip>

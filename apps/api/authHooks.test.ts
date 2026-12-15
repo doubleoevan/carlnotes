@@ -2,8 +2,10 @@
 // the redirects that may open the app, and a user's daily count of email changes
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { schema } from "@carlnotes/db"
+import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import * as analytics from "@carlnotes/server/analytics"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { auth } from "./auth"
 import * as authEmails from "./authEmails"
@@ -125,6 +127,37 @@ async function signInWithStoredSession({
 	const signature = new Bun.CryptoHasher("sha256", authContext.secret).update(SESSION_TOKEN).digest("base64")
 	return `${authContext.authCookies.sessionToken.name}=${encodeURIComponent(`${SESSION_TOKEN}.${signature}`)}`
 }
+
+test("a successful sign-out reports the stored account only once", async () => {
+	// use a signed cookie and the same session store as the email change tests
+	const sessionCookie = await signInWithStoredSession({ storedValueByKey: stubRedisClient(), isEmailVerified: true })
+	let isSessionActive = true
+	const sessionRow = toTableRow(schema.sessions, { id: "session-1", userId: "user-1", token: SESSION_TOKEN })
+
+	// return the stored session until the first deletion
+	stubConnectionPool(({ text: sessionQueryText }) => {
+		if (!isSessionActive || !sessionQueryText.includes('"sessions"')) {
+			return []
+		}
+		// hide the deleted row from the repeated request
+		if (sessionQueryText.startsWith("delete")) {
+			isSessionActive = false
+		}
+		return [sessionRow]
+	})
+	const trackUserEventSpy = spyOn(analytics, "trackEvent").mockImplementation(() => {})
+
+	// repeat the request after the original session has been removed
+	for (let signOutAttempt = 0; signOutAttempt < 2; signOutAttempt++) {
+		const signOutRequest = new Request(`${appUrl()}/api/auth/sign-out`, {
+			method: "POST",
+			headers: { cookie: sessionCookie },
+		})
+		const signOutResponse = await auth.handler(toAuthRequest(signOutRequest))
+		expect(signOutResponse.status).toBe(200)
+	}
+	expect(trackUserEventSpy.mock.calls).toEqual([["signed_out", "user-1", { entryPoint: "api" }]])
+})
 
 // a change of email to post, with the session's cookie, the new address, and the client address it comes from
 type PostChangeEmailOptions = { cookie: string; newEmail: string; clientAddress: string }

@@ -1,6 +1,7 @@
 // the sign-in screen: Google, GitHub, and Apple, the email form, the reset link to the web, and the sign-up path
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { OAUTH_ERROR_TEXT, REQUEST_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import * as AppleAuthentication from "expo-apple-authentication"
 import * as WebBrowser from "expo-web-browser"
 import { type ReactNode, useState } from "react"
@@ -33,6 +34,7 @@ export default function SignInScreen() {
 
 	// refresh the session after the browser returns, before deciding whether sign-in completed
 	const handleBrowserSignIn = async (provider: OAuthProviderId): Promise<void> => {
+		visitAction("visit_sign_in_method_selected", { method: provider })
 		setOauthError(null)
 		try {
 			const { error } = await mobileAuthClient.signIn.social({ provider, callbackURL: "/" })
@@ -41,19 +43,27 @@ export default function SignInScreen() {
 				if (session) {
 					return
 				}
-			} else {
-				console.error(`the ${provider} sign-in did not complete`, error)
 			}
-		} catch (networkError) {
-			console.error(`the ${provider} sign-in request failed`, networkError)
+		} catch {
+			// keep provider response details out of the device log
 		}
+
+		// count a failed browser handoff only when no session was established
+		visitAction("visit_auth_action", { action: "failed", method: provider })
 		setOauthError(OAUTH_ERROR_TEXT)
 	}
 
 	// open Apple's native sheet on iOS
 	const handleAppleSheet = async (): Promise<void> => {
 		setOauthError(null)
-		setOauthError(await signInWithAppleSheet())
+		visitAction("visit_sign_in_method_selected", { method: "apple" })
+		const appleSignInError = await signInWithAppleSheet()
+
+		// exclude a dismissed sheet and a completed sign-in
+		if (appleSignInError) {
+			visitAction("visit_auth_action", { action: "failed", method: "apple" })
+		}
+		setOauthError(appleSignInError)
 	}
 
 	return (
@@ -162,12 +172,14 @@ function EmailSignInForm() {
 		setIsSubmitting(true)
 		setError(null)
 		try {
+			visitAction("visit_sign_in_method_selected", { method: "email" })
 			const { error: signInError } = await mobileAuthClient.signIn.email({ email, password })
 			if (signInError) {
+				visitAction("visit_auth_action", { action: "failed", method: "email" })
 				setError(signInError.message ?? "Log in failed.")
 			}
-		} catch (networkError) {
-			console.error("sign-in failed", networkError)
+		} catch {
+			visitAction("visit_auth_action", { action: "failed", method: "email" })
 			setError(REQUEST_FAILED_TEXT)
 		} finally {
 			setIsSubmitting(false)

@@ -36,7 +36,7 @@ const meta = {
 	// the frame's width, which a story's width parameter sets
 	decorators: [
 		(Story, { parameters }) => (
-			<div style={{ width: parameters.frameWidth ?? 600 }}>
+			<div style={{ width: parameters.frameWidth ?? 600, maxWidth: "100%" }}>
 				<Story />
 			</div>
 		),

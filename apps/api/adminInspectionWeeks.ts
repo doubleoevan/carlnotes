@@ -5,6 +5,8 @@
 import type { AdminInspectionContext, AdminInspectionRow, AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import type { InspectionDismissalReason, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
+import { inspectionReadKeys, inspectionStepDurations } from "@carlnotes/contracts/inspectionMeasurements"
+import { inspectionStages } from "@carlnotes/contracts/inspections"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
@@ -26,6 +28,20 @@ import { loadAdminPrivateInspectionNames } from "./inspection/inspectionTopicNam
 
 // how many UTC weeks the section shows, the current week among them
 const INSPECTION_WEEK_COUNT = 12
+
+// ignore unknown or malformed values even when reading older workers' data
+const inspectionMeasurementKeys = [
+	...inspectionStages,
+	"email",
+	...Object.values(inspectionStepDurations),
+	...inspectionReadKeys,
+	...inspectionReadKeys.map((inspectionMeasurementKey) => `partial_${inspectionMeasurementKey}`),
+	"readAttemptCount",
+	"completedReadCount",
+	"failedReadCount",
+	"totalParseWallMs",
+	"maxPeakResidentBytes",
+]
 
 // an Inspection's start and cost in dollars, which the database returns as text
 type InspectionCostRow = { inspectionKind: InspectionKind; startedAt: Date; cost: string; rowCount?: number }
@@ -69,14 +85,44 @@ type ToWeekTallyOptions = { tallies: InspectionWeekTallies; inspectionKind: Insp
  * Returns the Inspections section's rows for the latest 12 UTC weeks, newest first. A deleted Topic's Inspections
  * still count, because no read joins the Topic.
  */
-export async function loadAdminInspectionWeeks(now: Date = new Date()): Promise<AdminInspectionWeekRow[]> {
+export async function loadAdminInspectionWeeks(
+	inspectionReportDate: Date = new Date(),
+): Promise<AdminInspectionWeekRow[]> {
 	// Group in UTC before transferring totals to the console.
-	const oldestWeekStart = new Date(toWeekStarts(now).at(-1) ?? toUtcWeekStart(now))
-	const [inspectionCostRows, reportedFindingRows] = await Promise.all([
+	const oldestWeekStart = new Date(toWeekStarts(inspectionReportDate).at(-1) ?? toUtcWeekStart(inspectionReportDate))
+	const [inspectionCostRows, reportedFindingRows, weeklyMeasurementRows] = await Promise.all([
 		loadInspectionCostRows(oldestWeekStart),
 		loadReportedFindingRows(oldestWeekStart),
+		db.execute<{ kind: string; week: string; name: string; mean: number; samples: number }>(sql`
+ select inspection_kind as kind, to_char(date_trunc('week',started_at at time zone 'UTC'),'YYYY-MM-DD') as week,
+ observation.key as name,avg(observation.value::double precision) as mean,count(*)::integer as samples
+ from ${inspections} cross join lateral jsonb_each(
+ coalesce(stage_durations_ms,'{}') || coalesce(source_read_metrics,'{}')
+ ) as observation
+ where started_at>=${oldestWeekStart.toISOString()}::timestamptz and observation.key in (${sql.join(
+		inspectionMeasurementKeys.map((inspectionMeasurementKey) => sql`${inspectionMeasurementKey}`),
+		sql`,`,
+ )})
+ and jsonb_typeof(observation.value)='number' and observation.value between '0'::jsonb and '9007199254740991'::jsonb
+ group by 1,2,3 order by 3`),
 	])
-	return toAdminInspectionWeeks({ now, inspectionCostRows, reportedFindingRows })
+	// aggregate before joining any costs or findings
+	return toAdminInspectionWeeks({ now: inspectionReportDate, inspectionCostRows, reportedFindingRows }).map(
+		(inspectionWeekRow) => ({
+			...inspectionWeekRow,
+			measurements: weeklyMeasurementRows.rows
+				.filter(
+					(measurementRow) =>
+						measurementRow.kind === inspectionWeekRow.inspectionKind &&
+						measurementRow.week === inspectionWeekRow.weekStart,
+				)
+				.map(({ name: measurementName, mean: measurementMean, samples: measurementSampleCount }) => ({
+					name: measurementName,
+					mean: measurementMean,
+					samples: measurementSampleCount,
+				})),
+		}),
+	)
 }
 
 /**

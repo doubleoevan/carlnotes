@@ -29,7 +29,7 @@ export async function searchForTool({
 	}
 
 	// the site's search, with each row's absolute url and image urls, and the search page's url
-	const searchPage = await searchSite({ userId, clientAddress, searchRequest })
+	const searchPage = await searchSite({ userId, clientAddress, searchRequest, entryPoint: "mcp" })
 	const siteUrl = appUrl()
 	return {
 		...searchPage,

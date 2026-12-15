@@ -3,6 +3,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject, performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { isGuideCandidate, isReadmePath } from "./inspectableFiles"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { countCandidates } from "./staticCheckCounts"
 
 // the Security pre-pass's checks: a sink called with a value that is not constant, or a secret-shaped value
 type SecurityCheckName =
@@ -88,10 +89,14 @@ const modelCall =
 	/\b(?:(?:completions|responses|messages|embeddings|predictions)\.(?:create|stream|parse)|(?:generate|stream)(?:Text|Object|Content|ContentStream)|(?:invoke|call|run|ask)(?:Model|Llm|Claude|OpenAI)|(?:model|llm|chatModel)\.(?:invoke|ainvoke|generate|chat|complete)|a?completion|converse|embedMany|streamChatReply|runModelCall)\s*\(/i
 const providerRoute =
 	/(?:\/v\d+(?:beta)?\/(?:chat\/completions|responses|messages|embeddings)|:generateContent\b|["']?(?:litellm_params|model_list|model_endpoint|inference_endpoint)["']?\s*[:=])/i
+
+// detect worker queues and release instructions
 const workerQueue =
 	/\b(?:new\s+(?:\w+\.)?(?:Worker|Queue|WorkerPool|QueueEvents)|Worker\.(?:create|run)|(?:create|start|register|run|build)(?:Task)?(?:Workers?|Queues?|Consumer)|(?:worker|queue)\.(?:process|register|consume|add|listen)|(?:task[_-]?queue|queueName|queue_name|worker_concurrency)["']?\s*[:=]|(?:sqs|pubsub|celery)\.(?:send_message|subscribe|task))/i
 const releaseInstruction =
 	/\b(?:deploy(?:ment|Service|ments)?|rollout|release[-_ ]?(?:service|job|worker)|kubectl\s+(?:apply|set)|helm\s+upgrade|flyctl\s+deploy|kubernetes_(?:deployment|job|stateful_set)|aws_(?:ecs_service|sqs_queue)|northflank_service|statefulset|horizontalpodautoscaler|scaledobject|cronjob)\b/i
+
+// recognize files that control deployment
 const deploymentFile =
 	/(?:^|\/)(?:[\w.-]+\.Dockerfile|(?:Dockerfile|Jenkinsfile|Procfile)(?:\.[\w.-]+)?|(?:docker-)?compose[\w.-]*\.ya?ml|fly\.toml|render\.ya?ml|\.gitlab-ci\.ya?ml|.*\.tf(?:\.json)?|.*(?:deploy|release|northflank|k8s|kubernetes|workflows)\/?.*)$/i
 
@@ -114,6 +119,8 @@ export function isPerformanceControlPath(
 	}
 	// A single config may govern both the provider and the worker.
 	const config = /\.(?:jsonc?|ya?ml|toml)$/i.test(path) ? (text ?? "") : ""
+
+	// match model controls and provider settings
 	if (subject === "aiCalls") {
 		return (
 			modelControlPath.test(path) ||
@@ -121,6 +128,8 @@ export function isPerformanceControlPath(
 			/\b(?:budget|token_limit|model_timeout|retry_policy)["']?\s*[:=]/i.test(config)
 		)
 	}
+
+	// check worker configuration and deployment files
 	return (
 		workerControlPath.test(path) ||
 		deploymentFile.test(path) ||
@@ -214,6 +223,7 @@ export function runPerformanceStaticChecks(
 	map?: InspectionRepositoryMap,
 	inspectionFindingCandidatePathsBySubject?: ReadonlyMap<InspectionSubject, Set<string>>,
 ): Map<InspectionSubject, InspectionFindingCandidate<"performance">[]> {
+	const staticChecksStartedAtMs = performance.now()
 	// each line of each mapped file, with the root that reaches the file
 	const roots = map ? requestRoots(map) : new Map<string, string>()
 	const bySubject = new Map<InspectionSubject, InspectionFindingCandidate<"performance">[]>()
@@ -241,6 +251,8 @@ export function runPerformanceStaticChecks(
 			)) {
 				// Incremental planning needs every distinct file even beyond the prompt's 100 hints.
 				inspectionFindingCandidatePathsBySubject?.get(inspectionFindingCandidate.subject)?.add(path)
+
+				// keep up to a hundred candidates per subject
 				const inspectionFindingCandidates = bySubject.get(inspectionFindingCandidate.subject) ?? []
 				if (inspectionFindingCandidates.length < 100) {
 					inspectionFindingCandidates.push(inspectionFindingCandidate)
@@ -251,6 +263,10 @@ export function runPerformanceStaticChecks(
 	}
 
 	// the candidates by subject
+	countCandidates(
+		[...bySubject.values()].reduce((candidateCount, subjectCandidates) => candidateCount + subjectCandidates.length, 0),
+		staticChecksStartedAtMs,
+	)
 	return bySubject
 }
 
@@ -266,9 +282,13 @@ function findInspectionFindingCandidatesForPerformanceControls(
 ): InspectionFindingCandidate<"performance">[] {
 	// Only code or invocation configuration qualifies. A workflow that only lints supplies no release evidence.
 	const inspectionFindingCandidates: InspectionFindingCandidate<"performance">[] = []
+
+	// strip function declarations and quoted text before matching calls
 	const code = statement
 		.replace(/\b(?:function|def|func|fn)\s+\w+\s*\(/g, "(")
 		.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, "")
+
+	// recognize direct and aliased model calls
 	if (
 		modelCall.test(code) ||
 		providerRoute.test(statement) ||
@@ -276,6 +296,8 @@ function findInspectionFindingCandidatesForPerformanceControls(
 	) {
 		inspectionFindingCandidates.push({ ...location, checkName: "modelCall", subject: "aiCalls" })
 	}
+
+	// classify worker queues before checking deployment instructions
 	if (workerQueue.test(code) || /["'](?:taskQueue|queueName|queue_name)["']\s*:/.test(statement)) {
 		inspectionFindingCandidates.push({ ...location, checkName: "workerQueue", subject: "capacityAndDeploys" })
 	} else if (

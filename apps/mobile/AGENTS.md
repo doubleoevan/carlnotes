@@ -581,3 +581,7 @@ card, editor, info, and page use `.rnstorybook/focusedStorybook.ts`. The selecte
 Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `TitleAndDetailsRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.
 
 `app/specials/index.tsx` and `app/specials/day.tsx` open `src/components/dashboard/PlatformDashboardScreen.tsx`. The Weekly or Daily dropdown uses the solid, neutral page-button style and forms the first word of the heading. It shares the web chart choices and uses the existing native Dashboard renderers, detail sheet and pull-to-refresh. `PlatformDashboardScreen.stories.tsx` provides both windows for the on-device component browser. The Day trend draws a single point for each counted series.
+
+## Telemetry
+
+`src/visitAnalytics.ts` supplies the anonymous sender for shared actions. Keep permission and response callbacks in native adapters. `src/monitoring.ts` shapes outgoing Sentry events.

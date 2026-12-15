@@ -8,17 +8,23 @@ import {
 import type { AiAgentApiKey, ConnectedAiAgent } from "@carlnotes/contracts/personalSourcesAccounts"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import { visitAction } from "../lib/visitActions"
 
 // secrets stay in this mounted account instance and never enter the query cache
 export type AiAgentAccountState = {
+	// list the agents and keys this account can manage
 	aiAgents: ConnectedAiAgent[]
 	keys: AiAgentApiKey[]
 	canCreate: boolean
+
+	// expose loading and mutation state separately
 	isLoading: boolean
 	hasError: boolean
 	isPending: boolean
 	error: string | null
 	secret: string | null
+
+	// provide controls for key creation, recovery and revocation
 	createKey: (label: string) => Promise<void>
 	dismissSecret: () => void
 	retry: () => void
@@ -36,11 +42,15 @@ export function useAiAgentAccount(userId: string): AiAgentAccountState {
 		queryFn: fetchConnectedAiAgents,
 		gcTime: 0,
 	})
+
+	// load the account keys and track the current mutation
 	const keys = useQuery({ queryKey: ["personalSources-keys", userId], queryFn: fetchAiAgentApiKeys, gcTime: 0 })
 	const [secret, setSecret] = useState<string | null>(null)
 	const [error, setError] = useState<string | null>(null)
 	const [isPending, setIsPending] = useState(false)
 	const lifecycle = useRef({ isMounted: false, isPending: false })
+
+	// track whether the account screen can receive updates
 	useEffect(() => {
 		lifecycle.current.isMounted = true
 		return () => {
@@ -50,22 +60,29 @@ export function useAiAgentAccount(userId: string): AiAgentAccountState {
 
 	// ignore replies from a removed account section and prevent duplicate mutations
 	const mutate = async (action: () => Promise<void>): Promise<void> => {
+		// prevent overlapping account changes
 		if (lifecycle.current.isPending) {
 			return
 		}
+
+		// mark the action pending and clear the previous error
 		lifecycle.current.isPending = true
 		setIsPending(true)
 		setError(null)
 		try {
+			// count the successful change and refresh both lists
 			await action()
+			visitAction("visit_ai_agent_action", { action: "update" })
 			if (lifecycle.current.isMounted) {
 				await Promise.all([aiAgents.refetch(), keys.refetch()])
 			}
 		} catch {
+			// show the failure only while the screen is mounted
 			if (lifecycle.current.isMounted) {
 				setError("That change did not finish. Refresh the list before trying again.")
 			}
 		} finally {
+			// release the pending action even after unmount
 			lifecycle.current.isPending = false
 			if (lifecycle.current.isMounted) {
 				setIsPending(false)

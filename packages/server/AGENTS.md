@@ -138,3 +138,7 @@ gives every `bun test` run a test ring. Literal network address classification l
 `monitoringRedaction.ts` re-exports the universal redaction from contracts. `withRequestTelemetry` puts device descriptions on a request-specific Sentry isolation scope when monitoring is enabled, including unsampled errors. Concurrent requests retain separate tags.
 
 `edgePurge.ts` names each public platform Dashboard window’s cache tag. A rebuild purges the affected window at both the origin and the edge.
+
+## Telemetry
+
+`monitoringOperations.ts` owns structured summaries and metrics, `monitoringTracing.ts` links worker attempts and timelines. `childProcessRequest.ts` offers opt-in progress and pre-stop observation. Keep analytics and errors behind the shared privacy filters.

@@ -291,6 +291,8 @@ export const inspections = pgTable(
 		// running until it succeeds or fails, with the failure reason, and the stage it reached apart from the status
 		status: inspectionStatus("status").notNull().default("running"),
 		failureReason: text("failure_reason").$type<InspectionFailureReason>(),
+		stageDurationsMs: jsonb("stage_durations_ms").$type<Record<string, number>>(),
+		sourceReadMetrics: jsonb("source_read_metrics").$type<Record<string, number>>(),
 		stage: inspectionStage("stage").notNull().default("pinning"),
 		// the pinned commit, null until the pin stores it, the first line of its message, encrypted and null if the pin
 		// could not read it, and the size that pin measured

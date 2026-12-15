@@ -2,6 +2,7 @@ import { authClient, passSignupGate } from "@carlnotes/client/authClient"
 import { SIGNUP_CTA_COOKIE_NAME, toCtaTag } from "@carlnotes/contracts/signupCta"
 import { MIN_PASSWORD_LENGTH } from "@carlnotes/contracts/signupGate"
 import { SIGNUP_PROMPTS } from "@carlnotes/core/lib/signupPrompts"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { useEffect, useState } from "react"
 import { SessionLayout } from "@/components/session/SessionLayout"
 import { TurnstileWidget } from "@/components/session/TurnstileWidget"
@@ -69,14 +70,16 @@ export function SignupPage() {
 				return
 			}
 			const name = email.split("@")[0] ?? email
+			visitAction("visit_sign_up_method_selected", { method: "email" })
 			const { error: signUpError } = await authClient().signUp.email({ email, password, name })
 			if (signUpError) {
+				visitAction("visit_auth_action", { action: "failed", method: "email" })
 				failAndRenewChallenge(signUpError.message ?? "Sign up failed.")
 				return
 			}
 			setVerifyingEmail(email)
-		} catch (signupError) {
-			console.error("signup failed", signupError)
+		} catch {
+			visitAction("visit_auth_action", { action: "failed", method: "email" })
 			failAndRenewChallenge("Carl didn't catch that. Please try again.")
 		}
 	}

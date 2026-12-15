@@ -1,0 +1,124 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { db } from "@carlnotes/db"
+import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
+import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { eq, sql } from "drizzle-orm"
+import { createStoredCheckpointStore, type InspectionCheckpointStore } from "./inspectionCheckpoint"
+import { readInspectionSnapshot } from "./inspectionSnapshot"
+import { inspectionRepositoryReader } from "./installedRepositoryReader"
+import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
+
+// a pinned Inspection as its activities read it
+export type PinnedInspectionRow = {
+	inspectionPayer?: "platform" | "customer"
+	cost: string
+	hasReadEvidence?: boolean
+	readMode?: "full" | "incremental"
+	readReasons?: string[] | null
+	readAlias?: string | null
+	// pin the work to the original Inspection and Topic
+	inspectionId: string
+	topicId: string
+	ownerId: string
+	inspectionKind: InspectionKind
+	// the pinned commit, the module paths it reads, and when it started
+	commitSha: string
+	modulePaths: string[] | null
+	startedAt: Date
+	// the repository, with the visibility that the pin read
+	repository: RepositoryName & { githubRepositoryId: number; visibility: string }
+}
+
+// the commit's snapshot of inspectable files by path, and its whole tree
+export type InspectionCommit = { snapshotFiles: Map<string, string>; treeEntries: RepositoryTreeEntry[] }
+
+/**
+ * Returns a pinned Inspection with its Inspection Repository. Throws an error for a deleted Topic or a row with no pin.
+ */
+export async function loadPinnedInspection(inspectionId: string): Promise<PinnedInspectionRow> {
+	// the row and its Inspection Repository
+	const [pinnedInspectionRow] = await db
+		.select({
+			topicId: inspections.topicId,
+			ownerId: inspections.ownerId,
+			inspectionKind: inspections.inspectionKind,
+			commitSha: inspections.commitSha,
+			modulePaths: pinnedModulePaths,
+			startedAt: inspections.startedAt,
+			githubRepositoryId: inspectionRepositories.githubRepositoryId,
+			githubOwner: authorizedRepositoryColumns.githubOwner,
+			githubName: authorizedRepositoryColumns.githubName,
+			visibility: inspections.repositoryVisibility,
+			cost: inspections.cost,
+			hasReadEvidence: sql<boolean>`${inspections.readEvidence} is not null`,
+			readMode: inspections.readMode,
+			readReasons: inspections.readReasons,
+			readAlias: inspections.readAlias,
+			inspectionPayer: inspections.inspectionPayer,
+		})
+		.from(inspections)
+		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
+		.where(eq(inspections.id, inspectionId))
+
+	// a deleted Topic has no Inspection Repository, and a row the pin never reached has no commit
+	if (!pinnedInspectionRow?.topicId || !pinnedInspectionRow.commitSha) {
+		throw new Error(`inspection ${inspectionId} has no Inspection Repository or no pinned commit`)
+	}
+	const {
+		githubRepositoryId,
+		githubOwner,
+		githubName,
+		visibility: repositoryVisibility,
+		topicId,
+		commitSha,
+		...pinnedInspectionFields
+	} = pinnedInspectionRow
+	return {
+		inspectionId,
+		topicId,
+		commitSha,
+		...pinnedInspectionFields,
+		repository: { githubRepositoryId, githubOwner, githubName, visibility: repositoryVisibility },
+	}
+}
+
+/**
+ * Returns the pinned commit's stored snapshot and its tree listing, which the finding work, the rechecks, and the
+ * comparison read.
+ */
+export async function readInspectionCommit(
+	{
+		topicId,
+		repository,
+		commitSha,
+		modulePaths,
+		inspectionKind,
+	}: Pick<PinnedInspectionRow, "inspectionKind" | "topicId" | "repository" | "commitSha" | "modulePaths">,
+	repositoryReader?: RepositoryReader,
+): Promise<InspectionCommit> {
+	repositoryReader ??= await inspectionRepositoryReader(topicId)
+	const [snapshotFiles, treeEntries] = await Promise.all([
+		readInspectionSnapshot({ reader: repositoryReader, inspectionKind, topicId, repository, commitSha, modulePaths }),
+		repositoryReader.listTree(repository, commitSha),
+	])
+	return { snapshotFiles, treeEntries }
+}
+
+/**
+ * Returns the pinned Inspection's checkpoint store, whose writes charge it against the cents its start reserved.
+ */
+export function toPinnedCheckpointStore(
+	{ inspectionId, ownerId, topicId, commitSha, modulePaths, inspectionKind }: PinnedInspectionRow,
+	reservedCents: number,
+	reportCheckpointStep?: (checkpointStep: number) => void,
+): InspectionCheckpointStore {
+	const inspectionCharge = { inspectionId, ownerId, reservedCents }
+	return createStoredCheckpointStore({
+		inspectionKind,
+		topicId,
+		commitSha,
+		modulePaths,
+		charge: inspectionCharge,
+		heartbeat: reportCheckpointStep,
+	})
+}

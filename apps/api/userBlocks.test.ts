@@ -3,8 +3,13 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as redis from "@carlnotes/db/redis"
+import * as sessions from "@carlnotes/db/sessions"
+import * as analytics from "@carlnotes/server/analytics"
+import { pushDevicesRoute } from "./pushDevices"
+import { termsAcceptanceRoute } from "./termsAcceptance"
 import { toJsonRequest, toSignedInApp } from "./testSession"
-import { saveUserBlock, userBlocksRoute } from "./userBlocks"
+import { deleteUserBlock, saveUserBlock, userBlocksRoute } from "./userBlocks"
+import { saveNotificationsEmailSwitch } from "./users"
 
 // put the spied Redis delete and the connection pool back after each test
 afterEach(() => {
@@ -71,4 +76,56 @@ test("saveUserBlock rejects blocking oneself and writes nothing", async () => {
 	const sentQueries = stubConnectionPool(() => [])
 	expect(await saveUserBlock("user-1", "user-1")).toBe("selfBlock")
 	expect(sentQueries).toHaveLength(0)
+})
+
+test("repeated blocks, terms and notifications count only the database transitions", async () => {
+	// isolate the analytics, cache and session updates
+	const trackUserEventSpy = spyOn(analytics, "trackEvent").mockImplementation(() => {})
+	spyOn(redis, "deleteRedisKeys").mockResolvedValue(1)
+	spyOn(sessions, "refreshSessionUser").mockResolvedValue(undefined)
+
+	// model one changed row per distinct write
+	const seenQueries = new Set<string>()
+	stubConnectionPool(({ text: queryText }) => {
+		if (queryText.startsWith("select")) {
+			return queryText.includes("username") ? [["private"]] : []
+		}
+
+		// return no rows for repeated writes
+		if (seenQueries.has(queryText)) {
+			return []
+		}
+		seenQueries.add(queryText)
+		return [[]]
+	})
+
+	// sign in to both account routes as the same user
+	const pushPreferencesApp = toSignedInApp(pushDevicesRoute, "user-1")
+	const termsAcceptanceApp = toSignedInApp(termsAcceptanceRoute, "user-1")
+
+	// repeat each action to check for duplicate events
+	for (let i = 0; i < 2; i++) {
+		await saveUserBlock("user-1", "private")
+		await deleteUserBlock("user-1", "private")
+		await saveNotificationsEmailSwitch("user-1", false)
+
+		// exercise the notification preference through its route
+		expect(
+			(
+				await pushPreferencesApp.request(
+					"/users/me/push-preferences",
+					toJsonRequest({ kind: "topic-scan", isEnabled: false }),
+				)
+			).status,
+		).toBe(200)
+		expect((await termsAcceptanceApp.request("/users/me/terms-acceptance", toJsonRequest({}))).status).toBe(200)
+	}
+	expect(trackUserEventSpy.mock.calls.map((userEventArguments) => userEventArguments[0])).toEqual([
+		"user_blocked",
+		"user_unblocked",
+		"notifications_email_changed",
+		"push_preferences_changed",
+		"terms_accepted",
+	])
+	expect(JSON.stringify(trackUserEventSpy.mock.calls)).not.toContain("private")
 })

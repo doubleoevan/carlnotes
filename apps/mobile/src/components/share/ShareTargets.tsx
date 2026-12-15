@@ -1,3 +1,4 @@
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { Mail, MessageSquare } from "lucide-react-native"
 import { Path } from "react-native-svg"
 import { siBluesky, siReddit, siX } from "simple-icons"
@@ -31,7 +32,7 @@ export function ShareTargets({
 	// encode the title and link once for every destination
 	const url = encodeURIComponent(topicUrl)
 	const title = encodeURIComponent(topic.name)
-	const targets =
+	const shareTargets =
 		kind === "post"
 			? [
 					{ label: "x.com", channel: "x.com", href: `https://x.com/intent/post?url=${url}&text=${title}`, brand: siX },
@@ -58,21 +59,28 @@ export function ShareTargets({
 					{ label: "Text", channel: "text", href: `sms:?&body=${title}%20${url}`, brand: null },
 					{ label: "Email", channel: "email", href: `mailto:?subject=${title}&body=${url}`, brand: null },
 				]
-	return targets.map((target) => (
+	return shareTargets.map((shareTarget) => (
 		<Button
-			key={target.label}
+			key={shareTarget.label}
 			asChild={isEnabled}
 			variant="ghost"
 			className="min-h-12 justify-start px-2"
-			accessibilityLabel={target.label}
+			accessibilityLabel={shareTarget.label}
 			disabled={!isEnabled}
 		>
 			{isEnabled ? (
-				<AnchorLink href={target.href} accessibilityLabel={target.label} onPress={() => onShare?.(target.channel)}>
-					<ShareTargetLabel target={target} />
+				<AnchorLink
+					href={shareTarget.href}
+					accessibilityLabel={shareTarget.label}
+					onPress={() => {
+						visitAction("visit_share_row_selected", { row: shareTarget.channel.replace(".", "_") })
+						onShare?.(shareTarget.channel)
+					}}
+				>
+					<ShareTargetLabel target={shareTarget} />
 				</AnchorLink>
 			) : (
-				<ShareTargetLabel target={target} />
+				<ShareTargetLabel target={shareTarget} />
 			)}
 		</Button>
 	))

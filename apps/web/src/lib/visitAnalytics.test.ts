@@ -100,8 +100,7 @@ test("the web vitals are captured without attribution or an external script", as
 	expect(visitAnalyticsSource).toContain('import("posthog-js/dist/web-vitals")')
 })
 
-// a token in the page's address, a referrer's query string, and a fragment never leave the browser,
-// while the campaign property posthog records on its own stays
+// remove tokens, query strings, fragments, raw campaigns and third-party paths before reporting
 test("no url keeps its query string or its fragment", () => {
 	const reportedEvent = toReportedEvent({
 		event: "$pageview",
@@ -114,9 +113,8 @@ test("no url keeps its query string or its fragment", () => {
 	} as never)
 	expect(reportedEvent?.properties).toEqual({
 		$current_url: "https://carlnotes.com/reset-password",
-		$referrer: "https://news.example.com/item",
+		$referrer: "news.example.com",
 		$session_entry_url: "https://carlnotes.com/unsubscribe",
-		utm_source: "newsletter",
 	})
 })
 
@@ -169,33 +167,56 @@ test("a film visit event sends only its ids, and nothing without a PostHog key",
 	}
 })
 
-// a page opened from a topic widget link reports the widget's ref beside its url without the query
-test("a page view reports the widget ref and drops the query from its url", async () => {
-	const { startVisitAnalytics, captureVisit } = await import("./visitAnalytics")
-	const init = spyOn(posthog, "init").mockImplementation(() => posthog)
-	const register = spyOn(posthog, "register").mockImplementation(() => {})
-	const capture = spyOn(posthog, "capture").mockReturnValue(undefined)
-	const previousKey = Bun.env.VITE_POSTHOG_KEY
-	Bun.env.VITE_POSTHOG_KEY = "test-key"
+// capture both landing markers with the same browser and analytics client
+for (const visitReferrer of ["topic-widget", "inspection-badge"]) {
+	test(`only a tagged topic landing reports ${visitReferrer} without its slug or query`, async () => {
+		// intercept the anonymous client before it starts
+		const { startVisitAnalytics, captureVisit } = await import("./visitAnalytics")
+		const posthogInitSpy = spyOn(posthog, "init").mockImplementation(() => posthog)
+		const posthogRegisterSpy = spyOn(posthog, "register").mockImplementation(() => {})
+		const posthogCaptureSpy = spyOn(posthog, "capture").mockReturnValue(undefined)
+		const previousProjectKey = Bun.env.VITE_POSTHOG_KEY
+		Bun.env.VITE_POSTHOG_KEY = "test-key"
 
-	// a window whose landing url names the widget ref, then an unknown ref
-	const location = { origin: "https://carlnotes.com", pathname: "/topics/topic-1/coffee", search: "?ref=topic-widget" }
-	Object.assign(globalThis, { window: { location } })
-	try {
-		await startVisitAnalytics()
-		captureVisit()
-		location.search = "?ref=elsewhere"
-		captureVisit()
-		expect(capture.mock.calls.map(([, properties]) => properties)).toEqual([
-			{ $current_url: "https://carlnotes.com/topics/topic-1/coffee", ref: "topic-widget" },
-			{ $current_url: "https://carlnotes.com/topics/topic-1/coffee" },
-		])
-	} finally {
-		// remove the window, then restore the key and the spies
-		Reflect.deleteProperty(globalThis, "window")
-		Bun.env.VITE_POSTHOG_KEY = previousKey
-		capture.mockRestore()
-		init.mockRestore()
-		register.mockRestore()
-	}
-})
+		// contrast the tagged Topic with an unrelated page and an unknown marker
+		const pageLocation = {
+			origin: "https://carlnotes.com",
+			pathname: "/topics/test/private",
+			search: `?ref=${visitReferrer}&badgeKind=security`,
+		}
+		Object.assign(globalThis, { window: { location: pageLocation } })
+		try {
+			await startVisitAnalytics()
+			captureVisit()
+			pageLocation.pathname = "/search"
+			captureVisit()
+
+			// omit unknown markers even on a Topic
+			pageLocation.pathname = "/topics/another/private"
+			pageLocation.search = "?ref=elsewhere"
+			captureVisit()
+			const pageViews = posthogCaptureSpy.mock.calls
+				.filter(([eventName]) => eventName === "$pageview")
+				.map(([, eventProperties]) => eventProperties)
+			expect(pageViews[0]).toEqual({ $current_url: "https://carlnotes.com/topics/:id/:slug", ref: visitReferrer })
+			expect(pageViews[2]).toEqual({ $current_url: "https://carlnotes.com/topics/:id/:slug" })
+
+			// count the badge once and discard all private path components
+			const badgeVisits = posthogCaptureSpy.mock.calls.filter(
+				([eventName]) => eventName === "visit_inspection_badge_clicked",
+			)
+			expect(badgeVisits).toHaveLength(visitReferrer === "inspection-badge" ? 1 : 0)
+			if (visitReferrer === "inspection-badge") {
+				expect(badgeVisits[0]?.[1]).toEqual({ kind: "security" })
+			}
+			expect(JSON.stringify(posthogCaptureSpy.mock.calls)).not.toContain("private")
+		} finally {
+			// restore the client, key and browser environment
+			Reflect.deleteProperty(globalThis, "window")
+			Bun.env.VITE_POSTHOG_KEY = previousProjectKey
+			posthogCaptureSpy.mockRestore()
+			posthogInitSpy.mockRestore()
+			posthogRegisterSpy.mockRestore()
+		}
+	})
+}

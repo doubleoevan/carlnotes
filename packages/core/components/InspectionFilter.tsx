@@ -1,6 +1,7 @@
 import type { InspectionIssueType } from "@carlnotes/contracts/inspectionFindings"
 import type { ComponentType, ReactNode } from "react"
 import type { DashboardChoice } from "../lib/dashboardCharts"
+import { visitAction } from "../lib/visitActions"
 
 // a menu of choices any of which may be checked: its name, its button's word, and the checked choices' labels
 export type InspectionFilterProps = {
@@ -34,33 +35,39 @@ export type InspectionFilterElements = {
 export function InspectionFilter({
 	elements: { Menu, Choice, Group },
 	issueTypes,
-	counts,
-	choices,
-	values,
-	onToggle,
+	counts: filterCounts,
+	choices: filterChoices,
+	values: selectedFilterValues,
+	onToggle: toggleInspectionFilter,
 	...menu
 }: InspectionFilterProps & { elements: InspectionFilterElements }) {
 	return (
 		<Menu {...menu}>
-			{choices.map((choice) => (
+			{filterChoices.map((filterChoice) => (
 				<Choice
-					key={choice.value}
-					icon={choice.sortIcon}
-					count={counts ? (counts[choice.value] ?? 0) : undefined}
-					label={choice.label}
-					isSelected={values.includes(choice.value)}
-					onSelect={() => onToggle(choice.value)}
+					key={filterChoice.value}
+					icon={filterChoice.sortIcon}
+					count={filterCounts ? (filterCounts[filterChoice.value] ?? 0) : undefined}
+					label={filterChoice.label}
+					isSelected={selectedFilterValues.includes(filterChoice.value)}
+					onSelect={() => {
+						visitAction("visit_inspection_filter_changed", { kind: "status" })
+						toggleInspectionFilter(filterChoice.value)
+					}}
 				/>
 			))}
 			{issueTypes && (
 				<Group label="Issue type">
-					{issueTypes.choices.map(({ value, label }) => (
+					{issueTypes.choices.map(({ value: issueTypeValue, label: issueTypeLabel }) => (
 						<Choice
-							key={value}
-							count={counts?.[value] ?? 0}
-							label={label}
-							isSelected={!issueTypes.selected.length || issueTypes.selected.includes(value)}
-							onSelect={() => issueTypes.onToggle(value)}
+							key={issueTypeValue}
+							count={filterCounts?.[issueTypeValue] ?? 0}
+							label={issueTypeLabel}
+							isSelected={!issueTypes.selected.length || issueTypes.selected.includes(issueTypeValue)}
+							onSelect={() => {
+								visitAction("visit_inspection_filter_changed", { kind: "issueType" })
+								issueTypes.onToggle(issueTypeValue)
+							}}
 						/>
 					))}
 				</Group>

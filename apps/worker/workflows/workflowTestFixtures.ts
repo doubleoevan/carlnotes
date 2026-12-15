@@ -11,7 +11,7 @@ import type * as renderActivities from "./renderTopicVideoActivities"
 // activities it runs at once, and any interceptors that stand in for a failure the test server cannot produce
 export type WorkflowTestWorker = Pick<
 	WorkerOptions,
-	"taskQueue" | "workflowsPath" | "activities" | "interceptors" | "maxConcurrentActivityTaskExecutions"
+	"taskQueue" | "workflowsPath" | "activities" | "sinks" | "interceptors" | "maxConcurrentActivityTaskExecutions"
 >
 
 // the test environment, the workflow and its input, the queue it starts on, every worker that the run polls with, and

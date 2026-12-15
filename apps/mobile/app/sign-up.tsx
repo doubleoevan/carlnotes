@@ -9,6 +9,7 @@ import {
 	VERIFY_EMAIL_TITLE,
 } from "@carlnotes/core/lib/sessionCopy"
 import { SIGNUP_PROMPTS, toCtaPrompt } from "@carlnotes/core/lib/signupPrompts"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { useLocalSearchParams } from "expo-router"
 import * as WebBrowser from "expo-web-browser"
 import { useState } from "react"
@@ -57,14 +58,16 @@ export default function SignUpScreen() {
 
 			// the account, named after the email's local part as on the web
 			const name = email.split("@")[0] ?? email
+			visitAction("visit_sign_up_method_selected", { method: "email" })
 			const { error: signUpError } = await mobileAuthClient.signUp.email({ email, password, name })
 			if (signUpError) {
+				visitAction("visit_auth_action", { action: "failed", method: "email" })
 				setError(signUpError.message ?? "Sign up failed.")
 				return
 			}
 			Alert.alert(VERIFY_EMAIL_TITLE, toVerifyEmailNoticeText(email))
-		} catch (signUpError) {
-			console.error("sign-up failed", signUpError)
+		} catch {
+			visitAction("visit_auth_action", { action: "failed", method: "email" })
 			setError(REQUEST_FAILED_TEXT)
 		} finally {
 			setIsSubmitting(false)

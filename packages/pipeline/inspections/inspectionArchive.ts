@@ -36,14 +36,14 @@ export async function readArchiveFiles(
 
 	// the paths to keep, the kept files, and the entries and unpacked bytes read so far
 	const keptPaths = new Set(filePaths)
-	const files = new Map<string, string>()
+	const decodedArchiveFiles = new Map<string, string>()
 	let entryCount = 0
 	let unpackedBytes = 0
 
 	// read each entry's header, and stop past either limit before its content is read
-	for await (const entry of tarExtract) {
+	for await (const archiveEntry of tarExtract) {
 		entryCount += 1
-		unpackedBytes += entry.header.size ?? 0
+		unpackedBytes += archiveEntry.header.size ?? 0
 		if (entryCount > maxEntryCount) {
 			throw new ArchiveTooLargeError(`the archive holds more than ${maxEntryCount} entries`)
 		}
@@ -54,16 +54,19 @@ export async function readArchiveFiles(
 		}
 
 		// keep a regular file at a listed path, and drain every other entry unread
-		const path = toRepositoryPath(entry.header.name)
-		if (entry.header.type !== "file" || path === null || !keptPaths.has(path)) {
-			entry.resume()
+		const repositoryPath = toRepositoryPath(archiveEntry.header.name)
+		if (archiveEntry.header.type !== "file" || repositoryPath === null || !keptPaths.has(repositoryPath)) {
+			archiveEntry.resume()
 			continue
 		}
 
 		// read a kept file's text
-		files.set(path, await readEntryText(entry))
+		const archiveEntryText = await readEntryText(archiveEntry)
+		if (archiveEntryText !== undefined) {
+			decodedArchiveFiles.set(repositoryPath, archiveEntryText)
+		}
 	}
-	return files
+	return decodedArchiveFiles
 }
 
 // the path below the archive's top folder, or null for a path that climbs out, starts at the root, or has no file
@@ -79,10 +82,19 @@ function toRepositoryPath(archivePath: string): string | null {
 }
 
 // an entry's content as UTF-8 text
-async function readEntryText(entry: Readable): Promise<string> {
-	const chunks: Uint8Array[] = []
-	for await (const chunk of entry) {
-		chunks.push(chunk)
+async function readEntryText(archiveEntry: Readable): Promise<string | undefined> {
+	const entryChunks: Uint8Array[] = []
+	for await (const entryChunk of archiveEntry) {
+		entryChunks.push(entryChunk)
 	}
-	return new TextDecoder().decode(Buffer.concat(chunks))
+	return decodeInspectionSource(Buffer.concat(entryChunks))
+}
+
+// reject malformed bytes while preserving a literal Unicode replacement character
+export function decodeInspectionSource(sourceBytes: Uint8Array): string | undefined {
+	try {
+		return new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes)
+	} catch {
+		return undefined
+	}
 }

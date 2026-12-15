@@ -83,9 +83,10 @@ export function toPublishedResultDetails(row: PublishedSearchRow): PublishedResu
 export type PublishedResultRowProps = PublishedResultDetailsProps &
 	Pick<TitleAndDetailsRowProps, "rank" | "onPress" | "titleAside" | "className"> & {
 		label?: string
+		onOpenTitle?: () => void
 		accessibleLabel?: string
 	}
-export type ResultTitleProps = { path: string; title: string; accessibleLabel?: string }
+export type ResultTitleProps = { onOpenTitle?: () => void; path: string; title: string; accessibleLabel?: string }
 
 /** The complete episode or Topic Post row for search and Topic updates, including its independent playback buttons. */
 export function PublishedResultRow({
@@ -93,10 +94,11 @@ export function PublishedResultRow({
 	onPress,
 	titleAside,
 	className,
-	label,
+	label: resultLabel,
+	onOpenTitle,
 	accessibleLabel,
 	elements,
-	...details
+	...resultDetails
 }: PublishedResultRowProps & {
 	elements: PublishedResultDetailsElements & {
 		Row: ComponentType<TitleAndDetailsRowProps>
@@ -110,9 +112,14 @@ export function PublishedResultRow({
 			titleAside={titleAside}
 			className={className}
 			title={
-				<elements.TitleLink path={details.path} title={label ?? details.title} accessibleLabel={accessibleLabel} />
+				<elements.TitleLink
+					onOpenTitle={onOpenTitle}
+					path={resultDetails.path}
+					title={resultLabel ?? resultDetails.title}
+					accessibleLabel={accessibleLabel}
+				/>
 			}
-			details={<PublishedResultDetails {...details} elements={elements} />}
+			details={<PublishedResultDetails {...resultDetails} elements={elements} />}
 		/>
 	)
 }

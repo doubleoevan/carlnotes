@@ -2,6 +2,7 @@
 // render, the page render with its visitor concurrency limit, the wait for a free slot, and the page a shed visitor
 // gets, the minute's render counts, and the readiness render
 import { resolve } from "node:path"
+import { toReportedPath } from "@carlnotes/contracts/reportedPath"
 import { DEGRADED_RENDER_HEADER } from "@carlnotes/contracts/seo"
 import { withTimeLimit } from "@carlnotes/contracts/time"
 import { toPositiveInteger, toWholeNumber } from "@carlnotes/server/envSettings"
@@ -143,15 +144,27 @@ export async function importUiServerAtStartup(): Promise<void> {
 		return
 	}
 
-	// the error that says why the build cannot load
-	const startupError =
-		uiServerImport.status === "missing"
-			? new Error(`the ui's server build is missing at ${UI_SERVER_ENTRY}`)
-			: uiServerImport.error
+	// use a fixed path for a missing server bundle
+	const missingBuildMessage = `the ui's server build is missing at ${UI_SERVER_ENTRY}`
+	const startupError = uiServerImport.status === "missing" ? new Error(missingBuildMessage) : uiServerImport.error
 
-	// outside production, a build that fails to import is logged, and its pages respond 503
+	// identify a missing dependency without logging the exception, its path or its cause
+	const missingDependency =
+		startupError instanceof Error
+			? /^Cannot find (?:package|module) ['"]((?:@[a-z0-9_.-]+\/)?[a-z0-9_-][a-z0-9_.-]{0,127})['"]/i.exec(
+					startupError.message,
+				)?.[1]
+			: undefined
+	const startupFailureReason =
+		uiServerImport.status === "missing"
+			? missingBuildMessage
+			: missingDependency
+				? `missing dependency ${missingDependency}`
+				: "server import failed"
+
+	// report only the validated failure reason
 	if (!isProduction) {
-		console.error("the ui's server build failed to import", startupError)
+		console.error(startupFailureReason)
 		return
 	}
 
@@ -159,7 +172,7 @@ export async function importUiServerAtStartup(): Promise<void> {
 	await exitOnFatalError({
 		error: startupError,
 		stage: "startup",
-		message: "the ui's server build cannot load, so the api exits",
+		message: `the ui's server build cannot load, so the api exits. ${startupFailureReason}`,
 	})
 }
 
@@ -167,7 +180,7 @@ export async function importUiServerAtStartup(): Promise<void> {
  * Renders a page with the ui's server. A missing bundle is a 404, and a bundle that fails to import or a page rendered
  * without a read it needs is a 503.
  */
-export async function renderUiPage(request: Request): Promise<Response> {
+export async function renderUiPage(pageRequest: Request): Promise<Response> {
 	// a missing bundle is a 404 that names build:ui
 	const uiServerImport = await importUiServer()
 	if (uiServerImport.status === "missing") {
@@ -176,7 +189,7 @@ export async function renderUiPage(request: Request): Promise<Response> {
 
 	// a bundle that fails to import is logged, reported, and responds 503 so a crawler retries it later
 	if (uiServerImport.status === "failed") {
-		console.error("the ui's server build failed to import", uiServerImport.error)
+		console.error("the ui's server build failed to import")
 		reportError(uiServerImport.error, "page-render")
 		return new Response("the ui failed to load", { status: 503 })
 	}
@@ -185,7 +198,7 @@ export async function renderUiPage(request: Request): Promise<Response> {
 	// a visitor's render past the concurrency limit waits for a slot, and is shed with a page that retries shortly if
 	// none frees in time. a render whose session cookie names a valid session is never counted against the limit or
 	// shed. the page guards mark the 503 private
-	const isVisitorRender = !(await isSignedInRequest(request))
+	const isVisitorRender = !(await isSignedInRequest(pageRequest))
 	const renderConcurrency = toPositiveInteger(Bun.env.RENDER_CONCURRENCY, DEFAULT_RENDER_CONCURRENCY)
 	if (isVisitorRender && activeVisitorRenderCount >= renderConcurrency) {
 		// count the wait, then take a freed slot or shed the render
@@ -203,8 +216,11 @@ export async function renderUiPage(request: Request): Promise<Response> {
 	// render the page, holding a visitor's slot until the ui's server returns the page's headers
 	startedRenderCount++
 	try {
-		const page = await uiServer.fetch(request)
-		return toRenderedPageResponse(request, page)
+		const renderedPage = await uiServer.fetch(pageRequest)
+		return toRenderedPageResponse(pageRequest, renderedPage)
+	} catch (renderError) {
+		reportError(renderError, "page-render", { path: toReportedPath(new URL(pageRequest.url).pathname) })
+		return new Response("the ui failed to load", { status: 500 })
 	} finally {
 		// give the slot up, whether the render returned or threw
 		if (isVisitorRender) {
@@ -292,7 +308,7 @@ async function renderReadinessPage(): Promise<RenderReadiness> {
 		}
 
 		// a render that threw is not ready. the error is logged and reported, and never sent to the caller
-		console.error("the readiness render threw", error)
+		console.error("the readiness render threw")
 		reportError(error, "page-render", { path: new URL(READINESS_PAGE_URL).pathname })
 		return { status: "unavailable", reason: "the readiness render threw an error" }
 	}
@@ -314,26 +330,26 @@ async function importUiServer(): Promise<UiServerImport> {
 
 // copy a rendered page into a response whose headers the page guards may set. a page rendered without a read it needs
 // returns a 503 with a Retry-After header, and a degraded page or a server error is reported
-function toRenderedPageResponse(request: Request, page: Response): Response {
+function toRenderedPageResponse(pageRequest: Request, renderedPage: Response): Response {
 	// read and drop the marker of a page rendered without a read it needs
-	const pageHeaders = new Headers(page.headers)
+	const pageHeaders = new Headers(renderedPage.headers)
 	const isDegradedRender = pageHeaders.has(DEGRADED_RENDER_HEADER)
 	pageHeaders.delete(DEGRADED_RENDER_HEADER)
 
 	// report a degraded render, and ask the client to retry it
-	const path = new URL(request.url).pathname
+	const reportedPath = toReportedPath(new URL(pageRequest.url).pathname)
 	if (isDegradedRender) {
 		pageHeaders.set("Retry-After", String(DEGRADED_RENDER_RETRY_AFTER_SECONDS))
-		reportError(new Error("a page rendered without a read it needs"), "page-render", { path })
+		reportError(new Error("a page rendered without a read it needs"), "page-render", { path: reportedPath })
 	}
 
 	// report a page the ui's server rendered as a server error
-	if (!isDegradedRender && page.status >= 500) {
-		reportError(new Error(`a page rendered with status ${page.status}`), "page-render", { path })
+	if (!isDegradedRender && renderedPage.status >= 500) {
+		reportError(new Error(`a page rendered with status ${renderedPage.status}`), "page-render", { path: reportedPath })
 	}
-	return new Response(page.body, {
-		status: isDegradedRender ? 503 : page.status,
-		statusText: isDegradedRender ? "Service Unavailable" : page.statusText,
+	return new Response(renderedPage.body, {
+		status: isDegradedRender ? 503 : renderedPage.status,
+		statusText: isDegradedRender ? "Service Unavailable" : renderedPage.statusText,
 		headers: pageHeaders,
 	})
 }

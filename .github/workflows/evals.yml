@@ -58,6 +58,12 @@ jobs:
           persist-credentials: false
       # the exact Bun the Dockerfile pins, matching the CI gate, and the locked dependencies
       - uses: ./.github/actions/setup-bun
+      - id: monitor
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: bun apps/worker/scheduledCheckIn.ts evals start
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
       # the doppler cli injects the same dev secrets that a local eval run uses
       - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4.0.1
       # start LiteLLM, which every writer and every grader calls through
@@ -112,3 +118,14 @@ jobs:
           name: eval-results
           path: logs/eval-*.json
           if-no-files-found: warn
+
+      - name: Finish scheduled check-in
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
+        run: bun apps/worker/scheduledCheckIn.ts evals finish
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          POSTHOG_API_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          START_TIME: ${{ steps.monitor.outputs.start }}
+          CHECK_IN: ${{ steps.monitor.outputs.check }}
+          RESULT: ${{ job.status }}

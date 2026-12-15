@@ -15,7 +15,7 @@ import {
 	toTopicUpdatesStoryPage,
 } from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, mocked, within } from "storybook/test"
+import { expect, mocked, waitFor, within } from "storybook/test"
 import { findVisibleByText } from "../../../.storybook/play"
 import { TopicUpdatesList } from "./TopicUpdatesList"
 
@@ -79,7 +79,7 @@ export const WithFilm: Story = {
 	},
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(await canvas.findByRole("button", { name: /E\d+, Open film/ }))
-		await expect(await within(document.body).findByRole("dialog")).toBeInTheDocument()
+		await waitFor(() => expect(within(document.body).getByRole("dialog")).toBeInTheDocument())
 	},
 }
 

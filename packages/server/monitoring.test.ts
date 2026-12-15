@@ -39,8 +39,11 @@ test("exitOnFatalError reports the error once and exits 1", async () => {
 		const connectionError = new Error("temporal connection refused, for the fatal exit test")
 		await exitOnFatalError({ error: connectionError, stage: "startup", message: "temporal worker failed" })
 
-		// the error is logged, sent once under startup, flushed, and the exit code is 1
-		expect(consoleErrorSpy).toHaveBeenCalledWith("temporal worker failed", connectionError)
+		// log only the fixed message and send the exception through the filtered transport
+		expect(consoleErrorSpy.mock.calls).toEqual([["temporal worker failed"]])
+		expect(JSON.stringify(consoleErrorSpy.mock.calls)).not.toContain(connectionError.message)
+
+		// flush the report before exiting with status one
 		expect(captureExceptionSpy).toHaveBeenCalledTimes(1)
 		expect(captureExceptionSpy.mock.calls[0]?.[1]).toMatchObject({ tags: { stage: "startup" } })
 		expect(flushSpy).toHaveBeenCalledTimes(1)

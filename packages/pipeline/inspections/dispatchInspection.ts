@@ -19,9 +19,12 @@ import {
 	releaseUserSpendReservation,
 	reserveWholeUserSpend,
 } from "@carlnotes/models/spendReservations"
+import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
+import { recordInspectionMeasurements } from "@carlnotes/server/monitoringTracing"
 import { and, eq } from "drizzle-orm"
 import { isTemporalTransportFailure, readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
+import { closeInspectionStage } from "./inspectionMeasurements"
 import type { InspectionStartResult, RunningInspectionRow } from "./startInspection"
 
 type StartedInspection = Pick<RunningInspectionRow, "topicId" | "ownerId" | "inspectionKind" | "readMode"> & {
@@ -75,6 +78,8 @@ export async function reserveAndStartInspection(started: StartedInspection): Pro
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	let reservedCents: number
 	let reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>>
+
+	// hold the estimated spend before dispatch
 	try {
 		const inspectionReservation = await holdInspectionSpend(started, reservationId)
 		reservedCents = inspectionReservation.reservedCents
@@ -166,9 +171,21 @@ export async function failInspection({
 	topicId: string
 	failureReason: InspectionFailureReason
 }): Promise<void> {
-	await db
+	// close the active stage only on a running inspection
+	const [failedInspectionRow] = await db
 		.update(inspections)
-		.set({ status: "failed", failureReason })
+		.set({ status: "failed", failureReason, stageDurationsMs: closeInspectionStage() })
 		.where(and(eq(inspections.status, "running"), eq(inspections.id, inspectionId)))
+		.returning({ durations: inspections.stageDurationsMs })
+
+	// report the outcome only when this write changed the inspection
+	if (failedInspectionRow) {
+		recordInspectionMeasurements(failedInspectionRow.durations ?? {})
+		trackBotEvent(failureReason === "stopped" ? "inspection_stopped" : "inspection_failed", "worker", {
+			entryPoint: "worker",
+			reason: failureReason,
+			inspectionId,
+		})
+	}
 	await clearStatusReads("inspection", topicId)
 }

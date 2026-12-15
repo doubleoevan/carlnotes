@@ -1,3 +1,4 @@
+import { trackEvent } from "@carlnotes/server/analytics"
 // closing a user account, whether an admin does it from the console or the user does it from their own account page.
 // the request cancels what can spend money and signs the account out, and the account close's workflow deletes the rest
 
@@ -40,8 +41,20 @@ const ACCOUNT_CLOSE_UNAVAILABLE_TEXT = "closing an account is unavailable for a 
 /**
  * Saves whether a user gets the notifications email, on their row and in their sessions.
  */
-export async function saveNotificationsEmailSwitch(userId: string, isEnabled: boolean): Promise<void> {
-	await db.update(users).set({ isNotificationsEmailEnabled: isEnabled }).where(eq(users.id, userId))
+export async function saveNotificationsEmailSwitch(
+	userId: string,
+	isNotificationsEmailEnabled: boolean,
+): Promise<void> {
+	// update the email switch only when its value changes
+	const notificationUpdateResult = await db
+		.update(users)
+		.set({ isNotificationsEmailEnabled: isNotificationsEmailEnabled })
+		.where(and(ne(users.isNotificationsEmailEnabled, isNotificationsEmailEnabled), eq(users.id, userId)))
+
+	// record the change before refreshing the session
+	if (notificationUpdateResult.rowCount) {
+		trackEvent("notifications_email_changed", userId, { entryPoint: "api", isEnabled: isNotificationsEmailEnabled })
+	}
 	await refreshSessionUser(userId)
 }
 

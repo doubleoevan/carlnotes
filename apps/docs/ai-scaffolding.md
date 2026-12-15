@@ -50,18 +50,35 @@ script naming, and commit approval. [CLAUDE.md](../../CLAUDE.md) imports it and
 adds only Claude Code specifics. A standing rule keeps package.json scripts
 and the README in sync in the same change.
 
-### Deterministic gates at generation time
-Two scripts hold the check logic; each agent harness gets a thin hook bridge
-that translates its hook protocol into "run the scripts." Both scripts take
-a path argument or hook JSON on stdin, and fail loud when jq is missing.
-[check-comment-groups.sh](../../scripts/check-comment-groups.sh) ·
-[check-structure.sh](../../scripts/check-structure.sh) ·
-[.claude/settings.json](../../.claude/settings.json) ·
-[guardrails.mjs](../../.opencode/plugin/guardrails.mjs)
+### Edit checks for coding agents
+
+To add an agent, set its after-edit hook to run this line from anywhere inside the worktree.
+
+```bash
+root=$(git rev-parse --show-toplevel) || exit 2; bash "$root/scripts/check-edits.sh"
+```
+
+| Supported agents | Hook configuration |
+| --- | --- |
+| Claude Code, Cursor and Grok Build | [`.claude/settings.json`](../../.claude/settings.json) |
+| Codex | [`.codex/hooks.json`](../../.codex/hooks.json) |
+| OpenCode | [`.opencode/plugin/guardrails.mjs`](../../.opencode/plugin/guardrails.mjs) |
+
+[`check-edits.sh`](../../scripts/check-edits.sh) ignores hook input. Git selects committed changes since the merge
+base with `origin/main`, staged and unstaged edits, and untracked files outside Git's ignore rules. If `origin/main`
+is unavailable, the command uses local `main`. CI compares against the pull request base or the commit before the push.
+
+The command checks [comment groups](../../scripts/check-comment-groups.sh) in changed `.ts` files and
+[workspace structure](../../scripts/check-structure.sh) for changed `package.json` files. Keep each group to
+eight statement lines or fewer. Start each group with a single `//` comment in imperative voice.
+
+The command exits 0 on success. On failure it sends diagnostics to standard error and exits 2.
+Show those messages to the agent so it can fix every reported file. From the repository root, run
+`bash scripts/check-edits.sh` to verify the fixes.
 
 ### A push gate no one can walk around
 `git push` runs [preflight.sh](../../scripts/preflight.sh) through a
-repo-routed [pre-push hook](../../.githooks/pre-push): Biome, the package boundary
+repo-routed [pre-push hook](../../.githooks/pre-push). It runs the same edit checks before Biome, the package boundary
 check, the Knip dead-code check, the component parity, client parity, purchase
 path, and contract freeze checks, tsc, the workflow bundle check, and the tests.
 Knip fails on a file, export, type, or dependency nothing uses, and a file that

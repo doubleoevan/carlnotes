@@ -258,10 +258,14 @@ bun run inspections:release # the release job that deploys temporal-inspections:
 bun run sync:releases # re-read every published GitHub release into the releases table the /releases endpoint serves; it seeds history and repairs a missed webhook delivery, and is safe to re-run
 bun run sync:releases:prd # the same sync against the production database; run it once after the first deploy, since the table starts empty. the webhook writes it going forward
 bun run releases:preview <tag> "<title>" # store release-notes/<tag>.local.md in the dev releases table with the repo's screenshots inlined, so /releases and /releases/<tag> read as they will before the release exists on GitHub
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --kind performance --runs 5
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --scaled --json
+bun run benchmark:inspection-reader --github https://github.com/OWNER/NAME --commit SHA --kind quality --json
 bun run films:benchmark <frozen-fixture-dir> <new-output-dir> # compare the two film renderers locally with the same approved media
 bun run films:verify-renderer # verify offline software graphics, deterministic seeks, encoded frames and capture cancellation
 bun run build:film-scenes # bundle the offline Chromium scene preview for authoring and verification
-bun run build:ui     # production build of apps/web to apps/web/dist, the MCP views' two scripts and stylesheet in apps/web/dist/mcp-views included (no doppler, so it runs in CI and deploys)
+bun run build:ui     # build the web app and MCP views, then verify private browser source maps
+bun run smoke:browser-telemetry # capture errors, visits and trace headers in local Chrome with requests intercepted
 bun run build:docs   # build static docs to apps/docs/dist, which the api serves at /docs
                      # /docs on the api (3000) and through the Vite proxy (5173) is this build, which only changes when you rerun this script and doesn't hot reload
 bun run dev:storybook # the Nightshift component browser, Storybook with hot reload on localhost:6006 and this Mac's LAN address, and its MCP server at localhost:6006/mcp that .mcp.json and opencode.json register; no doppler needed

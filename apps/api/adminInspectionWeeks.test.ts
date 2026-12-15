@@ -10,7 +10,7 @@ import {
 } from "./adminInspectionWeeks"
 
 // noon UTC on Thursday 2026-12-03, in the week of 2026-11-30
-const NOW = new Date("2026-12-03T12:00:00Z")
+const INSPECTION_REPORT_DATE = new Date("2026-12-03T12:00:00Z")
 
 // put the connection pool back after each test
 afterEach(() => {
@@ -54,7 +54,7 @@ function toWeekRow(weekRows: AdminInspectionWeekRow[], weekStart: string): Admin
 
 test("each inspection kind has 12 weeks from the current Monday back, with no count, cost, or share in an empty week", () => {
 	const weekRows = toAdminInspectionWeeks({
-		now: NOW,
+		now: INSPECTION_REPORT_DATE,
 		inspectionCostRows: [],
 		reportedFindingRows: [],
 	})
@@ -88,7 +88,7 @@ test("each inspection kind has 12 weeks from the current Monday back, with no co
 })
 
 test("two weeks count their Inspections, their cost, and each share by the week its finding was first reported", () => {
-	const weekRows = toAdminInspectionWeeks({ now: NOW, ...TWO_WEEK_ROWS })
+	const weekRows = toAdminInspectionWeeks({ now: INSPECTION_REPORT_DATE, ...TWO_WEEK_ROWS })
 
 	// the first week: one Inspection and its cost, and one false positive and one confirmed fix of four findings, the
 	// fix first reported at 23:58 on its Sunday
@@ -125,7 +125,7 @@ test("two weeks count their Inspections, their cost, and each share by the week 
 
 test("a row before the oldest week shown counts nowhere", () => {
 	const weekRows = toAdminInspectionWeeks({
-		now: NOW,
+		now: INSPECTION_REPORT_DATE,
 		inspectionCostRows: [toRow({ startedAt: new Date("2026-09-13T23:59:00Z"), cost: "5" })],
 		reportedFindingRows: [],
 	})
@@ -134,27 +134,44 @@ test("a row before the oldest week shown counts nowhere", () => {
 
 test("the reads count from the oldest week's Monday, read the first reported event, and never join the Topic", async () => {
 	// the Inspections read returns one row, and the reported findings read returns one false positive
-	const sentQueries = stubConnectionPool(({ text }) => {
-		if (text.includes('from "inspections"')) {
+	const sentQueries = stubConnectionPool(({ text: queryText }) => {
+		// return a measured zero for the weekly mean
+		if (queryText.includes("jsonb_each(")) {
+			return [{ kind: "performance", week: "2026-11-30", name: "filesParsed", mean: 0, samples: 2 }]
+		}
+
+		// supply the inspection cost and count
+		if (queryText.includes('from "inspections"')) {
 			return [["performance", "2026-12-01 09:00:00+00", "23.000000", 1]]
 		}
-		return text.includes('from "inspection_finding_events"')
+
+		// include one dismissal in the finding totals
+		return queryText.includes('from "inspection_finding_events"')
 			? [["performance", "2026-12-01 09:30:00+00", "dismissed", "falsePositive", 1]]
 			: []
 	})
 
 	// read the section
-	const weekRows = await loadAdminInspectionWeeks(NOW)
+	const inspectionWeekRows = await loadAdminInspectionWeeks(INSPECTION_REPORT_DATE)
 
 	// the current week counts the Inspection, its cost, and the false positive
-	expect(toWeekRow(weekRows, "2026-11-30")).toMatchObject({
+	expect(toWeekRow(inspectionWeekRows, "2026-11-30")).toMatchObject({
 		inspectionCount: 1,
 		costCents: 2_300,
 		falsePositiveShare: 1,
 	})
 
-	// the two reads, neither of which reads the topics table
-	expect(sentQueries).toHaveLength(2)
+	// keep all three reads independent of Topics
+	expect(toWeekRow(inspectionWeekRows, "2026-11-30")?.measurements).toEqual([
+		{ name: "filesParsed", mean: 0, samples: 2 },
+	])
+	expect(sentQueries).toHaveLength(3)
+	expect(sentQueries[2]?.text).toContain("at time zone 'UTC'")
+	expect(sentQueries[2]?.text).toContain("count(*)")
+	expect(sentQueries[2]?.text).toContain("jsonb_typeof(observation.value)='number'")
+	expect(sentQueries[2]?.values).toContain("peakResidentBytes")
+	expect(sentQueries[2]?.values).not.toContain("offset")
+
 	for (const { text } of sentQueries) {
 		expect(text).not.toContain('"topics"')
 	}

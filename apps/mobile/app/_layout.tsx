@@ -6,6 +6,7 @@ import { configureApiClient } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
 import { configureVoiceClient } from "@carlnotes/client/voiceClient"
 import { toTolerantResponseSchema } from "@carlnotes/contracts/tolerantReads"
+import { badgeVisitKind } from "@carlnotes/contracts/visitAnalytics"
 import { useCommentMentionsLoad } from "@carlnotes/core/hooks/useCommentMentionsLoad"
 import { reloadChatRooms, useUpdateBadges } from "@carlnotes/core/hooks/useUpdateBadges"
 import { useAppUpdateRequirement } from "@carlnotes/core/stores/appUpdateStore"
@@ -29,9 +30,16 @@ import { PortalHost } from "@rn-primitives/portal"
 import * as Sentry from "@sentry/react-native"
 import { File } from "expo-file-system"
 import { useFonts } from "expo-font"
-import { ErrorBoundary as ExpoErrorBoundary, router, Stack, useNavigationContainerRef, usePathname } from "expo-router"
+import {
+	ErrorBoundary as ExpoErrorBoundary,
+	router,
+	Stack,
+	useGlobalSearchParams,
+	useNavigationContainerRef,
+	usePathname,
+} from "expo-router"
 import * as SplashScreen from "expo-splash-screen"
-import { useEffect, useState } from "react"
+import { type ComponentProps, useEffect, useState } from "react"
 import { Alert, AppState, KeyboardAvoidingView, View } from "react-native"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { AppIconBadge } from "@/appIconBadge"
@@ -53,7 +61,7 @@ import { useIsSessionRetired } from "@/sessionExit"
 import { takeSessionReturnPath } from "@/sessionReturnPath"
 import { configureStorePurchases, logOutStoreUser } from "@/storePurchases"
 import { restoreTheme } from "@/theme"
-import { captureVisit, visitAnalytics } from "@/visitAnalytics"
+import { captureVisit, captureVisitEvent, visitAnalytics } from "@/visitAnalytics"
 
 // hold the splash screen until the fonts and the session load
 SplashScreen.preventAutoHideAsync()
@@ -95,7 +103,12 @@ configureStorePurchases()
 configureSpokenAudioCache({ maxBytes: 8_000_000 })
 
 // report route render failures while retaining Expo Router's retry screen
-export const ErrorBoundary = Sentry.wrapExpoRouterErrorBoundary(ExpoErrorBoundary)
+const ReportedExpoErrorBoundary = Sentry.wrapExpoRouterErrorBoundary(ExpoErrorBoundary)
+export function ErrorBoundary(errorBoundaryProps: ComponentProps<typeof ExpoErrorBoundary>) {
+	// Count each failed screen without its URL, error message or retry arguments.
+	useEffect(() => captureVisitEvent("visit_navigation_failed"), [])
+	return <ReportedExpoErrorBoundary {...errorBoundaryProps} />
+}
 
 function RootLayout() {
 	const navigationRef = useNavigationContainerRef()
@@ -280,9 +293,18 @@ function RootLayout() {
 // a sign-in code or token in a route's params never reaches analytics
 function ScreenViewRecorder() {
 	const pathname = usePathname()
+	const { ref: visitReferrer, badgeKind } = useGlobalSearchParams<{ ref?: string; badgeKind?: string }>()
+	const badgeInspectionKind = badgeVisitKind(badgeKind)
+	const isBadgeVisit = visitReferrer === "inspection-badge"
 	useEffect(() => {
 		captureVisit(pathname)
 	}, [pathname])
+	// count only a badge link to a Topic
+	useEffect(() => {
+		if (isBadgeVisit && /^\/topics\/[^/]+\/?$/.test(pathname)) {
+			captureVisitEvent("visit_inspection_badge_clicked", { kind: badgeInspectionKind })
+		}
+	}, [pathname, isBadgeVisit, badgeInspectionKind])
 
 	// read the user's unseen Comment Mentions as each screen loads, and never on a timer
 	const { data: session } = authClient().useSession()

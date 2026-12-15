@@ -57,9 +57,9 @@ is a separate service with its own image in `infra/litellm/`. Build the app imag
 docker build --platform=linux/amd64 --build-arg VITE_TURNSTILE_SITE_KEY=<site-key> --build-arg VITE_POSTHOG_KEY=<project-key> --build-arg VITE_POSTHOG_HOST=<host> -t carlnotes-app .
 ```
 
-`VITE_TURNSTILE_SITE_KEY`, `VITE_POSTHOG_KEY`, and `VITE_POSTHOG_HOST` are the settings that cannot wait for
-`doppler run`. Vite inlines them into the bundle at build time, so they have to be present during the build. They are
-public values that ship to every visitor.
+Set `VITE_TURNSTILE_SITE_KEY`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` and the
+[browser monitoring settings](#checking-telemetry) at build time. Vite includes those public values in the
+browser bundle. Keep upload credentials in the deployment builder's secret mount.
 
 `--platform=linux/amd64` matters on Apple Silicon. The Doppler CLI is copied from `dopplerhq/cli:3.77.0`, which
 publishes amd64 only.
@@ -1116,3 +1116,14 @@ Follow the deployment and rotation steps above. Remove `CHAT_TEXT_KEY` only afte
 ### Animated film chapters
 
 The [film worker guide](film-rendering.md) covers admission, resource limits, measured compute costs and selected upgrades.
+
+### Checking telemetry
+
+Use the [telemetry coverage table](telemetry-coverage.md) to check each release.
+
+1. Apply the nullable Inspection migration before starting new workers. Retain the columns on rollback. Check a completed and interrupted read in the admin console, including the denominator and bytes.
+2. For production server processes set `DOPPLER_ENVIRONMENT=prd`, `SENTRY_DSN` and optionally `SENTRY_TRACES_SAMPLE_RATE` (default 0.1). With no DSN the process skips monitoring. In Logs filter for `operation` and check its outcome and duration against the request trace. Confirm that no statement, body, path, search text or user context appears.
+3. The public web build arguments are `VITE_DEPLOYMENT_ENVIRONMENT=prd`, `VITE_SENTRY_DSN`, `VITE_SENTRY_RELEASE` (7 to 40 lowercase hexadecimal Git SHA characters) and `VITE_SENTRY_TRACES_SAMPLE_RATE` (default 0.1). Use a browser project DSN. Only the production CarlNotes origin starts Sentry. Inspect an embed and an external navigation for absent trace headers. Check a normal API request for the same trace as the page. A build with no browser keys skips the document entry.
+4. The production web build writes private, sanitized maps under `logs/client-maps/<release>` and decodes a position in each map. The public asset contains a debug ID. The private upload contains opaque references and maps with no source bodies or symbol names. Use a clean deployment build for each SHA. If a tokenless build already used the same SHA, rebuild the Docker `build` stage with `--no-cache-filter build`. Set build arguments `SENTRY_ORG` and `SENTRY_PROJECT` and pass `--secret id=SENTRY_AUTH_TOKEN,env=SENTRY_AUTH_TOKEN` only to the deployment Docker builder. Never set a Vite upload token. Without the secret the upload step is skipped. A failed verification or configured upload fails the build. Before promotion, match a synthetic exception to its release and opaque source position. Confirm a request for the adjacent `.map` returns no map.
+5. Use public repository variables `SENTRY_DSN` and `POSTHOG_PROJECT_KEY` for the scheduled UI tests, CodeQL and evals. Check `ci-ui-tests`, `ci-codeql` and `ci-evals` for one start and matching finish in UTC. Check failure and missed-run alerts alongside `scan-sweep` and `reset-monthly-budgets`. Confirm the notification goes to the existing monitor owner. A push or pull request skips these check-ins.
+6. Query `workflow_finished` by workflow and outcome. Compare one Inspection trace with its stage intervals and attempts. The sweep revisits up to 200 externally closed runs with an overlapping UTC window, at most 24 hours back. A Redis claim normally suppresses duplicate delivery for 48 hours. During an outage totals can include duplicates. Roll back to compatible client and worker images, or remove the relevant DSN and rebuild the client. Keep unrelated PostHog and Langfuse settings unchanged.

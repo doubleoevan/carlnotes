@@ -8,6 +8,7 @@ import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
 import { users } from "@carlnotes/db/schema/users"
 import * as sessions from "@carlnotes/db/sessions"
 import * as litellmProxy from "@carlnotes/models/litellmProxy"
+import * as analytics from "@carlnotes/server/analytics"
 import { appUrl } from "@carlnotes/server/appUrl"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
@@ -109,8 +110,12 @@ test("the session create after hook deletes a session that a closing account was
 // a session that Better Auth deletes from Postgres is deleted from Redis by its token
 test("the session delete hook deletes the token from Redis", async () => {
 	const deleteRedisKeySpy = spyOn(redis, "deleteRedisKeys").mockResolvedValue(1)
-	await auth.options.databaseHooks?.session?.delete?.after?.({ token: "token-a" } as never)
+	const trackUserEventSpy = spyOn(analytics, "trackEvent").mockImplementation(() => {})
+
+	// distinguish background session revocation from a deliberate sign-out
+	await auth.options.databaseHooks?.session?.delete?.after?.({ token: "token-a", userId: "user-1" } as never, null)
 	expect(deleteRedisKeySpy).toHaveBeenCalledWith("token-a")
+	expect(trackUserEventSpy).not.toHaveBeenCalled()
 })
 
 // a refresh that matched no Postgres row stores nothing and deletes the Redis copy that the request's cookie names

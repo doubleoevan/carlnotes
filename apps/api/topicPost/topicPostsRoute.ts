@@ -191,6 +191,9 @@ export const topicPostsRoute = new Hono<AppEnv>()
 			if (saveOutcome.status === "conflict") {
 				return context.json({ error: "conflict", version: saveOutcome.version }, 409)
 			}
+			if (topicPost.kind !== "link" && linkFields.kind === "link") {
+				trackEvent("link_topic_post_created", userId, { entryPoint: "api" })
+			}
 			// a dropped image leaves the edge
 			if (saveOutcome.droppedImageIds.length > 0) {
 				await purgeTopicPostBodyImagesAtEdge(topicPostRow)

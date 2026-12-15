@@ -2,7 +2,7 @@
 // from the process that started it, reads the archive under a memory watchdog, and replies with the kept files' text
 import { startMemoryCollection, startMemoryWatchdog } from "../childProcessMemory"
 import { ArchiveTooLargeError, readArchiveFiles } from "./inspectionArchive"
-import type { SnapshotArchiveReply, SnapshotArchiveRequest } from "./inspectionSnapshot"
+import type { SnapshotArchiveReply, SnapshotArchiveRequest } from "./prepareInspectionSnapshot"
 
 // read the archive this process is sent, and reply
 process.on("message", async (request: SnapshotArchiveRequest) => {

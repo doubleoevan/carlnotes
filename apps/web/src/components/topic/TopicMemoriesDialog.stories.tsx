@@ -43,7 +43,11 @@ export const InspectionBinder: Story = {
 		await expect(await screen.findByText("Nothing yet.")).toBeVisible()
 		await userEvent.click(screen.getByRole("button", { name: /^Filter: Performance, Product, Tech Stack, Security$/ }))
 		await expect(screen.queryByRole("button", { name: "All" })).not.toBeInTheDocument()
-		await userEvent.click(await screen.findByRole("button", { name: "Performance", pressed: true }))
+
+		// wait for the filter to appear before toggling it
+		const performanceFilterButton = await screen.findByRole("button", { name: "Performance", pressed: true })
+		await waitFor(() => expect(performanceFilterButton).toBeVisible())
+		await userEvent.click(performanceFilterButton)
 		await expect(screen.getByRole("button", { name: "Performance", pressed: false })).toBeVisible()
 		await userEvent.keyboard("{Escape}")
 		await expect(await screen.findByText(/No codebase notes match these filters/)).toBeVisible()

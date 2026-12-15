@@ -1660,6 +1660,13 @@
       "when": 1797304896737,
       "tag": "0236_enforce_stored_data_encryption",
       "breakpoints": true
+    },
+    {
+      "idx": 237,
+      "version": "7",
+      "when": 1797311119636,
+      "tag": "0237_needy_king_bedlam",
+      "breakpoints": true
     }
   ]
 }

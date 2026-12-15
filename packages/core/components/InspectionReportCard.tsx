@@ -1,3 +1,4 @@
+import { useVisitAction } from "../lib/visitActions"
 // an inspection Topic's report card in each app's dialog and in its info popup: the overall row with its score, its
 // trend with a green up or red down arrow, its open issues, the issues the inspection confirmed fixed, and the
 // dismissed issues, then a row for each subject with its score and its open issues by severity, whose link in the
@@ -100,6 +101,9 @@ export function InspectionReportCardDialog({
 	onClose: () => void
 	elements: InspectionReportCardElements
 }) {
+	useVisitAction("visit_inspection_report_card_viewed", reportCard && rowsProps.topic.id, {
+		kind: rowsProps.topic.inspectionKind ?? "unknown",
+	})
 	// show the subject's issues under the closed dialog
 	const handleOpenSubject = (subject: InspectionSubject): void => {
 		onOpenSubject(subject)
@@ -191,6 +195,9 @@ export function InspectionReportCardInfo({
 	elements: InspectionReportCardInfoElements
 }) {
 	const reportCardResponse = useInspectionReportCard({ topicId: topic.id, reloadKey })
+	useVisitAction("visit_inspection_report_card_viewed", reportCardResponse?.reportCard && topic.id, {
+		kind: topic.inspectionKind ?? "unknown",
+	})
 	if (!reportCardResponse?.reportCard) {
 		return null
 	}

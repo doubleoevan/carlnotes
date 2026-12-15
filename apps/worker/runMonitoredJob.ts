@@ -1,3 +1,5 @@
+import { shutdownAnalytics, trackBotEvent } from "@carlnotes/server/analytics"
+import { recordOperation } from "@carlnotes/server/monitoring"
 // runs a Northflank job's command under Sentry. a scheduled job checks in to its cron monitor when it starts and again
 // with its result, and a release job reports a failed run. the root scripts run this inside doppler run, so a job whose
 // secrets never load sends no check-in, and its monitor reports the run as missed
@@ -81,7 +83,14 @@ async function runMonitoredJob({ jobName, command }: MonitoredJob): Promise<numb
 	}
 
 	// send the check-in or the report before the process exits
-	await shutdownMonitoring()
+	const jobOutcome = exitCode === 0 ? "succeeded" : "failed"
+	trackBotEvent(cronMonitorConfig ? "scheduled_job_finished" : "release_job_finished", "worker", {
+		entryPoint: "worker",
+		kind: jobName,
+		outcome: jobOutcome,
+	})
+	recordOperation(jobName, jobOutcome, performance.now() - startedAt)
+	await Promise.allSettled([shutdownMonitoring(), shutdownAnalytics()])
 	return exitCode
 }
 

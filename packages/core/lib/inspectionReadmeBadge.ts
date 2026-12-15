@@ -1,4 +1,5 @@
-import { toInspectionReadmeBadgePath } from "@carlnotes/contracts/inspectionReadmeBadges"
+import type { Visibility } from "@carlnotes/contracts/enums"
+import { toInspectionReadmeBadgeLabel, toInspectionReadmeBadgePath } from "@carlnotes/contracts/inspectionReadmeBadges"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { SITE_URL } from "@carlnotes/contracts/site"
 import { FIELD_CLASS } from "@carlnotes/nightshift/field"
@@ -13,12 +14,17 @@ export type InspectionReadmeBadgeFormat = (typeof INSPECTION_README_BADGE_FORMAT
  * Builds the four README formats with public CarlNotes URLs.
  */
 export function toInspectionReadmeBadgeFormats(
-	topic: { id: string; name: string },
+	topic: { id: string; name: string; visibility?: Visibility; inspectionKind?: string | null },
 	readmeBadgeLabel: string,
 ): Record<InspectionReadmeBadgeFormat, string> {
 	// reuse the Markdown verbatim in the prompt
 	const badgeUrl = SITE_URL + toInspectionReadmeBadgePath(topic.id)
-	const topicUrl = SITE_URL + toTopicPath(topic)
+	// leave restricted links unchanged and attribute public badges by kind
+	const inspectionKind =
+		topic.visibility === "public" && topic.inspectionKind && toInspectionReadmeBadgeLabel(topic.inspectionKind)
+			? topic.inspectionKind
+			: null
+	const topicUrl = `${SITE_URL + toTopicPath(topic)}?ref=inspection-badge${inspectionKind ? `&badgeKind=${inspectionKind}` : ""}`
 	const badgeMarkdown = `[![${readmeBadgeLabel}](${badgeUrl})](${topicUrl})`
 	return {
 		Markdown: badgeMarkdown,

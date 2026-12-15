@@ -30,6 +30,7 @@ import { BLOG_INDEX_PATH, BLOG_PAGE_PATH, contentRoute } from "./content"
 import { FRAME_SOURCE_DIRECTIVE, toContentSecurityPolicy } from "./contentSecurityPolicy"
 import type { AppEnv } from "./currentUser"
 import { documentsRoute } from "./documents"
+import { documentVisits, redirectClickIdUrl, toSameSitePath } from "./documentVisits"
 import { drain, isDraining, readDrainSettings, rememberListeningServer } from "./drain"
 import {
 	IMMUTABLE_CACHE_CONTROL,
@@ -43,6 +44,7 @@ import { validateMcpOrigin } from "./mcp/origins"
 import { mcpRoute } from "./mcp/server"
 import { resolveToolCaller } from "./mcp/toolCaller"
 import { nightshiftRoute } from "./nightshift"
+import { operationTelemetry } from "./operationTelemetry"
 import { pageRenderRateLimiter, topicWidgetRateLimiter } from "./pageRenderRateLimit"
 import { readApiProcessName } from "./processName"
 import { mcpRateLimiter } from "./rateLimit"
@@ -67,34 +69,6 @@ let sharedDeepHealth: { startedAt: number; deepHealthResult: Promise<DeepHealthR
 
 // the largest request body the server reads, above CHAT_BODY_LIMIT_BYTES, the largest any route accepts
 const MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
-
-// the click ids that ad and social platforms append to a shared link
-const CLICK_ID_PARAMETERS = new Set([
-	"fbclid",
-	"gclid",
-	"gclsrc",
-	"dclid",
-	"gbraid",
-	"wbraid",
-	"msclkid",
-	"twclid",
-	"ttclid",
-	"igshid",
-	"li_fat_id",
-	"rdt_cid",
-	"epik",
-	"qclid",
-	"sccid",
-	"irclid",
-	"_kx",
-	"mc_eid",
-	"_hsenc",
-	"_hsmi",
-	"mkt_tok",
-	"_bhlid",
-	"ck_subscriber_id",
-	"yclid",
-])
 
 // the page routes the api renders itself instead of the ui's server: the blog and the release pages. each names its
 // route exactly, so a request passes the page guards once
@@ -164,6 +138,11 @@ const server = new Hono<AppEnv>()
 	// name each traced request by its route and count its queries,
 	// ahead of the rest so the count includes every other middleware's queries
 	.use(traceRequest)
+	.use(operationTelemetry)
+	.use("/docs/*", documentVisits)
+	.use("/blog/*", documentVisits)
+	.use("/releases/*", documentVisits)
+	.use("/api/unsubscribe", documentVisits)
 	// the default response headers, set on the way back out so every route includes them. a route that set its own
 	// keeps it
 	.use(async (context, next) => {
@@ -276,28 +255,6 @@ async function rejectNulBytePath(context: Context, next: Next): Promise<Response
 	await next()
 }
 
-// redirect a page url with a click id permanently to the url without it, which is the one the edge caches
-async function redirectClickIdUrl(context: Context, next: Next): Promise<Response | undefined> {
-	// pass a url with no click id on to the page
-	const url = new URL(context.req.url)
-	const clickIdParameters = [...url.searchParams.keys()].filter((key) => CLICK_ID_PARAMETERS.has(key))
-	if (clickIdParameters.length === 0) {
-		await next()
-		return
-	}
-
-	// delete the click ids from the url, and redirect to its path and query kept on this site
-	for (const clickIdParameter of clickIdParameters) {
-		url.searchParams.delete(clickIdParameter)
-	}
-	return context.redirect(`${toSameSitePath(url.pathname)}${url.search}`, 301)
-}
-
-// the path with its leading slashes collapsed to one, so a path such as //evil.com stays on this site
-function toSameSitePath(path: string): string {
-	return `/${path.replace(/^\/+/, "")}`
-}
-
 /**
  * The file a docs url names. Astro prefixes /docs onto every link it generates but does not nest the build
  * output under it, so the prefix gets removed to resolve a file. A path without a file extension is a page,
@@ -337,8 +294,8 @@ async function queryDeepHealth(): Promise<DeepHealthResult> {
 			timeLimitMs: DEEP_HEALTH_TIMEOUT_MS,
 			toError: () => new Error("the database took over two seconds"),
 		})
-	} catch (error) {
-		console.error("the deep health check's query failed", error)
+	} catch {
+		console.error("the deep health check's query failed")
 		return { status: "unavailable" }
 	}
 	return { status: "ok", databaseLatencyMs: Math.round(performance.now() - startedAt) }
@@ -375,7 +332,7 @@ function reportRouteError(error: Error, context: Context): Response {
 	}
 
 	// any other error is logged and reported, and the request gets Hono's plain 500
-	console.error(error)
+	console.error("API request failed")
 	reportError(error, "api-route")
 	return context.text("Internal Server Error", 500)
 }

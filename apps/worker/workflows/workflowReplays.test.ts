@@ -31,10 +31,28 @@ test.each(REPLAYED_HISTORIES)(
 		} catch {}
 
 		// a replay rejects with a determinism violation if the code sends a command that the history does not hold
-		const history = await Bun.file(`${HISTORIES_PATH}${historyFile}`).json()
+		const workflowHistory = await Bun.file(`${HISTORIES_PATH}${historyFile}`).json()
 		const workflowsPath = new URL(`./${workflowsFile}`, import.meta.url).pathname
-		const replay = Worker.runReplayHistory({ workflowsPath }, history)
-		await expect(replay).resolves.toBeUndefined()
+		let replaySendCount = 0
+		const replayPromise = Worker.runReplayHistory(
+			{
+				workflowsPath,
+				sinks: {
+					telemetry: {
+						finish: {
+							callDuringReplay: false,
+							fn() {
+								replaySendCount++
+							},
+						},
+					},
+				},
+				interceptors: { workflowModules: [new URL("./workflowTelemetry.ts", import.meta.url).pathname] },
+			},
+			workflowHistory,
+		)
+		await expect(replayPromise).resolves.toBeUndefined()
+		expect(replaySendCount).toBe(0)
 	},
 	60_000,
 )

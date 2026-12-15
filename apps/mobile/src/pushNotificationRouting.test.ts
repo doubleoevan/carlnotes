@@ -2,7 +2,7 @@
 // screen already open is recognized
 import { expect, test } from "bun:test"
 import { SITE_URL } from "@carlnotes/contracts/site"
-import { isPushForAccount, isPushForPath, toPushOpenPath } from "./pushNotificationRouting"
+import { isPushForAccount, isPushForPath, openPushOnce, toPushOpenPath } from "./pushNotificationRouting"
 
 // a mention push for user-1 in a Topic's room, and a Topic push for user-1
 const MENTION_PUSH_DATA = {
@@ -50,4 +50,26 @@ test("a push is for the account it names", () => {
 	expect(isPushForAccount(MENTION_PUSH_DATA, "user-1")).toBe(true)
 	expect(isPushForAccount(MENTION_PUSH_DATA, "user-2")).toBe(false)
 	expect(isPushForAccount(MENTION_PUSH_DATA, null)).toBe(false)
+})
+
+test("cold and foreground push responses count one valid opening for the receiving account", () => {
+	// share one set of response IDs across both callbacks
+	const openedPushIds = new Set<string>()
+	let pushOpenCount = 0
+	const reportPushOpen = (): void => {
+		pushOpenCount++
+	}
+
+	// ignore signed-out, misaddressed and external notifications
+	expect(openPushOnce(openedPushIds, "1", TOPIC_PUSH_DATA, null, reportPushOpen)).toBeNull()
+	expect(openPushOnce(openedPushIds, "1", TOPIC_PUSH_DATA, "user-2", reportPushOpen)).toBe("/")
+	expect(
+		openPushOnce(openedPushIds, "2", { ...TOPIC_PUSH_DATA, url: "https://other.example/" }, "user-1", reportPushOpen),
+	).toBe("/")
+	expect(pushOpenCount).toBe(0)
+
+	// count the first valid response once across both callbacks
+	expect(openPushOnce(openedPushIds, "1", TOPIC_PUSH_DATA, "user-1", reportPushOpen)).toBe("/topics/topic-1")
+	expect(openPushOnce(openedPushIds, "1", TOPIC_PUSH_DATA, "user-1", reportPushOpen)).toBeNull()
+	expect(pushOpenCount).toBe(1)
 })

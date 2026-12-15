@@ -783,3 +783,9 @@ viewer-specific page at a time and keeps correction drafts through failed saves.
 `components/PlatformDashboardCharts.tsx` renders the same chart cards for a loading shell and a published window.
 
 `lib/inspectionFindingFilters.ts` holds the status choices and filter labels for the Topics feed and the Topic page.
+
+## Telemetry
+
+`lib/visitActions.ts` dispatches shared controls to the installed platform adapter. Keep the presentation key local. Pass only safe dimensions.
+
+`hooks/useSearchResult.ts` owns the shared row popup and search selection on both clients.

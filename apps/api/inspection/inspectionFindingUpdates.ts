@@ -1,3 +1,4 @@
+import { trackEvent } from "@carlnotes/server/analytics"
 // mark fixed, dismiss, and restore of an Inspection Finding, which the routes and the MCP tools call. each asks the gate
 // for inspectionFinding:update, changes the status under the Topic's row lock that the comparison takes, writes one
 // Inspection Finding Event at the commit of the Topic's latest succeeded Inspection, and clears the Topic's shared page
@@ -53,7 +54,7 @@ export async function updateInspectionFinding({
 	userId,
 	topicId,
 	findingId,
-	action,
+	action: inspectionFindingAction,
 }: {
 	userId: string
 	topicId: string
@@ -86,7 +87,7 @@ export async function updateInspectionFinding({
 		}
 
 		// a refused or unchanged action writes nothing
-		const transition = toInspectionFindingTransition(finding, action)
+		const transition = toInspectionFindingTransition(finding, inspectionFindingAction)
 		if (transition === "refused") {
 			return { status: "refused", findingStatus: finding.status } as const
 		}
@@ -124,6 +125,19 @@ export async function updateInspectionFinding({
 
 	// a change clears the Topic's shared page copies, then the finding returns as the read returns it
 	if (change.status === "changed") {
+		trackEvent(
+			inspectionFindingAction.kind === "dismiss"
+				? "inspection_finding_dismissed"
+				: inspectionFindingAction.kind === "restore"
+					? "inspection_finding_restored"
+					: "inspection_finding_marked_fixed",
+			userId,
+			{
+				entryPoint: "api",
+				topicId,
+				...(inspectionFindingAction.kind === "dismiss" ? { reason: inspectionFindingAction.issueDismissalReason } : {}),
+			},
+		)
 		await clearVisitorPagesOfTopic(topicId)
 	}
 	const finding = await readInspectionFinding({ topicId, findingId, userId })

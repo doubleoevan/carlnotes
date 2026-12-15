@@ -116,7 +116,7 @@ test("a mounted badge replaces pending with the refreshed report and stays visib
 		await act(async () => view.container.querySelector("button")?.click())
 		expect(view.container.textContent).toContain("Anyone with the badge URL")
 		expect(view.container.textContent).toContain(
-			"[![performance](https://carlnotes.com/badge/story-topic.svg)](https://carlnotes.com/topics/story-topic/bean-market-performance-inspection)",
+			"[![performance](https://carlnotes.com/badge/story-topic.svg)](https://carlnotes.com/topics/story-topic/bean-market-performance-inspection?ref=inspection-badge)",
 		)
 	} finally {
 		await view.close()

@@ -275,9 +275,9 @@ the browser bundle and renders pages through the server build, behind its own ro
   for each cutoff; `ManageAdminsModal.tsx`, where an admin adds and removes other admins. The Inspections section holds
   `InspectionWeeksTable.tsx`, each inspection kind's UTC week of the latest 12 with its Inspections started, cost, and
   false positive and confirmed fixed shares. A dash marks a week with no findings to count. The count opens
-  `InspectionWeekDetails.tsx`, a sortable subtable of starts and costs. Each inspection opens its own
-  `InspectionCallDetails.tsx` with paginated model calls. `InspectionRepositoryDetails.tsx` shows the pinned
-  modules and commit subject on hover, focus or touch. The Inspection
+  `InspectionWeekDetails.tsx` with weekly measurements, sample counts and sortable starts and costs. Selecting
+  an Inspection name opens a dialog with `InspectionRepositoryDetails.tsx` for pinned modules and the commit
+  and `InspectionCallDetails.tsx` for paginated model calls. Closing it keeps the week open. The Inspection
   Recommendations section holds `FixPromptModelRecommendationsCard.tsx`. It groups model choices by inspection kind,
   case, and fix size. Admins can see who saved each row, add or edit a recommendation, and confirm a deletion.
 - `components/branding/` — the coffee drawings, the loading indicator, the note icon, and the avatars.
@@ -760,3 +760,11 @@ Weekly Specials and Daily Specials use the public route leaves `routes/_layout/s
 `components/topic/TopicSourcesSection.tsx` lists the Sources in both Topic details and settings.
 
 `components/social/topicUpdatesLayout.tsx` shares the Brews News card and loading rows without loading note popovers on sign-in.
+
+## Telemetry
+
+`src/lib/browserMonitoring.ts` gates Sentry before hydration. `src/lib/documentVisits.ts` starts telemetry for server HTML. `vite.config.ts` keeps private maps outside public output. Keep widget boot free of browser Sentry.
+
+The production client build creates hidden maps and debug IDs in `vite.config.ts`. `scripts/verify-client-maps.ts` checks private artifacts. Only the deployment Docker build mounts the Sentry upload token. Storybook uses local auth and search fixtures.
+
+Run `bun run smoke:browser-telemetry` to capture browser errors, visits and trace headers in local Chrome with DNS disabled and in-memory responses.

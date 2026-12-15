@@ -2,6 +2,7 @@ import { authClient } from "@carlnotes/client/authClient"
 import { isInAppBrowser, toBrowserPlatform } from "@carlnotes/contracts/userAgent"
 import { toChromeIntentUrl } from "@carlnotes/core/lib/chromeIntentUrl"
 import { OAUTH_ERROR_TEXT, TERMS_AGREEMENT_COPY } from "@carlnotes/core/lib/sessionCopy"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { type SubmitEvent, useEffect, useRef, useState } from "react"
 import { CoffeeMug } from "@/components/branding/CoffeeMug"
@@ -55,16 +56,19 @@ export function SessionLayout({
 
 	// open the provider's sign-in in one click. if the sign-in does not open, say so under the buttons
 	const handleOAuth = async (provider: OAuthProviderId): Promise<void> => {
+		visitAction(footerHref === "/login" ? "visit_sign_up_method_selected" : "visit_sign_in_method_selected", {
+			method: provider,
+		})
 		setOauthError(null)
 		try {
 			const { error: signInError } = await authClient().signIn.social({ provider, callbackURL: redirectPath })
 			if (!signInError) {
 				return
 			}
-			console.error(`the ${provider} sign-in did not open`, signInError)
-		} catch (networkError) {
-			console.error(`the ${provider} sign-in request failed`, networkError)
+		} catch {
+			// keep provider response details out of the browser log
 		}
+		visitAction("visit_auth_action", { action: "failed", method: provider })
 		setOauthError(OAUTH_ERROR_TEXT)
 	}
 

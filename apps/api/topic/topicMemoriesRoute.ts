@@ -1,5 +1,6 @@
 import { rateRepositoryTakeaway } from "@carlnotes/pipeline/inspections/repositoryJournal"
 import { readRepositoryJournal } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
+import { trackEvent } from "@carlnotes/server/analytics"
 // the Journal reads and its owner and team lead feedback write. an inspection Topic's Journal is its Binder of field
 // notes, which the same raters rate as they rate topic memories
 
@@ -40,11 +41,14 @@ export const topicMemoriesRoute = new Hono<AppEnv>()
 		toolCallerRateLimiter,
 		zValidator("json", topicMemoryFeedbackPayload),
 		async (context) => {
+			// keep the rating response private and require sign-in
 			context.header("Cache-Control", "private, no-store")
 			const userId = currentUser(context)
 			if (!userId) {
 				return context.json({ error: "Sign in to rate a takeaway." }, 401)
 			}
+
+			// save the rating for the requested takeaway
 			const { id, memoryId } = context.req.param()
 			const saved = await rateRepositoryTakeaway(id, userId, memoryId, context.req.valid("json"))
 			return saved ? context.json({ status: "saved" as const }) : context.json({ error: "not found" }, 404)
@@ -70,30 +74,38 @@ export const topicMemoriesRoute = new Hono<AppEnv>()
 		"/topics/:id/journal/:memoryId/feedback",
 		toolCallerRateLimiter,
 		zValidator("json", topicMemoryFeedbackPayload),
-		async (context) => {
+		async (feedbackRequestContext) => {
 			// seeing the Topic does not grant a vote
-			const userId = currentUser(context)
+			const userId = currentUser(feedbackRequestContext)
 			if (!userId) {
-				return context.json({ error: "sign in to rate a takeaway" }, 401)
+				return feedbackRequestContext.json({ error: "sign in to rate a takeaway" }, 401)
 			}
 			// keep hidden and missing Topics indistinguishable to the caller
-			const { id: topicId, memoryId: topicMemoryId } = context.req.param()
+			const { id: topicId, memoryId: topicMemoryId } = feedbackRequestContext.req.param()
 			const topic = await loadReadableTopic(topicId, userId)
 			if (!topic) {
-				return context.json({ error: "not found" }, 404)
+				return feedbackRequestContext.json({ error: "not found" }, 404)
 			}
 			// the storage write checks that the named topic memory or field note is still active on the Topic
-			const feedback = context.req.valid("json")
-			const status = topic.inspectionKind
+			const feedback = feedbackRequestContext.req.valid("json")
+			const feedbackStatus = topic.inspectionKind
 				? await saveInspectionFieldNoteFeedback({ topicId, fieldNoteId: topicMemoryId, userId, feedback })
 				: await saveTopicMemoryFeedback({ topicId, topicMemoryId, userId, feedback })
 
 			// a rater who may not rate is refused by the item's name, and a missing item is not found
-			if (status === "forbidden") {
+			if (feedbackStatus === "forbidden") {
 				const itemName = topic.inspectionKind ? "field note" : "takeaway"
-				return context.json({ error: `you can't rate this ${itemName}` }, 403)
+				return feedbackRequestContext.json({ error: `you can't rate this ${itemName}` }, 403)
 			}
-			return status === "missing" ? context.json({ error: "not found" }, 404) : context.json({ status })
+			if (feedbackStatus !== "missing") {
+				trackEvent(topic.inspectionKind ? "inspection_field_note_rated" : "topic_memory_rated", userId, {
+					entryPoint: "api",
+					rating: feedback.rating ?? "clear",
+				})
+			}
+			return feedbackStatus === "missing"
+				? feedbackRequestContext.json({ error: "not found" }, 404)
+				: feedbackRequestContext.json({ status: feedbackStatus })
 		},
 	)
 

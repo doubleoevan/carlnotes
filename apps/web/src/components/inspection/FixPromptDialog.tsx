@@ -13,6 +13,7 @@ import {
 	type FixPromptExportDialogState,
 	toFixPromptExportFileName,
 } from "@carlnotes/core/lib/fixPromptDialog"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import type { ComponentProps, ReactNode } from "react"
 import { ChatMarkdown } from "@/components/chat/ChatMarkdown"
@@ -114,7 +115,10 @@ export function FixPromptExportDialog({
 			requests={requests}
 			copyToClipboard={copyToClipboard}
 			saveLabel={FIX_PROMPT_EXPORT_COPY.downloadAction}
-			saveText={downloadTextFile}
+			saveText={(exportFile) => {
+				downloadTextFile(exportFile)
+				visitAction("visit_fix_prompt_exported", { action: "download" })
+			}}
 			onClose={onClose}
 			elements={FIX_PROMPT_DIALOG_ELEMENTS}
 		/>

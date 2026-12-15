@@ -5,68 +5,81 @@ import { toModuleLabel } from "@carlnotes/core/lib/newInspection"
 import { Fragment, useEffect, useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 
-/** Share the same pinned repository details between the tooltip and the expanded row. */
+/**
+ * Shows the repository links and commit pinned to the selected Inspection.
+ */
 export function InspectionRepositoryDetails({ inspectionId }: { inspectionId: string }) {
-	// Only fetch while the tooltip or touch detail is mounted. Do not cache protected text across rows.
-	const [context, setContext] = useState<AdminInspectionContext | null>()
+	// read protected text only while this Inspection is open
+	const [inspectionRepositoryContext, setInspectionRepositoryContext] = useState<AdminInspectionContext | null>()
 	useEffect(() => {
-		let current = true
+		let isRepositoryRequestCurrent = true
 		fetchAdminInspectionContext(inspectionId)
-			.then((details) => {
-				if (current) {
-					setContext(details)
+			.then((loadedRepositoryContext) => {
+				if (isRepositoryRequestCurrent) {
+					setInspectionRepositoryContext(loadedRepositoryContext)
 				}
 			})
 			.catch(() => {
-				if (current) {
-					setContext(null)
+				if (isRepositoryRequestCurrent) {
+					setInspectionRepositoryContext(null)
 				}
 			})
 		return () => {
-			current = false
+			isRepositoryRequestCurrent = false
 		}
 	}, [inspectionId])
 
-	// An unpinned inspection has no confirmed selection. A pinned null selection means the whole repository.
-	if (context === undefined) {
+	// distinguish a pending read from unavailable repository details
+	if (inspectionRepositoryContext === undefined) {
 		return <span role="status">Loading repository details…</span>
 	}
-	if (!context) {
+	if (!inspectionRepositoryContext) {
 		return <span>Repository details are unavailable.</span>
 	}
-	const { modulePaths } = context
-	const { repositoryUrl, repositoryName, treeUrl, commit } = toRepositoryLineParts(context)
+	const { modulePaths } = inspectionRepositoryContext
+	const {
+		repositoryUrl,
+		repositoryName,
+		treeUrl: repositoryTreeUrl,
+		commit: pinnedCommit,
+	} = toRepositoryLineParts(inspectionRepositoryContext)
 	return (
-		<div className="max-h-[40dvh] space-y-1 overflow-y-auto wrap-anywhere [&_a]:underline-offset-2 [&_a:hover]:underline [&_a:focus-visible]:underline">
-			<p className="font-semibold">
+		<dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 [&_a]:text-link [&_a]:underline-offset-2 [&_a:hover]:underline [&_a:focus-visible]:underline [&_dt]:font-semibold">
+			{/* repository */}
+			<dt>Repository:</dt>
+			<dd>
 				<AnchorLink href={repositoryUrl}>{repositoryName}</AnchorLink>
-			</p>
-			{commit ? (
-				<>
-					<p>
-						<strong>Modules</strong>{" "}
-						{modulePaths?.length ? (
-							modulePaths.map((path, index) => (
-								<Fragment key={path}>
-									{index > 0 && ", "}
-									<AnchorLink href={toWorkspaceUrl(treeUrl, path)}>{toModuleLabel(path)}</AnchorLink>
-								</Fragment>
-							))
-						) : (
-							<AnchorLink href={treeUrl}>Whole repository</AnchorLink>
-						)}
-					</p>
-					<p>
-						<strong>Commit</strong>{" "}
-						<AnchorLink href={commit.url}>
-							<code>{commit.label}</code>
+			</dd>
+			{/* pinned modules */}
+			<dt>Modules:</dt>
+			<dd>
+				{!pinnedCommit ? (
+					"Unavailable"
+				) : modulePaths?.length ? (
+					modulePaths.map((modulePath, moduleIndex) => (
+						<Fragment key={modulePath}>
+							{moduleIndex > 0 && ", "}
+							<AnchorLink href={toWorkspaceUrl(repositoryTreeUrl, modulePath)}>{toModuleLabel(modulePath)}</AnchorLink>
+						</Fragment>
+					))
+				) : (
+					<AnchorLink href={repositoryTreeUrl}>Whole repository</AnchorLink>
+				)}
+			</dd>
+			{/* pinned commit */}
+			<dt>Commit:</dt>
+			<dd>
+				{pinnedCommit ? (
+					<>
+						<AnchorLink href={pinnedCommit.url}>
+							<code>{pinnedCommit.label}</code>
 						</AnchorLink>{" "}
-						{commit.subject || "No commit message recorded."}
-					</p>
-				</>
-			) : (
-				<p>No commit was pinned.</p>
-			)}
-		</div>
+						{pinnedCommit.subject || "No commit message recorded."}
+					</>
+				) : (
+					"No commit was pinned."
+				)}
+			</dd>
+		</dl>
 	)
 }

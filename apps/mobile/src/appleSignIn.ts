@@ -13,35 +13,34 @@ const APPLE_SHEET_CANCELLED_CODE = "ERR_REQUEST_CANCELED"
  * api gets the raw nonce, which it compares by its hash, and the name the first authorization returns.
  */
 export async function signInWithAppleSheet(): Promise<string | null> {
-	// a fresh nonce, hashed for the sheet
-	const nonce = Crypto.randomUUID()
-	const hashedNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, nonce)
-
-	// the sheet. a sheet that fails throws, and reads as a sign-in that did not open
 	try {
+		// hash a fresh nonce before opening the sheet
+		const appleSignInNonce = Crypto.randomUUID()
+		const hashedAppleSignInNonce = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, appleSignInNonce)
+
+		// request the identity token and the optional first authorization details
 		const credential = await AppleAuthentication.signInAsync({
 			requestedScopes: [
 				AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
 				AppleAuthentication.AppleAuthenticationScope.EMAIL,
 			],
-			nonce: hashedNonce,
+			nonce: hashedAppleSignInNonce,
 		})
 		if (!credential.identityToken) {
 			return OAUTH_ERROR_TEXT
 		}
 
-		// the ID token with the raw nonce, and the sheet's name on the first authorization
+		// verify the identity token with the original nonce
 		const { error } = await mobileAuthClient.signIn.social({
 			provider: "apple",
-			idToken: { token: credential.identityToken, nonce, user: toAppleUser(credential.fullName) },
+			idToken: { token: credential.identityToken, nonce: appleSignInNonce, user: toAppleUser(credential.fullName) },
 		})
 		return error ? OAUTH_ERROR_TEXT : null
 	} catch (error) {
-		// a cancelled sheet is the visitor's choice and shows no line
+		// leave a dismissed sheet out of the failure count
 		if (isAppleSheetCancelled(error)) {
 			return null
 		}
-		console.error("the apple sheet did not complete", error)
 		return OAUTH_ERROR_TEXT
 	}
 }

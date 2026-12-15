@@ -10,9 +10,10 @@ import { and, eq } from "drizzle-orm"
 import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { decideInspectionRead, expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDecision"
-import { buildInspectionMap, type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
+import { type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { toModulePathsHash } from "./inspectionSnapshot"
+import { readInspectionSource } from "./inspectionSourceReader"
 import type { PinnedInspectionRow } from "./inspectionStages"
 import { expandQualityReadPaths } from "./qualityReader"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
@@ -47,6 +48,8 @@ type ModuleNote = {
 
 // what planning a read takes
 type PlanInput = {
+	metrics?: Record<string, number>
+	signal?: AbortSignal
 	inspectionPayer?: "platform" | "customer"
 	topicId: string
 	inspectionKind: InspectionKind
@@ -91,11 +94,20 @@ async function customerModelIdentity(ownerId: string, inspectionKind: Inspection
 }
 
 /** Reconstruct changed edges from complete manifests, independently of the provider's paged compare result. */
-export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan> {
-	const { topicId, snapshotFiles, modulePaths, commitSha, reader, repository, inspectionKind, ownerFull } = input
+export async function planInspectionRead(readPlanInput: PlanInput): Promise<EvidencePlan> {
+	const {
+		topicId,
+		snapshotFiles,
+		modulePaths,
+		commitSha,
+		reader: repositoryReader,
+		repository,
+		inspectionKind,
+		ownerFull,
+	} = readPlanInput
 
 	// the repository's owner, its last read, and its chosen model
-	const [row] = await db
+	const [repositoryRow] = await db
 		.select({
 			ownerId: inspectionRepositories.ownerId,
 			baseline: inspectionRepositories.readBaseline,
@@ -106,16 +118,24 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 		.where(eq(inspectionRepositories.topicId, topicId))
 
 	// the last read counts only if it read the last inspected commit on this map version
-	const saved = row?.baseline as ReadEvidence | undefined
-	const prior = saved?.commitSha === row?.last && saved?.map?.version === 1 ? saved : undefined
-	const selection = toModulePathsHash(modulePaths, inspectionKind)
-	const map = buildInspectionMap(snapshotFiles, prior?.map)
-	if (!row) {
+	const storedReadEvidence = repositoryRow?.baseline as ReadEvidence | undefined
+	const previousReadEvidence =
+		storedReadEvidence?.commitSha === repositoryRow?.last && storedReadEvidence?.map?.version === 1
+			? storedReadEvidence
+			: undefined
+	const modulePathsHash = toModulePathsHash(modulePaths, inspectionKind)
+	const repositoryMap = await readInspectionSource({
+		files: snapshotFiles,
+		prior: previousReadEvidence?.map,
+		metrics: readPlanInput.metrics ?? {},
+		signal: readPlanInput.signal,
+	})
+	if (!repositoryRow) {
 		throw new Error("Missing repository")
 	}
 
 	// the payer and the rules identity, which for Quality covers the repository's rulebook
-	const inspectionPayer = input.inspectionPayer ?? (await loadInspectionPayer(row.ownerId))
+	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(repositoryRow.ownerId))
 	const rules =
 		inspectionKind === "quality"
 			? createHash("sha256")
@@ -133,34 +153,40 @@ export async function planInspectionRead(input: PlanInput): Promise<EvidencePlan
 	// the model identity and the commits since the last read
 	const aiModelAlias =
 		inspectionPayer === "customer"
-			? await customerModelIdentity(row.ownerId, inspectionKind)
-			: await readInspectionAliasIdentity(inspectionKind, row.inspectionModel)
+			? await customerModelIdentity(repositoryRow.ownerId, inspectionKind)
+			: await readInspectionAliasIdentity(inspectionKind, repositoryRow.inspectionModel)
 	const comparison =
-		prior && reader.compareCommits
-			? await reader.compareCommits(repository, prior.commitSha, commitSha).catch(() => null)
+		previousReadEvidence && repositoryReader.compareCommits
+			? await repositoryReader.compareCommits(repository, previousReadEvidence.commitSha, commitSha).catch(() => null)
 			: null
 
 	// a full or incremental read, with the incremental read's paths widened
-	const decision = decideInspectionRead({
-		previous: prior,
-		current: map,
-		first: !row?.last,
+	const readDecision = decideInspectionRead({
+		previous: previousReadEvidence,
+		current: repositoryMap,
+		first: !repositoryRow?.last,
 		ownerFull,
-		selection,
+		selection: modulePathsHash,
 		alias: aiModelAlias,
 		rules,
 		isAncestor: comparison?.isAncestor === true,
 		now: new Date(),
 	})
-	await expandIncrementalReadPaths({ decision, inspectionKind, snapshotFiles, map, previous: prior?.map })
+	await expandIncrementalReadPaths({
+		decision: readDecision,
+		inspectionKind,
+		snapshotFiles,
+		map: repositoryMap,
+		previous: previousReadEvidence?.map,
+	})
 	return {
 		rules,
-		decision,
-		prior,
+		decision: readDecision,
+		prior: previousReadEvidence,
 		aiModelAlias,
 		inspectionPayer,
-		map,
-		selection,
+		map: repositoryMap,
+		selection: modulePathsHash,
 		commitCount: comparison?.commitCount ?? null,
 	}
 }

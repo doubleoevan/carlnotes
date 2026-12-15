@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { PUSH_PERMISSION_SHEET } from "@carlnotes/core/lib/pushCopy"
+import { visitAction } from "@carlnotes/core/lib/visitActions"
 import * as Notifications from "expo-notifications"
 import { router, useGlobalSearchParams, usePathname } from "expo-router"
 import { useEffect, useRef } from "react"
@@ -7,7 +8,7 @@ import { AppState, View } from "react-native"
 import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
-import { isPushForAccount, isPushForPath, toPushOpenPath } from "@/pushNotificationRouting"
+import { isPushForPath, openPushOnce } from "@/pushNotificationRouting"
 import { closePushPermissionSheet, useIsPushPermissionSheetOpen, usePushPermission } from "@/pushPermission"
 import { registerPushDevice } from "@/pushRegistration"
 import { toPushTokenRegistration } from "@/pushRules"
@@ -83,17 +84,19 @@ export function PushNotifications({ userId }: { userId: string | null }): null {
 	// push opened while signed out waits for a sign-in
 	const notificationResponse = Notifications.useLastNotificationResponse()
 	useEffect(() => {
-		const pushId = notificationResponse?.notification.request.identifier
-		if (!notificationResponse || !pushId || !userId || openedPushIds.has(pushId)) {
-			return
+		const pushNotificationRequest = notificationResponse?.notification.request
+		if (pushNotificationRequest) {
+			const pushDestinationPath = openPushOnce(
+				openedPushIds,
+				pushNotificationRequest.identifier,
+				pushNotificationRequest.content.data,
+				userId,
+				() => visitAction("visit_push_opened"),
+			)
+			if (pushDestinationPath) {
+				router.push(pushDestinationPath)
+			}
 		}
-
-		// a push for another account opens Home and stays unopened, so its own account still opens it after a sign-in
-		const pushData = notificationResponse.notification.request.content.data
-		if (isPushForAccount(pushData, userId)) {
-			openedPushIds.add(pushId)
-		}
-		router.push(toPushOpenPath(pushData, userId))
 	}, [notificationResponse, userId])
 	return null
 }

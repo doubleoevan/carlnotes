@@ -40,5 +40,33 @@ export function isPushForPath(pushData: unknown, shownPath: string): boolean {
  */
 export function isPushForAccount(pushData: unknown, userId: string | null): boolean {
 	const parsedPushData = pushNotificationData.safeParse(pushData)
-	return parsedPushData.success && userId !== null && parsedPushData.data.recipientUserId === userId
+
+	// require a CarlNotes link addressed to the signed-in account
+	return (
+		parsedPushData.success &&
+		userId !== null &&
+		isSiteUrl(parsedPushData.data.url) &&
+		parsedPushData.data.recipientUserId === userId
+	)
+}
+
+// deduplicate the initial notification across listener registration and session updates
+export function openPushOnce(
+	openedPushIds: Set<string>,
+	pushNotificationId: string,
+	pushNotificationData: unknown,
+	userId: string | null,
+	reportPushOpen: () => void,
+): string | null {
+	// ignore responses already handled or missing an identity
+	if (!pushNotificationId || !userId || openedPushIds.has(pushNotificationId)) {
+		return null
+	}
+
+	// remember only validated notifications before reporting an open
+	if (isPushForAccount(pushNotificationData, userId)) {
+		openedPushIds.add(pushNotificationId)
+		reportPushOpen()
+	}
+	return toPushOpenPath(pushNotificationData, userId)
 }

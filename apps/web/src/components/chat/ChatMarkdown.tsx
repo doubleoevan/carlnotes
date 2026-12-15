@@ -31,6 +31,9 @@ const STREAMDOWN_PLUGINS: { code: CodeHighlighterPlugin } = {
 
 // a code block's body alone, with no language header and no frame around the body
 const BARE_CODE_BLOCK_CLASS = [
+	// Keep a Fix Prompt in its keyboard-accessible outer scroll region.
+	"[&_[data-streamdown=code-block-body]]:max-h-none! [&_[data-streamdown=code-block-body]]:overflow-visible!",
+	"[&_[data-streamdown=code-block-body]_pre]:whitespace-pre-wrap [&_[data-streamdown=code-block-body]_pre]:wrap-anywhere",
 	"[&_[data-streamdown=code-block-header]]:hidden",
 	"[&_[data-streamdown=code-block]]:my-2 [&_[data-streamdown=code-block]]:gap-0 [&_[data-streamdown=code-block]]:p-0",
 	"[&_[data-streamdown=code-block]]:border-0 [&_[data-streamdown=code-block]]:bg-transparent",
@@ -104,6 +107,15 @@ function ReplyImage({ src, alt }: { src?: string; alt?: string }) {
 
 // only the security-bearing elements are overridden. formatting keeps Streamdown's own styling
 const MARKDOWN_COMPONENTS = {
+	// GFM task markers are read-only. Expose their state beside the following task text.
+	input: ({ checked: isTaskChecked }: { checked?: boolean }) => (
+		<input
+			type="checkbox"
+			checked={isTaskChecked ?? false}
+			disabled
+			aria-label={isTaskChecked ? "Completed task" : "Incomplete task"}
+		/>
+	),
 	a: ReplyLink,
 	img: ReplyImage,
 } as const

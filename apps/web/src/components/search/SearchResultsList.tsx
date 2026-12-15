@@ -1,8 +1,9 @@
 import type { SearchResultsPage } from "@carlnotes/contracts/search"
 import { toFindingDisplayDate } from "@carlnotes/contracts/search"
 import { toPublishedResultDetails } from "@carlnotes/core/components/PublishedResultRow"
+import { useSearchResult } from "@carlnotes/core/hooks/useSearchResult"
 import { cn } from "@carlnotes/nightshift/classNames"
-import { type ComponentProps, type ReactNode, useState } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { Pagination } from "@/components/common/Pagination"
 import { TopicNotePopover } from "@/components/topic/TopicNotePopover"
 import { TopicPostInfoButton } from "@/components/topicPost/TopicPostInfo"
@@ -53,6 +54,7 @@ export function SearchResultsList({
 					{searchPage.rows.map((searchRow, index) =>
 						searchRow.kind === "finding" ? (
 							<TopicFindingResultRow
+								isSearchResult
 								key={`${searchRow.kind}-${searchRow.id}`}
 								finding={searchRow.finding}
 								topic={searchRow.topic}
@@ -132,28 +134,31 @@ export function SearchPageRow({
 
 // a row with its own link, icon, and metadata in the shared layout. a click on a topic's row, anywhere but its title
 // and its image, opens the topic's note, and one on a Topic Post's row opens the post's popup
-function LinkedSearchResultRow({ searchRow, rank }: { searchRow: LinkedSearchRow; rank: number }) {
-	const [isPopupOpen, setIsPopupOpen] = useState(false)
-	const hasPopup = searchRow.kind === "topic" || searchRow.kind === "topicPost"
-	const onPress = hasPopup ? () => setIsPopupOpen(true) : undefined
-	const titleAside = toSearchRowTitleAside(searchRow, { isOpen: isPopupOpen, onOpenChange: setIsPopupOpen })
+function LinkedSearchResultRow({ searchRow, rank: searchResultRank }: { searchRow: LinkedSearchRow; rank: number }) {
+	const {
+		trackOpen: trackSearchResultOpen,
+		onPress: handleSearchResultPress,
+		popup: searchResultPopup,
+	} = useSearchResult(searchRow.kind, searchResultRank)
+	const searchResultTitleAside = toSearchRowTitleAside(searchRow, searchResultPopup)
 	if (searchRow.kind === "podcastEpisode" || searchRow.kind === "topicPost") {
 		return (
 			<PublishedResultRow
+				onOpenTitle={trackSearchResultOpen}
 				{...toPublishedResultDetails(searchRow)}
 				videoSurface="search"
-				rank={rank}
-				onPress={onPress}
-				titleAside={titleAside}
+				rank={searchResultRank}
+				onPress={handleSearchResultPress}
+				titleAside={searchResultTitleAside}
 			/>
 		)
 	}
 	return (
 		<TitleAndDetailsRow
-			rank={rank}
-			onPress={onPress}
-			titleAside={titleAside}
-			title={<ResultTitleLink path={searchRow.path} title={searchRow.name} />}
+			rank={searchResultRank}
+			onPress={handleSearchResultPress}
+			titleAside={searchResultTitleAside}
+			title={<ResultTitleLink onOpenTitle={trackSearchResultOpen} path={searchRow.path} title={searchRow.name} />}
 			details={<SearchRowLine searchRow={searchRow} />}
 		/>
 	)

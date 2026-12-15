@@ -3,6 +3,7 @@ import type { ComponentType, PropsWithChildren, ReactNode, RefObject } from "rea
 import type { NoteCommentThread } from "../hooks/useNoteComments"
 import type { NoteEditorCommands } from "../lib/noteFormats"
 import { toNoteLinkUrl } from "../lib/noteFormats"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 
 export type NoteEditorInstance = NoteEditorCommands & {
 	setValue: (html: string) => void
@@ -44,7 +45,9 @@ export function NoteViewer({
 	elements: { Layout: ComponentType<NoteLayoutProps>; Reader: ComponentType<NoteReaderProps> }
 }) {
 	// guard stored destinations even when the display library recognizes a link
+	useVisitAction("visit_note_opened", note.id, { mode: "read" })
 	function handleOpenLink(url: string): void {
+		visitAction("visit_note_action", { action: "link" })
 		const safeUrl = toNoteLinkUrl(url)
 		if (safeUrl) {
 			onOpenLink(safeUrl)

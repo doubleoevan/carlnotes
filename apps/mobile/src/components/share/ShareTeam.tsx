@@ -47,6 +47,7 @@ export function ShareTeam({
 					disabled={mutation.isPending}
 					onPress={() =>
 						void mutation.run(async () => {
+							captureVisitEvent("visit_share_row_selected", { row: "invite" })
 							handleShare("invite")
 							const invite = await sendCreateTeamInvite(teamId, "share-sheet")
 							if (invite === "limited") {
@@ -66,6 +67,7 @@ export function ShareTeam({
 				accessibilityLabel="Share team"
 				disabled={!isPublic}
 				onPress={() => {
+					captureVisitEvent("visit_share_row_selected", { row: "share-sheet" })
 					handleShare("share-sheet")
 					void openShareSheet({ title: teamName, url })
 				}}
@@ -81,6 +83,7 @@ export function ShareTeam({
 				accessibilityLabel="Copy page link"
 				onPress={() =>
 					void mutation.run(async () => {
+						captureVisitEvent("visit_share_row_selected", { row: "copy-link" })
 						handleShare("copy-link")
 						await setStringAsync(url)
 						markCopied("link")

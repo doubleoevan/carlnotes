@@ -4,6 +4,7 @@ import { z } from "zod"
 import { bindPackageCallSites } from "./packageCallSites"
 import { packageLockfileNames, parseExactVersion, readPackageLockfiles } from "./packageLockfiles"
 import { type PackageReplacementReview, packageReplacementReviews } from "./packageReplacementReviews"
+import { countCandidates } from "./staticCheckCounts"
 
 const manifest = z.object({
 	name: z.string().optional(),
@@ -18,18 +19,25 @@ const manifest = z.object({
 })
 type Manifest = z.infer<typeof manifest>
 export type PackageDependency = {
+	// describe the review and its coverage limits
 	review?: PackageReplacementReview
 	isPackageCallCoverageIncomplete?: boolean
 	isBenchmarkCallSiteAmbiguous?: boolean
+
+	// identify the installed package and its call sites
 	packageName: string
 	declaredPackageName?: string
 	installedPackageVersion: string
 	workspace: string
 	packageCallSites: InspectionPackageChange["packageCallSites"]
+
+	// record workspace runtime and verification commands
 	bun?: string
 	node: string | null
 	packageManager: string
 	workspaceCheckCommands: string[]
+
+	// track peer resolution and archive availability
 	peers: Record<string, string>
 	unresolvedPeers?: Set<string>
 	readInstalledPeer?: (name: string) => string | undefined | null
@@ -50,7 +58,7 @@ function getMinimumNodeVersion(
 	workspaceManifest: Manifest,
 	rootManifest: Manifest,
 ): string | null {
-	// a compiler target alone cannot establish runtime support
+	// check the runtime separately from the compiler target
 	if (
 		files.has(".bun-version") ||
 		files.has(posix.join(workspace, ".bun-version")) ||
@@ -59,6 +67,8 @@ function getMinimumNodeVersion(
 	) {
 		return null
 	}
+
+	// accept only a numeric Node version selector
 	const nodeSelector = (files.get(posix.join(workspace, ".nvmrc")) ?? files.get(".nvmrc"))?.trim().replace(/^v/, "")
 	if (nodeSelector !== undefined && !/^\d+(?:\.\d+){0,2}$/.test(nodeSelector)) {
 		return null
@@ -78,10 +88,14 @@ function getMinimumNodeVersion(
 	if (!minimumVersionMatches.length || minimumVersionMatches.some((versionMatch) => !versionMatch)) {
 		return null
 	}
+
+	// choose the highest minimum version from the constraints
 	const minimumNodeVersion = minimumVersionMatches
 		.map((versionMatch) => [versionMatch?.[1], versionMatch?.[2] ?? 0, versionMatch?.[3] ?? 0].join("."))
 		.sort(Bun.semver.order)
 		.at(-1)
+
+	// check the selected version against every range
 	return minimumNodeVersion && nodeConstraints.every((range) => Bun.semver.satisfies(minimumNodeVersion, range))
 		? minimumNodeVersion
 		: null
@@ -93,13 +107,18 @@ export function readDependencies(files: Map<string, string>): {
 	incomplete: boolean
 	packageCoverageGaps: PackageCoverageGap[]
 } {
+	const staticChecksStartedAtMs = performance.now()
 	// index only selected manifests
 	const manifests = new Map<string, Manifest>()
 	const packageCoverageGaps: PackageCoverageGap[] = []
+
+	// collect package manifests across workspaces
 	for (const [path, text] of files) {
 		if (posix.basename(path) !== "package.json") {
 			continue
 		}
+
+		// record unreadable manifests as coverage gaps
 		const parsed = manifest.safeParse(parseManifestJson(text))
 		if (parsed.success) {
 			manifests.set(posix.dirname(path), parsed.data)
@@ -107,9 +126,13 @@ export function readDependencies(files: Map<string, string>): {
 			packageCoverageGaps.push({ filePath: path, packageCoverageReason: "Couldn’t parse the package manifest." })
 		}
 	}
+
+	// prepare the shared dependency index and root lockfiles
 	const rootManifest = manifests.get(".") ?? {}
 	const dependencies = new Map<string, PackageDependency>()
 	const rootLocks = readPackageLockfiles(files)
+
+	// resolve each workspace against its applicable lockfiles
 	for (const [workspace, workspaceManifest] of manifests) {
 		const locks = resolveWorkspaceLocks(files, workspace, workspaceManifest, rootManifest, rootLocks)
 		resolveWorkspace(files, workspace, workspaceManifest, rootManifest, dependencies, locks, packageCoverageGaps)
@@ -118,19 +141,27 @@ export function readDependencies(files: Map<string, string>): {
 	const workspacesWithUnreadableFiles = bindPackageCallSites(files, dependencies, (filePath) =>
 		packageCoverageGaps.push({ filePath, packageCoverageReason: "Couldn’t parse this file to check package usage." }),
 	)
+
+	// mark coverage gaps on affected dependencies
 	for (const dependency of dependencies.values()) {
 		if (workspacesWithUnreadableFiles.has(dependency.workspace)) {
 			dependency.isPackageCallCoverageIncomplete = true
 		}
 	}
+
+	// count candidates before further review
+	countCandidates(dependencies.size, staticChecksStartedAtMs)
 	return { dependencies: [...dependencies.values()], incomplete: packageCoverageGaps.length > 0, packageCoverageGaps }
 }
 
 // A registry tag needs a lockfile version. Local paths and other protocols stay out.
 function registryDeclaration(name: string, range: string): "tag" | "range" | undefined {
+	// reject names outside the registry format
 	if (!/^(?:@[a-z\d._-]+\/)?[a-z\d][a-z\d._-]*$/.test(name)) {
 		return
 	}
+
+	// distinguish a registry tag from a version range
 	if (/^[a-z][a-z\d._-]*$/i.test(range)) {
 		return "tag"
 	}
@@ -141,6 +172,8 @@ function workspaceLocks(files: Map<string, string>, workspace: string): Map<stri
 	if (workspace === ".") {
 		return
 	}
+
+	// collect lockfiles stored inside the workspace
 	const locks = new Map<string, string>()
 	for (const name of packageLockfileNames) {
 		const lock = files.get(posix.join(workspace, name))
@@ -148,6 +181,8 @@ function workspaceLocks(files: Map<string, string>, workspace: string): Map<stri
 			locks.set(name, lock)
 		}
 	}
+
+	// fall back to the root lockfiles for an empty workspace
 	return locks.size ? locks : undefined
 }
 
@@ -356,8 +391,12 @@ function createPeerVersionReader(
 			rootVersionRange ?? "",
 			workspaceManifest.name,
 		)
+
+		// check whether the project declares the peer
 		const hasDeclaredPeer =
 			rootVersionRange !== undefined || (packageManager === "pnpm" && rootDependencies?.[peerName] !== undefined)
+
+		// exclude local and unresolved declared peers
 		if (peerResolution.local || (hasDeclaredPeer && !peerResolution.installedPackageVersion)) {
 			return null
 		}

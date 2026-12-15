@@ -1167,19 +1167,18 @@ Check for:
    - `respondToScrape` in `apps/worker/workerDemand.ts` (now `respondToMetricsServerRequest`)
    - `buildInspectionOutlinePrompt` and `buildInspectionChapterPrompt` in
      `packages/pipeline/inspections/inspectionPodcastEpisodeScript.ts` (now `inspectionPodcastEpisodePrompts.ts`)
-5. **Cross-harness enforcement parity**: `.claude/settings.json` hooks and
-   `.opencode/plugin/guardrails.mjs` must gate the same operations with the
-   same scripts. Compare the tool/event coverage of each adapter against the
-   other and flag any operation one gates and the other doesn't. Confirm both
-   invoke only `scripts/check-comment-groups.sh` and `scripts/check-structure.sh`,
-   and that no check logic lives inline in an adapter.
-   > 2026-07-10: Both scripts verified dual-mode by execution (per-file `$1`
-   > arg and stdin `tool_input.file_path` JSON). No enforcement gap existed:
-   > check-structure's count was always repo-wide and correct; the suspected
-   > "stdin gap" was a mis-constructed test (jq hanging on terminal stdin).
-   > Real fixes: dual-mode input for contract parity, and loud jq guards in
-   > both scripts (missing jq now exits 2 with a message, never hangs, never
-   > passes silently).
+   - `CLICK_ID_PARAMETERS`, `redirectClickIdUrl` and `toSameSitePath` in `apps/api/index.ts`
+     (now `apps/api/documentVisits.ts`)
+   - `loadPinnedInspection`, `readInspectionCommit` and `toPinnedCheckpointStore` in
+     `packages/pipeline/inspections/inspectionStages.ts` (now `pinnedInspection.ts`)
+   - The definition of `findInspectionFindingsActivity` in `apps/worker/workflows/runInspectionActivities.ts`
+     (now `apps/worker/inspectionFindingActivity.ts`, still exported by `runInspectionActivities.ts`)
+5. **Cross-harness enforcement parity**: verify that `.claude/settings.json` (also read by
+   Cursor and Grok Build), `.codex/hooks.json` and `.opencode/plugin/guardrails.mjs` run
+   `scripts/check-edits.sh` after their edit, write and patch operations. Check that
+   `scripts/preflight.sh` uses the same command. Keep file selection out of the adapters.
+   Confirm the command ignores hook input and calls `scripts/check-comment-groups.sh` and
+   `scripts/check-structure.sh` for the relevant Git changes. Run `bun test ./scripts/editChecks.test.ts`.
 6. **Gitignore coverage**: `.opencode/node_modules/`, `.opencode/package.json`,
    `.opencode/package-lock.json`, `apps/*/node_modules/`, `packages/*/node_modules/`, and any tool cache dirs
    must be ignored; confirm none are tracked or staged.

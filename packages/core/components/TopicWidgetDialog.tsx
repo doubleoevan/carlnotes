@@ -36,6 +36,7 @@ export function TopicWidgetDialog({
 	const { Preview } = elements
 	return (
 		<CopyFormatsDialog
+			copyEvent="visit_topic_widget_copied"
 			title="Topic widget"
 			description={`Put ${topic.name} on your site. Carl keeps it fresh after every brew.`}
 			formatLabel="Format"

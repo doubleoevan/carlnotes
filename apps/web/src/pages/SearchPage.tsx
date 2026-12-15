@@ -6,6 +6,7 @@ import {
 	type SearchResultsPage,
 } from "@carlnotes/contracts/search"
 import { toCountLabel } from "@carlnotes/contracts/text"
+import { useVisitAction } from "@carlnotes/core/lib/visitActions"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { Search } from "lucide-react"
@@ -39,11 +40,21 @@ export function SearchPage() {
 	const searchRequest = toRouteSearchRequest(searchRoute.useSearch())
 	const loadedSearchPage = searchRoute.useLoaderData({ select: (loaderData) => loaderData?.searchPage ?? null })
 	const [searchPage, setSearchPage] = useState<SearchResultsPage | null>(loadedSearchPage)
+	// match each result page to the request that loaded it
+	const searchKey = JSON.stringify(searchRequest)
+	const [settledSearch, setSettledSearch] = useState({ key: searchKey, page: loadedSearchPage })
+	const latestSearchRequestNumber = useRef(0)
+	useVisitAction(
+		"visit_search_run",
+		searchRequest.q.length >= SEARCH_MIN_CHARS && searchKey === settledSearch.key ? settledSearch.page : null,
+		{
+			resultCount: settledSearch.page?.rowCount ?? 0,
+		},
+	)
 	const [isSearchLoading, setIsSearchLoading] = useState(false)
 	const [isSearchFailed, setIsSearchFailed] = useState(false)
 
 	// the search without its page, and the one whose page is on screen
-	const searchKey = JSON.stringify(searchRequest)
 	const pagelessSearchKey = JSON.stringify({ ...searchRequest, page: 1 })
 	const shownPagelessSearchKeyRef = useRef(pagelessSearchKey)
 
@@ -54,12 +65,28 @@ export function SearchPage() {
 			setSearchPage(null)
 		}
 		shownPagelessSearchKeyRef.current = pagelessSearchKey
+		// discard the previous result identity even when navigation returns to its query
+		setSettledSearch({ key: searchKey, page: null })
+		const searchRequestNumber = ++latestSearchRequestNumber.current
 		setIsSearchLoading(true)
 		setIsSearchFailed(false)
 		searchSite(JSON.parse(searchKey) as SearchRequest)
-			.then(setSearchPage)
-			.catch(() => setIsSearchFailed(true))
-			.finally(() => setIsSearchLoading(false))
+			.then((loadedResultPage) => {
+				if (searchRequestNumber === latestSearchRequestNumber.current) {
+					setSearchPage(loadedResultPage)
+					setSettledSearch({ key: searchKey, page: loadedResultPage })
+				}
+			})
+			.catch(() => {
+				if (searchRequestNumber === latestSearchRequestNumber.current) {
+					setIsSearchFailed(true)
+				}
+			})
+			.finally(() => {
+				if (searchRequestNumber === latestSearchRequestNumber.current) {
+					setIsSearchLoading(false)
+				}
+			})
 	}, [searchKey, pagelessSearchKey])
 	useLoadInBrowser({ pageId: searchKey, isLoadedOnServer: loadedSearchPage !== null, loadPage: handleLoadSearchPage })
 

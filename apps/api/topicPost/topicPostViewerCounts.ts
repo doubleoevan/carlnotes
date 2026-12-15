@@ -3,6 +3,7 @@
 import type { ViewerCounts } from "@carlnotes/contracts/viewerCounts"
 import { addDailyView } from "@carlnotes/db/dailyCountBuffer"
 import { addViewer } from "@carlnotes/db/viewerCounts"
+import { trackEvent, trackVisitorEvent } from "@carlnotes/server/analytics"
 import type { RequestSender } from "@carlnotes/server/viewerElements"
 import { type CountsResult, readViewerCount, toCountedElement } from "../counts/viewerCounts"
 import { canReadTopicPost, loadTopicPostAccessRow } from "./topicPosts"
@@ -24,6 +25,14 @@ export async function countTopicPostView(requestSender: RequestSender, topicPost
 			addViewer({ kind: "topicPost", id: topicPostId }, element),
 			addDailyView({ itemKind: "topicPost", itemId: topicPostId, element, place: requestSender.place }),
 		])
+		if (requestSender.userId) {
+			trackEvent("topic_post_viewed", requestSender.userId, {
+				entryPoint: "api",
+				kind: topicPostAccessRow.topicPost.kind,
+			})
+		} else {
+			trackVisitorEvent("topic_post_viewed", { entryPoint: "api", kind: topicPostAccessRow.topicPost.kind })
+		}
 	}
 }
 
@@ -43,6 +52,14 @@ export async function countTopicPostLinkClick(requestSender: RequestSender, topi
 		topicPostAccessRow?.topicPost.kind === "link" && topicPostAccessRow.topicPost.publishedAt !== null
 	if (isPublishedLinkTopicPost && (await canReadTopicPost(requestSender.userId, topicPostAccessRow))) {
 		await addViewer({ kind: "topicPostLinkClick", id: topicPostId }, element)
+		if (requestSender.userId) {
+			trackEvent("topic_post_link_clicked", requestSender.userId, {
+				entryPoint: "api",
+				kind: topicPostAccessRow.topicPost.kind,
+			})
+		} else {
+			trackVisitorEvent("topic_post_link_clicked", { entryPoint: "api", kind: topicPostAccessRow.topicPost.kind })
+		}
 	}
 }
 

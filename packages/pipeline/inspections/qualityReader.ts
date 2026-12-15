@@ -3,13 +3,17 @@ import { readInspectionRulebook } from "./inspectionRulebook"
 import { type InspectionFindingCandidate, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import type { runQualityStaticChecks } from "./qualityStaticChecks"
 import { REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
+import { countCandidates } from "./staticCheckCounts"
 import { readStaticChecksInChildProcess } from "./staticChecksReaderProcess"
 
 /** Analyzes pinned strings in a dedicated reader on both cached and fresh snapshots. */
 export async function readQualityInspectionFindingCandidates(
-	files: Map<string, string>,
+	snapshotFiles: Map<string, string>,
 ): Promise<InspectionFindingCandidate<"quality">[]> {
-	return (await readQualityCheckResult(files)).inspectionFindingCandidates
+	const staticChecksStartedAtMs = performance.now()
+	const inspectionFindingCandidates = (await readQualityCheckResult(snapshotFiles)).inspectionFindingCandidates
+	countCandidates(inspectionFindingCandidates.length, staticChecksStartedAtMs)
+	return inspectionFindingCandidates
 }
 
 // the Quality checks' result, with no child process for files that hold no JS, TS or package.json

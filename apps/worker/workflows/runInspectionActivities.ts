@@ -9,7 +9,6 @@ import {
 	type InspectionStage,
 	performanceControlSubjects,
 } from "@carlnotes/contracts/inspections"
-import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
 import { pauseUnsettledInspection } from "@carlnotes/db/inspectionModelCalls"
@@ -18,21 +17,10 @@ import {
 	compareInspectionFindings,
 	readWrittenFindingCounts,
 } from "@carlnotes/pipeline/inspections/compareInspectionFindings"
-import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
-import type { InspectionFindingPassEnding } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
-import { chargeInspection, toArchitectureAndRecheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
-import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/inspectionFieldNotes"
+import { chargeInspection } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
 import { preserveProviderCheckpoint } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
-import {
-	inspectionUpdate,
-	markPartialRead,
-	planInspectionRead,
-	priorInspectionNotes,
-	saveInspectionUpdate,
-	stageInspectionEvidence,
-	unchangedInspectionEvidence,
-} from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
+import { markPartialRead, unchangedInspectionEvidence } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	endFailedInspection,
 	loadPinnedInspection,
@@ -45,7 +33,6 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { pinInspectionCommit } from "@carlnotes/pipeline/inspections/pinInspectionCommit"
-import { pinnedPackageChangeRead } from "@carlnotes/pipeline/inspections/pinnedPackageChangeRead"
 import { rankInspectionFindings } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import {
@@ -53,13 +40,12 @@ import {
 	loadRecheckableInspectionFindings,
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
-import { repositoryReadContext } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
 import { sendInspectionEmail } from "@carlnotes/pipeline/inspections/sendInspectionEmail"
 import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
 import { writeInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { INSPECTION_SHORT_ATTEMPTS } from "@carlnotes/pipeline/stageTimeouts"
 import { reportError } from "@carlnotes/server/monitoring"
-import { ApplicationFailure, Context } from "@temporalio/activity"
+import { Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "../activityHeartbeat"
 import { storeSnapshotWithHeartbeat } from "../inspectionSnapshotStep"
 
@@ -119,121 +105,7 @@ export async function readInspectionContextActivity({
 	return context
 }
 
-/**
- * Runs the finding pass from its checkpoint, then the architecture read, heartbeating the pass's step. An attempt that
- * the worker's shutdown cut short fails with the worker shutdown type and its attempt number, so the workflow schedules
- * it again.
- */
-export async function findInspectionFindingsActivity({
-	inspectionId,
-	reservedCents,
-	context,
-}: InspectionActivityInput & { context: InspectionContext }): Promise<InspectionFindingPassEnding> {
-	// the checkpoint store, whose writes record the step the heartbeat sends
-	let step = 0
-	const pinned = await loadPinnedInspection(inspectionId)
-	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents, (savedStep) => {
-		step = savedStep
-	})
-
-	// restore the pass fields on this row and limit later work without reading the repository again
-	const storedCheckpoint = await checkpointStore.read()
-	if (
-		storedCheckpoint?.pass.ending &&
-		storedCheckpoint.architecture &&
-		(pinned.hasReadEvidence !== false || storedCheckpoint.pass.ending.status !== "finished")
-	) {
-		// the cost spent before the architecture read, the larger of the saved and the charged cost
-		const { pass, architecture } = storedCheckpoint
-		const savedCost = pass.spentDollars + context.costDollars
-		const chargedCost =
-			Number(pinned.cost) -
-			architecture.dollars -
-			(storedCheckpoint.rechecks?.spentDollars ?? 0) -
-			(storedCheckpoint.guidanceDollars ?? 0)
-		// lower the architecture read's shared limit to what the reservation leaves, and return the pass's ending
-		const limitCents = toArchitectureAndRecheckLimitCents({
-			inspectionKind: pinned.inspectionKind,
-			reservedCents,
-			spentCents: Math.ceil(Math.max(savedCost, chargedCost) * 100),
-		})
-		const sharedLimitDollars = Math.min(architecture.sharedLimitDollars, limitCents / 100)
-		await checkpointStore.write({ ...storedCheckpoint, architecture: { ...architecture, sharedLimitDollars } }, 0)
-		return storedCheckpoint.pass.ending.status
-	}
-
-	// the pass and the read over the pinned commit with the Topic's field notes, and the step number alone in the
-	// heartbeat's details
-	const activityContext = Context.current()
-	try {
-		// Snapshot and workspace metadata reads can span several heartbeat intervals.
-		return await runWithHeartbeat(
-			async (signal) => {
-				signal.throwIfAborted()
-				const [{ snapshotFiles, treeEntries }, fieldNotes] = await Promise.all([
-					readInspectionCommit(pinned),
-					loadInspectionFieldNoteTexts(pinned.topicId),
-				])
-				const plan = await planInspectionRead({
-					...pinned,
-					reader: await inspectionRepositoryReader(pinned.topicId),
-					snapshotFiles,
-					ownerFull: pinned.readReasons?.includes("owner") ?? false,
-				})
-				if (pinned.readAlias && (plan.aiModelAlias !== pinned.readAlias || plan.decision.mode !== pinned.readMode)) {
-					throw new Error("Inspection estimate changed")
-				}
-				const journal = await repositoryReadContext(pinned.topicId, pinned.ownerId, plan.map, "read")
-				plan.rejectedPaths = journal.rejectedPaths
-				// Use the selected model for both ranking and its cache key.
-				const findInspectionFindingsResult = await withInspectionCalls(inspectionId, "finder", async () => {
-					const packageChangeRead =
-						pinned.inspectionKind === "upgrades"
-							? await pinnedPackageChangeRead({
-									pinned,
-									commit: { snapshotFiles, treeEntries },
-									journalScope:
-										journal.rankScope && JSON.stringify([journal.rankScope, plan.inspectionPayer, plan.aiModelAlias]),
-								})
-							: undefined
-					signal.throwIfAborted()
-					return findInspectionFindings({
-						packageChangeRead,
-						chargedDollars: Number(pinned.cost),
-						readMode: plan.decision.mode,
-						selectedPaths: plan.decision.mode === "incremental" ? plan.decision.paths : undefined,
-						inspectionKind: pinned.inspectionKind,
-						snapshotFiles,
-						treeEntries,
-						context,
-						fieldNotes: [...fieldNotes, ...journal.lines, ...priorInspectionNotes(plan)],
-						modulePaths: pinned.modulePaths,
-						reservedCents,
-						checkpointStore,
-						signal,
-					})
-				})
-				if (findInspectionFindingsResult.passEnding === "finished") {
-					await saveInspectionUpdate(checkpointStore, inspectionUpdate(plan))
-					await stageInspectionEvidence(pinned, plan, findInspectionFindingsResult.architecture)
-				}
-				return findInspectionFindingsResult.passEnding
-			},
-			{ toHeartbeatDetails: () => ({ step }) },
-		)
-	} catch (error) {
-		// a shutdown is no fault of the pass, so the workflow schedules it again and counts no attempt for it
-		if (activityContext.cancellationDetails?.workerShutdown) {
-			throw ApplicationFailure.create({
-				message: "the worker shut down during the finding pass",
-				type: WORKER_SHUTDOWN_FAILURE_TYPE,
-				nonRetryable: true,
-				details: [activityContext.info.attempt],
-			})
-		}
-		throw error
-	}
-}
+export { findInspectionFindingsActivity } from "../inspectionFindingActivity"
 
 /**
  * Rechecks each stored finding that the pass did not report, skipping each result an earlier attempt stored.

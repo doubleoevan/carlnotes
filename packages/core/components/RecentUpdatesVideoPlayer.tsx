@@ -10,6 +10,7 @@ import {
 	toChapterSourceTime,
 } from "../lib/chapterPlaylistPlayer"
 import { toChapterIndexAt, toNextPlaybackRate } from "../lib/podcastEpisodePlayback"
+import { useVisitAction, visitAction } from "../lib/visitActions"
 import type { PodcastEpisodeBylineTopic } from "./PodcastEpisodeByline"
 import { TopicVideoPlayback, type TopicVideoPlayerElements, type TopicVideoSurfaceControls } from "./TopicVideoPlayer"
 
@@ -61,6 +62,7 @@ export function RecentUpdatesVideoPlayer({
 }) {
 	const [result, setResult] = useState<RecentUpdatesVideoResponse | null>(null)
 	const [failed, setFailed] = useState(false)
+	useVisitAction("visit_recent_updates_video_opened", videoRequest.fixtureMediaPath ? null : videoRequest)
 	const [attempt, setAttempt] = useState(0)
 	const { Group, Loading, Action, Feedback, Text } = elements
 	useEffect(() => {
@@ -130,66 +132,68 @@ function ChapterPlaylistPlayer({
 	reel: RecentUpdatesVideoResponse
 	elements: RecentUpdatesVideoPlayerElements
 }) {
-	const items = useMemo(() => toChapterPlaylist(videoRequest.query, reel), [videoRequest.query, reel])
+	const playlistItems = useMemo(() => toChapterPlaylist(videoRequest.query, reel), [videoRequest.query, reel])
 	const { Group, Text, Feedback, Slot, SeekBar, EpisodeLink, Byline } = elements
-	const [index, setIndex] = useState(0)
+	const [playlistIndex, setPlaylistIndex] = useState(0)
 	// Fullscreen and picture-in-picture belong to the presented view until the reader returns.
 	const [isPresented, setIsPresented] = useState(false)
 	const [activeSlot, setActiveSlot] = useState(0)
 	const [readyId, setReadyId] = useState<string | null>(null)
 	const [previousIndex, setPreviousIndex] = useState<number | null>(null)
-	const [playing, setPlaying] = useState(true)
+	const [isPlaylistPlaying, setPlaylistPlaying] = useState(true)
 	const [itemPositionSeconds, setItemPositionSeconds] = useState(0)
-	const [rate, setRate] = useState(1)
-	const [muted, setMuted] = useState(false)
-	const { shown: captions, toggle: toggleCaptions } = useTopicVideoCaptions()
-	const [ended, setEnded] = useState(false)
-	const [failed, setFailed] = useState(false)
-	const [seek, setSeek] = useState<ChapterPlaylistSlotProps["seek"]>(null)
-	const [controls, setControls] = useState<TopicVideoSurfaceControls>({
+	const [playbackRate, setPlaybackRate] = useState(1)
+	const [isPlaylistMuted, setPlaylistMuted] = useState(false)
+	const { shown: areCaptionsShown, toggle: toggleCaptions } = useTopicVideoCaptions()
+	const [hasPlaylistEnded, setPlaylistEnded] = useState(false)
+	const [hasPlaybackFailed, setPlaybackFailed] = useState(false)
+	const [pendingSeek, setPendingSeek] = useState<ChapterPlaylistSlotProps["seek"]>(null)
+	const [playbackControls, setControls] = useState<TopicVideoSurfaceControls>({
 		enterFullscreen: null,
 		enterPictureInPicture: null,
 	})
 
 	// Ignore an outgoing slot's callbacks, including a late time update after a skip or close.
-	const item = items[index]!
-	const activeId = useRef<string | null>(item.id)
-	const scrubbed = useRef(false)
+	const playlistItem = requirePlaylistItem(playlistItems, playlistIndex)
+	const activeId = useRef<string | null>(playlistItem.id)
+	const hasSeekedInItem = useRef(false)
 	const startedChapterIds = useRef(new Set<string>())
 	const consumedFindingIds = useRef(new Set<string>())
 	// The request aborts when the dialog closes, including in Strict Mode.
-	const limit = items.length
-	const segments = useMemo(() => toChapterPlaylistSegments(items), [items])
+	const playlistLength = playlistItems.length
+	const playlistSegments = useMemo(() => toChapterPlaylistSegments(playlistItems), [playlistItems])
 	const shouldReportPlayback = !videoRequest.fixtureMediaPath
-	const chapter = item.chapter
-	const itemDurationSeconds = item.endSeconds - item.startSeconds
-	const blocked = activeId.current !== item.id
-	function move(target: number, offset = 0, resume = true) {
-		const next = items[target]
-		if (!next) {
+	const hasReportedPlaylistPlay = useRef(false)
+	const hasReportedPlaylistCompletion = useRef(false)
+	const chapter = playlistItem.chapter
+	const itemDurationSeconds = playlistItem.endSeconds - playlistItem.startSeconds
+	const isPlaybackBlocked = activeId.current !== playlistItem.id
+	function moveToPlaylistItem(targetItemIndex: number, offsetSeconds = 0, shouldResume = true) {
+		const nextPlaylistItem = playlistItems[targetItemIndex]
+		if (!nextPlaylistItem) {
 			return
 		}
-		activeId.current = next.id
-		scrubbed.current = offset > 0
-		setPreviousIndex(target === index || isPresented ? null : index)
-		if (target !== index && !isPresented) {
+		activeId.current = nextPlaylistItem.id
+		hasSeekedInItem.current = offsetSeconds > 0
+		setPreviousIndex(targetItemIndex === playlistIndex || isPresented ? null : playlistIndex)
+		if (targetItemIndex !== playlistIndex && !isPresented) {
 			setActiveSlot((slot) => 1 - slot)
 		}
-		setIndex(target)
+		setPlaylistIndex(targetItemIndex)
 		setReadyId(null)
-		setItemPositionSeconds(offset)
-		setEnded(false)
-		setFailed(false)
-		setSeek({ id: next.id, seconds: next.startSeconds + offset })
-		setPlaying(resume)
+		setItemPositionSeconds(offsetSeconds)
+		setPlaylistEnded(false)
+		setPlaybackFailed(false)
+		setPendingSeek({ id: nextPlaylistItem.id, seconds: nextPlaylistItem.startSeconds + offsetSeconds })
+		setPlaylistPlaying(shouldResume)
 	}
 	function finish() {
-		if (activeId.current !== item.id || ended) {
+		if (activeId.current !== playlistItem.id || hasPlaylistEnded) {
 			return
 		}
 		if (
 			shouldReportPlayback &&
-			!scrubbed.current &&
+			!hasSeekedInItem.current &&
 			videoRequest.userId &&
 			chapter &&
 			!consumedFindingIds.current.has(chapter.findingId)
@@ -197,47 +201,59 @@ function ChapterPlaylistPlayer({
 			consumedFindingIds.current.add(chapter.findingId)
 			void sendTopicFindingConsumed({ findingId: chapter.findingId, isConsumed: true, cause: "playback" })
 		}
-		if (index + 1 < limit) {
-			move(index + 1, 0, playing)
+		if (playlistIndex + 1 < playlistLength) {
+			moveToPlaylistItem(playlistIndex + 1, 0, isPlaylistPlaying)
 		} else {
+			if (hasReportedPlaylistPlay.current && !hasReportedPlaylistCompletion.current && !hasSeekedInItem.current) {
+				hasReportedPlaylistCompletion.current = true
+				visitAction("visit_recent_updates_video_completed")
+			}
 			activeId.current = null
 			setItemPositionSeconds(itemDurationSeconds)
-			setPlaying(false)
-			setEnded(true)
+			setPlaylistPlaying(false)
+			setPlaylistEnded(true)
 		}
 	}
 	// Seeking and skipping both use the whole reel clock, including the host recordings.
-	const playlistDurationSeconds = segments.at(-1)!.endSeconds
-	const playlistPositionSeconds = segments[index]!.startSeconds + Math.min(itemPositionSeconds, itemDurationSeconds)
-	function seekTo(seconds: number) {
-		const nextPosition = Math.max(0, Math.min(seconds, playlistDurationSeconds))
-		if (ended && nextPosition === playlistDurationSeconds) {
+	const playlistDurationSeconds = playlistSegments.at(-1)?.endSeconds ?? 0
+	const playlistPositionSeconds =
+		(playlistSegments[playlistIndex]?.startSeconds ?? 0) + Math.min(itemPositionSeconds, itemDurationSeconds)
+	function seekTo(playlistTimeSeconds: number) {
+		const nextPositionSeconds = Math.max(0, Math.min(playlistTimeSeconds, playlistDurationSeconds))
+		if (hasPlaylistEnded && nextPositionSeconds === playlistDurationSeconds) {
 			return
 		}
-		const target = toChapterIndexAt(segments, nextPosition)
-		const offset = nextPosition - segments[target]!.startSeconds
-		if (target === index) {
-			activeId.current = item.id
-			scrubbed.current = true
-			setEnded(false)
-			setSeek({ id: item.id, seconds: toChapterSourceTime(item, offset) })
-			setItemPositionSeconds(offset)
+		const targetItemIndex = toChapterIndexAt(playlistSegments, nextPositionSeconds)
+		const segmentOffsetSeconds = nextPositionSeconds - (playlistSegments[targetItemIndex]?.startSeconds ?? 0)
+		if (targetItemIndex === playlistIndex) {
+			activeId.current = playlistItem.id
+			hasSeekedInItem.current = true
+			setPlaylistEnded(false)
+			setPendingSeek({ id: playlistItem.id, seconds: toChapterSourceTime(playlistItem, segmentOffsetSeconds) })
+			setItemPositionSeconds(segmentOffsetSeconds)
 		} else {
-			move(target, offset, playing)
+			moveToPlaylistItem(targetItemIndex, segmentOffsetSeconds, isPlaylistPlaying)
 		}
-		if (nextPosition === playlistDurationSeconds) {
+		if (nextPositionSeconds === playlistDurationSeconds) {
 			activeId.current = null
-			setEnded(true)
-			setPlaying(false)
+			setPlaylistEnded(true)
+			setPlaylistPlaying(false)
 		}
 	}
 
 	// The two slot keys identify views, so returning from a presentation can preload without replacing the picture.
-	const holding = !isPresented && !ended && previousIndex !== null && readyId !== item.id
-	const slots = toPlaylistSlots(index, limit, holding ? previousIndex : null, ended, isPresented)
+	const shouldShowPreviousItem =
+		!isPresented && !hasPlaylistEnded && previousIndex !== null && readyId !== playlistItem.id
+	const playlistSlots = toPlaylistSlots(
+		playlistIndex,
+		playlistLength,
+		shouldShowPreviousItem ? previousIndex : null,
+		hasPlaylistEnded,
+		isPresented,
+	)
 	const timeline = {
 		id: videoRequest.query.anchor,
-		segments,
+		segments: playlistSegments,
 		durationSeconds: playlistDurationSeconds,
 		positionSeconds: playlistPositionSeconds,
 		onSeek: seekTo,
@@ -248,38 +264,46 @@ function ChapterPlaylistPlayer({
 				elements={elements}
 				surface={
 					<Group className="relative aspect-video overflow-hidden rounded-lg bg-hero">
-						{slots.map((i) => {
-							const media = items[i]!
-							const active = i === index
-							const current = () => active && activeId.current === media.id && !videoRequest.controller.signal.aborted
+						{playlistSlots.map((i) => {
+							const playlistMedia = playlistItems[i]
+							if (!playlistMedia) {
+								return null
+							}
+							const isActiveSlot = i === playlistIndex
+							const isCurrentSlot = () =>
+								isActiveSlot && activeId.current === playlistMedia.id && !videoRequest.controller.signal.aborted
 							return (
 								<Slot
-									key={active ? activeSlot : 1 - activeSlot}
-									item={media}
+									key={isActiveSlot ? activeSlot : 1 - activeSlot}
+									item={playlistMedia}
 									fixtureMediaPath={videoRequest.fixtureMediaPath}
-									active={active}
-									visible={active ? !holding : holding}
-									playing={active && playing && !ended}
-									muted={muted || !active}
-									captions={captions && active}
-									rate={rate}
-									seek={active ? seek : null}
+									active={isActiveSlot}
+									visible={isActiveSlot ? !shouldShowPreviousItem : shouldShowPreviousItem}
+									playing={isActiveSlot && isPlaylistPlaying && !hasPlaylistEnded}
+									muted={isPlaylistMuted || !isActiveSlot}
+									captions={areCaptionsShown && isActiveSlot}
+									rate={playbackRate}
+									seek={isActiveSlot ? pendingSeek : null}
 									onReady={() => {
-										if (current()) {
-											setReadyId(media.id)
+										if (isCurrentSlot()) {
+											setReadyId(playlistMedia.id)
 										}
 									}}
-									onTime={(seconds) => {
-										if (current() && playing) {
-											setItemPositionSeconds(Math.max(0, seconds - item.startSeconds))
-											if (seconds >= item.endSeconds) {
+									onTime={(sourceTimeSeconds) => {
+										if (isCurrentSlot() && isPlaylistPlaying) {
+											setItemPositionSeconds(Math.max(0, sourceTimeSeconds - playlistItem.startSeconds))
+											if (sourceTimeSeconds >= playlistItem.endSeconds) {
 												finish()
 											}
 										}
 									}}
 									onStarted={() => {
+										if (isCurrentSlot() && shouldReportPlayback && !hasReportedPlaylistPlay.current) {
+											hasReportedPlaylistPlay.current = true
+											visitAction("visit_recent_updates_video_played")
+										}
 										if (
-											current() &&
+											isCurrentSlot() &&
 											shouldReportPlayback &&
 											chapter &&
 											!startedChapterIds.current.has(chapter.chapterId)
@@ -289,25 +313,28 @@ function ChapterPlaylistPlayer({
 										}
 									}}
 									onEnded={() => {
-										if (current()) {
+										if (isCurrentSlot()) {
 											finish()
 										}
 									}}
 									onBlocked={() => {
-										if (current()) {
-											setPlaying(false)
+										if (isCurrentSlot()) {
+											setPlaylistPlaying(false)
 										}
 									}}
 									onError={() => {
-										if (current()) {
-											setFailed(true)
-											setPlaying(false)
+										if (isCurrentSlot()) {
+											setPlaybackFailed(true)
+											setPlaylistPlaying(false)
 										}
 									}}
 									onControls={setControls}
-									onPresentationChange={(open) => {
-										if (current() || (active && ended && !open && !videoRequest.controller.signal.aborted)) {
-											setIsPresented(open)
+									onPresentationChange={(isSlotPresented) => {
+										if (
+											isCurrentSlot() ||
+											(isActiveSlot && hasPlaylistEnded && !isSlotPresented && !videoRequest.controller.signal.aborted)
+										) {
+											setIsPresented(isSlotPresented)
 											setPreviousIndex(null)
 										}
 									}}
@@ -316,26 +343,26 @@ function ChapterPlaylistPlayer({
 						})}
 					</Group>
 				}
-				label={playing ? "Pause" : "Play"}
-				isPlaying={playing}
-				onTogglePlayback={() => (ended ? move(0) : setPlaying(!playing))}
+				label={isPlaylistPlaying ? "Pause" : "Play"}
+				isPlaying={isPlaylistPlaying}
+				onTogglePlayback={() => (hasPlaylistEnded ? moveToPlaylistItem(0) : setPlaylistPlaying(!isPlaylistPlaying))}
 				feedback={
 					<Feedback
-						isLoading={!ended && !failed && readyId !== item.id}
-						errorMessage={failed ? "This recording is unavailable." : null}
+						isLoading={!hasPlaylistEnded && !hasPlaybackFailed && readyId !== playlistItem.id}
+						errorMessage={hasPlaybackFailed ? "This recording is unavailable." : null}
 					/>
 				}
 				seekBar={<SeekBar timeline={timeline} />}
-				playbackRate={rate}
-				onSpeedPress={() => setRate(toNextPlaybackRate(rate))}
+				playbackRate={playbackRate}
+				onSpeedPress={() => setPlaybackRate(toNextPlaybackRate(playbackRate))}
 				onSkip={(offset) => seekTo(playlistPositionSeconds + offset)}
-				captions={captions}
+				captions={areCaptionsShown}
 				onToggleCaptions={toggleCaptions}
-				muted={muted}
-				onToggleMuted={() => setMuted(!muted)}
-				surfaceControls={blocked ? { enterPictureInPicture: null, enterFullscreen: null } : controls}
+				muted={isPlaylistMuted}
+				onToggleMuted={() => setPlaylistMuted(!isPlaylistMuted)}
+				surfaceControls={isPlaybackBlocked ? { enterPictureInPicture: null, enterFullscreen: null } : playbackControls}
 			/>
-			{item.kind !== "chapter" && captions && <Text className="text-sm">{item.text}</Text>}
+			{playlistItem.kind !== "chapter" && areCaptionsShown && <Text className="text-sm">{playlistItem.text}</Text>}
 			{chapter && (
 				<Group className="flex flex-col items-start gap-1.5">
 					{chapter.pagePath ? (
@@ -357,4 +384,15 @@ function ChapterPlaylistPlayer({
 			)}
 		</Group>
 	)
+}
+
+function requirePlaylistItem<PlaylistItem>(
+	playlistItems: readonly PlaylistItem[],
+	playlistIndex: number,
+): PlaylistItem {
+	const playlistItem = playlistItems[playlistIndex]
+	if (!playlistItem) {
+		throw new Error("Missing reel item")
+	}
+	return playlistItem
 }

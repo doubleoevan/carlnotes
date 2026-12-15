@@ -30,6 +30,7 @@ export const INSPECTION_REPOSITORY_LINE_ELEMENTS: InspectionRepositoryLineElemen
 				href={href}
 				className={cn(
 					STANDALONE_LINK_CLASS,
+					"inline-flex min-h-6 items-center",
 					isCode && "font-mono",
 					showLaunchIcon && "inline-flex min-w-0 items-center gap-1",
 				)}

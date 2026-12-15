@@ -5,6 +5,7 @@ import { db } from "@carlnotes/db"
 import { pushDevices } from "@carlnotes/db/schema/pushDevices"
 import { users } from "@carlnotes/db/schema/users"
 import { refreshSessionUser } from "@carlnotes/db/sessions"
+import { trackEvent } from "@carlnotes/server/analytics"
 import { zValidator } from "@hono/zod-validator"
 import { and, desc, eq, notInArray, sql } from "drizzle-orm"
 import { Hono } from "hono"
@@ -92,32 +93,61 @@ export const pushDevicesRoute = new Hono<AppEnv>()
 		}
 		return context.json({ ok: true })
 	})
-	.delete("/push-devices", pushDeviceRateLimiter, zValidator("json", pushDeviceDeletePayload), async (context) => {
-		// reject a signed-out visitor
-		const sessionId = currentSessionId(context)
-		if (!currentUser(context) || !sessionId) {
-			return context.json({ error: "unauthorized" }, 401)
-		}
+	.delete(
+		"/push-devices",
+		pushDeviceRateLimiter,
+		zValidator("json", pushDeviceDeletePayload),
+		async (deviceRequestContext) => {
+			// reject a signed-out visitor
+			const sessionId = currentSessionId(deviceRequestContext)
+			const userId = currentUser(deviceRequestContext)
+			if (!userId || !sessionId) {
+				return deviceRequestContext.json({ error: "unauthorized" }, 401)
+			}
 
-		// remove the token only if this session registered it
-		const { expoPushToken } = context.req.valid("json")
-		await db
-			.delete(pushDevices)
-			.where(and(eq(pushDevices.expoPushToken, expoPushToken), eq(pushDevices.sessionId, sessionId)))
-		return context.json({ ok: true })
-	})
-	.post("/users/me/push-preferences", zValidator("json", pushPreferencePayload), async (context) => {
+			// remove the token only if this session registered it
+			const { expoPushToken } = deviceRequestContext.req.valid("json")
+			const deviceRemovalResult = await db
+				.delete(pushDevices)
+				.where(and(eq(pushDevices.expoPushToken, expoPushToken), eq(pushDevices.sessionId, sessionId)))
+
+			// count only a device removed from this session
+			if (deviceRemovalResult.rowCount) {
+				trackEvent("push_device_unregistered", userId, { entryPoint: "mobile" })
+			}
+			return deviceRequestContext.json({ ok: true })
+		},
+	)
+	.post("/users/me/push-preferences", zValidator("json", pushPreferencePayload), async (preferenceRequestContext) => {
 		// reject a signed-out visitor
-		const userId = currentUser(context)
+		const userId = currentUser(preferenceRequestContext)
 		if (!userId) {
-			return context.json({ error: "unauthorized" }, 401)
+			return preferenceRequestContext.json({ error: "unauthorized" }, 401)
 		}
 
 		// save the one kind's push preference, then refresh the user's sessions
-		const { kind, isEnabled } = context.req.valid("json")
+		const { kind: pushPreferenceKind, isEnabled: isPushEnabled } = preferenceRequestContext.req.valid("json")
 		const pushPreference =
-			kind === "topic-scan" ? { isTopicPushEnabled: isEnabled } : { isChatMentionPushEnabled: isEnabled }
-		await db.update(users).set(pushPreference).where(eq(users.id, userId))
+			pushPreferenceKind === "topic-scan"
+				? { isTopicPushEnabled: isPushEnabled }
+				: { isChatMentionPushEnabled: isPushEnabled }
+		// write only a preference that differs from the stored value
+		const pushPreferenceUpdateResult = await db
+			.update(users)
+			.set(pushPreference)
+			.where(
+				and(
+					sql`${pushPreferenceKind === "topic-scan" ? users.isTopicPushEnabled : users.isChatMentionPushEnabled} is distinct from ${isPushEnabled}`,
+					eq(users.id, userId),
+				),
+			)
+		if (pushPreferenceUpdateResult.rowCount) {
+			trackEvent("push_preferences_changed", userId, {
+				kind: pushPreferenceKind,
+				isEnabled: isPushEnabled,
+				entryPoint: "mobile",
+			})
+		}
 		await refreshSessionUser(userId)
-		return context.json({ ok: true })
+		return preferenceRequestContext.json({ ok: true })
 	})
