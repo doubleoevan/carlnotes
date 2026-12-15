@@ -44,12 +44,7 @@ import {
 import { inspectionFixEfforts } from "@carlnotes/contracts/inspectionFindings"
 import { toStoredPackageChanges } from "@carlnotes/contracts/inspectionPackageChanges"
 import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
-import {
-	decryptPrivateText,
-	encryptPrivateText,
-	LEGACY_PRIVATE_TEXT_PREFIX,
-	PRIVATE_TEXT_PREFIX,
-} from "@carlnotes/server/privateText"
+import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { customType, pgEnum, text, timestamp } from "drizzle-orm/pg-core"
 
@@ -166,26 +161,15 @@ export const bytea = customType<{ data: Uint8Array; driverData: Buffer }>({
 
 // a text column that is encrypted on every write and decrypted on every mapped read, so a query that names it in a
 // select, an insert, an update, or a returning never sees ciphertext. a raw sql read of it returns the ciphertext
-const encryptedTextCodec = {
+export const encryptedText = customType<{ data: string; driverData: string }>({
 	dataType(): string {
 		return "text"
 	},
-	fromDriver(value: string): string {
-		return decryptStoredText(value)
+	fromDriver(storedCiphertext: string): string {
+		return decryptStoredText(storedCiphertext)
 	},
-	toDriver(value: string): string {
-		return encryptPrivateText(value)
-	},
-}
-export const encryptedText = customType<{ data: string; driverData: string }>(encryptedTextCodec)
-
-// accept original unmarked text only on columns being converted while older writers drain
-export const transitionalEncryptedText = customType<{ data: string; driverData: string }>({
-	...encryptedTextCodec,
-	fromDriver(value: string): string {
-		return value.startsWith(PRIVATE_TEXT_PREFIX) || value.startsWith(LEGACY_PRIVATE_TEXT_PREFIX)
-			? decryptStoredText(value)
-			: value
+	toDriver(columnPlaintext: string): string {
+		return encryptPrivateText(columnPlaintext)
 	},
 })
 
@@ -227,8 +211,10 @@ function decryptStoredText(storedText: string): string {
  * Returns a check's condition that each text column holds only encrypted values, under the enc1: or the enc2: marker.
  * A null value passes, as it passes any check.
  */
-export function toCiphertextCheckSql(...columns: SQLWrapper[]): SQL {
-	const columnChecks = columns.map((column) => sql`(${column} like 'enc1:%' or ${column} like 'enc2:%')`)
+export function toCiphertextCheckSql(...textColumns: SQLWrapper[]): SQL {
+	const columnChecks = textColumns.map(
+		(textColumn) => sql`(${textColumn} like 'enc1:%' or ${textColumn} like 'enc2:%')`,
+	)
 	return sql.join(columnChecks, sql` and `)
 }
 

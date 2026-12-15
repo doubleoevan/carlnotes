@@ -364,14 +364,14 @@ test("mapped attachment contexts count Unicode characters and separators before 
 	const attachmentContextPrefix = "a".repeat(TOPIC_MATCH_TEXT_CHARS - 2)
 	const expectedAttachmentContext = `\n${attachmentContextPrefix}🌿`
 	const embedPrivateVectorsSpy = stubEmbeddings()
-	stubConnectionPool(({ text }) => {
-		if (text.includes('from "attachments"')) {
+	stubConnectionPool(({ text: queryText }) => {
+		if (queryText.includes('from "attachments"')) {
 			return [
-				["editable", "a", "id-1", ""],
+				["editable", "a", "id-1", toStoredText("")],
 				["editable", "a", "id-2", toStoredText(`${attachmentContextPrefix}🌿extra`)],
 			]
 		}
-		if (text.startsWith('select "litellm_virtual_key"')) {
+		if (queryText.startsWith('select "litellm_virtual_key"')) {
 			return [["fixture-owner-key"]]
 		}
 		return [["editable", "editable", "Roasting", "private", null, 3]]

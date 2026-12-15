@@ -422,7 +422,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   (`bun run smoke:inspection-topic-shown`) checks against the dev database that a public inspection Topic is withheld
   from every public list until its first podcast episode publishes, and that a podcast episode never shows a Topic that
   runs Scans. `githubApp.smoke.ts` checks the development GitHub App, one-use setup, OAuth redirects and signed push delivery against isolated local storage. `repositoryJournal.smoke.ts` checks private access, reconnects and ratings. `inspectionModelCalls.smoke.ts` checks charge reconciliation and owner limits. `storageEncryption.smoke.ts` runs only against isolated Postgres, Redis and the temporary S3 service in
-  `storageCanary.ts`. Its chat room, file and Inspection fixtures check access and deletion. See the deployment guide
+  `storageCanary.ts`. `storageCanaryColumns.ts` tests rejected plaintext writes directly in Postgres.
+  The chat room, file and Inspection fixtures check access, rotation and deletion. See the deployment guide
   for the two releases. `topic/topicsRoute.ts` keeps decrypted attachment text out of Redis and marks those pages
   and polls `private, no-store`. `topic/attachments.ts` opens an upload after
   checking its owner. `podcast/topicVideoRoutes.ts` authenticates protected standalone captions after the play check.

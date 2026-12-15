@@ -19,10 +19,11 @@ import {
 	attachmentStatus,
 	chatAttachmentKind,
 	chatTurnKind,
+	encryptedText,
 	podcastEpisodeSpeaker,
 	primaryId,
 	timestamps,
-	transitionalEncryptedText,
+	toCiphertextCheckSql,
 } from "./columns"
 import { podcastEpisodes } from "./podcast"
 import { EMBED_DIMENSIONS } from "./scans"
@@ -168,15 +169,19 @@ export const chatAttachments = pgTable(
 		contentType: text("content_type"),
 		byteSize: integer("byte_size"),
 		// a kept paste or text file's own words, encrypted like a chat turn's text
-		rawText: transitionalEncryptedText("raw_text"),
+		rawText: encryptedText("raw_text"),
 		// the summary that is included in every future chat turn, generated once. empty until the background job finishes
-		context: transitionalEncryptedText("context").notNull().default(""),
+		context: encryptedText("context").notNull(),
 		status: attachmentStatus("status").notNull().default("pending"),
 		error: text("error"),
 		...timestamps(),
 	},
 	// the read path always filters by exactly this pair
-	(table) => [index("chat_attachments_user_topic_idx").on(table.userId, table.topicId)],
+	(chatAttachmentColumns) => [
+		index("chat_attachments_user_topic_idx").on(chatAttachmentColumns.userId, chatAttachmentColumns.topicId),
+		check("chat_attachments_context_ciphertext", toCiphertextCheckSql(chatAttachmentColumns.context)),
+		check("chat_attachments_raw_text_ciphertext", toCiphertextCheckSql(chatAttachmentColumns.rawText)),
+	],
 )
 
 // a file a member shared with the chat room. the uploader clears on account deletion and a leader may still delete it
@@ -201,15 +206,16 @@ export const chatRoomAttachments = pgTable(
 		byteSize: integer("byte_size"),
 		// what carl reads on every chat room turn: the document's words or the described image,
 		// encrypted like the chat messages
-		context: transitionalEncryptedText("context").notNull().default(""),
+		context: encryptedText("context").notNull(),
 		status: attachmentStatus("status").notNull().default("pending"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 	},
 	// the chat room turn and the chat messages both read one chat room's files at once. a team's own chat room has no
 	// topic, so its reads find the room by team
-	(table) => [
-		index("room_attachments_topic_id_idx").on(table.topicId),
-		index("room_attachments_team_id_idx").on(table.teamId, table.topicId),
+	(chatRoomAttachmentColumns) => [
+		index("room_attachments_topic_id_idx").on(chatRoomAttachmentColumns.topicId),
+		index("room_attachments_team_id_idx").on(chatRoomAttachmentColumns.teamId, chatRoomAttachmentColumns.topicId),
+		check("room_attachments_context_ciphertext", toCiphertextCheckSql(chatRoomAttachmentColumns.context)),
 	],
 )
 
@@ -278,13 +284,18 @@ export const chatRoomSummaries = pgTable(
 		teamId: text("team_id")
 			.notNull()
 			.references(() => teams.id, { onDelete: "cascade" }),
-		summary: transitionalEncryptedText("summary").notNull(),
+		summary: encryptedText("summary").notNull(),
 		// the last message id the summary covers, so the window starts after it
 		summarizedThroughMessageId: bigint("summarized_through_message_id", { mode: "number" }).notNull(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 	},
 	// one summary per chat room. nulls compare equal here so the team chat room's upsert finds its row
-	(table) => [unique("room_summaries_room_unique").on(table.topicId, table.teamId).nullsNotDistinct()],
+	(chatRoomSummaryColumns) => [
+		unique("room_summaries_room_unique")
+			.on(chatRoomSummaryColumns.topicId, chatRoomSummaryColumns.teamId)
+			.nullsNotDistinct(),
+		check("room_summaries_summary_ciphertext", toCiphertextCheckSql(chatRoomSummaryColumns.summary)),
+	],
 )
 
 // one link's fetched link preview, keyed by its normalized url so the same link in many chat rooms is fetched once

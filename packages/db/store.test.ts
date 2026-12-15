@@ -48,16 +48,18 @@ test("toStoredObjectKeys keeps the keys and drops the nulls", () => {
 	expect(toStoredObjectKeys([{ objectKey: "a" }, { objectKey: null }, { objectKey: "b" }])).toEqual(["a", "b"])
 })
 
+// the test bucket holds one Topic attachment
+const TOPIC_ATTACHMENT_KEY = "topics/topic-1/attachments/attachment-1/notes.txt"
+
 test("rotation requests uncompressed attachment bytes and leaves a concurrent replacement intact", async () => {
 	// simulate an attachment that changes between the read and the conditional write
 	configureTestStorageBucket()
-	const topicAttachmentKey = "topics/topic-1/attachments/attachment-1/notes.txt"
 	const objectStorageFetchSpy = spyOn(globalThis, "fetch")
 		.mockResolvedValueOnce(new Response("notes", { headers: { ETag: '"original"' } }))
 		.mockResolvedValueOnce(new Response(null, { status: 412 }))
 
 	// request the original bytes and keep the version that supplied them
-	const attachmentReadResponse = await openStoredObject(topicAttachmentKey)
+	const attachmentReadResponse = await openStoredObject(TOPIC_ATTACHMENT_KEY)
 	const attachmentReadHeaders = new Headers(objectStorageFetchSpy.mock.calls[0]?.[1]?.headers)
 	expect(attachmentReadHeaders.get("Accept-Encoding")).toBe("identity")
 	expect(await attachmentReadResponse?.text()).toBe("notes")
@@ -70,7 +72,7 @@ test("rotation requests uncompressed attachment bytes and leaves a concurrent re
 	const replacementAttachmentBytes = new TextEncoder().encode("replacement")
 	expect(
 		await replaceStoredObject({
-			objectKey: topicAttachmentKey,
+			objectKey: TOPIC_ATTACHMENT_KEY,
 			bytes: replacementAttachmentBytes,
 			etag: originalAttachmentEtag,
 		}),
@@ -78,6 +80,16 @@ test("rotation requests uncompressed attachment bytes and leaves a concurrent re
 	const attachmentReplacementHeaders = new Headers(objectStorageFetchSpy.mock.calls[1]?.[1]?.headers)
 	expect(attachmentReplacementHeaders.get("If-Match")).toBe('"original"')
 	expect(objectStorageFetchSpy).toHaveBeenCalledTimes(2)
+})
+
+test("a missing stored object returns null and a storage failure stops the read", async () => {
+	// distinguish a deleted attachment from a failed storage request
+	configureTestStorageBucket()
+	spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(new Response(null, { status: 404 }))
+		.mockResolvedValueOnce(new Response(null, { status: 500 }))
+	expect(await openStoredObject(TOPIC_ATTACHMENT_KEY)).toBeNull()
+	await expect(openStoredObject(TOPIC_ATTACHMENT_KEY)).rejects.toThrow("Object storage returned HTTP 500")
 })
 
 // a failed delete is logged, and the key's pending row keeps the failure with its next try pushed back

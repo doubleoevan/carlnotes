@@ -1,4 +1,4 @@
-// rotate every live store and reconcile late writes from older services before retiring a key
+// authenticate chat room summaries and attachment text, then rotate protected stores before retiring a key
 
 import { connectionPool } from "@carlnotes/db"
 import { rotateEncryptedColumns } from "@carlnotes/db/encryptedColumns"

@@ -132,21 +132,21 @@ test("a batch whose rows all changed before they were written aborts the transac
 })
 
 test("a failed batch reports the column without echoing the driver parameters", async () => {
-	const attachmentContextMarker = crypto.randomUUID()
-	const storedAttachmentContexts = new Map([
-		["attachments.context", [{ rowId: "(0,1)", storedText: attachmentContextMarker }]],
+	const findingTitleMarker = crypto.randomUUID()
+	const storedFindingTitles = new Map([
+		["inspection_findings.title", [{ rowId: "(0,1)", storedText: findingTitleMarker }]],
 	])
 	// simulate a driver including input in its exception
-	stubConnectionPool((query) => {
-		if (query.text.startsWith('update "attachments"')) {
-			throw new Error(attachmentContextMarker)
+	stubConnectionPool((rewriteQuery) => {
+		if (rewriteQuery.text.startsWith('update "inspection_findings"')) {
+			throw new Error(findingTitleMarker)
 		}
-		return toCatalogQueryRows(query, {}) ?? toColumnQueryRows(query, storedAttachmentContexts, {})
+		return toCatalogQueryRows(rewriteQuery, {}) ?? toColumnQueryRows(rewriteQuery, storedFindingTitles, {})
 	})
 	// only the affected column may appear in the error
-	const encryptionError = await encryptPlaintextColumns().catch((error) => error)
-	expect(encryptionError?.message === "failed to rewrite attachments.context").toBe(true)
-	expect(Bun.inspect(encryptionError).includes(attachmentContextMarker)).toBe(false)
+	const encryptionError = await encryptPlaintextColumns().catch((rewriteError) => rewriteError)
+	expect(encryptionError?.message === "failed to rewrite inspection_findings.title").toBe(true)
+	expect(Bun.inspect(encryptionError).includes(findingTitleMarker)).toBe(false)
 })
 
 test("a rotation encrypts again each value under another key once, and a second run changes nothing", async () => {
@@ -304,21 +304,65 @@ function toMarkedText(storedText: string): unknown {
 	}
 }
 
-test("conversion writes encrypted empty text and reconciles late plaintext without double encryption", async () => {
-	const encryptedChatAttachmentText = toStoredText("already sealed") ?? ""
-	const storedColumnValues = new Map([
-		["attachments.context", [{ rowId: "(0,1)", storedText: "" }]],
-		["room_summaries.summary", [{ rowId: "(0,2)", storedText: "earlier message" }]],
-		["chat_attachments.raw_text", [{ rowId: "(0,3)", storedText: encryptedChatAttachmentText }]],
-	])
-	stubFakeDatabase(storedColumnValues)
-	expect(await encryptPlaintextColumns()).toBe(2)
-	expect(storedColumnValues.get("attachments.context")?.[0]?.storedText).toStartWith("enc2:")
-	expect(storedColumnValues.get("chat_attachments.raw_text")?.[0]?.storedText).toBe(encryptedChatAttachmentText)
+test("migration and rotation finish each authentication cursor before they open the next column", async () => {
+	// require a second fetch for every column, including an authenticated empty value
+	const encryptedEmptyContext = { value: toStoredText("") }
+	const verifiedColumnNames: string[] = []
+	let isVerificationCursorOpen = false
+	let cursorFetchCount = 0
+	// a second declaration would fail if the previous cursor still owned the name
+	stubConnectionPool((verificationQuery) => {
+		const { text: queryText } = verificationQuery
+		if (queryText.startsWith("declare encrypted_values")) {
+			expect(isVerificationCursorOpen).toBe(false)
+			isVerificationCursorOpen = true
+			cursorFetchCount = 0
+			verifiedColumnNames.push(queryText.match(/select (.+?) as value/)?.[1] ?? "")
+		}
+		// match the requested batch size so the cursor cannot stop after its first page
+		if (queryText.startsWith("fetch forward")) {
+			expect(isVerificationCursorOpen).toBe(true)
+			cursorFetchCount++
+			expect(cursorFetchCount).toBeLessThanOrEqual(2)
+			const requestedBatchSize = Number(queryText.match(/fetch forward (\d+)/)?.[1])
+			return cursorFetchCount === 1 ? Array(requestedBatchSize).fill(encryptedEmptyContext) : []
+		}
+		// the next column reuses the same cursor name
+		if (queryText === "close encrypted_values") {
+			expect(cursorFetchCount).toBe(2)
+			isVerificationCursorOpen = false
+		}
+		return toCatalogQueryRows(verificationQuery, {}) ?? []
+	})
 
-	// a replica wrote after the migration completed
-	storedColumnValues.set("chat_attachments.context", [{ rowId: "(0,4)", storedText: "another file" }])
-	expect(await rotateEncryptedColumns()).toBe(1)
-	expect(toPlainSentValue(storedColumnValues.get("chat_attachments.context")?.[0]?.storedText)).toBe("another file")
-	expect(await rotateEncryptedColumns()).toBe(0)
+	// neither job should rewrite current values
+	for (const verifyAndRewriteColumns of [encryptPlaintextColumns, rotateEncryptedColumns]) {
+		verifiedColumnNames.length = 0
+		expect(await verifyAndRewriteColumns()).toBe(0)
+		expect(isVerificationCursorOpen).toBe(false)
+		expect(verifiedColumnNames).toEqual([
+			'"room_summaries"."summary"',
+			'"attachments"."context"',
+			'"chat_attachments"."context"',
+			'"chat_attachments"."raw_text"',
+			'"room_attachments"."context"',
+		])
+	}
+})
+
+test("migration and rotation refuse unconverted or unauthenticated chat room summaries and attachment text", async () => {
+	// exercise the authentication cursor before either job can issue an update
+	for (const invalidStoredText of ["", "older summary", "enc2:test:broken"]) {
+		const verificationQueries = stubConnectionPool(({ text: queryText }) => {
+			if (queryText.includes("information_schema.columns")) {
+				return [[1]]
+			}
+			return queryText.startsWith("fetch forward") ? [{ value: invalidStoredText }] : []
+		})
+
+		// a current key marker alone cannot authorize the migration
+		await expect(encryptPlaintextColumns()).rejects.toThrow("cannot authenticate stored text in room_summaries.summary")
+		await expect(rotateEncryptedColumns()).rejects.toThrow("cannot authenticate stored text in room_summaries.summary")
+		expect(verificationQueries.some(({ text: queryText }) => queryText.startsWith("update"))).toBe(false)
+	}
 })

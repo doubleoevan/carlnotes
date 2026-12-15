@@ -66,6 +66,24 @@ function stubTextAttachment(fileText: string): void {
 	stubStoredFile("chen-family.txt", "text/plain", new TextEncoder().encode(fileText))
 }
 
+test("unframed and damaged Topic attachments never reach the document parser", async () => {
+	// preserve the original upload length on the row
+	const attachmentText = "private notes"
+	stubTextAttachment(attachmentText)
+	const attachmentBytes = new TextEncoder().encode(attachmentText)
+	const damagedAttachmentBytes = new Uint8Array(encryptPrivateBytes(attachmentBytes))
+	damagedAttachmentBytes[damagedAttachmentBytes.length - 1] = (damagedAttachmentBytes.at(-1) ?? 0) ^ 1
+
+	// stop before extraction even when the file size matches
+	const extractTopicAttachmentSpy = spyOn(attachExtraction, "extractTopicAttachment")
+	spyOn(store, "openStoredObject")
+		.mockResolvedValueOnce(new Response(attachmentBytes))
+		.mockResolvedValueOnce(new Response(damagedAttachmentBytes))
+	await expect(extractAttachmentText("attachment-1")).rejects.toThrow("Invalid protected file format")
+	await expect(extractAttachmentText("attachment-1")).rejects.toThrow("failed verification")
+	expect(extractTopicAttachmentSpy).not.toHaveBeenCalled()
+})
+
 test("a list of 40 names is stored exactly as written, and a long document is chunked to summarize", async () => {
 	// 40 numbered names, far under the context limit
 	const namesText = Array.from({ length: 40 }, (_, i) => `${i + 1}. Chen Family Member ${i + 1}`).join("\n")

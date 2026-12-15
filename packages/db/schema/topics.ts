@@ -19,6 +19,7 @@ import {
 import {
 	attachmentStatus,
 	dayOfWeek,
+	encryptedText,
 	frequency,
 	inspectionKind,
 	primaryId,
@@ -26,7 +27,7 @@ import {
 	sourceKind,
 	sourceStatus,
 	timestamps,
-	transitionalEncryptedText,
+	toCiphertextCheckSql,
 	visibility,
 } from "./columns"
 import { teams } from "./teams"
@@ -168,7 +169,7 @@ export const attachments = pgTable(
 		contentType: text("content_type").notNull(),
 		byteSize: integer("byte_size").notNull(),
 		// the context the processing workflow fills once the attachment is ready. empty until then
-		context: transitionalEncryptedText("context").notNull().default(""),
+		context: encryptedText("context").notNull(),
 		// the async processing status, its failure reason, and the extracted length and chunk fan-out
 		status: attachmentStatus("status").notNull().default("pending"),
 		error: text("error"),
@@ -182,7 +183,10 @@ export const attachments = pgTable(
 		...timestamps(),
 	},
 	// the feed build and the topic page read a topic's attachments by its id
-	(table) => [index("attachments_topic_id_idx").on(table.topicId)],
+	(topicAttachmentColumns) => [
+		index("attachments_topic_id_idx").on(topicAttachmentColumns.topicId),
+		check("attachments_context_ciphertext", toCiphertextCheckSql(topicAttachmentColumns.context)),
+	],
 )
 
 // a prompt version is one saved text of a topic's prompt. every save appends one, and rows are never updated

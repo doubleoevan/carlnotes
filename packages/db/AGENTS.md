@@ -391,11 +391,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `chatTurnShapes.smoke.ts` (`bun run smoke:chat-turns`) — inserts a row of every chat turn kind, each chat proposal
   shape, and every mismatched shape inside one rolled-back transaction, proving each check constraint rejects a row
   whose columns do not match its kind.
-- `schema/columns.ts` also provides `transitionalEncryptedText` for the mixed deployment. The five entries in
-  `TRANSITIONAL_ENCRYPTED_TEXT_COLUMNS` cover the Team chat room summary, Topic attachment context, kept chat context and raw text,
-  and chat room attachment context. New writes encrypt even an empty context. The migration job authenticates marked text
-  and converts unmarked rows before Drizzle runs. Keep the old SQL defaults until the separate enforcement change.
-  Rotation also converts late plaintext writes. A failed verification stops the job.
+- `CHAT_ROOM_SUMMARY_AND_ATTACHMENT_TEXT_COLUMNS` lists the Team chat room summary, Topic attachment context, kept chat context and
+  raw text, and chat room attachment context. These columns use `encryptedText` with ciphertext checks. Supply every
+  context explicitly, including empty text. Raw text can be null. Migration and rotation authenticate every non-null
+  value and stop on plaintext, a missing key or a damaged frame. Use release one for any outstanding conversion.
 - `protectedFiles.ts` authenticates a bounded Topic file or protected WebVTT before a read. `isCaptionEncryptionRequiredSql`
   checks the episode's Inspection. `encryptedObjects.ts` pages through saved file keys and replaces a file only if
   its ETag still matches the version read.
@@ -403,14 +402,14 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   field policy for orphaned rows. Add a retention decision and a test for each new Inspection column.
 - `encryptedColumns.ts` lists every column of the encrypted types in `ENCRYPTED_TYPE_COLUMNS`, and every column that
   holds ciphertext, those and the chat and Personal sources columns that their code encrypts, in `ENCRYPTED_COLUMNS`.
-  `encryptPlaintextColumns` encrypts the plaintext values that the typed columns held before they were encrypted, with
+  `encryptPlaintextColumns` converts older Inspection and podcast columns, with
   the length checks that a ciphertext outgrows dropped while it runs and added back `not valid` for the migration that
   drops them. `rotateEncryptedColumns` encrypts again under the ring's first key every value of any encrypted column
   that another key or the `enc1:` format encrypted. Both write one statement per batch, to each row that still holds
   the value that was read. `encryptedObjects.ts` has `rotateInspectionObjects`, which does the same for the inspection
   snapshots and checkpoints, those stored before they were encrypted included, and uses the original ETag to prevent overwrites during rotation. It skips a running Inspection's
   checkpoints. `scripts/rotate-encryption-keys.ts` runs these steps behind `bun run encryption:rotate`.
-- `migrate.ts` encrypts the encrypted columns' plaintext values, applies pending migrations, then sets the role's
+- `migrate.ts` verifies converted text, encrypts older columns, applies pending migrations, then sets the role's
   `statement_timeout` to 30 seconds, which the connection pooler's server connections take as the role's default, so a
   runaway query is cancelled instead of holding a pooled connection. A migration that needs longer puts
   `SET LOCAL statement_timeout = 0` first in its own SQL. `seed.ts` has the dev stub data, which `apps/api/seed.ts`

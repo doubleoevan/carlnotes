@@ -89,19 +89,26 @@ function toText(storedBytes: Uint8Array | undefined): string {
 	return new TextDecoder().decode(decryptPrivateBytes(storedBytes ?? toBytes("")))
 }
 
-test("a legacy upload may look like a frame, but a protected object never falls back after verification fails", async () => {
-	const legacyUploadBytes = toBytes("enc2:test:original file")
-	const uploadReference = { objectKey: "file", byteSize: legacyUploadBytes.length }
+test("protected files require authenticated frames even without a content type parameter", async () => {
+	const markerPrefixedUploadBytes = toBytes("enc2:test:original file")
+	const attachmentReference = { objectKey: "file", byteSize: markerPrefixedUploadBytes.length }
 	const openStoredObjectSpy = spyOn(store, "openStoredObject")
-	openStoredObjectSpy.mockResolvedValueOnce(new Response(new Uint8Array(legacyUploadBytes)))
-	expect((await openProtectedFile(uploadReference))?.bytes).toEqual(legacyUploadBytes)
+	openStoredObjectSpy.mockResolvedValueOnce(new Response(new Uint8Array(markerPrefixedUploadBytes)))
+	await expect(openProtectedFile(attachmentReference)).rejects.toThrow()
+	// neither a matching upload size nor a WebVTT header proves authenticity
+	openStoredObjectSpy.mockResolvedValueOnce(new Response("unframed"))
+	await expect(openProtectedFile({ objectKey: "file", byteSize: 8 })).rejects.toThrow("Invalid protected file format")
+	openStoredObjectSpy.mockResolvedValueOnce(new Response("WEBVTT\n"))
+	await expect(openProtectedFile({ objectKey: "captions.vtt", byteSize: null })).rejects.toThrow(
+		"Invalid protected file format",
+	)
 
 	// the same marker with protected metadata must authenticate
 	const protectedFileHeaders = { "content-type": toProtectedFileContentType("text/plain") }
-	const tamperedFileBytes = new Uint8Array(encryptPrivateBytes(legacyUploadBytes))
+	const tamperedFileBytes = new Uint8Array(encryptPrivateBytes(markerPrefixedUploadBytes))
 	tamperedFileBytes[tamperedFileBytes.length - 1] = 0xff ^ (tamperedFileBytes.at(-1) ?? 0)
 	for (const invalidFileBytes of [
-		legacyUploadBytes,
+		markerPrefixedUploadBytes,
 		tamperedFileBytes,
 		toBytes("WEBVTT"),
 		toBytes("enc2:missing:short"),
@@ -109,29 +116,35 @@ test("a legacy upload may look like a frame, but a protected object never falls 
 		openStoredObjectSpy.mockResolvedValueOnce(
 			new Response(new Uint8Array(invalidFileBytes), { headers: protectedFileHeaders }),
 		)
-		await expect(openProtectedFile(uploadReference)).rejects.toThrow()
+		await expect(openProtectedFile(attachmentReference)).rejects.toThrow()
 	}
 	// the size bound also applies when the server supplies no length
 	openStoredObjectSpy.mockResolvedValueOnce(new Response(new Uint8Array(200), { headers: protectedFileHeaders }))
-	await expect(openProtectedFile(uploadReference)).rejects.toThrow("size limit")
+	await expect(openProtectedFile(attachmentReference)).rejects.toThrow("size limit")
 })
 
-test("a legacy caption cannot consume space reserved for the authentication frame", async () => {
+test("a protected caption cannot consume space reserved for the authentication frame", async () => {
 	const oversizedCaptionBytes = new Uint8Array(TOPIC_VIDEO_CAPTIONS_MAX_BYTES + 1)
 	oversizedCaptionBytes.set(toBytes("WEBVTT\n"))
-	spyOn(store, "openStoredObject").mockResolvedValueOnce(new Response(oversizedCaptionBytes))
-	await expect(openProtectedFile({ objectKey: "large.vtt", byteSize: null })).rejects.toThrow()
+	spyOn(store, "openStoredObject").mockResolvedValueOnce(
+		new Response(new Uint8Array(encryptPrivateBytes(oversizedCaptionBytes))),
+	)
+	await expect(openProtectedFile({ objectKey: "large.vtt", byteSize: null })).rejects.toThrow(
+		"Invalid protected file length",
+	)
 })
 
 test("rotation checks every protected key, skips missing files and lets concurrent replacement win", async () => {
 	// the persisted attempt key wins over a reconstructed render key
 	const renderAttemptCaptionsKey = "version/attempt-2.vtt"
-	const originalWebVtt = "WEBVTT\n\n00:00.000 --> 00:01.000\nfirst\n"
-	const storedFiles = new Map([
-		[renderAttemptCaptionsKey, toBytes(originalWebVtt)],
-		["upload", toBytes("abc")],
+	const originalCaptionText = "WEBVTT\n\n00:00.000 --> 00:01.000\nfirst\n"
+	const protectedFilesByKey = new Map([
+		[renderAttemptCaptionsKey, encryptPrivateBytes(toBytes(originalCaptionText))],
+		["upload", encryptPrivateBytes(toBytes("abc"))],
 	])
-	stubStore(storedFiles)
+	// keep the old key readable while replacing both files under the new one
+	Bun.env.ENCRYPTION_KEYS = `${NEW_KEY_ENTRY},${PRELOAD_ENCRYPTION_KEYS}`
+	stubStore(protectedFilesByKey)
 	const rotationQueries = stubConnectionPool(({ text }) =>
 		text.includes('from "attachments"')
 			? [
@@ -141,7 +154,7 @@ test("rotation checks every protected key, skips missing files and lets concurre
 			: [["c", renderAttemptCaptionsKey, null]],
 	)
 	const openStoredObjectSpy = spyOn(store, "openStoredObject").mockImplementation(async (objectKey) => {
-		const storedFileBytes = storedFiles.get(objectKey)
+		const storedFileBytes = protectedFilesByKey.get(objectKey)
 		return storedFileBytes
 			? new Response(new Uint8Array(storedFileBytes), {
 					headers: {
@@ -153,7 +166,7 @@ test("rotation checks every protected key, skips missing files and lets concurre
 	})
 	// read the original attempt key on both passes
 	expect(await rotateTopicFiles("captions")).toEqual({ rotatedCount: 1, currentCount: 0, skippedCount: 0 })
-	expect(toText(storedFiles.get(renderAttemptCaptionsKey))).toBe(originalWebVtt)
+	expect(toText(protectedFilesByKey.get(renderAttemptCaptionsKey))).toBe(originalCaptionText)
 	expect(await rotateTopicFiles("captions")).toEqual({ rotatedCount: 0, currentCount: 1, skippedCount: 0 })
 	expect(rotationQueries[0]?.text).toContain("repository_visibility")
 	expect(rotationQueries[0]?.text).toContain("inspection_id")

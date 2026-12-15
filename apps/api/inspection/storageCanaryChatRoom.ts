@@ -6,7 +6,7 @@ import { encryptPrivateText } from "@carlnotes/server/privateText"
 import { sql } from "drizzle-orm"
 import { buildModelRoomQuestion } from "../chat/roomQuestion"
 import type { toSignedInApp } from "../testSession"
-import { assertCanary, checkStorageSample } from "./storageCanary"
+import { assertNoProtectedMarkers, assertStorageCheck } from "./storageCanary"
 
 type VerifyChatRoomSummaryOptions = {
 	chatRoomTeamId: string
@@ -38,7 +38,7 @@ export async function verifyChatRoomSummary({
 		.returning()
 	// keep a shared file on the oldest message as the chat room summary advances
 	const oldestChatRoomMessage = insertedChatRoomMessages[0]
-	assertCanary(oldestChatRoomMessage, "oldest chat room message")
+	assertStorageCheck(oldestChatRoomMessage, "oldest chat room message")
 	await db.insert(chatRoomAttachments).values({
 		teamId: chatRoomTeamId,
 		messageId: oldestChatRoomMessage.id,
@@ -50,13 +50,15 @@ export async function verifyChatRoomSummary({
 	})
 	// two cursor positions exercise both insert and conflict update
 	for (const summarizedChatRoomMessageCount of [1, 2]) {
-		const chatRoomQuestion = await db.transaction((handle) => buildModelRoomQuestion(handle, null, chatRoomTeamId))
+		const chatRoomQuestion = await db.transaction((chatRoomTransaction) =>
+			buildModelRoomQuestion(chatRoomTransaction, null, chatRoomTeamId),
+		)
 		const [chatRoomSummary] = await db.select().from(chatRoomSummaries)
 		// only the first 200 characters survive in each summary line
 		const expectedChatRoomSummary = [`tester: ${oldestChatRoomMessageText.slice(0, 200)}`, "tester: later"]
 			.slice(0, summarizedChatRoomMessageCount)
 			.join("\n")
-		assertCanary(
+		assertStorageCheck(
 			chatRoomQuestion.includes(expectedChatRoomSummary) &&
 				chatRoomSummary?.summary === expectedChatRoomSummary &&
 				chatRoomSummary.summarizedThroughMessageId === insertedChatRoomMessages[summarizedChatRoomMessageCount - 1]?.id,
@@ -66,10 +68,10 @@ export async function verifyChatRoomSummary({
 			sql`select summary from room_summaries where team_id=${chatRoomTeamId}`,
 		)
 		const encryptedChatRoomSummary = storedChatRoomSummary.rows[0]?.summary
-		assertCanary(encryptedChatRoomSummary?.startsWith("enc2:"), "summary ciphertext")
-		checkStorageSample({
-			location: "summary",
-			sample: encryptedChatRoomSummary,
+		assertStorageCheck(encryptedChatRoomSummary?.startsWith("enc2:"), "summary ciphertext")
+		assertNoProtectedMarkers({
+			checkLocation: "summary",
+			observedContent: encryptedChatRoomSummary,
 			forbiddenMarkers: [firstChatRoomMessage, attachmentText],
 		})
 		await db.insert(chatRoomMessages).values(laterChatRoomMessage)
@@ -94,12 +96,12 @@ export async function verifyChatRoomClear({
 	await db
 		.insert(chatRoomSummaries)
 		.values({ teamId: controlTeamId, summary: "Control", summarizedThroughMessageId: 1 })
-	assertCanary(
+	assertStorageCheck(
 		(await topicOwnerApp.request(`${teamChatRoomPath}/messages`, { method: "DELETE" })).ok,
 		"clear chat room",
 	)
 	const chatRoomSummariesAfterClear = await db.select().from(chatRoomSummaries)
-	assertCanary(
+	assertStorageCheck(
 		chatRoomSummariesAfterClear.length === 1 &&
 			chatRoomSummariesAfterClear[0]?.teamId === controlTeamId &&
 			chatRoomSummariesAfterClear[0].summary === "Control",

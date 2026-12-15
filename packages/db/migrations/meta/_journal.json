@@ -1653,6 +1653,13 @@
       "when": 1797288094571,
       "tag": "0235_needy_nebula",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1797304896737,
+      "tag": "0236_enforce_stored_data_encryption",
+      "breakpoints": true
     }
   ]
 }

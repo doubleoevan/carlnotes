@@ -60,9 +60,9 @@ accepts ciphertext SHALL accept both markers, so chat text and Personal sources 
 
 ### Requirement: A rotation rewrites what another key encrypted
 
-`bun run encryption:rotate` SHALL encrypt again under the ring's first key every encrypted row and object that another
-key encrypted, in batches. It SHALL also encrypt legacy plaintext snapshots, checkpoints, Topic attachment files and non-public repository captions.
-Rotation SHALL resume safely, report unresolved skips, preserve concurrent edits and deletes, and rewrite nothing on a second completed pass.
+`bun run encryption:rotate` SHALL re-encrypt all rows and objects from other keys under the first key in batches and encrypt legacy plaintext snapshots and checkpoints.
+Release one SHALL convert plaintext Topic files and protected standalone captions. After enforcement, rotation SHALL stop on unframed or unauthenticated protected files without replacing them.
+It SHALL resume safely, report skips, preserve concurrent edits and deletes, and rewrite nothing on a second pass.
 
 #### Scenario: Nothing is left under the old key
 
@@ -78,7 +78,7 @@ Rotation SHALL resume safely, report unresolved skips, preserve concurrent edits
 
 #### Scenario: Older uploads remain usable during rotation
 
-- **GIVEN** legacy files, private captions and values protected by a previous key
+- **GIVEN** Topic attachments, protected captions and values encrypted under a retained key
 - **WHEN** rotation stops and resumes
 - **THEN** authorized reads work throughout, all eligible values end under the first key, and public captions and unrelated media remain untouched
 
@@ -260,9 +260,9 @@ No summary, cache or search column SHALL keep a plaintext copy. IDs, enums, coun
 
 ### Requirement: Chat room summaries and attachment text are encrypted
 
-CarlNotes SHALL encrypt running team chat room summaries, every Topic's attachment context and other retained copies of attachment text as ciphertext.
-During conversion, readers SHALL accept legacy plaintext and encrypted rows. Authorized reads SHALL preserve the same text, scope and ordering.
-The migration job SHALL encrypt existing plaintext without adding ciphertext checks and leave authenticated ciphertext intact.
+CarlNotes SHALL encrypt team chat room summaries, every Topic's attachment context and all other stored copies of attachment text.
+Release one SHALL read both formats and migrate only plaintext without adding checks. Authorized reads SHALL preserve text, scope and order.
+The release-two migration and later rotations SHALL authenticate every non-null value in all five columns and stop on plaintext or failed authentication.
 
 #### Scenario: A message rolls out of a chat room window
 
@@ -273,9 +273,9 @@ The migration job SHALL encrypt existing plaintext without adding ciphertext che
 #### Scenario: Existing rows migrate once
 
 - **GIVEN** plaintext summaries, empty pending contexts, edited contexts, kept chat attachment summaries and previously encrypted values
-- **WHEN** the migration job runs twice
+- **WHEN** the release-one migration job runs twice
 - **THEN** the first pass encrypts the plaintext, and the second rewrites nothing
-- **AND** a legacy writer can still save text and rotation encrypts that late write
+- **AND** a legacy writer can still save text and release-one rotation encrypts that late write
 
 #### Scenario: A reader edits an attachment
 
@@ -368,3 +368,23 @@ The proxy SHALL expire spend log rows older than 90 days at scheduled cleanup. C
 - **GIVEN** spend log rows aged 91 and 89 days
 - **WHEN** scheduled cleanup completes
 - **THEN** the older row is gone and the newer row remains
+
+### Requirement: Enforce storage formats after conversion
+
+Once all writers encrypt and a complete production rotation records zero rewrites, zero orphan repairs and zero skipped objects, CarlNotes SHALL validate ciphertext checks on all five converted text columns and require authenticated encrypted values on their reads, Topic file reads and protected standalone caption reads.
+
+#### Scenario: A writer sends plaintext after enforcement
+- **WHEN** a writer supplies plaintext, including empty text, for a chat room summary, Topic attachment context, chat attachment context or raw text, or chat room attachment context
+- **THEN** Postgres rejects the write, accepts null where previously nullable and supplies no plaintext default
+
+#### Scenario: A stored file lacks a valid frame
+- **WHEN** an authorized reader requests an unframed or unauthenticated Topic attachment or protected standalone WebVTT
+- **THEN** the request fails before any file bytes are sent and processing does not consume the file
+
+#### Scenario: An older key is still available
+- **WHEN** a converted record or file authenticates under a retained key
+- **THEN** authorized reads return the original value, and rotation can re-encrypt it under the current key
+
+#### Scenario: A conversion is incomplete
+- **WHEN** an older writer remains or rotation reports rewrites, orphan repairs, skipped objects or an error
+- **THEN** deployment stays on release one and enforcement waits for a clean pass

@@ -1,5 +1,4 @@
-// encrypts the plaintext values of the encrypted columns, applies every pending migration in db/migrations, sets the
-// role's statement timeout, then exits
+// verify protected text before applying migrations and setting the role's statement timeout
 import { join } from "node:path"
 import { type SQL, sql } from "drizzle-orm"
 import { migrate } from "drizzle-orm/neon-serverless/migrator"
@@ -14,7 +13,7 @@ const STATEMENT_TIMEOUT_SECONDS = 30
 // resolve the folder against this file, so the job does not depend on the working directory it was started from
 const migrationsFolder = join(import.meta.dir, "migrations")
 
-// encrypt the values that the encrypted columns held as plaintext before the migrations add their ciphertext checks
+// require authenticated chat room summaries and attachment text before converting older Inspection and podcast columns
 const encryptedCount = await encryptPlaintextColumns()
 console.log(`${encryptedCount} plaintext values encrypted`)
 

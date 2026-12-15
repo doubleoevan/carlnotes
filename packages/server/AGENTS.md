@@ -127,7 +127,9 @@ AES-256-GCM as `enc2:<keyId>:` and then the base64 nonce, tag, and ciphertext, w
 reads an `enc1:` value from before key ids under key `1`. Its `decryptChatText` reads a stored chat text or link preview
 field, returning a value without a marker as it is and null, reported, for a value that fails to decrypt.
 `privateBytes.ts` writes the same framing as raw bytes for stored objects and Temporal payloads, and returns bytes
-without a marker as they are. Every private write fails without a ring, and a process with `CHAT_TEXT_KEY` but no
+without a marker as they are for older snapshots and checkpoints. Topic attachments and protected standalone WebVTT
+must use `openProtectedFile` in `packages/db/protectedFiles.ts`. It requires a frame and authenticates the entire
+object before serving or processing its bytes. Every private write fails without a ring. A process with `CHAT_TEXT_KEY` but no
 `ENCRYPTION_KEYS` fails and says to move that key in as key `1`. Keep every key that encrypted a stored row, object, or
 backup in the ring. Chat's compatibility wrapper retains its keyless-development behavior. `scripts/testPreload.ts`
 gives every `bun test` run a test ring. Literal network address classification lives in

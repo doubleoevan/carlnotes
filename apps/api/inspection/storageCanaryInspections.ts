@@ -8,9 +8,9 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { markPartialRead } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import { eq, sql } from "drizzle-orm"
 import { loadAdminInspectionWeeks } from "../adminInspectionWeeks"
-import { checkStorageSample } from "./storageCanary"
+import { assertNoProtectedMarkers } from "./storageCanary"
 
-type SeedCanaryInspectionsOptions = {
+type SeedInspectionRetentionCasesOptions = {
 	topicOwnerId: string
 	teamNonMemberId: string
 	inspectionTopicId: string
@@ -21,13 +21,13 @@ type SeedCanaryInspectionsOptions = {
 /**
  * Creates each kind of Inspection, a detached row, and another owner's live Inspection.
  */
-export async function seedCanaryInspections({
+export async function seedInspectionRetentionCases({
 	topicOwnerId,
 	teamNonMemberId,
 	inspectionTopicId,
 	privateInspectionId,
 	inspectionEvidenceMarker,
-}: SeedCanaryInspectionsOptions): Promise<void> {
+}: SeedInspectionRetentionCasesOptions): Promise<void> {
 	const severityCounts = { critical: 0, high: 2, medium: 4, low: 1 }
 	const inspectionFixtureFields: typeof inspections.$inferInsert = {
 		ownerId: topicOwnerId,
@@ -69,8 +69,8 @@ export async function seedCanaryInspections({
 			fixGuidanceByPackageChangeActionId: { action: inspectionEvidenceMarker },
 		},
 	}
-	const [controlTopic] = await db.insert(topics).values({ ownerId: teamNonMemberId, name: "Other" }).returning()
-	if (!controlTopic) {
+	const [otherOwnerTopic] = await db.insert(topics).values({ ownerId: teamNonMemberId, name: "Other" }).returning()
+	if (!otherOwnerTopic) {
 		throw new Error("Missing control Topic")
 	}
 	await db.insert(inspections).values([
@@ -89,7 +89,7 @@ export async function seedCanaryInspections({
 		{
 			...inspectionFixtureFields,
 			ownerId: teamNonMemberId,
-			topicId: controlTopic.id,
+			topicId: otherOwnerTopic.id,
 			startedByUserId: topicOwnerId,
 			commitSubject: "other",
 			privateModulePaths: ["control"],
@@ -101,7 +101,7 @@ export async function seedCanaryInspections({
 	])
 
 	// a later transaction failure must leave both the Topic and the original evidence readable
-	const intentionalRollback = new Error("intentional rollback")
+	const deletionRollback = new Error("intentional rollback")
 	await db
 		.transaction(async (deletionTransaction) => {
 			// lock the Topic just as the deletion transaction does
@@ -121,8 +121,8 @@ export async function seedCanaryInspections({
 				})
 				.then(
 					() => false,
-					(error: unknown) => {
-						const inspectionStartError = error instanceof Error ? error.cause : error
+					(startFailure: unknown) => {
+						const inspectionStartError = startFailure instanceof Error ? startFailure.cause : startFailure
 						return (
 							typeof inspectionStartError === "object" &&
 							inspectionStartError !== null &&
@@ -134,12 +134,12 @@ export async function seedCanaryInspections({
 			if (!isInspectionStartBlocked) {
 				throw new Error("Expected a blocked Inspection start")
 			}
-			throw intentionalRollback
+			throw deletionRollback
 		})
 		// propagate any failure besides the deliberate rollback
-		.catch((error) => {
-			if (error !== intentionalRollback) {
-				throw error
+		.catch((deletionError) => {
+			if (deletionError !== deletionRollback) {
+				throw deletionError
 			}
 		})
 	// a rollback preserves both totals and the original evidence
@@ -154,22 +154,22 @@ export async function seedCanaryInspections({
 	}
 }
 
-type VerifyCanaryInspectionsOptions = Pick<
-	SeedCanaryInspectionsOptions,
+type VerifyDetachedInspectionRetentionOptions = Pick<
+	SeedInspectionRetentionCasesOptions,
 	"topicOwnerId" | "inspectionTopicId" | "inspectionEvidenceMarker"
 >
 
 /**
  * Verifies a stale activity cannot restore content after the Topic was detached.
  */
-export async function verifyCanaryInspections({
+export async function verifyDetachedInspectionRetention({
 	topicOwnerId,
 	inspectionTopicId,
 	inspectionEvidenceMarker,
-}: VerifyCanaryInspectionsOptions): Promise<void> {
-	const inspectionRows = await db.select().from(inspections).where(eq(inspections.ownerId, topicOwnerId))
-	const runningInspection = inspectionRows.find((retainedInspection) => retainedInspection.status === "running")
-	if (!runningInspection || inspectionRows.length !== 5) {
+}: VerifyDetachedInspectionRetentionOptions): Promise<void> {
+	const detachedInspections = await db.select().from(inspections).where(eq(inspections.ownerId, topicOwnerId))
+	const runningInspection = detachedInspections.find((retainedInspection) => retainedInspection.status === "running")
+	if (!runningInspection || detachedInspections.length !== 5) {
 		throw new Error("Missing retained Inspection")
 	}
 	await markPartialRead({
@@ -187,9 +187,9 @@ export async function verifyCanaryInspections({
 	// numeric accounting can still settle even after the content writers lose access
 	await db.update(inspections).set({ customerModelCents: 16 }).where(eq(inspections.id, runningInspection.id))
 	const settledInspections = await db.select().from(inspections).where(eq(inspections.ownerId, topicOwnerId))
-	checkStorageSample({
-		location: "detached Inspections",
-		sample: JSON.stringify(settledInspections),
+	assertNoProtectedMarkers({
+		checkLocation: "detached Inspections",
+		observedContent: JSON.stringify(settledInspections),
 		forbiddenMarkers: [inspectionEvidenceMarker],
 	})
 	// inspect the decoded fields for retained encrypted copies
@@ -228,8 +228,14 @@ async function checkInspectionSpend(topicOwnerId: string): Promise<void> {
 	const ownerMonthlySpend = await monthlySpendDollars(topicOwnerId)
 	const inspectionWeeks = await loadAdminInspectionWeeks()
 	// the admin rounds each kind separately to whole cents
-	const inspectionCount = inspectionWeeks.reduce((sum, week) => sum + week.inspectionCount, 0)
-	const inspectionCostCents = inspectionWeeks.reduce((sum, week) => sum + week.costCents, 0)
+	const inspectionCount = inspectionWeeks.reduce(
+		(totalInspections, inspectionWeek) => totalInspections + inspectionWeek.inspectionCount,
+		0,
+	)
+	const inspectionCostCents = inspectionWeeks.reduce(
+		(totalCostCents, inspectionWeek) => totalCostCents + inspectionWeek.costCents,
+		0,
+	)
 	if (ownerMonthlySpend.inspectionDollars !== 4.375 || inspectionCount !== 6 || inspectionCostCents !== 527) {
 		throw new Error("Inspection spend totals changed")
 	}

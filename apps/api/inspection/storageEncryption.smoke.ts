@@ -25,16 +25,24 @@ import { toSignedInApp } from "../testSession"
 import { topicAttachmentsRoute } from "../topic/attachments"
 import { topicsRoute } from "../topic/topicsRoute"
 import {
-	assertCanary,
-	checkCanaryCache,
-	checkStorageSample,
+	assertNoProtectedMarkers,
+	assertStorageCheck,
+	checkRawStoresForProtectedText,
+	checkRedisForProtectedText,
+	type LocalS3Bucket,
 	requireDisposableStores,
-	runStorageJob,
-	startCanaryBucket,
+	runEncryptionJob,
+	startLocalS3Bucket,
 } from "./storageCanary"
 import { verifyChatRoomClear, verifyChatRoomSummary } from "./storageCanaryChatRoom"
-import { verifyCaptionAccess, verifyToolAccess, verifyUploadAccess } from "./storageCanaryFiles"
-import { seedCanaryInspections, verifyCanaryInspections } from "./storageCanaryInspections"
+import { verifyCiphertextColumnChecks } from "./storageCanaryColumns"
+import {
+	verifyCaptionAccessByEpisodeSource,
+	verifyInvalidFileRejection,
+	verifyTopicAndInspectionToolAccess,
+	verifyTopicAttachmentAccess,
+} from "./storageCanaryFiles"
+import { seedInspectionRetentionCases, verifyDetachedInspectionRetention } from "./storageCanaryInspections"
 
 // synthetic values never appear in an assertion message
 const storageMarkersBySource = {
@@ -59,39 +67,39 @@ const inspectionPodcastEpisodeId = crypto.randomUUID()
 const privateInspectionCaptionsKey = `episodes/${inspectionPodcastEpisodeId}/v4/attempt.vtt`
 
 // exercise actual route authorization for each read
-const storageCanaryRoutes = new Hono<AppEnv>()
+const storageEncryptionRoutes = new Hono<AppEnv>()
 	.route("/", chatRoomRoute)
 	.route("/", topicsRoute)
 	.route("/", topicAttachmentsRoute)
 	.route("/", topicVideosRoute)
 
 // require a scoped playback token for the non-member
-const topicOwnerApp = toSignedInApp(storageCanaryRoutes, topicOwnerId)
-const teamNonMemberApp = toSignedInApp(storageCanaryRoutes, teamNonMemberId)
+const topicOwnerApp = toSignedInApp(storageEncryptionRoutes, topicOwnerId)
+const teamNonMemberApp = toSignedInApp(storageEncryptionRoutes, teamNonMemberId)
 const teamChatRoomPath = `/teams/${chatRoomTeamId}/room`
 const privateInspectionCaptionsPath = `/episodes/${inspectionPodcastEpisodeId}/captions.vtt`
 
-test("stored content survives conversion and rotation only for authorized readers", async () => {
+test("stored content requires authentication and survives rotation only for authorized readers", async () => {
 	requireDisposableStores(Bun.env)
-	const canaryBucket = startCanaryBucket()
-	let canCleanUpCanary = false
+	const localS3Bucket = startLocalS3Bucket()
+	let canDeleteTestRecords = false
 	try {
 		// require a new database even when all connection settings match
-		const canaryDatabaseState = await db.execute(
+		const testDatabaseState = await db.execute(
 			sql`select current_database() as name, exists(select 1 from users) as occupied`,
 		)
-		assertCanary(
-			canaryDatabaseState.rows[0]?.name === "carlnotes_encryption_canary" && !canaryDatabaseState.rows[0]?.occupied,
+		assertStorageCheck(
+			testDatabaseState.rows[0]?.name === "carlnotes_encryption_canary" && !testDatabaseState.rows[0]?.occupied,
 			"isolated database",
 		)
-		canCleanUpCanary = true
+		canDeleteTestRecords = true
 		Bun.env.BETTER_AUTH_SECRET = crypto.randomUUID()
-		await runStorageCanary(canaryBucket)
+		await runStorageEncryptionCanary(localS3Bucket)
 	} finally {
 		// remove only this run's rows, even on a failed observation
 		mock.restore()
-		canaryBucket.stop()
-		if (canCleanUpCanary) {
+		localS3Bucket.stop()
+		if (canDeleteTestRecords) {
 			await db.delete(teams).where(inArray(teams.id, [chatRoomTeamId, controlTeamId]))
 			await db.delete(users).where(inArray(users.id, [topicOwnerId, teamNonMemberId]))
 		}
@@ -100,15 +108,15 @@ test("stored content survives conversion and rotation only for authorized reader
 	}
 }, 120000)
 
-async function runStorageCanary(canaryBucket: ReturnType<typeof startCanaryBucket>): Promise<void> {
+async function runStorageEncryptionCanary(localS3Bucket: LocalS3Bucket): Promise<void> {
 	// create a Team and a restricted Inspection with a real film record
 	await db.insert(users).values(
-		[topicOwnerId, teamNonMemberId].map((canaryUserId, index) => ({
-			id: canaryUserId,
+		[topicOwnerId, teamNonMemberId].map((testUserId, testUserIndex) => ({
+			id: testUserId,
 			name: "Tester",
-			email: `user${index}@test.invalid`,
-			username: `tester${index}`,
-			usernameNormalized: `tester${index}`,
+			email: `user${testUserIndex}@test.invalid`,
+			username: `tester${testUserIndex}`,
+			usernameNormalized: `tester${testUserIndex}`,
 		})),
 	)
 	// only the owner joins the Team
@@ -119,14 +127,14 @@ async function runStorageCanary(canaryBucket: ReturnType<typeof startCanaryBucke
 		.values({
 			id: inspectionTopicId,
 			ownerId: topicOwnerId,
-			name: "Canary",
+			name: "Storage encryption test",
 			inspectionKind: "performance",
 			visibility: "invite",
 		})
 		.returning()
-	assertCanary(inspectionTopic, "Topic")
+	assertStorageCheck(inspectionTopic, "Topic")
 	// seed enough messages to advance the summary cursor
-	await seedInspectionsAndTopicVideo()
+	await seedInspectionVideoFixtures()
 	await verifyTeamChatRoomAccess()
 
 	// exercise the real ingestion boundary without dispatching to a shared worker
@@ -138,7 +146,7 @@ async function runStorageCanary(canaryBucket: ReturnType<typeof startCanaryBucke
 		contentType: "text/plain",
 		bytes: attachmentBytes,
 	})
-	assertCanary(
+	assertStorageCheck(
 		uploadedAttachment.byteSize === attachmentBytes.length && uploadedAttachment.context === "",
 		"pending attachment",
 	)
@@ -160,16 +168,16 @@ async function runStorageCanary(canaryBucket: ReturnType<typeof startCanaryBucke
 		bytes: new TextEncoder().encode(privateInspectionWebVtt),
 		contentType: "text/vtt",
 	})
-	const canaryFileAccessOptions = {
+	const fileAccessTestOptions = {
 		topicOwnerApp,
 		teamNonMemberApp,
 		topicOwnerId,
-		canaryBucket,
+		localS3Bucket,
 		inspectionTopicId,
 		attachmentTextMarker: storageMarkersBySource.attachmentText,
 	}
-	await verifyUploadAccess(canaryFileAccessOptions)
-	await verifyCaptionAccess(canaryFileAccessOptions)
+	await verifyTopicAttachmentAccess(fileAccessTestOptions)
+	await verifyCaptionAccessByEpisodeSource(fileAccessTestOptions)
 	const attachmentDownloadPath = `/attachments/${uploadedAttachment.id}/download`
 	const controlInspectionSnapshotKey = "inspections/snapshots/7/control.tar.gz"
 	await uploadAttachment(
@@ -177,45 +185,35 @@ async function runStorageCanary(canaryBucket: ReturnType<typeof startCanaryBucke
 		encryptPrivateBytes(new TextEncoder().encode(storageMarkersBySource.inspectionEvidence)),
 		"application/octet-stream",
 	)
-	await verifyCanaryReads(attachmentDownloadPath)
-	await checkStoredContent(canaryBucket)
+	await verifyProtectedContentAccess(attachmentDownloadPath)
+	await checkRawStoresForProtectedText(localS3Bucket, allStorageMarkers)
 
-	// simulate the old build writing both original objects and all five text columns
-	await uploadAttachment(uploadedAttachment.objectKey, attachmentBytes, "text/plain")
-	await uploadAttachment(privateInspectionCaptionsKey, new TextEncoder().encode(privateInspectionWebVtt), "text/vtt")
-	await db.execute(sql`update attachments set context=${storageMarkersBySource.attachmentText}`)
-	await db.execute(
-		sql`update chat_attachments set context=${storageMarkersBySource.attachmentText},raw_text=${storageMarkersBySource.attachmentText}`,
-	)
-	await db.execute(sql`update room_attachments set context=${storageMarkersBySource.attachmentText}`)
-	await db.execute(sql`update room_summaries set summary=${storageMarkersBySource.chatRoomMessage}`)
-	// a second migration must leave the converted data alone
-	await verifyCanaryReads(attachmentDownloadPath)
-	await runStorageJob({
-		job: "migrate",
+	// Postgres must reject a late plaintext writer even when it sends empty text
+	await verifyCiphertextColumnChecks()
+	await runEncryptionJob({
+		encryptionJob: "migrate",
 		forbiddenMarkers: allStorageMarkers,
-		expectedProgressLines: ["5 plaintext values encrypted", "1 orphaned Inspections cleared"],
+		expectedProgressLines: ["0 plaintext values encrypted", "1 orphaned Inspections cleared"],
 	})
-	await runStorageJob({
-		job: "migrate",
+	await runEncryptionJob({
+		encryptionJob: "migrate",
 		forbiddenMarkers: allStorageMarkers,
 		expectedProgressLines: ["0 plaintext values encrypted", "0 orphaned Inspections cleared"],
 	})
 
-	// a late legacy insert still receives the SQL default before the second release
-	await db.execute(sql`update attachments set context=default`)
-	const [legacyAttachment] = await db.select().from(attachments)
-	assertCanary(legacyAttachment?.context === "", "legacy default")
-	await db.execute(sql`update attachments set context=${storageMarkersBySource.attachmentText}`)
-	// keep the original key while the new one becomes current
-	Bun.env.ENCRYPTION_KEYS = `next:${Buffer.alloc(32, 7).toString("base64")},${Bun.env.ENCRYPTION_KEYS}`
-	await runStorageJob({
-		job: "rotate",
+	// keep the original key readable until rotation has rewritten every protected value
+	const nextEncryptionKeyEntry = `next:${Buffer.alloc(32, 7).toString("base64")}`
+	Bun.env.ENCRYPTION_KEYS = `${nextEncryptionKeyEntry},${Bun.env.ENCRYPTION_KEYS}`
+	await verifyProtectedContentAccess(attachmentDownloadPath)
+	await runEncryptionJob({
+		encryptionJob: "rotate",
 		forbiddenMarkers: allStorageMarkers,
 		expectedProgressLines: ["rotatedCount: 1", "skippedCount: 0"],
 	})
-	await runStorageJob({
-		job: "rotate",
+	// prove a second pass and all authorized reads work with the new key alone
+	Bun.env.ENCRYPTION_KEYS = nextEncryptionKeyEntry
+	await runEncryptionJob({
+		encryptionJob: "rotate",
 		forbiddenMarkers: allStorageMarkers,
 		expectedProgressLines: [
 			"0 orphaned Inspections cleared",
@@ -225,101 +223,85 @@ async function runStorageCanary(canaryBucket: ReturnType<typeof startCanaryBucke
 			"skippedCount: 0",
 		],
 	})
-	await verifyCanaryReads(attachmentDownloadPath)
-	await checkStoredContent(canaryBucket)
+	await verifyProtectedContentAccess(attachmentDownloadPath)
+	await checkRawStoresForProtectedText(localS3Bucket, allStorageMarkers)
 
-	// authentication failure must block both serving the file and declaring rotation complete
-	const storedAttachmentVersion = canaryBucket.files.get(uploadedAttachment.objectKey)
-	assertCanary(storedAttachmentVersion, "file version")
-	const damagedAttachmentBytes = storedAttachmentVersion.bytes.slice()
-	damagedAttachmentBytes[damagedAttachmentBytes.length - 1] = (damagedAttachmentBytes.at(-1) ?? 0) ^ 1
-	canaryBucket.files.set(uploadedAttachment.objectKey, { ...storedAttachmentVersion, bytes: damagedAttachmentBytes })
-	// the API must reject a damaged tag without sending file data
-	const downloadErrorLogSpy = spyOn(console, "error").mockImplementation(() => {})
-	const damagedAttachmentResponse = await topicOwnerApp.request(attachmentDownloadPath)
-	assertCanary(damagedAttachmentResponse.status >= 400, "damaged file response")
-	checkStorageSample({
-		location: "damaged file",
-		sample: await damagedAttachmentResponse.text(),
-		forbiddenMarkers: [...allStorageMarkers, "enc2:"],
+	// fail closed on both protected routes even for the owner
+	const invalidFileCheckOptions = { topicOwnerApp, localS3Bucket, forbiddenMarkers: allStorageMarkers }
+	await verifyInvalidFileRejection({
+		...invalidFileCheckOptions,
+		objectKey: uploadedAttachment.objectKey,
+		protectedResourcePath: attachmentDownloadPath,
+		originalFileText: storageMarkersBySource.attachmentText,
 	})
-	assertCanary(downloadErrorLogSpy.mock.calls.length > 0, "damaged file diagnostics")
-	checkStorageSample({
-		location: "download diagnostics",
-		sample: Bun.inspect(downloadErrorLogSpy.mock.calls),
-		forbiddenMarkers: allStorageMarkers,
+	await verifyInvalidFileRejection({
+		...invalidFileCheckOptions,
+		objectKey: privateInspectionCaptionsKey,
+		protectedResourcePath: privateInspectionCaptionsPath,
+		originalFileText: privateInspectionWebVtt,
 	})
-	downloadErrorLogSpy.mockRestore()
-	// a failed authentication must also block key retirement
-	await runStorageJob({
-		job: "rotate",
-		forbiddenMarkers: allStorageMarkers,
-		expectedProgressLines: [],
-		shouldJobFail: true,
-	})
-	canaryBucket.files.set(uploadedAttachment.objectKey, storedAttachmentVersion)
 
 	// prove the evidence was readable before deletion and absent even after decrypting the retained row
 	const [liveInspection] = await db.select().from(inspections).where(eq(inspections.id, privateInspectionId))
-	assertCanary(liveInspection?.commitSubject === storageMarkersBySource.inspectionEvidence, "live evidence")
+	assertStorageCheck(liveInspection?.commitSubject === storageMarkersBySource.inspectionEvidence, "live evidence")
 	const trackTopicDeletionSpy = spyOn(analytics, "trackEvent").mockImplementation(() => {})
 	const topicDeletion = await deleteTopicWithDeferredCleanup({
 		topic: inspectionTopic,
 		actingUserId: topicOwnerId,
 		analyticsProperties: {},
 	})
-	assertCanary(
+	assertStorageCheck(
 		topicDeletion.objectKeys.includes(uploadedAttachment.objectKey) &&
 			topicDeletion.objectKeys.includes(privateInspectionCaptionsKey),
 		"pending keys",
 	)
 	await topicDeletion.cleanUpDeletedTopic(new Set())
-	assertCanary(
-		trackTopicDeletionSpy.mock.calls.some(([event]) => event === "topic_deleted"),
+	assertStorageCheck(
+		trackTopicDeletionSpy.mock.calls.some(([analyticsEventName]) => analyticsEventName === "topic_deleted"),
 		"deletion event",
 	)
-	checkStorageSample({
-		location: "analytics",
-		sample: JSON.stringify(trackTopicDeletionSpy.mock.calls),
+	assertNoProtectedMarkers({
+		checkLocation: "analytics",
+		observedContent: JSON.stringify(trackTopicDeletionSpy.mock.calls),
 		forbiddenMarkers: allStorageMarkers,
 	})
-	await checkCanaryCache(allStorageMarkers)
+	await checkRedisForProtectedText(allStorageMarkers)
 	await deleteStoredObjects(topicDeletion.objectKeys)
-	const controlInspectionSnapshot = canaryBucket.files.get(controlInspectionSnapshotKey)
-	assertCanary(
-		canaryBucket.files.size === 1 &&
+	const controlInspectionSnapshot = localS3Bucket.objectsByKey.get(controlInspectionSnapshotKey)
+	assertStorageCheck(
+		localS3Bucket.objectsByKey.size === 1 &&
 			controlInspectionSnapshot &&
 			new TextDecoder().decode(decryptPrivateBytes(controlInspectionSnapshot.bytes)) ===
 				storageMarkersBySource.inspectionEvidence,
 		"unrelated object",
 	)
 	const [retainedInspection] = await db.select().from(inspections).where(eq(inspections.id, privateInspectionId))
-	assertCanary(
+	assertStorageCheck(
 		retainedInspection &&
 			retainedInspection.topicId === null &&
 			retainedInspection.cost === liveInspection.cost &&
 			retainedInspection.updatedAt.getTime() === liveInspection.updatedAt.getTime(),
 		"retained accounting",
 	)
-	checkStorageSample({
-		location: "deleted Inspection",
-		sample: JSON.stringify(retainedInspection),
+	assertNoProtectedMarkers({
+		checkLocation: "deleted Inspection",
+		observedContent: JSON.stringify(retainedInspection),
 		forbiddenMarkers: allStorageMarkers,
 	})
-	await verifyCanaryInspections({
+	await verifyDetachedInspectionRetention({
 		topicOwnerId,
 		inspectionTopicId,
 		inspectionEvidenceMarker: storageMarkersBySource.inspectionEvidence,
 	})
 	// deletion must revoke each URL the owner could previously open
-	await verifyCanaryRequestDenied(topicOwnerApp, attachmentDownloadPath)
-	await verifyCanaryRequestDenied(topicOwnerApp, privateInspectionCaptionsPath)
-	await verifyCanaryRequestDenied(topicOwnerApp, `/topics/${inspectionTopicId}`)
+	await verifyProtectedRequestDenied(topicOwnerApp, attachmentDownloadPath)
+	await verifyProtectedRequestDenied(topicOwnerApp, privateInspectionCaptionsPath)
+	await verifyProtectedRequestDenied(topicOwnerApp, `/topics/${inspectionTopicId}`)
 	await verifyChatRoomClear({ topicOwnerApp, teamChatRoomPath, controlTeamId })
 	// the billed owner's account controls the lifetime of the remaining records
 	await db.delete(users).where(eq(users.id, topicOwnerId))
 	const remainingInspections = await db.select().from(inspections)
-	assertCanary(
+	assertStorageCheck(
 		remainingInspections.length === 1 &&
 			remainingInspections[0]?.startedByUserId === null &&
 			remainingInspections[0]?.commitSubject === "other",
@@ -327,8 +309,8 @@ async function runStorageCanary(canaryBucket: ReturnType<typeof startCanaryBucke
 	)
 }
 
-async function seedInspectionsAndTopicVideo(): Promise<void> {
-	await seedCanaryInspections({
+async function seedInspectionVideoFixtures(): Promise<void> {
+	await seedInspectionRetentionCases({
 		topicOwnerId,
 		teamNonMemberId,
 		inspectionTopicId,
@@ -369,35 +351,35 @@ async function verifyTeamChatRoomAccess(): Promise<void> {
 	})
 	// Team membership gates the original message
 	const chatRoomResponse = await topicOwnerApp.request(teamChatRoomPath)
-	assertCanary(
+	assertStorageCheck(
 		chatRoomResponse.ok && (await chatRoomResponse.text()).includes(storageMarkersBySource.chatRoomMessage),
 		"Team member",
 	)
-	await verifyCanaryRequestDenied(teamNonMemberApp, teamChatRoomPath)
+	await verifyProtectedRequestDenied(teamNonMemberApp, teamChatRoomPath)
 }
 
-async function verifyCanaryReads(attachmentDownloadPath: string): Promise<void> {
-	for (const [filePath, expectedFileText] of [
+async function verifyProtectedContentAccess(attachmentDownloadPath: string): Promise<void> {
+	for (const [protectedFilePath, expectedFileText] of [
 		[attachmentDownloadPath, storageMarkersBySource.attachmentText],
 		[privateInspectionCaptionsPath, privateInspectionWebVtt],
 	] as const) {
-		const ownerFileResponse = await topicOwnerApp.request(filePath)
-		assertCanary(
+		const ownerFileResponse = await topicOwnerApp.request(protectedFilePath)
+		assertStorageCheck(
 			ownerFileResponse.status === 200 &&
 				ownerFileResponse.headers.get("cache-control")?.includes("no-store") &&
 				(await ownerFileResponse.text()) === expectedFileText,
-			`authorized ${filePath}`,
+			`authorized ${protectedFilePath}`,
 		)
-		await verifyCanaryRequestDenied(teamNonMemberApp, filePath)
+		await verifyProtectedRequestDenied(teamNonMemberApp, protectedFilePath)
 	}
 	// check the mobile player's scoped URL against the same playback grant
 	const captionHeadResponse = await topicOwnerApp.request(privateInspectionCaptionsPath, { method: "HEAD" })
-	assertCanary(captionHeadResponse.ok && (await captionHeadResponse.text()) === "", "caption HEAD")
+	assertStorageCheck(captionHeadResponse.ok && (await captionHeadResponse.text()) === "", "caption HEAD")
 	const captionMetadataResponse = await topicOwnerApp.request(privateInspectionCaptionsPath, {
 		headers: { accept: "application/json" },
 	})
 	const captionMetadata = (await captionMetadataResponse.json()) as { captionsUrl?: string }
-	assertCanary(
+	assertStorageCheck(
 		captionMetadata.captionsUrl &&
 			new URL(captionMetadata.captionsUrl).pathname === privateInspectionCaptionsPath &&
 			new URL(captionMetadata.captionsUrl).searchParams.has("play"),
@@ -406,15 +388,15 @@ async function verifyCanaryReads(attachmentDownloadPath: string): Promise<void> 
 	const captionPlaybackResponse = await teamNonMemberApp.request(captionMetadata.captionsUrl, {
 		headers: { origin: "null" },
 	})
-	assertCanary(
+	assertStorageCheck(
 		captionPlaybackResponse.headers.get("access-control-allow-origin") === "null" &&
 			(await captionPlaybackResponse.text()) === privateInspectionWebVtt,
 		"MCP playback",
 	)
-	await verifyCanaryRequestDenied(topicOwnerApp, `${privateInspectionCaptionsPath}?play=expired`)
+	await verifyProtectedRequestDenied(topicOwnerApp, `${privateInspectionCaptionsPath}?play=expired`)
 	// the renderer and the player recover the same script
 	const topicVideoPodcastEpisode = await loadTopicVideoPodcastEpisode(inspectionPodcastEpisodeId)
-	assertCanary(
+	assertStorageCheck(
 		topicVideoPodcastEpisode?.isCaptionEncryptionRequired &&
 			topicVideoPodcastEpisode.script?.signOff[0]?.text === storageMarkersBySource.inspectionScript,
 		"film script",
@@ -423,7 +405,7 @@ async function verifyCanaryReads(attachmentDownloadPath: string): Promise<void> 
 	const [keptChatAttachment] = await db.select().from(chatAttachments)
 	const [chatRoomAttachment] = await db.select().from(chatRoomAttachments)
 	// all three attachment readers must see exactly one layer of encryption
-	assertCanary(
+	assertStorageCheck(
 		topicAttachment?.context === storageMarkersBySource.attachmentText &&
 			keptChatAttachment?.context === storageMarkersBySource.attachmentText &&
 			keptChatAttachment.rawText === storageMarkersBySource.attachmentText &&
@@ -433,72 +415,43 @@ async function verifyCanaryReads(attachmentDownloadPath: string): Promise<void> 
 	// the Audit log contains the decrypted subject only for a reader with access to this Topic
 	const ownerTopicResponse = await topicOwnerApp.request(`/topics/${inspectionTopicId}`)
 	const ownerTopicPage = (await ownerTopicResponse.json()) as { inspectionLog?: { commitSubject: string | null }[] }
-	assertCanary(
+	assertStorageCheck(
 		ownerTopicResponse.ok &&
-			ownerTopicPage.inspectionLog?.some((entry) => entry.commitSubject === storageMarkersBySource.inspectionEvidence),
+			ownerTopicPage.inspectionLog?.some(
+				(inspectionLogEntry) => inspectionLogEntry.commitSubject === storageMarkersBySource.inspectionEvidence,
+			),
 		"Audit log",
 	)
-	checkStorageSample({
-		location: "owner page",
-		sample: JSON.stringify(ownerTopicPage),
+	assertNoProtectedMarkers({
+		checkLocation: "owner page",
+		observedContent: JSON.stringify(ownerTopicPage),
 		forbiddenMarkers: [storageMarkersBySource.chatRoomMessage, "enc1:", "enc2:"],
 	})
-	await verifyCanaryRequestDenied(teamNonMemberApp, `/topics/${inspectionTopicId}`)
+	await verifyProtectedRequestDenied(teamNonMemberApp, `/topics/${inspectionTopicId}`)
 	// the report card and caption metadata never include the protected text
-	await verifyToolAccess({
+	await verifyTopicAndInspectionToolAccess({
 		topicOwnerId,
 		teamNonMemberId,
 		inspectionTopicId,
 		attachmentTextMarker: storageMarkersBySource.attachmentText,
 		allStorageMarkers,
 	})
-	checkStorageSample({
-		location: "caption metadata",
-		sample: JSON.stringify(captionMetadata),
+	assertNoProtectedMarkers({
+		checkLocation: "caption metadata",
+		observedContent: JSON.stringify(captionMetadata),
 		forbiddenMarkers: [...allStorageMarkers, "enc2:"],
 	})
 }
 
-async function verifyCanaryRequestDenied(signedInApp: typeof topicOwnerApp, requestPath: string): Promise<void> {
-	const deniedResponse = await signedInApp.request(requestPath)
-	assertCanary([403, 404].includes(deniedResponse.status), `denied ${requestPath}`)
-	checkStorageSample({
-		location: "denial",
-		sample: await deniedResponse.text(),
+async function verifyProtectedRequestDenied(
+	signedInReaderApp: typeof topicOwnerApp,
+	protectedResourcePath: string,
+): Promise<void> {
+	const deniedAccessResponse = await signedInReaderApp.request(protectedResourcePath)
+	assertStorageCheck([403, 404].includes(deniedAccessResponse.status), `denied ${protectedResourcePath}`)
+	assertNoProtectedMarkers({
+		checkLocation: "denial",
+		observedContent: await deniedAccessResponse.text(),
 		forbiddenMarkers: [...allStorageMarkers, "enc2:"],
 	})
-}
-
-async function checkStoredContent(canaryBucket: ReturnType<typeof startCanaryBucket>): Promise<void> {
-	// scan raw rows across all application tables, including derived columns and search vectors
-	const applicationTables = await db.execute<{ name: string }>(
-		sql`select tablename as name from pg_tables where schemaname=current_schema()`,
-	)
-	assertCanary(
-		applicationTables.rows.some(({ name: tableName }) => tableName === "attachments"),
-		"database catalog",
-	)
-	for (const { name: tableName } of applicationTables.rows) {
-		const rawTableRows = await db.execute(sql`select row_to_json(r)::text as value from ${sql.identifier(tableName)} r`)
-		checkStorageSample({
-			location: `Postgres ${tableName}`,
-			sample: JSON.stringify(rawTableRows.rows),
-			forbiddenMarkers: allStorageMarkers,
-		})
-	}
-	// check index definitions and the application cache separately from table data
-	const databaseIndexes = await db.execute(sql`select indexdef from pg_indexes where schemaname=current_schema()`)
-	assertCanary(databaseIndexes.rows.length > 0, "indexes")
-	checkStorageSample({
-		location: "index definitions",
-		sample: JSON.stringify(databaseIndexes.rows),
-		forbiddenMarkers: allStorageMarkers,
-	})
-	await checkCanaryCache(allStorageMarkers)
-	// a bucket can disclose content through names as well as bytes
-	assertCanary(canaryBucket.files.size >= 2, "R2 objects")
-	for (const [objectKey, storedFile] of canaryBucket.files) {
-		checkStorageSample({ location: "R2 key", sample: objectKey, forbiddenMarkers: allStorageMarkers })
-		checkStorageSample({ location: "R2 file", sample: storedFile.bytes, forbiddenMarkers: allStorageMarkers })
-	}
 }

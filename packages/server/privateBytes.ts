@@ -13,10 +13,10 @@ import {
 /**
  * Encrypts bytes under the ring's first key with a fresh nonce. Throws an error if the ring holds no keys.
  */
-export function encryptPrivateBytes(plainBytes: Uint8Array): Uint8Array {
-	const { id, key } = requireCurrentEncryptionKey()
-	const marker = Buffer.from(toPrivateMarker(id))
-	return Buffer.concat([marker, sealPrivateBytes(key, plainBytes, marker)])
+export function encryptPrivateBytes(plaintextBytes: Uint8Array): Uint8Array {
+	const { id: currentKeyId, key: encryptionKey } = requireCurrentEncryptionKey()
+	const markerBytes = Buffer.from(toPrivateMarker(currentKeyId))
+	return Buffer.concat([markerBytes, sealPrivateBytes(encryptionKey, plaintextBytes, markerBytes)])
 }
 
 /**
@@ -32,28 +32,28 @@ export function readPrivateBytesKeyId(storedBytes: Uint8Array): string | null {
  */
 export function decryptPrivateBytes(storedBytes: Uint8Array): Uint8Array {
 	// bytes without a marker were stored as plaintext
-	const privateMarker = parsePrivateBytesMarker(storedBytes)
-	if (!privateMarker) {
+	const encryptionMarker = parsePrivateBytesMarker(storedBytes)
+	if (!encryptionMarker) {
 		return storedBytes
 	}
 
-	// the key must be in the ring, and the bytes must hold at least a nonce and a tag
-	const key = findEncryptionKey(privateMarker.keyId)
-	const sealedBytes = storedBytes.subarray(privateMarker.marker.length)
-	if (!key || sealedBytes.length < PRIVATE_TEXT_OVERHEAD_BYTES) {
-		throw new Error(`private bytes under key ${privateMarker.keyId} cannot be decrypted with this ring`)
+	// the key id comes from unverified bytes and must stay out of diagnostics
+	const decryptionKey = findEncryptionKey(encryptionMarker.keyId)
+	const sealedPayload = storedBytes.subarray(encryptionMarker.marker.length)
+	if (!decryptionKey || sealedPayload.length < PRIVATE_TEXT_OVERHEAD_BYTES) {
+		throw new Error("private bytes cannot be decrypted with this ring")
 	}
 
 	// release the plaintext only after the authentication check succeeds
-	const plainBytes = openPrivateBytes(key, sealedBytes, privateMarker.additionalData)
-	if (!plainBytes) {
-		throw new Error(`private bytes under key ${privateMarker.keyId} failed verification`)
+	const plaintextBytes = openPrivateBytes(decryptionKey, sealedPayload, encryptionMarker.additionalData)
+	if (!plaintextBytes) {
+		throw new Error("private bytes failed verification")
 	}
-	return plainBytes
+	return plaintextBytes
 }
 
 // the marker at the start of the bytes, read as one byte to a character so a binary object never fails to decode
-function parsePrivateBytesMarker(storedBytes: Uint8Array) {
-	const leadingText = Buffer.from(storedBytes.subarray(0, MAX_PRIVATE_MARKER_LENGTH)).toString("latin1")
-	return parsePrivateMarker(leadingText)
+function parsePrivateBytesMarker(storedBytes: Uint8Array): ReturnType<typeof parsePrivateMarker> {
+	const markerPrefixText = Buffer.from(storedBytes.subarray(0, MAX_PRIVATE_MARKER_LENGTH)).toString("latin1")
+	return parsePrivateMarker(markerPrefixText)
 }

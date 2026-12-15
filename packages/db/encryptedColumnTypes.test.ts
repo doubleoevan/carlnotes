@@ -11,7 +11,11 @@ import { attachments } from "./schema/topics"
 
 // a field note's text and a script, as the app writes them
 const FIELD_NOTE_TEXT = "The cart loads once per request"
-const SCRIPT = { coldOpen: [], segments: [], signOff: [{ speaker: "host" as const, text: "Thanks for listening" }] }
+const PODCAST_EPISODE_SCRIPT = {
+	coldOpen: [],
+	segments: [],
+	signOff: [{ speaker: "host" as const, text: "Thanks for listening" }],
+}
 
 afterEach(restoreConnectionPool)
 
@@ -33,16 +37,18 @@ test("an encryptedText write sends ciphertext that a mapped read returns as plai
 test("an encryptedJson write sends one json string of ciphertext that a mapped read returns parsed", async () => {
 	// the update sends the script as a json string, which keeps the column jsonb
 	const sentQueries = stubConnectionPool()
-	await db.update(podcastEpisodes).set({ script: SCRIPT }).where(eq(podcastEpisodes.id, "episode-1"))
+	await db.update(podcastEpisodes).set({ script: PODCAST_EPISODE_SCRIPT }).where(eq(podcastEpisodes.id, "episode-1"))
 	const [storedJson] = sentQueries[0]?.values ?? []
 	const storedText = JSON.parse(String(storedJson))
 	expect(storedText.startsWith("enc2:test:")).toBe(true)
 	expect(storedText).not.toContain("listening")
 
 	// the driver returns the parsed jsonb, which is the ciphertext, or its json text, and both read back as the script
-	for (const driverValue of [storedText, storedJson, toStoredJson(SCRIPT)]) {
+	for (const driverValue of [storedText, storedJson, toStoredJson(PODCAST_EPISODE_SCRIPT)]) {
 		stubConnectionPool(() => [[driverValue]])
-		expect(await db.select({ script: podcastEpisodes.script }).from(podcastEpisodes)).toEqual([{ script: SCRIPT }])
+		expect(await db.select({ script: podcastEpisodes.script }).from(podcastEpisodes)).toEqual([
+			{ script: PODCAST_EPISODE_SCRIPT },
+		])
 	}
 })
 
@@ -57,33 +63,32 @@ test("a stored value that does not decrypt throws an error", async () => {
 	}
 })
 
-test("the five converting columns accept legacy text but never release a failed frame", () => {
-	const transitionalTextColumns = [
+test("chat room summaries and attachment columns require authenticated text even for empty values", () => {
+	const protectedTextColumns = [
 		chatRoomSummaries.summary,
 		chatRoomAttachments.context,
 		chatAttachments.rawText,
 		chatAttachments.context,
 		attachments.context,
 	]
-	for (const transitionalTextColumn of transitionalTextColumns) {
-		for (const plaintext of ["", "first line\nsecond line", "enc2:looks-like-a-frame"]) {
-			const storedCiphertext = transitionalTextColumn.mapToDriverValue(plaintext)
+	for (const protectedTextColumn of protectedTextColumns) {
+		for (const originalColumnText of ["", "first line\nsecond line", "enc2:looks-like-a-frame"]) {
+			const storedCiphertext = protectedTextColumn.mapToDriverValue(originalColumnText)
 			expect(String(storedCiphertext)).toStartWith("enc2:test:")
-			expect(transitionalTextColumn.mapFromDriverValue(storedCiphertext)).toBe(plaintext)
+			expect(protectedTextColumn.mapFromDriverValue(storedCiphertext)).toBe(originalColumnText)
 		}
-		// only unmarked legacy text can bypass decryption
-		expect(transitionalTextColumn.mapFromDriverValue("original")).toBe("original")
-		expect(transitionalTextColumn.mapFromDriverValue("")).toBe("")
-		expect(() => transitionalTextColumn.mapFromDriverValue("enc2:test:")).toThrow("does not decrypt")
-		expect(() => transitionalTextColumn.mapFromDriverValue("enc1:bad")).toThrow("does not decrypt")
+		// reject plaintext and damaged frames with the same content-free error
+		for (const invalidStoredText of ["original", "", "enc2:test:", "enc1:bad"]) {
+			expect(() => protectedTextColumn.mapFromDriverValue(invalidStoredText)).toThrow("does not decrypt")
+		}
 	}
 	// a missing ring must never cause a plaintext write
 	const originalEncryptionKeys = Bun.env.ENCRYPTION_KEYS
 	try {
 		delete Bun.env.ENCRYPTION_KEYS
 		// a missing key must stop even an empty write
-		for (const transitionalTextColumn of transitionalTextColumns) {
-			expect(() => transitionalTextColumn.mapToDriverValue("")).toThrow("ENCRYPTION_KEYS")
+		for (const protectedTextColumn of protectedTextColumns) {
+			expect(() => protectedTextColumn.mapToDriverValue("")).toThrow("ENCRYPTION_KEYS")
 		}
 	} finally {
 		Bun.env.ENCRYPTION_KEYS = originalEncryptionKeys

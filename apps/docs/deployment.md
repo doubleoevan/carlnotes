@@ -1065,18 +1065,27 @@ Cloudflare's rules, Northflank's cron schedules and service sizes, and the Sentr
    checks. All new writers encrypt. Readers accept both formats on the converted stores. Drain older replicas promptly,
    including film and Inspection workers. Older readers cannot interpret new ciphertext. Check the proxy deployment
    separately as described above.
-2. Run `bun run encryption:rotate:prd` after the last old writer drains. Repeat until a full pass succeeds with zero
-   rewrites, zero orphan repairs and zero skipped objects. Confirm pending deletions drain and compare authorized reads
-   and denied reads for a Team chat room, Topic download and private standalone captions. Check grades and spend after Topic
-   deletion. Check the account close path on a disposable account.
-3. **Release two** is the separate `close-stored-data-encryption-gaps-enforce` change. Apply it only after the clean
-   pass. Remove the three plaintext defaults, add and validate the five ciphertext checks, and deploy strict readers
-   for the converted columns, Topic attachment files and protected standalone WebVTT. Check nullable raw text, encrypted
-   empty values and rejection of plaintext in a disposable database. Continue to accept authenticated earlier keys.
+2. Run `bun run encryption:rotate:prd` from release one with the R2 ETag fix (`852afa46`) after the last old writer
+   drains. Repeat until a full pass succeeds with zero rewrites, zero orphan repairs and zero skipped objects.
+   Confirm pending deletions drain. Compare authorized and denied reads for a Team chat room, Topic download and private
+   standalone captions. Check grades and spend after Topic deletion. Check account close on a disposable account.
+3. **Release two** ships `close-stored-data-encryption-gaps-enforce`. Rehearse the migration and rollback on a
+   disposable database first. Immediately before deploying, confirm all writers still encrypt and repeat step 2 with
+   release one. Stop on any error, rewrite, orphan repair or skip. Keep release one serving until a full pass is clean.
+4. The release-two migration authenticates every non-null value in the five converted columns before Drizzle runs.
+   It removes the three context defaults and validates ciphertext checks on `room_summaries.summary`,
+   `attachments.context`, `chat_attachments.context`, `chat_attachments.raw_text` and `room_attachments.context`.
+   Each table blocks reads and writes until the transaction commits. The three-second timeout limits lock acquisition only.
+   Schedule this step during low traffic. Repeat the timed rehearsal if the volume has grown substantially since the
+   25-value production check. If a lock times out, let the transaction roll back and retry after writes drain.
+5. Verify the migration succeeded and all replicas run release two. Repeat the access checks. Run rotation with
+   release two and confirm another clean pass. Readers and rotation now reject plaintext in the five columns,
+   Topic files and protected standalone WebVTT. They still accept authenticated values under retained keys.
 
-Release one is the oldest safe rollback build once conversion starts. Never roll back to plaintext writers. Stop on
-an ambiguous marker or authentication failure. Verify the complete ring and the original source before repairing a
-row or file. Keep both keys, correct the problem and retry. A rollback cannot restore deleted Inspection content.
+For rollback, redeploy release one with the full key ring. Keep validated constraints in place. Never restore
+plaintext writers. On an ambiguous marker or failed authentication, verify the complete ring and original source
+before repairing a row or file. Use release one to finish any missed conversions. A rollback cannot restore deleted
+Inspection content.
 Audio, video, embedded mobile captions and images stay under R2 encryption behind the existing access check.
 
 Rehearse on a fresh disposable pgvector database named `carlnotes_encryption_canary` in the Smoke service network.
@@ -1090,7 +1099,8 @@ Use the read-only `bun run smoke:inspection-encryption` separately in developmen
 `bun run encryption:rotate:prd` covers encrypted rows, inspection snapshots and checkpoints, Topic attachment files
 and standalone captions for non-public repositories. It uses each saved key, including replacements. A busy checkpoint,
 missing file, missing ETag or changed version requires another pass. Check pending deletes and retry after active
-Inspections finish. Investigate persistent missing files before retiring a key.
+Inspections finish. Request identity encoding on the object GET so a compressed response cannot weaken the ETag.
+Investigate persistent missing files before retiring a key.
 
 1. Make a key with `openssl rand -base64 32`, and put it first under a new id, as `2:<new key>,1:<old key>`, in the
    prd config and in the copy outside Doppler.

@@ -17,9 +17,9 @@ export const TOPIC_VIDEO_CAPTIONS_MAX_BYTES = TOPIC_ATTACHMENT_MAX_BYTES
 const ENCRYPTION_FORMAT_PARAMETER = "carlnotes=enc2"
 const FRAME_OVERHEAD_BYTES = MAX_PRIVATE_MARKER_LENGTH + PRIVATE_TEXT_OVERHEAD_BYTES
 
-// the original size distinguishes an arbitrary legacy upload from bytes which include a frame
+// an attachment has a known original size. standalone captions use the file limit
 export type ProtectedFileReference = { objectKey: string; byteSize: number | null }
-type OpenedProtectedFile = { bytes: Uint8Array; keyId: string | null; etag: string | null; contentType: string }
+type OpenedProtectedFile = { bytes: Uint8Array; keyId: string; etag: string | null; contentType: string }
 
 type UploadProtectedFileOptions = { objectKey: string; bytes: Uint8Array; contentType: string }
 
@@ -31,7 +31,7 @@ export function uploadProtectedFile({ objectKey, bytes, contentType }: UploadPro
 }
 
 /**
- * Retains the media type when converting or rotating the stored file.
+ * Retains the original media type across key rotations.
  */
 export function toProtectedFileContentType(contentType: string): string {
 	return contentType.includes(ENCRYPTION_FORMAT_PARAMETER)
@@ -40,7 +40,7 @@ export function toProtectedFileContentType(contentType: string): string {
 }
 
 /**
- * Returns verified or legacy bytes with their storage version, or null for a missing file.
+ * Returns authenticated bytes with their storage version, or null for a missing file.
  */
 export async function openProtectedFile({
 	objectKey,
@@ -52,27 +52,15 @@ export async function openProtectedFile({
 		return null
 	}
 	// read the media type and version from the response that supplied the file
-	const contentType = storedObjectResponse.headers.get("content-type") ?? "application/octet-stream"
-	const etag = storedObjectResponse.headers.get("etag")
+	const storedContentType = storedObjectResponse.headers.get("content-type") ?? "application/octet-stream"
+	const storedObjectEtag = storedObjectResponse.headers.get("etag")
 	const fileByteLimit =
 		byteSize === null ? TOPIC_VIDEO_CAPTIONS_MAX_BYTES : Math.min(byteSize, TOPIC_ATTACHMENT_MAX_BYTES)
 	const storedFileBytes = await readFileBytes(storedObjectResponse, fileByteLimit + FRAME_OVERHEAD_BYTES)
 
-	// distinguish an original file that starts with enc2 from a framed file by its saved size
-	const hasLegacyFileShape =
-		byteSize === null ? storedFileBytes.subarray(0, 6).toString() === "WEBVTT" : storedFileBytes.length === byteSize
-	// accept legacy bytes only when the encryption parameter is absent
-	if (
-		!contentType.includes(ENCRYPTION_FORMAT_PARAMETER) &&
-		hasLegacyFileShape &&
-		storedFileBytes.length <= fileByteLimit
-	) {
-		return { bytes: storedFileBytes, keyId: null, etag, contentType }
-	}
-
-	// reject a damaged header before calling the snapshot reader, which also accepts unmarked snapshots
-	const keyId = readPrivateBytesKeyId(storedFileBytes)
-	if (!keyId) {
+	// require a frame before calling the snapshot reader, which also accepts unmarked snapshots
+	const fileKeyId = readPrivateBytesKeyId(storedFileBytes)
+	if (!fileKeyId) {
 		throw new Error("Invalid protected file format")
 	}
 	// verify the authenticated length against the original upload
@@ -80,7 +68,7 @@ export async function openProtectedFile({
 	if (decryptedFileBytes.length > fileByteLimit || (byteSize !== null && decryptedFileBytes.length !== byteSize)) {
 		throw new Error("Invalid protected file length")
 	}
-	return { bytes: decryptedFileBytes, keyId, etag, contentType }
+	return { bytes: decryptedFileBytes, keyId: fileKeyId, etag: storedObjectEtag, contentType: storedContentType }
 }
 
 /**

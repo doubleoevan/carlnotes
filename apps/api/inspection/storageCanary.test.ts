@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
-import { checkStorageSample, requireDisposableStores } from "./storageCanary"
+import { assertNoProtectedMarkers, requireDisposableStores } from "./storageCanary"
 
-test("a write canary refuses a different database, proxy or configured bucket", () => {
+test("the storage encryption test refuses a different database, proxy or configured bucket", () => {
 	const disposableStoreSettings = {
 		DATABASE_URL: "postgresql://postgres:5432/carlnotes_encryption_canary?sslmode=disable",
 		DATABASE_WS_PROXY: "127.0.0.1:25487/v1",
@@ -23,8 +23,12 @@ test("the storage canary fails closed and reports only the failing location", ()
 	const protectedTextMarker = crypto.randomUUID()
 	for (const invalidStorageSample of [undefined, "", protectedTextMarker, Buffer.from(protectedTextMarker)]) {
 		expect(() =>
-			checkStorageSample({ location: "test", sample: invalidStorageSample, forbiddenMarkers: [protectedTextMarker] }),
+			assertNoProtectedMarkers({
+				checkLocation: "test",
+				observedContent: invalidStorageSample,
+				forbiddenMarkers: [protectedTextMarker],
+			}),
 		).toThrow(new Error("Storage canary failed at test"))
 	}
-	checkStorageSample({ location: "test", sample: "clean", forbiddenMarkers: [protectedTextMarker] })
+	assertNoProtectedMarkers({ checkLocation: "test", observedContent: "clean", forbiddenMarkers: [protectedTextMarker] })
 })
