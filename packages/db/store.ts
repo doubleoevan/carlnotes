@@ -323,19 +323,22 @@ export async function replaceStoredObject({
  * Reads an object's headers and bytes from the same version in storage.
  */
 export async function openStoredObject(objectKey: string): Promise<Response | null> {
-	// one read of the object through a short-lived signed url
-	const url = bucket().file(objectKey).presign({ method: "GET", expiresIn: 60 })
-	const response = await fetch(url, { redirect: "error" })
-	if (response.ok && response.body) {
-		return response
+	// request uncompressed bytes so R2 returns a strong ETag for If-Match
+	const signedObjectReadUrl = bucket().file(objectKey).presign({ method: "GET", expiresIn: 60 })
+	const storedObjectResponse = await fetch(signedObjectReadUrl, {
+		headers: { "Accept-Encoding": "identity" },
+		redirect: "error",
+	})
+	if (storedObjectResponse.ok && storedObjectResponse.body) {
+		return storedObjectResponse
 	}
 
 	// a missing object is null, and any other failure throws an error
-	await response.body?.cancel()
-	if (response.status === 404) {
+	await storedObjectResponse.body?.cancel()
+	if (storedObjectResponse.status === 404) {
 		return null
 	}
-	throw new Error(`Image storage returned HTTP ${response.status}`)
+	throw new Error(`Object storage returned HTTP ${storedObjectResponse.status}`)
 }
 
 // upload a Resource's fetched Markdown to object storage, returning its key and byte size for the resource row

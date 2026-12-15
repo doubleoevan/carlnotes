@@ -9,19 +9,27 @@ import {
 	clearPendingObjectDeletions,
 	deletePendingStoredObjects,
 	deleteStoredObject,
+	openStoredObject,
+	replaceStoredObject,
 	toResourceContentKey,
 	toResourceImageKey,
 	toStoredObjectKeys,
 } from "./store"
 
-// save the endpoint the environment had
-const restoreEnvSettings = saveEnvSettings(["S3_ENDPOINT"])
+// save the bucket settings for each test
+const restoreStorageBucketSettings = saveEnvSettings([
+	"S3_ENDPOINT",
+	"S3_REGION",
+	"S3_BUCKET",
+	"S3_ACCESS_KEY_ID",
+	"S3_SECRET_ACCESS_KEY",
+])
 
-// put the pool, the spies, and the endpoint back after each test
+// put the pool, the spies, and the bucket settings back after each test
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
-	restoreEnvSettings()
+	restoreStorageBucketSettings()
 })
 
 // the resource content key is stable and namespaced by resource id, mirroring the attachment key layout
@@ -38,6 +46,38 @@ test("toResourceImageKey namespaces an image under the resource id by its positi
 
 test("toStoredObjectKeys keeps the keys and drops the nulls", () => {
 	expect(toStoredObjectKeys([{ objectKey: "a" }, { objectKey: null }, { objectKey: "b" }])).toEqual(["a", "b"])
+})
+
+test("rotation requests uncompressed attachment bytes and leaves a concurrent replacement intact", async () => {
+	// simulate an attachment that changes between the read and the conditional write
+	configureTestStorageBucket()
+	const topicAttachmentKey = "topics/topic-1/attachments/attachment-1/notes.txt"
+	const objectStorageFetchSpy = spyOn(globalThis, "fetch")
+		.mockResolvedValueOnce(new Response("notes", { headers: { ETag: '"original"' } }))
+		.mockResolvedValueOnce(new Response(null, { status: 412 }))
+
+	// request the original bytes and keep the version that supplied them
+	const attachmentReadResponse = await openStoredObject(topicAttachmentKey)
+	const attachmentReadHeaders = new Headers(objectStorageFetchSpy.mock.calls[0]?.[1]?.headers)
+	expect(attachmentReadHeaders.get("Accept-Encoding")).toBe("identity")
+	expect(await attachmentReadResponse?.text()).toBe("notes")
+	const originalAttachmentEtag = attachmentReadResponse?.headers.get("ETag")
+	if (!originalAttachmentEtag) {
+		throw new Error("Missing attachment ETag")
+	}
+
+	// send the original ETag once, even when the conditional write fails
+	const replacementAttachmentBytes = new TextEncoder().encode("replacement")
+	expect(
+		await replaceStoredObject({
+			objectKey: topicAttachmentKey,
+			bytes: replacementAttachmentBytes,
+			etag: originalAttachmentEtag,
+		}),
+	).toBe(false)
+	const attachmentReplacementHeaders = new Headers(objectStorageFetchSpy.mock.calls[1]?.[1]?.headers)
+	expect(attachmentReplacementHeaders.get("If-Match")).toBe('"original"')
+	expect(objectStorageFetchSpy).toHaveBeenCalledTimes(2)
 })
 
 // a failed delete is logged, and the key's pending row keeps the failure with its next try pushed back
@@ -59,11 +99,7 @@ test("a failed delete leaves the key pending with its failure", async () => {
 // a successful delete, of a present object or of one already gone, clears the key's pending row
 test("a successful delete clears the key", async () => {
 	// a configured bucket whose every delete succeeds
-	Bun.env.S3_ENDPOINT = "https://bucket.example"
-	Bun.env.S3_REGION ??= "auto"
-	Bun.env.S3_BUCKET ??= "test"
-	Bun.env.S3_ACCESS_KEY_ID ??= "key"
-	Bun.env.S3_SECRET_ACCESS_KEY ??= "secret"
+	configureTestStorageBucket()
 	spyOn(Bun.S3Client.prototype, "delete").mockResolvedValue(undefined)
 
 	// a pool that records the writes
@@ -88,7 +124,7 @@ test("a clear of several keys returns how many were pending", async () => {
 // a save of the same keys cleared their rows, so the objects it stored stay
 test("a delete of pending objects skips a key that is no longer pending and records each deleted key again", async () => {
 	// a configured bucket whose every delete succeeds, and a pool where the second and third keys are still pending
-	Bun.env.S3_ENDPOINT = "https://bucket.example"
+	configureTestStorageBucket()
 	const bucketDeleteSpy = spyOn(Bun.S3Client.prototype, "delete").mockResolvedValue(undefined)
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith("select") ? [["images/b.jpg"], ["images/c.jpg"]] : [],
@@ -117,3 +153,12 @@ test("a delete of pending objects keeps every object if the first delete fails",
 	expect(sentQueries.map(({ text }) => text.split(" ")[0])).toEqual(["select", "update"])
 	expect(sentQueries[1]?.values).toContain("images/a.jpg")
 })
+
+// sign requests locally with a test bucket and dummy credentials
+function configureTestStorageBucket(): void {
+	Bun.env.S3_ENDPOINT = "https://bucket.example"
+	Bun.env.S3_REGION = "auto"
+	Bun.env.S3_BUCKET = "test"
+	Bun.env.S3_ACCESS_KEY_ID = "key"
+	Bun.env.S3_SECRET_ACCESS_KEY = "secret"
+}
