@@ -7,8 +7,8 @@
       "sourceType": "github"
     },
     "code-style": {
-      "commit": "9dff268b209533c9cecb6432479692bfb989f4b7",
-      "computedHash": "7937a475295a05ffed11790ad8dd14272d6eeb2d203b4e6709c836707413cf71",
+      "commit": "28ab1cd43e775105a368ecf3e7490f4d5bbf991a",
+      "computedHash": "1809ac8e3f32005be680ad65a792f8eafe8effe0edfdb57cd58bb0a35d664fd9",
       "skillPath": "skills/code-style/SKILL.md",
       "source": "doubleoevan/skills",
       "sourceType": "github"
@@ -27,8 +27,8 @@
       "sourceType": "github"
     },
     "jsx-conventions": {
-      "commit": "9dff268b209533c9cecb6432479692bfb989f4b7",
-      "computedHash": "d9c0af607a6b80afc41910cf79b5f7c5347ad5012e226b2b9b147c6a887cfb41",
+      "commit": "28ab1cd43e775105a368ecf3e7490f4d5bbf991a",
+      "computedHash": "e915f01fe28ff45fa58ffac32562bd95bf2af33ad0bdb8cd6cf6a4ec955685bd",
       "skillPath": "skills/jsx-conventions/SKILL.md",
       "source": "doubleoevan/skills",
       "sourceType": "github"

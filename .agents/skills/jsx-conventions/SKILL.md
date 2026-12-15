@@ -29,19 +29,18 @@ Rendered subcomponents and component adapters stay at module scope so parent
 rerenders preserve their identities. Ordinary event callbacks and render
 callbacks remain valid inside a component.
 
-Routes, entrypoints, stories, tests/fixtures, generated files, Nightshift
-contracted implementations, and explicitly designated compound UI primitives
-are excluded. Preserve Nightshift contracts, exports, filenames, and existing
-web/mobile shared-component relationships. A primitives directory alone is
-not an exception.
+Routes, entrypoints, stories, tests/fixtures, generated files, components a
+design system owns, and explicitly designated compound UI primitives are
+excluded. Check whether the project has a design system, such as a
+design-system package, a `DESIGN.md`, or a tokens folder. When it does, follow
+its contracts and keep its exports and filenames. Preserve existing web/mobile
+shared-component relationships. A primitives directory alone is not an
+exception.
 
-The first rollout covers web components/pages, mobile components, and core
-components. `bun run report:components` inventories those roots without
-failing on convention findings. `bun run check:components` enforces the six
-adopted files in `scripts/componentConventionFiles.ts`; legacy files remain
-report-only. Both commands accept explicit paths and fail on scan errors.
-Unknown wrappers or external component re-exports require review. Do not expand
-enforcement or migrate the repository as part of a focused component edit.
+When the project has a component convention check, run it on the files you
+change. Unknown wrappers or external component re-exports require review. Do
+not widen what the check enforces or migrate other files as part of a focused
+component edit.
 
 ### Event handler naming
 
