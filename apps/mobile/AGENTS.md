@@ -162,7 +162,10 @@ metadata to tar 8. Check those paths when updating EAS CLI.
   development build already connected to Metro. The flows use `carlnotes://storybook?story=<owner|read-only|empty>` to open the
   story through `.rnstorybook/topicMemoriesStorybook.ts`. The story client keeps reads and feedback submissions local.
 - `bun run mobile:build -- --profile development-simulator` — an EAS cloud build; profiles: development,
-  development-simulator, preview, production.
+  development-simulator, preview, android-install, production.
+- `bun run mobile:build -- --platform android --profile android-install` — builds a signed APK for direct installation
+  with the production environment and update channel. The same build saves the Play bundle (.aab) as an extra
+  artifact. It does not submit to Google Play.
 - `bun run mobile:update` — an EAS Update on the fingerprint runtime policy. A launch waits up to three seconds for a new
   update. A slower one opens on the next launch.
 - `bun run mobile:env:sync` — moves the mobile values from Doppler into the EAS environments. Never type a value into

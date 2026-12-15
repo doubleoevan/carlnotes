@@ -27,6 +27,16 @@
 			"channel": "production",
 			"autoIncrement": true,
 			"bun": "1.4.4"
+		},
+		"android-install": {
+			"extends": "production",
+			"distribution": "internal",
+			"android": {
+				"buildType": "apk",
+				"gradleCommand": ":app:assembleRelease :app:bundleRelease --max-workers=2 --no-parallel",
+				"applicationArchivePath": "android/app/build/outputs/apk/release/*.apk",
+				"buildArtifactPaths": ["android/app/build/outputs/bundle/release/*.aab"]
+			}
 		}
 	},
 	"submit": {

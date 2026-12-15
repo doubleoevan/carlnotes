@@ -1,6 +1,6 @@
 {
 	"appVersion": "0.1.0",
-	"frozenAt": "2026-12-09",
+	"frozenAt": "2026-12-15",
 	"routes": {
 		"activityClient.fetchActivity": {
 			"method": "GET",
@@ -306,6 +306,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -610,6 +627,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -9733,13 +9767,22 @@
 								"memoryAndAllocation",
 								"frontendRenderingAndBundle",
 								"concurrencyAndJobs",
+								"aiCalls",
+								"capacityAndDeploys",
 								"duplication",
 								"cleanup",
 								"structure",
 								"namingAndComments",
 								"consistency",
 								"conventions",
-								"agentReadiness"
+								"agentReadiness",
+								"stackHealth",
+								"injection",
+								"accessControl",
+								"secrets",
+								"inputHandling",
+								"cryptography",
+								"configuration"
 							]
 						},
 						"isInspected": {
@@ -9753,6 +9796,22 @@
 							"enum": [
 								"severity"
 							]
+						},
+						"packageNameSearch": {
+							"type": "string",
+							"maxLength": 200
+						},
+						"packageChangeFilters": {
+							"type": "string",
+							"maxLength": 250
+						},
+						"upgradeSearch": {
+							"type": "string",
+							"maxLength": 200
+						},
+						"upgradeFilters": {
+							"type": "string",
+							"maxLength": 250
 						}
 					}
 				}
@@ -10153,6 +10212,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -10345,6 +10421,8 @@
 											"enum": [
 												"performance",
 												"quality",
+												"upgrades",
+												"security",
 												"unknown"
 											]
 										},
@@ -10375,6 +10453,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -10658,6 +10753,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -10941,6 +11053,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -11224,6 +11353,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -11516,6 +11662,26 @@
 								"title": {
 									"type": "string"
 								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
+								},
 								"author": {
 									"type": "object",
 									"properties": {
@@ -11660,6 +11826,26 @@
 								},
 								"title": {
 									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
 								},
 								"author": {
 									"type": "object",
@@ -11951,6 +12137,23 @@
 														{
 															"type": "object",
 															"properties": {
+																"inspectionKind": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"enum": [
+																				"performance",
+																				"quality",
+																				"upgrades",
+																				"security",
+																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -12143,6 +12346,8 @@
 															"enum": [
 																"performance",
 																"quality",
+																"upgrades",
+																"security",
 																"unknown"
 															]
 														},
@@ -12225,7 +12430,9 @@
 															"type": "string",
 															"enum": [
 																"performance",
-																"quality"
+																"quality",
+																"upgrades",
+																"security"
 															]
 														},
 														{
@@ -12759,6 +12966,23 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -12959,6 +13183,27 @@
 												},
 												"isVideoRendering": {
 													"type": "boolean"
+												},
+												"musicBounds": {
+													"type": "object",
+													"properties": {
+														"openingMusicEndSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"closingMusicStartSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"openingMusicEndSeconds",
+														"closingMusicStartSeconds"
+													]
 												},
 												"chapters": {
 													"type": "array",
@@ -13132,7 +13377,9 @@
 															"type": "string",
 															"enum": [
 																"performance",
-																"quality"
+																"quality",
+																"upgrades",
+																"security"
 															]
 														},
 														{
@@ -13666,6 +13913,23 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -13866,6 +14130,27 @@
 												},
 												"isVideoRendering": {
 													"type": "boolean"
+												},
+												"musicBounds": {
+													"type": "object",
+													"properties": {
+														"openingMusicEndSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"closingMusicStartSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"openingMusicEndSeconds",
+														"closingMusicStartSeconds"
+													]
 												},
 												"chapters": {
 													"type": "array",
@@ -14101,6 +14386,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -14417,6 +14719,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -14742,6 +15061,26 @@
 								"title": {
 									"type": "string"
 								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
+								},
 								"author": {
 									"type": "object",
 									"properties": {
@@ -14893,6 +15232,13 @@
 							"type": "integer",
 							"minimum": 0,
 							"maximum": 10000
+						},
+						"topicKind": {
+							"type": "string",
+							"enum": [
+								"topics",
+								"inspections"
+							]
 						}
 					},
 					"required": [
@@ -15060,6 +15406,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -15252,6 +15615,8 @@
 											"enum": [
 												"performance",
 												"quality",
+												"upgrades",
+												"security",
 												"unknown"
 											]
 										},
@@ -15322,6 +15687,15 @@
 									"unboundedQuery",
 									"synchronousIoOnHotPath",
 									"unboundedFanOut",
+									"unboundedModelSpend",
+									"modelCallWithoutDeadline",
+									"unboundedModelConcurrency",
+									"longModelWorkWithoutCheckpoint",
+									"uncachedRepeatedPrompt",
+									"unboundedModelContext",
+									"sharedWorkerPool",
+									"unwatchedQueue",
+									"deployInterruptsLongWork",
 									"duplicateLogic",
 									"duplicateContract",
 									"duplicateValue",
@@ -15350,7 +15724,192 @@
 									"missingOrBrokenCommand",
 									"undocumentedDomainVocabulary",
 									"unclearEntryPointOrUntypedBoundary",
+									"queryInjection",
+									"commandInjection",
+									"codeInjection",
+									"crossSiteScripting",
+									"missingAuthorization",
+									"insecureDirectObjectReference",
+									"privilegeEscalation",
+									"brokenAuthentication",
+									"crossSiteRequestForgery",
+									"hardcodedSecret",
+									"secretExposure",
+									"pathTraversal",
+									"serverSideRequestForgery",
+									"unsafeDeserialization",
+									"openRedirect",
+									"unrestrictedFileUpload",
+									"prototypePollution",
+									"regexDenialOfService",
+									"weakPasswordHashing",
+									"insecureRandomness",
+									"brokenCryptography",
+									"disabledCertificateVerification",
+									"permissiveCors",
+									"insecureCookie",
+									"debugExposure",
+									"insecureDefault",
+									"adopt",
+									"replace",
+									"adoptPackageFeature",
+									"replacePackage",
+									"reviewPackageChange",
 									"unknown"
+								]
+							},
+							"subject": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"databaseQueries",
+											"hotPathIo",
+											"memoryAndAllocation",
+											"frontendRenderingAndBundle",
+											"concurrencyAndJobs",
+											"aiCalls",
+											"capacityAndDeploys",
+											"duplication",
+											"cleanup",
+											"structure",
+											"namingAndComments",
+											"consistency",
+											"conventions",
+											"agentReadiness",
+											"stackHealth",
+											"injection",
+											"accessControl",
+											"secrets",
+											"inputHandling",
+											"cryptography",
+											"configuration",
+											"unknown"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"packageChange": {
+								"type": "object",
+								"properties": {
+									"packageName": {
+										"type": "string"
+									},
+									"installedPackageVersion": {
+										"type": "string"
+									},
+									"latestStablePackageVersion": {
+										"type": "string"
+									},
+									"targetPackageVersion": {
+										"type": "string"
+									},
+									"replacementPackageName": {
+										"type": "string"
+									},
+									"replacementPackageVersion": {
+										"type": "string"
+									},
+									"replacementBuiltInApiName": {
+										"type": "string"
+									},
+									"packageVersionPublishedAt": {
+										"type": "string"
+									},
+									"declaringWorkspacePaths": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"packageCallSites": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"filePath": {
+													"type": "string"
+												},
+												"symbolName": {
+													"type": "string"
+												},
+												"line": {
+													"type": "number"
+												},
+												"api": {
+													"type": "string"
+												},
+												"subpath": {
+													"type": "string"
+												},
+												"simpleFetch": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"filePath",
+												"symbolName",
+												"line",
+												"api"
+											]
+										}
+									},
+									"packageChangeKinds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"New features",
+												"Breaking changes",
+												"Replacements",
+												"Deprecations"
+											]
+										}
+									},
+									"packageChangeReason": {
+										"type": "string"
+									},
+									"packageChangeSummary": {
+										"type": "string"
+									},
+									"packageEvidenceUrl": {
+										"type": "string"
+									},
+									"packageRepositoryUrl": {
+										"type": "string"
+									},
+									"packageChangeImpactScore": {
+										"type": "number"
+									},
+									"isPackageMigrationPlanRequired": {
+										"type": "boolean"
+									},
+									"inspectionFindingFingerprint": {
+										"type": "string"
+									},
+									"packageChangeActionId": {
+										"type": "string"
+									},
+									"inspectionFindingId": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"packageName",
+									"installedPackageVersion",
+									"latestStablePackageVersion",
+									"packageVersionPublishedAt",
+									"declaringWorkspacePaths",
+									"packageCallSites",
+									"packageChangeKinds",
+									"packageChangeReason",
+									"packageChangeSummary",
+									"packageEvidenceUrl",
+									"packageChangeImpactScore",
+									"isPackageMigrationPlanRequired"
 								]
 							},
 							"filePath": {
@@ -15523,6 +16082,10 @@
 				"query": {
 					"type": "object",
 					"properties": {
+						"issueTypes": {
+							"type": "string",
+							"maxLength": 400
+						},
 						"statuses": {
 							"type": "string"
 						},
@@ -15545,13 +16108,22 @@
 								"memoryAndAllocation",
 								"frontendRenderingAndBundle",
 								"concurrencyAndJobs",
+								"aiCalls",
+								"capacityAndDeploys",
 								"duplication",
 								"cleanup",
 								"structure",
 								"namingAndComments",
 								"consistency",
 								"conventions",
-								"agentReadiness"
+								"agentReadiness",
+								"stackHealth",
+								"injection",
+								"accessControl",
+								"secrets",
+								"inputHandling",
+								"cryptography",
+								"configuration"
 							]
 						},
 						"isInspected": {
@@ -15573,6 +16145,176 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"filterCounts": {
+						"type": "object",
+						"propertyNames": {
+							"type": "string"
+						},
+						"additionalProperties": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						}
+					},
+					"inspectionPackageChanges": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"packageName": {
+									"type": "string"
+								},
+								"installedPackageVersion": {
+									"type": "string"
+								},
+								"latestStablePackageVersion": {
+									"type": "string"
+								},
+								"targetPackageVersion": {
+									"type": "string"
+								},
+								"replacementPackageName": {
+									"type": "string"
+								},
+								"replacementPackageVersion": {
+									"type": "string"
+								},
+								"replacementBuiltInApiName": {
+									"type": "string"
+								},
+								"packageVersionPublishedAt": {
+									"type": "string"
+								},
+								"declaringWorkspacePaths": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
+								"packageCallSites": {
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"filePath": {
+												"type": "string"
+											},
+											"symbolName": {
+												"type": "string"
+											},
+											"line": {
+												"type": "number"
+											},
+											"api": {
+												"type": "string"
+											},
+											"subpath": {
+												"type": "string"
+											},
+											"simpleFetch": {
+												"type": "boolean"
+											}
+										},
+										"required": [
+											"filePath",
+											"symbolName",
+											"line",
+											"api"
+										]
+									}
+								},
+								"packageChangeKinds": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"New features",
+											"Breaking changes",
+											"Replacements",
+											"Deprecations"
+										]
+									}
+								},
+								"packageChangeReason": {
+									"type": "string"
+								},
+								"packageChangeSummary": {
+									"type": "string"
+								},
+								"packageEvidenceUrl": {
+									"type": "string"
+								},
+								"packageRepositoryUrl": {
+									"type": "string"
+								},
+								"packageChangeImpactScore": {
+									"type": "number"
+								},
+								"isPackageMigrationPlanRequired": {
+									"type": "boolean"
+								},
+								"inspectionFindingFingerprint": {
+									"type": "string"
+								},
+								"packageChangeActionId": {
+									"type": "string"
+								},
+								"inspectionFindingId": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"packageName",
+								"installedPackageVersion",
+								"latestStablePackageVersion",
+								"packageVersionPublishedAt",
+								"declaringWorkspacePaths",
+								"packageCallSites",
+								"packageChangeKinds",
+								"packageChangeReason",
+								"packageChangeSummary",
+								"packageEvidenceUrl",
+								"packageChangeImpactScore",
+								"isPackageMigrationPlanRequired"
+							]
+						}
+					},
+					"isPackageCoverageIncomplete": {
+						"type": "boolean"
+					},
+					"packageInspectionSnapshot": {
+						"type": "object",
+						"properties": {
+							"date": {
+								"type": "string"
+							},
+							"commitSha": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"repository": {
+								"type": "object",
+								"properties": {
+									"githubOwner": {
+										"type": "string"
+									},
+									"githubName": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"githubOwner",
+									"githubName"
+								]
+							}
+						},
+						"required": [
+							"date",
+							"commitSha"
+						]
+					},
 					"findings": {
 						"type": "array",
 						"items": {
@@ -15588,6 +16330,15 @@
 										"unboundedQuery",
 										"synchronousIoOnHotPath",
 										"unboundedFanOut",
+										"unboundedModelSpend",
+										"modelCallWithoutDeadline",
+										"unboundedModelConcurrency",
+										"longModelWorkWithoutCheckpoint",
+										"uncachedRepeatedPrompt",
+										"unboundedModelContext",
+										"sharedWorkerPool",
+										"unwatchedQueue",
+										"deployInterruptsLongWork",
 										"duplicateLogic",
 										"duplicateContract",
 										"duplicateValue",
@@ -15616,7 +16367,192 @@
 										"missingOrBrokenCommand",
 										"undocumentedDomainVocabulary",
 										"unclearEntryPointOrUntypedBoundary",
+										"queryInjection",
+										"commandInjection",
+										"codeInjection",
+										"crossSiteScripting",
+										"missingAuthorization",
+										"insecureDirectObjectReference",
+										"privilegeEscalation",
+										"brokenAuthentication",
+										"crossSiteRequestForgery",
+										"hardcodedSecret",
+										"secretExposure",
+										"pathTraversal",
+										"serverSideRequestForgery",
+										"unsafeDeserialization",
+										"openRedirect",
+										"unrestrictedFileUpload",
+										"prototypePollution",
+										"regexDenialOfService",
+										"weakPasswordHashing",
+										"insecureRandomness",
+										"brokenCryptography",
+										"disabledCertificateVerification",
+										"permissiveCors",
+										"insecureCookie",
+										"debugExposure",
+										"insecureDefault",
+										"adopt",
+										"replace",
+										"adoptPackageFeature",
+										"replacePackage",
+										"reviewPackageChange",
 										"unknown"
+									]
+								},
+								"subject": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"databaseQueries",
+												"hotPathIo",
+												"memoryAndAllocation",
+												"frontendRenderingAndBundle",
+												"concurrencyAndJobs",
+												"aiCalls",
+												"capacityAndDeploys",
+												"duplication",
+												"cleanup",
+												"structure",
+												"namingAndComments",
+												"consistency",
+												"conventions",
+												"agentReadiness",
+												"stackHealth",
+												"injection",
+												"accessControl",
+												"secrets",
+												"inputHandling",
+												"cryptography",
+												"configuration",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageChange": {
+									"type": "object",
+									"properties": {
+										"packageName": {
+											"type": "string"
+										},
+										"installedPackageVersion": {
+											"type": "string"
+										},
+										"latestStablePackageVersion": {
+											"type": "string"
+										},
+										"targetPackageVersion": {
+											"type": "string"
+										},
+										"replacementPackageName": {
+											"type": "string"
+										},
+										"replacementPackageVersion": {
+											"type": "string"
+										},
+										"replacementBuiltInApiName": {
+											"type": "string"
+										},
+										"packageVersionPublishedAt": {
+											"type": "string"
+										},
+										"declaringWorkspacePaths": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"packageCallSites": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"filePath": {
+														"type": "string"
+													},
+													"symbolName": {
+														"type": "string"
+													},
+													"line": {
+														"type": "number"
+													},
+													"api": {
+														"type": "string"
+													},
+													"subpath": {
+														"type": "string"
+													},
+													"simpleFetch": {
+														"type": "boolean"
+													}
+												},
+												"required": [
+													"filePath",
+													"symbolName",
+													"line",
+													"api"
+												]
+											}
+										},
+										"packageChangeKinds": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"enum": [
+													"New features",
+													"Breaking changes",
+													"Replacements",
+													"Deprecations"
+												]
+											}
+										},
+										"packageChangeReason": {
+											"type": "string"
+										},
+										"packageChangeSummary": {
+											"type": "string"
+										},
+										"packageEvidenceUrl": {
+											"type": "string"
+										},
+										"packageRepositoryUrl": {
+											"type": "string"
+										},
+										"packageChangeImpactScore": {
+											"type": "number"
+										},
+										"isPackageMigrationPlanRequired": {
+											"type": "boolean"
+										},
+										"inspectionFindingFingerprint": {
+											"type": "string"
+										},
+										"packageChangeActionId": {
+											"type": "string"
+										},
+										"inspectionFindingId": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"packageName",
+										"installedPackageVersion",
+										"latestStablePackageVersion",
+										"packageVersionPublishedAt",
+										"declaringWorkspacePaths",
+										"packageCallSites",
+										"packageChangeKinds",
+										"packageChangeReason",
+										"packageChangeSummary",
+										"packageEvidenceUrl",
+										"packageChangeImpactScore",
+										"isPackageMigrationPlanRequired"
 									]
 								},
 								"filePath": {
@@ -15830,6 +16766,430 @@
 				]
 			}
 		},
+		"inspectionClient.readInspectionFindingsById": {
+			"method": "GET",
+			"path": "/api/topics/:id/inspection-findings/by-id",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"ids": {
+							"type": "string",
+							"maxLength": 6450
+						}
+					},
+					"required": [
+						"ids"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"findings": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"findingType": {
+									"type": "string",
+									"enum": [
+										"nPlusOneQuery",
+										"unboundedQuery",
+										"synchronousIoOnHotPath",
+										"unboundedFanOut",
+										"unboundedModelSpend",
+										"modelCallWithoutDeadline",
+										"unboundedModelConcurrency",
+										"longModelWorkWithoutCheckpoint",
+										"uncachedRepeatedPrompt",
+										"unboundedModelContext",
+										"sharedWorkerPool",
+										"unwatchedQueue",
+										"deployInterruptsLongWork",
+										"duplicateLogic",
+										"duplicateContract",
+										"duplicateValue",
+										"duplicateUi",
+										"duplicateSetup",
+										"deadCode",
+										"unusedDependency",
+										"unnecessaryPassThroughLayer",
+										"obsoleteCode",
+										"parallelImplementations",
+										"layoutDrift",
+										"crossedModuleBoundary",
+										"importCycle",
+										"mixedResponsibilities",
+										"misplacedCode",
+										"fragmentedRead",
+										"moduleNamingAndComments",
+										"inconsistentOperation",
+										"competingPatterns",
+										"unsafeType",
+										"brokenWrittenRule",
+										"staleDocumentation",
+										"missingOrStaleRootAgentGuidance",
+										"missingModuleAgentGuidance",
+										"conflictingAgentGuidance",
+										"missingOrBrokenCommand",
+										"undocumentedDomainVocabulary",
+										"unclearEntryPointOrUntypedBoundary",
+										"queryInjection",
+										"commandInjection",
+										"codeInjection",
+										"crossSiteScripting",
+										"missingAuthorization",
+										"insecureDirectObjectReference",
+										"privilegeEscalation",
+										"brokenAuthentication",
+										"crossSiteRequestForgery",
+										"hardcodedSecret",
+										"secretExposure",
+										"pathTraversal",
+										"serverSideRequestForgery",
+										"unsafeDeserialization",
+										"openRedirect",
+										"unrestrictedFileUpload",
+										"prototypePollution",
+										"regexDenialOfService",
+										"weakPasswordHashing",
+										"insecureRandomness",
+										"brokenCryptography",
+										"disabledCertificateVerification",
+										"permissiveCors",
+										"insecureCookie",
+										"debugExposure",
+										"insecureDefault",
+										"adopt",
+										"replace",
+										"adoptPackageFeature",
+										"replacePackage",
+										"reviewPackageChange",
+										"unknown"
+									]
+								},
+								"subject": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"databaseQueries",
+												"hotPathIo",
+												"memoryAndAllocation",
+												"frontendRenderingAndBundle",
+												"concurrencyAndJobs",
+												"aiCalls",
+												"capacityAndDeploys",
+												"duplication",
+												"cleanup",
+												"structure",
+												"namingAndComments",
+												"consistency",
+												"conventions",
+												"agentReadiness",
+												"stackHealth",
+												"injection",
+												"accessControl",
+												"secrets",
+												"inputHandling",
+												"cryptography",
+												"configuration",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"packageChange": {
+									"type": "object",
+									"properties": {
+										"packageName": {
+											"type": "string"
+										},
+										"installedPackageVersion": {
+											"type": "string"
+										},
+										"latestStablePackageVersion": {
+											"type": "string"
+										},
+										"targetPackageVersion": {
+											"type": "string"
+										},
+										"replacementPackageName": {
+											"type": "string"
+										},
+										"replacementPackageVersion": {
+											"type": "string"
+										},
+										"replacementBuiltInApiName": {
+											"type": "string"
+										},
+										"packageVersionPublishedAt": {
+											"type": "string"
+										},
+										"declaringWorkspacePaths": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"packageCallSites": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"filePath": {
+														"type": "string"
+													},
+													"symbolName": {
+														"type": "string"
+													},
+													"line": {
+														"type": "number"
+													},
+													"api": {
+														"type": "string"
+													},
+													"subpath": {
+														"type": "string"
+													},
+													"simpleFetch": {
+														"type": "boolean"
+													}
+												},
+												"required": [
+													"filePath",
+													"symbolName",
+													"line",
+													"api"
+												]
+											}
+										},
+										"packageChangeKinds": {
+											"type": "array",
+											"items": {
+												"type": "string",
+												"enum": [
+													"New features",
+													"Breaking changes",
+													"Replacements",
+													"Deprecations"
+												]
+											}
+										},
+										"packageChangeReason": {
+											"type": "string"
+										},
+										"packageChangeSummary": {
+											"type": "string"
+										},
+										"packageEvidenceUrl": {
+											"type": "string"
+										},
+										"packageRepositoryUrl": {
+											"type": "string"
+										},
+										"packageChangeImpactScore": {
+											"type": "number"
+										},
+										"isPackageMigrationPlanRequired": {
+											"type": "boolean"
+										},
+										"inspectionFindingFingerprint": {
+											"type": "string"
+										},
+										"packageChangeActionId": {
+											"type": "string"
+										},
+										"inspectionFindingId": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"packageName",
+										"installedPackageVersion",
+										"latestStablePackageVersion",
+										"packageVersionPublishedAt",
+										"declaringWorkspacePaths",
+										"packageCallSites",
+										"packageChangeKinds",
+										"packageChangeReason",
+										"packageChangeSummary",
+										"packageEvidenceUrl",
+										"packageChangeImpactScore",
+										"isPackageMigrationPlanRequired"
+									]
+								},
+								"filePath": {
+									"type": "string"
+								},
+								"symbolName": {
+									"type": "string"
+								},
+								"startLine": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 9007199254740991
+								},
+								"endLine": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 9007199254740991
+								},
+								"focusLine": {
+									"type": "integer",
+									"exclusiveMinimum": 0,
+									"maximum": 9007199254740991
+								},
+								"mechanism": {
+									"type": "string",
+									"maxLength": 300
+								},
+								"fix": {
+									"type": "string",
+									"maxLength": 1000
+								},
+								"impact": {
+									"type": "string",
+									"enum": [
+										"high",
+										"medium",
+										"low"
+									]
+								},
+								"status": {
+									"type": "string",
+									"enum": [
+										"reopened",
+										"open",
+										"fixedUnverified",
+										"fixed",
+										"dismissed"
+									]
+								},
+								"issueDismissalReason": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"wontFix",
+												"falsePositive"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"note": {
+									"anyOf": [
+										{
+											"type": "string",
+											"maxLength": 200
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"isNotInspected": {
+									"type": "boolean"
+								},
+								"isNew": {
+									"type": "boolean"
+								},
+								"lastSeenCommitSha": {
+									"type": "string"
+								},
+								"lastSeenCommitSubject": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"lastSeenAt": {
+									"type": "string"
+								},
+								"permalink": {
+									"type": "string"
+								},
+								"title": {
+									"anyOf": [
+										{
+											"type": "string",
+											"maxLength": 80
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"rating": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"up",
+												"down"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"ratingNote": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"id",
+								"findingType",
+								"filePath",
+								"symbolName",
+								"startLine",
+								"endLine",
+								"focusLine",
+								"mechanism",
+								"fix",
+								"impact",
+								"status",
+								"issueDismissalReason",
+								"note",
+								"isNotInspected",
+								"isNew",
+								"lastSeenCommitSha",
+								"lastSeenAt",
+								"permalink"
+							]
+						}
+					}
+				},
+				"required": [
+					"findings"
+				]
+			}
+		},
 		"inspectionClient.readInspectionReportCard": {
 			"method": "GET",
 			"path": "/api/topics/:id/inspection-report-card",
@@ -15913,6 +17273,8 @@
 														"memoryAndAllocation",
 														"frontendRenderingAndBundle",
 														"concurrencyAndJobs",
+														"aiCalls",
+														"capacityAndDeploys",
 														"duplication",
 														"cleanup",
 														"structure",
@@ -15920,6 +17282,13 @@
 														"consistency",
 														"conventions",
 														"agentReadiness",
+														"stackHealth",
+														"injection",
+														"accessControl",
+														"secrets",
+														"inputHandling",
+														"cryptography",
+														"configuration",
 														"unknown"
 													]
 												},
@@ -15967,6 +17336,52 @@
 											]
 										}
 									},
+									"ungradedSubjects": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"subject": {
+													"type": "string",
+													"enum": [
+														"databaseQueries",
+														"hotPathIo",
+														"memoryAndAllocation",
+														"frontendRenderingAndBundle",
+														"concurrencyAndJobs",
+														"aiCalls",
+														"capacityAndDeploys",
+														"duplication",
+														"cleanup",
+														"structure",
+														"namingAndComments",
+														"consistency",
+														"conventions",
+														"agentReadiness",
+														"stackHealth",
+														"injection",
+														"accessControl",
+														"secrets",
+														"inputHandling",
+														"cryptography",
+														"configuration",
+														"unknown"
+													]
+												},
+												"reason": {
+													"type": "string",
+													"enum": [
+														"noEvidence",
+														"incomplete"
+													]
+												}
+											},
+											"required": [
+												"subject",
+												"reason"
+											]
+										}
+									},
 									"scoreChange": {
 										"type": [
 											"number",
@@ -16006,6 +17421,29 @@
 					},
 					"canFixAll": {
 						"type": "boolean"
+					},
+					"isPackageCoverageIncomplete": {
+						"type": "boolean"
+					},
+					"packageCoverageGaps": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"packageName": {
+									"type": "string"
+								},
+								"filePath": {
+									"type": "string"
+								},
+								"packageCoverageReason": {
+									"type": "string"
+								}
+							},
+							"required": [
+								"packageCoverageReason"
+							]
+						}
 					}
 				},
 				"required": [
@@ -16033,6 +17471,15 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"inspectionModel": {
+						"type": "string",
+						"enum": [
+							"anthropicPremium",
+							"anthropicStandard",
+							"openaiPremium",
+							"openaiStandard"
+						]
+					},
 					"modules": {
 						"type": "array",
 						"items": {
@@ -16144,6 +17591,13 @@
 				"body": {
 					"type": "object",
 					"properties": {
+						"expectedInspectionPayer": {
+							"type": "string",
+							"enum": [
+								"platform",
+								"customer"
+							]
+						},
 						"usesFreePublicInspectionAllowance": {
 							"type": "boolean"
 						},
@@ -16161,7 +17615,18 @@
 							"type": "string",
 							"enum": [
 								"performance",
-								"quality"
+								"quality",
+								"upgrades",
+								"security"
+							]
+						},
+						"inspectionModel": {
+							"type": "string",
+							"enum": [
+								"anthropicPremium",
+								"anthropicStandard",
+								"openaiPremium",
+								"openaiStandard"
 							]
 						},
 						"modulePaths": {
@@ -16171,9 +17636,6 @@
 								"type": "string",
 								"minLength": 1
 							}
-						},
-						"conversionTopicId": {
-							"type": "string"
 						},
 						"expectedCommitSha": {
 							"type": "string",
@@ -16219,6 +17681,13 @@
 								"saturday"
 							]
 						},
+						"scheduledFrequency": {
+							"type": "string",
+							"enum": [
+								"monthly",
+								"weekly"
+							]
+						},
 						"scheduledWeekOfMonth": {
 							"type": "string",
 							"enum": [
@@ -16236,7 +17705,8 @@
 					"required": [
 						"repositoryUrl",
 						"inspectionKind"
-					]
+					],
+					"additionalProperties": false
 				}
 			},
 			"response": {
@@ -16306,6 +17776,15 @@
 									"unboundedQuery",
 									"synchronousIoOnHotPath",
 									"unboundedFanOut",
+									"unboundedModelSpend",
+									"modelCallWithoutDeadline",
+									"unboundedModelConcurrency",
+									"longModelWorkWithoutCheckpoint",
+									"uncachedRepeatedPrompt",
+									"unboundedModelContext",
+									"sharedWorkerPool",
+									"unwatchedQueue",
+									"deployInterruptsLongWork",
 									"duplicateLogic",
 									"duplicateContract",
 									"duplicateValue",
@@ -16334,7 +17813,192 @@
 									"missingOrBrokenCommand",
 									"undocumentedDomainVocabulary",
 									"unclearEntryPointOrUntypedBoundary",
+									"queryInjection",
+									"commandInjection",
+									"codeInjection",
+									"crossSiteScripting",
+									"missingAuthorization",
+									"insecureDirectObjectReference",
+									"privilegeEscalation",
+									"brokenAuthentication",
+									"crossSiteRequestForgery",
+									"hardcodedSecret",
+									"secretExposure",
+									"pathTraversal",
+									"serverSideRequestForgery",
+									"unsafeDeserialization",
+									"openRedirect",
+									"unrestrictedFileUpload",
+									"prototypePollution",
+									"regexDenialOfService",
+									"weakPasswordHashing",
+									"insecureRandomness",
+									"brokenCryptography",
+									"disabledCertificateVerification",
+									"permissiveCors",
+									"insecureCookie",
+									"debugExposure",
+									"insecureDefault",
+									"adopt",
+									"replace",
+									"adoptPackageFeature",
+									"replacePackage",
+									"reviewPackageChange",
 									"unknown"
+								]
+							},
+							"subject": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"databaseQueries",
+											"hotPathIo",
+											"memoryAndAllocation",
+											"frontendRenderingAndBundle",
+											"concurrencyAndJobs",
+											"aiCalls",
+											"capacityAndDeploys",
+											"duplication",
+											"cleanup",
+											"structure",
+											"namingAndComments",
+											"consistency",
+											"conventions",
+											"agentReadiness",
+											"stackHealth",
+											"injection",
+											"accessControl",
+											"secrets",
+											"inputHandling",
+											"cryptography",
+											"configuration",
+											"unknown"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"packageChange": {
+								"type": "object",
+								"properties": {
+									"packageName": {
+										"type": "string"
+									},
+									"installedPackageVersion": {
+										"type": "string"
+									},
+									"latestStablePackageVersion": {
+										"type": "string"
+									},
+									"targetPackageVersion": {
+										"type": "string"
+									},
+									"replacementPackageName": {
+										"type": "string"
+									},
+									"replacementPackageVersion": {
+										"type": "string"
+									},
+									"replacementBuiltInApiName": {
+										"type": "string"
+									},
+									"packageVersionPublishedAt": {
+										"type": "string"
+									},
+									"declaringWorkspacePaths": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"packageCallSites": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"filePath": {
+													"type": "string"
+												},
+												"symbolName": {
+													"type": "string"
+												},
+												"line": {
+													"type": "number"
+												},
+												"api": {
+													"type": "string"
+												},
+												"subpath": {
+													"type": "string"
+												},
+												"simpleFetch": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"filePath",
+												"symbolName",
+												"line",
+												"api"
+											]
+										}
+									},
+									"packageChangeKinds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"New features",
+												"Breaking changes",
+												"Replacements",
+												"Deprecations"
+											]
+										}
+									},
+									"packageChangeReason": {
+										"type": "string"
+									},
+									"packageChangeSummary": {
+										"type": "string"
+									},
+									"packageEvidenceUrl": {
+										"type": "string"
+									},
+									"packageRepositoryUrl": {
+										"type": "string"
+									},
+									"packageChangeImpactScore": {
+										"type": "number"
+									},
+									"isPackageMigrationPlanRequired": {
+										"type": "boolean"
+									},
+									"inspectionFindingFingerprint": {
+										"type": "string"
+									},
+									"packageChangeActionId": {
+										"type": "string"
+									},
+									"inspectionFindingId": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"packageName",
+									"installedPackageVersion",
+									"latestStablePackageVersion",
+									"packageVersionPublishedAt",
+									"declaringWorkspacePaths",
+									"packageCallSites",
+									"packageChangeKinds",
+									"packageChangeReason",
+									"packageChangeSummary",
+									"packageEvidenceUrl",
+									"packageChangeImpactScore",
+									"isPackageMigrationPlanRequired"
 								]
 							},
 							"filePath": {
@@ -16525,6 +18189,15 @@
 									"unboundedQuery",
 									"synchronousIoOnHotPath",
 									"unboundedFanOut",
+									"unboundedModelSpend",
+									"modelCallWithoutDeadline",
+									"unboundedModelConcurrency",
+									"longModelWorkWithoutCheckpoint",
+									"uncachedRepeatedPrompt",
+									"unboundedModelContext",
+									"sharedWorkerPool",
+									"unwatchedQueue",
+									"deployInterruptsLongWork",
 									"duplicateLogic",
 									"duplicateContract",
 									"duplicateValue",
@@ -16553,7 +18226,192 @@
 									"missingOrBrokenCommand",
 									"undocumentedDomainVocabulary",
 									"unclearEntryPointOrUntypedBoundary",
+									"queryInjection",
+									"commandInjection",
+									"codeInjection",
+									"crossSiteScripting",
+									"missingAuthorization",
+									"insecureDirectObjectReference",
+									"privilegeEscalation",
+									"brokenAuthentication",
+									"crossSiteRequestForgery",
+									"hardcodedSecret",
+									"secretExposure",
+									"pathTraversal",
+									"serverSideRequestForgery",
+									"unsafeDeserialization",
+									"openRedirect",
+									"unrestrictedFileUpload",
+									"prototypePollution",
+									"regexDenialOfService",
+									"weakPasswordHashing",
+									"insecureRandomness",
+									"brokenCryptography",
+									"disabledCertificateVerification",
+									"permissiveCors",
+									"insecureCookie",
+									"debugExposure",
+									"insecureDefault",
+									"adopt",
+									"replace",
+									"adoptPackageFeature",
+									"replacePackage",
+									"reviewPackageChange",
 									"unknown"
+								]
+							},
+							"subject": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"databaseQueries",
+											"hotPathIo",
+											"memoryAndAllocation",
+											"frontendRenderingAndBundle",
+											"concurrencyAndJobs",
+											"aiCalls",
+											"capacityAndDeploys",
+											"duplication",
+											"cleanup",
+											"structure",
+											"namingAndComments",
+											"consistency",
+											"conventions",
+											"agentReadiness",
+											"stackHealth",
+											"injection",
+											"accessControl",
+											"secrets",
+											"inputHandling",
+											"cryptography",
+											"configuration",
+											"unknown"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"packageChange": {
+								"type": "object",
+								"properties": {
+									"packageName": {
+										"type": "string"
+									},
+									"installedPackageVersion": {
+										"type": "string"
+									},
+									"latestStablePackageVersion": {
+										"type": "string"
+									},
+									"targetPackageVersion": {
+										"type": "string"
+									},
+									"replacementPackageName": {
+										"type": "string"
+									},
+									"replacementPackageVersion": {
+										"type": "string"
+									},
+									"replacementBuiltInApiName": {
+										"type": "string"
+									},
+									"packageVersionPublishedAt": {
+										"type": "string"
+									},
+									"declaringWorkspacePaths": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"packageCallSites": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"filePath": {
+													"type": "string"
+												},
+												"symbolName": {
+													"type": "string"
+												},
+												"line": {
+													"type": "number"
+												},
+												"api": {
+													"type": "string"
+												},
+												"subpath": {
+													"type": "string"
+												},
+												"simpleFetch": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"filePath",
+												"symbolName",
+												"line",
+												"api"
+											]
+										}
+									},
+									"packageChangeKinds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"New features",
+												"Breaking changes",
+												"Replacements",
+												"Deprecations"
+											]
+										}
+									},
+									"packageChangeReason": {
+										"type": "string"
+									},
+									"packageChangeSummary": {
+										"type": "string"
+									},
+									"packageEvidenceUrl": {
+										"type": "string"
+									},
+									"packageRepositoryUrl": {
+										"type": "string"
+									},
+									"packageChangeImpactScore": {
+										"type": "number"
+									},
+									"isPackageMigrationPlanRequired": {
+										"type": "boolean"
+									},
+									"inspectionFindingFingerprint": {
+										"type": "string"
+									},
+									"packageChangeActionId": {
+										"type": "string"
+									},
+									"inspectionFindingId": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"packageName",
+									"installedPackageVersion",
+									"latestStablePackageVersion",
+									"packageVersionPublishedAt",
+									"declaringWorkspacePaths",
+									"packageCallSites",
+									"packageChangeKinds",
+									"packageChangeReason",
+									"packageChangeSummary",
+									"packageEvidenceUrl",
+									"packageChangeImpactScore",
+									"isPackageMigrationPlanRequired"
 								]
 							},
 							"filePath": {
@@ -16770,6 +18628,15 @@
 									"unboundedQuery",
 									"synchronousIoOnHotPath",
 									"unboundedFanOut",
+									"unboundedModelSpend",
+									"modelCallWithoutDeadline",
+									"unboundedModelConcurrency",
+									"longModelWorkWithoutCheckpoint",
+									"uncachedRepeatedPrompt",
+									"unboundedModelContext",
+									"sharedWorkerPool",
+									"unwatchedQueue",
+									"deployInterruptsLongWork",
 									"duplicateLogic",
 									"duplicateContract",
 									"duplicateValue",
@@ -16798,7 +18665,192 @@
 									"missingOrBrokenCommand",
 									"undocumentedDomainVocabulary",
 									"unclearEntryPointOrUntypedBoundary",
+									"queryInjection",
+									"commandInjection",
+									"codeInjection",
+									"crossSiteScripting",
+									"missingAuthorization",
+									"insecureDirectObjectReference",
+									"privilegeEscalation",
+									"brokenAuthentication",
+									"crossSiteRequestForgery",
+									"hardcodedSecret",
+									"secretExposure",
+									"pathTraversal",
+									"serverSideRequestForgery",
+									"unsafeDeserialization",
+									"openRedirect",
+									"unrestrictedFileUpload",
+									"prototypePollution",
+									"regexDenialOfService",
+									"weakPasswordHashing",
+									"insecureRandomness",
+									"brokenCryptography",
+									"disabledCertificateVerification",
+									"permissiveCors",
+									"insecureCookie",
+									"debugExposure",
+									"insecureDefault",
+									"adopt",
+									"replace",
+									"adoptPackageFeature",
+									"replacePackage",
+									"reviewPackageChange",
 									"unknown"
+								]
+							},
+							"subject": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"databaseQueries",
+											"hotPathIo",
+											"memoryAndAllocation",
+											"frontendRenderingAndBundle",
+											"concurrencyAndJobs",
+											"aiCalls",
+											"capacityAndDeploys",
+											"duplication",
+											"cleanup",
+											"structure",
+											"namingAndComments",
+											"consistency",
+											"conventions",
+											"agentReadiness",
+											"stackHealth",
+											"injection",
+											"accessControl",
+											"secrets",
+											"inputHandling",
+											"cryptography",
+											"configuration",
+											"unknown"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"packageChange": {
+								"type": "object",
+								"properties": {
+									"packageName": {
+										"type": "string"
+									},
+									"installedPackageVersion": {
+										"type": "string"
+									},
+									"latestStablePackageVersion": {
+										"type": "string"
+									},
+									"targetPackageVersion": {
+										"type": "string"
+									},
+									"replacementPackageName": {
+										"type": "string"
+									},
+									"replacementPackageVersion": {
+										"type": "string"
+									},
+									"replacementBuiltInApiName": {
+										"type": "string"
+									},
+									"packageVersionPublishedAt": {
+										"type": "string"
+									},
+									"declaringWorkspacePaths": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"packageCallSites": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"filePath": {
+													"type": "string"
+												},
+												"symbolName": {
+													"type": "string"
+												},
+												"line": {
+													"type": "number"
+												},
+												"api": {
+													"type": "string"
+												},
+												"subpath": {
+													"type": "string"
+												},
+												"simpleFetch": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"filePath",
+												"symbolName",
+												"line",
+												"api"
+											]
+										}
+									},
+									"packageChangeKinds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"New features",
+												"Breaking changes",
+												"Replacements",
+												"Deprecations"
+											]
+										}
+									},
+									"packageChangeReason": {
+										"type": "string"
+									},
+									"packageChangeSummary": {
+										"type": "string"
+									},
+									"packageEvidenceUrl": {
+										"type": "string"
+									},
+									"packageRepositoryUrl": {
+										"type": "string"
+									},
+									"packageChangeImpactScore": {
+										"type": "number"
+									},
+									"isPackageMigrationPlanRequired": {
+										"type": "boolean"
+									},
+									"inspectionFindingFingerprint": {
+										"type": "string"
+									},
+									"packageChangeActionId": {
+										"type": "string"
+									},
+									"inspectionFindingId": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"packageName",
+									"installedPackageVersion",
+									"latestStablePackageVersion",
+									"packageVersionPublishedAt",
+									"declaringWorkspacePaths",
+									"packageCallSites",
+									"packageChangeKinds",
+									"packageChangeReason",
+									"packageChangeSummary",
+									"packageEvidenceUrl",
+									"packageChangeImpactScore",
+									"isPackageMigrationPlanRequired"
 								]
 							},
 							"filePath": {
@@ -16989,6 +19041,15 @@
 									"unboundedQuery",
 									"synchronousIoOnHotPath",
 									"unboundedFanOut",
+									"unboundedModelSpend",
+									"modelCallWithoutDeadline",
+									"unboundedModelConcurrency",
+									"longModelWorkWithoutCheckpoint",
+									"uncachedRepeatedPrompt",
+									"unboundedModelContext",
+									"sharedWorkerPool",
+									"unwatchedQueue",
+									"deployInterruptsLongWork",
 									"duplicateLogic",
 									"duplicateContract",
 									"duplicateValue",
@@ -17017,7 +19078,192 @@
 									"missingOrBrokenCommand",
 									"undocumentedDomainVocabulary",
 									"unclearEntryPointOrUntypedBoundary",
+									"queryInjection",
+									"commandInjection",
+									"codeInjection",
+									"crossSiteScripting",
+									"missingAuthorization",
+									"insecureDirectObjectReference",
+									"privilegeEscalation",
+									"brokenAuthentication",
+									"crossSiteRequestForgery",
+									"hardcodedSecret",
+									"secretExposure",
+									"pathTraversal",
+									"serverSideRequestForgery",
+									"unsafeDeserialization",
+									"openRedirect",
+									"unrestrictedFileUpload",
+									"prototypePollution",
+									"regexDenialOfService",
+									"weakPasswordHashing",
+									"insecureRandomness",
+									"brokenCryptography",
+									"disabledCertificateVerification",
+									"permissiveCors",
+									"insecureCookie",
+									"debugExposure",
+									"insecureDefault",
+									"adopt",
+									"replace",
+									"adoptPackageFeature",
+									"replacePackage",
+									"reviewPackageChange",
 									"unknown"
+								]
+							},
+							"subject": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"databaseQueries",
+											"hotPathIo",
+											"memoryAndAllocation",
+											"frontendRenderingAndBundle",
+											"concurrencyAndJobs",
+											"aiCalls",
+											"capacityAndDeploys",
+											"duplication",
+											"cleanup",
+											"structure",
+											"namingAndComments",
+											"consistency",
+											"conventions",
+											"agentReadiness",
+											"stackHealth",
+											"injection",
+											"accessControl",
+											"secrets",
+											"inputHandling",
+											"cryptography",
+											"configuration",
+											"unknown"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"packageChange": {
+								"type": "object",
+								"properties": {
+									"packageName": {
+										"type": "string"
+									},
+									"installedPackageVersion": {
+										"type": "string"
+									},
+									"latestStablePackageVersion": {
+										"type": "string"
+									},
+									"targetPackageVersion": {
+										"type": "string"
+									},
+									"replacementPackageName": {
+										"type": "string"
+									},
+									"replacementPackageVersion": {
+										"type": "string"
+									},
+									"replacementBuiltInApiName": {
+										"type": "string"
+									},
+									"packageVersionPublishedAt": {
+										"type": "string"
+									},
+									"declaringWorkspacePaths": {
+										"type": "array",
+										"items": {
+											"type": "string"
+										}
+									},
+									"packageCallSites": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"filePath": {
+													"type": "string"
+												},
+												"symbolName": {
+													"type": "string"
+												},
+												"line": {
+													"type": "number"
+												},
+												"api": {
+													"type": "string"
+												},
+												"subpath": {
+													"type": "string"
+												},
+												"simpleFetch": {
+													"type": "boolean"
+												}
+											},
+											"required": [
+												"filePath",
+												"symbolName",
+												"line",
+												"api"
+											]
+										}
+									},
+									"packageChangeKinds": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"New features",
+												"Breaking changes",
+												"Replacements",
+												"Deprecations"
+											]
+										}
+									},
+									"packageChangeReason": {
+										"type": "string"
+									},
+									"packageChangeSummary": {
+										"type": "string"
+									},
+									"packageEvidenceUrl": {
+										"type": "string"
+									},
+									"packageRepositoryUrl": {
+										"type": "string"
+									},
+									"packageChangeImpactScore": {
+										"type": "number"
+									},
+									"isPackageMigrationPlanRequired": {
+										"type": "boolean"
+									},
+									"inspectionFindingFingerprint": {
+										"type": "string"
+									},
+									"packageChangeActionId": {
+										"type": "string"
+									},
+									"inspectionFindingId": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"packageName",
+									"installedPackageVersion",
+									"latestStablePackageVersion",
+									"packageVersionPublishedAt",
+									"declaringWorkspacePaths",
+									"packageCallSites",
+									"packageChangeKinds",
+									"packageChangeReason",
+									"packageChangeSummary",
+									"packageEvidenceUrl",
+									"packageChangeImpactScore",
+									"isPackageMigrationPlanRequired"
 								]
 							},
 							"filePath": {
@@ -17179,9 +19425,6 @@
 				"body": {
 					"type": "object",
 					"properties": {
-						"usesFreePublicInspectionAllowance": {
-							"type": "boolean"
-						},
 						"githubGrantId": {
 							"type": "string",
 							"format": "uuid",
@@ -17196,7 +19439,18 @@
 							"type": "string",
 							"enum": [
 								"performance",
-								"quality"
+								"quality",
+								"upgrades",
+								"security"
+							]
+						},
+						"inspectionModel": {
+							"type": "string",
+							"enum": [
+								"anthropicPremium",
+								"anthropicStandard",
+								"openaiPremium",
+								"openaiStandard"
 							]
 						},
 						"modulePaths": {
@@ -17217,11 +19471,11 @@
 			"response": {
 				"type": "object",
 				"properties": {
-					"conversionTopicId": {
-						"type": "string"
-					},
-					"usesFreePublicInspectionAllowance": {
+					"isUsingCustomerModel": {
 						"type": "boolean"
+					},
+					"customerModelId": {
+						"type": "string"
 					},
 					"isPrivateRepository": {
 						"type": "boolean"
@@ -17236,6 +19490,9 @@
 							"monthly",
 							"push"
 						]
+					},
+					"canScheduleWeekly": {
+						"type": "boolean"
 					},
 					"githubOwner": {
 						"type": "string"
@@ -18086,6 +20343,14 @@
 					"required": [
 						"id"
 					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"cursor": {
+							"type": "string"
+						}
+					}
 				}
 			},
 			"response": {
@@ -18153,10 +20418,17 @@
 								"canDelete"
 							]
 						}
+					},
+					"nextCursor": {
+						"type": [
+							"string",
+							"null"
+						]
 					}
 				},
 				"required": [
-					"comments"
+					"comments",
+					"nextCursor"
 				]
 			}
 		},
@@ -19256,6 +21528,23 @@
 									"podcastEpisode": {
 										"type": "object",
 										"properties": {
+											"inspectionKind": {
+												"anyOf": [
+													{
+														"type": "string",
+														"enum": [
+															"performance",
+															"quality",
+															"upgrades",
+															"security",
+															"unknown"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
 											"audioUrl": {
 												"type": [
 													"string",
@@ -19456,6 +21745,27 @@
 											},
 											"isVideoRendering": {
 												"type": "boolean"
+											},
+											"musicBounds": {
+												"type": "object",
+												"properties": {
+													"openingMusicEndSeconds": {
+														"type": [
+															"number",
+															"null"
+														]
+													},
+													"closingMusicStartSeconds": {
+														"type": [
+															"number",
+															"null"
+														]
+													}
+												},
+												"required": [
+													"openingMusicEndSeconds",
+													"closingMusicStartSeconds"
+												]
 											},
 											"chapters": {
 												"type": "array",
@@ -19704,6 +22014,8 @@
 														"enum": [
 															"performance",
 															"quality",
+															"upgrades",
+															"security",
 															"unknown"
 														]
 													},
@@ -19718,6 +22030,9 @@
 														"type": "object",
 														"properties": {
 															"isVisibilityLocked": {
+																"type": "boolean"
+															},
+															"isPrivateRepository": {
 																"type": "boolean"
 															},
 															"readMode": {
@@ -19756,6 +22071,9 @@
 																	"monthly",
 																	"push"
 																]
+															},
+															"canScheduleWeekly": {
+																"type": "boolean"
 															},
 															"githubOwner": {
 																"type": "string"
@@ -20336,6 +22654,23 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -20522,6 +22857,23 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -21499,6 +23851,23 @@
 												{
 													"type": "object",
 													"properties": {
+														"inspectionKind": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"enum": [
+																		"performance",
+																		"quality",
+																		"upgrades",
+																		"security",
+																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
 														"audioUrl": {
 															"type": [
 																"string",
@@ -21759,6 +24128,25 @@
 									]
 								}
 							},
+							"topicsPage": {
+								"type": "object",
+								"properties": {
+									"page": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"totalCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"page",
+									"totalCount"
+								]
+							},
 							"ownTopics": {
 								"anyOf": [
 									{
@@ -21976,6 +24364,23 @@
 														{
 															"type": "object",
 															"properties": {
+																"inspectionKind": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"enum": [
+																				"performance",
+																				"quality",
+																				"upgrades",
+																				"security",
+																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -22490,6 +24895,23 @@
 												{
 													"type": "object",
 													"properties": {
+														"inspectionKind": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"enum": [
+																		"performance",
+																		"quality",
+																		"upgrades",
+																		"security",
+																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
 														"audioUrl": {
 															"type": [
 																"string",
@@ -22682,6 +25104,8 @@
 													"enum": [
 														"performance",
 														"quality",
+														"upgrades",
+														"security",
 														"unknown"
 													]
 												},
@@ -22717,6 +25141,51 @@
 								"minimum": 0,
 								"maximum": 9007199254740991
 							},
+							"profileTopicsPage": {
+								"type": "object",
+								"properties": {
+									"page": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"totalCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"page",
+									"totalCount"
+								]
+							},
+							"profileTopicRankChoices": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string"
+										},
+										"name": {
+											"type": "string"
+										},
+										"isPublic": {
+											"type": "boolean"
+										},
+										"isOwned": {
+											"type": "boolean"
+										}
+									},
+									"required": [
+										"id",
+										"name",
+										"isPublic",
+										"isOwned"
+									]
+								}
+							},
 							"profileTopicPodcastEpisodeVideos": {
 								"type": "array",
 								"items": {
@@ -22725,6 +25194,23 @@
 										"podcastEpisode": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -23021,6 +25507,23 @@
 										"podcastEpisode": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -23326,6 +25829,26 @@
 										"title": {
 											"type": "string"
 										},
+										"kind": {
+											"type": "string",
+											"enum": [
+												"written",
+												"link",
+												"unknown"
+											]
+										},
+										"linkUrl": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"linkWordCount": {
+											"type": [
+												"number",
+												"null"
+											]
+										},
 										"author": {
 											"type": "object",
 											"properties": {
@@ -23574,7 +26097,9 @@
 															"type": "string",
 															"enum": [
 																"performance",
-																"quality"
+																"quality",
+																"upgrades",
+																"security"
 															]
 														},
 														{
@@ -24108,6 +26633,23 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -24308,6 +26850,27 @@
 												},
 												"isVideoRendering": {
 													"type": "boolean"
+												},
+												"musicBounds": {
+													"type": "object",
+													"properties": {
+														"openingMusicEndSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"closingMusicStartSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"openingMusicEndSeconds",
+														"closingMusicStartSeconds"
+													]
 												},
 												"chapters": {
 													"type": "array",
@@ -24481,7 +27044,9 @@
 															"type": "string",
 															"enum": [
 																"performance",
-																"quality"
+																"quality",
+																"upgrades",
+																"security"
 															]
 														},
 														{
@@ -25015,6 +27580,23 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -25215,6 +27797,27 @@
 												},
 												"isVideoRendering": {
 													"type": "boolean"
+												},
+												"musicBounds": {
+													"type": "object",
+													"properties": {
+														"openingMusicEndSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"closingMusicStartSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"openingMusicEndSeconds",
+														"closingMusicStartSeconds"
+													]
 												},
 												"chapters": {
 													"type": "array",
@@ -25581,6 +28184,8 @@
 												"enum": [
 													"performance",
 													"quality",
+													"upgrades",
+													"security",
 													"unknown"
 												]
 											},
@@ -26092,6 +28697,23 @@
 											{
 												"type": "object",
 												"properties": {
+													"inspectionKind": {
+														"anyOf": [
+															{
+																"type": "string",
+																"enum": [
+																	"performance",
+																	"quality",
+																	"upgrades",
+																	"security",
+																	"unknown"
+																]
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
 													"audioUrl": {
 														"type": [
 															"string",
@@ -26292,6 +28914,27 @@
 													},
 													"isVideoRendering": {
 														"type": "boolean"
+													},
+													"musicBounds": {
+														"type": "object",
+														"properties": {
+															"openingMusicEndSeconds": {
+																"type": [
+																	"number",
+																	"null"
+																]
+															},
+															"closingMusicStartSeconds": {
+																"type": [
+																	"number",
+																	"null"
+																]
+															}
+														},
+														"required": [
+															"openingMusicEndSeconds",
+															"closingMusicStartSeconds"
+														]
 													},
 													"chapters": {
 														"type": "array",
@@ -26576,6 +29219,23 @@
 															{
 																"type": "object",
 																"properties": {
+																	"inspectionKind": {
+																		"anyOf": [
+																			{
+																				"type": "string",
+																				"enum": [
+																					"performance",
+																					"quality",
+																					"upgrades",
+																					"security",
+																					"unknown"
+																				]
+																			},
+																			{
+																				"type": "null"
+																			}
+																		]
+																	},
 																	"audioUrl": {
 																		"type": [
 																			"string",
@@ -26777,6 +29437,27 @@
 																	"isVideoRendering": {
 																		"type": "boolean"
 																	},
+																	"musicBounds": {
+																		"type": "object",
+																		"properties": {
+																			"openingMusicEndSeconds": {
+																				"type": [
+																					"number",
+																					"null"
+																				]
+																			},
+																			"closingMusicStartSeconds": {
+																				"type": [
+																					"number",
+																					"null"
+																				]
+																			}
+																		},
+																		"required": [
+																			"openingMusicEndSeconds",
+																			"closingMusicStartSeconds"
+																		]
+																	},
 																	"chapters": {
 																		"type": "array",
 																		"items": {
@@ -26907,6 +29588,23 @@
 																"items": {
 																	"type": "object",
 																	"properties": {
+																		"inspectionKind": {
+																			"anyOf": [
+																				{
+																					"type": "string",
+																					"enum": [
+																						"performance",
+																						"quality",
+																						"upgrades",
+																						"security",
+																						"unknown"
+																					]
+																				},
+																				{
+																					"type": "null"
+																				}
+																			]
+																		},
 																		"audioUrl": {
 																			"type": [
 																				"string",
@@ -27108,6 +29806,27 @@
 																		"isVideoRendering": {
 																			"type": "boolean"
 																		},
+																		"musicBounds": {
+																			"type": "object",
+																			"properties": {
+																				"openingMusicEndSeconds": {
+																					"type": [
+																						"number",
+																						"null"
+																					]
+																				},
+																				"closingMusicStartSeconds": {
+																					"type": [
+																						"number",
+																						"null"
+																					]
+																				}
+																			},
+																			"required": [
+																				"openingMusicEndSeconds",
+																				"closingMusicStartSeconds"
+																			]
+																		},
 																		"chapters": {
 																			"type": "array",
 																			"items": {
@@ -27255,6 +29974,23 @@
 																	"podcastEpisode": {
 																		"type": "object",
 																		"properties": {
+																			"inspectionKind": {
+																				"anyOf": [
+																					{
+																						"type": "string",
+																						"enum": [
+																							"performance",
+																							"quality",
+																							"upgrades",
+																							"security",
+																							"unknown"
+																						]
+																					},
+																					{
+																						"type": "null"
+																					}
+																				]
+																			},
 																			"audioUrl": {
 																				"type": [
 																					"string",
@@ -27456,6 +30192,27 @@
 																			"isVideoRendering": {
 																				"type": "boolean"
 																			},
+																			"musicBounds": {
+																				"type": "object",
+																				"properties": {
+																					"openingMusicEndSeconds": {
+																						"type": [
+																							"number",
+																							"null"
+																						]
+																					},
+																					"closingMusicStartSeconds": {
+																						"type": [
+																							"number",
+																							"null"
+																						]
+																					}
+																				},
+																				"required": [
+																					"openingMusicEndSeconds",
+																					"closingMusicStartSeconds"
+																				]
+																			},
 																			"chapters": {
 																				"type": "array",
 																				"items": {
@@ -27605,6 +30362,23 @@
 												"podcastEpisode": {
 													"type": "object",
 													"properties": {
+														"inspectionKind": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"enum": [
+																		"performance",
+																		"quality",
+																		"upgrades",
+																		"security",
+																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
 														"audioUrl": {
 															"type": [
 																"string",
@@ -27941,6 +30715,23 @@
 														{
 															"type": "object",
 															"properties": {
+																"inspectionKind": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"enum": [
+																				"performance",
+																				"quality",
+																				"upgrades",
+																				"security",
+																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -28337,6 +31128,23 @@
 														{
 															"type": "object",
 															"properties": {
+																"inspectionKind": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"enum": [
+																				"performance",
+																				"quality",
+																				"upgrades",
+																				"security",
+																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -29006,6 +31814,26 @@
 														"title": {
 															"type": "string"
 														},
+														"kind": {
+															"type": "string",
+															"enum": [
+																"written",
+																"link",
+																"unknown"
+															]
+														},
+														"linkUrl": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"linkWordCount": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
 														"author": {
 															"type": "object",
 															"properties": {
@@ -29224,6 +32052,9 @@
 													"isVisibilityLocked": {
 														"type": "boolean"
 													},
+													"isPrivateRepository": {
+														"type": "boolean"
+													},
 													"readMode": {
 														"type": "string",
 														"enum": [
@@ -29260,6 +32091,9 @@
 															"monthly",
 															"push"
 														]
+													},
+													"canScheduleWeekly": {
+														"type": "boolean"
 													},
 													"githubOwner": {
 														"type": "string"
@@ -29545,6 +32379,23 @@
 														{
 															"type": "object",
 															"properties": {
+																"inspectionKind": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"enum": [
+																				"performance",
+																				"quality",
+																				"upgrades",
+																				"security",
+																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -29829,6 +32680,9 @@
 								"type": "null"
 							}
 						]
+					},
+					"isTopicWidgetShown": {
+						"type": "boolean"
 					}
 				},
 				"required": [
@@ -29940,6 +32794,26 @@
 									},
 									"title": {
 										"type": "string"
+									},
+									"kind": {
+										"type": "string",
+										"enum": [
+											"written",
+											"link",
+											"unknown"
+										]
+									},
+									"linkUrl": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"linkWordCount": {
+										"type": [
+											"number",
+											"null"
+										]
 									},
 									"author": {
 										"type": "object",
@@ -30847,6 +33721,62 @@
 									},
 									"isImageUnchecked": {
 										"type": "boolean"
+									},
+									"linkPreview": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"url": {
+														"type": "string"
+													},
+													"title": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"description": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"imagePath": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"faviconPath": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"youtubeVideoId": {
+														"type": [
+															"string",
+															"null"
+														]
+													}
+												},
+												"required": [
+													"url",
+													"title",
+													"description",
+													"imagePath",
+													"faviconPath",
+													"youtubeVideoId"
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
+									"linkClickCount": {
+										"type": "number"
 									}
 								},
 								"required": [
@@ -31583,6 +34513,23 @@
 							{
 								"type": "object",
 								"properties": {
+									"inspectionKind": {
+										"anyOf": [
+											{
+												"type": "string",
+												"enum": [
+													"performance",
+													"quality",
+													"upgrades",
+													"security",
+													"unknown"
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"audioUrl": {
 										"type": [
 											"string",
@@ -31784,6 +34731,27 @@
 									"isVideoRendering": {
 										"type": "boolean"
 									},
+									"musicBounds": {
+										"type": "object",
+										"properties": {
+											"openingMusicEndSeconds": {
+												"type": [
+													"number",
+													"null"
+												]
+											},
+											"closingMusicStartSeconds": {
+												"type": [
+													"number",
+													"null"
+												]
+											}
+										},
+										"required": [
+											"openingMusicEndSeconds",
+											"closingMusicStartSeconds"
+										]
+									},
 									"chapters": {
 										"type": "array",
 										"items": {
@@ -31922,6 +34890,23 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"inspectionKind": {
+						"anyOf": [
+							{
+								"type": "string",
+								"enum": [
+									"performance",
+									"quality",
+									"upgrades",
+									"security",
+									"unknown"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
 					"audioUrl": {
 						"type": [
 							"string",
@@ -32123,6 +35108,27 @@
 					"isVideoRendering": {
 						"type": "boolean"
 					},
+					"musicBounds": {
+						"type": "object",
+						"properties": {
+							"openingMusicEndSeconds": {
+								"type": [
+									"number",
+									"null"
+								]
+							},
+							"closingMusicStartSeconds": {
+								"type": [
+									"number",
+									"null"
+								]
+							}
+						},
+						"required": [
+							"openingMusicEndSeconds",
+							"closingMusicStartSeconds"
+						]
+					},
 					"chapters": {
 						"type": "array",
 						"items": {
@@ -32297,6 +35303,23 @@
 					"podcastEpisode": {
 						"type": "object",
 						"properties": {
+							"inspectionKind": {
+								"anyOf": [
+									{
+										"type": "string",
+										"enum": [
+											"performance",
+											"quality",
+											"upgrades",
+											"security",
+											"unknown"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"audioUrl": {
 								"type": [
 									"string",
@@ -32497,6 +35520,27 @@
 							},
 							"isVideoRendering": {
 								"type": "boolean"
+							},
+							"musicBounds": {
+								"type": "object",
+								"properties": {
+									"openingMusicEndSeconds": {
+										"type": [
+											"number",
+											"null"
+										]
+									},
+									"closingMusicStartSeconds": {
+										"type": [
+											"number",
+											"null"
+										]
+									}
+								},
+								"required": [
+									"openingMusicEndSeconds",
+									"closingMusicStartSeconds"
+								]
 							},
 							"chapters": {
 								"type": "array",
@@ -32745,6 +35789,8 @@
 										"enum": [
 											"performance",
 											"quality",
+											"upgrades",
+											"security",
 											"unknown"
 										]
 									},
@@ -32759,6 +35805,9 @@
 										"type": "object",
 										"properties": {
 											"isVisibilityLocked": {
+												"type": "boolean"
+											},
+											"isPrivateRepository": {
 												"type": "boolean"
 											},
 											"readMode": {
@@ -32797,6 +35846,9 @@
 													"monthly",
 													"push"
 												]
+											},
+											"canScheduleWeekly": {
+												"type": "boolean"
 											},
 											"githubOwner": {
 												"type": "string"
@@ -33377,6 +36429,23 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -33563,6 +36632,23 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -34401,6 +37487,23 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -34602,6 +37705,27 @@
 								"isVideoRendering": {
 									"type": "boolean"
 								},
+								"musicBounds": {
+									"type": "object",
+									"properties": {
+										"openingMusicEndSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										},
+										"closingMusicStartSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"openingMusicEndSeconds",
+										"closingMusicStartSeconds"
+									]
+								},
 								"chapters": {
 									"type": "array",
 									"items": {
@@ -34789,6 +37913,23 @@
 						"podcastEpisode": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -35727,6 +38868,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -35987,6 +39145,25 @@
 							]
 						}
 					},
+					"topicsPage": {
+						"type": "object",
+						"properties": {
+							"page": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"totalCount": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"page",
+							"totalCount"
+						]
+					},
 					"ownTopics": {
 						"anyOf": [
 							{
@@ -36204,6 +39381,23 @@
 												{
 													"type": "object",
 													"properties": {
+														"inspectionKind": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"enum": [
+																		"performance",
+																		"quality",
+																		"upgrades",
+																		"security",
+																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
 														"audioUrl": {
 															"type": [
 																"string",
@@ -36718,6 +39912,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -36910,6 +40121,8 @@
 											"enum": [
 												"performance",
 												"quality",
+												"upgrades",
+												"security",
 												"unknown"
 											]
 										},
@@ -36945,6 +40158,51 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					},
+					"profileTopicsPage": {
+						"type": "object",
+						"properties": {
+							"page": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"totalCount": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"page",
+							"totalCount"
+						]
+					},
+					"profileTopicRankChoices": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"isPublic": {
+									"type": "boolean"
+								},
+								"isOwned": {
+									"type": "boolean"
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"isPublic",
+								"isOwned"
+							]
+						}
+					},
 					"profileTopicPodcastEpisodeVideos": {
 						"type": "array",
 						"items": {
@@ -36953,6 +40211,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -37249,6 +40524,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -37554,6 +40846,26 @@
 								"title": {
 									"type": "string"
 								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
+								},
 								"author": {
 									"type": "object",
 									"properties": {
@@ -37837,6 +41149,463 @@
 				]
 			}
 		},
+		"profileClient.fetchProfileTopicCardsPage": {
+			"method": "GET",
+			"path": "/api/profiles/:userId/topic-cards",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"userId": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"userId"
+					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"audience": {
+							"default": "user",
+							"type": "string",
+							"enum": [
+								"user",
+								"visitor"
+							]
+						},
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 10000
+						},
+						"topicKind": {
+							"type": "string",
+							"enum": [
+								"topics",
+								"inspections"
+							]
+						}
+					},
+					"required": [
+						"page"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"profileTopics": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"path": {
+									"type": "string"
+								},
+								"image": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"page": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												},
+												"list": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												},
+												"thumbnail": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												}
+											},
+											"required": [
+												"page",
+												"list",
+												"thumbnail"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"tags": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
+								"owner": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"userId": {
+													"type": "string"
+												},
+												"username": {
+													"type": "string"
+												},
+												"avatarSource": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"userId",
+												"username",
+												"avatarSource",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"teamLink": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"teamId": {
+													"type": "string"
+												},
+												"name": {
+													"type": "string"
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"teamId",
+												"name",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"reactionCount": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"latestPodcastEpisode": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"audioUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"video": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"videoUrl": {
+																	"type": "string"
+																},
+																"captionsUrl": {
+																	"type": "string"
+																},
+																"posterUrl": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"videoUrl",
+																"captionsUrl"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"id": {
+													"type": "string"
+												},
+												"title": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"description": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"season": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"episodeNumber": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"durationSeconds": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"publishedAt": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"pagePath": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"chapterCount": {
+													"type": "number"
+												},
+												"image": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"page": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"list": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"thumbnail": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																}
+															},
+															"required": [
+																"page",
+																"list",
+																"thumbnail"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"hasVideo": {
+													"type": "boolean"
+												},
+												"videoPosterUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"inspectionModulePaths": {
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"title",
+												"description",
+												"season",
+												"episodeNumber",
+												"durationSeconds",
+												"publishedAt",
+												"pagePath",
+												"chapterCount",
+												"image"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"isPublic": {
+									"type": "boolean"
+								},
+								"isOwned": {
+									"type": "boolean"
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"path",
+								"image",
+								"tags",
+								"owner",
+								"teamLink",
+								"reactionCount",
+								"latestPodcastEpisode",
+								"isPublic",
+								"isOwned"
+							]
+						}
+					},
+					"totalCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": [
+					"profileTopics",
+					"totalCount"
+				]
+			}
+		},
 		"profileClient.fetchProfileTopicPostsPage": {
 			"method": "GET",
 			"path": "/api/profiles/:userId/topic-posts",
@@ -37893,6 +41662,26 @@
 								},
 								"title": {
 									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
 								},
 								"author": {
 									"type": "object",
@@ -38031,6 +41820,827 @@
 				"required": [
 					"topicPosts",
 					"totalCount"
+				]
+			}
+		},
+		"profileClient.fetchProfileTopicsPage": {
+			"method": "GET",
+			"path": "/api/profiles/:userId/topics",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"userId": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"userId"
+					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"audience": {
+							"default": "user",
+							"type": "string",
+							"enum": [
+								"user",
+								"visitor"
+							]
+						},
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 10000
+						}
+					},
+					"required": [
+						"page"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"topics": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"visibility": {
+									"type": "string",
+									"enum": [
+										"public",
+										"invite",
+										"private"
+									]
+								},
+								"createdAt": {
+									"type": "string"
+								},
+								"updatedAt": {
+									"type": "string"
+								},
+								"keptCount": {
+									"type": "number"
+								},
+								"seenCount": {
+									"type": "number"
+								},
+								"subscriberCount": {
+									"type": "number"
+								},
+								"isEmailEnabled": {
+									"type": [
+										"boolean",
+										"null"
+									]
+								},
+								"latestPodcastEpisode": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"audioUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"video": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"videoUrl": {
+																	"type": "string"
+																},
+																"captionsUrl": {
+																	"type": "string"
+																},
+																"posterUrl": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"videoUrl",
+																"captionsUrl"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"id": {
+													"type": "string"
+												},
+												"title": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"description": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"season": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"episodeNumber": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"durationSeconds": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"publishedAt": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"pagePath": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"chapterCount": {
+													"type": "number"
+												},
+												"image": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"page": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"list": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"thumbnail": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																}
+															},
+															"required": [
+																"page",
+																"list",
+																"thumbnail"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"hasVideo": {
+													"type": "boolean"
+												},
+												"videoPosterUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"inspectionModulePaths": {
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"title",
+												"description",
+												"season",
+												"episodeNumber",
+												"durationSeconds",
+												"publishedAt",
+												"pagePath",
+												"chapterCount",
+												"image"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"owner": {
+									"type": "object",
+									"properties": {
+										"userId": {
+											"type": "string"
+										},
+										"username": {
+											"type": "string"
+										},
+										"avatarSource": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"avatarVersion": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"userId",
+										"username",
+										"avatarSource",
+										"avatarVersion"
+									]
+								},
+								"team": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"teamId": {
+													"type": "string"
+												},
+												"name": {
+													"type": "string"
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"teamId",
+												"name",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"visibility",
+								"createdAt",
+								"updatedAt",
+								"keptCount",
+								"seenCount",
+								"subscriberCount",
+								"isEmailEnabled",
+								"latestPodcastEpisode",
+								"owner",
+								"team"
+							]
+						}
+					},
+					"totalCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"ownTopics": {
+						"anyOf": [
+							{
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "string"
+										},
+										"name": {
+											"type": "string"
+										},
+										"visibility": {
+											"type": "string",
+											"enum": [
+												"public",
+												"invite",
+												"private"
+											]
+										},
+										"frequency": {
+											"type": "string",
+											"enum": [
+												"daily",
+												"weekdays",
+												"weekly"
+											]
+										},
+										"monthScanCount": {
+											"type": "number"
+										},
+										"subscriberCount": {
+											"type": "number"
+										},
+										"createdAt": {
+											"type": "string"
+										},
+										"updatedAt": {
+											"type": "string"
+										},
+										"monthCostCents": {
+											"type": "number"
+										},
+										"monthEmailCount": {
+											"type": "number"
+										},
+										"ownerUserId": {
+											"type": "string"
+										},
+										"owner": {
+											"type": "object",
+											"properties": {
+												"userId": {
+													"type": "string"
+												},
+												"username": {
+													"type": "string"
+												},
+												"avatarSource": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"userId",
+												"username",
+												"avatarSource",
+												"avatarVersion"
+											]
+										},
+										"team": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"teamId": {
+															"type": "string"
+														},
+														"name": {
+															"type": "string"
+														},
+														"avatarVersion": {
+															"type": [
+																"string",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"teamId",
+														"name",
+														"avatarVersion"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
+										"isEmailEnabled": {
+											"type": "boolean"
+										},
+										"scans": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"status": {
+														"type": "string",
+														"enum": [
+															"running",
+															"succeeded",
+															"failed",
+															"unknown"
+														]
+													},
+													"error": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"startedAt": {
+														"type": "string"
+													},
+													"finishedAt": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"stoppedAt": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"foundCount": {
+														"type": "number"
+													},
+													"keptCount": {
+														"type": "number"
+													},
+													"costCents": {
+														"type": "number"
+													}
+												},
+												"required": [
+													"id",
+													"status",
+													"error",
+													"startedAt",
+													"finishedAt",
+													"stoppedAt",
+													"foundCount",
+													"keptCount",
+													"costCents"
+												]
+											}
+										},
+										"chatMentions": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"firstUnseenChatMessageId": {
+														"type": "integer",
+														"minimum": -9007199254740991,
+														"maximum": 9007199254740991
+													},
+													"additionalMentionCount": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
+													},
+													"teamId": {
+														"type": "string"
+													},
+													"chatMessageId": {
+														"type": "number"
+													},
+													"authorUsername": {
+														"type": "string"
+													},
+													"isReply": {
+														"type": "boolean"
+													},
+													"excerpt": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"teamId",
+													"chatMessageId",
+													"authorUsername",
+													"isReply",
+													"excerpt"
+												]
+											}
+										},
+										"latestPodcastEpisode": {
+											"anyOf": [
+												{
+													"type": "object",
+													"properties": {
+														"inspectionKind": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"enum": [
+																		"performance",
+																		"quality",
+																		"upgrades",
+																		"security",
+																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"audioUrl": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"video": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"videoUrl": {
+																			"type": "string"
+																		},
+																		"captionsUrl": {
+																			"type": "string"
+																		},
+																		"posterUrl": {
+																			"type": [
+																				"string",
+																				"null"
+																			]
+																		}
+																	},
+																	"required": [
+																		"videoUrl",
+																		"captionsUrl"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"id": {
+															"type": "string"
+														},
+														"title": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"description": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"season": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"episodeNumber": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"durationSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"publishedAt": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"pagePath": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"chapterCount": {
+															"type": "number"
+														},
+														"image": {
+															"anyOf": [
+																{
+																	"type": "object",
+																	"properties": {
+																		"page": {
+																			"type": "object",
+																			"properties": {
+																				"url": {
+																					"type": "string"
+																				},
+																				"url2x": {
+																					"type": "string"
+																				}
+																			},
+																			"required": [
+																				"url",
+																				"url2x"
+																			]
+																		},
+																		"list": {
+																			"type": "object",
+																			"properties": {
+																				"url": {
+																					"type": "string"
+																				},
+																				"url2x": {
+																					"type": "string"
+																				}
+																			},
+																			"required": [
+																				"url",
+																				"url2x"
+																			]
+																		},
+																		"thumbnail": {
+																			"type": "object",
+																			"properties": {
+																				"url": {
+																					"type": "string"
+																				},
+																				"url2x": {
+																					"type": "string"
+																				}
+																			},
+																			"required": [
+																				"url",
+																				"url2x"
+																			]
+																		}
+																	},
+																	"required": [
+																		"page",
+																		"list",
+																		"thumbnail"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"hasVideo": {
+															"type": "boolean"
+														},
+														"videoPosterUrl": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"inspectionModulePaths": {
+															"anyOf": [
+																{
+																	"type": "array",
+																	"items": {
+																		"type": "string"
+																	}
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": [
+														"id",
+														"title",
+														"description",
+														"season",
+														"episodeNumber",
+														"durationSeconds",
+														"publishedAt",
+														"pagePath",
+														"chapterCount",
+														"image"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										}
+									},
+									"required": [
+										"id",
+										"name",
+										"visibility",
+										"frequency",
+										"monthScanCount",
+										"subscriberCount",
+										"createdAt",
+										"updatedAt",
+										"monthCostCents",
+										"monthEmailCount",
+										"ownerUserId",
+										"owner",
+										"team",
+										"isEmailEnabled",
+										"scans",
+										"chatMentions",
+										"latestPodcastEpisode"
+									]
+								}
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"topics",
+					"totalCount",
+					"ownTopics"
 				]
 			}
 		},
@@ -39248,7 +43858,9 @@
 															"type": "string",
 															"enum": [
 																"performance",
-																"quality"
+																"quality",
+																"upgrades",
+																"security"
 															]
 														},
 														{
@@ -39261,6 +43873,23 @@
 														{
 															"type": "object",
 															"properties": {
+																"inspectionKind": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"enum": [
+																				"performance",
+																				"quality",
+																				"upgrades",
+																				"security",
+																				"unknown"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																},
 																"audioUrl": {
 																	"type": [
 																		"string",
@@ -39569,6 +44198,23 @@
 										"podcastEpisode": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -39764,7 +44410,9 @@
 															"type": "string",
 															"enum": [
 																"performance",
-																"quality"
+																"quality",
+																"upgrades",
+																"security"
 															]
 														},
 														{
@@ -40473,6 +45121,23 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -40673,6 +45338,27 @@
 								},
 								"isVideoRendering": {
 									"type": "boolean"
+								},
+								"musicBounds": {
+									"type": "object",
+									"properties": {
+										"openingMusicEndSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										},
+										"closingMusicStartSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"openingMusicEndSeconds",
+										"closingMusicStartSeconds"
+									]
 								},
 								"chapters": {
 									"type": "array",
@@ -43467,7 +48153,9 @@
 															"type": "string",
 															"enum": [
 																"performance",
-																"quality"
+																"quality",
+																"upgrades",
+																"security"
 															]
 														},
 														{
@@ -44001,6 +48689,23 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -44201,6 +48906,27 @@
 												},
 												"isVideoRendering": {
 													"type": "boolean"
+												},
+												"musicBounds": {
+													"type": "object",
+													"properties": {
+														"openingMusicEndSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														},
+														"closingMusicStartSeconds": {
+															"type": [
+																"number",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"openingMusicEndSeconds",
+														"closingMusicStartSeconds"
+													]
 												},
 												"chapters": {
 													"type": "array",
@@ -44505,6 +49231,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -44765,6 +49508,25 @@
 							]
 						}
 					},
+					"topicsPage": {
+						"type": "object",
+						"properties": {
+							"page": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"totalCount": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"page",
+							"totalCount"
+						]
+					},
 					"topicCards": {
 						"type": "array",
 						"items": {
@@ -44922,6 +49684,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -45114,6 +49893,8 @@
 											"enum": [
 												"performance",
 												"quality",
+												"upgrades",
+												"security",
 												"unknown"
 											]
 										},
@@ -45136,6 +49917,25 @@
 							]
 						}
 					},
+					"topicCardsPage": {
+						"type": "object",
+						"properties": {
+							"page": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							},
+							"totalCount": {
+								"type": "integer",
+								"minimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"page",
+							"totalCount"
+						]
+					},
 					"topicPodcastEpisodeVideoCards": {
 						"type": "array",
 						"items": {
@@ -45144,6 +49944,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -45427,6 +50244,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -45718,6 +50552,26 @@
 								},
 								"title": {
 									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
 								},
 								"author": {
 									"type": "object",
@@ -46060,6 +50914,447 @@
 				]
 			}
 		},
+		"teamClient.fetchTeamTopicCardsPage": {
+			"method": "GET",
+			"path": "/api/teams/:id/topic-cards",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 10000
+						},
+						"topicKind": {
+							"type": "string",
+							"enum": [
+								"topics",
+								"inspections"
+							]
+						}
+					},
+					"required": [
+						"page"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"topicCards": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"path": {
+									"type": "string"
+								},
+								"image": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"page": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												},
+												"list": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												},
+												"thumbnail": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												}
+											},
+											"required": [
+												"page",
+												"list",
+												"thumbnail"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"tags": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
+								"owner": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"userId": {
+													"type": "string"
+												},
+												"username": {
+													"type": "string"
+												},
+												"avatarSource": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"userId",
+												"username",
+												"avatarSource",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"teamLink": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"teamId": {
+													"type": "string"
+												},
+												"name": {
+													"type": "string"
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"teamId",
+												"name",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"reactionCount": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"latestPodcastEpisode": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"audioUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"video": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"videoUrl": {
+																	"type": "string"
+																},
+																"captionsUrl": {
+																	"type": "string"
+																},
+																"posterUrl": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"videoUrl",
+																"captionsUrl"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"id": {
+													"type": "string"
+												},
+												"title": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"description": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"season": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"episodeNumber": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"durationSeconds": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"publishedAt": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"pagePath": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"chapterCount": {
+													"type": "number"
+												},
+												"image": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"page": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"list": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"thumbnail": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																}
+															},
+															"required": [
+																"page",
+																"list",
+																"thumbnail"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"hasVideo": {
+													"type": "boolean"
+												},
+												"videoPosterUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"inspectionModulePaths": {
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"title",
+												"description",
+												"season",
+												"episodeNumber",
+												"durationSeconds",
+												"publishedAt",
+												"pagePath",
+												"chapterCount",
+												"image"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"path",
+								"image",
+								"tags",
+								"owner",
+								"teamLink",
+								"reactionCount",
+								"latestPodcastEpisode"
+							]
+						}
+					},
+					"totalCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": [
+					"topicCards",
+					"totalCount"
+				]
+			}
+		},
 		"teamClient.fetchTeamTopicPostsPage": {
 			"method": "GET",
 			"path": "/api/teams/:id/topic-posts",
@@ -46108,6 +51403,26 @@
 								},
 								"title": {
 									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
 								},
 								"author": {
 									"type": "object",
@@ -46245,6 +51560,372 @@
 				},
 				"required": [
 					"topicPosts",
+					"totalCount"
+				]
+			}
+		},
+		"teamClient.fetchTeamTopicsPage": {
+			"method": "GET",
+			"path": "/api/teams/:id/topics",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 10000
+						}
+					},
+					"required": [
+						"page"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"topics": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"visibility": {
+									"type": "string",
+									"enum": [
+										"public",
+										"invite",
+										"private"
+									]
+								},
+								"createdAt": {
+									"type": "string"
+								},
+								"updatedAt": {
+									"type": "string"
+								},
+								"keptCount": {
+									"type": "number"
+								},
+								"seenCount": {
+									"type": "number"
+								},
+								"subscriberCount": {
+									"type": "number"
+								},
+								"isEmailEnabled": {
+									"type": [
+										"boolean",
+										"null"
+									]
+								},
+								"latestPodcastEpisode": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"audioUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"video": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"videoUrl": {
+																	"type": "string"
+																},
+																"captionsUrl": {
+																	"type": "string"
+																},
+																"posterUrl": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"videoUrl",
+																"captionsUrl"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"id": {
+													"type": "string"
+												},
+												"title": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"description": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"season": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"episodeNumber": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"durationSeconds": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"publishedAt": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"pagePath": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"chapterCount": {
+													"type": "number"
+												},
+												"image": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"page": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"list": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"thumbnail": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																}
+															},
+															"required": [
+																"page",
+																"list",
+																"thumbnail"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"hasVideo": {
+													"type": "boolean"
+												},
+												"videoPosterUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"inspectionModulePaths": {
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"title",
+												"description",
+												"season",
+												"episodeNumber",
+												"durationSeconds",
+												"publishedAt",
+												"pagePath",
+												"chapterCount",
+												"image"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"owner": {
+									"type": "object",
+									"properties": {
+										"userId": {
+											"type": "string"
+										},
+										"username": {
+											"type": "string"
+										},
+										"avatarSource": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"avatarVersion": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"userId",
+										"username",
+										"avatarSource",
+										"avatarVersion"
+									]
+								},
+								"team": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"teamId": {
+													"type": "string"
+												},
+												"name": {
+													"type": "string"
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"teamId",
+												"name",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"visibility",
+								"createdAt",
+								"updatedAt",
+								"keptCount",
+								"seenCount",
+								"subscriberCount",
+								"isEmailEnabled",
+								"latestPodcastEpisode",
+								"owner",
+								"team"
+							]
+						}
+					},
+					"totalCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					}
+				},
+				"required": [
+					"topics",
 					"totalCount"
 				]
 			}
@@ -47730,6 +53411,13 @@
 						"trending": {
 							"type": "string",
 							"const": "1"
+						},
+						"topicKind": {
+							"type": "string",
+							"enum": [
+								"topics",
+								"inspections"
+							]
 						}
 					}
 				}
@@ -47850,6 +53538,8 @@
 														"enum": [
 															"performance",
 															"quality",
+															"upgrades",
+															"security",
 															"unknown"
 														]
 													},
@@ -48361,6 +54051,23 @@
 													{
 														"type": "object",
 														"properties": {
+															"inspectionKind": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"enum": [
+																			"performance",
+																			"quality",
+																			"upgrades",
+																			"security",
+																			"unknown"
+																		]
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
 															"audioUrl": {
 																"type": [
 																	"string",
@@ -48561,6 +54268,27 @@
 															},
 															"isVideoRendering": {
 																"type": "boolean"
+															},
+															"musicBounds": {
+																"type": "object",
+																"properties": {
+																	"openingMusicEndSeconds": {
+																		"type": [
+																			"number",
+																			"null"
+																		]
+																	},
+																	"closingMusicStartSeconds": {
+																		"type": [
+																			"number",
+																			"null"
+																		]
+																	}
+																},
+																"required": [
+																	"openingMusicEndSeconds",
+																	"closingMusicStartSeconds"
+																]
 															},
 															"chapters": {
 																"type": "array",
@@ -48990,6 +54718,8 @@
 								"enum": [
 									"performance",
 									"quality",
+									"upgrades",
+									"security",
 									"unknown"
 								]
 							},
@@ -49501,6 +55231,23 @@
 							{
 								"type": "object",
 								"properties": {
+									"inspectionKind": {
+										"anyOf": [
+											{
+												"type": "string",
+												"enum": [
+													"performance",
+													"quality",
+													"upgrades",
+													"security",
+													"unknown"
+												]
+											},
+											{
+												"type": "null"
+											}
+										]
+									},
 									"audioUrl": {
 										"type": [
 											"string",
@@ -49701,6 +55448,27 @@
 									},
 									"isVideoRendering": {
 										"type": "boolean"
+									},
+									"musicBounds": {
+										"type": "object",
+										"properties": {
+											"openingMusicEndSeconds": {
+												"type": [
+													"number",
+													"null"
+												]
+											},
+											"closingMusicStartSeconds": {
+												"type": [
+													"number",
+													"null"
+												]
+											}
+										},
+										"required": [
+											"openingMusicEndSeconds",
+											"closingMusicStartSeconds"
+										]
 									},
 									"chapters": {
 										"type": "array",
@@ -49985,6 +55753,23 @@
 											{
 												"type": "object",
 												"properties": {
+													"inspectionKind": {
+														"anyOf": [
+															{
+																"type": "string",
+																"enum": [
+																	"performance",
+																	"quality",
+																	"upgrades",
+																	"security",
+																	"unknown"
+																]
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
 													"audioUrl": {
 														"type": [
 															"string",
@@ -50186,6 +55971,27 @@
 													"isVideoRendering": {
 														"type": "boolean"
 													},
+													"musicBounds": {
+														"type": "object",
+														"properties": {
+															"openingMusicEndSeconds": {
+																"type": [
+																	"number",
+																	"null"
+																]
+															},
+															"closingMusicStartSeconds": {
+																"type": [
+																	"number",
+																	"null"
+																]
+															}
+														},
+														"required": [
+															"openingMusicEndSeconds",
+															"closingMusicStartSeconds"
+														]
+													},
 													"chapters": {
 														"type": "array",
 														"items": {
@@ -50316,6 +56122,23 @@
 												"items": {
 													"type": "object",
 													"properties": {
+														"inspectionKind": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"enum": [
+																		"performance",
+																		"quality",
+																		"upgrades",
+																		"security",
+																		"unknown"
+																	]
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
 														"audioUrl": {
 															"type": [
 																"string",
@@ -50517,6 +56340,27 @@
 														"isVideoRendering": {
 															"type": "boolean"
 														},
+														"musicBounds": {
+															"type": "object",
+															"properties": {
+																"openingMusicEndSeconds": {
+																	"type": [
+																		"number",
+																		"null"
+																	]
+																},
+																"closingMusicStartSeconds": {
+																	"type": [
+																		"number",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"openingMusicEndSeconds",
+																"closingMusicStartSeconds"
+															]
+														},
 														"chapters": {
 															"type": "array",
 															"items": {
@@ -50664,6 +56508,23 @@
 													"podcastEpisode": {
 														"type": "object",
 														"properties": {
+															"inspectionKind": {
+																"anyOf": [
+																	{
+																		"type": "string",
+																		"enum": [
+																			"performance",
+																			"quality",
+																			"upgrades",
+																			"security",
+																			"unknown"
+																		]
+																	},
+																	{
+																		"type": "null"
+																	}
+																]
+															},
 															"audioUrl": {
 																"type": [
 																	"string",
@@ -50865,6 +56726,27 @@
 															"isVideoRendering": {
 																"type": "boolean"
 															},
+															"musicBounds": {
+																"type": "object",
+																"properties": {
+																	"openingMusicEndSeconds": {
+																		"type": [
+																			"number",
+																			"null"
+																		]
+																	},
+																	"closingMusicStartSeconds": {
+																		"type": [
+																			"number",
+																			"null"
+																		]
+																	}
+																},
+																"required": [
+																	"openingMusicEndSeconds",
+																	"closingMusicStartSeconds"
+																]
+															},
 															"chapters": {
 																"type": "array",
 																"items": {
@@ -51014,6 +56896,23 @@
 								"podcastEpisode": {
 									"type": "object",
 									"properties": {
+										"inspectionKind": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"performance",
+														"quality",
+														"upgrades",
+														"security",
+														"unknown"
+													]
+												},
+												{
+													"type": "null"
+												}
+											]
+										},
 										"audioUrl": {
 											"type": [
 												"string",
@@ -51350,6 +57249,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -51746,6 +57662,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -52415,6 +58348,26 @@
 										"title": {
 											"type": "string"
 										},
+										"kind": {
+											"type": "string",
+											"enum": [
+												"written",
+												"link",
+												"unknown"
+											]
+										},
+										"linkUrl": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"linkWordCount": {
+											"type": [
+												"number",
+												"null"
+											]
+										},
 										"author": {
 											"type": "object",
 											"properties": {
@@ -52633,6 +58586,9 @@
 									"isVisibilityLocked": {
 										"type": "boolean"
 									},
+									"isPrivateRepository": {
+										"type": "boolean"
+									},
 									"readMode": {
 										"type": "string",
 										"enum": [
@@ -52669,6 +58625,9 @@
 											"monthly",
 											"push"
 										]
+									},
+									"canScheduleWeekly": {
+										"type": "boolean"
 									},
 									"githubOwner": {
 										"type": "string"
@@ -52954,6 +58913,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -53316,6 +59292,23 @@
 										{
 											"type": "object",
 											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
 												"audioUrl": {
 													"type": [
 														"string",
@@ -53763,6 +59756,13 @@
 								"saturday"
 							]
 						},
+						"scheduledFrequency": {
+							"type": "string",
+							"enum": [
+								"monthly",
+								"weekly"
+							]
+						},
 						"scheduledWeekOfMonth": {
 							"type": "string",
 							"enum": [
@@ -54197,6 +60197,9 @@
 					"properties": {
 						"isSubscribed": {
 							"type": "boolean"
+						},
+						"isEmailPreferenceKept": {
+							"type": "boolean"
 						}
 					},
 					"required": [
@@ -54272,6 +60275,13 @@
 								"thursday",
 								"friday",
 								"saturday"
+							]
+						},
+						"scheduledFrequency": {
+							"type": "string",
+							"enum": [
+								"monthly",
+								"weekly"
 							]
 						},
 						"scheduledWeekOfMonth": {
@@ -55573,6 +61583,26 @@
 					"title": {
 						"type": "string"
 					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"written",
+							"link",
+							"unknown"
+						]
+					},
+					"linkUrl": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"linkWordCount": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
 					"author": {
 						"type": "object",
 						"properties": {
@@ -56479,6 +62509,62 @@
 					},
 					"isImageUnchecked": {
 						"type": "boolean"
+					},
+					"linkPreview": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"url": {
+										"type": "string"
+									},
+									"title": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"description": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"imagePath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"faviconPath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"youtubeVideoId": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"required": [
+									"url",
+									"title",
+									"description",
+									"imagePath",
+									"faviconPath",
+									"youtubeVideoId"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"linkClickCount": {
+						"type": "number"
 					}
 				},
 				"required": [
@@ -56573,6 +62659,26 @@
 					"title": {
 						"type": "string"
 					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"written",
+							"link",
+							"unknown"
+						]
+					},
+					"linkUrl": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"linkWordCount": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
 					"author": {
 						"type": "object",
 						"properties": {
@@ -57479,6 +63585,62 @@
 					},
 					"isImageUnchecked": {
 						"type": "boolean"
+					},
+					"linkPreview": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"url": {
+										"type": "string"
+									},
+									"title": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"description": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"imagePath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"faviconPath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"youtubeVideoId": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"required": [
+									"url",
+									"title",
+									"description",
+									"imagePath",
+									"faviconPath",
+									"youtubeVideoId"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"linkClickCount": {
+						"type": "number"
 					}
 				},
 				"required": [
@@ -57510,6 +63672,84 @@
 					"imageRegenerationQuota",
 					"imageOrigin",
 					"imagePrompt"
+				]
+			}
+		},
+		"topicPostClient.fetchTopicPostLinkPreview": {
+			"method": "GET",
+			"path": "/api/topic-posts/:id/link-preview",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"linkPreview": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"url": {
+										"type": "string"
+									},
+									"title": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"description": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"imagePath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"faviconPath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"youtubeVideoId": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"required": [
+									"url",
+									"title",
+									"description",
+									"imagePath",
+									"faviconPath",
+									"youtubeVideoId"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"linkPreview"
 				]
 			}
 		},
@@ -57558,6 +63798,26 @@
 								},
 								"title": {
 									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"written",
+										"link",
+										"unknown"
+									]
+								},
+								"linkUrl": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"linkWordCount": {
+									"type": [
+										"number",
+										"null"
+									]
 								},
 								"author": {
 									"type": "object",
@@ -57733,6 +63993,26 @@
 					"title": {
 						"type": "string"
 					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"written",
+							"link",
+							"unknown"
+						]
+					},
+					"linkUrl": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"linkWordCount": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
 					"author": {
 						"type": "object",
 						"properties": {
@@ -58639,6 +64919,62 @@
 					},
 					"isImageUnchecked": {
 						"type": "boolean"
+					},
+					"linkPreview": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"url": {
+										"type": "string"
+									},
+									"title": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"description": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"imagePath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"faviconPath": {
+										"type": [
+											"string",
+											"null"
+										]
+									},
+									"youtubeVideoId": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"required": [
+									"url",
+									"title",
+									"description",
+									"imagePath",
+									"faviconPath",
+									"youtubeVideoId"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"linkClickCount": {
+						"type": "number"
 					}
 				},
 				"required": [
@@ -58673,6 +65009,35 @@
 				]
 			}
 		},
+		"topicPostClient.regenerateTopicPostSummary": {
+			"method": "POST",
+			"path": "/api/topic-posts/:id/summary/regenerate",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"ok": {
+						"type": "boolean",
+						"const": true
+					}
+				},
+				"required": [
+					"ok"
+				]
+			}
+		},
 		"topicPostClient.saveTopicPost": {
 			"method": "PUT",
 			"path": "/api/topic-posts/:id",
@@ -58691,6 +65056,25 @@
 				"body": {
 					"type": "object",
 					"properties": {
+						"kind": {
+							"type": "string",
+							"enum": [
+								"written",
+								"link"
+							]
+						},
+						"linkUrl": {
+							"anyOf": [
+								{
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 2000
+								},
+								{
+									"type": "null"
+								}
+							]
+						},
 						"title": {
 							"type": "string",
 							"maxLength": 120
@@ -59052,7 +65436,9 @@
 											"type": "string",
 											"enum": [
 												"performance",
-												"quality"
+												"quality",
+												"upgrades",
+												"security"
 											]
 										},
 										{
@@ -59586,6 +65972,23 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -59786,6 +66189,27 @@
 								},
 								"isVideoRendering": {
 									"type": "boolean"
+								},
+								"musicBounds": {
+									"type": "object",
+									"properties": {
+										"openingMusicEndSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										},
+										"closingMusicStartSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"openingMusicEndSeconds",
+										"closingMusicStartSeconds"
+									]
 								},
 								"chapters": {
 									"type": "array",
@@ -60001,7 +66425,9 @@
 											"type": "string",
 											"enum": [
 												"performance",
-												"quality"
+												"quality",
+												"upgrades",
+												"security"
 											]
 										},
 										{
@@ -60535,6 +66961,23 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -60735,6 +67178,27 @@
 								},
 								"isVideoRendering": {
 									"type": "boolean"
+								},
+								"musicBounds": {
+									"type": "object",
+									"properties": {
+										"openingMusicEndSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										},
+										"closingMusicStartSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"openingMusicEndSeconds",
+										"closingMusicStartSeconds"
+									]
 								},
 								"chapters": {
 									"type": "array",
@@ -60942,7 +67406,9 @@
 											"type": "string",
 											"enum": [
 												"performance",
-												"quality"
+												"quality",
+												"upgrades",
+												"security"
 											]
 										},
 										{
@@ -61476,6 +67942,23 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security",
+												"unknown"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
 								"audioUrl": {
 									"type": [
 										"string",
@@ -61676,6 +68159,27 @@
 								},
 								"isVideoRendering": {
 									"type": "boolean"
+								},
+								"musicBounds": {
+									"type": "object",
+									"properties": {
+										"openingMusicEndSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										},
+										"closingMusicStartSeconds": {
+											"type": [
+												"number",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"openingMusicEndSeconds",
+										"closingMusicStartSeconds"
+									]
 								},
 								"chapters": {
 									"type": "array",
@@ -62149,6 +68653,23 @@
 		"viewerCountsClient.sendTeamView": {
 			"method": "POST",
 			"path": "/api/teams/:id/view",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				}
+			}
+		},
+		"viewerCountsClient.sendTopicPostLinkClick": {
+			"method": "POST",
+			"path": "/api/topicPosts/:id/link-click",
 			"request": {
 				"params": {
 					"type": "object",
