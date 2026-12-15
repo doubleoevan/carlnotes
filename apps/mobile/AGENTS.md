@@ -468,7 +468,8 @@ its loading state share. `src/components/common/PageHeaderRow.tsx` holds the ava
 title and the counts beside the avatar as the web's header draws them at phone width, and below it at a text size too
 large for them to fit beside it. `src/sectionClasses.ts` holds the classes a section and its loading state share:
 `SKELETON_SHAPE_CLASS`, a placeholder's fill, the collapsible section's box and title row, the news card's heading row,
-and `COUNTS_LINE_CLASS`, the visitors and counts line that `ViewerCountLine` and `TopicCountsLine` share. A screen's
+`STANDALONE_LEGAL_LINK_CLASS` for standalone legal links with a 48-point minimum touch target, and `COUNTS_LINE_CLASS` for the
+visitors and counts line that `ViewerCountLine` and `TopicCountsLine` share. A screen's
 loading state is laid out in the loaded screen's own classes and components, so a section's loading state is
 `AccordionSection` with `isLoading` or `components/topic/CollapsibleSectionSkeleton.tsx`, and the news list's is its own
 loading rows. `components/topic/TopicSkeleton.tsx` is the topic screen's loading state, and exports the film card's, the

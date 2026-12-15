@@ -1,5 +1,6 @@
 // tests for the document routes, the seo files they serve, and a topic's description
 import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import { hasSubstringsInOrder } from "@carlnotes/contracts/textOrderTestFixtures"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import type { PublicTopic } from "@carlnotes/contracts/topics"
@@ -143,6 +144,8 @@ test("the sitemap leaves the component browser out", async () => {
 		expect(sitemapXml).toContain("<loc>https://carlnotes.com/plans</loc>")
 		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials</loc>")
 		expect(sitemapXml).toContain("<loc>https://carlnotes.com/specials/day</loc>")
+		expect(sitemapXml.split("<loc>https://carlnotes.com/trust</loc>")).toHaveLength(2)
+		expect(sitemapXml).not.toContain("/docs/")
 		expect(sitemapXml).not.toContain("/nightshift")
 	} finally {
 		restoreConnectionPool()
@@ -224,7 +227,9 @@ test("/.well-known/security.txt serves the contact file", async () => {
 	expect(response.status).toBe(200)
 	expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8")
 	const securityTxt = await response.text()
-	expect(securityTxt).toContain("Contact: mailto:support@carlnotes.com")
+	expect(securityTxt.match(/^Contact: .+$/gm)).toEqual(["Contact: mailto:security@carlnotes.com"])
+	expect(securityTxt).toContain("Preferred-Languages: en")
+	expect(readFileSync(new URL("../../SECURITY.md", import.meta.url), "utf8")).toContain("mailto:security@carlnotes.com")
 	const expiresAt = securityTxt.match(/Expires: (.+)/)?.[1]
 	expect(new Date(expiresAt ?? 0).getTime()).toBeGreaterThan(Date.now())
 })

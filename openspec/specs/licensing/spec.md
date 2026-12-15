@@ -2,7 +2,9 @@
 
 ## Purpose
 TBD - created by archiving change relicense-agpl. Update Purpose after archive.
+
 ## Requirements
+
 ### Requirement: The declared license is AGPL-3.0-only everywhere it's declared
 The project's license SHALL be AGPL-3.0-only, and every file that declares it — `LICENSE`, `package.json`'s `license` field, and `README.md`'s License section — SHALL agree with each other. `LICENSE` SHALL hold the complete, unmodified AGPL-3.0 text.
 
@@ -26,14 +28,19 @@ The Privacy page and Terms page SHALL name whichever license the project is actu
 
 ### Requirement: The Privacy page states that an administrator can read a private topic
 
-An administrator bypasses the Topic visibility rules and can open any Topic, including a private one, with its context document, attachments, and findings. The Privacy page SHALL say so plainly, in the section about public and shared topics, rather than leaving it to be inferred from a general line about production access.
-
-It SHALL name why the access exists — answering a support question about a Scan, and investigating a Topic reported for abuse — SHALL say that private Topics are not read as a matter of course, and SHALL note that a manual Scan an administrator runs is recorded against them rather than against the owner.
-
-A reader deciding whether to attach a manuscript or describe a job search is deciding on the strength of what this page tells them. A capability the product has and the page omits is the page being wrong.
+Privacy SHALL explain under Public and shared topics that an administrator can open ordinary private Topics,
+including context documents, attachments and findings. It SHALL explain the support and abuse investigation purposes,
+the limits on routine access and how manual Scans are recorded. It SHALL distinguish private inspections and sender-only Personal sources.
 
 #### Scenario: The page says an administrator can open a private topic
 
 - **WHEN** a user reads the Privacy page
-- **THEN** it states that a CarlNotes administrator can open any topic including a private one, why, and that it is not routine
+- **THEN** it states that an administrator can open an ordinary private Topic to answer a Scan support question or investigate reported abuse
+- **AND** it says administrators do not routinely read private Topics
+- **AND** it explains that a manual Scan an administrator starts is recorded against that administrator instead of the owner
 
+#### Scenario: Private inspection access stays distinct
+
+- **WHEN** a reader compares Public and shared topics with Security
+- **THEN** neither section implies an administrator can use admin tools to open a private inspection
+- **AND** another sender's private Personal sources, summaries and annotations remain outside administrative access

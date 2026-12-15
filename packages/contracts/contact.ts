@@ -1,7 +1,7 @@
-// the one published support address
+// The general support contact for both apps.
 import { SITE_HOST } from "./site"
 
-// the support address, the one address the apps publish
+// The footer and account settings open the same support mailbox.
 export const SUPPORT_EMAIL_ADDRESS = `support@${SITE_HOST}`
 
 // the link that opens a mail draft to it

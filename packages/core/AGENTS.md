@@ -380,7 +380,7 @@ server-rendered rows.
 `components/AccountBudget`, `AccountPlan`, `AccountFields`, `PlanCard`, `MonthlyBudgetCutoffTable`, `InviteFields`,
 and `TeamFields` share page and form composition. `PlanCard` takes the store's price and billing note, a portal action
 with its label, and a plan switch for a subscriber, draws its title from `PLAN_NAMES` and its lines from
-`planCards.ts`, and shows the optional `Note` element's email link under a plan with a repository, and
+`planCards.ts`, and shows the Trust link through `TrustLink` on each Enterprise tier, even on read-only cards.
 `AccountBudget`'s payment notice gets the billing provider.
 `AccountBudget` is a coffee fund card and a brews card, each opening with its title beside its centered rings: the time
 left until the monthly budget resets, or the day's Scans used and the time left until the daily Scan limit resets.

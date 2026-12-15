@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { configureApiClient } from "@carlnotes/client/apiClient"
+import { toTopicPath } from "@carlnotes/contracts/seo"
 import {
 	InspectionReadmeBadge,
 	type InspectionReadmeBadgeElements,
@@ -8,9 +9,25 @@ import {
 	INSPECTION_REPORT_CARD_STORY_READS,
 	INSPECTION_REPORT_CARD_STORY_TOPIC,
 } from "@carlnotes/core/lib/inspectionReportCardStories"
+import { createMemoryHistory, createRootRoute, createRouter, RouterContextProvider } from "@tanstack/react-router"
 import { act } from "react"
+import { renderWithRouter } from "@/components/chat/renderWithRouter"
 import { renderTestHook, waitForHook } from "@/lib/hookTestHarness"
 import { INSPECTION_README_BADGE_ELEMENTS, InspectionTopicFindings } from "./InspectionTopicSection"
+
+// The same feed row must work before and after the visibility observer runs.
+const INSPECTION_FEED_TOPIC = {
+	...INSPECTION_REPORT_CARD_STORY_TOPIC,
+	canRate: false,
+	lastScanAt: null,
+	latestPodcastEpisode: null,
+}
+
+test("an inspection in the server-rendered feed links to its Topic without waiting for JavaScript", async () => {
+	const inspectionFeedRowHtml = await renderWithRouter(<InspectionTopicFindings topic={INSPECTION_FEED_TOPIC} />)
+	expect(inspectionFeedRowHtml).toContain(`href="${toTopicPath(INSPECTION_FEED_TOPIC)}"`)
+	expect(inspectionFeedRowHtml).not.toContain("Steeping")
+})
 
 test("the Topics feed offers Report even when the reader has no open issues or export access", async () => {
 	// The report exists independently of which issues match the current filters.
@@ -29,15 +46,15 @@ test("the Topics feed offers Report even when the reader has no open issues or e
 	}) as typeof fetch
 	try {
 		// Mount the actual feed adapter and shared report control.
-		const topic = {
-			...INSPECTION_REPORT_CARD_STORY_TOPIC,
-			canRate: false,
-			lastScanAt: null,
-			latestPodcastEpisode: null,
-		}
+		const router = createRouter({ routeTree: createRootRoute(), history: createMemoryHistory() })
+		await router.load()
 		const view = await renderTestHook(
 			() => null,
-			() => <InspectionTopicFindings topic={topic} />,
+			() => (
+				<RouterContextProvider router={router}>
+					<InspectionTopicFindings topic={INSPECTION_FEED_TOPIC} />
+				</RouterContextProvider>
+			),
 		)
 		try {
 			// The default button is the same highlighted control the inspection page uses.

@@ -289,10 +289,8 @@ read by the docs embed like every docs page. It SHALL use the customer's words: 
 
 ### Requirement: The Health Code Inspection page explains how to create an inspection
 
-The page SHALL say that an inspection needs the Enterprise plan and the url of a public GitHub repository, that
-private repositories are not supported, and that the New Topic dialog's "Inspection" choice starts one. It
-SHALL say that the dialog shows the estimated cost before the create, that nothing is charged until the create is
-confirmed, and that a new inspection is private unless its creator picks another visibility.
+The page SHALL explain Enterprise access, the New Topic dialog's Inspection choice, and how to select a public or private GitHub repository.
+It SHALL explain the estimate before creation, confirmation before charging and the visibility choices for each repository.
 
 #### Scenario: A reader asks what an inspection costs
 
@@ -306,13 +304,15 @@ confirmed, and that a new inspection is private unless its creator picks another
 #### Scenario: A reader asks who can see a new inspection
 
 - **WHEN** a reader looks for who can open a new Health Code Inspection
-- **THEN** the page says that it is private unless its creator picks another visibility, and that its owner changes
+- **THEN** the page says that a private repository allows only private or invite visibility, with invite selected by default
+- **AND** it explains the initial visibility for a public repository and how its owner changes
   the visibility and the schedule from Edit topic
 
 #### Scenario: A reader has a private repository
 
 - **WHEN** a reader looks for how to inspect a private repository
-- **THEN** the page says that inspections read public repositories only
+- **THEN** the page explains connecting the CarlNotes GitHub App and choosing the repository
+- **AND** it distinguishes public repositories that customers can add by URL
 
 ### Requirement: The Health Code Inspection page explains the module picker
 
@@ -656,3 +656,17 @@ Security is unavailable.
 
 - **WHEN** Security's availability flag turns on
 - **THEN** the docs row and the Feature windows both drop “(soon)” in the same change, and the comparison test passes
+
+### Requirement: Customers can read the Security FAQ
+
+The docs SHALL publish the complete “Security FAQ (customer copy)” callout from
+[CarlNotes Trust](https://app.notion.com/p/43662400378d81528c23d7a61368ea19) verbatim at
+`/docs/topics/security-faq/`. Trust and the Health Code Inspections guide SHALL each link to it.
+
+#### Scenario: A reader follows either link
+
+- **WHEN** a visitor selects Security FAQ from Trust or the Health Code Inspections guide
+- **THEN** the same public docs page opens with the title “Security FAQ”
+- **AND** all 15 questions and answers appear once in the original order with the original wording and punctuation
+- **AND** both email links point to `mailto:security@carlnotes.com`
+- **AND** the page excludes internal notes, planning references and publishing instructions

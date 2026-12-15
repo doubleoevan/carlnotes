@@ -474,6 +474,8 @@ An inspection sends relevant code, file names and context to the model provider.
 terms apply. CarlNotes keeps encrypted inspection text, findings and takeaways. Reports, recordings and films can
 include details from your code. Consider who can access the topic before inviting anyone.
 
+See the [Security FAQ](/docs/topics/security-faq/) for who can read your code and how long CarlNotes keeps it.
+
 ## Use your own model key
 
 If you use your own model key, open **Account** and find **Connected AI keys** under **Settings**. Set a monthly model limit in US dollars.

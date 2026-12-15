@@ -1,16 +1,17 @@
+import { SITE_URL } from "@carlnotes/contracts/site"
 import {
 	type PlanCardElements,
 	type PlanCardProps,
 	PlanCard as SharedPlanCard,
 } from "@carlnotes/core/components/PlanCard"
 import { cn } from "@carlnotes/nightshift/classNames"
-import type { Href } from "expo-router"
 import { Check } from "lucide-react-native"
 import { View } from "react-native"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
 import { Icon } from "@/components/primitives/icon"
 import { Text } from "@/components/primitives/text"
+import { STANDALONE_LEGAL_LINK_CLASS } from "@/sectionClasses"
 
 /**
  * Renders the shared plan card in native Nightshift controls.
@@ -74,8 +75,12 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 			<Text>{label}</Text>
 		</Button>
 	),
-	Note: ({ label, href }) => (
-		<AnchorLink href={href as Href} accessibilityLabel={label} className="mt-4 self-center">
+	TrustLink: ({ label, href }) => (
+		<AnchorLink
+			href={`${SITE_URL}${href}`}
+			accessibilityLabel={label}
+			className={cn(STANDALONE_LEGAL_LINK_CLASS, "mt-1 self-center")}
+		>
 			<Text className="text-sm text-link">{label}</Text>
 		</AnchorLink>
 	),

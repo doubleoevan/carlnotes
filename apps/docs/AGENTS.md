@@ -21,6 +21,7 @@ from `apps/docs/dist`, so it runs no process of its own, and nothing imports it.
   run docs:embed` (`apps/worker/docsSync.ts`) embeds the pages' sections into `docs_chunks` for chat, so a page edit is
   followed by the build and the embed; the deploy runs the embed as a job.
   `topics/personal-sources.md` covers reading, importing, and deleting personal items. `topics/email-carl.md` and `topics/send-ai-chats-to-carlnotes.md` show how to send emails and chats, with screenshots of the picker and reply templates.
+  `topics/security-faq.md` answers the security questions linked from Trust and the Health Code Inspections guide.
   `topics/topic-widget.md` covers adding a topic widget to another site: the share option, the themes, the formats, and
   the site's Content Security Policy.
   `account/add-to-ai.md` is the MCP listing's documentation page: Claude, ChatGPT, and coding-agent setup, all

@@ -1,4 +1,5 @@
 import { CONTACT_LABEL, SUPPORT_MAILTO_HREF } from "@carlnotes/contracts/contact"
+import { TRUST_LINK } from "@carlnotes/contracts/site"
 import type { ComponentType, ReactNode } from "react"
 
 type Container = ComponentType<{ children: ReactNode }>
@@ -39,6 +40,7 @@ export function Footer({ elements: { Root, Legal, Row, Text, Closing, Link } }: 
 				<Row>
 					<Link href="https://github.com/doubleoevan/carlnotes/blob/main/LICENSE">License</Link>
 					<Link href="/privacy">Privacy</Link>
+					<Link href={TRUST_LINK.href}>{TRUST_LINK.label}</Link>
 					<Link href="/terms">Terms</Link>
 					<Link href={SUPPORT_MAILTO_HREF}>{CONTACT_LABEL}</Link>
 				</Row>

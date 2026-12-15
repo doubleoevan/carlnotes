@@ -4,6 +4,7 @@ import { readFixPrompt } from "@carlnotes/client/fixPromptClient"
 // the status menu at the card's top left, whose rows check like search's filters, and each finding's row opening its
 // popup with its Fix Prompt. the same list shows in an inspection Topic's row on the Topics page, in the card alone
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
+import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import type { RenderFixPrompt } from "@carlnotes/core/components/InspectionFindingInfo"
 import type { InspectionFindingsListElements } from "@carlnotes/core/components/InspectionFindingsList"
@@ -21,6 +22,7 @@ import { INSPECTION_README_BADGE_FRAME_CLASS } from "@carlnotes/core/lib/inspect
 import { cn } from "@carlnotes/nightshift/classNames"
 import { X } from "lucide-react"
 import { CoffeeLoading } from "@/components/branding/CoffeeLoading"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { COPY_FORMATS_DIALOG_ELEMENTS } from "@/components/common/copyFormatsDialogElements"
 import { PodcastEpisodeChapterPill } from "@/components/podcast/PodcastEpisodePill"
 import { Badge } from "@/components/primitives/badge"
@@ -196,7 +198,13 @@ export function InspectionTopicFindings({ topic }: { topic: InspectionFeedTopic 
 	if (!isVisible) {
 		return (
 			<div ref={ref} className={FINDINGS_CARD_CLASS}>
-				<CoffeeLoading className="min-h-24 text-base" />
+				{/* Without JavaScript the observer never fires, so keep the inspection reachable. */}
+				<AnchorLink
+					href={toTopicPath(topic)}
+					className="text-link flex min-h-24 items-center justify-center text-sm hover:underline"
+				>
+					Open inspection
+				</AnchorLink>
 			</div>
 		)
 	}

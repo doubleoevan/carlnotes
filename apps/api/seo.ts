@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { isPublishedPodcastEpisode } from "@carlnotes/contracts/podcast"
 import { PODCAST_SHOW_NAME } from "@carlnotes/contracts/podcastEpisodes"
 import { toMetaDescription, toPodcastEpisodePath, toTopicPath, toTopicPostPath } from "@carlnotes/contracts/seo"
+import { TRUST_LINK } from "@carlnotes/contracts/site"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import type { PublicTopic } from "@carlnotes/contracts/topics"
 import { db, isFindingShown, isPublicAndShown } from "@carlnotes/db"
@@ -22,7 +23,7 @@ import { toReleasePath } from "./releases"
 import { cacheForTtl } from "./ttlCache"
 
 // the pages the sitemap always lists
-const STATIC_ROUTES = ["/", "/specials", "/specials/day", "/plans", "/terms", "/privacy"]
+const STATIC_ROUTES = ["/", "/specials", "/specials/day", "/plans", "/terms", "/privacy", TRUST_LINK.href]
 
 // how many topics llms.txt lists, and how many podcast episodes
 const LLMS_TOPIC_LIMIT = 50
@@ -397,7 +398,7 @@ export function toSecurityTxt(appUrl: string): string {
 	// the expiry rolls forward on every request
 	const expiresAt = new Date(Date.now() + 365 * DAY_MS)
 	return [
-		"Contact: mailto:support@carlnotes.com",
+		"Contact: mailto:security@carlnotes.com",
 		`Expires: ${expiresAt.toISOString()}`,
 		`Canonical: ${appUrl}/.well-known/security.txt`,
 		"Preferred-Languages: en",

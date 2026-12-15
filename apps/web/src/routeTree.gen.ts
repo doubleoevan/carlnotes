@@ -20,6 +20,7 @@ import { Route as LayoutPrivacyRouteImport } from './routes/_layout/privacy'
 import { Route as LayoutSearchRouteImport } from './routes/_layout/search'
 import { Route as LayoutSpecialsRouteImport } from './routes/_layout/specials'
 import { Route as LayoutTermsRouteImport } from './routes/_layout/terms'
+import { Route as LayoutTrustRouteImport } from './routes/_layout/trust'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as LayoutSignedInAccountRouteImport } from './routes/_layout/_signedIn/account'
 import { Route as LayoutSignedInActivityRouteImport } from './routes/_layout/_signedIn/activity'
@@ -92,6 +93,11 @@ const LayoutSpecialsRoute = LayoutSpecialsRouteImport.update({
 const LayoutTermsRoute = LayoutTermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutTrustRoute = LayoutTrustRouteImport.update({
+  id: '/trust',
+  path: '/trust',
   getParentRoute: () => LayoutRoute,
 } as any)
 const InviteTokenRoute = InviteTokenRouteImport.update({
@@ -215,6 +221,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof LayoutSearchRoute
   '/specials': typeof LayoutSpecialsRoute
   '/terms': typeof LayoutTermsRoute
+  '/trust': typeof LayoutTrustRoute
   '/invite/$token': typeof InviteTokenRoute
   '/account': typeof LayoutSignedInAccountRoute
   '/activity': typeof LayoutSignedInActivityRoute
@@ -246,6 +253,7 @@ export interface FileRoutesByTo {
   '/search': typeof LayoutSearchRoute
   '/specials': typeof LayoutSpecialsRoute
   '/terms': typeof LayoutTermsRoute
+  '/trust': typeof LayoutTrustRoute
   '/invite/$token': typeof InviteTokenRoute
   '/account': typeof LayoutSignedInAccountRoute
   '/activity': typeof LayoutSignedInActivityRoute
@@ -279,6 +287,7 @@ export interface FileRoutesById {
   '/_layout/search': typeof LayoutSearchRoute
   '/_layout/specials': typeof LayoutSpecialsRoute
   '/_layout/terms': typeof LayoutTermsRoute
+  '/_layout/trust': typeof LayoutTrustRoute
   '/invite/$token': typeof InviteTokenRoute
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/_signedIn/account': typeof LayoutSignedInAccountRoute
@@ -313,6 +322,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/specials'
     | '/terms'
+    | '/trust'
     | '/invite/$token'
     | '/account'
     | '/activity'
@@ -344,6 +354,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/specials'
     | '/terms'
+    | '/trust'
     | '/invite/$token'
     | '/account'
     | '/activity'
@@ -376,6 +387,7 @@ export interface FileRouteTypes {
     | '/_layout/search'
     | '/_layout/specials'
     | '/_layout/terms'
+    | '/_layout/trust'
     | '/invite/$token'
     | '/_layout/'
     | '/_layout/_signedIn/account'
@@ -485,6 +497,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof LayoutTermsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/trust': {
+      id: '/_layout/trust'
+      path: '/trust'
+      fullPath: '/trust'
+      preLoaderRoute: typeof LayoutTrustRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/invite/$token': {
@@ -659,6 +678,7 @@ interface LayoutRouteChildren {
   LayoutSearchRoute: typeof LayoutSearchRoute
   LayoutSpecialsRoute: typeof LayoutSpecialsRoute
   LayoutTermsRoute: typeof LayoutTermsRoute
+  LayoutTrustRoute: typeof LayoutTrustRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutProfilesUserIdRoute: typeof LayoutProfilesUserIdRoute
   LayoutSpecialsDayRoute: typeof LayoutSpecialsDayRoute
@@ -681,6 +701,7 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutSearchRoute: LayoutSearchRoute,
   LayoutSpecialsRoute: LayoutSpecialsRoute,
   LayoutTermsRoute: LayoutTermsRoute,
+  LayoutTrustRoute: LayoutTrustRoute,
   LayoutIndexRoute: LayoutIndexRoute,
   LayoutProfilesUserIdRoute: LayoutProfilesUserIdRoute,
   LayoutSpecialsDayRoute: LayoutSpecialsDayRoute,

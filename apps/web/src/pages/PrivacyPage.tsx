@@ -1,34 +1,7 @@
-import { cn } from "@carlnotes/nightshift/classNames"
 import Markdown from "markdown-to-jsx"
-import type * as React from "react"
-import { TableCard } from "@/components/table/TableCard"
 import { usePageTitle } from "@/hooks/usePageTitle"
-import { PAGE_CLASS } from "@/lib/styleClasses"
-import { TABLE_CLASS, TABLE_SCROLL_CLASS } from "@/lib/tableClasses"
-import { LEGAL_MARKDOWN_OPTIONS } from "./legalMarkdownOptions"
-
-// the providers table on the shared table card, scrolling instead of cramping on a narrow screen
-function ScrollableTable({ children }: { children?: React.ReactNode }) {
-	return (
-		<TableCard className="mt-4">
-			<div className={TABLE_SCROLL_CLASS}>
-				<table className={cn(TABLE_CLASS, "min-w-[34rem] [&_tbody_tr:last-child_td]:border-b-0")}>{children}</table>
-			</div>
-		</TableCard>
-	)
-}
-
-// map the privacy markdown to the shared legal-page typography, plus bold labels and the table
-const PRIVACY_MARKDOWN_OPTIONS = {
-	...LEGAL_MARKDOWN_OPTIONS,
-	overrides: {
-		...LEGAL_MARKDOWN_OPTIONS.overrides,
-		strong: { props: { className: "font-semibold" } },
-		table: { component: ScrollableTable },
-		th: { props: { className: "border-separator border-b px-3 py-2 align-top font-semibold" } },
-		td: { props: { className: "border-separator border-b px-3 py-2 align-top leading-relaxed" } },
-	},
-} as const
+import { LEGAL_PAGE_CLASS, PAGE_TITLE_CLASS } from "@/lib/styleClasses"
+import { LEGAL_TABLE_MARKDOWN_OPTIONS } from "./legalTableMarkdownOptions"
 
 // the privacy policy body, below the title
 const PRIVACY_BODY = `## Who this covers
@@ -43,7 +16,7 @@ To close your account, see [Delete your CarlNotes account](/privacy#delete-your-
 
 ## The short version
 
-CarlNotes reads public web content on a schedule and scores it against context you supply. To do that we store your account, your topics, your context documents, and the findings we produce for you. We send your content to AI model providers so they can score and summarize. We do not sell your data, we do not serve ads, and we do not use your content to train our own models.
+CarlNotes reads public web content on a schedule and scores it against context you supply. Health Code Inspections read files from public and private GitHub repositories you choose. To do that we store your account, your topics, your context documents, and the findings we produce for you. We send your content to AI model providers so they can score and summarize. We do not sell your data, we do not serve ads, and we do not use your content to train our own models.
 
 ## What we collect
 
@@ -54,6 +27,8 @@ CarlNotes reads public web content on a schedule and scores it against context y
 **Topic configuration.** Topic names, context documents, uploaded attachments, fetched URLs, source lists, tags, frequency settings, and privacy level.
 
 **Scan data.** Discovered URLs, extracted page content, embeddings, relevance scores, generated summaries, scan reports, and cost records.
+
+**Health Code Inspections.** For private repositories, you choose which repositories the CarlNotes GitHub App can read. It requests read-only access to contents and metadata, plus push events so we know when the default branch changes. Each private repository inspection uses a short-lived installation token that we never store. We read public repositories with CarlNotes' own token. You don't need to connect GitHub for a public repository. We read files as text and store encrypted snapshots, findings and notes. We never run your code.
 
 **Topic images.** Every Topic has an image. We draw it with an image model from a scene written from the Topic's name, prompt, tags, and a few finding titles, and the image carries the model's invisible SynthID watermark. We store the image, the scene, the model, and the cost. An editor can upload their own image instead; we crop it to 3:2, strip its metadata, and store it in its place. A private or invite Topic's image is served only to the people who can open the Topic. Reporting an image draws a new one.
 
@@ -107,16 +82,17 @@ We use third-party providers to run the service. Each one receives only what its
 | YouTube (Google) | Videos you choose to load | IP address, device information, playback activity, and the player's cookies or identifiers |
 | Neon | Application database | Account, topics, findings, feedback, encrypted Personal sources items and derived personal sources context |
 | Northflank | Application hosting | Everything in transit through the app |
-| Cloudflare | File storage and bot protection | Attachments, signup signals |
-| Fireworks AI and other model providers | Scoring, summaries, embeddings, podcast scripts | Your context documents, fetched page content, and bounded personal sources text for summarization and private relevance scoring |
-| Google Gemini | Podcast audio, spoken questions, and replies read aloud | The script of each podcast episode, which is written from a topic's findings. The recording of each spoken question, which Google transcribes with storage turned off and we never keep. The text of Carl's replies that are read aloud: replies to spoken questions, and any reply you tap play on. Google does not use any of this to train or improve its models. It may log it for a limited time, which its abuse monitoring policy sets at 55 days, only to detect abuse and make legally required disclosures |
-| Anthropic | Health Code Inspections | The public repository's code that an inspection reads and its latest releases and public pages. Anthropic does not train its models on data sent through its API. It keeps it for up to 30 days, longer only if it is flagged for a usage policy violation |
-| GitHub | Reading the public repository of a Health Code Inspection | That CarlNotes reads the public repository you add, its files, releases, and commits. CarlNotes reads it with its own token, never yours |
-| OpenAI | Moderation of images other people see | Each avatar you upload and each image you share to a team room. OpenAI does not train its models on data sent through its API |
-| Exa, Firecrawl, and source APIs | Web search and page fetching | Search queries derived from ordinary Topic context, and public links selected for fetching. Private personal sources text is excluded from search queries |
-| Resend | Email delivery and receiving | Email addresses and outbound email contents, plus messages delivered to the address Carl sends brew reports from |
+| Cloudflare | File storage and bot protection | Attachments, encrypted inspection snapshots, signup signals |
+| Fireworks AI | Scoring, summaries, embeddings, podcast scripts and chat on inspections other than Security when you use our key | Your context documents, fetched page content, and bounded personal sources text for summarization and private relevance scoring. For inspection chat, your questions and relevant findings |
+| Google (Gemini) | Podcast audio, spoken questions, replies read aloud and image generation | Google Gemini receives image prompts and the script of each podcast episode, including Health Code Inspection episodes. The recording of each spoken question, which Google transcribes with storage turned off and we never keep. The text of Carl's replies that are read aloud: replies to spoken questions, and any reply you tap play on. Google does not use any of this to train or improve its models. It may log it for a limited time, which its abuse monitoring policy sets at 55 days, only to detect abuse and make legally required disclosures |
+| Anthropic | Every kind of Health Code Inspection and, with our key, Security inspection chat on Claude Opus | Relevant code, file names, repository context and chat questions. Anthropic keeps API data for up to 30 days and never uses it for training |
+| GitHub | Repository access for Health Code Inspections | Requests for the selected repository's files, metadata, releases and commits through the GitHub App or CarlNotes' own token |
+| OpenAI | Health Code Inspections when you choose a GPT model, and moderation of images other people see | Relevant code, file names and repository context for GPT. Each avatar you upload and each image you share to a team room. OpenAI does not train its models on data sent through its API |
+| Exa and Firecrawl | Web search and page fetching | Search queries derived from ordinary Topic context, and public links selected for fetching. For public repositories, Exa receives the homepage URL and selected public links from the README. Web searches in public inspection chat can send Exa package names. Private personal sources text is excluded from search queries |
+| Source APIs and the npm registry | Reading sources and checking package versions | Requests for source content and public package names for version checks |
+| Resend | Email delivery and receiving | Email addresses and outbound email contents, plus messages delivered to the address Carl sends brew reports from. Inspection emails for private repositories include only finding titles, a link to the Topic, and the podcast episode's cover, title and link |
 | Expo, with Apple Push Notification service and Firebase Cloud Messaging | Mobile push notifications you turn on | Your device's push token, and each notification's title, text, and link. A notification names a topic or chat room, a finding's title, or who mentioned you, and never includes a chat message's text |
-| Langfuse | Pipeline tracing | Ordinary pipeline prompt and response contents. Private personal sources model calls disable content tracing |
+| Langfuse | Pipeline tracing | Prompts and responses for ordinary scans and chat. We disable content tracing for inspection model calls, chat with inspection context and private Personal sources calls |
 | Sentry | Error tracking | Error and crash diagnostics, app and device information, identifiers, and diagnostic or request context |
 | PostHog | Product analytics | Server usage events keyed to your account, browser visit events, bot fetches, and mobile events with SDK identifiers, app and device properties, screen names, and approximate location inferred from IP |
 | Stripe | Payments on the web | Billing details for a plan bought on the web |
@@ -124,6 +100,8 @@ We use third-party providers to run the service. Each one receives only what its
 | RevenueCat | Subscription status for plans bought in the mobile app | A random id for your account, the store's purchase receipts and subscription events, your store country, and app and device information |
 
 We select providers that do not train models on data submitted through their APIs. Their own terms govern their handling of that data.
+
+**Your own model credentials.** If you connect Anthropic, OpenAI, AWS Bedrock or Google Vertex for inspections, every model call that reads your code, including chat, uses your account under your terms. We store your credentials encrypted until you remove them. Google Gemini still turns inspection episode scripts into audio.
 
 We also share when the law requires it, to protect the service or its users from harm, or as part of a business transfer such as an acquisition. If ownership changes, we will tell you before your data moves.
 
@@ -143,7 +121,9 @@ Your Café is a public page. It shows your username, your avatar, your public to
 
 An Open Mic post is as visible as its topic. A post on a public topic is public, with its image, its summary, its Coffee Break Discussion, and its hot takes. A post on any other topic is visible only to the people who can open that topic. A draft is visible only to you.
 
-A CarlNotes administrator can open ordinary topics, including private ones, along with their context documents, attachments, and findings for support and debugging. Personal sources items, their summaries, and private Finding annotations are visible only to the sender. Topic ownership and administrative access do not grant access to another sender's private layer. The shared Finding explanation uses linked-page evidence alone.
+A private repository's inspection stays private or invite only.
+
+A CarlNotes administrator can open ordinary topics, including private ones, along with their context documents, attachments and findings to answer a support question about a scan or investigate reported abuse. We don't routinely read private topics. We record a manual scan under the administrator who starts it. Personal sources items, their summaries, and private Finding annotations are visible only to the sender. Topic ownership and administrative access do not grant access to another sender's private layer. The shared Finding explanation uses linked-page evidence alone.
 
 ## AI processing
 
@@ -199,6 +179,8 @@ For email signup in supported mobile builds, CarlNotes uses Apple App Attest on 
 
 - Account and topic data: kept while your account is active
 - Findings and scan history: kept while the topic exists
+- Encrypted inspection snapshots expire within 90 days of writing. Deleting an inspection removes its private repository snapshots sooner. Shared public repository snapshots keep their original expiry.
+- We keep inspection findings until you delete the inspection.
 - Hot takes and reactions: kept until you or the topic's owner deletes them, the topic is deleted, or your account closes
 - Personal sources sends, emails, and imported conversations: encrypted until deletion
 - Deleted topics and accounts: purged within 30 days, backups within 90 days
@@ -227,7 +209,7 @@ Uninstalling the app does not delete your CarlNotes account. Deleting the accoun
 
 ## Security
 
-Data sent to the hosted service is encrypted in transit, and hosted data is encrypted at rest. On mobile, sign-in credentials use operating-system secure storage; saved reading content and preferences use ordinary app storage, as described above. Secrets are managed through a dedicated secrets manager. Passwords are hashed. Access to production data is limited to what is needed to operate the service. No system is perfectly secure, and we cannot guarantee absolute security.
+Data sent to the hosted service is encrypted in transit, and hosted data is encrypted at rest. On mobile, sign-in credentials use operating-system secure storage; saved reading content and preferences use ordinary app storage, as described above. Secrets are managed through a dedicated secrets manager. Passwords are hashed. Production access is limited to the CarlNotes founder and used only to keep the service running or when you ask us for help. CarlNotes admin tools can't open private inspections. No system is perfectly secure, and we cannot guarantee absolute security.
 
 ## Changes
 
@@ -237,20 +219,17 @@ We will post any change here and update the date above. If the change is materia
 
 [support@carlnotes.com](mailto:support@carlnotes.com)`
 
-/**
- * CarlNotes' privacy policy for the hosted service and mobile apps.
- */
+/** Displays the hosted Privacy Policy and its effective and revision dates. */
 export function PrivacyPage() {
+	// Keep the policy dates with its heading.
 	usePageTitle("Privacy")
 	return (
-		<main className={PAGE_CLASS}>
-			{/* the title and the effective / last-updated dates */}
-			<h1 className="font-display text-2xl">Privacy Policy</h1>
+		<main className={LEGAL_PAGE_CLASS}>
+			<h1 className={PAGE_TITLE_CLASS}>Privacy Policy</h1>
 			<p className="text-muted-foreground mt-2 text-sm">
-				Effective date: July 24, 2026 · Last updated: November 13, 2026
+				Effective date: July 24, 2026 · Last updated: December 14, 2026
 			</p>
-			{/* the sections, rendered from the markdown body */}
-			<Markdown options={PRIVACY_MARKDOWN_OPTIONS}>{PRIVACY_BODY}</Markdown>
+			<Markdown options={LEGAL_TABLE_MARKDOWN_OPTIONS}>{PRIVACY_BODY}</Markdown>
 		</main>
 	)
 }

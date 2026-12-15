@@ -298,6 +298,9 @@ test("a public topic with an empty recap renders every finding on the server", a
 		topic: { ...TOPIC, scanSummary: "", findings: topicFindings },
 	})
 
+	// the Topics feed's no-script link lands on the section containing the rows past five
+	expect(html).toMatch(/id="findings"[^>]*>[\s\S]*?>Topic findings<[\s\S]*?Agent release 6/)
+
 	// check every finding's link and relevance explanation
 	for (const topicFinding of topicFindings) {
 		const escapedFindingUrl = topicFinding.url.replaceAll(".", "\\.")

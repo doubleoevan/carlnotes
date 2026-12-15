@@ -5,7 +5,7 @@
 Report a vulnerability privately, never in a public issue. Either way below reaches the maintainers:
 
 - GitHub's private vulnerability reporting, under this repository's Security tab, which opens a private advisory.
-- Email to the contact in the site's [security.txt](https://carlnotes.com/.well-known/security.txt).
+- Email [security@carlnotes.com](mailto:security@carlnotes.com), the contact in the site's [security.txt](https://carlnotes.com/.well-known/security.txt).
 
 Expect an acknowledgement within three days and a fix or a plan within two weeks for anything confirmed. Please give
 the maintainers that time before any public disclosure.

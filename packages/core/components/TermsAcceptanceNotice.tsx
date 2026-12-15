@@ -1,5 +1,6 @@
 import { authClient } from "@carlnotes/client/authClient"
 import { sendTermsAcceptance } from "@carlnotes/client/termsClient"
+import { TRUST_LINK } from "@carlnotes/contracts/site"
 import { isTermsVersionCurrent, TERMS_VERSION } from "@carlnotes/contracts/terms"
 import { type ComponentType, type ReactNode, useState } from "react"
 import { REQUEST_FAILED_TEXT, TERMS_AGREEMENT_COPY } from "../lib/sessionCopy"
@@ -85,6 +86,7 @@ export function TermsAcceptanceNotice({
 			<Links>
 				<Link href="/terms">{TERMS_ACCEPTANCE_COPY.termsLink}</Link>
 				<Link href="/privacy">{TERMS_ACCEPTANCE_COPY.privacyLink}</Link>
+				<Link href={TRUST_LINK.href}>{TRUST_LINK.label}</Link>
 			</Links>
 			<Text>{`Version ${TERMS_VERSION}`}</Text>
 			{error && <ErrorText>{error}</ErrorText>}

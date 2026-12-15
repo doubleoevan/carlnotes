@@ -9,6 +9,7 @@ test("canonical topic and note links retain platform routes and page context", (
 
 test("public footer pages and unrelated sites retain their browser destinations", () => {
 	expect(toPlatformPath("https://carlnotes.com/privacy")).toBe("https://carlnotes.com/privacy")
+	expect(toPlatformPath("https://carlnotes.com/trust")).toBe("https://carlnotes.com/trust")
 	expect(toPlatformPath("https://carlnotes.com/nightshift/")).toBe("https://carlnotes.com/nightshift/")
 	expect(toPlatformPath("https://example.com/topics/topic-1")).toBe("https://example.com/topics/topic-1")
 })

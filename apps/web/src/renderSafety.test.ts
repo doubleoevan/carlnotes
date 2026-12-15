@@ -4,8 +4,8 @@ import { expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
-// the files that allowed to render Markdown: our own static legal copy
-const STATIC_COPY_PAGES = ["pages/TermsPage.tsx", "pages/PrivacyPage.tsx"]
+// Limit direct Markdown rendering to the static legal pages.
+const STATIC_LEGAL_PAGE_FILES = ["pages/TermsPage.tsx", "pages/PrivacyPage.tsx", "pages/TrustPage.tsx"]
 const SAFETY_RENDERER = "components/topic/TopicScanRecap.tsx"
 
 // the streaming chat renderer, the only file allowed to load streamdown
@@ -36,7 +36,7 @@ function rendererOffenders(library: string, allowed: string[]): string[] {
 
 // no component outside the allowed files renders Markdown
 test("only the static copy pages and the sanitizing renderer use markdown", () => {
-	expect(rendererOffenders("markdown-to-jsx", [...STATIC_COPY_PAGES, SAFETY_RENDERER])).toEqual([])
+	expect(rendererOffenders("markdown-to-jsx", [...STATIC_LEGAL_PAGE_FILES, SAFETY_RENDERER])).toEqual([])
 })
 
 // streaming is the only reason to reach for the streamdown library, so only the chat renderer can

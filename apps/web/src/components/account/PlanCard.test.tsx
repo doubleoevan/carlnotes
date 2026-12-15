@@ -9,7 +9,7 @@ test("both billing intervals show AI sends on every brew plan and email only on 
 	for (const plan of ["free", "plus", "premium"] as const) {
 		for (const isYearly of [false, true]) {
 			// read feature rows separately so the legitimate $200 yearly price is not mistaken for a ceiling
-			const html = await renderWithRouter(
+			const planCardHtml = await renderWithRouter(
 				<PlanCard
 					plan={plan}
 					isYearly={isYearly}
@@ -18,32 +18,39 @@ test("both billing intervals show AI sends on every brew plan and email only on 
 					subscribedInterval={null}
 				/>,
 			)
-			const rows = [...html.matchAll(/<li[\s\S]*?<\/li>/g)].map(([row]) => row)
-			const aiRow = rows.find((row) => row.includes("Send AI chats to Carl to read for your topics"))
-			const emailRow = rows.find((row) => row.includes("Send emails to Carl to read for your topics"))
-			expect(rows[1]).toContain("lucide-check")
-			expect(rows[1]).toContain(`<strong class="font-bold">${monthlyFunds[plan]} coffee fund a month</strong>`)
-			expect(html.match(/coffee fund a month/g)).toHaveLength(1)
-			expect(aiRow).toContain("lucide-check")
+			const planFeatureRows = [...planCardHtml.matchAll(/<li[\s\S]*?<\/li>/g)].map(([planFeatureRow]) => planFeatureRow)
+			const aiChatFeatureRow = planFeatureRows.find((planFeatureRow) =>
+				planFeatureRow.includes("Send AI chats to Carl to read for your topics"),
+			)
+			const emailFeatureRow = planFeatureRows.find((planFeatureRow) =>
+				planFeatureRow.includes("Send emails to Carl to read for your topics"),
+			)
+			expect(planFeatureRows[1]).toContain("lucide-check")
+			expect(planFeatureRows[1]).toContain(
+				`<strong class="font-bold">${monthlyFunds[plan]} coffee fund a month</strong>`,
+			)
+			expect(planCardHtml.match(/coffee fund a month/g)).toHaveLength(1)
+			expect(aiChatFeatureRow).toContain("lucide-check")
 			if (plan === "free") {
-				expect(emailRow).toBeUndefined()
+				expect(emailFeatureRow).toBeUndefined()
 			} else {
-				expect(emailRow).toContain("lucide-check")
+				expect(emailFeatureRow).toContain("lucide-check")
 			}
-			expect(rows.join(" ").replace(/<[^>]*>/g, "")).not.toMatch(/200|send ceiling|daily send limit/i)
-			expect(html).toContain("Get started")
+			expect(planFeatureRows.join(" ").replace(/<[^>]*>/g, "")).not.toMatch(/200|send ceiling|daily send limit/i)
+			expect(planCardHtml).toContain("Get started")
+			expect(planCardHtml).not.toContain('href="/trust"')
 		}
 	}
 })
 
 // the free card reads its monthly budget and its scan estimate from the plans catalog, with no repository line
 test("the free card shows a $2 monthly budget, about 20 scans a month, and no repository line", async () => {
-	const html = await renderWithRouter(
+	const planCardHtml = await renderWithRouter(
 		<PlanCard plan="free" isYearly={false} isHighlighted={false} signedInPlan={null} subscribedInterval={null} />,
 	)
-	expect(html).toContain("$2 coffee fund a month")
-	expect(html).toContain("About 20 Brews a month")
-	expect(html).not.toContain("Health Code Inspections")
+	expect(planCardHtml).toContain("$2 coffee fund a month")
+	expect(planCardHtml).toContain("About 20 Brews a month")
+	expect(planCardHtml).not.toContain("Health Code Inspections")
 })
 
 // The shared card keeps the headline separate from its first checked benefit.
@@ -57,7 +64,7 @@ test("all Enterprise tiers lead with one checked Health Code row and show Upgrad
 	for (const plan of ["enterprise", "enterpriseGrowth", "enterpriseScale"] as const) {
 		for (const isYearly of [false, true]) {
 			// Render the web adapter just as a free account would see it with both offers.
-			const html = await renderWithRouter(
+			const planCardHtml = await renderWithRouter(
 				<PlanCard
 					plan={plan}
 					isYearly={isYearly}
@@ -68,37 +75,57 @@ test("all Enterprise tiers lead with one checked Health Code row and show Upgrad
 					onOwnKeyCheckout={() => {}}
 				/>,
 			)
-			const rows = html.match(/<li[\s\S]*?<\/li>/g) ?? []
-			expect(html).toContain(taglines[plan])
-			expect(html).toMatch(
+			const planFeatureRows = planCardHtml.match(/<li[\s\S]*?<\/li>/g) ?? []
+			expect(planCardHtml).toContain(taglines[plan])
+			expect(planCardHtml).toMatch(/href="\/trust"[^>]*>Trust<\/a>/)
+			expect(planCardHtml).toMatch(
 				/<strong class="font-bold text-foreground">\$[\d,]+<\/strong> (monthly|yearly) with your own model key/,
 			)
-			expect(html.match(/Health Code Inspections/g)).toHaveLength(1)
-			expect(rows[0]).toContain("lucide-check")
-			expect(rows[0]).toContain("Health Code Inspections")
-			expect(rows[1]).toContain("lucide-check")
-			expect(rows[1]).toContain(`<strong class="font-bold">${monthlyFunds[plan]} coffee fund a month</strong>`)
-			expect(html.match(/coffee fund a month/g)).toHaveLength(1)
-			expect(html).toContain("Upgrade")
-			expect(html).toMatch(/Use my own model key<\/button><p [^>]*><strong/)
-			expect(html.match(/with your own model key/g)).toHaveLength(1)
+			expect(planCardHtml.match(/Health Code Inspections/g)).toHaveLength(1)
+			expect(planFeatureRows[0]).toContain("lucide-check")
+			expect(planFeatureRows[0]).toContain("Health Code Inspections")
+			expect(planFeatureRows[1]).toContain("lucide-check")
+			expect(planFeatureRows[1]).toContain(
+				`<strong class="font-bold">${monthlyFunds[plan]} coffee fund a month</strong>`,
+			)
+			expect(planCardHtml.match(/coffee fund a month/g)).toHaveLength(1)
+			expect(planCardHtml).toContain("Upgrade")
+			expect(planCardHtml).toMatch(/Use my own model key<\/button><p [^>]*><strong/)
+			expect(planCardHtml.match(/with your own model key/g)).toHaveLength(1)
 		}
 	}
 })
 
 // Support appears once beneath the entire group.
 test("the Enterprise card shows the inspection features and both prices", async () => {
-	const html = await renderWithRouter(
+	const planCardHtml = await renderWithRouter(
 		<PlanCard plan="enterprise" isYearly={false} isHighlighted={false} signedInPlan={null} subscribedInterval={null} />,
 	)
-	expect(html).toContain("Enterprise</h2>")
-	expect(html).toContain("Carl reads your code.")
-	expect(html).toContain("$299")
-	expect(html).toContain("$149")
-	expect(html.indexOf("$149")).toBeLessThan(html.indexOf("Health Code Inspections"))
-	expect(html).not.toContain("Use my own model key")
-	expect(html).toContain("Health Code Inspections")
-	expect(html).not.toContain("Even more repos?")
-	expect(html).not.toContain("Send AI chats to Carl")
-	expect(html).not.toContain("image regenerations")
+	expect(planCardHtml).toContain("Enterprise</h2>")
+	expect(planCardHtml).toContain("Carl reads your code.")
+	expect(planCardHtml).toContain("$299")
+	expect(planCardHtml).toContain("$149")
+	expect(planCardHtml.indexOf("$149")).toBeLessThan(planCardHtml.indexOf("Health Code Inspections"))
+	expect(planCardHtml).not.toContain("Use my own model key")
+	expect(planCardHtml).toContain("Health Code Inspections")
+	expect(planCardHtml).not.toContain("Even more repos?")
+	expect(planCardHtml).not.toContain("Send AI chats to Carl")
+	expect(planCardHtml).not.toContain("image regenerations")
+})
+
+test("Trust stays available to visitors and to subscribers on a read-only plan card", async () => {
+	for (const signedInPlan of [null, "plus"] as const) {
+		// A read-only card omits checkout without hiding the link to Trust.
+		const planCardHtml = await renderWithRouter(
+			<PlanCard
+				plan="enterprise"
+				isYearly={false}
+				isHighlighted={false}
+				signedInPlan={signedInPlan}
+				subscribedInterval={null}
+			/>,
+		)
+		expect(planCardHtml).toMatch(/href="\/trust"[^>]*>Trust<\/a>/)
+		expect(planCardHtml.includes("Get started")).toBe(signedInPlan === null)
+	}
 })

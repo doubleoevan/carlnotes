@@ -9,6 +9,7 @@ import { AnchorLink } from "@/components/common/AnchorLink"
 import { Sheet } from "@/components/common/Sheet"
 import { Button } from "@/components/primitives/button"
 import { Text } from "@/components/primitives/text"
+import { STANDALONE_LEGAL_LINK_CLASS } from "@/sectionClasses"
 
 // the sheet's elements around the shared notice. closing the sheet puts the acceptance off, as Not now does
 export const TERMS_ACCEPTANCE_SHEET_ELEMENTS: TermsAcceptanceElements = {
@@ -18,9 +19,9 @@ export const TERMS_ACCEPTANCE_SHEET_ELEMENTS: TermsAcceptanceElements = {
 		</Sheet>
 	),
 	Text: ({ children }) => <Text className="text-sm text-muted-foreground">{children}</Text>,
-	Links: ({ children }) => <View className="flex-row gap-4">{children}</View>,
+	Links: ({ children }) => <View className="flex-row flex-wrap gap-x-4">{children}</View>,
 	Link: ({ href, children }) => (
-		<AnchorLink href={`${SITE_URL}${href}`} accessibilityLabel={children}>
+		<AnchorLink href={`${SITE_URL}${href}`} accessibilityLabel={children} className={STANDALONE_LEGAL_LINK_CLASS}>
 			<Text className="text-sm text-link">{children}</Text>
 		</AnchorLink>
 	),

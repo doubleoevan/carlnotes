@@ -8,6 +8,7 @@ import {
 	type Plan,
 	PURCHASE_COPY,
 } from "@carlnotes/contracts/plans"
+import { TRUST_LINK } from "@carlnotes/contracts/site"
 import type { ComponentType, ReactNode } from "react"
 import { toWholeDollarLabel } from "../lib/labels"
 import { isUsersPlan, type PlanCardLine, toPlanBadge, toPlanCardLines } from "../lib/planCards"
@@ -24,8 +25,8 @@ export type PlanCardElements = {
 	Quotas: Container
 	Quota: ComponentType<PlanCardLine>
 	Action: ComponentType<{ label: string; isDisabled: boolean; isOutlined: boolean; onPress: () => void }>
-	// a line above the action that links an email to us, which only a plan with repositories shows
-	Note?: ComponentType<{ label: string; href: string }>
+	// The informational link stays available even on read-only cards.
+	TrustLink: ComponentType<{ label: string; href: string }>
 }
 
 // a plan card's price per month and the line under it that says how it bills
@@ -81,7 +82,7 @@ export function PlanCard({
 	onOwnKeyCheckout,
 	planManagementAction,
 	onSignup,
-	elements: { Card, Badge, Title, Tagline, PriceAmount, ActionNote, Price, Quotas, Quota, Action },
+	elements: { Card, Badge, Title, Tagline, PriceAmount, ActionNote, Price, Quotas, Quota, Action, TrustLink },
 }: PlanCardProps & { elements: PlanCardElements }) {
 	// read the price and the lines from the existing plan catalog
 	const config = PLANS[plan]
@@ -124,6 +125,7 @@ export function PlanCard({
 					<Quota key={line.label} {...line} />
 				))}
 			</Quotas>
+			{isEnterprisePlan(plan) && <TrustLink {...TRUST_LINK} />}
 
 			{action && <Action {...action} isDisabled={isCurrentPlan || isRedirecting} />}
 			{hasOwnKeyCheckout && (

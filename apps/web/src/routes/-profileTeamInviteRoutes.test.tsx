@@ -5,6 +5,7 @@ import type { PageHead } from "@carlnotes/contracts/pageHead"
 import { SITE_TITLE } from "@carlnotes/contracts/seo"
 import { RouterProvider } from "@tanstack/react-router"
 import { renderToString } from "react-dom/server"
+import { TRUST_SUBPROCESSORS } from "@/pages/subprocessors"
 import { PROFILE, PROFILE_HEAD, USER_ID } from "./-browserLoadFixtures"
 import { loadRouter } from "./-loadRouter"
 
@@ -141,6 +142,49 @@ test("the plans page renders its head", async () => {
 	)
 	expect(html).toContain('<meta property="og:title" content="Plans"')
 	expect(html).toContain('<meta property="og:url" content="https://carlnotes.com/plans"')
+})
+
+// The crawler gets the content before hydration and can follow the separate docs link.
+test("Trust renders its own indexed head and the complete subprocessor table", async () => {
+	const { router, serverLoadResult } = await loadRouter("/trust")
+	const trustPageHtml = renderToString(<RouterProvider router={router} />)
+
+	// Check the page and canonical head independently of links in the shared footer.
+	expect(serverLoadResult).toMatchObject({ type: "render", status: 200 })
+	expect(trustPageHtml).toContain("<title>Trust — CarlNotes</title>")
+	expect(trustPageHtml).toContain('<link rel="canonical" href="https://carlnotes.com/trust"')
+	expect(trustPageHtml).toContain('<meta property="og:url" content="https://carlnotes.com/trust"')
+	expect(trustPageHtml).not.toMatch(/<meta[^>]+noindex/i)
+	expect(trustPageHtml).toContain("Trust at CarlNotes</h1>")
+	expect(trustPageHtml).not.toContain("Effective date:")
+	expect(trustPageHtml).toContain('href="/docs/topics/security-faq/"')
+	expect(trustPageHtml).toContain('href="mailto:security@carlnotes.com"')
+	expect(TRUST_SUBPROCESSORS).toHaveLength(16)
+	for (const [providerName, processingPurpose] of TRUST_SUBPROCESSORS) {
+		expect(trustPageHtml).toContain(`>${providerName}</td>`)
+		expect(trustPageHtml).toContain(`>${processingPurpose}</td>`)
+	}
+})
+
+// The router also matches mixed-case paths to the canonical Trust route.
+test("Trust keeps the same body when the request uses mixed case", async () => {
+	const { router } = await loadRouter("/Trust")
+	const trustPageHtml = renderToString(<RouterProvider router={router} />)
+	expect(trustPageHtml).toContain("Trust at CarlNotes</h1>")
+	expect(trustPageHtml).not.toContain("Privacy Policy</h1>")
+})
+
+// Each Trust provider must also appear in Privacy's disclosure table.
+test("Privacy names every subprocessor and keeps its own policy heading", async () => {
+	const { router } = await loadRouter("/privacy")
+	const privacyPageHtml = renderToString(<RouterProvider router={router} />)
+	const providerTableHtml = privacyPageHtml.split("<table")[1]?.split("</table>")[0]
+	expect(privacyPageHtml).toContain("Privacy Policy</h1>")
+	expect(privacyPageHtml).not.toContain("Trust at CarlNotes</h1>")
+	expect(privacyPageHtml).toContain("Effective date:")
+	for (const [providerName] of TRUST_SUBPROCESSORS) {
+		expect(providerTableHtml).toContain(`>${providerName}`)
+	}
 })
 
 // a path that only partly matches a page renders NotFoundPage inside the shell

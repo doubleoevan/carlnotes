@@ -272,7 +272,7 @@ test("visitors start with Popular topics open and Staff pick topics collapsed", 
 })
 
 // a card's expander is a button with JavaScript and a link to the topic's page without it
-test("a card's expander is a link to the topic page without JavaScript", async () => {
+test("a card's expander links to that topic's findings without JavaScript", async () => {
 	// one home topic with seven findings, two more than the five a card shows
 	const topicFindings = Array.from({ length: 7 }, (_, index) => toTopicFinding(index + 1))
 	topicFeedResponse = toTopicFeedResponse({
@@ -284,7 +284,7 @@ test("a card's expander is a link to the topic page without JavaScript", async (
 	expect(topicsPageHtml).toMatch(/<button[^>]*class="[^"]*hidden[^"]*scripted:flex[^"]*"[^>]*>.{0,120}\+ 2 more/)
 	expect(topicsPageHtml).toMatch(
 		new RegExp(
-			`<a [^>]*class="[^"]*scripted:hidden[^"]*"[^>]*href="/topics/${TOPIC_ID}/espresso-machines"[^>]*>\\+ 2 more`,
+			`<a [^>]*class="[^"]*scripted:hidden[^"]*"[^>]*href="/topics/${TOPIC_ID}/espresso-machines#findings"[^>]*>\\+ 2 more`,
 		),
 	)
 })

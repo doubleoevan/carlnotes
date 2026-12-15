@@ -14,8 +14,10 @@ test("the footer renders its link row and then its legal row", async () => {
 		"Nightshift Design System",
 		"License",
 		"Privacy",
+		"Trust",
 		"Terms",
 	].map((label) => `>${label}</a>`)
+	expect(footerHtml).toMatch(/href="\/trust"[^>]*>Trust<\/a>/)
 	expect(hasSubstringsInOrder(footerHtml, footerLinkTexts)).toBe(true)
 })
 

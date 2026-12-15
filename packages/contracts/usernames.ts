@@ -39,6 +39,7 @@ export const RESERVED_USERNAMES = new Set([
 	"account",
 	"plans",
 	"privacy",
+	"trust",
 	"profiles",
 	"terms",
 	"blog",

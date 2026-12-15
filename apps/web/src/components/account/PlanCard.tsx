@@ -6,6 +6,7 @@ import {
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useNavigate } from "@tanstack/react-router"
 import { Check } from "lucide-react"
+import { AnchorLink } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
 import { HIGHLIGHTED_CARD_CLASS } from "@/lib/styleClasses"
 
@@ -77,9 +78,9 @@ const PLAN_CARD_ELEMENTS: PlanCardElements = {
 			{label}
 		</Button>
 	),
-	Note: ({ label, href }) => (
-		<a href={href} className="text-link mt-4 text-center text-sm hover:underline">
+	TrustLink: ({ label, href }) => (
+		<AnchorLink href={href} className="text-link mt-4 text-center text-sm hover:underline">
 			{label}
-		</a>
+		</AnchorLink>
 	),
 }

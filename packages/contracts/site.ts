@@ -4,6 +4,9 @@
 export const SITE_HOST = "carlnotes.com"
 export const SITE_URL = `https://${SITE_HOST}`
 
+// The legal links and Enterprise plan cards share this hosted page.
+export const TRUST_LINK = { label: "Trust", href: "/trust" } as const
+
 /**
  * Returns true for the site's own url: the origin itself, or a path after it.
  */

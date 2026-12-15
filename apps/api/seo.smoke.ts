@@ -181,6 +181,7 @@ try {
 		"/plans",
 		"/terms",
 		"/privacy",
+		"/trust",
 		publicTopicPath,
 		privateTopicPath,
 		profilePath,
@@ -196,6 +197,15 @@ try {
 		failUnless(!page.contentHtml.includes(LOADING_TEXT), `${pagePath} arrives still loading`)
 		pages.set(pagePath, page)
 	}
+
+	// A crawler gets the full Trust copy and the link to the separate docs site.
+	const fetchedTrustPage = pages.get("/trust")
+	failUnless(hasHeading(fetchedTrustPage?.contentHtml ?? "", "Trust at CarlNotes"), "Trust has no heading")
+	failUnless(
+		fetchedTrustPage?.contentHtml.includes('href="/docs/topics/security-faq/"') === true,
+		"Trust has no FAQ link",
+	)
+	failUnless(!fetchedTrustPage?.html.includes('name="robots" content="noindex'), "Trust is excluded from indexing")
 
 	// a public topic's page has its name as the heading and every finding as a link marked as user content, in the
 	// html itself, including the rows past the five a browser shows
@@ -229,6 +239,8 @@ try {
 	// the sitemap lists the public topic's url with its slug, and neither the private topic nor the team, which has
 	// no public topic
 	const sitemapXml = await toSitemapXml(API_ORIGIN)
+	failUnless(sitemapXml.split(`<loc>${API_ORIGIN}/trust</loc>`).length === 2, "expected one Trust URL")
+	failUnless(!sitemapXml.includes("/docs/topics/security-faq/"), "the FAQ belongs in the docs sitemap")
 	failUnless(sitemapXml.includes(`<loc>${API_ORIGIN}${publicTopicPath}</loc>`), "the sitemap misses the public topic")
 	failUnless(!sitemapXml.includes(privateTopicPath), "the sitemap lists the private topic")
 	failUnless(!sitemapXml.includes(teamPath), "the sitemap lists a team with no public topic")

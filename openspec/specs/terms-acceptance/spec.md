@@ -83,10 +83,10 @@ a response the clients turn into the acceptance dialog. Reading, searching, and 
 
 ### Requirement: The operator's contact is published in both apps
 
-Both apps SHALL publish support@carlnotes.com, the address the Terms and Privacy pages name, as the one way to reach
-the operator: as a Contact entry in the footer beside Privacy, Terms, and License, and on the mobile Settings screen
-beside its existing legal links. The entry SHALL open the device's mail app with the address, and no other address
-SHALL be published.
+Both apps SHALL use `support@carlnotes.com` for general Contact links, matching Terms and Privacy.
+The footer SHALL show Contact beside Privacy, Trust, Terms and License. Mobile Settings SHALL keep Contact
+with its legal links. Each Contact entry SHALL open the device's mail app addressed to support.
+Security inquiries SHALL use the dedicated address on Trust and in the Security FAQ.
 
 #### Scenario: The footer reaches the operator
 
@@ -97,3 +97,9 @@ SHALL be published.
 
 - **WHEN** a user opens the mobile Settings screen
 - **THEN** a Contact row sits beside Privacy and Terms and opens the same mail draft
+
+#### Scenario: Reading Trust does not affect acceptance
+
+- **WHEN** a mobile customer opens Trust while reviewing Terms and Privacy
+- **THEN** the acceptance statement continues to cover only Terms and Privacy
+- **AND** the accepted version and time remain unchanged

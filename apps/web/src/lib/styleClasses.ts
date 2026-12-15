@@ -267,6 +267,9 @@ export const RAIL_BARE_ICON_INSET = "-mr-1.5 sm:mr-1.5"
  */
 export const PAGE_CLASS = "mx-auto max-w-5xl px-safe pt-3 pb-10"
 
+/** Privacy and Trust have equal space above and below their legal copy. */
+export const LEGAL_PAGE_CLASS = cn(PAGE_CLASS, "py-10")
+
 /**
  * An accordion whose first section's title drops its top padding, so the gap over the sections is the accordion's
  * own margin alone.

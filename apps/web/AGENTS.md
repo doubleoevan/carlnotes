@@ -58,11 +58,14 @@ the browser bundle and renders pages through the server build, behind its own ro
   that another site frames, outside `_layout`, with its theme script and the not-found line for every topic it may not
   show. `__root.tsx` reads the session on every path but an `/embed` path, which renders as a visitor, and
   `-rootSession.test.tsx` checks both branches.
-- `pages/` — one file per route, `SearchPage.tsx` among them, the `/search` page over the site search in its url,
+- `pages/` — `PrivacyPage.tsx` and `TrustPage.tsx` render the separate Privacy and Trust routes. Both use
+  `LEGAL_PAGE_CLASS` and `legalTableMarkdownOptions.tsx` for matching typography, spacing and scrollable tables.
+  `trust.ts` renders Trust's provider list from `subprocessors.ts`. Other pages follow their routes,
+  `SearchPage.tsx` among them, the `/search` page over the site search in its url,
   `TopicWidgetPage.tsx`, the topic widget built from the MCP views' shell, header, finding title, and podcast player
   with the topic popover's latest film and podcast rows,
   whose links open in a new tab through `LinkOpenerContext` with the ref `LinkRefContext` in `AnchorLink` adds, with
-  `legalMarkdownOptions.ts`, the Markdown options that the terms and privacy pages share; `components/<area>/` —
+  `legalMarkdownOptions.ts`, the base Markdown options that Terms, Privacy and Trust share; `components/<area>/` —
   components by domain area. `components/markupTestFixtures.ts` holds `toElementClassNames`, which returns the class
   attribute of each element with a tag name in rendered markup, for the render tests.
 - `components/primitives/` is reserved for shadcn. `button.tsx` and `badge.tsx` are the web's implementations of the

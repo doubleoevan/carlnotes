@@ -135,7 +135,7 @@ export function Topic({ topic, index, className, hasCompactTopGap }: TopicProps)
 					}}
 					latestPodcastEpisode={topic.latestPodcastEpisode}
 					emptyText="Nothing new worth your time yet. Carl has standards."
-					fullListHref={toTopicPath(topic)}
+					topicPath={toTopicPath(topic)}
 				/>
 			)}
 		</div>

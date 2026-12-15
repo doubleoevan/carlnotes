@@ -33,3 +33,44 @@ test("the additions leave the existing policy whole", () => {
 	expect(privacyPageSource).toContain("Topics are private by default.")
 	expect(privacyPageSource).toContain("We do not sell your personal information")
 })
+
+test("Health Code covers selected repositories and both token paths", () => {
+	expect(privacyPageSource).toContain("read-only access to contents and metadata, plus push events")
+	expect(privacyPageSource).toContain("Each private repository inspection uses a short-lived installation token")
+	expect(privacyPageSource).toContain("installation token that we never store")
+	expect(privacyPageSource).toContain("You don't need to connect GitHub for a public repository.")
+	expect(privacyPageSource).toContain("public repositories with CarlNotes' own token")
+	expect(privacyPageSource).not.toMatch(
+		/the public repository('s code| of a Health Code Inspection)|public repositories only/i,
+	)
+})
+
+test("inspection disclosures distinguish the payer, Security chat, audio and private reports", () => {
+	// The inspection kind and the selected provider both matter for platform calls.
+	expect(privacyPageSource).toContain("Every kind of Health Code Inspection")
+	expect(privacyPageSource).toContain("keeps API data for up to 30 days and never uses it for training")
+	expect(privacyPageSource).toContain("when you choose a GPT model")
+	expect(privacyPageSource).toContain("Security inspection chat on Claude Opus")
+	expect(privacyPageSource).toContain("chat on inspections other than Security when you use our key")
+
+	// A customer's key covers code, while speech, email and public lookups have separate recipients.
+	expect(privacyPageSource).toContain("Anthropic, OpenAI, AWS Bedrock or Google Vertex")
+	expect(privacyPageSource).toContain(
+		"every model call that reads your code, including chat, uses your account under your terms",
+	)
+	expect(privacyPageSource).toContain("Google Gemini still turns inspection episode scripts into audio")
+	expect(privacyPageSource).toContain(
+		"finding titles, a link to the Topic, and the podcast episode's cover, title and link",
+	)
+	expect(privacyPageSource).toContain("Exa receives the homepage URL and selected public links from the README")
+	expect(privacyPageSource).toContain("Web searches in public inspection chat can send Exa package names")
+})
+
+test("inspection retention and production access distinguish private inspections", () => {
+	expect(privacyPageSource).toContain("Encrypted inspection snapshots expire within 90 days")
+	expect(privacyPageSource).toContain("Shared public repository snapshots keep their original expiry")
+	expect(privacyPageSource).toContain("removes its private repository snapshots sooner")
+	expect(privacyPageSource).toContain("keep inspection findings until you delete the inspection")
+	expect(privacyPageSource).toContain("Production access is limited to the CarlNotes founder")
+	expect(privacyPageSource).toContain("CarlNotes admin tools can't open private inspections.")
+})

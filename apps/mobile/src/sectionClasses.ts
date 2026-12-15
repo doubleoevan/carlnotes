@@ -39,3 +39,6 @@ export const NEWS_HEADING_ROW_CLASS =
  * one line's height while it is empty.
  */
 export const COUNTS_LINE_CLASS = "mx-4 mt-8 min-h-5 flex-row flex-wrap items-center justify-center gap-x-8 gap-y-2"
+
+// Reserve the full target inside each link when a wrapping row clips hit slop.
+export const STANDALONE_LEGAL_LINK_CLASS = "min-h-12 min-w-12 items-center justify-center"

@@ -257,12 +257,12 @@ Every page the ui renders, and every blog and release page, SHALL link the site-
 
 `GET /sitemap.xml` SHALL be generated from a live query, never a committed file, read through the Redis store's
 read-through cache with a short time to live, so a request inside it sends no query whatever its query string. It SHALL
-list pages only: the static routes (`/`, `/topics`, `/plans`, `/terms`, `/privacy`), the releases index and every
+list only pages. These include the static routes (`/`, `/topics`, `/plans`, `/terms`, `/privacy`, `/trust`), the releases index and every
 published release's own page, the blog index and every post, every public shown Topic's page at its slugged url, the
 page of every published Podcast Episode of a public shown Topic, and every public team with at least one public Topic,
 owned or shared with it. A Podcast Episode page's `lastmod` SHALL be when the Podcast Episode published. A Topic that
 stops qualifying SHALL leave the sitemap once the cached copy ends, and its Podcast Episode pages SHALL leave with it.
-Profile pages SHALL NOT be listed: a profile with a public Topic keeps its canonical url, every profile keeps its
+Profile pages SHALL NOT be listed. A profile with a public Topic keeps its canonical url, every profile keeps its
 preview tags for anyone who shares a link, and a page of a username and two counts is too thin to promote to a crawler.
 
 Documentation pages SHALL NOT be listed. They are built files in the docs site instead of content this route can read,
@@ -313,6 +313,12 @@ continues to point at this one.
 
 - **WHEN** an owner makes a listed Topic private
 - **THEN** the sitemap built after the cached copy ends lists neither its page nor its Podcast Episode pages
+
+#### Scenario: A crawler discovers Trust
+
+- **WHEN** a crawler reads the site sitemap
+- **THEN** it finds one absolute URL for `/trust` alongside `/privacy`
+- **AND** the Security FAQ appears in the docs sitemap alone
 
 ### Requirement: Structured data describes the site and its public topics
 

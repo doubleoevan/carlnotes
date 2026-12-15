@@ -1,0 +1,66 @@
+---
+title: Security FAQ
+description: What Carl reads, who can see your code and how long CarlNotes keeps it.
+sidebar:
+  order: 11
+---
+
+## Does Carl run my code?
+
+No. Inspections read your files as text. Nothing from your repository is installed, built or executed, and install scripts never run.
+
+## Do AI providers train on my code?
+
+No. Anthropic, OpenAI, Fireworks AI and Google don't train on data sent through their APIs.
+
+## How long do AI providers keep it?
+
+Anthropic and OpenAI keep it up to 30 days for safety and abuse checks. Fireworks AI keeps nothing. For zero retention, bring your own key.
+
+## Can I use my own model key?
+
+Yes. Your account owner adds an Anthropic, OpenAI, AWS Bedrock or Google Vertex key. Every AI call that reads your code, Carl's chat included, then runs and bills on your account.
+
+## What does the GitHub App ask for?
+
+Read-only access to code and metadata for the repositories you pick, plus push events. It can't write to your repository.
+
+## Is my code encrypted?
+
+Yes, twice. Our database and file storage encrypt everything at rest, and CarlNotes encrypts your code, findings and chats with its own keys before storing them. Everything travels over TLS.
+
+## Who at CarlNotes can see my code?
+
+Only the founder has production access, used only to keep the service running or when you ask for help. CarlNotes admin tools can't open private inspections.
+
+## Can a private repository's inspection become public?
+
+No. It stays private or invite only, and it never appears in search, public pages, feeds or Specials. If a public repository goes private, its inspection becomes private too.
+
+## What happens when I remove the GitHub App?
+
+Inspections of that repository pause right away and nothing new is read. Reconnect to resume.
+
+## What happens when I delete an inspection or close my account?
+
+Its snapshots, findings, codebase facts, episodes and films are deleted. Copies at AI providers age out within 30 days, and backups within 90 days.
+
+## Where is my data stored?
+
+In the United States, on Neon, Cloudflare R2 and Northflank.
+
+## Do you have SOC 2?
+
+Our infrastructure and AI providers do. Ours is on the roadmap. Meanwhile we share our security questionnaire answers and sign DPAs.
+
+## Will you sign a DPA?
+
+Yes. Email [security@carlnotes.com](mailto:security@carlnotes.com).
+
+## Are Personal sources private too?
+
+Yes. What you send Carl is encrypted and visible only to you, even on shared Topics, until you delete it.
+
+## How do I report a vulnerability?
+
+Email [security@carlnotes.com](mailto:security@carlnotes.com) or use GitHub's private vulnerability reporting on the CarlNotes repository.

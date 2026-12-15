@@ -11,6 +11,9 @@ import { CollapsibleSection } from "./CollapsibleSection"
 import { MORE_UNDER_CARD_CLASS, MoreButton } from "./MoreButton"
 import { TopicResource } from "./TopicResource"
 
+// the section a feed card's more link opens without JavaScript
+const TOPIC_FINDINGS_ANCHOR_ID = "findings"
+
 // how many topic finding rows show before the expander
 const MAX_TOPIC_FINDINGS = 5
 
@@ -41,7 +44,13 @@ export function TopicFindingsSection({
 	latestPodcastEpisode,
 }: TopicFindingsSectionProps) {
 	return (
-		<CollapsibleSection value="findings" title="Topic findings" titleAside={newCountInfo} hasClosedDivider>
+		<CollapsibleSection
+			id={TOPIC_FINDINGS_ANCHOR_ID}
+			value="findings"
+			title="Topic findings"
+			titleAside={newCountInfo}
+			hasClosedDivider
+		>
 			<TopicFindingList
 				topicFindings={topicFindings}
 				shouldRenderHiddenRows
@@ -64,7 +73,7 @@ type TopicFindingListProps = Omit<React.ComponentProps<typeof TopicResource>, "r
 	// whether the html holds up to NO_SCRIPT_ROW_LIMIT rows, with those past five hidden until expanded, and the page
 	// the expander links without JavaScript
 	shouldRenderHiddenRows?: boolean
-	fullListHref?: string
+	topicPath?: string
 	className?: string
 }
 
@@ -76,7 +85,7 @@ export function TopicFindingList({
 	topicFindings,
 	emptyText,
 	shouldRenderHiddenRows = false,
-	fullListHref,
+	topicPath,
 	className,
 	...topicResourceProps
 }: TopicFindingListProps) {
@@ -104,12 +113,12 @@ export function TopicFindingList({
 				))}
 				{renderedTopicFindings.length === 0 && <p className="text-muted-foreground p-3 text-sm">{emptyText}</p>}
 			</div>
-			{/* the expander, which a reader without JavaScript sees as a link to the topic page on a homepage card */}
+			{/* the expander, which a reader without JavaScript sees as a link to the topic's findings on a feed card */}
 			{moreTopicFindingsCount > 0 && (
 				<MoreButton
 					isExpanded={isExpanded}
 					moreLabel={`+ ${moreTopicFindingsCount} more `}
-					fullListHref={fullListHref}
+					fullListHref={topicPath && `${topicPath}#${TOPIC_FINDINGS_ANCHOR_ID}`}
 					onToggle={() => setIsExpanded(!isExpanded)}
 					className={MORE_UNDER_CARD_CLASS}
 				/>
