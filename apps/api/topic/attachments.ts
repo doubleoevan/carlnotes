@@ -5,8 +5,9 @@ import {
 } from "@carlnotes/contracts/attachmentTypes"
 import { attachmentContextPayload, attachmentUrlPayload } from "@carlnotes/contracts/topicPayloads"
 import { db } from "@carlnotes/db"
+import { openProtectedFile, protectedFileStream } from "@carlnotes/db/protectedFiles"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
-import { attachmentStream, deleteStoredObject, recordPendingObjectDeletions } from "@carlnotes/db/store"
+import { deleteStoredObject, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { ingestAttachment } from "@carlnotes/pipeline/attach"
 import { AttachmentValidationError, toCanonicalContentType } from "@carlnotes/pipeline/attachContentType"
 import { trackEvent } from "@carlnotes/server/analytics"
@@ -17,6 +18,7 @@ import { Hono } from "hono"
 import { isAllowed } from "../authorization"
 import { MULTIPART_ENVELOPE_BYTES, toBodyLimit, uploadSignedOutRejection } from "../bodyLimit"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { toolCallerRateLimiter } from "../rateLimit"
 import { addTopicAttachment } from "./attachmentWrites"
 import { loadOwnedTopic } from "./permissions"
@@ -94,26 +96,19 @@ async function updateTopicAttachmentContext(
 async function loadDownloadableAttachment(
 	userId: string,
 	attachmentId: string,
-): Promise<{ objectKey: string; filename: string; contentType: string } | null> {
-	// load the attachment with its topic's owner in one join
+): Promise<{ objectKey: string; filename: string; contentType: string; byteSize: number } | null> {
+	// only the owner may resolve the download key
 	const [attachment] = await db
 		.select({
-			// the storage details for the response
+			byteSize: attachments.byteSize,
 			objectKey: attachments.objectKey,
 			filename: attachments.filename,
 			contentType: attachments.contentType,
-			// the owner for the access check
-			ownerId: topics.ownerId,
 		})
 		.from(attachments)
 		.innerJoin(topics, eq(attachments.topicId, topics.id))
-		.where(eq(attachments.id, attachmentId))
-
-	// downloads are restricted to the topic owner
-	if (!attachment || attachment.ownerId !== userId) {
-		return null
-	}
-	return { objectKey: attachment.objectKey, filename: attachment.filename, contentType: attachment.contentType }
+		.where(and(eq(attachments.id, attachmentId), eq(topics.ownerId, userId)))
+	return attachment ?? null
 }
 
 // the path of a topic's file upload, after the /api base
@@ -226,8 +221,15 @@ export const topicAttachmentsRoute = new Hono<AppEnv>()
 			return context.json({ error: "not found" }, 404)
 		}
 
+		// authenticate the complete file before sending download headers
+		const attachmentFile = await openProtectedFile(attachment)
+		if (!attachmentFile) {
+			return context.json({ error: "not found" }, 404)
+		}
+		context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		context.header("Content-Length", String(attachmentFile.bytes.byteLength))
 		return context.body(
-			attachmentStream(attachment.objectKey),
+			protectedFileStream(attachmentFile),
 			200,
 			toStoredFileHeaders(attachment.filename, attachment.contentType),
 		)

@@ -1,11 +1,11 @@
 // real Drizzle reads and deterministic embeddings exercise privacy, context, and complete routing
 import { afterEach, expect, type Mock, mock, spyOn, test } from "bun:test"
-import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { restoreConnectionPool, stubConnectionPool, toStoredText } from "@carlnotes/db/connectionPoolStub"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import * as keys from "@carlnotes/models/litellm"
 import * as models from "@carlnotes/models/models"
 import { matchPersonalSourcesTopics } from "./matchTopics"
-import { MIN_FILED_TOPIC_RELEVANCE } from "./topicRelevance"
+import { MIN_FILED_TOPIC_RELEVANCE, TOPIC_MATCH_TEXT_CHARS } from "./topicRelevance"
 
 const payload = { title: "Coffee", summary: "private-routing-canary", links: ["https://example.com/roasting"] }
 const queryVector = toVector(1)
@@ -36,12 +36,18 @@ function stubPages(
 	key: string | null = "fixture-owner-key",
 ): ReturnType<typeof stubConnectionPool> {
 	let pageIndex = 0
+	let attachmentRows: unknown[][] = []
 	return stubConnectionPool((query) => {
 		if (query.text.startsWith('select "litellm_virtual_key" from "users"')) {
 			return [[key]]
 		}
-		// every other query returns the next page. the last page repeats
-		return pages[Math.min(pageIndex++, pages.length - 1)] ?? []
+		// return the matching files only once per candidate page
+		if (query.text.includes('from "attachments"')) {
+			return attachmentRows.splice(0, 64)
+		}
+		const candidateTopicRows = pages[Math.min(pageIndex++, pages.length - 1)] ?? []
+		attachmentRows = candidateTopicRows.map(([id, , , context]) => [id, "notes", id, toStoredText(String(context))])
+		return candidateTopicRows.map(([id, name, prompt, , ...rest]) => [id, name, prompt, ...rest])
 	})
 }
 
@@ -189,10 +195,18 @@ test("editable private and public Topics rank by content; following grants no ma
 	expect(queries.every((query) => query.text.startsWith("select "))).toBe(true)
 	expect(JSON.stringify(queries)).not.toContain("private-routing-canary")
 	// neither the first read nor the final rights recheck may let public visibility or a subscription grant access
-	const candidateQueries = queries.filter((query) => query.text.includes("string_agg"))
+	const candidateQueries = queries.filter((query) => query.text.includes('from "topics"'))
 	expect(candidateQueries).toHaveLength(2)
+	const attachmentContextQueries = queries.filter((query) => query.text.includes('from "attachments"'))
+	expect(attachmentContextQueries).toHaveLength(2)
+	// both the scoring read and recheck decrypt whole ordered contexts
+	for (const { text, values: queryParameters } of attachmentContextQueries) {
+		expect(queryParameters).toContain("ready")
+		expect(text).toContain('order by "attachments"."topic_id", "attachments"."filename", "attachments"."id"')
+		expect(text).not.toContain("string_agg")
+	}
+	// the attachment read must use eligible destinations only
 	for (const { text } of candidateQueries) {
-		expect(text).toContain('"attachments"."status" = \'ready\'')
 		expect(text).toContain('"users"."role" = \'admin\'')
 		expect(text).toContain('"topics"."owner_id" = $')
 		expect(text).toContain('"team_members"."is_active" = true')
@@ -327,7 +341,7 @@ test("literal name search applies to editable candidates while matching content 
 	const embed = stubEmbeddings()
 	await matchPersonalSourcesTopics({ userId: "owner", payload: { ...payload, query: "50%_" } })
 	// the read matches the escaped name. the embedded text leaves the search out
-	const candidateQuery = queries.find((query) => query.text.includes("string_agg"))
+	const candidateQuery = queries.find((query) => query.text.includes('from "topics"'))
 	expect(candidateQuery?.text).toContain('"topics"."name" ilike')
 	expect(candidateQuery?.values).toContain("%50\\%\\_%")
 	expect(embed.mock.calls[0]?.[0]).toEqual(["Coffee\nprivate-routing-canary\nhttps://example.com/roasting"])
@@ -343,4 +357,27 @@ test("conversation references never enter matching vectors, SQL, or returned sug
 	expect(JSON.stringify(embed.mock.calls)).not.toContain(chat_url)
 	expect(JSON.stringify(queries)).not.toContain(chat_url)
 	expect(JSON.stringify(result)).not.toContain(chat_url)
+})
+
+test("mapped attachment contexts count Unicode characters and separators before the final recheck", async () => {
+	// an empty first file still contributes a separator. the last character takes two UTF-16 code units
+	const attachmentContextPrefix = "a".repeat(TOPIC_MATCH_TEXT_CHARS - 2)
+	const expectedAttachmentContext = `\n${attachmentContextPrefix}🌿`
+	const embedPrivateVectorsSpy = stubEmbeddings()
+	stubConnectionPool(({ text }) => {
+		if (text.includes('from "attachments"')) {
+			return [
+				["editable", "a", "id-1", ""],
+				["editable", "a", "id-2", toStoredText(`${attachmentContextPrefix}🌿extra`)],
+			]
+		}
+		if (text.startsWith('select "litellm_virtual_key"')) {
+			return [["fixture-owner-key"]]
+		}
+		return [["editable", "editable", "Roasting", "private", null, 3]]
+	})
+	// a supplementary character consumes one PostgreSQL character
+	const topicMatches = await matchPersonalSourcesTopics({ userId: "owner", payload })
+	expect(topicMatches.status).toBe("matched")
+	expect(embedPrivateVectorsSpy.mock.calls.flatMap(([texts]) => texts)).toContain(expectedAttachmentContext)
 })

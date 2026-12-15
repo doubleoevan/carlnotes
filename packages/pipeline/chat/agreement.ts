@@ -2,9 +2,11 @@
 // proposed in the turn before it. it reads only the user's own words and the proposal
 
 import { cheapModel } from "@carlnotes/models/models"
-import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { toPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
-import { reportError, toLoggableError } from "@carlnotes/server/monitoring"
+import { reportError } from "@carlnotes/server/monitoring"
 import { generateText, Output } from "ai"
 import { z } from "zod"
 
@@ -49,13 +51,12 @@ export async function checkAgreement({
 			output: Output.object({ schema: agreementSchema }),
 			prompt: agreementPrompt.prompt,
 			abortSignal: AbortSignal.timeout(AGREEMENT_CHECK_TIMEOUT_MS),
-			...promptTelemetry(agreementPrompt),
+			...PRIVATE_MODEL_OPTIONS,
 		})
 		return { decision: output.decision, totalTokens: usage.totalTokens ?? 0 }
 	} catch (error) {
 		// a check that fails agrees to nothing
-		console.error("the agreement check failed", toLoggableError(error))
-		reportError(error, "chat")
+		reportError(toPrivateModelError(error), "chat")
 		return { decision: "unclear", totalTokens: 0 }
 	}
 }

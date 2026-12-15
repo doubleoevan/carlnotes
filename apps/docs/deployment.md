@@ -278,6 +278,17 @@ and redeploys the service on push. A model swap is the config edit and nothing e
 `docker-compose.yml` names the same image and digest as that Dockerfile, so a change of the proxy's version moves
 both, and the smoke suite runs on the new version before production does.
 
+Run `bun run litellm:restart` in development after a config edit. Confirm each proxy replica loaded the new config.
+Under `general_settings`, verify `store_prompts_in_spend_logs: false`, `disable_requester_ip_address_logging: true`
+and `maximum_spend_logs_retention_period: "90d"`. Under `litellm_settings`, verify `turn_off_message_logging: true`.
+Check saved settings and environment overrides, including `STORE_PROMPTS_IN_SPEND_LOGS`. Test a success and a failure
+with synthetic text. Check for tokens and spend, absence of messages and requester IPs in spend records, and absence
+of message content in proxy and application logs. Keep provider debug logging off.
+
+The open-source proxy schedules cleanup daily with jitter. Check that the backlog of spend logs older than 90 days
+by `startTime` clears after a run. Earlier records age out at the same cutoff. This policy covers proxy spend logs.
+Virtual keys, budgets and CarlNotes billing history have separate lifetimes.
+
 Set `OPENAI_API_KEY` on the Northflank `litellm` service before deploying the app that calls the
 `image-moderation` alias. The app also uses `OPENAI_API_KEY` to enable image moderation.
 
@@ -1035,7 +1046,8 @@ keep a copy of `LITELLM_SALT_KEY` with the two secrets below.
 Doppler holds two secrets that cannot be made again without losing data. Keep a copy of each outside Doppler.
 
 - **`ENCRYPTION_KEYS`** encrypts chat text, Personal sources content, inspection text, podcast episode scripts,
-  inspection snapshots and checkpoints, and Temporal payloads. Each value names the key that encrypted it, and without
+  inspection snapshots and checkpoints, chat room summaries, attachment text, Topic files, private Inspection WebVTT
+  and Temporal payloads. Each value names the key that encrypted it, and without
   that key the row, object, or running workflow is unreadable for good. It replaced `CHAT_TEXT_KEY`, whose key is key
   `1`. Keep a retired key in the ring and in the copy until no backup needs it.
 - **`BETTER_AUTH_SECRET`** signs session cookies, unsubscribe links, podcast cover keys, sign-up tokens, and the
@@ -1045,24 +1057,51 @@ Doppler holds two secrets that cannot be made again without losing data. Keep a 
 Cloudflare's rules, Northflank's cron schedules and service sizes, and the Sentry alerts live in no config file. The
 [Edge cache](#edge-cache) section, the Services table above, and the Deploy alerts section are their only record.
 
+### Deploying stored data encryption in two releases
+
+1. **Release one** ships `close-stored-data-encryption-gaps`. Check the same ordered key ring on cold starts of the
+   API, web, workers, sweep and migration job. Stop if any key is missing. The job encrypts existing plaintext before
+   Drizzle runs, then clears content from Inspections with no Topic. It keeps the SQL defaults and adds no ciphertext
+   checks. All new writers encrypt. Readers accept both formats on the converted stores. Drain older replicas promptly,
+   including film and Inspection workers. Older readers cannot interpret new ciphertext. Check the proxy deployment
+   separately as described above.
+2. Run `bun run encryption:rotate:prd` after the last old writer drains. Repeat until a full pass succeeds with zero
+   rewrites, zero orphan repairs and zero skipped objects. Confirm pending deletions drain and compare authorized reads
+   and denied reads for a Team chat room, Topic download and private standalone captions. Check grades and spend after Topic
+   deletion. Check the account close path on a disposable account.
+3. **Release two** is the separate `close-stored-data-encryption-gaps-enforce` change. Apply it only after the clean
+   pass. Remove the three plaintext defaults, add and validate the five ciphertext checks, and deploy strict readers
+   for the converted columns, Topic attachment files and protected standalone WebVTT. Check nullable raw text, encrypted
+   empty values and rejection of plaintext in a disposable database. Continue to accept authenticated earlier keys.
+
+Release one is the oldest safe rollback build once conversion starts. Never roll back to plaintext writers. Stop on
+an ambiguous marker or authentication failure. Verify the complete ring and the original source before repairing a
+row or file. Keep both keys, correct the problem and retry. A rollback cannot restore deleted Inspection content.
+Audio, video, embedded mobile captions and images stay under R2 encryption behind the existing access check.
+
+Rehearse on a fresh disposable pgvector database named `carlnotes_encryption_canary` in the Smoke service network.
+Use the `postgres:5432` host with `sslmode=disable`, a dedicated `DATABASE_WS_PROXY=127.0.0.1:25487/v1`, an empty disposable Redis at
+`REDIS_URL=redis://127.0.0.1:25489` and no configured S3 credentials or bucket. Run `bun packages/db/migrate.ts` and then
+`bun test ./apps/api/inspection/storageEncryption.smoke.ts` without Doppler. The test creates its own local bucket.
+Use the read-only `bun run smoke:inspection-encryption` separately in development.
+
 ### Rotating the encryption key
 
-`bun run encryption:rotate:prd` encrypts again, under the first key of `ENCRYPTION_KEYS`, every encrypted row and
-every inspection snapshot and checkpoint that another key encrypted or that was stored before they were encrypted. It
-is safe to stop and run again, and a second run reports zero. It skips the checkpoints of a running Inspection and
-prints how many, so run it again once those Inspections finish.
+`bun run encryption:rotate:prd` covers encrypted rows, inspection snapshots and checkpoints, Topic attachment files
+and standalone captions for non-public repositories. It uses each saved key, including replacements. A busy checkpoint,
+missing file, missing ETag or changed version requires another pass. Check pending deletes and retry after active
+Inspections finish. Investigate persistent missing files before retiring a key.
 
 1. Make a key with `openssl rand -base64 32`, and put it first under a new id, as `2:<new key>,1:<old key>`, in the
    prd config and in the copy outside Doppler.
 2. Deploy, so every service encrypts under the new key while the old key still reads everything.
-3. Run `bun run encryption:rotate:prd` until it reports zero values and zero inspection objects.
+3. Run `bun run encryption:rotate:prd` until a complete pass reports no rewrites, orphan repairs or skips across all stores.
 4. Keep the old key until all workflows that used it have finished and their histories have passed Temporal’s
    retention period. Check any archived histories you still need to replay and backups in Neon’s restore window too.
    Rotation leaves Temporal history unchanged. Remove the key only when those records no longer need it, then deploy again.
 
-The first deploy of `ENCRYPTION_KEYS` sets it to `1:<the CHAT_TEXT_KEY value>` in every config. After that deploy, run
-`bun run encryption:rotate:prd` once, which encrypts the snapshots and checkpoints stored before they were encrypted,
-then remove `CHAT_TEXT_KEY`.
+For a first deployment from `CHAT_TEXT_KEY`, set `ENCRYPTION_KEYS` to `1:<the CHAT_TEXT_KEY value>` in every config.
+Follow the deployment and rotation steps above. Remove `CHAT_TEXT_KEY` only after the clean pass. Keep key `1` in the ring.
 
 ### Animated film chapters
 

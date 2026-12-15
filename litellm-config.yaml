@@ -450,6 +450,7 @@ model_list:
 
 # spend is limited by each user's virtual key and by the Fireworks prepaid balance
 litellm_settings:
+  turn_off_message_logging: true
   # drop provider-unsupported params instead of erroring. Fireworks embeddings reject the encoding_format that the
   # AI SDK sends
   drop_params: true
@@ -463,5 +464,8 @@ router_settings:
     - code-inspection-model: ["code-inspection-model-fallback"]
 
 general_settings:
+  store_prompts_in_spend_logs: false
+  disable_requester_ip_address_logging: true
+  maximum_spend_logs_retention_period: "90d"
   master_key: os.environ/LITELLM_MASTER_KEY
   database_url: os.environ/DATABASE_URL

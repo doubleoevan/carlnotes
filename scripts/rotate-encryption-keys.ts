@@ -1,19 +1,33 @@
-// encrypts again under the ring's first key every encrypted column value and every inspection object that another key
-// encrypted, or that was stored before inspection objects were encrypted, so a retired key can leave the ring. a run is
-// safe to stop and start again, and a second run rewrites nothing
+// rotate every live store and reconcile late writes from older services before retiring a key
+
+import { connectionPool } from "@carlnotes/db"
 import { rotateEncryptedColumns } from "@carlnotes/db/encryptedColumns"
-import { rotateInspectionObjects } from "@carlnotes/db/encryptedObjects"
+import { rotateInspectionObjects, rotateTopicFiles } from "@carlnotes/db/encryptedObjects"
+import { clearOrphanedInspectionContent } from "@carlnotes/db/inspectionRetention"
 
-// the columns first, then the snapshots and checkpoints
-const rotatedValueCount = await rotateEncryptedColumns()
-console.log(`${rotatedValueCount} values encrypted again`)
-const { rotatedCount, skippedCount } = await rotateInspectionObjects()
-console.log(`${rotatedCount} inspection objects encrypted again`)
+try {
+	// clear detached evidence before attempting to decrypt it
+	console.log(`${await clearOrphanedInspectionContent()} orphaned Inspections cleared`)
+	console.log(`${await rotateEncryptedColumns()} values encrypted again`)
+	const inspectionObjectCounts = await rotateInspectionObjects()
+	console.log("Inspection objects", inspectionObjectCounts)
 
-// a running Inspection's checkpoints wait for a later run
-if (skippedCount > 0) {
-	console.log(
-		`${skippedCount} objects skipped because they were busy, missing, or changed. Run rotation again after inspections finish.`,
-	)
+	// count conflicts and missing files so an incomplete pass cannot authorize key retirement
+	let skippedObjectCount = inspectionObjectCounts.skippedCount
+	for (const kind of ["attachments", "captions"] as const) {
+		const topicFileCounts = await rotateTopicFiles(kind)
+		console.log(kind, topicFileCounts)
+		skippedObjectCount += topicFileCounts.skippedCount
+	}
+	// a skipped file may still require an older key
+	if (skippedObjectCount) {
+		console.warn(`${skippedObjectCount} objects busy, missing or changed. Repeat rotation.`)
+		process.exitCode = 1
+	}
+} catch {
+	// a provider or driver error can include private data
+	console.error("Encryption rotation failed. Keep all keys and retry after investigating the failed store.")
+	process.exitCode = 1
+} finally {
+	await connectionPool.end()
 }
-process.exit(0)

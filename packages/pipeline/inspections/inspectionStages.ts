@@ -14,6 +14,7 @@ import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
+import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import {
 	INSPECTION_RECORDING_RESERVATION_MS,
@@ -43,6 +44,7 @@ export type PinnedInspectionRow = {
 	readMode?: "full" | "incremental"
 	readReasons?: string[] | null
 	readAlias?: string | null
+	// pin the work to the original Inspection and Topic
 	inspectionId: string
 	topicId: string
 	ownerId: string
@@ -149,6 +151,7 @@ export async function writeInspectionStage({
 }): Promise<void> {
 	// A provider rejection during optional work must stop publication too.
 	if (stage === "recording") {
+		// a paused provider cannot start a recording
 		const [paused] = await db
 			.select({ reason: inspections.providerPause })
 			.from(inspections)
@@ -218,46 +221,62 @@ export async function renewInspectionRecordingReservation({
 export async function succeedInspection({ inspectionId, topicId, commitSha }: PinnedInspectionRow): Promise<void> {
 	// the status and the inspected commit together
 	await db.transaction(async (transaction) => {
-		const [completed] = await transaction
+		// publishing takeaways references this Topic. use the same lock order as Topic deletion
+		const [lockedTopic] = await transaction
+			.select({ id: topics.id })
+			.from(topics)
+			.where(eq(topics.id, topicId))
+			.for("key share")
+		if (!lockedTopic) {
+			return
+		}
+
+		// a stale completion cannot publish evidence for a detached Inspection
+		const [completedInspection] = await transaction
 			.update(inspections)
 			.set({ status: "succeeded" })
 			.where(
-				and(eq(inspections.id, inspectionId), eq(inspections.status, "running"), eq(inspections.commitSha, commitSha)),
+				and(
+					eq(inspections.id, inspectionId),
+					eq(inspections.status, "running"),
+					eq(inspections.topicId, topicId),
+					eq(inspections.commitSha, commitSha),
+				),
 			)
 			.returning({
 				inspectionPackageChanges: inspections.inspectionPackageChanges,
 				readReasons: inspections.readReasons,
 				readEvidence: inspections.readEvidence,
 			})
-		if (!completed || completed.readReasons?.includes("incomplete")) {
+		if (!completedInspection || completedInspection.readReasons?.includes("incomplete")) {
 			return
 		}
 		// A partial package read can publish findings but cannot advance the baseline or retire prior evidence.
-		if (completed.inspectionPackageChanges?.incomplete) {
+		if (completedInspection.inspectionPackageChanges?.incomplete) {
 			await transaction
 				.update(inspections)
 				.set({
 					readEvidence: null,
-					readReasons: [...(completed.readReasons ?? []), "incomplete"],
+					readReasons: [...(completedInspection.readReasons ?? []), "incomplete"],
 				})
-				.where(eq(inspections.id, inspectionId))
+				.where(and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId)))
 			return
 		}
-		const evidence = completed.readEvidence as { map?: InspectionRepositoryMap } | null
+		const evidence = completedInspection.readEvidence as { map?: InspectionRepositoryMap } | null
 		if (evidence?.map) {
 			await publishRepositoryTakeaways(
 				transaction,
 				topicId,
 				commitSha,
 				evidence.map,
-				completed.inspectionPackageChanges?.rows ?? null,
+				completedInspection.inspectionPackageChanges?.rows ?? null,
 			)
 		}
 		await transaction
 			.update(inspectionRepositories)
 			.set({
 				inspectedCommitSha: commitSha,
-				...(completed.readEvidence ? { readBaseline: completed.readEvidence } : {}),
+				...(completedInspection.readEvidence ? { readBaseline: completedInspection.readEvidence } : {}),
 			})
 			.where(eq(inspectionRepositories.topicId, topicId))
 	})
@@ -359,6 +378,7 @@ export async function restartInspection({
 			return "rejected"
 		}
 	}
+	// customer coverage and platform reservations use different ceilings
 	const reservedCents = customerHoldCents
 		? customerHoldCents + INSPECTION_RECORDING_RESERVATION_CENTS
 		: RECORDING_STAGES.has(stage)

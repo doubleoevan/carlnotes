@@ -1,8 +1,10 @@
 // the search ingester
 
 import { cheapModel } from "@carlnotes/models/models"
+import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 // the prompt loader fetches the registry version first, falling back to the bundled markdown
-import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, Output } from "ai"
 import { z } from "zod"
@@ -98,13 +100,13 @@ export async function generateSearchQueries({
 	// fetch and write the prompt
 	const searchPrompt = await buildSearchPrompt(topicContext, topicName)
 
-	// write the queries as structured output. promptTelemetry links the registry version to the trace
+	// the search context can include the owner’s extracted attachment text
 	const { output } = await generateText({
 		model: cheapModel(litellmApiKey),
 		output: Output.object({ schema: z.object({ queries: z.array(z.string()) }) }),
 		prompt: searchPrompt.prompt,
-		...promptTelemetry(searchPrompt),
-	})
+		...PRIVATE_MODEL_OPTIONS,
+	}).catch(throwPrivateModelError)
 
 	// trim, drop blanks, and dedupe the model output, then limit it so a chatty model doesn't inflate the search call count
 	const queries = [...new Set(output.queries.map((query) => query.trim()).filter(Boolean))]
@@ -146,7 +148,7 @@ function toSearchResponses(
 		if (outcome.status === "fulfilled") {
 			searchResponses.push(outcome.value)
 		} else {
-			console.error("exa search query failed", outcome.reason)
+			console.error("exa search query failed")
 		}
 	}
 

@@ -1,11 +1,12 @@
 // attachment tests: the content-type resolver, the table text, the topic context hash, and the ingestion
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { DOCX_TYPE, XLSX_TYPE } from "@carlnotes/contracts/attachmentTypes"
+import { DOCX_TYPE, TOPIC_ATTACHMENT_MAX_BYTES, XLSX_TYPE } from "@carlnotes/contracts/attachmentTypes"
 import { MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { attachments } from "@carlnotes/db/schema/topics"
 import * as store from "@carlnotes/db/store"
 import * as spendReservations from "@carlnotes/models/spendReservations"
+import { decryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { FetchStatusError } from "@carlnotes/server/publicFetch"
 // the methods to test, and the ingestion, which the pool stub keeps off the database
 import { ingestAttachment, ingestUrlAttachment, toTopicContextHash } from "./attach"
@@ -234,7 +235,12 @@ test("an upload whose row insert fails leaves its key pending", async () => {
 // a successful upload clears the key in the row insert's transaction, so nothing stays pending
 test("a successful upload leaves no key pending", async () => {
 	// a topic that exists, an upload that stores, a row insert that returns the row, and a workflow that starts
-	spyOn(store, "uploadAttachment").mockResolvedValue(undefined)
+	spyOn(store, "uploadAttachment").mockImplementation(async (_key, bytes, type) => {
+		expect(type).toBe("text/plain; carlnotes=enc2")
+		expect(Buffer.from(bytes).includes("hello")).toBe(false)
+		expect(new TextDecoder().decode(decryptPrivateBytes(bytes))).toBe("hello")
+	})
+	// the workflow sees only the adopted key
 	const deleteStoredObjectSpy = spyOn(store, "deleteStoredObject")
 	spyOn(temporalClient, "startAttachmentWorkflow").mockResolvedValue(undefined)
 	const sentQueries = stubConnectionPool(({ text }) => {
@@ -254,6 +260,29 @@ test("a successful upload leaves no key pending", async () => {
 })
 
 // a page that a user adds to their Topic by its url
+test("oversized files and missing encryption keys never send plaintext to the bucket", async () => {
+	const uploadAttachmentSpy = spyOn(store, "uploadAttachment").mockResolvedValue(undefined)
+	await expect(
+		ingestAttachment({
+			topicId: "topic-1",
+			bytes: new Uint8Array(TOPIC_ATTACHMENT_MAX_BYTES + 1),
+			contentType: "text/plain",
+			filename: "notes.txt",
+		}),
+	).rejects.toThrow("exceeds")
+	// missing keys stop the upload before any bytes leave
+	const originalEncryptionKeys = Bun.env.ENCRYPTION_KEYS
+	try {
+		stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [["topic-1"]] : []))
+		delete Bun.env.ENCRYPTION_KEYS
+		// the bucket must remain untouched
+		await expect(ingestTextAttachment()).rejects.toThrow("ENCRYPTION_KEYS")
+		expect(uploadAttachmentSpy).not.toHaveBeenCalled()
+	} finally {
+		Bun.env.ENCRYPTION_KEYS = originalEncryptionKeys
+	}
+})
+
 const URL_ATTACHMENT_ADD = { topicId: "topic-1", url: "https://a.test/page", userId: "user-1" }
 
 // a page its host refuses is the user's to fix, so it is a validation error. a scraper with no key, a scraper error, and
@@ -314,4 +343,36 @@ test("a url attachment's fetch is the adding user's spend, and a spent budget fe
 	await ingestUrlAttachment(URL_ATTACHMENT_ADD).catch(() => undefined)
 	const spendWrite = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "spends"'))
 	expect(spendWrite?.values).toEqual(expect.arrayContaining(["urlAttachmentFetch", 0.001, "user-1", "topic-1"]))
+})
+
+test("URL Markdown uses the same protected upload and original size as a file", async () => {
+	spyOn(spendReservations, "reserveUserSpend").mockResolvedValue({ release: mock(async () => {}) })
+	const attachmentMarkdown = "private Markdown"
+	spyOn(scrape, "fetchContent").mockResolvedValue({
+		text: attachmentMarkdown,
+		cost: 0.001,
+		etag: null,
+		lastModified: null,
+		title: null,
+		faviconUrl: null,
+	})
+	// URL ingestion uses the same upload and adoption as a local file
+	const uploadAttachmentSpy = spyOn(store, "uploadAttachment").mockResolvedValue(undefined)
+	spyOn(temporalClient, "startAttachmentWorkflow").mockResolvedValue(undefined)
+	const ingestionQueries = stubConnectionPool(({ text: query }) => {
+		if (query.startsWith('insert into "attachments"')) {
+			return [toTableRow(attachments, { id: "file", topicId: "topic-1", objectKey: "saved" })]
+		}
+		return query.includes('from "topics"') ? [["topic-1"]] : []
+	})
+	// verify that the stored size still describes the original Markdown
+	await ingestUrlAttachment(URL_ATTACHMENT_ADD)
+	const [, encryptedMarkdownBytes, storedContentType] = uploadAttachmentSpy.mock.calls[0] ?? []
+	expect(storedContentType).toBe("text/markdown; carlnotes=enc2")
+	expect(new TextDecoder().decode(decryptPrivateBytes(encryptedMarkdownBytes ?? new Uint8Array()))).toBe(
+		attachmentMarkdown,
+	)
+	const attachmentInsert = ingestionQueries.find((query) => query.text.startsWith('insert into "attachments"'))
+	expect(attachmentInsert?.values).toContain(attachmentMarkdown.length)
+	expect(attachmentInsert?.values).toContain(URL_ATTACHMENT_ADD.url)
 })

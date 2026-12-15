@@ -341,6 +341,7 @@ async function uploadFilmFiles({
 		uploadTopicVideoFile({
 			filePath,
 			key: toTopicVideoRenderAttemptUploadKey(key, attempt),
+			isProtectedCaptionsFile: contentType === "text/vtt" && topicVideoPodcastEpisode.isCaptionEncryptionRequired,
 			contentType,
 			uploadedKeys,
 			signal,

@@ -97,6 +97,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   server could not be reached in time, which the sweep's starts stop at. `screen.ts` starts the url Source screen
   workflow, which fetches the page and marks the Source ready or failed, for every Source still waiting on one, and
   stops at a start that cannot reach Temporal.
+- `attach.ts` validates the original size and type for file and URL uploads, records the pending key and encrypts the
+  bytes before storage. Processing authenticates the file before extraction. Use mapped reads for the extracted
+  context. `personalSources/matchTopics.ts` reads each page of eligible Topics and their ready attachments in one
+  repeatable-read transaction. The final recheck reads each page in a fresh transaction. Keep model traces private.
 - `attach.ts` ingests a topic attachment and builds a topic's scan context, over `attachContentType.ts` (the canonical
   content type and what each type is), `attachText.ts` (the text extracted from an attachment's bytes, a PDF read one
   page at a time, and `extractTextUpTo`, which stops once its text passes the caller's `maxChars`), and `attachTable.ts`
@@ -331,6 +335,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   2K, the scene input for an editor's regeneration, and the replace in two steps. `storeTopicVideoImage` stores the jpeg
   and its larger original beside the film's parts, and `publishTopicVideoImage` swaps the hash and starts the rebuild,
   so an unchecked upload stores its files and rebuilds nothing. `removeTopicVideoImageUpload` removes an uploaded image.
+  `topicVideoInputs.ts` reads the episode's Inspection to decide whether the standalone WebVTT needs encryption.
+  `topicVideoRows.ts` protects the file on initial upload and replacement under the actual attempt key. Reusing
+  captions keeps their existing key. A failed render leaves its uploads in the normal cleanup process. The embedded
+  subtitle track stays with the audio in the MP4 for mobile playback.
   `renderTopicVideo.ts` draws the film's image if it has none, falling back to the podcast episode's on a failed draw,
   then renders, uploads, and bills a film, writing a failed row for missing inputs. A recorded podcast episode's film
   renders in full whatever its owner's spend. Its owner was under the podcast episodes cutoff when the podcast episode
@@ -465,7 +473,9 @@ labels.
 
 - `topicDeletion.ts` — `deleteAllowedTopic`, the api's topic delete of a topic and everything it includes, with its
   cleanup and object deletes, over `deleteTopicWithDeferredCleanup`, which the worker's account close runs to return the
-  cleanup and the object keys for later. `chat/chatAttachmentObjectKeys.ts` lists a user's or a topic's chat attachment
+  cleanup and the object keys for later. Lock the Topic before collecting the row keys and clearing all its Inspections' content.
+  The retained rows keep accounting and grades. Closing the billed owner's account removes those rows. Closing only the
+  starter's account clears the starter reference and preserves another owner's Inspection. `chat/chatAttachmentObjectKeys.ts` lists a user's or a topic's chat attachment
   files, and `topicPosts/topicPostObjectKeys.ts` a Topic Post's stored objects, for the deletes that schedule them.
 - `topicPosts/` — what follows a Topic Post's publish. `summarizeTopicPost.ts` builds the `summarize-topic-post` prompt
   with the title and the text fenced and writes the summary, or for a link Topic Post the `summarize-link-topic-post`

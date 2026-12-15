@@ -188,10 +188,9 @@ function queueExtraction({
 	})
 }
 
-// a file's bytes with a buffer of their own, copied out of a larger buffer. a request sends the whole buffer behind
-// the bytes it names
+// the child receives the entire buffer and its PDF reader requires a plain Uint8Array
 function toOwnBytes(bytes: Uint8Array): Uint8Array {
-	return bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice()
+	return bytes.byteLength === bytes.buffer.byteLength ? new Uint8Array(bytes.buffer) : new Uint8Array(bytes)
 }
 
 // reject a file whose time ran out while it waited, and take it out of the wait

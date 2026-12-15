@@ -5,7 +5,7 @@ import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { readInspectionRankIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/publicFetch"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { hasRootManifest, oversizedPackageManifests } from "./measureRepository"
@@ -97,7 +97,9 @@ export async function pinnedPackageChangeRead({
 						fixGuidanceByPackageChangeActionId,
 					},
 				})
-				.where(eq(inspections.id, inspectionId))
+				.where(
+					and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId), eq(inspections.commitSha, commitSha)),
+				)
 		},
 	}
 }

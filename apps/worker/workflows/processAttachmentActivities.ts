@@ -3,8 +3,9 @@
 
 import { MAX_ATTACHMENT_CONTEXT_CHARS } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
+import { openProtectedFile } from "@carlnotes/db/protectedFiles"
 import { attachments } from "@carlnotes/db/schema/topics"
-import { deleteStoredObject, getAttachmentBytes, recordPendingObjectDeletions } from "@carlnotes/db/store"
+import { deleteStoredObject, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { loadOrProvisionTopicOwnerLiteLLMKey } from "@carlnotes/models/litellm"
 import { generateAttachmentContext, generateImageContext } from "@carlnotes/pipeline/attach"
 import { AttachmentValidationError, isImageAttachmentType } from "@carlnotes/pipeline/attachContentType"
@@ -34,8 +35,13 @@ export async function extractAttachmentText(attachmentId: string): Promise<Extra
 	if (!attachment) {
 		throw ApplicationFailure.nonRetryable(`attachment ${attachmentId} not found`, "AttachmentNotFound")
 	}
+	// authenticate before dispatching any bytes to a parser
 	const { topicId, filename, contentType } = attachment
-	const bytes = await getAttachmentBytes(attachment.objectKey)
+	const attachmentFile = await openProtectedFile(attachment)
+	if (!attachmentFile) {
+		throw new Error("Missing Topic attachment file")
+	}
+	const { bytes } = attachmentFile
 
 	try {
 		// an image has no text to extract, so the model describes it
@@ -59,7 +65,11 @@ export async function extractAttachmentText(attachmentId: string): Promise<Extra
 		if (error instanceof AttachmentExtractionLimitError && error.limit !== "wait") {
 			throw ApplicationFailure.nonRetryable(error.message, "AttachmentTooLarge")
 		}
-		throw error
+		// a waiting extraction can retry without exposing parser output
+		if (error instanceof AttachmentExtractionLimitError) {
+			throw error
+		}
+		throw new Error("Attachment extraction failed")
 	}
 }
 

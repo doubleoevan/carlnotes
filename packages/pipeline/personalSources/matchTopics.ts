@@ -2,7 +2,7 @@
 import type { SuggestTopicsPayload } from "@carlnotes/contracts/personalSourcesPayloads"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import type { SuggestedTopic } from "@carlnotes/contracts/topicSuggestions"
-import { db } from "@carlnotes/db"
+import { type DbHandle, db } from "@carlnotes/db"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { teams } from "@carlnotes/db/schema/teams"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
@@ -194,28 +194,95 @@ async function loadCandidatePage(
 ): Promise<TopicMatchCandidate[]> {
 	// every page and the final recheck require current edit permission and a literal name match
 	const search = payload.query ? ilike(topics.name, `%${payload.query.replace(/[\\%_]/g, "\\$&")}%`) : undefined
-	return db
-		.select({
-			id: topics.id,
-			name: topics.name,
-			prompt: topics.prompt,
-			context: sql<string>`left(coalesce((select string_agg(left(${attachments.context}, ${TOPIC_MATCH_TEXT_CHARS}), E'\\n' order by ${attachments.filename}, ${attachments.id}) from ${attachments} where ${attachments.topicId} = ${topics.id} and ${attachments.status} = 'ready'), ''), ${TOPIC_MATCH_TEXT_CHARS})`,
-			visibility: topics.visibility,
-			teamName: teams.name,
-			subscriberCount: topics.subscriberCount,
-		})
-		.from(topics)
-		.leftJoin(teams, eq(teams.id, topics.teamId))
-		.where(
-			and(
-				toPersonalSourcesTopicFilter(userId),
-				search,
-				afterId ? gt(topics.id, afterId) : undefined,
-				topicIds ? inArray(topics.id, topicIds) : undefined,
-			),
-		)
-		.orderBy(topics.id)
-		.limit(TOPIC_MATCH_BATCH_SIZE)
+	return db.transaction(
+		async (handle) => {
+			// read only attachments of the destinations this sender may edit in this snapshot
+			const candidateTopics = await handle
+				.select({
+					id: topics.id,
+					name: topics.name,
+					prompt: topics.prompt,
+					visibility: topics.visibility,
+					teamName: teams.name,
+					subscriberCount: topics.subscriberCount,
+				})
+				.from(topics)
+				.leftJoin(teams, eq(teams.id, topics.teamId))
+				.where(
+					and(
+						toPersonalSourcesTopicFilter(userId),
+						search,
+						afterId ? gt(topics.id, afterId) : undefined,
+						topicIds ? inArray(topics.id, topicIds) : undefined,
+					),
+				)
+				.orderBy(topics.id)
+				.limit(TOPIC_MATCH_BATCH_SIZE)
+			const attachmentContextByTopicId = await loadTopicMatchAttachmentContexts(
+				handle,
+				candidateTopics.map(({ id }) => id),
+			)
+			return candidateTopics.map((candidate) => ({
+				...candidate,
+				context: attachmentContextByTopicId.get(candidate.id) ?? "",
+			}))
+		},
+		{ isolationLevel: "repeatable read", accessMode: "read only" },
+	)
+}
+
+// page through complete mapped values in the same order as the Topic's context
+async function loadTopicMatchAttachmentContexts(handle: DbHandle, topicIds: string[]): Promise<Map<string, string>> {
+	const attachmentContextByTopicId = new Map<string, string>()
+	const remainingTopicIds = new Set(topicIds)
+	let attachmentCursor: { topicId: string; filename: string; id: string } | undefined
+	while (remainingTopicIds.size) {
+		// skip Topics whose character budget is full, even if they have more files
+		const attachmentPage: Pick<typeof attachments.$inferSelect, "topicId" | "filename" | "id" | "context">[] =
+			await handle
+				.select({
+					topicId: attachments.topicId,
+					filename: attachments.filename,
+					id: attachments.id,
+					context: attachments.context,
+				})
+				.from(attachments)
+				.where(
+					and(
+						inArray(attachments.topicId, [...remainingTopicIds]),
+						eq(attachments.status, "ready"),
+						attachmentCursor &&
+							sql`(${attachments.topicId}, ${attachments.filename}, ${attachments.id}) > (${attachmentCursor.topicId}, ${attachmentCursor.filename}, ${attachmentCursor.id})`,
+					),
+				)
+				.orderBy(attachments.topicId, attachments.filename, attachments.id)
+				.limit(TOPIC_MATCH_BATCH_SIZE)
+
+		// count Unicode characters like Postgres left(), including separators for empty contexts
+		for (const { topicId, context: attachmentContext } of attachmentPage) {
+			if (!remainingTopicIds.has(topicId)) {
+				continue
+			}
+			// include a separator even after an empty first attachment
+			const previousAttachmentContext = attachmentContextByTopicId.get(topicId)
+			const attachmentContextCharacters = Array.from(
+				previousAttachmentContext === undefined
+					? attachmentContext
+					: `${previousAttachmentContext}\n${attachmentContext}`,
+			)
+			attachmentContextByTopicId.set(topicId, attachmentContextCharacters.slice(0, TOPIC_MATCH_TEXT_CHARS).join(""))
+			if (attachmentContextCharacters.length >= TOPIC_MATCH_TEXT_CHARS) {
+				remainingTopicIds.delete(topicId)
+			}
+		}
+
+		// advance past ties by the immutable attachment id
+		if (attachmentPage.length < TOPIC_MATCH_BATCH_SIZE) {
+			break
+		}
+		attachmentCursor = attachmentPage.at(-1)
+	}
+	return attachmentContextByTopicId
 }
 
 // bound provider payloads and reject incomplete vectors before accepting any partial ranking

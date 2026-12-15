@@ -215,7 +215,7 @@ async function toChatRoomAttachmentsBlock(
 	return chatRoomAttachmentRows
 		.map((chatRoomAttachmentRow) => {
 			// an image whose description has not arrived yet still names itself
-			const attachmentFileContext = decryptChatText(chatRoomAttachmentRow.context) ?? ""
+			const attachmentFileContext = chatRoomAttachmentRow.context
 			return `### ${chatRoomAttachmentRow.name} (shared by ${chatRoomAttachmentRow.uploaderUsername})\n${attachmentFileContext || "An image with no description yet."}`
 		})
 		.join("\n\n")

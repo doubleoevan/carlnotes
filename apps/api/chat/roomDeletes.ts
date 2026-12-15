@@ -4,7 +4,6 @@
 import { db } from "@carlnotes/db"
 import { chatRoomAttachments, chatRoomMessages, chatRoomSummaries } from "@carlnotes/db/schema/chat"
 import { attachmentStream, deleteStoredObjects } from "@carlnotes/db/store"
-import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, eq } from "drizzle-orm"
 import type { Context } from "hono"
 import { isLeaderRole, loadUserAccess } from "../authorization"
@@ -60,7 +59,7 @@ export async function downloadChatRoomAttachment(
 ): Promise<Response> {
 	// shared text has no stored object, so its text comes back as a plain text file
 	if (!chatRoomAttachment.objectKey) {
-		const text = decryptChatText(chatRoomAttachment.context) ?? ""
+		const text = chatRoomAttachment.context
 		return context.body(text, 200, toStoredFileHeaders(`${chatRoomAttachment.name}.txt`, "text/plain; charset=utf-8"))
 	}
 

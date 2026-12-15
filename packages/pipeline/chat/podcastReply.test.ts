@@ -26,7 +26,6 @@ async function toReplyParts(jsonPieces: string[]): Promise<PodcastReplyParts> {
 		model: toJsonReplyModel(jsonPieces),
 		system: "answer as the host the question picks",
 		messages: [{ role: "user", content: "why does it matter to me?" }],
-		telemetryOptions: {},
 	})
 	const replyParts: ChatReplyPart[] = []
 	for await (const replyPart of podcastReply.replyParts) {

@@ -3,8 +3,9 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { toChatReplyLineText } from "@carlnotes/contracts/chatTurns"
 import type { PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
-import type { ChatReplyStream } from "@carlnotes/pipeline/chat/index"
+import type { ChatReplyPart, ChatReplyStream } from "@carlnotes/pipeline/chat/index"
 import { PODCAST_EPISODE_CHAPTER } from "@carlnotes/pipeline/chat/podcastEpisodeChapterTestFixtures"
+import * as monitoring from "@carlnotes/server/monitoring"
 import { Hono } from "hono"
 import { TEST_ANALYTICS_PROPERTIES } from "../analyticsTestFixtures"
 import { toEmptyChatTurnToolCalls } from "../tool/chatTools"
@@ -88,6 +89,45 @@ test("a podcast chat turn with no speaker is stored as carl's", async () => {
 test("a streamed chat turn releases its reservation after its spend row is saved", async () => {
 	await streamPodcastChatTurn("host")
 	expect(savedAndReleasedSteps).toEqual(["saved", "released"])
+})
+
+test("a rejected completion cannot put the provider request into diagnostics or the response", async () => {
+	const chatRequestMarker = crypto.randomUUID()
+	const consoleErrorSpy = spyOn(console, "error").mockImplementation(() => {})
+	const reportErrorSpy = spyOn(monitoring, "reportError").mockImplementation(() => {})
+	const releaseReservationSpy = mock(async () => {})
+
+	// a partial stream and its completion can fail separately with the same private text
+	const rejectedCompletion = Promise.reject(new Error(chatRequestMarker))
+	rejectedCompletion.catch(() => {})
+	async function* replyParts(): AsyncGenerator<ChatReplyPart> {
+		yield { type: "text", text: "A partial answer" }
+		throw new Error(chatRequestMarker)
+	}
+	const chatReply = { replyParts: replyParts(), completion: rejectedCompletion }
+	const streamedChatTurn: StreamedChatTurn = {
+		loadedChatReply: Promise.resolve({ chatReply, agreementTokens: 0 }),
+		userId: "user-1",
+		page: { topicId: "topic-1" },
+		question: chatRequestMarker,
+		attachments: [],
+		isPersisted: true,
+		isSpoken: false,
+		toolCalls: toEmptyChatTurnToolCalls(),
+		analyticsProperties: TEST_ANALYTICS_PROPERTIES,
+		litellmApiKey: "fixture",
+		reservation: { release: releaseReservationSpy },
+	}
+
+	// both failures report safely and the reservation still closes
+	const chatTurnApp = new Hono().post("/", (context) => streamChatTurn(context, streamedChatTurn))
+	const chatResponseText = await (await chatTurnApp.request("/", { method: "POST" })).text()
+	expect(chatResponseText).toContain(toChatReplyLineText({ type: "failed" }))
+	expect(reportErrorSpy).toHaveBeenCalledTimes(2)
+	expect(
+		Bun.inspect([chatResponseText, consoleErrorSpy.mock.calls, reportErrorSpy.mock.calls]).includes(chatRequestMarker),
+	).toBe(false)
+	expect(releaseReservationSpy).toHaveBeenCalledTimes(1)
 })
 
 // a page with nothing to chat about closes the opened stream with a failed line, releases the reservation, and saves

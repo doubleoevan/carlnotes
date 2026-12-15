@@ -1,11 +1,11 @@
 // reading chat attachments: the kept ones and their context for a chat turn, a chat turn's own, and a download
+
 import type { ChatMessageAttachment, KeptChatAttachment } from "@carlnotes/contracts/chat"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
 import { attachmentRangeStream, attachmentStream } from "@carlnotes/db/store"
 import { generateAttachmentContext, generateImageContext } from "@carlnotes/pipeline/attach"
-import { decryptChatText } from "@carlnotes/server/privateText"
 import { and, eq, inArray } from "drizzle-orm"
 import type { Context } from "hono"
 import { toStoredFileHeaders } from "../topic/attachments"
@@ -148,7 +148,7 @@ export async function loadDownloadableChatAttachment(
 
 	// a text attachment has no file, so its stored words are what comes back
 	if (chatAttachment.kind === "text") {
-		const text = chatAttachment.rawText ? decryptChatText(chatAttachment.rawText) : null
+		const text = chatAttachment.rawText
 		return text === null ? null : { kind: "text", name: chatAttachment.name, text }
 	}
 

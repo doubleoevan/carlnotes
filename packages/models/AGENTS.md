@@ -4,8 +4,9 @@
 `spendReservations.ts` includes Personal sources context calls, whose costs live in DB spend rows instead of later Scan costs.
 
 `privateModelOptions.ts` disables the app's SDK telemetry for private calls. `embedPrivateVectors` in `models.ts`
-requires the owner's key and uses these options for transient Personal sources routing. Report provider errors from
-private calls as content-free outcomes.
+requires the owner's key and uses these options for transient Personal sources routing. Chat streams use
+`PRIVATE_MODEL_STREAM_OPTIONS` to keep raw SDK errors out of logs. `privateModelErrors.ts` strips provider details while
+preserving a spent budget.
 
 `@carlnotes/models`, every model call, user key, budget, prompt, and moderation check: where the api, the pipeline, the
 worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`, and `@carlnotes/contracts`, with `ai`,

@@ -46,7 +46,8 @@ export function isCustomerInspectionModelAllowed(
 	)
 }
 // These are the only provider failure details retained or sent to the owner.
-export type InspectionProviderPause = "access" | "credit" | "rate" | "entitlement" | "unconfirmed" | "limit"
+export const inspectionProviderPauses = ["access", "credit", "rate", "entitlement", "unconfirmed", "limit"] as const
+export type InspectionProviderPause = (typeof inspectionProviderPauses)[number]
 export function inspectionProviderPause(status?: number): InspectionProviderPause {
 	switch (status) {
 		// a rejected key or an unpaid account

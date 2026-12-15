@@ -1,14 +1,16 @@
 // the streamed chat reply: the context and prompt one chat turn reads, and the text, tool results, and cost its
 // stream yields
+
 import type { ChatReplyLine } from "@carlnotes/contracts/chatTurns"
 import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import { type SecurityChatSpend, toSecurityChatSpend } from "@carlnotes/models/budget"
 import { chatModel, readSecurityChatPrices } from "@carlnotes/models/models"
-import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
-import { type BuiltPrompt, promptTelemetry } from "@carlnotes/models/prompts/fetch"
-import { reportError, toLoggableError } from "@carlnotes/server/monitoring"
+import { toPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { PRIVATE_MODEL_STREAM_OPTIONS } from "@carlnotes/models/privateModelOptions"
+import type { BuiltPrompt } from "@carlnotes/models/prompts/fetch"
+import { reportError } from "@carlnotes/server/monitoring"
 import {
 	type LanguageModelUsage,
 	type StreamTextTransform,
@@ -76,16 +78,13 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		// a Security Topic's reply is priced before its call, so a reply whose cost cannot be charged never starts
 		securityChatPrices = await readSecurityChatPrices(toChatContextInspectionKind(chatContext))
 	} catch (error) {
-		// report the failure, then rethrow
-		console.error(
-			`chat reply failed for ${input.teamId ? `team ${input.teamId}` : `topic ${input.topicId}`}`,
-			toLoggableError(error),
-		)
-		reportError(error, "chat", { topicId: input.topicId ?? input.teamId ?? "" })
-		throw error
+		// keep the chat contents out of error reports
+		const privateModelError = toPrivateModelError(error)
+		reportError(privateModelError, "chat", { topicId: input.topicId ?? input.teamId ?? "" })
+		throw privateModelError
 	}
 	// Use the same privacy settings for typed and spoken answers. A Security Topic's reply runs on Claude Opus.
-	const { telemetryOptions, canSearchWeb } = toChatModelOptions(chatContext, chatPrompt)
+	const canSearchWeb = "topicSettings" in chatContext ? canSearchWebForTopic(chatContext) : true
 	const replyModel = chatModel({
 		litellmApiKey: input.litellmApiKey,
 		inspectionKind: toChatContextInspectionKind(chatContext),
@@ -96,7 +95,6 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 			model: replyModel,
 			system: chatPrompt.prompt,
 			messages: toModelMessages(input.history, input.question, []),
-			telemetryOptions,
 			securityChatPrices,
 		})
 	}
@@ -121,7 +119,7 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		stopWhen: stepCountIs(MAX_TURN_STEPS),
 		// a paragraph break between text a tool call separates, as the stored answer has it
 		experimental_transform: breakTextAroundToolCalls(),
-		...telemetryOptions,
+		...PRIVATE_MODEL_STREAM_OPTIONS,
 	})
 	// the calls the server made before the reply
 	const serverToolCalls = input.serverToolCalls ?? []
@@ -137,17 +135,6 @@ function toChatContextInspectionKind(
 	chatContext: ChatContext | TeamChatContext | NewTopicChatContext,
 ): InspectionKind | null {
 	return "inspectionKind" in chatContext ? (chatContext.inspectionKind ?? null) : null
-}
-
-// Keep repository evidence out of model traces and non-public inspection details out of web searches.
-function toChatModelOptions(
-	context: ChatContext | TeamChatContext | NewTopicChatContext,
-	prompt: BuiltPrompt,
-): { telemetryOptions: ReturnType<typeof promptTelemetry> | typeof PRIVATE_MODEL_OPTIONS; canSearchWeb: boolean } {
-	if ("inspectionBlock" in context && context.inspectionBlock) {
-		return { telemetryOptions: PRIVATE_MODEL_OPTIONS, canSearchWeb: canSearchWebForTopic(context) }
-	}
-	return { telemetryOptions: promptTelemetry(prompt), canSearchWeb: true }
 }
 
 // the calls the server made before the reply, then the text and the tool results out of the model's full stream, in

@@ -26,6 +26,7 @@ import {
 	sourceKind,
 	sourceStatus,
 	timestamps,
+	transitionalEncryptedText,
 	visibility,
 } from "./columns"
 import { teams } from "./teams"
@@ -167,7 +168,7 @@ export const attachments = pgTable(
 		contentType: text("content_type").notNull(),
 		byteSize: integer("byte_size").notNull(),
 		// the context the processing workflow fills once the attachment is ready. empty until then
-		context: text("context").notNull().default(""),
+		context: transitionalEncryptedText("context").notNull().default(""),
 		// the async processing status, its failure reason, and the extracted length and chunk fan-out
 		status: attachmentStatus("status").notNull().default("pending"),
 		error: text("error"),

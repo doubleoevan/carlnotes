@@ -1,5 +1,6 @@
 // the chat room's shared attachment files: reading an upload before anything stores, and the write beside its chat
 // message
+
 import { CHAT_ROOM_ATTACHMENT_LIMIT, clipAttachmentText } from "@carlnotes/contracts/chat"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { type DbTransaction, db } from "@carlnotes/db"
@@ -25,7 +26,6 @@ import {
 	readChatAttachmentText,
 	VIDEO_ATTACHMENT_CONTEXT,
 } from "./chatAttachmentParts"
-import { encryptChatText } from "./encryption"
 import { toTopicFilter } from "./roomAccess"
 
 /**
@@ -198,7 +198,7 @@ export async function storeChatRoomAttachment(
 			objectKey,
 			contentType: preparedAttachment.contentType,
 			byteSize: preparedAttachment.bytes?.byteLength,
-			context: preparedAttachment.contextText ? encryptChatText(preparedAttachment.contextText) : "",
+			context: preparedAttachment.contextText ?? "",
 			status: preparedAttachment.attachment.kind === "image" ? "pending" : "ready",
 		})
 		if (objectKey) {
@@ -227,10 +227,10 @@ export async function describeChatRoomImage({
 }: DescribeChatRoomImageOptions): Promise<void> {
 	try {
 		// write the description, which fills the row's context and marks it ready
-		const generatedContext = await generateImageContext(dataUrl, await loadOrProvisionUserLiteLLMKey(userId))
+		const chatRoomImageDescription = await generateImageContext(dataUrl, await loadOrProvisionUserLiteLLMKey(userId))
 		await db
 			.update(chatRoomAttachments)
-			.set({ context: encryptChatText(clipAttachmentText(generatedContext)), status: "ready" })
+			.set({ context: clipAttachmentText(chatRoomImageDescription), status: "ready" })
 			.where(eq(chatRoomAttachments.id, attachmentId))
 	} catch (error) {
 		// a failed description is saved to the chat room attachment row, so carl's chat turns skip it instead of reading an empty one

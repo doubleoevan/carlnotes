@@ -4,7 +4,9 @@ import { personalSourceKinds } from "@carlnotes/contracts/enums"
 import { type Budget, CHEAP_COST_PER_MILLION_TOKENS, charge, tokenCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { cheapModel } from "@carlnotes/models/models"
-import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { generateText } from "ai"
@@ -39,10 +41,10 @@ type ScanPromptData = {
 export async function toTopicScanSummary(scanId: string, summarize: () => Promise<string>): Promise<string> {
 	try {
 		return await summarize()
-	} catch (error) {
+	} catch {
 		// the Scan still succeeds with real Findings, so an empty recap is the only thing the user sees from a summary error
-		console.error(`scan report failed for scan ${scanId}, leaving the summary empty`, error)
-		reportError(error, "scan-report", { scanId })
+		console.error(`scan report failed for scan ${scanId}, leaving the summary empty`)
+		reportError(new Error("Scan report generation failed"), "scan-report", { scanId })
 		return ""
 	}
 }
@@ -75,11 +77,12 @@ export async function summarizeTopicScan(
 				model: cheapModel(litellmApiKey),
 				prompt: reportPrompt.prompt,
 				maxRetries: 0,
-				...promptTelemetry(reportPrompt),
+				...PRIVATE_MODEL_OPTIONS,
 			}),
+		isPrivate: true,
 		waitDeadlineAt: budget.modelCallWaitDeadlineAt,
 		label: "scan-report",
-	})
+	}).catch(throwPrivateModelError)
 	charge(budget, "scoringCheap", tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS))
 
 	// a blank answer is a failed call, so it throws an error instead of returning an empty report

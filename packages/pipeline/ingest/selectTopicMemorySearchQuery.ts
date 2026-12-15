@@ -1,7 +1,7 @@
 import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import { cheapModel } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
-import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { generateText, NoObjectGeneratedError, Output } from "ai"
@@ -65,7 +65,6 @@ export async function selectTopicMemorySearchQuery({
 			maxRetries: 0,
 			maxOutputTokens: 160,
 			abortSignal: AbortSignal.timeout(TOPIC_MEMORY_SEARCH_TIMEOUT_MS),
-			...promptTelemetry(prompt),
 			...PRIVATE_MODEL_OPTIONS,
 		})
 		const costDollars = tokenCost(result.usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)

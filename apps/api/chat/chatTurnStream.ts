@@ -89,7 +89,6 @@ export function streamChatTurn(context: Context, chatTurn: StreamedChatTurn): Re
 				await writeClosingLine(writeStream, toChatReplyLineText({ type: "failed" }))
 			}
 		} catch (error) {
-			console.error(`chat reply failed to start for ${toChatPageId(chatTurn.page)}`, error)
 			await writeClosingLine(writeStream, toClosingLine(chatTurn, error))
 		}
 
@@ -105,8 +104,7 @@ export function streamChatTurn(context: Context, chatTurn: StreamedChatTurn): Re
 			await writeReplyStream(writeStream, loadedChatReply.chatReply, chatTurn.toolCalls)
 			isReplyFinished = true
 		} catch (error) {
-			// log the broken stream. it still spent tokens, so the save below still runs
-			console.error(`chat stream failed for ${toChatPageId(chatTurn.page)}`, error)
+			// the stream still spent tokens, so the save below still runs
 			await writeClosingLine(writeStream, toClosingLine(chatTurn, error))
 		}
 
@@ -175,7 +173,7 @@ function toClosingLine(chatTurn: StreamedChatTurn, error: unknown): string {
 	if (isBudgetRejection(error)) {
 		return toChatReplyLineText({ type: "text", text: `\n\n${SPENT_BUDGET_REJECTION}` })
 	}
-	reportError(error, "chat", { topicId: toChatPageId(chatTurn.page) })
+	reportError(new Error("Chat reply failed"), "chat", { topicId: toChatPageId(chatTurn.page) })
 	return toChatReplyLineText({ type: "failed" })
 }
 
@@ -264,10 +262,9 @@ async function saveFinishedChatTurn({
 		return savedChatTurnId
 			? { chatTurnId: savedChatTurnId, isPersisted: isChatTurnPersisted, answer: text, chatToolCalls: toolCalls }
 			: null
-	} catch (error) {
-		// report a failed save
-		console.error(`chat turn save failed for ${toChatPageId(chatTurn.page)}`, error)
-		reportError(error, "chat", { topicId: toChatPageId(chatTurn.page) })
+	} catch {
+		// a rejected completion can carry the full model request even after the stream has closed
+		reportError(new Error("Chat turn save failed"), "chat", { topicId: toChatPageId(chatTurn.page) })
 		return null
 	}
 }

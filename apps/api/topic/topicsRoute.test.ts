@@ -313,6 +313,42 @@ test("an unchecked topic image shows on the topic's page to its uploader alone",
 	expect(uncheckedImageReads.map(({ values }) => values[2])).toEqual(["member-1", "owner-1"])
 })
 
+test("the initial page keeps private attachment text out of shared and browser caches", async () => {
+	// the page cache middleware must preserve the route's no-store header
+	spyOn(topicPageRead, "readTopicPageRead").mockResolvedValue({
+		head: toTestPageHead("Coffee"),
+		topic: { id: "topic-1", visibility: "public", attachments: [{ context: "owner extract" }] } as TopicResponse,
+		topicGate: null,
+		isTopicWidgetShown: false,
+	})
+	const response = await toSignedInApp(topicsRoute, "owner-1").request("/topics/topic-1/page")
+	expect(response.status).toBe(200)
+	expect(response.headers.get("cache-control")).toBe("private, no-store")
+	expect(response.headers.get("cdn-cache-control")).toBeNull()
+})
+
+test("an owner poll returns attachment context without allowing Redis or browser storage", async () => {
+	// two polls must both reach the protected read, even for an empty extract
+	const topicPollCache = stubRedisClient()
+	const attachmentContextMarker = crypto.randomUUID()
+	const loadTopicPageSpy = spyOn(topicPageRead, "loadTracedTopicPageWithHeadRows")
+	const topicOwnerApp = toSignedInApp(topicsRoute, "owner-1")
+	for (const attachmentContext of ["", attachmentContextMarker]) {
+		loadTopicPageSpy.mockResolvedValue({
+			topicPage: { id: "topic-1", attachments: [{ context: attachmentContext }] } as TopicResponse,
+			topicHeadRows: null,
+		})
+		const topicPollResponse = await topicOwnerApp.request("/topics/topic-1?poll=1")
+		const ownerTopicPage = (await topicPollResponse.json()) as TopicResponse
+		// the owner gets the text even though neither cache can keep it
+		expect(ownerTopicPage.attachments[0]?.context === attachmentContext).toBe(true)
+		expect(topicPollResponse.headers.get("cache-control")).toBe("private, no-store")
+		expect(topicPollResponse.headers.get("cdn-cache-control")).toBeNull()
+		expect(topicPollCache.size).toBe(0)
+	}
+	expect(loadTopicPageSpy).toHaveBeenCalledTimes(2)
+})
+
 // a poll's cached page is its own user's, and the visitors' cached page is read with no unchecked image
 test("an unchecked topic image never reaches another user's poll or the visitors' cached page", async () => {
 	const sentQueries = stubTopicImages(PUBLISHED_IMAGE_HASH)

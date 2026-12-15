@@ -184,3 +184,18 @@ test("bulk spend follows key identity across reordering and falls back for missi
 		fetchSpy.mockRestore()
 	}
 })
+
+test("the open source proxy keeps accounting without messages or requester addresses for 90 days", async () => {
+	const liteLLMConfig = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as Record<
+		string,
+		Record<string, unknown>
+	>
+	expect(liteLLMConfig.general_settings).toMatchObject({
+		database_url: "os.environ/DATABASE_URL",
+		store_prompts_in_spend_logs: false,
+		disable_requester_ip_address_logging: true,
+		maximum_spend_logs_retention_period: "90d",
+	})
+	expect(liteLLMConfig.general_settings?.disable_spend_logs).not.toBe(true)
+	expect(liteLLMConfig.litellm_settings?.turn_off_message_logging).toBe(true)
+})

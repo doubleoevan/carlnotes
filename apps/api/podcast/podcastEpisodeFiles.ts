@@ -113,6 +113,7 @@ export function toPodcastEpisodeAudioResponse(
 // player's JSON names its url in
 export type PodcastEpisodeFile = {
 	playRequest?: PodcastEpisodePlayRequest
+	isCaptionEncryptionRequired?: boolean
 	objectKey: string | null
 	byteSize: number | null
 	contentType: string
@@ -125,7 +126,7 @@ export type PodcastEpisodeFile = {
  */
 export function toPodcastEpisodeFileResponse(
 	context: Context,
-	{ objectKey, byteSize, contentType, urlFieldName, playRequest }: PodcastEpisodeFile,
+	{ objectKey, byteSize, contentType, urlFieldName, playRequest, isCaptionEncryptionRequired }: PodcastEpisodeFile,
 ): Response {
 	// prevent caching either representation, including a missing file
 	context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
@@ -146,7 +147,10 @@ export function toPodcastEpisodeFileResponse(
 	}
 
 	// Keep restricted files behind the episode access check, including every seek.
-	if (playRequest && isRestrictedInspection(playRequest.accessiblePodcastEpisode.topic)) {
+	if (
+		playRequest &&
+		(isCaptionEncryptionRequired || isRestrictedInspection(playRequest.accessiblePodcastEpisode.topic))
+	) {
 		return serveInspectionMedia(context, { objectKey, byteSize, contentType, urlFieldName }, playRequest)
 	}
 

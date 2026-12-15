@@ -292,6 +292,11 @@ function isPageReadEdgeCached(): boolean {
  */
 export const renderedPageReadCacheHeaders = createMiddleware<AppEnv>(async (context, next) => {
 	await next()
+	// preserve the route's stronger rule for decrypted page content
+	if (context.res.headers.get("Cache-Control") === PRIVATE_NO_STORE_CACHE_CONTROL) {
+		return
+	}
+	// the edge can share eligible page reads only after its rules are live
 	if (isPageReadEdgeCached()) {
 		setRenderedCacheHeaders(context.req.raw, context.res, context.get("pageCacheTags"))
 		return

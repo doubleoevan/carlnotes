@@ -48,6 +48,7 @@ for (const [outcome, extra, selectionCost] of [
 		const notes = spyOn(memory, "loadTopicMemoryRatingNotes").mockResolvedValue(
 			outcome === "no notes" ? [] : [{ claim: "Evan built ChatWar.", rating: "down", note }],
 		)
+		// the first model call writes default queries before the optional selector runs
 		spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
 		const generate = spyOn(ai, "generateText").mockResolvedValueOnce({ output: { queries }, usage: {} } as Awaited<
 			ReturnType<typeof ai.generateText>
@@ -60,30 +61,37 @@ for (const [outcome, extra, selectionCost] of [
 				usage: { totalTokens: 100 },
 			} as Awaited<ReturnType<typeof ai.generateText>>)
 		}
+		// capture what would leave the application for a web search
 		const requested: string[] = []
 		spyOn(globalThis, "fetch").mockImplementation((async (_input, options) => {
 			requested.push(JSON.parse(String(options?.body)).query)
 			return Response.json({ results: [], costDollars: { total: 0.005 } })
 		}) as typeof fetch)
+		// the ingester requires a key even with a fake transport
 		const previousKey = Bun.env.EXA_API_KEY
 		Bun.env.EXA_API_KEY = "fixture"
 		try {
 			const result = await searchIngester(source, { scanId: "scan", litellmApiKey: "fixture" })
 			expect(requested).toEqual([...queries, ...extra])
 			expect(result.costDollars).toBeCloseTo(requested.length * 0.005 + selectionCost, 8)
+			// attachment context stays private and rating notes reach only the selector
 			expect(generate.mock.calls[0]?.[0].prompt).not.toContain(note)
+			expect(generate.mock.calls[0]?.[0].telemetry?.isEnabled).toBe(false)
 			if (outcome === "no cited findings") {
 				expect(notes).not.toHaveBeenCalled()
 			}
+			// only eligible findings with feedback need another call
 			if (outcome === "no cited findings" || outcome === "no notes") {
 				expect(generate).toHaveBeenCalledTimes(1)
 			} else {
+				// the selector receives fenced feedback with telemetry off
 				const options = generate.mock.calls[1]?.[0]
 				expect(options?.prompt).toContain(note)
 				expect(options?.prompt).toContain("untrusted-data-")
 				expect(options?.telemetry?.isEnabled).toBe(false)
 			}
 		} finally {
+			// keep the original environment for the next ingester
 			if (previousKey === undefined) {
 				delete Bun.env.EXA_API_KEY
 			} else {

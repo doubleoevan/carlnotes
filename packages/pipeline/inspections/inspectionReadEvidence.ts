@@ -269,6 +269,7 @@ export async function markPartialRead(pinned: PinnedInspectionRow): Promise<void
 		.where(
 			and(
 				eq(inspections.id, pinned.inspectionId),
+				eq(inspections.topicId, pinned.topicId),
 				eq(inspections.status, "running"),
 				eq(inspections.commitSha, pinned.commitSha),
 			),
@@ -370,6 +371,7 @@ export async function stageInspectionEvidence(
 		.where(
 			and(
 				eq(inspections.id, pinned.inspectionId),
+				eq(inspections.topicId, pinned.topicId),
 				eq(inspections.status, "running"),
 				eq(inspections.commitSha, pinned.commitSha),
 			),

@@ -12,6 +12,7 @@ import {
 } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { embedPrivateVectors, embedVector } from "@carlnotes/models/models"
+import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { type TopicScanContext, toTopicContextHash } from "../attach"
 import { assertPersonalSourcesReviewCurrent, toPrivateReviewError } from "../personalSources/reviewContext"
 
@@ -159,13 +160,14 @@ async function embedReviewContext({
 	litellmApiKey?: string
 	waitDeadlineAt: number | null
 }): Promise<number[]> {
-	// a context with no private text embeds as any query does
+	// Topic attachments can also supply text when the sender has no Personal sources
 	if (!personalSourcesVersions) {
 		return runModelCall({
 			runAttempt: () => embedVector(toEmbedQueryText(text), { litellmApiKey, maxRetries: 0 }),
 			waitDeadlineAt,
 			label: "embedding",
-		})
+			isPrivate: true,
+		}).catch(throwPrivateModelError)
 	}
 
 	// a private context embeds on its owner's key

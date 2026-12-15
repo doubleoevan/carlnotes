@@ -1,5 +1,6 @@
 // storing and deleting the attachments a user sends with a chat turn, different from the topic attachments that an
 // owner uploads, with their routes
+
 import { CHAT_ATTACHMENT_KEEP_LIMIT, clipAttachmentText } from "@carlnotes/contracts/chat"
 import { db } from "@carlnotes/db"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
@@ -24,7 +25,6 @@ import { toStoredFileHeaders } from "../topic/attachments"
 import { contentTypeFromDataUrl, decodeDataUrl, type StorableChatAttachment } from "./chatAttachmentParts"
 import { loadDownloadableChatAttachment, streamVideoAttachment, toKeptAttachmentContext } from "./chatAttachmentReads"
 import { toChatRejection } from "./chatTurnAuthorization"
-import { encryptChatText } from "./encryption"
 
 /**
  * Store the topic chat attachments that went with the chat turn that just finished.
@@ -103,7 +103,7 @@ async function storeTopicChatAttachment(
 			isKept: isAttachmentKept,
 			kind: "text",
 			name: attachment.name,
-			rawText: encryptChatText(text),
+			rawText: text,
 			context,
 			status: "ready",
 		})

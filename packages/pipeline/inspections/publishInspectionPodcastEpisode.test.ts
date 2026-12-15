@@ -7,6 +7,7 @@ import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { InspectionChapterKind, PodcastEpisodeChapterScript } from "@carlnotes/contracts/payloads"
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { restoreConnectionPool, stubConnectionPool, toStoredText } from "@carlnotes/db/connectionPoolStub"
+import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as publishPodcastEpisode from "../podcast/publishPodcastEpisode"
 import * as writePodcastEpisodeScript from "../podcast/writePodcastEpisodeScript"
 import * as inspectionSnapshot from "./inspectionSnapshot"
@@ -258,3 +259,27 @@ test.each(["security", "performance"] as const)(
 		expect(JSON.stringify(publishOptions)).not.toContain(paymentKey)
 	},
 )
+
+test("completion locks the Topic before the Inspection and stops if the Topic is gone", async () => {
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	let isTopicPresent = true
+	const inspectionCompletionQueries = stubConnectionPool(({ text }) =>
+		text.includes('from "topics"') && isTopicPresent ? [["topic-1"]] : [],
+	)
+	await inspectionStages.succeedInspection(PINNED_INSPECTION)
+
+	// lock the Topic for the journal entry before locking the Inspection
+	const topicLockIndex = inspectionCompletionQueries.findIndex(
+		({ text }) => text.includes('from "topics"') && text.includes("for key share"),
+	)
+	const inspectionUpdateIndex = inspectionCompletionQueries.findIndex(({ text }) =>
+		text.startsWith('update "inspections"'),
+	)
+	expect(topicLockIndex).toBeGreaterThan(-1)
+	expect(inspectionUpdateIndex).toBeGreaterThan(topicLockIndex)
+
+	// a queued completion that wakes after deletion finds no Topic to publish under
+	isTopicPresent = false
+	await inspectionStages.succeedInspection(PINNED_INSPECTION)
+	expect(inspectionCompletionQueries.filter(({ text }) => text.startsWith('update "inspections"'))).toHaveLength(1)
+})

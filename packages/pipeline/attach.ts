@@ -6,6 +6,7 @@ import {
 	type PersonalSourcesContextVersion,
 	type PersonalSourcesReviewContext,
 } from "@carlnotes/db/personalSourcesContext"
+import { uploadProtectedFile } from "@carlnotes/db/protectedFiles"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
 import {
@@ -15,12 +16,13 @@ import {
 	recordPendingObjectDeletionBeforeUpload,
 	recordPendingObjectDeletions,
 	toAttachmentKey,
-	uploadAttachment,
 } from "@carlnotes/db/store"
 import { FIRECRAWL_COST_PER_FETCH } from "@carlnotes/models/budget"
 import { chatModel, cheapModel } from "@carlnotes/models/models"
+import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 // the prompt loader fetches the registry version first, falling back to the bundled markdown
-import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { type PaidCallResult, runUserPaidCall } from "@carlnotes/models/userPaidCalls"
 import { isHostRejection, toFetchableUrl } from "@carlnotes/server/publicFetch"
@@ -77,12 +79,12 @@ export async function ingestAttachment(attachmentUpload: AttachmentUpload): Prom
 	// reject a nonexistent topic before spending storage. the foreign key would only catch it at insert
 	await isExistingTopic(topicId)
 
-	// record the key as pending with the upload grace period, then store the raw bytes under a key that is namespaced
+	// record the key as pending with the upload grace period, then store the encrypted bytes under a key that is namespaced
 	// by topic and attachment
 	const attachmentId = crypto.randomUUID()
 	const objectKey = toAttachmentKey(topicId, attachmentId, filename)
 	await recordPendingObjectDeletionBeforeUpload(objectKey)
-	await uploadAttachment(objectKey, bytes, contentType)
+	await uploadProtectedFile({ objectKey, bytes, contentType })
 
 	// from here the object exists
 	try {
@@ -93,6 +95,7 @@ export async function ingestAttachment(attachmentUpload: AttachmentUpload): Prom
 			filename,
 			contentType,
 			byteSize: bytes.byteLength,
+			context: "",
 			sourceUrl,
 		}
 
@@ -220,22 +223,22 @@ export async function generateAttachmentContext(text: string, litellmApiKey?: st
 	// fetch and write the prompt
 	const contextPrompt = await buildContextPrompt(text)
 
-	// link the registry version to the trace when one served the prompt
+	// keep the extract and its summary out of model traces
 	const { text: context } = await generateText({
 		model: cheapModel(litellmApiKey),
 		prompt: contextPrompt.prompt,
-		...promptTelemetry(contextPrompt),
-	})
+		...PRIVATE_MODEL_OPTIONS,
+	}).catch(throwPrivateModelError)
 	return context.trim()
 }
 
 // describe an attached image with the chat model, billed to the user's own key
 export async function generateImageContext(dataUrl: string, litellmApiKey?: string): Promise<string> {
 	// fetch and write the prompt. it takes no variables, and the image includes everything the model reads
-	const { template, name, registryPrompt } = await fetchPromptTemplate("attach-image-context")
+	const { template } = await fetchPromptTemplate("attach-image-context")
 	const prompt = writePrompt(template, {})
 
-	// send the prompt and the image as one user message, linking the registry version to the trace
+	// send the prompt and the image as one user message
 	const { text } = await generateText({
 		model: chatModel({ litellmApiKey }),
 		messages: [
@@ -247,8 +250,8 @@ export async function generateImageContext(dataUrl: string, litellmApiKey?: stri
 				],
 			},
 		],
-		...promptTelemetry({ prompt, name, registryPrompt }),
-	})
+		...PRIVATE_MODEL_OPTIONS,
+	}).catch(throwPrivateModelError)
 	return text.trim()
 }
 

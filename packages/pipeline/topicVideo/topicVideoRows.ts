@@ -4,6 +4,7 @@
 
 import type { UncheckedImageSubjectKind } from "@carlnotes/contracts/enums"
 import { type DbHandle, type DbTransaction, db } from "@carlnotes/db"
+import { TOPIC_VIDEO_CAPTIONS_MAX_BYTES, uploadProtectedFile } from "@carlnotes/db/protectedFiles"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import type { TopicVideoSpendKind } from "@carlnotes/db/schema/spends"
 import { recordSpend, saveTopicVideoWithSpend } from "@carlnotes/db/spends"
@@ -305,6 +306,7 @@ function toFilmStoredKeys(objectKeys: Record<keyof FilmObjectKeys, string | null
 type UploadTopicVideoFileOptions = {
 	signal?: AbortSignal
 	filePath: string | null
+	isProtectedCaptionsFile?: boolean
 	key: string
 	contentType: string
 	uploadedKeys: string[]
@@ -317,6 +319,7 @@ type UploadTopicVideoFileOptions = {
 export async function uploadTopicVideoFile({
 	signal,
 	filePath,
+	isProtectedCaptionsFile,
 	key,
 	contentType,
 	uploadedKeys,
@@ -329,7 +332,21 @@ export async function uploadTopicVideoFile({
 	// the pending deletion goes first, and the row's update clears it
 	await recordPendingObjectDeletionBeforeUpload(key)
 	uploadedKeys.push(key)
-	await uploadPodcastEpisodeFile({ key, filePath, contentType, signal })
+	if (isProtectedCaptionsFile) {
+		// the completed standalone WebVTT shares the upload's cleanup and cancellation
+		const captionsFile = Bun.file(filePath)
+		if (captionsFile.size > TOPIC_VIDEO_CAPTIONS_MAX_BYTES) {
+			throw new Error("Captions exceed the file size limit")
+		}
+		// check cancellation after reading the file and again after the write
+		const captionBytes = await captionsFile.bytes()
+		signal?.throwIfAborted()
+		await uploadProtectedFile({ objectKey: key, bytes: captionBytes, contentType })
+		signal?.throwIfAborted()
+	} else {
+		// ordinary media keeps the existing uploader
+		await uploadPodcastEpisodeFile({ key, filePath, contentType, signal })
+	}
 	return key
 }
 

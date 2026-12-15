@@ -22,6 +22,7 @@ import {
 	podcastEpisodeSpeaker,
 	primaryId,
 	timestamps,
+	transitionalEncryptedText,
 } from "./columns"
 import { podcastEpisodes } from "./podcast"
 import { EMBED_DIMENSIONS } from "./scans"
@@ -167,9 +168,9 @@ export const chatAttachments = pgTable(
 		contentType: text("content_type"),
 		byteSize: integer("byte_size"),
 		// a kept paste or text file's own words, encrypted like a chat turn's text
-		rawText: text("raw_text"),
+		rawText: transitionalEncryptedText("raw_text"),
 		// the summary that is included in every future chat turn, generated once. empty until the background job finishes
-		context: text("context").notNull().default(""),
+		context: transitionalEncryptedText("context").notNull().default(""),
 		status: attachmentStatus("status").notNull().default("pending"),
 		error: text("error"),
 		...timestamps(),
@@ -200,7 +201,7 @@ export const chatRoomAttachments = pgTable(
 		byteSize: integer("byte_size"),
 		// what carl reads on every chat room turn: the document's words or the described image,
 		// encrypted like the chat messages
-		context: text("context").notNull().default(""),
+		context: transitionalEncryptedText("context").notNull().default(""),
 		status: attachmentStatus("status").notNull().default("pending"),
 		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 	},
@@ -277,7 +278,7 @@ export const chatRoomSummaries = pgTable(
 		teamId: text("team_id")
 			.notNull()
 			.references(() => teams.id, { onDelete: "cascade" }),
-		summary: text("summary").notNull(),
+		summary: transitionalEncryptedText("summary").notNull(),
 		// the last message id the summary covers, so the window starts after it
 		summarizedThroughMessageId: bigint("summarized_through_message_id", { mode: "number" }).notNull(),
 		updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

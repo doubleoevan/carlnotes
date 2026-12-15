@@ -27,7 +27,7 @@ const storedSubjectGrade = z.object({
 
 // a report card as an Inspection stores it: the overall score and counts, the findings its comparison confirmed fixed,
 // the findings dismissed, and each subject's row
-const storedInspectionReportCard = z.object({
+export const storedInspectionReportCard = z.object({
 	score: inspectionScore,
 	severityCounts: inspectionSeverityCounts,
 	fixedCount: findingCount,

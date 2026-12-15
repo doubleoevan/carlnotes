@@ -11,6 +11,7 @@ import {
 } from "@carlnotes/contracts/podcastEpisodes"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { type DbHandle, db } from "@carlnotes/db"
+import { isCaptionEncryptionRequiredSql } from "@carlnotes/db/protectedFiles"
 import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -50,6 +51,7 @@ export type TopicVideoPodcastEpisode = {
 	signOffText: LowerThirdText
 	// an inspection podcast episode's stored visuals, which its chapters are drawn from. a Scan's has none
 	inspectionVisuals?: InspectionVisuals
+	isCaptionEncryptionRequired: boolean
 }
 
 // one chapter as its film segment reads it, with the Resource it narrates
@@ -99,6 +101,7 @@ export async function loadTopicVideoPodcastEpisode(
 			topicVideoImageHash: topicVideos.imageHash,
 			kind: podcastEpisodes.kind,
 			inspectionVisuals: podcastEpisodes.inspectionVisuals,
+			isCaptionEncryptionRequired: isCaptionEncryptionRequiredSql,
 		})
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(topics.id, podcastEpisodes.topicId))
@@ -141,6 +144,7 @@ export async function loadTopicVideoPodcastEpisode(
 		podcastEpisodeId,
 		topicId,
 		ownerId: podcastEpisodeRow.ownerId,
+		isCaptionEncryptionRequired: podcastEpisodeRow.isCaptionEncryptionRequired,
 		audioKey: podcastEpisodeRow.audioKey,
 		script: podcastEpisodeRow.script,
 		...shownImage,

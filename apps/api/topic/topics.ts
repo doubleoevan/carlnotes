@@ -7,7 +7,7 @@ import { attachments, sources, type topics } from "@carlnotes/db/schema/topics"
 import { loadTopicImageForUser } from "@carlnotes/db/topicImages"
 import { traceRequestStage } from "@carlnotes/server/monitoringTracing"
 import { isPodcastEpisodeRecordingConfigured } from "@carlnotes/server/podcastEpisodeSettings"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { isAllowed, loadUserAccess } from "../authorization"
 import { withAvatarVersion } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
@@ -97,6 +97,7 @@ export async function loadTopicPageWithHeadRows(
 
 	// the page's independent reads run together. an owner's deferred invite list is read before the editor opens
 	const isTopicOwner = topic.ownerId === userId
+	const ownerDetailsPermission = isAllowed(userId, "topic:viewOwnerDetails", topic)
 	const areOwnerInvitesDeferred = areTopicOwnerInvitesDeferred({ isTopicOwner, areInvitesDeferred })
 	const [
 		// the user's access with the findings and the topic's own reactions, then the sources, the attachments, and the scans
@@ -131,9 +132,9 @@ export async function loadTopicPageWithHeadRows(
 		Promise.all([
 			// the user's access and the findings it gates
 			topicAccessAndFindings,
-			// every Source row, and the attachment rows and their context, each narrowed once the reads finish
+			// avoid reading and decrypting attachment text for readers who see only metadata
 			db.select().from(sources).where(eq(sources.topicId, topic.id)),
-			loadTopicAttachmentRows(topic.id),
+			ownerDetailsPermission.then((canViewOwnerDetails) => loadTopicAttachmentRows(topic.id, canViewOwnerDetails)),
 			// the scans newest first, with the reader's Journal groups, the last recap, and the month's cost on the first row
 			scanRowsRead,
 			// this user's own subscription state. a signed-out visitor subscribes to nothing
@@ -150,7 +151,7 @@ export async function loadTopicPageWithHeadRows(
 			isAllowed(userId, "topic:rate", topic),
 			isAllowed(userId, "topicMemory:rate", topic),
 			isAllowed(userId, "topic:edit", topic),
-			isAllowed(userId, "topic:viewOwnerDetails", topic),
+			ownerDetailsPermission,
 			// the topic's podcast, and each listed scan's podcast episode for the scan history
 			topicPodcast,
 			// the most related topics that the user may open, none for a poll reload or a reader who loads them separately
@@ -176,7 +177,6 @@ export async function loadTopicPageWithHeadRows(
 	// the owner and admins also see why a failed attachment failed, as a message instead of the recorded reason
 	const attachmentRows = rawAttachmentRows.map(({ error, ...attachment }) => ({
 		...attachment,
-		context: canViewOwnerDetails ? attachment.context : null,
 		failureMessage: canViewOwnerDetails && attachment.status === "failed" ? toAttachmentFailureMessage(error) : null,
 	}))
 	// a stopped scan is left out of the history and the last-succeeded scan. the month's cost still counts it.
@@ -362,15 +362,16 @@ async function loadHomeTopicsForUser(
 // the attachment rows that a topic page lists
 async function loadTopicAttachmentRows(
 	topicId: string,
-): Promise<Pick<typeof attachments.$inferSelect, "id" | "filename" | "sourceUrl" | "status" | "context" | "error">[]> {
+	canViewOwnerDetails: boolean,
+): Promise<(Omit<TopicResponse["attachments"][number], "failureMessage"> & { error: string | null })[]> {
 	return db
 		.select({
 			id: attachments.id,
 			filename: attachments.filename,
 			sourceUrl: attachments.sourceUrl,
 			status: attachments.status,
-			context: attachments.context,
-			error: attachments.error,
+			context: canViewOwnerDetails ? attachments.context : sql<null>`null`,
+			error: canViewOwnerDetails ? attachments.error : sql<null>`null`,
 		})
 		.from(attachments)
 		.where(eq(attachments.topicId, topicId))

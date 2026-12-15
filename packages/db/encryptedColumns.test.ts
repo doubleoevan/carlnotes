@@ -131,6 +131,24 @@ test("a batch whose rows all changed before they were written aborts the transac
 	expect(sentQueries.map(({ text }) => text)).not.toContain(TITLE_LENGTH_CHECK_ADD)
 })
 
+test("a failed batch reports the column without echoing the driver parameters", async () => {
+	const attachmentContextMarker = crypto.randomUUID()
+	const storedAttachmentContexts = new Map([
+		["attachments.context", [{ rowId: "(0,1)", storedText: attachmentContextMarker }]],
+	])
+	// simulate a driver including input in its exception
+	stubConnectionPool((query) => {
+		if (query.text.startsWith('update "attachments"')) {
+			throw new Error(attachmentContextMarker)
+		}
+		return toCatalogQueryRows(query, {}) ?? toColumnQueryRows(query, storedAttachmentContexts, {})
+	})
+	// only the affected column may appear in the error
+	const encryptionError = await encryptPlaintextColumns().catch((error) => error)
+	expect(encryptionError?.message === "failed to rewrite attachments.context").toBe(true)
+	expect(Bun.inspect(encryptionError).includes(attachmentContextMarker)).toBe(false)
+})
+
 test("a rotation encrypts again each value under another key once, and a second run changes nothing", async () => {
 	// a title and a script under the old key, then a ring that puts the new key first and holds key 1 too
 	const oldTitle = toStoredText("Each order runs its own query") ?? ""
@@ -285,3 +303,22 @@ function toMarkedText(storedText: string): unknown {
 		return storedText
 	}
 }
+
+test("conversion writes encrypted empty text and reconciles late plaintext without double encryption", async () => {
+	const encryptedChatAttachmentText = toStoredText("already sealed") ?? ""
+	const storedColumnValues = new Map([
+		["attachments.context", [{ rowId: "(0,1)", storedText: "" }]],
+		["room_summaries.summary", [{ rowId: "(0,2)", storedText: "earlier message" }]],
+		["chat_attachments.raw_text", [{ rowId: "(0,3)", storedText: encryptedChatAttachmentText }]],
+	])
+	stubFakeDatabase(storedColumnValues)
+	expect(await encryptPlaintextColumns()).toBe(2)
+	expect(storedColumnValues.get("attachments.context")?.[0]?.storedText).toStartWith("enc2:")
+	expect(storedColumnValues.get("chat_attachments.raw_text")?.[0]?.storedText).toBe(encryptedChatAttachmentText)
+
+	// a replica wrote after the migration completed
+	storedColumnValues.set("chat_attachments.context", [{ rowId: "(0,4)", storedText: "another file" }])
+	expect(await rotateEncryptedColumns()).toBe(1)
+	expect(toPlainSentValue(storedColumnValues.get("chat_attachments.context")?.[0]?.storedText)).toBe("another file")
+	expect(await rotateEncryptedColumns()).toBe(0)
+})

@@ -1,0 +1,155 @@
+// keep an Inspection's accounting and grades after its Topic leaves, without reading protected content
+import { isDeepStrictEqual } from "node:util"
+import { inspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
+import { inspectionProviderPauses, inspectionProviders } from "@carlnotes/contracts/inspectionProviders"
+import { storedInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
+import { inspectionFailureReasons } from "@carlnotes/contracts/inspections"
+import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
+import { z } from "zod"
+import { type DbHandle, db } from "./index"
+import { inspections } from "./schema/inspections"
+
+const INSPECTION_CLEANUP_BATCH_SIZE = 100
+const inspectionFindingUsageCount = z.number().int().nonnegative()
+const inspectionFindingUsage = z.object({
+	turnCount: inspectionFindingUsageCount,
+	compactionCount: inspectionFindingUsageCount,
+	inputTokens: inspectionFindingUsageCount,
+	cacheReadTokens: inspectionFindingUsageCount,
+	cacheWriteTokens: inspectionFindingUsageCount,
+	outputTokens: inspectionFindingUsageCount,
+})
+
+// read only fields that need validation. leave native enums, counters, identifiers and times in place
+const inspectionAccountingFields = {
+	failureReason: inspections.failureReason,
+	provider: inspections.provider,
+	providerPause: inspections.providerPause,
+	inspectionPayer: inspections.inspectionPayer,
+	readMode: inspections.readMode,
+	repositoryVisibility: inspections.repositoryVisibility,
+	findingCounts: inspections.findingCounts,
+	findingUsage: inspections.findingUsage,
+	reportCard: inspections.reportCard,
+}
+
+// strip unexpected JSON properties at every level and restrict free text to known operational codes
+const retainedInspectionAccounting = z.object({
+	failureReason: z.enum(inspectionFailureReasons).nullable().catch(null),
+	provider: z.enum(inspectionProviders).nullable().catch(null),
+	providerPause: z.enum(inspectionProviderPauses).nullable().catch(null),
+	inspectionPayer: z.enum(["platform", "customer"]).catch("platform"),
+	readMode: z.enum(["full", "incremental"]).catch("full"),
+	repositoryVisibility: z.enum(["public", "private", "internal"]).catch("private"),
+	findingCounts: inspectionFindingCounts.nullable().catch(null),
+	findingUsage: inspectionFindingUsage.nullable().catch(null),
+	reportCard: storedInspectionReportCard.nullable().catch(null),
+})
+
+// the same list drives detection and erasure, even when a column cannot be decrypted
+const nullInspectionContent = {
+	readEvidence: null,
+	inspectionPackageChanges: null,
+	commitSubject: null,
+	privateModulePaths: null,
+	modulePaths: null,
+	providerModelId: null,
+	readAlias: null,
+	readReasons: null,
+	commitSha: null,
+	confirmedCommitSha: null,
+	baseCommitSha: null,
+} as const
+const inspectionContentFields = Object.keys(nullInspectionContent) as (keyof typeof nullInspectionContent)[]
+const inspectionContentColumns = sql.join(
+	inspectionContentFields.map((field) => inspections[field]),
+	sql`, `,
+)
+
+// preserve updated_at at database precision
+const inspectionCleanupValues = {
+	...nullInspectionContent,
+	githubOwner: "selected",
+	updatedAt: sql`${inspections.updatedAt}`,
+} as const
+
+/**
+ * Clears each Inspection under the caller's Topic lock before the foreign key detaches it.
+ */
+export async function clearTopicInspectionContent(handle: DbHandle, topicId: string): Promise<void> {
+	let afterId: string | undefined
+	do {
+		const clearedInspectionPage = await clearInspectionContentPage({ handle, topicId, afterId })
+		afterId = clearedInspectionPage.nextId
+	} while (afterId)
+}
+
+/**
+ * Repairs pre-existing orphans and late deletes from older services, committing one page at a time.
+ */
+export async function clearOrphanedInspectionContent(): Promise<number> {
+	let clearedInspectionCount = 0
+	let afterId: string | undefined
+	// release the row locks after each page
+	do {
+		const clearedInspectionPage = await db.transaction((handle) =>
+			clearInspectionContentPage({ handle, topicId: null, afterId }),
+		)
+		clearedInspectionCount += clearedInspectionPage.count
+		afterId = clearedInspectionPage.nextId
+	} while (afterId)
+	return clearedInspectionCount
+}
+
+type ClearInspectionContentPageOptions = { handle: DbHandle; topicId: string | null; afterId?: string }
+
+// lock each row so concurrent settlement cannot lose a count or fee
+async function clearInspectionContentPage({
+	handle,
+	topicId,
+	afterId,
+}: ClearInspectionContentPageOptions): Promise<{ count: number; nextId?: string }> {
+	const inspectionScope = topicId === null ? isNull(inspections.topicId) : eq(inspections.topicId, topicId)
+	const inspectionRows = await handle
+		.select({
+			id: inspections.id,
+			hasContent: sql<boolean>`${inspections.githubOwner} <> 'selected' or num_nonnulls(${inspectionContentColumns}) > 0`,
+			...inspectionAccountingFields,
+		})
+		.from(inspections)
+		.where(and(inspectionScope, afterId ? gt(inspections.id, afterId) : undefined))
+		.orderBy(inspections.id)
+		.limit(INSPECTION_CLEANUP_BATCH_SIZE)
+		.for("update")
+
+	// most rows already have valid accounting. clear those together under the same locks
+	const inspectionIdsToClear: string[] = []
+	let repairedInspectionCount = 0
+	for (const { id, hasContent, ...storedInspectionAccounting } of inspectionRows) {
+		const validatedInspectionAccounting = retainedInspectionAccounting.parse(storedInspectionAccounting)
+		if (!isDeepStrictEqual(validatedInspectionAccounting, storedInspectionAccounting)) {
+			// dirty JSON and unrecognized codes require the individual sanitized projection
+			await handle
+				.update(inspections)
+				.set({ ...inspectionCleanupValues, ...validatedInspectionAccounting })
+				.where(and(eq(inspections.id, id), inspectionScope))
+			repairedInspectionCount++
+		} else if (hasContent) {
+			// collect Inspections that need only the shared fields cleared
+			inspectionIdsToClear.push(id)
+		}
+	}
+
+	// avoid touching previously cleared rows on a repeat pass
+	if (inspectionIdsToClear.length) {
+		await handle
+			.update(inspections)
+			.set(inspectionCleanupValues)
+			.where(and(inArray(inspections.id, inspectionIdsToClear), inspectionScope))
+	}
+	// a full page may have a successor
+	return {
+		count: repairedInspectionCount + inspectionIdsToClear.length,
+		nextId: inspectionRows.length === INSPECTION_CLEANUP_BATCH_SIZE ? inspectionRows.at(-1)?.id : undefined,
+	}
+}

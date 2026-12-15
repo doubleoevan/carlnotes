@@ -109,6 +109,13 @@ is worth sending again (a 429, a 5xx, or no response). The SDK retries a 429 its
   the database.
 - Tests: `bun test packages/server`.
 
+Every new table, column or object that stores customer content must encrypt it from the first release. This includes
+Integration records, messages, Personal sources, code and everything derived from them. Use the encrypted Drizzle
+column types or the authenticated bytes in `privateBytes.ts`. Register the store in key rotation, deletion and account
+close. Keep no plaintext copy in a summary, cache, search field, trace or failure message. IDs, enums, counts, hashes
+and times stay clear. Check the key ring on a cold start and test a mapped read, a denied read and a rotation before
+shipping. Use `PRIVATE_MODEL_OPTIONS` whenever a model reads protected content.
+
 `encryptionKeys.ts` reads the key ring from `ENCRYPTION_KEYS`: comma-separated `<keyId>:<base64>` entries of 32 bytes
 each, the first one encrypting and every one decrypting. `privateText.ts` encrypts and authenticates private text with
 AES-256-GCM as `enc2:<keyId>:` and then the base64 nonce, tag, and ciphertext, with the marker as additional data, and

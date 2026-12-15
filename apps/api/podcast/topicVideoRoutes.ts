@@ -2,6 +2,7 @@
 // image it no longer shows
 
 import { isMonthlyBudgetCutoffPassed } from "@carlnotes/db/monthlyBudgetCutoffs"
+import { openProtectedFile, protectedFileStream } from "@carlnotes/db/protectedFiles"
 import { takeRateLimitSlot } from "@carlnotes/db/redisRateLimits"
 import { attachmentStream, toPodcastEpisodeFileUrl } from "@carlnotes/db/store"
 import { toShownImage } from "@carlnotes/pipeline/topicVideo/topicVideoInputs"
@@ -82,12 +83,22 @@ export const topicVideosRoute = new Hono<AppEnv>()
 				context.header("Access-Control-Allow-Origin", "null")
 				context.header("Vary", "Origin, Accept")
 			}
-			return context.body(attachmentStream(captionsKey), 200, { "Content-Type": "text/vtt; charset=utf-8" })
+			// only standalone captions of a non-public Inspection require the authenticated reader
+			const captionHeaders = { "Content-Type": "text/vtt; charset=utf-8" }
+			if (!readyTopicVideoFiles?.isCaptionEncryptionRequired) {
+				return context.body(attachmentStream(captionsKey), 200, captionHeaders)
+			}
+			// open the complete WebVTT before sending the first cue
+			const captionsFile = await openProtectedFile({ objectKey: captionsKey, byteSize: null })
+			return captionsFile
+				? context.body(protectedFileStream(captionsFile), 200, captionHeaders)
+				: context.json({ error: "not found" }, 404)
 		}
 		return toPodcastEpisodeFileResponse(context, {
 			...TOPIC_VIDEO_CAPTIONS_FILE,
 			playRequest: podcastEpisodePlayRequest ?? undefined,
 			objectKey: captionsKey,
+			isCaptionEncryptionRequired: readyTopicVideoFiles?.isCaptionEncryptionRequired,
 			byteSize: null,
 		})
 	})

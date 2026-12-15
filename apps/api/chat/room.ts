@@ -106,9 +106,8 @@ export async function postChatRoomMessage(
 	if (reservation) {
 		runModelChatRoomTurn(userId, chatRoom.topic, teamId, chatMessageId)
 			.catch(async (error) => {
-				console.error("carl chat room turn failed", error)
 				if (!isBudgetRejection(error)) {
-					reportError(error, "chat", { teamId })
+					reportError(new Error("Chat room reply failed"), "chat", { teamId })
 				}
 
 				// every failure posts a rejection as carl's own chat message

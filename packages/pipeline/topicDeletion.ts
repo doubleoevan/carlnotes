@@ -5,6 +5,7 @@ import type { AnalyticsEventProperties } from "@carlnotes/contracts/analyticsEve
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbHandle, db } from "@carlnotes/db"
 import { toInspectionCheckpointKeyPrefix, toInspectionTopicSnapshotKeyPrefix } from "@carlnotes/db/inspectionObjectKeys"
+import { clearTopicInspectionContent } from "@carlnotes/db/inspectionRetention"
 import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
@@ -80,6 +81,9 @@ export async function deleteTopicWithDeferredCleanup({
 	// their rows
 	let releasedFeaturedOrders: ReleasedTopicFeaturedOrders = { isHomeOrderReleased: false, releasedProfileUserIds: [] }
 	const objectKeys = await db.transaction(async (topicDeleteTransaction) => {
+		// block new foreign key references while collecting files and detaching Inspections
+		await topicDeleteTransaction.select({ id: topics.id }).from(topics).where(eq(topics.id, topicId)).for("update")
+		await clearTopicInspectionContent(topicDeleteTransaction, topicId)
 		const topicObjectKeys = [...(await loadTopicObjectKeys(topicId, topicDeleteTransaction)), ...inspectionObjectKeys]
 		await recordPendingObjectDeletions({ handle: topicDeleteTransaction, objectKeys: topicObjectKeys })
 		// the topic and its podcast episodes leave the home's featured items and their owner's featured profile items

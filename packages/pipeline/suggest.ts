@@ -4,7 +4,8 @@ import { customSourceKeys, toPublisherDomain, toSourceValueLines } from "@carlno
 import { toOneLineText } from "@carlnotes/contracts/text"
 import { EXA_COST_PER_SEARCH } from "@carlnotes/models/budget"
 import { cheapModel } from "@carlnotes/models/models"
-import { fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
+import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { runUserPaidCall } from "@carlnotes/models/userPaidCalls"
 import { generateText, Output } from "ai"
@@ -191,7 +192,7 @@ async function generateSourceSuggestions(suggestionContext: SuggestionContext): 
 			model: cheapModel(suggestionContext.litellmApiKey),
 			output: Output.object({ schema: suggestionSchema }),
 			prompt: builtPrompt.prompt,
-			...promptTelemetry(builtPrompt),
+			...PRIVATE_MODEL_OPTIONS,
 		})
 
 		// drop each value's option prefix, then leave out an empty value and a search result proposed as a page to follow
@@ -205,9 +206,9 @@ async function generateSourceSuggestions(suggestionContext: SuggestionContext): 
 		return unprefixedSuggestedSources.filter(
 			(suggestedSource) => suggestedSource.value && !isWebSearchResult(suggestedSource),
 		)
-	} catch (error) {
+	} catch {
 		// report the failed call, and suggest nothing
-		console.error("source suggestion generation failed", error)
+		console.error("source suggestion generation failed")
 		return []
 	}
 }
@@ -248,9 +249,9 @@ export async function loadWebSearchResources({ name, prompt, userId }: Suggestio
 		return paidSearch.status === "budgetSpent"
 			? []
 			: parseResults(paidSearch.callResult).resources.slice(0, MAX_WEB_SEARCH_PAGES)
-	} catch (error) {
+	} catch {
 		// a search that fails leaves the model with the topic's words alone
-		console.error("source suggestion web search failed", error)
+		console.error("source suggestion web search failed")
 		return []
 	}
 }

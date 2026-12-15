@@ -4,8 +4,10 @@ import { afterEach, expect, test } from "bun:test"
 import { eq } from "drizzle-orm"
 import { restoreConnectionPool, stubConnectionPool, toStoredJson, toStoredText } from "./connectionPoolStub"
 import { db } from "./index"
+import { chatAttachments, chatRoomAttachments, chatRoomSummaries } from "./schema/chat"
 import { inspectionFieldNotes } from "./schema/inspections"
 import { podcastEpisodes } from "./schema/podcast"
+import { attachments } from "./schema/topics"
 
 // a field note's text and a script, as the app writes them
 const FIELD_NOTE_TEXT = "The cart loads once per request"
@@ -52,5 +54,38 @@ test("a stored value that does not decrypt throws an error", async () => {
 		stubConnectionPool(() => [[storedText]])
 		const selectFieldNoteText = db.select({ text: inspectionFieldNotes.text }).from(inspectionFieldNotes).execute()
 		await expect(selectFieldNoteText).rejects.toThrow("does not decrypt with ENCRYPTION_KEYS")
+	}
+})
+
+test("the five converting columns accept legacy text but never release a failed frame", () => {
+	const transitionalTextColumns = [
+		chatRoomSummaries.summary,
+		chatRoomAttachments.context,
+		chatAttachments.rawText,
+		chatAttachments.context,
+		attachments.context,
+	]
+	for (const transitionalTextColumn of transitionalTextColumns) {
+		for (const plaintext of ["", "first line\nsecond line", "enc2:looks-like-a-frame"]) {
+			const storedCiphertext = transitionalTextColumn.mapToDriverValue(plaintext)
+			expect(String(storedCiphertext)).toStartWith("enc2:test:")
+			expect(transitionalTextColumn.mapFromDriverValue(storedCiphertext)).toBe(plaintext)
+		}
+		// only unmarked legacy text can bypass decryption
+		expect(transitionalTextColumn.mapFromDriverValue("original")).toBe("original")
+		expect(transitionalTextColumn.mapFromDriverValue("")).toBe("")
+		expect(() => transitionalTextColumn.mapFromDriverValue("enc2:test:")).toThrow("does not decrypt")
+		expect(() => transitionalTextColumn.mapFromDriverValue("enc1:bad")).toThrow("does not decrypt")
+	}
+	// a missing ring must never cause a plaintext write
+	const originalEncryptionKeys = Bun.env.ENCRYPTION_KEYS
+	try {
+		delete Bun.env.ENCRYPTION_KEYS
+		// a missing key must stop even an empty write
+		for (const transitionalTextColumn of transitionalTextColumns) {
+			expect(() => transitionalTextColumn.mapToDriverValue("")).toThrow("ENCRYPTION_KEYS")
+		}
+	} finally {
+		Bun.env.ENCRYPTION_KEYS = originalEncryptionKeys
 	}
 })

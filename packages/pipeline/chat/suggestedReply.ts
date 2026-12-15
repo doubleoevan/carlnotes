@@ -6,9 +6,11 @@ import { toSafeSuggestedReply } from "@carlnotes/contracts/suggestedReplies"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import { CHAT_COST_PER_MILLION_TOKENS, toEstimatedTokens, tokenCost } from "@carlnotes/models/budget"
 import { cheapModel, isBudgetRejection } from "@carlnotes/models/models"
-import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { toPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
-import { reportError, toLoggableError } from "@carlnotes/server/monitoring"
+import { reportError } from "@carlnotes/server/monitoring"
 import { generateText, Output } from "ai"
 import { z } from "zod"
 import { toTopicDraftBlock } from "./chatPrompts"
@@ -105,14 +107,13 @@ export async function writeSuggestedReply({
 			model: cheapModel(litellmApiKey),
 			prompt: suggestedReplyPrompt.prompt,
 			...toSuggestedReplyCallSettings(abortSignal),
-			...promptTelemetry(suggestedReplyPrompt),
+			...PRIVATE_MODEL_OPTIONS,
 		})
 		return { suggestedReply: toSafeSuggestedReply(output.suggestedReply), totalTokens: usage.totalTokens ?? 0 }
 	} catch (error) {
 		// a spent budget and an aborted request are an ordinary none, and any other failure is reported
 		if (!isBudgetRejection(error) && !requestAbortSignal?.aborted) {
-			console.error("the suggested reply failed", toLoggableError(error))
-			reportError(error, "chat")
+			reportError(toPrivateModelError(error), "chat")
 		}
 		return { suggestedReply: null, totalTokens: 0 }
 	}

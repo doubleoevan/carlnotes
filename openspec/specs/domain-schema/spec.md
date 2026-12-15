@@ -150,7 +150,10 @@ The change SHALL include a generated initial migration that creates every domain
 
 ### Requirement: Attachment is topic-scoped context material
 
-The schema SHALL define an `attachments` table: a topic-scoped entity that references `topics.id` and cascades on Topic delete. Each row SHALL store the object-storage key of the uploaded file, its original filename, content type, and byte size, and a `context` text column holding the context generated from the file that scans read. `context` SHALL be non-null (defaulting to empty) and is filled by the processing workflow when the attachment becomes `ready`. Each row SHALL carry a `status` from {pending, ready, failed}, a nullable `error` recording a processing failure, and nullable `char_count` and `chunk_count` integers recording the extracted length and fan-out. Each row SHALL also have a nullable `sourceUrl` text column recording the URL an attachment was fetched from: null for file uploads, the origin URL for URL-ingested attachments. The entity name SHALL be singular (`Attachment`) in code and plural (`attachments`) as the table, and SHALL NOT be any rejected domain noun.
+The `attachments` table SHALL link each attachment to its Topic and cascade on deletion.
+It SHALL retain the unique object key, original filename, content type, original byte size, origin URL, processing status, failure reason and counts.
+The non-null `context` SHALL hold ciphertext even when the logical value defaults to empty.
+Processing SHALL fill it on success. The entity name SHALL be `Attachment` in code and `attachments` in storage.
 
 #### Scenario: Attachment references its topic and cascades
 
@@ -160,17 +163,18 @@ The schema SHALL define an `attachments` table: a topic-scoped entity that refer
 #### Scenario: Attachment stores its object key and context
 
 - **WHEN** an attachment is persisted after upload
-- **THEN** its row holds the object-storage key, the original filename, content type, and byte size, and a non-null `context`
+- **THEN** its row holds the object-storage key, the original filename, content type, and byte size, and a non-null encrypted `context`
 
 #### Scenario: Attachment carries a processing status
 
 - **WHEN** an attachment is first ingested
-- **THEN** its row is valid with `status` = `pending`, `error` null, and `context` empty until the workflow fills it and sets `status` = `ready`
+- **THEN** its row is valid with `status` = `pending`, `error` null, and an encrypted empty string until the workflow fills `context` and sets `status` = `ready`
+- **AND** `char_count` and `chunk_count` are nullable integers for extracted length and chunk count. A `failed` row can record its failure in nullable `error`
 
 #### Scenario: Attachment records its origin URL when fetched from one
 
 - **WHEN** an attachment is ingested from a URL rather than uploaded bytes
-- **THEN** its row's `sourceUrl` holds that URL, and a file-uploaded attachment's `sourceUrl` is null
+- **THEN** its row's nullable `sourceUrl` holds that URL, and a file-uploaded attachment's `sourceUrl` is null
 
 ### Requirement: Resource carries a native snippet and fetched content
 
@@ -656,21 +660,14 @@ It SHALL be maintained by the write paths that change it instead of recomputed o
 
 ### Requirement: Room messages are an ordered, encrypted log
 
-A room message table SHALL include an ordered bigint identity id (the SSE cursor needs ordering a uuid cannot give), the
-Topic, the holding team as a NOT NULL `team_id` — each holding team's room keeps its own log — a nullable author
-reference cleared when the account closes, the author name recorded at post time (Carl's rows record his name with no
-account reference), a nullable reply reference to a prior message, encrypted content using the chat text helper, and
-created_at. A companion table SHALL hold one running summary per room, its primary key the `(topic_id, team_id)` pair
-that names the room, with the message id it is summarized through. The room attachments table SHALL name its team the
-same way, NOT NULL.
-
-The row SHALL carry whether the message was spoken, `is_spoken`, false by default, set on a member's spoken message and
-on Carl's reply to it.
+Chat room messages SHALL have ordered bigint IDs, a Topic when applicable, a required holding Team, recorded author name, nullable author and reply references, encrypted chat content and creation time.
+The companion table SHALL keep one encrypted running summary and its last covered message ID per chat room, keyed by Topic and Team.
+Readers SHALL accept older summaries during conversion. Chat room attachments SHALL require the same Team ID.
 
 #### Scenario: Ids order the log
 
 - **WHEN** messages are written concurrently
-- **THEN** their ids give one total order a cursor can resume from
+- **THEN** their ids give one total order an SSE cursor can resume from
 
 #### Scenario: Attribution survives the author
 
@@ -679,7 +676,14 @@ on Carl's reply to it.
 
 #### Scenario: A spoken message is marked
 - **WHEN** a member's spoken message posts and Carl replies
-- **THEN** both rows have `is_spoken` true, and a typed message does not
+- **THEN** both rows have `is_spoken` true, and a typed message keeps the default false
+- **AND** Carl’s messages record his name with no account reference
+
+#### Scenario: A team chat room has no Topic
+
+- **WHEN** two turns advance the summary in a team's own chat room
+- **THEN** one row holds ciphertext for that Team with a null Topic and the latest covered message ID
+- **AND** each of its Topic chat rooms keeps its own summary
 
 ### Requirement: Signal capture columns and tables exist and stay inert
 
@@ -1239,10 +1243,10 @@ Inspection.
 
 ### Requirement: An Inspection copies what it read and who started it
 
-Each `inspections` row SHALL hold a copy of the module paths that it read, the repository's visibility and GitHub
+Until its Topic is deleted, each `inspections` row SHALL hold a copy of the module paths that it read, the repository's visibility and GitHub
 owner as read at that time, the billed user, and `started_by_user_id`, which SHALL be null for an Inspection that the
-sweep started. A later change to the Inspection Repository SHALL NOT change a stored Inspection. `started_by_user_id` SHALL
-be cleared if that account closes, and the row SHALL stay.
+sweep started. A later change to the Inspection Repository SHALL NOT change a stored Inspection. If the starter is a different account from the billed owner, closing the starter's account SHALL clear
+`started_by_user_id` and keep the row. Closing the billed owner's account SHALL remove the row.
 
 #### Scenario: A later pick leaves earlier Inspections alone
 
@@ -1262,7 +1266,8 @@ be cleared if that account closes, and the row SHALL stay.
 
 #### Scenario: The member who started it closes their account
 
-- **WHEN** a member who started an Inspection closes their account
+- **GIVEN** the member who started the Inspection is different from the billed owner
+- **WHEN** that member closes their account
 - **THEN** the row stays with `started_by_user_id` cleared
 
 ### Requirement: An Inspection marks when its Inspection Findings were written
@@ -1642,15 +1647,17 @@ name their Inspection Finding. `source_url` SHALL stay not null.
 
 ### Requirement: A deleted Topic keeps its Inspections with the Topic cleared
 
-Deleting a Topic SHALL keep its `inspections` rows with the Topic cleared, as a Scan's and a Podcast Episode's rows
-are kept, so their cost stays in the owner's month and in the admin's weeks. It SHALL delete the Inspection Repository and
-the Inspection Findings with their Inspection Finding Events.
+Deleting a Topic SHALL clear its Inspections' Topic reference and content in one transaction.
+It SHALL retain IDs, inspection kind, operational status and enums, times, counts, usage, cost and report card scores for accounting.
+It SHALL delete the Inspection Repository, Inspection Findings and Inspection Finding Events.
+The same content limits SHALL apply to previously orphaned rows and later writes.
 
 #### Scenario: A deleted inspection Topic keeps its cost rows
 
 - **WHEN** an inspection Topic with two Inspections and five Inspection Findings is deleted
 - **THEN** the two `inspections` rows remain with no Topic, each with its cost, its inspection kind, and its billed
   user
+- **AND** both keep their status, times, counts, usage and scores without repository content
 
 #### Scenario: Everything else of the Topic is deleted
 
@@ -1672,6 +1679,13 @@ the Inspection Findings with their Inspection Finding Events.
 - **WHEN** an inspection Topic with a published Podcast Episode is deleted
 - **THEN** the Podcast Episode row remains with no Topic and still names its Inspection, its chapters remain with
   their titles and source urls and no Inspection Finding, and its cost still counts in the month's spend
+
+#### Scenario: A retained row contains no repository details
+
+- **WHEN** a Topic with public or non-public repository history is deleted
+- **THEN** its Inspections lose `read_evidence`, `upgrade_rows` including fix guidance, `commit_subject`, `module_paths` and `private_module_paths`
+- **AND** no GitHub owner name, model selection, free text or nested evidence remains in the retained rows
+- **AND** another Topic's Inspections remain unchanged
 
 ### Requirement: Inspection rows that bill a user go with the account
 

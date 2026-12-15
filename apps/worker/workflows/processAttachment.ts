@@ -1,6 +1,7 @@
 // the attachment processing workflow
 
 import { toWorkflowFailureReason } from "@carlnotes/contracts/scanFailure"
+import { ATTACHMENT_NO_TEXT_REASON } from "@carlnotes/contracts/topics"
 import { ATTACHMENT_STEP_RETRY_POLICY, ATTACHMENT_STEP_TIMEOUT_MS } from "@carlnotes/pipeline/stageTimeouts"
 import { proxyActivities } from "@temporalio/workflow"
 import type * as activities from "./processAttachmentActivities"
@@ -26,8 +27,12 @@ export async function processAttachment(attachmentId: string): Promise<void> {
 		const summaries = await Promise.all(chunks.map((chunkText) => summarizeChunk(attachmentId, chunkText)))
 		await finalizeAttachment(attachmentId, summaries, charCount, chunks.length)
 	} catch (error) {
-		// on error mark failed and delete the stored object, then fail the workflow
-		await failAttachment(attachmentId, toWorkflowFailureReason(error))
+		// only the known empty-file reason affects the message the owner sees
+		const attachmentFailureReason =
+			toWorkflowFailureReason(error) === ATTACHMENT_NO_TEXT_REASON
+				? ATTACHMENT_NO_TEXT_REASON
+				: "Attachment processing failed"
+		await failAttachment(attachmentId, attachmentFailureReason)
 		throw error
 	}
 }

@@ -3,7 +3,7 @@ import {
 	isPersonalSourcesContextCurrent,
 	type PersonalSourcesContextVersion,
 } from "@carlnotes/db/personalSourcesContext"
-import { isBudgetRejection } from "@carlnotes/models/models"
+import { toPrivateBudgetError } from "@carlnotes/models/privateModelErrors"
 import { APICallError, NoObjectGeneratedError, NoOutputGeneratedError } from "ai"
 
 // fixed messages keep private input out of error reporting
@@ -37,18 +37,19 @@ export function toPrivateReviewError(error: unknown): Error {
 	if (error instanceof PersonalSourcesReviewError) {
 		return new Error(`Private personal sources review failed: ${error.reason}`)
 	}
+	// the SDK can include the entire model output in either failure
 	if (NoObjectGeneratedError.isInstance(error)) {
 		return new Error("Private personal sources review failed: invalid_model_output")
 	}
 	if (NoOutputGeneratedError.isInstance(error)) {
 		return new Error("Private personal sources review failed: empty_model_output")
 	}
-	if (isBudgetRejection(error)) {
-		return Object.assign(new Error("Private review budget exhausted"), {
-			statusCode: 429,
-			responseBody: "budget_exceeded",
-		})
+	// a budget rejection takes precedence over an ordinary HTTP error
+	const budgetError = toPrivateBudgetError(error)
+	if (budgetError) {
+		return budgetError
 	}
+	// only a numeric status is safe to report from a provider response
 	if (APICallError.isInstance(error)) {
 		const status = Number.isInteger(error.statusCode) ? error.statusCode : "unknown"
 		return new Error(`Private personal sources model request failed: HTTP ${status}`)

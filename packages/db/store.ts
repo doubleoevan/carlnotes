@@ -282,17 +282,28 @@ export async function getAttachmentBytes(attachmentKey: string): Promise<Uint8Ar
 	return new Uint8Array(await bucket().file(attachmentKey).arrayBuffer())
 }
 
-/** Opens a sized poster in one GET. Only a missing object permits the original poster as a fallback. */
+/**
+ * Opens a sized poster in one GET. Only a missing object permits the original poster as a fallback.
+ */
 export async function openStoredImage(objectKey: string): Promise<ReadableStream<Uint8Array> | null> {
 	return (await openStoredObject(objectKey))?.body ?? null
 }
 
-/** Replaces the version just read. Concurrent changes and deletions win over a key rotation. */
-export async function replaceStoredObject(objectKey: string, bytes: Uint8Array, etag: string): Promise<boolean> {
+type ReplaceStoredObjectOptions = { objectKey: string; bytes: Uint8Array; etag: string; contentType?: string }
+
+/**
+ * Replaces only the version that supplied the ETag.
+ */
+export async function replaceStoredObject({
+	objectKey,
+	bytes,
+	etag,
+	contentType = "application/octet-stream",
+}: ReplaceStoredObjectOptions): Promise<boolean> {
 	const url = bucket().file(objectKey).presign({ method: "PUT", expiresIn: 60 })
 	const response = await fetch(url, {
 		method: "PUT",
-		headers: { "If-Match": etag, "Content-Type": "application/octet-stream" },
+		headers: { "If-Match": etag, "Content-Type": contentType },
 		body: new Uint8Array(bytes),
 		redirect: "error",
 	})
@@ -308,7 +319,9 @@ export async function replaceStoredObject(objectKey: string, bytes: Uint8Array, 
 	return true
 }
 
-/** Reads an object's headers and bytes from the same version in storage. */
+/**
+ * Reads an object's headers and bytes from the same version in storage.
+ */
 export async function openStoredObject(objectKey: string): Promise<Response | null> {
 	// one read of the object through a short-lived signed url
 	const url = bucket().file(objectKey).presign({ method: "GET", expiresIn: 60 })

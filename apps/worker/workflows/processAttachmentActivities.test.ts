@@ -1,6 +1,7 @@
 // attachment activity tests: short documents stored as written, instructions included, a long document chunked, a Word
 // file, a PDF, and a workbook extracted in a child process, a file that is itself at fault, and a file past the memory
 // limit, which fails alone
+
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { DOCX_TYPE, XLSX_TYPE } from "@carlnotes/contracts/attachmentTypes"
 import { ATTACHMENT_NO_TEXT_REASON } from "@carlnotes/contracts/topics"
@@ -14,6 +15,7 @@ import {
 	toPagedPdfBytes,
 	toWorkbookFixtureBytes,
 } from "@carlnotes/pipeline/attachTestFixtures"
+import { encryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { ApplicationFailure } from "@temporalio/activity"
 import { extractAttachmentText, failAttachment } from "./processAttachmentActivities"
 
@@ -35,13 +37,22 @@ function stubStoredFiles(storedFiles: StoredFile[]): void {
 			return []
 		}
 		const { attachmentId, topicId, filename, contentType } = storedFile
-		return [toTableRow(attachments, { id: attachmentId, topicId, filename, contentType, objectKey: attachmentId })]
+		return [
+			toTableRow(attachments, {
+				id: attachmentId,
+				topicId,
+				filename,
+				contentType,
+				byteSize: storedFile.bytes.byteLength,
+				objectKey: attachmentId,
+			}),
+		]
 	})
 
 	// the stored bytes, under the attachment's id as its key
-	spyOn(store, "getAttachmentBytes").mockImplementation(async (objectKey) => {
+	spyOn(store, "openStoredObject").mockImplementation(async (objectKey) => {
 		const storedFile = storedFiles.find(({ attachmentId }) => attachmentId === objectKey)
-		return storedFile?.bytes ?? new Uint8Array()
+		return storedFile ? new Response(new Uint8Array(encryptPrivateBytes(storedFile.bytes))) : null
 	})
 }
 

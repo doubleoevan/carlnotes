@@ -421,7 +421,13 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   returns 409, and a Comment on an inspection Topic shares nothing with its podcast. `inspectionTopicShown.smoke.ts`
   (`bun run smoke:inspection-topic-shown`) checks against the dev database that a public inspection Topic is withheld
   from every public list until its first podcast episode publishes, and that a podcast episode never shows a Topic that
-  runs Scans. `githubApp.smoke.ts` checks the development GitHub App, one-use setup, OAuth redirects and signed push delivery against isolated local storage. `repositoryJournal.smoke.ts` checks private access, reconnects and ratings. `inspectionModelCalls.smoke.ts` checks charge reconciliation and owner limits. `inspectionEncryption.smoke.ts` (`bun run smoke:inspection-encryption`) reads the newest dev inspection
+  runs Scans. `githubApp.smoke.ts` checks the development GitHub App, one-use setup, OAuth redirects and signed push delivery against isolated local storage. `repositoryJournal.smoke.ts` checks private access, reconnects and ratings. `inspectionModelCalls.smoke.ts` checks charge reconciliation and owner limits. `storageEncryption.smoke.ts` runs only against isolated Postgres, Redis and the temporary S3 service in
+  `storageCanary.ts`. Its chat room, file and Inspection fixtures check access and deletion. See the deployment guide
+  for the two releases. `topic/topicsRoute.ts` keeps decrypted attachment text out of Redis and marks those pages
+  and polls `private, no-store`. `topic/attachments.ts` opens an upload after
+  checking its owner. `podcast/topicVideoRoutes.ts` authenticates protected standalone captions after the play check.
+  The JSON response keeps protected captions on the API. A rebuild keeps the same access rules. Topic deletion queues
+  the saved file keys. `inspectionEncryption.smoke.ts` (`bun run smoke:inspection-encryption`) reads the newest dev inspection
   Topic with a published podcast episode as its owner, through its page, findings, fix prompt, report card, Journal,
   podcast episode, and MCP tools, and fails on any ciphertext. `inspectionRepositoryRoute.ts` holds an editor's Topic
   Repository routes behind `topic:edit`, each counted against the tool callers' limit: `GET

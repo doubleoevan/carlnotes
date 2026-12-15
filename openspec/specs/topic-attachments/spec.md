@@ -7,12 +7,14 @@ TBD - created by archiving change add-topic-attachments. Update Purpose after ar
 
 ### Requirement: Topic file is stored in object storage via a configurable S3 endpoint
 
-Ingesting an attachment SHALL upload the raw file bytes to the configured object-storage bucket through an S3-compatible client whose endpoint, region, bucket, and credentials are read from `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`. The object key SHALL be unique per attachment and SHALL be stored on the attachment row so the raw file can be retrieved later. When any required `S3_*` value is missing, ingestion SHALL fail rather than silently default to a public or wrong endpoint.
+Ingesting an attachment SHALL encrypt its bytes before uploading to the configured bucket.
+The S3-compatible client SHALL read its endpoint, region, bucket and credentials from `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`.
+Each attachment row SHALL hold its unique key. Missing settings SHALL fail ingestion.
 
 #### Scenario: File is uploaded to the configured bucket
 
 - **WHEN** an attachment is ingested for a Topic
-- **THEN** its bytes are written to the bucket named by `S3_BUCKET` at the endpoint named by `S3_ENDPOINT`, and the resulting object key is stored on the attachment row
+- **THEN** only authenticated ciphertext is written to the bucket named by `S3_BUCKET` at the endpoint named by `S3_ENDPOINT`, and the resulting object key is stored on the attachment row
 
 #### Scenario: Endpoint is configuration, not code
 
@@ -23,6 +25,12 @@ Ingesting an attachment SHALL upload the raw file bytes to the configured object
 
 - **WHEN** a required `S3_*` value is unset and an attachment is ingested
 - **THEN** ingestion fails with an error and no attachment row is created
+
+#### Scenario: The owner downloads an attachment
+
+- **WHEN** the Topic owner downloads the file after upload or key rotation
+- **THEN** the response preserves the original bytes, filename and canonical content type
+- **AND** the stored byte count still describes the original upload
 
 ### Requirement: Extraction supports text and PDF; other types are rejected
 
@@ -126,31 +134,22 @@ the Topic's Findings again, and a context of 8,000 characters or fewer keeps the
 
 ### Requirement: An attachment can be ingested from a URL
 
-Ingesting an attachment from a URL SHALL fetch the page's content as markdown through the Firecrawl seam
-(`packages/pipeline/scrape.ts`), wrap the result as a `text/markdown` upload, and pass it through the same ingestion
-path as a file upload — the extraction, context generation, storage, persistence, and failure/orphan cleanup are
-reused unchanged. The URL SHALL be validated as a well-formed `http`/`https` URL, and rejected if it resolves to an
-internal address, before any fetch is attempted. A fetch that fails (network error, missing `FIRECRAWL_API_KEY`, or
-non-ok response) or returns empty content SHALL fail ingestion before anything is stored, so no contextless attachment
-is ever persisted. The originating URL SHALL be recorded on the attachment's `sourceUrl` column.
-
-The fetched markdown SHALL be treated exactly as an uploaded file's extracted text, with no screen. Its text reaches
-every prompt inside the nonce fence.
-
-This is a one-time context read at attach time, not a Source: it does not create a Scan, Resource, or Finding, and does
-not change `generateContext` or a Topic's scan context.
+A URL attachment SHALL validate a well-formed HTTP or HTTPS URL and reject internal addresses before fetching through Firecrawl.
+A failed or empty fetch SHALL store nothing. A successful fetch SHALL preserve the origin in `sourceUrl` and pass its Markdown through the same encrypted file path as a `text/markdown` upload.
+This one-time read SHALL create no Source, Scan, Resource or Finding. Prompts SHALL keep unscreened Markdown inside the nonce fence.
 
 #### Scenario: A URL page is fetched and stored as an attachment
 
 - **WHEN** an attachment is ingested for a Topic from a valid `http(s)` URL whose page fetches to non-empty markdown
 - **THEN** the page markdown is extracted and reduced to a context string, an attachment row is persisted with its
-  `context` and with `sourceUrl` set to the fetched URL, and the raw markdown is stored in object storage
+  `context` and with `sourceUrl` set to the fetched URL, and object storage holds the encrypted original Markdown
 
 #### Scenario: URL ingestion reuses the file ingestion path
 
 - **WHEN** the fetched markdown is wrapped as a `text/markdown` upload
 - **THEN** it flows through the same size validation, topic-existence check, extraction, context generation, storage,
   and orphan-cleanup as a file upload, with no separate ingestion code path
+- **AND** `generateAttachmentContext` and the Topic’s Scan context follow the same rules as for an uploaded document
 
 #### Scenario: A malformed URL is rejected before any fetch
 
@@ -160,18 +159,23 @@ not change `generateContext` or a Topic's scan context.
 
 #### Scenario: An empty or failed fetch stores no attachment
 
-- **WHEN** the Firecrawl fetch throws or returns empty content for the URL
+- **WHEN** the Firecrawl key is absent, the fetch throws, the response fails or the page is empty
 - **THEN** ingestion fails with an error, no attachment row is created, and nothing is left in object storage
 
 #### Scenario: A flagged page is rejected
 
+- **GIVEN** the former scanner rejected a URL attachment
+- **WHEN** its owner views that historical attachment
+- **THEN** the stored failure stays visible as a safety check rejection without detector details
+
+#### Scenario: A fetched instruction stays inside the data fence
+
 - **WHEN** the fetched markdown holds an instruction addressed to Carl
-- **THEN** the attachment is not rejected for it, its context is generated, and the instruction reaches every prompt
-  inside the fence as data
+- **THEN** ingestion accepts the page, generates its context and fences the instruction as data in each prompt that reads it
 
 #### Scenario: File uploads carry no source URL
 
-- **WHEN** an attachment is ingested from uploaded file bytes rather than a URL
+- **WHEN** an attachment is ingested directly from uploaded file bytes
 - **THEN** its `sourceUrl` is null, and the file-upload behavior is otherwise unchanged
 
 ### Requirement: Context is generated once by the processing workflow
@@ -249,17 +253,26 @@ no orphaned object remains once the sweep has run, and a `failed` attachment SHA
 
 ### Requirement: Ingestion stores the file synchronously, then processes it in a durable workflow
 
-Ingesting an attachment SHALL run in two parts. The synchronous part SHALL validate size, content type, and Topic, store the raw bytes in object storage, insert the attachment row with `status` = `pending`, start the processing workflow, and return the `pending` row — it SHALL NOT extract text or call the model. The asynchronous part SHALL be a durable Temporal workflow that processes the stored file and drives the attachment to `ready` or `failed`. The api SHALL return the `pending` attachment immediately rather than blocking on processing.
+Ingestion SHALL validate size, type and Topic, encrypt and upload the file, insert a pending row and start the durable Temporal workflow.
+The API SHALL return the pending row without waiting for extraction or a model call.
+The workflow SHALL authenticate and decrypt the original file before processing and finish with a ready or failed attachment.
+It SHALL encrypt every retained extract, summary or editable context.
 
 #### Scenario: Upload returns a pending attachment and starts the workflow
 
 - **WHEN** an attachment is ingested
-- **THEN** its bytes are stored, a row is inserted with `status` = `pending`, the processing workflow is started, and the `pending` row is returned without waiting for extraction or the model
+- **THEN** its encrypted bytes are stored, a row is inserted with `status` = `pending`, the processing workflow is started, and the `pending` row is returned without waiting for extraction or the model
 
 #### Scenario: A synchronous validation failure stores nothing and starts nothing
 
 - **WHEN** the size, content type, or Topic check fails
 - **THEN** ingestion fails, no bytes are stored, no row is inserted, and no workflow is started
+
+#### Scenario: A worker retries processing
+
+- **WHEN** a worker resumes extraction after a key change
+- **THEN** it reads the original document or image, and the same extraction limits and failure cleanup apply
+- **AND** no plaintext extract, intermediate chunk or summary persists in workflow history
 
 ### Requirement: Processing chunks a long document and merges bounded parallel summaries
 
@@ -378,24 +391,26 @@ SHALL read it from the shared contract, so the worker never stores a context tha
 
 ### Requirement: A failed attachment tells its owner why
 
-A failed attachment SHALL show its owner and admins a line that says why it failed: the file had no text, like a
-scanned PDF, or, for a row recorded before the scanner was removed, the scanner flagged it. Any other failure SHALL
-show that Carl couldn't read the file. The worker SHALL record the innermost error of a failed activity, never the
-workflow's wrapper around it. The topic page SHALL send that line and never the recorded reason, and anyone else SHALL
-see no line.
-
-The processing workflow SHALL wait 15 and then 30 seconds between its tries, so a busy model can finish before the
-attachment fails.
+The owner and admins SHALL see a safe explanation for a failed attachment. Other readers SHALL receive no explanation.
+The worker SHALL recognize the original no-text reason through the activity wrapper. For any other new failure it SHALL
+store only the fixed processing failure reason. The Topic page SHALL return only the owner-facing message.
+A retryable processing step SHALL wait 15 seconds before its second attempt and 30 seconds before its third.
 
 #### Scenario: A file with no text says so
 
-- **WHEN** a scanned PDF with no text layer fails
+- **WHEN** a scanned PDF has no text layer
 - **THEN** the owner sees that Carl found no text in the file
 
 #### Scenario: A flagged file says so
 
-- **WHEN** an attachment that the scanner failed before its removal is viewed
-- **THEN** the owner sees that Carl's safety check flagged the file, and not which detectors fired
+- **WHEN** the owner views an attachment that the former scanner rejected
+- **THEN** the owner sees the safety check explanation without detector details
+
+#### Scenario: A provider echoes an extract in an error
+
+- **WHEN** processing fails with an error that includes extracted text
+- **THEN** the attachment records only the generic failure reason and the owner sees that Carl could not read the file
+- **AND** the application reports no extracted text or provider response
 
 ### Requirement: A url fetch failure is reported by its cause
 

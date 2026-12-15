@@ -125,7 +125,14 @@ export async function pinInspectionCommit({
 			commitSubject,
 			...protectedModules(pinRow.modulePaths, repository.visibility),
 		})
-		.where(and(eq(inspections.id, inspectionId), eq(inspections.status, "running"), isNull(inspections.commitSha)))
+		.where(
+			and(
+				eq(inspections.id, inspectionId),
+				eq(inspections.status, "running"),
+				eq(inspections.topicId, topicId),
+				isNull(inspections.commitSha),
+			),
+		)
 		.returning({ commitSha: inspections.commitSha, modulePaths: pinnedModulePaths })
 	const pinned = pinnedRow ?? (await loadPinnedCommit(inspectionId))
 

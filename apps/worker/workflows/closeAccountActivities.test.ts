@@ -349,3 +349,36 @@ test("a failed close reports its one failure, or every failure together, and cle
 	)
 	expect(closingMarkClears).toHaveLength(2)
 })
+
+test("closing the owner locks the Topic and clears retained Inspections before removal", async () => {
+	// use the real delete transaction with one retained Inspection and one pending Topic upload
+	const emptyTopicFields = Object.keys(getTableColumns(topics))
+		.slice(1)
+		.map(() => null)
+	// return the owned Topic and the billed Inspection under the deletion locks
+	const accountClosureQueries = stubConnectionPool(({ text }) => {
+		if (text.includes('from "topics"') && text.includes('"topics"."owner_id"')) {
+			return [["owned", ...emptyTopicFields]]
+		}
+		// the locked row still has content to clear
+		if (text.includes('from "inspections"') && text.includes("num_nonnulls")) {
+			return [["billed", true, null, null, null, "platform", "full", "private", null, null, null]]
+		}
+		return text.includes('from "attachments"') ? [["topic-upload"]] : []
+	})
+	// run the account activity with no external side effects
+	const deleteStoredObjectsSpy = spyOn(store, "deleteStoredObjects").mockResolvedValue()
+	spyOn(analytics, "trackEvent").mockImplementation(() => {})
+	await runTopicGroupActivity(new MockActivityEnvironment())
+	const topicLockIndex = accountClosureQueries.findIndex(
+		({ text }) => text.includes('from "topics"') && text.endsWith("for update"),
+	)
+	const inspectionCleanupIndex = accountClosureQueries.findIndex(({ text }) => text.startsWith('update "inspections"'))
+	const topicDeletionIndex = accountClosureQueries.findIndex(({ text }) => text.startsWith('delete from "topics"'))
+	// the foreign key may detach the accounting row only after the scrub
+	expect(topicLockIndex).toBeGreaterThan(-1)
+	expect(inspectionCleanupIndex).toBeGreaterThan(topicLockIndex)
+	expect(topicDeletionIndex).toBeGreaterThan(inspectionCleanupIndex)
+	expect(accountClosureQueries[inspectionCleanupIndex]?.text).toContain('"read_evidence" =')
+	expect(deleteStoredObjectsSpy).toHaveBeenCalledWith(["topic-upload"])
+})

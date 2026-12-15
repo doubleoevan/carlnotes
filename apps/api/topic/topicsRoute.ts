@@ -37,6 +37,11 @@ import { loadTopicScansPage } from "./topicScansPage"
 // how long Redis caches a topic page for poll reloads
 const TOPIC_PAGE_POLL_TTL_MS = 2000
 
+// an empty extract still belongs to a reader with permission to see the attachment text
+function hasAttachmentContext(page: TopicResponse | null | undefined): boolean {
+	return page?.attachments?.some(({ context }) => context !== null) ?? false
+}
+
 // the topic routes: create, source suggestions, read, update, and delete. a create, an update, and a suggestion each
 // count against the tool callers' limit, because a saved url Source and a suggestion each start a paid fetch or search
 export const topicsRoute = new Hono<AppEnv>()
@@ -152,13 +157,13 @@ export const topicsRoute = new Hono<AppEnv>()
 		if (isPoll) {
 			// read a poll from a short Redis cache per user, topic, and invite list
 			const pollKey = topicPollKey({ userId, topicId, areInvitesDeferred })
-			// Repository grants can disappear between polls. Check them again before returning inspection data.
+			// recheck repository grants on each poll and keep decrypted attachment context out of Redis
 			topicPage = await cacheJson({
 				key: pollKey,
-				version: "inspection-access-v1",
+				version: "attachment-context-v2",
 				ttlMs: TOPIC_PAGE_POLL_TTL_MS,
 				load: loadUserTopicPage,
-				isStorable: (page) => !page?.inspectionKind,
+				isStorable: (page) => !page?.inspectionKind && !hasAttachmentContext(page),
 			})
 		} else if (userId) {
 			// load a signed-in user's page from the database
@@ -169,8 +174,8 @@ export const topicsRoute = new Hono<AppEnv>()
 		}
 		const response = topicPage ? context.json(topicPage) : await toHiddenTopicResponse(context, topicId)
 
-		// a visitor's poll of a public topic is shared at the edge for three seconds
-		if (topicPage?.inspectionKind && topicPage.visibility !== "public") {
+		// exclude decrypted context from browser storage even on a public Topic
+		if (hasAttachmentContext(topicPage) || (topicPage?.inspectionKind && topicPage.visibility !== "public")) {
 			response.headers.set("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 		} else if (isPoll) {
 			setPollCacheHeaders(context.req.raw, response, topicPage?.visibility === "public")
@@ -189,6 +194,10 @@ export const topicsRoute = new Hono<AppEnv>()
 			topicPostsPage,
 			areInvitesDeferred: Boolean(paged),
 		})
+		// the initial page read and subsequent polls have the same attachment access
+		if (hasAttachmentContext(topicPageRead?.topic)) {
+			context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
+		}
 		return topicPageRead ? context.json(topicPageRead) : context.json({ error: "not found" }, 404)
 	})
 	// one later page of the topic's scan history, gated by the page's own visibility rule

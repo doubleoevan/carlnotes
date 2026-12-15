@@ -3,6 +3,7 @@
 import { toTopicImageOrigin } from "@carlnotes/contracts/enums"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { db } from "@carlnotes/db"
+import { isCaptionEncryptionRequiredSql } from "@carlnotes/db/protectedFiles"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { and, eq } from "drizzle-orm"
 
@@ -18,6 +19,8 @@ export const TOPIC_VIDEO_CAPTIONS_FILE = {
 export type ReadyTopicVideoFiles = {
 	filmKey: string
 	captionsKey: string | null
+	isCaptionEncryptionRequired: boolean
+	// the original film size and image versions drive playback and rebuilds
 	byteSize: number | null
 	renderedImageHash: string | null
 	imageHash: string | null
@@ -86,6 +89,7 @@ export async function loadReadyTopicVideoFiles(podcastEpisodeId: string): Promis
 			renderedImageHash: topicVideos.renderedImageHash,
 			imageHash: topicVideos.imageHash,
 			ownerId: podcastEpisodes.ownerId,
+			isCaptionEncryptionRequired: isCaptionEncryptionRequiredSql,
 		})
 		.from(topicVideos)
 		.innerJoin(podcastEpisodes, eq(podcastEpisodes.id, topicVideos.podcastEpisodeId))

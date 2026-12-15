@@ -33,7 +33,6 @@ async function writeCasePodcastReply(
 		model: chatModel(),
 		system: chatPrompt.prompt,
 		messages: toModelMessages([], question),
-		telemetryOptions: {},
 	})
 
 	// read every part so the completion resolves

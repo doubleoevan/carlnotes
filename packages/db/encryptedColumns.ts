@@ -17,6 +17,7 @@ import {
 	chatProposals,
 	chatRoomAttachments,
 	chatRoomMessages,
+	chatRoomSummaries,
 	chatTurns,
 	linkPreviews,
 } from "./schema/chat"
@@ -44,6 +45,16 @@ import {
 	topicPersonalSourceContexts,
 } from "./schema/personalSources"
 import { podcastEpisodeChapters, podcastEpisodes, topicVideos } from "./schema/podcast"
+import { attachments } from "./schema/topics"
+
+// include late plaintext writes from replicas still serving during deployment
+const TRANSITIONAL_ENCRYPTED_TEXT_COLUMNS: PgColumn[] = [
+	chatRoomSummaries.summary,
+	attachments.context,
+	chatAttachments.context,
+	chatAttachments.rawText,
+	chatRoomAttachments.context,
+]
 
 // how many values one read finds and one statement writes
 const REWRITE_BATCH_SIZE = 100
@@ -59,9 +70,10 @@ const OUTGROWN_LENGTH_CHECK_NAMES = [
 type CheckDefinition = { tableName: string; checkName: string; checkSql: string }
 
 /**
- * Every column of the encryptedText and encryptedJson types, which hold only ciphertext.
+ * Lists mapped encrypted columns, including the columns that still accept legacy reads.
  */
 export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
+	...TRANSITIONAL_ENCRYPTED_TEXT_COLUMNS,
 	// an inspection's commit subject and its findings' text
 	inspectionConnections.credential,
 	inspectionConnections.inventory,
@@ -113,14 +125,12 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 export const ENCRYPTED_COLUMNS: PgColumn[] = [
 	...ENCRYPTED_TYPE_COLUMNS,
 
-	// a chat turn's question, answer, and tool calls, a Topic edit preview, an attachment's text, a team chat room's
-	// attachment summaries and messages, and a link preview's title and description
+	// a chat turn's question, answer, and tool calls, a Topic edit preview, a team chat room's
+	// messages, and a link preview's title and description
 	chatTurns.question,
 	chatTurns.answer,
 	chatTurns.toolCalls,
 	chatProposals.topicEdit,
-	chatAttachments.rawText,
-	chatRoomAttachments.context,
 	chatRoomMessages.content,
 	chatRoomMessages.chatMentionExcerpt,
 	linkPreviews.title,
@@ -178,7 +188,7 @@ async function dropOutgrownLengthChecks(handle: DbHandle): Promise<CheckDefiniti
 		checkSql: checkRow.checkSql.replace(/ NOT VALID$/, ""),
 	}))
 
-	// drop each one
+	// drop each check
 	for (const { tableName, checkName } of outgrownChecks) {
 		await handle.execute(sql`alter table ${sql.identifier(tableName)} drop constraint ${sql.identifier(checkName)}`)
 	}
@@ -201,12 +211,16 @@ function encryptPlaintextColumn(column: PgColumn, handle: DbHandle): Promise<num
 
 /**
  * Encrypts again under the ring's first key every value of the encrypted columns that another key or the enc1 format
- * encrypted, in batches, and returns how many it rewrote. A plaintext value is left as it is. Throws an error on a
+ * encrypted, in batches, and returns how many it rewrote. Includes late plaintext writes on the converting columns. Throws an error on a
  * value that the ring cannot decrypt, so no key that a row still needs leaves the ring.
  */
 export async function rotateEncryptedColumns(): Promise<number> {
 	let rotatedCount = 0
 	for (const column of ENCRYPTED_COLUMNS) {
+		// a late plaintext write has no key id to rotate
+		if (TRANSITIONAL_ENCRYPTED_TEXT_COLUMNS.includes(column)) {
+			rotatedCount += await db.transaction((handle) => encryptPlaintextColumn(column, handle))
+		}
 		rotatedCount += await rotateEncryptedColumn(column)
 	}
 	return rotatedCount
@@ -264,6 +278,11 @@ async function rewriteColumnValues({
 		return 0
 	}
 
+	// verify prefixed values before the migration skips them, including values under the current key
+	if (TRANSITIONAL_ENCRYPTED_TEXT_COLUMNS.includes(column) && handle !== db) {
+		await verifyMarkedValues(handle, column)
+	}
+
 	let rewrittenCount = 0
 	for (;;) {
 		// read a batch of values as their stored text, with each row's physical id, until none is left
@@ -281,10 +300,15 @@ async function rewriteColumnValues({
 			readRows.map(({ rowId, storedText }) => sql`(${rowId}::tid, ${storedText}, ${toStoredValue(storedText)})`),
 			sql`, `,
 		)
-		const { rows: updatedRows } = await handle.execute(sql`update ${sql.identifier(tableName)}
+		const { rows: updatedRows } = await handle
+			.execute(sql`update ${sql.identifier(tableName)}
 			set ${sql.identifier(column.name)} = batch.stored_value::${sql.raw(column.getSQLType())}
 			from (values ${batchValuesSql}) as batch(row_id, read_text, stored_value)
 			where ${sql.identifier(tableName)}.ctid = batch.row_id and ${column}::text = batch.read_text returning 1`)
+			.catch(() => {
+				// driver errors can include the plaintext comparison parameters
+				throw new Error(`failed to rewrite ${tableName}.${column.name}`)
+			})
 
 		// stop on a batch that wrote nothing, so the step never reads the same values forever
 		if (updatedRows.length === 0) {
@@ -292,4 +316,25 @@ async function rewriteColumnValues({
 		}
 		rewrittenCount += updatedRows.length
 	}
+}
+
+// a prefix alone cannot tell pasted text from a broken frame. stop before overwriting either
+async function verifyMarkedValues(handle: DbHandle, column: PgColumn): Promise<void> {
+	// stream through this transaction's snapshot in bounded batches
+	await handle.execute(
+		sql`declare encrypted_values no scroll cursor for select ${column} as value from ${column.table} where ${toCiphertextCheckSql(column)}`,
+	)
+	for (;;) {
+		const { rows: ciphertextRows } = await handle.execute<{ value: string }>(
+			sql`fetch forward ${sql.raw(String(REWRITE_BATCH_SIZE))} from encrypted_values`,
+		)
+		if (ciphertextRows.some(({ value: markedText }) => decryptPrivateText(markedText) === null)) {
+			throw new Error(`cannot verify marked values in ${getTableName(column.table)}.${column.name}`)
+		}
+		// a short fetch completes this cursor
+		if (ciphertextRows.length < REWRITE_BATCH_SIZE) {
+			break
+		}
+	}
+	await handle.execute(sql`close encrypted_values`)
 }

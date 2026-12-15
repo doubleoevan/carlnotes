@@ -287,7 +287,13 @@ export async function embedVector(
 	{ litellmApiKey, maxRetries, abortSignal }: EmbedOptions = {},
 ): Promise<number[]> {
 	// embed through the proxy, then reduce to the schema's width
-	const { embedding } = await embed({ model: embedModel(litellmApiKey), value: text, maxRetries, abortSignal })
+	const { embedding } = await embed({
+		model: embedModel(litellmApiKey),
+		value: text,
+		maxRetries,
+		abortSignal,
+		...PRIVATE_MODEL_OPTIONS,
+	})
 	return toSchemaVector(embedding)
 }
 

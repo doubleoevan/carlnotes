@@ -3,7 +3,8 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { decryptPrivateBytes, encryptPrivateBytes, readPrivateBytesKeyId } from "@carlnotes/server/privateBytes"
 import { restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
-import { rotateInspectionObjects } from "./encryptedObjects"
+import { rotateInspectionObjects, rotateTopicFiles } from "./encryptedObjects"
+import { openProtectedFile, TOPIC_VIDEO_CAPTIONS_MAX_BYTES, toProtectedFileContentType } from "./protectedFiles"
 import * as store from "./store"
 
 // the key ring that the test preload sets, which the test replaces and the next test gets back, and the new key
@@ -39,7 +40,7 @@ test("a rotation encrypts again each object under another key or none once, and 
 	stubConnectionPool(({ text }) => (text.includes('from "inspections"') ? [["topic-running"]] : []))
 
 	// the plain snapshot and the idle checkpoint name the new key and read as they were, and the others are unchanged
-	expect(await rotateInspectionObjects()).toEqual({ rotatedCount: 2, skippedCount: 1 })
+	expect(await rotateInspectionObjects()).toEqual({ rotatedCount: 2, currentCount: 1, skippedCount: 1 })
 	expect(uploadedKeys).toEqual([PLAIN_SNAPSHOT_KEY, CHECKPOINT_KEY])
 	expect(readPrivateBytesKeyId(storedObjects.get(PLAIN_SNAPSHOT_KEY) ?? toBytes(""))).toBe("new")
 	expect(toText(storedObjects.get(PLAIN_SNAPSHOT_KEY))).toBe("a tar of the repository")
@@ -48,7 +49,7 @@ test("a rotation encrypts again each object under another key or none once, and 
 	expect(readPrivateBytesKeyId(storedObjects.get(RUNNING_CHECKPOINT_KEY) ?? toBytes(""))).toBe("test")
 
 	// a second run writes nothing
-	expect(await rotateInspectionObjects()).toEqual({ rotatedCount: 0, skippedCount: 1 })
+	expect(await rotateInspectionObjects()).toEqual({ rotatedCount: 0, currentCount: 3, skippedCount: 1 })
 	expect(uploadedKeys).toHaveLength(2)
 })
 
@@ -57,7 +58,7 @@ test("a changed checkpoint is skipped when its version no longer matches", async
 	stubStore(storedObjects)
 	stubConnectionPool(() => [])
 	spyOn(store, "replaceStoredObject").mockResolvedValue(false)
-	expect(await rotateInspectionObjects()).toEqual({ rotatedCount: 0, skippedCount: 1 })
+	expect(await rotateInspectionObjects()).toEqual({ rotatedCount: 0, currentCount: 0, skippedCount: 1 })
 })
 
 // a stubbed store that lists, reads, and writes the given objects, and returns the keys it wrote in order
@@ -70,7 +71,8 @@ function stubStore(storedObjects: Map<string, Uint8Array>): string[] {
 		async (objectKey) =>
 			new Response(new Uint8Array(storedObjects.get(objectKey) ?? []), { headers: { etag: "first-version" } }),
 	)
-	spyOn(store, "replaceStoredObject").mockImplementation(async (objectKey, bytes, etag) => {
+	// conditional replacement must use the version that was read
+	spyOn(store, "replaceStoredObject").mockImplementation(async ({ objectKey, bytes, etag }) => {
 		expect(etag).toBe("first-version")
 		storedObjects.set(objectKey, bytes)
 		uploadedKeys.push(objectKey)
@@ -86,3 +88,78 @@ function toBytes(text: string): Uint8Array {
 function toText(storedBytes: Uint8Array | undefined): string {
 	return new TextDecoder().decode(decryptPrivateBytes(storedBytes ?? toBytes("")))
 }
+
+test("a legacy upload may look like a frame, but a protected object never falls back after verification fails", async () => {
+	const legacyUploadBytes = toBytes("enc2:test:original file")
+	const uploadReference = { objectKey: "file", byteSize: legacyUploadBytes.length }
+	const openStoredObjectSpy = spyOn(store, "openStoredObject")
+	openStoredObjectSpy.mockResolvedValueOnce(new Response(new Uint8Array(legacyUploadBytes)))
+	expect((await openProtectedFile(uploadReference))?.bytes).toEqual(legacyUploadBytes)
+
+	// the same marker with protected metadata must authenticate
+	const protectedFileHeaders = { "content-type": toProtectedFileContentType("text/plain") }
+	const tamperedFileBytes = new Uint8Array(encryptPrivateBytes(legacyUploadBytes))
+	tamperedFileBytes[tamperedFileBytes.length - 1] = 0xff ^ (tamperedFileBytes.at(-1) ?? 0)
+	for (const invalidFileBytes of [
+		legacyUploadBytes,
+		tamperedFileBytes,
+		toBytes("WEBVTT"),
+		toBytes("enc2:missing:short"),
+	]) {
+		openStoredObjectSpy.mockResolvedValueOnce(
+			new Response(new Uint8Array(invalidFileBytes), { headers: protectedFileHeaders }),
+		)
+		await expect(openProtectedFile(uploadReference)).rejects.toThrow()
+	}
+	// the size bound also applies when the server supplies no length
+	openStoredObjectSpy.mockResolvedValueOnce(new Response(new Uint8Array(200), { headers: protectedFileHeaders }))
+	await expect(openProtectedFile(uploadReference)).rejects.toThrow("size limit")
+})
+
+test("a legacy caption cannot consume space reserved for the authentication frame", async () => {
+	const oversizedCaptionBytes = new Uint8Array(TOPIC_VIDEO_CAPTIONS_MAX_BYTES + 1)
+	oversizedCaptionBytes.set(toBytes("WEBVTT\n"))
+	spyOn(store, "openStoredObject").mockResolvedValueOnce(new Response(oversizedCaptionBytes))
+	await expect(openProtectedFile({ objectKey: "large.vtt", byteSize: null })).rejects.toThrow()
+})
+
+test("rotation checks every protected key, skips missing files and lets concurrent replacement win", async () => {
+	// the persisted attempt key wins over a reconstructed render key
+	const renderAttemptCaptionsKey = "version/attempt-2.vtt"
+	const originalWebVtt = "WEBVTT\n\n00:00.000 --> 00:01.000\nfirst\n"
+	const storedFiles = new Map([
+		[renderAttemptCaptionsKey, toBytes(originalWebVtt)],
+		["upload", toBytes("abc")],
+	])
+	stubStore(storedFiles)
+	const rotationQueries = stubConnectionPool(({ text }) =>
+		text.includes('from "attachments"')
+			? [
+					["a", "upload", 3],
+					["b", "missing", 1],
+				]
+			: [["c", renderAttemptCaptionsKey, null]],
+	)
+	const openStoredObjectSpy = spyOn(store, "openStoredObject").mockImplementation(async (objectKey) => {
+		const storedFileBytes = storedFiles.get(objectKey)
+		return storedFileBytes
+			? new Response(new Uint8Array(storedFileBytes), {
+					headers: {
+						etag: "first-version",
+						"content-type": objectKey === renderAttemptCaptionsKey ? "text/vtt" : "text/plain",
+					},
+				})
+			: null
+	})
+	// read the original attempt key on both passes
+	expect(await rotateTopicFiles("captions")).toEqual({ rotatedCount: 1, currentCount: 0, skippedCount: 0 })
+	expect(toText(storedFiles.get(renderAttemptCaptionsKey))).toBe(originalWebVtt)
+	expect(await rotateTopicFiles("captions")).toEqual({ rotatedCount: 0, currentCount: 1, skippedCount: 0 })
+	expect(rotationQueries[0]?.text).toContain("repository_visibility")
+	expect(rotationQueries[0]?.text).toContain("inspection_id")
+	expect(openStoredObjectSpy.mock.calls[0]?.[0]).toBe(renderAttemptCaptionsKey)
+	// neither a disappeared upload nor a changed ETag can count as complete
+	const replaceStoredObjectSpy = spyOn(store, "replaceStoredObject").mockResolvedValue(false)
+	expect(await rotateTopicFiles("attachments")).toEqual({ rotatedCount: 0, currentCount: 0, skippedCount: 2 })
+	expect(replaceStoredObjectSpy.mock.calls.at(-1)?.[0].contentType).toBe("text/plain; carlnotes=enc2")
+})

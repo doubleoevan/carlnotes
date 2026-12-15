@@ -16,9 +16,11 @@ import {
 } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { cheapModel, LOW_REASONING_PROVIDER_OPTIONS, SCORE_OUTPUT_TOKENS, scoreModel } from "@carlnotes/models/models"
+import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 // the prompt loader fetches the registry version first, falling back to the bundled markdown
 import { loadCurrentDayContext } from "@carlnotes/models/prompts/currentDayContext"
-import { type BuiltPrompt, fetchPromptTemplate, promptTelemetry } from "@carlnotes/models/prompts/fetch"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { toTopicMemoryPromptTemplate } from "@carlnotes/models/prompts/topicMemoryBackground"
 import { filterPremiumPrompt, writePrompt } from "@carlnotes/models/prompts/write"
 import { generateText, type LanguageModel, Output } from "ai"
@@ -168,11 +170,12 @@ async function scoreResourceContent(
 				...(scoreTier.stage === "scoringPremium" ? { providerOptions: LOW_REASONING_PROVIDER_OPTIONS } : {}),
 				output: Output.object({ schema: scoreSchema }),
 				prompt: scorePrompt.prompt,
-				...promptTelemetry(scorePrompt),
+				...PRIVATE_MODEL_OPTIONS,
 			}).catch((error: unknown) => chargeScoringFailure(budget, scoreTier.stage, error)),
+		isPrivate: true,
 		waitDeadlineAt: budget.modelCallWaitDeadlineAt,
 		label: scoreTier.stage,
-	})
+	}).catch(throwPrivateModelError)
 
 	// track the estimated cost, then return the clamped score, the relevance explanation the cheap model leaves, and
 	// the safety judgment

@@ -4,6 +4,7 @@
 import { isPodcastEpisodeSpeaker, type PodcastEpisodeSpeaker, podcastEpisodeSpeakers } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { toSecurityChatSpend } from "@carlnotes/models/budget"
+import { PRIVATE_MODEL_STREAM_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import {
 	type LanguageModel,
 	type LanguageModelUsage,
@@ -23,13 +24,12 @@ const podcastReplySchema = z.object({ speaker: z.enum(podcastEpisodeSpeakers), a
 // the most a podcast chat turn's answer may write. it is spoken, so it is short
 export const MAX_PODCAST_REPLY_OUTPUT_TOKENS = 1000
 
-// the model call's inputs: the model, the system prompt, the conversation, the prompt's telemetry options, and a
+// the model call's inputs: the model, the system prompt, the conversation, and a
 // Security Topic's prices, which price the reply's tokens
 type StreamPodcastReplyOptions = {
 	model: LanguageModel
 	system: string
 	messages: ModelMessage[]
-	telemetryOptions: Pick<Parameters<typeof streamText>[0], "runtimeContext" | "telemetry">
 	securityChatPrices?: ModelTokenPrices | null
 }
 
@@ -44,7 +44,6 @@ export function streamPodcastReply({
 	model,
 	system,
 	messages,
-	telemetryOptions,
 	securityChatPrices = null,
 }: StreamPodcastReplyOptions): ChatReplyStream {
 	const replyStream = streamText({
@@ -53,7 +52,7 @@ export function streamPodcastReply({
 		messages,
 		output: Output.object({ schema: podcastReplySchema }),
 		maxOutputTokens: MAX_PODCAST_REPLY_OUTPUT_TOKENS,
-		...telemetryOptions,
+		...PRIVATE_MODEL_STREAM_OPTIONS,
 	})
 
 	// the parts read the stream and keep their progress, which the completion reads once the parts are all read

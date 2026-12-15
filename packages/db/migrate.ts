@@ -5,6 +5,7 @@ import { type SQL, sql } from "drizzle-orm"
 import { migrate } from "drizzle-orm/neon-serverless/migrator"
 import { encryptPlaintextColumns } from "./encryptedColumns"
 import { connectionPool, db } from "./index"
+import { clearOrphanedInspectionContent } from "./inspectionRetention"
 import { migratePersonalSourcesPrivacy } from "./personalSourcesMigration"
 
 // how long one statement may run before Postgres cancels it
@@ -42,6 +43,7 @@ await seedOnce(
 
 // run the Personal sources privacy migration, then log the migrations folder
 await migratePersonalSourcesPrivacy()
+console.log(`${await clearOrphanedInspectionContent()} orphaned Inspections cleared`)
 console.log(`migrations applied from ${migrationsFolder}`)
 
 // set the role's statement timeout in this database alone, and log a role that may not set it
