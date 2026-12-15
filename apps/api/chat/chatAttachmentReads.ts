@@ -3,6 +3,7 @@
 import type { ChatMessageAttachment, KeptChatAttachment } from "@carlnotes/contracts/chat"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
 import { attachmentRangeStream, attachmentStream } from "@carlnotes/db/store"
 import { generateAttachmentContext, generateImageContext } from "@carlnotes/pipeline/attach"
@@ -18,18 +19,18 @@ import { toVideoRange } from "./videoRange"
 export async function toKeptAttachmentContext(
 	attachment: Exclude<ChatAttachment, { kind: "text" }>,
 	documentText: string,
-	litellmApiKey?: string,
+	chatRoute?: string | CustomerChat,
 ): Promise<string> {
 	// a pdf, word file, or workbook summarizes from the words already extracted
 	if (attachment.kind === "pdf" || attachment.kind === "document") {
-		return generateAttachmentContext(documentText, litellmApiKey)
+		return generateAttachmentContext(documentText, chatRoute)
 	}
 
 	// a video's line only names the file
 	if (attachment.kind === "video") {
 		return `The reader attached a video named "${attachment.name}". Carl can't watch videos yet.`
 	}
-	return generateImageContext(attachment.dataUrl, litellmApiKey)
+	return generateImageContext(attachment.dataUrl, chatRoute)
 }
 
 /**

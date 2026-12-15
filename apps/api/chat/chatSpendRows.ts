@@ -14,7 +14,12 @@ import {
 import { eq, sql } from "drizzle-orm"
 
 // what a completion spent: its tokens, the Security chat alias's share of them, and its web searches
-export type ChatTurnSpend = { totalTokens: number; securityChatSpend?: SecurityChatSpend; searchCount: number }
+export type ChatTurnSpend = {
+	isCustomerPaid?: boolean
+	totalTokens: number
+	securityChatSpend?: SecurityChatSpend
+	searchCount: number
+}
 
 /**
  * Adds tokens and their cost at the chat rate to a saved chat turn's row.
@@ -86,10 +91,13 @@ function toChatRoomPageColumns(
 }
 
 /**
- * Returns what a chat turn's completion cost: the tokens the Security chat alias served at its prices, every other
- * token at the chat rate, and the web searches.
+ * Returns the platform cost of a chat turn including web searches and Security alias pricing.
+ * Customer-paid turns record their cost on the owner's inspection chat attempts.
  */
-export function toChatTurnCost({ totalTokens, securityChatSpend, searchCount }: ChatTurnSpend): number {
+export function toChatTurnCost({ totalTokens, securityChatSpend, searchCount, isCustomerPaid }: ChatTurnSpend): number {
+	if (isCustomerPaid) {
+		return 0
+	}
 	// the tokens the Security chat alias did not serve cost the chat rate
 	const chatRateTokens = Math.max(0, totalTokens - (securityChatSpend?.totalTokens ?? 0))
 	const modelDollars = tokenCost(chatRateTokens, CHAT_COST_PER_MILLION_TOKENS) + (securityChatSpend?.costDollars ?? 0)

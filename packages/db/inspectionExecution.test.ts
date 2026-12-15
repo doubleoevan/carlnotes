@@ -1,6 +1,7 @@
 // the own-key grant a Security inspection runs on: the selected Opus model, or the account's recommended Opus model,
 // and never an OpenAI connection or another model family. A running Security inspection that loses it takes the
 // provider pause
+
 import { afterEach, expect, test } from "bun:test"
 import {
 	evaluationVersion,
@@ -11,6 +12,7 @@ import {
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import type { DbHandle } from "."
 import { restoreConnectionPool, stubConnectionPool, toTableUpdates } from "./connectionPoolStub"
+import { loadCustomerChat, reserveInspectionChatAttempt } from "./inspectionChat"
 import { customerInspectionGrant, loadInspectionExecution } from "./inspectionExecution"
 
 // each provider's credential, as the connection stores it
@@ -224,4 +226,22 @@ test("another kind's grant keeps the selected model, Fable included", async () =
 		[{ ...toEvidence("anthropic", other, false), inspectionKind: "performance" }],
 	])
 	expect((await customerInspectionGrant("owner", handle, "performance"))?.modelId).toBe(other)
+})
+
+test("an unreadable customer grant stays on the customer route and fails before dispatch", async () => {
+	// a customer payer can be known even though the encrypted connection cannot be read
+	const connectionQueries = stubConnectionPool(({ text }) => {
+		if (text.includes("inspection_payer")) {
+			return [["customer"]]
+		}
+		throw new Error("Cannot read connection")
+	})
+	// the missing selection keeps the turn customer-paid through the reservation check
+	const customerChat = await loadCustomerChat({ id: "topic", ownerId: "owner", inspectionKind: "security" })
+	if (!customerChat) {
+		throw new Error("Unexpected platform route")
+	}
+	expect(customerChat.testedSelection).toBeNull()
+	await expect(reserveInspectionChatAttempt(customerChat, "reply", 5)).rejects.toThrow("Inspection chat unavailable")
+	expect(connectionQueries).toHaveLength(2)
 })

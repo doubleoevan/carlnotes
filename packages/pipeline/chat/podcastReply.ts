@@ -24,9 +24,10 @@ const podcastReplySchema = z.object({ speaker: z.enum(podcastEpisodeSpeakers), a
 // the most a podcast chat turn's answer may write. it is spoken, so it is short
 export const MAX_PODCAST_REPLY_OUTPUT_TOKENS = 1000
 
-// the model call's inputs: the model, the system prompt, the conversation, and a
+// the model call's inputs: the model, the system prompt, the conversation, the retry limit, and a
 // Security Topic's prices, which price the reply's tokens
 type StreamPodcastReplyOptions = {
+	maxRetries?: number
 	model: LanguageModel
 	system: string
 	messages: ModelMessage[]
@@ -44,9 +45,11 @@ export function streamPodcastReply({
 	model,
 	system,
 	messages,
+	maxRetries,
 	securityChatPrices = null,
 }: StreamPodcastReplyOptions): ChatReplyStream {
 	const replyStream = streamText({
+		maxRetries,
 		model,
 		system,
 		messages,

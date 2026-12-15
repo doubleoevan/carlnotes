@@ -39,7 +39,7 @@ type NewTopicChatPromptOptions = ChatPromptOptions & { proposalOutcome?: string 
 
 /** Keep the web search instructions and tool in sync for non-public inspections. */
 export function canSearchWebForTopic(context: ChatContext): boolean {
-	return !context.inspectionBlock || context.topicSettings.visibility === "public"
+	return !context.isCustomerPaid && (!context.inspectionBlock || context.topicSettings.visibility === "public")
 }
 
 /**

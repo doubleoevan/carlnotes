@@ -58,7 +58,7 @@ export async function applyInspectionReceipt(
 	}
 
 	// A missing receipt stays unresolved. Never convert an ambiguous timeout to a free call.
-	const tokens = body?.usage ? toCounts(body.usage) : null
+	const tokens = body?.usage ? toInspectionTokenCounts(body.usage) : null
 	row.status = response.ok ? (tokens ? "succeeded" : "pending") : "failed"
 	row.tokens = tokens
 	if (tokens) {
@@ -75,8 +75,10 @@ function toInspectionModelId(value: unknown): string | undefined {
 	return /^(?:claude-|gpt-|o[1-9](?:-|$))[a-z0-9._-]*$/i.test(id) ? id : undefined
 }
 
-// Messages reports exclusive input. Chat reports inclusive input. An absent counter is not a measured zero.
-function toCounts(usage: Usage): InspectionTokenCounts | null {
+/**
+ * Normalizes exclusive Messages input and inclusive Chat input. Missing counts stay unknown.
+ */
+export function toInspectionTokenCounts(usage: Usage): InspectionTokenCounts | null {
 	const passes = usage.iterations?.length ? usage.iterations : [usage]
 	// Sum one counter over every pass, or return null if any pass lacks a valid count.
 	const total = (read: (pass: Usage) => number | undefined): number | null => {
@@ -92,14 +94,18 @@ function toCounts(usage: Usage): InspectionTokenCounts | null {
 	}
 
 	// The cache, input, and output counters summed over the passes.
-	const cacheRead = total((p) => p.cache_read_input_tokens ?? p.prompt_tokens_details?.cached_tokens)
-	const cacheWrite = total((p) => p.cache_creation_input_tokens)
-	const ordinary = total((p) => p.input_tokens)
-	const inclusive = total((p) => p.prompt_tokens)
-	const output = total((p) => p.output_tokens ?? p.completion_tokens)
+	const cacheRead = total(
+		(usagePass) => usagePass.cache_read_input_tokens ?? usagePass.prompt_tokens_details?.cached_tokens,
+	)
+	const cacheWrite = total((usagePass) => usagePass.cache_creation_input_tokens)
+	const uncachedInputTokens = total((usagePass) => usagePass.input_tokens)
+	const promptTokensIncludingCache = total((usagePass) => usagePass.prompt_tokens)
+	const output = total((usagePass) => usagePass.output_tokens ?? usagePass.completion_tokens)
 
 	// Exclusive input is Messages' input, or Chat's inclusive input less the cache counts.
-	const input = ordinary ?? (inclusive === null ? null : inclusive - (cacheRead ?? 0) - (cacheWrite ?? 0))
+	const input =
+		uncachedInputTokens ??
+		(promptTokensIncludingCache === null ? null : promptTokensIncludingCache - (cacheRead ?? 0) - (cacheWrite ?? 0))
 	if (input === null || input < 0 || output === null) {
 		return null
 	}
@@ -108,8 +114,8 @@ function toCounts(usage: Usage): InspectionTokenCounts | null {
 		output,
 		cacheRead,
 		cacheWrite,
-		fiveMinuteWrites: total((p) => p.cache_creation?.ephemeral_5m_input_tokens),
-		hourWrites: total((p) => p.cache_creation?.ephemeral_1h_input_tokens),
+		fiveMinuteWrites: total((usagePass) => usagePass.cache_creation?.ephemeral_5m_input_tokens),
+		hourWrites: total((usagePass) => usagePass.cache_creation?.ephemeral_1h_input_tokens),
 	}
 }
 

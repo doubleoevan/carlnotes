@@ -78,8 +78,13 @@
   id lists and the visitors' home; `topic/feedData.ts` — the batched reads behind every topic in a feed, each table read
   once for the whole batch; `topic/topicFeedResponse.ts` — `loadTopicFeedResponse`, the feed's sections with the user's
   topic quotas merged in, which `GET /api/topic-feed` in `topic/topicFeedRoute.ts` returns.
+- `chat/chatTurnAnswer.ts` and `chat/roomPosts.ts` resolve an inspection Topic's payer after access checks.
+  For customer-paid Topics the owner pays for Carl's reply, kept attachment summaries, room image descriptions
+  and text moderation on every room post. The member keeps the history and a zero-cost generation row.
+  OpenAI image moderation, speech and transcription stay on the platform. A failed grant yields the existing
+  failure line or room rejection. A member's platform key never substitutes for the owner's grant.
 - `chat/room.ts` — posting to a chat room and its stream. A chat message that addresses Carl from a free user past the
-  chat cutoff is rejected privately before anything posts. Otherwise it reserves his turn's largest cost before it
+  chat cutoff is rejected privately before anything posts. Otherwise a platform turn reserves its largest cost before it
   posts, priced from the room's stored question by `loadModelRoomQuestionChars` in `chat/roomQuestion.ts`, which sums
   stored lengths in the database through `toDecryptedLengthSql` in `chat/encryption.ts`, and a budget that the spend and
   open reservations have reached is rejected privately. Both post routes are under the tool callers' rate limit;

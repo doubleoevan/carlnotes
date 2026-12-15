@@ -1639,6 +1639,20 @@
       "when": 1797205891210,
       "tag": "0233_daily_the_spike",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1797286483825,
+      "tag": "0234_slim_captain_midlands",
+      "breakpoints": true
+    },
+    {
+      "idx": 235,
+      "version": "7",
+      "when": 1797288094571,
+      "tag": "0235_needy_nebula",
+      "breakpoints": true
     }
   ]
 }

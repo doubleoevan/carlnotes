@@ -10,6 +10,7 @@ import {
 	supportsInspectionExecution,
 } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
+import { lockInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { billingSubscriptions } from "@carlnotes/db/schema/billing"
 import {
 	inspectionConnections as connections,
@@ -77,9 +78,11 @@ export async function inspectionConnectionStateFor(ownerId: string): Promise<Ins
 		.where(eq(events.ownerId, ownerId))
 		.orderBy(desc(events.createdAt))
 		.limit(20)
+	// only current evidence can mark a listed deployment as tested
 	const inventory = connection?.inventory ?? []
 	const stale = !connection?.checkedAt || connection.stale || Date.now() - connection.checkedAt.getTime() >= 86400000
 	const approved = connection?.credential && !stale ? await approvedModels(connection.credential, inventory) : []
+	// the account page reads model IDs and decisions only
 	const models = inventory.map(({ id }) => {
 		const evidence = approved.find((row) => row.modelId === id)
 		return { id, tested: !!evidence, recommended: evidence?.recommended ?? false }
@@ -110,6 +113,7 @@ async function checkAccess(
 	if (selected && !evidence) {
 		throw new Error("Model unavailable")
 	}
+	// a first connection can check access before selecting a model
 	const modelId =
 		evidence?.modelId ??
 		inventory.find((model) => model.efforts?.includes("high"))?.id ??
@@ -117,6 +121,7 @@ async function checkAccess(
 	if (!modelId) {
 		throw new Error("No reachable model")
 	}
+	// test the roles required by the current evidence version
 	const { template } = await fetchPromptTemplate("check-inspection-access")
 	for (const role of inspectionRoles) {
 		signal?.throwIfAborted()
@@ -167,12 +172,14 @@ async function verifyChange(
 			}
 		} catch {
 			signal?.throwIfAborted()
+			// a failed refresh invalidates the checked inventory
 			if (change.action === "refresh") {
 				await db
 					.update(connections)
 					.set({ stale: true, checkedAt: new Date() })
 					.where(and(eq(connections.ownerId, ownerId), eq(connections.version, change.version)))
 			}
+
 			throw new Error("Provider verification failed")
 		}
 	}
@@ -200,6 +207,7 @@ export async function refreshInspectionInventories(signal: AbortSignal): Promise
 		if (deadline.aborted) {
 			return
 		}
+		// one unavailable provider must not stop the refresh batch
 		await changeInspectionConnection(ownerId, { action: "refresh", version }, deadline).catch(() => undefined)
 	})
 	signal.throwIfAborted()
@@ -210,10 +218,12 @@ export async function changeInspectionConnection(ownerId: string, change: Change
 	if ((prior?.version ?? 0) !== change.version) {
 		throw new Error("Connection changed")
 	}
+	// a rotation supplies a new credential
 	const credential = change.action === "connect" ? change.credential : prior?.credential
 	if (!credential) {
 		throw new Error("No provider")
 	}
+	// keep the current limit when the edit only changes access
 	const provider = credential.provider
 	const version = change.version + 1
 	const monthlyLimitCents = "monthlyLimitCents" in change ? change.monthlyLimitCents : prior?.monthlyLimitCents
@@ -228,7 +238,8 @@ export async function changeInspectionConnection(ownerId: string, change: Change
 	signal?.throwIfAborted()
 	// Recheck billing and serialize even the first insert. Only a successful mutation advances the version.
 	await db.transaction(async (tx) => {
-		await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`inspection-provider:${ownerId}`},0))`)
+		await lockInspectionProvider(tx, ownerId)
+		// a concurrent edit may have committed during provider verification
 		const [current] = await tx
 			.select({ version: connections.version })
 			.from(connections)
@@ -237,16 +248,19 @@ export async function changeInspectionConnection(ownerId: string, change: Change
 		if ((current?.version ?? 0) !== change.version) {
 			throw new Error("Connection changed")
 		}
+		// removing a connection remains possible after a payer change
 		if (!removing) {
 			const [subscription] = await tx
 				.select({ payer: billingSubscriptions.inspectionPayer })
 				.from(billingSubscriptions)
 				.where(eq(billingSubscriptions.userId, ownerId))
 				.for("share")
+			// the subscription determines who can retain the connection
 			if (subscription?.payer !== "customer") {
 				throw new Error("Own key required")
 			}
 		}
+		// removal keeps the version for in-flight attempts
 		const values = {
 			provider,
 			version,
@@ -262,6 +276,7 @@ export async function changeInspectionConnection(ownerId: string, change: Change
 			.insert(connections)
 			.values({ ownerId, ...values })
 			.onConflictDoUpdate({ target: connections.ownerId, set: values })
+		// the audit event distinguishes first connection from rotation
 		const action = change.action === "connect" && prior?.credential ? "rotate" : change.action
 		await tx.insert(events).values({ ownerId, action, provider, version, modelId: selectedModel })
 	})

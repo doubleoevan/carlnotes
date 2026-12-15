@@ -1,8 +1,10 @@
 // carl's chat turn in a team chat room
+
 import type { RoomTopicToolCalls } from "@carlnotes/contracts/chatTurns"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { PODCAST_EPISODE_SPEAKER_NAMES } from "@carlnotes/contracts/podcastEpisodes"
 import { db } from "@carlnotes/db"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { chatRoomAttachments, chatRoomMessages } from "@carlnotes/db/schema/chat"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { getAttachmentBytes } from "@carlnotes/db/store"
@@ -24,22 +26,19 @@ import { notifyChatRoomMessage } from "./roomStream"
 
 /**
  * Runs Carl's chat room turn from the window, the running summary, and the topic's findings.
- * The turn is billed in a chat turn row to the member whose chat message addressed him.
+ * The row names the member who addressed Carl. Customer generation is charged to the Topic owner.
  */
 export async function runModelChatRoomTurn(
-	billedUserId: string,
+	postingUserId: string,
 	// null is the team's own chat room, whose reply reads across every topic the team holds
 	topic: typeof topics.$inferSelect | null,
 	teamId: string,
 	promptChatMessageId: number,
+	customerChat?: CustomerChat,
 ): Promise<void> {
-	// the billed member's LiteLLM key, created first if the member has none. carl's completion spends on that key
-	const litellmApiKey = await loadOrProvisionUserLiteLLMKey(billedUserId).catch((error: unknown) => {
-		reportError(error, "chat", { teamId, userId: billedUserId })
-		return null
-	})
-	// post carl's own rejection instead of a reply if the member's key could not be loaded or created
-	if (!litellmApiKey) {
+	// each customer attempt reserves against the owner's monthly limit
+	const litellmApiKey = await loadRoomChatKey({ postingUserId, teamId, customerChat })
+	if (litellmApiKey === null) {
 		await postModelRejection(topic?.id ?? null, teamId, promptChatMessageId, MODEL_CHAT_TURN_FAILED_REJECTION)
 		return
 	}
@@ -50,7 +49,7 @@ export async function runModelChatRoomTurn(
 		return buildModelRoomQuestion(transaction, topic?.id ?? null, teamId)
 	})
 
-	// retrieval embeds the mentioning chat message alone. the composed question above would dilute its similarity.
+	// when retrieval uses embeddings it ranks by the mentioning chat message alone.
 	// a spoken chat message has carl answer out loud, and marks his reply
 	const [promptChatMessage] = await db
 		.select({ content: chatRoomMessages.content, isSpoken: chatRoomMessages.isSpoken })
@@ -67,7 +66,7 @@ export async function runModelChatRoomTurn(
 		? (decryptChatText(promptChatMessage.content) ?? undefined)
 		: undefined
 	const { isTopicEditor, chatProposalResult } = await answerChatRoomTopicEdit({
-		billedUserId,
+		postingUserId,
 		topic,
 		teamId,
 		question: promptChatMessageText ?? "",
@@ -77,19 +76,20 @@ export async function runModelChatRoomTurn(
 
 	// the same reply path the private chat uses
 	const replyStream = await streamChatReply({
+		customerChat,
 		// the tools that put a proposed change on the topic's card and take it back off
 		...(isTopicEditor ? toTopicEditPreviewTools({ toolCalls }) : {}),
 		topicId: topic?.id,
 		teamId: topic ? undefined : teamId,
-		userId: billedUserId,
-		isTopicOwner: topic ? topic.ownerId === billedUserId : false,
+		userId: postingUserId,
+		isTopicOwner: topic ? topic.ownerId === postingUserId : false,
 		litellmApiKey,
 		question,
 		retrievalQuestion: promptChatMessageText,
 		isSpoken,
 		history: [],
 		chatAttachments: promptImages,
-		// the billed member's privately kept attachments stay out. this answer posts to the whole chat room
+		// the posting member's privately kept attachments stay out. this answer posts to the whole chat room
 		includeAttachments: false,
 		serverToolCalls: chatProposalResult?.serverToolCalls,
 		proposalOutcome: chatProposalResult?.proposalOutcome,
@@ -123,11 +123,11 @@ export async function runModelChatRoomTurn(
 
 	// save the chat turn row after carl's answer is stored, then the preview left standing for this member
 	await saveFinishedChatRoomTurn({
-		billedUserId,
+		postingUserId,
 		topicId: topic?.id ?? null,
 		teamId,
 		promptChatMessageId,
-		completion,
+		completion: { ...completion, isCustomerPaid: !!customerChat },
 		agreementTokens: chatProposalResult?.agreementTokens ?? 0,
 	})
 	// the fan-out runs only after the insert commits. every listener's re-read finds the chat message
@@ -135,13 +135,34 @@ export async function runModelChatRoomTurn(
 		topic?.id ?? null,
 		teamId,
 		modelChatMessage.id,
-		toChatRoomToolCalls(toolCalls, billedUserId),
+		toChatRoomToolCalls(toolCalls, postingUserId),
 	)
+}
+
+// only platform turns need a virtual key
+async function loadRoomChatKey({
+	postingUserId,
+	teamId,
+	customerChat,
+}: {
+	postingUserId: string
+	teamId: string
+	customerChat?: CustomerChat
+}): Promise<string | null> {
+	// customer attempts use their own grant at dispatch
+	if (customerChat) {
+		return ""
+	}
+	// a missing platform key produces the usual room rejection
+	return loadOrProvisionUserLiteLLMKey(postingUserId).catch((error: unknown) => {
+		reportError(error, "chat", { teamId, userId: postingUserId })
+		return null
+	})
 }
 
 // the member who addressed carl, the chat room's topic and team, and the member's words that may answer their preview
 type AnswerChatRoomTopicEditOptions = {
-	billedUserId: string
+	postingUserId: string
 	topic: typeof topics.$inferSelect | null
 	teamId: string
 	question: string
@@ -151,7 +172,7 @@ type AnswerChatRoomTopicEditOptions = {
 
 // answer the preview standing for the member who addressed carl, if that member may edit the topic
 async function answerChatRoomTopicEdit({
-	billedUserId,
+	postingUserId,
 	topic,
 	teamId,
 	question,
@@ -159,13 +180,13 @@ async function answerChatRoomTopicEdit({
 	litellmApiKey,
 }: AnswerChatRoomTopicEditOptions): Promise<{ isTopicEditor: boolean; chatProposalResult?: ChatProposalResult }> {
 	// Only editors of scan Topics can preview changes in a room.
-	if (!topic || topic.inspectionKind || !(await isAllowed(billedUserId, "topic:edit", topic))) {
+	if (!topic || topic.inspectionKind || !(await isAllowed(postingUserId, "topic:edit", topic))) {
 		return { isTopicEditor: false }
 	}
 
 	// answer the preview standing for this editor
 	const chatProposalResult = await answerChatRoomProposal({
-		userId: billedUserId,
+		userId: postingUserId,
 		topicId: topic.id,
 		teamId,
 		question,
@@ -175,20 +196,20 @@ async function answerChatRoomTopicEdit({
 	return { isTopicEditor: true, chatProposalResult }
 }
 
-// the member billed for the chat room turn, where it ran, the chat message carl answered, and what the reply spent
+// the member who addressed Carl, where it ran, the chat message carl answered, and what the reply spent
 type SaveFinishedChatRoomTurnOptions = {
-	billedUserId: string
+	postingUserId: string
 	topicId: string | null
 	teamId: string
 	promptChatMessageId: number
-	completion: Awaited<ChatReplyStream["completion"]>
+	completion: Awaited<ChatReplyStream["completion"]> & { isCustomerPaid?: boolean }
 	agreementTokens: number
 }
 
 // save a chat room turn's spend row, the agreement check's tokens included, and the preview the chat room turn leaves
 // standing for the member who addressed carl. a failed preview record is reported and the chat room turn goes on
 async function saveFinishedChatRoomTurn({
-	billedUserId,
+	postingUserId,
 	topicId,
 	teamId,
 	promptChatMessageId,
@@ -197,7 +218,7 @@ async function saveFinishedChatRoomTurn({
 }: SaveFinishedChatRoomTurnOptions): Promise<void> {
 	// the spend row names the chat message that carl answered
 	const chatRoomTurnId = await recordChatRoomTurn({
-		userId: billedUserId,
+		userId: postingUserId,
 		topicId,
 		teamId,
 		chatRoomMessageId: promptChatMessageId,
@@ -209,7 +230,7 @@ async function saveFinishedChatRoomTurn({
 
 	// the preview the chat room turn leaves standing, recorded for this member alone
 	await recordChatRoomProposal({
-		userId: billedUserId,
+		userId: postingUserId,
 		topicId,
 		teamId,
 		chatTurnId: chatRoomTurnId,
@@ -236,12 +257,12 @@ async function toReplyText(replyParts: AsyncIterable<ChatReplyPart>): Promise<st
  * What the room is told about carl's topic tools: the toast lines every member reads, and the preview named for the
  * member who asked, since a proposal and its cancellation are theirs alone.
  */
-function toChatRoomToolCalls(toolCalls: ChatTurnToolCalls, billedUserId: string): RoomTopicToolCalls {
+function toChatRoomToolCalls(toolCalls: ChatTurnToolCalls, postingUserId: string): RoomTopicToolCalls {
 	const isTopicEditPreviewChanged = Boolean(toolCalls.proposedTopicEdit || toolCalls.isTopicEditCancelled)
 	return {
 		topicSaves: toolCalls.topicSaves,
 		topicSaveRejections: toolCalls.topicSaveRejections,
-		proposedToUserId: isTopicEditPreviewChanged ? billedUserId : undefined,
+		proposedToUserId: isTopicEditPreviewChanged ? postingUserId : undefined,
 		proposedTopicEdit: toolCalls.proposedTopicEdit,
 		isTopicEditCancelled: toolCalls.isTopicEditCancelled,
 	}

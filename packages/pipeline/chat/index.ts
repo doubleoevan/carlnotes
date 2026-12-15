@@ -6,7 +6,7 @@ import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import { type SecurityChatSpend, toSecurityChatSpend } from "@carlnotes/models/budget"
-import { chatModel, readSecurityChatPrices } from "@carlnotes/models/models"
+import { chatModel, customerChatModel, readSecurityChatPrices } from "@carlnotes/models/models"
 import { toPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { PRIVATE_MODEL_STREAM_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import type { BuiltPrompt } from "@carlnotes/models/prompts/fetch"
@@ -76,7 +76,9 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		chatPrompt = await buildReplyPrompt(input, chatContext)
 
 		// a Security Topic's reply is priced before its call, so a reply whose cost cannot be charged never starts
-		securityChatPrices = await readSecurityChatPrices(toChatContextInspectionKind(chatContext))
+		securityChatPrices = input.customerChat
+			? null
+			: await readSecurityChatPrices(toChatContextInspectionKind(chatContext))
 	} catch (error) {
 		// keep the chat contents out of error reports
 		const privateModelError = toPrivateModelError(error)
@@ -84,14 +86,18 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 		throw privateModelError
 	}
 	// Use the same privacy settings for typed and spoken answers. A Security Topic's reply runs on Claude Opus.
+	const maxRetries = toChatRetries(input)
 	const canSearchWeb = "topicSettings" in chatContext ? canSearchWebForTopic(chatContext) : true
-	const replyModel = chatModel({
-		litellmApiKey: input.litellmApiKey,
-		inspectionKind: toChatContextInspectionKind(chatContext),
-	})
+	const replyModel = input.customerChat
+		? customerChatModel(input.customerChat, "reply")
+		: chatModel({
+				litellmApiKey: input.litellmApiKey,
+				inspectionKind: toChatContextInspectionKind(chatContext),
+			})
 	// a question asked from the podcast player is one structured call with no tools, whose speaker streams first
 	if (input.podcastEpisodeChapter) {
 		return streamPodcastReply({
+			maxRetries,
 			model: replyModel,
 			system: chatPrompt.prompt,
 			messages: toModelMessages(input.history, input.question, []),
@@ -103,6 +109,7 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 	const searchTotal: SearchTotal = { count: 0 }
 	// one streamed completion
 	const replyStream = streamText({
+		maxRetries,
 		model: replyModel,
 		system: chatPrompt.prompt,
 		messages: toModelMessages(input.history, input.question, input.chatAttachments ?? [], input.serverToolCalls),
@@ -128,6 +135,11 @@ export async function streamChatReply(input: ChatTurnInput): Promise<ChatReplySt
 	const completion = toChatReplyCompletion({ replyStream, searchTotal, serverToolCalls, securityChatPrices })
 	completion.catch(() => {})
 	return { replyParts: toReplyParts(replyStream.stream, serverToolCalls), completion }
+}
+
+// one physical call on the customer provider, the SDK default elsewhere
+function toChatRetries(input: ChatTurnInput): number | undefined {
+	return input.customerChat ? 0 : undefined
 }
 
 // the inspection kind of the Topic a reply reads, which picks its model. a team or new-topic chat reads no Topic
@@ -222,7 +234,11 @@ async function retrieveReplyContext(
 		input.userId,
 		// the owner flag scopes the topic's own attachments, and the keep flag the user's chat material
 		input.isTopicOwner,
-		{ litellmApiKey: input.litellmApiKey, shouldIncludeAttachments: input.includeAttachments ?? true },
+		{
+			isCustomerPaid: !!input.customerChat,
+			litellmApiKey: input.litellmApiKey,
+			shouldIncludeAttachments: input.includeAttachments ?? true,
+		},
 	)
 }
 

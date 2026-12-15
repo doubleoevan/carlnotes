@@ -118,14 +118,16 @@ export async function recordInspectionTools(tools: InspectionToolMeasurement[]):
 	}
 }
 
-// Restrict the adapter to the JSON payload. Never forward SDK authentication or network settings.
-async function customerRequest(
+/**
+ * Extracts the JSON request body and calculates the maximum hold.
+ */
+export async function customerRequest(
 	input: RequestInfo | URL,
 	init: RequestInit | undefined,
 	rates: InspectionModelAttempt["rates"],
 ): Promise<{ body: Record<string, unknown>; pendingCents: number }> {
 	// The request body as text, from the init or from a clone of the request.
-	const raw =
+	const requestBodyText =
 		init?.body !== undefined
 			? await new Response(init.body).text()
 			: input instanceof Request
@@ -133,24 +135,32 @@ async function customerRequest(
 				: ""
 
 	// Parse the body and check its output limit.
-	const body = JSON.parse(raw) as Record<string, unknown>
-	const limit = body.max_tokens ?? body.max_completion_tokens ?? 32768
-	if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit <= 0 || limit > 200000) {
+	const body = JSON.parse(requestBodyText) as Record<string, unknown>
+	const maxOutputTokens = body.max_tokens ?? body.max_completion_tokens ?? 32768
+	if (
+		typeof maxOutputTokens !== "number" ||
+		!Number.isSafeInteger(maxOutputTokens) ||
+		maxOutputTokens <= 0 ||
+		maxOutputTokens > 200000
+	) {
 		throw new Error("Invalid inspection output limit")
 	}
 
 	// A body that names no output limit gets the default limit.
 	if (!body.max_tokens && !body.max_completion_tokens) {
-		body.max_completion_tokens = limit
+		body.max_completion_tokens = maxOutputTokens
 	}
 	// A UTF-8 byte upper bound keeps concurrent requests within the owner's remaining hold, at the prices a prompt of
 	// that bound pays.
-	const promptTokenBound = Buffer.byteLength(raw) + 4096
+	const promptTokenBound = Buffer.byteLength(requestBodyText) + 4096
 	const callPrices = toCallTokenPrices(rates, promptTokenBound)
-	const inputCost =
+	const maxInputCostDollars =
 		promptTokenBound *
 		Math.max(callPrices.inputCostPerToken, callPrices.cacheCreationInputTokenCost, callPrices.cacheReadInputTokenCost)
-	return { body, pendingCents: Math.ceil(100 * (inputCost + limit * callPrices.outputCostPerToken)) }
+	return {
+		body,
+		pendingCents: Math.ceil(100 * (maxInputCostDollars + maxOutputTokens * callPrices.outputCostPerToken)),
+	}
 }
 
 export async function inspectionCallPrices(aiModelAlias: string): Promise<InspectionModelAttempt["rates"]> {

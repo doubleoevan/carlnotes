@@ -81,11 +81,20 @@ function stubDatabase(queryRows: QueryRows[]): { recordedWrites: RecordedWrite[]
 }
 
 // stub Resend to accept every call, recording the addresses each call was posted
-function stubResend(keys: string[] = []): string[][] {
+function stubResend(
+	idempotencyKeys: string[] = [],
+	requestBodies: string[] = [],
+	shouldSimulateLostAcknowledgement = false,
+): string[][] {
 	const postedAddressLists: string[][] = []
 	globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
 		// a single email posts one body and a batch posts a list of them
-		keys.push(new Headers(init?.headers).get("Idempotency-Key") ?? "")
+		idempotencyKeys.push(new Headers(init?.headers).get("Idempotency-Key") ?? "")
+		requestBodies.push(String(init?.body))
+		if (shouldSimulateLostAcknowledgement) {
+			return new Response("{}", { status: 409 })
+		}
+		// the batch and single-message APIs have different body shapes
 		const postedBody = JSON.parse(String(init?.body)) as { to: string } | { to: string }[]
 		const postedBodies = Array.isArray(postedBody) ? postedBody : [postedBody]
 		postedAddressLists.push(postedBodies.map(({ to }) => to))
@@ -122,15 +131,15 @@ test("205 subscribers are sent in batches of 100, 100, and 5", async () => {
 		{ sqlPattern: /from "inspections"/, rows: [SUCCEEDED_ROW] },
 		{ sqlPattern: /from "subscriptions"/, rows: toSubscriberRows(205) },
 	])
-	const keys: string[] = []
-	const postedAddressLists = stubResend(keys)
+	const idempotencyKeys: string[] = []
+	const postedAddressLists = stubResend(idempotencyKeys)
 	expect(await sendInspectionEmail("inspection-1")).toBe(205)
 	expect(postedAddressLists.map((addresses) => addresses.length)).toEqual([100, 100, 5])
-	expect(new Set(keys).size).toBe(3)
+	expect(new Set(idempotencyKeys).size).toBe(3)
 
 	// Simulate retrying with no receipt rows after Resend accepted the previous requests.
 	await sendInspectionEmail("inspection-1")
-	expect(keys).toHaveLength(3)
+	expect(idempotencyKeys).toHaveLength(3)
 })
 
 test("a reader who leaves before delivery does not prevent the remaining reader from getting the email", async () => {
@@ -190,4 +199,56 @@ test("the subscribers read are the Topic's active ones with its email on, the ow
 	expect(subscriberSelects[0]).toContain(`"subscriptions"."is_active" = $`)
 	expect(subscriberSelects[0]).toContain(`"subscriptions"."is_email_enabled" = $`)
 	expect(subscriberSelects[0]).not.toContain("frequency")
+})
+
+for (const [pinnedRepositoryVisibility, currentRepositoryVisibility] of [
+	["public", "public"],
+	["public", "private"],
+	["private", "public"],
+	["internal", "internal"],
+	["public", null],
+	[null, "public"],
+]) {
+	test(`only two explicit public values send repository details (${pinnedRepositoryVisibility}, ${currentRepositoryVisibility})`, async () => {
+		// Topic visibility and payer are independent of repository visibility
+		const { selects } = stubDatabase([
+			{
+				sqlPattern: /from "inspections"/,
+				rows: [[...SUCCEEDED_ROW, pinnedRepositoryVisibility, currentRepositoryVisibility]],
+			},
+			{ sqlPattern: /from "subscriptions"/, rows: toSubscriberRows(1) },
+		])
+		const requestBodies: string[] = []
+		stubResend([], requestBodies)
+		expect(await sendInspectionEmail("inspection-1")).toBe(1)
+		const shouldIncludeFindingDetails =
+			pinnedRepositoryVisibility === "public" && currentRepositoryVisibility === "public"
+		expect(requestBodies[0]?.includes("github.com/acme/shop")).toBe(shouldIncludeFindingDetails)
+		expect(selects.some((sql) => sql.includes('from "inspection_findings"') && sql.includes('"mechanism"'))).toBe(
+			shouldIncludeFindingDetails,
+		)
+	})
+}
+
+test("a lost acknowledgement keeps the key and downgrades a detailed copy when the repository becomes private", async () => {
+	// the previous attempt has cached a detailed copy, with no provider receipt
+	const row = [...SUCCEEDED_ROW, "public", "public"]
+	stubDatabase([
+		{ sqlPattern: /from "inspections"/, rows: [row] },
+		{ sqlPattern: /from "subscriptions"/, rows: toSubscriberRows(1) },
+	])
+	const idempotencyKeys: string[] = []
+	const requestBodies: string[] = []
+	stubResend(idempotencyKeys, requestBodies, true)
+	await expect(sendInspectionEmail("inspection-1")).rejects.toThrow()
+	expect(requestBodies[0]).toContain("github.com/acme/shop")
+
+	// a retry uses the original recipient and key but never sends the old subject or GitHub links
+	row[18] = "private"
+	stubResend(idempotencyKeys, requestBodies)
+	expect(await sendInspectionEmail("inspection-1")).toBe(1)
+	expect(idempotencyKeys.at(-1)).toBe(idempotencyKeys[0])
+	expect(requestBodies.at(-1)).not.toContain("shop")
+	expect(requestBodies.at(-1)).toContain("Health Code inspection")
+	expect(requestBodies.at(-1)).toContain("Two")
 })

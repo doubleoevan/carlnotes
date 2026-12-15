@@ -7,9 +7,11 @@ import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
+import type { CustomerChat, CustomerChatRole } from "@carlnotes/db/inspectionChat"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
+import { customerChatFetch } from "./inspectionChat"
 import {
 	assertSecurityInspectionModel,
 	INSPECTION_MODEL_BASE_ALIASES,
@@ -258,11 +260,22 @@ export const SCORE_OUTPUT_TOKENS = 8192
 // bound reasoning for short structured writing tasks
 export const LOW_REASONING_PROVIDER_OPTIONS = { openai: { reasoningEffort: "low" } }
 
+/**
+ * Routes each SDK dispatch to the inspection adapter with the owner's tested model.
+ */
+export function customerChatModel(customerChat: CustomerChat, chatRole: CustomerChatRole): LanguageModel {
+	return createModelProxyClient(
+		"adapter",
+		customerChatFetch(customerChat, chatRole),
+		"https://inspection.invalid",
+	).chat("inspection-chat")
+}
+
 // the key a chat model call bills, and the inspection kind of the Topic a reply reads, if any
 type ChatModelOptions = { litellmApiKey?: string; inspectionKind?: InspectionKind | null }
 
 /**
- * Returns the chat model, which writes every chat reply and describes the images that a user attaches. A reply on a
+ * Returns the platform chat model for replies and attached image descriptions. A reply on a
  * Security Topic runs on the Security chat alias instead.
  */
 export function chatModel({ litellmApiKey, inspectionKind }: ChatModelOptions = {}): LanguageModel {
@@ -365,9 +378,9 @@ function toUnitVector(vector: number[]): number[] {
 function createModelProxyClient(
 	litellmApiKey?: string,
 	proxyFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = fetchWithTimeout,
+	baseURL = Bun.env.LITELLM_BASE_URL,
 ): ReturnType<typeof createOpenAI> {
-	// LiteLLM is OpenAI-compatible. the proxy url is always required
-	const baseURL = Bun.env.LITELLM_BASE_URL
+	// only platform clients default to the master key
 	const apiKey = litellmApiKey ?? Bun.env.LITELLM_MASTER_KEY
 	if (!baseURL || !apiKey) {
 		throw new Error("LITELLM_BASE_URL and LITELLM_MASTER_KEY must be set to route LLM calls through the proxy")

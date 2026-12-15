@@ -30,6 +30,7 @@ export type ChatTurnAuthorization =
 			leaderTeams?: TopicDraftTeam[]
 			// the topic's inspection kind, set only on a topic chat, which picks the chat model and its prices
 			inspectionKind?: InspectionKind | null
+			inspectionOwnerId?: string
 	  }
 	| { status: "signup" }
 	| { status: "forbidden" }
@@ -138,6 +139,7 @@ export async function authorizeChatTurn(userId: string | null, topicId: string):
 		isPersisted: isPersistAllowed,
 		canEditTopic,
 		inspectionKind: topic.inspectionKind,
+		...(topic.inspectionKind ? { inspectionOwnerId: topic.ownerId } : {}),
 	}
 }
 

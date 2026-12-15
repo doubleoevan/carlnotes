@@ -12,6 +12,7 @@ import { toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { EmailMessage } from "@carlnotes/emails/email"
 import {
 	type InspectionEmailProps,
+	type RestrictedInspectionEmailProps,
 	renderInspectionEmail,
 	renderInspectionEmailText,
 	toInspectionEmailSubject,
@@ -121,12 +122,38 @@ export function toInspectionEmailProps({
 	}
 }
 
+/**
+ * Builds a restricted report from finding titles or the original selection on a retry.
+ */
+export function toRestrictedInspectionEmailProps(
+	{ topic, podcastEpisode }: Pick<ToInspectionEmailPropsOptions, "topic" | "podcastEpisode">,
+	inspectionFindings: { title: string | null }[],
+): { subject: string; sharedProps: RestrictedInspectionEmailProps } {
+	// a repository name can occur in either slug, so only use the Topic id and a neutral episode slug
+	const appUrl = appBaseUrl()
+	const episodeLinkTopic = { id: topic.id, name: "inspection" }
+	const findingTitles = inspectionFindings
+		.slice(0, LISTED_INSPECTION_FINDING_COUNT)
+		.flatMap(({ title }) => (title?.trim() ? [title] : []))
+	return {
+		subject: "Health Code inspection",
+		sharedProps: {
+			findingTitles,
+			appUrl,
+			topicUrl: appUrl ? `${appUrl}/topics/${topic.id}` : undefined,
+			podcastEpisodeTitle: podcastEpisode.title,
+			podcastEpisodeCoverUrl: toEmailPodcastCoverUrl(podcastEpisode, topic),
+			podcastEpisodeUrl: appUrl ? `${appUrl}${toPodcastEpisodePath(episodeLinkTopic, podcastEpisode)}` : undefined,
+		},
+	}
+}
+
 // the recipient, the Topic their unsubscribe link names, and the email's subject and shared props
 type ToInspectionMessageOptions = {
 	recipient: Pick<Recipient, "userId" | "email">
 	topicId: string
 	subject: string
-	sharedProps: InspectionEmailProps
+	sharedProps: InspectionEmailProps | RestrictedInspectionEmailProps
 }
 
 /**

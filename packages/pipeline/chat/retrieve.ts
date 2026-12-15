@@ -47,6 +47,7 @@ export type ChatContext = {
 	findings: RetrievedFinding[]
 	// an inspection Topic's kind, which picks the chat model. null or unset for a scan Topic
 	inspectionKind?: InspectionKind | null
+	isCustomerPaid?: boolean
 	// An inspection has a report and issues in place of scan findings.
 	inspectionBlock?: string
 	// the places this topic reads, one display line each
@@ -61,6 +62,7 @@ export type ChatContext = {
 
 // the key that embeds the question, whether the read includes attachments, and whether a chat turn reads the context
 type RetrieveChatContextOptions = {
+	isCustomerPaid?: boolean
 	litellmApiKey?: string
 	shouldIncludeAttachments?: boolean
 	// a read outside a chat turn skips the user's chat attachments and the docs
@@ -75,7 +77,12 @@ export async function retrieveChatContext(
 	question: string,
 	userId: string,
 	isTopicOwner: boolean,
-	{ litellmApiKey, shouldIncludeAttachments = true, isChatTurn = true }: RetrieveChatContextOptions = {},
+	{
+		isCustomerPaid,
+		litellmApiKey,
+		shouldIncludeAttachments = true,
+		isChatTurn = true,
+	}: RetrieveChatContextOptions = {},
 ): Promise<ChatContext | null> {
 	// a missing topic has nothing to chat about
 	const [topic] = await db
@@ -99,7 +106,9 @@ export async function retrieveChatContext(
 	// Only inspection chat can rank exact text matches without a question vector.
 	const { name, prompt, inspectionKind, ...topicSettings } = topic
 	const isInspectionChat = inspectionKind !== null && isChatTurn
-	const questionVector = await embedTopicQuestion({ question, inspectionKind, isInspectionChat, litellmApiKey })
+	const questionVector = isCustomerPaid
+		? null
+		: await embedTopicQuestion({ question, inspectionKind, isInspectionChat, litellmApiKey })
 
 	// The separate MCP context read keeps its existing scope.
 	const [
@@ -112,7 +121,15 @@ export async function retrieveChatContext(
 		docsBlock,
 	] = await Promise.all([
 		isInspectionChat
-			? retrieveInspectionContext({ topicId, userId, inspectionKind, question, questionVector, litellmApiKey })
+			? retrieveInspectionContext({
+					isCustomerPaid,
+					topicId,
+					userId,
+					inspectionKind,
+					question,
+					questionVector,
+					litellmApiKey,
+				})
 			: undefined,
 		inspectionKind || !questionVector
 			? []
@@ -129,6 +146,7 @@ export async function retrieveChatContext(
 		return null
 	}
 	return {
+		isCustomerPaid,
 		topicName: name,
 		topicPrompt: prompt,
 		topicSettings,

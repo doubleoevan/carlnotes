@@ -4,6 +4,7 @@
 import { CHAT_ROOM_ATTACHMENT_LIMIT, clipAttachmentText } from "@carlnotes/contracts/chat"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { type DbTransaction, db } from "@carlnotes/db"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { chatRoomAttachments } from "@carlnotes/db/schema/chat"
 import {
 	clearPendingObjectDeletion,
@@ -168,6 +169,7 @@ export async function storeChatRoomAttachment(
 	teamId: string,
 	chatMessageId: number,
 	preparedAttachment: PreparedChatRoomAttachment,
+	customerChat?: CustomerChat,
 ): Promise<void> {
 	// the key is recorded as pending with the upload grace period, then the bytes are stored, so a row never points at
 	// an object that failed to store
@@ -206,28 +208,37 @@ export async function storeChatRoomAttachment(
 		}
 	})
 
-	// an image's description arrives after the post, on the uploader's own key
+	// an image's description arrives after the post, on the room's chat route
 	if (preparedAttachment.attachment.kind === "image" && "dataUrl" in preparedAttachment.attachment) {
 		const { dataUrl } = preparedAttachment.attachment
-		void describeChatRoomImage({ attachmentId, userId, dataUrl })
+		void describeChatRoomImage({ attachmentId, userId, dataUrl, customerChat })
 	}
 }
 
 // the shared image's row, its uploader, and its data url
-type DescribeChatRoomImageOptions = { attachmentId: string; userId: string; dataUrl: string }
+type DescribeChatRoomImageOptions = {
+	customerChat?: CustomerChat
+	attachmentId: string
+	userId: string
+	dataUrl: string
+}
 
 /**
  * Describes a shared image in the background, filling the row that carl's chat turns read as data inside the fence.
  * A description that fails to generate marks the row failed.
  */
 export async function describeChatRoomImage({
+	customerChat,
 	attachmentId,
 	userId,
 	dataUrl,
 }: DescribeChatRoomImageOptions): Promise<void> {
 	try {
 		// write the description, which fills the row's context and marks it ready
-		const chatRoomImageDescription = await generateImageContext(dataUrl, await loadOrProvisionUserLiteLLMKey(userId))
+		const chatRoomImageDescription = await generateImageContext(
+			dataUrl,
+			customerChat ?? (await loadOrProvisionUserLiteLLMKey(userId)),
+		)
 		await db
 			.update(chatRoomAttachments)
 			.set({ context: clipAttachmentText(chatRoomImageDescription), status: "ready" })

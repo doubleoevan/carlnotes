@@ -322,3 +322,20 @@ test("a Security Topic's turn gets no suggested reply and makes no call", async 
 	expect(steps).not.toContain("suggestion reserved")
 	expect(writeSuggestedReply).not.toHaveBeenCalled()
 })
+
+test("a customer-paid turn skips the enabled suggestion and keeps the reader's zero-cost turn", async () => {
+	Bun.env.SUGGESTED_REPLY_CHATS = "all"
+	const customerChat = {
+		ownerId: "owner",
+		topicId: "topic-1",
+		logicalCallId: "turn",
+		inspectionKind: "performance" as const,
+		testedSelection: null,
+	}
+	const suggestedReplySpy = stubSuggestion({ suggestedReply: "More?", totalTokens: 10 })
+	const replyLines = await streamLines({ ...toStreamedChatTurn({ page: { topicId: "topic-1" } }), customerChat })
+	expect(replyLines.map((line) => line.type)).toEqual(["text", "saved"])
+	expect(steps).not.toContain("suggestion reserved")
+	expect(suggestedReplySpy).not.toHaveBeenCalled()
+	expect(chatTurns.saveChatTurn).toHaveBeenCalledWith(expect.objectContaining({ isCustomerPaid: true }))
+})

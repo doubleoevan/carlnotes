@@ -9,6 +9,7 @@ import { CHAT_HISTORY_TURNS, compactChatAnswer, toUncompactedChatTurnStart } fro
 import type { ChatAttachment, ChatHistoryTurn, ChatToolCall } from "@carlnotes/contracts/payloads"
 import { toOneLineText } from "@carlnotes/contracts/text"
 import type { TopicDraft, TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { fenceUntrusted } from "@carlnotes/models/prompts/write"
 import type { ImagePart, ModelMessage, TextPart, Tool } from "ai"
 import type { PodcastEpisodeChapterContext } from "./retrievePodcastEpisodeChapter"
@@ -16,6 +17,7 @@ import type { TopicPostChatContext } from "./retrieveTopicPost"
 
 // everything one chat turn needs to answer a user's question about a topic, or about a team's whole topic set
 export type ChatTurnInput = {
+	customerChat?: CustomerChat
 	topicId?: string
 	// the team whose own chat room is asking, which reads across every topic the team holds
 	teamId?: string

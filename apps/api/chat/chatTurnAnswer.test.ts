@@ -2,8 +2,10 @@
 // reach the budget, a reply that never starts releases its reservation, and a streamed reply takes the reservation
 // along. the headers are sent before the retrieval. a turn with a file that was not read responds with why before
 // anything is reserved. a new-topic draft keeps a team only if the user leads it, under the team's saved name
+
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { toChatReplyLineText } from "@carlnotes/contracts/chatTurns"
+import * as inspectionChat from "@carlnotes/db/inspectionChat"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as litellm from "@carlnotes/models/litellm"
 import * as models from "@carlnotes/models/models"
@@ -230,4 +232,37 @@ test("a draft team keeps the name the user leads it by, and a team the user does
 	})
 	expect(toLeaderTeam({ teamId: "team-2", name: "Roasters" }, leaderTeams)).toBeNull()
 	expect(toLeaderTeam(null, leaderTeams)).toBeNull()
+})
+
+test("a member with no usable owner grant gets the failed line without provisioning a platform key", async () => {
+	// the owner pays even though another account asked
+	spyOn(chatTurnAuthorization, "authorizeChatTurn").mockResolvedValue({
+		status: "allowed",
+		userId: "user-1",
+		isTopicOwner: false,
+		isPersisted: true,
+		canEditTopic: false,
+		inspectionOwnerId: "owner",
+		inspectionKind: "performance",
+	})
+	const loadCustomerChatSpy = spyOn(inspectionChat, "loadCustomerChat").mockResolvedValue({
+		ownerId: "owner",
+		topicId: "topic-1",
+		logicalCallId: "turn",
+		inspectionKind: "performance",
+		testedSelection: null,
+	})
+	const provisionPlatformKeySpy = spyOn(litellm, "loadOrProvisionUserLiteLLMKey")
+	const reserveUserSpendSpy = spyOn(spendReservations, "reserveUserSpend")
+	const streamChatReplySpy = spyOn(chat, "streamChatReply").mockRejectedValue(new Error("Inspection chat unavailable"))
+	const response = await postTopicChatTurn("Why?")
+	// the failed line must not trigger a second route
+	expect(await response.text()).toContain(toChatReplyLineText({ type: "failed" }).trim())
+	expect(loadCustomerChatSpy).toHaveBeenCalledWith({ id: "topic-1", ownerId: "owner", inspectionKind: "performance" })
+	expect(streamChatReplySpy.mock.calls[0]?.[0]).toMatchObject({
+		userId: "user-1",
+		customerChat: { ownerId: "owner", testedSelection: null },
+	})
+	expect(provisionPlatformKeySpy).not.toHaveBeenCalled()
+	expect(reserveUserSpendSpy).not.toHaveBeenCalled()
 })

@@ -8,6 +8,7 @@ import {
 	OBJECTIONABLE_CONTENT_REJECTION,
 	type ObjectionableContentResponse,
 } from "@carlnotes/contracts/moderation"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import {
 	classifyImage,
 	classifyUserText,
@@ -20,6 +21,7 @@ import type { Context } from "hono"
 
 // the text under review, what it is, and what names it in a failure report. never the text itself
 export type ToObjectionableCategoryOptions = {
+	customerChat?: CustomerChat
 	text: string
 	textKind: ModeratedTextKind
 	subjectKind: string
@@ -31,6 +33,7 @@ export type ToObjectionableCategoryOptions = {
  * or failed, which is reported with the subject's kind and id and never its text.
  */
 export async function toObjectionableCategory({
+	customerChat,
 	text,
 	textKind,
 	subjectKind,
@@ -42,7 +45,7 @@ export async function toObjectionableCategory({
 	}
 
 	// the classification, failing open on anything but a verdict
-	const classification = await classifyUserText({ text, textKind })
+	const classification = await classifyUserText({ text, textKind, customerChat })
 	return toViolationCategory({ classification, subjectKind, subjectId })
 }
 

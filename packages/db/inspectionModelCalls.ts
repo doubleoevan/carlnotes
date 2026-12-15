@@ -1,7 +1,12 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { and, eq, ne, sql } from "drizzle-orm"
 import { db } from "./index"
-import { customerCommittedCents, inspectionGrant, pauseInspectionProvider } from "./inspectionExecution"
+import {
+	customerCommittedCents,
+	inspectionGrant,
+	lockInspectionProvider,
+	pauseInspectionProvider,
+} from "./inspectionExecution"
 import { inspectionModelCalls as calls, inspections } from "./schema/inspections"
 
 /** Record a dispatch before sending it. Finalization may repeat after a lost acknowledgement. */
@@ -11,11 +16,13 @@ export async function saveInspectionAttempt(measurement: InspectionModelAttempt,
 		try {
 			await reserveAttempt(measurement, pendingCents)
 		} catch (error) {
+			// only an exhausted model allowance pauses the Inspection here
 			if (error instanceof InspectionLimitError) {
 				await pauseInspectionProvider(inspectionId, "limit")
 			}
 			throw error
 		}
+
 		return
 	}
 
@@ -33,12 +40,14 @@ export async function saveInspectionAttempt(measurement: InspectionModelAttempt,
 		if (!attempt || attempt.cost !== null) {
 			return
 		}
+		// a retried response may belong to a different attempt
 		if (receipt) {
 			await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${inspectionId}:${receipt}`},0))`)
 			const [prior] = await tx
 				.select({ id: calls.id })
 				.from(calls)
 				.where(and(eq(calls.inspectionId, inspectionId), eq(calls.receipt, receipt), ne(calls.id, id)))
+			// keep the duplicate in the audit trail at zero cost
 			if (prior) {
 				await tx
 					.update(calls)
@@ -47,6 +56,7 @@ export async function saveInspectionAttempt(measurement: InspectionModelAttempt,
 				return
 			}
 		}
+		// only measured usage releases the dispatch hold
 		await tx
 			.update(calls)
 			.set({ measurement, receipt, pendingCents: measurement.costDollars === null ? undefined : 0 })
@@ -74,8 +84,9 @@ async function reserveAttempt(measurement: InspectionModelAttempt, pendingCents:
 			.from(inspections)
 			.where(eq(inspections.id, inspectionId))
 		if (payer === "customer" && owner?.id) {
-			await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`inspection-provider:${owner.id}`},0))`)
+			await lockInspectionProvider(tx, owner.id)
 		}
+		// read the remaining hold after acquiring the owner lock
 		const [run] = await tx
 			.select({
 				hold: inspections.customerHoldCents,
@@ -88,27 +99,32 @@ async function reserveAttempt(measurement: InspectionModelAttempt, pendingCents:
 		if (!run || run.payer !== payer) {
 			throw new Error("Inspection payer changed")
 		}
+		// a customer dispatch must fit both the running hold and the monthly limit
 		const grant = await inspectionGrant(inspectionId, tx)
 		if (grant) {
 			const [pending] = await tx
 				.select({ cents: sql<number>`coalesce(sum(${calls.pendingCents}),0)`.mapWith(Number) })
 				.from(calls)
 				.where(eq(calls.inspectionId, inspectionId))
+			// include all outstanding requests on this Inspection
 			if (
 				!Number.isSafeInteger(pendingCents) ||
 				pendingCents <= 0 ||
 				run.billed + (pending?.cents ?? 0) + pendingCents > run.hold ||
 				grant.ownerId !== owner?.id ||
+				// a chat can reserve the same owner's remaining allowance
 				(await customerCommittedCents(tx, grant.ownerId)) > grant.monthlyLimitCents
 			) {
 				throw new InspectionLimitError("Inspection model limit reached")
 			}
 		}
+		// the attempt id admits one physical dispatch
 		const [created] = await tx
 			.insert(calls)
 			.values({ id, inspectionId, startedAt: new Date(startedAt), measurement, pendingCents })
 			.onConflictDoNothing()
 			.returning({ id: calls.id })
+		// a duplicate reservation cannot start another provider call
 		if (!created) {
 			throw new Error("Inspection attempt already reserved")
 		}
@@ -130,6 +146,7 @@ export async function pauseUnsettledInspection(inspectionId: string): Promise<vo
 		.from(calls)
 		.where(and(eq(calls.inspectionId, inspectionId), sql`${calls.pendingCents} > 0`))
 		.limit(1)
+	// unresolved usage stops the next stage
 	if (pending) {
 		await pauseInspectionProvider(inspectionId, "unconfirmed")
 	}

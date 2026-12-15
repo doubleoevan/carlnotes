@@ -29,6 +29,8 @@ type InspectionChatQuery = {
 	topicId: string
 	userId: string
 	inspectionKind: InspectionKind
+	isCustomerPaid?: boolean
+	// only platform turns outside Security can supply a vector
 	question: string
 	questionVector: number[] | null
 	litellmApiKey?: string
@@ -191,7 +193,7 @@ function toReportSummary(report?: StoredInspectionReportCard | null): string {
 
 async function rankInspectionIssues(
 	issues: string[],
-	{ inspectionKind, question, questionVector, litellmApiKey }: InspectionChatQuery,
+	{ isCustomerPaid, inspectionKind, question, questionVector, litellmApiKey }: InspectionChatQuery,
 ): Promise<string[]> {
 	// Exact terms preserve package names, filenames and symbols that a semantic match can miss.
 	const terms = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}_.@/-]{3,}/gu) ?? [])].slice(
@@ -202,27 +204,27 @@ async function rankInspectionIssues(
 		.map((issue) => {
 			// Bound each issue before scoring so the evidence that matched appears in the reply context.
 			const text = issue.slice(0, MAX_RESOURCE_CHARS)
-			const normalized = text.toLowerCase()
-			const matches = terms.filter((term) => normalized.includes(term)).length
-			return { text, matches }
+			const lowercaseIssueText = text.toLowerCase()
+			const matchedTermCount = terms.filter((term) => lowercaseIssueText.includes(term)).length
+			return { text, matchedTermCount }
 		})
-		.sort((a, b) => b.matches - a.matches)
+		.sort((a, b) => b.matchedTermCount - a.matchedTermCount)
 		.slice(0, MAX_INSPECTION_CHAT_EMBEDDINGS)
 
 	// Reuse the question vector that ranked the docs. A failed embedding still leaves the text matches available.
 	// A Security Topic's issues are never embedded, so they stay on Claude Opus.
 	const vectors =
-		inspectionKind !== "security" && questionVector && litellmApiKey && candidates.length > 1
+		!isCustomerPaid && inspectionKind !== "security" && questionVector && litellmApiKey && candidates.length > 1
 			? await embedPrivateVectors(
 					candidates.map(({ text }) => text.slice(0, MAX_INSPECTION_EMBEDDING_CHARS)),
 					{ litellmApiKey, maxRetries: 0, abortSignal: AbortSignal.timeout(INSPECTION_EMBEDDING_TIMEOUT_MS) },
 				).catch(() => [])
 			: []
-	const ranked = candidates.map(({ text, matches }, index) => {
+	const ranked = candidates.map(({ text, matchedTermCount }, index) => {
 		// Words and meaning both count. A missing embedding contributes no similarity.
 		const vector = vectors[index]
 		const similarity = questionVector && vector ? cosineSimilarity(questionVector, vector) : 0
-		return { text, score: similarity + EXACT_TERM_WEIGHT * matches }
+		return { text, score: similarity + EXACT_TERM_WEIGHT * matchedTermCount }
 	})
 
 	// the best-scored issues first, as many as a chat turn reads

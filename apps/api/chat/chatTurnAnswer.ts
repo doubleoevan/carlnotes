@@ -1,10 +1,12 @@
 // answering an allowed chat turn on any private chat page: the podcast episode chapter it may name, its attachments,
 // the proposal it may answer, its tools, and the streamed reply
+
 import { CHAT_ATTACHMENT_ERRORS, type ChatAttachmentRejection } from "@carlnotes/contracts/chat"
 import { withAttachmentNote } from "@carlnotes/contracts/chatQuestionNotes"
 import type { TopicChatTurnPayload } from "@carlnotes/contracts/payloads"
 import { ADMIN_QUOTA } from "@carlnotes/contracts/plans"
 import { EMPTY_TOPIC_DRAFT, type TopicDraft, type TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
+import { loadCustomerChat } from "@carlnotes/db/inspectionChat"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { readSecurityChatPrices } from "@carlnotes/models/models"
 import { reserveUserSpend, toReleaseOnFailure } from "@carlnotes/models/spendReservations"
@@ -59,9 +61,8 @@ export type AnswerChatTurnOptions = {
 }
 
 /**
- * Streams the reply to an allowed private chat turn. The turn's largest cost is reserved against the user's budget
- * before any model call, and once the spend and open reservations reach the budget a turn is rejected as a spent budget
- * is.
+ * Streams an allowed private turn. Platform turns reserve the user's maximum up front.
+ * Customer turns reserve each model dispatch against the inspection owner's allowance.
  */
 export async function answerChatTurn(
 	context: Context,
@@ -92,20 +93,24 @@ export async function answerChatTurn(
 			})
 		: undefined
 
-	// reserve the chat turn's largest cost from what it sends, at the Security chat alias's prices on a Security Topic,
-	// and reject the turn once the spend and open reservations reach the budget
+	// reserve platform turns against the poster's budget. customer calls reserve per attempt at dispatch
 	const messageChars = toChatTurnMessageChars({
 		question,
 		history,
 		chatAttachments: resolvedChatAttachments.chatAttachments,
 	})
-	const securityChatPrices = await readSecurityChatPrices(authorization.inspectionKind)
+	const customerChat = await loadCustomerChat(
+		page.topicId && authorization.inspectionOwnerId && authorization.inspectionKind
+			? { id: page.topicId, ownerId: authorization.inspectionOwnerId, inspectionKind: authorization.inspectionKind }
+			: null,
+	)
+	const securityChatPrices = customerChat ? null : await readSecurityChatPrices(authorization.inspectionKind)
 	const maxDollars = maxChatTurnDollars({
 		messageChars,
 		isPodcastReply: podcastEpisodeChapter !== undefined,
 		securityChatPrices,
 	})
-	const reservation = await reserveUserSpend({ userId, kind: "chatTurn", maxDollars })
+	const reservation = customerChat ? null : await reserveUserSpend({ userId, kind: "chatTurn", maxDollars })
 	if (reservation === "rejected") {
 		return rejectChatTurn(context, { authorization: { status: "budget", userId }, page })
 	}
@@ -113,8 +118,8 @@ export async function answerChatTurn(
 	// release the reservation if the key cannot be loaded. once the response streams, the stream releases it
 	const releaseOnFailure = toReleaseOnFailure(reservation)
 
-	// the LiteLLM key that the chat turn bills, created first if the user has none
-	const litellmApiKey = await loadOrProvisionUserLiteLLMKey(userId).catch(releaseOnFailure)
+	// only a platform turn provisions a user key
+	const litellmApiKey = customerChat ? "" : await loadOrProvisionUserLiteLLMKey(userId).catch(releaseOnFailure)
 
 	// what the tools and the server record, and the request's analytics properties
 	const toolCalls = toEmptyChatTurnToolCalls()
@@ -127,7 +132,7 @@ export async function answerChatTurn(
 	// material. both run once the response's headers are sent, so a slow retrieval shows as a slow first word.
 	// only the new-topic chat and a topic the user may edit hold proposals, and a question asked from the podcast player
 	// or from a Topic Post's page answers none
-	const isToolTurn = !podcastEpisodeChapter && !topicPost
+	const isToolTurn = !customerChat && !podcastEpisodeChapter && !topicPost
 	const isProposalPage = isToolTurn && (page.newTopic || isTopicEditor)
 	const loadChatReply = async (): Promise<LoadedChatReply | null> => {
 		const chatProposalResult = isProposalPage
@@ -147,6 +152,7 @@ export async function answerChatTurn(
 		// tools and ranks findings against its chapter title and its words, and a question asked from a Topic Post's page
 		// takes no topic tool
 		const chatReply = await streamChatReply({
+			customerChat,
 			...(!isToolTurn
 				? {}
 				: toChatTurnTools({
@@ -191,6 +197,7 @@ export async function answerChatTurn(
 	// stream the reply to the user. the stored question names its attachments, and a withheld image is never stored
 	return streamChatTurn(context, {
 		loadedChatReply: loadChatReply(),
+		customerChat,
 		userId,
 		page,
 		question: withAttachmentNote(question, attachments),

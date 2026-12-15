@@ -1,9 +1,11 @@
 // chat room post tests: a shared image the moderation flags rejects the post, an image whose check could not run posts
 // as a clean one does and is checked once, a post to a chat room the user may not use spends no moderation call, and a
 // shared file that was not read rejects the post with why
+
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionChat from "@carlnotes/db/inspectionChat"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as uncheckedImages from "@carlnotes/db/uncheckedImages"
 import * as moderation from "@carlnotes/models/moderation"
@@ -13,6 +15,7 @@ import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
 import { toJsonRequest, toSignedInApp } from "../testSession"
 import * as room from "./room"
 import * as roomAccess from "./roomAccess"
+import { postCheckedChatRoomMessage } from "./roomPosts"
 import { chatRoomRoute, TEAM_ROOM_PATH } from "./roomRoute"
 
 // a shared image and a shared PDF as a chat room post sends them. the read of the PDF's text is stubbed, so its bytes
@@ -167,3 +170,51 @@ test.each(UNREAD_FILE_ERRORS)(
 		expect(sentQueries.some(({ text }) => text.startsWith("insert"))).toBe(false)
 	},
 )
+
+test("a teammate post gets the owner's text route before any addressee decision and keeps image moderation", async () => {
+	// this post mentions no host
+	const customerChat = {
+		ownerId: "owner",
+		topicId: "topic",
+		inspectionKind: "performance" as const,
+		logicalCallId: "post",
+		testedSelection: null,
+	}
+	spyOn(roomAccess, "loadChatRoom").mockResolvedValue({
+		teamId: "team-1",
+		topic: { id: "topic", ownerId: "owner", inspectionKind: "performance" } as never,
+	})
+	spyOn(inspectionChat, "loadCustomerChat").mockResolvedValue(customerChat)
+	const classifyUserTextSpy = spyOn(moderation, "classifyUserText").mockResolvedValue({
+		outcome: "classified",
+		verdict: { isViolation: false, category: null },
+	})
+	const classifyImageSpy = spyOn(moderation, "classifyImage").mockResolvedValue({
+		outcome: "classified",
+		verdict: { isViolation: false, category: null },
+	})
+	const postRoomMessageSpy = spyOn(room, "postChatRoomMessage").mockResolvedValue({
+		chatMessageId: 7,
+		rejectionReason: null,
+	})
+	await postCheckedChatRoomMessage({
+		userId: "user-1",
+		teamId: "team-1",
+		topicId: "topic",
+		content: "For my teammate",
+		attachments: [SHARED_IMAGE],
+		replyToChatMessageId: null,
+		isTermsCurrent: true,
+		analyticsProperties: {
+			entryPoint: "web",
+			platform: "desktop",
+			browserPlatform: "other",
+			isInAppBrowser: false,
+			plan: "free",
+		},
+	})
+	expect(classifyUserTextSpy.mock.calls[0]?.[0]).toMatchObject({ text: "For my teammate", customerChat })
+	expect(classifyImageSpy).toHaveBeenCalledTimes(1)
+	expect(classifyImageSpy.mock.calls[0]?.[0]).not.toHaveProperty("customerChat")
+	expect(postRoomMessageSpy.mock.calls[0]?.[6]?.customerChat).toEqual(customerChat)
+})

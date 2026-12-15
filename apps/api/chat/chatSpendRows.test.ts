@@ -120,3 +120,7 @@ test("a Security Topic's chat turn costs the Security chat alias's prices", () =
 		9,
 	)
 })
+
+test("customer generation costs the platform zero", () => {
+	expect(toChatTurnCost({ totalTokens: 1000, isCustomerPaid: true, searchCount: 0 })).toBe(0)
+})

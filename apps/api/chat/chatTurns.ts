@@ -87,6 +87,7 @@ export function toChatTurnRow({
 	page,
 	totalTokens,
 	securityChatSpend,
+	isCustomerPaid,
 	searchCount,
 	isPersisted,
 	question,
@@ -105,7 +106,10 @@ export function toChatTurnRow({
 		userId,
 		topicId: page.topicId ?? null,
 		teamId: page.teamId ?? null,
-		...toSpendColumns({ totalTokens, cost: toChatTurnCost({ totalTokens, securityChatSpend, searchCount }) }),
+		...toSpendColumns({
+			totalTokens,
+			cost: toChatTurnCost({ totalTokens, securityChatSpend, searchCount, isCustomerPaid }),
+		}),
 		question: isPersisted ? encryptChatText(question) : null,
 		answer: isPersisted ? encryptChatText(answer) : null,
 		// the tool calls as encrypted json

@@ -61,9 +61,43 @@ export type InspectionEmailProps = {
 	unsubscribeUrl?: string
 }
 
-// the template. the heading and counts, the podcast episode, Carl's summary, the Inspection Findings, the podcast
-// episode's line, and the footer with the unsubscribe link
-export default function InspectionEmail(props: InspectionEmailProps): ReactElement {
+// only explicitly permitted fields cross the delivery boundary for non-public repositories
+export type RestrictedInspectionEmailProps = Pick<
+	InspectionEmailProps,
+	"podcastEpisodeTitle" | "podcastEpisodeUrl" | "podcastEpisodeCoverUrl" | "topicUrl" | "appUrl" | "unsubscribeUrl"
+> & { findingTitles: string[] }
+type InspectionEmailReportProps = InspectionEmailProps | RestrictedInspectionEmailProps
+
+// both reports link to the Topic and episode. only public reports include counts, summaries and finding details
+export default function InspectionEmail(props: InspectionEmailReportProps): ReactElement {
+	if ("findingTitles" in props) {
+		return (
+			<EmailShell preview="Your Health Code inspection is ready." appUrl={props.appUrl}>
+				<EmailIntro heading="Health Code inspection">
+					<LinkOrText href={props.topicUrl} style={summaryLink}>
+						Open the inspection Topic
+					</LinkOrText>
+				</EmailIntro>
+				<PodcastEpisodeSection
+					podcastName="Health Code podcast"
+					podcastEpisode={{
+						title: toUnlinkedText(props.podcastEpisodeTitle),
+						url: props.podcastEpisodeUrl,
+						coverUrl: props.podcastEpisodeCoverUrl,
+					}}
+				/>
+				{props.findingTitles.map((title) => (
+					<Text key={title} style={bodyText}>
+						{toUnlinkedText(title)}
+					</Text>
+				))}
+				<EmailFooter unsubscribeUrl={props.unsubscribeUrl}>
+					You’re receiving this because you follow this Topic on CarlNotes.
+				</EmailFooter>
+			</EmailShell>
+		)
+	}
+
 	// the intro's text on each side of the Topic's name
 	const leadText = toLeadText(props.counts)
 	const closingCountsText = toClosingCountsText(props.counts)
@@ -226,14 +260,14 @@ InspectionEmail.PreviewProps = {
 /**
  * Renders the email to an HTML string for sending.
  */
-export function renderInspectionEmail(props: InspectionEmailProps): Promise<string> {
+export function renderInspectionEmail(props: InspectionEmailReportProps): Promise<string> {
 	return render(<InspectionEmail {...props} />)
 }
 
 /**
  * Renders the same email as plain text, sent with the HTML.
  */
-export function renderInspectionEmailText(props: InspectionEmailProps): Promise<string> {
+export function renderInspectionEmailText(props: InspectionEmailReportProps): Promise<string> {
 	return render(<InspectionEmail {...props} />, { plainText: true })
 }
 

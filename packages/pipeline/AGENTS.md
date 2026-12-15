@@ -173,8 +173,10 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   a 2-second limit, no retry, and its own largest cost in `MAX_SUGGESTED_REPLY_DOLLARS`, that returns none on any
   failure, filtered by `toSafeSuggestedReply` in
   `@carlnotes/contracts/suggestedReplies`, `chatTurnCost.ts` the largest cost of one chat turn, which the api reserves
-  before the turn runs, at the Security chat alias's prices on a Security Topic, whose reply runs on Claude Opus and
-  embeds no question or issue, with `chatModelTestFixtures.ts` for
+  before a platform turn runs, at the Security chat alias's prices on a Security Topic, whose reply runs on Claude Opus and
+  embeds no question or issue. Customer-paid inspection Topics use exact matches for all kinds, skip docs vectors,
+  web search and Suggested Replies, and send answers and kept attachment summaries through the owner's model.
+  The tests use `chatModelTestFixtures.ts` for
   the fake models their tests stream from, and `chatContextTestFixtures.ts` and `podcastEpisodeChapterTestFixtures.ts`
   for the chat context and the chapter their tests read) and their retrieval (`retrieve.ts`, whose topic ranking
   collects the topics' findings in a materialized common table expression and ranks that set, `retrieveDocs.ts` for the
@@ -794,7 +796,11 @@ through `sendInspectionRepositoryNotice`, which the schedule's budget notice sha
 private through `refreshChangedTopic` and deletes the repository's snapshots. `checkInspectionRepositoryPause` is Check
 again: it clears a pause that no longer holds and sets the one that holds now.
 `inspections/repositoryReaderTestFixtures.ts` holds the repository fixtures the inspection tests share.
-`inspections/inspectionEmailContent.ts` builds the inspection email's subject and shared props from the counts, the
+Only a repository public at the Inspection and still public at delivery gets a detailed email.
+`toRestrictedInspectionEmailProps` keeps the selected titles, Topic link and the episode's cover, title and link.
+A retry can narrow a detailed copy while retaining its original delivery IDs. `pushNotify.ts` names a non-public
+inspection room generically and keeps the ID-based link. Publishing an Inspection creates no push.
+`inspections/inspectionEmailContent.ts` builds the public inspection email's subject and shared props from the counts, the
 first five findings with their GitHub permalinks, the commit's subject, and the podcast episode with its cover url
 from `toEmailPodcastCoverUrl` in `scanEmailContent.ts`, with no database read, and `toInspectionMessage` one
 recipient's message with their unsubscribe link. Its `toChapterOrderedFindings` is the chapter order the email and the

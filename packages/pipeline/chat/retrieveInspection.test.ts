@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { inspectionProviders, type ProviderCredential } from "@carlnotes/contracts/inspectionProviders"
 import {
 	restoreConnectionPool,
 	type SentQuery,
@@ -7,9 +8,12 @@ import {
 	toStoredJson,
 	toStoredText,
 } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionChat from "@carlnotes/db/inspectionChat"
 import { SECURITY_CHAT_ALIAS } from "@carlnotes/models/inspectionModelAliases"
 import * as litellmProxy from "@carlnotes/models/litellmProxy"
 import * as models from "@carlnotes/models/models"
+import * as adapter from "@carlnotes/server/inspectionProviderProbe"
+import { generateAttachmentContext, generateImageContext } from "../attach"
 import { toFinishStreamPart, toStepsModel, toTextStreamParts } from "./chatModelTestFixtures"
 import { buildTopicChatPrompt } from "./chatPrompts"
 import { type ChatReplyCompletion, streamChatReply } from "./index"
@@ -55,16 +59,26 @@ function stubInspection(
 	inspectionKind: InspectionKind,
 	{
 		canRead = true,
+		isPublic = false,
+		isPublished = true,
 		rows = [],
 		packageChanges = null,
-	}: { canRead?: boolean; rows?: unknown[][]; packageChanges?: unknown } = {},
+	}: {
+		isPublic?: boolean
+		isPublished?: boolean
+		canRead?: boolean
+		rows?: unknown[][]
+		packageChanges?: unknown
+	} = {},
 ): SentQuery[] {
 	// Read the same Topic and grant as the page and record every query for scope checks.
 	spyOn(models, "embedVector").mockResolvedValue([1, 0])
+	const visibility = isPublic ? "public" : "invite"
 	return stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "name"')) {
-			return [["Bean Market", "", "weekly", null, null, "invite", [], 10, inspectionKind]]
+			return [["Bean Market", "", "weekly", null, null, visibility, [], 10, inspectionKind]]
 		}
+		// a public Topic still needs a readable repository
 		if (text.includes('inner join "topic_repositories"')) {
 			return canRead ? [["beans", "market"]] : []
 		}
@@ -74,7 +88,7 @@ function stubInspection(
 			return rows
 		}
 		if (text.includes('from "inspections"')) {
-			return [[reportCard, inspectedAt, "abc123", toStoredJson(packageChanges)]]
+			return isPublished ? [[reportCard, inspectedAt, "abc123", toStoredJson(packageChanges)]] : []
 		}
 
 		// Every other read finds nothing.
@@ -268,4 +282,163 @@ test("a Performance Topic's reply keeps the chat model and the chat rate", async
 	expect(readModelPricesSpy).not.toHaveBeenCalled()
 	expect(completion.totalTokens).toBe(52)
 	expect(completion.securityChatSpend).toBeUndefined()
+})
+
+test("a public customer Topic uses only exact matches, including before publication, and rechecks read access", async () => {
+	// no documentation or user content enters an embedding call
+	const queries = stubInspection("performance", {
+		rows: [toIssueRow(1), toIssueRow(5)],
+		isPublic: true,
+		isPublished: false,
+	})
+	const embedPrivateVectorsSpy = spyOn(models, "embedPrivateVectors").mockResolvedValue([])
+	const context = await retrieveChatContext("inspection-1", "Explain 5.ts", "reader", false, {
+		isCustomerPaid: true,
+		litellmApiKey: "unused",
+	})
+	if (!context) {
+		throw new Error("Missing customer context")
+	}
+	expect(context.inspectionBlock).toMatch(/Issue 5[\s\S]*Issue 1/)
+	// the exact matches require neither a docs query nor a candidate vector
+	expect(context.inspectionBlock).toContain("No published inspection yet")
+	expect((await buildTopicChatPrompt(context)).prompt).not.toContain("You also have a searchWeb tool")
+	expect(queries.some((query) => query.text.includes('from "docs_chunks"'))).toBe(false)
+	expect(models.embedVector).not.toHaveBeenCalled()
+	expect(embedPrivateVectorsSpy).not.toHaveBeenCalled()
+
+	// a reader who loses access cannot ask from the previous page
+	stubInspection("performance", { canRead: false })
+	expect(await retrieveChatContext("inspection-1", "why", "reader", false, { isCustomerPaid: true })).toBeNull()
+})
+
+for (const provider of inspectionProviders) {
+	test(`typed, spoken, room and podcast replies stay on the ${provider} selection`, async () => {
+		// stub only the grant and attempt writes below the real SDK
+		stubInspection("performance", { rows: [toIssueRow(1), toIssueRow(5)], isPublic: true })
+		const customerChat = {
+			topicId: "inspection-1",
+			ownerId: "owner",
+			logicalCallId: "call",
+			inspectionKind: "performance" as const,
+			testedSelection: { provider, credentialVersion: 4, providerModelId: "approved", rates: SECURITY_CHAT_PRICES },
+		}
+		const reserveAttemptSpy = spyOn(inspectionChat, "reserveInspectionChatAttempt").mockResolvedValue({
+			id: "attempt",
+			credential: { provider } as ProviderCredential,
+		})
+		const settleAttemptSpy = spyOn(inspectionChat, "settleInspectionChatAttempt").mockResolvedValue()
+		const invokeInspectionChatSpy = spyOn(adapter, "invokeInspectionChat").mockImplementation(
+			async function* (chatInvocation) {
+				// send structured output in two pieces with a separate usage frame
+				const replyFragments = chatInvocation.body.response_format
+					? ['{"speaker":"host",', '"answer":"Done"}']
+					: ["Do", "ne"]
+				for (const content of replyFragments) {
+					yield { id: "response", choices: [{ index: 0, delta: { content }, finish_reason: null }] }
+				}
+				yield { id: "response", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }
+				yield {
+					id: "response",
+					choices: [],
+					usage: {
+						prompt_tokens: 40,
+						completion_tokens: 12,
+						total_tokens: 52,
+						prompt_tokens_details: { cached_tokens: 5 },
+					},
+				}
+			},
+		)
+		const platformChatModelSpy = spyOn(models, "chatModel")
+		const embedPrivateVectorsSpy = spyOn(models, "embedPrivateVectors")
+		const readModelPricesSpy = spyOn(litellmProxy, "readLiteLLMModelPrices")
+		for (const chatEntryPoint of ["typed", "spoken", "room", "podcast"]) {
+			const chatTurnInput = {
+				userId: "reader",
+				topicId: customerChat.topicId,
+				customerChat,
+				isTopicOwner: false,
+				isSpoken: chatEntryPoint === "spoken",
+				includeAttachments: chatEntryPoint !== "room",
+				question: "Explain 5.ts",
+				history: [],
+				podcastEpisodeChapter:
+					chatEntryPoint === "podcast"
+						? {
+								podcastEpisodeId: "episode",
+								podcastEpisodeTitle: "Review",
+								chapterPosition: 0,
+								chapterTitle: "Chapter",
+								turns: [],
+								finding: null,
+							}
+						: undefined,
+			}
+			const chatReply = await streamChatReply(chatTurnInput)
+			if (!chatReply) {
+				throw new Error("Missing reply")
+			}
+			const replyParts = await Array.fromAsync(chatReply.replyParts)
+			expect(replyParts[0]?.type).toBe(chatEntryPoint === "podcast" ? "speaker" : "text")
+			expect((await chatReply.completion).text).toBe("Done")
+			// each call settles against the granted prices
+		}
+		expect(invokeInspectionChatSpy).toHaveBeenCalledTimes(4)
+		for (const [chatInvocation] of invokeInspectionChatSpy.mock.calls) {
+			expect(chatInvocation).toMatchObject({
+				role: "chat",
+				ownerId: "owner",
+				version: 4,
+				modelId: "approved",
+				credential: { provider },
+			})
+			expect(JSON.stringify(chatInvocation.body)).not.toContain("searchWeb")
+		}
+		expect(reserveAttemptSpy).toHaveBeenCalledTimes(4)
+		expect(settleAttemptSpy).toHaveBeenCalledTimes(4)
+		expect(settleAttemptSpy.mock.calls[0]?.[0]).toMatchObject({
+			status: "succeeded",
+			tokens: { input: 35, cacheRead: 5, output: 12 },
+		})
+		expect(readModelPricesSpy).not.toHaveBeenCalled()
+		expect(platformChatModelSpy).not.toHaveBeenCalled()
+		expect(models.embedVector).not.toHaveBeenCalled()
+		expect(embedPrivateVectorsSpy).not.toHaveBeenCalled()
+	})
+}
+
+test("kept summaries and room image descriptions use the same customer route", async () => {
+	const customerChat = {
+		topicId: "inspection-1",
+		ownerId: "owner",
+		logicalCallId: "turn",
+		inspectionKind: "performance" as const,
+		testedSelection: {
+			provider: "anthropic" as const,
+			credentialVersion: 3,
+			providerModelId: "approved",
+			rates: SECURITY_CHAT_PRICES,
+		},
+	}
+	const reserveAttemptSpy = spyOn(inspectionChat, "reserveInspectionChatAttempt").mockResolvedValue({
+		id: "attempt",
+		credential: { provider: "anthropic", apiKey: "fixture" },
+	})
+	spyOn(inspectionChat, "settleInspectionChatAttempt").mockResolvedValue()
+	const platformChatModelSpy = spyOn(models, "chatModel")
+	const cheapModelSpy = spyOn(models, "cheapModel")
+	spyOn(adapter, "invokeInspectionChat").mockImplementation(async function* () {
+		yield {
+			id: "response",
+			model: "approved",
+			choices: [{ index: 0, message: { role: "assistant", content: "Summary" }, finish_reason: "stop" }],
+			usage: { prompt_tokens: 40, completion_tokens: 12, total_tokens: 52 },
+		}
+	})
+	expect(await generateAttachmentContext("Orders file", customerChat)).toBe("Summary")
+	expect(await generateImageContext("data:image/png;base64,cG5n", customerChat)).toBe("Summary")
+	expect(reserveAttemptSpy.mock.calls.map((call) => call[1])).toEqual(["attachment", "attachment"])
+	expect(cheapModelSpy).not.toHaveBeenCalled()
+	expect(platformChatModelSpy).not.toHaveBeenCalled()
 })

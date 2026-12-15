@@ -80,7 +80,7 @@ export async function clearTopicInspectionContent(handle: DbHandle, topicId: str
 	let afterId: string | undefined
 	do {
 		const clearedInspectionPage = await clearInspectionContentPage({ handle, topicId, afterId })
-		afterId = clearedInspectionPage.nextId
+		afterId = clearedInspectionPage.lastInspectionId
 	} while (afterId)
 }
 
@@ -95,8 +95,8 @@ export async function clearOrphanedInspectionContent(): Promise<number> {
 		const clearedInspectionPage = await db.transaction((handle) =>
 			clearInspectionContentPage({ handle, topicId: null, afterId }),
 		)
-		clearedInspectionCount += clearedInspectionPage.count
-		afterId = clearedInspectionPage.nextId
+		clearedInspectionCount += clearedInspectionPage.affectedInspectionCount
+		afterId = clearedInspectionPage.lastInspectionId
 	} while (afterId)
 	return clearedInspectionCount
 }
@@ -108,7 +108,7 @@ async function clearInspectionContentPage({
 	handle,
 	topicId,
 	afterId,
-}: ClearInspectionContentPageOptions): Promise<{ count: number; nextId?: string }> {
+}: ClearInspectionContentPageOptions): Promise<{ affectedInspectionCount: number; lastInspectionId?: string }> {
 	const inspectionScope = topicId === null ? isNull(inspections.topicId) : eq(inspections.topicId, topicId)
 	const inspectionRows = await handle
 		.select({
@@ -149,7 +149,7 @@ async function clearInspectionContentPage({
 	}
 	// a full page may have a successor
 	return {
-		count: repairedInspectionCount + inspectionIdsToClear.length,
-		nextId: inspectionRows.length === INSPECTION_CLEANUP_BATCH_SIZE ? inspectionRows.at(-1)?.id : undefined,
+		affectedInspectionCount: repairedInspectionCount + inspectionIdsToClear.length,
+		lastInspectionId: inspectionRows.length === INSPECTION_CLEANUP_BATCH_SIZE ? inspectionRows.at(-1)?.id : undefined,
 	}
 }

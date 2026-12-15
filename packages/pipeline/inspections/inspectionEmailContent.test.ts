@@ -8,6 +8,7 @@ import {
 	type ToInspectionEmailPropsOptions,
 	toInspectionEmailProps,
 	toInspectionMessage,
+	toRestrictedInspectionEmailProps,
 } from "./inspectionEmailContent"
 
 // a fixed app url and auth secret, put back after each test
@@ -145,4 +146,66 @@ test("each recipient's copy has their unsubscribe link and the one-click headers
 	expect(message.emailContent).toContain(`href="${unsubscribeUrl.replaceAll("&", "&amp;")}"`)
 	expect(message.emailKind).toBe("inspection")
 	expect(message.to).toBe("reader@example.com")
+})
+
+test("the complete restricted report contains only titles, neutral links and subscriber information", async () => {
+	// distinct values catch leaks in the preview, headers, plain text and hidden URLs
+	const inspectionEmailOptions = toOptions([])
+	const inspectionFindings = [
+		{
+			...toInspectionFindingRow({ symbolName: "privateSymbol", impact: "high" }),
+			title: "First <em>issue</em> at host.example",
+			mechanism: "privateMechanism",
+			startLine: 77387,
+			endLine: 87379,
+		},
+		...[null, "Second", "Third", "Fourth", "Fifth"].map((title) => ({
+			...toInspectionFindingRow({ symbolName: "neverFallback", impact: "low" }),
+			title,
+		})),
+	]
+	const restrictedReport = toRestrictedInspectionEmailProps(inspectionEmailOptions, inspectionFindings)
+	const inspectionMessage = await toInspectionMessage({
+		...restrictedReport,
+		topicId: inspectionEmailOptions.topic.id,
+		recipient: { userId: "reader", email: "reader@example.com" },
+	})
+	const serializedMessage = JSON.stringify(inspectionMessage)
+	for (const excludedDetail of [
+		"acme",
+		"shop",
+		"privateSymbol",
+		"neverFallback",
+		"privateMechanism",
+		"src/orders.ts",
+		"77387",
+		"87379",
+		"abc1234",
+		"Speed up checkout",
+		"github.com",
+		"count the queries",
+		"Fifth",
+	]) {
+		expect(serializedMessage).not.toContain(excludedDetail)
+	}
+
+	// both formats keep the episode link and the Topic link, even with no detailed report attached
+	expect(inspectionMessage.subject).toBe("Health Code inspection")
+	for (const renderedContent of [inspectionMessage.emailContent, inspectionMessage.plainTextContent]) {
+		expect(renderedContent).toContain("host[.]example")
+		expect(renderedContent).toContain("Five hundred queries")
+		expect(renderedContent).toContain("/topics/topic-1/inspection/episodes/2026/3")
+		// the neutral route opens the original episode
+		expect(renderedContent).toContain("/topics/topic-1")
+		expect(renderedContent).toContain("/api/unsubscribe")
+		expect(renderedContent).toMatch(/Second[\s\S]*Third[\s\S]*Fourth/)
+	}
+	expect(inspectionMessage.emailContent).toContain("/api/podcast-covers/")
+	// only the HTML includes the cover image
+	expect(inspectionMessage.emailContent).not.toContain("<em>issue")
+	expect(inspectionMessage.emailContent).toContain("&lt;em&gt;")
+	expect(inspectionMessage.headers?.["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click")
+	expect(toRestrictedInspectionEmailProps(inspectionEmailOptions, []).sharedProps.podcastEpisodeTitle).toBe(
+		"Five hundred queries",
+	)
 })

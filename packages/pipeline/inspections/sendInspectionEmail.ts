@@ -15,26 +15,28 @@ import {
 	sendIdempotentEmailCall,
 } from "@carlnotes/emails/email"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
-import { and, asc, desc, eq, inArray } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm"
 import { loadTopicScanEmailSubscribers } from "../notify"
 import {
 	type EmailInspectionFindingRow,
 	type ToInspectionEmailPropsOptions,
+	toChapterOrderedInspectionFindings,
 	toInspectionEmailProps,
 	toInspectionMessage,
+	toRestrictedInspectionEmailProps,
 } from "./inspectionEmailContent"
 
 // Retain the original delivery for the provider's idempotency window.
 const INSPECTION_EMAIL_RETRY_MS = 24 * 60 * 60 * 1000
 
-type InspectionEmailDelivery = ReturnType<typeof toInspectionEmailProps> & {
+type InspectionEmailDelivery = ReturnType<typeof toInspectionEmailProps | typeof toRestrictedInspectionEmailProps> & {
 	inspectionId: string
 	topicId: string
 	recipients: { userId: string; email: string }[]
 }
 
 // the Inspection, its Topic, its repository, and its published podcast episode, as the email reads them
-type EmailInspection = Omit<ToInspectionEmailPropsOptions, "inspectionFindings">
+type EmailInspection = Omit<ToInspectionEmailPropsOptions, "inspectionFindings"> & { isPublicRepository: boolean }
 
 /**
  * Sends an Inspection's email to every recipient it has not reached, and returns how many it reached now. An
@@ -66,16 +68,17 @@ export async function sendInspectionEmail(inspectionId: string): Promise<number>
 	}
 
 	// Freeze the report and batch boundaries across retries, even if an earlier receipt failed to save.
-	const delivery = await loadInspectionEmailDelivery({ inspectionId, emailInspection, recipients })
+	let inspectionEmailDelivery = await loadInspectionEmailDelivery({ inspectionId, emailInspection, recipients })
 	let sentCount = 0
-	for (let batchStart = 0; batchStart < delivery.recipients.length; batchStart += RESEND_BATCH_LIMIT) {
-		const batch = delivery.recipients.slice(batchStart, batchStart + RESEND_BATCH_LIMIT)
+	for (let batchStart = 0; batchStart < inspectionEmailDelivery.recipients.length; batchStart += RESEND_BATCH_LIMIT) {
+		const batch = inspectionEmailDelivery.recipients.slice(batchStart, batchStart + RESEND_BATCH_LIMIT)
 		if (batch.every(({ userId }) => sentUserIds.has(userId))) {
 			continue
 		}
 
+		inspectionEmailDelivery = await recheckInspectionDelivery(inspectionEmailDelivery, emailInspection)
 		// Keep the original batch number when someone leaves. Only record readers whom the provider accepted.
-		const acceptedRecipients = await deliverInspectionBatch({ delivery, batch, batchStart, sentUserIds })
+		const acceptedRecipients = await deliverInspectionBatch({ inspectionEmailDelivery, batch, batchStart, sentUserIds })
 		if (!acceptedRecipients.length) {
 			continue
 		}
@@ -96,20 +99,52 @@ export async function sendInspectionEmail(inspectionId: string): Promise<number>
 	return sentCount
 }
 
+// refresh the disclosure level without changing the original batch or selected titles
+async function recheckInspectionDelivery(
+	inspectionEmailDelivery: InspectionEmailDelivery,
+	emailInspection: EmailInspection,
+): Promise<InspectionEmailDelivery> {
+	const { inspectionId } = inspectionEmailDelivery
+	// recheck before each batch, including legacy detailed copies and visibility changes during a send
+	if ("inspectionFindings" in inspectionEmailDelivery.sharedProps) {
+		const currentInspectionForEmail = await loadEmailInspection(inspectionId)
+		if (!currentInspectionForEmail || currentInspectionForEmail.topic.id !== inspectionEmailDelivery.topicId) {
+			throw new Error("Inspection email unavailable")
+		}
+		if (!emailInspection.isPublicRepository || !currentInspectionForEmail.isPublicRepository) {
+			// never widen a restricted copy on a later retry
+			inspectionEmailDelivery = {
+				...inspectionEmailDelivery,
+				...toRestrictedInspectionEmailProps(
+					currentInspectionForEmail,
+					inspectionEmailDelivery.sharedProps.inspectionFindings,
+				),
+			}
+			await saveRedisJson({
+				key: `inspection-email:delivery:${inspectionId}`,
+				value: encryptPrivateText(JSON.stringify(inspectionEmailDelivery)),
+				ttlMs: INSPECTION_EMAIL_RETRY_MS,
+			})
+		}
+	}
+
+	return inspectionEmailDelivery
+}
+
 // Restore the accepted subset after a receipt failure, or check access again immediately before posting.
 async function deliverInspectionBatch({
-	delivery,
+	inspectionEmailDelivery,
 	batch,
 	batchStart,
 	sentUserIds,
 }: {
-	delivery: InspectionEmailDelivery
+	inspectionEmailDelivery: InspectionEmailDelivery
 	batch: InspectionEmailDelivery["recipients"]
 	batchStart: number
 	sentUserIds: Set<string>
 }): Promise<InspectionEmailDelivery["recipients"]> {
 	// A receipt contains offsets in this exact encrypted batch, never addresses.
-	const { inspectionId, topicId, subject, sharedProps } = delivery
+	const { inspectionId, topicId, subject, sharedProps } = inspectionEmailDelivery
 	const deliveryId = `${inspectionId}/${batchStart}`
 	const batchHash = new Bun.CryptoHasher("sha256").update(JSON.stringify(batch)).digest("hex")
 	const acceptedOffsetsKey = `inspection-email:accepted:${deliveryId}:${batchHash}`
@@ -159,31 +194,41 @@ async function loadInspectionEmailDelivery({
 	if (!encryptedDelivery) {
 		// the first attempt builds the copy from the Inspection Findings as they are now
 		const topicId = emailInspection.topic.id
-		const inspectionFindings = await loadEmailInspectionFindings(topicId)
-		const props = toInspectionEmailProps({ ...emailInspection, inspectionFindings })
-		const delivery = {
+		const inspectionEmailContent = emailInspection.isPublicRepository
+			? toInspectionEmailProps({ ...emailInspection, inspectionFindings: await loadEmailInspectionFindings(topicId) })
+			: toRestrictedInspectionEmailProps(
+					emailInspection,
+					toChapterOrderedInspectionFindings(await loadEmailFindingTitles(topicId)),
+				)
+		const inspectionEmailDelivery = {
 			inspectionId,
 			topicId,
-			...props,
+			...inspectionEmailContent,
 			recipients: recipients.map(({ userId, email }) => ({ userId, email })),
 		}
 
 		// save it unless a concurrent attempt saved one first, then read whichever copy won
 		await saveRedisJsonIfAbsent({
 			key: deliveryKey,
-			value: encryptPrivateText(JSON.stringify(delivery)),
+			value: encryptPrivateText(JSON.stringify(inspectionEmailDelivery)),
 			ttlMs: INSPECTION_EMAIL_RETRY_MS,
 		})
 		encryptedDelivery = await readRedisJson<string>(deliveryKey)
 	}
 
 	// Refuse a missing or mismatched copy rather than changing the contents of an in-flight batch.
-	const deliveryJson = encryptedDelivery && decryptPrivateText(encryptedDelivery)
-	const delivery: InspectionEmailDelivery | null = deliveryJson ? JSON.parse(deliveryJson) : null
-	if (!delivery || delivery.inspectionId !== inspectionId || delivery.topicId !== emailInspection.topic.id) {
+	const inspectionDeliveryJson = encryptedDelivery && decryptPrivateText(encryptedDelivery)
+	const inspectionEmailDelivery: InspectionEmailDelivery | null = inspectionDeliveryJson
+		? JSON.parse(inspectionDeliveryJson)
+		: null
+	if (
+		!inspectionEmailDelivery ||
+		inspectionEmailDelivery.inspectionId !== inspectionId ||
+		inspectionEmailDelivery.topicId !== emailInspection.topic.id
+	) {
 		throw new Error("inspection email delivery unavailable")
 	}
-	return delivery
+	return inspectionEmailDelivery
 }
 
 // the succeeded Inspection with its Topic, repository, counts, and published podcast episode, or null
@@ -208,6 +253,8 @@ async function loadEmailInspection(inspectionId: string): Promise<EmailInspectio
 				imageHash: podcastEpisodes.imageHash,
 			},
 			inspectionKind: inspections.inspectionKind,
+			pinnedRepositoryVisibility: inspections.repositoryVisibility,
+			currentRepositoryVisibility: inspectionRepositories.repositoryVisibility,
 		})
 		.from(inspections)
 		.innerJoin(topics, eq(topics.id, inspections.topicId))
@@ -232,6 +279,8 @@ async function loadEmailInspection(inspectionId: string): Promise<EmailInspectio
 		return null
 	}
 	return {
+		isPublicRepository:
+			inspectionRow.pinnedRepositoryVisibility === "public" && inspectionRow.currentRepositoryVisibility === "public",
 		topic,
 		inspectionKind,
 		githubOwner,
@@ -252,23 +301,41 @@ async function loadInspectionEmailRecipientUserIds(inspectionId: string): Promis
 	return new Set(sentRows.flatMap((sentRow) => (sentRow.recipientUserId ? [sentRow.recipientUserId] : [])))
 }
 
+// private deliveries read only the fields required to select and order titles
+const inspectionFindingTitleColumns = {
+	impact: inspectionFindings.impact,
+	status: inspectionFindings.status,
+	severityRank: inspectionFindings.severityRank,
+	title: inspectionFindings.title,
+}
+function loadEmailFindingTitles(
+	topicId: string,
+): Promise<Pick<EmailInspectionFindingRow, keyof typeof inspectionFindingTitleColumns>[]> {
+	return db
+		.select(inspectionFindingTitleColumns)
+		.from(inspectionFindings)
+		.where(toEmailFindingFilter(topicId))
+		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
+}
+// fixed and dismissed findings never enter either report
+function toEmailFindingFilter(topicId: string): SQL | undefined {
+	return and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, ["open", "reopened"]))
+}
+
 // the Topic's open and reopened Inspection Findings with the fields that the email's chapter order and GitHub
 // permalinks read. a tie is ordered newest last seen first, as the Inspection Findings read orders one
 function loadEmailInspectionFindings(topicId: string): Promise<EmailInspectionFindingRow[]> {
 	return db
 		.select({
-			impact: inspectionFindings.impact,
-			status: inspectionFindings.status,
-			severityRank: inspectionFindings.severityRank,
+			...inspectionFindingTitleColumns,
 			filePath: inspectionFindings.filePath,
 			symbolName: inspectionFindings.symbolName,
 			mechanism: inspectionFindings.mechanism,
-			title: inspectionFindings.title,
 			startLine: inspectionFindings.startLine,
 			endLine: inspectionFindings.endLine,
 			lastSeenCommitSha: inspectionFindings.lastSeenCommitSha,
 		})
 		.from(inspectionFindings)
-		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, ["open", "reopened"])))
+		.where(toEmailFindingFilter(topicId))
 		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
 }

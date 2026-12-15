@@ -228,6 +228,25 @@ function toMentionPushRows(chatMessageRow: unknown[]): QueryRows[] {
 	]
 }
 
+for (const visibility of ["private", "internal", null, "public"]) {
+	test(`a mention in a ${visibility} inspection room limits the serialized Expo payload`, async () => {
+		// exercise the actual notification data, including its deep link
+		stubDatabase(toMentionPushRows([...ROOM_MESSAGE_ROW.with(5, "private-repository"), "performance", visibility]))
+		const send = spyOn(expoPush, "sendPushMessageChunk").mockResolvedValue([
+			{ status: "ok", id: "sam" },
+			{ status: "ok", id: "kim" },
+		])
+		await sendChatMentionPush(44)
+		const messages = send.mock.calls[0]?.[0]
+		expect(messages?.[0]?.title).toBe(visibility === "public" ? "private-repository" : "Health Code inspection")
+		// the destination remains independent of the displayed room name
+		expect(messages?.[0]?.data?.url).toBe("https://carlnotes.test/topics/topic-1/chat?chatTeamId=team-1")
+		if (visibility !== "public") {
+			expect(JSON.stringify(messages)).not.toContain("private-repository")
+		}
+	})
+}
+
 // a reply pushes "replied", a mention pushes "mentioned", both titled with the room and opening it, never the text
 test("a mention push names the sender and the room and opens the room", async () => {
 	const sentQueries = stubDatabase(toMentionPushRows(ROOM_MESSAGE_ROW))

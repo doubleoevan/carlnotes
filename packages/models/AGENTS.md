@@ -106,7 +106,11 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   a url attachment's page fetch, a url Source's screening fetch, and a source suggestion's web search. It reserves the
   call's largest cost against the user's monthly budget, returns `budgetSpent` with no call made if the budget is
   spent, and records what the call cost as the user's `spends` row.
--  `moderation.ts` — `classifyUserText`, the check of one text a user wrote for other users: one cheap-tier call on the
+- `inspectionChat.ts` gives private, podcast and room turns the owner's tested model. `customerChatModel` in `models.ts` uses `customerChatFetch` to reserve
+  each attempt before streaming. Failed calls keep measured charges or an unresolved hold unless explicitly refused.
+  It makes no platform retry. Every customer-paid inspection room post uses this route for `classifyUserText` with
+  its existing prompt, bypassing the shared verdict cache. All image moderation stays on OpenAI.
+-  `moderation.ts` — `classifyUserText`, the check of one text a user wrote for other users: by default one cheap-tier call on the
   master key, through `prompts/moderate-user-text.md` with the text fenced as data, that returns the shared
   `moderationVerdict`. A text's verdict is kept in Redis for a day under a hash of the text and its kind, so a text
   saved again is classified once, and each call that runs is recorded as a `spends` row with no user, the platform's. It

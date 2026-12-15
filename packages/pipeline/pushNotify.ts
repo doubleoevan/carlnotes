@@ -3,6 +3,7 @@ import { toTopicPath } from "@carlnotes/contracts/seo"
 import { db } from "@carlnotes/db"
 import { toNotUserBlockedAuthorFilter, toTeamHoldsTopicFilter, toUnreportedFilter } from "@carlnotes/db/contentFilters"
 import { chatRoomMentions, chatRoomMessages } from "@carlnotes/db/schema/chat"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { pushDevices } from "@carlnotes/db/schema/pushDevices"
 import { scans } from "@carlnotes/db/schema/scans"
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
@@ -75,10 +76,13 @@ export async function sendChatMentionPush(
 			replyToMessageId: chatRoomMessages.replyToMessageId,
 			topicName: topics.name,
 			teamName: teams.name,
+			inspectionKind: topics.inspectionKind,
+			repositoryVisibility: inspectionRepositories.repositoryVisibility,
 		})
 		.from(chatRoomMessages)
 		.innerJoin(teams, eq(chatRoomMessages.teamId, teams.id))
 		.leftJoin(topics, eq(chatRoomMessages.topicId, topics.id))
+		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, topics.id))
 		.where(eq(chatRoomMessages.id, chatMessageId))
 
 	// a deleted message, a room the Team no longer holds, and an app with no base url send nothing
@@ -95,15 +99,18 @@ export async function sendChatMentionPush(
 	const livePushDevices = await loadLivePushDevices(mentionedUserIds, "chat-mention")
 
 	// each push names the room and says who mentioned or replied, never the message, and opens the room
-	const title = chatMessage.topicName ?? chatMessage.teamName
-	const url = chatMessage.topicId
+	const mentionPushTitle =
+		chatMessage.inspectionKind && chatMessage.repositoryVisibility !== "public"
+			? "Health Code inspection"
+			: (chatMessage.topicName ?? chatMessage.teamName)
+	const mentionRoomUrl = chatMessage.topicId
 		? `${appUrl}/topics/${chatMessage.topicId}/chat?chatTeamId=${chatMessage.teamId}`
 		: `${appUrl}/teams/${chatMessage.teamId}/chat`
 	const pushTargets = livePushDevices.map((livePushDevice) => ({
 		...livePushDevice,
-		title,
+		title: mentionPushTitle,
 		body: toChatMentionPushBody(chatMessage.authorUsername, livePushDevice.recipientUserId === repliedToUserId),
-		url,
+		url: mentionRoomUrl,
 	}))
 	return deliverPushes({ kind: "chat-mention", chatMessageId }, pushTargets, pushProgress)
 }

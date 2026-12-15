@@ -155,7 +155,7 @@ test("a spoken chat message stores its flag, wakes carl, and reports itself spok
 	expect(decryptChatText(String(insertQuery?.values[4]))).toBe("@carl who is hiring?")
 
 	// carl's turn starts for the chat message and releases its reservation once it ends, and the event says it was spoken
-	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith("user-1", null, "team-1", 42)
+	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith("user-1", null, "team-1", 42, undefined)
 	await Bun.sleep(0)
 	expect(reservation.release).toHaveBeenCalledTimes(1)
 	expect(trackEventSpy).toHaveBeenCalledWith(
@@ -267,7 +267,7 @@ test("a reply to carl's chat message in the chat room wakes him", async () => {
 		chatMessageId: 43,
 		rejectionReason: null,
 	})
-	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith("user-1", null, "team-1", 43)
+	expect(runModelChatRoomTurnSpy).toHaveBeenCalledWith("user-1", null, "team-1", 43, undefined)
 	await Bun.sleep(0)
 	expect(reservation.release).toHaveBeenCalledTimes(1)
 

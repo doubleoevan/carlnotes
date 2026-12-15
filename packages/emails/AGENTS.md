@@ -17,7 +17,9 @@ Inspection's email; it imports
   Inspection templates their subject line.
 - The Health Code Inspection templates. Both templates use the shared sending limit.
   - `inspection-email.tsx` (kind `inspection`) is an Inspection's email to its Topic's subscribers, laid out like the
-    topic scan email from that template's `PodcastEpisodeSection` and `FindingCards`. The subject and heading name the
+    topic scan email. A repository with either visibility missing or non-public gets `RestrictedInspectionEmailProps`.
+    It shows only finding titles, a separate Topic link and the podcast cover, title and episode link, with a generic
+    heading, preview and subject. The public report uses `PodcastEpisodeSection` and `FindingCards`. Its subject and heading name the
     inspection kind and the repository's name as capitalized words. The intro gives the nonzero counts and links the
     Topic. The podcast card shows the podcast episode's cover and description under the Health Code podcast's name.
     Carl's notes link the repository and the commit on GitHub. Up to five Inspection Findings in chapter order link

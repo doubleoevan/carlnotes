@@ -1,5 +1,6 @@
 """Private execution only. A single signed request starts a credential-isolated LiteLLM process."""
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -12,7 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 # Allowed request fields are data, never provider options, credentials or routing overrides.
 MESSAGE_FIELDS = {"messages", "max_tokens", "system", "temperature", "tools", "tool_choice", "output_config", "cache_control", "stop_sequences", "top_p"}
 CHAT_FIELDS = {"messages", "max_tokens", "max_completion_tokens", "temperature", "response_format", "tool_choice", "tools", "top_p", "stop"}
-ROLES = {"fullRead", "inspection", "incrementalRead", "findingTitles", "script"}
+ROLES = {"fullRead", "inspection", "incrementalRead", "findingTitles", "script", "chat"}
 
 
 def options(grant):
@@ -36,88 +37,166 @@ def options(grant):
     raise ValueError()
 
 
-async def invoke(grant):
+async def invoke(grant, response_pipe):
     # One process per invocation prevents SDK globals, HTTP pools or fallback credentials crossing tenants.
     import litellm
     litellm.telemetry = False
     litellm.suppress_debug_info = True
     litellm.turn_off_message_logging = True
-    script = grant["role"] == "script"
-    fields = CHAT_FIELDS if script else MESSAGE_FIELDS
-    data = {name: value for name, value in grant["body"].items() if name in fields}
-    kwargs = options(grant)
+    uses_chat_completion = grant["role"] in ("script", "chat")
+    allowed_fields = CHAT_FIELDS if uses_chat_completion else MESSAGE_FIELDS
+    provider_request = {name: value for name, value in grant["body"].items() if name in allowed_fields}
+    provider_options = options(grant)
     effort = grant["effort"]
     if effort not in ("xhigh", "high"):
         raise ValueError()
-    kwargs.update(num_retries=0, caching=False, timeout=895, drop_params=False)
-    if script:
-        result = await litellm.acompletion(**kwargs, **data, reasoning_effort=effort)
+    provider_options.update(num_retries=0, caching=False, timeout=895, drop_params=False)
+    if streams_chat(grant):
+        provider_stream = await litellm.acompletion(
+            **provider_options, **provider_request, reasoning_effort=effort, stream=True,
+            stream_options={"include_usage": True},
+        )
+        async for provider_chunk in provider_stream:
+            emit(response_pipe, {"result": provider_chunk.model_dump(mode="json", exclude_none=True)})
+        return {"done": True}
+    if uses_chat_completion:
+        provider_result = await litellm.acompletion(**provider_options, **provider_request, reasoning_effort=effort)
     else:
-        config = data.get("output_config") or {}
-        data["output_config"] = {**config, "effort": effort}
-        result = await litellm.anthropic_messages(**kwargs, **data, thinking={"type": "adaptive"})
-    return result.model_dump(mode="json",exclude_none=True) if hasattr(result, "model_dump") else result
+        output_config = provider_request.get("output_config") or {}
+        provider_request["output_config"] = {**output_config, "effort": effort}
+        provider_result = await litellm.anthropic_messages(
+            **provider_options, **provider_request, thinking={"type": "adaptive"},
+        )
+    return {
+        "result": provider_result.model_dump(mode="json", exclude_none=True)
+        if hasattr(provider_result, "model_dump") else provider_result,
+    }
+
+
+def streams_chat(grant):
+    return grant["role"] == "chat" and grant["body"].get("stream") is True
+
+
+def emit(response_pipe, provider_message):
+    response_pipe.write(json.dumps(provider_message).encode() + b"\n")
+    response_pipe.flush()
 
 
 def child():
     # Redirect incidental SDK output before deserializing secrets. Return a sanitized status on any failure.
-    output = os.dup(1)
+    response_descriptor = os.dup(1)
     with open(os.devnull, "w") as sink:
         os.dup2(sink.fileno(), 1)
         os.dup2(sink.fileno(), 2)
+    with os.fdopen(response_descriptor, "wb") as response_pipe:
+        try:
+            emit(response_pipe, asyncio.run(invoke(json.load(sys.stdin), response_pipe)))
+        except BaseException as provider_error:
+            provider_status = getattr(provider_error, "status_code", 502)
+            emit(response_pipe, {"status": provider_status if provider_status in (401, 402, 403, 404, 429) else 502})
+
+
+async def execute(decrypted_request, is_streaming):
+    # The child runs the provider SDK. Stop it when the caller leaves or the deadline expires.
+    provider_environment = {
+        "PATH": os.environ["PATH"],
+        "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+        "AWS_EC2_METADATA_DISABLED": "true",
+        "DO_NOT_TRACK": "1",
+    }
+    provider_process = await asyncio.create_subprocess_exec(
+        sys.executable, __file__, "--invoke",
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        limit=16777216, env=provider_environment,
+    )
     try:
-        response = asyncio.run(invoke(json.load(sys.stdin)))
-        body = json.dumps({"result": response}).encode()
-    except BaseException as exc:
-        code = getattr(exc, "status_code", 502)
-        body = json.dumps({"status": code if code in (401,402,403,404,429) else 502}).encode()
-    with os.fdopen(output, "wb") as pipe:
-        pipe.write(body)
+        async with asyncio.timeout(915):
+            if not is_streaming:
+                response_bytes, _ = await provider_process.communicate(decrypted_request)
+                yield response_bytes
+                return
+            provider_process.stdin.write(decrypted_request)
+            await provider_process.stdin.drain()
+            provider_process.stdin.close()
+            async for response_line in provider_process.stdout:
+                yield response_line
+            await provider_process.wait()
+    finally:
+        if provider_process.returncode is None:
+            provider_process.kill()
+            await provider_process.wait()
 
 
 def serve():
     from fastapi import FastAPI, Request, Response
+    from fastapi.responses import StreamingResponse
+    from contextlib import aclosing
     import uvicorn
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     secret = os.environ.pop("LITELLM_MASTER_KEY").encode()
     if len(secret) < 16:
         raise ValueError("Missing adapter authentication")
     cipher = AESGCM(hmac.digest(secret, b"inspection-adapter-v1", hashlib.sha256))
-    used = {}
-    slots = asyncio.Semaphore(4)
+    used_request_nonces = {}
+    provider_slots = asyncio.Semaphore(4)
+
+    def seal(payload_bytes, associated_data):
+        iv = os.urandom(12)
+        return iv + cipher.encrypt(iv, payload_bytes, associated_data)
+
+    async def frames(decrypted_request, request_nonce, grant_expiry, is_streaming):
+        # An expired grant never reached the provider. Authenticate that refusal so the hold can settle.
+        def seal_chat_packet(payload_bytes, frame_sequence):
+            if not is_streaming:
+                return seal(payload_bytes, request_nonce)
+            sealed_frame = seal(payload_bytes, request_nonce + frame_sequence.to_bytes(8, "big"))
+            return base64.b64encode(sealed_frame) + b"\n"
+
+        try:
+            await asyncio.wait_for(provider_slots.acquire(), timeout=max(0, grant_expiry - time.time()))
+        except asyncio.TimeoutError:
+            yield seal_chat_packet(b'{"status":429}', 0)
+            return
+        try:
+            if time.time() > grant_expiry:
+                yield seal_chat_packet(b'{"status":429}', 0)
+                return
+            # A helper has one envelope but must also stop if the caller disconnects while queued.
+            async with aclosing(execute(decrypted_request, is_streaming)) as response_lines:
+                frame_sequence = 0
+                async for response_line in response_lines:
+                    yield seal_chat_packet(response_line, frame_sequence)
+                    frame_sequence += 1
+        finally:
+            provider_slots.release()
 
     @app.post("/inspection")
     async def inspection(request: Request):
         try:
             if not 28 < int(request.headers.get("content-length","0")) <= 16777216:
                 return Response(status_code=413)
-            packet = await request.body()
-            nonce = packet[:12]
-            clear = cipher.decrypt(nonce, packet[12:], b"invocation")
-            grant = json.loads(clear)
+            encrypted_request = await request.body()
+            request_nonce = encrypted_request[:12]
+            decrypted_request = cipher.decrypt(request_nonce, encrypted_request[12:], b"invocation")
+            grant = json.loads(decrypted_request)
             now = time.time()
-            if not now <= grant["expires"] <= now + 65 or nonce in used:
+            if not now <= grant["expires"] <= now + 65 or request_nonce in used_request_nonces:
                 return Response(status_code=403)
-            for key, expiry in list(used.items()):
+            for key, expiry in list(used_request_nonces.items()):
                 if expiry < now:
-                    del used[key]
-            used[nonce] = grant["expires"]
+                    del used_request_nonces[key]
+            used_request_nonces[request_nonce] = grant["expires"]
             if not all(grant.get(k) for k in ("ownerId","inspectionId","version","role","modelId")):
                 return Response(status_code=403)
             options(grant)
-            async with slots:
+            if grant["role"] == "chat":
+                chat_packets = frames(decrypted_request, request_nonce, grant["expires"], streams_chat(grant))
+                return StreamingResponse(chat_packets, media_type="application/octet-stream")
+            async with provider_slots:
                 if time.time() > grant["expires"]:
                     return Response(status_code=408)
-                env = {"PATH": os.environ["PATH"], "LITELLM_LOCAL_MODEL_COST_MAP": "True", "AWS_EC2_METADATA_DISABLED": "true", "DO_NOT_TRACK": "1"}
-                proc = await asyncio.create_subprocess_exec(sys.executable, __file__, "--invoke", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,env=env)
-                try:
-                    out, _ = await asyncio.wait_for(proc.communicate(clear), 915)
-                finally:
-                    if proc.returncode is None:
-                        proc.kill()
-                        await proc.wait()
-            iv = os.urandom(12)
-            return Response(iv+cipher.encrypt(iv,out,nonce),media_type="application/octet-stream")
+                async with aclosing(execute(decrypted_request, False)) as response_lines:
+                    return Response(seal(await anext(response_lines), request_nonce), media_type="application/octet-stream")
         except Exception:
             return Response(status_code=403)
     uvicorn.run(app, host="0.0.0.0", port=4010,access_log=False,log_level="error",workers=1)

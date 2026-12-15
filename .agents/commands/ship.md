@@ -242,11 +242,30 @@ the worker and config, and the docs and specs, then apply the fixes yourself.
    Comments are current documentation, not a record of how the code got here.
    They should be clear, concise, human-readable sentences that are genuinely
    helpful.
-2. **Naming: self-documentation.** Read the diff as a stranger with no project
-   context would. Every folder, file, function, and variable name must say what
-   the thing is without a comment explaining it, and match the names its
-   siblings already use. The `code-style` skill is the reference for naming
-   rules, not this file.
+2. **Naming across the entire changelist.** Always run this audit, including
+   with `no-ponytail`. Refresh step 2's path list against the same fetched
+   `origin/main` SHA. Include committed, staged, unstaged and untracked work
+   across every change in the worktree. Compare the index and working tree
+   separately for partially staged files so one edit cannot hide another.
+   Read new files in full. Follow each edit through its enclosing scope and uses, including
+   names whose meaning changed on an untouched line. Check moved and deleted
+   names for stale references. Account for every path, including tests,
+   fixtures, scripts, configuration, docs and specs. Respect AGENTS.md's
+   “Never read” list and check generated names at their authored source.
+   - Inventory names before judging them. Use each language's parser where
+     available to catch nested declarations, aliases and destructuring.
+     Check files and folders, types, functions, methods, constants, schema
+     names, operations, internal fields, object keys, props, parameters,
+     local variables, callback arguments, loop and catch bindings, and test
+     helpers. Include private and exported names even when they look fine.
+   - Apply `code-style` and `domain-model`. Read each name at its declaration
+     and use. Can a stranger tell what it holds, whose it is, and what its
+     units or state mean? Compare sibling names. Watch for a generic noun,
+     an unexplained abbreviation, a bare adjective or a missing domain noun.
+     Preserve existing database, wire and SDK keys when renaming a local
+     binding. Check shorthand properties and destructured aliases explicitly.
+   - Track each rename by file and scope, including renames made before this
+     pass. Keep a reason for each finding you leave unchanged.
 3. **New terms and phrasing.** A second name for something the codebase already
    names, coined jargon, a rare word where a common one is accurate, and every
    rejected term in the `domain-model` skill and code-style rule 17. Where the
@@ -258,11 +277,11 @@ Apply every clear-cut finding and every judgment call you agree with. Rename
 and rewrite in this pass instead of filing follow-up work, then rerun step 4.
 Report what you changed, and each finding left alone with the reason.
 
-## 11. Final report: new terms, structure, file names, long files, and QA checklist
+## 11. Final report and QA checklist
 
 Right before the manual review, recheck the diff as it stands after every fix
 above. The reviews, the ponytail pass, and the audit all change the diff after
-steps 2, 7, and 10 ran, so this pass reads the final tree. Build five lists for
+steps 2, 7, and 10 ran, so this pass reads the final tree. Build six lists for
 the handoff, and fix what each one finds in this change.
 
 1. **New terminology.** Every term the diff introduces: a new identifier root, a
@@ -304,20 +323,36 @@ the handoff, and fix what each one finds in this change.
 
    Without the `ArtifactData` tool, say so, and the list stays in the report.
 
-Rerun step 4 after any rename or move. The five lists go into the handoff
-report.
+6. **Final names to review.** After all fixes, repeat step 10's naming audit
+   on the final changelist. Reconcile the inventory with the refreshed path
+   list, including files changed by reviewers or other work in this checkout.
+   Record the base SHA and account for exclusions or unreadable files.
+   - Put the complete list in a `Final names to review` section of
+     `logs/ship-report.md`. Group by file and scope. Give each name's kind,
+     final spelling and final `path:line`. Include the previous spelling and
+     reason for a rename, and any remaining judgment call with its rationale.
+     Include names kept as written. Distinguish identical names in different
+     scopes. List identifiers only, never their values.
+   - Check every entry against the final source. Remove stale locations and
+     report any coverage gap explicitly. If there are no names, say so.
+
+Rerun step 4 after any rename or move. If the changelist changes again,
+refresh the affected checks and regenerate the final list before handoff.
+All six lists go into the handoff report.
 
 ## 12. Manual review handoff
 
 Summarize the full diff for human review: each file, what changed, and why.
-Write the long report to `logs/ship-report.md` and give its path in the
-handoff with the QA Checklist link. The report holds the reports from steps 5, 6,
-7, 10, and 11, every reviewer's findings with the ones dismissed and why, and
-recommendations. A recommendation is only
-work that needs the user's decision; anything the change could do, it has done.
-Then STOP, show the
-suggested commit message, and wait for explicit approval. Do not proceed
-without it.
+Write the long report to `logs/ship-report.md`. Always give the user the
+**Final names to review** list in the handoff, alongside the QA Checklist
+link. For a long list, link directly to the complete section in the Markdown
+report and surface the renames and any names needing a decision in chat.
+Include the results of steps 5, 6, 7, 10 and 11 and every reviewer's findings.
+Explain any dismissal. Finish all work within scope and reserve recommendations
+for decisions the user needs to make.
+
+Then STOP, show the suggested commit message, and wait for explicit approval.
+Do not proceed without it.
 
 ## 13. Archive the change
 

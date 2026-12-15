@@ -10,11 +10,12 @@ import {
 	toImageModerationCategory,
 } from "@carlnotes/contracts/moderation"
 import { DAY_MS } from "@carlnotes/contracts/time"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { recordSpend } from "@carlnotes/db/spends"
 import { APICallError, generateText, Output } from "ai"
 import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "./budget"
-import { cheapModel, fetchLiteLLMModel } from "./models"
+import { cheapModel, customerChatModel, fetchLiteLLMModel } from "./models"
 import { type BuiltPrompt, fetchPromptTemplate } from "./prompts/fetch"
 import { writePrompt } from "./prompts/write"
 
@@ -58,41 +59,51 @@ export type ModerationClassification =
 const IMAGE_MODERATION_MODEL = "image-moderation"
 
 // the text under review and what it is
-export type ClassifyUserTextOptions = { text: string; textKind: ModeratedTextKind }
+export type ClassifyUserTextOptions = { customerChat?: CustomerChat; text: string; textKind: ModeratedTextKind }
 
 /**
  * Classifies one text a user wrote for other users. Returns skipped with no proxy url set, and failed on a call that
- * errors, times out, or returns a verdict outside the schema. A text classified in the past day returns its kept
+ * errors, times out, or returns a verdict outside the schema. A platform text classified in the past day returns its kept
  * verdict with no call, so an autosave or an edit that leaves a paragraph as it was pays for nothing.
  */
-export async function classifyUserText({ text, textKind }: ClassifyUserTextOptions): Promise<ModerationClassification> {
+export async function classifyUserText({
+	text,
+	textKind,
+	customerChat,
+}: ClassifyUserTextOptions): Promise<ModerationClassification> {
 	// a development stack with no proxy runs without the check, and reports nothing per call
-	if (!Bun.env.LITELLM_BASE_URL) {
+	if (!customerChat && !Bun.env.LITELLM_BASE_URL) {
 		return { outcome: "skipped" }
 	}
 
 	// the verdict of the same text as the same kind, if it was classified in the past day
 	const verdictKey = toVerdictKey({ text, textKind })
-	const keptVerdict = moderationVerdict.safeParse(await readRedisJson<unknown>(verdictKey))
-	if (keptVerdict.success) {
+	const keptVerdict = customerChat ? null : moderationVerdict.safeParse(await readRedisJson<unknown>(verdictKey))
+	if (keptVerdict?.success) {
 		return { outcome: "classified", verdict: keptVerdict.data }
 	}
 
-	// one cheap call on the operator's key, with the text fenced as data and nothing of it recorded in the trace
+	// one call on the Topic payer's route for a room post, with the text fenced as data and nothing of it recorded in the trace
 	try {
 		const moderationPrompt = await buildModerationPrompt({ text, textKind })
 		const { output, usage } = await generateText({
-			model: cheapModel(),
+			model: customerChat ? customerChatModel(customerChat, "textModeration") : cheapModel(),
+			...(customerChat ? { maxRetries: 0, maxOutputTokens: 2000 } : {}),
 			output: Output.object({ schema: moderationVerdict }),
 			prompt: moderationPrompt.prompt,
 			abortSignal: AbortSignal.timeout(MODERATION_TIMEOUT_MS),
 			experimental_telemetry: {
-				isEnabled: true,
+				isEnabled: !customerChat,
 				functionId: moderationPrompt.name,
 				recordInputs: false,
 				recordOutputs: false,
 			},
 		})
+
+		// a customer post always gets its own verdict and provider attempt
+		if (customerChat) {
+			return { outcome: "classified", verdict: moderationVerdict.parse(output) }
+		}
 
 		// the call is the platform's spend, so the day's total shows what moderation costs. a failed write is logged
 		const dollars = tokenCost(usage.totalTokens ?? 0, CHEAP_COST_PER_MILLION_TOKENS)

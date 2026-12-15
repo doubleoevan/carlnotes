@@ -3,6 +3,7 @@
 
 import { CHAT_ATTACHMENT_KEEP_LIMIT, clipAttachmentText } from "@carlnotes/contracts/chat"
 import { db } from "@carlnotes/db"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { chatAttachments } from "@carlnotes/db/schema/chat"
 import {
 	attachmentStream,
@@ -35,7 +36,7 @@ export async function storeTopicChatAttachments(
 	topicId: string,
 	chatTurnId: string | null,
 	attachments: StorableChatAttachment[],
-	litellmApiKey?: string,
+	chatRoute?: string | CustomerChat,
 ): Promise<void> {
 	// most chat turns dont sent an attachment
 	if (attachments.length === 0) {
@@ -59,7 +60,7 @@ export async function storeTopicChatAttachments(
 		try {
 			// only a kept attachment that actually stored uses up a limit slot
 			if (
-				(await storeTopicChatAttachment(userId, topicId, chatTurnId, attachment, isAttachmentKept, litellmApiKey)) &&
+				(await storeTopicChatAttachment(userId, topicId, chatTurnId, attachment, isAttachmentKept, chatRoute)) &&
 				isAttachmentKept
 			) {
 				remainingAttachmentSlots -= 1
@@ -79,7 +80,7 @@ async function storeTopicChatAttachment(
 	chatTurnId: string | null,
 	attachment: StorableChatAttachment,
 	isAttachmentKept: boolean,
-	litellmApiKey?: string,
+	chatRoute?: string | CustomerChat,
 ): Promise<boolean> {
 	// an unkept PDF or paste is already in the question's own words, so only an image is worth its bytes
 	if (!isAttachmentKept && attachment.kind !== "image") {
@@ -95,7 +96,7 @@ async function storeTopicChatAttachment(
 		const text = clipAttachmentText(attachment.text)
 
 		// summarize the attachment and store the row
-		const context = await generateAttachmentContext(text, litellmApiKey)
+		const context = await generateAttachmentContext(text, chatRoute)
 		await db.insert(chatAttachments).values({
 			userId,
 			topicId,
@@ -127,9 +128,7 @@ async function storeTopicChatAttachment(
 	// transaction. a failure deletes the object
 	try {
 		// the kept attachment's context
-		const attachmentContext = isAttachmentKept
-			? await toKeptAttachmentContext(attachment, documentText, litellmApiKey)
-			: ""
+		const attachmentContext = isAttachmentKept ? await toKeptAttachmentContext(attachment, documentText, chatRoute) : ""
 
 		// the row, with the key's pending deletion cleared
 		await db.transaction(async (transaction) => {

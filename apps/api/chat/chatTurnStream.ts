@@ -6,6 +6,7 @@ import { toChatReplyLineText } from "@carlnotes/contracts/chatTurns"
 import type { InspectionKind, PodcastEpisodeSpeaker } from "@carlnotes/contracts/enums"
 import type { ChatToolCall } from "@carlnotes/contracts/payloads"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { isBudgetRejection, SPENT_BUDGET_REJECTION } from "@carlnotes/models/models"
 import { reserveUserSpend, type SpendReservation } from "@carlnotes/models/spendReservations"
 import type { ChatReplyStream } from "@carlnotes/pipeline/chat/index"
@@ -36,6 +37,7 @@ export type LoadedChatReply = { chatReply: ChatReplyStream; agreementTokens: num
 
 // one chat turn whose reply is streaming
 export type StreamedChatTurn = {
+	customerChat?: CustomerChat
 	// the reply, which loads after the response's headers are sent, or null if the page has nothing to chat about
 	loadedChatReply: Promise<LoadedChatReply | null>
 	// who asked on which page, and what they sent
@@ -58,7 +60,7 @@ export type StreamedChatTurn = {
 	// the new-topic chat's draft as the turn started
 	topicDraft?: TopicDraft
 	// the turn's reservation against the user's budget, released once the turn's spend row is saved
-	reservation: SpendReservation
+	reservation: SpendReservation | null
 	// the inspection kind of the topic the turn is on. a Security Topic's turn gets no suggested reply
 	inspectionKind?: InspectionKind | null
 	// the chat turns before this one that the suggested reply reads, oldest first
@@ -94,7 +96,7 @@ export function streamChatTurn(context: Context, chatTurn: StreamedChatTurn): Re
 
 		// a reply that never started, or failed to start, saves nothing
 		if (!loadedChatReply) {
-			await chatTurn.reservation.release()
+			await chatTurn.reservation?.release()
 			return
 		}
 
@@ -143,7 +145,7 @@ async function finishStreamedChatTurn({
 	}
 
 	// release the turn's reservation, which the saved row now counts, before the reply's end
-	await chatTurn.reservation.release()
+	await chatTurn.reservation?.release()
 
 	// mark the reply's end, then write the suggested reply under its own reservation and add its spend to the row
 	if (isReplyFinished && savedChatTurn) {
@@ -160,7 +162,7 @@ async function finishStreamedChatTurn({
 			storedTopicId,
 			savedChatTurn?.isPersisted ? savedChatTurn.chatTurnId : null,
 			chatTurn.attachments,
-			chatTurn.litellmApiKey,
+			chatTurn.customerChat ?? chatTurn.litellmApiKey,
 		).catch((error) => {
 			console.error(`storing chat attachments failed for topic ${storedTopicId}`, error)
 			reportError(error, "chat", { topicId: storedTopicId })
@@ -170,7 +172,7 @@ async function finishStreamedChatTurn({
 
 // the closing line of a reply that failed. a spent budget closes with its text. any other failure is reported and closes with the failed line
 function toClosingLine(chatTurn: StreamedChatTurn, error: unknown): string {
-	if (isBudgetRejection(error)) {
+	if (!chatTurn.customerChat && isBudgetRejection(error)) {
 		return toChatReplyLineText({ type: "text", text: `\n\n${SPENT_BUDGET_REJECTION}` })
 	}
 	reportError(new Error("Chat reply failed"), "chat", { topicId: toChatPageId(chatTurn.page) })
@@ -227,6 +229,7 @@ async function saveFinishedChatTurn({
 			totalTokens: totalTokens + loadedChatReply.agreementTokens,
 			searchCount,
 			securityChatSpend,
+			isCustomerPaid: !!chatTurn.customerChat,
 			isPersisted: isChatTurnPersisted,
 			question: toStoredQuestion(chatTurn, speaker),
 			answer: text,
@@ -341,10 +344,15 @@ async function writeSuggestedReplyAndSpend({
 // whether a finished chat turn may have a suggested reply: typed, asked from a private chat the setting turns on, not
 // from the podcast player, and not the turn that created the topic
 function isSuggestedReplyTurn(chatTurn: StreamedChatTurn): boolean {
-	// a Security Topic's findings reach no model but Claude Opus, which can't write a suggestion in its time limit
-	const isSecurityTopicTurn = chatTurn.inspectionKind === "security"
-	if (isSecurityTopicTurn || chatTurn.isSpoken || chatTurn.podcastEpisodeChapter || chatTurn.toolCalls.createdTopicId) {
+	// only the platform's ordinary chat model has a suggestion route
+	if (chatTurn.customerChat || chatTurn.inspectionKind === "security") {
 		return false
 	}
+
+	// spoken and player turns have no typed follow-up
+	if (chatTurn.isSpoken || chatTurn.podcastEpisodeChapter || chatTurn.toolCalls.createdTopicId) {
+		return false
+	}
+	// the rollout applies only to eligible turns
 	return isSuggestedReplyOn({ isNewTopicChat: chatTurn.page.newTopic === true })
 }

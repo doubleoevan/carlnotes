@@ -1,5 +1,12 @@
 # packages/db/
 
+`inspectionChat.ts` resolves the Topic owner's current tested model, reserves each request and settles its receipt.
+`schema/inspectionChat.ts` defines `inspection_chat_attempts`. Its `id`, `logical_call_id`, `owner_id`, `topic_id`,
+`inspection_kind`, `role`, `payer`, `provider`, `provider_model_id` and `credential_version` identify the dispatch.
+`started_at`, `finished_at`, `status`, `pending_cents`, `rates`, `tokens`, `cost_dollars` and the hashed `receipt` track
+the charge. A deleted Topic leaves the charge in place. Under `lockInspectionProvider`, `customerCommittedCents`
+in `inspectionExecution.ts` counts chat and Inspection costs this UTC month and unresolved holds from any month.
+
 `personalSourcePayloads.ts` reads encrypted items in byte-bounded batches for the private link queue and context
 summarization. An oversized import occupies its own batch.
 

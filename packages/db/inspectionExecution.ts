@@ -13,6 +13,7 @@ import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { and, eq, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
+import { inspectionChatAttempts } from "./schema/inspectionChat"
 import {
 	inspectionModelCalls as calls,
 	inspectionConnections as connections,
@@ -287,16 +288,23 @@ export async function pauseInspectionProvider(
 	})
 }
 
+/**
+ * Serializes edits and reservations against one provider account.
+ */
+export async function lockInspectionProvider(handle: DbHandle, ownerId: string): Promise<void> {
+	await handle.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`inspection-provider:${ownerId}`},0))`)
+}
+
 // Include unfinished work across month boundaries. Finished work retains only unresolved requests and billed usage.
 export async function reserveInspectionModels(
 	inspectionId: string,
 	ownerId: string,
-	maximum: number,
-	minimum: number,
+	maxHoldCents: number,
+	minHoldCents: number,
 ): Promise<number | null> {
 	return db.transaction(async (tx) => {
 		// take the owner's provider lock and load the grant, which must still belong to the owner
-		await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`inspection-provider:${ownerId}`},0))`)
+		await lockInspectionProvider(tx, ownerId)
 		const grant = await inspectionGrant(inspectionId, tx)
 		if (!grant) {
 			return null
@@ -307,8 +315,8 @@ export async function reserveInspectionModels(
 
 		// hold what is left of the monthly limit up to the maximum, or nothing below the minimum
 		const committed = await customerCommittedCents(tx, ownerId, inspectionId)
-		const cents = Math.min(maximum, grant.monthlyLimitCents - committed)
-		if (cents < minimum) {
+		const cents = Math.min(maxHoldCents, grant.monthlyLimitCents - committed)
+		if (cents < minHoldCents) {
 			return 0
 		}
 
@@ -323,20 +331,44 @@ export async function reserveInspectionModels(
 
 // Under the owner's provider lock, count settled calls in their own UTC month. Only outstanding obligations
 // cross the month boundary. Pending dispatches use part of a running hold, never an additional reservation.
-export async function customerCommittedCents(handle: DbHandle, ownerId: string, replacingId?: string): Promise<number> {
+export async function customerCommittedCents(
+	handle: DbHandle,
+	ownerId: string,
+	inspectionIdForHoldReplacement?: string,
+): Promise<number> {
 	// each Inspection's settled cost this month, its pending cents, and its unused hold
 	const monthStart = sql`date_trunc('month',now(),'UTC')`
-	const settled = sql`(select ceil(coalesce(sum((${calls.measurement}->>'costDollars')::numeric),0)*100)
+	const settledInspectionCents = sql`(select ceil(coalesce(sum((${calls.measurement}->>'costDollars')::numeric),0)*100)
 		from ${calls} where ${calls.inspectionId}=${inspections.id} and ${calls.startedAt}>=${monthStart})`
-	const pending = sql`(select coalesce(sum(${calls.pendingCents}),0) from ${calls} where ${calls.inspectionId}=${inspections.id})`
-	const remaining = sql`case when ${inspections.status}='running' and ${inspections.id} is distinct from ${replacingId ?? null}
+	const pendingInspectionCents = sql`(select coalesce(sum(${calls.pendingCents}),0) from ${calls} where ${calls.inspectionId}=${inspections.id})`
+	const unusedInspectionHoldCents = sql`case when ${inspections.status}='running' and ${inspections.id} is distinct from ${inspectionIdForHoldReplacement ?? null}
 		then ${inspections.customerHoldCents}-${inspections.customerModelCents} else 0 end`
 
 	// the settled cost plus the larger of the pending cents and the unused hold, over the owner's customer-paid
 	// Inspections
-	const [total] = await handle
-		.select({ cents: sql<number>`coalesce(sum(${settled}+greatest(${pending},${remaining})),0)`.mapWith(Number) })
+	const [inspectionCommitment] = await handle
+		.select({
+			cents:
+				sql<number>`coalesce(sum(${settledInspectionCents}+greatest(${pendingInspectionCents},${unusedInspectionHoldCents})),0)`.mapWith(
+					Number,
+				),
+		})
 		.from(inspections)
 		.where(and(eq(inspections.ownerId, ownerId), eq(inspections.inspectionPayer, "customer")))
-	return total?.cents ?? 0
+	// chat holds are independent of the Inspection whose report a member reads
+	const [chatCommitment] = await handle
+		.select({
+			cents:
+				sql<number>`coalesce(sum(${inspectionChatAttempts.pendingCents}),0) + ceil(coalesce(sum(${inspectionChatAttempts.costDollars}) filter (where ${inspectionChatAttempts.startedAt} >= ${monthStart}),0)*100)`.mapWith(
+					Number,
+				),
+		})
+		.from(inspectionChatAttempts)
+		.where(
+			and(
+				eq(inspectionChatAttempts.ownerId, ownerId),
+				sql`(${inspectionChatAttempts.startedAt} >= ${monthStart} or ${inspectionChatAttempts.pendingCents} > 0)`,
+			),
+		)
+	return (inspectionCommitment?.cents ?? 0) + (chatCommitment?.cents ?? 0)
 }

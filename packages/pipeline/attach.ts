@@ -1,6 +1,7 @@
 import { TOPIC_ATTACHMENT_MAX_BYTES } from "@carlnotes/contracts/attachmentTypes"
 import { toHtmlText, toOneLineText } from "@carlnotes/contracts/text"
 import { db } from "@carlnotes/db"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import {
 	loadPersonalSourcesReviewContexts,
 	type PersonalSourcesContextVersion,
@@ -18,7 +19,7 @@ import {
 	toAttachmentKey,
 } from "@carlnotes/db/store"
 import { FIRECRAWL_COST_PER_FETCH } from "@carlnotes/models/budget"
-import { chatModel, cheapModel } from "@carlnotes/models/models"
+import { chatModel, cheapModel, customerChatModel } from "@carlnotes/models/models"
 import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 // the prompt loader fetches the registry version first, falling back to the bundled markdown
@@ -219,13 +220,14 @@ function toCutExtract(text: string, noun: string): string {
 }
 
 // generate a context string from any attachment's text with the cheap model, billed to the given key
-export async function generateAttachmentContext(text: string, litellmApiKey?: string): Promise<string> {
+export async function generateAttachmentContext(text: string, chatRoute?: string | CustomerChat): Promise<string> {
 	// fetch and write the prompt
 	const contextPrompt = await buildContextPrompt(text)
 
 	// keep the extract and its summary out of model traces
 	const { text: context } = await generateText({
-		model: cheapModel(litellmApiKey),
+		model: typeof chatRoute === "object" ? customerChatModel(chatRoute, "attachment") : cheapModel(chatRoute),
+		...(typeof chatRoute === "object" ? { maxRetries: 0, maxOutputTokens: 3000 } : {}),
 		prompt: contextPrompt.prompt,
 		...PRIVATE_MODEL_OPTIONS,
 	}).catch(throwPrivateModelError)
@@ -233,14 +235,18 @@ export async function generateAttachmentContext(text: string, litellmApiKey?: st
 }
 
 // describe an attached image with the chat model, billed to the user's own key
-export async function generateImageContext(dataUrl: string, litellmApiKey?: string): Promise<string> {
+export async function generateImageContext(dataUrl: string, chatRoute?: string | CustomerChat): Promise<string> {
 	// fetch and write the prompt. it takes no variables, and the image includes everything the model reads
 	const { template } = await fetchPromptTemplate("attach-image-context")
 	const prompt = writePrompt(template, {})
 
 	// send the prompt and the image as one user message
 	const { text } = await generateText({
-		model: chatModel({ litellmApiKey }),
+		model:
+			typeof chatRoute === "object"
+				? customerChatModel(chatRoute, "attachment")
+				: chatModel({ litellmApiKey: chatRoute }),
+		...(typeof chatRoute === "object" ? { maxRetries: 0, maxOutputTokens: 3000 } : {}),
 		messages: [
 			{
 				role: "user",

@@ -1,0 +1,2 @@
+SET LOCAL lock_timeout = '3s';--> statement-breakpoint
+CREATE INDEX "inspection_chat_pending_owner_idx" ON "inspection_chat_attempts" USING btree ("owner_id") WHERE "inspection_chat_attempts"."pending_cents" > 0;

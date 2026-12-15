@@ -1,8 +1,10 @@
 // the chat room post: the Terms, the chat room's access, the text and image moderation, and then the post, whose daily
 // spend cutoff and budget gate decide Carl's chat turn
+
 import { CHAT_ROOM_ATTACHMENT_ERRORS } from "@carlnotes/contracts/chat"
 import type { ModerationCategory } from "@carlnotes/contracts/moderation"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
+import { loadCustomerChat } from "@carlnotes/db/inspectionChat"
 import type { AnalyticsProperties } from "../currentUser"
 import { toObjectionableCategory, toObjectionableImageCategory } from "../moderation"
 import { postChatRoomMessage } from "./room"
@@ -77,14 +79,17 @@ export async function postCheckedChatRoomMessage({
 	}
 
 	// a chat room this user may not post to reads as missing, before any moderation call is spent on the post
-	if (!(await loadChatRoom(userId, topicId, teamId))) {
+	const chatRoom = await loadChatRoom(userId, topicId, teamId)
+	if (!chatRoom) {
 		return { status: "notFound" }
 	}
 
 	// a message that reads as a violation is rejected before anything posts. the room's topic and team ids name the check
 	// in a failure report
 	const moderationSubjectId = `${topicId ?? "team"}:${teamId}`
+	const customerChat = await loadCustomerChat(chatRoom.topic)
 	const objectionableCategory = await toObjectionableCategory({
+		customerChat,
 		text: content,
 		textKind: "a chat room message",
 		subjectKind: "chatMessage",
@@ -112,7 +117,7 @@ export async function postCheckedChatRoomMessage({
 		content,
 		replyToChatMessageId,
 		attachments,
-		{ analyticsProperties, isSpoken },
+		{ analyticsProperties, isSpoken, customerChat },
 	)
 	if (typeof postChatMessageResult === "string") {
 		return { status: "attachmentRejected", error: CHAT_ROOM_ATTACHMENT_ERRORS[postChatMessageResult] }

@@ -3,6 +3,7 @@ import { hasAllMention, hasModelMention, isModelChatMessage } from "@carlnotes/c
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
+import type { CustomerChat } from "@carlnotes/db/inspectionChat"
 import { chatRoomMessages } from "@carlnotes/db/schema/chat"
 import {
 	isBudgetRejection,
@@ -29,11 +30,15 @@ import { notifyChatRoomMessage } from "./roomStream"
 import { postModelRejection, runModelChatRoomTurn } from "./roomTurns"
 
 // what a post reports with, and whether the chat message was spoken, which marks it and carl's reply
-export type PostChatRoomMessageOptions = { analyticsProperties?: AnalyticsProperties; isSpoken?: boolean }
+export type PostChatRoomMessageOptions = {
+	customerChat?: CustomerChat
+	analyticsProperties?: AnalyticsProperties
+	isSpoken?: boolean
+}
 
 /**
  * Post a chat message into the chatRoom. Member chat mentions become notification rows, and a chat message that addresses Carl
- * starts his chat turn, unless the poster's spend and open reservations have already reached the budget, the unverified
+ * starts his chat turn, unless a platform turn exceeds the poster's budget, the unverified
  * accounts switch limits a free poster, or a free poster is past the chat cutoff, in which case the rejection comes back
  * privately in this response and nothing posts to the chat room.
  */
@@ -44,7 +49,7 @@ export async function postChatRoomMessage(
 	content: string,
 	replyToChatMessageId: number | null,
 	attachments: ChatAttachment[],
-	{ analyticsProperties, isSpoken = false }: PostChatRoomMessageOptions = {},
+	{ analyticsProperties, isSpoken = false, customerChat }: PostChatRoomMessageOptions = {},
 ): Promise<{ chatMessageId: number; rejectionReason: string | null } | ChatRoomAttachmentRejection | null> {
 	const chatRoom = await loadChatRoom(userId, topicId, teamId)
 	if (!chatRoom) {
@@ -67,24 +72,25 @@ export async function postChatRoomMessage(
 		return { chatMessageId: 0, rejectionReason: FREE_USER_CHAT_REJECTION_ERRORS[freeUserChatRejection.status] }
 	}
 
-	// the budget gate reserves carl's chat turn's largest cost before anything posts, so a budget that the spend and
-	// open reservations have reached is reported privately and spends nothing
-	const reservation = isModelChatTurn
-		? await reserveModelChatRoomTurn({
-				userId,
-				topicId,
-				teamId,
-				content,
-				attachments,
-				inspectionKind: chatRoom.topic?.inspectionKind,
-			})
-		: null
+	// reserve the poster's platform spend before posting. customer calls reserve at dispatch
+	const reservation =
+		isModelChatTurn && !customerChat
+			? await reserveModelChatRoomTurn({
+					userId,
+					topicId,
+					teamId,
+					content,
+					attachments,
+					inspectionKind: chatRoom.topic?.inspectionKind,
+				})
+			: null
 	if (reservation === "rejected") {
 		return { chatMessageId: 0, rejectionReason: SPENT_BUDGET_REJECTION }
 	}
 
 	// store the chat message, and release the reservation if carl's chat turn never starts
 	const chatMessageId = await storeChatRoomMessage({
+		customerChat,
 		userId,
 		topicId,
 		teamId,
@@ -103,8 +109,8 @@ export async function postChatRoomMessage(
 
 	// carl's chat turn runs after the post returns, its chat messages read serialized by the chat room lock.
 	// its reservation is released once the turn has saved its spend row or failed
-	if (reservation) {
-		runModelChatRoomTurn(userId, chatRoom.topic, teamId, chatMessageId)
+	if (isModelChatTurn) {
+		runModelChatRoomTurn(userId, chatRoom.topic, teamId, chatMessageId, customerChat)
 			.catch(async (error) => {
 				if (!isBudgetRejection(error)) {
 					reportError(new Error("Chat room reply failed"), "chat", { teamId })
@@ -116,7 +122,7 @@ export async function postChatRoomMessage(
 					console.error("carl rejection post failed", rejectionError),
 				)
 			})
-			.finally(() => reservation.release())
+			.finally(() => reservation?.release())
 	}
 	return { chatMessageId, rejectionReason: null }
 }
@@ -151,6 +157,7 @@ async function reserveModelChatRoomTurn({
 // one chat message to store: who posted it in which chat room, what it says and answers, its attachments, and what its
 // event reports
 type StoreChatRoomMessageOptions = {
+	customerChat?: CustomerChat
 	userId: string
 	topicId: string | null
 	teamId: string
@@ -167,6 +174,7 @@ type StoreChatRoomMessageOptions = {
 // store a chat message with its attachments, fan it out, save its chat mentions, and report it. returns the chat
 // message's id, why its attachments did not post, or null if the row was not stored
 async function storeChatRoomMessage({
+	customerChat,
 	userId,
 	topicId,
 	teamId,
@@ -211,7 +219,15 @@ async function storeChatRoomMessage({
 
 	// each attachment file's row is stored beside its chat message, so the chat messages and the stream both include it
 	for (const preparedAttachment of preparedAttachments) {
-		await storeChatRoomAttachment(userId, authorUsername, topicId, teamId, chatMessageRow.id, preparedAttachment)
+		await storeChatRoomAttachment(
+			userId,
+			authorUsername,
+			topicId,
+			teamId,
+			chatMessageRow.id,
+			preparedAttachment,
+			customerChat,
+		)
 	}
 
 	// the link preview cards fetch in the background, so the chat message loads for everyone without waiting on its links
