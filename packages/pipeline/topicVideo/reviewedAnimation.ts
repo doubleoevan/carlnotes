@@ -31,6 +31,7 @@ export async function loadReviewedAnimation(
 	if (!directory) {
 		return null
 	}
+	// read the reviewed file when available
 	const file = Bun.file(join(directory, `${sha256Hash(image)}.webm`))
 	if (!(await file.exists()) || file.size === 0 || file.size > 24 * 1024 * 1024) {
 		return null

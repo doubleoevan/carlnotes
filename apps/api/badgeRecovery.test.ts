@@ -24,6 +24,7 @@ async function docker(...args: string[]): Promise<string> {
 test.skipIf(!databaseUrl)(
 	"revoking team access with Redis down hides the badge on the next poll after reconnect",
 	async () => {
+		// require an isolated badge test database
 		if (
 			!databaseUrl ||
 			new URL(databaseUrl).hostname !== "127.0.0.1" ||
@@ -31,11 +32,13 @@ test.skipIf(!databaseUrl)(
 		) {
 			throw new Error("Use the disposable localhost badge_test database")
 		}
+		// create unique test identities
 		const suffix = crypto.randomUUID()
 		const id = `badge-${suffix}`
 		const owner = `owner-${suffix}`
 		const reader = `reader-${suffix}`
 		const container = `carlnotes-badge-redis-${suffix}`
+		// save the original connection settings
 		const sql = new SQL(databaseUrl)
 		const originalQuery = connectionPool.query
 		const originalRedisUrl = Bun.env.REDIS_URL
@@ -45,17 +48,21 @@ test.skipIf(!databaseUrl)(
 		connectionPool.query = (async (config: { text: string; rowMode?: string } | string, values: string[] = []) => {
 			const text = typeof config === "string" ? config : config.text
 			queries.push(text)
+			// run the captured query in the test database
 			const query = sql.unsafe(text, values)
 			const rows = typeof config !== "string" && config.rowMode === "array" ? await query.values() : await query
 			return { rows, fields: [], rowCount: rows.length }
 		}) as unknown as typeof connectionPool.query
+		// track container state for cleanup
 		let started = false
 		let paused = false
 		try {
+			// start the isolated cache
 			await docker("run", "-d", "--rm", "--name", container, "-p", "127.0.0.1::6379", "redis:7.4-alpine")
 			started = true
 			Bun.env.REDIS_URL = "redis://" + (await docker("port", container, "6379/tcp"))
 			restoreRedisClient()
+			// seed the test accounts
 			await sql`INSERT INTO users(id, name, email, username, username_normalized)
 			VALUES (${owner}, 'Owner', ${owner + "@example.invalid"}, ${owner}, ${owner}),
 			(${reader}, 'Reader', ${reader + "@example.invalid"}, ${reader}, ${reader})`
@@ -75,12 +82,14 @@ test.skipIf(!databaseUrl)(
 					body: { email: `${userId}@example.invalid`, password },
 					asResponse: true,
 				})
+				// assemble the session cookie
 				expect(login.status).toBe(200)
 				return login.headers
 					.getSetCookie()
 					.map((header) => header.split(";", 1)[0])
 					.join("; ")
 			}
+			// sign in the reader and define the badge poll
 			let cookie = await signIn(reader)
 			const poll = async () => {
 				const response = await apiRoute.request("/api/badges", { headers: { cookie } })
@@ -102,10 +111,12 @@ test.skipIf(!databaseUrl)(
 			await docker("pause", container)
 			paused = true
 			await sql`DELETE FROM team_members WHERE team_id = ${id} AND user_id = ${reader}`
+			// resume the cache after membership changes
 			await docker("unpause", container)
 			paused = false
 			restoreRedisClient()
 			expect((await poll()).notes.badges).toEqual([])
+			// check the next poll’s database reads
 			queries.length = 0
 			expect((await poll()).notes.badges).toEqual([])
 			expect(queries).toHaveLength(1)
@@ -129,26 +140,32 @@ test.skipIf(!databaseUrl)(
 			await sql`UPDATE users SET role = 'admin' WHERE id = ${owner}`
 			cookie = await signIn(owner)
 			expect((await poll()).reports?.openReportCount).toBe(0)
+			// measure the cached poll
 			queries.length = 0
 			expect((await poll()).reports?.openReportCount).toBe(0)
 			expect(queries).toHaveLength(1)
 			expect(queries[0]).toContain('"badge_versions"')
+			// change the user role and poll again
 			await sql`UPDATE users SET role = 'user' WHERE id = ${owner}`
 			expect((await poll()).reports).toBeUndefined()
 		} finally {
+			// restore the original connections
 			connectionPool.query = originalQuery
 			if (originalRedisUrl === undefined) {
 				delete Bun.env.REDIS_URL
 			} else {
 				Bun.env.REDIS_URL = originalRedisUrl
 			}
+			// resume any paused cache
 			restoreRedisClient()
 			if (paused) {
 				await docker("unpause", container)
 			}
+			// stop the test container
 			if (started) {
 				await docker("stop", "-t", "0", container)
 			}
+			// delete the temporary accounts and team
 			await sql`DELETE FROM teams WHERE id = ${id}`
 			await sql`DELETE FROM users WHERE id IN (${owner}, ${reader})`
 			await sql.close()

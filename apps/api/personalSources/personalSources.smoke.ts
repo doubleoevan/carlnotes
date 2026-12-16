@@ -48,17 +48,20 @@ const checks: Record<string, () => Promise<void>> = {
 	email: checkPersonalSourcesEmailPersistence,
 	live: checkPersonalSourcesLiveFlow,
 }
+// validate the requested smoke checks
 const shouldKeepFixtures = Bun.argv.includes("--keep")
 const requestedChecks = Bun.argv.slice(2).filter((argument) => argument !== "--keep")
 if (requestedChecks.some((name) => !Object.hasOwn(checks, name))) {
 	throw new Error("Unknown personal sources smoke section")
 }
+// run each selected check
 try {
 	for (const name of requestedChecks.length > 0 ? requestedChecks : Object.keys(checks)) {
 		await checks[name]?.()
 	}
 	console.log("Personal sources persistence smoke passed")
 } finally {
+	// clean up fixtures and close the pool
 	await cleanUpPersonalSourcesSmoke(shouldKeepFixtures)
 	await connectionPool.end()
 }

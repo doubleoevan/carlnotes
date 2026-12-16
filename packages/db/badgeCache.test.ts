@@ -22,13 +22,16 @@ test("a revoke during an outage leaves the old Redis value unreachable on the ne
 		started.resolve()
 		return pending.promise
 	})
+	// change the version during a cache outage
 	await started.promise
 	stubUnreachableRedisClient()
 	version = "revoked"
 	expect(await warm()).toEqual(["revoked"])
+	// finish the earlier read after recovery
 	stubRedisClient(stored)
 	pending.resolve(["before"])
 	await late
+	// check the current cached value
 	expect(await warm()).toEqual(["revoked"])
 	expect(await readBadgeCache("topicInvites", "reader", async () => [])).toEqual([])
 })

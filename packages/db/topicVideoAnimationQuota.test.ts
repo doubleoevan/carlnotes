@@ -82,9 +82,11 @@ function stubAnimationReservations(plan: Plan, role: "user" | "admin", used: num
 	const included = new Set<string>()
 	let inserted = 0
 	return stubConnectionPool(({ text, values }) => {
+		// return the configured plan and role
 		if (text.includes('from "users"')) {
 			return [[plan, role]]
 		}
+		// count existing usage and included reservations
 		if (text.includes("count(")) {
 			expect(text).toContain('"uses_plan_allowance" =')
 			expect(values).toContain(true)
@@ -94,11 +96,13 @@ function stubAnimationReservations(plan: Plan, role: "user" | "admin", used: num
 			// Only included pictures use up a slot in the monthly count.
 			inserted++
 			const id = `reservation-${inserted}`
+			// track included reservations
 			if (values.includes(true)) {
 				included.add(id)
 			}
 			return [[id]]
 		}
+		// release a deleted reservation
 		if (text.startsWith("delete")) {
 			included.delete(String(values[0]))
 		}

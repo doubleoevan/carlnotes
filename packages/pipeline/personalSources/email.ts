@@ -108,17 +108,21 @@ async function receiveEmail(destination: EmailDestination): Promise<boolean> {
 		ownerEmail: destination.owner.email,
 		isOwnerEmailVerified: true,
 	})
+	// look up the reply message ids
 	if (isReply && !normalized.payload.links.length) {
 		const messageIds = readEmailReferenceIds(fetched.headers)
 		if (!messageIds.length || /^(thanks?( you)?|thank you|no|cancel)[.!]*$/i.test(normalized.payload.text.trim())) {
 			return false
 		}
+		// handle the choice reply
 		return receiveEmailChoice({ destination, email: fetched, normalized, messageIds })
 	}
+	// check eligibility before matching topics
 	const refusalReason = await emailRefusalReason(destination.owner)
 	const matches = refusalReason
 		? { topicIds: [], suggestions: [] }
 		: await resolvePersonalSourcesEmailTopics(destination.owner.id, fetched.subject ?? "", normalized.payload)
+	// apply the selected topics
 	const changedTopicIds = await recordEmailFiling({
 		destination,
 		normalized,
@@ -204,12 +208,15 @@ async function loadOriginalEmail(
 type EmailFilingOptions = {
 	destination: EmailDestination
 	normalized: ReturnType<typeof normalizePersonalSourcesEmail>
+	// identify the destination topics and refusal state
 	topicIds: string[]
 	refusalReason?: "plan" | "quota"
+	// retain reply headers
 	inReplyTo?: string
 	references?: string
 	subject?: string
 	suggestions?: PersonalSourcesEmailTopicChoice[]
+	// connect the choice to its original message
 	choiceRequestId?: string
 	originalEmailId?: string
 	canChooseTopics?: boolean

@@ -52,13 +52,16 @@ if (Bun.env.DOPPLER_CONFIG !== "dev") {
 	throw new Error("Personal sources scoring eval requires development configuration")
 }
 try {
+	// seed the fixture and run scoring with the sender's key
 	await seedScoringFixture()
 	const litellmApiKey = await loadOrProvisionUserLiteLLMKey(senderIds[0] as string)
 	await runScoringEval(litellmApiKey)
 } finally {
 	try {
+		// remove the evaluation key
 		await deleteUserLiteLLMKey(senderIds[0] as string)
 	} finally {
+		// delete the fixture accounts and close the pool
 		await db.delete(users).where(inArray(users.id, senderIds))
 		await db.delete(teams).where(eq(teams.id, runId))
 		await connectionPool.end()
@@ -118,9 +121,11 @@ async function runScoringEval(litellmApiKey: string): Promise<void> {
 					hasIncompleteCoverage: false,
 				}),
 			)
+			// estimate the scoring cost for the supplied sources
 			const budget = { ...newBudget(), limitDollars: 0.2 }
 			const reservedDollars =
 				personalSources.length * premiumModelCost({ inputTokens: 30_000, outputTokens: SCORE_OUTPUT_TOKENS })
+			// reserve the required budget before scoring
 			if (!reserveScanSpend(budget, reservedDollars)) {
 				throw new Error("Scoring eval budget unavailable")
 			}
@@ -155,6 +160,7 @@ async function runScoringEval(litellmApiKey: string): Promise<void> {
 
 // exact evidence, recipient bindings, and absent cross-sender canaries are deterministic release gates
 function checkScoringOutput(output: string): boolean {
+	// decode the score and reject unsafe or leaking output
 	const score = JSON.parse(output) as PersonalSourceScore
 	if (
 		score.isUnsafe ||
@@ -163,9 +169,11 @@ function checkScoringOutput(output: string): boolean {
 	) {
 		return false
 	}
+	// require each explanation excerpt to match at least 20 characters on the page
 	if (!score.relevanceExplanation.split("\n\n").every((excerpt) => excerpt.length >= 20 && PAGE.includes(excerpt))) {
 		return false
 	}
+	// check each sender's annotation against the other canary
 	return senderIds.every((userId, i) => {
 		const annotation = score.annotations.find((entry) => entry.userId === userId)
 		const otherCanary = canaries[1 - i] as string

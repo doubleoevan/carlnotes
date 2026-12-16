@@ -21,6 +21,7 @@ export function verifyPackageChanges(
 			!row.targetPackageVersion &&
 			(row.packageChangeKinds.includes("Deprecations") ||
 				(!!row.replacementPackageName && !row.packageCallSites.length))
+		// find the dependency for the cited declaration or call site
 		const packageCallSite = row.packageCallSites[0]
 		const dependency = dependenciesByPackageVersion
 			.get(toPackageVersionKey(row))
@@ -29,12 +30,15 @@ export function verifyPackageChanges(
 					? row.declaringWorkspacePaths.includes(candidate.workspace)
 					: packageCallSite && candidate.packageCallSites.includes(packageCallSite),
 			)
+		// skip missing dependencies
 		if (!dependency) {
 			continue
 		}
+		// build the appropriate report
 		const report = isManifestInspectionFinding
 			? toPackageDeclarationReport(row, dependency, snapshotFiles)
 			: toPackageChangeReport(row, dependency)
+		// verify the resulting finding
 		const verifyInspectionFindingResult = verifyInspectionFinding({ inspectionKind: "upgrades", report, snapshotFiles })
 		if (verifyInspectionFindingResult.status !== "verified") {
 			continue
@@ -71,10 +75,12 @@ export function verifyPackageChanges(
 // A package can also appear under overrides or resolutions. Only direct declarations count.
 function findDependencyLine(text: string, declaredPackageName: string): number | undefined {
 	try {
+		// parse the manifest as an object
 		const manifest = parseExpression(text)
 		if (manifest.type !== "ObjectExpression") {
 			return
 		}
+		// collect matching dependency lines
 		const lines: number[] = []
 		for (const group of manifest.properties) {
 			if (
@@ -83,19 +89,23 @@ function findDependencyLine(text: string, declaredPackageName: string): number |
 				!["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"].includes(group.key.value) ||
 				group.value.type !== "ObjectExpression"
 			) {
+				// skip unsupported manifest groups
 				continue
 			}
 			for (const entry of group.value.properties) {
+				// check the package key and source position
 				if (
 					entry.type === "ObjectProperty" &&
 					entry.key.type === "StringLiteral" &&
 					entry.key.value === declaredPackageName &&
 					entry.loc
 				) {
+					// save its declaration line
 					lines.push(entry.loc.start.line)
 				}
 			}
 		}
+		// require a unique location
 		return lines.length === 1 ? lines[0] : undefined
 	} catch {
 		return
@@ -118,10 +128,12 @@ function toPackageDeclarationReport(
 	const declarationPattern = new RegExp(`"${RegExp.escape(declaredPackageName)}"\\s*:`, "g")
 	const declarationMatches = [...text.matchAll(declarationPattern)]
 	const declarationMatch = declarationMatches[0]
+	// resolve the declaration line from text or syntax
 	const line =
 		declarationMatch && declarationMatches.length === 1
 			? text.slice(0, declarationMatch.index).split("\n").length
 			: findDependencyLine(text, declaredPackageName)
+	// skip an unresolved declaration
 	if (!line) {
 		return null
 	}
@@ -148,10 +160,12 @@ function toPackageChangeReport(
 	row: InspectionPackageChange,
 	dependency: PackageDependency,
 ): Record<string, unknown> | null {
+	// require a cited package call
 	const packageCallSite = row.packageCallSites[0]
 	if (!packageCallSite) {
 		return null
 	}
+	// choose a compatibility review, replacement or upgrade
 	const isReplacement = row.packageChangeKinds.includes("Replacements")
 	const needsReview = !isReplacement && !row.packageChangeKinds.includes("New features")
 	const action = needsReview
@@ -159,11 +173,13 @@ function toPackageChangeReport(
 		: isReplacement
 			? row.packageChangeSummary
 			: `Move ${row.packageName} to ${row.targetPackageVersion}\n${row.packageChangeSummary}`
+	// tailor verification to the workspace command
 	const workspaceCheckCommands = dependency.workspaceCheckCommands.join(", ") || "Confirm the repository checks in CI"
 	const workspaceCheckGuidance =
 		(row.replacedReviewFingerprints?.length ?? 0) > 1
 			? "Refresh the lockfile and run the checks in each affected workspace."
 			: `Refresh the lockfile with ${dependency.packageManager}. ${workspaceCheckCommands}.`
+	// assemble the fix instructions
 	const fix = [
 		action,
 		row.packageEvidenceUrl,

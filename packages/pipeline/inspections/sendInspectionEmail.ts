@@ -221,11 +221,13 @@ async function loadInspectionEmailDelivery({
 	const inspectionEmailDelivery: InspectionEmailDelivery | null = inspectionDeliveryJson
 		? JSON.parse(inspectionDeliveryJson)
 		: null
+	// validate the saved email delivery
 	if (
 		!inspectionEmailDelivery ||
 		inspectionEmailDelivery.inspectionId !== inspectionId ||
 		inspectionEmailDelivery.topicId !== emailInspection.topic.id
 	) {
+		// reject a mismatched delivery
 		throw new Error("inspection email delivery unavailable")
 	}
 	return inspectionEmailDelivery

@@ -138,12 +138,14 @@ export async function cacheJson<Value>({
 		if (storedJson === null) {
 			return { isStored: false }
 		}
+		// check the stored version when requested
 		const stored = JSON.parse(storedJson)
 		if (version !== undefined) {
 			return { isStored: stored?.__cacheVersion === version, storedValue: stored?.value as Value }
 		}
 		return { isStored: true, storedValue: stored as Value }
 	})
+	// share a load when the cache is unavailable
 	const loadKey = version === undefined ? key : JSON.stringify([key, version])
 	if (cacheRead === null) {
 		return loadOnce(loadKey, load)

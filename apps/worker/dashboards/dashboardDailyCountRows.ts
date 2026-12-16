@@ -125,6 +125,7 @@ async function loadDailyViewCountRows(
 			.from(dailyViewCounts)
 			.innerJoin(topics, eq(topics.id, dailyViewCounts.itemId))
 			.where(viewFilter)
+		// fetch a bounded page of topic counts
 		const topicRows = await query
 			.orderBy(dailyViewCounts.itemId, dailyViewCounts.day, dailyViewCounts.placeKey)
 			.limit(COUNT_PAGE_SIZE)
@@ -145,6 +146,7 @@ async function loadDailyViewCountRows(
 			.innerJoin(topics, eq(topics.id, findings.topicId))
 			.innerJoin(resources, eq(resources.id, findings.resourceId))
 			.where(viewFilter)
+		// fetch the ordered page of finding counts
 		const findingRows = await query
 			.orderBy(dailyViewCounts.itemId, dailyViewCounts.day, dailyViewCounts.placeKey)
 			.limit(COUNT_PAGE_SIZE)
@@ -167,6 +169,7 @@ async function loadDailyViewCountRows(
 		.innerJoin(topicPosts, eq(topicPosts.id, dailyViewCounts.itemId))
 		.innerJoin(topics, eq(topics.id, topicPosts.topicId))
 		.where(and(viewFilter, isNotNull(topicPosts.publishedAt)))
+	// fetch a page of view counts for published topic posts
 	const topicPostRows = await query
 		.orderBy(dailyViewCounts.itemId, dailyViewCounts.day, dailyViewCounts.placeKey)
 		.limit(COUNT_PAGE_SIZE)
@@ -291,14 +294,17 @@ export async function* loadDailyCountPages(
 	selection: ViewItemKind | DashboardPlayFormat,
 	options: LoadDailyCountRowsOptions,
 ): AsyncGenerator<DashboardDailyCountRow[]> {
+	// carry incomplete items between pages
 	let after: DailyCountCursor | undefined
 	let carry: DashboardDailyCountRow[] = []
 	while (true) {
+		// choose play counts or view counts for this selection
 		const pageOptions: LoadDailyCountRowsOptions = { ...options, after }
 		const page: DashboardDailyCountRow[] =
 			selection === "audio" || selection === "video" || selection === "both"
 				? await loadDailyPlayCountRows(selection, pageOptions)
 				: await loadDailyViewCountRows(selection, pageOptions)
+		// flush all remaining rows on the last page
 		after = page.at(-1)
 		if (!after || page.length < COUNT_PAGE_SIZE) {
 			carry.push(...page)
@@ -313,11 +319,13 @@ export async function* loadDailyCountPages(
 			carry.push(...page)
 			continue
 		}
+		// split off the last item before yielding complete groups
 		const split = page.findIndex((row) => row.itemId === lastItemId)
 		carry.push(...page.slice(0, split))
 		if (carry.length) {
 			yield carry
 		}
+		// hold the unfinished item for the next page
 		carry = page.slice(split)
 	}
 }

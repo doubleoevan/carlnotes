@@ -26,19 +26,23 @@ export function usePersonalSource({
 	const [confirmation, setConfirmation] = useState<PersonalSourceState["confirmation"]>(null)
 	const [error, setError] = useState<string | null>(null)
 	const isMutating = useRef(false)
+	// require confirmation and an idle request
 	const confirm = async (): Promise<void> => {
 		if (!confirmation || isMutating.current) {
 			return
 		}
+		// clear errors before deleting
 		isMutating.current = true
 		setError(null)
 		try {
+			// close the confirmation after deletion
 			await sendDeletePersonalSource({ topicId, sourceId: source.id })
 			setConfirmation(null)
 			await onChanged()
 		} catch {
 			setError("Could not delete that content. Refresh and try again.")
 		} finally {
+			// release the mutation guard
 			isMutating.current = false
 		}
 	}

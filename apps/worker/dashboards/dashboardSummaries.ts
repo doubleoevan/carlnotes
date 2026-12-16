@@ -108,12 +108,14 @@ async function loadPodcastSummaries(subject: DashboardSubject, playItems: Counte
 	const toPlayCounts = (items: CountedItem[]): { filmPlayCount: number; podcastPlayCount: number } => {
 		let podcastPlayCount = 0
 		let filmPlayCount = 0
+		// sum podcast and film plays across items
 		for (const { itemCounts } of items) {
 			podcastPlayCount += itemCounts.podcastPlayCount ?? 0
 			filmPlayCount += itemCounts.filmPlayCount ?? 0
 		}
 		return { podcastPlayCount, filmPlayCount }
 	}
+	// assemble the summaries by audience
 	return {
 		public: {
 			dashboardKind: "podcastDashboard",

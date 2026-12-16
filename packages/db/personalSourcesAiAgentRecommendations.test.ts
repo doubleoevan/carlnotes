@@ -51,9 +51,11 @@ test("suggestions require three accepted matching sends across the app's registr
 })
 
 test("history reads are sender-only, current, and limited to accepted OAuth sends", async () => {
+	// request recommendations against the test history
 	const queries = stubHistory([toEntry("1", "Local language models")])
 	await loadPersonalSourcesAiAgentRecommendations({ userId: "owner", topicId: "target" })
 	const historyQuery = queries.find((query) => query.text.includes('from "personal_source_entries"'))
+	// verify the time window and sender scope
 	expect(historyQuery?.text).not.toContain("expires_at")
 	expect(historyQuery?.text).toContain("interval '720 hours'")
 	expect(historyQuery?.text).toContain('"team_members"."team_id" = "topics"."team_id"')

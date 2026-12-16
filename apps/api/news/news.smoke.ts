@@ -341,6 +341,7 @@ try {
 	await checkProfileNews()
 	await checkProfileTeamTopics()
 	await checkAdminProfileAudiences()
+	// exercise team reels and their access boundaries
 	await checkTeamReel(check)
 	await checkReelPlans(check)
 	await checkTeamVisibility(check)

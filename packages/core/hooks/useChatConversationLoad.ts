@@ -98,11 +98,13 @@ export function useChatConversationLoad({
 		setChatHistoryCursor(undefined)
 		isLoadingEarlier.current = false
 		setFirstChatTurnIndex(FIRST_ITEM_INDEX_START)
+		// load the current page
 		fetchChatConversation(page, {})
 			.then((chatConversation) => {
 				if (!isCurrentTopic || !isCurrentChat()) {
 					return
 				}
+				// install its history cursor and turns
 				setChatHistoryCursor(chatConversation.chatHistoryCursor)
 				setChatTurns(chatConversation.chatTurns.map(toLoadedChatTurn))
 				// the gates and the kept attachments update together, so the panel opens in one finished state
@@ -151,18 +153,22 @@ export function useChatConversationLoad({
 		const isCurrentChat = toCurrentChatGuard()
 		isLoadingEarlier.current = true
 		try {
+			// request earlier turns
 			const earlierChatConversationPage = await fetchChatConversation(page, { before: chatHistoryCursor })
 			if (version === historyVersion.current && isCurrentChat()) {
+				// prepend the page and shift the first index
 				const earlierTurns = earlierChatConversationPage.chatTurns.map(toLoadedChatTurn)
 				setFirstChatTurnIndex((index) => index - earlierTurns.length)
 				setChatTurns((current) => [...earlierTurns, ...current])
 				setChatHistoryCursor(earlierChatConversationPage.chatHistoryCursor)
 			}
 		} catch {
+			// report errors only for the current conversation
 			if (version === historyVersion.current && isCurrentChat()) {
 				onLoadError("Couldn't load earlier messages.")
 			}
 		} finally {
+			// release the current loading guard
 			if (version === historyVersion.current) {
 				isLoadingEarlier.current = false
 			}
@@ -170,6 +176,7 @@ export function useChatConversationLoad({
 	}
 	return {
 		clearChatHistoryCursor: () => {
+			// invalidate requests for earlier turns and reset pagination
 			historyVersion.current++
 			isLoadingEarlier.current = false
 			setFirstChatTurnIndex(FIRST_ITEM_INDEX_START)

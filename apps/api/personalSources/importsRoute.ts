@@ -34,9 +34,11 @@ export const personalSourcesImportsRoute = new Hono<AppEnv>().post(
 			}
 			throw error
 		})
+		// reject an invalid import
 		if (!imported) {
 			return context.json({ error: "Invalid conversation selection." }, 400)
 		}
+		// announce and track an accepted import
 		if (imported.status === "accepted") {
 			await notifyPersonalSourcesChanged(context.req.param("id"))
 			trackEvent("personal_source_entry_received", userId, {

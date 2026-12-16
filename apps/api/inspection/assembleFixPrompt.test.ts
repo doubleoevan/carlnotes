@@ -274,6 +274,7 @@ test("an AI guardrails or Worker reliability issue measures its verified cost in
 	for (const [findingType, metric] of Object.entries(measurements)) {
 		const finding = { ...OPTIONS.finding, findingType: findingType as typeof OPTIONS.finding.findingType }
 		for (const { text } of assembleFixPrompt({ ...OPTIONS, finding })) {
+			// check both fix prompt formats for measurement guidance
 			expect(text).toContain(metric)
 			expect(text).toContain("the rows read, the queries, the bytes, and the time")
 			expect(text).toContain("Production numbers are optional")

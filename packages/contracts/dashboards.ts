@@ -99,6 +99,7 @@ export type Place = {
 	region: string | null
 	city: string | null
 	postalCode: string | null
+	// locate the metro area and coordinates
 	metroCode: string | null
 	latitude: string | null
 	longitude: string | null

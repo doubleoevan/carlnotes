@@ -35,9 +35,11 @@ test("use frequency for how often a schedule runs", () => {
 
 		// a rename records the exact old requirement heading so OpenSpec can find it
 		for (const [index, line] of fileText.split("\n").entries()) {
+			// skip excluded specification lines
 			if (filePath.startsWith("openspec/changes/") && line.startsWith("- FROM: `### Requirement: ")) {
 				continue
 			}
+			// record the location of each matching line
 			if (REJECTED_FREQUENCY_TERM.test(line)) {
 				violations.push(`${filePath}:${index + 1}`)
 			}
@@ -57,8 +59,10 @@ test("use frequency for how often a schedule runs", () => {
 	function checkSpecs(directory: string): void {
 		// Resolve each parent before descending and each file before reading.
 		for (const entry of readdirSync(directory, { withFileTypes: true })) {
+			// check that each path stays under the specification root
 			const path = resolve(directory, entry.name)
 			expect(realpathSync(path)).toBe(path)
+			// recurse into directories and check specification files
 			if (entry.isDirectory()) {
 				checkSpecs(path)
 			} else if (entry.name === "spec.md") {
@@ -66,6 +70,7 @@ test("use frequency for how often a schedule runs", () => {
 			}
 		}
 	}
+	// start at the verified root
 	checkSpecs(specsRoot)
 
 	// cover the mobile snapshots, docs, prompts and active change proposals
@@ -78,15 +83,18 @@ test("use frequency for how often a schedule runs", () => {
 		"AGENTS.md",
 		"{apps,packages}/*/AGENTS.md",
 	]
+	// include the active changes in the scan
 	for (const change of readdirSync("openspec/changes", { withFileTypes: true })) {
 		if (change.isDirectory() && change.name !== "archive") {
 			patterns.push(`openspec/changes/${change.name}/**/*.md`)
 		}
 	}
+	// check every file matched by the selected patterns
 	for (const pattern of patterns) {
 		for (const filePath of new Bun.Glob(pattern).scanSync()) {
 			check(filePath, readFileSync(filePath, "utf8"))
 		}
 	}
+	// report all terminology violations together
 	expect(violations, "Use frequency for schedules in these files").toEqual([])
 })

@@ -23,16 +23,20 @@ export function decideGeneratedAnimation(
 	now: number,
 	isRetry: boolean,
 ): ReadAnimation {
+	// handle a missing reservation
 	if (!stored) {
 		return { kind: isRetry ? "skip" : "generate" }
 	}
+	// check the source image identity
 	if ((stored.sourceImageHash ?? stored.asset) !== sourceImageHash) {
 		return { kind: "skip" }
 	}
+	// reuse a finished animation by hash
 	const animationFileHash = stored.animationFileHash ?? stored.digest
 	if (stored.status === "ready" && animationFileHash) {
 		return { kind: "reuse", animationFileHash }
 	}
+	// recover approved work or wait for its owner
 	if (stored.status === "pending" && animationFileHash) {
 		return { kind: "recover", animationFileHash }
 	}
@@ -59,18 +63,22 @@ export async function loadOrGenerateAnimation(
 	for (;;) {
 		signal?.throwIfAborted()
 		const choice = await withTopicVideoLock(episode, async () => {
+			// decode the stored reservation
 			const stored: StoredAnimation | null = (await attachmentExists(keys.decision))
 				? JSON.parse(new TextDecoder().decode(await getAttachmentBytes(keys.decision)))
 				: null
 			const decision = decideGeneratedAnimation(stored, sourceImageHash, Date.now(), isRetry)
+			// persist the requested reservation
 			if (decision.kind === "generate") {
 				await write(reservation)
 			}
 			return decision
 		})
+		// skip unavailable work
 		if (choice.kind === "skip") {
 			return null
 		}
+		// load an approved animation
 		if (choice.kind === "reuse" || choice.kind === "recover") {
 			return readApprovedAnimation(keys.video, choice, () =>
 				withTopicVideoLock(episode, () =>
@@ -97,6 +105,7 @@ export async function loadOrGenerateAnimation(
 	signal?.throwIfAborted()
 	const approved = { ...reservation, animationFileHash: sha256Hash(bytes) }
 	await withTopicVideoLock(episode, async () => {
+		// save approval before uploading the animation
 		await write(approved)
 		await uploadAttachment(keys.video, bytes, "video/x-matroska")
 		await write({ ...approved, status: "ready" })
@@ -110,13 +119,16 @@ async function readApprovedAnimation(
 	choice: { kind: "reuse" | "recover"; animationFileHash: string },
 	markReady: () => Promise<void>,
 ): Promise<Uint8Array | null> {
+	// check whether recovery has stored bytes
 	if (choice.kind === "recover" && !(await attachmentExists(key))) {
 		return null
 	}
+	// verify the downloaded animation hash
 	const bytes = await getAttachmentBytes(key)
 	if (sha256Hash(bytes) !== choice.animationFileHash) {
 		throw Error("Stored animation file hash has changed")
 	}
+	// finish a recovered upload
 	if (choice.kind === "recover") {
 		await markReady()
 	}

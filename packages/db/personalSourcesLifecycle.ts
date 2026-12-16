@@ -17,10 +17,12 @@ import { sources } from "./schema/topics"
  * Reads an authenticated payload without allowing plaintext or malformed stored content.
  */
 export function decryptPersonalSourceEntry(encryptedPayload: string): PersonalSourceEntryPayload | null {
+	// decrypt the entry before parsing
 	const plainText = decryptPrivateText(encryptedPayload)
 	if (plainText === null) {
 		return null
 	}
+	// return only a valid payload
 	try {
 		return personalSourceEntryPayload.parse(JSON.parse(plainText))
 	} catch {

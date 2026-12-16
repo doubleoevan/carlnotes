@@ -11,10 +11,12 @@ export function toCountBadgeLabel(count: number): string {
  * Names unread edits and comments separately in the web's existing order.
  */
 export function toUnreadLabels(unreadEdits: number, unreadComments: number): string[] {
+	// describe unread edits
 	const labels: string[] = []
 	if (unreadEdits > 0) {
 		labels.push(unreadEdits === 1 ? "1 unread edit" : `${unreadEdits} unread edits`)
 	}
+	// append unread comments
 	if (unreadComments > 0) {
 		labels.push(unreadComments === 1 ? "1 unread comment" : `${unreadComments} unread comments`)
 	}

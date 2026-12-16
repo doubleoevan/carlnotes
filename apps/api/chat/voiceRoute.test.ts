@@ -42,16 +42,20 @@ afterEach(() => {
 })
 
 test("visitors and users can check voice availability without a speech call", async () => {
+	// observe configuration and speech calls
 	const app = toSignedInVoiceApp()
 	const isVoiceChatConfiguredSpy = spyOn(voiceChat, "isVoiceChatConfigured")
 	const recordSpokenAnswerSpy = spyOn(speech, "recordSpokenAnswer")
 	for (const isVoiceChatConfigured of [false, true]) {
+		// check visitor access for each setting
 		isVoiceChatConfiguredSpy.mockReturnValue(isVoiceChatConfigured)
 		const visitorResponse = await toVisitorVoiceApp().request(VOICE_CHAT_CONFIGURATION_PATH)
 		expect(await visitorResponse.json()).toEqual({ isVoiceChatConfigured })
+		// compare the signed-in response
 		const response = await app.request(VOICE_CHAT_CONFIGURATION_PATH)
 		expect(await response.json()).toEqual({ isVoiceChatConfigured })
 	}
+	// require no speech generation
 	expect(recordSpokenAnswerSpy).not.toHaveBeenCalled()
 })
 

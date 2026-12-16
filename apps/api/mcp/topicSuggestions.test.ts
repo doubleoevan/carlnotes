@@ -50,13 +50,16 @@ test("both routes advertise a read-only suggestion tool and tell agents to wait 
 				routeTopicId,
 				clientAddress: null,
 			})
+			// find the registered suggestion tool
 			const tool = registered.get("suggest_topics")
 			if (!tool) {
 				throw new Error("Missing suggestion tool")
 			}
+			// check its public metadata
 			expect(tool.config.annotations.readOnlyHint).toBe(true)
 			expect(tool.config.description).toContain("Never call it on your own initiative")
 			expect(registered.get("send_to_topic")?.config.description).toContain("Never paste the raw conversation")
+			// invoke the tool for this caller
 			const result = await tool.handler(payload)
 			expect(JSON.stringify(result)).not.toContain("private-routing-canary")
 			if (kind === "user") {
@@ -106,31 +109,37 @@ test("all editable Topics traverse five-item cursor pages with a persistent new-
 		totalCount: topics.length,
 		topics: topics.slice(offset, offset + TOPIC_SUGGESTIONS_PAGE_SIZE + 1),
 	}))
+	// prepare to collect every page
 	const queries = stubConnectionPool((query) => (query.text.includes("date_trunc") ? [["0", 12]] : []))
 	const pageCount = Math.ceil(topics.length / TOPIC_SUGGESTIONS_PAGE_SIZE)
 	const collected: string[] = []
 	let cursor: string | undefined
+	// follow the suggestion cursor
 	for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
 		const page = await suggestTopics("owner", { ...payload, cursor })
 		if (page.status !== "suggested") {
 			throw new Error("Expected suggestions")
 		}
+		// check page size and contents
 		const items = [...page.editableTopics, ...page.publicTopicsToFollow]
 		expect(page.pageCount).toBe(pageCount)
 		if (pageIndex === 0) {
 			expect(page.editableTopics[0]?.weeklyFindingCount).toBe(12)
 			expect(page.editableTopics[1]?.weeklyFindingCount).toBe(0)
 		}
+		// check public topics and private draft options
 		expect(page.publicTopicsToFollow).toEqual([])
 		expect(items.length).toBeLessThanOrEqual(TOPIC_SUGGESTIONS_PAGE_SIZE)
 		expect(JSON.stringify(page).length).toBeLessThan(MCP_PAGE_MAX_CHARS + 1024)
 		expect(page.newPrivateTopic?.label).toBe("Start a new topic for this chat")
+		// collect the results and verify cursor progress
 		collected.push(...items.map((topic) => topic.id))
 		if (page.nextCursor) {
 			expect(fromCursor(page.nextCursor)).toBe(collected.length)
 		}
 		cursor = page.nextCursor ?? undefined
 	}
+	// inspect the count queries
 	const countQueries = queries.filter((query) => query.text.includes("date_trunc"))
 	expect(countQueries).toHaveLength(pageCount)
 	for (const query of countQueries) {
@@ -139,6 +148,7 @@ test("all editable Topics traverse five-item cursor pages with a persistent new-
 		expect(query.text).toContain('group by "findings"."topic_id"')
 		expect(query.values).not.toContain("private-routing-canary")
 	}
+	// check the final order and end of pagination
 	expect(cursor).toBeUndefined()
 	expect(collected).toEqual(topics.map((topic) => topic.id))
 	expect(await suggestTopics("owner", { ...payload, cursor: toCursor(47) })).toMatchObject({
@@ -191,16 +201,20 @@ test("empty suggestions skip Finding reads and a character-limited page does not
 })
 
 test("autocomplete uses literal editable names, five-result cursors and no content matching", async () => {
+	// watch the matcher and capture queries
 	const match = spyOn(matching, "matchPersonalSourcesTopics")
 	const queries = stubConnectionPool(() => Array.from({ length: 6 }, (_, index) => [String(index), `Agent ${index}`]))
+	// request autocomplete suggestions
 	const result = await suggestTopics("owner", { ...payload, autocomplete: true, query: "50%_", cursor: toCursor(5) })
 	expect(result).toMatchObject({ status: "suggested", nextCursor: toCursor(10), publicTopicsToFollow: [] })
 	expect(result.status === "suggested" && result.editableTopics).toHaveLength(5)
 	expect(match).not.toHaveBeenCalled()
+	// locate the lookup query
 	const query = queries.find((query) => query.text.includes('from "topics"'))
 	if (!query) {
 		throw new Error("Missing editable Topic query")
 	}
+	// verify the search filters and bound values
 	expect(query.text).toContain('"topics"."owner_id"')
 	expect(query.text).toContain('from "users"')
 	expect(query.text).toContain('"team_members"."is_active" = true')

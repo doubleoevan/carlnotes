@@ -29,18 +29,22 @@ export function useChatRoomMembers(
 		let isStale = false
 		const isCurrentChat = toCurrentChatGuard()
 		setTeam(null)
+		// fetch the team for this chat
 		fetchTeamPage(teamId)
 			.then((teamPage) => {
 				if (isStale || !isCurrentChat()) {
 					return
 				}
+				// show only a visible team
 				setTeam(teamPage.status === "visible" ? teamPage.team : null)
 			})
 			.catch(() => {
+				// clear a failed lookup for the current chat
 				if (!isStale && isCurrentChat()) {
 					setTeam(null)
 				}
 			})
+		// retire this request on cleanup
 		return () => {
 			isStale = true
 		}

@@ -51,10 +51,12 @@ test("retrieval uses only the fixed receiving endpoint and discards download fie
 			attachments: [{ download_url: "http://169.254.169.254/secret" }],
 		})
 	}) as unknown as typeof fetch
+	// check the inbound response and request
 	const result = await fetchReceivedPersonalSourcesEmail(FIXTURE_EMAIL_ID)
 	expect(result.status).toBe("received")
 	expect(JSON.stringify(result)).not.toContain("download_url")
 	expect(requests).toEqual([`https://api.resend.com/emails/receiving/${FIXTURE_EMAIL_ID}?html_format=cid`])
+	// reject an invalid id without another request
 	expect(await fetchReceivedPersonalSourcesEmail("../../emails")).toEqual({ status: "refused" })
 	expect(requests).toHaveLength(1)
 })
@@ -67,10 +69,12 @@ test("provider failures retry only transient outcomes and oversized streams are 
 			status >= 500 || status === 429 ? "retry" : "refused",
 		)
 	}
+	// simulate a request timeout
 	globalThis.fetch = (async () => {
 		throw new DOMException("private-canary", "TimeoutError")
 	}) as unknown as typeof fetch
 	expect(await fetchReceivedPersonalSourcesEmail(FIXTURE_EMAIL_ID)).toEqual({ status: "retry" })
+	// track cancellation of a streaming response
 	let isCancelled = false
 	globalThis.fetch = (async () =>
 		new Response(
@@ -127,9 +131,11 @@ test("malformed or unrecognized structured list headers cannot create newsletter
 		'{"unsubscribe":{"url":42}}',
 		"x".repeat(10_001),
 	]) {
+		// serve the selected inbound fixture
 		globalThis.fetch = (async () =>
 			Response.json(personalSourcesEmailFixture({ headers: { list } }))) as unknown as typeof fetch
 		const receivedEmail = await fetchReceivedPersonalSourcesEmail(FIXTURE_EMAIL_ID)
+		// verify the result before inspecting its fields
 		expect(receivedEmail.status).toBe("received")
 		if (receivedEmail.status !== "received") {
 			throw new Error("Fixture retrieval failed")

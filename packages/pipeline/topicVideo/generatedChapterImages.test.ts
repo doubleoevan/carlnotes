@@ -125,6 +125,7 @@ test("a generated image is checked, stored under its chapter's numbered key, and
 	expect(costUpdates[0]?.text).toContain('"cost" = "topic_videos"."cost" + $1')
 	expect(Number(costUpdates[0]?.values[0])).toBeGreaterThan(0)
 	expect(costUpdates[0]?.values).toContain("episode-1")
+	// verify the individual spend records
 	const spends = sentQueries.filter(({ text }) => text.startsWith('insert into "spends"'))
 	expect(spends).toHaveLength(2)
 	for (const spend of spends) {

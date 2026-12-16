@@ -89,6 +89,7 @@ export function hideTopicVideoElement(frameElement: HTMLElement, podcastEpisodeI
 		showTopicVideoElement(replacement[0], podcastEpisodeId)
 		return
 	}
+	// return the video to its host and preserve picture-in-picture playback
 	moveFilm(videoElement, hostElement)
 	const isInPictureInPicture = document.pictureInPictureElement === videoElement
 	if (isInPictureInPicture || toLoadedPodcastEpisode()?.id !== podcastEpisodeId) {
@@ -259,28 +260,34 @@ function runOnceFilmSizeIsKnown(videoElement: HTMLVideoElement, call: () => void
 // A sandboxed MCP view has an opaque origin. Its captions need anonymous CORS, while the film's
 // signed redirect uses an ordinary media request. Load the VTT separately and preserve each native cue.
 function loadFilmCaptions(target: HTMLTrackElement, source?: string): () => void {
+	// use the supplied caption URL directly when possible
 	if (!source || window.origin !== "null" || source.startsWith("data:")) {
 		if (source) {
 			target.src = source
 		}
 		return () => target.removeAttribute("src")
 	}
+	// prepare a cross-origin loader and caption track
 	const loader = document.createElement("audio")
 	loader.crossOrigin = "anonymous"
 	const track = document.createElement("track")
 	track.kind = "captions"
 	loader.append(track)
+	// track copied cues for cleanup
 	const copiedCues: TextTrackCue[] = []
 	const onLoad = (): void => {
 		for (const cue of Array.from(track.track.cues ?? [])) {
+			// add each cue to the target track
 			target.track.addCue(cue)
 			copiedCues.push(cue)
 		}
 	}
+	// start loading the hidden track
 	track.addEventListener("load", onLoad, { once: true })
 	track.track.mode = "hidden"
 	track.src = source
 	return () => {
+		// detach the listener during cleanup
 		track.removeEventListener("load", onLoad)
 		// A disabled track hides its cue list, including the cues added for the previous episode.
 		for (const cue of copiedCues) {

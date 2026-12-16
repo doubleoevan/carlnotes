@@ -51,6 +51,7 @@ export function toRecentUpdatesVideoChapters(chapters: RecentUpdatesVideoChapter
 		group.push(chapter)
 		byTopic.set(chapter.topicId, group)
 	}
+	// sort topic groups by publication time
 	return Array.from(byTopic.values())
 		.sort(
 			(a, b) =>
@@ -62,11 +63,13 @@ export function toRecentUpdatesVideoChapters(chapters: RecentUpdatesVideoChapter
 
 /** Names up to three Topics by distinct playable Findings, retaining reel order for ties. */
 export function toRecentUpdatesVideoTopicNames(chapters: RecentUpdatesVideoChapter[]): string[] {
+	// count chapters for each topic
 	const counts = new Map<string, { name: string; count: number }>()
 	for (const chapter of chapters) {
 		const previous = counts.get(chapter.topicId)?.count ?? 0
 		counts.set(chapter.topicId, { name: chapter.topicName, count: previous + 1 })
 	}
+	// name up to three topics with the most chapters
 	return Array.from(counts.values())
 		.sort((a, b) => b.count - a.count)
 		.slice(0, 3)
@@ -78,9 +81,11 @@ export function toRecentUpdatesVideoChapterCount(
 	chapters: RecentUpdatesVideoChapter[],
 	bookendSeconds: number,
 ): number {
+	// include the bookends in the running duration
 	let seconds = bookendSeconds
 	for (const [index, chapter] of chapters.entries()) {
 		seconds += chapter.endSeconds - chapter.startSeconds
+		// keep the first chapter even when it exceeds ten minutes
 		if (index > 0 && seconds > 600) {
 			return index
 		}

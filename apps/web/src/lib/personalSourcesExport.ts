@@ -52,6 +52,7 @@ export async function parsePersonalSourcesExport(bytes: Uint8Array): Promise<Per
 	const jsonBytes = bytes[0] === 0x50 && bytes[1] === 0x4b ? await readPersonalSourcesArchive(bytes) : bytes
 	const text = new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes)
 	const preview = parsePersonalSourcesExportJson(JSON.parse(text))
+	// reject repeated conversation ids
 	const conversationIds = preview.conversations.map((conversation) => conversation.conversationId)
 	if (new Set(conversationIds).size !== conversationIds.length) {
 		throw new Error("This export repeats conversation identifiers. Paste the selected text instead.")
@@ -84,6 +85,7 @@ function parsePersonalSourcesExportJson(content: unknown): PersonalSourcesExport
 	if (chatGptExport.success) {
 		return { provider: "chatgpt", conversations: chatGptExport.data.map(toChatGptPreview) }
 	}
+	// try the Claude format after the ChatGPT format
 	const claudeExport = z.array(claudeConversation).min(1).max(exportLimit).safeParse(content)
 	if (claudeExport.success) {
 		return { provider: "claude", conversations: claudeExport.data.map(toClaudePreview) }
@@ -95,19 +97,23 @@ function parsePersonalSourcesExportJson(content: unknown): PersonalSourcesExport
 function toChatGptPreview(
 	conversation: z.infer<typeof chatGptConversation>,
 ): PersonalSourcesExportPreview["conversations"][number] {
+	// prepare to walk the active message branch
 	const messages: string[] = []
 	const visited = new Set<string>()
 	let nodeId: string | null = conversation.current_node
 	while (nodeId !== null) {
+		// reject missing nodes and cycles
 		const node: z.infer<typeof chatGptConversation>["mapping"][string] | undefined = conversation.mapping[nodeId]
 		if (!node || visited.has(nodeId)) {
 			throw new Error("This conversation has an unsupported message tree. Paste its visible text instead.")
 		}
+		// collect the visible message text
 		visited.add(nodeId)
 		const messageText = toChatGptMessageText(node.message)
 		if (messageText) {
 			messages.push(messageText)
 		}
+		// follow the parent link
 		nodeId = node.parent
 	}
 
@@ -125,6 +131,7 @@ function toChatGptPreview(
 
 // attachments, tool calls, system text, hidden messages, and non-text parts never become transcript content
 function toChatGptMessageText(message: z.infer<typeof chatGptMessage> | null): string | null {
+	// skip hidden messages and unsupported speakers
 	if (
 		!message ||
 		!["user", "assistant"].includes(message.author.role) ||
@@ -132,12 +139,14 @@ function toChatGptMessageText(message: z.infer<typeof chatGptMessage> | null): s
 	) {
 		return null
 	}
+	// filter by recipient and content format
 	if (
 		(message.recipient && message.recipient !== "all") ||
 		!["text", "multimodal_text"].includes(message.content.content_type)
 	) {
 		return null
 	}
+	// join the text parts and label the speaker
 	const text = message.content.parts
 		?.filter((part): part is string => typeof part === "string")
 		.join("\n")
@@ -150,13 +159,16 @@ function toChatGptMessageText(message: z.infer<typeof chatGptMessage> | null): s
 function toClaudePreview(
 	conversation: z.infer<typeof claudeConversation>,
 ): PersonalSourcesExportPreview["conversations"][number] {
+	// convert the conversation into labeled messages
 	const messages = conversation.chat_messages
 		.map((message) => {
+			// extract the available text for each message
 			const parts = message.content?.filter((part) => part.type === "text").map((part) => part.text ?? "")
 			const text = (message.text ?? parts?.join("\n") ?? "").trim()
 			return text ? `${message.sender === "human" ? "Human" : "Assistant"}: ${text}` : ""
 		})
 		.filter(Boolean)
+	// normalize the conversation
 	const normalized = normalizePersonalSourcesConversation({
 		conversationId: conversation.uuid,
 		title: conversation.name,

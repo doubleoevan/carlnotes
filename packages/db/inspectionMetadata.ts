@@ -172,9 +172,11 @@ export async function queueRevokedRepositories(
 	grantIds: string[],
 	deliveryId?: string,
 ): Promise<void> {
+	// skip empty grant lists
 	if (!grantIds.length) {
 		return
 	}
+	// find repositories belonging to these grants
 	const rows = await handle
 		.select({ id: inspectionRepositories.topicId })
 		.from(inspectionRepositories)
@@ -182,8 +184,10 @@ export async function queueRevokedRepositories(
 	if (!rows.length) {
 		return
 	}
+	// collect affected topics
 	const cleanupTopicIds = rows.map((row) => row.id)
 	if (deliveryId) {
+		// update the recorded delivery
 		await handle.update(githubAppDeliveries).set({ cleanupTopicIds }).where(eq(githubAppDeliveries.id, deliveryId))
 	} else {
 		await handle.insert(githubAppDeliveries).values({ id: crypto.randomUUID(), cleanupTopicIds })

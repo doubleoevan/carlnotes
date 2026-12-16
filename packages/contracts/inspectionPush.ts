@@ -4,9 +4,11 @@ export function isInspectionPushDue(
 	{ firstPushAt, latestPushAt, lastPushInspectionAt }: PushWindow,
 	now: Date,
 ): boolean {
+	// require both ends of the push window
 	if (!firstPushAt || !latestPushAt) {
 		return false
 	}
+	// combine the quiet period and deadline with the cooldown
 	const quiet = latestPushAt.getTime() + 300000
 	const deadline = firstPushAt.getTime() + 900000
 	const cooldown = lastPushInspectionAt ? lastPushInspectionAt.getTime() + 3600000 : 0

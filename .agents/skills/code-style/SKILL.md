@@ -24,14 +24,20 @@ differs.
 
 ### 1. Comment every logical group — the prime rule
 
-Every logical group of lines gets a comment on the line above it: a single line whenever possible.
+Put a single lowercase, imperative `//` line above each logical group of two or more statements.
+Skim the comments in order and check that each one describes what the next group does.
 
-- One comment per group. Prefer one line; when one line genuinely can't carry it, stack `//` lines instead of using `/* */` blocks. Never inline at the end of a line.
+Edit hooks run `bash scripts/check-edits.sh` on changed files. Preflight and CI check every `.ts` file.
+Run `bash scripts/check-comment-groups.sh --all` to check the repository locally. The counter rejects more
+than eight consecutive uncommented statement lines and exempts `.tsx` files. Two distinct actions still need
+separate comments even when they fit in eight lines.
+
+- Use one line per group. Never put a group comment at the end of a statement.
 - No blank line between the comment and its group; one blank line before the next group starts.
 - Write short plain sentences, lowercase, for a reader who did not write the code. Two short sentences separated by a period beat one clause-chained line.
 - Never use a semicolon in a comment. Use a colon only right before a short list of literal values ("the source kind: rss, reddit, youtube").
 - No dense parentheticals and no unexplained shorthand. Spell it out: "without time zone", never "(no tz)".
-- Keep the why when it is not obvious from the code. Cut detail, not clarity — one line preferred, never more than two.
+- Keep the why when it is not obvious from the code. Describe the action in one line.
 - A comment must be true. Verify it against the code it describes before writing it, and fix it when the code changes.
 - Name what the group does, not how.
 - A reader must be able to skim only the comments and understand the full flow of the file.

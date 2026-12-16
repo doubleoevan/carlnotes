@@ -23,13 +23,16 @@ export type PersonalSourcesContextSnapshot = {
 	topicId: string
 	userId: string
 	billingUserId: string
+	// identify the content revision
 	revision: number
 	topic: string
 	entries: string
 	entryIds: string[]
+	// record coverage and the model key
 	hasIncompleteCoverage: boolean
 	litellmApiKey: string | null
 }
+// cap the snapshot size
 const MAX_SNAPSHOT_ENTRIES = 1000
 
 // a content-free version identifies the private input a review must recheck before a model call
@@ -78,12 +81,14 @@ export async function loadPersonalSourcesContextSnapshot(
 		.select({ count: count() })
 		.from(personalSourceEntries)
 		.where(and(eq(personalSourceEntries.topicId, topicId), eq(personalSourceEntries.userId, record.context.userId)))
+	// read the newest entries up to the snapshot limit
 	const entryRows = await db
 		.select({ entryId: personalSourceEntries.id, bytes: personalSourcePayloadBytes })
 		.from(personalSourceEntries)
 		.where(and(eq(personalSourceEntries.topicId, topicId), eq(personalSourceEntries.userId, record.context.userId)))
 		.orderBy(desc(personalSourceEntries.receivedAt), desc(personalSourceEntries.id))
 		.limit(MAX_SNAPSHOT_ENTRIES)
+	// assemble the topic and source excerpts
 	const topic = `${record.topic.name}\n${record.topic.prompt}`.slice(0, 2000)
 	const excerpts = await loadPersonalSourcesExcerpts({
 		topicId,
@@ -119,22 +124,28 @@ async function loadPersonalSourcesExcerpts({
 	entryRows: { entryId: string; bytes: number }[]
 	charBudget: number
 }): Promise<Pick<PersonalSourcesContextSnapshot, "entries" | "entryIds" | "hasIncompleteCoverage">> {
+	// divide the character budget across entries
 	const share = Math.max(0, Math.floor(charBudget / Math.max(1, entryRows.length)) - 2)
 	const excerpts: string[] = []
 	const includedEntryIds: string[] = []
 	let hasIncompleteCoverage = false
+	// restrict reads to the topic and sender
 	const scope = and(eq(personalSourceEntries.topicId, topicId), eq(personalSourceEntries.userId, userId))
 	for await (const { entryId, payload } of readPersonalSourcePayloads(db, entryRows, scope)) {
+		// flag missing payloads
 		if (!payload) {
 			hasIncompleteCoverage = true
 			continue
 		}
+		// build a title and sender prefix
 		const title = payload.title.slice(0, Math.floor(share / 4))
 		const sender = payload.sender.slice(0, Math.floor(share / 8))
 		const prefix = `${title}\n${sender}\n`
+		// fit the entry body into its share
 		const body = `${payload.text}\n${payload.links.join("\n")}`
 		const excerpt = `${prefix}${body.slice(0, Math.max(0, share - prefix.length))}`.slice(0, share)
 		hasIncompleteCoverage ||= excerpt.length < payload.title.length + payload.sender.length + body.length + 2
+		// record the excerpt and its entry id
 		excerpts.push(excerpt)
 		includedEntryIds.push(entryId)
 	}
@@ -163,6 +174,7 @@ export async function commitPersonalSourcesContext({
 				.set({ cost, state: "succeeded", finishedAt: new Date() })
 				.where(eq(personalSourcesSummarySpends.id, spendId))
 		}
+		// recheck the locked topic against the snapshot
 		const topic = await lockPersonalSourcesTopic(transaction, snapshot.topicId)
 		if (
 			!topic ||
@@ -194,9 +206,11 @@ export async function commitPersonalSourcesContext({
 				),
 			)
 			.returning({ id: topicPersonalSourceContexts.topicId })
+		// stop if no pending revision matched the snapshot
 		if (updated.length === 0) {
 			return false
 		}
+		// mark the included entries as summarized
 		if (snapshot.entryIds.length > 0) {
 			await transaction
 				.update(personalSourceEntries)
@@ -230,6 +244,7 @@ export async function loadPersonalSourcesReviewContext({
 	topicId: string
 	userId: string
 }): Promise<PersonalSourcesReviewContext | null> {
+	// read the context for this topic and sender
 	const [context] = await db
 		.select()
 		.from(topicPersonalSourceContexts)
@@ -260,9 +275,11 @@ export async function loadPersonalSourcesReviewContexts(topicId: string): Promis
 			),
 		)
 		.orderBy(topicPersonalSourceContexts.userId)
+	// collect the decoded contexts
 	const contexts: PersonalSourcesReviewContext[] = []
 	for (const row of rows) {
 		const context = decodeReviewContext(row.context)
+		// retain successful reads
 		if (context) {
 			contexts.push(context)
 		}
@@ -332,6 +349,7 @@ export async function failPersonalSourcesContext({
 	revision: number
 	state: "budget" | "missing_key" | "failed"
 }): Promise<boolean> {
+	// record the blocked state for this revision
 	const updated = await db
 		.update(topicPersonalSourceContexts)
 		.set({ state, encryptedContext: null })

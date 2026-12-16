@@ -37,13 +37,16 @@ export async function reconcileTopicSources({
 
 	// insert the newly added sources. the flatMap narrows the union to the members with source kind and source config
 	if (newSources.length > 0) {
+		// count the topic's remaining fetched sources
 		const [sourceCount] = await transaction
 			.select({ count: count() })
 			.from(sources)
 			.where(and(eq(sources.topicId, topicId), isNull(sources.personalSourcesIdentity)))
+		// reject a total beyond the limit
 		if ((sourceCount?.count ?? 0) + newSources.length > MAX_TOPIC_SOURCES) {
 			throw new FetchedSourceLimitError()
 		}
+		// insert the new sources
 		await transaction
 			.insert(sources)
 			.values(newSources.map((topicSource) => toNewSourceRow(topicId, topicSource, podcastNames)))

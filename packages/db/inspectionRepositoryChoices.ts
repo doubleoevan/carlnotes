@@ -38,12 +38,16 @@ export async function readRepositoryChoices(
 /** Serialize against billing changes. Saving priorities never changes a subscription or starts work. */
 export async function prioritizeRepositories(ownerId: string, repositoryIds: number[]): Promise<boolean> {
 	return db.transaction(async (tx) => {
+		// lock the user and read current priorities
 		await tx.select({ id: users.id }).from(users).where(eq(users.id, ownerId)).for("update")
 		const { repositories } = await readRepositoryChoices(ownerId, tx)
+		// validate the submitted selection
 		if (repositoryIds.length !== repositories.length || !repositories.every((row) => repositoryIds.includes(row.id))) {
 			return false
 		}
+		// save each position for this user
 		for (const [index, id] of repositoryIds.entries()) {
+			// number repository priorities from one
 			await tx
 				.update(inspectionRepositories)
 				.set({ repositoryPriority: index + 1 })

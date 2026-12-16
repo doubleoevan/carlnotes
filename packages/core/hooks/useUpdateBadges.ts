@@ -33,10 +33,12 @@ export function useUpdateBadges(userId: string | null | undefined, reloadChatRoo
 			fetchBadges,
 			onChatMentionCountChange: reloadChatRooms,
 			beginBadgesRead: () => {
+				// capture the readers for this account
 				const applyNotes = beginNoteBadgeRead(userId)
 				const applyMentions = beginCommentMentionsRead()
 				const applyInvites = beginTopicInviteBadgeRead()
 				return (badges) => {
+					// update each badge list and the open report count
 					applyNotes(badges.notes.badges)
 					applyMentions(badges.mentions.commentMentions)
 					applyInvites(badges.topicInvites)

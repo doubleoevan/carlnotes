@@ -66,11 +66,13 @@ export async function loadPersonalSourcesEntries({
 		sourceIds ? inArray(personalSourceEntries.sourceId, sourceIds) : undefined,
 		before ? beforeEntry(before.receivedAt, before.id) : undefined,
 	)
+	// load a numbered page with pagination
 	if (pageNumber !== undefined) {
 		const selection = await selectNumberedPage(scope, Math.max(1, pageNumber), { topicId, userId, sourceIds, cursor })
 		const page = await readSelectedEntries({ candidates: selection.candidates, isTitlePage })
 		return { ...page, pagination: selection.pagination }
 	}
+	// read the cursor selection
 	const candidates = await entryCandidates(scope, PERSONAL_SOURCES_PAGE_SIZE + 1)
 	return readSelectedEntries({ candidates, isTitlePage })
 }
@@ -92,6 +94,7 @@ export async function loadPersonalSourcesConfirmationLinks({
 	if (!topic || !(await isAllowed(userId, "personalSources:read", topic))) {
 		return []
 	}
+	// look up the entry within the allowed scope
 	const [entry] = await db
 		.select()
 		.from(personalSourceEntries)
@@ -152,11 +155,14 @@ async function selectNumberedPage(
 		})
 		.from(personalSourceEntries)
 		.where(scope)
+	// use fixed page sizes when even the largest entries fit the byte limit
 	const totalEntryCount = stats?.total ?? 0
 	if ((stats?.largest ?? 0) * PERSONAL_SOURCES_ITEMS_PER_PAGE <= PERSONAL_SOURCE_READ_BYTES) {
+		// clamp the page to the available range
 		const pageCount = Math.max(1, Math.ceil(totalEntryCount / PERSONAL_SOURCES_ITEMS_PER_PAGE))
 		const pageNumber = Math.min(Math.max(1, requestedPage), pageCount)
 		const entryOffset = (pageNumber - 1) * PERSONAL_SOURCES_ITEMS_PER_PAGE
+		// load the selected candidates
 		const candidates = await entryCandidates(scope, PERSONAL_SOURCES_ITEMS_PER_PAGE, entryOffset)
 		return { candidates, pagination: { pageNumber, pageCount, entryOffset, totalEntryCount } }
 	}
@@ -171,12 +177,15 @@ async function selectNumberedPage(
 				eq(topicPersonalSourceContexts.userId, sender.userId),
 			),
 		)
+	// derive a cache key from the context
 	const key = context
 		? `personal-source-pages:${JSON.stringify([sender.topicId, sender.userId, sender.sourceIds?.toSorted(), sender.cursor, context.revision, totalEntryCount])}`
 		: null
+	// locate the requested page in the offsets
 	const offsets = (key && (await readRedisJson<number[]>(key))) || (await loadPageOffsets(scope, key))
 	const pageNumber = Math.min(requestedPage, offsets.length)
 	const entryOffset = offsets[pageNumber - 1] ?? 0
+	// limit the read to the page boundary
 	const limit = Math.min(PERSONAL_SOURCES_ITEMS_PER_PAGE, (offsets[pageNumber] ?? totalEntryCount) - entryOffset)
 	const candidates = await entryCandidates(scope, Math.max(0, limit), entryOffset)
 	return { candidates, pagination: { pageNumber, pageCount: offsets.length, entryOffset, totalEntryCount } }
@@ -184,23 +193,28 @@ async function selectNumberedPage(
 
 // cache only row offsets for mixed-size histories. Contents, links and sender names stay out of Redis.
 async function loadPageOffsets(scope: SQL | undefined, key: string | null): Promise<number[]> {
+	// start at the first entry
 	const offsets = [0]
 	let seen = 0
 	let bytes = 0
 	let countOnPage = 0
 	for await (const entry of streamEntryCandidates(scope)) {
+		// check the item and byte limits
 		if (
 			countOnPage === PERSONAL_SOURCES_ITEMS_PER_PAGE ||
 			(countOnPage > 0 && bytes + entry.bytes > PERSONAL_SOURCE_READ_BYTES)
 		) {
+			// begin another page at this entry
 			offsets.push(seen)
 			countOnPage = 0
 			bytes = 0
 		}
+		// count its size and position
 		countOnPage += 1
 		seen += 1
 		bytes += entry.bytes
 	}
+	// cache offsets for this context
 	if (key) {
 		await saveRedisJson({ key, value: offsets, ttlMs: 15 * MINUTE_MS })
 	}
@@ -209,10 +223,12 @@ async function loadPageOffsets(scope: SQL | undefined, key: string | null): Prom
 
 // Keyset pages keep metadata transfer bounded even when a permanent import contains thousands of items.
 async function* streamEntryCandidates(scope: SQL | undefined): AsyncGenerator<EntryCandidate> {
+	// start without a cursor
 	let cursor: EntryCandidate | undefined
 	for (;;) {
 		const batch = await entryCandidates(and(scope, cursor ? beforeEntry(cursor.receivedAt, cursor.id) : undefined), 512)
 		yield* batch
+		// stop after a partial batch
 		if (batch.length < 512) {
 			return
 		}
@@ -237,18 +253,22 @@ async function readSelectedEntries({
 	candidates: EntryCandidate[]
 	isTitlePage: boolean
 }): Promise<PersonalSourceEntryPage> {
+	// track entries and bytes on this page
 	const selected: typeof candidates = []
 	let selectedBytes = 0
 	for (const candidate of candidates) {
+		// stop at the entry or byte limit
 		if (
 			selected.length >= PERSONAL_SOURCES_PAGE_SIZE ||
 			(selected.length > 0 && selectedBytes + candidate.bytes > PERSONAL_SOURCE_READ_BYTES)
 		) {
 			break
 		}
+		// include the next entry
 		selected.push(candidate)
 		selectedBytes += candidate.bytes
 	}
+	// return an empty page without a cursor
 	if (selected.length === 0) {
 		return { entries: [], nextCursor: null }
 	}
@@ -264,11 +284,13 @@ async function readSelectedEntries({
 			),
 		)
 		.orderBy(desc(personalSourceEntries.receivedAt), desc(personalSourceEntries.id))
+	// encode a cursor when more candidates remain
 	const lastEntry = selected.at(-1)
 	const nextCursor =
 		candidates.length > selected.length && lastEntry
 			? Buffer.from(JSON.stringify({ id: lastEntry.id, receivedAt: lastEntry.receivedAt })).toString("base64url")
 			: null
+	// prepare the visible entries
 	const entries = rows.map(toPersonalSourceEntry)
 	return { entries: isTitlePage ? entries : await loadPersonalSourceLinkOutcomes(entries), nextCursor }
 }

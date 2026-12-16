@@ -99,8 +99,10 @@ export function useIsPodcastEpisodePlaying(
 	format?: PodcastEpisodeFormat,
 	chapterStartSeconds?: number,
 ): boolean {
+	// subscribe to playback changes
 	useStoreVersion()
 	return (
+		// match playback to the requested episode and segment
 		playerState.isPlaying &&
 		podcastEpisodeId !== undefined &&
 		playerState.podcastEpisode?.id === podcastEpisodeId &&

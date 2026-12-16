@@ -318,15 +318,18 @@ async function refreshRecheck(
 	// An incomplete or disputed recheck cannot reopen a marked fix.
 	const subject = FINDING_TYPE_SUBJECTS[finding.findingType]
 	const discardRecheckResult = (): void => {
+		// clear the saved recheck
 		if (checkpoint.rechecks) {
 			delete checkpoint.rechecks.results[finding.id]
 		}
 		checkpoint.isGuidanceIncomplete = true
 	}
+	// discard a truncated performance result
 	if (result.isCut && isPerformanceControlSubject(subject)) {
 		discardRecheckResult()
 		return
 	}
+	// check the mechanism status
 	if (result.mechanismStatus !== "present" || result.isCut || result.evidenceDigest) {
 		return
 	}
@@ -334,9 +337,11 @@ async function refreshRecheck(
 	// keep confirmed guidance with its digest
 	const judgment = await judge(options, checkpoint, finding)
 	if (judgment.confirmed && judgment.guidance) {
+		// save confirmed guidance and evidence
 		result.fixGuidance = judgment.guidance
 		result.evidenceDigest = judgment.digest
 	} else if (isPerformanceControlSubject(subject)) {
+		// discard the unconfirmed performance result
 		discardRecheckResult()
 	}
 	await saveJudgment(options, checkpoint, judgment)
@@ -417,10 +422,12 @@ function collectPerformanceControlEvidence(
 	// Keep focused excerpts bounded. Hash every relevant file even when its excerpt would not fit.
 	let remainingCharacters = 24000
 	for (const path of paths) {
+		// redact excerpts within the remaining budget
 		const excerpt =
 			remainingCharacters > 0
 				? redactInspectionSecretValues("performance", snapshotFiles.get(path) ?? "")
 						.split("\n")
+						// select lines about performance controls
 						.filter(
 							(line) =>
 								/budget|reserv|cost|token|deadline|timeout|signal|abort|heartbe|checkpoint|resume|cach|compact|truncat|limit|retry|semaphore|recover|backoff|parallel|concurr|slots|queue|worker|demand|scal|alert|drain|deploy|grace|replica|service/i.test(
@@ -430,9 +437,11 @@ function collectPerformanceControlEvidence(
 						.join("\n")
 						.slice(0, Math.min(remainingCharacters, 2800))
 				: undefined
+		// debit the excerpt length
 		if (excerpt) {
 			remainingCharacters -= excerpt.length
 		}
+		// record evidence for this path
 		performanceControlEvidence.push({ path, hash: entries.get(path)?.hash, source: excerpt || undefined })
 	}
 

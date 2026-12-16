@@ -169,11 +169,13 @@ export async function managePlatformInventory(
 				),
 			)
 			.for("update")
+		// check verification, pricing and the selected model
 		if (
 			!row?.verifiedAt ||
 			!row.rates ||
 			row.modelId !== selectedAiModel.id ||
 			row.context !== selectedAiModel.context ||
+			// verify model eligibility
 			!isCustomerInspectionModelAllowed(inspectionKind, row.provider, row.modelId)
 		) {
 			// an unverified, unpriced, or mismatched evaluation, or a disallowed Security model, recommends nothing

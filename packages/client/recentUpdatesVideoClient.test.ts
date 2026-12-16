@@ -21,10 +21,12 @@ test("a chapter start resolves when counted and rejects when the listener endpoi
 })
 
 test("the reel accepts a signed audio or film URL and rejects a malformed media response", async () => {
+	// prepare the media request and intercept its response
 	configureApiClient({ apiBaseUrl: "https://test.example", showError: () => {} })
 	const signal = new AbortController().signal
 	const url = "https://storage.example/reel"
 	const transport = spyOn(globalThis, "fetch")
+	// accept either signed media field
 	for (const body of [{ videoUrl: url }, { audioUrl: url }]) {
 		transport.mockResolvedValueOnce(Response.json(body))
 		expect(await fetchRecentUpdatesVideoMediaUrl("/api/media", signal)).toBe(url)

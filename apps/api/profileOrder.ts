@@ -204,6 +204,7 @@ async function respondToProfileOrder(
 			})
 		}
 	} finally {
+		// clear the cached profile after a change
 		if (hasChanges) {
 			await clearProfilePage(userId)
 		}

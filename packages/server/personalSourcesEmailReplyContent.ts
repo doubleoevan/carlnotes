@@ -30,18 +30,22 @@ export function toPersonalSourcesEmailReplyContent(email: ReceivedPersonalSource
 
 // common mail clients either prefix quoted lines or place a reply separator before the whole old message
 function stripQuotedText(text: string): string {
+	// normalize line endings and collect the reply
 	const lines = text.replaceAll("\r\n", "\n").split("\n")
 	const authored: string[] = []
 	for (let index = 0; index < lines.length; index++) {
 		const line = lines[index] ?? ""
 		const following = lines.slice(index, index + 6).join("\n")
+		// recognize reply headers across lines
 		const isReplySeparator =
 			/^\s*On\b[\s\S]{0,1500}?wrote:\s*(?:\n|$)/i.test(following) ||
 			/^\s*-{2,}\s*Original Message\s*-{2,}/i.test(line) ||
 			(/^\s*From:/i.test(line) && /^\s*(?:Sent|Date):/im.test(following) && /^\s*Subject:/im.test(following))
+		// stop at earlier messages
 		if (isReplySeparator) {
 			break
 		}
+		// omit quoted lines
 		if (!/^\s*>/.test(line)) {
 			authored.push(line)
 		}

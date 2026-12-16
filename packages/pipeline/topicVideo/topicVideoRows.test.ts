@@ -269,10 +269,12 @@ test("a swap takes the new keys and schedules the files the row played for delet
 	// the read and the update apply only to a ready film below the current render version
 	const lockedRead = sentQueries.find((sentQuery) => sentQuery.text.includes("for no key update"))
 	expect(lockedRead?.text).toContain('"render_version" < $')
+	// inspect the replacement update
 	const [swapUpdate] = toTableUpdates(sentQueries, "topic_videos")
 	expect(swapUpdate?.text).toContain('"render_version" < $')
 	expect(swapUpdate?.values).toContain("episodes/episode-1/video/chapters-v2.mp4")
 	expect(swapUpdate?.values).toContain(60)
+	// verify the corresponding charge
 	const spends = sentQueries.filter(({ text }) => text.startsWith('insert into "spends"'))
 	expect(spends).toHaveLength(1)
 	expect(spends[0]?.values).toEqual(

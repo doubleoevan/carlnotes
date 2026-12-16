@@ -76,9 +76,11 @@ export function useLinkPreviewRefresh(
 	useEffect(() => {
 		isMountedRef.current = true
 		return () => {
+			// invalidate outstanding preview attempts
 			isMountedRef.current = false
 			generationRef.current += 1
 			linkPreviewAttemptsRef.current.clear()
+			// cancel the scheduled refresh
 			if (linkPreviewTimerRef.current) {
 				clearTimeout(linkPreviewTimerRef.current)
 				linkPreviewTimerRef.current = null

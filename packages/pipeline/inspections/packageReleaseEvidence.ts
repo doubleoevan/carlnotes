@@ -9,16 +9,19 @@ import {
 } from "./repositoryReader"
 
 export type PackageReleaseEvidence = {
+	// describe release history and coverage
 	packageRepositoryUrl?: string
 	latestStablePackageVersion: string
 	incomplete?: boolean
 	packageCoverageReasons?: string[]
 	packageMetadataByVersion: NpmPackageMetadata["versions"]
 	publishedAtByPackageVersion: Record<string, string>
+	// record the source and maintenance status
 	url: string
 	changes: { version: string; text: string; url: string; publishedAt?: string | null }[]
 	archived: boolean
 	maintenance?: string
+	// link replacement reviews and measurements
 	reviewedReplacementPackageVersion?: string
 	packageReplacementReviewUrl?: string
 	measurement?: { installedPackageMeasurement: number; replacementPackageMeasurement: number; benchmarkMetric: string }
@@ -95,11 +98,13 @@ async function readPackageReleaseEvidence(
 		.replace(/^git\+/, "")
 		.replace(/^git:\/\//, "https://")
 		.replace(/\.git$/, "")
+	// resolve the package directory and repository
 	const directory = typeof packageMetadata.repository === "object" ? packageMetadata.repository.directory : undefined
 	try {
 		const repository = parseGitHubRepositoryUrl(repositoryUrl)
 		const base = `https://github.com/${repository.githubOwner}/${repository.githubName}`
 		source.packageRepositoryUrl = base
+		// look up a shared upstream request
 		const key = base.toLowerCase()
 		let pending = upstreams.get(key)
 		if (!pending) {
@@ -107,23 +112,28 @@ async function readPackageReleaseEvidence(
 			if (upstreams.size >= 4) {
 				upstreams.delete(upstreams.keys().next().value ?? "")
 			}
+			// remember the pending read
 			pending = readUpstreamReleases(reader, repository, base)
 			upstreams.set(key, pending)
 		}
+		// apply shared release and coverage information
 		const shared = await pending
 		source.archived = shared.archived
 		if (shared.incomplete) {
 			source.incomplete = true
 			source.packageCoverageReasons = [...(shared.packageCoverageReasons ?? [])]
 		}
+		// check the age of the latest release
 		const latestDate = Date.parse(source.publishedAtByPackageVersion[source.latestStablePackageVersion] ?? "")
 		if (latestDate < asOf.getTime() - 365 * 86400000) {
 			shared.maintenance ??= reader.readMaintenanceDate?.(repository)
+			// record maintenance coverage
 			source.maintenance = await shared.maintenance?.catch(() => {
 				recordPackageCoverageGap(source, "Couldn’t verify the last maintenance commit.")
 				return undefined
 			})
 		}
+		// attach release evidence and remaining gaps
 		await addReleaseEvidence({ source, reader, repository, shared, name, directory, asOf }).catch(() => {
 			recordPackageCoverageGap(source, "Couldn’t read the package changelog at the published commit or tag.")
 		})
@@ -196,8 +206,10 @@ async function readUpstreamReleases(
 	// Bare version tags and root changelogs need a matching single-package manifest.
 	const needsRoot =
 		!coverage.incomplete && (releases.length === 0 || releases.some((release) => !release.tagName.includes("@")))
+	// load root metadata only when needed
 	const rootPackage = needsRoot
 		? await readRootPackage(reader, info).catch(() => {
+				// report an incomplete root lookup
 				recordPackageCoverageGap(coverage, "Couldn’t verify the upstream root package.json for unscoped release tags.")
 				return undefined
 			})
@@ -231,25 +243,31 @@ async function addReleaseEvidence({
 	reader: RepositoryReader
 	repository: RepositoryName
 	shared: UpstreamReleases
+	// scope the evidence by package and date
 	name: string
 	directory?: string
 	asOf: Date
 }): Promise<void> {
+	// build the repository link
 	const base = ["https://github.com", repository.githubOwner, repository.githubName].join("/")
 	// A matching root manifest alone does not prove that bare tags belong to this package.
 	const hasSiblingTags = shared.releases.some(
 		({ tagName }) => tagName.includes("@") && !tagName.startsWith(name.concat("@")),
 	)
+	// track the versions already seen
 	const scoped = !!directory || shared.incomplete || hasSiblingTags || shared.rootPackage !== name
 	const seen = new Set<string>()
 	for (const { tagName: tag, body, publishedAt } of shared.releases) {
+		// skip releases outside the time window
 		if (!publishedAt || !(Date.parse(publishedAt) <= asOf.getTime())) {
 			continue
 		}
+		// match tags to published versions
 		const packageVersion = releaseVersion(tag, name, scoped)
 		if (!isPublished(source, packageVersion) || !body.trim() || seen.has(packageVersion)) {
 			continue
 		}
+		// record the release once
 		seen.add(packageVersion)
 		source.changes.push({
 			version: packageVersion,
@@ -308,12 +326,15 @@ async function addChangelog(
 	if (!changelog) {
 		return
 	}
+	// split the changelog into version sections
 	const sections = changelog.text.slice(0, 300000).split(/^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m)
 	for (const section of sections) {
 		const packageVersion = section.match(/^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/)?.[1]
+		// skip missing or ineligible versions
 		if (!packageVersion || !isPublished(source, packageVersion) || seen.has(packageVersion)) {
 			continue
 		}
+		// record changes for the accepted version
 		seen.add(packageVersion)
 		source.changes.push({
 			version: packageVersion,

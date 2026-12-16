@@ -46,9 +46,11 @@ export async function migratePersonalSourcesPrivacy(): Promise<void> {
 						eq(topicPersonalSourceContexts.publicOutputsVersion, 0),
 					),
 				)
+			// skip a missing context
 			if (!current) {
 				return
 			}
+			// preserve private copies before updating the version
 			await preserveLegacyFindings(transaction, current)
 			await preserveLegacyScanReports(transaction, current)
 			await transaction
@@ -69,11 +71,13 @@ async function preserveLegacyFindings(
 	transaction: DbTransaction,
 	context: typeof topicPersonalSourceContexts.$inferSelect,
 ): Promise<void> {
+	// read the relevant topic findings
 	const rows = await transaction
 		.select({ finding: findings })
 		.from(findings)
 		.where(and(eq(findings.topicId, context.topicId), gte(findings.updatedAt, context.activatedAt)))
 	for (const { finding } of rows) {
+		// encrypt any private explanation
 		if (finding.relevanceExplanation) {
 			const encryptedText = encryptPrivateText(finding.relevanceExplanation)
 			await transaction
@@ -86,11 +90,13 @@ async function preserveLegacyFindings(
 					encryptedText,
 				})
 				.onConflictDoNothing()
+			// save the private annotation
 			await transaction
 				.insert(findingPersonalAnnotations)
 				.values({ findingId: finding.id, topicId: context.topicId, userId: context.userId, encryptedText })
 				.onConflictDoNothing()
 		}
+		// update the public finding
 		await transaction
 			.update(findings)
 			.set({ relevanceExplanation: "", reviewedContextHash: null })

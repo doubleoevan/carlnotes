@@ -17,10 +17,12 @@ export async function loadStoredChapterImages(
 		if (!keys.length && (!priorVersion || priorVersion === 4)) {
 			keys = toTopicVideoChapterImageKeys(episode, position, 1).filter((key) => stored.has(key))
 		}
+		// load the stored images in key order
 		const images: Uint8Array[] = []
 		for (const key of keys) {
 			images.push(await getAttachmentBytes(key))
 		}
+		// index them by chapter position
 		result.set(position, images)
 	}
 	return result

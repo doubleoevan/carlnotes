@@ -18,6 +18,7 @@ const JUDGE_BATCH_SIZE = 8
 const CONCURRENT_JUDGE_BATCHES = 4
 const verdicts = z.object({ pairs: z.array(z.object({ id: z.string(), duplicate: z.boolean() })) })
 
+// describe the text, embedding and optional topic memory metadata
 export type EvaluatedTopicMemory = {
 	text: string
 	embedding: number[]
@@ -25,13 +26,16 @@ export type EvaluatedTopicMemory = {
 	factDate?: string | null
 	person?: TopicMemoryPerson | null
 }
+// identify each pair and its judgment
 type Pair = { id: string; left: number; right: number; cosine: number; combined: boolean }
 type JudgedPair = {
 	id: string
 	stage: "before" | "after"
+	// record similarity and duplicate decisions
 	cosine: number
 	duplicate: boolean
 	combined: boolean
+	// retain both texts and their source details
 	a: string | undefined
 	b: string | undefined
 	aFactDate?: string | null
@@ -39,11 +43,13 @@ type JudgedPair = {
 	aPerson?: TopicMemoryPerson | null
 	bPerson?: TopicMemoryPerson | null
 }
+// summarize precision and recall at each similarity threshold
 type ThresholdCounts = { truePositive: number; falsePositive: number; falseNegative: number }
 type ThresholdMetrics = ThresholdCounts & { precision: number | null; recall: number | null }
 type JudgedStage = {
 	memoryCount: number
 	allPairs: number
+	// count judged pairs and estimate the duplicate rate
 	judgedPairs: number
 	duplicatePairs: number
 	duplicateRows: number
@@ -56,10 +62,12 @@ export async function judgeTopicMemories({
 	after,
 	apiKey,
 }: {
+	// accept topic memories from both stages
 	before: EvaluatedTopicMemory[]
 	after: EvaluatedTopicMemory[]
 	apiKey: string
 }): Promise<{
+	// return stage metrics, comparisons and individual judgments
 	before: JudgedStage
 	after: JudgedStage
 	judgeComparisons: number
@@ -98,14 +106,17 @@ export async function labelTopicMemoryPairs(
 	// retry a malformed or incomplete batch at a smaller size before dropping a Topic
 	async function gradeBatch(pairs: typeof texts, canRetry = true): Promise<void> {
 		try {
+			// save each duplicate label by pair id
 			const graded = await readBatch(pairs)
 			for (const { id, duplicate } of graded) {
 				labels.set(id, duplicate)
 			}
 		} catch (error) {
+			// propagate failures that cannot be retried
 			if (!canRetry && pairs.length === 1) {
 				throw error
 			}
+			// grade smaller batches after a failed request
 			for (const smaller of toChunks(pairs, Math.max(1, Math.ceil(pairs.length / 2)))) {
 				await gradeBatch(smaller, false)
 			}
@@ -126,10 +137,12 @@ export async function labelTopicMemoryPairs(
 		// missing or extra verdicts invalidate the batch. every candidate pair needs a label
 		const expected = new Set(pairs.map(({ id }) => id))
 		for (const { id } of output.pairs) {
+			// reject unexpected or repeated pair ids
 			if (!expected.delete(id)) {
 				throw new Error("The duplicate judge returned an unexpected or repeated pair")
 			}
 		}
+		// check that every requested pair received a judgment
 		if (expected.size) {
 			throw new Error(`The duplicate judge missed ${expected.size} pairs`)
 		}
@@ -171,6 +184,7 @@ function toCandidatePairs(rows: EvaluatedTopicMemory[], prefix: string): Pair[] 
 				// judge every real combination, even a model merge below the vector sweep
 				const combined = Boolean(first.memoryId && first.memoryId === second.memoryId)
 				if (cosine > JUDGE_COSINE_FLOOR || combined) {
+					// number qualifying pairs within each replay stage
 					const id = `${prefix}${pairs.length + 1}`
 					pairs.push({ id, left, right, cosine, combined })
 				}
@@ -184,6 +198,7 @@ function scorePipeline(pairs: Pair[], labels: Map<string, boolean>): ThresholdMe
 	// we know actual survivors from stored evidence, including after periodic cleanup
 	const counts = { truePositive: 0, falsePositive: 0, falseNegative: 0 }
 	for (const { id, combined } of pairs) {
+		// count combined and missed duplicates
 		if (labels.get(id)) {
 			if (combined) {
 				counts.truePositive++
@@ -191,9 +206,11 @@ function scorePipeline(pairs: Pair[], labels: Map<string, boolean>): ThresholdMe
 				counts.falseNegative++
 			}
 		} else if (combined) {
+			// count combinations the judge rejected
 			counts.falsePositive++
 		}
 	}
+	// convert the totals to threshold metrics
 	return toThresholdMetrics(counts)
 }
 

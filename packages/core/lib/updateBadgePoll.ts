@@ -5,6 +5,7 @@ type StartUpdateBadgePollOptions = {
 	isActive: () => boolean
 	subscribe: (listener: () => void) => () => void
 	isCurrentAccount: () => boolean
+	// fetch and apply the badge counts
 	fetchBadges: () => Promise<BadgesResponse>
 	beginBadgesRead: () => (badges: BadgesResponse) => void
 	onChatMentionCountChange: () => void

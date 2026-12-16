@@ -37,9 +37,11 @@ const news = {
 	total: 1,
 	cursor: "today",
 }
+// define the profile and team paths
 export const profilePath = `/profiles/${USER_ID}`
 export const teamPath = "/teams/team-coffee-lab"
 function subjectFixture(path: string) {
+	// select a dashboard for this subject
 	const dashboard = path.includes("teamDashboard")
 		? { ...STORY_TOPIC_DASHBOARD, ...STORY_TEAM_DASHBOARD_HEADER, aiSummary: null, series: null }
 		: path.includes("podcastDashboard")
@@ -68,21 +70,25 @@ export function fixture(path: string) {
 			},
 		}
 	}
+	// serve profile and team pages
 	if (path === `/api${profilePath}/page`) {
 		return { head: PROFILE_HEAD, profile: PROFILE, news, profileTopicUpdates: news, userState: null }
 	}
 	if (path === `/api${teamPath}/page`) {
 		return toTestTeamPage({ role: null, head: PROFILE_HEAD, teamTopicUpdates: news, topics: [] })
 	}
+	// resolve dashboard requests by subject
 	if (path.startsWith("/api/dashboards/")) {
 		return subjectFixture(path)
 	}
+	// provide recap and news fixtures
 	if (path === "/api/topic-updates/recap") {
 		return { recap }
 	}
 	if (path.endsWith("topic-updates") || path.endsWith("/news")) {
 		return news
 	}
+	// handle session and remaining fixture lookups
 	if (path === "/api/auth/get-session") {
 		return null
 	}

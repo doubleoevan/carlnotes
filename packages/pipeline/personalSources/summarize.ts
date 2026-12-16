@@ -35,20 +35,24 @@ export async function summarizePersonalSourcesContext(topicId: string): Promise<
 	const outcome = await runWithJobLease({
 		jobName: `personal-sources-context:${topicId}`,
 		runTask: async (signal) => {
+			// stop when no snapshot is available
 			const snapshot = await loadPersonalSourcesContextSnapshot(topicId)
 			if (!snapshot) {
 				return "idle" as const
 			}
+			// settle an empty snapshot
 			if (snapshot.entryIds.length === 0) {
 				return (await commitPersonalSourcesContext({ snapshot, context: "", cost: 0 }))
 					? ("settled" as const)
 					: ("stale" as const)
 			}
+			// handle a missing model key
 			if (!snapshot.litellmApiKey) {
 				return (await failPersonalSourcesContext({ ...snapshot, state: "missing_key" }))
 					? ("retry" as const)
 					: ("stale" as const)
 			}
+			// summarize the available entries
 			return summarizeSnapshot(snapshot, signal)
 		},
 	})
@@ -65,9 +69,11 @@ async function summarizeSnapshot(
 		kind: "personalSourcesContext",
 		maxDollars: MAX_SUMMARIZATION_DOLLARS,
 	})
+	// handle a refused reservation
 	if (reservation === "rejected") {
 		return (await failPersonalSourcesContext({ ...snapshot, state: "budget" })) ? "retry" : "stale"
 	}
+	// release reserved capacity after generation
 	try {
 		return await generatePersonalSourcesContext(snapshot, signal)
 	} finally {

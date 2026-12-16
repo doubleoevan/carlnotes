@@ -26,6 +26,7 @@ export function registerSpokenAnswerAudio(audioElement: HTMLAudioElement): () =>
 		try {
 			await audioElement.play()
 		} catch (error) {
+			// ignore only an AbortError after a pause during this play attempt
 			if (pauseCount === pauseCountAtPlayStart || !(error instanceof DOMException && error.name === "AbortError")) {
 				throw error
 			}

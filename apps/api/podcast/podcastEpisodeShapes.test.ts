@@ -213,10 +213,12 @@ function toPodcastEpisodeRowTopic(podcastEpisodeId: string, episodeNumber: numbe
 test("an older inspection episode reads current issue statuses in its one chapter query", async () => {
 	// separate the architecture chapter from two Inspection Findings with different outcomes
 	Bun.env.BETTER_AUTH_SECRET = "test-secret"
+	// prepare a quality inspection episode
 	const episode = toPodcastEpisodeRowTopic("episode-1", 1)
 	episode.podcastEpisodeRow.kind = "inspection"
 	episode.topic.inspectionKind = "quality"
 	episode.podcastEpisodeRow.musicBounds = { openingMusicEndSeconds: 6, closingMusicStartSeconds: 592 }
+	// include dismissed and fixed inspection findings beside the architecture chapter
 	const sentQueries = stubConnectionPool(({ text }) => {
 		if (!text.includes('from "episode_chapters"')) {
 			return []

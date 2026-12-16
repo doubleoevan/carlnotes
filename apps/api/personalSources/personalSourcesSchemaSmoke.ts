@@ -24,16 +24,19 @@ import {
  * Exercises the database constraints themselves, without relying on application validation.
  */
 export async function checkPersonalSourcesSchema(): Promise<void> {
+	// seed two owners and receive an entry
 	const owner = await seedPersonalSourcesTopic("constraints")
 	const other = await seedPersonalSourcesTopic("constraints-other")
 	const result = await receivePersonalSourceEntry(personalSourcesSmokeDelivery(owner, "constraints"))
 	if (result.status !== "accepted") {
 		throw new Error("Constraint fixture was not accepted")
 	}
+	// require the stored entry
 	const [entry] = await db.select().from(personalSourceEntries).where(eq(personalSourceEntries.id, result.entryId))
 	if (!entry) {
 		throw new Error("Missing constraint entry")
 	}
+	// omit the original id for the constraint check
 	const { id: _entryId, ...entryColumns } = entry
 	checkPersonalSources(
 		"entry Source and Topic must agree",
@@ -84,6 +87,7 @@ export async function checkPersonalSourcesSchema(): Promise<void> {
 			}),
 		)) === "23505",
 	)
+	// load the saved delivery
 	const [delivery] = await db
 		.select()
 		.from(personalSourcesDeliveries)
@@ -91,6 +95,7 @@ export async function checkPersonalSourcesSchema(): Promise<void> {
 	if (!delivery) {
 		throw new Error("Missing delivery fixture")
 	}
+	// omit its id before testing the constraint
 	const { id: _deliveryId, ...deliveryColumns } = delivery
 	checkPersonalSources(
 		"delivery retry identity is unique",
@@ -195,9 +200,11 @@ export async function checkPersonalSourcesParentDeletion(): Promise<void> {
 // each statement's failure is isolated by its own transaction, and only its SQLSTATE is inspected
 async function rejectedCode(write: () => Promise<unknown>): Promise<string | null> {
 	try {
+		// try the write and report success as null
 		await write()
 		return null
 	} catch (error) {
+		// extract the underlying failure code
 		const cause = error instanceof Error && error.cause ? error.cause : error
 		return (cause as { code?: string } | null)?.code ?? "unknown"
 	}

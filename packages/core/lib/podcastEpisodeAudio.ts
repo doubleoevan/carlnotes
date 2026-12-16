@@ -26,10 +26,12 @@ export type PodcastEpisodeAudioAdapter = {
 	prepare?: (url: string) => void
 	hasSource?: (episode: PodcastEpisode) => boolean
 	load: (options: LoadPodcastEpisodeAudioOptions) => void | Promise<void>
+	// control playback position and speed
 	play: () => void | Promise<void>
 	pause: () => void
 	seek: (positionSeconds: number) => void
 	setPlaybackRate: (playbackRate: number) => void
+	// release audio and update metadata
 	unload: () => void
 	updateMetadata: (state: PodcastEpisodePlayerState) => void
 	// the app's optional hooks on playback, seeks, checkpoints, and analytics

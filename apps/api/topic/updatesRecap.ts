@@ -91,9 +91,11 @@ export async function writeRecapWithinBudget(
 		if (reservation === "rejected") {
 			return null
 		}
+		// write the recap while holding the reservation
 		try {
 			return await writeUpdatesRecap({ ...subjects, litellmApiKey: await loadOrProvisionUserLiteLLMKey(userId) })
 		} finally {
+			// release capacity even if writing fails
 			await reservation.release()
 		}
 	} catch (error) {

@@ -49,14 +49,17 @@ test("a finding's row expands to Carl's notes and the sender's note, and its fee
 	// the host restores the note as private view metadata on each read
 	let savedNote: string | null = null
 	const respondToToolCall: ToolCallResponder = ({ name, arguments: args }) => {
+		// serve the saved note to the reader
 		if (name === "read_finding_rating_note") {
 			return { content: [], _meta: { findingRatingNote: { note: savedNote } } }
 		}
+		// capture changes from the rating tool
 		if (name === "rate_finding" && typeof args?.note === "string") {
 			savedNote = args.note
 		}
 		return { content: [] }
 	}
+	// open the view and locate the finding
 	await withMcpView({ mcpView: "findings", respondToToolCall }, async ({ frame, toolCalls, sendToolResult }) => {
 		await sendToolResult(toMcpViewToolResult({ mcpViewData: FINDINGS_MCP_VIEW_DATA }))
 		const findingRow = frame.getByRole("row").filter({ hasText: "Agents that read the docs" })
@@ -128,13 +131,16 @@ test("a failed feedback send keeps the words in the box to send again", async ()
 	// reject the first rating and accept its retry. note reads do not count as writes
 	const ratingNotes: unknown[] = []
 	const respondToToolCall: ToolCallResponder = ({ name, arguments: args }) => {
+		// ignore calls outside the rating tool
 		if (name !== "rate_finding") {
 			return { content: [] }
 		}
+		// record the attempted note and simulate the failure
 		ratingNotes.push(args?.note)
 		return { content: [], isError: ratingNotes.length === 1 }
 	}
 	await withMcpView({ mcpView: "findings", respondToToolCall }, async ({ frame, sendToolResult }) => {
+		// render the result and interact with the finding
 		await sendToolResult(toMcpViewToolResult({ mcpViewData: FINDINGS_MCP_VIEW_DATA }))
 		const findingRow = frame.getByRole("row").filter({ hasText: "Agents that read the docs" })
 		await findingRow.getByRole("button", { name: "Show Carl's notes" }).click()
@@ -156,11 +162,13 @@ test("a failed feedback send keeps the words in the box to send again", async ()
 })
 
 test("switching thumbs keeps the note with the new rating", async () => {
+	// stub the saved rating note
 	const respondToToolCall: ToolCallResponder = ({ name }) =>
 		name === "read_finding_rating_note"
 			? { content: [], _meta: { findingRatingNote: { note: "Too basic for me" } } }
 			: { content: [] }
 	await withMcpView({ mcpView: "findings", respondToToolCall }, async ({ frame, toolCalls, sendToolResult }) => {
+		// open the finding and change its rating
 		await sendToolResult(toMcpViewToolResult({ mcpViewData: FINDINGS_MCP_VIEW_DATA }))
 		const findingRow = frame.getByRole("row").filter({ hasText: "Agents that read the docs" })
 		await findingRow.getByRole("button", { name: "Show Carl's notes" }).click()

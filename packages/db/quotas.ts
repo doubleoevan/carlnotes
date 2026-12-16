@@ -327,14 +327,17 @@ export async function loadDailyTopicsWithinLimit(
 async function loadDailyOwnerLimits(
 	ownerIds: string[],
 ): Promise<Map<string, { topics: number; scans: number; isAdmin: boolean }>> {
+	// load owner plans and billing details
 	const rows = await db
 		.select({ id: users.id, ...userAccessColumns, billingInterval: billingSubscriptions.billingInterval })
 		.from(users)
 		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, users.id))
 		.where(inArray(users.id, ownerIds))
+	// index the requested owners
 	const byOwner = new Map(rows.map((row) => [row.id, row]))
 	return new Map(
 		ownerIds.map((ownerId) => {
+			// derive access and billing interval
 			const row = byOwner.get(ownerId)
 			const { isAdmin, plan } = toUserAccess(row)
 			const interval = row?.billingInterval ?? "monthly"
@@ -370,9 +373,11 @@ export async function loadDailyTopicIdsForOwners(ownerIds: string[]): Promise<Ma
 			)
 			.orderBy(topics.createdAt),
 	])
+	// fill each owner’s selection up to its limit
 	for (const row of rows) {
 		const ids = selected.get(row.ownerId)
 		if (ids && ids.size < (limits.get(row.ownerId)?.topics ?? 0)) {
+			// include the eligible topic
 			ids.add(row.id)
 		}
 	}

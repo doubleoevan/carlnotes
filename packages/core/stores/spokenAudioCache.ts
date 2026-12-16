@@ -65,6 +65,7 @@ export function loadSpokenPartAudio(
 		page.kind === "publicTopicNote"
 			? fetchPublicTopicSpeech({ page, text }, signal)
 			: fetchSpokenAnswerAudio({ page, text, speaker }, signal)
+	// handle cancellation before updating the cache
 	const fetchedAudio = request.then((spokenPartAudio) => {
 		if (signal.aborted) {
 			return spokenPartAudio

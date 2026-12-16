@@ -38,16 +38,19 @@ export async function writeTopicMemory(
 }
 
 export async function withTopic(check: (topic: { topicId: string; ownerId: string }) => Promise<void>): Promise<void> {
+	// track the resources for this temporary topic
 	const ownerId = await insertUser()
 	const topicId = crypto.randomUUID()
 	const resourceIds: string[] = []
 	resourceIdsByTopic.set(topicId, resourceIds)
 	try {
+		// insert the topic and run the check
 		await db
 			.insert(topics)
 			.values({ id: topicId, ownerId, name: "Journal integration fixture", prompt: "Coffee", visibility: "private" })
 		await check({ topicId, ownerId })
 	} finally {
+		// remove the topic, owner and remaining resources
 		await db.delete(topics).where(eq(topics.id, topicId))
 		await db.delete(users).where(eq(users.id, ownerId))
 		resourceIdsByTopic.delete(topicId)

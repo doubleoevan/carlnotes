@@ -180,9 +180,11 @@ test("ungraded subjects survive the report read and do not change the previous s
 		],
 	}
 	gradedInspectionRows[0] = [latestReportCard, 48210, "2026-12-05 12:00:00+00", "inspection-88"]
+	// read the card as a member and as a visitor
 	for (const user of ["member-1", null]) {
 		const [, body] = await readReportCard(user)
 		const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
+		// check the score and fix permission
 		expect(reportCard).toMatchObject({ ...latestReportCard, openCount: 3, scoreChange: 8 })
 		expect(canFixAll).toBe(!!user)
 	}
@@ -239,14 +241,17 @@ test("the route and MCP read the same stored five rows, seven grades and config-
 		[fullReportCard, -34.08, 2],
 		[incrementalReportCard, 10.67, 1],
 	] as const) {
+		// insert the graded row and read the card
 		gradedInspectionRows.unshift([card, 10000, "2026-12-14 12:00:00+00", `inspection-${openCount}`])
 		const [, body] = await readReportCard(null)
 		const readReportToolResult = await readTool({ topic_id: "topic-1" })
+		// compare the tool response with the route
 		expect(readReportToolResult.structuredContent).toEqual(body)
 		const read = inspectionReportCardResponse.parse(body)
 		expect(read.canFixAll).toBe(false)
 		expect(read.reportCard).toMatchObject({ ...card, scoreChange, openCount })
 	}
+	// check the incremental report
 	expect(incrementalReportCard.subjects.at(-2)?.score).toBe(100)
 	expect(incrementalReportCard.subjects.at(-1)?.score).toBe(76.59)
 })

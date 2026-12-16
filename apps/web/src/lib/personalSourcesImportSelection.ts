@@ -21,6 +21,7 @@ export function toSelectedPersonalSourcesImport({
 	if (new Set(conversationIds).size !== conversationIds.length) {
 		throw new Error("This export repeats conversation identifiers. Paste the selected text instead.")
 	}
+	// select the requested conversations and strip preview metadata
 	const conversations = preview.conversations
 		.filter((conversation) => selectedIds.has(conversation.conversationId))
 		.map(({ createdAt: _createdAt, ...conversation }) => conversation)

@@ -111,9 +111,11 @@ test("a build whose snapshots are deleted while its daily counts load writes not
 	stubRedisClient()
 	let generation = 0
 	const sentQueries = stubConnectionPool((sentQuery) => {
+		// simulate a deletion while reading daily topic views
 		if (sentQuery.text.includes('from "daily_view_counts" inner join "topics"')) {
 			generation++
 		}
+		// return the current generation for subsequent reads
 		if (sentQuery.text.includes('from "dashboard_snapshot_generations"')) {
 			return [[generation]]
 		}
@@ -143,11 +145,13 @@ test("a late build leaves a newer daily snapshot in place", async () => {
 })
 
 for (const publicSummaryDay of ["2026-11-09", LAST_DAY]) {
+	// describe the refresh based on the summary day
 	const isNewDay = publicSummaryDay < LAST_DAY
 	const testName = isNewDay
 		? "a new day refreshes summaries even when the counts are unchanged"
 		: "a same-day rebuild with unchanged counts retries only a missing AI summary"
 	test(testName, async () => {
+		// build the initial snapshot with stubbed storage
 		stubRedisClient()
 		const firstQueries = stubConnectionPool((sentQuery) => toBuildRows(sentQuery))
 		await buildDashboardSnapshots(SUBJECT, LAST_DAY)
@@ -226,12 +230,14 @@ test("a private title change with identical counts invalidates only the full sum
 	// Replace only the private Topic's title in the daily rows.
 	stubConnectionPool((query) => {
 		if (query.text.includes('from "daily_view_counts" inner join "topics"')) {
+			// rename the private topic in the query result
 			const privateTopic = toTopicViewRow("topic-private", "private", ["u:c"])
 			privateTopic[13] = "Renamed private Topic"
 			return [toTopicViewRow("topic-public", "public", ["u:a", "u:b"]), privateTopic]
 		}
 		return toBuildRows(query, saved)
 	})
+	// check the rebuilt snapshot
 	expect(await buildDashboardSnapshots(SUBJECT, LAST_DAY)).toEqual(["full"])
 })
 
@@ -253,10 +259,12 @@ test.each([true, false])("an AI summary is saved only to the snapshot used as in
 			lastDay: LAST_DAY,
 		}),
 	).toBe(isCurrentSnapshot ? 1 : 0)
+	// check the snapshot identity predicates
 	const aiSummaryWrite = sentQueries.find(({ text }) => text.startsWith('update "dashboard_snapshots"'))
 	expect(aiSummaryWrite?.text).toContain('"dashboard_snapshots"."id" = ')
 	expect(aiSummaryWrite?.text).toContain('"dashboard_snapshots"."content_hash" = ')
 	expect(aiSummaryWrite?.text).toContain('"dashboard_snapshots"."day" = ')
+	// verify the bound id, hash and day
 	expect(aiSummaryWrite?.values).toContain("id-summary")
 	expect(aiSummaryWrite?.values).toContain("hash-summary")
 	expect(aiSummaryWrite?.values).toContain(LAST_DAY)

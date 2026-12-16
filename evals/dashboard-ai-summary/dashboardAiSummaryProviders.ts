@@ -22,12 +22,14 @@ export const dashboardAiSummaryWriter: ApiProvider = {
 // write one case's AI summary through the app's own writer
 async function writeCaseAiSummary(_renderedPrompt: string, context?: CallApiContextParams): Promise<ProviderResponse> {
 	if (context?.vars?.window) {
+		// read the platform windows and optional topic series
 		const { window, current, previous, topicSeries } = context.vars as {
 			window: PlatformDashboardWindow
 			current: PlatformDashboardSummary
 			previous: PlatformDashboardSummary
 			topicSeries?: DashboardSeries
 		}
+		// derive the platform facts for the writer
 		const facts = toPlatformDashboardFacts(window, current, previous, topicSeries ? { topic: topicSeries } : undefined)
 		return {
 			output: (await writePlatformDashboardAiSummaries(window, facts))?.topic ?? "",

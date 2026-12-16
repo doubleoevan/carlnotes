@@ -63,13 +63,16 @@ export async function checkVideoSceneSources(
 		)
 		.orderBy(podcastEpisodeChapters.position)
 		.for("share")
+	// collect the expected image keys
 	const keys = expected.flatMap((chapter) => chapter.resourceImageKeys)
 	const images = keys.length
 		? await transaction
+				// read matching resource images
 				.select({ resourceId: resources.id, key: resourceImages.objectKey })
 				.from(resourceImages)
 				.innerJoin(resources, eq(resources.id, resourceImages.resourceId))
 				.where(
+					// restrict the read to the expected records
 					and(
 						inArray(
 							resourceImages.resourceId,
@@ -82,11 +85,13 @@ export async function checkVideoSceneSources(
 				.orderBy(resourceImages.resourceId, resourceImages.position)
 				.for("share")
 		: []
+	// compare each chapter with the locked rows
 	for (const { position, resourceId, resourceImageKeys } of expected) {
 		if (
 			!chapters.some((chapter) => chapter.position === position && chapter.resourceId === resourceId) ||
 			resourceImageKeys.some((key) => !images.some((image) => image.resourceId === resourceId && image.key === key))
 		) {
+			// reject a missing chapter or image
 			throw new Error("A chapter Finding or its image lost approval during rendering")
 		}
 	}

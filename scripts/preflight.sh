@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# run the same checks as the coding agents before the repository-wide checks
-bash scripts/check-edits.sh
+# check all TypeScript files and the changed workspace manifests
+bash scripts/check-edits.sh --all
+
+# require working hooks, skills and workflows for each supported agent
+bun scripts/check-agent-parity.ts
 
 # lint and format check
 bunx biome check .

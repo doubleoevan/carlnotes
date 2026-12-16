@@ -95,14 +95,17 @@ function stackSelection(
 	hasRoot: boolean,
 	oversized: Set<string>,
 ): { supportsPackageChanges: boolean; unsupportedWorkspaces: string[] } {
+	// collect root and workspace manifests
 	const manifests = new Set(files.filter(({ path }) => /(^|\/)package\.json$/.test(path)).map(({ path }) => path))
 	if (hasRoot && !memberFolders.size) {
 		manifests.add("package.json")
 	}
+	// track supported and other modules
 	const supported = new Set<string>()
 	const other = new Set<string>()
 	for (const { path } of files) {
 		const workspace = toFileModulePath({ path, memberFolders })
+		// classify each workspace by source language
 		if (/\.[cm]?[jt]sx?$/.test(path) && hasManifest(path, manifests, oversized)) {
 			supported.add(workspace)
 		} else if (/\.(?:go|rs|py|rb|java|kt|php|swift|cs|cpp|c|[cm]?[jt]sx?)$/.test(path)) {
@@ -126,11 +129,14 @@ export function oversizedPackageManifests(entries: { path: string; size: number 
 }
 
 function hasManifest(path: string, manifests: Set<string>, oversized: Set<string>): boolean {
+	// walk parent folders for a package manifest
 	for (let end = path.lastIndexOf("/"); end > 0; end = path.lastIndexOf("/", end - 1)) {
 		const manifest = path.slice(0, end + 1).concat("package.json")
+		// reject an oversized manifest
 		if (oversized.has(manifest)) {
 			return false
 		}
+		// accept the nearest known manifest
 		if (manifests.has(manifest)) {
 			return true
 		}

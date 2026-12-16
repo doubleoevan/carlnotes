@@ -13,23 +13,28 @@ export function useTeamFields<Avatar>({
 	initialTopicIds,
 	initialInvites,
 }: {
+	// seed the team form with topics and pending invitations
 	team?: EditedTeam
 	currentTopics?: TopicOption[]
 	initialTopicIds?: string[]
 	initialInvites?: PendingInvite[]
 }): {
+	// edit and validate the team name
 	name: string
 	setName: (name: string) => void
 	nameRejection: string | null
 	checkName: (ownedName?: string) => Promise<void>
+	// edit the description and visibility
 	description: string
 	setDescription: (description: string) => void
 	isPublic: boolean
 	setIsPublic: (isPublic: boolean) => void
+	// manage topics and invitations
 	selectedTopicIds: string[]
 	setSelectedTopicIds: (ids: string[]) => void
 	pendingInvites: PendingInvite[]
 	setPendingInvites: Dispatch<SetStateAction<PendingInvite[]>>
+	// track the avatar and saved fields
 	avatarFile: Avatar | null
 	setAvatarFile: (avatar: Avatar | null) => void
 	savedFields: CreateTeamPayload
@@ -71,6 +76,7 @@ function useTeamName(initialName = ""): {
 	nameRejection: string | null
 	checkName: (ownedName?: string) => Promise<void>
 } {
+	// track name validation across edits
 	const [name, setName] = useState(initialName)
 	const [nameRejection, setNameRejection] = useState<string | null>(null)
 	const revision = useRef(0)
@@ -78,11 +84,13 @@ function useTeamName(initialName = ""): {
 		// changing the input or starting a newer request retires this reply
 		const requestRevision = ++revision.current
 		const teamName = name.trim()
+		// clear the warning for blank or unchanged names
 		if (!teamName || teamName.toLowerCase() === ownedName.trim().toLowerCase()) {
 			setNameRejection(null)
 			return
 		}
 		try {
+			// apply only the latest availability result
 			const isTaken = await fetchTeamNameTaken(teamName)
 			if (requestRevision === revision.current) {
 				setNameRejection(isTaken ? TEAM_REJECTION_REASONS["name-taken"] : null)

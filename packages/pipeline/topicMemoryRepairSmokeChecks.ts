@@ -26,8 +26,10 @@ import {
 export function checkTopicMemoryRepairs(): void {
 	test("rewrite evidence keeps the matching caption when the draft paraphrases it", async () => {
 		await withTopic(async ({ topicId }) => {
+			// create a finding with caption evidence
 			const { findingId } = await insertBrew(topicId, 1)
 			const caption = "Mara Diaz and Hana Li attended the gallery opening on March 4, 2026."
+			// prepare the resource for a caption-only read
 			await db
 				.update(resources)
 				.set({ content: null, snippet: `${"Unrelated caption. ".repeat(110)}${caption}` })
@@ -44,10 +46,12 @@ export function checkTopicMemoryRepairs(): void {
 		"repair handles %s without losing feedback",
 		async (result) => {
 			await withTopic(async ({ topicId, ownerId }) => {
+				// create distinct evidence and a voter
 				const opening = await insertBrew(topicId, 1)
 				const award = await insertBrew(topicId, 2)
 				const raterId = await insertUser()
 				try {
+					// prepare the expected claims before splitting
 					const openingKey = { subject: "Cafe", claimType: "launch", value: "opened", factDate: null } as const
 					const openingText = "The cafe opened."
 					const awardText = "The cafe won an award."
@@ -82,9 +86,11 @@ export function checkTopicMemoryRepairs(): void {
 					const orderedOwners = [ownerId, raterId].sort()
 					const output = (value: unknown): Awaited<ReturnType<typeof ai.generateText>> =>
 						({ output: value, usage: {} }) as Awaited<ReturnType<typeof ai.generateText>>
+					// stub the model and embeddings
 					spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
 					spyOn(models, "embedVectors").mockResolvedValue([vector(1), vector(0.1)])
 					spyOn(ai, "generateText")
+						// supply the generated claims
 						.mockResolvedValueOnce(
 							output({
 								claims: [
@@ -154,16 +160,19 @@ export function checkTopicMemoryRepairs(): void {
 		result: "split" | "blocked child" | "same survivor"
 		opening: Brew
 		award: Brew
+		// describe the expected claims and voter
 		openingKey: Pick<EmbeddedTopicMemoryWrite, "subject" | "claimType" | "value" | "factDate">
 		openingText: string
 		awardText: string
 		raterId: string
 	}): Promise<void> {
+		// create the conflicting memory for a blocked split
 		if (result === "blocked child") {
 			await writeTopicMemory(award, awardText, vector(0.1))
 			await db.update(topicMemories).set({ status: "rejected" }).where(eq(topicMemories.topicId, award.topicId))
 			return
 		}
+		// skip work outside the split case
 		if (result !== "split") {
 			return
 		}
@@ -187,10 +196,12 @@ export function checkTopicMemoryRepairs(): void {
 		"repair preserves sources and feedback after %s",
 		async (result) => {
 			await withTopic(async ({ topicId, ownerId }) => {
+				// store an original memory
 				const brew = await insertBrew(topicId, 1)
 				const text = "The cafe opened and won an award."
 				await writeTopicMemory(brew, text, vector(1))
 				const [original] = await loadMemories(topicId)
+				// require the saved row for comparison
 				if (!original) {
 					throw new Error("The original topic memory is missing")
 				}
@@ -198,9 +209,11 @@ export function checkTopicMemoryRepairs(): void {
 				await db
 					.insert(topicMemoryFeedback)
 					.values({ topicMemoryId: original.id, userId: ownerId, rating: "down", note: "The award was silver." })
+				// set up the model response
 				spyOn(models, "cheapModel").mockReturnValue({} as LanguageModel)
 				const generate = spyOn(ai, "generateText")
 				if (result === "provider failure") {
+					// simulate a provider failure
 					generate.mockRejectedValue(new Error("Unavailable"))
 				} else {
 					generate.mockResolvedValue({ output: { claims: [] }, usage: {} } as Awaited<
@@ -208,6 +221,7 @@ export function checkTopicMemoryRepairs(): void {
 					>)
 				}
 				try {
+					// run the repair for this outcome
 					const retired = result === "nonclaim"
 					const counts = await repairTopicMemoryClaims({
 						litellmApiKey: "fixture",
@@ -250,12 +264,14 @@ async function checkSplitFeedback({
 	ownerId: string
 	raterId: string
 	topicId: string
+	// identify the original memory and repair outcome
 	result: "split" | "blocked child" | "same survivor"
 	originalId: string
 	awardText: string
 	correction: string
 	findingIds: string[]
 }): Promise<void> {
+	// collect active rows and votes
 	const rows = await loadMemories(topicId)
 	const active = rows.filter(({ status }) => status === "active")
 	const votes = [
@@ -272,9 +288,11 @@ async function checkSplitFeedback({
 			.from(topicMemoryFeedback)
 			.where(eq(topicMemoryFeedback.topicMemoryId, id))
 			.orderBy(topicMemoryFeedback.note)
+	// check the preserved memory when the split fails
 	if (result !== "split") {
 		expect(rows).toHaveLength(result === "blocked child" ? 2 : 1)
 		expect(active).toMatchObject([{ id: originalId, needsReview: true }])
+		// verify its votes
 		expect(await readVotes(originalId)).toEqual(votes)
 		return
 	}

@@ -34,17 +34,21 @@ export async function createInstalledReader(ownerId: string, grantId: string): P
 	const reader = createGitHubRepositoryReader({
 		isInstalled: true,
 		fetchUrl: async (url, init) => {
+			// compare the live grant with the reader’s grant
 			const current = await readGrant(ownerId, grantId)
 			if (
 				current.repositoryId !== repositoryId ||
 				current.installationId !== installationId ||
 				current.generation !== generation
 			) {
+				// reject a changed grant
 				throw new RepositoryReadError("notFound", "Repository access changed")
 			}
+			// remove any supplied authorization
 			const headers = new Headers(init.headers)
 			headers.delete("Authorization")
 			if (new URL(url).origin === "https://api.github.com") {
+				// refresh the repository credential when needed
 				if (!credential || credential.expiresAt < Date.now() + 60000) {
 					credential = await mintRepositoryToken(installationId, repositoryId, githubUserId).catch(
 						async (error: unknown) => {

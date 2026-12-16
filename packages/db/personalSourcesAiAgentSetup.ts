@@ -31,9 +31,11 @@ export function toPersonalSourcesConnectionNudge({
 	aiAgents: ConnectedAiAgent[]
 	dismissedAt: string | null
 }): string | null {
+	// collect consent times
 	const consentTimes = aiAgents
 		.filter((aiAgent) => aiAgent.isConnected && aiAgent.consentCreatedAt)
 		.map((aiAgent) => aiAgent.consentCreatedAt as string)
+	// compare the latest consent with the dismissal
 	const latestConsent = consentTimes.sort().at(-1)
 	return latestConsent && (!dismissedAt || latestConsent > dismissedAt) ? latestConsent : null
 }
@@ -79,6 +81,7 @@ export async function addPersonalSourcesAiAgent({
 		if (!aiAgent) {
 			return "disconnected"
 		}
+		// lock the topic and verify sender access
 		const topic = await lockPersonalSourcesTopic(transaction, topicId)
 		if (
 			!topic ||

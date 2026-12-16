@@ -251,6 +251,7 @@ async function fetchWithSettings(
 	const settings = apiClientSettings
 	const acceptResponse = (init.method ?? "GET").toUpperCase() === "GET" ? settings.beginRead?.(input) : undefined
 	const headers = new Headers(init.headers)
+	// apply configured headers without replacing explicit ones
 	const configuredHeaders = settings.headers ? await settings.headers({ credentials: init.credentials }) : {}
 	for (const [name, value] of Object.entries(configuredHeaders)) {
 		if (!headers.has(name)) {

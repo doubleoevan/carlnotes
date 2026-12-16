@@ -69,10 +69,12 @@ const FORWARDING_HEADER_NAMES = [
 ]
 
 test("a second account's news cannot refill the first account's query on a retry", async () => {
+	// bind a response check to the first account
 	let sessionIdentity = "user:first"
 	const check = bindHomeSessionIdentity(async () => sessionIdentity)
 	const response = () => new Response("private fixture", { headers: { [HOME_VIEWER_HEADER]: "user:second" } })
 	expect(await check(response())).toBe(false)
+	// switch accounts and compare old and new checks
 	sessionIdentity = "user:second"
 	await expect(check(response())).rejects.toThrow("The account changed")
 	expect(await bindHomeSessionIdentity(async () => sessionIdentity)(response())).toBe(true)

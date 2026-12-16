@@ -10,6 +10,7 @@ type DashboardAiSummaryCasePlace = { country: string; region?: string; city?: st
 export type DashboardAiSummaryCase = {
 	description: string
 	summary: DashboardSummary
+	// compare visits or plays across consecutive 30-day periods
 	lastPeriodCount: number
 	priorPeriodCount: number
 	rankedTitle?: string

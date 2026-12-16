@@ -47,12 +47,14 @@ beforeEach(() => {
 	Bun.env.LITELLM_MASTER_KEY = "fixture-master-key"
 	delete Bun.env.LANGFUSE_PUBLIC_KEY
 	delete Bun.env.LANGFUSE_SECRET_KEY
+	// capture headers for each model request
 	requestHeaders = []
 	globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
 		requestHeaders.push(new Headers(init?.headers))
 		return toChatCompletionResponse("Useful bounded private context")
 	}) as typeof fetch
 })
+// restore mocks and environment settings
 afterEach(() => {
 	mock.restore()
 	restoreConnectionPool()
@@ -61,13 +63,16 @@ afterEach(() => {
 })
 
 test("a rewrite uses only the owner's key, records one attempt, and redacts proxy content", async () => {
+	// observe summary writes and charges
 	const commits = spyOn(contexts, "commitPersonalSourcesContext")
 	expect(await summarizePersonalSourcesContext("topic")).toBe("settled")
 	expect(spyOn(spending, "reserveUserSpend").mock.calls[0]?.[0].userId).toBe("owner")
 	expect(commits.mock.calls[0]?.[0].snapshot.userId).toBe("team-editor")
+	// check the request headers
 	expect(requestHeaders).toHaveLength(1)
 	expect(requestHeaders[0]?.get("authorization")).toBe("Bearer fixture-owner-key")
 	expect(requestHeaders[0]?.get("x-litellm-enable-message-redaction")).toBe("true")
+	// verify the committed summary
 	expect(commits).toHaveBeenCalledTimes(1)
 	expect(commits.mock.calls[0]?.[0]).toMatchObject({ spendId: "spend", context: "Useful bounded private context" })
 	expect(commits.mock.calls[0]?.[0].cost).toBeCloseTo(0.0000252, 10)
@@ -82,24 +87,30 @@ test("settled and empty revisions need no model call", async () => {
 })
 
 test("missing and exhausted owner keys retain recoverable state with zero model calls", async () => {
+	// simulate a missing model key
 	const failures = spyOn(contexts, "failPersonalSourcesContext")
 	spyOn(contexts, "loadPersonalSourcesContextSnapshot").mockResolvedValue({ ...snapshot, litellmApiKey: null })
 	expect(await summarizePersonalSourcesContext("topic")).toBe("retry")
 	expect(failures.mock.calls[0]?.[0].state).toBe("missing_key")
+	// simulate an exhausted budget
 	spyOn(contexts, "loadPersonalSourcesContextSnapshot").mockResolvedValue(snapshot)
 	spyOn(spending, "reserveUserSpend").mockResolvedValue("rejected")
 	expect(await summarizePersonalSourcesContext("topic")).toBe("retry")
 	expect(failures.mock.calls[1]?.[0].state).toBe("budget")
+	// check that no model request was sent
 	expect(requestHeaders).toHaveLength(0)
 })
 
 test("stale output never commits as usable context and provider errors stay content-free", async () => {
+	// reject a stale commit
 	spyOn(contexts, "commitPersonalSourcesContext").mockResolvedValue(false)
 	expect(await summarizePersonalSourcesContext("topic")).toBe("stale")
+	// simulate a private request failure
 	globalThis.fetch = (async () => {
 		throw new Error("private-summarization-canary")
 	}) as unknown as typeof fetch
 	expect(await summarizePersonalSourcesContext("topic")).toBe("retry")
+	// inspect the saved failure state
 	const failures = spyOn(contexts, "failPersonalSourcesContext")
 	expect(failures.mock.calls.at(-1)?.[0].state).toBe("failed")
 })
@@ -116,12 +127,15 @@ test("each actual retry has its own spend row while reusing a settled output mak
 	const queries = stubConnectionPool(({ text }) =>
 		text.startsWith("select") ? [["topic"]] : text.startsWith("insert") ? [[crypto.randomUUID()]] : [],
 	)
+	// simulate a transport error
 	globalThis.fetch = (async () => {
 		throw new Error("private-summarization-canary")
 	}) as unknown as typeof fetch
 	expect(await summarizePersonalSourcesContext("topic")).toBe("retry")
+	// retry with a new response
 	globalThis.fetch = (async () => toChatCompletionResponse("Settled private context")) as unknown as typeof fetch
 	expect(await summarizePersonalSourcesContext("topic")).toBe("settled")
+	// change the snapshot and check settlement
 	spyOn(contexts, "loadPersonalSourcesContextSnapshot").mockResolvedValue(null)
 	expect(await summarizePersonalSourcesContext("topic")).toBe("idle")
 	expect(

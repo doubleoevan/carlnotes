@@ -11,8 +11,10 @@ let activeStore: NoteDraftStore | null = null
 let requestedAccountId: string | null = null
 let activation: Promise<void> = Promise.resolve()
 let isSessionExiting = false
+// expose subscriptions and the current store
 const { subscribe, announce } = toEventListeners<void>()
 const getStore = (): NoteDraftStore | null => activeStore
+// supply stable defaults while no store is active
 const EMPTY_SNAPSHOT: NoteDraftSnapshot = { notes: [], hasStorageError: false, unavailableIds: new Set() }
 const emptySubscribe = (): (() => void) => () => {}
 const getEmptySnapshot = (): NoteDraftSnapshot => EMPTY_SNAPSHOT
@@ -75,6 +77,7 @@ export function activateNoteDraftAccount(accountId: string | null): Promise<void
 			void store.retryPending()
 		})
 		.catch((error) => {
+			// log the activation failure
 			console.error("note draft account transition failed", error)
 		})
 	return activation
@@ -91,18 +94,22 @@ export function useNoteDraftStore(): NoteDraftStore | null {
  * Captures the exiting account and resumes its drafts after a failed sign-out.
  */
 export function toNoteDraftExit(): (isAccepted: boolean) => Promise<void> {
+	// capture the store at the start of sign-out
 	const store = activeStore
 	isSessionExiting = true
 	return async (isAccepted) => {
 		if (!isAccepted) {
+			// resume pending work if sign-out is canceled
 			isSessionExiting = false
 			void store?.retryPending()
 			return
 		}
+		// detach the store only if it is still active
 		if (activeStore === store) {
 			activeStore = null
 			announce()
 		}
+		// retire the captured store
 		await store?.retire()
 	}
 }

@@ -74,8 +74,10 @@ test("a resize derives the files again and records a succeeded resize render wit
 	// the files are derived once, then the row is written
 	const rederiveSpy = spyOn(renderTopicImageActivities, "rederiveTopicImageFiles").mockResolvedValue()
 	const sentQueries = stubConnectionPool(() => [])
+	// run the backfill and check the renderer
 	await rederiveBackfillTopicImageFiles("topic-1")
 	expect(rederiveSpy).toHaveBeenCalledWith("topic-1")
+	// inspect the inserted values
 	const insertQuery = sentQueries.find((sentQuery) => sentQuery.text.startsWith("insert"))
 	expect(insertQuery?.text).toContain('"topic_image_renders"')
 	expect(insertQuery?.values).toContain("resize")

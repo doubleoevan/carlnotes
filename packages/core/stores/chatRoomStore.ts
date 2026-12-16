@@ -128,10 +128,12 @@ export function useAllChatMentions(): ChatMention[] {
  * Returns the user’s earliest unseen chat mention across the supplied chat rooms.
  */
 export function toFirstChatMention(chatMentions: ChatMention[]): ChatMention | undefined {
+	// compare the message ids across mentions
 	let firstChatMention: ChatMention | undefined
 	for (const chatMention of chatMentions) {
 		const chatMessageId = chatMention.firstUnseenChatMessageId ?? chatMention.chatMessageId
 		if (!firstChatMention || chatMessageId < firstChatMention.chatMessageId) {
+			// remember the earliest mention
 			firstChatMention = chatMessageId === chatMention.chatMessageId ? chatMention : { ...chatMention, chatMessageId }
 		}
 	}

@@ -18,12 +18,14 @@ try {
 	// accept the reviewed wording's verdicts as a private dev repair input
 	const auditArgument = Bun.argv.indexOf("--audit")
 	const auditFile = auditArgument < 0 ? undefined : Bun.argv[auditArgument + 1]
+	// validate the optional audit file against the expected schema
 	const schema = z.record(z.uuid(), z.enum(["compound", "incomplete", "nonclaim"]))
 	const audit =
 		auditArgument >= 0 ? schema.safeParse(auditFile ? await Bun.file(auditFile).json() : undefined) : undefined
 	if (audit && !audit.success) {
 		throw new Error("Pass a JSON map of audited topic memory IDs and verdicts")
 	}
+	// run the repair with the validated options
 	const totals = await repairTopicMemoryClaims({
 		litellmApiKey: Bun.env.LITELLM_MASTER_KEY,
 		onlyUnnamed: Bun.argv.includes("--standalone"),

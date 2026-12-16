@@ -11,8 +11,10 @@ type InspectionTopicIdentity = Pick<typeof topics.$inferSelect, "id" | "name" | 
 // Older private inspections used both forms as automatic titles. Never replace an owner's custom title.
 function hasDefaultInspectionName(topic: InspectionTopicIdentity): boolean {
 	return (
+		// require a nonpublic inspection topic
 		topic.visibility !== "public" &&
 		topic.inspectionKind !== null &&
+		// recognize the supported default names
 		((topic.inspectionKind === "quality" && topic.name === "Quality inspection") ||
 			(topic.inspectionKind === "performance" && topic.name === "Private performance inspection") ||
 			topic.name === `${INSPECTION_KIND_NAMES[topic.inspectionKind]} inspection`)

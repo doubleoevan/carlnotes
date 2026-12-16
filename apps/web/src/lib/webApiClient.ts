@@ -60,9 +60,11 @@ function beginHomeRead(input: RequestInfo | URL): ((response: Response) => Promi
 export function bindHomeSessionIdentity(
 	readSessionIdentity: () => Promise<string | undefined>,
 ): (response: Response) => Promise<boolean> {
+	// capture the session before processing the response
 	const initialSessionIdentity = readSessionIdentity()
 	return async (response) => {
 		const [initial, current] = await Promise.all([initialSessionIdentity, readSessionIdentity()])
+		// cancel the response if the session identity is missing or changed
 		if (initial !== current || initial === undefined) {
 			await response.body?.cancel()
 			throw new DOMException("The account changed during the read", "AbortError")
@@ -72,14 +74,17 @@ export function bindHomeSessionIdentity(
 }
 
 async function readHomeSessionIdentity(): Promise<string | undefined> {
+	// look up the session atom
 	const atom = authClient().$store.atoms.session
 	if (!atom) {
 		return undefined
 	}
+	// wait for the pending session to settle
 	let state = atom.get() as HomeSession
 	if (state.isPending) {
 		state = await new Promise<HomeSession>((resolve) => {
 			const unsubscribe = atom.listen((value: unknown) => {
+				// unsubscribe as soon as the identity is available
 				const next = value as HomeSession
 				if (!next.isPending) {
 					unsubscribe()
@@ -88,5 +93,6 @@ async function readHomeSessionIdentity(): Promise<string | undefined> {
 			})
 		})
 	}
+	// return the home key for the user or visitor
 	return toHomeViewerKey(state.data?.user.id ?? null)
 }

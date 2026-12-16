@@ -12,6 +12,7 @@ type GroupableTopicMemory = {
 	id: string
 	subject: string | null
 	claimType: TopicMemoryClaimType | null
+	// compare claim details and embedding context
 	value: string | null
 	factDate: string | null
 	embedding: number[] | null
@@ -28,9 +29,11 @@ export function groupTopicMemories<Row extends GroupableTopicMemory>(
 	const buckets = new Map<string, Row[][]>()
 	const bucketSizes = new Map<string, number>()
 	const ranks = new Map(rows.map(({ id }, rank) => [id, rank]))
+	// group eligible rows by subject and claim
 	for (const row of rows.toSorted((a, b) => a.id.localeCompare(b.id))) {
 		const key = row.subject && row.claimType && row.value && JSON.stringify([row.subject, row.claimType, row.value])
 		if (!key || !row.embedding || row.embeddingModel !== TOPIC_MEMORY_EMBEDDING_MODEL) {
+			// keep ineligible topic memories separate
 			groups.push([row])
 			continue
 		}
@@ -44,11 +47,14 @@ export function groupTopicMemories<Row extends GroupableTopicMemory>(
 		}
 
 		const peers = buckets.get(key) ?? []
+		// look for a compatible group
 		const group = peers.find((members) => members.every((member) => canGroupTopicMemories(row, member)))
 		if (group) {
+			// extend a matching group
 			group.push(row)
 			continue
 		}
+		// start a new group in the same bucket
 		const newGroup = [row]
 		buckets.set(key, [...peers, newGroup])
 		groups.push(newGroup)
@@ -63,15 +69,18 @@ export function groupTopicMemories<Row extends GroupableTopicMemory>(
 }
 
 function canGroupTopicMemories(first: GroupableTopicMemory, second: GroupableTopicMemory): boolean {
+	// require both embeddings and compatible fact dates
 	if (!first.embedding || !second.embedding || !areTopicMemoryDatesCompatible(first.factDate, second.factDate)) {
 		return false
 	}
+	// keep two claims with exact keys separate
 	if (
 		hasExactTopicMemoryKey(first.factDate, first.claimType) &&
 		hasExactTopicMemoryKey(second.factDate, second.claimType)
 	) {
 		return false
 	}
+	// compare the remaining claims by similarity
 	return toTopicMemorySimilarity(first.embedding, second.embedding) >= TOPIC_MEMORY_GROUP_SIMILARITY
 }
 
@@ -86,11 +95,13 @@ export function toTopicMemorySimilarity(first: number[], second: number[]): numb
 	let firstLength = 0
 	let secondLength = 0
 	for (const [index, value] of first.entries()) {
+		// pair vector components by index
 		const other = second[index] ?? 0
 		dot += value * other
 		firstLength += value * value
 		secondLength += other * other
 	}
+	// normalize by both vector lengths
 	const denominator = Math.sqrt(firstLength * secondLength)
 	return denominator > 0 ? dot / denominator : -1
 }

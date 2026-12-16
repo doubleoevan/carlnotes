@@ -17,11 +17,13 @@ import { loadTopicMemorySnapshot, type TopicMemorySnapshot } from "./topicMemori
 import { type EvaluatedTopicMemory, judgeTopicMemories, toThresholdMetrics } from "./topicMemoryPairJudge"
 
 const [stage, snapshotPath, pairAuditPath] = Bun.argv.slice(2)
+// record the topic memories and sampled pairs from the replay
 type ReplayResult = {
 	before: EvaluatedTopicMemory[]
 	after: EvaluatedTopicMemory[]
 	samples: TopicMemoryMergedPair[]
 	nonemptyBrews: number
+	// include claim checks and compound repair counts
 	claimChecks: TopicMemoryClaimCounts
 	compoundTopicMemories: number
 	compoundRepair: { flagged: number; repaired: number }
@@ -32,13 +34,16 @@ class EvalSetupError extends Error {}
 if (!snapshotPath || (stage !== "snapshot" && stage !== "replay")) {
 	throw new Error("Expected snapshot or replay, followed by a local snapshot file path")
 }
+// prepare the optional audit file
 let pairAudit: FileHandle | undefined
 try {
 	if (stage === "snapshot") {
+		// validate the requested snapshot size
 		const topicCount = pairAuditPath ? Number(pairAuditPath) : 5
 		if (!Number.isInteger(topicCount) || topicCount < 5) {
 			throw new EvalSetupError("Snapshot Topic count must be an integer of at least five")
 		}
+		// save the snapshot and print a summary for each topic
 		const snapshot = await loadTopicMemorySnapshot(topicCount)
 		await writeFile(snapshotPath, JSON.stringify(snapshot), { mode: 0o600, flag: "wx" })
 		console.log(
@@ -94,13 +99,16 @@ async function evaluateReplay({
 	const {
 		rows: [database],
 	} = await db.execute<{ name: string }>(sql`select current_database() as name`)
+	// check the replay database name
 	if (!database?.name.startsWith("journal_eval_")) {
 		throw new EvalSetupError("Replay requires a disposable migrated database named journal_eval_*")
 	}
+	// load the snapshot and track failed topics
 	const snapshot = (await Bun.file(snapshotPath).json()) as TopicMemorySnapshot[]
 	const failedTopics: string[] = []
 	const results = await runWithConcurrency(snapshot, 4, async (topic) => {
 		try {
+			// replay the topic and judge the resulting topic memories
 			const { before, after, samples, nonemptyBrews, claimChecks, compoundTopicMemories, compoundRepair } =
 				await replayTopic(topic, apiKey)
 			const { pairs, ...judged } = await judgeTopicMemories({ before, after, apiKey })
@@ -121,10 +129,12 @@ async function evaluateReplay({
 			// keep graded Topics and report any Topic the judge or proxy could not finish
 			failedTopics.push(topic.topicId)
 			const { name, statusCode } = error as { name?: string; statusCode?: number }
+			// log the failure without losing the remaining results
 			console.log(JSON.stringify({ failedTopic: topic.topicId, name, statusCode }))
 			return null
 		}
 	})
+	// collect successful reports for the optional audit
 	const reports = results.filter((result) => result !== null)
 	if (pairAudit) {
 		const records = reports.flatMap(({ topic, pairs }) =>
@@ -190,20 +200,25 @@ async function replayTopic(topic: TopicMemorySnapshot, apiKey: string): Promise<
 		username,
 		usernameNormalized: username,
 	})
+	// insert the replay topic
 	await db
 		.insert(topics)
 		.values({ id: topicId, ownerId, name: topic.name, prompt: topic.prompt ?? "", visibility: "private" })
+	// track proposals, write results and sampled pairs
 	const proposals: EmbeddedTopicMemoryWrite[] = []
 	const writeResults = new Map<EmbeddedTopicMemoryWrite, string>()
 	const samples: TopicMemoryMergedPair[] = []
 	const claimChecks: TopicMemoryClaimCounts = { checked: 0, split: 0, rejected: 0 }
+	// initialize the replay counters and cancellation signal
 	let nonemptyBrews = 0
 	const signal = new AbortController().signal
 	try {
 		for (const scan of topic.brews) {
+			// recreate each scan at its original time
 			const scanId = `${topicId}:${scan.id}`
 			const scanStartedAt = new Date(scan.startedAt)
 			await db.insert(scans).values({ id: scanId, topicId, ownerId, startedAt: scanStartedAt, status: "succeeded" })
+			// skip scans without recorded evidence
 			if (!scan.evidence) {
 				continue
 			}
@@ -213,13 +228,16 @@ async function replayTopic(topic: TopicMemorySnapshot, apiKey: string): Promise<
 			if (scan.evidence.length) {
 				nonemptyBrews++
 			}
+			// load the evidence for this replayed scan
 			const input = { scanId, topicId, scanStartedAt, signal }
 			const evidence = await loadTopicMemoryFindings(scanId, topicId)
 			const { writes, counts } = await prepareTopicMemoryWrites({ ...input, findings: evidence, litellmApiKey: apiKey })
+			// accumulate claim checks and proposed writes
 			claimChecks.checked += counts.checked
 			claimChecks.split += counts.split
 			claimChecks.rejected += counts.rejected
 			proposals.push(...writes)
+			// save the topic memory updates
 			await saveTopicMemoryUpdates({
 				...input,
 				writes,

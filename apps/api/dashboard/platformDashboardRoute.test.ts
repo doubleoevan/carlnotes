@@ -7,24 +7,29 @@ import { platformDashboardRoute, toPlatformDashboardPage } from "./platformDashb
 
 const app = new Hono().route("/api", platformDashboardRoute)
 const initialFlag = Bun.env.PAGE_READS_EDGE_CACHED
+// configure page reads for the test
 beforeEach(() => {
 	Bun.env.PAGE_READS_EDGE_CACHED = "true"
 })
+// restore the original flag
 afterEach(() => {
 	if (initialFlag === undefined) {
 		delete Bun.env.PAGE_READS_EDGE_CACHED
 	} else {
 		Bun.env.PAGE_READS_EDGE_CACHED = initialFlag
 	}
+	// reset both stores
 	restoreConnectionPool()
 	restoreRedisClient()
 })
 
 test("empty windows have indexable self-canonical heads and a zero-count description", () => {
 	for (const window of ["week", "day"] as const) {
+		// build the empty page for each window
 		const page = toPlatformDashboardPage(window, undefined, "https://test.invalid")
 		expect(page.head.isIndexed).toBe(true)
 		expect(page.head.canonicalUrl).toBe(`https://test.invalid/specials${window === "day" ? "/day" : ""}`)
+		// check the summaries and structured data
 		expect(page.aiSummary).toBeNull()
 		expect(page.chartSummary).toBe(page.head.description)
 		expect(page.head.jsonLd).toMatchObject({ itemListElement: [] })

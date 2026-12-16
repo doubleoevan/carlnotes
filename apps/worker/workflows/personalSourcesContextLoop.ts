@@ -23,10 +23,12 @@ export async function runPersonalSourcesContextLoop({
 		if (!work) {
 			return "done"
 		}
+		// calculate the delay before processing this work
 		const delay = personalSourcesWorkDelay(work)
 		if (delay === null) {
 			return "done"
 		}
+		// wake early if a new signal arrives
 		if (delay > 0) {
 			await waitForChange(observedVersion, delay)
 			continue

@@ -80,9 +80,11 @@ export const newsRoute = new Hono<AppEnv>()
 		if (!page) {
 			return context.notFound()
 		}
+		// return early for an empty window
 		if (!page.newsEvents.length) {
 			return context.json({ recap: null })
 		}
+		// collect topic names and news event titles
 		const topicNames = page.newsEvents.map((event) => event.topicName)
 		const newsEventTitles = page.newsEvents.flatMap((event) => event.title ?? [])
 

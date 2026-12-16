@@ -111,11 +111,13 @@ export async function sendRankMoves(
 	sendOne: (id: string, position: number) => Promise<unknown>,
 	sendBatch: (batch: FeaturedOrderMove[]) => Promise<unknown>,
 ): Promise<void> {
+	// send a single move directly
 	const [move] = moves
 	if (move && moves.length === 1) {
 		await sendOne(move.id, move.position)
 		return
 	}
+	// split larger updates into batches
 	for (const batch of toChunks(moves, FEATURED_ORDER_BATCH_SIZE)) {
 		await sendBatch(batch)
 	}

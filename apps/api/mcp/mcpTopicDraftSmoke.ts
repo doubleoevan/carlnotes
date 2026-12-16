@@ -13,11 +13,13 @@ import { toResultText } from "./toolTestFixtures"
  * Checks two different confirmations at the Free limit and the Team selection made by the winning draft.
  */
 export async function checkLastDraftSlot(client: ReturnType<typeof toClient>["client"]): Promise<void> {
+	// create a team for the draft
 	const team = await createTeam(ownerId, { name: `${runId} draft team`, topicIds: [] })
 	if (team.status !== "created") {
 		throw new Error("Could not seed the isolated draft Team")
 	}
 	try {
+		// set the free allowance relative to owned topics
 		const [owned] = await db.select({ count: count() }).from(topics).where(eq(topics.ownerId, ownerId))
 		await db
 			.update(users)
@@ -49,14 +51,18 @@ export async function checkLastDraftSlot(client: ReturnType<typeof toClient>["cl
 		if (!topicId || !confirmations[winner]) {
 			throw new Error("Missing winning draft")
 		}
+		// confirm the team attachment
 		const [attached] = await db.select({ teamId: topics.teamId }).from(topics).where(eq(topics.id, topicId))
 		check("the selected Team attaches with the winning creation", attached?.teamId === team.teamId)
+		// detach the topic before replay
 		await stopFirstScan(topicId)
 		await removeTopicFromTeam(ownerId, team.teamId, topicId)
+		// check that replay preserves the removal
 		const replay = await client.callTool(confirmations[winner])
 		const [removed] = await db.select({ teamId: topics.teamId }).from(topics).where(eq(topics.id, topicId))
 		check("a replay at the plan limit preserves a later Team removal", !replay.isError && removed?.teamId === null)
 	} finally {
+		// remove the test team
 		await db.delete(teams).where(eq(teams.id, team.teamId))
 	}
 }

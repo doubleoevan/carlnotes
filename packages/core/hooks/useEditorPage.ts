@@ -85,6 +85,7 @@ function useEditorPage<Page>({ pageKey, readPage, onLoadFailed }: UseEditorPageO
 			setPage(null)
 			return
 		}
+		// start a cancellable page read
 		const controller = new AbortController()
 		void readPageRef
 			.current(controller.signal)

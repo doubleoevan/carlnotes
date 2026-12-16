@@ -145,6 +145,7 @@ test("the reasoning effort migration targets only unchanged Performance defaults
 	expect(sql).toContain('"updated_by_user_id" IS NULL')
 	expect(sql).toContain(`"inspection_kind" = 'performance'`)
 	expect(sql).toContain(`"case_name" = 'default'`)
+	// check effort mapping and fallback conditions
 	expect(sql).toContain(`WHEN "fix_effort" = 'small' THEN 'low' ELSE 'high' END`)
 	expect(sql).toContain(`"fix_effort" = 'large' AND "effort_name" = 'extra high'`)
 	expect(sql).toContain(`"note" = 'without Fable access'`)

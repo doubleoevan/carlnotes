@@ -44,8 +44,10 @@ export async function planPictureAnimation(
 	const content: Exclude<UserContent, string> = []
 	const boxes = new Map<number, { sourceImageHash: string; picture: number; region: PictureAnimation }>()
 	for (const [index, picture] of candidates.entries()) {
+		// prepare the next numbered thumbnail
 		signal?.throwIfAborted()
 		const { jpeg, choices } = await pictureAnimationChoices(picture, index)
+		// map each choice to its original picture
 		for (const [number, box] of choices) {
 			boxes.set(number, { sourceImageHash: picture.sourceImageHash, picture: index + 1, region: box })
 		}

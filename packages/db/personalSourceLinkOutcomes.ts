@@ -24,6 +24,7 @@ export async function loadPersonalSourceLinkOutcomes(entries: PersonalSourceEntr
 				entries.map((entry) => entry.id),
 			),
 		)
+	// load matching pages and findings
 	const pages = urls.length
 		? await db
 				.select({ url: resources.url, id: findings.id, title: resources.title })
@@ -31,6 +32,7 @@ export async function loadPersonalSourceLinkOutcomes(entries: PersonalSourceEntr
 				.leftJoin(findings, and(eq(findings.resourceId, resources.id), eq(findings.topicId, topicId), isFindingShown))
 				.where(inArray(resources.url, urls))
 		: []
+	// index pages by url and links by entry id and position
 	const pagesByUrl = new Map(pages.map((page) => [page.url, page]))
 	const linksByPosition = new Map(links.map((link) => [`${link.entryId}:${link.position}`, link]))
 	return entries.map((entry) => ({
@@ -48,13 +50,16 @@ export async function loadPersonalSourceLinkOutcomes(entries: PersonalSourceEntr
 					href: `/topics/${encodeURIComponent(topicId)}?finding=${encodeURIComponent(findingId)}`,
 				}
 			}
+			// handle a missing link
 			const link = linksByPosition.get(`${entry.id}:${position}`)
 			if (!link) {
 				return { ...linkDetails, status: "not_scored", reason: "Not queued for review" }
 			}
+			// report links still awaiting review
 			if (link.state !== "considered") {
 				return { ...linkDetails, status: "queued" }
 			}
+			// use the recorded review outcome
 			return link.reviewOutcome === "scored"
 				? { ...linkDetails, status: "scored" }
 				: { ...linkDetails, status: "not_scored", reason: link.reviewReason ?? "Reviewed; no score recorded" }

@@ -13,11 +13,13 @@ import { checkPersonalSources, seedPersonalSourcesTopic } from "./personalSource
  * Checks selected import persistence, cross-batch retries, removed entries, and transaction rollback.
  */
 export async function checkPersonalSourcesImports(): Promise<void> {
+	// save and override the receiving setting
 	const originalReceiving = Bun.env.PERSONAL_SOURCES_RECEIVING_ENABLED
 	Bun.env.PERSONAL_SOURCES_RECEIVING_ENABLED = "true"
 	try {
 		await checkImportedConversations()
 	} finally {
+		// restore the receiving setting
 		Bun.env.PERSONAL_SOURCES_RECEIVING_ENABLED = originalReceiving
 	}
 }

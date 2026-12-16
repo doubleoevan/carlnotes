@@ -37,6 +37,7 @@ export function toPlatformPath(href: string): string {
 	if (toPlatformDashboardWindow(pathname)) {
 		return pathname + url.search + url.hash
 	}
+	// strip the site origin while preserving the path, query and fragment
 	if (/^\/(?:account|plans|activity|teams|profiles)(?:\/|$)/.test(url.pathname)) {
 		return `${url.pathname}${url.search}${url.hash}`
 	}

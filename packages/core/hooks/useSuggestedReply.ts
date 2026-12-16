@@ -21,6 +21,7 @@ export type SuggestedReplyAcceptMethod = "arrowKey" | "button" | "swipe"
 export type SuggestedReplyEvent =
 	| { event: "shown"; chatKind: SuggestedReplyChatKind; isTopicPost: boolean; origin: SuggestedReplyOrigin }
 	| {
+			// record how the user accepted the suggested reply
 			event: "accepted"
 			chatKind: SuggestedReplyChatKind
 			isTopicPost: boolean

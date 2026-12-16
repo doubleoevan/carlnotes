@@ -20,8 +20,10 @@ for (const [noteStatus, pageStatus] of [
 	[503, 401],
 ]) {
 	test(`note ${noteStatus} and page ${pageStatus} retire a recovered draft`, async () => {
+		// prepare a pending read and stub its response
 		const { store, read } = await toPendingRead()
 		stubReads([new Response(null, { status: noteStatus }), new Response(null, { status: pageStatus })])
+		// check the loaded note and recovery state
 		expect(await loadNote(read)).toBeNull()
 		expect(store.getRecoveredNote("note-1")).toBeNull()
 		expect(store.getSnapshot().unavailableIds.has("note-1")).toBe(true)
@@ -62,9 +64,11 @@ async function toPendingRead(): Promise<{
 	store: ReturnType<typeof toNoteDraftStore>
 	read: Parameters<typeof loadNote>[0]
 }> {
+	// restore the draft store and open the test note
 	const store = toNoteDraftStore({ accountId: "alice", storage: toNoteDraftStorage(), canDispatch: () => false })
 	await store.restore()
 	store.open(toTestNote(), NOTE_DRAFT_CONTEXT)?.scheduleSave("local words")
+	// wait for storage before returning the reader
 	await store.settleStorage()
 	return { store, read: { store, page: NOTE_DRAFT_CONTEXT, noteId: "note-1", isOnline: true } }
 }

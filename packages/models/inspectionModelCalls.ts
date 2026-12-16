@@ -137,6 +137,7 @@ export async function customerRequest(
 	// Parse the body and check its output limit.
 	const body = JSON.parse(requestBodyText) as Record<string, unknown>
 	const maxOutputTokens = body.max_tokens ?? body.max_completion_tokens ?? 32768
+	// require a whole number from 1 to 200,000 output tokens
 	if (
 		typeof maxOutputTokens !== "number" ||
 		!Number.isSafeInteger(maxOutputTokens) ||

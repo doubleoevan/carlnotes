@@ -41,10 +41,12 @@ export function toUpdateCount({
 	invites,
 	openReportCount = 0,
 }: UpdateBadges): number {
+	// combine mentions and unread notes
 	return (
 		toChatMentionCount(chatMentions) +
 		commentMentions.length +
 		toNoteCount(noteBadges) +
+		// include invitations and open reports
 		invites.length +
 		openReportCount
 	)

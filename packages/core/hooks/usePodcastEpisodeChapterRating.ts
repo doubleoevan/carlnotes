@@ -18,12 +18,14 @@ export function usePodcastEpisodeChapterRating(
 	const [isSaving, setIsSaving] = useState(false)
 	const isRatingPending = useRef(false)
 	const isMounted = useRef(true)
+	// stop updating state after unmount
 	useEffect(() => {
 		isMounted.current = true
 		return () => {
 			isMounted.current = false
 		}
 	}, [])
+	// accept one rating at a time
 	const rate = async (nextRating: PodcastEpisodeChapter["rating"]): Promise<void> => {
 		if (isRatingPending.current) {
 			return
@@ -39,14 +41,17 @@ export function usePodcastEpisodeChapterRating(
 				position: chapter.position,
 				rating: nextRating,
 			})
+			// restore the previous rating on rejection
 			if (!isRatingSaved && isMounted.current) {
 				setRating(previousRating)
 			}
 		} catch {
+			// undo a failed request while mounted
 			if (isMounted.current) {
 				setRating(previousRating)
 			}
 		} finally {
+			// release the pending rating
 			isRatingPending.current = false
 			if (isMounted.current) {
 				setIsSaving(false)

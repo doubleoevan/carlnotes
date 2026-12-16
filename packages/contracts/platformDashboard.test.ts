@@ -14,9 +14,11 @@ import {
 import { toLastCompletedUtcDay } from "./time"
 
 test("only Week and Day round trip, and films precede episodes on every chart", () => {
+	// round trip the supported windows
 	for (const window of platformDashboardWindows) {
 		expect(toPlatformDashboardWindow(toPlatformDashboardPath(window))).toBe(window)
 	}
+	// check the route and selection boundaries
 	expect(toPlatformDashboardWindow("/specials/hour")).toBeUndefined()
 	expect(platformDashboardParam.safeParse({ window: "hour" }).success).toBe(false)
 	expect(platformDashboardSeriesParam.safeParse({ window: "day", selection: "both" }).success).toBe(false)

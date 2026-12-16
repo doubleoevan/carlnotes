@@ -13,10 +13,12 @@ export function toPersonalSourcesSendText(result: PersonalSourcesSendResult): st
 						`Saved “${result.title}” to ${confirmation.topic.name}. ${confirmation.queuedLinkCount} distinct links are waiting for a Scan. ${confirmation.topic.url}`,
 				)
 				.join("\n")
+		// explain the daily limit and connection requirements
 		case "quota":
 			return `${PERSONAL_SOURCES_DAILY_LIMIT_MESSAGE} It resets at ${result.resetAt}. Nothing was saved.`
 		case "disconnected":
 			return "Reconnect this app to CarlNotes, or use an active Premium API key. Nothing was saved."
+		// describe unavailable targets and conflicting requests
 		case "not_found":
 			return "No eligible Topic has that id on this connection. Nothing was saved."
 		case "unavailable":

@@ -10,10 +10,12 @@ import { topics } from "./schema/topics"
 
 let restoreEnvSettings: () => void
 const activation = "2026-11-02T12:00:00.000Z"
+// install the test encryption settings
 beforeEach(() => {
 	restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
 	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 8).toString("base64")}`
 })
+// restore the pool and environment
 afterEach(() => {
 	restoreConnectionPool()
 	restoreEnvSettings()
@@ -23,10 +25,12 @@ afterEach(() => {
 function stubLegacyRows(): ReturnType<typeof stubConnectionPool> {
 	let isConverted = false
 	return stubConnectionPool(({ text }) => {
+		// mark the legacy row as converted
 		if (text.startsWith('update "topic_personal_source_contexts"')) {
 			isConverted = true
 			return []
 		}
+		// return it only until conversion
 		if (text.includes('from "topic_personal_source_contexts"')) {
 			return isConverted
 				? []
@@ -39,9 +43,11 @@ function stubLegacyRows(): ReturnType<typeof stubConnectionPool> {
 						}),
 					]
 		}
+		// return the legacy topic
 		if (text.includes('from "topics"')) {
 			return [toTableRow(topics, { id: "topic", ownerId: "sender", visibility: "private" })]
 		}
+		// provide its findings
 		if (text.includes('from "findings"')) {
 			return [toTableRow(findings, { id: "finding", topicId: "topic", relevanceExplanation: "Private finding canary" })]
 		}
@@ -50,10 +56,12 @@ function stubLegacyRows(): ReturnType<typeof stubConnectionPool> {
 }
 
 test("conversion encrypts both legacy fields before clearing them, covers overlapping Scans, and replays safely", async () => {
+	// run the migration against legacy rows
 	const queries = stubLegacyRows()
 	await migratePersonalSourcesPrivacy()
 	const snapshots = queries.filter((query) => query.text.startsWith('insert into "personal_source_legacy_outputs"'))
 	expect(snapshots).toHaveLength(2)
+	// inspect the encrypted snapshot values
 	expect(
 		snapshots.flatMap((query) =>
 			query.values
@@ -63,10 +71,12 @@ test("conversion encrypts both legacy fields before clearing them, covers overla
 	).toEqual(["Private finding canary", "Private report canary"])
 	expect(JSON.stringify(queries)).not.toContain("Private finding canary")
 	expect(JSON.stringify(queries)).not.toContain("Private report canary")
+	// verify the migration queries
 	expect(queries.find((query) => query.text.includes('from "findings"'))?.text).toContain('"updated_at" >=')
 	expect(queries.find((query) => query.text.includes('from "scans"'))?.text).toContain('"finished_at" >=')
 	expect(queries.find((query) => query.text.includes('from "scans"'))?.text).toContain('"finished_at" is null')
 	expect(queries.some((query) => query.text.startsWith('delete from "personal_source_entries"'))).toBe(false)
+	// repeat the conversion to check idempotence
 	await migratePersonalSourcesPrivacy()
 	expect(queries.filter((query) => query.text.startsWith('insert into "personal_source_legacy_outputs"'))).toHaveLength(
 		2,

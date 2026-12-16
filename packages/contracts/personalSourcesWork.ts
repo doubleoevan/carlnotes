@@ -2,11 +2,13 @@
 export type PersonalSourcesWork = {
 	revision: number
 	processedRevision: number
+	// track when pending work can resume
 	dirtySince: number | null
 	changedAt: number
 	now: number
 	retryAt?: number
 }
+// name the work queues and context signal
 export const PERSONAL_SOURCES_TASK_QUEUE = "personal-sources"
 export const PERSONAL_SOURCES_EMAIL_TASK_QUEUE = "personal-sources-email"
 export const PERSONAL_SOURCES_CONTEXT_SIGNAL = "personalSourcesChanged"

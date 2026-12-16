@@ -110,11 +110,13 @@ export const podcastEpisodesRoute = new Hono<AppEnv>()
 			podcastEpisodePageAddress: { topicId, season, episodeNumber },
 		})
 		if (podcastEpisodePage) {
+			// set the cache policy before returning the page
 			if (podcastEpisodePage.topic.inspectionKind && podcastEpisodePage.topic.visibility !== "public") {
 				context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 			}
 			return context.json(podcastEpisodePage)
 		}
+		// handle a missing or restricted episode
 		return topicGate ? context.json(topicGate, 403) : context.json({ error: "not found" }, 404)
 	})
 	// the podcast episode's page read: the head with the page, or with its invite topic's gate

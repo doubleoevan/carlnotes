@@ -15,14 +15,17 @@ async function* readAdminBatches<Row>(
 	id: (row: Row) => string,
 	signal: AbortSignal,
 ) {
+	// start batching without a cursor
 	let after: string | undefined
 	while (true) {
 		signal.throwIfAborted()
+		// yield rows until the last partial batch
 		const batch = await load(after)
 		yield batch
 		if (batch.length < (after ? ADMIN_CONSOLE_CONTINUATION_PAGE_SIZE : ADMIN_CONSOLE_FIRST_PAGE_SIZE)) {
 			break
 		}
+		// require the cursor to advance
 		const lastRow = batch.at(-1)
 		if (!lastRow || id(lastRow) === after) {
 			throw new Error("Admin cursor did not advance")
@@ -45,13 +48,16 @@ async function readAdminTablePage<Row>(
 	include: (row: Row) => boolean,
 	signal: AbortSignal,
 ): Promise<Row[]> {
+	// derive the requested offset and ordering
 	const pageSize = query.pageSize ?? DEFAULT_PAGE_SIZE
 	const pageOffset = (query.page ?? 0) * pageSize
 	const sortValue = toAdminSortValue(query, values)
+	// track matching rows and the last page
 	let rows: Row[] = []
 	let matchingRowCount = 0
 	let lastPageRows: Row[] = []
 	for await (const batch of readAdminBatches(load, id, signal)) {
+		// filter each batch before sorting
 		const matchingRows = batch.filter(include)
 		if (sortValue) {
 			rows = toSortedRows({
@@ -68,6 +74,7 @@ async function readAdminTablePage<Row>(
 		matchingRowCount += matchingRows.length
 		lastPageRows = lastPageRows.concat(matchingRows).slice(-(matchingRowCount % pageSize || pageSize))
 	}
+	// fall back to the last page for a stale offset
 	const startIndex = Math.min(pageOffset, Math.max(0, (Math.ceil(matchingRowCount / pageSize) - 1) * pageSize))
 	if (startIndex !== pageOffset && !sortValue) {
 		return lastPageRows
@@ -102,14 +109,18 @@ export async function loadAdminUserTable(query: TableQuery, isBlockedOnly: boole
 		(row) => row.id,
 		userSortValues,
 		(row) => {
+			// count plans and blocked accounts
 			const index = plans.indexOf(row.plan)
 			planCounts[index] = (planCounts[index] ?? 0) + 1
 			blockedUserCount += Number(row.isAdminBlocked)
+			// accumulate storage and usage costs
 			spend.attributedBytes += row.attributedBytes
 			spend.monthVariableCostCents += row.monthVariableCostCents ?? 0
+			// apply the blocked account filter
 			if (isBlockedOnly && !row.isAdminBlocked) {
 				return false
 			}
+			// update totals for matching users
 			userTotals.userCount++
 			userTotals.adminCount += Number(isAdminRole(row.role))
 			userTotals.paidUserCount += Number(isPaidPlan(row.plan))

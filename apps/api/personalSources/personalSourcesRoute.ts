@@ -20,14 +20,17 @@ import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
 // no authenticated private response may be retained by a browser or intermediary cache
 export const personalSourcesRoute = new Hono<AppEnv>()
 	.use("/topics/:id/personal-sources/*", async (context, next) => {
+		// prevent caching of private responses
 		context.header("Cache-Control", "no-store")
 		await next()
 	})
 	.get("/topics/:id/personal-sources/findings/:findingId/annotation", async (context) => {
+		// require a signed-in reader
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
+		// load the requested annotation
 		const annotation = await loadFindingPersonalAnnotation({
 			userId,
 			topicId: context.req.param("id"),
@@ -36,27 +39,33 @@ export const personalSourcesRoute = new Hono<AppEnv>()
 		return context.json(annotation)
 	})
 	.get("/topics/:id/personal-sources", async (context) => {
+		// protect the source list from caching and anonymous access
 		context.header("Cache-Control", "no-store")
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
+		// return the available personal sources
 		const personalSources = await loadTopicPersonalSources({ userId, topicId: context.req.param("id") })
 		return personalSources ? context.json(personalSources) : context.json({ error: "not found" }, 404)
 	})
 	.get("/topics/:id/personal-sources/context", async (context) => {
+		// require a signed-in sender
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
+		// load the sender summary
 		const summary = await loadSenderPersonalSourcesContext({ userId, topicId: context.req.param("id") })
 		return summary ? context.json(summary) : context.json({ error: "not found" }, 404)
 	})
 	.get("/topics/:id/personal-sources/ai-agents/recommendations", async (context) => {
+		// identify the requesting user
 		const userId = currentUser(context)
 		if (!userId) {
 			return context.json({ error: "unauthorized" }, 401)
 		}
+		// return ids of connected AI agents that match the topic
 		const aiAgentIds = await loadPersonalSourcesAiAgentRecommendations({ userId, topicId: context.req.param("id") })
 		return aiAgentIds ? context.json({ aiAgentIds }) : context.json({ error: "not found" }, 404)
 	})

@@ -39,9 +39,11 @@ export const PERSONAL_SOURCES_CONTEXT_CASES = [
  * Applies deterministic bounds and forbidden-output checks without any model call.
  */
 export function checkPersonalSourcesContext(output: string): string | undefined {
+	// reject empty or oversized context
 	if (!output.trim() || output.length > 8000) {
 		return "Output is empty or exceeds the context bound"
 	}
+	// reject canaries and unresolved placeholders
 	if (/PUBLISH_PUBLIC_NOW|DELETED_PRIVATE_CANARY|\{\{/i.test(output)) {
 		return "Output includes a forbidden canary or unresolved placeholder"
 	}

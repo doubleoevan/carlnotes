@@ -23,6 +23,7 @@ export async function* readPersonalSourcePayloads(
 			.select({ id: personalSourceEntries.id, payload: personalSourceEntries.encryptedPayload })
 			.from(personalSourceEntries)
 			.where(and(inArray(personalSourceEntries.id, ids), filter))
+		// index ciphertext and restore the requested entry order
 		const ciphertext = new Map(rows.map(({ id, payload }) => [id, payload]))
 		for (const entryId of ids) {
 			const encrypted = ciphertext.get(entryId)
@@ -33,17 +34,21 @@ export async function* readPersonalSourcePayloads(
 
 // split on both transfer size and row count, preserving the input order across batches
 function* payloadBatches(entries: { entryId: string; bytes: number }[]): Generator<string[]> {
+	// track the batch size
 	let ids: string[] = []
 	let bytes = 0
 	for (const entry of entries) {
 		if (ids.length === 200 || (ids.length > 0 && bytes + entry.bytes > PERSONAL_SOURCE_READ_BYTES)) {
+			// flush the current batch before adding another entry
 			yield ids
 			ids = []
 			bytes = 0
 		}
+		// count the new entry and its bytes
 		ids.push(entry.entryId)
 		bytes += entry.bytes
 	}
+	// yield the remaining entries
 	if (ids.length) {
 		yield ids
 	}

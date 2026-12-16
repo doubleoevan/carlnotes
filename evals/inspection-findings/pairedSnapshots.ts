@@ -24,6 +24,7 @@ export async function priceList(accountId:string){
 app.get("/prices",async(req,res)=>res.json(await priceList(req.user.id)))
 app.get("/sales",async(req,res)=>res.json(await salesExport(req.user.id)))
 `
+// provide the original pricing implementation
 const pricing = `import {query} from "./db"
 export async function listProducts(accountId:string){
  return query("select id from products where account_id = $1 order by id limit 200",[accountId])
@@ -34,6 +35,7 @@ export async function salesExport(id:string){
  return query("select * from sales where account_id = $1 order by created",[id])
 }
 `
+// model the changed price lookup and sales export
 const changed = `import {query} from "./db"
 export async function listProducts(accountId:string){
  return query("select id from products where account_id = $1 order by id limit 200",[accountId])
@@ -45,6 +47,7 @@ export async function salesExport(id:string,offset=0){
  return query("select * from sales where account_id = $1 order by created limit 100 offset $2",[id,offset])
 }
 `
+// add the ledger fixture
 const ledger = `import express from "express"
 import {query} from "./db"
 const app=express()
@@ -63,13 +66,16 @@ export async function pairedSnapshots(): Promise<{
 	map: ReturnType<typeof buildInspectionMap>
 	current: ReturnType<typeof buildInspectionMap>
 }> {
+	// assemble the baseline repositories by path
 	const before = new Map<string, string>()
 	for (const name of BASELINE_PERFORMANCE_FIXTURE_NAMES) {
 		const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, name))
+		// prefix each file with its repository name
 		for (const [path, source] of fixture.snapshotFiles) {
 			before.set(`${name}/${path}`, source)
 		}
 	}
+	// add the pricing fixture files
 	before.set("pricing/routes.ts", caller)
 	before.set("pricing/pricing.ts", pricing)
 	before.set("pricing/db.ts", "export { query } from '../orders-api/src/db'")
@@ -92,9 +98,11 @@ export async function pairedSnapshots(): Promise<{
 		"chat/proxy.yaml",
 		"endpoint: https://proxy.test/v1/responses\nbillable: true\nreserveBeforeCall: true\nspendLimit: 25\ntokenLimit: 500",
 	)
+	// apply the worker and pricing changes
 	after.set("jobs/worker.yaml", "processes:\n  web: [checkout]\n  batch: [export]\nslots: 1\nwatch: [checkout, export]")
 	after.set("pricing/pricing.ts", changed)
 	after.set("pricing/ledger.ts", ledger)
+	// build both maps and compare their inspection scope
 	const map = buildInspectionMap(before)
 	const current = buildInspectionMap(after, map)
 	const identity = { rules: "2", alias: "paired", selection: "all" }

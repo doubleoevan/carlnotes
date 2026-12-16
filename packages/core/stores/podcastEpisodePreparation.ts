@@ -11,14 +11,17 @@ export function preparePodcastEpisodeSource(
 	format: PodcastEpisodeFormat,
 	url?: string | null,
 ): symbol | undefined {
+	// require a source and a preparation method
 	const adapter = format === "audio" ? toPodcastEpisodeAudioAdapter() : toTopicVideoAdapter()
 	if (!adapter?.prepare || !url) {
 		return
 	}
+	// check the current playback state
 	const state = toPodcastEpisodePlayerState()
 	if (state.format === format && state.podcastEpisode?.id === id) {
 		return undefined
 	}
+	// identify the new preparation request
 	if (state.format === format && state.preparingEpisodeId === id) {
 		preparedPress = Symbol()
 		return preparedPress

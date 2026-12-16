@@ -28,12 +28,14 @@ export function resetPodcastEpisodePlayerFixture(): void {
 // Audio and film report play through the same platform event boundary.
 function createPlayerFixture(): { adapter: PodcastEpisodeAudioAdapter; toLoad: () => LoadPodcastEpisodeAudioOptions } {
 	let currentLoad: LoadPodcastEpisodeAudioOptions | undefined
+	// require a loaded episode
 	const toLoad = (): LoadPodcastEpisodeAudioOptions => {
 		if (!currentLoad) {
 			throw new Error("No episode loaded")
 		}
 		return currentLoad
 	}
+	// capture loads through the test adapter
 	const adapter: PodcastEpisodeAudioAdapter = {
 		load: mock((options) => {
 			currentLoad = options
@@ -54,6 +56,7 @@ export function toAudioFixture(): {
 	toLoad: () => LoadPodcastEpisodeAudioOptions
 	listen: ReturnType<typeof spyOn<typeof podcastEpisodeClient, "sendPodcastEpisodeListen">>
 } {
+	// register the adapter and observe listens
 	const { adapter, toLoad } = createPlayerFixture()
 	const listen = spyOn(podcastEpisodeClient, "sendPodcastEpisodeListen").mockImplementation(() => {})
 	unregisterAdapter = registerPodcastEpisodeAudioAdapter(adapter)

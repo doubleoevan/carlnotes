@@ -14,14 +14,17 @@ export function shouldLoadYoutubePlayerUrl(href: string): boolean {
 		if (url.protocol !== "https:" || url.username || url.password || url.port) {
 			return false
 		}
+		// accept the matching origin and path
 		if (url.origin + url.pathname === YOUTUBE_PLAYER_BASE_URL) {
 			return true
 		}
+		// check the supported YouTube host and path
 		return (
 			(url.hostname === "www.youtube.com" || url.hostname === "www.youtube-nocookie.com") &&
 			url.pathname.startsWith("/embed/")
 		)
 	} catch {
+		// reject malformed URLs
 		return false
 	}
 }

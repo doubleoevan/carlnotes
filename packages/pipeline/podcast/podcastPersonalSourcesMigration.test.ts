@@ -17,19 +17,23 @@ afterEach(() => {
 })
 
 test("an activated Topic refuses a queued plan even if its old podcast flag is true", async () => {
+	// configure the migrated topic fixture
 	Bun.env.PODCAST_SPEECH_MODEL = "fixture-speech"
 	const queries = stubConnectionPool(({ text }) => {
 		if (text.includes('from "scans"')) {
 			return [["succeeded"]]
 		}
+		// supply the topic row
 		if (text.includes('from "topics"')) {
 			return [toTableRow(topics, { id: "topic", isPodcastEnabled: true })]
 		}
+		// simulate a matching topic
 		if (text.includes('from "topic_personal_source_contexts"')) {
 			return [["topic"]]
 		}
 		return []
 	})
+	// check the recording plan and queries
 	expect(await planPodcastEpisode({ scanId: "scan", topicId: "topic", billedUserId: "owner" })).toBeNull()
 	expect(queries.some(({ text }) => text.startsWith("insert"))).toBe(false)
 })
@@ -77,14 +81,17 @@ test("activation between the episode read and publication cannot publish or inde
 				}),
 			]
 		}
+		// supply the migrated topic
 		if (text.includes('from "topics"')) {
 			return [toTableRow(topics, { id: "topic" })]
 		}
+		// match the topic lookup
 		if (text.includes('from "topic_personal_source_contexts"')) {
 			return [["topic"]]
 		}
 		return []
 	})
+	// check publication during migration
 	await expect(
 		publishPodcastEpisode({
 			podcastEpisodeId: "episode",

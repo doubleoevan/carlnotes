@@ -1,84 +1,89 @@
-# AI Scaffolding
+# Coding agent setup
 
-How CarlNotes constrains AI-generated code. One canonical rule per concern,
-deterministic gates at generation time, probabilistic reviewers layered on
-top, and a human at exactly two decision points.
+When you switch agents, open the same checkout and enable its project settings. The agent should pick up
+[AGENTS.md](../../AGENTS.md), the [project skills](../../.agents/skills) and the same edit check.
+Run `bun scripts/check-agent-parity.ts` from the repository root to find missing connections.
 
-## The problem
+## Supported agents
 
-AI agents write most of this codebase. Agents drift: they invent vocabulary,
-duplicate structure, leave dead scaffolding, and skip conventions they were
-told once. Review-time correction does not scale because the correction
-itself is probabilistic. The fix is structural: enforce rules at generation
-time with deterministic tools, use AI reviewers only for judgment, and keep
-every rule in exactly one file so nothing can disagree with itself.
+The paths below are relative to the repository root. The workflow names refer to
+[ship](../../.agents/skills/ship/SKILL.md) and [audit-structure](../../.agents/skills/audit-structure/SKILL.md).
 
-## Design rules
+| Agent | Rules | Skills | Edit hook | Workflows |
+| --- | --- | --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `CLAUDE.md` imports `AGENTS.md` | `.claude/skills/` links to `.agents/skills/` for shared skills | `.claude/settings.json` on `PostToolUse` | `.claude/commands/{ship,audit-structure}.md` |
+| [Codex](https://developers.openai.com/codex/skills/) | `AGENTS.md` | `.agents/skills/` | `.codex/hooks.json` on `PostToolUse` | `$ship` and `$audit-structure` |
+| [OpenCode](https://opencode.ai/docs/skills/) | `AGENTS.md` | `.agents/skills/` and generated `.opencode/skills/` | `.opencode/plugin/guardrails.mjs` on `tool.execute.after` | `.opencode/commands/{ship,audit-structure}.md` |
+| [Gemini CLI](https://geminicli.com/docs/cli/skills/) | `.gemini/settings.json` includes `AGENTS.md` in `context.fileName` | `.agents/skills/` | `.gemini/settings.json` on `AfterTool` | Ask for the shared skills by name |
+| [Cursor](https://cursor.com/docs/skills) | `AGENTS.md` | `.agents/skills/` | Inherits `.claude/settings.json` | Ask for the shared skills by name |
+| [Grok Build](https://docs.grok.com/build/agents-window/skills) | `AGENTS.md` | `.agents/skills/` in the agents window and `.grok/skills/` linked to it for the [terminal](https://docs.grok.com/build/features/skills-plugins-marketplaces) | Inherits `.claude/settings.json` | Ask for the shared skills by name |
 
-1. Determinism where possible, probability only where necessary. Formatters,
-   type checkers, and hooks catch their rule set 100% of the time. LLM
-   reviewers sample. When a reviewer finds the same issue twice, promote it
-   to a deterministic rule.
-2. Constraints at generation time, not review time. A hook that blocks a bad
-   write beats a reviewer that flags it later. Advisory constraints drift;
-   only exit-nonzero holds.
-3. One canonical home per rule. Authored rules live in one file; per-tool
-   paths are symlinks. Generated files stay where their generator puts them.
-4. Gates fail loud, never hang, never fail open. Missing dependency: exit 2
-   with a message. Wait loop: bounded with a timeout.
-5. Independent reviewers with a triage protocol. Two engines agree: fix.
-   Repeated nit: promote to a hook. Otherwise: dismiss with a reason. Two
-   consecutive clean passes end review.
-6. The human gates two moments: the staged changelist and the push. Agents
-   stage every change as they make it. Agents never push.
+Enable project hooks in a trusted checkout. Review [Codex hook approval](https://developers.openai.com/codex/hooks/),
+[Gemini settings](https://geminicli.com/docs/reference/configuration/) and
+[third-party hook compatibility](https://docs.grok.com/build/agents-window/reference/third-party-hooks) if the
+configured hook does not run. Preflight checks the repository files offline. It cannot enable a local setting.
 
-## How it's built
+## Run a workflow
 
-### One canonical home for authored rules
-Every authored rule is one file under `.agents/`; tools that read the open
-standard get it natively, tools that don't get symlinks. Vendored skills pin
-via a lockfile.
-[domain-model](../../.agents/skills/domain-model/SKILL.md) ·
-[ingester-authoring](../../.agents/skills/ingester-authoring/SKILL.md) ·
-[git-discipline](../../.agents/skills/git-discipline/SKILL.md) ·
-[skills-lock.json](../../skills-lock.json)
+Ask the agent to use the project `audit-structure` skill for a read-only report.
+Use `ship` for pre-push checks and manual review. Pass `no-ponytail` to skip just that review.
+Claude Code and OpenCode support `/ship no-ponytail` and `/audit-structure`. Both command directories link to
+shortcuts under `.agents/commands/` that forward the arguments. Edit the workflow in its skill.
 
-### Always-on context
-[AGENTS.md](../../AGENTS.md) holds the rules that apply on every keystroke:
-comment discipline, a package.json per workspace, the domain nouns, module boundaries,
-script naming, and commit approval. [CLAUDE.md](../../CLAUDE.md) imports it and
-adds only Claude Code specifics. A standing rule keeps package.json scripts
-and the README in sync in the same change.
+Use the OpenSpec CLI to generate agent-specific workflows. Leave the generated `openspec-*` skills in
+`.agents/skills/`, `.claude/skills/` and `.opencode/skills/` and the matching `opsx` commands in place.
+The command syntax varies by agent. Propose, apply and verify each feature. Archive only through the project
+ship workflow after review.
 
 ### Edit checks for coding agents
 
-To add an agent, set its after-edit hook to run this line from anywhere inside the worktree.
+The hook runs [check-edits.sh](../../scripts/check-edits.sh) after a write, edit or patch. Git selects changes
+since the merge base with `origin/main`, falling back to local `main`. It includes staged, unstaged and non-ignored
+untracked files. The command ignores the hook payload. It checks workspace structure for changed `package.json`
+files and comments for changed `.ts` files. Failures go to standard error and return status 2.
+
+Put one short imperative `//` comment above each logical group. Skim the comments to check the sequence and
+verify each description against the code. More than eight consecutive uncommented statement lines fail the
+counter. Multiline text and type members are continuations. Statements inside template expressions still count.
+
+Preflight and CI run `bash scripts/check-edits.sh --all`. They check every `.ts` file, including tests,
+fixtures and declarations. The `.tsx` exemption applies in both modes. The CI comparison base only affects
+manifest selection. Run `bash scripts/check-comment-groups.sh --all` for the full comment check alone.
+
+## Add an agent
+
+1. Check the agent's published project paths and link the documentation in the table. Load `AGENTS.md`
+   directly or through its supported import. Keep standing instructions there.
+2. Confirm skill discovery from a clean checkout. If the agent needs its own folder, add relative links to
+   `.agents/skills/`. Preserve CLI-generated variants. Expose any shortcuts through the shared workflow skills.
+3. Connect each editing tool to the command below. Use the documented event and matcher, and return failures
+   to the agent. Reuse an inherited hook when supported.
+4. Add the paths, matcher and event to `AGENTS` in [agentParity.ts](../../scripts/agentParity.ts).
+   Add a test for any new format. Check that a missing skill or an inactive hook fails preflight.
+5. Exercise the hook from a subdirectory. Verify that nine uncommented statements in a new `.ts` file fail,
+   a read skips the check, and fixing the groups clears the failure. Run `bun test ./scripts/agentParity.test.ts ./scripts/editChecks.test.ts`,
+   `bun scripts/check-agent-parity.ts` and `bun run check`.
 
 ```bash
 root=$(git rev-parse --show-toplevel) || exit 2; bash "$root/scripts/check-edits.sh"
 ```
 
-| Supported agents | Hook configuration |
-| --- | --- |
-| Claude Code, Cursor and Grok Build | [`.claude/settings.json`](../../.claude/settings.json) |
-| Codex | [`.codex/hooks.json`](../../.codex/hooks.json) |
-| OpenCode | [`.opencode/plugin/guardrails.mjs`](../../.opencode/plugin/guardrails.mjs) |
+## Design rules
 
-[`check-edits.sh`](../../scripts/check-edits.sh) ignores hook input. Git selects committed changes since the merge
-base with `origin/main`, staged and unstaged edits, and untracked files outside Git's ignore rules. If `origin/main`
-is unavailable, the command uses local `main`. CI compares against the pull request base or the commit before the push.
+- Keep each standing rule in [AGENTS.md](../../AGENTS.md). Keep specialized guidance in the
+  [domain model](../../.agents/skills/domain-model/SKILL.md), [ingester guide](../../.agents/skills/ingester-authoring/SKILL.md)
+  and other project skills. Pin vendored versions in [skills-lock.json](../../skills-lock.json).
+- Use a deterministic check for repeated problems. Reserve reviewer judgment for meaning and accuracy.
+  An edit hook gives the first diagnosis. Preflight and CI enforce the same limit on the repository.
+- Report missing dependencies and timeouts. A failed check must return a nonzero status with enough information to fix it.
+- Review findings against the code. Fix confirmed problems, record reasons for dismissals and turn repeated findings
+  into checks where possible.
+- Follow [git discipline](../../.agents/skills/git-discipline/SKILL.md) for staging, manual review, commits and pushes.
 
-The command checks [comment groups](../../scripts/check-comment-groups.sh) in changed `.ts` files and
-[workspace structure](../../scripts/check-structure.sh) for changed `package.json` files. Keep each group to
-eight statement lines or fewer. Start each group with a single `//` comment in imperative voice.
+## Preflight and review
 
-The command exits 0 on success. On failure it sends diagnostics to standard error and exits 2.
-Show those messages to the agent so it can fix every reported file. From the repository root, run
-`bash scripts/check-edits.sh` to verify the fixes.
-
-### A push gate no one can walk around
 `git push` runs [preflight.sh](../../scripts/preflight.sh) through a
-repo-routed [pre-push hook](../../.githooks/pre-push). It runs the same edit checks before Biome, the package boundary
+repo-routed [pre-push hook](../../.githooks/pre-push). It checks agent parity, all TypeScript comment groups and changed manifests before Biome, the package boundary
 check, the Knip dead-code check, the component parity, client parity, purchase
 path, and contract freeze checks, tsc, the workflow bundle check, and the tests.
 Knip fails on a file, export, type, or dependency nothing uses, and a file that
@@ -92,7 +97,7 @@ definition. [biome.json](../../biome.json) excludes vendored trees so the
 gate judges only authored code.
 
 ### Layered AI review
-The `/ship` ritual runs CodeRabbit and Gemini locally; the CodeRabbit
+The project `ship` skill runs CodeRabbit and Gemini locally. The CodeRabbit
 GitHub App reviews every PR. [.coderabbit.yaml](../../.coderabbit.yaml) feeds
 the project's own skills to the reviewer as guidelines, so review enforces
 the same rules the skills set.

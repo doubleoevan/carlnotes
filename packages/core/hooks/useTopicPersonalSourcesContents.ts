@@ -13,13 +13,16 @@ export type TopicPersonalSourcesContentsState = {
 	totalEntryCount?: number
 	entryOffset: number
 	page?: PersonalSourceEntryPage
+	// report load and mutation state
 	isLoading: boolean
 	hasError: boolean
 	isPending: boolean
+	// track the visible page
 	pageNumber: number
 	pageCount: number
 	confirmation: PersonalSourceEntry | null
 	error: string | null
+	// retry reads and handle removal
 	retry: () => void
 	openPage: (pageNumber: number) => void
 	removeEntry: (entry: PersonalSourceEntry) => void
@@ -69,10 +72,12 @@ export function useTopicPersonalSourcesContents({
 		if (!confirmation || isMutating.current) {
 			return
 		}
+		// start deletion with a clean error state
 		isMutating.current = true
 		setIsPending(true)
 		setError(null)
 		try {
+			// delete the entry and refresh affected reads
 			await sendDeletePersonalSourceEntry({ topicId, entryId: confirmation.id })
 			setConfirmation(null)
 			await Promise.all([
@@ -82,10 +87,12 @@ export function useTopicPersonalSourcesContents({
 		} catch {
 			setError("Could not delete that entry. Try again.")
 		} finally {
+			// release the deletion guard
 			isMutating.current = false
 			setIsPending(false)
 		}
 	}
+	// return pagination and action state
 	return {
 		totalEntryCount:
 			page.data?.pagination?.totalEntryCount ??

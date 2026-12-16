@@ -46,6 +46,7 @@ export type InspectionStartCheck = {
 	inspectionPayer?: InspectionPayer
 	repositoryId?: number
 	ownerId: string
+	// check the trigger, estimate and pause state
 	trigger: InspectionTrigger
 	inspectionKind: InspectionKind
 	estimateCents: number
@@ -57,12 +58,15 @@ export type InspectionStartCheck = {
 export type RunningInspectionRow = {
 	readMode?: "full" | "incremental"
 	readReasons?: string[]
+	// pin the comparison commits
 	confirmedCommitSha?: string
 	baseCommitSha?: string | null
+	// record the estimated cost and byte counts
 	readEstimateCents?: number
 	changedBytes?: number
 	selectionBytes?: number
 	readAlias?: string
+	// identify the topic, owner and trigger
 	topicId: string
 	ownerId: string
 	inspectionKind: InspectionKind
@@ -138,16 +142,19 @@ export async function startInspection({
 		if (trigger === "manual" && !quote && current?.readBaseline != null) {
 			return "previewRequired" as const
 		}
+		// recheck the locked repository and owner
 		if (
 			!current ||
 			current.pausedAt !== null ||
 			current.ownerId !== inspectionRepository.ownerId ||
+			// validate the quote and current inspection settings
 			(quote &&
 				(!matchesReadQuote(current, quote, startedByUserId) ||
 					!(await matchesInspectionPayer(current, quote, transaction))))
 		) {
 			return null
 		}
+		// insert the running inspection
 		return insertRunningInspection(
 			{
 				topicId,
@@ -164,12 +171,15 @@ export async function startInspection({
 			transaction,
 		)
 	})
+	// report that a preview is required
 	if (insertedInspection === "previewRequired") {
 		return { status: insertedInspection }
 	}
+	// refuse a missing insertion
 	if (!insertedInspection) {
 		return { status: "refused", refusal: "repositoryPaused" }
 	}
+	// report an existing inspection
 	if (insertedInspection.isAlreadyUnderWay) {
 		return { status: "underWay", inspectionId: insertedInspection.inspectionId }
 	}
@@ -238,6 +248,7 @@ export async function checkInspectionStart({
 		(inspectionPayer ?? (await loadInspectionPayer(ownerId))) === "customer"
 			? INSPECTION_RECORDING_RESERVATION_CENTS
 			: toInspectionStartCents(inspectionKind, estimateCents)
+	// compare the available funds with the opening cost
 	const unreservedCents = await loadUnreservedBudgetCents(ownerId)
 	if (unreservedCents < startCents) {
 		return { status: "refused", refusal: "short", shortCents: startCents - unreservedCents }
@@ -327,6 +338,7 @@ async function isUnchangedCommit({
 		lastSucceeded.isPassStoppedAtBudget ||
 		lastSucceeded.readReasons?.includes("incomplete") ||
 		lastSucceeded.inspectionPackageChanges?.incomplete ||
+		// check whether the selected modules match
 		!isSameModulePaths(lastSucceeded.modulePaths, inspectionRepository.modulePaths)
 	) {
 		return false
@@ -355,9 +367,11 @@ function matchesReadQuote(
 	userId: string | null,
 ): boolean {
 	return (
+		// verify the quoted topic and owner
 		quote.topicId === row.topicId &&
 		quote.ownerId === row.ownerId &&
 		(!quote.ownerFull || row.ownerId === userId) &&
+		// compare the selection and baseline
 		quote.selection === toModulePathsHash(row.modulePaths, row.inspectionKind) &&
 		quote.baseline === row.inspectedCommitSha
 	)

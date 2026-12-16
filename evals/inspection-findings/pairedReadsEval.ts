@@ -126,12 +126,14 @@ async function measureInspectionRead(
 			// whether every recheck finished, and the read's cost summed over its attempts
 			const complete =
 				(await hasCompleteRechecks(input)) && pass.passEnding === "finished" && !finalCheckpoint.isGuidanceIncomplete
+			// total the receipts and reject missing prices
 			const cost = [...receipts.values()].reduce<number>((sum, price) => {
 				if (price === null) {
 					throw new Error("Unresolved fixture receipt")
 				}
 				return sum + price
 			}, 0)
+			// build the report card for the performance fixture
 			const card = isClientEvaluation
 				? undefined
 				: toInspectionReportCard({
@@ -376,15 +378,18 @@ if (!Bun.argv.includes("--plan")) {
 	)
 	// Report the ratio for every kind. Only Performance grades the cost of an incremental read.
 	const incrementalCostRatio = incrementalRead.cost / comparisonFullRead.cost
+	// require a complete read for every evaluation
 	const isEvaluationPassed =
 		isReadComplete &&
 		(isClientEvaluation ||
+			// check findings, fixes and the cost ceiling
 			(hasBothNewInspectionFindings &&
 				hasRetainedPriorInspectionFindings &&
 				hasExpectedFixes &&
 				hasSameReportCard &&
 				hasSameOpenFingerprints &&
 				incrementalCostRatio <= 0.5))
+	// print the result for this evaluation mode
 	console.log(
 		JSON.stringify(
 			isClientEvaluation

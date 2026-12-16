@@ -122,12 +122,15 @@ test("a changed or removed proxy or rollout reaches callers and consumers within
 		["deploy.yaml", "kind: Deployment"],
 		["other.ts", "const color=1"],
 	])
+	// build the original map
 	const previous = buildInspectionMap(files)
 	for (const path of ["proxy.yml", "deploy.yaml"]) {
+		// remove one file and rebuild
 		const after = new Map(files)
 		after.delete(path)
 		const map = buildInspectionMap(after)
 		const selection = { paths: [], removed: [path], remainingBytes: 5000 }
+		// check which paths the removal affects
 		const expanded = expandPerformanceReadPaths(after, map, previous, selection)
 		expect(expanded).toContain(path === "proxy.yml" ? "caller.ts" : "queue.ts")
 		expect(expanded).not.toContain(path === "proxy.yml" ? "queue.ts" : "caller.ts")

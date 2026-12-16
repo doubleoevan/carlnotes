@@ -80,9 +80,11 @@ function toPauseUpdateRows(sentQuery: SentQuery): unknown[][] {
 	if (!sentQuery.text.includes('returning "topic_id"')) {
 		return toPauseRows(sentQuery)
 	}
+	// require the stored pause to match
 	if (!sentQuery.values.includes(storedPauseReason)) {
 		return []
 	}
+	// clear the matching pause
 	storedPauseReason = null
 	return [["topic-1"]]
 }
@@ -233,24 +235,30 @@ test("a failed purge still sends the privacy notice", async () => {
 })
 
 test("a stale unavailable read cannot make a recovered repository private", async () => {
+	// pause the repository and prepare a reader
 	await pauseInspectionRepository({ topicId: "topic-1", pauseReason: "archived" })
 	const reader = toFakeReader(SHOP_REPOSITORY)
 	reader.readRepositoryById = async () => {
+		// clear the pause during the read
 		storedPauseReason = null
 		throw new RepositoryReadError("notFound", "gone")
 	}
+	// verify the stale result leaves visibility intact
 	expect(await checkInspectionRepositoryPause({ topicId: "topic-1", reader })).toBeNull()
 	expect(topicVisibility).toBe("public")
 	expect(deleteSnapshotsSpy).not.toHaveBeenCalled()
 })
 
 test("Check again cannot clear a newer unavailable pause", async () => {
+	// start with a paused repository
 	await pauseInspectionRepository({ topicId: "topic-1", pauseReason: "archived" })
 	const reader = toFakeReader(SHOP_REPOSITORY)
 	reader.readRepositoryById = async () => {
+		// change the reason while the reader is running
 		storedPauseReason = "unavailable"
 		return SHOP_REPOSITORY
 	}
+	// check which pause survives
 	expect(await checkInspectionRepositoryPause({ topicId: "topic-1", reader })).toBe("unavailable")
 	expect(storedPauseReason).toBe("unavailable")
 })

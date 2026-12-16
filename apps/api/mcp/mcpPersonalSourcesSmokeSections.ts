@@ -87,9 +87,11 @@ async function checkRoutingPages(path: string, accessToken: string): Promise<voi
 	const { client, transport } = toClient(path, accessToken)
 	try {
 		await client.connect(transport)
+		// track suggestions across pages
 		const seen: string[] = []
 		const fixtureScores: { id: string; relevance: number }[] = []
 		let cursor: string | undefined
+		// request each routing page
 		for (let pageIndex = 0; pageIndex < 10; pageIndex += 1) {
 			const result = await client.callTool({ name: "suggest_topics", arguments: { ...payload, cursor } })
 			const page = toResultJson<Awaited<ReturnType<typeof suggestTopics>>>(result)
@@ -97,6 +99,7 @@ async function checkRoutingPages(path: string, accessToken: string): Promise<voi
 			if (page.status !== "suggested") {
 				break
 			}
+			// check the combined page metadata
 			const items = [...page.editableTopics, ...page.publicTopicsToFollow]
 			checkMcpViewPageMetadata(path, pageIndex, page)
 			check(
@@ -196,15 +199,18 @@ async function readRoutingCounts(): Promise<number[]> {
 
 // admin edit authority reduces to true and must remain a valid SQL ordering expression
 async function checkAdminRouting(accessToken: string): Promise<void> {
+	// find the routing account
 	const [account] = await db.select({ role: users.role }).from(users).where(eq(users.id, ownerId))
 	if (!account) {
 		throw new Error("Routing fixture account missing")
 	}
+	// grant temporary admin access
 	await db.update(users).set({ role: "admin" }).where(eq(users.id, ownerId))
 	try {
 		for (const path of ["/mcp", `/mcp/t/${privateTopicId}`]) {
 			const { client, transport } = toClient(path, accessToken)
 			try {
+				// request suggestions over this transport
 				await client.connect(transport)
 				const result = await client.callTool({ name: "suggest_topics", arguments: payload })
 				const page = toResultJson<Awaited<ReturnType<typeof suggestTopics>>>(result)
@@ -213,26 +219,32 @@ async function checkAdminRouting(accessToken: string): Promise<void> {
 					page.status === "suggested" && page.editableTopics.length > 0 && page.publicTopicsToFollow.length === 0,
 				)
 			} finally {
+				// close the test connection
 				await client.close()
 			}
 		}
 	} finally {
+		// restore the account role
 		await db.update(users).set({ role: account.role }).where(eq(users.id, ownerId))
 	}
 }
 
 // check the SDK schema and authenticated receiver together, without changing review accounts
 async function checkMcpMultiSend(accessToken: string): Promise<void> {
+	// save the current delivery settings
 	const restore = saveEnvSettings(["PERSONAL_SOURCES_RECEIVING_ENABLED"])
 	Bun.env.PERSONAL_SOURCES_RECEIVING_ENABLED = "true"
 	try {
+		// read usage before sending
 		const before = await db
 			.select()
 			.from(personalSourcesDailyCounts)
 			.where(eq(personalSourcesDailyCounts.userId, ownerId))
+		// connect the sender
 		const { client, transport } = toClient("/mcp", accessToken)
 		try {
 			await client.connect(transport)
+			// submit the multi-topic payload
 			const input = { ...payload, topic_ids: candidateIds.slice(0, 2), request_id: "multi-smoke" }
 			const response = await client.callTool({ name: "send_to_topic", arguments: input })
 			const accepted = toResultJson<PersonalSourcesSendResult>(response)

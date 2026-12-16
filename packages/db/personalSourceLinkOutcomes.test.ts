@@ -68,10 +68,12 @@ test("link states require persisted evidence and Finding links stay inside the a
 		findingId: "finding",
 		title: "Kept page title",
 	})
+	// check review reasons and omit blank page titles
 	expect(result?.linkOutcomes[3]).toMatchObject({ reason: "No readable text" })
 	expect(result?.linkOutcomes[5]).toMatchObject({ reason: "Not queued for review" })
 	expect(result?.linkOutcomes[1]).toMatchObject({ title: "Scored page title", status: "scored" })
 	expect(result?.linkOutcomes[2]).not.toHaveProperty("title")
+	// inspect the scope of the finding query
 	expect(queries).toHaveLength(2)
 	const findingQuery = queries.find((query) => query.text.includes('from "resources"'))
 	expect(findingQuery?.values).toContain("topic")

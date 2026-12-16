@@ -17,9 +17,11 @@ export async function fetchRecentUpdatesVideo(query: RecentUpdatesVideoQuery, pr
 				signal,
 			})
 		: await fetchApi(`${path}?${new URLSearchParams(query)}`, { signal })
+	// treat a missing recap as empty
 	if (response.status === 404) {
 		return { status: "empty" as const, chapters: [], intro: null, outro: null }
 	}
+	// reject other failures before parsing the recap
 	if (!response.ok) {
 		throw new Error("Unable to load the Brews News reel")
 	}

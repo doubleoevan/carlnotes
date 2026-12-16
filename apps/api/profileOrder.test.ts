@@ -229,9 +229,11 @@ test("a profile batch stops at the first unavailable topic and clears the accept
 	// The first topic belongs to the user and the second one is missing.
 	const purge = spyOn(edgeCache, "clearProfilePage").mockResolvedValue(undefined)
 	const queries = stubConnectionPool(({ text, values }) => {
+		// stub the count query
 		if (text.includes("count(*)")) {
 			return [[0]]
 		}
+		// handle profile reads and writes
 		if (text.includes('"profile_order"')) {
 			return text.startsWith("select") ? [[null]] : []
 		}

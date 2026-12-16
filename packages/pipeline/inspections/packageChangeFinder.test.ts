@@ -86,9 +86,11 @@ test("the existing inspection alias scores only twenty actions and a refused sco
 				},
 			},
 		})
+		// inspect the model request
 		expect(requests).toHaveLength(1)
 		expect(requests[0]?.model).toBe("health-inspection-performance")
 		const prompt = JSON.stringify(requests[0]?.messages)
+		// check the prompt and resulting actions
 		expect(prompt).toContain("Add page option 19")
 		expect(prompt).not.toContain("Add page option 20")
 		expect(pass.findings).toHaveLength(1)
@@ -168,6 +170,7 @@ test("reuse numeric ranks only for the same authorized evidence and corrected Ta
 			requests.push(JSON.stringify(request.messages))
 			return toStubTextTurn(JSON.stringify({ scores: [{ id: 0, benefit: 3, effort: 1 }] }))
 		})
+		// run the finder twice and compare the recorded inputs
 		expect((await run(pool, "Original use")).spentDollars).toBeGreaterThan(0)
 		expect((await run(pool, "Original use")).spentDollars).toBe(0)
 		expect(seen[0]).toBeGreaterThan(0)
@@ -182,9 +185,11 @@ test("reuse numeric ranks only for the same authorized evidence and corrected Ta
 			...source,
 			changes: source.changes.map((row) => ({ ...row, text: "Add page grouping" })),
 		})
+		// vary the scope and correction inputs
 		await run(pool.concat("-team"), "Corrected use")
 		await run(undefined, "Corrected use")
 		await run(undefined, "Corrected use")
+		// check the resulting request count
 		expect(requests).toHaveLength(6)
 	} finally {
 		mock.restore()
@@ -355,9 +360,11 @@ test("a paid ranking survives a failed list save and a failed completion checkpo
 			packageFeatureAdoptionRanking: undefined,
 			upgradeRanking: { digest: ranking.packageRankingInputDigest, scores: ranking.scores },
 		}
+		// exercise the failed completion and next run
 		await expect(run("completion")).rejects.toThrow("Failed completion")
 		const result = await run()
 		expect(calls).toBe(1)
+		// verify the charges and ending
 		expect(charges).toEqual([result.spentDollars, 0, 0])
 		expect(result.ending?.status).toBe("finished")
 	} finally {
@@ -385,10 +392,12 @@ test("a failed lookup and missing notes keep their own reasons and leave the nex
 			isPrivate: false,
 			metadata: new Map(),
 			loadPackageEvidence: async (name) => {
+				// record each requested package
 				loaded.push(name)
 				if (name === "broken") {
 					throw new Error("sensitive upstream response")
 				}
+				// simulate missing release documentation
 				if (name === "undocumented") {
 					return { ...source, changes: [] }
 				}

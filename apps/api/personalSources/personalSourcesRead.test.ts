@@ -14,10 +14,12 @@ import { personalSourcesRoute } from "./personalSourcesRoute"
 let restoreEnvSettings: () => void
 const receivedAt = "2026-11-02T12:30:00.000Z"
 beforeEach(() => {
+	// save the original encryption settings
 	restoreEnvSettings = saveEnvSettings(["ENCRYPTION_KEYS", "PERSONAL_SOURCES_RECEIVING_ENABLED"])
 	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
 })
 afterEach(() => {
+	// restore clients and environment
 	restoreConnectionPool()
 	restoreRedisClient()
 	restoreEnvSettings()
@@ -59,13 +61,16 @@ test("numbered pages contain at most five items and clamp a retired final page",
 		[2, 2, 5, 2],
 		[99, 2, 5, 2],
 	] as const) {
+		// request the owner's page
 		const response = await app("owner").request(`/topics/topic/personal-sources/entries?page=${requestedPage}`)
 		const page = await response.json()
+		// check the entries and pagination metadata
 		expect(response.status).toBe(200)
 		expect(page.entries).toHaveLength(count)
 		expect(page.pagination).toEqual({ pageNumber: expectedPage, pageCount: 2, entryOffset: offset, totalEntryCount: 7 })
 		expect(page.entries[0]?.id).toBe(`entry-${10 - (offset ?? 0)}`)
 	}
+	// inspect the captured reads
 	const reads = queries.filter(
 		(query) => query.text.includes('from "personal_source_entries"') && !query.text.includes("octet_length"),
 	)
@@ -77,13 +82,16 @@ test("numbered pages preserve the ciphertext budget without skipping large impor
 	stubRedisClient()
 	const queries = stubNumberedEntries([3 * 1024 * 1024, 3 * 1024 * 1024, 100, 100])
 	const ids: string[] = []
+	// load the numbered pages in order
 	for (const pageNumber of [1, 2, 3]) {
 		const response = await app("owner").request(`/topics/topic/personal-sources/entries?page=${pageNumber}`)
 		const page = await response.json()
+		// validate page boundaries and collect ids
 		expect(page.pagination.pageCount).toBe(3)
 		expect(page.pagination.entryOffset).toBe(pageNumber - 1)
 		ids.push(...page.entries.map((entry: { id: string }) => entry.id))
 	}
+	// check the full sequence and read count
 	expect(ids).toEqual(["entry-10", "entry-9", "entry-8", "entry-7"])
 	expect(queries.filter((query) => query.text.includes("octet_length") && query.values.includes(512))).toHaveLength(1)
 })
@@ -114,16 +122,19 @@ function stubNumberedEntries(sizes: number[]): ReturnType<typeof stubConnectionP
 			chatUrl: null,
 		}),
 	)
+	// return the topic for the ownership check
 	return stubConnectionPool(({ text, values }) => {
 		if (text.includes('from "topics"')) {
 			return [toTableRow(topics, { id: "topic", ownerId: "owner", visibility: "private", teamId: null })]
 		}
+		// supply the aggregate counts
 		if (text.includes("coalesce(max(octet_length")) {
 			return [[sizes.length, Math.max(0, ...sizes)]]
 		}
 		if (text.includes('from "topic_personal_source_contexts"')) {
 			return [[7]]
 		}
+		// handle the entry size lookup
 		if (text.includes("octet_length")) {
 			// PostgreSQL omits OFFSET for the first page and binds it after LIMIT on subsequent pages.
 			const [limit = 0, offset = 0] = values.slice(text.includes(" offset ") ? -2 : -1).map(Number)
@@ -152,11 +163,13 @@ function stubNumberedEntries(sizes: number[]): ReturnType<typeof stubConnectionP
 }
 
 test("the owner gets the exact current scoring summary under revision and sender filters", async () => {
+	// prepare encrypted content and stub the topic
 	const encrypted = encryptPrivateText("Exact scoring canary\nSecond line")
 	const queries = stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
 			return [toTableRow(topics, { id: "topic", ownerId: "owner", visibility: "private", teamId: null })]
 		}
+		// return the sender's summary at the current revision
 		if (text.includes('from "topic_personal_source_contexts"')) {
 			return [
 				toTableRow(topicPersonalSourceContexts, {
@@ -227,16 +240,19 @@ test("the Topic-wide entry page includes different Sources and preserves full st
 		}
 		return []
 	})
+	// read the page as the owner
 	const response = await app("owner").request("/topics/topic/personal-sources/entries")
 	const page = (await response.json()) as {
 		entries: { id: string; sourceId: string; text: string; links: string[] }[]
 		nextCursor: string | null
 	}
+	// check entry order and cursor details
 	expect(response.status).toBe(200)
 	expect(page.entries.map((entry) => entry.id)).toEqual(["entry-b", "entry-a"])
 	expect(page.entries.map((entry) => entry.sourceId)).toEqual(["source-b", "source-a"])
 	expect(page.entries.every((entry) => entry.text === payload.text && entry.links[0] === payload.links[0])).toBe(true)
 	expect(page.nextCursor).toBeNull()
+	// inspect the selection query
 	const selection = queries.find((query) => query.text.includes("octet_length"))
 	expect(selection?.text).not.toContain('"source_id" =')
 	expect(selection?.text).toContain(

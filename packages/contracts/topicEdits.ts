@@ -17,9 +17,11 @@ export type EditableTopicFields = Pick<
 	| "scheduledTime"
 	| "scheduledDayOfWeek"
 	| "maxTopicFindings"
+	// include podcast and invitation settings
 	| "podcast"
 	| "inviteEmails"
 > & {
+	// narrow each source and invitation to its editable fields
 	sources: Pick<TopicResponse["sources"][number], "id" | "sourceKind" | "summary">[]
 	invites: Pick<TopicResponse["invites"][number], "email">[]
 }

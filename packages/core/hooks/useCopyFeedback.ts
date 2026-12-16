@@ -11,9 +11,11 @@ export function useCopyFeedback(): { copiedLabel: string | null; markCopied: (la
 	const [copiedLabel, setCopiedLabel] = useState<string | null>(null)
 	const timeout = useRef<ReturnType<typeof setTimeout> | null>(null)
 	const isMounted = useRef(true)
+	// track whether the control is mounted
 	useEffect(() => {
 		isMounted.current = true
 		return () => {
+			// cancel pending feedback on cleanup
 			isMounted.current = false
 			if (timeout.current !== null) {
 				clearTimeout(timeout.current)
@@ -26,9 +28,11 @@ export function useCopyFeedback(): { copiedLabel: string | null; markCopied: (la
 		if (!isMounted.current) {
 			return
 		}
+		// cancel the previous timeout
 		if (timeout.current !== null) {
 			clearTimeout(timeout.current)
 		}
+		// show the new label temporarily
 		setCopiedLabel(label)
 		timeout.current = setTimeout(() => setCopiedLabel(null), COPIED_FEEDBACK_MS)
 	}

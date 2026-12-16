@@ -59,15 +59,18 @@ export async function rankPackageFeatureAdoptions(
 			]),
 		)
 		.digest("hex")
+	// recover scores saved with the pass
 	const previous = options.pass.upgradeRanking
 	const saved =
 		options.pass.packageFeatureAdoptionRanking ??
 		(previous && { packageRankingInputDigest: previous.digest, scores: previous.scores })
+	// check whether the scope permits sharing
 	const canShare = !!scope && !options.litellmApiKey
 	const cached =
 		saved?.packageRankingInputDigest === packageRankingInputDigest
 			? saved.scores
 			: canShare && rankScores.get(packageRankingInputDigest)
+	// apply matching scores
 	if (cached) {
 		applyScores(packageFeatureCandidates, cached)
 		return { packageRankingCostDollars: 0, ranking: { packageRankingInputDigest, scores: cached } }

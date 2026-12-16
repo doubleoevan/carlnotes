@@ -128,13 +128,16 @@ async function openImageWithFallback(
 	contentType: string,
 	fallback?: string,
 ): Promise<{ stream: ReadableStream; isFallback: boolean } | null> {
+	// stream directly when no fallback is available
 	if (!fallback) {
 		return { stream: attachmentStream(key), isFallback: false }
 	}
+	// try the current object first
 	const current = await openStoredImage(key)
 	if (current) {
 		return { stream: current, isFallback: false }
 	}
+	// check for a missing JPEG fallback and stream other fallbacks directly
 	const stream = contentType === "image/jpeg" ? await openStoredImage(fallback) : attachmentStream(fallback)
 	return stream ? { stream, isFallback: true } : null
 }

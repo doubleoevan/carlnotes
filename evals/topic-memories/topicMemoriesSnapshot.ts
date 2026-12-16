@@ -8,12 +8,14 @@ import { and, count, desc, eq, sql } from "drizzle-orm"
 
 const SCANS_TO_REPLAY = 10
 
+// capture findings and scan evidence for replay
 type Finding = Awaited<ReturnType<typeof loadTopicMemoryFindings>>[number]
 type ScanSnapshot = { id: string; startedAt: string; evidence?: Finding[] }
 export type TopicMemorySnapshot = {
 	topicId: string
 	name: string
 	prompt?: string
+	// record the previous active count, visibility and scan history
 	previouslyActive: number
 	isPublic: boolean
 	brews: ScanSnapshot[]
@@ -45,11 +47,13 @@ export async function loadTopicMemorySnapshot(topicCount = 5): Promise<TopicMemo
 	// use the same public Finding query the worker uses and keep Topic titles out of model input
 	return Promise.all(
 		eligible.map(async ({ topicId, name, prompt, visibility, previouslyActive }) => {
+			// load each eligible topic's scans in order
 			const brews = await db
 				.select({ id: scans.id, startedAt: scans.startedAt })
 				.from(scans)
 				.where(and(eq(scans.topicId, topicId), eq(scans.status, "succeeded")))
 				.orderBy(scans.startedAt, scans.id)
+			// calculate where the replay should begin
 			const replayStart = brews.length - SCANS_TO_REPLAY
 			return {
 				topicId,

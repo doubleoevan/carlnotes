@@ -24,12 +24,14 @@ export async function verifyInstallForSignup(): Promise<boolean> {
 	try {
 		const challenge = await fetchAppSignupChallenge()
 		const gate = await passAppSignupGate(await toAppSignupProof(platform, challenge))
+		// check the gate response for a rejection
 		if ("error" in gate) {
 			console.error("the signup gate rejected this install", gate.error)
 			return false
 		}
 		return true
 	} catch (error) {
+		// report a failed signup check
 		console.error("this install could not attest for the signup gate", error)
 		return false
 	}

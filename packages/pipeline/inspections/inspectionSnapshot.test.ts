@@ -236,10 +236,12 @@ async function toSnapshotOptions(
 }
 
 test("fresh and cached Quality reads omit invalid guides and their links", async () => {
+	// read fresh and cached snapshots
 	const options = { ...(await toSnapshotOptions(null)), inspectionKind: "quality" as const }
 	const first = await readInspectionSnapshot(options)
 	const cached = await readInspectionSnapshot(options)
 	for (const files of [first, cached]) {
+		// check that both snapshots omit the invalid rulebook and its linked guide
 		expect(files.has("AGENTS.md")).toBe(false)
 		expect(files.has("docs/style.md")).toBe(false)
 		expect(readInspectionRulebook(files)).toEqual([])
@@ -300,9 +302,11 @@ test("Performance v2 measures release definitions once and keeps module, byte an
 })
 
 test("Performance masks the same configuration on fresh and cached reads before any derivative sees it", async () => {
+	// prepare the performance snapshot
 	const options = { ...(await toSnapshotOptions(null)), inspectionKind: "performance" as const }
 	for (const files of [await readInspectionSnapshot(options), await readInspectionSnapshot(options)]) {
 		const yaml = files.get("deploy/worker.yaml")
+		// check the masked deployment file and its line count
 		expect(yaml?.split("\n")[4]).toBe("kind: Deployment")
 		expect(yaml).not.toContain("sampleContent43B")
 		expect(yaml).toContain("••••RcY4")

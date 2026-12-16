@@ -44,9 +44,11 @@ export function shouldPersistQuery({ query, userId, latestTopicId }: ShouldPersi
 	if (queryUserId !== userId || query.state.status !== "success") {
 		return false
 	}
+	// accept matching topic feeds
 	if (family === "topic-feed" && query.queryKey.length === 2) {
 		return true
 	}
+	// limit remaining checks to topic pages
 	if (family !== "topic-page" || query.queryKey.length !== 3 || topicId !== latestTopicId) {
 		return false
 	}

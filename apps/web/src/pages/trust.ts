@@ -1,6 +1,7 @@
 // The customer copy from CarlNotes Trust. Navigation follows the copy.
 import { TRUST_SUBPROCESSORS } from "./subprocessors"
 
+// explain repository access, retention and who can see inspection data
 export const TRUST_BODY = `Carl reads your code and your sources so he can tell you what matters. Here is what he keeps, where it lives, and who can see it.
 
 ## The short version

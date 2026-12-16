@@ -23,6 +23,7 @@ export function runFakeViewerCountCommand(
 	if (command === "SPOP") {
 		const members = readFakeMembers(storedValueByKey, key)
 		const batch = members.splice(0, Number(otherKeys[0]))
+		// store the remaining members or remove the empty set
 		if (members.length) {
 			storedValueByKey.set(key, JSON.stringify(members))
 		} else {

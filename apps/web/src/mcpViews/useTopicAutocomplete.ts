@@ -36,20 +36,24 @@ export function useTopicAutocomplete({
 				autocomplete: true,
 			})
 				.then((response) => {
+					// validate the topic suggestions
 					const parsed = topicSuggestionsResult.safeParse(response.structuredContent)
 					const topics =
 						!response.isError && parsed.success && parsed.data.status === "suggested" ? parsed.data.editableTopics : []
+					// publish results only for an active request
 					if (isActive) {
 						setSuggestions({ query: normalizedQuery, topics })
 					}
 				})
 				.catch(() => {
+					// clear suggestions after an active request fails
 					if (isActive) {
 						setSuggestions({ query: normalizedQuery, topics: [] })
 					}
 				})
 		}, AUTOCOMPLETE_DELAY_MS)
 		return () => {
+			// clear the timer and ignore late suggestions
 			isActive = false
 			clearTimeout(timeout)
 		}

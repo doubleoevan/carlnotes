@@ -489,11 +489,13 @@ test("a config-only guard update rechecks unchanged work and an uncertain verdic
 				reservedCents: 52500,
 				unchangedFiles: new Set(["api/orders.ts"]),
 			}
+			// run the recheck and load its checkpoint
 			await recheckInspectionFindings(options)
 			const result = (await checkpointStore.read())?.rechecks?.results.one
 			expect(JSON.stringify(sentRequests.at(-1))).toContain("worker: isolated")
 			expect(result?.mechanismStatus).toBe(status === "uncertain" ? undefined : status)
 			expect(await hasCompleteRechecks(options)).toBe(status !== "uncertain")
+			// verify the details of a present mechanism
 			if (status === "present") {
 				expect(result).toMatchObject({ severity: "high", isOnHotPath: true })
 			}

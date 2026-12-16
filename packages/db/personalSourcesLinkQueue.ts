@@ -50,6 +50,7 @@ export async function claimPersonalSourcesLinks({
 		if (source?.status !== "ready" || !personalSourceKinds.some((kind) => kind === source.kind)) {
 			return []
 		}
+		// lock the topic and verify the source owner
 		const topic = await lockPersonalSourcesTopic(transaction, source.topicId)
 		if (
 			!topic ||
@@ -58,6 +59,7 @@ export async function claimPersonalSourcesLinks({
 		) {
 			return []
 		}
+		// check the scan and its requester
 		const [scan] = await transaction
 			.select({ id: scans.id, ownerId: scans.ownerId })
 			.from(scans)
@@ -87,9 +89,11 @@ export async function claimPersonalSourcesLinks({
 				),
 			),
 		)
+		// skip an empty selection
 		if (candidates.length === 0) {
 			return []
 		}
+		// claim the selected links for this scan
 		await transaction
 			.update(personalSourcesLinks)
 			.set({ state: "claimed", scanId, claimExpiresAt: sql`clock_timestamp() + interval '15 minutes'` })
@@ -145,6 +149,7 @@ export async function considerPersonalSourcesLinks({
 		.select({ id: personalSourceEntries.id })
 		.from(personalSourceEntries)
 		.where(and(eq(personalSourceEntries.topicId, topicId)))
+	// mark links for live entries as considered
 	await db
 		.update(personalSourcesLinks)
 		.set({ state: "considered", consideredAt: new Date(), claimExpiresAt: null, reviewOutcome, reviewReason })

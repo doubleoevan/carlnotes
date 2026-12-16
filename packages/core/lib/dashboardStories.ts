@@ -284,12 +284,14 @@ export const STORY_PODCAST_DASHBOARD: DashboardResponse = {
 
 /** A public platform window with the subject stories' titles, colors and locations for side-by-side comparisons. */
 export function toStoryPlatformDashboard(window: PlatformDashboardWindow): PlatformDashboardPageRead {
+	// select the time window and summary
 	const days = window === "day" ? 1 : 7
 	const summary = { visitorCount: 412, filmPlayCount: 35, podcastPlayCount: 61 }
 	const aiSummary =
 		window === "day"
 			? "Yesterday’s crowd gave me plenty to brew about."
 			: "I’ve been keeping an eye on the week’s most popular Topics."
+	// build the link and chart series
 	const canonicalUrl = `https://carlnotes.com${toPlatformDashboardPath(window)}`
 	const trend = toStoryTrend(STORY_DASHBOARD_BARS)
 	const series = {

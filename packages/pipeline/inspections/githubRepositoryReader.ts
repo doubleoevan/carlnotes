@@ -32,16 +32,19 @@ export function createGitHubRepositoryReader({
 		if (isInstalled) {
 			return send(url, init)
 		}
+		// require a token for public reads
 		const token = readGitHubPublicToken()
 		if (!token) {
 			throw new RepositoryReadError("missingToken", "GITHUB_PUBLIC_TOKEN is not set")
 		}
+		// limit the authorization header to the expected origin
 		const headers = new Headers(init.headers)
 		if (new URL(url).origin === GITHUB_API_ORIGIN) {
 			headers.set("Authorization", `Bearer ${token}`)
 		}
 		return send(url, { ...init, headers })
 	}
+	// bind the repository methods to the json reader
 	const readJson = <Json>(path: string): Promise<Json> => readGitHubJson<Json>({ fetchUrl, path })
 	return {
 		readRepository: async (url) => {
@@ -231,9 +234,11 @@ async function listTree({
 	async function readFolder(treeSha: string): Promise<GitHubTree> {
 		let folderTree = folderTrees.get(treeSha)
 		if (!folderTree) {
+			// bound the folder cache
 			if (folderTrees.size >= MAX_TREE_REQUESTS || Date.now() >= deadline) {
 				throw new RepositoryReadError("failed", "GitHub tree exceeded the inspection request limit")
 			}
+			// fetch and remember the missing tree
 			folderTree = await readJson<GitHubTree>(`${treesPath}/${toCommitSha(treeSha)}`)
 			folderTrees.set(treeSha, folderTree)
 		}
@@ -255,10 +260,12 @@ async function listTree({
 		// keep the folder's blobs and queue the folders it holds
 		const folderEntries = toTreeEntries({ githubTree: folderTree, folderPath: folder.folderPath })
 		for (const entry of folderEntries.treeEntries) {
+			// check the cumulative byte limit
 			treeBytes += entry.size
 			if (treeBytes > INSPECTION_TREE_LIMIT_BYTES) {
 				throw new RepositoryReadError("failed", "GitHub tree exceeded the inspection byte limit")
 			}
+			// collect entries and queue nested folders
 			treeEntries.push(entry)
 		}
 		unreadFolders.push(...folderEntries.subfolders)
@@ -409,13 +416,16 @@ async function readReleasePage(fetchUrl: FetchUrl, path: string, installed: bool
 	const releasePageText = await readBoundedBody({ response, label: path, maxBytes: 16_000_000 })
 	const githubReleases: GitHubRelease[] = JSON.parse(releasePageText)
 	const rows = githubReleases.map(toRepositoryRelease)
+	// refresh the public cache entry
 	if (!installed) {
 		publicPages.delete(path)
 		const tag = response.headers.get("etag")
 		if (tag) {
+			// evict an older page at capacity
 			if (publicPages.size >= 32) {
 				publicPages.delete(publicPages.keys().next().value ?? "")
 			}
+			// store the tagged page
 			publicPages.set(path, { tag, rows: structuredClone(rows) })
 		}
 	}

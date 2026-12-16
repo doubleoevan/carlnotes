@@ -16,9 +16,11 @@ import { packageReplacementReviews } from "./packageReplacementReviews"
 import { verifyPackageChanges } from "./verifyPackageChanges"
 
 test("only cited compatible features survive", () => {
+	// build candidates from the cited changes
 	const rows = packageChangeCandidates(dependency, source)
 	expect(rows[0]?.packageCallSites).toEqual(dependency.packageCallSites)
 	expect(selectInspectionPackageChanges(rows, "PAG", ["New features"])).toHaveLength(1)
+	// check the replacement filter and reject ineligible upgrades
 	expect(selectInspectionPackageChanges(rows, "", ["Replacements"])).toEqual([])
 	expect(packageChangeCandidates({ ...dependency, node: "16.0.0" }, source)).toEqual([])
 	expect(packageChangeCandidates({ ...dependency, installedPackageVersion: "1.2.0" }, source)).toEqual([])

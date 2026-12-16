@@ -19,8 +19,10 @@ export async function checkTeamReel(check: SmokeCheck): Promise<void> {
 	const target = { teamId: toRunId("team-shown"), userId: userIds.person }
 	const before = await readTopicUpdates({ ...target, window: "week", page: 1 })
 	check("team without a ready film has no reel", before?.hasRecentUpdatesVideo === false)
+	// seed playable clips for the team
 	await seedReel()
 	const { loadRecentUpdatesVideoChapters } = await import("@carlnotes/db/recentUpdatesVideoChapters")
+	// check each supported window
 	for (const window of ["week", "day", "hour"] as const) {
 		const first = await readTopicUpdates({ ...target, window, page: 1 })
 		check("team has a playable " + window, !!first?.hasRecentUpdatesVideo && !!first.recentUpdatesVideoAnchor)
@@ -103,10 +105,12 @@ export async function checkReelBoundaries(check: SmokeCheck): Promise<void> {
 	const { loadRecentUpdatesVideoChapters, hasRecentUpdatesVideo } = await import(
 		"@carlnotes/db/recentUpdatesVideoChapters"
 	)
+	// seed clips around a fixed hour
 	const until = toMinutesAgo(1)
 	const since = toMinutesAgo(61)
 	await seedReelBoundaries(until, since)
 	const window = { since, until, topicIds: [topicIds.team], userId: userIds.person }
+	// compare in-window and out-of-window reads
 	const chapters = await loadRecentUpdatesVideoChapters(window)
 	const requested = await loadRecentUpdatesVideoChapters(window, toRunId("bounds-upper"))
 	const outside = await loadRecentUpdatesVideoChapters(window, toRunId("bounds-lower"))

@@ -40,22 +40,27 @@ export async function changeUserRole({
 	// send each account's changes in selection order while other accounts save independently
 	const previousRoleWrite = roleWritesByUserId.get(userId)
 	const saveRole = () => sendUserRole(userId, role)
+	// queue this role after the previous write
 	const roleWrite = previousRoleWrite ? previousRoleWrite.then(saveRole, saveRole) : saveRole()
 	roleWritesByUserId.set(userId, roleWrite)
 	try {
+		// report an unsuccessful save
 		if (!(await roleWrite)) {
 			toast.error("That role change failed.")
 			return false
 		}
 	} catch (error) {
+		// log the failure and notify the user
 		console.error("Role change failed", error)
 		toast.error("That role change failed.")
 		return false
 	} finally {
+		// remove only the last queued write
 		if (roleWritesByUserId.get(userId) === roleWrite) {
 			roleWritesByUserId.delete(userId)
 		}
 	}
+	// confirm the saved role
 	toast(isAdminRole(role) ? `${username} is now an admin.` : `${username} is no longer an admin.`)
 	return true
 }

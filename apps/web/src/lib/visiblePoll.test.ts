@@ -23,9 +23,11 @@ const fakeDocument = {
 function stubPollGlobals(): void {
 	// other suites can schedule unrelated timers while a reload settles
 	globalThis.setTimeout = ((tick: () => void, delay?: number, ...args: unknown[]) => {
+		// pass unrelated timers through
 		if (delay !== POLL_MS) {
 			return realSetTimeout(tick, delay, ...args)
 		}
+		// retain poll callbacks for the test
 		scheduledTicks.push(tick)
 		return undefined
 	}) as typeof setTimeout

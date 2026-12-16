@@ -40,8 +40,10 @@ function toProductReferences(finding: PodcastEpisodeFinding): string[] {
 		/\bhealth\s?code (?:performance inspections?|podcast)\b/i.test(text) ||
 		(/\bhealth\s?code\b/i.test(text) && /\b(?:github|repos?|repositories|repository|fix prompts?)\b/i.test(text))
 	) {
+		// add the inspection feature name to the lookup
 		references.push("Health Code inspections")
 	}
+	// recognize brews news references
 	if (/\bbrews news\b/i.test(text)) {
 		references.push("Brews News")
 	}
@@ -71,12 +73,15 @@ export async function loadPodcastEpisodeDocs(
 			maxRetries: 0,
 			abortSignal: AbortSignal.timeout(5000),
 		})
+		// read and bound the documentation
 		const docs = await readDocsBlock(vector)
 		return docs.slice(0, MAX_DOCS_CHARS)
 	} catch (error) {
+		// propagate budget rejections
 		if (isBudgetRejection(error)) {
 			throw error
 		}
+		// report other failures and omit the excerpt
 		reportErrorName(error, "podcast-episode", { step: "retrieve-docs" })
 		return ""
 	}

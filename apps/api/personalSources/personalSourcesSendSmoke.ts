@@ -31,14 +31,17 @@ export async function checkPersonalSourcesMultiSend(): Promise<void> {
 		prompt: "Coffee equipment",
 		visibility: "public",
 	})
+	// seed usage against the owner's allowance
 	const allowance = await readPersonalSourcesAllowance({ userId: owner.userId })
 	const limit = PERSONAL_SOURCES_DAILY_SEND_LIMIT
 	await db
 		.insert(personalSourcesDailyCounts)
 		.values({ userId: owner.userId, day: allowance.day, kind: "send", acceptedCount: limit - 1 })
+	// send one delivery to multiple topics
 	const delivery = personalSourcesSmokeDelivery(owner, "multi-retry")
 	const topicIds = [owner.topicId, secondId]
 	const failed = await receivePersonalSourcesSend({ ...delivery, topicIds: [...topicIds, "zz-missing"] })
+	// check the failure response
 	checkPersonalSources("a refused final destination rolls back the batch", failed.status === "not_found")
 	checkPersonalSources(
 		"rollback leaves no entries or retry confirmations",
@@ -48,6 +51,7 @@ export async function checkPersonalSourcesMultiSend(): Promise<void> {
 				.from(personalSourceEntries)
 				.where(eq(personalSourceEntries.userId, owner.userId))
 		)[0]?.count === 0 &&
+			// check that the rollback also removed delivery confirmations
 			(
 				await db
 					.select({ count: count() })

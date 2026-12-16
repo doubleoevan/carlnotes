@@ -15,16 +15,19 @@ import * as topicOwners from "../topic/topicOwners"
 import { recentUpdatesVideoRoute } from "./recentUpdatesVideoRoute"
 
 const secret = Bun.env.BETTER_AUTH_SECRET
+// set up signing and Redis for each test
 beforeEach(() => {
 	Bun.env.BETTER_AUTH_SECRET = "test-only-window-anchor"
 	stubRedisClient()
 })
+// restore the previous signing secret
 afterEach(() => {
 	if (secret === undefined) {
 		delete Bun.env.BETTER_AUTH_SECRET
 	} else {
 		Bun.env.BETTER_AUTH_SECRET = secret
 	}
+	// release the test doubles
 	restoreRedisClient()
 	restoreConnectionPool()
 	mock.restore()
@@ -68,19 +71,23 @@ function stubReel() {
 		topicIds: { team: ["coffee"], own: [], subscribed: [] },
 		readerUserId: null,
 	})
+	// control eligibility and workflow availability
 	const chapters = spyOn(eligible, "loadRecentUpdatesVideoChapters").mockResolvedValue([row])
 	const allowed = spyOn(recording, "isRecentUpdatesVideoSpeechAllowed").mockResolvedValue(true)
 	const limit = spyOn(rate, "countSpeechRateLimitHit").mockResolvedValue(true)
 	spyOn(temporal, "isWorkflowRunning").mockResolvedValue(false)
+	// capture job ids
 	const jobs: string[] = []
 	const start = spyOn(temporal, "startWorkflowOnce").mockImplementation(async (job) => {
 		jobs.push(job.workflowId)
+		// mark each requested item ready
 		for (const item of (job.args?.[0] ?? []) as recording.RecentUpdatesVideoRecordingInput[]) {
 			rows.set(item.id, "ready")
 		}
 	})
 	return { jobs, start, access, chapters, allowed, limit }
 }
+// send a request as a visitor or signed-in user
 function press(userId: string | null, window: RecentUpdatesVideoQuery) {
 	const app = userId ? toSignedInApp(recentUpdatesVideoRoute, userId) : recentUpdatesVideoRoute
 	return app.request("/recent-updates-video", {
@@ -167,15 +174,18 @@ test("two devices reuse a paid pair even at cutoff; a revised range or Topic nam
 	})
 	expect(fixture.limit).toHaveBeenCalledTimes(1)
 	expect(fixture.start).toHaveBeenCalledTimes(1)
+	// vary the available chapters and recording permission
 	fixture.chapters.mockResolvedValue([{ ...row, endSeconds: 62 }])
 	expect(await (await press("owner", window)).json()).toMatchObject({ status: "clipsOnly" })
 	fixture.allowed.mockResolvedValue(true)
 	await press("owner", window)
 	fixture.chapters.mockResolvedValue([{ ...row, topicName: "Harvest news", endSeconds: 62 }])
 	await press("owner", window)
+	// compare the workflow ids
 	expect(new Set(fixture.jobs).size).toBe(3)
 })
 test("visitor, reader, and public page have separate recordings; revoked and expired windows cannot return media", async () => {
+	// prepare a team window for the access checks
 	const fixture = stubReel()
 	const window = teamWindow(null)
 	await press(null, window)

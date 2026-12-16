@@ -115,10 +115,12 @@ test("a replacement must match the named npm package and have dated maintenance 
 			{ ...successor, ...packageChangeSummary },
 			asOf,
 		).some((row) => row.packageChangeKinds.includes("Replacements"))
+	// compare replacement decisions for maintenance evidence
 	expect(replaces({})).toBe(true)
 	expect(replaces({ maintenance: "2026-02-27" })).toBe(false)
 	expect(replaces({ maintenance: "2026-09-01" })).toBe(false)
 	expect(replaces({ publishedAtByPackageVersion: { "1.2.0": "2026-09-01" } })).toBe(false)
+	// check repository identity and incomplete evidence
 	expect(replaces({ url: "https://pypi.org/project/next-pages" })).toBe(false)
 	expect(replaces({ url: source.url })).toBe(false)
 	expect(replaces({ incomplete: true })).toBe(false)
@@ -130,11 +132,13 @@ test("bounded release reads resume at older pages and discard edited or removed 
 	const reader = createGitHubRepositoryReader()
 	const pages: number[] = []
 	let revision = "initial"
+	// record pages for each revision
 	reader.readReleases = async (_repo, limit, page = 1) => {
 		pages.push(page)
 		if (page === 4 && revision === "failure") {
 			throw new Error("offline")
 		}
+		// build the selected release list
 		const size = revision === "removed" ? 1 : page < 4 ? limit : 2
 		return Array.from({ length: size }, (_, i) => ({
 			tagName: [page, i].join("."),
@@ -143,17 +147,21 @@ test("bounded release reads resume at older pages and discard edited or removed 
 			publishedAt: null,
 		}))
 	}
+	// check the original release pages
 	expect(await readReleasePages(reader, repository)).toHaveLength(300)
 	expect(pages).toEqual([1, 2, 3])
+	// simulate a failed refresh
 	revision = "failure"
 	const coverage = { incomplete: false }
 	expect(await readReleasePages(reader, repository, coverage)).toHaveLength(300)
 	expect(coverage.incomplete).toBe(true)
+	// read the corrected revision
 	revision = "corrected"
 	const corrected = await readReleasePages(reader, repository)
 	expect(corrected).toHaveLength(302)
 	expect(corrected.every((r) => r.body === "corrected")).toBe(true)
 	expect(await readReleasePages(reader, repository)).toHaveLength(302)
+	// remove a release and refresh again
 	revision = "removed"
 	expect(await readReleasePages(reader, repository)).toHaveLength(1)
 })
@@ -221,10 +229,12 @@ test("workspace reviews need comparable measurements and a current Performance i
 			dependencies: { pages: "1.0.0" },
 			carlnotes: { replacements: { pages: { ...review, ...packageChangeSummary } } },
 		}
+		// build the snapshot with optional ambiguity
 		const snapshotFiles = new Map(files).set("package.json", JSON.stringify(manifest))
 		if (ambiguous) {
 			snapshotFiles.set("src/export.ts", 'import {page} from "pages"\n(\npage)(); page()')
 		}
+		// record evidence requests and candidate rows
 		const rows: ReturnType<typeof packageChangeCandidates> = []
 		const requested: string[] = []
 		const loadPackageEvidence = async (name: string): Promise<PackageReleaseEvidence> => {
@@ -398,12 +408,14 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 			homepage: null,
 			description: null,
 		})
+		// prepare repository reads and verify the changelog revision
 		reader.readDefaultBranchCommit = async () => "abc1234"
 		reader.readFiles = async () => new Map([["package.json", JSON.stringify({ name: "pages" })]])
 		reader.readChangelog = async (_, changelogCommitOrTag) => {
 			expect(changelogCommitOrTag).toBe("a".repeat(40))
 			return { text: "## 1.2.0\nAdd iteration to page", committedAt: "2024-01-04" }
 		}
+		// supply maintenance and release results
 		reader.readMaintenanceDate = async () => undefined
 		reader.readReleases = async () => [
 			{ tagName: "other@1.2.0", name: null, publishedAt: "2024-01-03", body: "Sibling" },
@@ -414,13 +426,16 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 		const metadata = spyOn(reader, "readRepository")
 		const pages = spyOn(reader, "readReleases")
 		const maintenance = spyOn(reader, "readMaintenanceDate")
+		// check the loaded evidence and public identity
 		expect((await loadPackageEvidence("pages")).changes).toEqual([])
 		expect((await loadPackageEvidence("other")).changes[0]?.text).toBe("Sibling")
 		expect(isKnownPublicPackageVersion("pages", "1.2.0")).toBe(true)
 		expect(isKnownPublicPackageVersion("pages", "3.0.0")).toBe(false)
+		// verify upstream request counts
 		expect(metadata).toHaveBeenCalledTimes(1)
 		expect(pages).toHaveBeenCalledTimes(1)
 		expect(maintenance).toHaveBeenCalledTimes(1)
+		// restore the reader methods
 		metadata.mockRestore()
 		pages.mockRestore()
 		maintenance.mockRestore()
@@ -464,9 +479,11 @@ test("a shared root changelog cannot stand in for the package's release notes", 
 		reader.readReleases = async () => [
 			{ tagName: "pages@1.2.0", name: null, publishedAt: "2024-01-03", body: "Add iteration to page" },
 		]
+		// simulate an unavailable maintenance read
 		reader.readMaintenanceDate = async () => {
 			throw new Error("Unavailable")
 		}
+		// check the remaining release evidence
 		const partial = await createPackageReleaseEvidenceReader(reader)("pages")
 		expect(partial.incomplete).toBe(true)
 		expect(partial.changes[0]?.publishedAt).toBe("2024-01-03")

@@ -136,14 +136,17 @@ export async function pauseInspectionRepository({
 	const pendingPush = pauseReason === "unavailable" ? { firstPushAt: null, latestPushAt: null } : {}
 	const { pausedInspectionRepository, previousTopic, releasedOrders, repositoryId } = await db.transaction(
 		async (transaction) => {
+			// lock the current topic before pausing
 			const [previousTopic] = await transaction
 				.select({ name: topics.name, visibility: topics.visibility, ownerId: topics.ownerId, teamId: topics.teamId })
 				.from(topics)
 				.where(eq(topics.id, topicId))
 				.for("no key update")
+			// verify the repository still matches
 			if (!(await matchesRepositoryPause(transaction, { topicId, pauseReason, checkedPause, revokedGrant }))) {
 				return { pausedInspectionRepository: undefined }
 			}
+			// save the pause
 			const [pausedInspectionRepository] = await transaction
 				.update(inspectionRepositories)
 				.set({
@@ -270,10 +273,12 @@ export async function checkInspectionRepositoryPause({
 				),
 			)
 			.returning({ topicId: inspectionRepositories.topicId })
+		// finish when the pause clears
 		if (cleared) {
 			return null
 		}
 	} else {
+		// apply the checked reason
 		const checkedPause = { pauseReason: inspectionRepository.pauseReason, pausedAt: inspectionRepository.pausedAt }
 		if (await pauseInspectionRepository({ topicId, ...pauseRead, checkedPause })) {
 			return pauseRead.pauseReason
@@ -363,20 +368,24 @@ async function matchesRepositoryPause(
 				),
 			)
 			.for("update")
+		// require the current record
 		if (!current) {
 			return false
 		}
 	}
 	if (checkedPause) {
+		// lock the pause before comparing it
 		const [current] = await transaction
 			.select({ pauseReason: inspectionRepositories.pauseReason, pausedAt: inspectionRepositories.pausedAt })
 			.from(inspectionRepositories)
 			.where(eq(inspectionRepositories.topicId, topicId))
 			.for("no key update")
+		// verify the reason and timestamp
 		if (
 			current?.pauseReason !== checkedPause.pauseReason ||
 			current.pausedAt?.getTime() !== checkedPause.pausedAt?.getTime()
 		) {
+			// reject a pause that changed during the check
 			return false
 		}
 	}

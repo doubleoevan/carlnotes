@@ -303,6 +303,7 @@ async function embedResourcesBatch(
 			.set({ embedding: sql`batch.embedding`, embeddingModel: EMBED_MODEL_NAME })
 			.from(sql`(values ${sql.join(values, sql`,`)}) as batch(id,embedding)`)
 			.where(eq(resources.id, sql`batch.id`))
+		// update the batch with the saved embeddings
 		for (const row of rows) {
 			embeddedBatch.embeddings.set(row.id, row.embedding)
 		}

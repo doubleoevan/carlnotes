@@ -46,10 +46,12 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 		privateInspectionDescription: marker,
 		script: { coldOpen: [], segments: [], signOff: [] },
 	})
+	// combine visitor routes for each media type
 	const visitor = new Hono<AppEnv>()
 		.route("/", topicsRoute)
 		.route("/", podcastEpisodesRoute)
 		.route("/", topicVideosRoute)
+	// prepare the owner and content paths
 	const owner = toSignedInApp(visitor, ownerId)
 	const topic = `/topics/${topicId}`
 	const episode = `/episodes/${id}`
@@ -101,9 +103,11 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 		...toAcceptedTermsFields(),
 	})
 	try {
+		// set the topic visibility and subscription
 		await db.update(topics).set({ visibility: "invite" }).where(eq(topics.id, topicId))
 		await db.insert(subscriptions).values({ topicId, subscriberUserId: readerId })
 		const reader = toSignedInApp(visitor, readerId)
+		// compare owner and reader access
 		expect((await owner.request(topic)).status).toBe(200)
 		expect((await reader.request(topic)).status).toBe(200)
 		expect(await loadViewableNonPublicTopicIds(readerId, [topicId])).toEqual(new Set([topicId]))
@@ -113,15 +117,18 @@ async function verifyPrivateReads(ownerId: string, topicId: string): Promise<voi
 			.update(githubRepositoryGrants)
 			.set({ revokedAt: new Date() })
 			.where(eq(githubRepositoryGrants.ownerId, ownerId))
+		// check visibility after revocation
 		expect(await loadViewableNonPublicTopicIds(readerId, [topicId])).toEqual(new Set())
 		for (const app of [visitor, toSignedInApp(visitor, crypto.randomUUID()), owner, reader]) {
 			for (const path of denied) {
+				// request every restricted path
 				const response = await app.request(path, { headers: { Range: "bytes=0-31" } })
 				expect(response.status, path).toBe(404)
 				expect(await response.text()).not.toContain(marker)
 			}
 		}
 	} finally {
+		// remove the test account
 		await db.delete(users).where(eq(users.id, readerId))
 	}
 }
@@ -182,14 +189,18 @@ async function verifySetup(ownerId: string): Promise<void> {
 			.route("/", githubAppRoute),
 		ownerId,
 	)
+	// check session isolation
 	expect((await otherSession.request(setup)).status).toBe(400)
 	expect((await app.request(`${setup}x`)).status).toBe(400)
+	// compare concurrent setup attempts
 	const attempts = await Promise.all([app.request(setup), app.request(setup)])
 	expect(attempts.map((response) => response.status).sort()).toEqual([302, 400])
 	const target = new URL(attempts.find((response) => response.status === 302)?.headers.get("location") ?? "")
+	// check the redirect target
 	expect(target.pathname).toBe("/login/oauth/authorize")
 	expect(target.searchParams.get("code_challenge_method")).toBe("S256")
 	expect(target.searchParams.get("redirect_uri")).toBe("http://localhost:5173/api/github-app/callback")
+	// extract state for the callback
 	const callbackState = target.searchParams.get("state")
 	expect(callbackState).not.toBe(fresh.searchParams.get("state"))
 	const callback = `/github-app/callback?state=${callbackState}`
@@ -216,11 +227,13 @@ async function verifyGrantSelection(ownerId: string, secret: string, ids: string
 		private: false,
 	}))
 	await replaceGitHubRepositoryGrants(ownerId, 987, selection)
+	// read the repository list through the app
 	const read = async (): Promise<{ id: string; fullName: string; isPrivate: boolean }[]> => {
 		const response = await app.request("/github-app/repositories")
 		expect(response.status).toBe(200)
 		return (await response.json()).repositories
 	}
+	// find the expected grant
 	const first = await read()
 	expect(first).toHaveLength(501)
 	const grant = first.find((repository) => repository.fullName === "selected/repo-123")
@@ -265,6 +278,7 @@ async function verifyGrantSelection(ownerId: string, secret: string, ids: string
 		await deliver("installation", action)
 		await deliver("installation", "unsuspend")
 		expect(await read()).toHaveLength(0)
+		// refresh the repository list and verify the result
 		await replaceGitHubRepositoryGrants(ownerId, 987, [renamed])
 		expect(await read()).toEqual([{ id: grant.id, fullName: renamed.full_name, isPrivate: true }])
 	}
@@ -290,6 +304,7 @@ async function verifyPush(topicId: string, secret: string, ids: string[]): Promi
 		})
 		return response.status
 	}
+	// read the pending push window
 	const pending = async (): Promise<{ first: Date | null; latest: Date | null } | undefined> =>
 		(
 			await db
@@ -297,17 +312,21 @@ async function verifyPush(topicId: string, secret: string, ids: string[]): Promi
 				.from(inspectionRepositories)
 				.where(eq(inspectionRepositories.topicId, topicId))
 		)[0]
+	// check deliveries that must leave the window unchanged
 	expect(await send(ids[0] ?? "", "trunk", false, true)).toBe(401)
 	expect(await send(ids[1] ?? "", "main")).toBe(200)
 	expect(await send(ids[2] ?? "", "trunk", true)).toBe(200)
 	expect(await pending()).toEqual({ first: null, latest: null })
+	// send a valid push and capture its time
 	const validId = ids[0] ?? ""
 	expect(await send(validId, "trunk")).toBe(200)
 	const first = await pending()
 	expect(first?.latest).toBeInstanceOf(Date)
+	// compare duplicate and later deliveries
 	expect(await send(validId, "trunk")).toBe(200)
 	expect(await pending()).toEqual(first)
 	expect(await send(ids[3] ?? "", "trunk")).toBe(200)
+	// check both ends of the updated window
 	const late = await pending()
 	expect(late?.first).toEqual(first?.first)
 	expect(late?.latest?.getTime()).toBeGreaterThan(first?.latest?.getTime() ?? 0)
@@ -316,6 +335,7 @@ async function verifyPush(topicId: string, secret: string, ids: string[]): Promi
 test("development GitHub App setup and signed push delivery on isolated storage", async () => {
 	// Restrict the test to the dev identity and a loopback proxy over disposable storage.
 	const secret = Bun.env.GITHUB_APP_WEBHOOK_SECRET
+	// require the test app and isolated database
 	if (
 		!secret ||
 		Bun.env.GITHUB_APP_SLUG !== "carlnotes-dev" ||
@@ -324,6 +344,7 @@ test("development GitHub App setup and signed push delivery on isolated storage"
 	) {
 		throw new Error("Run the dev GitHub App smoke against isolated local storage")
 	}
+	// create the temporary owner and topic
 	const ownerId = crypto.randomUUID()
 	const topicId = crypto.randomUUID()
 	const ids = Array.from({ length: 4 }, () => crypto.randomUUID())
@@ -361,9 +382,11 @@ test("development GitHub App setup and signed push delivery on isolated storage"
 			githubGrantId: grantId,
 			inspectableBytes: 400,
 		})
+		// exercise push delivery and private reads
 		await verifyPush(topicId, secret, ids)
 		await verifyPrivateReads(ownerId, topicId)
 	} finally {
+		// remove deliveries and temporary records
 		await db.delete(githubAppDeliveries).where(inArray(githubAppDeliveries.id, ids))
 		await db.delete(topics).where(eq(topics.id, topicId))
 		await db.delete(users).where(eq(users.id, ownerId))

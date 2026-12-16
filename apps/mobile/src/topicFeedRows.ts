@@ -67,9 +67,11 @@ export function toTopicFeedRows({ topicFeed, openSection, expandedTopicKeys }: T
 		if ((section.position?.totalCount ?? section.topics.length) === 0) {
 			rows.push({ key: `${section.key}:newTopic`, kind: "newTopic" })
 		}
+		// append the preview rows for each topic
 		for (const [i, topic] of section.topics.entries()) {
 			rows.push(...toTopicPreviewRows({ topic, sectionKey: section.key, isFirstInSection: i === 0, expandedTopicKeys }))
 		}
+		// check whether this section needs page controls
 		const { key, position } = section
 		if (
 			(key === "yours" || key === "subscribed") &&
@@ -77,6 +79,7 @@ export function toTopicFeedRows({ topicFeed, openSection, expandedTopicKeys }: T
 			position.totalCount > 0 &&
 			(position.page > 0 || position.totalCount > TOPICS_PER_PAGE)
 		) {
+			// append the pagination row
 			rows.push({
 				key: `${key}:pages`,
 				kind: "pagination",

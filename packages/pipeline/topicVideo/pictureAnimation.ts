@@ -112,12 +112,15 @@ export function pictureAnimationFilters(
 
 /** Accepts an existing effect again or allocates one of the film's local effects to a new picture. */
 export function acceptLocalPictureAnimation(used: Set<string>, sourceImageHash: string): boolean {
+	// accept an image already counted
 	if (used.has(sourceImageHash)) {
 		return true
 	}
+	// enforce the distinct image limit
 	if (used.size >= FILM_LOCAL_ANIMATION_LIMIT) {
 		return false
 	}
+	// remember a newly accepted image
 	used.add(sourceImageHash)
 	return true
 }

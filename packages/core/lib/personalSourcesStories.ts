@@ -22,6 +22,7 @@ export function useTopicPersonalSourcesStory(
 	const [requestedPage, setRequestedPage] = useState(variant === "page2" ? 2 : 1)
 	const [deletedIds, setDeletedIds] = useState<string[]>([])
 	const [confirmation, setConfirmation] = useState<PersonalSourceEntry | null>(null)
+	// select the entries for this story
 	const allEntries = (
 		variant === "empty"
 			? []
@@ -29,6 +30,7 @@ export function useTopicPersonalSourcesStory(
 				? PAGED_ENTRIES
 				: PERSONAL_SOURCES_ENTRIES_STORY
 	).filter((entry) => !deletedIds.includes(entry.id))
+	// clamp the page after deletions
 	const pageCount = Math.max(1, Math.ceil(allEntries.length / PERSONAL_SOURCES_ITEMS_PER_PAGE))
 	const pageNumber = Math.min(requestedPage, pageCount)
 	const entryOffset = (pageNumber - 1) * PERSONAL_SOURCES_ITEMS_PER_PAGE

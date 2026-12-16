@@ -238,16 +238,19 @@ test("concurrent renders join the reservation and a crashed planner consumes onl
 test.each(["reservation", "selection", "commit"] as const)(
 	"a failure during %s frees the next render",
 	async (stage) => {
+		// prepare cancellation and simulated storage
 		const stop = new AbortController()
 		let stored: Uint8Array = new Uint8Array()
 		const lock = spyOn(filmLock, "withTopicVideoLock").mockImplementation((_episode, action) => action())
 		const exists = spyOn(storage, "attachmentExists").mockImplementation(async () => stored.byteLength > 0)
+		// interrupt a read during commit
 		const read = spyOn(storage, "getAttachmentBytes").mockImplementation(async () => {
 			if (stage === "commit") {
 				stop.abort(Error("Film cancelled"))
 			}
 			return stored
 		})
+		// save the reservation and simulate cancellation
 		const write = spyOn(storage, "uploadAttachment").mockImplementation(async (_key, bytes) => {
 			stored = bytes
 			if (stage === "reservation") {
@@ -255,21 +258,26 @@ test.each(["reservation", "selection", "commit"] as const)(
 			}
 		})
 		try {
+			// count region selections
 			let calls = 0
 			const select = async (): Promise<(typeof region)[]> => {
 				calls++
+				// simulate a selection failure
 				if (stage === "selection") {
 					throw Error("Selection failed")
 				}
 				return [region]
 			}
+			// check the interrupted save
 			await expect(saveVideoScenePlan(expected, false, select, stop.signal)).rejects.toThrow(
 				stage === "selection" ? "Selection failed" : "Film cancelled",
 			)
+			// verify persisted state and retry behavior
 			expect(JSON.parse(new TextDecoder().decode(stored))).toEqual(toStoredVideoScenePlan(expected))
 			expect(await saveVideoScenePlan(expected, true, select)).toEqual(expected)
 			expect(calls).toBe(stage === "reservation" ? 0 : 1)
 		} finally {
+			// restore storage and lock methods
 			write.mockRestore()
 			read.mockRestore()
 			exists.mockRestore()
@@ -282,12 +290,14 @@ test("a flat sky offers no water animation and a textured lower surface offers a
 	const width = 512,
 		height = 288,
 		pixels = Buffer.alloc(width * height * 3)
+	// paint the test image one row at a time
 	for (let y = 0; y < height; y++) {
 		const color = y < 160 ? [120, 187, 239] : [21, 86 + (y % 6) * 11, 129 + (y % 6) * 10]
 		for (let x = 0; x < width; x++) {
 			pixels.set(color, (y * width + x) * 3)
 		}
 	}
+	// encode the thumbnail and request choices
 	const thumbnail = await sharp(pixels, { raw: { width, height, channels: 3 } })
 		.png()
 		.toBuffer()
@@ -313,6 +323,7 @@ test("repeated local effects stay available after eight distinct pictures", () =
 	for (let i = 0; i < 8; i++) {
 		expect(acceptLocalPictureAnimation(shown, String(i))).toBe(true)
 	}
+	// check the limit and reuse of a known picture
 	expect(shown.size).toBe(FILM_LOCAL_ANIMATION_LIMIT)
 	expect(acceptLocalPictureAnimation(shown, "0")).toBe(true)
 	expect(acceptLocalPictureAnimation(shown, "ninth")).toBe(false)

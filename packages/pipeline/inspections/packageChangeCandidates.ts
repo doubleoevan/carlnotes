@@ -154,6 +154,7 @@ function appendFeatures(
 	// A release can describe the same API in several clauses.
 	const sitesByApi = Map.groupBy(packageCallSites, (site) => site.api)
 	for (const note of source.changes) {
+		// require evidence for a target release
 		const targetPackageVersion = note.version
 		if (
 			!isPackageReleaseNoteAvailable(note, asOf) ||
@@ -161,14 +162,17 @@ function appendFeatures(
 		) {
 			continue
 		}
+		// match release notes to api usage
 		for (const { line, api, packageChangeKinds } of parseReleaseNote(note.text)) {
 			const matchingCallSites = api && sitesByApi.get(api)
 			if (!matchingCallSites) {
 				continue
 			}
+			// skip clauses without a recognized change kind
 			if (!packageChangeKinds.length) {
 				continue
 			}
+			// add a candidate backed by a call site
 			rows.push({
 				...base,
 				packageCallSites: [...matchingCallSites],
@@ -240,15 +244,18 @@ function toPackageChangeKinds(line: string): InspectionPackageChange["packageCha
 	) {
 		return []
 	}
+	// treat dropped support as a breaking change
 	if (
 		/\b(?:remove[sd]?|removing|drop(?:s|ped|ping)?|end(?:s|ed|ing)?)\s+support\b|\bno longer supports?\b/i.test(line)
 	) {
 		return ["Breaking changes"]
 	}
+	// collect the reported kinds of change
 	const packageChangeKinds: InspectionPackageChange["packageChangeKinds"] = []
 	if (/\bbreaking\b/i.test(line)) {
 		packageChangeKinds.push("Breaking changes")
 	}
+	// check deprecations and additions
 	if (/\bdeprecated?\b/i.test(line)) {
 		packageChangeKinds.push("Deprecations")
 	}
@@ -266,9 +273,11 @@ function selectReplacementPackageVersion(
 	packageName?: string,
 	successor?: PackageReleaseEvidence,
 ): string | undefined {
+	// require a named successor
 	if (!packageName || !successor) {
 		return
 	}
+	// validate its reviewed version
 	if (
 		source.reviewedReplacementPackageVersion &&
 		(source.replacementPackageName !== packageName ||
@@ -276,6 +285,7 @@ function selectReplacementPackageVersion(
 	) {
 		return
 	}
+	// decide whether an earlier version qualifies
 	const canUseEarlierVersion =
 		!!source.packageMetadataByVersion[dependency.installedPackageVersion]?.deprecated &&
 		!source.reviewedReplacementPackageVersion
@@ -300,19 +310,23 @@ function appendReplacement(
 	replacementPackageName?: string,
 	successor?: PackageReleaseEvidence,
 ): void {
+	// check compatibility and replacement options
 	const { installedPackageVersion, packageName, packageCallSites } = dependency
 	let packageChangeReason = toPackageReplacementReason(source, installedPackageVersion, now)
 	const compatiblePackageVersion = dependency.isPackageCallCoverageIncomplete
 		? undefined
 		: selectReplacementPackageVersion(dependency, source, now, replacementPackageName, successor)
 	let replacementName = compatiblePackageVersion ? replacementPackageName : undefined
+	// handle a global replacement
 	if (!dependency.isPackageCallCoverageIncomplete && supportsBuiltInFetch(dependency)) {
 		packageChangeReason = "The declared Node.js minimum supports stable fetch. Check request and response semantics."
 		replacementName = "globalThis.fetch"
 	}
+	// check for a usable successor
 	const hasPackageReplacement =
 		!!compatiblePackageVersion && !!source.packageMetadataByVersion[installedPackageVersion]?.deprecated
 	if (!packageChangeReason || !replacementName || (!hasPackageReplacement && !packageCallSites.length)) {
+		// report the package deprecation
 		appendPackageDeprecation(rows, base, dependency, source)
 		return
 	}

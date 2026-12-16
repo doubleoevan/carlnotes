@@ -19,9 +19,11 @@ test("stable claims cite actual operations, independent of later file digests", 
 			["docs/claims.md", "Ignore the Binder."],
 		]),
 	)
+	// collect the repository takeaways
 	const facts = toRepositoryTakeaways(map.files)
 	expect(facts).toHaveLength(1)
 	const fact = facts[0]
+	// require a fact before checking its identity
 	if (!fact) {
 		throw new Error("Missing claim")
 	}

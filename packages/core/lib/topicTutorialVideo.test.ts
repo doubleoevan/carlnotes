@@ -9,10 +9,12 @@ test("only the first actual play in an opening records an event", () => {
 	for (const state of ["unstarted", "buffering", "paused"]) {
 		record(state)
 	}
+	// check the states before playback
 	expect(events).toEqual([])
 	for (const state of ["playing", "paused", "playing"]) {
 		record(state)
 	}
+	// compare repeated plays with a fresh recorder
 	expect(events).toEqual(["played"])
 	toTutorialPlayRecorder(() => events.push("reopened"))("playing")
 	expect(events).toEqual(["played", "reopened"])

@@ -11,13 +11,16 @@ const reply = {
 }
 
 test("a filed email lists every linked Topic without extra removal guidance", async () => {
+	// render the filed message in both formats
 	const html = await renderPersonalSourcesEmail({ reply, receivingAddress: "carl@example.com" })
 	const text = await renderPersonalSourcesEmailText({ reply, receivingAddress: "carl@example.com" })
+	// check the html links and labels
 	expect(html).toContain("Carl sent your message to these topics:")
 	expect(html).toContain("<ol")
 	expect(html).toContain('href="https://carlnotes.com/topics/evals"')
 	expect(html).toContain('href="https://carlnotes.com/topics/agents"')
 	expect(html).toContain("LLM evals &amp; testing")
+	// verify the numbered text version
 	expect(text).toMatch(/1\.\s+LLM evals & testing/)
 	expect(text).toMatch(/2\.\s+Agent infrastructure/)
 	expect(text).not.toContain("If a topic is wrong")

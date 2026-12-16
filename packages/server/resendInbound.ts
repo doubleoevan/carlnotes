@@ -52,10 +52,12 @@ export async function fetchReceivedPersonalSourcesEmail(emailId: string): Promis
 			signal: AbortSignal.timeout(RESEND_INBOUND_TIMEOUT_MS),
 			redirect: "error",
 		})
+		// cancel the body on failed requests
 		if (!response.ok) {
 			await response.body?.cancel()
 			return { status: response.status === 429 || response.status >= 500 ? "retry" : "refused" }
 		}
+		// validate the size-limited message
 		const body = await readLimitedBody(response, RESEND_INBOUND_URL)
 		const parsedEmail = receivedPersonalSourcesEmail.safeParse(JSON.parse(body))
 		return parsedEmail.success && parsedEmail.data.id === emailId
@@ -73,14 +75,17 @@ export async function fetchReceivedPersonalSourcesEmail(emailId: string): Promis
 // restore standard list headers for provenance and unsubscribe-link removal
 function toReceivedEmailHeaders(headers: Record<string, string>): Record<string, string> {
 	const listHeader = Object.entries(headers).find(([name]) => name.toLowerCase() === "list")?.[1]
+	// pass through headers without a usable list
 	if (!listHeader || listHeader.length > 10_000) {
 		return headers
 	}
 	try {
+		// validate the list before extracting fields
 		const parsedList = receivedEmailListHeaders.safeParse(JSON.parse(listHeader))
 		if (!parsedList.success) {
 			return headers
 		}
+		// read the list id and unsubscribe target
 		const { id, unsubscribe } = parsedList.data
 		return {
 			...headers,

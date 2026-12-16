@@ -1,5 +1,20 @@
 # CarlNotes agent guide
 
+## Working in this repository
+
+- Use Bun as the only runtime and package manager. Use `bun install`, `bun run <script>`, `bunx <pkg>` and
+  `bun test`. Never use npm, npx or Node.
+- Use the Bun workspaces in the module map. Run the TanStack Start web app on Vite with `bun run dev:ui`
+  and `bun run build:ui`. The api serves public pages through the web server build. Never use Bun's full-stack
+  server pattern (`Bun.serve` with HTML imports or `bun --hot`).
+- Access Postgres through Drizzle in `packages/db/`. Do not use `Bun.sql`, `pg` or a raw client.
+- Follow the project skills in `.agents/skills/`. Use the [agent setup guide](apps/docs/ai-scaffolding.md)
+  to connect an agent or diagnose a missing workflow.
+- Use OpenSpec for features. Propose, apply and verify in order using the agent's generated workflows
+  (`/opsx:propose`, `/opsx:apply`, `/opsx:verify` in Claude Code). Keep changes in `openspec/`.
+  Archive only through the project `ship` skill (`/ship`) with `openspec archive <name> --yes`. Never run `/opsx:archive`.
+- Run `bun run check` before any handoff. The pre-push hook and CI run the same `scripts/preflight.sh` gate.
+
 ## Module map
 
 Workspaces are `apps/*` and `packages/*`. An app imports packages and never another app, except that `@carlnotes/client`
@@ -90,41 +105,8 @@ Each app and package has its own AGENTS.md with entry points, layout, and comman
 
 ## Routing table
 
-| Task | Open | Skill | Skip |
-|---|---|---|---|
-| New or changed ingester | `packages/pipeline/ingest/` (`ingester.ts` is the interface) | ingester-authoring | `apps/api/`, `apps/web/` |
-| Model-facing prompt | `packages/models/prompts/*.md` + its thin builder | prompt-authoring | everything outside `packages/models/prompts/` and the builder's own folder |
-| Schema or migration | `packages/db/schema/<domain>.ts`, then `bun run db:generate` | domain-model | `packages/db/migrations/` (generated) |
-| UI screen or component | `apps/web/src/routes/` for the route and its head, `apps/web/src/pages/`, `apps/web/src/components/<area>/`; the Storybook MCP server's catalog (`bun run dev:storybook`) before writing a component; a story beside every primitive and shared component | jsx-conventions | `apps/api/`; the request and response types are in `packages/contracts/` (`payloads.ts`, `topicPayloads.ts`, and the contracts) |
-| Topic image, home card, home topic, or home podcast episode | `packages/contracts/topicImages.ts`, `packages/contracts/home.ts`, `packages/pipeline/topicImages/`, `apps/worker/workflows/renderTopicImage.ts`, `apps/api/topic/topicImagesRoute.ts`, `apps/api/home/`, `packages/core/components/TopicImage.tsx`, `TopicImageLink.tsx`, `TopicCard.tsx`, `PodcastEpisodeCard.tsx`, `TopicImageEditor.tsx` with both apps' adapters | domain-model, jsx-conventions | `packages/db/migrations/`; the podcast cover beyond `packages/pipeline/podcastCover.ts` |
-| Design token, type role, or email color | `packages/nightshift/` (`colors.ts`, `radius.ts`, `elevation.ts`, `typography.ts`, `email.ts`), then `bun run nightshift:write` | — | `packages/nightshift/tokens.css`, `packages/nightshift/mcpViewTokens.css`, and `packages/nightshift/figma/` (generated) |
-| Shared component contract, or a variant of one | `packages/nightshift/components/<name>.ts`, then both implementations at `apps/web/src/components/primitives/<name>.tsx` and `apps/mobile/src/components/primitives/<name>.tsx` with their stories | jsx-conventions | every other component; `bun scripts/check-component-parity.ts` names a missing implementation |
-| Unchecked image, image moderation, or an admin's Reset avatar and Regenerate | `packages/pipeline/uncheckedImages.ts`, `uncheckedImageChecks.ts`, `publishedUncheckedImages.ts`, `packages/db/uncheckedImages.ts`, `packages/db/schema/uncheckedImages.ts`, `packages/db/avatars.ts`, `packages/models/moderation.ts`, `apps/api/moderation.ts`, `apps/api/uncheckedImageOverlays.ts`, `apps/api/topic/serveImageFile.ts`, `apps/api/avatarsRoute.ts`, `apps/api/report/`, `packages/contracts/uncheckedImages.ts`, `packages/core/lib/uncheckedImageCopy.ts`, `packages/core/components/UncheckedAvatarLine.tsx`, `apps/mobile/src/apiImages.ts`, `apps/worker/schedule.ts` | domain-model, jsx-conventions | `packages/db/migrations/` |
-| Reaction, comment thread, or admin block | `apps/api/social/`, `apps/api/adminBlocks.ts`, `packages/contracts/social.ts`, `packages/contracts/socialText.ts`, `packages/db/schema/social.ts`, `packages/db/socialLimits.ts`, `packages/db/sharedComments.ts` | domain-model | `apps/worker/` except the notifications email step; `packages/pipeline/` beyond `review/`, `podcast/podcastEpisodeSharedComments.ts`, and `personalSources/linkQueue.ts` |
-| Topic Post, a link Topic Post, its editor, its image, or the Topic Posts section | `apps/api/topicPost/`, `packages/contracts/topicPosts.ts`, `packages/core/components/TopicPost*.tsx`, `LinkPreviewCard.tsx`, `packages/core/hooks/useTopicPostSave.ts`, `useTopicPostLink.ts`, `useNewTopicPost.ts`, `packages/core/lib/topicPosts.ts`, `linkTopicPosts.ts`, `topicPostTakes.ts`, `topicPostWriteFailures.ts`, `packages/core/stores/createdTopicPostStore.ts`, `openedTopicPostStore.ts`, `packages/pipeline/topicPosts/`, the page screen and safety judgment in `packages/pipeline/review/resourceScoring.ts`, `apps/worker/workflows/publishTopicPost.ts`, `apps/web/src/components/topicPost/`, `apps/web/src/pages/TopicPostPage.tsx`, `apps/mobile/src/components/topicPost/` | domain-model, jsx-conventions, prompt-authoring | `packages/db/migrations/`; `apps/api/note/` beyond the shared `apps/api/noteHtml.ts` |
-| Topic Post Discussion, or a question asked from a Topic Post's page | `packages/contracts/topicPostDiscussions.ts`, `apps/api/topicPost/topicPostDiscussionsRoute.ts`, `packages/pipeline/topicPosts/topicPostDiscussions.ts`, `topicPostDiscussionAudio.ts`, `topicPostDiscussionScript.ts`, `apps/worker/workflows/recordTopicPostDiscussion.ts`, `packages/core/components/TopicPostDiscussionCard.tsx`, `packages/pipeline/chat/retrieveTopicPost.ts`, `topicPostQuestionPrompt.ts`, `apps/api/chat/chatTurnAnswer.ts`, `packages/core/stores/topicPostChatStore.ts`, `packages/core/components/TopicPostTag.tsx` | domain-model, prompt-authoring, jsx-conventions | `packages/db/migrations/`; the podcast episode's own recording beyond `packages/pipeline/podcast/podcastEpisodeAudio.ts` and the shared player |
-| Suggested Reply, the line an empty private chat box suggests | `packages/pipeline/chat/suggestedReply.ts`, `packages/models/prompts/suggest-reply.md`, `packages/contracts/suggestedReplies.ts`, `apps/api/chat/chatTurnStream.ts`, `packages/server/suggestedReplySettings.ts`, `packages/client/chatClient.ts`, `packages/core/hooks/useSuggestedReply.ts`, `packages/core/lib/chatCopy.ts`, `apps/web/src/components/chat/ChatComposer.tsx`, `useComposerSuggestedReply.ts`, `apps/mobile/src/components/chat/ChatComposer.tsx`, `suggestedReplySwipe.ts`, `evals/suggested-replies/` | domain-model, prompt-authoring, jsx-conventions | `packages/db/migrations/`: nothing about a suggestion is stored |
-| News, the day's recap, or a Comment Mention | `apps/api/news/`, `packages/db/topicUpdatesScope.ts`, `packages/db/recentUpdatesVideo.ts`, `packages/pipeline/podcast/recentUpdatesVideoRecording.ts`, `packages/contracts/topicUpdates.ts`, `packages/client/topicUpdatesClient.ts`, `packages/core/hooks/useTopicUpdates.ts`, `useTopicUpdatesList.ts`, `packages/core/lib/newsEvents.ts`, `packages/core/components/TopicUpdatesList.tsx` with both apps' `components/social/TopicUpdatesList.tsx`, `apps/api/topic/updatesRecap.ts`, `apps/api/social/commentMentions.ts`, `commentMentionsRoute.ts`, `packages/db/unseenCommentMentions.ts`, `packages/contracts/commentMentions.ts`, `packages/core/stores/commentMentionStore.ts`, `packages/core/components/CommentMentionBadge.tsx`, `CommentMentionList.tsx` | domain-model, jsx-conventions | `packages/db/migrations/` |
-| A Dashboard, which copy calls Specials, its charts, daily counts, snapshots, AI summary, or share image | `packages/contracts/dashboards.ts`, `packages/core/components/Dashboard.tsx`, `packages/core/lib/dashboardCharts.ts`, `dashboardMapPins.ts`, `wordCloud.ts`, `apps/web/src/components/dashboard/`, `apps/web/src/pages/DashboardPage.tsx`, `apps/api/dashboard/`, `apps/api/requestPlace.ts`, `packages/db/dailyCountBuffer.ts`, `packages/db/schema/dailyCounts.ts`, `dashboards.ts`, `apps/worker/saveDailyCounts.ts`, `apps/worker/workflows/buildDashboardSnapshots.ts`, `apps/worker/dashboards/`, `packages/pipeline/dashboardAiSummary.ts`, `dashboardShareImage.ts`, `dashboardRebuild.ts`, `apps/api/mcp/dashboardTool.ts`, `apps/web/src/mcpViews/DashboardMcpView.tsx`, `apps/mobile/src/components/dashboard/` | domain-model, jsx-conventions, prompt-authoring | `packages/db/migrations/` |
-| Weekly and Daily Specials at `/specials` and `/specials/day` | `packages/contracts/platformDashboard.ts`, `apps/worker/dashboards/platformDashboard.ts`, `apps/api/dashboard/platformDashboardRoute.ts`, `packages/core/hooks/usePlatformDashboard.tsx`, `apps/web/src/pages/PlatformDashboardPage.tsx`, the Expo `PlatformDashboardScreen` | domain-model, jsx-conventions, prompt-authoring | `packages/db/migrations/` |
-| A page read or its visitor copy | `packages/contracts/pageReads.ts`, `packages/client/pageReadClient.ts`, the page read beside each page's route in `apps/api/` (`profilePageRead.ts`, `topic/topicPageRead.ts`, `podcast/podcastEpisodePageRead.ts`, `topicPost/topicPostPageRead.ts`, `team/teamPageRead.ts`, `dashboard/dashboardPageRead.ts`), `packages/db/visitorPageCaches.ts` | domain-model | `packages/db/migrations/` |
-| Tasting note or sync change | `apps/api/note/`, `apps/web/src/components/note/`, `packages/core/hooks/` | domain-model | `apps/worker/`, `packages/pipeline/` |
-| API route or permission | `apps/api/<domain>/`, `apps/api/authorization.ts` | domain-model | `apps/worker/`; `packages/pipeline/` and `packages/models/` beyond the modules the route imports |
-| Temporal workflow change | `apps/worker/workflows/`, `apps/worker/temporal.ts`, `apps/worker/temporalWorkers.ts`, the queue group's `apps/worker/mainWorkers.ts`, `topicVideoWorkers.ts`, or `inspectionWorkers.ts` | — | `apps/web/`, `apps/api/` route files |
-| Email template or send | `packages/emails/*.tsx`, `packages/emails/email.ts`, `packages/pipeline/notify.ts` | — | `apps/web/` |
-| Release notes | `apps/api/releases.ts`, the convention in `apps/docs/release-notes.md` | domain-model, write-docs | `apps/web/` except the footer link |
-| Docs page | `apps/docs/src/content/`, its shared pieces in `apps/docs/src/components/`, the video plugin `apps/docs/src/topicTutorialVideoPlugin.ts`, then `bun run docs:embed` | write-docs | `apps/docs/dist/` (built) |
-| Eval work | `evals/README.md`, `evals/evalHarness.ts`, `evals/evalChecks.ts`, `evals/<eval>/`, `.github/workflows/evals.yml` | prompt-authoring | app modules except the function the eval calls |
-| Podcast episode, player, feed, or cover | `packages/pipeline/podcast/`, `apps/worker/workflows/recordPodcastEpisode.ts`, `apps/api/podcast/`, `apps/api/share/podcastFeed.ts`, `packages/pipeline/podcastCover.ts`, `packages/pipeline/podcastCoverRows.ts`, `packages/pipeline/cardElementPngProcess.ts`, `packages/models/speech.ts`, `packages/contracts/podcastEpisodes.ts`, `packages/server/podcastEpisodeSettings.ts`, `packages/server/podcastCoverPaths.ts`, `apps/web/src/components/podcast/`, `apps/web/src/pages/PodcastEpisodePage.tsx` | domain-model, prompt-authoring | `packages/db/migrations/` |
-| Film (a Topic Video), its render, player, or backfill | `packages/pipeline/topicVideo/`, `packages/pipeline/resourceImages/` for the Resource Images a chapter shows, `packages/pipeline/cardElementPng.ts`, `apps/worker/workflows/renderTopicVideo.ts`, `backfillTopicVideos.ts`, `scripts/backfill-topic-videos.ts` (`bun run films:backfill`), `scripts/backfill-topic-video-image-sizes.ts` (`bun run films:backfill-image-sizes`), `apps/api/podcast/topicVideoRoutes.ts`, `topicVideos.ts`, `packages/contracts/topicVideoWork.ts`, `packages/core/components/TopicVideoPlayer.tsx`, `TopicVideoSection.tsx`, `TopicVideoDialog.tsx`, `UnpublishedPodcastEpisodeCard.tsx` for the card while a film renders, `packages/core/lib/topicVideoDisplay.ts`, `packages/core/hooks/useTopicVideoRenderingPoll.ts`, `apps/web/src/stores/topicVideoElement.ts`, `apps/mobile/src/topicVideoAdapter.ts` | domain-model, prompt-authoring, jsx-conventions | `packages/db/migrations/`; the podcast episode's recording beyond the audio and script the film reads |
-| Mobile screen or setup | `apps/mobile/app/` for the routes, `apps/mobile/src/` for the app's own logic, `packages/nightshift/uniwindCss.ts` for the theme, the accessibility bar in `apps/mobile/AGENTS.md` | jsx-conventions | `apps/api/`; every `@carlnotes` package outside the universal four — the boundary check enforces it |
-| Push notification, push device, or the Notifications section | `packages/pipeline/pushNotify.ts`, `pushDelivery.ts`, `pushReceipts.ts`, `pushWorkflows.ts`, `packages/server/expoPush.ts`, `apps/worker/workflows/sendPushNotifications.ts`, `apps/api/pushDevices.ts`, `packages/db/schema/pushDevices.ts`, `apps/mobile/src/push*.ts`, `apps/mobile/src/components/push/`, `packages/core/components/NotificationsSection.tsx` | domain-model | `apps/web/` beyond the `Switch` account field element |
-| MCP tool, MCP view, Topic Tool, or the Add to AI dialog | `apps/api/mcp/`, `apps/api/tool/`, `apps/web/src/mcpViews/`, `packages/contracts/mcpViews.ts`, `apps/web/src/components/common/AddToAiDialog.tsx` | domain-model | `apps/worker/`; `packages/pipeline/` and `packages/models/` beyond `budget.ts` and the modules the tool imports |
-| Inspection, Inspection Finding, or Fix Prompt | `packages/contracts/inspections.ts`, `inspectionFindings.ts`, `inspectionRepositories.ts`, `fixPrompts.ts`, `inspectionWork.ts`, `packages/db/schema/inspections.ts`, `packages/db/schema/fixPrompts.ts`, `packages/pipeline/inspections/` with its field notes in `updateInspectionFieldNotes.ts`, its Quality rulebook in `inspectionRulebook.ts`, its isolated Quality reader in `qualityReaderChild.ts`, its isolated Security reader in `securityReaderChild.ts` with the sink checks in `securityStaticChecks.ts` and the secret redaction in `secretValues.ts`, its finding titles in `writeInspectionFindingTitles.ts`, the shared finding pass in `inspectionFinder.ts` with its prompts in `inspectionFindingPrompts.ts` and each subject session's whole-scope read in `inspectionSubjectContinuation.ts`, and Carl's ordering of up to 30 Performance issues and the code's ordering of all eligible Quality and Security issues in `rankInspectionFindings.ts`, `packages/models/prompts/inspection-field-notes.md`, `inspection-field-notes-background.md`, `inspection-finding-titles.md`, `inspection-finding-ranks.md`, `continue-inspection-subject.md`, `inspection-session-end.md`, the Security prompts `inspection-security-*.md`, `read-security-subject.md`, and `prepare-security-guidance.md`, `packages/pipeline/topicVideo/inspectionDiagrams.ts`, `inspectionCodeStills.ts`, `apps/api/inspection/` with the Audit log in `inspectionLog.ts`, the Binder in `inspectionFieldNotesPage.ts`, the findings reads in `inspectionFindingsRead.ts` over `inspectionFindingRows.ts`, and the Fix Prompt in `assembleFixPrompt.ts`, `assembleFixPromptExport.ts`, `fixPromptRead.ts`, `fixPromptFindingsRead.ts`, and `fixPromptRoute.ts`, `apps/api/mcp/inspectionTools.ts`, `fixPromptResults.ts`, `apps/worker/workflows/runInspection.ts`, `runInspectionActivities.ts`, `recordInspectionPodcastEpisode.ts`, the inspection service's `apps/worker/inspectionWorkers.ts`, `inspectionWorkerHash.ts`, and `inspectionsRelease.ts`, `packages/emails/inspection-email.tsx`, `inspection-notice-email.tsx`, `packages/client/inspectionClient.ts`, `fixPromptClient.ts`, `packages/core/components/NewInspectionDialog.tsx`, `InspectionFindingsList.tsx`, `InspectionTopicFindings.tsx`, `FixPromptDialog.tsx`, `evals/inspection-findings/`. Start `bun run eval:inspection-findings` before a change to an inspection prompt, the finding pass, or the model an inspection kind calls, and commit its score in that change | domain-model, prompt-authoring, jsx-conventions | `packages/db/migrations/`; the Scan pipeline's ingesters and review |
-| Topic Widget, its embed route, resize script, or copy dialog | `packages/contracts/topicWidgets.ts`, `packages/core/lib/topicWidget.ts`, `packages/core/components/TopicWidgetDialog.tsx`, `CopyFormatsDialog.tsx`, `apps/api/topicWidget/`, the embed route in `apps/api/index.ts` and `apps/api/topic/topicPageRead.ts`, `apps/web/src/routes/embed.topics.$topicId.tsx`, `apps/web/src/pages/TopicWidgetPage.tsx`, `apps/web/src/components/share/TopicWidgetShareDialog.tsx`, `TopicShareOptions.tsx`, `apps/mobile/src/components/share/ShareTopic.tsx` | jsx-conventions, domain-model | `apps/worker/`, `packages/pipeline/` |
-| UI test, image capture, or baseline approval | `ui-tests/AGENTS.md`, `ui-tests/<step>/`, `.github/workflows/ui-tests.yml` | — | `ui-tests/baselines/` images, `ui-tests/output/`; `apps/api/`, `apps/worker/` |
-
-Domain vocabulary is canonical and enforced, so grepping a domain noun reliably finds its code.
+Use [the routing table](apps/docs/agent-routing.md) to choose the files and skills for your task and see which
+modules to skip. Read the relevant module's AGENTS.md before editing it.
 
 ## Never read
 
@@ -151,18 +133,23 @@ Generated or archived paths that burn context:
 
 ## Verification
 
-`.codex/hooks.json`, `.claude/settings.json` and `.opencode/plugin/guardrails.mjs` share one check.
-The [agent edit hooks](apps/docs/ai-scaffolding.md#edit-checks-for-coding-agents) and preflight run
-`bash scripts/check-edits.sh`. Git selects tracked changes since the merge base with `origin/main` or local
-`main` when no remote ref exists. The command includes untracked files that Git has not ignored.
-CI supplies the pull request base or the commit before the push.
+The [agent edit hooks](apps/docs/ai-scaffolding.md#edit-checks-for-coding-agents) in `.claude/settings.json`,
+`.codex/hooks.json`, `.gemini/settings.json` and `.opencode/plugin/guardrails.mjs` run `bash scripts/check-edits.sh`.
+Git selects tracked changes since the merge base with `origin/main` or local `main` when no remote ref exists.
+Include untracked files that Git has not ignored. CI supplies the pull request base or the commit before the push
+for the changed-manifest check.
 
-`bun run check` is the gate: Biome, adopted component conventions, the package boundary check, the dependency pin
+Preflight and CI run `bash scripts/check-edits.sh --all` and `bun scripts/check-agent-parity.ts` first.
+The parity check uses `scripts/agentParity.ts` to check agent settings, skill discovery and workflow shortcuts.
+`scripts/check-comment-groups.sh` calls `scripts/check-comment-groups.ts` for the counter in `scripts/commentGroups.ts`.
+`scripts/verify-comment-sweep.ts` checks the original sweep's source and compilation against its recorded baseline.
+
+`bun run check` also runs Biome, adopted component conventions, the package boundary check, the dependency pin
 check (`scripts/check-dependency-pins.ts`), the dead-code check (`bunx knip`), the component parity check against the
 contracts and `apps/mobile/parity.md`, the client parity check against `apps/mobile/parity.md`, the purchase path
 check (`scripts/check-purchase-paths.ts`) that keeps checkout and the portal out of the mobile app's reach, the
-contract freeze check against `contracts/`, `tsc -b`, the Temporal workflow bundle check, the test suite, and the MCP
-view tests, which run each MCP view in this machine's Chrome under the test host. Green before any hand-off.
+contract freeze check against `contracts/`, `tsc -b`, the Temporal workflow bundle check, the test suite, the MCP
+view tests and the browser telemetry tests in Chrome.
 
 The dependency pin check fails if `.bun-version` differs from the tag of the Dockerfile's `oven/bun` stages, or if a
 root `patchedDependencies` key names a package version the lockfile does not install. It also fails if
@@ -217,9 +204,9 @@ package that the web server build leaves external but `apps/web` does not declar
   identify them. A platform convention or accessibility need can justify an adaptation; implementation convenience
   cannot. Record the web references, necessary adaptations, and unverified gaps. Follow `apps/mobile/AGENTS.md`.
 - Put a single-line `//` comment in imperative voice above each logical group of two or more statements.
-  Every `.ts` file you add or change must pass `scripts/check-comment-groups.sh`. Keep consecutive statement
-  lines without a comment to eight or fewer. Run `bash scripts/check-edits.sh` to check comments and workspace
-  structure. The edit hooks and `bun run check` run this same command.
+  Review the comments in order for accuracy. Keep uncommented runs to eight statement lines or fewer.
+  Edit hooks run `bash scripts/check-edits.sh` on changed files. Preflight and CI check every `.ts` file,
+  including declarations and tests. The counter exempts `.tsx`. Run `bash scripts/check-comment-groups.sh --all` locally.
 - A `package.json` lives at the root, in `apps/<name>/`, or in `packages/<name>/`, and in the inspection eval's fixture
   trees under `evals/inspection-findings/repositories/`, which no workspace reads. The module map above has the import
   order. A universal package (`contracts`, `client`, `core`, `nightshift`) depends only on universal packages and holds
@@ -254,8 +241,6 @@ package that the web server build leaves external but `apps/web` does not declar
 - Commits: ask first. "go ahead" at session start pre-approves commits for that session. Never push unless explicitly asked to.
   When asked to push, push to `main` unless the user names another destination. Fetch first and preserve existing
   remote commits; never force-push `main`.
-- Ship via /ship. Archive OpenSpec changes with the CLI (`openspec archive <name> --yes`), never /opsx:archive.
-  Claude Code's built-in ship skill shares the name, so `.claude/settings.json` turns it off under `skillOverrides`.
 - Before any main-spec read, creation, update, or deletion, resolve the candidate path and every existing parent
   against the selected planning root's real `openspec/specs/` directory. Reject traversal and symlinks that escape
   that directory. Apply this check to generated OpenSpec workflows as well as direct file operations.
@@ -264,6 +249,7 @@ package that the web server build leaves external but `apps/web` does not declar
 
 Rules agents and reviewers must honor, source copies at `.agents/skills/`:
 
+- ship and audit-structure run the shared pre-push review and the read-only structure audit
 - domain-model: the canonical domain vocabulary and its rejected terms
 - ingester-authoring: ingesters return Resources only, never Findings; idempotent by canonical URL; one failing Source
   never aborts a Scan batch

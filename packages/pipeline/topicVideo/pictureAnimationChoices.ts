@@ -6,9 +6,11 @@ import { VIDEO_HEIGHT, VIDEO_WIDTH } from "./videoFrames"
 const WIDTH = 512
 const HEIGHT = 288
 const CHOICES_PER_PICTURE = 4
+// describe region bounds and choices
 type Bounds = Omit<PictureAnimation, "effect">
 type Choice = { region: PictureAnimation; score: number }
 export type AnimationCandidate = {
+	// identify the source image and thumbnail provider
 	sourceImageHash: string
 	width: number
 	height: number
@@ -31,6 +33,7 @@ export async function pictureAnimationChoices(
 		.removeAlpha()
 		.raw()
 		.toBuffer()
+	// prepare the pixel layout and candidate tiles
 	const source = { raw: { width: WIDTH, height: HEIGHT, channels: 3 as const } }
 	const choices = new Map<number, PictureAnimation>()
 	const tiles: OverlayOptions[] = [{ input: await sharp(thumbnail, source).png().toBuffer(), left: 0, top: 0 }]
@@ -65,10 +68,12 @@ export async function pictureAnimationChoices(
 // Keep the strongest supported patch for each material and offer up to four distinct effects.
 function proposePatches(pixels: Uint8Array, picture: AnimationCandidate): Choice[] {
 	const best = new Map<PictureAnimation["effect"], Choice>()
+	// score each foreground region
 	for (const box of foregroundWindows(picture)) {
 		for (const [effect, score] of patchScores(pixels, box)) {
 			const region = { ...box, effect }
 			if (score > (best.get(effect)?.score ?? 0) && canAnimateRegion(region, picture.origin)) {
+				// keep the strongest region for each effect
 				best.set(effect, { region, score })
 			}
 		}
@@ -94,8 +99,10 @@ function* foregroundWindows(picture: AnimationCandidate): Generator<Bounds> {
 			for (const y of [0, 0.25, 0.5, 0.75, 1]) {
 				const left = marginX + Math.round(x * (foregroundWidth - width)),
 					top = marginY + Math.round(y * (foregroundHeight - height))
+				// build the box at this position
 				const box = { left, top, right: left + width, bottom: top + height }
 				if (isInsidePicture({ ...box, effect: "water" }, picture)) {
+					// yield a fully contained region
 					yield box
 				}
 			}
@@ -174,19 +181,23 @@ function samplePatch(pixels: Uint8Array, box: ReturnType<typeof thumbnailBox>) {
 				g = pixels[i + 1] ?? 0,
 				b = pixels[i + 2] ?? 0,
 				l = (r + 2 * g + b) / 4
+			// count the pixel and its color traits
 			count++
 			cool += Number(isWaterColor(r, g, b))
 			green += Number(isLeafColor(r, g, b))
 			bright += Number(l > 184)
 			pale += Number(Math.max(r, g, b) - Math.min(r, g, b) < 37 && l > 140)
 			warm += Number(r > b * 1.15 && g > b * 1.04)
+			// measure horizontal and vertical texture
 			textureX += Math.abs(g - (pixels[i + 4] ?? g))
 			textureY += Math.abs(g - (pixels[i + 3 * WIDTH + 1] ?? g))
 			if (nearBorder(x, box.width) || nearBorder(y, box.height)) {
+				// accumulate border brightness and variance inputs
 				borderSum += l
 				borderSquared += l * l
 				borderCount++
 			} else {
+				// measure brightness in the center
 				centerSum += l
 				centerCount++
 			}

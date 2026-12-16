@@ -37,13 +37,16 @@ test("bursts debounce but the first pending revision is rebuilt at the five-minu
 })
 
 test("a signal during the read refreshes metadata before sleeping", async () => {
+	// track signal delivery, waits and rebuilds
 	let version = 0
 	let work: PersonalSourcesWork | null = { ...pending }
 	let hasSignaled = false
 	const waits: number[] = []
 	const rebuilds: number[] = []
+	// run the loop with a controlled work reader
 	await runPersonalSourcesContextLoop({
 		readWork: async () => {
+			// advance the version during the first read
 			if (!hasSignaled) {
 				hasSignaled = true
 				version += 1

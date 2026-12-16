@@ -24,10 +24,12 @@ try {
 
 // deterministic identities preserve the user's edits and deletions on repeated seed runs
 async function seedReviewTopics(email: string): Promise<void> {
+	// resolve the fixture owner by email
 	const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.email, email))
 	if (!owner) {
 		throw new Error("No matching development account")
 	}
+	// derive both topic ids and check for an existing fixture
 	const topicId = `personal-sources-review-${owner.id}`
 	const emptyId = `${topicId}-empty`
 	const [existing] = await db.select({ id: topics.id }).from(topics).where(eq(topics.id, topicId))
@@ -80,11 +82,13 @@ async function seedReviewTopics(email: string): Promise<void> {
 				"https://example.com/personal-sources-review/scored",
 				"https://example.com/personal-sources-review/queued",
 			]
+			// seed the review entries and their resource
 			await seedReviewEntries({ transaction, topicId, userId: owner.id, now, urls })
 			await transaction
 				.insert(resources)
 				.values({ id: `${topicId}-resource`, url: urls[0] ?? "", kind: "read", title: "Synthetic replay-set Finding" })
 				.onConflictDoNothing({ target: resources.url })
+			// resolve the resource even if it already existed
 			const [resource] = await transaction
 				.select({ id: resources.id })
 				.from(resources)
@@ -92,6 +96,7 @@ async function seedReviewTopics(email: string): Promise<void> {
 			if (!resource) {
 				throw new Error("Could not create the synthetic review Resource")
 			}
+			// insert the review scan
 			await transaction.insert(scans).values({
 				id: `${topicId}-scan`,
 				topicId,
@@ -160,9 +165,11 @@ async function seedReviewEntries({
 	now: Date
 	urls: string[]
 }): Promise<void> {
+	// insert each numbered entry
 	for (let index = 0; index < 25; index += 1) {
 		const entryId = `${topicId}-item-${index}`
 		await transaction.insert(personalSourceEntries).values(toReviewEntry({ topicId, userId, index, now, urls }))
+		// attach the links to the first entry
 		if (index === 0) {
 			await transaction
 				.insert(personalSourcesLinks)
@@ -236,6 +243,7 @@ function toReviewEntry({
 	now: Date
 	urls: string[]
 }): typeof personalSourceEntries.$inferInsert {
+	// derive the source and sender details from the fixture index
 	const source = index === 1 ? "email" : index === 2 ? "chatgpt" : index % 2 ? "claude-b" : "claude-a"
 	const entryId = `${topicId}-item-${index}`
 	const receivedAt = new Date(now.getTime() - index * 3_600_000)

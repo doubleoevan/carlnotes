@@ -57,9 +57,11 @@ test("role changes for one user finish in order even if the first fails", async 
 		.mockImplementationOnce(() => first.promise)
 		.mockResolvedValue(true)
 	try {
+		// queue opposing role changes for one user
 		const account = { userId: "one", username: "one" }
 		const promotionRequest = changeUserRole({ ...account, role: "admin" })
 		const demotionRequest = changeUserRole({ ...account, role: "user" })
+		// check that another write can proceed
 		expect(await changeUserRole({ userId: "two", username: "two", role: "admin" })).toBe(true)
 		expect(save.mock.calls).toEqual([
 			["one", "admin"],

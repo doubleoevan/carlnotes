@@ -24,9 +24,11 @@ export async function deleteChatRoomMessage({
 	// ignore delayed results after the account or conversation changes
 	const isCurrentChat = toCurrentChatGuard()
 	const isDeleted = await sendDeleteChatRoomMessage(topicId, teamId, chatMessageId).catch(() => false)
+	// skip notices and reloads after a chat change
 	if (!isCurrentChat()) {
 		return
 	}
+	// report a rejected deletion
 	if (!isDeleted) {
 		onNotice(DELETE_CHAT_MESSAGE_COPY.failed)
 		return

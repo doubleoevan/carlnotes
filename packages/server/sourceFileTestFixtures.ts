@@ -13,9 +13,11 @@ const REPO_ROOT = join(import.meta.dir, "..", "..")
  * and the installed packages, each with its path from the repo root and its text.
  */
 export function listSourceFiles(folders: string[]): SourceFileText[] {
+	// enumerate the requested source folders
 	return folders.flatMap((folder) =>
 		readdirSync(join(REPO_ROOT, folder), { recursive: true })
 			.map(String)
+			// exclude test and build files
 			.filter(
 				(name) =>
 					/\.(ts|tsx)$/.test(name) &&

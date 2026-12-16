@@ -23,10 +23,12 @@ test("the Finding's up and down notes reopen with their rating, and clearing rem
 	// give two separate accounts the same real Finding without sharing their note
 	const ownerId = crypto.randomUUID()
 	const strangerId = crypto.randomUUID()
+	// allocate ids for the finding and its dependencies
 	const topicId = crypto.randomUUID()
 	const resourceId = crypto.randomUUID()
 	const scanId = crypto.randomUUID()
 	const findingId = crypto.randomUUID()
+	// create the owner and an unrelated account
 	for (const id of [ownerId, strangerId]) {
 		const username = `j${id.replaceAll("-", "").slice(0, 13)}`
 		await db
@@ -34,10 +36,12 @@ test("the Finding's up and down notes reopen with their rating, and clearing rem
 			.values({ id, name: "Finding note fixture", email: `${id}@example.test`, username, usernameNormalized: username })
 	}
 	try {
+		// insert the topic and scan
 		await db
 			.insert(topics)
 			.values({ id: topicId, ownerId, name: "Finding feedback fixture", prompt: "Coffee", visibility: "private" })
 		await db.insert(scans).values({ id: scanId, topicId, ownerId, status: "succeeded" })
+		// create the resource and finding
 		await db
 			.insert(resources)
 			.values({ id: resourceId, kind: "read", url: `https://example.test/finding-rating/${findingId}` })
@@ -52,10 +56,12 @@ test("the Finding's up and down notes reopen with their rating, and clearing rem
 		for (const rating of ["up", "down"] as const) {
 			const note = `Example note with ${rating}`
 			expect(await setRating(ownerId, findingId, rating, TEST_ANALYTICS_PROPERTIES, note)).toBe(true)
+			// read the saved rating from the database
 			const [row] = await db
 				.select({ rating: findings.rating, note: findings.ratingNote })
 				.from(findings)
 				.where(eq(findings.id, findingId))
+			// compare the row and reader-specific notes
 			expect(row).toEqual({ rating, note })
 			expect(await loadFindingRatingNote(ownerId, findingId)).toEqual({ note })
 			expect(await loadFindingRatingNote(strangerId, findingId)).toBeNull()
@@ -63,11 +69,13 @@ test("the Finding's up and down notes reopen with their rating, and clearing rem
 		// a vote change while the note is unread keeps it. an explicitly cleared vote removes it for future ratings
 		expect(await setRating(ownerId, findingId, "up", TEST_ANALYTICS_PROPERTIES)).toBe(true)
 		expect(await loadFindingRatingNote(ownerId, findingId)).toEqual({ note: "Example note with down" })
+		// clear the rating and verify the note stays cleared on a new rating
 		expect(await setRating(ownerId, findingId, null, TEST_ANALYTICS_PROPERTIES)).toBe(true)
 		expect(await loadFindingRatingNote(ownerId, findingId)).toEqual({ note: null })
 		expect(await setRating(ownerId, findingId, "down", TEST_ANALYTICS_PROPERTIES)).toBe(true)
 		expect(await loadFindingRatingNote(ownerId, findingId)).toEqual({ note: null })
 	} finally {
+		// delete the temporary rows
 		await db.delete(topics).where(eq(topics.id, topicId))
 		await db.delete(users).where(eq(users.id, ownerId))
 		await db.delete(users).where(eq(users.id, strangerId))

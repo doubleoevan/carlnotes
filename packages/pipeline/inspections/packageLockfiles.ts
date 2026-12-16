@@ -11,6 +11,7 @@ export const packageLockfileNames = [
 type NpmPin = { version?: string; resolved?: string; link?: boolean }
 type NpmLock = { packages?: Record<string, NpmPin>; dependencies?: Record<string, NpmPin> }
 type BunLock = { packages?: Record<string, string[]> }
+// describe importer and workspace pins
 type PnpmImporter = Partial<
 	Record<"dependencies" | "devDependencies" | "optionalDependencies", Record<string, string | { version?: string }>>
 >
@@ -18,6 +19,7 @@ type PnpmLock = PnpmImporter & {
 	importers?: Record<string, PnpmImporter>
 	packages?: Record<string, { resolution?: { tarball?: string } }>
 }
+// record the resolved version and its origin
 type PackageResolution = {
 	peers?: Record<string, string>
 	local?: boolean
@@ -66,9 +68,11 @@ function yarnVersions(text: string): Map<string, PackageResolution> {
 		const lockedPackageVersion = block.match(/\n\s+version:?\s+"?([^\s"]+)/)?.[1]
 		const installedPackageVersion = parseExactVersion(lockedPackageVersion)
 		const local = /\n\s+resolution:\s*"?[^\s"]+@(?:workspace|link|portal|file):/.test(block)
+		// skip unresolved registry entries
 		if (!local && !lockedPackageVersion) {
 			continue
 		}
+		// read the selectors and resolved archive
 		const header = block.slice(0, block.indexOf("\n")).replaceAll('"', "").replace(/:$/, "")
 		const resolved = block.match(/\n\s+resolved\s+"?([^\s"]+)/)?.[1]
 		for (const key of header.split(", ")) {
@@ -116,32 +120,38 @@ export function readPackageLockfiles(files: Map<string, string>): {
 		if (!files.has(name)) {
 			return false
 		}
+		// check bun and pnpm parsing
 		if (name === "bun.lock") {
 			return !bun
 		}
 		if (name === "pnpm-lock.yaml") {
 			return !pnpm?.importers
 		}
+		// check yarn and npm parsing
 		if (name === "yarn.lock") {
 			return !yarn.size
 		}
 		return name === npmLockName && !npm
 	})
+	// resolve the installed package
 	const resolve: ResolvePackageLock = (packageManager, workspace, name, range, workspaceName) => {
 		// Use only the lock belonging to the workspace's package manager.
 		if (packageManager === "npm") {
 			return npmVersion(npm, workspace, name, range)
 		}
+		// resolve bun and pnpm lock entries
 		if (packageManager === "bun") {
 			return bunVersion(bun, workspace === "." ? undefined : workspaceName, name, range)
 		} else if (packageManager === "pnpm") {
 			return pnpmVersion(pnpm, workspace, name, range)
 		} else if (packageManager === "yarn") {
+			// find the matching yarn pin
 			const pin = yarn.get(`${name}@${range}`) ?? yarn.get(`${name}@npm:${range}`)
 			if (pin) {
 				return pin
 			}
 		}
+		// fall back to an exact version from the declared range
 		return { installedPackageVersion: parseExactVersion(range), hasPublicPackageArchive: false }
 	}
 	return { resolve, unreadableLockfileNames }
@@ -154,10 +164,12 @@ function parsePnpmPeerVersions(versionSpec: string): Record<string, string> {
 	for (const [token, peerName, peerVersion] of versionSpec.matchAll(
 		/\((?:((?:@[\w.-]+\/)?[\w.-]+)@(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?=[()]))?|\)/g,
 	)) {
+		// leave a nested peer group
 		if (token === ")") {
 			peerDepth--
 			continue
 		}
+		// save only the direct peer version
 		if (peerDepth === 0 && peerName && peerVersion) {
 			peerVersions[peerName] = peerVersion
 		}
@@ -179,9 +191,11 @@ function pnpmVersion(lock: PnpmLock | undefined, workspace: string, name: string
 		if (aliasTarget && !pin.startsWith(`${aliasTarget}@`)) {
 			return { installedPackageVersion: undefined, hasPublicPackageArchive: false }
 		}
+		// resolve the registry name and version
 		const registryPackageName = aliasTarget ?? name
 		const versionSpec = aliasTarget ? pin.slice(aliasTarget.length + 1) : pin
 		const installedPackageVersion = versionSpec.match(/^(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?:\(|$)/)?.[1]
+		// look up its archive
 		const tarball =
 			lock?.packages?.[registryPackageName.concat("@", installedPackageVersion ?? "")]?.resolution?.tarball
 		return {
@@ -202,13 +216,16 @@ function npmVersion(packages: NpmLock["packages"], workspace: string, name: stri
 	// Follow Node resolution from the declaring package up through each enclosing workspace.
 	let directory = workspace
 	let installed = packages?.[posix.join(directory, "node_modules", name)]
+	// walk up to a shared installation
 	while (!installed && directory !== posix.dirname(directory)) {
 		directory = posix.dirname(directory)
 		installed = packages?.[posix.join(directory, "node_modules", name)]
 	}
+	// recognize local links
 	if (installed?.link) {
 		return { local: true, installedPackageVersion: undefined, hasPublicPackageArchive: false }
 	}
+	// read the installed version
 	const installedPackageVersion = parseExactVersion(installed?.version)
 	return {
 		installedPackageVersion: installed ? installedPackageVersion : parseExactVersion(range),

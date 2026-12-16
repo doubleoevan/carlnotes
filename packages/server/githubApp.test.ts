@@ -49,9 +49,11 @@ function stubGitHubInstallation(total: number, failureCase?: number | "all" | "d
 		peakRequestCount = Math.max(peakRequestCount, ++active)
 		await Bun.sleep(total >= 10000 ? 0 : page % 2 ? 10 : 15)
 		active--
+		// simulate a failed page
 		if (page === failureCase || (failureCase === "all" && page > 1)) {
 			return new Response(null, { status: 404 })
 		}
+		// construct the requested repository range
 		const start = (page - 1) * 100
 		const repositories = Array.from({ length: Math.min(100, total - start) }, (_, i) => ({
 			id: failureCase === "duplicate" && page === 2 && i === 0 ? 1 : start + i + 1,

@@ -7,12 +7,14 @@ import { sendPersonalSourcesEmailReply } from "./personalSourcesEmail"
 const originalFetch = globalThis.fetch
 const restoreEnv = saveEnvSettings(["RESEND_API_KEY", "RESEND_FROM_EMAIL", "RESEND_REPLY_EMAIL"])
 const emailId = "2d806990-3a10-4cec-bdc8-c0195ae2ebff"
+// configure the test sender and limiter
 beforeEach(() => {
 	Bun.env.RESEND_API_KEY = "test-key"
 	Bun.env.RESEND_FROM_EMAIL = "Carl Notes <notes@example.com>"
 	Bun.env.RESEND_REPLY_EMAIL = "support@example.com"
 	spyOn(limiter, "waitForResendSlot").mockResolvedValue()
 })
+// restore the transport and settings
 afterEach(() => {
 	globalThis.fetch = originalFetch
 	restoreEnv()
@@ -41,10 +43,12 @@ for (const from of ["notes@example.com", "Carl Notes <notes@example.com>"]) {
 				},
 			}),
 		).toEqual({ outcome: "accepted" })
+		// inspect the outgoing message
 		const body = JSON.parse(String(calls[0]?.init?.body))
 		expect(body.from).toBe("Carl <notes@example.com>")
 		expect(body.reply_to).toBe("notes@example.com")
 		expect(body.text).toContain("Reply with the name")
+		// check reply threading and automatic response headers
 		expect(body.headers["Auto-Submitted"]).toBe("auto-replied")
 		expect(body.headers["In-Reply-To"]).toBe("<original@example.com>")
 		expect(body.headers.References).toBe("<original@example.com>")

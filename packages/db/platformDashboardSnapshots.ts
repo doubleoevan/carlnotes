@@ -29,10 +29,12 @@ export async function lockPlatformDashboardSnapshots(transaction: DbTransaction)
 /** A withdrawal already cleared affected rows in the source transaction. A publication keeps their data. */
 export async function invalidatePlatformDashboardSnapshots(withdraw: boolean) {
 	return db.transaction(async (transaction) => {
+		// lock the affected dashboard windows
 		const rows = await lockPlatformDashboardSnapshots(transaction)
 		if (withdraw) {
 			return rows.map(({ window, contentHash }) => ({ window, withdrawn: contentHash === null }))
 		}
+		// advance each snapshot generation
 		const updated = await transaction
 			.update(snapshots)
 			.set({ generation: sql`${snapshots.generation}+1` })

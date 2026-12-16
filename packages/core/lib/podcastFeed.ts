@@ -14,6 +14,7 @@ export function toPodcastAppLink({
 	platform: string
 	feedUrl: string
 }): { url: string; label: string } | null {
+	// require a platform link and web feed
 	const link = platform === "ios" || platform === "android" ? PODCAST_APP_LINKS[platform] : null
 	if (!link || !/^https?:\/\//.test(feedUrl)) {
 		return null

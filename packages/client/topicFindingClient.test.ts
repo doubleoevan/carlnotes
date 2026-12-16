@@ -15,10 +15,12 @@ const originalFetch = globalThis.fetch
 const messages: string[] = []
 const errorLog = spyOn(console, "error").mockImplementation(() => undefined)
 afterAll(() => errorLog.mockRestore())
+// reset the message log and configure the test client
 beforeEach(() => {
 	messages.length = 0
 	configureApiClient({ apiBaseUrl: "https://test.example", showError: (message) => messages.push(message) })
 })
+// restore the transport and error handler
 afterEach(() => {
 	globalThis.fetch = originalFetch
 	configureApiClient({ apiBaseUrl: "", showError: console.error })
@@ -82,8 +84,10 @@ test("feedback rejects failed saves so the details sheet keeps the user's words"
 	const feedback = { findingId: "finding", feedback: "Helpful explanation", shouldThrowOnError: true }
 	stubFetch(new Response(null, { status: 204 }))
 	await expect(sendFindingFeedback(feedback)).resolves.toBeUndefined()
+	// check a rejected feedback request
 	stubFetch(new Response("rejected", { status: 403 }))
 	await expect(sendFindingFeedback(feedback)).rejects.toThrow()
+	// keep network failures out of the message log
 	stubFailingFetch()
 	await expect(sendFindingFeedback(feedback)).rejects.toThrow("network down")
 	expect(messages).toEqual([])

@@ -102,8 +102,10 @@ export async function writePlatformDashboardAiSummaries(
 		topicPost: "",
 	}
 	for (const { selection, rankedItems } of facts.charts) {
+		// match generated text to each selection
 		const aiSummary = generatedAiSummaries[selection]
 		if (aiSummary && isPlatformDashboardAiSummaryValid(aiSummary, rankedItems, totalBySelection[selection] ?? "")) {
+			// keep summaries that pass validation
 			acceptedAiSummaries[selection] = aiSummary
 		}
 	}

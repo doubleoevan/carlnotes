@@ -97,6 +97,7 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 			if (!reel?.bookends.some((bookend) => bookend.id === id)) {
 				return context.notFound()
 			}
+			// verify readiness before serving the audio
 			const [ready] = await db
 				.select({ id: recentUpdatesVideoRecordings.id })
 				.from(recentUpdatesVideoRecordings)
@@ -121,14 +122,17 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 		if (part !== "film" && part !== "captions") {
 			return context.notFound()
 		}
+		// resolve the chapter files
 		const chapter = await loadRecentUpdatesVideoChapter(currentUser(context), query, id)
 		const files = chapter ? await loadReadyTopicVideoFiles(chapter.podcastEpisodeId) : null
 		if (!files) {
 			return context.notFound()
 		}
+		// serve available captions directly
 		if (part === "captions" && files.captionsKey) {
 			return context.body(attachmentStream(files.captionsKey), 200, { "Content-Type": "text/vtt; charset=utf-8" })
 		}
+		// select the requested media response
 		return part === "film"
 			? toPodcastEpisodeFileResponse(context, {
 					...TOPIC_VIDEO_FILE,
@@ -159,16 +163,19 @@ async function readRecentUpdatesVideo(
 	query: RecentUpdatesVideoQuery,
 	prepare: boolean,
 ): Promise<RecentUpdatesVideoResponse | null> {
+	// disable caching and load the reel
 	context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
 	const reel = await loadRecentUpdatesVideoWithBookends(context, query)
 	if (!reel) {
 		return null
 	}
+	// prepare the response for a window without chapters
 	const { bookends, key, payerUserId, readerUserId, chapters } = reel
 	const base = { chapters: [], intro: null, outro: null }
 	if (!chapters.length) {
 		return { ...base, status: "empty" }
 	}
+	// build the fallback from playable clips
 	const clipsOnly = () => playableResponse(chapters, readerUserId, null, null)
 
 	// only ready audio from both hosts' bookends is offered for playback
@@ -200,9 +207,11 @@ async function readRecentUpdatesVideo(
 		if (!prepare) {
 			return (await isWorkflowRunning(workflowId)) ? { ...base, status: "pending" } : clipsOnly()
 		}
+		// return pending while the recording workflow runs
 		if (rows.length && (await isWorkflowRunning(workflowId))) {
 			return { ...base, status: "pending" }
 		}
+		// use clips alone for failed or unfinished recordings
 		if (rows.some((row) => row.status === "failed" || row.status === "recording")) {
 			return clipsOnly()
 		}
@@ -220,10 +229,12 @@ async function readRecentUpdatesVideo(
 			.insert(recentUpdatesVideoRecordings)
 			.values(bookends.map(({ kind, id }) => ({ id, kind, userId: payerUserId, expiresAt })))
 			.onConflictDoNothing()
+		// requeue bookends that reached the spending cutoff
 		await db
 			.update(recentUpdatesVideoRecordings)
 			.set({ status: "queued" })
 			.where(and(inArray(recentUpdatesVideoRecordings.id, ids), eq(recentUpdatesVideoRecordings.status, "cutoff")))
+		// start the recording workflow once
 		await startWorkflowOnce({
 			workflow: "recordRecentUpdatesVideoWorkflow",
 			taskQueue: PODCAST_EPISODE_TASK_QUEUE,

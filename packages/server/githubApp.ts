@@ -44,22 +44,27 @@ export function githubSetupState(
 	})
 	return `${nonce}.${signature}`
 }
+// derive a verifier from the state
 function verifier(state: string): string {
 	return toAuthSecretSignature({ value: `github-pkce:${state}`, purpose: "GitHub App PKCE", encoding: "base64url" })
 }
+// build the callback url
 function callback(): string {
 	return `${appUrl()}/api/github-app/callback`
 }
 
 /** Return the installation page, or the separate authorization request after setup. */
 export function githubSetupUrl(state: string, stage: "install" | "authorize"): string {
+	// choose the installation or authorization endpoint
 	const config = settings()
 	const url =
 		stage === "install"
 			? new URL(`https://github.com/apps/${config.GITHUB_APP_SLUG}/installations/new`)
 			: new URL("https://github.com/login/oauth/authorize")
+	// attach the state to either request
 	url.searchParams.set("state", state)
 	if (stage === "authorize") {
+		// supply the client and challenge parameters
 		url.searchParams.set("client_id", config.GITHUB_APP_CLIENT_ID)
 		url.searchParams.set("redirect_uri", callback())
 		url.searchParams.set("code_challenge_method", "S256")
@@ -85,12 +90,14 @@ async function githubJson<T>(url: string, schema: z.ZodType<T>, token: string | 
 		redirect: "error",
 		signal: AbortSignal.timeout(15000),
 	})
+	// treat a 404 as unavailable GitHub access
 	if (response.status === 404) {
 		throw new GitHubAccessRemovedError("GitHub access unavailable")
 	}
 	if (!response.ok) {
 		throw new Error("GitHub App authorization failed")
 	}
+	// validate the response body
 	const parsed = schema.safeParse(await response.json().catch(() => null))
 	if (!parsed.success) {
 		throw new Error("GitHub App returned an invalid response")
@@ -213,6 +220,7 @@ export async function mintRepositoryToken(
 	repositoryId: number,
 	githubUserId: number,
 ): Promise<{ token: string; expiresAt: number }> {
+	// require positive installation and repository ids
 	if (
 		!Number.isSafeInteger(installationId) ||
 		!Number.isSafeInteger(repositoryId) ||
@@ -221,6 +229,7 @@ export async function mintRepositoryToken(
 	) {
 		throw new Error("Invalid repository grant")
 	}
+	// request a repository token
 	const route = `https://api.github.com/app/installations/${installationId}/access_tokens`
 	const result = await githubJson(
 		route,
@@ -259,6 +268,7 @@ export async function verifyGitHubAppIdentity(): Promise<void> {
 		}),
 		appJwt(),
 	)
+	// check the app identity
 	if (
 		String(app.id) !== config.GITHUB_APP_ID ||
 		app.slug !== config.GITHUB_APP_SLUG ||
@@ -266,6 +276,7 @@ export async function verifyGitHubAppIdentity(): Promise<void> {
 	) {
 		throw new Error("Wrong GitHub App")
 	}
+	// require read access to contents and metadata and a push event subscription
 	if (app.permissions.contents !== "read" || app.permissions.metadata !== "read" || !app.events.includes("push")) {
 		throw new Error("Verify GitHub App permissions and push events")
 	}
@@ -285,11 +296,13 @@ async function verifyCollaborator(fullName: string, githubUserId: number, token:
 		z.object({ permission: z.string(), user: z.object({ id: z.number() }).nullish() }),
 		token,
 	)
+	// verify the user and access level
 	if (
 		user.id !== githubUserId ||
 		access.user?.id !== githubUserId ||
 		!["read", "write", "admin", "maintain", "triage"].includes(access.permission)
 	) {
+		// report lost access
 		throw new GitHubAccessRemovedError("GitHub access unavailable")
 	}
 }

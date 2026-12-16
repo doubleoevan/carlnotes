@@ -16,6 +16,7 @@ export async function recordRecentUpdatesVideoWorkflow(bookends: RecentUpdatesVi
 	for (const bookend of bookends) {
 		try {
 			const result = await recordRecentUpdatesVideoBookendActivity(bookend)
+			// settle interrupted work before returning
 			if (result !== true) {
 				await settleInterruptedBookend(bookend.id, result || undefined)
 				return

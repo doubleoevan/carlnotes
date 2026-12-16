@@ -9,6 +9,7 @@ type FakeSpokenAnswerPlayer = {
 	playCallbacks: SpokenPartPlayCallbacks[]
 	playRejections: ((error: Error) => void)[]
 	speakerTitles: string[]
+	// count playback control calls
 	pauseCount: number
 	resumeCount: number
 	stopCount: number

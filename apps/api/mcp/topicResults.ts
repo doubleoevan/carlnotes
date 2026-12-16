@@ -76,6 +76,7 @@ export async function listTopics(
 
 	// Page the distinct IDs before reading prompts. Public topics are capped before deduplication.
 	const offset = fromCursor(cursor)
+	// select the most popular public topics
 	const publicTopics = db
 		.select({ id: topics.id })
 		.from(topics)
@@ -83,15 +84,18 @@ export async function listTopics(
 		.orderBy(desc(topics.subscriberCount), desc(topics.createdAt), topics.id)
 		.limit(MCP_TOPIC_LIST_LIMIT)
 		.as("popular")
+	// combine popular topics with the caller's candidates
 	const popular = db.select({ id: publicTopics.id, priority: sql<number>`4`.as("priority") }).from(publicTopics)
 	const candidates = (
 		toolCaller.kind === "user" ? toUserTopicCandidates(toolCaller.userId).unionAll(popular) : popular
 	).as("candidates")
+	// keep the best priority for each topic
 	const ranked = db
 		.select({ id: candidates.id, priority: sql<number>`min(${candidates.priority})`.as("priority") })
 		.from(candidates)
 		.groupBy(candidates.id)
 		.as("ranked")
+	// fetch the readable topics in rank order
 	const rows = await db
 		.select(topicColumns)
 		.from(topics)
@@ -164,10 +168,12 @@ async function loadTopicRowsInOrder(userId: string | null, topicIds: string[]): 
 	if (topicIds.length === 0) {
 		return []
 	}
+	// load only topics the user can read
 	const topicRows = await db
 		.select(topicColumns)
 		.from(topics)
 		.where(and(inArray(topics.id, topicIds), toReadableTopicFilter(userId)))
+	// restore the requested order
 	const topicRowsById = new Map(topicRows.map((topicRow) => [topicRow.id, topicRow]))
 	return topicIds.flatMap((topicId) => topicRowsById.get(topicId) ?? [])
 }
@@ -189,11 +195,13 @@ async function toMcpTopicWindowPage(windowRows: McpTopicRow[], offset: number): 
 // Keep ownership, subscriptions and the two team paths in their original priority order.
 // biome-ignore lint/nursery/useExplicitReturnType: Drizzle infers the union's query builder.
 function toUserTopicCandidates(userId: string) {
+	// include topics the user owns
 	return db
 		.select({ id: topics.id, priority: sql<number>`0`.as("priority") })
 		.from(topics)
 		.where(eq(topics.ownerId, userId))
 		.unionAll(
+			// include readable topics with an active subscription
 			db
 				.select({ id: topics.id, priority: sql<number>`1`.as("priority") })
 				.from(topics)

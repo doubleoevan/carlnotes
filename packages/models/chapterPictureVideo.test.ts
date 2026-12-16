@@ -12,11 +12,13 @@ afterEach(() => {
 })
 
 test("one private Gemini request uses the owner key and prices the returned video", async () => {
+	// intercept the model request
 	Bun.env.LITELLM_BASE_URL = "http://proxy.test"
 	let requests = 0
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		requests++
 		expect(String(input)).toBe("http://proxy.test/gemini/v1beta/interactions")
+		// check the forwarding headers and request body
 		const headers = new Headers(init?.headers)
 		expect(headers.get("x-litellm-enable-message-redaction")).toBe("true")
 		expect(headers.get("x-goog-api-key")).toBe("owner")

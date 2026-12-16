@@ -22,6 +22,7 @@ export async function forgetTopicCovers(topicId: string): Promise<void> {
 	const coverKeys: string[] = []
 	let after: string | undefined
 	while (true) {
+		// page through the matching episodes
 		const rows: { id: string }[] = await db
 			.select({ id: podcastEpisodes.id })
 			.from(podcastEpisodes)
@@ -35,20 +36,24 @@ export async function forgetTopicCovers(topicId: string): Promise<void> {
 			)
 			.orderBy(podcastEpisodes.id)
 			.limit(pageSize)
+		// build cover prefixes for the page
 		const coverKeyPrefixes = rows.map((row) => toPodcastCoverObjectKeyPrefix("episode", row.id))
 		if (!after) {
 			coverKeyPrefixes.unshift(toPodcastCoverObjectKeyPrefix("show", topicId))
 		}
+		// collect the stored keys under those prefixes
 		const coverKeysByPrefix = await runWithConcurrency(coverKeyPrefixes, 8, (prefix) => listStoredObjectKeys(prefix))
 		for (const keys of coverKeysByPrefix) {
 			for (const key of keys) {
 				coverKeys.push(key)
 			}
 		}
+		// stop after the last partial page
 		if (rows.length < pageSize) {
 			break
 		}
 		after = rows.at(-1)?.id
 	}
+	// delete the collected objects
 	await deleteStoredObjects(coverKeys)
 }

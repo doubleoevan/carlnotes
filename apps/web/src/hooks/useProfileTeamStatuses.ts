@@ -13,25 +13,31 @@ export function useProfileTeamStatuses(
 		profileId: string
 		rows: ProfileTeamStatus[]
 	} | null>(null)
+	// show only rows for the active session and profile
 	const profileTeamStatuses =
 		teamStatusRead && teamStatusRead.sessionUserId === sessionUserId && teamStatusRead.profileId === userId
 			? teamStatusRead.rows
 			: null
+	// track the latest status request
 	const statusRequest = useRef(0)
 	const handleLoadProfileTeamStatuses = useCallback((): void => {
 		const version = ++statusRequest.current
+		// clear stored rows after sign-out
 		if (!sessionUserId) {
 			setTeamStatusRead(null)
 			return
 		}
+		// fetch the profile's team statuses
 		void fetchProfileTeamStatuses(userId)
 			.catch(() => [])
 			.then((rows) => {
+				// discard replies from older requests
 				if (version === statusRequest.current) {
 					setTeamStatusRead({ sessionUserId, profileId: userId, rows })
 				}
 			})
 	}, [sessionUserId, userId])
+	// refresh on identity changes and invalidate pending reads on cleanup
 	useEffect(() => {
 		handleLoadProfileTeamStatuses()
 		return () => {

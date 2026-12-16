@@ -335,11 +335,14 @@ test("the requested selection uses only its access level's note or visible ranki
 	const url = "/dashboards/topicDashboard/user-1?itemKind=finding"
 	const read = async () => (await dashboardsRoute.request(url)).json()
 	const fallback = await read()
+	// check the fallback content
 	expect(fallback.aiSummary).toBeNull()
 	expect(fallback.paragraph).toBe(fallback.chartSummary)
 	expect(fallback.chartSummary).toContain("“Espresso” topped the list of findings with 2 visitors.")
+	// supply a public summary
 	publicAiSummary = JSON.stringify({ topic: "Public topic.", finding: "Public finding." })
 	expect((await read()).aiSummary).toBe("Public finding.")
+	// compare the owner’s view
 	const owner = await toSignedInApp(dashboardsRoute, "user-1").request(url)
 	expect((await owner.json()).aiSummary).toBe("Secret finding.")
 })

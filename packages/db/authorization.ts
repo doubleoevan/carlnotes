@@ -297,12 +297,14 @@ export async function hasInspectionPlan(
 			.from(billingSubscriptions)
 			.where(eq(billingSubscriptions.userId, userId)),
 	])
+	// check plan and payer eligibility
 	if (
 		!canOwnInspectionTopics(access) ||
 		(subscription?.payer === "customer" && !(await customerInspectionGrant(userId, db, inspectionKind)))
 	) {
 		return false
 	}
+	// apply the repository limit when required
 	if (access.isAdmin || repositoryId === undefined) {
 		return true
 	}

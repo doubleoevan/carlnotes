@@ -8,12 +8,14 @@ afterEach(() => {
 })
 
 test("released and current clients read their own wire paths and accept rows cached before reel availability", async () => {
+	// record the paths that return an empty page
 	const paths: string[] = []
 	const page = { newsEvents: [], podcastEpisodes: [], cursor: "cursor", total: 0 }
 	globalThis.fetch = (async (url) => {
 		paths.push(new URL(String(url), "http://localhost").pathname)
 		return Response.json(page)
 	}) as typeof fetch
+	// compare clients with the same week and page
 	const query = { window: "week", page: 1 } as const
 	for (const read of [
 		() => fetchNews(query),

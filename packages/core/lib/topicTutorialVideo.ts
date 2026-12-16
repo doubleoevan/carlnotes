@@ -20,9 +20,11 @@ export function toTopicTutorialPlayProperties(opener: TopicTutorialVideoOpener):
 export function toTutorialPlayRecorder(onPlay: () => void): (playerState: string) => void {
 	let hasPlayed = false
 	return (playerState) => {
+		// ignore other states and repeated playback
 		if (playerState !== "playing" || hasPlayed) {
 			return
 		}
+		// record the first play
 		hasPlayed = true
 		onPlay()
 	}

@@ -8,9 +8,11 @@ test("workspace metadata respects the total read limit and marks omitted locks",
 	const manifests = new Map(workspacePaths.map((workspace) => [`${workspace}/package.json`, "{}"]))
 	const entries = workspacePaths.map((workspace) => ({ path: `${workspace}/package-lock.json`, size: 1_900_000 }))
 	entries.push({ path: "package.json", size: 120_000 }, { path: ".nvmrc", size: 3 })
+	// select files within the metadata budget
 	const { paths, packageMetadataGaps } = selectPackageMetadata(entries, manifests, true)
 	expect(packageMetadataGaps.length).toBeGreaterThan(0)
 	expect(paths[0]).toBe("package.json")
+	// check the boundary paths and count
 	expect(paths.at(-1)).toBe(".nvmrc")
 	expect(paths).toHaveLength(28)
 	expect(selectPackageMetadata(entries.slice(0, 1), manifests, false).packageMetadataGaps).toEqual([])
@@ -22,10 +24,12 @@ test("a temporary failure keeps metadata on both sides, but losing repository ac
 	const paths = [".bun-version", "app/package-lock.json", "ui/package-lock.json"]
 	const reader = {
 		readFiles: async (_: unknown, _sha: string, files: string[]) => {
+			// simulate a read of the requested path
 			const path = files[0] ?? ""
 			if (path === "app/package-lock.json") {
 				throw new RepositoryReadError("failed", "upstream error", 503)
 			}
+			// return the available metadata
 			return new Map([[path, "ok"]])
 		},
 	}

@@ -31,8 +31,10 @@ test("colors follow the palette", () => {
 
 // inline library styles must reference properties emitted in each runtime palette, not Tailwind-only aliases
 test("web note colors exist in both runtime palettes", () => {
+	// collect the palette declarations
 	const paletteBlocks = toTokensCss().match(/(?::root|\.dark) \{[^}]+\}/g) ?? []
 	expect(paletteBlocks).toHaveLength(2)
+	// check each note color in every palette
 	for (const name of ["foreground", "mutedForeground", "muted", "border", "link", "primary"] as const) {
 		const property = toColorCssVariable(name).slice(4, -1)
 		for (const block of paletteBlocks) {

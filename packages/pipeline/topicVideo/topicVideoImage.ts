@@ -128,6 +128,7 @@ export async function generateTopicVideoImage({
 			.from(topicVideos)
 			.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
 			.for("no key update")
+		// schedule cleanup for a mismatched image
 		if (film?.imageHash !== imageHash) {
 			await recordReplacedImageDeletions(transaction, objectKeys)
 		}

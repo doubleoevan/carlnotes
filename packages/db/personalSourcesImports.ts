@@ -67,6 +67,7 @@ async function importLockedConversations({
 	topicId: string
 	payload: PersonalSourcesImportPayload
 }): Promise<PersonalSourcesImportResult> {
+	// require a locked sender before accepting the batch
 	if (!(await lockPersonalSourcesSender(transaction, userId))) {
 		return { status: "not_found" }
 	}
@@ -99,6 +100,7 @@ async function importLockedConversations({
 	) {
 		return { status: "not_found" }
 	}
+	// index the provider's conversations by request id
 	const senderIdentity = `import:${payload.provider}`
 	const entries = new Map<string, ReceivePersonalSourceEntryOptions>()
 	for (const conversation of payload.conversations) {
@@ -126,6 +128,7 @@ async function importLockedConversations({
 	// the permanent retry record survives entry deletion and contains no transcript or raw fingerprint input
 	const firstEntryId = [...entryIds][0]
 	if (firstEntryId) {
+		// record the batch against its first entry
 		await transaction
 			.insert(personalSourcesDeliveries)
 			.values({ ...batchIdentity, entryId: firstEntryId, queuedLinkCount: 0 })
@@ -166,15 +169,19 @@ async function checkImportRetries(
 		// Preserve selection order for both new deliveries and retries.
 		const prior = priorByRequest.get(entry.requestId)
 		const payloadDigest = toPersonalSourcesPayloadDigest(entry)
+		// check the previous delivery for a conflicting request
 		if (prior) {
 			if (prior.delivery.topicId !== topicId || prior.delivery.payloadDigest !== payloadDigest) {
 				return { status: "conflict", reason: "retry_mismatch" }
 			}
+			// verify that the stored payload is available
 			if (!prior.encryptedPayload || !decryptPersonalSourceEntry(prior.encryptedPayload)) {
 				return { status: "conflict", reason: "removed" }
 			}
+			// reuse the earlier entry id
 			entryIds.add(prior.delivery.entryId)
 		} else {
+			// assign an id to a new entry
 			const entryId = crypto.randomUUID()
 			entryIds.add(entryId)
 			pending.push({ entry, entryId, payloadDigest })
@@ -197,10 +204,12 @@ async function insertImportEntries(
 		if (!source) {
 			throw new Error("Could not resolve the import source")
 		}
+		// ensure a context exists for the sender
 		await transaction
 			.insert(topicPersonalSourceContexts)
 			.values({ topicId, userId, publicOutputsVersion: 1 })
 			.onConflictDoNothing()
+		// insert the pending entries
 		await transaction.insert(personalSourceEntries).values(
 			pending.map(({ entry, entryId }) => ({
 				id: entryId,
@@ -221,12 +230,14 @@ async function insertImportEntries(
 				fingerprint: toPersonalSourcesLinkFingerprint(url),
 			})),
 		)
+		// write links in batches
 		for (let offset = 0; offset < links.length; offset += 1000) {
 			await transaction
 				.insert(personalSourcesLinks)
 				.values(links.slice(offset, offset + 1000))
 				.onConflictDoNothing()
 		}
+		// invalidate the context and record deliveries
 		await invalidatePersonalSourcesContext(transaction, { topicId, userId })
 		await transaction.insert(personalSourcesDeliveries).values(
 			pending.map(({ entry, entryId, payloadDigest }) => ({

@@ -15,10 +15,12 @@ export async function searchOncePerScan(scanId: string, search: () => Promise<In
 	// A competing attempt can replay only a completed outcome.
 	const sameScan = eq(scanSearchResults.scanId, scanId)
 	if (!claimed.length) {
+		// look up the earlier scan result
 		const [saved] = await db.select({ result: scanSearchResults.result }).from(scanSearchResults).where(sameScan)
 		if (!saved?.result) {
 			throw new Error("The Scan already started its web search and has no saved results to replay.")
 		}
+		// rethrow a stored source failure
 		if (saved.result.error) {
 			throw new PaidSourceError(saved.result.error, saved.result.costDollars)
 		}
@@ -30,12 +32,14 @@ export async function searchOncePerScan(scanId: string, search: () => Promise<In
 	try {
 		result = await search()
 	} catch (error) {
+		// record the failed search and its cost
 		const costDollars = error instanceof PaidSourceError ? error.costDollars : 0
 		await db
 			.update(scanSearchResults)
 			.set({ result: { resources: [], costDollars, error: "The Scan's web search failed." } })
 			.where(sameScan)
 			.catch((cause: unknown) => reportError(cause, "database", { scanId, operation: "save-search-failure" }))
+		// propagate the search error
 		throw error
 	}
 	// Cache only public result fields and spend, including expanded playlist items.
@@ -46,11 +50,13 @@ export async function searchOncePerScan(scanId: string, search: () => Promise<In
 		snippet,
 		durationSeconds,
 	}))
+	// save the search result
 	await db
 		.update(scanSearchResults)
 		.set({ result: { resources, costDollars: result.costDollars } })
 		.where(sameScan)
 		.catch((cause: unknown) => {
+			// report the failed write and include the search cost in the error
 			reportError(cause, "database", { scanId, operation: "save-search-result" })
 			throw new PaidSourceError("The Scan could not save its paid web search results.", result.costDollars)
 		})

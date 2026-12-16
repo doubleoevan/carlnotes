@@ -61,9 +61,11 @@ test("an aborted replacement releases the next chapter only after native replace
 	const { player } = toVideoPlayerFixture()
 	const native = Promise.withResolvers<void>()
 	player.replaceAsync = mock(() => native.promise)
+	// start a replacement with a cancellation signal
 	const controller = new AbortController()
 	const next = mock(() => {})
 	const skipped = replaceTopicVideoSource(player, { uri: "skipped.mp4" }, controller.signal).catch(next)
+	// abort before the native operation finishes
 	await Bun.sleep(0)
 	controller.abort()
 	await Bun.sleep(0)

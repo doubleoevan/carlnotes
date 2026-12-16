@@ -8,14 +8,17 @@ import { groupTopicMemories } from "@carlnotes/db/topicMemoryGroups"
 import { and, eq, isNotNull } from "drizzle-orm"
 import { labelTopicMemoryPairs, toThresholdMetrics } from "./topicMemoryPairJudge"
 
+// record the pair and its fact dates
 type LabelSample = {
 	id: string
 	a: string
 	b: string
 	aFactDate: string | null
 	bFactDate: string | null
+	// identify how the pair was selected
 	action: "combined" | "grouped"
 }
+// track samples, judgments and eligible counts
 type LabelDataset = {
 	samples: LabelSample[]
 	judge: Record<string, boolean>
@@ -87,9 +90,11 @@ export async function sampleTopicMemoryLabels(apiKey: string): Promise<LabelData
 		const text = toNamedTopicMemoryText(row.text, row.person)
 		return text ? [{ ...row, text }] : []
 	})
+	// group named topic memories by topic
 	const topicsById = Map.groupBy(namedRows, ({ topicId }) => topicId)
 	const grouped = [...topicsById.values()].flatMap((memories) =>
 		groupTopicMemories(memories).flatMap((group) =>
+			// pair each topic memory with later members of its group
 			group.flatMap((left, index) =>
 				group.slice(index + 1).map((right) => ({
 					a: left.text,
@@ -119,8 +124,10 @@ function shuffle<Item>(input: Item[]): Item[] {
 	// independent random positions without mutating the caller's list
 	const result = input.slice()
 	for (let index = result.length - 1; index > 0; index--) {
+		// choose a random position within the remaining prefix
 		const swap = randomInt(index + 1)
 		const item = result[index] as Item
+		// swap the chosen item into place
 		result[index] = result[swap] as Item
 		result[swap] = item
 	}

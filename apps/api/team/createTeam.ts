@@ -93,18 +93,22 @@ async function attachInitialTeamTopics(
 		transaction,
 		attachableTopics.map((topic) => topic.id),
 	)
+	// separate direct team ownership from shared access
 	const ownedTopicIds: string[] = []
 	const sharedTeamTopics: { teamId: string; topicId: string }[] = []
 	for (const topic of attachableTopics) {
+		// assign only the creator's teamless topics to the new team
 		if (!topic.teamId && topic.ownerId === userId) {
 			ownedTopicIds.push(topic.id)
 		} else {
 			sharedTeamTopics.push({ teamId, topicId: topic.id })
 		}
 	}
+	// attach owned topics directly
 	if (ownedTopicIds.length) {
 		await transaction.update(topics).set({ teamId }).where(inArray(topics.id, ownedTopicIds))
 	}
+	// share the remaining eligible topics without changing ownership
 	if (sharedTeamTopics.length) {
 		await transaction.insert(teamTopics).values(sharedTeamTopics)
 	}

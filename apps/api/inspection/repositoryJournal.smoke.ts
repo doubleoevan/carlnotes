@@ -46,6 +46,7 @@ async function verifyBaselinePublication(topicId: string, ownerId: string): Prom
 				.from(inspectionRepositories)
 				.where(eq(inspectionRepositories.topicId, topicId))
 		)[0]?.evidence
+	// stage an inspection at the requested commit
 	const stage = async (commitSha: string, path: string): ReturnType<typeof loadPinnedInspection> => {
 		const id = crypto.randomUUID()
 		await db.insert(inspections).values({
@@ -89,10 +90,12 @@ async function verifyBaselinePublication(topicId: string, ownerId: string): Prom
 	expect(await baseline()).toEqual(saved)
 	await db.update(inspections).set({ status: "failed" }).where(eq(inspections.id, interrupted.inspectionId))
 	await succeedInspection(interrupted)
+	// complete a partial read and inspect the baseline
 	const incomplete = await stage("3333333", "third.ts")
 	await markPartialRead(incomplete)
 	await succeedInspection(incomplete)
 	expect(await baseline()).toEqual(saved)
+	// finish inspections out of order
 	const last = await stage("4444444", "last.ts")
 	await succeedInspection(last)
 	await succeedInspection(first)
@@ -148,11 +151,13 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 			await repositoryBackground(topicId, ownerId, buildInspectionMap(new Map([["src/load.ts", "unrelated"]])), "read"),
 		).toEqual([])
 		expect(await readRepositoryJournal(topicId, null, 1)).toBeNull()
+		// read the journal and require a claim
 		const journal = await readRepositoryJournal(topicId, ownerId, 1)
 		const claim = journal?.items[0]
 		if (!claim) {
 			throw new Error("Missing authorized evidence")
 		}
+		// check the owner's rating permission and journal tag filters
 		expect(journal?.canRate).toBe(true)
 		expect((await readRepositoryJournal(topicId, ownerId, 1, "product"))?.items).toEqual([])
 		expect((await readRepositoryJournal(topicId, ownerId, 1, ["performance", "product"]))?.items).toEqual(
@@ -187,14 +192,17 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 				isPrivate: true,
 			})
 			.returning()
+		// read the stored pause around each transaction
 		const readPaused = async (): Promise<typeof inspectionRepositories.$inferSelect | undefined> =>
 			(await db.select().from(inspectionRepositories).where(eq(inspectionRepositories.topicId, topicId)))[0]
 		await db.transaction((tx) => reconnectPrivateRepositories(tx, ownerId, [123]))
 		expect((await readPaused())?.githubGrantId).toBeNull()
+		// change the pause reason
 		await db
 			.update(inspectionRepositories)
 			.set({ pauseReason: "unavailable", pausedAt: new Date() })
 			.where(eq(inspectionRepositories.topicId, topicId))
+		// check recovery against the new reason
 		await db.transaction((tx) => reconnectPrivateRepositories(tx, ownerId, [456]))
 		expect((await readPaused())?.githubGrantId).toBeNull()
 		await db.transaction((tx) => reconnectPrivateRepositories(tx, ownerId, [123]))
@@ -234,7 +242,9 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 			})
 			.from(inspectionRepositories)
 			.where(eq(inspectionRepositories.topicId, topicId))
+		// check the ordinary read
 		expect(ordinary).toEqual({ name: "repository", owner: "selected", branch: "default", modulePaths: null })
+		// compare the worker’s authorized fields
 		const [worker] = await db
 			.select(authorizedRepositoryColumns)
 			.from(inspectionRepositories)
@@ -398,17 +408,21 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			expect(await sites()).toEqual([{ filePath: path, line: 2 }])
 			expect(await performanceSites(topicId, "unrelated", snapshot.commitSha)).toEqual([])
 			expect(await performanceSites(topicId, ownerId, "2222222")).toEqual([])
+			// exclude team and public topics
 			await db.update(topics).set({ teamId }).where(eq(topics.id, performanceId))
 			expect(await sites()).toEqual([])
 			await db.update(topics).set({ teamId: null, visibility: "public" }).where(eq(topics.id, performanceId))
 			expect(await sites()).toEqual([])
+			// restore private access and dismiss the inspection finding
 			await db.update(topics).set({ visibility: "private" }).where(eq(topics.id, performanceId))
 			expect(await sites()).toHaveLength(1)
 			await db.update(inspectionFindings).set({ status: "dismissed" }).where(eq(inspectionFindings.id, evidenceId))
 			expect(await sites()).toEqual([])
 		} finally {
+			// remove the temporary topic
 			await db.delete(topics).where(eq(topics.id, performanceId))
 		}
+		// inspect the published package snapshot
 		const firstRead = await readInspectionPackageChanges(topicId)
 		expect(firstRead.packageInspectionSnapshot).toEqual({ date: "2026-11-01", commitSha: snapshot.commitSha })
 		const published = firstRead.inspectionPackageChanges
@@ -437,23 +451,28 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 				packageChangeActionId: secondActionId,
 			},
 		]
+		// update the stored package inspection
 		await db
 			.update(inspections)
 			.set({ inspectionPackageChanges: { rows: sharedRows, fixGuidanceByPackageChangeActionId, incomplete: false } })
 			.where(eq(inspections.id, id))
+		// check the public response
 		const publicPage = await readInspectionPackageChanges(topicId)
 		expect(publicPage.inspectionPackageChanges.map((item) => item.inspectionFindingId)).toEqual([findingId, findingId])
 		expect(JSON.stringify(publicPage)).not.toContain("Use cursor mode")
+		// load a fix prompt for the published change
 		const promptOptions = { topicId, userId: ownerId, inspectionFindingId: findingId }
 		const prompt = await readFixPrompt({ ...promptOptions, packageChangeActionId: secondActionId })
 		if (prompt.outcome !== "returned") {
 			throw new Error("Missing shared action prompt")
 		}
+		// check both fix prompt formats for the selected action
 		for (const format of prompt.fixPrompt.formats) {
 			expect(format.text).toContain("Use cursor mode")
 			expect(format.text).not.toContain("Use stream mode")
 			expect(format.text).toContain("Wait for approval")
 		}
+		// request the fix prompt export for both actions
 		const bulk = await readFixPromptExport({
 			topicId,
 			userId: ownerId,
@@ -480,14 +499,17 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 		expect(await readFixPrompt({ ...promptOptions, packageChangeActionId: firstActionId })).toEqual({
 			outcome: "notFound",
 		})
+		// read the single recorded fact
 		const facts = await db.select().from(repositoryTakeaways).where(eq(repositoryTakeaways.sourceTopicId, topicId))
 		expect(facts).toHaveLength(1)
 		const fact = facts[0]
 		if (!fact) {
 			throw new Error("Missing library usage")
 		}
+		// check its tag and evidence
 		expect(fact.tag).toBe("upgrades")
 		expect(fact.evidence.text).toContain("page-kit")
+		// seed a restricted security takeaway
 		await db.insert(repositoryTakeaways).values({
 			pool: fact.pool,
 			sourceTopicId: topicId,
@@ -540,9 +562,11 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 		})
 		const repeat = await scriptJournalBackground(partialId, topicId, ownerId)
 		expect(repeat.join(" ")).toContain('"partialCoverage":true')
+		// expect only an architecture chapter for partial package coverage
 		const quiet = await planInspectionPodcastEpisode(partialId)
 		expect(quiet.plan.chapters).toEqual([{ chapterKind: "architecture", minutes: 1 }])
 		expect(quiet.plan.dismissedMentionFindingIds).toEqual([])
+		// finish the inspection and check the saved state
 		await succeedInspection(await loadPinnedInspection(partialId))
 		expect((await loadPinnedInspection(partialId)).readReasons).toContain("incomplete")
 		expect(await readInspectionPackageChanges(topicId)).toMatchObject({

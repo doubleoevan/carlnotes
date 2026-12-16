@@ -102,13 +102,16 @@ export async function checkPersonalSourcesLiveFlow(): Promise<void> {
 
 // wait for the real workflow's debounce and model result under a bounded deadline
 async function waitForReadyContext({ topicId, userId }: { topicId: string; userId: string }): Promise<void> {
+	// poll for context until the deadline
 	const deadline = Date.now() + 180_000
 	while (Date.now() < deadline) {
 		const context = await readPersonalSourcesContext({ topicId, userId })
 		if (context) {
+			// verify the ready context
 			checkPersonalSources("real workflow commits bounded model context", context.length <= 8000)
 			return
 		}
+		// pause before the next read
 		await Bun.sleep(1000)
 	}
 	throw new Error("Live summarization did not settle within three minutes")

@@ -80,13 +80,16 @@ export async function recordRecentUpdatesVideoBookend(
 	{ id, query }: RecentUpdatesVideoRecordingInput,
 	signal?: AbortSignal,
 ): Promise<boolean | BookendCharge> {
+	// read the current recording
 	const [row] = await db
 		.select()
 		.from(recordings)
 		.where(and(eq(recordings.id, id), gt(recordings.expiresAt, new Date())))
+	// reject missing or unavailable rows
 	if (!row || row.status === "failed" || row.status === "recording") {
 		return false
 	}
+	// reuse a ready recording
 	if (row.status === "ready") {
 		return true
 	}
@@ -106,6 +109,7 @@ async function recordQueuedSpeech(
 	if (!reel || id !== `${reel.key}-${row.kind}`) {
 		return null
 	}
+	// build the dialogue and check spending cutoffs
 	const turns = toRecentUpdatesVideoTurns(query.window, reel.names, row.kind)
 	if (!(await isRecentUpdatesVideoSpeechAllowed(row.userId))) {
 		await setQueuedRecordingCutoff(id)
@@ -137,9 +141,11 @@ async function recordQueuedSpeech(
 			.set({ status: "recording" })
 			.where(and(eq(recordings.id, id), eq(recordings.status, "queued"), gt(recordings.expiresAt, new Date())))
 			.returning({ id: recordings.id })
+		// stop unless the recording is still queued and unexpired
 		if (!claim) {
 			return null
 		}
+		// record speech and handle a failed result
 		const result = await recordSpeech({ turns, speechTier: "standard", litellmApiKey })
 		if (result.outcome !== "recorded") {
 			await db.update(recordings).set({ status: "failed" }).where(eq(recordings.id, id))
@@ -192,11 +198,13 @@ export async function settleInterruptedBookend(recordingId: string, charge?: Boo
 
 		// Deleted accounts have their spend removed by cascade. An expired reel still owes its original charge.
 		if (charge.userId) {
+			// verify the payer still exists
 			const [payer] = await transaction.select({ id: users.id }).from(users).where(eq(users.id, charge.userId))
 			if (!payer) {
 				return
 			}
 		}
+		// write the recording spend
 		await recordSpend({ ...charge, costIncurredAt: new Date(charge.costIncurredAt) }, transaction)
 	})
 }
@@ -207,14 +215,17 @@ async function publishRecording(
 	speech: Uint8Array,
 	signal?: AbortSignal,
 ): Promise<boolean> {
+	// prepare the audio key and temporary directory
 	const id = row.id
 	const audioKey = toRecentUpdatesVideoAudioKey(id)
 	const durationSeconds = (speech.byteLength - WAV_HEADER_BYTES) / SPEECH_BYTES_PER_SECOND
 	const directory = await mkdtemp(join(tmpdir(), "brews-news-"))
 	try {
+		// write the recorded speech
 		const speechPath = join(directory, "speech.wav")
 		const audioPath = join(directory, "bookend.mp3")
 		await Bun.write(speechPath, speech)
+		// choose the theme and mix the audio
 		const themes = await loadThemeClips()
 		const theme = row.kind === "recentUpdatesVideoIntro" ? themes.intro : themes.outro
 		await mixRecentUpdatesVideoBookend({ speechPath, audioPath, themePath: theme?.path, durationSeconds, signal })
@@ -224,10 +235,12 @@ async function publishRecording(
 		const uploadSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
 		const cleanup = { handle: db, objectKeys: [audioKey], nextTryAt: new Date(row.expiresAt.getTime() + 2 * MINUTE_MS) }
 		await recordPendingObjectDeletions(cleanup)
+		// check expiry before uploading
 		if (row.expiresAt.getTime() <= Date.now()) {
 			return false
 		}
 		try {
+			// send the audio with the bounded signal
 			await uploadPodcastEpisodeFile({
 				key: audioKey,
 				filePath: audioPath,
@@ -245,15 +258,18 @@ async function publishRecording(
 			.set({ status: "ready", speech: null, durationSeconds })
 			.where(and(eq(recordings.id, id), eq(recordings.status, "recorded"), gt(recordings.expiresAt, new Date())))
 			.returning({ id: recordings.id })
+		// accept a successful publication
 		if (published) {
 			return true
 		}
+		// check for concurrent publication
 		const [ready] = await db
 			.select({ id: recordings.id })
 			.from(recordings)
 			.where(and(eq(recordings.id, id), eq(recordings.status, "ready"), gt(recordings.expiresAt, new Date())))
 		return Boolean(ready)
 	} finally {
+		// remove temporary audio files
 		await rm(directory, { recursive: true, force: true })
 	}
 }
@@ -276,12 +292,15 @@ export async function mixRecentUpdatesVideoBookend({
 }: {
 	speechPath: string
 	audioPath: string
+	// configure theme duration and cancellation
 	themePath?: string
 	durationSeconds: number
 	signal?: AbortSignal
 }): Promise<void> {
+	// build the audio inputs
 	const args = ["-y", "-i", speechPath]
 	if (themePath) {
+		// bound the theme fade
 		const fade = Math.min(1, durationSeconds / 2)
 		args.push(
 			"-i",

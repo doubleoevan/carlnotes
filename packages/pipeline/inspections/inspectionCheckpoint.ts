@@ -130,11 +130,13 @@ export function createStoredCheckpointStore({
 		if (!(await attachmentExists(key))) {
 			return null
 		}
+		// decrypt and parse the checkpoint
 		const bytes = decryptPrivateBytes(await getAttachmentBytes(key))
 		const savedCheckpoint = JSON.parse(new TextDecoder().decode(bytes)) as InspectionCheckpoint
 		return savedCheckpoint.inspectionId === charge.inspectionId ? savedCheckpoint : null
 	}
 	return {
+		// try the current checkpoint first
 		read: async () => {
 			const checkpoint = await readCheckpoint(checkpointKey)
 			if (checkpoint || inspectionKind !== "performance") {

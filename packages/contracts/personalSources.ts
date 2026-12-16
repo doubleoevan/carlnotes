@@ -12,9 +12,11 @@ export const PERSONAL_SOURCES_PAGE_SIZE = 20
 export const PERSONAL_SOURCES_ITEMS_PER_PAGE = 5
 export const PERSONAL_SOURCES_TITLE_CODE_POINTS = 200
 export const PERSONAL_SOURCES_SUMMARY_CODE_POINTS = 2000
+// limit topic and link selection per request
 export const PERSONAL_SOURCES_SEND_TOPIC_LIMIT = 20
 export const PERSONAL_SOURCES_SEND_LINK_LIMIT = 10
 export const PERSONAL_SOURCES_IMPORT_LINK_LIMIT = 100
+// bound context size and connected keys
 export const PERSONAL_SOURCES_CONTEXT_INPUT_CHARS = 80_000
 export const PERSONAL_SOURCES_CONTEXT_OUTPUT_CHARS = 8000
 export const AI_AGENT_API_KEY_LIMIT = 10

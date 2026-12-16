@@ -51,6 +51,7 @@ type SaveTopicVideoWithSpendOptions = {
 	podcastEpisodeId: string
 	ownerId: string
 	kind: TopicVideoSpendKind
+	// describe the charge and optional update conditions
 	dollars: number
 	costIncurredAt?: Date
 	columns?: Omit<PgUpdateSetSource<typeof topicVideos>, "cost" | "costInSpendRows">
@@ -93,9 +94,11 @@ export async function saveTopicVideoWithSpend(
 			})
 			.where(and(eq(topicVideos.podcastEpisodeId, podcastEpisodeId), where))
 			.returning({ id: topicVideos.id })
+		// skip recording spend if no topic video matched the update
 		if (!film) {
 			return false
 		}
+		// record the spend after saving
 		await recordSpend({ kind, dollars: cost, userId: ownerId, podcastEpisodeId, costIncurredAt }, handle)
 		return true
 	}

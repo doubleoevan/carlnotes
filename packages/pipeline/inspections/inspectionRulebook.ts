@@ -64,13 +64,16 @@ function includeLinkedGuides(files: Map<string, string>, rulebookEntries: Inspec
 	const linkedGuides = new Map<string, InspectionRulebook[number]>()
 	for (const source of [...rulebookEntries]) {
 		for (const match of files.get(source.path)?.matchAll(/\]\(([^\s#():]+\.(?:md|mdx|txt|rst))(?:#[^)]*)?\)/gi) ?? []) {
+			// extract local guide links
 			const link = match[1]
 			if (!link || link.startsWith("/")) {
 				continue
 			}
+			// resolve a guide relative to its source
 			const path = posix.join(posix.dirname(source.path), link)
 			const text = files.get(path)
 			const scopedPath = JSON.stringify([source.scope, path])
+			// skip missing or out-of-scope guides
 			if (!text || path.startsWith("../") || seen.has(scopedPath) || isRulebookPath(path)) {
 				continue
 			}
@@ -85,17 +88,21 @@ function includeLinkedGuides(files: Map<string, string>, rulebookEntries: Inspec
 
 // Index every heading even when the preview is cut. The file tool can page the original lines.
 function indexGuide(path: string, directoryPath: string, text: string): InspectionRulebook[number] {
+	// initialize the opening section
 	const lines = text.split("\n")
 	const sections = [{ heading: "", firstLine: 1, lastLine: lines.length }]
 	for (const [i, line] of lines.entries()) {
+		// look for markdown headings
 		const heading = line.match(/^#{1,6}\s+(.+)$/)?.[1]
 		if (!heading) {
 			continue
 		}
+		// close the previous section
 		const previous = sections.at(-1)
 		if (previous) {
 			previous.lastLine = i
 		}
+		// start the next section
 		sections.push({ heading, firstLine: i + 1, lastLine: lines.length })
 	}
 	return {

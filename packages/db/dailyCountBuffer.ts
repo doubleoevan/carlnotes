@@ -389,13 +389,16 @@ async function mergeViewerCounterChunk(uniqueViewerCounters: Uint8Array[]): Prom
 					client.set(prefix + index, counter, "EX", String(TEMPORARY_KEY_SECONDS)),
 				),
 			)
+			// merge and expire the temporary count
 			await client.send("PFMERGE", [target, ...keys])
 			await client.send("EXPIRE", [target, String(TEMPORARY_KEY_SECONDS)])
 			return await client.getBuffer(target)
 		} finally {
+			// remove the temporary keys
 			await client.del(target, ...keys)
 		}
 	})
+	// reject a missing merge result
 	if (!result) {
 		throw new Error("Could not merge Dashboard visitors")
 	}

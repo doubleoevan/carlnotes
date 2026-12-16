@@ -133,9 +133,11 @@ function toGroupPin(group: PlacedPinGroup, size: number): DashboardMapPin {
 	const groupPins = group.map(({ pin }) => pin)
 	const countries = new Set(groupPins.map((pin) => pin.country))
 	const cities = new Set(groupPins.map((pin) => (pin.placeLevel === "city" ? pin.city : null)))
+	// derive a common location label
 	const countryName = toCountryName(leader.pin.country) ?? leader.pin.country
 	const sharedCity = countries.size === 1 && cities.size === 1 ? leader.pin.city : null
 	const groupTitle = sharedCity ? `${sharedCity}, ${countryName}` : countries.size === 1 ? countryName : null
+	// choose a single pin or a group
 	const point =
 		group.length === 1
 			? toPinPoint(leader.pin, countryName)

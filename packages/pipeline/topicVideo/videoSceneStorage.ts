@@ -37,13 +37,16 @@ export async function saveVideoScenePlan(
 	// Resolve a completed plan or wait outside the transaction for the render that owns the planner.
 	for (;;) {
 		signal?.throwIfAborted()
+		// reserve the chapter under its lock
 		const decision = await updatePlan<PlanDecision>(expected, (stored) => {
 			signal?.throwIfAborted()
 			return reserveChapterAnimation(stored, expected, isRetry, !!selectAnimation, Date.now())
 		})
+		// return an available plan
 		if (decision.status === "ready") {
 			return decision.plan
 		}
+		// wait for another reservation to finish
 		if (decision.status === "wait") {
 			await wait(1000, undefined, { signal })
 			continue
@@ -53,15 +56,18 @@ export async function saveVideoScenePlan(
 		const reservation = serializeScenePlan(decision.reservation)
 		try {
 			signal?.throwIfAborted()
+			// select and validate animation regions
 			const regions = (await selectAnimation?.()) ?? []
 			const selected = regions.length
 				? verifyVideoScenePlan({ ...expected, pictureAnimations: regions }, expected)
 				: expected
 			return await updatePlan(expected, (stored) => {
+				// recheck ownership before saving
 				signal?.throwIfAborted()
 				if (stored === reservation) {
 					return { result: selected, save: selected }
 				}
+				// require the competing plan before validating it
 				if (!stored) {
 					throw Error("The episode no longer owns this video scene")
 				}
@@ -92,8 +98,10 @@ export function reserveChapterAnimation(
 	let bytes = stored
 	let reservation: Partial<Reservation> | null = null
 	try {
+		// decode a possible reservation
 		const value = stored && JSON.parse(stored)
 		if (value?.plan && typeof value.attempt === "string" && Number.isFinite(value.until)) {
+			// separate the plan from its reservation
 			reservation = value
 			bytes = JSON.stringify(value.plan)
 		}
@@ -101,12 +109,14 @@ export function reserveChapterAnimation(
 		// Replace unreadable plans from the authorized scene images.
 	}
 	const plan = bytes ? resolveSavedVideoScenePlan(bytes, expected, isRetry) : expected
+	// check the chapter identity and reservation window
 	if (
 		reservation?.plan?.episode === expected.episode &&
 		reservation.plan.position === expected.position &&
 		Number(reservation.until) > now &&
 		Number(reservation.until) <= now + PLANNING_WINDOW_MS
 	) {
+		// wait for the active reservation
 		return { result: { status: "wait" } }
 	}
 	const alreadySaved = bytes === serializeScenePlan(plan)
@@ -134,9 +144,11 @@ function serializeScenePlan(value: VideoScenePlan | Reservation): string {
 async function updatePlan<T>(expected: VideoScenePlan, update: PlanUpdate<T>): Promise<T> {
 	const key = toTopicVideoScenePlanKey(expected.episode, expected.position)
 	return withTopicVideoLock(expected.episode, async () => {
+		// read and update the stored plan
 		const bytes = (await attachmentExists(key)) ? await getAttachmentBytes(key) : null
 		const { result, save } = update(bytes && new TextDecoder().decode(bytes))
 		if (save) {
+			// upload only a requested replacement
 			await uploadAttachment(key, new TextEncoder().encode(serializeScenePlan(save)), "application/json")
 		}
 		return result
@@ -150,11 +162,13 @@ export async function canReusePublishedVideoChapters(options: {
 	episode: string
 	chaptersKey: string
 	segments: VideoSegment[]
+	// provide chapter images and source information
 	chapterImages: Map<number, VideoChapterImages>
 	sources: VideoSceneSource[]
 	posterHash: string | null
 	signal?: AbortSignal
 }): Promise<boolean> {
+	// look up the expected publication
 	const { episode, chaptersKey, segments, chapterImages, sources, posterHash, signal } = options
 	const expected = readTopicVideoScenePlansHash(episode, chaptersKey)
 	if (!expected) {
@@ -165,11 +179,13 @@ export async function canReusePublishedVideoChapters(options: {
 	const planHashes: string[] = []
 	for (const segment of segments) {
 		if (segment.kind === "chapter") {
+			// check the saved plan for each chapter
 			const images = chapterImages.get(segment.position)?.images ?? []
 			const planHash = await checkStoredChapterPictures(episode, segment.position, images, signal)
 			if (!planHash) {
 				return false
 			}
+			// collect verified plan hashes
 			planHashes.push(planHash)
 		}
 	}
@@ -185,13 +201,16 @@ async function checkStoredChapterPictures(
 	images: VideoSegmentImage[],
 	signal?: AbortSignal,
 ): Promise<string | null> {
+	// require a saved chapter plan
 	const key = toTopicVideoScenePlanKey(episode, position)
 	if (!(await attachmentExists(key))) {
 		return null
 	}
+	// load the plan and collect approved images
 	const stored = await getAttachmentBytes(key)
 	const approved = new Set<string>()
 	for (const image of images) {
+		// check cancellation before hashing each image
 		signal?.throwIfAborted()
 		const bytes = image.loadSceneImage ? await image.loadSceneImage() : await image.loadStillPng()
 		approved.add(sha256Hash(bytes))

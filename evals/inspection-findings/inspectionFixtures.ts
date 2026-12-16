@@ -181,14 +181,17 @@ export async function runFixtureInspectionFindingPass(
 		// collect covered paths before each subject resets them
 		const writeCheckpoint = checkpointStore.write
 		checkpointStore.write = async (checkpoint, dollars) => {
+			// track paths for the performance control
 			const subject = INSPECTION_KINDS[inspectionKind].subjects[checkpoint.pass.subjectIndex ?? -1]
 			if (isPerformanceControlSubject(subject)) {
 				const paths = coveredPathsBySubject.get(subject) ?? new Set<string>()
+				// merge checkpoint paths into the subject's coverage
 				for (const path of checkpoint.pass.coveredPaths ?? []) {
 					paths.add(path)
 				}
 				coveredPathsBySubject.set(subject, paths)
 			}
+			// delegate to the original checkpoint writer
 			await writeCheckpoint(checkpoint, dollars)
 		}
 	}
@@ -213,6 +216,7 @@ export async function runFixtureInspectionFindingPass(
 	if (!finalCheckpoint) {
 		throw new Error("Missing inspection checkpoint")
 	}
+	// combine pass, guidance and recheck costs
 	const passDollars =
 		finalCheckpoint.pass.spentDollars +
 		(finalCheckpoint.guidanceDollars ?? 0) +
@@ -240,10 +244,12 @@ export function scoreInspectionFindings(
 	// the planted issues found by fingerprint, and the findings they account for
 	const matchedInspectionFindings = new Set<VerifiedInspectionFinding>()
 	const foundPlantedFindings = labels.plantedFindings.filter((planted) => {
+		// look for the matching planted fingerprint
 		const matchingInspectionFinding = inspectionFindings.find(
 			(inspectionFinding) =>
 				inspectionFinding.fingerprint === planted.fingerprint &&
 				(!planted.subject ||
+					// verify the finding identity when a subject is specified
 					(inspectionFinding.findingType === planted.findingType &&
 						inspectionFinding.subject === planted.subject &&
 						inspectionFinding.filePath === planted.filePath &&

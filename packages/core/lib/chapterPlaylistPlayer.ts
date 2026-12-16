@@ -13,6 +13,7 @@ export type ChapterPlaylistItem = {
 	url: string
 	captionsUrl: string | null
 	text: string
+	// identify the segment and playback range
 	kind: "intro" | "outro" | "chapter"
 	startSeconds: number
 	endSeconds: number

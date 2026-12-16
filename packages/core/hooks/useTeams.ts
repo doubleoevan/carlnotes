@@ -51,19 +51,23 @@ export function useSentTeamInvites(invites: TeamsPageResponse["sentInvites"], se
 		inviteQuery: TableQuery
 		rows: typeof invites
 	}>()
+	// reuse the confirmed page for this account
 	const previousInvitePage =
 		confirmedInvitePage && confirmedInvitePage.userId === userId && confirmedInvitePage.inviteCount === sentInviteCount
 			? confirmedInvitePage
 			: undefined
+	// detect changes to the invitation rows or query
 	if (
 		sentInviteCount !== undefined &&
 		query.data &&
 		(previousInvitePage?.rows !== query.data || previousInvitePage.inviteQuery !== inviteQuery)
 	) {
+		// remember the matching query and rows
 		setConfirmedInvitePage({ userId, inviteCount: sentInviteCount, inviteQuery, rows: query.data })
 	} else if (!previousInvitePage && confirmedInvitePage) {
 		setConfirmedInvitePage(undefined)
 	}
+	// handle a missing invite count
 	if (sentInviteCount === undefined) {
 		return { data: invites, retry: undefined, controls: null }
 	}

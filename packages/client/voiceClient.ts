@@ -173,10 +173,12 @@ async function fetchSpeech(
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify(payload),
 		})
+		// read successful audio or decode the rejection
 		return response.ok
 			? await readSpokenPartAudio(response)
 			: toChatRejection(response.status, await readApiErrorMessage(response))
 	} catch (error) {
+		// suppress diagnostics for cancelled playback
 		if (!signal?.aborted) {
 			console.error("spoken answer audio failed", error)
 		}

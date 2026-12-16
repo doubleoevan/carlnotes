@@ -335,6 +335,7 @@ function loadChapterRows(podcastEpisodeIds: string[]): Promise<Map<string, Podca
 			.leftJoin(inspectionFindings, eq(inspectionFindings.id, podcastEpisodeChapters.inspectionFindingId))
 			.where(inArray(podcastEpisodeChapters.podcastEpisodeId, missingIds))
 			.orderBy(podcastEpisodeChapters.position)
+		// group the ordered chapters by episode
 		return Map.groupBy(chapterRows, (chapterRow) => chapterRow.podcastEpisodeId)
 	})
 }
@@ -407,12 +408,14 @@ async function loadPrivateDetails(
 	userId: string | null | undefined,
 	rows: PodcastEpisodeRowTopic[],
 ): Promise<Map<string, { title: string; description: string | null }>> {
+	// collect episodes that need private details
 	const ids = rows
 		.filter(({ topic, podcastEpisodeRow }) => topic.visibility !== "public" && podcastEpisodeRow.kind === "inspection")
 		.map(({ podcastEpisodeRow }) => podcastEpisodeRow.id)
 	if (!userId || !ids.length) {
 		return new Map()
 	}
+	// load the details for the signed-in user
 	const details = await db
 		.select({
 			id: podcastEpisodes.id,
@@ -421,6 +424,7 @@ async function loadPrivateDetails(
 		})
 		.from(podcastEpisodes)
 		.where(inArray(podcastEpisodes.id, ids))
+	// index the available titles and descriptions by id
 	const result = new Map<string, { title: string; description: string | null }>()
 	for (const { id, title, description } of details) {
 		if (title) {

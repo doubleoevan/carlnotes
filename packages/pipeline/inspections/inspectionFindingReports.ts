@@ -88,9 +88,11 @@ export function toFindingReportSchema(
 	| typeof performanceFindingReport
 	| typeof qualityFindingReport
 	| typeof securityFindingReport {
+	// select the performance report
 	if (inspectionKind === "performance") {
 		return performanceFindingReport
 	}
+	// resolve the remaining inspection kinds
 	if (inspectionKind === "quality") {
 		return qualityFindingReport
 	}

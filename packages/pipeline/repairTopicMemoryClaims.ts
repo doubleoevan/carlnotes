@@ -38,17 +38,21 @@ const REPAIR_CALL_TIMEOUT_MS = 120_000
 
 type RepairCounts = {
 	checked: number
+	// count the repair outcomes
 	single: number
 	split: number
 	rewritten: number
 	retired: number
+	// track queued and deferred work
 	queued: number
 	deferred: number
 }
+// describe the repair operation
 type RepairOutcome = Exclude<keyof RepairCounts, "checked">
 type RepairInput = { litellmApiKey: string; signal: AbortSignal }
 type RepairScope = { topicId: string }
 type AuditVerdict = "compound" | "incomplete" | "nonclaim"
+// retain the first and last observation times
 type StoredTopicMemory = Omit<typeof topicMemories.$inferSelect, "embedding" | "createdAt"> & {
 	firstSeenAt: Date
 	lastSeenAt: Date
@@ -78,30 +82,36 @@ export async function repairTopicMemoryClaims({
 	const audited =
 		auditedVerdicts ??
 		(compoundIds ? Object.fromEntries(compoundIds.map((id) => [id, "compound" as const])) : undefined)
+	// scope the audit to selected memories
 	const selectedIds = audited ? Object.keys(audited) : undefined
 	const subjects = scope ? await loadTopicMemorySubjects(scope.topicId) : []
 	let afterId: string | undefined
 	const counts: RepairCounts = { checked: 0, single: 0, split: 0, rewritten: 0, retired: 0, queued: 0, deferred: 0 }
 	while (!signal.aborted) {
+		// read the next page of claims
 		const rows = await loadTopicMemoriesToRepair(afterId, onlyUnnamed, selectedIds, scope)
 		if (!rows.length) {
 			break
 		}
+		// advance the cursor and prepare the model input
 		afterId = rows.at(-1)?.id
 		const input = { litellmApiKey, signal: AbortSignal.any([signal, AbortSignal.timeout(REPAIR_CALL_TIMEOUT_MS)]) }
 		const verdicts = audited
 			? []
 			: await inspectTopicMemoryClaims({ ...input, claims: rows, extractFields: true, subjects }).catch(() => {
+					// preserve cancellation on a failed audit
 					signal.throwIfAborted()
 					return []
 				})
 		const outcomes = await runWithConcurrency(rows, REPAIR_CONCURRENCY, async (row, index) => {
 			try {
+				// pair each claim with its verdict
 				const verdict = audited?.[row.id]
 				const check = verdict ? { index, verdict } : verdicts[index]
 				const result = await repairTopicMemory(row, check, input, signal, subjects, scope !== undefined)
 				return { result } as const
 			} catch (error) {
+				// return the failure for the page to handle
 				return { error } as const
 			}
 		})
@@ -111,6 +121,7 @@ export async function repairTopicMemoryClaims({
 			if ("error" in outcome) {
 				throw outcome.error
 			}
+			// add the completed repair to its outcome count
 			counts.checked += 1
 			counts[outcome.result] += 1
 		}
@@ -185,10 +196,12 @@ async function loadTopicMemoriesToRepair(
 type ClaimCheck = Awaited<ReturnType<typeof inspectTopicMemoryClaims>>[number]
 type PreparedSingle = { kind: "single"; text: string; fields: ClaimCheck["fields"]; embedding?: number[] }
 type PreparedSplit = {
+	// collect the replacement claims and their evidence
 	kind: "split"
 	claims: Claim[]
 	embeddings: number[][]
 	feedback: Feedback[]
+	// require a minimum number of claims
 	minimumClaims: number
 }
 type PreparedRepair = PreparedSingle | PreparedSplit | { kind: "queued" | "nonclaim" }
@@ -206,30 +219,37 @@ async function repairTopicMemory(
 		signal.throwIfAborted()
 		return { kind: "queued" }
 	})
+	// check cancellation before locking
 	signal.throwIfAborted()
 	return db.transaction(async (transaction) => {
 		if (
+			// lock the topic and check personal sources conversion and memory freshness
 			!(await lockPersonalSourcesTopic(transaction, row.topicId)) ||
 			(await hasUnconvertedPersonalSources(row.topicId, transaction)) ||
 			!(await isCurrentTopicMemory(transaction, row))
 		) {
 			return "deferred"
 		}
+		// store an accepted single claim
 		if (prepared.kind === "single") {
 			return storeSingleTopicMemory(transaction, row, prepared, subjects, recheckKeys)
 		}
 		if (prepared.kind === "nonclaim") {
+			// queue another review when keys need checking
 			if (recheckKeys) {
 				return queueTopicMemoryRepair(transaction, row.id)
 			}
+			// archive a retired claim
 			await archiveTopicMemoryOriginal(transaction, row.id)
 			return "retired"
 		}
+		// require a complete reviewed split
 		if (
 			prepared.kind !== "split" ||
 			!prepared.claims.length ||
 			!(await isSplitReviewCurrent(transaction, row, prepared.claims, prepared.feedback))
 		) {
+			// queue unresolved claims
 			return queueTopicMemoryRepair(transaction, row.id)
 		}
 		return storeSplitTopicMemories(transaction, row, prepared)
@@ -255,11 +275,13 @@ async function prepareTopicMemoryRepair(
 	if (
 		(row.isAtomic || row.needsReview) &&
 		check?.verdict === "single" &&
+		// require usable fields and bounded text
 		(check.fields || row.subject) &&
 		text &&
 		text.length <= TOPIC_MEMORY_TEXT_LIMIT &&
 		toTopicMemoryEmbeddingText(text)
 	) {
+		// refresh the embedding when its inputs changed
 		const embedding =
 			text !== row.text || row.embeddingModel !== TOPIC_MEMORY_EMBEDDING_MODEL
 				? (await embedTopicMemoryClaims([{ text }], input))[0]
@@ -289,12 +311,15 @@ async function prepareTopicMemoryRepair(
 		check?.verdict === "compound" || check?.verdict === "incomplete"
 			? proposed.filter(({ text }) => normalizeTopicMemoryValue(text) !== original)
 			: proposed
+	// require two replacements for a compound claim and one otherwise
 	const minimumClaims = check.verdict === "compound" ? 2 : 1
 	if (claims.length < minimumClaims) {
 		return { kind: "queued" }
 	}
+	// embed each accepted claim
 	const embeddings = await embedTopicMemoryClaims(claims, input)
 	if (embeddings.length !== claims.length) {
+		// reject an incomplete embedding result
 		throw new Error("A repaired topic memory is missing its embedding")
 	}
 	return {
@@ -319,13 +344,16 @@ async function storeSingleTopicMemory(
 		row.findingIds.slice(-REPAIR_FINDINGS_LIMIT),
 		transaction,
 	)
+	// queue repairs without eligible evidence
 	if (!eligible.size) {
 		return queueTopicMemoryRepair(transaction, row.id)
 	}
+	// prepare the canonical subject and claim values
 	const person = toCanonicalTopicMemoryPerson(row.person, subjects)
 	const subject = fields && (recheckKeys || !row.subject) ? toTopicMemorySubject(fields.subject, person) : row.subject
 	const value = recheckKeys ? (fields?.value ?? row.value) : (row.value ?? fields?.value)
 	const claimType = recheckKeys ? (fields?.claimType ?? row.claimType) : (row.claimType ?? fields?.claimType)
+	// save the repaired memory
 	const [saved] = await transaction
 		.update(topicMemories)
 		.set({
@@ -447,9 +475,11 @@ async function storeSplitTopicMemories(
 	// keep the original queued even if any child or its feedback has to roll back
 	await queueTopicMemoryRepair(transaction, row.id)
 	try {
+		// attempt the queued update
 		return await transaction.transaction((splitTransaction) => writeTopicMemorySplit(splitTransaction, row, prepared))
 	} catch (error) {
 		if (error instanceof RejectedTopicMemorySplitError) {
+			// keep a rejected repair queued
 			return "queued"
 		}
 		throw error
@@ -480,14 +510,17 @@ async function writeTopicMemorySplit(
 				embedding: embeddings[index] as number[],
 			},
 		})
+		// require a stored claim id
 		if (!id) {
 			throw new RejectedTopicMemorySplitError()
 		}
 		stored.add(id)
+		// find the voters associated with this claim
 		const userIds = feedback
 			.filter((_, feedbackIndex) => isFeedbackForClaim(feedbackIndex, claims, index))
 			.map(({ userId }) => userId)
 		if (userIds.length) {
+			// copy the matching feedback
 			await copyTopicMemoryFeedback(transaction, { targetId: id, sourceIds: [row.id], userIds })
 		}
 	}

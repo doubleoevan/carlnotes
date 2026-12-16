@@ -20,10 +20,12 @@ export const topicMemoryClaimTypes = [
 	"other",
 ] as const
 export type TopicMemoryClaimType = (typeof topicMemoryClaimTypes)[number]
+// set topic memory text, note, page and active count limits
 export const TOPIC_MEMORY_TEXT_LIMIT = 400
 export const TOPIC_MEMORY_NOTE_LIMIT = 400
 export const TOPIC_MEMORY_PAGE_SIZE = 5
 export const TOPIC_MEMORY_ACTIVE_LIMIT = 100
+// require a trimmed person name
 export const topicMemoryPerson = z.object({
 	name: z
 		.string()
@@ -102,16 +104,19 @@ export const TOPIC_MEMORY_UNNAMED_SUBJECT_PATTERN =
 	"^(?:(he|she|they|his|her|their)|((?:co[- ]?)?founded|launched|held|holds|joined|directs|graduated|earned|serves|travell?ed))(?=\\s|$)"
 export const TOPIC_MEMORY_INCOMPLETE_CONTEXT_PATTERN =
 	"(?:^(?:(?:the|their) trip (?:took|lasted)|travell?ed (?:for|about)|(?:its |their )?clients include|(?:was )?selected for|attends? alongside|(?:first|second|third) (?:faculty member|person) recognized)\\s|(?:^|\\s)travell?ed (?:for )?(?:about )?(?:a|one) month[.!]?\\s*$)"
+// recognize job starts and calendar references
 export const TOPIC_MEMORY_JOB_START_PATTERN =
 	"(?:^|\\s)(?:started|began) (?:as|(?:a|the|his|her|their) (?:new )?(?:position|role|job))(?=\\s|[.,]|$)"
 export const TOPIC_MEMORY_CALENDAR_DATE_PATTERN = "(?:^|[^0-9])(?:19|20)[0-9]{2}(?:$|[^0-9])"
 export const TOPIC_MEMORY_APPROXIMATE_MONTH_PATTERN =
 	"(?<![0-9]\\s)(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?\\s+(?:19|20)[0-9]{2}(?![0-9])"
+// compile the shared context and date patterns
 const INCOMPLETE_CONTEXT = new RegExp(TOPIC_MEMORY_INCOMPLETE_CONTEXT_PATTERN, "i")
 const UNNAMED_SUBJECT = new RegExp(TOPIC_MEMORY_UNNAMED_SUBJECT_PATTERN, "i")
 const JOB_START = new RegExp(TOPIC_MEMORY_JOB_START_PATTERN, "i")
 const CALENDAR_DATE = new RegExp(TOPIC_MEMORY_CALENDAR_DATE_PATTERN)
 const APPROXIMATE_MONTH = new RegExp(TOPIC_MEMORY_APPROXIMATE_MONTH_PATTERN, "i")
+// format month and day labels consistently
 const MONTH_NAMES = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
 const MONTH_AND_YEAR = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
 const FULL_DATE = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })
@@ -132,9 +137,11 @@ export function toTopicMemoryFactDate(text: string, factDate: string | null): st
 
 // format the event date at its stored precision
 function toTopicMemoryDateLabel(factDate: string): string {
+	// leave a year alone
 	if (factDate.length === 4) {
 		return factDate
 	}
+	// format the available month or full date
 	if (factDate.length === 7) {
 		return MONTH_AND_YEAR.format(new Date(`${factDate}-01T00:00:00Z`))
 	}
@@ -153,13 +160,16 @@ export function toTopicMemoryDisplayText(text: string, factDate?: string | null)
 
 /** Makes a claim readable on its own when its source has established the person's name. */
 export function toNamedTopicMemoryText(text: string, person: TopicMemoryPerson | null | undefined): string | null {
+	// discard claims without enough context
 	if (INCOMPLETE_CONTEXT.test(text) || (JOB_START.test(text) && !CALENDAR_DATE.test(text))) {
 		return null
 	}
+	// expand an existing subject when a person is known
 	const subjectless = text.match(UNNAMED_SUBJECT)
 	if (!subjectless) {
 		return person ? toFullSubjectName(text, person.name) : text
 	}
+	// require a person to resolve a missing subject
 	if (!person) {
 		return null
 	}
@@ -172,9 +182,11 @@ export function toNamedTopicMemoryText(text: string, person: TopicMemoryPerson |
 	// preserve possessive subjects and singular verb agreement
 	const pronoun = subjectless[0].toLowerCase()
 	const tail = text.slice(pronoun.length)
+	// replace possessive pronouns with the name
 	if (pronoun === "his" || pronoun === "her" || pronoun === "their") {
 		return `${person.name}’s${tail}`
 	}
+	// adjust the verb when replacing a plural pronoun
 	return (
 		person.name +
 		(pronoun === "they"

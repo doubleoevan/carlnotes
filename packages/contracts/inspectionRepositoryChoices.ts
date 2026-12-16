@@ -10,13 +10,16 @@ export const inspectionRepositoryChoices = z.object({
 export type InspectionRepositoryChoices = z.infer<typeof inspectionRepositoryChoices>
 /** A smaller plan admits only the owner's explicit choices. Missing priority leaves that slot unused. */
 export function isActiveRepository({ repositories, limit }: InspectionRepositoryChoices, id: number): boolean {
+	// find the requested repository
 	const row = repositories.find((repository) => repository.id === id)
 	if (!row) {
 		return false
 	}
+	// accept every repository within the limit
 	if (repositories.length <= limit) {
 		return true
 	}
+	// require a unique priority in the active range
 	const rank = row.priority
 	return (
 		rank !== null &&

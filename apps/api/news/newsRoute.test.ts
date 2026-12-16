@@ -201,15 +201,18 @@ test("the 121st read inside a minute is rejected as rate limited", async () => {
 })
 
 test("a Team, home and profile expose the same window-wide reel fields through their typed reads", async () => {
+	// stub a successful news read
 	stubConnectionPool(() => [["person"]])
 	const result = { ...NEWS_RESULT, hasRecentUpdatesVideo: true, recentUpdatesVideoAnchor: "signed-window" }
 	const read = spyOn(news, "readTopicUpdates").mockResolvedValue(result)
 	const app = toSignedInApp(newsRoute, "person")
+	// check the response on each route
 	for (const path of ["/home/topic-updates", "/profiles/person/topic-updates", "/teams/team/topic-updates"]) {
 		const response = await app.request(path + "?window=hour")
 		expect(response.status).toBe(200)
 		expect(await response.json()).toEqual(result)
 	}
+	// verify the team read used the signed-in user and hour window
 	expect(read.mock.calls.at(-1)?.[0]).toMatchObject({ teamId: "team", userId: "person", window: "hour" })
 })
 

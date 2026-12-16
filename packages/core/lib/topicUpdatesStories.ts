@@ -173,6 +173,7 @@ export function toRecentUpdatesVideoStoryRequest(
 						]
 					: [chapter],
 	}
+	// model the selected response state
 	const read =
 		state === "cold"
 			? new Promise<RecentUpdatesVideoResponse>((resolve) => setTimeout(() => resolve(response), 2500))
@@ -181,6 +182,7 @@ export function toRecentUpdatesVideoStoryRequest(
 				: state === "failed"
 					? Promise.reject<RecentUpdatesVideoResponse>(new Error("Story read failed"))
 					: Promise.resolve(response)
+	// handle a rejected read before returning the story
 	void read.catch(() => {})
 	return {
 		query: { place: "team", targetId: "story-team", audience: "user", window: "week", anchor: "story-window" },

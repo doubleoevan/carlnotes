@@ -28,20 +28,24 @@ export async function checkVideoSceneOutput(path: string, frameCount: number, si
 		],
 		{ signal, timeout, maxBuffer: 16_384 },
 	)
+	// read the encoded stream description
 	const { streams } = JSON.parse(stdout)
 	const [video] = streams
 	if (
+		// require one correctly sized video stream
 		stderr.trim() ||
 		streams.length !== 1 ||
 		video.codec_name !== "h264" ||
 		video.width !== 1280 ||
 		video.height !== 720 ||
+		// verify the pixel format and frame counts
 		video.pix_fmt !== "yuv420p" ||
 		video.r_frame_rate !== `${VIDEO_FRAMES_PER_SECOND}/1` ||
 		Number(video.nb_frames) !== frameCount ||
 		Number(video.nb_read_packets) !== frameCount ||
 		Number(video.nb_read_frames) !== frameCount
 	) {
+		// reject an invalid encode
 		throw new Error("Encoded chapter does not match its planned frame count or film format")
 	}
 }

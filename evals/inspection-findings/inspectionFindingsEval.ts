@@ -112,6 +112,7 @@ if (Bun.argv.includes("--dogfood-carlnotes")) {
 		aiCalls: inspectionFindingCandidates.get("aiCalls")?.length,
 		capacityAndDeploys: inspectionFindingCandidates.get("capacityAndDeploys")?.length,
 	})
+	// reject incomplete fixture coverage
 	if (
 		fixtureScore.missingPaths.length ||
 		!inspectionFindingCandidates.has("aiCalls") ||
@@ -119,6 +120,7 @@ if (Bun.argv.includes("--dogfood-carlnotes")) {
 	) {
 		throw new Error("Incomplete dogfood evidence")
 	}
+	// stop after validation for a plan-only run
 	if (isPlanOnly) {
 		process.exit(0)
 	}
@@ -133,9 +135,11 @@ if (Bun.argv.includes("--dogfood-carlnotes")) {
 			attempts.set(row.id, row)
 		},
 	)
+	// score the findings and total recorded costs
 	const dogfoodScore = scoreCarlNotesFixture(fixture, pass)
 	const receipts = [...attempts.values()]
 	const costDollars = receipts.reduce((sum, row) => sum + (row.costDollars ?? 0), 0)
+	// require a passing score and consistent receipts
 	const isBarMet =
 		dogfoodScore.isBarMet &&
 		!!receipts.length &&
@@ -316,10 +320,12 @@ const performanceControlSuites = PERFORMANCE_CONTROL_FIXTURE_NAMES.map((fixtureN
 		kind: fixtureName,
 		found: fixtureReport?.foundSymbols.length,
 		passed:
+			// require a complete fixture report
 			!!fixtureReport &&
 			fixtureReport.passEnding === "finished" &&
 			!fixtureReport.unfinishedSubjects.length &&
 			!fixtureReport.unknownReceipts &&
+			// check symbol coverage and fixture labels
 			fixtureReport.foundSymbols.length === (fixtureName === "model-calls" ? 6 : 3) &&
 			fixtureReport.passedUnitCount === fixtureReport.unitCount &&
 			!fixtureReport.leftOutFindings.length &&

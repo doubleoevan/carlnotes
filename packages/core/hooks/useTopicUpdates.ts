@@ -77,10 +77,12 @@ export function useTopicUpdates({
 		cursor: string | undefined,
 		signal: AbortSignal,
 	): Promise<TopicUpdatesResponse> {
+		// prefer the supplied page loader
 		const query = { window, page: pageNumber, cursor }
 		if (loadTopicUpdatesPage) {
 			return loadTopicUpdatesPage(query)
 		}
+		// select the team, profile or home news feed
 		if (teamId) {
 			return fetchTeamTopicUpdates(teamId, query, signal)
 		}

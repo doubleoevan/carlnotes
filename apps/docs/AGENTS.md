@@ -37,8 +37,8 @@ from `apps/docs/dist`, so it runs no process of its own, and nothing imports it.
 - `design/` — design references outside the site: `homepage.html`, and `podcast/` with the player mockups and
   `cover-base.png`, the illustration `packages/pipeline/podcastCover.ts` draws the podcast covers over.
   Films use `coffee-break-hosts.jpeg` as the background for the steam rising above both mugs.
-  `release-notes.md` is the convention for writing a release's notes, and `ai-scaffolding.md` describes how the repo
-  constrains generated code.
+  `release-notes.md` is the convention for writing a release's notes, and `ai-scaffolding.md` covers agent setup, workflows and checks.
+  `agent-routing.md` maps tasks to modules, files and project skills.
 - Imports: `@carlnotes/contracts` only, plus Astro, Starlight, Sätteri, `simple-icons`, and the `hast` types for the
   video plugin, with `sharp` declared for Astro's image service at build. No other package or app.
 - Dev: `bun run dev:docs`. Build: `bun run build:docs`, which writes `apps/docs/dist/`. Tests: none of its own; the

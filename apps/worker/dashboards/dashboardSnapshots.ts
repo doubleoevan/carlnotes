@@ -65,11 +65,13 @@ export async function buildDashboardSnapshots(
 			builtSnapshots.push(...toSeriesSnapshots({ selection, countedItems: playItems[selection], lastDay }))
 		}
 	} else {
+		// count items for each selection
 		for (const selection of viewItemKinds) {
 			const countedItems = await countDashboardViews(selection, loadOptions, uniqueViewerCounters)
 			builtSnapshots.push(...toSeriesSnapshots({ selection, countedItems, lastDay }))
 		}
 	}
+	// require the summaries for this dashboard
 	const summaries = await loadDashboardSummaries(subject, playItems.both, uniqueViewerCounters)
 	if (!summaries) {
 		throw new Error(`the ${subject.dashboardKind} ${subject.subjectId} viewer count failed`)
@@ -87,9 +89,11 @@ export async function buildDashboardSnapshots(
 			aiSummaryReuseHashes: toDashboardAiSummaryReuseHashes(facts),
 		}
 	}
+	// build both summary snapshots
 	const publicSummary = toSummarySnapshot("public")
 	const fullSummary = toSummarySnapshot("full")
 	builtSnapshots.push(publicSummary)
+	// include the full version when its content differs
 	if (publicSummary.contentHash !== fullSummary.contentHash) {
 		builtSnapshots.push(fullSummary)
 	}
@@ -305,13 +309,16 @@ async function countDashboardViews(
 	loadOptions: { subject: DashboardSubject; firstDay: string; lastDay: string },
 	uniqueViewerCounters: Map<boolean, Uint8Array>,
 ): Promise<CountedItem[]> {
+	// collect counts for this subject
 	const { subject } = loadOptions
 	const countedItems: CountedItem[] = []
 	for await (const dailyCountRows of loadDailyCountPages(selection, loadOptions)) {
+		// convert each group of daily counts
 		const items = await toCountedItems({ dailyCountRows, isDailyPlayCount: false })
 		if (!items) {
 			throw new Error(`the ${subject.dashboardKind} ${subject.subjectId} sketch count failed`)
 		}
+		// accumulate items and their unique viewer counters
 		countedItems.push(...items)
 		await addUniqueViewerCounters(uniqueViewerCounters, dailyCountRows)
 	}
@@ -323,11 +330,13 @@ async function addUniqueViewerCounters(
 	dailyCountRows: DashboardDailyCountRow[],
 ): Promise<void> {
 	for (const [isPublic, rows] of Map.groupBy(dailyCountRows, (row) => row.isPublic)) {
+		// combine page counters with any prior counter
 		const pageViewerCounters = rows.flatMap((row) => (row.sketch ? [row.sketch] : []))
 		const prior = uniqueViewerCounters.get(isPublic)
 		if (prior) {
 			pageViewerCounters.push(prior)
 		}
+		// store the merged counter for this audience
 		const merged = await mergeUniqueViewerCounters(pageViewerCounters)
 		if (merged) {
 			uniqueViewerCounters.set(isPublic, merged)
@@ -342,11 +351,13 @@ async function countDashboardPlays(
 	// Fold all three selections while the page is resident. A page contains only complete items.
 	for await (const page of loadDailyCountPages("both", loadOptions)) {
 		for (const selection of dashboardPlayFormats) {
+			// select the relevant rows and count their plays
 			const dailyCountRows = selection === "both" ? page : page.filter((row) => row.format === selection)
 			const countedItems = await toCountedItems({ dailyCountRows, isDailyPlayCount: true })
 			if (!countedItems) {
 				throw new Error("Could not count Dashboard plays")
 			}
+			// append the results to this selection
 			playItems[selection].push(...countedItems)
 		}
 	}

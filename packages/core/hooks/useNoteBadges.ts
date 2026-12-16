@@ -13,9 +13,11 @@ let refreshVersion = 0
 
 /** Captures the account and read order before fetching note badges. */
 export function beginNoteBadgeRead(userId: string): (badges: NoteBadge[]) => void {
+	// capture the account and refresh version
 	const generation = toNoteBadgeGeneration()
 	const version = ++refreshVersion
 	return (badges) => {
+		// publish only the latest matching badges
 		if (isNoteBadgeAccount(userId, generation) && version === refreshVersion) {
 			setNoteBadges(badges)
 		}

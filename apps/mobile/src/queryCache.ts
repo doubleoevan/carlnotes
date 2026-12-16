@@ -411,10 +411,12 @@ function toAvailableTopics(feed: TopicFeedResponse, unavailableTopicIds: Set<str
 			// Choices cover the whole filtered section, including rows on other pages.
 			const topics = section.topics.filter((topic) => !unavailableTopicIds.has(topic.id))
 			const topicChoices = section.topicChoices?.filter((topic) => !unavailableTopicIds.has(topic.id))
+			// count removed topics using the available list
 			const removed =
 				section.topicChoices && topicChoices
 					? section.topicChoices.length - topicChoices.length
 					: section.topics.length - topics.length
+			// reuse the original section if nothing changed
 			if (!removed) {
 				return section
 			}

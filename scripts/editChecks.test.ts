@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 // exercise the same command for all hook inputs and preflight
 const editCheckCommand = ["bash", "scripts/check-edits.sh"]
@@ -15,6 +15,9 @@ beforeEach(() => {
 	fixtureRoot = mkdtempSync(join(tmpdir(), "carlnotes edit checks "))
 	git("init", "-q", "-b", "main")
 	mkdirSync(join(fixtureRoot, "scripts"))
+	// resolve the counter's parser from the real checkout
+	symlinkSync(resolve("scripts/check-comment-groups.ts"), join(fixtureRoot, "scripts/check-comment-groups.ts"))
+	writeFixture(".git/info/exclude", "/scripts/check-comment-groups.ts\n")
 	for (const scriptName of ["check-edits", "check-comment-groups", "check-structure", "preflight"]) {
 		copyFileSync(`scripts/${scriptName}.sh`, join(fixtureRoot, "scripts", `${scriptName}.sh`))
 	}
@@ -80,11 +83,18 @@ test("run the configured hooks from a subdirectory without edit arguments", () =
 	writeFixture("new.ts", uncommentedStatements)
 	const workingDirectory = join(fixtureRoot, "scripts")
 
-	// invoke both JSON configurations through their command shell
-	for (const settingsPath of [".claude/settings.json", ".codex/hooks.json"]) {
-		const editHooks = JSON.parse(readFileSync(settingsPath, "utf8")).hooks.PostToolUse[0].hooks
+	// invoke each JSON hook from the same subdirectory
+	for (const [settingsPath, hookEvent] of [
+		[".claude/settings.json", "PostToolUse"],
+		[".codex/hooks.json", "PostToolUse"],
+		[".gemini/settings.json", "AfterTool"],
+	] as const) {
+		const editHooks = JSON.parse(readFileSync(settingsPath, "utf8")).hooks[hookEvent][0].hooks
 		expect(editHooks).toHaveLength(1)
-		const hookResult = runCommand(["bash", "-c", editHooks[0].command], { cwd: workingDirectory })
+		const hookResult = runCommand(["bash", "-c", editHooks[0].command], {
+			cwd: workingDirectory,
+			stdin: JSON.stringify({ tool_input: { file_path: "main.ts" } }),
+		})
 		expect(hookResult.exitCode).toBe(2)
 		expect(hookResult.stderr).toContain("new.ts has 9")
 	}
@@ -107,7 +117,7 @@ test("run the configured hooks from a subdirectory without edit arguments", () =
 	expect(pluginResult.stderr).toContain("new.ts has 9")
 })
 
-test("preflight checks branch, staged, unstaged and untracked TypeScript while leaving legacy files alone", () => {
+test("preflight includes unchanged, branch, staged, unstaged and untracked TypeScript", () => {
 	// start with an untouched violation and two clean files on main
 	writeFixture("legacy.ts", uncommentedStatements)
 	writeFixture("staged.ts", commentedStatements)
@@ -127,7 +137,7 @@ test("preflight checks branch, staged, unstaged and untracked TypeScript while l
 	// run the actual preflight and require it to stop before the other tools
 	const preflightResult = runCommand(["bash", "scripts/preflight.sh"])
 	expect(preflightResult.exitCode).toBe(2)
-	expect(preflightResult.stderr).not.toContain("legacy.ts")
+	expect(preflightResult.stderr).toContain("legacy.ts has 9")
 	expect(preflightResult.stderr).not.toContain("ignored.tsx")
 
 	// fix every changed file in place while keeping the original violation
@@ -136,6 +146,55 @@ test("preflight checks branch, staged, unstaged and untracked TypeScript while l
 		writeFixture(changedFile, commentedStatements)
 	}
 	expect(runCommand(editCheckCommand).exitCode).toBe(0)
+})
+
+test("check unchanged TypeScript and untracked declarations in full mode", () => {
+	// preserve the distinction between edit and full selection
+	writeFixture("existing.ts", uncommentedStatements)
+	createFixtureCommit(["existing.ts"])
+	expect(runCommand(editCheckCommand).exitCode).toBe(0)
+	writeFixture("new file.d.ts", uncommentedStatements)
+	writeFixture("view.tsx", uncommentedStatements)
+
+	// report both violations and keep the JSX exemption
+	const fullEditCheckResult = runCommand([...editCheckCommand, "--all"])
+	expect(fullEditCheckResult.exitCode).toBe(2)
+	expect(fullEditCheckResult.stderr).toContain("existing.ts has 9")
+	expect(fullEditCheckResult.stderr).toContain("new file.d.ts has 9")
+	expect(fullEditCheckResult.stderr).not.toContain("view.tsx")
+})
+
+test("check every existing file in CI independently of changes to documentation", () => {
+	// leave one violation in a tracked fixture and delete another file
+	writeFixture("legacy.ts", uncommentedStatements)
+	writeFixture("deleted.ts", uncommentedStatements)
+	writeFixture(".gitignore", "ignored.ts\n")
+	const comparisonBase = createFixtureCommit(["legacy.ts", "deleted.ts", ".gitignore"])
+	rmSync(join(fixtureRoot, "deleted.ts"))
+	writeFixture("ignored.ts", uncommentedStatements)
+	writeFixture("guide.md", "Documentation")
+
+	// exclude deleted and ignored paths while reporting the untouched violation
+	expect(runCommand(editCheckCommand, { base: comparisonBase }).exitCode).toBe(0)
+	const preflightResult = runCommand(["bash", "scripts/preflight.sh"], { base: comparisonBase })
+	expect(preflightResult.exitCode).toBe(2)
+	expect(preflightResult.stderr).toContain("legacy.ts has 9")
+	expect(preflightResult.stderr).not.toContain("deleted.ts")
+	expect(preflightResult.stderr).not.toContain("ignored.ts")
+})
+
+test("reject linked inputs before reading their contents", () => {
+	// keep the link target outside the fixture
+	writeFixture("main.ts", commentedStatements)
+	createFixtureCommit(["main.ts"])
+	symlinkSync(resolve("scripts/check-comment-groups.ts"), join(fixtureRoot, "linked.ts"))
+
+	// require both entry points to report the unsafe path
+	for (const editCheckArguments of [editCheckCommand, [...editCheckCommand, "--all"]]) {
+		const editCheckResult = runCommand(editCheckArguments)
+		expect(editCheckResult.exitCode).toBe(2)
+		expect(editCheckResult.stderr).toContain("linked.ts: Error: expected a regular file inside the checkout")
+	}
 })
 
 test("compare with the remote branch point when local main is behind", () => {

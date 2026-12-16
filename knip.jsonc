@@ -25,6 +25,11 @@
 				"scripts/check-dependency-pins.ts",
 				"scripts/check-component-parity.ts",
 				"scripts/check-client-parity.ts",
+				// scripts/preflight.sh verifies each supported coding agent
+				"scripts/check-agent-parity.ts",
+				// scripts/check-comment-groups.sh and the OpenSpec sweep proof
+				"scripts/check-comment-groups.ts",
+				"scripts/verify-comment-sweep.ts",
 				"scripts/check-purchase-paths.ts",
 				"scripts/check-contract-freeze.ts",
 				// the mobile:submit and mobile:env:sync scripts

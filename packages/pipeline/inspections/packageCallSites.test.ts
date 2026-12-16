@@ -43,10 +43,12 @@ test("one failed parse prevents a workspace-wide replacement without dropping ve
 		["first.ts", 'import fetch from "node-fetch"\nfetch(url)'],
 		["other.ts", "const x = {"],
 	])
+	// read dependencies and inspect the detected call
 	const read = readDependencies(project)
 	const found = read.dependencies[0]
 	expect(read.incomplete).toBe(true)
 	expect(found?.packageCallSites).toHaveLength(1)
+	// check that incomplete coverage rules out replacements
 	if (!found) {
 		throw new Error("Missing dependency")
 	}
@@ -114,9 +116,11 @@ test("an untracked library load or escaping reference prevents a built-in replac
 			["read.ts", 'import get from "node-fetch"\nget(url)'],
 			["other.ts", use],
 		])
+		// check the detected package and coverage
 		const [found] = readDependencies(project).dependencies
 		expect(found?.packageCallSites).toHaveLength(1)
 		expect(found?.isPackageCallCoverageIncomplete).toBe(true)
+		// check that untracked fetch use rules out package changes
 		if (found) {
 			expect(packageChangeCandidates(found, source)).toEqual([])
 		}

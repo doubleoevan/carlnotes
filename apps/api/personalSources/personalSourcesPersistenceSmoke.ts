@@ -34,24 +34,29 @@ export async function checkPersonalSourcesQuotaPersistence(): Promise<void> {
 		["enterprise", "enterprise"],
 		["admin", "free"],
 	] satisfies [string, Plan][]) {
+		// seed each plan and the free admin account
 		const topic = await seedPersonalSourcesTopic(`quota-${account}`, plan)
 		if (isAdminRole(account)) {
 			await db.update(users).set({ role: "admin" }).where(eq(users.id, topic.userId))
 		}
+		// leave two sends available under the shared daily limit
 		const allowance = await readPersonalSourcesAllowance({ userId: topic.userId })
 		const limit = PERSONAL_SOURCES_DAILY_SEND_LIMIT
 		await db
 			.insert(personalSourcesDailyCounts)
 			.values({ userId: topic.userId, day: allowance.day, kind: "send", acceptedCount: limit - 2 })
+		// prepare concurrent requests
 		const requests = Array.from({ length: 4 }, (_, index) =>
 			personalSourcesSmokeDelivery(topic, `race-${index}`, `agent-${index % 2}`),
 		)
+		// alternate sender settings across requests
 		for (const [index, request] of requests.entries()) {
 			if (index % 2 === 1) {
 				request.senderIdentity = "api_key:synthetic-key"
 				request.config = { delivery: "api_key", apiKeyId: "synthetic-key" }
 			}
 		}
+		// submit the requests together and check the outcome
 		const results = await Promise.all(requests.map((request) => receivePersonalSourceEntry(request)))
 		checkPersonalSources(
 			`${account} accepts exactly two concurrent sends at its ${limit} limit`,
@@ -105,16 +110,20 @@ export async function checkPersonalSourcePersistence(): Promise<void> {
 			(entry) => entry.encryptedPayload.startsWith("enc2:") && !entry.encryptedPayload.includes("Synthetic private"),
 		),
 	)
+	// require a source for the deletion check
 	const firstSource = sourceRows[0]
 	if (!firstSource) {
 		throw new Error("Missing Source fixture")
 	}
+	// repeat deletion of the same source
 	await deletePersonalSource({ ...topic, sourceId: firstSource.id })
 	await deletePersonalSource({ ...topic, sourceId: firstSource.id })
+	// inspect activation after deletion
 	const [activation] = await db
 		.select()
 		.from(topicPersonalSourceContexts)
 		.where(eq(topicPersonalSourceContexts.topicId, topic.topicId))
+	// count the remaining entries
 	const remaining = await db
 		.select({ count: count() })
 		.from(personalSourceEntries)
@@ -221,6 +230,7 @@ export async function checkPersonalSourcesEntryPagination(): Promise<void> {
 	// Real confirmations retain valid ciphertext while the database supplies sub-millisecond timestamps.
 	const topic = await seedPersonalSourcesTopic("entry-pagination")
 	const expectedIds: string[] = []
+	// collect the accepted entry ids
 	for (let index = 0; index < PERSONAL_SOURCES_PAGE_SIZE + 2; index += 1) {
 		const result = await receivePersonalSourceEntry(personalSourcesSmokeDelivery(topic, `page-${index}`))
 		if (result.status !== "accepted") {
@@ -228,6 +238,7 @@ export async function checkPersonalSourcesEntryPagination(): Promise<void> {
 		}
 		expectedIds.push(result.entryId)
 	}
+	// give every entry the same microsecond timestamp
 	await db
 		.update(personalSourceEntries)
 		.set({ receivedAt: sql`'2026-11-01T12:00:00.123456Z'::timestamptz` })
@@ -238,10 +249,12 @@ export async function checkPersonalSourcesEntryPagination(): Promise<void> {
 	if (!first || first === "invalid_cursor" || !first.nextCursor) {
 		throw new Error("Pagination fixture did not produce a second page")
 	}
+	// load the next page at the returned cursor
 	const second = await loadPersonalSourcesEntries({ ...topic, cursor: first.nextCursor })
 	if (!second || second === "invalid_cursor") {
 		throw new Error("Precision-preserving cursor was rejected")
 	}
+	// verify both pages contain every id once in descending order
 	const actualIds = [...first.entries, ...second.entries].map((entry) => entry.id)
 	checkPersonalSources(
 		"microsecond timestamp cursors preserve every entry without skips or duplicates",
@@ -258,15 +271,18 @@ export async function checkPersonalSourcesEntryPagination(): Promise<void> {
  * Races publication with first confirmation while keeping private content sender-scoped.
  */
 export async function checkPersonalSourcesPublicationRace(): Promise<void> {
+	// seed the topic for concurrent writes
 	const topic = await seedPersonalSourcesTopic("publish-race")
 	const publish = db
 		.transaction(async (transaction) => {
+			// lock and check the topic before publishing
 			await lockPersonalSourcesTopic(transaction, topic.topicId)
 			await assertPersonalSourcesConverted(transaction, topic.topicId)
 			await transaction.update(topics).set({ visibility: "public" }).where(eq(topics.id, topic.topicId))
 			return true
 		})
 		.catch(() => false)
+	// race publication against delivery
 	const [published, received] = await Promise.all([
 		publish,
 		receivePersonalSourceEntry(personalSourcesSmokeDelivery(topic, "publish-race")),

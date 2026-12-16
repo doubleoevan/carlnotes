@@ -6,22 +6,26 @@ import { isPerformanceControlPath, runPerformanceStaticChecks } from "./inspecti
 type Entry = InspectionRepositoryMap["files"][number]
 type Baseline = { selection: string; rules: string; alias: string; lastFullAt: string; map: InspectionRepositoryMap }
 type ReadInput = {
+	// compare current and previous inputs
 	previous?: Baseline
 	current: InspectionRepositoryMap
 	selection: string
 	rules: string
 	alias: string
+	// track the reason for a full read
 	first: boolean
 	ownerFull?: boolean
 	isAncestor: boolean
 	now: Date
 }
 type ReadReason = "first" | "owner" | "selection" | "baseline" | "model" | "age" | "change" | "coverage"
+// describe the selected read and byte counts
 type ReadDecision = {
 	mode: "full" | "incremental"
 	reasons: ReadReason[]
 	changedBytes: number
 	totalBytes: number
+	// list selected, removed and uncovered paths
 	paths: string[]
 	removed: string[]
 	uncovered: string[]
@@ -33,16 +37,19 @@ function changedPaths(
 	before: InspectionRepositoryMap,
 	current: InspectionRepositoryMap,
 ): { bytes: number; changed: Set<string>; removed: string[] } {
+	// index previous files and initialize change totals
 	const old = new Map(before.files.map((file) => [file.path, file]))
 	const changed = new Set<string>()
 	const added: Entry[] = []
 	let bytes = 0
 	for (const file of current.files) {
+		// match each path and remove it from the old set
 		const prior = old.get(file.path)
 		old.delete(file.path)
 		if (prior?.hash === file.hash) {
 			continue
 		}
+		// count replacements and collect additions
 		changed.add(file.path)
 		if (prior) {
 			bytes += Math.max(prior.bytes, file.bytes)
@@ -56,11 +63,13 @@ function changedPaths(
 		bytes += file.bytes
 		byHash.set(file.hash, (byHash.get(file.hash) ?? 0) + 1)
 	}
+	// match additions to removed files by hash
 	for (const file of added) {
 		const matches = byHash.get(file.hash) ?? 0
 		if (matches) {
 			byHash.set(file.hash, matches - 1)
 		} else {
+			// count unmatched additions
 			bytes += file.bytes
 		}
 	}
@@ -82,15 +91,18 @@ function neighborhood(
 	const paths = new Set(changed)
 	const uncovered: string[] = []
 	const priority = (entry: Entry): number => Number(Boolean(entry.routes.length || entry.jobs.length))
+	// order adjacent files by priority
 	const unchangedAdjacentFiles = current.files
 		.filter((file) => adjacent.has(file.path) && !changed.has(file.path))
 		.sort((a, b) => priority(b) - priority(a))
 	let extra = 0
 	for (const file of unchangedAdjacentFiles) {
+		// record paths beyond the allowance
 		if (extra + file.bytes > limit) {
 			uncovered.push(file.path)
 			continue
 		}
+		// include files that fit
 		extra += file.bytes
 		paths.add(file.path)
 	}
@@ -99,12 +111,15 @@ function neighborhood(
 
 /** Decide from complete, filtered manifests. A missing comparison is never an empty diff. */
 export function decideInspectionRead(input: ReadInput): ReadDecision {
+	// measure the current repository
 	const { previous, current } = input
 	const size = (map: InspectionRepositoryMap): number => map.files.reduce((sum, file) => sum + file.bytes, 0)
 	const bytes = size(current)
+	// reject an empty snapshot
 	if (!bytes) {
 		throw new Error("Empty inspection selection")
 	}
+	// compare sizes and select the read scope
 	const prior = previous?.map ?? { ...current, files: [] }
 	const totalBytes = Math.max(size(prior), bytes)
 	const change = changedPaths(prior, current)
@@ -167,6 +182,7 @@ export function expandSecurityReadPaths(
 }
 
 function adjacentPaths(files: Map<string, Entry>, old: Map<string, Entry>, seeds: string[]): Set<string> {
+	// collect neighbors from both snapshots
 	const adjacent = new Set<string>()
 	for (const path of seeds) {
 		addEdges(adjacent, files, files.get(path))
@@ -174,19 +190,23 @@ function adjacentPaths(files: Map<string, Entry>, old: Map<string, Entry>, seeds
 	}
 	return adjacent
 }
+// follow references from a known file
 function addEdges(paths: Set<string>, files: Map<string, Entry>, file?: Entry): void {
 	if (!file) {
 		return
 	}
+	// add direct references and callers
 	for (const ref of [...file.references, ...file.callers]) {
 		paths.add(ref)
 	}
+	// include callers of callers for files with queries or exports
 	if (file.queries.length || file.symbols.some((symbol) => symbol.exported)) {
 		for (const caller of file.callers) {
 			addCallers(paths, files.get(caller))
 		}
 	}
 }
+// add the next level of callers
 function addCallers(paths: Set<string>, file?: Entry): void {
 	for (const path of file?.callers ?? []) {
 		paths.add(path)
@@ -198,31 +218,38 @@ function readReasons(
 	changedBytes: number,
 	totalBytes: number,
 ): ReadReason[] {
+	// collect reasons for a full read
 	const { previous, first, ownerFull, selection, rules, alias, now } = input
 	const reasons: ReadReason[] = []
 	if (first) {
 		reasons.push("first")
 	}
+	// honor the owner’s request
 	if (ownerFull) {
 		reasons.push("owner")
 	}
+	// detect changes to the selection or rules
 	if (previous && (previous.selection !== selection || previous.rules !== rules)) {
 		reasons.push("selection")
 	}
+	// reject an unusable baseline
 	if (!first && !canUseBaseline(input, prior)) {
 		reasons.push("baseline")
 	}
+	// check the model and baseline age
 	if (previous && alias !== previous.alias) {
 		reasons.push("model")
 	}
 	if (previous && now.getTime() - Date.parse(previous.lastFullAt) >= 90 * 86400000) {
 		reasons.push("age")
 	}
+	// check the size of the change
 	if (previous && changedBytes * 10 > totalBytes * 3) {
 		reasons.push("change")
 	}
 	return reasons
 }
+// require a compatible ancestor snapshot
 function canUseBaseline(input: ReadInput, prior: InspectionRepositoryMap): boolean {
 	return (
 		!!input.previous &&
@@ -245,6 +272,7 @@ export function collectPerformanceCallPaths(
 		// Each pass follows one direction across both revisions, including removed edges.
 		for (const path of paths) {
 			for (const entry of [entries.get(path), previous?.get(path)]) {
+				// include each neighboring path
 				for (const neighbor of entry?.[direction] ?? []) {
 					paths.add(neighbor)
 				}
@@ -290,15 +318,18 @@ export function expandPerformanceReadPaths(
 		const hasChangedPerformanceControl = [...changedFilePaths].some((path) =>
 			isPerformanceControlPath(path, subject, files.get(path)),
 		)
+		// select the affected finding paths
 		const affectedPaths = hasChangedPerformanceControl
 			? [...inspectionFindingCandidatePaths]
 			: [...inspectionFindingCandidatePaths].filter((path) => reachablePaths.has(path))
 		if (!affectedPaths.length) {
 			continue
 		}
+		// include related paths
 		for (const path of collectPerformanceCallPaths(affectedPaths, entries, previousEntries)) {
 			paths.add(path)
 		}
+		// expand performance dependencies
 		for (const path of performanceControlPaths) {
 			paths.add(path)
 		}

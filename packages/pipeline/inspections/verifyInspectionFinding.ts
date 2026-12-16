@@ -172,9 +172,11 @@ function verifyPerformance(
 		[fields, ...supportingSites].map((site) => ({ path: site.filePath, line: site.focusLine })),
 		snapshotFiles,
 	)
+	// inspect the cited source line
 	const focusLineText = (toFileLines(fileText)[fields.focusLine - 1] ?? "").trim()
 	const functionDeclarationPattern =
 		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/
+	// require an actionable performance location
 	if (
 		requiresPerformanceControlEvidence &&
 		(!sites ||
@@ -183,6 +185,7 @@ function verifyPerformance(
 			/^[{}()[\],;]+$/.test(focusLineText) ||
 			/^\s*(?:\/\/|#|\/\*|\*|(?:export\s+)?(?:const|let|class|function|import)\s+\w+\s*(?:[;{]|$))/.test(focusLineText))
 	) {
+		// refuse a declaration or empty site
 		return {
 			status: "refused",
 			reason: "Focus on the actual call, registration or release instruction and cite nonempty control sites",
@@ -382,10 +385,12 @@ function toSupportingSiteRefusal(
 	snapshotFiles: Map<string, string>,
 ): InspectionFindingVerification | undefined {
 	for (const site of supportingSites) {
+		// load the supporting file
 		const supportingText = snapshotFiles.get(site.filePath)
 		if (supportingText === undefined) {
 			return { status: "refused", reason: `the snapshot holds no file at ${site.filePath}` }
 		}
+		// validate the cited location
 		const refusal = toLocationRefusal({ fileText: supportingText, report: site })
 		if (refusal) {
 			return { status: "refused", reason: refusal }

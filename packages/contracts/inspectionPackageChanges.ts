@@ -74,12 +74,14 @@ export function selectInspectionPackageChanges(
 		if (order === "Alphabetical") {
 			return alphabeticalOrder
 		}
+		// order by workspace count or publication date
 		if (order === "Most workspaces") {
 			return b.declaringWorkspacePaths.length - a.declaringWorkspacePaths.length || alphabeticalOrder
 		}
 		if (order === "Newest release") {
 			return b.packageVersionPublishedAt.localeCompare(a.packageVersionPublishedAt) || alphabeticalOrder
 		}
+		// break priority ties by impact and package name
 		return (
 			packageChangePriority(a) - packageChangePriority(b) ||
 			b.packageChangeImpactScore - a.packageChangeImpactScore ||
@@ -141,9 +143,11 @@ export function toStoredPackageChanges(value: unknown): unknown {
 		if (converted.targetPackageVersion === converted.installedPackageVersion) {
 			delete converted.targetPackageVersion
 		}
+		// normalize the package change kinds
 		if (Array.isArray(converted.packageChangeKinds)) {
 			converted.packageChangeKinds = converted.packageChangeKinds.map(toPackageChangeKind)
 		}
+		// keep only rows that match the contract
 		const parsed = inspectionPackageChange.safeParse(converted)
 		return parsed.success ? [parsed.data] : []
 	})

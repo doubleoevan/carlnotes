@@ -36,14 +36,18 @@ const PUBLIC_EXPLANATION = "This linked page describes independent promise failu
  * Checks sender isolation across shared Topics, visibility changes, ownership, deletion, and lost edit access.
  */
 export async function checkPersonalSourcesSharing(): Promise<void> {
+	// seed the sharing fixture
 	const fixture = await seedSharingFixture()
 	try {
+		// receive entries and check the sender constraint
 		await receiveSharedEntries(fixture)
 		await checkSenderSourceForeignKey(fixture)
+		// check reads and annotations after the contexts settle
 		const contexts = await settleSharedContexts(fixture.topicId)
 		await checkSharedReads({ fixture, contexts })
 		await checkSharedAnnotations({ fixture, contexts })
 	} finally {
+		// remove the test team
 		await db.delete(teams).where(eq(teams.id, fixture.teamId))
 	}
 }
@@ -94,6 +98,7 @@ async function receiveSharedEntries(fixture: SharingFixture): Promise<void> {
 
 // the database rejects a cross-sender Source even when both senders have valid Topic contexts
 async function checkSenderSourceForeignKey(fixture: SharingFixture): Promise<void> {
+	// find an entry from the shared topic
 	const [entry] = await db
 		.select()
 		.from(personalSourceEntries)
@@ -101,6 +106,7 @@ async function checkSenderSourceForeignKey(fixture: SharingFixture): Promise<voi
 	if (!entry) {
 		throw new Error("Shared Source fixture missing")
 	}
+	// capture the constraint violation from the insert
 	let constraintCode: string | undefined
 	try {
 		await db.insert(personalSourceEntries).values({ ...entry, id: crypto.randomUUID(), userId: fixture.senderId })
@@ -108,12 +114,14 @@ async function checkSenderSourceForeignKey(fixture: SharingFixture): Promise<voi
 		const cause = error instanceof Error && error.cause ? error.cause : error
 		constraintCode = (cause as { code?: string }).code
 	}
+	// check the database error code
 	checkPersonalSources("Source identity cannot cross senders on the same Topic", constraintCode === "23503")
 }
 
 // commit synthetic summaries through the production revision and authority checks without model spend
 async function settleSharedContexts(topicId: string): Promise<PersonalSourcesReviewContext[]> {
 	for (let i = 0; i < 2; i++) {
+		// load and commit each pending snapshot
 		const snapshot = await loadPersonalSourcesContextSnapshot(topicId)
 		if (
 			!snapshot ||
@@ -122,6 +130,7 @@ async function settleSharedContexts(topicId: string): Promise<PersonalSourcesRev
 			throw new Error("Shared context fixture did not settle")
 		}
 	}
+	// read back the settled contexts
 	const contexts = await loadPersonalSourcesReviewContexts(topicId)
 	checkPersonalSources("scoring reads both current senders independently", contexts.length === 2)
 	return contexts
@@ -137,12 +146,14 @@ async function readPrivateRoute({
 	topicId: string
 	suffix: string
 }): Promise<unknown> {
+	// mount the routes with the requested identity
 	const app = new Hono<AppEnv>()
 		.use("*", async (context, next) => {
 			context.set("user", { id: userId } as SessionUser)
 			await next()
 		})
 		.route("/", personalSourcesRoute)
+	// check the response before decoding it
 	const response = await app.request(`/topics/${topicId}/personal-sources/${suffix}`)
 	checkPersonalSources("private responses use no-store", response.headers.get("cache-control") === "no-store")
 	return response.json()
@@ -156,13 +167,16 @@ async function checkSharedReads({
 	fixture: SharingFixture
 	contexts: PersonalSourcesReviewContext[]
 }): Promise<void> {
+	// load private entries for each reader
 	for (const userId of [fixture.ownerId, fixture.senderId, fixture.adminId]) {
 		const entries = (await readPrivateRoute({ userId, topicId: fixture.topicId, suffix: "entries" })) as {
 			entries: { text: string }[]
 		}
+		// read the corresponding context
 		const context = (await readPrivateRoute({ userId, topicId: fixture.topicId, suffix: "context" })) as {
 			text: string | null
 		}
+		// compare the expected visibility by reader
 		const expectedCount = userId === fixture.adminId ? 0 : 1
 		checkPersonalSources(
 			"private items and summaries belong only to the authenticated sender",
@@ -189,10 +203,12 @@ async function checkSharedAnnotations({
 			content: PUBLIC_EXPLANATION,
 		})
 		.returning()
+	// insert a scan for the shared topic
 	const [scan] = await db
 		.insert(scans)
 		.values({ topicId: fixture.topicId, ownerId: fixture.ownerId, status: "succeeded" })
 		.returning()
+	// require both fixture rows before review
 	if (!resource || !scan) {
 		throw new Error("Shared Finding fixture missing")
 	}
@@ -220,15 +236,18 @@ async function checkSharedAnnotations({
 			"shared Finding stores only page-derived public text",
 			finding.relevanceExplanation === PUBLIC_EXPLANATION,
 		)
+		// test annotation access at each visibility
 		for (const visibility of ["public", "private", "invite"] as const) {
 			await db.update(topics).set({ visibility, ownerId: fixture.senderId }).where(eq(topics.id, fixture.topicId))
 			await checkAnnotationReaders({ fixture, findingId: finding.id })
 		}
+		// restore public visibility and deactivate the former owner's team membership
 		await db.update(topics).set({ visibility: "public" }).where(eq(topics.id, fixture.topicId))
 		await db
 			.update(teamMembers)
 			.set({ isActive: false })
 			.where(and(eq(teamMembers.teamId, fixture.teamId), eq(teamMembers.userId, fixture.ownerId)))
+		// verify the former editor can read retained entries but cannot send
 		const [currentTopic] = await db.select().from(topics).where(eq(topics.id, fixture.topicId))
 		checkPersonalSources(
 			"former editors retain their own history but cannot send",
@@ -244,15 +263,18 @@ async function checkSharedAnnotations({
 			suffix: "entries",
 		})) as { entries: unknown[] }
 		checkPersonalSources("former editors can open their retained item page", retainedEntries.entries.length === 1)
+		// attempt to save the outdated review
 		let isStaleCommitRejected = false
 		try {
 			await upsertFinding(review)
 		} catch {
 			isStaleCommitRejected = true
 		}
+		// verify rejection and test shared deletion
 		checkPersonalSources("a stale or unauthorized sender context cannot restore annotations", isStaleCommitRejected)
 		await checkSharedDeletion({ fixture, findingId: finding.id })
 	} finally {
+		// remove the fixture resource
 		await db.delete(resources).where(eq(resources.id, resource.id))
 	}
 }
@@ -286,10 +308,12 @@ async function checkSharedDeletion({
 	fixture: SharingFixture
 	findingId: string
 }): Promise<void> {
+	// load the former owner's private entries
 	const page = await loadPersonalSourcesEntries({ userId: fixture.ownerId, topicId: fixture.topicId })
 	if (!page || page === "invalid_cursor" || !page.entries[0]) {
 		throw new Error("Shared deletion fixture missing")
 	}
+	// verify the new owner cannot delete another sender's entry
 	const entryId = page.entries[0].id
 	await deletePersonalSourceEntry({ userId: fixture.senderId, topicId: fixture.topicId, entryId })
 	const retained = await loadPersonalSourcesEntries({ userId: fixture.ownerId, topicId: fixture.topicId })

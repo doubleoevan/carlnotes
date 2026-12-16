@@ -10,6 +10,7 @@ export type PodcastEpisodeCheckpoint = {
 	isCompleted: boolean
 	savedAt: number
 }
+// manage the saved playback position for one account
 export type PodcastEpisodeCheckpointStore = {
 	read: () => Promise<PodcastEpisodeCheckpoint | null>
 	save: (state: PodcastEpisodePlayerState) => void
@@ -62,6 +63,7 @@ export function createPodcastEpisodeCheckpointStore({
 			// order removal before any newly selected episode's checkpoint
 			writes = writes
 				.then(async () => {
+					// restrict removal to the matching episode when an id is supplied
 					const savedCheckpoint = toPodcastEpisodeCheckpoint(await storage.getItem(key))
 					if (!podcastEpisodeId || savedCheckpoint?.podcastEpisodeId === podcastEpisodeId) {
 						await storage.removeItem(key)
@@ -90,15 +92,19 @@ export function toPodcastEpisodeCheckpoint(raw: string | null): PodcastEpisodeCh
 		// validate stored fields before restoring playback
 		const parsedCheckpoint = JSON.parse(raw ?? "null") as Partial<PodcastEpisodeCheckpoint> | null
 		if (
+			// validate the version and episode identity
 			parsedCheckpoint?.version !== 1 ||
 			typeof parsedCheckpoint.podcastEpisodeId !== "string" ||
 			!parsedCheckpoint.podcastEpisodeId ||
+			// require a finite nonnegative position
 			typeof parsedCheckpoint.positionSeconds !== "number" ||
 			!Number.isFinite(parsedCheckpoint.positionSeconds) ||
 			parsedCheckpoint.positionSeconds < 0 ||
+			// check the playback rate and completion flag
 			typeof parsedCheckpoint.playbackRate !== "number" ||
 			!PLAYBACK_RATES.includes(parsedCheckpoint.playbackRate) ||
 			typeof parsedCheckpoint.isCompleted !== "boolean" ||
+			// validate the saved timestamp
 			typeof parsedCheckpoint.savedAt !== "number" ||
 			!Number.isFinite(parsedCheckpoint.savedAt)
 		) {

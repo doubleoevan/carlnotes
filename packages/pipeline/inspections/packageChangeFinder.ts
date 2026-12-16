@@ -18,10 +18,12 @@ import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 import { verifyPackageChanges } from "./verifyPackageChanges"
 
 export type PackageChangeRead = {
+	// identify the repository and ranking scope
 	repositoryUrl?: string
 	performanceSites?: () => Promise<PerformanceSite[]>
 	rankScope?: string
 	asOf?: Date
+	// supply the evidence and checkpoint operations
 	metadata: Map<string, string>
 	isPrivate: boolean
 	loadPackageEvidence?: (packageName: string) => Promise<PackageReleaseEvidence>
@@ -102,6 +104,7 @@ function toPackageEvidenceLoader(
 		try {
 			return await readEvidence(packageName)
 		} catch (error) {
+			// preserve cancellation and record the coverage gap
 			signal?.throwIfAborted()
 			packageCoverageGaps.push({ packageName, packageCoverageReason: packageRegistryFailureReason(error) })
 			return null
@@ -173,10 +176,12 @@ async function loadPackageChanges(
 			})
 			continue
 		}
+		// load upstream evidence when available
 		const upstreamEvidence = await loadPackage(dependency.packageName, sources, loadPackageEvidence)
 		if (!upstreamEvidence) {
 			continue
 		}
+		// choose the reviewed or upstream source
 		const source = canUseReview(dependency, upstreamEvidence, packageChangeRead.isPrivate, publicPackageNames)
 			? reviewedSource(dependency, upstreamEvidence, performanceCallSites, packageChangeRead.repositoryUrl)
 			: upstreamEvidence
@@ -355,6 +360,7 @@ async function loadAlternative(
 	loadPackageEvidence: ReturnType<typeof toPackageEvidenceLoader>,
 	now = new Date(),
 ): Promise<string | undefined> {
+	// check whether a replacement can be examined
 	const packageName = readReplacementPackageName(dependency, source) ?? source.replacementPackageName
 	if (
 		dependency.isPackageCallCoverageIncomplete ||
@@ -362,8 +368,10 @@ async function loadAlternative(
 		packageName === dependency.packageName ||
 		!toPackageReplacementReason(source, dependency.installedPackageVersion, now)
 	) {
+		// skip an ineligible successor
 		return
 	}
+	// load the replacement package
 	await loadPackage(packageName, sources, loadPackageEvidence)
 	return packageName
 }

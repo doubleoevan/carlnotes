@@ -338,6 +338,7 @@ async function prefetchScanLimits({
 	| "dailySpendCutoffOwnerIds"
 	| "dispatchableScanCount"
 >): Promise<void> {
+	// collect distinct owners that still need a quota lookup
 	if (dispatchableScanCount > 0) {
 		const ownerIds = [
 			...new Set(
@@ -351,8 +352,10 @@ async function prefetchScanLimits({
 			),
 		]
 		if (ownerIds.length > 1) {
+			// load the remaining counts together
 			const remaining = await loadRemainingScansForOwners(ownerIds)
 			for (const [ownerId, count] of remaining) {
+				// cache each owner's count
 				remainingScanCountByOwner.set(ownerId, count)
 			}
 		}

@@ -36,9 +36,11 @@ export function isPlanLimitedFrequency({
  * Describes the remaining daily Topic allowance in both schedule forms.
  */
 export function toDailyTopicQuotaLabel(remaining: number | undefined): string {
+	// show a placeholder until the quota arrives
 	if (remaining === undefined) {
 		return "Loading…"
 	}
+	// distinguish unlimited access from a daily allowance
 	if (remaining >= ADMIN_QUOTA) {
 		return "Unlimited"
 	}

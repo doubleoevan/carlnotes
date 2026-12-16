@@ -99,10 +99,12 @@ async function checkEmailQuotaPersistence(): Promise<void> {
 		.select({ count: count() })
 		.from(personalSourceEntries)
 		.where(eq(personalSourceEntries.userId, topic.userId))
+	// read the daily usage counters
 	const counts = await db
 		.select()
 		.from(personalSourcesDailyCounts)
 		.where(eq(personalSourcesDailyCounts.userId, topic.userId))
+	// compare persisted entries and charges
 	checkPersonalSources("two accepted sends create four entries across both Topics", entries?.count === 4)
 	checkPersonalSources(
 		"existing origin rows total 200 without resetting usage",
@@ -141,10 +143,12 @@ async function checkEmailLargeBatch(): Promise<void> {
 			transaction,
 		)
 		checkPersonalSources("nested email batch refuses a missing final Topic", refused.status === "not_found")
+		// count the entries inside the transaction
 		const [entries] = await transaction
 			.select({ count: count() })
 			.from(personalSourceEntries)
 			.where(eq(personalSourceEntries.userId, owner.userId))
+		// count usage records in the same transaction
 		const [charges] = await transaction
 			.select({ count: count() })
 			.from(personalSourcesDailyCounts)

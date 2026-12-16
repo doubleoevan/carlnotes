@@ -36,9 +36,11 @@ export function toPodcastEpisodeChapterImages({
 	if (linkPreviewImagePath) {
 		chapterImages.push({ kind: "linkPreview", url: linkPreviewImagePath })
 	}
+	// include the topic video's generated chapter image when available
 	if (hasVideo) {
 		chapterImages.push({ kind: "generated", url: toTopicVideoChapterImageUrl(podcastEpisodeId, chapterPosition) })
 	}
+	// append the default image and filter the candidates
 	chapterImages.push({ kind: "podcastCard", url: PODCAST_CARD_IMAGE_PATH })
 	return chapterImages.filter((chapterImage) => !failedImageUrls.has(chapterImage.url))
 }

@@ -26,6 +26,7 @@ export async function loadLiveAiAgent({
 	clientId: string
 	transaction?: DbHandle
 }): Promise<ConnectedAiAgent | null> {
+	// look up the registered client
 	const registrations = await loadLiveAiAgentRegistrations(transaction, userId, clientId)
 	const registration = registrations[0]
 	return registration
@@ -61,6 +62,7 @@ export async function loadConnectedAiAgents(userId: string): Promise<ConnectedAi
 		.select({ config: sources.config })
 		.from(sources)
 		.where(and(eq(sources.personalSourcesUserId, userId), eq(sources.kind, "ai_agent")))
+	// include disconnected AI agents from source history
 	for (const { config } of history) {
 		appendDisconnectedAiAgent(byIdentity, config)
 	}
@@ -101,6 +103,7 @@ export async function revokeConnectedAiAgent({
 			.update(oauthRefreshTokens)
 			.set({ revoked: new Date() })
 			.where(and(eq(oauthRefreshTokens.userId, userId), inArray(oauthRefreshTokens.clientId, clientIds)))
+		// remove the matching consents
 		await transaction
 			.delete(oauthConsents)
 			.where(and(eq(oauthConsents.userId, userId), inArray(oauthConsents.clientId, clientIds)))
@@ -115,6 +118,7 @@ async function loadLiveAiAgentRegistrations(
 ): Promise<
 	{ clientId: string; clientDiscoveryId: string | null; redirectUris: string[]; consentCreatedAt: Date | null }[]
 > {
+	// find distinct clients authorized for this resource
 	const resource = `${appUrl()}/mcp`
 	return transaction
 		.selectDistinct({ ...aiAgentClientColumns, consentCreatedAt: oauthConsents.createdAt })
@@ -139,6 +143,7 @@ async function loadLiveAiAgentRegistrations(
 
 // history labels were derived from the authenticated registration at confirmation time
 function appendDisconnectedAiAgent(byIdentity: Map<string, ConnectedAiAgent>, config: Record<string, unknown>): void {
+	// require an OAuth client id and a string or null app domain
 	if (
 		config.delivery !== "oauth" ||
 		typeof config.clientId !== "string" ||
@@ -146,16 +151,19 @@ function appendDisconnectedAiAgent(byIdentity: Map<string, ConnectedAiAgent>, co
 	) {
 		return
 	}
+	// derive an identity from the domain or client
 	const identity =
 		config.appDomain === null
 			? { id: `client:${config.clientId}`, domain: null, label: "Local client" }
 			: toAiAgentIdentity({ clientId: `https://${config.appDomain}/`, clientDiscoveryId: "cimd", redirectUris: [] })
 	const existing = byIdentity.get(identity.id)
+	// merge client ids for a known identity
 	if (existing) {
 		if (!existing.clientIds.includes(config.clientId)) {
 			existing.clientIds.push(config.clientId)
 		}
 	} else {
+		// register a new disconnected identity
 		byIdentity.set(identity.id, {
 			...identity,
 			clientIds: [config.clientId],

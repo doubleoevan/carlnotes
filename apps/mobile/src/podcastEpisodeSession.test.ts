@@ -34,24 +34,30 @@ test("session exit pauses immediately, preserves a cancelled exit, and never cle
 		retire: () => {},
 		forget: async () => {},
 	}
+	// register the original session
 	const unregisterOld = registerPodcastEpisodeCheckpoint(store)
 	try {
+		// start playback and initiate sign-out
 		await playPodcastEpisode(toPodcastEpisodeFixture())
 		const finish = toPodcastEpisodeExit()
 		expect(pause).toHaveBeenCalledTimes(1)
+		// cancel sign-out and check the retained episode
 		await finish(false)
 		expect(oldClear).not.toHaveBeenCalled()
 		expect(toLoadedPodcastEpisode()?.id).toBe("episode-1")
 		// let a different account take ownership before the old sign-out finishes
 		const newClear = mock(async () => {})
 		const unregisterNew = registerPodcastEpisodeCheckpoint({ ...store, clear: newClear })
+		// play an episode in the new session
 		await playPodcastEpisode(toPodcastEpisodeFixture({ id: "new-account-episode" }))
 		await finish(true)
+		// check that only the old session was cleared
 		expect(oldClear).toHaveBeenCalledTimes(1)
 		expect(newClear).not.toHaveBeenCalled()
 		expect(toLoadedPodcastEpisode()?.id).toBe("new-account-episode")
 		unregisterNew()
 	} finally {
+		// unregister the remaining handlers
 		unregisterOld()
 		unregister()
 	}

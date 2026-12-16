@@ -177,8 +177,10 @@ async function drawCodePictures(pictureDrawing: PictureDrawing): Promise<void> {
 	for (const [pictureKey, codePages] of codeStills) {
 		const pages = await codePages
 		for (const [index, page] of (pages ?? []).entries()) {
+			// write each code page as a still
 			const key: InspectionPictureKey = index === 0 ? pictureKey : `${pictureKey}-${index}`
 			const stillPath = await writePictureFile(pictureDrawing, `${key}.png`, page.stillPng)
+			// generate and save the lower third
 			const lowerThirdPng = await toLowerThirdPng(page.lowerThirdText)
 			const lowerThirdPath = await writePictureFile(pictureDrawing, `${key}-title.png`, lowerThirdPng)
 			pictures.set(key, { stillPath, zoomLimit: 1, lowerThirdPath })

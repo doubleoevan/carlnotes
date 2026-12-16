@@ -275,11 +275,14 @@ function hasMatchingStringPatterns(accepting: JsonSchema, accepted: JsonSchema):
 	if (accepting.type !== "string" || accepted.type !== "string" || !accepting.allOf?.length) {
 		return false
 	}
+	// compare the number of constraints
 	return (
 		accepting.allOf.length === accepted.allOf?.length &&
 		accepting.allOf.every((check, index) => {
+			// look up each corresponding constraint
 			const other = accepted.allOf?.[index]
 			return (
+				// require identical pattern-only checks
 				typeof check.pattern === "string" &&
 				Object.keys(check).length === 1 &&
 				other?.pattern === check.pattern &&

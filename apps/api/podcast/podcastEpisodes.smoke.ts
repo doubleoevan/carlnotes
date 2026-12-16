@@ -35,9 +35,11 @@ try {
 	await checkPublicPodcastFeed()
 	await checkListenerPodcastFeeds()
 	await checkPodcastEpisodeAudioJson()
+	// check access to episode pages
 	await checkGatedPodcastEpisodePages()
 	await checkPublicPodcastEpisodePage()
 	await checkRelatedTopicsAndPodcastEpisodes()
+	// verify covers and episode removal
 	await checkPodcastEpisodeCovers(ownerPodcastEpisode)
 	await checkPodcastEpisodeRemoval()
 } finally {

@@ -36,14 +36,17 @@ type BodyNode = ReturnType<typeof parseDocument>["children"][number]
 export function toTopicPostReaderElements(html: string): ReactNode {
 	// Older Topic Posts may predate the editor's limit. Preserve their text before expanding lists or creating React elements.
 	if (html.indexOf("<", MAX_TOPIC_POST_HTML_DEPTH) !== -1) {
+		// track nesting and collect the text
 		let depth = 0
 		let tooDeep = false
 		const text: string[] = []
 		const parser = new Parser({
+			// preserve breaks from block tags
 			onopentag: (name) => {
 				if (TEXT_BREAK_TAG.test(name)) {
 					text.push("\n")
 				}
+				// detect excessive nesting
 				if (++depth > MAX_TOPIC_POST_HTML_DEPTH) {
 					tooDeep = true
 				}
@@ -74,14 +77,17 @@ function toReaderElement(node: BodyNode, index: number): ReactNode {
 	if (node.type === "tag" && (node.name === "html" || node.name === "body")) {
 		return node.children.map(toReaderElement)
 	}
+	// drop unsupported nodes
 	if (node.type !== "tag" || !BODY_TAGS.has(node.name)) {
 		return null
 	}
+	// prepare properties and handle line breaks
 	const { name, attribs } = node
 	const props: Record<string, unknown> = { key: index }
 	if (name === "br") {
 		return createElement(name, props)
 	}
+	// convert images and inputs separately
 	if (name === "img") {
 		return toReaderImage(attribs, index)
 	}
@@ -94,12 +100,15 @@ function toReaderElement(node: BodyNode, index: number): ReactNode {
 			"aria-label": attribs["aria-label"],
 		})
 	}
+	// set the link properties
 	if (name === "a") {
 		Object.assign(props, toLinkProps(attribs.href))
 	}
+	// preserve checklist metadata
 	if (name === "ul" && attribs["data-type"] === "checkbox") {
 		props["data-type"] = "checkbox"
 	}
+	// carry the language into the code block
 	if (name === "codeblock") {
 		props["data-language"] = attribs["data-language"]
 		props.className = "topic-post-code-block"
@@ -112,9 +121,11 @@ function toReaderElement(node: BodyNode, index: number): ReactNode {
 // The host handles normal clicks; modified clicks keep the native anchor behavior.
 function toLinkProps(value?: string): Record<string, unknown> {
 	const props: Record<string, unknown> = {}
+	// resolve a usable note link
 	const href = value ? toNoteLinkUrl(value) : null
 	if (href) {
 		props.href = href
+		// handle ordinary clicks in a new tab
 		props.onClick = (event: MouseEvent<HTMLAnchorElement>) => {
 			if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
 				event.preventDefault()
@@ -122,6 +133,7 @@ function toLinkProps(value?: string): Record<string, unknown> {
 			}
 		}
 	}
+	// set the target and isolation attributes
 	props.target = "_blank"
 	props.rel = "noopener noreferrer"
 	return props
@@ -153,6 +165,7 @@ function toReaderStyle(name: string, value?: string): CSSProperties {
 	if (align === "left" || align === "center" || align === "right") {
 		style.textAlign = align
 	}
+	// reserve space for ordered list digits
 	const digits = name === "ol" && /--et-ol-digits:\s*(\d+)/.exec(value ?? "")?.[1]
 	if (digits) {
 		style["--et-ol-digits"] = Number(digits)

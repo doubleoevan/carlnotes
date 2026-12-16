@@ -112,6 +112,7 @@ export type DashboardChartProps<Data> = {
 	data: Data
 	rankedLinks?: ReactNode
 	showPointMarkers?: boolean
+	// set the play format being counted, series colors and chart interactions
 	playFormat: DashboardPlayFormat | null
 	seriesColors: string[]
 	onItemPress: (path: string) => void

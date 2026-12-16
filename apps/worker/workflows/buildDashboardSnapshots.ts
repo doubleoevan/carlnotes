@@ -148,6 +148,7 @@ export async function buildPlatformDashboardWorkflow({
 		startToCloseTimeout: BUILD_TIMEOUT_MS,
 		retry: { maximumAttempts: 1 },
 	})
+	// keep the latest requested day even if signals arrive out of order
 	let requested = false
 	setHandler(rebuildRequested, (day) => {
 		if (day > lastDay) {
@@ -155,18 +156,22 @@ export async function buildPlatformDashboardWorkflow({
 		}
 		requested = true
 	})
+	// consume pending requests before each build
 	do {
 		requested = false
 		const jobs = await buildPlatformDashboardActivity(lastDay, isScheduledBuild, prompt)
 		// let a pending rebuild supply the newest facts before calling the model
 		if (isScheduledBuild || patched("platform-dashboard-rebuild-paragraphs")) {
 			for (const job of jobs) {
+				// skip remaining summaries when another unscheduled rebuild is pending
 				if (!isScheduledBuild && requested) {
 					break
 				}
+				// run the summary activity for this job
 				await runBatchActivity("platform Dashboard AI summary", () => writePlatformDashboardAiSummaryActivity(job))
 			}
 		}
+		// continue pending work in a new execution if needed
 		if (requested && workflowInfo().continueAsNewSuggested) {
 			return continueAsNew<typeof buildPlatformDashboardWorkflow>({ lastDay, nightly: false })
 		}

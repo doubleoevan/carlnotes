@@ -106,9 +106,11 @@ test("a shared lock is read once across workspaces and declarations", () => {
 	for (const workspace of ["app", "worker"]) {
 		project.set(`${workspace}/package.json`, JSON.stringify({ dependencies: { pages: "^1", other: "^2" } }))
 	}
+	// watch lockfile reads across workspaces
 	const get = spyOn(project, "get")
 	try {
 		const read = readDependencies(project)
+		// verify the installed versions and a single yarn lockfile read
 		expect(read.dependencies.map((item) => item.installedPackageVersion)).toEqual(["1.2.0", "2.1.0", "1.2.0", "2.1.0"])
 		expect(get.mock.calls.filter(([path]) => path === "yarn.lock")).toHaveLength(1)
 	} finally {
@@ -349,10 +351,12 @@ test("pnpm checks a root peer when the child importer has no pin of its own", ()
 			"importers:\n  .:\n    dependencies:\n      react: 18.2.0\n  web:\n    dependencies:\n      pages: 1.0.0",
 		],
 	])
+	// resolve an installed peer
 	const readPeer = (): string | null | undefined =>
 		readDependencies(project)
 			.dependencies.find((item) => item.workspace === "web")
 			?.readInstalledPeer?.("react")
+	// compare the result across lockfile updates
 	expect(readPeer()).toBe("18.2.0")
 	project.set("pnpm-lock.yaml", "importers:\n  web:\n    dependencies:\n      pages: 1.0.0")
 	expect(readPeer()).toBeNull()

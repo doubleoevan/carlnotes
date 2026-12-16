@@ -16,14 +16,17 @@ export type InspectionReadQuote = {
 	topicId: string
 	ownerId: string
 	ownerFull: boolean
+	// identify the snapshot and read mode
 	mode: "full" | "incremental"
 	selection: string
 	commitSha: string
 	alias: string
+	// quote the cost and funding split
 	estimateCents: number
 	payer: "customer" | "platform"
 	platformHoldCents: number
 	customerHoldCents: number
+	// explain the byte estimate and baseline
 	changedBytes: number
 	totalBytes: number
 	reasons: string[]
@@ -50,11 +53,13 @@ export async function previewInspectionReadOptions(
 	userId: string | null,
 	options: InspectionReadOptions,
 ): Promise<InspectionQuotes | null> {
+	// reuse a preview already in progress
 	const key = JSON.stringify([topicId, userId, options.ownerFull, !!options.includeFullInspection])
 	const pending = pendingPreviews.get(key)
 	if (pending) {
 		return pending
 	}
+	// limit concurrent previews
 	if (pendingPreviews.size >= 4) {
 		throw new Error("Inspection estimates are busy")
 	}
@@ -70,10 +75,12 @@ async function calculateInspectionReadOptions(
 	userId: string | null,
 	{ ownerFull, includeFullInspection = false }: InspectionReadOptions,
 ): Promise<InspectionQuotes | null> {
+	// read the authorized repository
 	const [row] = await db
 		.select(authorizedRepositoryColumns)
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
+	// reject missing or paused repositories and unauthorized full reads
 	if (!row || row.pausedAt || (ownerFull && row.ownerId !== userId)) {
 		return null
 	}
@@ -85,8 +92,10 @@ async function calculateInspectionReadOptions(
 		ownerId,
 		inspectedCommitSha: baseline,
 	} = row
+	// read current repository metadata
 	const reader = await inspectionRepositoryReader(topicId)
 	const repository = await reader.readRepositoryById(githubRepositoryId)
+	// check archive status and repository identity
 	if (
 		repository.isArchived ||
 		repository.githubRepositoryId !== githubRepositoryId ||
@@ -94,6 +103,7 @@ async function calculateInspectionReadOptions(
 	) {
 		return null
 	}
+	// resolve the commit and snapshot files
 	const commitSha = await reader.readDefaultBranchCommit(repository)
 	const snapshotFiles = await readInspectionSnapshot({
 		reader,
@@ -127,10 +137,12 @@ async function calculateInspectionReadOptions(
 	// Each confirmation binds the selected mode, its estimate and both minimum balances.
 	function toQuote(forceFull: boolean): InspectionReadQuote {
 		const readMode = forceFull ? "full" : mode
+		// estimate the selected read mode
 		const estimateCents =
 			(inspectionKind === "upgrades" || readMode === "full") && fullEstimate !== null
 				? fullEstimate
 				: toDefaultInspectionEstimateCents(inspectionKind, bytes, inspectionModel)
+		// calculate the minimum and platform hold
 		const minimum = toInspectionStartCents(inspectionKind, estimateCents)
 		const platformHoldCents = plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : minimum
 		return {

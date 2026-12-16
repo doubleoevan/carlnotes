@@ -29,6 +29,7 @@ export async function runWithConcurrency<Item, Result>(
 	// never start more workers than there is work, and never fewer than one
 	const workerCount = Math.max(1, Math.min(maxConcurrency, items.length))
 	await Promise.all(Array.from({ length: workerCount }, runWorker))
+	// preserve a common failure or combine distinct errors
 	if (errors.length) {
 		throw errors.every((error) => Object.is(error, errors[0]))
 			? errors[0]

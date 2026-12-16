@@ -107,19 +107,23 @@ const warnedPriceSettingNames = new Set<string>()
 
 // A missing or duplicate ID disables its option but never prevents plans from rendering.
 function configuredWebBillingPrices(): PriceEntry[] {
+	// resolve the configured price settings
 	const rows = priceSettings.map((setting) => ({ ...setting, priceId: Bun.env[setting.name]?.trim() }))
 	return rows.flatMap(({ priceId, name, plan, payer, billingInterval }) => {
+		// filter out missing or conflicting prices
 		if (
 			!priceId ||
 			priceId === Bun.env.STRIPE_PRICE_MANUAL_SCAN_OVERAGE?.trim() ||
 			rows.some((row) => row.name !== name && row.priceId === priceId)
 		) {
+			// warn once for each invalid setting
 			if (!warnedPriceSettingNames.has(name)) {
 				warnedPriceSettingNames.add(name)
 				console.warn(`Checkout disabled for missing or ambiguous web billing setting ${name}`)
 			}
 			return []
 		}
+		// return the usable price mapping
 		return [{ priceId, plan, payer, billingInterval }]
 	})
 }
@@ -157,6 +161,7 @@ function isCheckoutConfigured(interval: PriceOptions["billingInterval"]): boolea
 	if (interval === "yearly" || Bun.env.STRIPE_PRICE_MANUAL_SCAN_OVERAGE?.trim()) {
 		return true
 	}
+	// warn once about unavailable monthly checkout
 	const setting = "STRIPE_PRICE_MANUAL_SCAN_OVERAGE"
 	if (!warnedPriceSettingNames.has(setting)) {
 		warnedPriceSettingNames.add(setting)

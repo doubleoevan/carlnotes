@@ -42,6 +42,7 @@ export async function togglePodcastEpisodePlayback(podcastEpisodeId: string, aud
 	// toggle the podcast episode that is already loaded
 	const { podcastEpisode: loadedEpisode, format } = playerStore.toPodcastEpisodePlayerState()
 	if (loadedEpisode?.id === podcastEpisodeId) {
+		// switch from video to audio or toggle audio playback
 		if (format === "video") {
 			await playerStore.playPodcastEpisodeAudio(loadedEpisode)
 		} else {
@@ -53,9 +54,11 @@ export async function togglePodcastEpisodePlayback(podcastEpisodeId: string, aud
 	const press = preparePodcastEpisodeSource(podcastEpisodeId, "audio", audioUrl)
 	const version = playerStore.retirePodcastEpisodeRequests()
 	const podcastEpisode = await fetchPlayablePodcastEpisode(podcastEpisodeId)
+	// play only a current request
 	if (podcastEpisode && playerStore.isPodcastEpisodeRequestCurrent(version)) {
 		await playerStore.playPodcastEpisode(podcastEpisode)
 	} else if (press) {
+		// cancel unused playback preparation
 		cancelPreparedPodcastEpisode(podcastEpisodeId, press)
 	}
 }

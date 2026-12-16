@@ -14,9 +14,11 @@ export function showTopicToolCalls({
 	onSaved: (message: string) => void
 	onRejected: (message: string) => void
 }): void {
+	// announce each successful save
 	for (const topicSave of topicToolToasts.topicSaves) {
 		onSaved(topicSave)
 	}
+	// report each rejected save
 	for (const topicSaveRejection of topicToolToasts.topicSaveRejections) {
 		onRejected(topicSaveRejection)
 	}
@@ -36,6 +38,7 @@ export function applyTopicEditToolCalls({
 	onStartEditingTopic: (topicId: string, proposal?: ProposeTopicEditPayload) => void
 	onClearProposedTopicEdit: () => void
 }): void {
+	// open the topic editor with the proposed changes
 	if (toolCalls.proposedTopicEdit) {
 		onStartEditingTopic(topicId, toolCalls.proposedTopicEdit)
 		return

@@ -33,16 +33,19 @@ export async function recoverPersonalSourcesWork(signal?: AbortSignal): Promise<
 	const deadline = Date.now() + 10_000
 	let transportFailed = false
 	await runWithConcurrency(jobs, 4, async (start) => {
+		// stop dispatch on cancellation, transport failure or timeout
 		signal?.throwIfAborted()
 		if (transportFailed || Date.now() >= deadline) {
 			return
 		}
 		try {
+			// start the queued job
 			await start()
 		} catch {
 			transportFailed = true
 		}
 	})
+	// report a transport failure
 	if (transportFailed) {
 		console.warn("Personal sources recovery deferred until the next sweep")
 	}

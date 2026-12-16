@@ -79,6 +79,7 @@ export async function loadViewableNonPublicTopicIds(userId: string, topicIds: st
 	if (!topicIds.length) {
 		return new Set<string>()
 	}
+	// read the user’s access and filter the requested topics
 	const access = await loadUserAccess(userId)
 	const visible = await db
 		.select({ id: topics.id })

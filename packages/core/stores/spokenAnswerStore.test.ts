@@ -33,12 +33,15 @@ test("pausing a stream preserves the current part and waits to fetch later words
 	const player = registerFakeSpokenAnswerPlayer()
 	const { fetchedTexts } = stubSpeechRoute({})
 	const spokenAnswerEnds = collectSpokenAnswerEnds()
+	// start the streaming answer
 	appendSpokenAnswerPart({ spokenAnswerKey: "stream", page, text: "First." })
 	await flushSpokenAnswerQueue()
 	reportLatestPlay(player, "onPlaying")
+	// finish the stream while paused
 	pauseSpokenAnswer("stream")
 	appendSpokenAnswerPart({ spokenAnswerKey: "stream", page, text: "Second." })
 	completeSpokenAnswer("stream")
+	// check the paused state and pending completion
 	expect(toSpokenAnswerState("stream")).toBe("paused")
 	expect(player.pauseCount).toBe(1)
 	expect(fetchedTexts).toEqual(["First."])
@@ -49,9 +52,11 @@ test("pausing a stream preserves the current part and waits to fetch later words
 	expect(player.resumeCount).toBe(1)
 	expect(player.playedAudio).toHaveLength(1)
 	expect(toSpokenAnswerState("stream")).toBe("playing")
+	// finish the resumed part
 	reportLatestPlay(player, "onEnded")
 	await flushSpokenAnswerQueue()
 	expect(fetchedTexts).toEqual(["First.", "Second."])
+	// check completion after the last part
 	reportLatestPlay(player, "onEnded")
 	expect(spokenAnswerEnds).toEqual([{ spokenAnswerKey: "stream", isAutoPlayed: true, isPlayedToEnd: true }])
 })
@@ -78,12 +83,15 @@ test("a file write rejected while paused releases the selection", async () => {
 	// a failed write leaves no file for the native player to resume
 	const player = registerFakeSpokenAnswerPlayer()
 	stubSpeechRoute({})
+	// start reading the written answer
 	speakSpokenAnswer({ spokenAnswerKey: "write", page, spokenParts: ["One."] })
 	await flushSpokenAnswerQueue()
+	// reject playback after pausing
 	pauseSpokenAnswer("write")
 	player.playRejections[0]?.(new Error("No space left"))
 	await flushSpokenAnswerQueue()
 	expect(toSpokenAnswerState("write")).toBe("idle")
+	// try to resume the answer
 	await resumeSpokenAnswer("write")
 	expect(player.resumeCount).toBe(0)
 })
@@ -109,11 +117,14 @@ test("a part ending at pause waits at the boundary and a replacement retires the
 	stubSpeechRoute({})
 	speakSpokenAnswer({ spokenAnswerKey: "summary", page, spokenParts: ["One.", "Two."] })
 	await flushSpokenAnswerQueue()
+	// pause during playback
 	reportLatestPlay(player, "onPlaying")
 	pauseSpokenAnswer("summary")
+	// deliver the player callback while paused
 	reportLatestPlay(player, "onEnded")
 	await flushSpokenAnswerQueue()
 	expect(player.playedAudio).toHaveLength(1)
+	// check playback after resuming
 	await resumeSpokenAnswer("summary")
 	await flushSpokenAnswerQueue()
 	expect(player.playedAudio).toHaveLength(2)
@@ -362,8 +373,10 @@ test("clearSpokenAnswers stops the reply and empties the audio cache", async () 
 	const { fetchedTexts } = stubSpeechRoute({})
 	speakSpokenAnswer({ spokenAnswerKey: "signed-out", page, spokenParts: ["Private part."] })
 	await flushSpokenAnswerQueue()
+	// pause playback before clearing the answer
 	pauseSpokenAnswer("signed-out")
 	expect(toSpokenAnswerState("signed-out")).toBe("paused")
+	// compare the stop count across a reset
 	const stopCountBeforeClear = fakeSpokenAnswerPlayer.stopCount
 	clearSpokenAnswers()
 	expect(toSpokenAnswerState("signed-out")).toBe("idle")

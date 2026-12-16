@@ -78,24 +78,30 @@ async function writePreviewFile(file: File, response: Response, signal: AbortSig
 	const cancel = (): void => {
 		void reader?.cancel().catch(() => {})
 	}
+	// cancel the reader when the signal fires
 	signal.addEventListener("abort", cancel, { once: true })
 	try {
 		let append = false
 		while (reader && !signal.aborted) {
+			// stop reading at the end of the stream or on abort
 			const { done, value } = await reader.read()
 			if (done || signal.aborted) {
 				break
 			}
+			// append chunks after the initial write
 			await file.write(value, { append })
 			append = true
 		}
+		// create an empty file for an empty response
 		if (!append && !signal.aborted) {
 			await file.write(new Uint8Array())
 		}
 	} catch (error) {
+		// remove the partial file on failure
 		deletePickedFile(file)
 		throw error
 	} finally {
+		// detach the abort handler and cancel the stream
 		signal.removeEventListener("abort", cancel)
 		await reader?.cancel().catch(() => {})
 	}

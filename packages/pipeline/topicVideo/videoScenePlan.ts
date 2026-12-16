@@ -85,11 +85,13 @@ const storedScenePlan = z.union([
 ])
 
 export type VideoSceneInput = {
+	// locate the episode segment
 	episode: string
 	position: number
 	startSeconds: number
 	frameCount: number
 	title: string
+	// identify available pictures and captions
 	sourceImageHashes: string[]
 	videoSceneImages?: z.infer<typeof videoSceneImage>[]
 	renderBuild?: string
@@ -155,17 +157,20 @@ export function toRetainedPosterHash(
 /** Plan the same cut points, camera moves and picture order as the full-frame montage. */
 export function planVideoScenes(input: VideoSceneInput): VideoScenePlan {
 	const { episode, position, frameCount, sourceImageHashes, startSeconds, title } = input
+	// check the image count and duration
 	if (
 		!sourceImageHashes.length ||
 		sourceImageHashes.length > 64 ||
 		!Number.isSafeInteger(frameCount) ||
 		frameCount <= 0 ||
 		frameCount > 4 * 3600 * FPS ||
+		// require a valid starting time
 		!Number.isFinite(startSeconds) ||
 		startSeconds < 0
 	) {
 		throw new Error("Invalid video scene duration or images")
 	}
+	// derive breaks from the captions
 	const captionBreakFrames = toCaptionBreakFrames({
 		captionStartSeconds: input.captions.map((cue) => cue.startSeconds),
 		segmentStartSeconds: startSeconds,
@@ -212,10 +217,12 @@ export function planVideoScenes(input: VideoSceneInput): VideoScenePlan {
 
 /** Rechecks every source, image and frame against the current authorized input. */
 export function verifyVideoScenePlan(value: unknown, expected: VideoScenePlan): VideoScenePlan {
+	// parse the stored plan
 	const parsed = storedScenePlan.safeParse(value)
 	if (!parsed.success) {
 		throw new Error("Invalid video scene plan")
 	}
+	// compare animation regions separately
 	const { pictureAnimations, ...base } = parsed.data
 	const { pictureAnimations: expectedRegions, ...expectedBase } = expected
 	const seen = new Set<string>()
@@ -223,6 +230,7 @@ export function verifyVideoScenePlan(value: unknown, expected: VideoScenePlan): 
 		// Verify the saved region against the current approved picture and the shots that show it.
 		const image = expected.videoSceneImages.find((entry) => entry.sourceImageHash === sourceImageHash)
 		if (
+			// require a unique picture used by a beat
 			!image ||
 			image.animationFileHash ||
 			seen.has(sourceImageHash) ||
@@ -230,14 +238,17 @@ export function verifyVideoScenePlan(value: unknown, expected: VideoScenePlan): 
 		) {
 			return false
 		}
+		// remember the picture and validate its region
 		seen.add(sourceImageHash)
 		return canAnimateRegion(region, image.origin) && isInsidePicture(region, image)
 	})
+	// compare the regions and remaining plan
 	if (
 		isValid === false ||
 		(expectedRegions && JSON.stringify(expectedRegions) !== JSON.stringify(pictureAnimations)) ||
 		JSON.stringify(base) !== JSON.stringify(expectedBase)
 	) {
+		// reject a mismatched scene
 		throw new Error("Video scene plan does not match its scene sources, images or shot timing")
 	}
 	return parsed.data
@@ -249,13 +260,16 @@ export function resolveSavedVideoScenePlan(bytes: string, expected: VideoScenePl
 	let previous: VideoScenePlan
 	let firstFormat: boolean
 	try {
+		// parse the stored plan and detect the original format
 		const stored = JSON.parse(bytes)
 		previous = storedScenePlan.parse(stored)
 		firstFormat = stored.version === 1
 	} catch {
+		// fall back to the expected plan
 		return expected
 	}
 	if (
+		// check retry eligibility and image availability
 		isRetry &&
 		previous.episode === expected.episode &&
 		previous.position === expected.position &&
@@ -275,6 +289,7 @@ export function resolveSavedVideoScenePlan(bytes: string, expected: VideoScenePl
 	} else if (previous.inputHash !== expected.inputHash) {
 		return expected
 	}
+	// validate the saved plan before reuse
 	try {
 		return verifyVideoScenePlan(previous, expected)
 	} catch {

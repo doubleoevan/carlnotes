@@ -20,12 +20,15 @@ describe("topic image urls", () => {
 })
 
 test("film poster variants use the same version and keep an opaque or signed source intact", () => {
+	// build poster variants from the episode path
 	const root = "/api/topic-podcast-episode-video-images/episode-1/version"
 	const sizes = toTopicVideoImageUrls(`${root}/poster.jpg`)
+	// check page and list resolutions
 	expect(sizes.page.url).toBe(`${root}/page.webp`)
 	expect(sizes.page.url2x).toBe(`${root}/page@2x.webp`)
 	expect(sizes.list.url).toBe(`${root}/list.webp`)
 	expect(sizes.thumbnail.url2x).toBe(`${root}/thumbnail@2x.webp`)
+	// preserve unsupported image urls
 	for (const original of ["https://example.org/legacy.jpg", `${root}/poster.jpg?token=fixture`]) {
 		expect(toTopicVideoImageUrls(original).page.url).toBe(original)
 	}

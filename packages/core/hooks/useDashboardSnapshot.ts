@@ -16,6 +16,7 @@ type UseDashboardSnapshotOptions = {
 	dashboardKind: DashboardKind
 	subjectId: string
 	selection: DashboardChartSelection
+	// check access and initial snapshot coverage
 	hasFullAccess: boolean
 	initialDashboard?: DashboardResponse | null
 	isInitialDashboardFull?: boolean

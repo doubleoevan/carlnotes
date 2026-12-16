@@ -221,10 +221,12 @@ const PERFORMANCE_MEASUREMENTS: Partial<Record<FixPromptFinding["findingType"], 
  * what to compare, and what to test. A model call and a worker have different controls and completion checks.
  */
 export function toPerformanceMeasurement(findingType: FixPromptFinding["findingType"]): string | undefined {
+	// look up the metric for this inspection finding type
 	const metric = PERFORMANCE_MEASUREMENTS[findingType]
 	if (!metric || findingType === "unknown") {
 		return undefined
 	}
+	// choose the trace steps for an AI call or a worker
 	const isModelCall = FINDING_TYPE_SUBJECTS[findingType] === "aiCalls"
 	return [
 		isModelCall

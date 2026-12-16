@@ -81,14 +81,17 @@ export async function readTopicUpdates({
 	if (windowCursor?.s && windowCursor.s !== scope) {
 		return null
 	}
+	// resolve access for this target
 	const access = await loadTopicUpdatesScope(target, userId)
 	if (!access) {
 		return null
 	}
+	// bound the read to the requested window
 	const { topicIds, readerUserId } = access
 	const until = new Date(windowCursor?.until ?? Date.now())
 	const since = new Date(until.getTime() - TOPIC_UPDATES_WINDOW_MILLISECONDS[window])
 	const groupRead = { topicIds, profileUserId: target.profileUserId ?? null, readerUserId, since, until }
+	// choose which groups to load for the target
 	const readGroup = (group: TopicUpdatesGroup, offset: number, limit: number, isWindowCounted: boolean) =>
 		target.teamId && group !== "team"
 			? Promise.resolve([])

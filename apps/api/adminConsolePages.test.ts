@@ -29,14 +29,17 @@ test("global order, totals and blocked filters span every batch without a full r
 		)
 	})
 	const signal = new AbortController().signal
+	// compare the default order with sorting by username
 	for (const sortKey of [undefined, "user"]) {
 		const collectedUserIds: string[] = []
 		for (let page = 0; page < 5; page++) {
+			// check each page of users
 			const userTablePage = await loadAdminUserTable({ page, pageSize: 50, sortKey }, true, signal)
 			expect(userTablePage.users.length).toBeLessThanOrEqual(50)
 			expect(userTablePage.spend).toEqual({ attributedBytes: 1234, monthVariableCostCents: 1851 })
 			expect(userTablePage.userTotals.userCount).toBe(206)
 			expect(userTablePage.blockedUserCount).toBe(206)
+			// collect ids and check the final page
 			collectedUserIds.push(...userTablePage.users.map((row) => row.id))
 		}
 		expect(collectedUserIds).toEqual(rows.filter((row) => row.isAdminBlocked).map((row) => row.id))

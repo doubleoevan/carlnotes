@@ -166,18 +166,22 @@ test("table windows retain every tied note exactly once in case-insensitive name
 		name: i % 2 ? "B" : "a",
 		visibility: "public",
 	}))
+	// stub the note queries
 	stubConnectionPool(({ text, values }) => {
 		if (!text.includes('from "notes"')) {
 			return []
 		}
+		// distinguish the initial lookup from the joined read
 		if (!text.includes('join "users"')) {
 			return rows.map((row) => [row.id, row.visibility, row.name])
 		}
+		// return only requested rows
 		return rows
 			.filter((row) => values.includes(row.id))
 			.map((row) => [row.id, null, "team", row.name, row.visibility, "owner", date, date, "writer", date.toISOString()])
 	})
 	try {
+		// collect ids across three pages
 		const ids: string[] = []
 		for (let page = 0; page < 3; page++) {
 			const response = await loadNotesPayload(
@@ -185,12 +189,15 @@ test("table windows retain every tied note exactly once in case-insensitive name
 				{ kind: "team", team: { id: "team", isPublic: true, name: "Coffee" } },
 				{ page, pageSize: 5, sortKey: "name" },
 			)
+			// check counts and collect each page
 			expect(response?.totalCount).toBe(11)
 			expect(response?.visibilityCounts).toEqual({ private: 0, team: 0, public: 11 })
 			ids.push(...(response?.notes.map((note) => note.id) ?? []))
 		}
+		// verify the combined order
 		expect(ids).toEqual([0, 2, 4, 6, 8, 10, 1, 3, 5, 7, 9].map((i) => `note-${i}`))
 	} finally {
+		// restore the access check
 		access.mockRestore()
 	}
 })

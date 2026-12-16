@@ -12,12 +12,15 @@ type NoteLinkControl = {
 	isOpen: boolean
 	url: string
 	setUrl: (url: string) => void
+	// describe the selected paragraph and button labels
 	isOneParagraph: boolean
 	linkLabel: string
 	submitLabel: string
+	// decide which link actions are available
 	canApply: boolean
 	canRemove: boolean
 	openUrl: string | null
+	// handle dialog and link changes
 	handleOpenChange: (isOpen: boolean) => void
 	handleApplyLink: () => void
 	handleRemoveLink: () => void

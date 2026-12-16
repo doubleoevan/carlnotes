@@ -17,16 +17,19 @@ const personalSourcesTitle = z
 	.trim()
 	.min(1)
 	.refine((title) => [...title].length <= PERSONAL_SOURCES_TITLE_CODE_POINTS, "Use at most 200 characters.")
+// validate the trimmed summary length
 const personalSourcesSummary = z
 	.string()
 	.trim()
 	.min(1)
 	.refine((summary) => [...summary].length <= PERSONAL_SOURCES_SUMMARY_CODE_POINTS, "Use at most 2,000 characters.")
+// restrict request ids to safe characters
 const personalSourcesRequestId = z
 	.string()
 	.min(1)
 	.max(100)
 	.regex(/^[a-zA-Z0-9_-]+$/)
+// reject excess or duplicate links
 const personalSourcesLinks = z
 	.array(personalSourcesCandidateUrl)
 	.max(PERSONAL_SOURCES_SEND_LINK_LIMIT)

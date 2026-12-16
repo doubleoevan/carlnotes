@@ -15,13 +15,16 @@ export function useCombobox({
 	values: string[]
 	onUpdateValues: (values: string[]) => void
 	placeholder: string
+	// control single selection and pinning
 	isSingleSelect: boolean
 	pinnedOption?: Option
 }): {
+	// expose the menu and filter controls
 	isOpen: boolean
 	setOpen: (open: boolean) => void
 	filter: string
 	setFilter: (value: string) => void
+	// list the visible and selected choices
 	shownOptions: Option[]
 	selectedOptions: Option[]
 	triggerLabel: string
@@ -32,8 +35,10 @@ export function useCombobox({
 	const [filter, setFilter] = useState("")
 	const query = filter.trim().toLowerCase()
 	const shownOptions = options.filter((option) => option.label.toLowerCase().includes(query))
+	// match selected values against regular and pinned options
 	const allOptions = pinnedOption ? [...options, pinnedOption] : options
 	const selectedOptions = allOptions.filter((option) => values.includes(option.value))
+	// label the trigger by choice or count
 	const triggerLabel = isSingleSelect
 		? (selectedOptions[0]?.label ?? placeholder)
 		: selectedOptions.length
@@ -47,12 +52,14 @@ export function useCombobox({
 			setFilter("")
 		}
 	}
+	// close on a single choice
 	function chooseOption(value: string): void {
 		if (isSingleSelect) {
 			setOpen(false)
 			onUpdateValues([value])
 			return
 		}
+		// toggle membership for multiple choices
 		onUpdateValues(values.includes(value) ? values.filter((selected) => selected !== value) : [...values, value])
 	}
 	return { isOpen, setOpen, filter, setFilter, shownOptions, selectedOptions, triggerLabel, chooseOption }

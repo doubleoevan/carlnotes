@@ -43,9 +43,11 @@ async function request(url: URL, options: RequestInit, signal?: AbortSignal): Pr
 }
 
 export function providerContext(credential: ProviderCredential): string {
+	// select the credential scope
 	switch (credential.provider) {
 		case "bedrock":
 			return credential.region
+		// identify the vertex project and location
 		case "vertex":
 			return [credential.project, credential.location, "anthropic"].join("/")
 		default:
@@ -121,20 +123,24 @@ async function vertexAccess(credential: Vertex, signal?: AbortSignal): Promise<s
 type Page = { models: InventoryModel[]; next?: string | null }
 // A repeated cursor or a partial page must never authorize a model from an incomplete response.
 export async function readInventoryPages(read: (cursor?: string) => Promise<Page>): Promise<InventoryModel[]> {
+	// track models and pagination cursors
 	const models = new Map<string, InventoryModel>()
 	const cursors = new Set<string>()
 	let cursor: string | undefined
 	for (let page = 0; page < 200; page++) {
+		// merge the next page by model id
 		const { models: items, next } = await read(cursor)
 		for (const item of items) {
 			models.set(item.id, inventoryModel.parse(item))
 		}
+		// return only a complete inventory
 		if (!next) {
 			return [...models.values()].sort((a, b) => a.id.localeCompare(b.id))
 		}
 		if (cursors.has(next)) {
 			break
 		}
+		// advance to the unseen cursor
 		cursors.add(next)
 		cursor = next
 	}
@@ -157,6 +163,7 @@ async function bedrockModels(ownerId: string, credential: Bedrock, signal?: Abor
 			const response = await client.send(new ListInferenceProfilesCommand({ nextToken }), {
 				abortSignal: inventoryTimeout(signal),
 			})
+			// collect inference profiles and available models
 			const ids = (response.inferenceProfileSummaries ?? []).map((p) => p.inferenceProfileId)
 			if (!nextToken) {
 				ids.push(...(modelSummaries ?? []).map((m) => m.modelId))
@@ -164,17 +171,21 @@ async function bedrockModels(ownerId: string, credential: Bedrock, signal?: Abor
 			return { models: ids.flatMap((id) => (id ? [{ id, efforts: null }] : [])), next: response.nextToken }
 		})
 	} finally {
+		// release the client
 		client.destroy()
 	}
 }
 
 async function vertexModels(credential: Vertex, signal?: AbortSignal): Promise<InventoryModel[]> {
+	// authorize the vertex inventory request
 	const token = await vertexAccess(credential, signal)
 	return readInventoryPages(async (cursor) => {
 		const url = new URL(`https://${credential.location}-aiplatform.googleapis.com/v1beta1/publishers/anthropic/models`)
+		// forward the page token
 		if (cursor) {
 			url.searchParams.set("pageToken", cursor)
 		}
+		// read and validate the publisher models
 		const headers = { Authorization: `Bearer ${token}`, "x-goog-user-project": credential.project }
 		const page = vertexPage.parse(await request(url, { headers }, signal))
 		return {
@@ -187,16 +198,19 @@ async function vertexModels(credential: Vertex, signal?: AbortSignal): Promise<I
 }
 
 export function readProviderPage(raw: unknown): Page {
+	// require a cursor when more models remain
 	const page = modelPage.parse(raw)
 	const next = page.has_more ? (page.last_id ?? page.data.at(-1)?.id) : undefined
 	if (page.has_more && !next) {
 		throw new Error("Missing model cursor")
 	}
+	// extract supported effort levels
 	const models = page.data.map(({ id, capabilities }): InventoryModel => {
 		const effort = capabilities?.effort
 		if (!effort || (!effort.high && !effort.xhigh && effort.supported !== false)) {
 			return { id, efforts: null }
 		}
+		// keep the available high effort options
 		const efforts = (["high", "xhigh"] as const).filter(
 			(level) => effort.supported !== false && effort[level]?.supported,
 		)
@@ -212,17 +226,20 @@ export async function discoverInspectionModels(
 	signal?: AbortSignal,
 ): Promise<InventoryModel[]> {
 	try {
+		// use the cloud provider clients
 		if (credential.provider === "bedrock") {
 			return await bedrockModels(ownerId, credential, signal)
 		}
 		if (credential.provider === "vertex") {
 			return await vertexModels(credential, signal)
 		}
+		// select the provider authentication scheme
 		const anthropic = credential.provider === "anthropic"
 		const headers: Record<string, string> = anthropic
 			? { "x-api-key": credential.apiKey, "anthropic-version": "2023-06-01" }
 			: { Authorization: `Bearer ${credential.apiKey}` }
 		return await readInventoryPages(async (cursor) => {
+			// build the next model list request
 			const url = new URL(anthropic ? "https://api.anthropic.com/v1/models" : "https://api.openai.com/v1/models")
 			if (cursor) {
 				url.searchParams.set(anthropic ? "after_id" : "after", cursor)

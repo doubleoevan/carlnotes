@@ -8,10 +8,12 @@ const BADGE_CACHE_TTL_MS = 5 * 60_000
 
 /** One indexed read selects the account and shared generations committed with the changes to its badges. */
 export async function readBadgeVersion(userId: string, includeReports = false): Promise<string> {
+	// choose the relevant version scopes
 	const scopes = ["shared", `user:${userId}`]
 	if (includeReports) {
 		scopes.push("reports")
 	}
+	// combine their versions in a stable order
 	const rows = await db.select().from(badgeVersions).where(inArray(badgeVersions.scope, scopes))
 	return rows
 		.sort((a, b) => a.scope.localeCompare(b.scope))

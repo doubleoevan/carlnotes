@@ -192,9 +192,11 @@ async function prepareVideoSceneImages(
 	images: VideoSegmentImage[]
 	videoSceneImages: NonNullable<import("./videoScenePlan").VideoSceneInput["videoSceneImages"]>
 }> {
+	// collect scene images and segment metadata
 	const videoSceneImages: NonNullable<import("./videoScenePlan").VideoSceneInput["videoSceneImages"]> = []
 	const images: VideoSegmentImage[] = []
 	for (const image of input) {
+		// load each image and identify its source
 		signal?.throwIfAborted()
 		const original = image.loadSceneImage ? await image.loadSceneImage() : await image.loadStillPng()
 		const sourceImageHash = sha256Hash(original)
@@ -247,6 +249,8 @@ export function toVideoSceneBuildHash(fileHash: string): string {
 	// the inspection film's chapter markers, the inspection renderers' dependencies, and the Temporal data converter's
 	// dependencies leave a Scan's frames the same
 	if (
+		// reuse saved animation plans after adding group comments to the renderer
+		fileHash === "658740eb2e6635285c93208d8ca89c97c0cdd7d8fd5940e756710f2e74637290" ||
 		// Resolving Tech Stack imports also leaves the renderer unchanged.
 		fileHash === "1eb1a6e5061cffc8f0d151f46e05287e2444c05291d303a83af43e90465451f8" ||
 		// Adding the Quality parser to the pipeline manifest leaves the renderer unchanged.

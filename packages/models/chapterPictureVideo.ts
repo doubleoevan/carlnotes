@@ -63,12 +63,14 @@ export async function generateChapterPictureVideo(options: {
 	const chunks: Uint8Array[] = []
 	let length = 0
 	for await (const chunk of response.body) {
+		// enforce the response size while reading
 		length += chunk.byteLength
 		if (length > MAX_RESPONSE_BYTES) {
 			throw Error("Chapter animation response exceeds the size limit")
 		}
 		chunks.push(chunk)
 	}
+	// find the video in the returned steps
 	const body: Interaction = JSON.parse(Buffer.concat(chunks).toString())
 	const videoData = body.steps
 		?.flatMap((step) => step.content ?? [])
@@ -77,9 +79,11 @@ export async function generateChapterPictureVideo(options: {
 	const usage = body.usage
 	const hasVideo = !!videoData && body.status === "completed"
 	const dollars = chapterPictureCost(usage, hasVideo ? 28_960 : 0)
+	// record any cost before validating the video
 	if (dollars > 0) {
 		await options.recordCost?.(dollars)
 	}
+	// reject a missing or oversized video
 	if (!hasVideo || videoData.length > Math.ceil(MAX_VIDEO_BYTES / 3) * 4) {
 		throw Error("Chapter animation returned no usable video")
 	}

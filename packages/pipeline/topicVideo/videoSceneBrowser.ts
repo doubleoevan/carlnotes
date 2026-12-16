@@ -42,10 +42,12 @@ async function loadAnimation(animationFileHash: string) {
 	const video = document.createElement("video")
 	video.muted = true
 	video.preload = "auto"
+	// wait for video data or a loading error
 	const loaded = new Promise<void>((resolve, reject) => {
 		video.onloadeddata = () => resolve()
 		video.onerror = () => reject(Error("Could not decode reviewed picture animation"))
 	})
+	// load the file and check its dimensions
 	video.src = `/${animationFileHash}.webm`
 	await loaded
 	if (video.videoWidth !== width || video.videoHeight !== height || !(video.duration > 0 && video.duration <= 10)) {
@@ -58,14 +60,17 @@ async function loadAnimation(animationFileHash: string) {
 async function drawAnimation(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, frame: number) {
 	const count = Math.round(video.duration * fps)
 	const time = ((frame % count) + 0.5) / fps
+	// seek only when the playback time differs
 	if (Math.abs(video.currentTime - time) > 0.001) {
 		const ready = new Promise<void>((resolve, reject) => {
 			video.onseeked = () => resolve()
 			video.onerror = () => reject(Error("Could not seek reviewed picture animation"))
 		})
+		// wait for the target frame
 		video.currentTime = time
 		await ready
 	}
+	// draw the selected frame
 	ctx.drawImage(video, 0, 0, width, height)
 }
 
@@ -74,14 +79,17 @@ function composeStill(image: HTMLImageElement) {
 	const surface = document.createElement("canvas")
 	surface.width = width
 	surface.height = height
+	// require a drawing context
 	const ctx = surface.getContext("2d", { alpha: false })
 	if (!ctx) {
 		throw Error("Missing film drawing surface")
 	}
+	// calculate the fit and backdrop size
 	const needsBackdrop = Math.abs(image.width / image.height - width / height) > 0.02
 	const fit = (needsBackdrop ? Math.min : Math.max)(width / image.width, height / image.height)
 	if (needsBackdrop) {
 		const cover = Math.max(width / image.width, height / image.height) * 1.12
+		// blur the image behind the foreground
 		ctx.filter = "blur(20px) brightness(45%)"
 		ctx.drawImage(
 			image,
@@ -109,9 +117,11 @@ function cameraPosition(move: string, progress: number) {
 	if (move === "zoom-in") {
 		return { zoom: 1 + 0.15 * progress, x: 0 }
 	}
+	// reverse the zoom for an outward move
 	if (move === "zoom-out") {
 		return { zoom: 1.15 - 0.15 * progress, x: 0 }
 	}
+	// choose the horizontal pan direction
 	const direction = move === "pan-left" ? 1 : -1
 	return { zoom: 1.11, x: (progress * 2 - 1) * 0.105 * direction }
 }
@@ -133,16 +143,19 @@ window.startVideoScene = async ({ plan, imageFiles, lowerThird, espresso }) => {
 			imageFiles.map(async (asset) => [asset.sourceImageHash, composeStill(await loadImage(asset.url))] as const),
 		),
 	)
+	// load animations by file hash
 	const animations = new Map<string, HTMLVideoElement>()
 	for (const image of plan.videoSceneImages) {
 		if (image.animationFileHash && !animations.has(image.animationFileHash)) {
 			animations.set(image.animationFileHash, await loadAnimation(image.animationFileHash))
 		}
 	}
+	// prepare the plate and output canvas
 	const plate = await loadImage(lowerThird)
 	const output = document.createElement("canvas")
 	output.width = width
 	output.height = height
+	// require a drawing context
 	const ctx = output.getContext("2d", { alpha: false })
 	if (!ctx) {
 		throw Error("Missing chapter output canvas")
@@ -157,18 +170,22 @@ window.startVideoScene = async ({ plan, imageFiles, lowerThird, espresso }) => {
 		const track = plan.videoSceneImages.find(
 			(image) => image.sourceImageHash === beat.sourceImageHash,
 		)?.animationFileHash
+		// prefer an available animation
 		const motion = track ? animations.get(track) : undefined
 		if (motion) {
 			return drawAnimation(ctx, motion, frame - beat.start)
 		}
+		// require the still for this beat
 		const photo = photos.get(beat.sourceImageHash)
 		if (!photo) {
 			throw Error("Missing approved photograph")
 		}
+		// apply the camera movement
 		const progress = Math.min(1, (frame - beat.start) / Math.max(1, beat.end - beat.start + 9))
 		const { zoom, x } = cameraPosition(beat.move, progress)
 		picture.scale.set(zoom, zoom, 1)
 		picture.position.x = x
+		// render the textured scene into the output
 		material.map = photo
 		material.needsUpdate = true
 		gl.render(stage, camera)
@@ -180,29 +197,35 @@ window.startVideoScene = async ({ plan, imageFiles, lowerThird, espresso }) => {
 		if (!Number.isInteger(frame) || frame < 0 || frame >= plan.frameCount) {
 			throw Error("Frame outside chapter")
 		}
+		// find the active shot and its starting frame
 		const index = plan.beats.findIndex((beat) => frame < beat.end)
 		const start = plan.beats[index]?.start
 		if (start === undefined) {
 			throw Error("No shot at the requested frame")
 		}
+		// draw the current shot and blend the previous one
 		ctx.globalAlpha = 1
 		await drawShot(index, frame)
 		if (index > 0 && frame - start < 10) {
 			ctx.globalAlpha = 1 - (frame - start) / 10
 			await drawShot(index - 1, frame)
 		}
+		// fade the lower third in and out
 		const seconds = frame / fps
 		if (seconds >= 0.6 && seconds < 8) {
 			ctx.globalAlpha = Math.min(1, (seconds - 0.6) / 0.4, (8 - seconds) / 0.4)
 			ctx.drawImage(plate, 0, 0)
 		}
+		// calculate the opening and closing fades
 		const fade = Math.min(7, plan.frameCount / 2)
 		const edge = Math.min(frame, plan.frameCount - 1 - frame)
 		if (edge < fade) {
+			// paint the transition color
 			ctx.globalAlpha = 1 - edge / fade
 			ctx.fillStyle = espresso
 			ctx.fillRect(0, 0, width, height)
 		}
+		// restore opacity and extract the jpeg
 		ctx.globalAlpha = 1
 		const jpeg = output.toDataURL("image/jpeg", 0.96)
 		return jpeg.slice(jpeg.indexOf(",") + 1)

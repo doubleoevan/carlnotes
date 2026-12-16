@@ -23,12 +23,15 @@ test("model SDKs and direct inference requests use the shared LiteLLM transport"
 		// Inventory can list models, never submit prompts. Only the sealed private adapter shares the proxy secret.
 		const inventory = filePath === "packages/server/inspectionInventory.ts"
 		const adapter = filePath === "packages/server/inspectionProviderProbe.ts"
+		// prepare the text for the model endpoint check
 		const checked = inventory
 			? fileText.replaceAll(/https:\/\/api\.(?:openai|anthropic)\.com\/v1\/models(?=["'])/g, "")
 			: fileText
+		// detect model calls over HTTP
 		const isModelHttpCall =
 			MODEL_HTTP_ENDPOINT_PATTERN.test(checked) ||
 			(filePath !== LITELLM_KEY_API_FILE && !adapter && fileText.includes("LITELLM_BASE_URL"))
+		// combine provider, gateway and fetch indicators
 		return (
 			MODEL_PROVIDER_IMPORT_PATTERN.test(fileText) ||
 			SDK_GATEWAY_MODEL_PATTERN.test(fileText) ||

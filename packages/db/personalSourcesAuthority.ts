@@ -13,9 +13,11 @@ export type PersonalSourcesCapability =
 	| "personalSources:send"
 	| "personalSources:import"
 	| "personalSources:delete"
+	// group email and credential permissions
 	| "personalSources:email"
 	| "personalSources:apiKey"
 	| "personalSources:credentials"
+// describe the topic fields used for access checks
 type PersonalTopic = Pick<typeof topics.$inferSelect, "id" | "ownerId" | "visibility" | "teamId"> &
 	Partial<Pick<typeof topics.$inferSelect, "inspectionKind">>
 
@@ -33,21 +35,26 @@ export async function decidePersonalSourcesCapability({
 	topic?: PersonalTopic
 	transaction?: DbHandle
 }): Promise<boolean> {
+	// require a signed-in user
 	if (!userId) {
 		return false
 	}
+	// allow credential management
 	if (capability === "personalSources:credentials") {
 		return true
 	}
+	// check history access for reads and deletions
 	if (topic && (capability === "personalSources:read" || capability === "personalSources:delete")) {
 		return canAccessPersonalSourcesHistory({ userId, capability, topic, transaction })
 	}
+	// verify the topic unless managing an api key
 	if (
 		capability !== "personalSources:apiKey" &&
 		(!topic || !(await isPersonalSourcesTopic({ userId, topic, transaction })))
 	) {
 		return false
 	}
+	// reserve additional checks for email and api keys
 	if (capability !== "personalSources:email" && capability !== "personalSources:apiKey") {
 		return true
 	}
@@ -74,9 +81,11 @@ async function canAccessPersonalSourcesHistory({
 	topic: PersonalTopic
 	transaction: DbHandle
 }): Promise<boolean> {
+	// accept an eligible personal topic
 	if (await isPersonalSourcesTopic({ userId, topic, transaction })) {
 		return true
 	}
+	// look up existing context for historical access
 	const [personalSourcesContext] = await transaction
 		.select({ topicId: topicPersonalSourceContexts.topicId })
 		.from(topicPersonalSourceContexts)

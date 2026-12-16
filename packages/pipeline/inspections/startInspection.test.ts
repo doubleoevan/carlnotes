@@ -375,10 +375,12 @@ test("a lost start response preserves the running workflow and its reservation",
 })
 
 test("a pause during admission prevents a reservation and workflow", async () => {
+	// pause during the plan check
 	planSpy.mockImplementationOnce(async () => {
 		pausedAt = "2026-11-20 00:00:00+00"
 		return true
 	})
+	// verify that no spend was reserved
 	expect(await startManual()).toEqual({ status: "refused", refusal: "repositoryPaused" })
 	expect(inspectionRows).toHaveLength(0)
 	expect(reserveSpy).not.toHaveBeenCalled()

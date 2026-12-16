@@ -266,23 +266,28 @@ test("each Performance control label verifies at its exact operation and a miss,
 					isOnHotPath: false,
 				},
 			})
+			// require a verified finding
 			if (result.status !== "verified") {
 				throw new Error(result.reason)
 			}
+			// check the verification result
 			expect(result.inspectionFinding.fingerprint).toBe(label.fingerprint)
 			expect(result.inspectionFinding.subject).toBe(FINDING_TYPE_SUBJECTS[label.findingType])
 			return result.inspectionFinding
 		})
+		// score the complete report set
 		const score = scoreInspectionFindings(labels, reports)
 		expect(score.missedSymbols).toEqual([])
 		expect(score.fixEffortMisses).toEqual([])
 		expect(score.passedUnitCount).toBe(score.unitCount)
+		// check missing, misplaced and duplicate inspection findings
 		for (const report of reports) {
 			const others = reports.filter((item) => item !== report)
 			expect(scoreInspectionFindings(labels, others).missedSymbols).toHaveLength(1)
 			expect(scoreInspectionFindings(labels, [...others, { ...report, focusLine: 1000 }]).missedSymbols).toHaveLength(1)
 			expect(scoreInspectionFindings(labels, [...reports, report]).unlabelledFindings).toHaveLength(1)
 		}
+		// verify the labeled clean examples
 		for (const clean of labels.cleanSymbols) {
 			expect(snapshotFiles.get(clean.filePath)).toContain(clean.symbolName)
 			expect(
@@ -372,32 +377,38 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 					),
 				toStubTextTurn('{"riskPlaces":[]}'),
 			])
+			// serve the scripted tool turns
 			let confirmationCount = 0
 			stubInspectModel(async (request) => {
 				if (request.tools) {
 					return turns.shift()
 				}
+				// count confirmation requests and supply the reply
 				if (JSON.stringify(request).includes("Check whether this specific performance issue")) {
 					confirmationCount++
 					return toStubTextTurn('{"confirmed":true,"guidance":"Set the bound and test both sides."}')
 				}
 				return toStubTextTurn(ARCHITECTURE_TEXT)
 			})
+			// run the fixture and check completion
 			const pass = await runFixtureInspectionFindingPass(fixture)
 			expect(pass.passEnding).toBe("finished")
 			expect(pass.unfinishedSubjects).toHaveLength(0)
 			expect(confirmationCount).toBe(labels.plantedFindings.length)
+			// inspect the resulting findings
 			expect(
 				pass.inspectionFindings.every(
 					(inspectionFinding) => inspectionFinding.evidenceDigest && inspectionFinding.fixGuidance,
 				),
 			).toBe(true)
 			expect(scoreInspectionFindings(labels, pass.inspectionFindings).missedSymbols).toEqual([])
+			// check coverage for each label
 			for (const label of labels.plantedFindings) {
 				expect(pass.coveredPathsBySubject.get(label.subject ?? "")?.has(label.filePath)).toBe(true)
 			}
 		}
 	} finally {
+		// restore the model mocks and the database connection pool
 		restoreInspectionFindingModel()
 	}
 })

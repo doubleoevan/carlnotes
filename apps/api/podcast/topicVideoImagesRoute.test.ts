@@ -381,6 +381,7 @@ test("a film size serves WebP, falls back to its own poster and checks access be
 	expect(stream).not.toHaveBeenCalled()
 	expect(open).toHaveBeenCalledTimes(1)
 	expect(open).toHaveBeenCalledWith("episodes/episode-1/video/image-hash-current/page@2x.webp")
+	// simulate a missing size and inspect the fallback
 	open.mockResolvedValue(null)
 	const fallback = await topicVideoImagesRoute.request(path)
 	expect(fallback.headers.get("content-type")).toBe("image/jpeg")

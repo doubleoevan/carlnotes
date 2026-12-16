@@ -67,10 +67,12 @@ export async function readNpmMetadata(packageName: string): Promise<NpmPackageMe
 	const responseText = await readBoundedBody({ response, label: packageUrl, maxBytes: 32_000_000 })
 	const packageMetadata = npmMetadataSchema.parse(JSON.parse(responseText))
 	const entityTag = response.headers.get("etag")
+	// cache metadata with an entity tag
 	if (entityTag) {
 		if (npmMetadataCache.size >= 32) {
 			npmMetadataCache.delete(npmMetadataCache.keys().next().value ?? "")
 		}
+		// store the latest tagged response
 		npmMetadataCache.set(packageUrl, { packageMetadata, entityTag })
 	}
 	return packageMetadata

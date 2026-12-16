@@ -21,11 +21,14 @@ export function usePageMutation(onReload?: () => void): {
 		setIsPending(true)
 		setError(null)
 		try {
+			// reload after a successful mutation
 			await action()
 			onReload?.()
 		} catch (error) {
+			// record the error for display
 			setError(error instanceof Error ? error.message : "That change didn't save. Try again.")
 		} finally {
+			// release the running guard and clear pending state
 			isRunning.current = false
 			setIsPending(false)
 		}

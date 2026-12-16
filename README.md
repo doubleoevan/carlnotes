@@ -297,15 +297,20 @@ For database migration and seeding, Apple sign-in, Resend receiving, push notifi
 Run `bun run db:migrate` to apply development migrations and `bun run db:seed` to populate the database. After changing proxy settings or a key the proxy reads, run `bun run litellm:restart`, which recreates the proxy's
 container so it reads both again.
 
-Checks: `bun run check` runs the full gate, the same `scripts/preflight.sh` that the pre-push hook runs:
+The pre-push hook and CI run `scripts/preflight.sh`. See the [agent setup guide](apps/docs/ai-scaffolding.md)
+for each agent's files and how to add an agent. Run the same gate locally with Bun.
 
 ```bash
-bun run check       # biome + adopted component conventions + package boundaries + dependency pins + knip + component parity + client parity + purchase paths + contract freeze + tsc + workflow bundles + bun test + MCP view tests
+bun run check       # run the repository checks, tests and browser smoke tests
 ```
 
-Or run them individually:
+Run individual checks to diagnose a failure.
 
 ```bash
+bash scripts/check-edits.sh             # check changed TypeScript files and workspace manifests
+bash scripts/check-edits.sh --all       # check every .ts file and changed manifests, as in preflight
+bash scripts/check-comment-groups.sh --all # check every .ts file, excluding .tsx
+bun scripts/check-agent-parity.ts      # verify each agent's rules, skills, workflows and hooks
 bunx biome check .
 bun run check:components               # enforce only the six adopted component files
 bun run report:components              # report the wider feature-component inventory without failing on findings

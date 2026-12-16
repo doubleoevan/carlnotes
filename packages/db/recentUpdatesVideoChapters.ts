@@ -62,9 +62,11 @@ function eligibleChapters({ userId, topicIds, since, until }: RecentUpdatesVideo
 		.where(eq(finalChapter.podcastEpisodeId, podcastEpisodes.id))
 		.orderBy(desc(finalChapter.position))
 		.limit(1)
+	// read the opening and closing bounds
 	const bounds = podcastEpisodes.musicBounds
 	const openingEnd = sql`case when ${bounds} is null then ${HISTORICAL_OPENING_MUSIC_END_SECONDS}::real else (${bounds}->>'openingMusicEndSeconds')::real end`
 	const closingStart = sql`case when ${bounds} is null then greatest(0, (${finalChapterEnd}) - ${HISTORICAL_CLOSING_MUSIC_OVERLAP_SECONDS}::real) else (${bounds}->>'closingMusicStartSeconds')::real end`
+	// trim the chapter to the available media
 	const startSeconds = sql<number>`greatest(0, ${podcastEpisodeChapters.startSeconds}, ${openingEnd})`.mapWith(Number)
 	const endSeconds =
 		sql<number>`least(${topicVideos.durationSeconds}, ${podcastEpisodeChapters.endSeconds}, ${closingStart})`.mapWith(
@@ -97,6 +99,7 @@ function eligibleChapters({ userId, topicIds, since, until }: RecentUpdatesVideo
 		.innerJoin(findings, and(eq(findings.id, podcastEpisodeChapters.findingId), eq(findings.topicId, topics.id)))
 		.innerJoin(scans, eq(scans.id, findings.scanId))
 		.where(
+			// limit results to visible chapters within the publication window
 			and(
 				requestedFinding,
 				inArray(topics.id, topicIds),

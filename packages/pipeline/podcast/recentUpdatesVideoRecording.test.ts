@@ -77,6 +77,7 @@ test("an initially live reel that expires during authorization cannot claim a pa
 		status: "queued",
 		expiresAt: expiresAt.toISOString(),
 	})
+	// simulate recording reads and time checks
 	const queries = stubConnectionPool(({ text, values }) => {
 		if (text.startsWith("select")) {
 			return [row]
@@ -84,6 +85,7 @@ test("an initially live reel that expires during authorization cannot claim a pa
 		expect(text).toMatch(/"expires_at" > \$4/)
 		return Date.parse(String(values[3])) < expiresAt.getTime() ? [[id]] : []
 	})
+	// advance the clock during access verification
 	spyOn(playlist, "loadRecentUpdatesVideo").mockImplementation(async () => {
 		setSystemTime(expiresAt)
 		return { key: "key", names: ["Coffee"], chapters: [], readerUserId: null }
@@ -121,12 +123,15 @@ test("the two reel bookends use the window and named Topics, and finish on the s
 			ffmpegArguments: ["-f", "lavfi", "-i", "sine=frequency=220:duration=2", themePath],
 			timeoutMs: 10000,
 		})
+		// generate dialogue for each recording kind
 		for (const kind of RECENT_UPDATES_VIDEO_RECORDING_KINDS) {
 			const turns = toRecentUpdatesVideoTurns("day", ["Coffee", "Tea"], kind)
 			expect(new Set(turns.map((turn) => turn.speaker)).size).toBe(2)
+			// check the selected dialogue order
 			if (kind === "recentUpdatesVideoIntro") {
 				expect(turns.map((turn) => turn.text).join(" ")).toContain("Coffee and Tea")
 			}
+			// mix the audio into the test directory
 			const output = join(directory, `${kind}.mp3`)
 			await mixRecentUpdatesVideoBookend({
 				speechPath,
@@ -175,25 +180,31 @@ test("two workers claim one paid bookend and recover its upload without another 
 				throw new Error("database unavailable")
 			}
 		}
+		// save the status on retry
 		status = String(next)
 		return [["id"]]
 	})
+	// prepare the spending checks
 	spyOn(monthly, "isMonthlyBudgetCutoffPassed").mockResolvedValue(false)
 	spyOn(daily, "isUserPastDailySpendCutoff").mockResolvedValue(false)
 	spyOn(litellm, "loadUserOrPublicLiteLLMKey").mockResolvedValue("stub-key")
 	spyOn(reservations, "reserveUserSpend").mockResolvedValue({ release: async () => {} })
+	// observe speech recording
 	const recorded = spyOn(speech, "recordSpeech").mockResolvedValue({
 		outcome: "recorded",
 		audioBytes: bytes,
 		inputTokens: 5,
 		audioTokens: 15,
 	})
+	// track spending and object storage
 	const charge = spyOn(spend, "recordSpend").mockResolvedValue(undefined)
 	spyOn(store, "recordPendingObjectDeletions").mockResolvedValue(undefined)
 	spyOn(podcastEpisodeTheme, "loadThemeClips").mockResolvedValue({ intro: null, outro: null })
+	// fail the first upload before succeeding
 	const upload = spyOn(store, "uploadPodcastEpisodeFile")
 		.mockRejectedValueOnce(new Error("upload interrupted"))
 		.mockResolvedValue(undefined)
+	// set up playlist access
 	const access = spyOn(playlist, "loadRecentUpdatesVideo").mockResolvedValue(null)
 	const request = {
 		id: INTRO_RECORDING.id,
@@ -207,13 +218,16 @@ test("two workers claim one paid bookend and recover its upload without another 
 		recordRecentUpdatesVideoBookend(request),
 		recordRecentUpdatesVideoBookend(request),
 	])
+	// check retries and the original charge
 	expect(attempts.some((result) => result.status === "rejected")).toBe(true)
 	expect(saves).toBe(2)
 	expect(recorded).toHaveBeenCalledTimes(1)
 	expect(charge).toHaveBeenCalledTimes(1)
 	expect(charge.mock.calls[0]?.[0]).toMatchObject({ kind: "recentUpdatesVideoIntro", userId: "payer" })
+	// repeat the recording request
 	expect(await recordRecentUpdatesVideoBookend(request)).toBe(true)
 	expect(await recordRecentUpdatesVideoBookend(request)).toBe(true)
+	// verify upload and billing totals
 	expect(upload).toHaveBeenCalledTimes(2)
 	expect(recorded).toHaveBeenCalledTimes(1)
 	expect(charge).toHaveBeenCalledTimes(1)
@@ -245,12 +259,15 @@ test.each(["expired", "deleted", "ready"])(
 				}
 				return []
 			}
+			// check the write outcome
 			expect(values).toContain("ready")
 			return outcome === "ready" && Date.parse(String(values.at(-1))) < expiresAt.getTime() ? [[id]] : []
 		})
+		// track objects awaiting cleanup
 		const pending = new Set<string>()
 		const cleanup = spyOn(store, "recordPendingObjectDeletions").mockImplementation(
 			async ({ objectKeys, nextTryAt }) => {
+				// verify the retry time and remember the keys
 				expect(nextTryAt?.getTime()).toBeGreaterThan(expiresAt.getTime())
 				for (const key of objectKeys) {
 					pending.add(key)
@@ -258,9 +275,11 @@ test.each(["expired", "deleted", "ready"])(
 			},
 		)
 		spyOn(podcastEpisodeTheme, "loadThemeClips").mockResolvedValue({ intro: null, outro: null })
+		// observe the upload and pending object
 		spyOn(store, "uploadPodcastEpisodeFile").mockImplementation(async ({ key }) => {
 			expect(pending.has(key)).toBe(true)
 			pending.delete(key)
+			// advance the clock for the expired case
 			if (outcome === "expired") {
 				setSystemTime(expiresAt)
 			}
@@ -278,14 +297,17 @@ test.each(["expired", "deleted", "ready"])(
 test.each(["expired", "deleted"])(
 	"a paid bookend charge settles once on its original date when its recording is %s",
 	async (outcome) => {
+		// set the charge time and expiry
 		const { id } = INTRO_RECORDING
 		const paidAt = new Date("2026-10-31T23:59:00.000Z")
 		const expiresAt = new Date(paidAt.getTime() + MINUTE_MS)
 		setSystemTime(paidAt)
+		// prepare the team request and track spending by charge id
 		const query = { place: "team", targetId: "team", audience: "visitor", window: "day", anchor: "window" } as const
 		let status: string | null = "queued"
 		const ledger = new Map<string, unknown[]>()
 		const queries = stubConnectionPool(({ text, values }) => {
+			// simulate a live recording lookup
 			if (text.startsWith("select")) {
 				const isExpired = text.includes('"expires_at" >') && expiresAt.getTime() <= Date.now()
 				return status && !isExpired
@@ -338,6 +360,7 @@ test.each(["expired", "deleted"])(
 		if (typeof charge === "boolean") {
 			throw new Error("Expected a paid bookend receipt")
 		}
+		// check the returned amount, time and charge kind
 		expect(Object.keys(charge).sort()).toEqual(["costIncurredAt", "dollars", "id", "kind", "userId"])
 		expect(charge.dollars).toBeGreaterThan(0)
 		expect(charge.costIncurredAt).toBe(paidAt.toISOString())
@@ -357,8 +380,10 @@ test.each(["expired", "deleted"])(
 		if (outcome === "deleted") {
 			status = null
 		}
+		// settle the interrupted recording twice
 		await settleInterruptedBookend(id, charge)
 		await settleInterruptedBookend(id, charge)
+		// require a single spend row
 		expect(ledger.size).toBe(1)
 		expect(ledger.get(charge.id)).toContain(paidAt.toISOString())
 		expect(ledger.get(charge.id)).toContain(charge.dollars)

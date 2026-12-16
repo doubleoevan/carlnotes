@@ -82,10 +82,12 @@ function toPackageRoot(fromDirectory: string, packageName: string): string {
 	// walk up from the folder until a node_modules holds the package, or the filesystem root is reached
 	let directory = fromDirectory
 	while (true) {
+		// look for the package in the current directory
 		const candidatePackageRoot = path.join(directory, "node_modules", packageName)
 		if (existsSync(path.join(candidatePackageRoot, "package.json"))) {
 			return realpathSync(candidatePackageRoot)
 		}
+		// stop at the filesystem root or try the parent
 		const parentDirectory = path.dirname(directory)
 		if (parentDirectory === directory) {
 			throw new Error(`${packageName} is not installed above ${fromDirectory}`)

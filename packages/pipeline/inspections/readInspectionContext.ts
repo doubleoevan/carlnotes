@@ -175,6 +175,7 @@ function toWebUrl(value: string): URL | null {
 	if (value.length > 2048) {
 		return null
 	}
+	// parse the url and reject embedded credentials
 	const url = URL.parse(value)
 	if (url && (url.username || url.password || url.href.length > 2048)) {
 		return null

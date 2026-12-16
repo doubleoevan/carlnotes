@@ -46,6 +46,7 @@ function stubTopics(): SentQuery[] {
 		}
 		// Only the owned topic passes the combined SQL gate.
 		if (text.includes('from "topics"')) {
+			// check the visibility conditions for the owned topic
 			expect(text).toContain("public_outputs_version")
 			expect(text).toContain("revoked_at")
 			expect(text).toContain("subscriptions")

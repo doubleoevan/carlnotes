@@ -249,8 +249,10 @@ test("both new subjects affect the percent and ungraded rows keep their reason a
 	const partial = toInspectionReportCard({ ...options, unfinishedSubjects: ["aiCalls"] })
 	expect(partial.score).toBe(graded.score)
 	expect(partial.ungradedSubjects).toEqual([{ subject: "aiCalls", reason: "incomplete" }])
+	// check a report without findings
 	const empty = toReportCard([])
 	expect(empty.ungradedSubjects?.map((row) => row.reason)).toEqual(["noEvidence", "noEvidence"])
+	// validate legacy and current cards
 	const legacy = { ...empty, ungradedSubjects: undefined }
 	for (const card of [legacy, partial, graded, empty]) {
 		const reportCard = { ...card, scoreChange: null, openCount: 0, inspectedLineCount: 10000, gradedAt: "2026-12-14" }

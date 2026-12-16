@@ -30,10 +30,12 @@ function readCalls(
 	// Re-exported fetch calls have no local binding whose options we can verify.
 	traverse(tree, {
 		AssignmentExpression({ node, scope }) {
+			// require a member assignment
 			const target = node.left
 			if (target.type !== "MemberExpression" || target.object.type !== "Identifier") {
 				return
 			}
+			// record the write against its binding
 			const binding = scope.getBinding(target.object.name)
 			if (binding) {
 				const member = !target.computed && target.property.type === "Identifier" ? target.property.name : "*"
@@ -41,12 +43,14 @@ function readCalls(
 			}
 		},
 		TSImportEqualsDeclaration({ node }) {
+			// check the external module reference
 			const reference = node.moduleReference
 			if (
 				node.importKind !== "type" &&
 				reference.type === "TSExternalModuleReference" &&
 				reference.expression.value === "node-fetch"
 			) {
+				// flag the unverified fetch import
 				unverifiedFetch = true
 			}
 		},
@@ -57,19 +61,23 @@ function readCalls(
 			unverifiedFetch ||= node.exportKind !== "type" && node.source.value === "node-fetch"
 		},
 		ImportDeclaration({ node }) {
+			// skip type-only imports
 			if (node.importKind === "type") {
 				return
 			}
+			// visit the runtime specifiers
 			for (const specifier of node.specifiers) {
 				if (specifier.type === "ImportSpecifier" && specifier.importKind === "type") {
 					continue
 				}
+				// identify the imported api
 				const api =
 					specifier.type === "ImportSpecifier"
 						? specifier.imported.type === "Identifier"
 							? specifier.imported.name
 							: specifier.imported.value
 						: "default"
+				// associate the local name with its import
 				imports.set(specifier.local, { name: node.source.value, api })
 			}
 		},
@@ -81,12 +89,14 @@ function readCalls(
 			// immutable aliases preserve the export name when the local variable changes
 			const initializer = node.init
 			if (initializer?.type === "Identifier" && node.id.type === "Identifier") {
+				// remember constant identifier aliases
 				const binding = scope.getBinding(initializer.name)
 				if (binding?.constant) {
 					aliases.set(node.id, binding.identifier)
 				}
 				return
 			}
+			// require a direct unshadowed require call
 			if (
 				initializer?.type !== "CallExpression" ||
 				initializer.callee.type !== "Identifier" ||
@@ -95,6 +105,7 @@ function readCalls(
 				initializer.arguments.length !== 1 ||
 				initializer.arguments[0]?.type !== "StringLiteral"
 			) {
+				// skip unsupported initializers
 				return
 			}
 			bindRequire(imports, node, initializer.arguments[0].value)
@@ -113,12 +124,14 @@ function readCalls(
 		ReferencedIdentifier(reference) {
 			// A callback, export or other escaping reference may consume library-only options.
 			if (reference.isIdentifier()) {
+				// resolve the identifier binding
 				const binding = reference.scope.getBinding(reference.node.name)
 				if (
 					binding &&
 					imports.get(binding.identifier)?.name === "node-fetch" &&
 					!trackedFetchReference(reference, imports)
 				) {
+					// flag a fetch reference outside the tracked calls
 					unverifiedFetch = true
 				}
 			}
@@ -173,17 +186,20 @@ function resolveBindings(
 ): void {
 	// A function can refer to a constant declared later. Resolve each alias after collecting all declarations.
 	for (const alias of aliases.keys()) {
+		// trace the alias chain
 		const path: object[] = []
 		let target: object = alias
 		while (aliases.has(target)) {
 			path.push(target)
 			const next = aliases.get(target)
+			// remove visited links to break cycles
 			aliases.delete(target)
 			if (!next) {
 				break
 			}
 			target = next
 		}
+		// propagate the import to its aliases
 		const original = imports.get(target)
 		if (original) {
 			for (const identifier of path) {
@@ -234,10 +250,12 @@ function untrackedFetchLoad(call: NodePath): boolean {
 	if (!call.isCallExpression()) {
 		return false
 	}
+	// require a fetch module specifier
 	const first = call.node.arguments[0]
 	if (!isFetchSpecifier(first)) {
 		return false
 	}
+	// identify dynamic loads
 	const callee = call.node.callee
 	if (
 		callee.type === "Import" ||
@@ -245,9 +263,11 @@ function untrackedFetchLoad(call: NodePath): boolean {
 	) {
 		return true
 	}
+	// check the remaining identifier calls
 	if (callee.type !== "Identifier" || callee.name !== "require" || call.scope.getBinding("require")) {
 		return false
 	}
+	// inspect the declaration receiving the result
 	const parent = call.parentPath
 	return (
 		!parent.isVariableDeclarator() ||
@@ -260,17 +280,21 @@ function untrackedFetchLoad(call: NodePath): boolean {
 function callTarget(call: NodePath):
 	| {
 			symbol: { name: string; loc?: { start: { line: number } } | null }
+			// describe the optional member access
 			memberName?: string
 			computed?: boolean
 			callArguments: { type: string }[]
 	  }
 	| undefined {
+	// accept regular calls, optional calls and constructor calls
 	if (!call.isCallExpression() && !call.isOptionalCallExpression() && !call.isNewExpression()) {
 		return
 	}
+	// extract the receiver and arguments
 	const { callee, arguments: callArguments } = call.node
 	const member = callee.type === "MemberExpression" || callee.type === "OptionalMemberExpression" ? callee : undefined
 	const symbol = member?.object ?? callee
+	// keep only named receivers
 	if (symbol.type !== "Identifier" || (member && !member.computed && member.property.type !== "Identifier")) {
 		return
 	}
@@ -289,6 +313,7 @@ function bindRequire(imports: Map<object, Binding>, node: Declarator, name: stri
 	if (node.id.type === "Identifier") {
 		imports.set(node.id, { name, api: "default" })
 	} else if (node.id.type === "ObjectPattern") {
+		// examine destructured properties
 		for (const property of node.id.properties) {
 			if (
 				property.type === "ObjectProperty" &&
@@ -296,6 +321,7 @@ function bindRequire(imports: Map<object, Binding>, node: Declarator, name: stri
 				property.key.type === "Identifier" &&
 				property.value.type === "Identifier"
 			) {
+				// map each binding to its imported member
 				imports.set(property.value, { name, api: property.key.name })
 			}
 		}
@@ -321,9 +347,11 @@ function isSimpleFetch(
 	call: NodePath,
 ): boolean {
 	return (
+		// require a direct default fetch call
 		!call.isNewExpression() &&
 		imported.name === "node-fetch" &&
 		imported.api === "default" &&
+		// check the arguments and response usage
 		callArguments.length === 1 &&
 		["StringLiteral", "TemplateLiteral", "Identifier"].includes(callArguments[0]?.type ?? "") &&
 		!memberName &&
@@ -336,26 +364,31 @@ function isSimpleFetch(
 function usesStandardResponse(call: NodePath): boolean {
 	const result = call.parentPath?.isAwaitExpression() ? call.parentPath : call
 	const parent = result.parentPath
+	// allow a discarded result
 	if (parent?.isExpressionStatement()) {
 		return true
 	}
+	// require an awaited response
 	if (!result.isAwaitExpression()) {
 		return false
 	}
 	if (!parent?.isVariableDeclarator() || parent.node.id.type !== "Identifier") {
 		return readsStandardMethod(result)
 	}
+	// check uses of the result binding
 	const binding = parent.scope.getBinding(parent.node.id.name)
 	return !!binding?.constant && binding.referencePaths.every(readsStandardMethod)
 }
 
 function readsStandardMethod(reference: NodePath): boolean {
+	// identify the accessed response member
 	const member = reference.parentPath
 	return !!(
 		member?.isMemberExpression() &&
 		member.node.object === reference.node &&
 		!member.node.computed &&
 		member.node.property.type === "Identifier" &&
+		// require a direct call to a supported method
 		["json", "text", "arrayBuffer", "blob", "formData"].includes(member.node.property.name) &&
 		member.parentPath.isCallExpression() &&
 		member.parentPath.node.callee === member.node
@@ -382,17 +415,21 @@ export function bindPackageCallSites(
 		if (!canContainPackageCalls(path)) {
 			continue
 		}
+		// read calls for this workspace
 		const workspaceDirectory = workspaceForFile(files, path)
 		try {
 			const { calls, lineCounts, dynamicPackages } = readCalls(path, text)
+			// mark dynamically loaded packages incomplete
 			for (const name of dynamicPackages) {
 				markPackageIncomplete(dependencies, workspaceDirectory, name)
 			}
 			for (const { name, site } of calls) {
+				// attach the site to its dependency
 				const dependency = dependencies.get(`${workspaceDirectory}:${name}`)
 				if (dependency) {
 					addCall(dependency, site, lineCounts)
 				} else if (name === "node-fetch") {
+					// flag an unresolved fetch dependency
 					markPackageIncomplete(dependencies, workspaceDirectory, "node-fetch")
 				}
 			}
@@ -413,11 +450,14 @@ function canContainPackageCalls(path: string): boolean {
 // An undeclared import might resolve to a hoisted package. Keep the call out of the parent's evidence.
 function markPackageIncomplete(dependencies: Map<string, PackageDependency>, workspace: string, name: string): void {
 	for (let directory = workspace; ; directory = posix.dirname(directory)) {
+		// look for the dependency in each parent
 		const dependency = dependencies.get(directory.concat(":", name))
 		if (dependency) {
+			// mark its call sites incomplete
 			dependency.isPackageCallCoverageIncomplete = true
 			return
 		}
+		// stop at the workspace root
 		if (directory === ".") {
 			return
 		}
@@ -428,11 +468,13 @@ function addCall(dependency: PackageDependency, site: Call["site"], counts: Map<
 	// Keep independently verified sites even when a comparison on this line is ambiguous.
 	dependency.packageCallSites.push(site)
 	const sample = dependency.review?.packageReplacementBenchmark
+	// compare the sample and line count
 	if (
 		sample?.benchmarkCallSiteFilePath === site.filePath &&
 		sample.benchmarkCallSiteLineNumber === site.line &&
 		counts.get(site.line) !== 1
 	) {
+		// flag the benchmark site
 		dependency.isBenchmarkCallSiteAmbiguous = true
 	}
 }

@@ -32,6 +32,7 @@ export async function receivePersonalSourcesSend(
 		(origin === "send" && sortedTopicIds.length > PERSONAL_SOURCES_SEND_TOPIC_LIMIT) ||
 		sortedTopicIds.length !== topicIds.length
 	) {
+		// reject an empty or invalid selection
 		return { status: "not_found" }
 	}
 	try {
@@ -78,6 +79,7 @@ export async function receivePersonalSourcesSend(
 			}
 		})
 	} catch (error) {
+		// return the expected delivery outcome
 		if (error instanceof PersonalSourcesSendRefused) {
 			return error.outcome
 		}

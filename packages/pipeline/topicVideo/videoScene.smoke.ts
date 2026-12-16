@@ -20,6 +20,7 @@ const execute = promisify(execFile)
 async function findEncoder(output: string): Promise<number | undefined> {
 	const { stdout } = await execute("ps", ["-axo", "pid=,stat=,command="])
 	for (const line of stdout.trim().split("\n")) {
+		// match the encoder process
 		const match = /^\s*(\d+)\s+(\S+)\s+(?:\S*\/)?ffmpeg\s/u.exec(line)
 		if (match && !match[2]?.startsWith("Z") && line.endsWith(` ${output}`)) {
 			return Number(match[1])
@@ -27,6 +28,7 @@ async function findEncoder(output: string): Promise<number | undefined> {
 	}
 	return undefined
 }
+// prepare a temporary render directory
 const directory = await mkdtemp(join(tmpdir(), "video-scene-check-"))
 try {
 	// A portrait with known red pixels and two factual labels exercises the picture, text and alpha paths.
@@ -78,9 +80,11 @@ try {
 		let reds = 0,
 			light = 0
 		for (let i = 0; i < first.length; i += 3) {
+			// read each pixel’s color channels
 			const red = first.readUInt8(i)
 			const green = first.readUInt8(i + 1)
 			const blue = first.readUInt8(i + 2)
+			// count red and light pixels separately
 			if (red > 140 && green < 85 && blue < 65) {
 				reds++
 			}
@@ -88,6 +92,7 @@ try {
 				light++
 			}
 		}
+		// check that both colors appear
 		assert.ok(reds > 2000 && light > 100, "Image and attribution must both survive software capture")
 	} finally {
 		await browser.close()
@@ -122,9 +127,11 @@ try {
 		])
 		await Bun.sleep(400)
 	} finally {
+		// cancel outstanding work and wait for cleanup
 		controller.abort()
 		await Promise.allSettled([run])
 	}
+	// check the rejection and encoder shutdown
 	await assert.rejects(run, (error) => error === controller.signal.reason)
 	assert.equal(await findEncoder(input.output), undefined, "A stopped encoder survived cancellation")
 	console.log(

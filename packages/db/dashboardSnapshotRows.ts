@@ -216,8 +216,10 @@ export function toStoredDashboardAiSummaries(
 			previousAiSummary &&
 			previousAiSummaries.aiSummaryReuseHashes?.[selection] === aiSummaryReuseHashes[selection]
 		) {
+			// retain the previous summary for this selection
 			aiSummaries[selection] = previousAiSummary
 		}
+		// queue the selection for refresh
 		pendingSelections.push(selection)
 	}
 	return Object.keys(aiSummaries).length
@@ -230,10 +232,12 @@ function parseDashboardAiSummaries(
 	storedAiSummary: string | null | undefined,
 	defaultSelection?: DashboardChartSelection,
 ): StoredDashboardAiSummaries {
+	// accept older plain text for the default selection
 	const text = storedAiSummary?.trim()
 	if (!text || !text.startsWith("{")) {
 		return text && defaultSelection ? { [defaultSelection]: text } : {}
 	}
+	// decode stored summaries or discard malformed content
 	try {
 		return JSON.parse(text) ?? {}
 	} catch {

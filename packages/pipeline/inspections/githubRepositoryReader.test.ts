@@ -358,17 +358,21 @@ test("a public release page needs fresh confirmation and cannot cross into an in
 		page("installed"),
 		new Response(null, { status: 304 }),
 	]
+	// capture conditional requests
 	const fetchUrl = async (_url: string, init: RequestInit): Promise<Response> => {
 		tags.push(new Headers(init.headers).get("if-none-match"))
 		return responses.shift() ?? Response.error()
 	}
+	// create separate public and installed readers
 	const reader = createGitHubRepositoryReader({ fetchUrl })
 	const installed = createGitHubRepositoryReader({ fetchUrl, isInstalled: true })
 	const first = await reader.readReleases(repo, 100)
+	// test whether mutations affect subsequent reads
 	first.length = 0
 	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("first")
 	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("corrected")
 	await expect(reader.readReleases(repo, 100)).rejects.toThrow()
+	// compare installed requests and cached tags
 	expect((await installed.readReleases(repo, 100))[0]?.body).toBe("installed")
 	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("corrected")
 	expect(tags).toEqual([null, "first", "first", "corrected", null, "corrected"])

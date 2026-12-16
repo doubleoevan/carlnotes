@@ -15,18 +15,22 @@ async function loadAuthorizedChapters(payerUserId: string | null, query: RecentU
 	if (query.place === "home" && (!payerUserId || payerUserId !== query.targetId)) {
 		return null
 	}
+	// select the team, profile or home news feed
 	const target =
 		query.place === "team"
 			? { teamId: query.targetId }
 			: { profileUserId: query.targetId, ...(query.place === "home" ? { place: "home" as const } : {}) }
+	// validate the time boundary
 	const until = readRecentUpdatesVideoAnchor(query.anchor, { target, userId: readerUserId, window: query.window })
 	if (!until) {
 		return null
 	}
+	// resolve the reader’s scope
 	const scope = await loadTopicUpdatesScope(target, readerUserId)
 	if (!scope) {
 		return null
 	}
+	// load chapters in that scope
 	const rows = await loadRecentUpdatesVideoChapters(
 		{
 			userId: readerUserId,

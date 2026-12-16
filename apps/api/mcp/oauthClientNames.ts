@@ -21,6 +21,7 @@ export async function loadOAuthClientName(clientId: string): Promise<string | nu
 		.select({ name: oauthClients.name })
 		.from(oauthClients)
 		.where(eq(oauthClients.clientId, clientId))
+	// cache the registered name when present
 	if (oauthClient?.name) {
 		clientNamesByClientId.set(clientId, oauthClient.name)
 	}

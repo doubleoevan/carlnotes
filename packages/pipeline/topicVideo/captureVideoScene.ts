@@ -41,18 +41,22 @@ export async function openVideoScenePage(
 			})
 		}
 	}
+	// intercept page requests
 	await page.route("**/*", async (route) => {
 		const url = new URL(route.request().url())
 		if (url.origin !== origin) {
 			return route.abort()
 		}
+		// serve the scene entry point
 		if (url.pathname === "/") {
 			return route.fulfill({ body: pageHtml, contentType: "text/html" })
 		}
+		// require a registered file
 		const file = files.get(url.pathname)
 		if (!file) {
 			return route.abort()
 		}
+		// serve animation requests separately
 		if (file.contentType === "video/webm") {
 			return serveAnimationRange(route, file)
 		}

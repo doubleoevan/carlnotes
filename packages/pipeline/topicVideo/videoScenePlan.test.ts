@@ -86,15 +86,18 @@ test("a changed approved image or chapter invalidates a saved plan even with exa
 })
 
 test("stage recovery and long chapters keep exact contiguous coverage through the final frame", () => {
+	// plan scenes for each frame count
 	for (const frameCount of [1, 23, 24, 193, 4219, 24 * 3600]) {
 		const plan = planVideoScenes({ ...input, frameCount, title: "The library" })
 		const staged = plan
 		let next = 0
+		// check continuity and image selection
 		for (const beat of staged.beats) {
 			expect(beat.start).toBe(next)
 			expect(beat.end).toBeGreaterThan(beat.start)
 			expect(beat.sourceImageHash).toBe(sourceImageHash)
 			expect(beat.move).toBeDefined()
+			// advance to the end of the beat
 			next = beat.end
 		}
 		expect(next).toBe(frameCount)

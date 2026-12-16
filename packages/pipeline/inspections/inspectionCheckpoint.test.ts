@@ -102,8 +102,10 @@ test("a paid five-subject pass stays partial for downstream retries of the same 
 	if (!completed) {
 		throw new Error("Missing fixture checkpoint")
 	}
+	// resume the saved pass
 	await previous.write(completed, 0)
 	const resumed = await current.read()
+	// check the restored checkpoint fields
 	expect(resumed?.pass.ending?.status).toBe("partial")
 	expect(resumed?.pass.unfinishedSubjects).toEqual(["aiCalls", "capacityAndDeploys"])
 	expect(resumed?.pass.nonce).toBe(pass.nonce)

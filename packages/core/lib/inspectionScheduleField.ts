@@ -18,10 +18,12 @@ import { capitalize, toTimeLabel } from "./labels"
 export type InspectionScheduleFieldProps = {
 	frequency?: InspectionFrequency
 	onFrequencyChange?: (frequency: ScheduledInspectionFrequency) => void
+	// select a time and calendar position
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
 	scheduledWeekOfMonth: WeekOfMonth
 	isDisabled?: boolean
+	// report schedule changes
 	onScheduledTimeChange: (scheduledTime: string) => void
 	onScheduledDayOfWeekChange: (scheduledDayOfWeek: DayOfWeek) => void
 	onScheduledWeekOfMonthChange: (scheduledWeekOfMonth: WeekOfMonth) => void
@@ -44,9 +46,11 @@ export function toInspectionFrequencyOptions(
 	frequency: InspectionFrequency,
 	canChangeFrequency = false,
 ): typeof INSPECTION_FREQUENCY_OPTIONS {
+	// offer monthly and weekly schedules when editable
 	if (canChangeFrequency) {
 		return [...INSPECTION_FREQUENCY_OPTIONS, WEEKLY_OPTION]
 	}
+	// restrict a fixed schedule to its frequency
 	if (frequency === "monthly") {
 		return INSPECTION_FREQUENCY_OPTIONS
 	}
@@ -94,14 +98,17 @@ export function toInspectionScheduleLabel({
 	if (frequency === "push") {
 		return "On push to the default branch"
 	}
+	// format weekly schedules with an optional day
 	if (frequency === "weekly") {
 		return scheduledDayOfWeek === "unknown"
 			? `Weekly at ${time}`
 			: `Weekly on ${capitalize(scheduledDayOfWeek)} at ${time}`
 	}
+	// handle the default interval
 	if (!frequency && !usesLegacyMonthlySchedule(inspectionKind)) {
 		return `Every ${INSPECTION_KINDS[inspectionKind].frequencyDays} days at ${time}`
 	}
+	// format the monthly position
 	return scheduledDayOfWeek === "unknown" || scheduledWeekOfMonth === "unknown"
 		? `Monthly at ${time}`
 		: `Monthly on the ${scheduledWeekOfMonth} ${capitalize(scheduledDayOfWeek)} at ${time}`

@@ -106,6 +106,7 @@ async function verifiedPauses() {
 type PausedRun = Awaited<ReturnType<typeof verifiedPauses>>[number]
 async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 	const { inspectionId, ownerId, repositoryId, pausedAt, reason } = run
+	// check whether the paused run can resume
 	if (
 		!pausedAt ||
 		!reason ||
@@ -113,8 +114,10 @@ async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 		(await loadInspectionPayer(ownerId)) !== "customer" ||
 		!(await hasInspectionPlan(ownerId, "execution", repositoryId, run.inspectionKind))
 	) {
+		// leave ineligible runs paused
 		return
 	}
+	// verify the current grant against the paused run
 	const grant = await customerInspectionGrant(ownerId, db, run.inspectionKind)
 	if (
 		!grant ||
@@ -122,8 +125,10 @@ async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 		grant.credential.provider !== run.provider ||
 		grant.monthlyLimitCents < run.customerHoldCents
 	) {
+		// skip a changed grant
 		return
 	}
+	// check the workflow before restarting
 	if ((await readWorkflowStatus(toInspectionWorkflowId(inspectionId))) === "RUNNING") {
 		return
 	}
@@ -140,17 +145,21 @@ async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 			),
 		)
 		.returning({ id: inspections.id })
+	// stop if another process claimed the run
 	if (!claimed) {
 		return
 	}
 	try {
+		// attempt the restart
 		if ((await restartInspection(run)) === "restarted") {
 			return
 		}
 	} catch (error) {
+		// check whether the workflow started despite the error
 		if ((await readWorkflowStatus(toInspectionWorkflowId(inspectionId))) === "RUNNING") {
 			return
 		}
+		// restore the pause before propagating failure
 		await restorePause(run)
 		throw error
 	}
@@ -167,15 +176,18 @@ async function restorePause(run: PausedRun): Promise<void> {
 }
 
 export async function resumeProviderInspections(signal: AbortSignal): Promise<void> {
+	// load verified paused runs
 	const runs = await verifiedPauses()
 	if (!runs.length || (await isInspectionSwitchedOff())) {
 		return
 	}
 	for (const run of runs) {
+		// honor cancellation between restarts
 		signal.throwIfAborted()
 		try {
 			await resumeVerifiedRun(run)
 		} catch {
+			// report an individual restart failure
 			reportError(new Error("Inspection provider recovery failed"), "inspection", { inspectionId: run.inspectionId })
 		}
 	}

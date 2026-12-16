@@ -28,9 +28,11 @@ export function activateChatAccount(nextAccountId: string | null): void {
 	accountGeneration += 1
 	chatId = null
 	chatMessageId = null
+	// discard proposed edits and change counters
 	topicEdits.clear()
 	changedTopicId = null
 	topicChangeCount = 0
+	// reset chat rooms before notifying subscribers
 	resetChatRooms()
 	publish()
 }

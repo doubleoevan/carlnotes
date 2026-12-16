@@ -10,11 +10,13 @@ import { checkPersonalSources, seedPersonalSourcesTopic } from "./personalSource
 type AiAgentFixture = {
 	userId: string
 	label: string
+	// simulate invalid client and token states
 	disabled?: boolean
 	wrongResource?: boolean
 	expired?: boolean
 	revoked?: boolean
 	rotated?: boolean
+	// override the grant and redirect identities
 	consentUserId?: string
 	grantUserId?: string
 	redirectOrigin?: string

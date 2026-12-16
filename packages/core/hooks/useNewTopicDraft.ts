@@ -100,12 +100,14 @@ export function useNewTopicDraft<AttachmentFile extends { name: string }>({
 				name: attachmentFile.name,
 				...toFileDetails(attachmentFile),
 			})
+			// discard rejected attachments and explain why
 			if (rejectionLine) {
 				notify(rejectionLine)
 				deleteAttachmentFile?.(attachmentFile)
 			}
 			return !rejectionLine
 		})
+		// update the draft file list
 		setTopicDraftAttachmentFiles((previousFiles) => [...previousFiles, ...topicFiles])
 	}
 	return {

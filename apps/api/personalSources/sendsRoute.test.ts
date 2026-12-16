@@ -19,12 +19,15 @@ const secret = `cnk_v1_${"a".repeat(32)}_${"b".repeat(43)}`
 afterEach(() => mock.restore())
 
 test("a session or ordinary bearer token cannot act as a send-only key", async () => {
+	// watch for unexpected sends
 	const send = spyOn(sends, "sendToPersonalSources")
 	for (const authorization of ["", "Bearer ordinary-token", "Basic cnk_v1_example", "Bearer cnk_v1_bad.secret"]) {
+		// check each unsupported authorization method
 		const response = await app.request("/personal-sources/sends", request(payload, authorization))
 		expect(response.status).toBe(401)
 		expect(response.headers.get("cache-control")).toBe("no-store")
 	}
+	// ensure delivery never started
 	expect(send).not.toHaveBeenCalled()
 })
 

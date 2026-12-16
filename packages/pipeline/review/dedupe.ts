@@ -75,10 +75,12 @@ export async function dedupeResources({
 			})
 			continue
 		}
+		// prepare the resource and collect its content hash
 		const resource = toResourceWithContentHash(relevantResource.resource)
 		if (resource.contentHash && hasNativeText(resource)) {
 			hashes.push({ id: resource.id, hash: resource.contentHash })
 		}
+		// queue the resource for scoring
 		resourcesToScore.push(resource)
 	}
 
@@ -149,19 +151,23 @@ async function loadStoredResourceMatches(
 	items: RelevantResource[],
 	{ topicId, candidateIds }: StoredDedupeScope,
 ): Promise<Map<string, StoredResourceMatch>> {
+	// group matches by resource
 	const matchesByResourceId = new Map<string, StoredResourceMatch>()
 	const judged = and(toJudgedResourceFilter(topicId), notInArray(resources.id, candidateIds))
 	for (const batch of toChunks(items, 100)) {
+		// prepare the hash and embedding inputs
 		const values = batch.flatMap(({ resource, embedding }) => {
 			const hash = hasNativeText(resource) ? toContentHash(resource.title, resource.snippet) : null
 			if (!hash && !embedding) {
 				return []
 			}
+			// build a comparison row
 			return [sql`(${resource.id}::text,${hash}::text,${embedding ? JSON.stringify(embedding) : null}::vector)`]
 		})
 		if (!values.length) {
 			continue
 		}
+		// load matches for the batch
 		const rows = await db
 			.select({
 				id: sql<string>`candidate.id`,

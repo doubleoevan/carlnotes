@@ -71,12 +71,15 @@ export function homeWithCardImages(kind: "topic" | "podcast" | "topicPost" | "yo
 		reactionCount: 0,
 		latestPodcastEpisode: null,
 	}))
+	// build the topic section
 	if (kind === "topic") {
 		return { ...EMPTY_HOME, homeTopics: topics }
 	}
+	// supply the user's topics
 	if (kind === "yourTopics") {
 		return { ...EMPTY_HOME, yourTopics: { topics, totalCount: topics.length } }
 	}
+	// build the podcast section
 	if (kind === "podcast") {
 		return {
 			...EMPTY_HOME,
@@ -180,17 +183,21 @@ export async function serveFixture(
 	getSession: () => Promise<typeof session | null>,
 	authenticatedUserId: string | null,
 ): Promise<unknown> {
+	// block requests to other origins
 	const url = new URL(route.request().url())
 	if (url.origin !== new URL(Bun.env.BROWSER_LOAD_TEST_ORIGIN ?? "").origin) {
 		return route.abort()
 	}
+	// let ordinary page assets load
 	if (!url.pathname.startsWith("/api/")) {
 		return route.continue()
 	}
+	// record every API request and track non-GET requests separately
 	reads.push(url.pathname)
 	if (route.request().method() !== "GET") {
 		writes.push(url.pathname)
 	}
+	// choose the session or fixture response
 	const isSession = url.pathname === "/api/auth/get-session"
 	const payload = isSession ? await getSession() : (data[url.pathname] ?? {})
 	await route.fulfill({

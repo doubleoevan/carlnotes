@@ -9,9 +9,11 @@ function signIntent(userId: string, expires: string): string {
 	})
 }
 export function createPrivateInspectionIntent(userId: string): string {
+	// sign a time-limited intent
 	const expires = String(Date.now() + 60 * 60 * 1000)
 	return `${expires}.${signIntent(userId, expires)}`
 }
+// validate the encoded fields
 export function isValidPrivateInspectionIntent(userId: string, intent?: string): boolean {
 	const [expires, signature, extra] = intent?.split(".") ?? []
 	if (!expires || !signature || extra !== undefined || !/^\d+$/.test(expires) || Number(expires) <= Date.now()) {

@@ -128,14 +128,17 @@ async function saveTeamTopics({
 			.filter((id) => !selectedTopicIdSet.has(id))
 			.map((topicId) => ({ topicId, action: "remove" as const })),
 	]
+	// send topic changes in batches
 	for (const batch of toChunks(changes, TEAM_TOPIC_CHANGE_BATCH_SIZE)) {
 		const { applied, rejection } = await sendTeamTopicChanges(teamId, batch)
 		for (const { action, topicId } of batch.slice(0, applied)) {
+			// track each accepted addition or removal
 			if (action === "add") {
 				savedTopicIds.add(topicId)
 			} else {
 				savedTopicIds.delete(topicId)
 			}
+			// publish partial progress before returning a rejection
 			onTopicsSaved?.([...savedTopicIds])
 		}
 		if (rejection) {

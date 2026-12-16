@@ -203,10 +203,12 @@ test("a failing worker stops queued work and joins every active worker before re
 		Array.from({ length: 40 }, (_, i) => i),
 		4,
 		async (index) => {
+			// fail the first task immediately
 			started.push(index)
 			if (index === 0) {
 				throw new Error("first")
 			}
+			// record later completions before another failure
 			await Bun.sleep(5)
 			finished.push(index)
 			if (index === 2) {

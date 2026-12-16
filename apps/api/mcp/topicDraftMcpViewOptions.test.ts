@@ -17,12 +17,14 @@ afterEach(() => {
 test.each([false, true])(
 	"draft tags use editable Topics and podcast default follows the existing cutoff: %s",
 	async (isPastCutoff) => {
+		// capture the queries for this account
 		const statements: string[] = []
 		stubConnectionPool(({ text, values }) => {
 			statements.push(text)
 			expect(values).toContain("owner")
 			return [["terrarium"], ["humidity"]]
 		})
+		// simulate the cutoff and check the returned options
 		const cutoff = spyOn(cutoffs, "isMonthlyBudgetCutoffPassed").mockResolvedValue(isPastCutoff)
 		expect(await loadTopicDraftMcpViewOptions(caller)).toEqual({
 			knownTags: ["humidity", "terrarium"],

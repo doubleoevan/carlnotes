@@ -19,9 +19,11 @@ afterEach(() => {
 
 // Execute the real eligibility joins against public, teamless, privately owned and multiply held fixtures.
 function fixture() {
+	// create the in-memory database and shared place columns
 	const db = new Database(":memory:")
 	const place =
 		"day text, place_key text, country text, region text, city text, postal_code text, metro_code text, latitude text, longitude text"
+	// seed the dashboard with public and restricted content and traffic
 	db.exec(`
  CREATE TABLE topics(id text primary key,name text, visibility text,team_id text);
  CREATE TABLE topic_repositories(topic_id text primary key,owner_id text,github_repository_id int,github_grant_id text,repository_visibility text,pause_reason text);
@@ -73,6 +75,7 @@ function captureBuild(db: Database) {
 		})),
 	)
 	stubConnectionPool(({ text, values }) => {
+		// capture serialized dashboard writes
 		if (text.startsWith('update "platform_dashboard_snapshots"')) {
 			const parts = values
 				.filter((value) => typeof value === "string" && value.startsWith("{"))
@@ -80,12 +83,14 @@ function captureBuild(db: Database) {
 			writes.push({ series: parts.find((body) => body.topic), summary: parts.find((body) => "visitorCount" in body) })
 			return []
 		}
+		// translate query parameters to SQLite bindings
 		const bindings: SQLQueryBindings[] = []
 		const query = text.replace(/\$(\d+)/g, (_, index) => {
 			const value = values[Number(index) - 1]
 			bindings.push(typeof value === "boolean" ? Number(value) : String(value))
 			return "?"
 		})
+		// measure the time spent running the query
 		const start = performance.now()
 		const result = db.query(query).values(...bindings)
 		elapsed += performance.now() - start
@@ -105,12 +110,14 @@ test("all five public selections use owning Team visibility, publication and pla
 			["a", 1],
 			["b", 1],
 		])
+		// check the finding, topic post and play series
 		expect(series.finding.bars.map((bar) => bar.itemId)).toEqual(["f"])
 		expect(series.topicPost.bars.map((bar) => bar.itemId)).toEqual(["p"])
 		expect(series.video.bars.map((bar) => bar.itemId)).toEqual(["e"])
 		expect(series.audio.bars).toHaveLength(2)
 		expect(JSON.stringify(series)).not.toMatch(/Hidden|Draft|Invite|Private/)
 	}
+	// compare the two saved editions
 	expect(writes[0]?.series.topic.pins).toMatchObject([{ postalCode: "97701", peopleCount: 1 }])
 	expect(writes[1]?.series.topic.pins).toEqual([])
 	expect(writes[0]?.series.topic.trends["7"]?.days).toHaveLength(7)
@@ -168,13 +175,16 @@ test("platform notes bypass user allowances and still require a matching generat
 		},
 		prompt: await writer.loadPlatformDashboardPrompt(),
 	}
+	// watch purges, allowances and summary writes
 	const purge = spyOn(rebuild, "purgePlatformDashboardWindows").mockResolvedValue()
 	const allowance = spyOn(aiSummary, "takeDashboardAiSummaryAllowance").mockResolvedValue("platformLimitReached")
 	const write = spyOn(writer, "writePlatformDashboardAiSummaries").mockResolvedValue({ topic: "The public total." })
 	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") ? [["week"]] : []))
+	// run the summary job and check the writer
 	await writePlatformDashboardAiSummaryActivity(job)
 	expect(write).toHaveBeenCalledTimes(1)
 	expect(allowance).not.toHaveBeenCalled()
+	// inspect the recorded attempt
 	const attempt = queries.find((query) => query.text.startsWith("update"))
 	expect(attempt?.values).toContain(4)
 	expect(attempt?.values).toContain("hash")
@@ -250,9 +260,11 @@ test("a platform-wide week projects one selection per response", async () => {
  INSERT INTO daily_view_counts(item_id,item_kind,day,place_key,view_count,viewer_sketch)
  SELECT topics.id,'topic',date('2026-11-10','-'||n||' days'),'unknown',1,cast('["'||topics.id||'"]' as blob)
  FROM topics CROSS JOIN offsets WHERE topics.id LIKE 'story-%';`)
+	// capture writes and time the dashboard build
 	const { writes, queryTime } = captureBuild(db)
 	const start = performance.now()
 	await buildPlatformDashboardActivity(day)
+	// verify the top ten topics and total visitors, then measure each selection
 	const series = writes[0]?.series
 	expect(series?.topic.bars.length).toBe(10)
 	expect(writes[0]?.summary.visitorCount).toBe(101)
@@ -280,11 +292,13 @@ test("existing notes skip generation and a timeout leaves the edition eligible f
 		},
 		prompt: await writer.loadPlatformDashboardPrompt(),
 	}
+	// simulate an edition with an existing summary
 	const write = spyOn(writer, "writePlatformDashboardAiSummaries").mockRejectedValue(new Error("model timeout"))
 	let hasAiSummary = true
 	const queries = stubConnectionPool(({ text }) => (text.startsWith("select") && !hasAiSummary ? [["day"]] : []))
 	await writePlatformDashboardAiSummaryActivity(job)
 	expect(write).not.toHaveBeenCalled()
+	// remove the summary and check the next write
 	hasAiSummary = false
 	await expect(writePlatformDashboardAiSummaryActivity(job)).rejects.toThrow("model timeout")
 	expect(write).toHaveBeenCalledTimes(1)

@@ -74,6 +74,7 @@ test("an inspection edit uses the owner's weekly allowance and preserves the fre
 		inviteEmails: [],
 		sources: [],
 	}
+	// stub the topic and account queries
 	const topic = toTableRow(topics, { ...payload, id: "topic-1", ownerId: "owner", inspectionKind: "quality" })
 	const queries = stubConnectionPool(({ text, values }) => {
 		if (text.includes('from "users"') && values.includes("owner")) {
@@ -81,6 +82,7 @@ test("an inspection edit uses the owner's weekly allowance and preserves the fre
 		}
 		return text.includes('from "topics"') ? [topic] : []
 	})
+	// control authorization and publication side effects
 	spyOn(authorization, "isAllowed").mockImplementation(async (_userId, capability) => capability !== "topic:invite")
 	spyOn(saveTopicGate, "toTopicSaveRejection").mockResolvedValue(null)
 	spyOn(publishedUncheckedImages, "unpublishTopicUncheckedImages").mockResolvedValue([])
@@ -90,8 +92,10 @@ test("an inspection edit uses the owner's weekly allowance and preserves the fre
 	for (const scheduledFrequency of ["weekly", "monthly", undefined] as const) {
 		const result = await updateTopic("editor", "topic-1", { ...payload, scheduledFrequency }, {} as never)
 		expect(result.status).toBe("saved")
+		// inspect the most recent save
 		const saved = queries.findLast(({ text }) => text.startsWith('update "topic_repositories"'))
 		expect(saved?.values).toContain("last")
+		// check how the optional frequency is persisted
 		if (scheduledFrequency) {
 			expect(saved?.values).toContain(scheduledFrequency)
 		} else {

@@ -15,10 +15,12 @@ export async function checkPersonalSourcesScoreBonus(): Promise<void> {
 	// isolate the shared Resource and two independent Topics from retained review fixtures
 	const topic = await seedPersonalSourcesTopic("source-bonus")
 	const otherTopic = await seedPersonalSourcesTopic("source-bonus-other")
+	// create a resource for scoring
 	const [resource] = await db
 		.insert(resources)
 		.values({ url: `https://example.com/${topic.topicId}`, kind: "read" })
 		.returning()
+	// create the scan and require both rows
 	const [scan] = await db.insert(scans).values({ topicId: topic.topicId, ownerId: topic.userId }).returning()
 	if (!resource || !scan) {
 		throw new Error("Missing source bonus fixture")
@@ -50,6 +52,7 @@ export async function checkPersonalSourcesScoreBonus(): Promise<void> {
 			score: number
 			bonus: PersonalSourceScoreBonus
 			custom: boolean
+			// check the final score separately from the stored personal bonus
 			expected: number
 			storedBonus: PersonalSourceScoreBonus
 		}[] = [

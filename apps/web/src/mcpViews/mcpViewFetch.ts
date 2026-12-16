@@ -80,10 +80,12 @@ function readThroughTool(requestUrl: URL): Promise<Response> | null {
 	if (findingId) {
 		return readFindingRatingNote(decodeURIComponent(findingId))
 	}
+	// route topic post requests through their tool
 	const topicPostId = TOPIC_POST_PATH_PATTERN.exec(requestUrl.pathname)?.[1]
 	if (topicPostId) {
 		return readTopicPost(decodeURIComponent(topicPostId))
 	}
+	// try the dashboard path last
 	const dashboardMatch = DASHBOARD_PATH_PATTERN.exec(requestUrl.pathname)
 	return dashboardMatch ? readDashboard(dashboardMatch, requestUrl.searchParams) : null
 }

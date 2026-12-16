@@ -127,8 +127,10 @@ export type McpViewData = {
 	notes?: McpViewNotes
 	team?: McpViewTeam
 	profile?: McpViewProfile
+	// include activity and account views
 	activity?: McpViewActivity
 	account?: McpViewAccount
+	// include topic lists and topic memories
 	topics?: McpViewTopics
 	topicMemories?: McpViewTopicMemories
 }

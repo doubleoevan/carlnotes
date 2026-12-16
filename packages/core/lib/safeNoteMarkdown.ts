@@ -32,6 +32,7 @@ function toSafeNode(node: NoteNode, allowedUrls?: ReadonlySet<string>): SafeNote
 	if (!node || typeof node !== "object") {
 		return []
 	}
+	// discard images and references
 	if (
 		node.type === RuleType.image ||
 		node.type === RuleType.refCollection ||
@@ -40,12 +41,15 @@ function toSafeNode(node: NoteNode, allowedUrls?: ReadonlySet<string>): SafeNote
 	) {
 		return []
 	}
+	// validate link targets
 	if (node.type === RuleType.link) {
 		return toSafeLink(node, allowedUrls)
 	}
+	// keep the footnote reference as plain text
 	if (node.type === RuleType.footnoteReference) {
 		return [{ type: RuleType.text, text: node.text }]
 	}
+	// remove raw html
 	if (
 		node.type === RuleType.htmlBlock ||
 		node.type === RuleType.htmlSelfClosing ||
@@ -53,6 +57,7 @@ function toSafeNode(node: NoteNode, allowedUrls?: ReadonlySet<string>): SafeNote
 	) {
 		return []
 	}
+	// sanitize the table contents
 	if (node.type === RuleType.table) {
 		return [
 			{
@@ -62,9 +67,11 @@ function toSafeNode(node: NoteNode, allowedUrls?: ReadonlySet<string>): SafeNote
 			},
 		]
 	}
+	// clean the items in each list
 	if (node.type === RuleType.orderedList || node.type === RuleType.unorderedList) {
 		return [{ ...node, items: node.items.map((item) => toSafeNoteNodes(item, allowedUrls)) }]
 	}
+	// visit other nested nodes
 	if ("children" in node && Array.isArray(node.children)) {
 		return [{ ...node, children: toSafeNoteNodes(node.children, allowedUrls) }]
 	}
@@ -76,13 +83,16 @@ function toSafeLink(
 	node: Extract<NoteNode, { type: typeof RuleType.link }>,
 	allowedUrls?: ReadonlySet<string>,
 ): SafeNoteMarkdown {
+	// discard links without visible content
 	const children = toSafeNoteNodes(node.children, allowedUrls)
 	if (!children.length) {
 		return []
 	}
+	// keep allowed destinations
 	if (isAllowedNoteUrl(node.target, allowedUrls)) {
 		return [{ ...node, children }]
 	}
+	// preserve the label of a rejected link
 	const label = toVisibleText(children)
 	return node.target && label !== node.target
 		? [...children, { type: RuleType.text, text: ` (${node.target})` }]
@@ -93,9 +103,11 @@ function toSafeLink(
 function toVisibleText(nodes: SafeNoteMarkdown): string {
 	return nodes
 		.map((node) => {
+			// read text nodes directly
 			if ("text" in node && typeof node.text === "string") {
 				return node.text
 			}
+			// descend into nested labels
 			return "children" in node && Array.isArray(node.children) ? toVisibleText(node.children) : ""
 		})
 		.join("")

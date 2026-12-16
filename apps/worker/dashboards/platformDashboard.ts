@@ -40,10 +40,12 @@ type WindowCounts = Omit<PlatformDashboardSummary, "visitorCount"> & { uniqueVis
 type PlatformEdition = {
 	window: PlatformDashboardWindow
 	bounds: ReturnType<typeof toPlatformDashboardWindowBounds>
+	// keep the current and previous window counts separate
 	current: WindowCounts
 	prior: WindowCounts
 	series: Record<PlatformDashboardSelection, DashboardSeries>
 }
+// pair the day's chart series with its summary inputs
 type BuiltEdition = Pick<PlatformEdition, "window" | "series"> & {
 	day: string
 	summary: PlatformDashboardSummary
@@ -56,11 +58,13 @@ function emptySummary(): WindowCounts {
 	return { uniqueVisitorCounter: null, filmPlayCount: 0, podcastPlayCount: 0 }
 }
 async function addSummaryRows(summary: WindowCounts, rows: DashboardDailyCountRow[], isPlay: boolean): Promise<void> {
+	// add audio and film plays separately
 	if (isPlay) {
 		const plays = toPlayCount(rows)
 		summary.filmPlayCount += plays.filmPlayCount ?? 0
 		summary.podcastPlayCount += plays.podcastPlayCount ?? 0
 	} else {
+		// combine viewer counters across pages
 		const uniqueVisitorCounters = rows.flatMap((row) => (row.sketch ? [row.sketch] : []))
 		if (summary.uniqueVisitorCounter) {
 			uniqueVisitorCounters.push(summary.uniqueVisitorCounter)
@@ -69,6 +73,7 @@ async function addSummaryRows(summary: WindowCounts, rows: DashboardDailyCountRo
 	}
 }
 async function finishSummary({ uniqueVisitorCounter, ...plays }: WindowCounts): Promise<PlatformDashboardSummary> {
+	// estimate visitors from the collected counters
 	const visitorEstimates = await countSketchGroups(uniqueVisitorCounter ? [uniqueVisitorCounter] : [], [
 		uniqueVisitorCounter ? [0] : [],
 	])
@@ -91,23 +96,28 @@ async function loadPlatformWindows(day: string): Promise<PlatformEdition[]> {
 		prior: emptySummary(),
 		series: {} as Record<PlatformDashboardSelection, DashboardSeries>,
 	}))
+	// prepare a chart for each edition
 	for (const selection of platformDashboardSelections) {
 		const isDailyPlayCount = selection === "audio" || selection === "video"
 		const charts = editions.map((edition) => ({ edition, items: [] as CountedItem[] }))
 		for await (const rows of loadDailyCountPages(selection, options)) {
+			// split the rows by the edition's window boundaries
 			for (const { edition, items } of charts) {
 				const { bounds } = edition
 				const dailyCountRows = rows.filter((row) => row.day >= bounds.firstDay && row.day <= day)
 				const prior = rows.filter((row) => row.day >= bounds.previousFirstDay && row.day <= bounds.previousLastDay)
+				// update both summaries and count the current items
 				await addSummaryRows(edition.current, dailyCountRows, isDailyPlayCount)
 				await addSummaryRows(edition.prior, prior, isDailyPlayCount)
 				const counted = await toCountedItems({ dailyCountRows, isDailyPlayCount })
 				if (!counted) {
 					throw new Error("Could not count platform Dashboard items")
 				}
+				// collect the counted items
 				items.push(...counted)
 			}
 		}
+		// build the series for each edition
 		for (const { edition, items } of charts) {
 			edition.series[selection] = toDashboardSeries({
 				itemCounts: items.map((item) => item.itemCounts).sort((a, b) => a.itemId.localeCompare(b.itemId)),
@@ -203,16 +213,19 @@ export async function buildPlatformDashboardActivity(
 	// Writers and withdrawals acquire the same locks, including on first publication.
 	const changedWindows: PlatformDashboardWindow[] = []
 	const jobs = await db.transaction(async (transaction) => {
+		// check the locked editions before publishing
 		const locked = await lockPlatformDashboardSnapshots(transaction)
 		if (!canPublish(before, locked, day, isScheduledBuild)) {
 			return []
 		}
+		// collect jobs while comparing editions
 		const pendingAiSummaryJobs: AiSummaryJob[] = []
 		for (const { facts, ...body } of windows) {
 			const prior = locked.find((row) => row.window === body.window)
 			if (!prior) {
 				throw new Error("Missing locked platform Dashboard window")
 			}
+			// record each window that changed
 			if (await saveChangedWindow(transaction, prior, body, facts)) {
 				changedWindows.push(body.window)
 			}
@@ -233,6 +246,7 @@ export async function buildPlatformDashboardActivity(
 		}
 		return pendingAiSummaryJobs
 	})
+	// purge cached dashboards after a change
 	if (changedWindows.length) {
 		await purgePlatformDashboardWindows(changedWindows)
 	}

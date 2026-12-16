@@ -85,8 +85,10 @@ export function toInspectionReportCard({
 	const ungradedSubjects: NonNullable<StoredInspectionReportCard["ungradedSubjects"]> = []
 	const subjects = INSPECTION_KINDS[inspectionKind].subjects.flatMap((subject) => {
 		if (isPerformanceControlSubject(subject)) {
+			// check whether this control applies
 			const isApplicable = subjectsWithInspectionFindingCandidates?.has(subject)
 			if (!isApplicable || unfinishedSubjects.includes(subject)) {
+				// record the ungraded subject
 				ungradedSubjects.push({ subject, reason: isApplicable ? "incomplete" : "noEvidence" })
 				return []
 			}

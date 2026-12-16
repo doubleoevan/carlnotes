@@ -266,16 +266,19 @@ test("a speed press before the film is loaded starts the film at the next speed"
 })
 
 test("closing the older of two film presses only releases its own preparation", () => {
+	// prepare the same player twice
 	const { adapter } = toVideoFixture()
 	adapter.prepare = mock(() => {})
 	const first = preparePodcastEpisodeSource("episode-1", "video", "/film")
 	const second = preparePodcastEpisodeSource("episode-1", "video", "/film")
+	// check that both preparations returned handles
 	expect(adapter.prepare).toHaveBeenCalledTimes(1)
 	expect(first).toBeDefined()
 	expect(second).toBeDefined()
 	if (!first || !second) {
 		throw new Error("Film did not prepare")
 	}
+	// cancel the older handle before the current one
 	cancelPreparedPodcastEpisode("episode-1", first)
 	expect(toPodcastEpisodePlayerState().preparingEpisodeId).toBe("episode-1")
 	cancelPreparedPodcastEpisode("episode-1", second)

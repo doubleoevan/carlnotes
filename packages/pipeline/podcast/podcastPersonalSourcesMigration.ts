@@ -19,6 +19,7 @@ export async function assertPodcastPersonalSourcesConverted(
 					.from(podcastEpisodes)
 					.where(eq(podcastEpisodes.id, options.podcastEpisodeId))
 			: []
+	// resolve and validate the current topic
 	const currentTopicId = "topicId" in options ? options.topicId : podcastEpisode?.topicId
 	if (!currentTopicId || (await hasUnconvertedPersonalSources(currentTopicId))) {
 		throw new PersonalSourcesConversionError()

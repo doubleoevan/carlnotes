@@ -34,27 +34,33 @@ import { checkoutOptions } from "./webBillingPrices"
 const inspectionCookie = "private-inspection"
 export const billingRoute = new Hono<AppEnv>()
 	.get("/billing/repositories", async (c) => {
+		// require a signed-in owner for repository reads
 		c.header("Cache-Control", "private, no-store")
 		const ownerId = currentUser(c)
 		if (!ownerId) {
 			return c.json({ error: "unauthorized" }, 401)
 		}
+		// return the owner’s repository choices
 		return c.json(await readRepositoryChoices(ownerId))
 	})
 	.put("/billing/repositories", zValidator("json", repositoryPriorities), async (c) => {
+		// authenticate the priority update
 		const ownerId = currentUser(c)
 		if (!ownerId) {
 			return c.json({ error: "unauthorized" }, 401)
 		}
+		// save the new repository order
 		const saved = await prioritizeRepositories(ownerId, c.req.valid("json"))
 		return saved ? c.json({ saved }) : c.json({ error: "Your repositories changed. Reload and choose again." }, 409)
 	})
 	.get("/inspect-private", async (c) => {
+		// prevent caching of private inspection redirects
 		c.header("Cache-Control", "private, no-store")
 		const userId = currentUser(c)
 		if (!userId) {
 			return c.redirect("/signup?next=%2Fapi%2Finspect-private")
 		}
+		// check access before saving the requested action
 		if (await isAllowed(userId, "inspection:create")) {
 			return c.redirect("/topics?inspect=connected")
 		}
@@ -68,10 +74,12 @@ export const billingRoute = new Hono<AppEnv>()
 		return c.redirect("/topics?inspect=connected")
 	})
 	.get("/inspection-return", async (c) => {
+		// read the returning user and inspection intent
 		c.header("Cache-Control", "private, no-store")
 		const userId = currentUser(c)
 		const intent = getCookie(c, inspectionCookie)
 		if (c.req.query("result") !== "success" || !userId || !isValidPrivateInspectionIntent(userId, intent)) {
+			// clear the intent on unsuccessful checkout or failed validation
 			deleteCookie(c, inspectionCookie, { path: "/api" })
 			return c.redirect("/plans")
 		}
@@ -200,6 +208,7 @@ export const billingRoute = new Hono<AppEnv>()
 			await handleRevenueCatWebhook(await context.req.text(), context.req.header("authorization"))
 			return context.json({ received: true })
 		} catch (error) {
+			// classify the webhook failure
 			const isRejection = error instanceof RevenueCatWebhookRejectionError
 			return toWebhookFailureResponse(context, { webhookName: "revenuecat", isRejection, error })
 		}

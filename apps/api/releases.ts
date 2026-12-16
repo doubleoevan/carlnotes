@@ -169,11 +169,13 @@ async function serveReleaseIndex(): Promise<string> {
  * One release's own page, rendered whole, or null for a tag no published release holds.
  */
 async function serveRelease(tag: string): Promise<string | null> {
+	// select the release for this tag
 	const [release] = await db
 		.select()
 		.from(releases)
 		.where(and(eq(releases.tag, tag), eq(releases.isPrerelease, false)))
 		.limit(1)
+	// return null when no release matches
 	if (!release) {
 		return null
 	}

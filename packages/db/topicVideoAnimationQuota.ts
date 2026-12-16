@@ -26,6 +26,7 @@ export async function reserveTopicVideoAnimation(
 			.innerJoin(podcastEpisodes, and(eq(podcastEpisodes.id, episodeId), eq(podcastEpisodes.ownerId, users.id)))
 			.where(eq(users.id, ownerId))
 			.for("update", { of: users })
+		// require the user to own the podcast episode
 		if (!owner) {
 			throw Error("Missing film owner for animation allowance")
 		}
@@ -37,6 +38,7 @@ export async function reserveTopicVideoAnimation(
 			.select({ episodeId: topicVideoAnimationUses.episodeId })
 			.from(topicVideoAnimationUses)
 			.where(and(period, eq(topicVideoAnimationUses.sourceImageHash, sourceImageHash)))
+		// reuse the animation only when another episode owns it
 		if (known) {
 			return known.episodeId && known.episodeId !== episodeId
 				? { kind: "reuse", episodeId: known.episodeId }
@@ -58,6 +60,7 @@ export async function reserveTopicVideoAnimation(
 			.insert(topicVideoAnimationUses)
 			.values({ month, ownerId, episodeId, sourceImageHash, usesPlanAllowance: hasPlanSlot })
 			.returning({ id: topicVideoAnimationUses.id })
+		// require the inserted reservation id
 		if (!row) {
 			throw Error("The animation allowance could not be reserved")
 		}

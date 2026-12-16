@@ -129,10 +129,12 @@ test("a button pause retains the native source and file until the resumed part e
 	audio.send({ playing: false })
 	expect(callbacks.reports).toEqual(["playing"])
 	expect(audio.deletedFileNames).toEqual([])
+	// resume playback and simulate player updates
 	await audio.adapter.resume()
 	audio.send({ playing: false })
 	audio.send({})
 	audio.send({ playing: false, didJustFinish: true })
+	// check reporting and cleanup
 	expect(callbacks.reports).toEqual(["playing", "playing", "ended"])
 	expect(audio.player.replace).toHaveBeenCalledTimes(1)
 	expect(audio.deletedFileNames).toEqual(audio.writtenFileNames)

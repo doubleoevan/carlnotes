@@ -210,15 +210,18 @@ export async function generateDashboardAiSummaries(
 	// preserve valid AI summaries when a different field fails validation
 	const aiSummaries: DashboardAiSummaries = {}
 	for (const selection of selections) {
+		// check each summary for length and duplication
 		const aiSummary = toOneLineText(output[selection] ?? "")
 		if (
 			aiSummary &&
 			aiSummary.length <= DASHBOARD_AI_SUMMARY_MAX_CHARS &&
 			!Object.values(aiSummaries).includes(aiSummary)
 		) {
+			// retain the accepted selection
 			aiSummaries[selection] = aiSummary
 		}
 	}
+	// reject an empty set of summaries
 	if (!Object.keys(aiSummaries).length) {
 		throw new Error("Empty dashboard AI summaries")
 	}

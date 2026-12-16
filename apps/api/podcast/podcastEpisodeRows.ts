@@ -214,6 +214,7 @@ export async function loadPublishedPodcastEpisodeById(
 		.from(podcastEpisodes)
 		.innerJoin(topics, eq(podcastEpisodes.topicId, topics.id))
 		.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "published")))
+	// exclude nonpublic inspection topics from episode previews
 	if (publishedPodcastEpisode?.topic.inspectionKind && publishedPodcastEpisode.topic.visibility !== "public") {
 		return null
 	}
@@ -222,12 +223,14 @@ export async function loadPublishedPodcastEpisodeById(
 
 // A window count has no row to carry it when a later page is empty.
 export async function loadSeasonEpisodeCount(topic: TopicRow, userId: string | null, season: number): Promise<number> {
+	// resolve the subscription start when required
 	const subscriberActivatedAt = isPodcastEpisodeRecordingConfigured()
 		? await loadSubscriberActivatedAt(topic, userId)
 		: null
 	if (subscriberActivatedAt === null) {
 		return 0
 	}
+	// count episodes that qualify for this season
 	const [total] = await db
 		.select({ value: count() })
 		.from(podcastEpisodes)
@@ -269,9 +272,11 @@ export async function loadPublishedPodcastEpisodeRows(
 			.from(podcastEpisodes)
 			.where(and(toListenableTopicPodcastEpisodeFilter({ topicId: topic.id, subscriberActivatedAt }), filter))
 			.orderBy(desc(podcastEpisodes.publishedAt), podcastEpisodes.id)
+		// limit numbered pages to five episodes
 		if (page !== undefined) {
 			return query.limit(5).offset(page * 5)
 		}
+		// apply the video page size and offset
 		if ("topicVideoPageIndex" in selection) {
 			return query.limit(CARDS_PAGE_SIZE).offset(selection.topicVideoPageIndex * CARDS_PAGE_SIZE)
 		}
@@ -344,6 +349,7 @@ export async function loadPublishedAndNewestPodcastEpisodeRows(
 		.from(podcastEpisodes)
 		.where(listenableFilter)
 		.orderBy(podcastEpisodes.season, desc(podcastEpisodes.publishedAt), podcastEpisodes.id)
+	// find the latest matching season
 	const latestSeason = db
 		.select({ season: podcastEpisodes.season })
 		.from(podcastEpisodes)
@@ -458,14 +464,17 @@ type PublishedEpisodeSelection =
 	| { first: true }
 
 function toPublishedEpisodeFilter(selection: PublishedEpisodeSelection): SQL | undefined {
+	// restrict video pages to ready films
 	if ("topicVideoPageIndex" in selection) {
 		return readyTopicVideoFilter
 	}
+	// filter directly by scan or episode ids
 	if ("scanIds" in selection) {
 		return inArray(podcastEpisodes.scanId, [...selection.scanIds])
 	}
 	if ("episodeIds" in selection) {
 		return inArray(podcastEpisodes.id, [...selection.episodeIds])
 	}
+	// apply the season filter when present
 	return "season" in selection ? eq(podcastEpisodes.season, selection.season) : undefined
 }

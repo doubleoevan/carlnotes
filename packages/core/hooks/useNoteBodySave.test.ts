@@ -22,21 +22,26 @@ test("the production clock debounces for 1000ms and repeated lifecycle flushes n
 				return { status: "failed" }
 			},
 		})
+		// replace the queued save before its deadline
 		controller.scheduleSave("first")
 		jest.advanceTimersByTime(700)
 		controller.scheduleSave("latest")
 		jest.advanceTimersByTime(999)
 		expect(sent).toEqual([])
+		// send only the latest body
 		jest.advanceTimersByTime(1)
 		expect(sent).toEqual(["latest"])
 		await Promise.resolve()
 		await Promise.resolve()
+		// check that time alone triggers no retry
 		jest.advanceTimersByTime(10_000)
 		expect(sent).toHaveLength(1)
+		// flush the retry only once
 		controller.retrySave()
 		controller.flushSave()
 		controller.flushSave()
 		expect(sent).toHaveLength(2)
+		// retire the controller before restoring timers
 		controller.retire()
 	} finally {
 		jest.useRealTimers()
@@ -259,11 +264,13 @@ test("a flush sends the waiting save at once", async () => {
 
 // a late conflict cannot replace newer typing, including typing after the conflict was shown
 test("conflicts preserve the latest draft and original base version", async () => {
+	// hold the save response
 	isHeld = true
 	const fakeSave = toFakeSave([{ status: "conflict", version: 8, lastEditorUsername: null }])
 	const controller = openNote(fakeSave.saveBody)
 	controller.scheduleSave("<p>sent</p>")
 	controller.flushSave()
+	// edit again before releasing the conflict
 	controller.scheduleSave("<p>newer</p>")
 	fakeSave.release()
 	await sleep(1)
@@ -328,34 +335,41 @@ test("retirement drops late acknowledgement and never dispatches pending text", 
 		onSaveError: () => {},
 		onDraftChange: (draft) => drafts.push(draft.html),
 	})
+	// retire the controller with edits pending
 	controller.scheduleSave("two")
 	controller.flushSave()
 	controller.scheduleSave("three")
 	controller.retire()
 	const notificationCount = drafts.length
+	// release the save and attempt more writes
 	fakeSave.release()
 	controller.flushSave()
 	controller.scheduleSave("four")
 	await sleep(1)
+	// check that retirement silences notifications
 	expect(drafts).toHaveLength(notificationCount)
 	expect(fakeSave.sentBodies).toEqual([{ html: "two", version: 3 }])
 })
 
 // repeated background/close events share the same in-flight request, and failures wait for an explicit retry
 test("lifecycle flushes keep one request and transport errors do not loop", async () => {
+	// hold the first save
 	isHeld = true
 	const fakeSave = toFakeSave([{ status: "failed" }])
 	const controller = openNote(fakeSave.saveBody)
 	controller.scheduleSave("two")
+	// combine repeated flushes and retries
 	controller.flushSave()
 	controller.flushSave()
 	controller.retrySave()
 	expect(fakeSave.sentBodies).toHaveLength(1)
+	// release the request and wait past the debounce
 	isHeld = false
 	fakeSave.release()
 	await sleep(DEBOUNCE_MS * 3)
 	expect(fakeSave.sentBodies).toHaveLength(1)
 	expect(controller.getDraft()).toMatchObject({ html: "two", hasPendingChanges: true, errorReason: "failed" })
+	// retry explicitly and inspect the draft
 	controller.retrySave()
 	await sleep(1)
 	expect(controller.getDraft()).toMatchObject({ html: "two", hasPendingChanges: false, version: 4, errorReason: null })
@@ -364,16 +378,20 @@ test("lifecycle flushes keep one request and transport errors do not loop", asyn
 // a rejected body stays available but lifecycle events cannot keep resubmitting it
 for (const reason of ["tooLarge", "unavailable"] as const) {
 	test(`${reason} preserves a draft and blocks repeated retries`, async () => {
+		// prepare the rejected save
 		isHeld = false
 		const fakeSave = toFakeSave([{ status: reason }])
 		const controller = openNote(fakeSave.saveBody)
+		// flush the draft once
 		controller.scheduleSave("rejected")
 		controller.flushSave()
 		await sleep(1)
+		// retry the rejected content
 		controller.retrySave()
 		controller.scheduleSave("rejected")
 		controller.flushSave()
 		await sleep(DEBOUNCE_MS * 2)
+		// check the request count and retained state
 		expect(fakeSave.sentBodies).toHaveLength(1)
 		expect(controller.getDraft()).toMatchObject({ html: "rejected", errorReason: reason, hasPendingChanges: true })
 		expect(controller.getState().status).toBe("unsaved")

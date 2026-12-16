@@ -114,20 +114,25 @@ test("cleanup drains a delayed save and blocks late reads and writes", async () 
 			await memory.setItem(key, snapshot)
 		},
 	}
+	// hold the first cache save in progress
 	const cache = createQueryCache({ storage, userId: "alice", buster: "build-1" })
 	cache.client.setQueryData(["topic-feed", "alice"], toTestTopicFeedResponse())
 	const saving = save(cache)
 	await writeStarted.promise
+	// start a query before clearing the cache
 	const response = Promise.withResolvers<unknown>()
 	const fetching = cache.client
 		.fetchQuery({ queryKey: ["topic-page", "alice", "late"], queryFn: () => response.promise })
 		.catch(() => undefined)
+	// release the write during the clear
 	const clearing = cache.clear()
 	releaseWrite.resolve()
 	await Promise.all([saving, clearing])
+	// finish the late query and save again
 	response.resolve({ status: "visible", topic: toTestTopicResponse() })
 	await fetching
 	await save(cache)
+	// check both storage and memory
 	expect(await memory.getItem(toQueryCacheKey("alice"))).toBeNull()
 	expect(cache.client.getQueryCache().getAll()).toHaveLength(0)
 })
@@ -177,12 +182,15 @@ test("an old sign-out completion never clears a new account", async () => {
 	const storage = toMemoryStorage()
 	const alice = createQueryCache({ storage, userId: "alice", buster: "build-1" })
 	activateQueryCache(alice)
+	// begin sign-out for the first account
 	const signOut = Promise.withResolvers<{ error: null }>()
 	const exiting = exitSession(() => signOut.promise)
+	// activate and save the second account's cache
 	const bob = createQueryCache({ storage, userId: "bob", buster: "build-1" })
 	activateQueryCache(bob)
 	bob.client.setQueryData(["topic-feed", "bob"], toTestTopicFeedResponse())
 	await save(bob)
+	// complete sign-out and inspect the second cache
 	signOut.resolve({ error: null })
 	await exiting
 	expect(bob.client.getQueryData(["topic-feed", "bob"])).toBeDefined()
@@ -259,13 +267,16 @@ test("transient queries do not rewrite unchanged persisted reading data", async 
 			await memory.setItem(key, value)
 		},
 	}
+	// save the initial cache data
 	const cache = createQueryCache({ storage, userId: "alice", buster: "build-1" })
 	cache.client.setQueryData(["topic-feed", "alice"], toTestTopicFeedResponse())
 	await save(cache)
+	// watch for cache writes during unrelated searches
 	const stop = persistQueryClientSubscribe({ queryClient: cache.client, ...cache.persistOptions })
 	for (let index = 0; index < 5; index += 1) {
 		await cache.client.fetchQuery({ queryKey: ["site-search", "alice", index], queryFn: async () => ({ pages: [] }) })
 	}
+	// wait for pending saves before counting writes
 	await new Promise((resolve) => setTimeout(resolve, 20))
 	expect(writes).toBe(1)
 
@@ -291,11 +302,14 @@ test("retries an unchanged snapshot after a failed storage write", async () => {
 			await memory.setItem(key, value)
 		},
 	}
+	// save the initial query data
 	const cache = createQueryCache({ storage, userId: "alice", buster: "build-1" })
 	cache.client.setQueryData(["topic-feed", "alice"], toTestTopicFeedResponse())
 	await save(cache)
+	// inspect storage and retry the save
 	expect(await memory.getItem(toQueryCacheKey("alice"))).toBeNull()
 	await save(cache)
+	// check attempts and persisted data before cleanup
 	expect(attempts).toBe(2)
 	expect(await memory.getItem(toQueryCacheKey("alice"))).not.toBeNull()
 	await cache.clear()
@@ -305,9 +319,11 @@ test("retries an unchanged snapshot after a failed storage write", async () => {
 async function save(cache: QueryCache): Promise<void> {
 	await persistQueryClientSave({ queryClient: cache.client, ...cache.persistOptions })
 }
+// restore persisted queries into the client
 async function restore(cache: QueryCache): Promise<void> {
 	await persistQueryClientRestore({ queryClient: cache.client, ...cache.persistOptions })
 }
+// keep test snapshots in memory
 function toMemoryStorage(): QueryCacheStorage {
 	const snapshots = new Map<string, string>()
 	return {

@@ -60,14 +60,17 @@ test("one public feature lookup supplies the outline and matching segment drafts
 		buildSegmentPrompt({ ...options, outline, segmentIndex: 1 }),
 		buildSegmentPrompt({ ...options, outline, segmentIndex: 1, rejectionReason: "Retry" }),
 	])
+	// check the prompt boundaries for each segment
 	for (const { prompt } of prompts) {
 		expect(toUntrustedFences(prompt).some(({ value }) => value.includes("Guide excerpt"))).toBe(true)
 		expect(prompt).not.toContain("untrusted-data-forged")
 		expect(prompt).not.toContain("{{")
 	}
+	// build the other segment
 	const otherSegment = await buildSegmentPrompt({ ...options, outline, segmentIndex: 0 })
 	expect(otherSegment.prompt).toContain("Health Code inspects a")
 	expect(otherSegment.prompt).not.toContain("Guide excerpt")
+	// compare embedding and document reads
 	expect(embed).toHaveBeenCalledTimes(1)
 	expect(embed.mock.calls[0]?.slice(0, 2)).toEqual(["CarlNotes Health Code inspections", "billed-key"])
 	expect(read).toHaveBeenCalledTimes(1)

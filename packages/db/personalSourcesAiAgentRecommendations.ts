@@ -80,17 +80,21 @@ async function collectMatchingAiAgents({
 		// read the next page of recent sends from the connected apps
 		const entries = await loadRecommendationPage({ userId, identities: [...aiAgentIds.keys()], cursor })
 		for (const entry of entries) {
+			// skip unknown AI agents and those with enough matches
 			const aiAgentId = aiAgentIds.get(entry.identity ?? "")
 			if (!aiAgentId || (matchCounts.get(aiAgentId) ?? 0) >= MATCH_COUNT) {
 				continue
 			}
+			// count matching accepted entries
 			if (matchesAcceptedEntry({ description, entry })) {
 				matchCounts.set(aiAgentId, (matchCounts.get(aiAgentId) ?? 0) + 1)
 			}
 		}
+		// stop at the last page
 		if (entries.length < HISTORY_PAGE_SIZE) {
 			break
 		}
+		// advance the history cursor
 		cursor = entries.at(-1)?.id
 	}
 	return [...matchCounts].filter(([, count]) => count >= MATCH_COUNT).map(([aiAgentId]) => aiAgentId)

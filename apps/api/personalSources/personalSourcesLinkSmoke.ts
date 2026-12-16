@@ -30,15 +30,18 @@ export async function checkPersonalSourcesLinkQueue(): Promise<void> {
 	const topic = await seedPersonalSourcesTopic("link-queue")
 	const administrator = await seedPersonalSourcesTopic("link-queue-admin")
 	await db.update(users).set({ role: "admin" }).where(eq(users.id, administrator.userId))
+	// submit both links and require acceptance
 	const first = await receivePersonalSourceEntry(personalSourcesSmokeDelivery(topic, "queue-a", "queue-a"))
 	const second = await receivePersonalSourceEntry(personalSourcesSmokeDelivery(topic, "queue-b", "queue-b"))
 	if (first.status !== "accepted" || second.status !== "accepted") {
 		throw new Error("Queue fixture was refused")
 	}
+	// look up the resulting entries
 	const entries = await db
 		.select({ id: personalSourceEntries.id, sourceId: personalSourceEntries.sourceId })
 		.from(personalSourceEntries)
 		.where(eq(personalSourceEntries.topicId, topic.topicId))
+	// create scans for both accounts
 	const [scanA, scanB] = await db
 		.insert(scans)
 		.values(

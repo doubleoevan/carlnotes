@@ -211,6 +211,7 @@ export async function resumeSpokenAnswer(spokenAnswerKey: string): Promise<void>
 	pausePodcastEpisode()
 	queue.state = "loading"
 	publish()
+	// resume loading according to the pending part
 	if (queue.spokenPartLoadState === "waiting") {
 		void playNextSpokenPart()
 		return
@@ -224,6 +225,7 @@ export async function resumeSpokenAnswer(spokenAnswerKey: string): Promise<void>
 	try {
 		await player.resume()
 	} catch {
+		// stop only the queue whose resume failed
 		if (spokenAnswer === queue && playCount === spokenPartPlayCount) {
 			stopSpokenAnswer()
 		}
@@ -286,12 +288,14 @@ async function loadQueuedSpokenPart(
 	queue: SpokenAnswerQueue,
 	spokenPartIndex: number,
 ): ReturnType<typeof loadSpokenPartAudio> {
+	// load the part and check the current queue
 	const spokenPartAudio = await loadSpokenPartAudio(queue, spokenPartIndex)
 	if (
 		spokenAnswer === queue &&
 		typeof spokenPartAudio === "string" &&
 		(queue.page.kind === "publicTopicNote" || (spokenPartAudio !== "failed" && spokenPartAudio !== "rateLimited"))
 	) {
+		// stop playback for the rejected request
 		stopSpokenAnswer()
 	}
 	return spokenPartAudio
@@ -314,9 +318,11 @@ async function playNextSpokenPart(): Promise<void> {
 	// nothing to play yet. the queue waits in its loading state for the next append, or finishes
 	const nextSpokenPartAction = toNextSpokenPartAction(queue)
 	if (nextSpokenPartAction !== "play") {
+		// finish a complete answer
 		if (nextSpokenPartAction === "finish") {
 			endSpokenAnswer({ isPlayedToEnd: true })
 		} else {
+			// wait for more parts
 			queue.state = "loading"
 			publish()
 		}

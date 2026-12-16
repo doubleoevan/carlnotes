@@ -120,12 +120,14 @@ export const billingWireState = billingState.extend({
 	enterpriseTier: z.enum(["enterpriseGrowth", "enterpriseScale"]).optional(),
 })
 export function toBillingWireState(state: BillingState): z.infer<typeof billingWireState> {
+	// encode growth and scale tiers under the enterprise plan
 	const { plan } = state
 	if (plan === "enterpriseGrowth" || plan === "enterpriseScale") {
 		return { ...state, plan: "enterprise", enterpriseTier: plan }
 	}
 	return { ...state, plan }
 }
+// restore the selected tier from the wire response
 export function fromBillingWireState({ enterpriseTier, ...state }: z.infer<typeof billingWireState>): BillingState {
 	return { ...state, plan: state.plan === "enterprise" && enterpriseTier ? enterpriseTier : state.plan }
 }

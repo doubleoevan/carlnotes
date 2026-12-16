@@ -76,20 +76,24 @@ test("a film in the opaque frame reads and preserves the timestamp of a signed c
 				},
 			}),
 		)
+		// start playback and use the player controls
 		const play = frame.getByRole("button", { name: `Play episode ${episode.episodeNumber}`, exact: true })
 		await play.first().click()
 		await frame.getByRole("button", { name: "Show captions" }).click()
 		await frame.getByRole("button", { name: "Hide captions" }).waitFor()
 		await play.last().click()
+		// read the cue from the first video
 		const cue = await frame
 			.locator("video")
 			.first()
 			.evaluate(async (element) => {
+				// wait for a text track within the deadline
 				const video = element as HTMLVideoElement
 				const deadline = Date.now() + 5000
 				while (!video.textTracks[0]?.cues?.length && Date.now() < deadline) {
 					await new Promise((resolve) => setTimeout(resolve, 25))
 				}
+				// extract the first cue for comparison
 				const first = video.textTracks[0]?.cues?.[0] as VTTCue | undefined
 				return first && [first.startTime, first.endTime, first.text]
 			})

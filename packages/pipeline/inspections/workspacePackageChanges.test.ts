@@ -100,9 +100,11 @@ test("a partial Node selector intersects the engines range and each installed ve
 test.each([true, false])(
 	"one npm rename cites the compatible successor with constructors present %s",
 	async (hasCallSites) => {
+		// build a snapshot with optional call sites
 		const snapshotFiles = createTracingWorkspaceFiles()
 		if (!hasCallSites) {
 			for (const path of snapshotFiles.keys()) {
+				// remove source files for the manifest-only case
 				if (path.endsWith(".ts")) {
 					snapshotFiles.delete(path)
 				}
@@ -238,10 +240,12 @@ test("large npm histories tolerate older boolean deprecation flags", async () =>
 		Response.json(registryResponse),
 	)
 	try {
+		// read and check package metadata
 		const packageMetadata = await readNpmMetadata("large-history")
 		expect(packageMetadata.versions["1.0.0"]?.deprecated).toBeUndefined()
 		expect(packageMetadata.versions["2.0.0"]).toBeDefined()
 	} finally {
+		// restore the public fetch method
 		fetchPublicUrlSpy.mockRestore()
 	}
 })

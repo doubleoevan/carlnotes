@@ -192,10 +192,12 @@ function isInspectableFile(
 	// leave out a file by its folders, then by its name
 	const splitPath = toSplitPath(treeEntry.path)
 	const isQualityInspection = inspectionKind === "quality"
+	// decide whether to include test files
 	const shouldIncludeTests =
 		isQualityInspection ||
 		(inspectionKind === "upgrades" &&
 			(splitPath.fileName === "package.json" || /\.[cm]?[jt]sx?$/.test(splitPath.fileName)))
+	// apply folder exclusions
 	if (isExcludedByFolder(splitPath, shouldIncludeTests)) {
 		return false
 	}
@@ -213,6 +215,7 @@ function isInspectableFile(
 		(isQualityInspection &&
 			(isRulebookPath(treeEntry.path) ||
 				isGuideCandidate(splitPath.fileName) ||
+				// recognize source files and root documentation
 				isPotentialSource(splitPath.fileName))) ||
 		hasInspectableExtension(splitPath.fileName) ||
 		isRootReadme({ splitPath, modulePaths })
@@ -359,6 +362,7 @@ function isPerformanceFile(splitPath: SplitPath, modulePaths: string[] | null): 
 	if (folderNames.includes(".terraform") || /(?:^|\.)tf(?:state|vars|plan)(?:\.|$)|^\.env(?:\.|$)/i.test(fileName)) {
 		return false
 	}
+	// match supported filenames and extensions
 	return (
 		/^(?:(?:Dockerfile|Procfile|Jenkinsfile)(?:\.[\w.-]+)?|[\w.-]+\.Dockerfile|.+\.tf)$/i.test(fileName) ||
 		hasInspectableExtension(fileName) ||

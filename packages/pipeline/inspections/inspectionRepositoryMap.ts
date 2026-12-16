@@ -4,14 +4,17 @@ import { posix } from "node:path"
 
 type SymbolRange = { name: string; line: number; endLine: number; exported: boolean; kind: string }
 type FileEntry = {
+	// record file identity and size
 	path: string
 	hash: string
 	bytes: number
 	lines: number
+	// index symbols and dependency edges
 	symbols: SymbolRange[]
 	references: string[]
 	unresolved: string[]
 	callers: string[]
+	// locate routes, jobs and queries
 	routes: number[]
 	jobs: number[]
 	queries: number[]
@@ -24,16 +27,19 @@ export function unchangedInspectionFiles(
 	previous: InspectionRepositoryMap,
 	current: InspectionRepositoryMap,
 ): Set<string> {
+	// index both versions by path
 	const prior = new Map(previous.files.map((file) => [file.path, file]))
 	const next = new Map(current.files.map((file) => [file.path, file]))
 	const neighbors = new Map<string, Set<string>>()
 	const dirty = new Set<string>()
+	// combine their dependency edges
 	for (const file of [...previous.files, ...current.files]) {
 		const edges = neighbors.get(file.path) ?? new Set<string>()
 		for (const other of [...file.references, ...file.callers]) {
 			edges.add(other)
 		}
 		neighbors.set(file.path, edges)
+		// flag changed files and unresolved relative imports
 		if (
 			prior.get(file.path)?.hash !== next.get(file.path)?.hash ||
 			file.unresolved.some((specifier) => specifier.startsWith("."))
@@ -45,17 +51,20 @@ export function unchangedInspectionFiles(
 	if ([...dirty].some((path) => !path.includes("/"))) {
 		return new Set()
 	}
+	// include every file in an affected top-level folder
 	const modules = new Set([...dirty].map((path) => path.split("/")[0]))
 	for (const path of neighbors.keys()) {
 		if (modules.has(path.split("/")[0])) {
 			dirty.add(path)
 		}
 	}
+	// follow neighboring dependencies
 	for (const path of dirty) {
 		for (const other of neighbors.get(path) ?? []) {
 			dirty.add(other)
 		}
 	}
+	// return reusable paths
 	return new Set([...next.keys()].filter((path) => !dirty.has(path)))
 }
 
@@ -86,9 +95,11 @@ function resolveReference(path: string, specifier: string, paths: Set<string>): 
 	const base = specifier.startsWith(".")
 		? posix.join(posix.dirname(path), specifier)
 		: specifier.replace(/^@carlnotes\//, "packages/")
+	// reject paths outside the repository
 	if (base.startsWith("../") || base.startsWith("/")) {
 		return
 	}
+	// try each supported suffix
 	for (const suffix of extensions) {
 		const possibleImportPath = base + suffix
 		if (paths.has(possibleImportPath)) {
@@ -117,20 +128,25 @@ function declarations(lines: string[]): SymbolRange[] {
 }
 
 function parseFile(path: string, source: string, hash: string, paths: Set<string>): FileEntry {
+	// collect resolved and missing references
 	const lines = source.split("\n")
 	const references = new Set<string>()
 	const unresolved = new Set<string>()
 	for (const [, specifier] of source.matchAll(importPath)) {
+		// skip missing specifiers
 		if (!specifier) {
 			continue
 		}
+		// resolve imports against known paths
 		const target = resolveReference(path, specifier, paths)
 		if (target) {
 			references.add(target)
 		} else {
+			// remember unresolved names
 			unresolved.add(specifier)
 		}
 	}
+	// locate matching source lines
 	const locations = (pattern: RegExp): number[] =>
 		lines.flatMap((line, index) => (pattern.test(line) ? [index + 1] : []))
 	return {
@@ -153,11 +169,13 @@ export function buildInspectionMap(
 	snapshotFiles: Map<string, string>,
 	previous?: InspectionRepositoryMap,
 ): InspectionRepositoryMap {
+	// compare the old and new path sets
 	const names = [...snapshotFiles.keys()].sort()
 	const paths = new Set(names)
 	const existing = new Map(previous?.files.map((file) => [file.path, file]))
 	const samePaths = existing.size === names.length && names.every((path) => existing.has(path))
 	const files = names.map((path) => {
+		// hash each source before reusing its metadata
 		const source = snapshotFiles.get(path) ?? ""
 		const hash = digest(source)
 		const saved = existing.get(path)
@@ -182,22 +200,26 @@ export function inspectionDirectory(map: InspectionRepositoryMap): string {
 	if (map.files.length < 50) {
 		return inspectionMapPage(map, 0, 8192)
 	}
+	// group large maps by directory
 	const groups = new Map<string, { first: number; count: number; routes: number; queries: number; jobs: number }>()
 	for (const [index, file] of map.files.entries()) {
 		const parts = file.path.split("/")
 		const path = parts.length > 2 ? `${parts.slice(0, 2).join("/")}/` : parts.length > 1 ? `${parts[0]}/` : "./"
 		const entry = groups.get(path) ?? { first: index, count: 0, routes: 0, queries: 0, jobs: 0 }
+		// accumulate file and activity counts
 		entry.count++
 		entry.routes += file.routes.length
 		entry.queries += file.queries.length
 		entry.jobs += file.jobs.length
 		groups.set(path, entry)
 	}
+	// serialize the directory within the byte budget
 	const rows: string[] = []
 	let bytes = 0
 	for (const [path, entry] of groups) {
 		const row = JSON.stringify({ path, ...entry })
 		bytes += Buffer.byteLength(row) + 1
+		// mark the cutoff before stopping
 		if (bytes > 12000) {
 			rows.push(JSON.stringify({ truncated: true }))
 			break
@@ -217,9 +239,11 @@ export function readModuleIndex(map: InspectionRepositoryMap, prefix: string, st
 }
 
 export function inspectionMapPage(map: InspectionRepositoryMap, start = 0, maxBytes = 32000): string {
+	// track rows and encoded size
 	const rows: string[] = []
 	let bytes = 0
 	for (let index = start; index < map.files.length; index++) {
+		// stop at a missing map entry
 		const file = map.files[index]
 		if (!file) {
 			break
@@ -238,13 +262,16 @@ export function inspectionMapPage(map: InspectionRepositoryMap, start = 0, maxBy
 			callers: file.callers.slice(0, 3),
 			uses: file.references.slice(0, 3),
 		})
+		// check whether the next row fits
 		if (bytes + Buffer.byteLength(line) + 64 > maxBytes) {
 			if (!rows.length) {
 				rows.push(JSON.stringify({ id: index, path: file.path.slice(0, 1000), truncated: true }))
 			}
+			// include the continuation marker
 			rows.push(JSON.stringify({ next: rows.length === 1 && bytes === 0 ? index + 1 : index }))
 			break
 		}
+		// append each row and count its bytes
 		rows.push(line)
 		bytes += Buffer.byteLength(line) + 1
 	}

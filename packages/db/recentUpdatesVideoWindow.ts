@@ -22,11 +22,13 @@ export function toRecentUpdatesVideoAnchor({ target, userId, window, until }: Wi
 
 /** Verifies the window came from this reader's updates and is recent enough to prepare or play. */
 export function readRecentUpdatesVideoAnchor(anchor: string, scope: Omit<WindowAnchor, "until">): number | null {
+	// validate the anchor time
 	const until = Number(anchor.split(".")[0])
 	const now = Date.now()
 	if (!Number.isSafeInteger(until) || until > now || until < now - DAY_MS) {
 		return null
 	}
+	// require a matching signature
 	return isSameSignature({ signature: anchor, expectedSignature: toRecentUpdatesVideoAnchor({ ...scope, until }) })
 		? until
 		: null

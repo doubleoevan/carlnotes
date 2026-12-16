@@ -31,15 +31,18 @@ export type PerformanceSite = { filePath: string; line: number }
 
 /** Reads valid replacement comparisons from a workspace manifest. */
 export function packageReplacementReviews(value: unknown): Map<string, PackageReplacementReview> {
+	// start with an empty review map
 	const reviewsByPackage = new Map<string, PackageReplacementReview>()
 	if (!value || typeof value !== "object" || !("replacements" in value)) {
 		return reviewsByPackage
 	}
+	// look for replacement entries
 	const rows = value.replacements
 	if (!rows || typeof rows !== "object" || Array.isArray(rows)) {
 		return reviewsByPackage
 	}
 	for (const [name, entry] of Object.entries(rows).slice(0, 100)) {
+		// validate each review before indexing it
 		const parsed = review.safeParse(toPackageReplacementReview(entry))
 		if (parsed.success && parsed.data.replacementPackageName !== name) {
 			reviewsByPackage.set(name, parsed.data)
@@ -54,18 +57,22 @@ function comparableMeasurement(
 	review: PackageReplacementReview,
 	performanceCallSites: PerformanceSite[],
 ): PackageReleaseEvidence["measurement"] {
+	// require a usable benchmark sample
 	const sample = review.packageReplacementBenchmark
 	if (!sample || dependency.isBenchmarkCallSiteAmbiguous) {
 		return
 	}
+	// match the measured call site
 	const matches = ({ filePath, line }: PerformanceSite): boolean =>
 		sample.benchmarkCallSiteFilePath === filePath && sample.benchmarkCallSiteLineNumber === line
 	const benchmarkUnit = sample.benchmarkMetric === "latency" || sample.benchmarkMetric === "cpuTime" ? "ms" : "bytes"
+	// verify the units and both site lists
 	if (
 		sample.benchmarkUnit !== benchmarkUnit ||
 		!performanceCallSites.some(matches) ||
 		!dependency.packageCallSites.some(matches)
 	) {
+		// discard unrelated measurements
 		return
 	}
 	return {
@@ -82,6 +89,7 @@ export function reviewedSource(
 	performanceCallSites: PerformanceSite[],
 	repositoryUrl?: string,
 ): PackageReleaseEvidence {
+	// check the installed version and repository
 	const review = dependency.review
 	if (
 		!review ||
@@ -89,14 +97,17 @@ export function reviewedSource(
 		!repositoryUrl ||
 		!source.packageMetadataByVersion[dependency.installedPackageVersion]
 	) {
+		// keep the original evidence when the review fails
 		return source
 	}
+	// verify coverage of the package calls
 	if (
 		!dependency.packageCallSites.length ||
 		!dependency.packageCallSites.every((site) => review.coveredPackageApiNames.includes(site.api))
 	) {
 		return source
 	}
+	// locate the review in the workspace
 	const path = posix.join(dependency.workspace, "package.json").split("/").map(encodeURIComponent).join("/")
 	return {
 		...source,
@@ -113,6 +124,7 @@ function toPackageReplacementReview(value: unknown): unknown {
 	if (!value || typeof value !== "object" || !("installed" in value)) {
 		return value
 	}
+	// check the review fields before conversion
 	const { installed, alternative, target, apis, benchmark, ...extra } = value as Record<string, unknown>
 	if (Object.keys(extra).length) {
 		return value
@@ -130,6 +142,7 @@ function toPackageReplacementBenchmark(value: unknown): unknown {
 	if (!value || typeof value !== "object") {
 		return value
 	}
+	// verify the benchmark fields before conversion
 	const { filePath, line, workload, metric, unit, before, after, ...extra } = value as Record<string, unknown>
 	if (Object.keys(extra).length) {
 		return value
