@@ -1,8 +1,11 @@
 import { afterEach, expect, mock, test } from "bun:test"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
-import { currentGuidanceEvidence, guidanceEvidence, prepareInspectionGuidance } from "./inspectionGuidance"
+import { prepareInspectionGuidance } from "./inspectionGuidance"
+import { currentGuidanceEvidence, guidanceEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
+import { inheritedFinderCents } from "./restoreInspectionCheckpoint"
 
 afterEach(() => mock.restore())
 
@@ -145,6 +148,7 @@ test("independent guidance sees inherited guards and a bypass, and skips missing
 		}
 	}
 	expect(saved?.pass.findings.map((row) => row.findingType)).toEqual(["unboundedModelSpend"])
+	expect(saved?.excludedFindingFingerprints).toEqual(["uncachedRepeatedPrompt", "unboundedModelConcurrency"])
 	expect(saved?.isGuidanceIncomplete).toBe(true)
 })
 
@@ -189,4 +193,44 @@ test("a marked fix stays unverified on a rejected, missing or cut confirmation",
 	const saved = await checkpointStore.read()
 	expect(saved?.rechecks?.results).toEqual({})
 	expect(saved?.isGuidanceIncomplete).toBe(true)
+})
+
+test("a settled finder receipt ahead of the last cursor counts toward the next pass", async () => {
+	// Include the earlier generation exactly once and exclude report work.
+	const findingPass = toFreshInspectionFindingPass(30)
+	findingPass.spentDollars = 10
+	const checkpoint = await (await toTestCheckpointStore({ pass: findingPass })).read()
+	const priorInspection = { inheritedCents: 300, cost: "14", customerModelCents: 0, finderCommittedCents: "900" }
+	expect(inheritedFinderCents(checkpoint, priorInspection)).toBe(1200)
+	expect(inheritedFinderCents(checkpoint, { ...priorInspection, finderCommittedCents: "500" })).toBe(1000)
+})
+
+test("recovery persists a rematched fingerprint even when guidance is complete", async () => {
+	// Match the longer stored name without paying for another judgment.
+	const findingPass = toFreshInspectionFindingPass(30)
+	const inspectionFinding = toStoredInspectionFinding("orders")
+	findingPass.findings.push({
+		...inspectionFinding,
+		fingerprint: "short",
+		focusLine: 2,
+		impact: "medium",
+		fix: "Limit orders",
+		subject: "concurrencyAndJobs",
+		fixEffort: "small",
+		fixSketch: null,
+		evidenceDigest: "done",
+	})
+	const checkpointStore = await toTestCheckpointStore({ pass: findingPass })
+	// Give the activity a private copy as it would read from durable progress.
+	await prepareInspectionGuidance({
+		inspectionKind: "performance",
+		snapshotFiles: new Map(),
+		treeEntries: [],
+		reservedCents: 100,
+		storedFindings: [{ ...inspectionFinding, symbolName: "Orders.listOrders" }],
+		checkpointStore: { ...checkpointStore, read: async () => structuredClone(await checkpointStore.read()) },
+	})
+	const savedCheckpoint = await checkpointStore.read()
+	expect(savedCheckpoint?.pass.findings[0]?.fingerprint).toBe(inspectionFinding.fingerprint)
+	expect(savedCheckpoint?.excludedFindingFingerprints).toContain("short")
 })

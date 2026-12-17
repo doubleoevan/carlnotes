@@ -1,6 +1,6 @@
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { readInspectionRulebook } from "./inspectionRulebook"
-import { type InspectionFindingCandidate, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
+import { type InspectionFindingCandidate, validateInspectionFindingCandidates } from "./inspectionStaticChecks"
 import type { runQualityStaticChecks } from "./qualityStaticChecks"
 import { REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import { countCandidates } from "./staticCheckCounts"
@@ -16,19 +16,21 @@ export async function readQualityInspectionFindingCandidates(
 	return inspectionFindingCandidates
 }
 
-// the Quality checks' result, with no child process for files that hold no JS, TS or package.json
+// Run the language-independent checks whenever the selection contains data.
 async function readQualityCheckResult(files: Map<string, string>): Promise<ReturnType<typeof runQualityStaticChecks>> {
 	// files the checks can't read have no candidates
-	if (![...files.keys()].some((filePath) => SCRIPT_PATH_PATTERN.test(filePath) || filePath.endsWith("package.json"))) {
+	if (!files.size) {
 		return { inspectionFindingCandidates: [], hasCompleteDuplicatePairs: true }
 	}
 
 	// the checks in their child process
-	return readStaticChecksInChildProcess({
+	const qualityCheckResult = await readStaticChecksInChildProcess<ReturnType<typeof runQualityStaticChecks>>({
 		childScriptUrl: new URL("./qualityReaderChild.ts", import.meta.url),
 		files,
 		readerName: "Quality",
 	})
+	validateInspectionFindingCandidates(files, qualityCheckResult.inspectionFindingCandidates)
+	return qualityCheckResult
 }
 
 // Price the same evidence that the incremental finder sees, including copies with no import edge.
@@ -37,33 +39,22 @@ export async function expandQualityReadPaths(
 	paths: string[],
 	remainingBytes: number,
 ): Promise<string[] | null> {
-	// use the existing full-read estimate when the duplicate check cannot establish a narrower scope
-	const checks = await readQualityCheckResult(files).catch((error) => {
+	// Bound the changed-file index separately from the full selection's optional leads.
+	const expanded = await readStaticChecksInChildProcess<
+		string[] | null,
+		{ files: Map<string, string>; paths: string[]; remainingBytes: number }
+	>({
+		childScriptUrl: new URL("./incrementalCloneReaderChild.ts", import.meta.url),
+		files: { files, paths, remainingBytes },
+		readerName: "Quality",
+	}).catch((error) => {
 		reportErrorName(error, "inspection", { read: "duplicatePairs" })
 		return null
 	})
-	if (!checks?.hasCompleteDuplicatePairs) {
+	if (!expanded) {
 		return null
 	}
-
-	// expand the selection only with verified duplicate pairs
-	const { inspectionFindingCandidates } = checks
-	const included = new Set(paths)
-	const neighbors = indexDuplicatePaths(inspectionFindingCandidates)
-	// Set iteration also visits each newly added counterpart once.
-	for (const path of included) {
-		for (const related of neighbors.get(path) ?? []) {
-			if (included.has(related)) {
-				continue
-			}
-			// Direct callers and unchanged copies share the same extra source allowance.
-			remainingBytes -= Buffer.byteLength(files.get(related) ?? "")
-			if (remainingBytes < 0) {
-				return null
-			}
-			included.add(related)
-		}
-	}
+	const included = new Set(expanded)
 
 	// the rulebook files and the module manifests, then every path in order
 	for (const { path } of readInspectionRulebook(files)) {
@@ -73,33 +64,4 @@ export async function expandQualityReadPaths(
 		included.add(path)
 	}
 	return [...included].sort()
-}
-
-// Connect both ends so a change to either copy also reads its counterpart.
-function indexDuplicatePaths(
-	inspectionFindingCandidates: InspectionFindingCandidate<"quality">[],
-): Map<string, Set<string>> {
-	// each matching token sequence's two files, linked both ways
-	const neighbors = new Map<string, Set<string>>()
-	for (const inspectionFindingCandidate of inspectionFindingCandidates) {
-		// a candidate that names no matching file links nothing
-		if (
-			inspectionFindingCandidate.checkName !== "matchingTokenSequence" ||
-			!inspectionFindingCandidate.matchingFilePath
-		) {
-			continue
-		}
-
-		// link the two files each way
-		const matchingFilePath = inspectionFindingCandidate.matchingFilePath
-		for (const [from, to] of [
-			[matchingFilePath, inspectionFindingCandidate.path],
-			[inspectionFindingCandidate.path, matchingFilePath],
-		] as const) {
-			const related = neighbors.get(from) ?? new Set<string>()
-			related.add(to)
-			neighbors.set(from, related)
-		}
-	}
-	return neighbors
 }

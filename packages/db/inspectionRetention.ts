@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util"
 import { inspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
 import { inspectionProviderPauses, inspectionProviders } from "@carlnotes/contracts/inspectionProviders"
 import { storedInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
-import { inspectionFailureReasons } from "@carlnotes/contracts/inspections"
+import { inspectionFailureReasons, inspectionSubjects } from "@carlnotes/contracts/inspections"
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { type DbHandle, db } from "./index"
@@ -11,13 +11,39 @@ import { inspections } from "./schema/inspections"
 
 const INSPECTION_CLEANUP_BATCH_SIZE = 100
 const inspectionFindingUsageCount = z.number().int().nonnegative()
-const inspectionFindingUsage = z.object({
+const turnUsage = z.object({
 	turnCount: inspectionFindingUsageCount,
 	compactionCount: inspectionFindingUsageCount,
 	inputTokens: inspectionFindingUsageCount,
 	cacheReadTokens: inspectionFindingUsageCount,
 	cacheWriteTokens: inspectionFindingUsageCount,
 	outputTokens: inspectionFindingUsageCount,
+})
+
+// Keep only bounded subject names and numeric counters after the Topic leaves.
+const subjectUsage = turnUsage.extend({
+	sharedTurns: inspectionFindingUsageCount.optional(),
+	coverage: z.enum(["noEvidence", "unread", "incomplete", "read"]).optional(),
+	scopeBytes: inspectionFindingUsageCount,
+	scopeFiles: inspectionFindingUsageCount,
+	filesRead: inspectionFindingUsageCount,
+	findings: inspectionFindingUsageCount,
+	dollars: z.number().nonnegative(),
+})
+const scannerUsage = z.object({
+	version: inspectionFindingUsageCount,
+	files: inspectionFindingUsageCount,
+	hits: inspectionFindingUsageCount,
+	outcome: z.enum(["hits", "empty", "failed"]),
+})
+const inspectionFindingUsage = turnUsage.extend({
+	policyVersion: inspectionFindingUsageCount.optional(),
+	inheritedDollars: z.number().nonnegative().optional(),
+	bySubject: z.partialRecord(z.enum(inspectionSubjects), subjectUsage).optional().catch(undefined),
+	scanners: z
+		.partialRecord(z.enum(["secrets", "cleanup", "structure", "duplication"]), scannerUsage)
+		.optional()
+		.catch(undefined),
 })
 
 // read only fields that need validation. leave native enums, counters, identifiers and times in place

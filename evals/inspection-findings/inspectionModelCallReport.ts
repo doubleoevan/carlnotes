@@ -1,13 +1,9 @@
-// what an eval's Inspection model calls ran on: the models that served them, and the calls to an alias that the bound
-// model does not run
-
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 
 /**
- * Returns the models that served the attempts, each by its returned model id or else its alias, and how many attempts
- * called an alias that the kind's bound model does not run.
+ * Lists the serving models and counts calls outside the expected aliases or served by a different model.
  */
 export function toInspectionModelCallReport({
 	attempts,
@@ -18,9 +14,28 @@ export function toInspectionModelCallReport({
 	inspectionKind: InspectionKind
 	inspectionModel?: InspectionModel
 }): { modelIds: string[]; otherModelCallCount: number } {
-	const boundAliases = Object.values(toInspectionModelAliases(inspectionKind, inspectionModel))
+	const modelAliases = toInspectionModelAliases(inspectionKind, inspectionModel)
+	const inspectionModelAliases = Object.values(modelAliases)
+	const modelFamily =
+		inspectionModel === "anthropicPremium" ? "fable" : inspectionModel === "anthropicStandard" ? "opus" : undefined
+	// Check the model returned by the provider, including package ranking and verification.
+	const unexpectedAttempts = attempts.filter((modelAttempt) => {
+		if (!inspectionModelAliases.includes(modelAttempt.alias)) {
+			return true
+		}
+		// Leave the independent finding title route in place.
+		if (
+			!modelFamily ||
+			modelAttempt.status !== "succeeded" ||
+			modelAttempt.alias === modelAliases.inspectionFindingTitles
+		) {
+			return false
+		}
+		// Verify the actual serving model after checking its alias.
+		return !modelAttempt.modelId?.toLowerCase().includes(modelFamily)
+	})
 	return {
 		modelIds: [...new Set(attempts.map((attempt) => attempt.modelId ?? attempt.alias))],
-		otherModelCallCount: attempts.filter((attempt) => !boundAliases.includes(attempt.alias)).length,
+		otherModelCallCount: unexpectedAttempts.length,
 	}
 }

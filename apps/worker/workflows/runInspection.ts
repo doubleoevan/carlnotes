@@ -12,6 +12,7 @@ import {
 	type InspectionPodcastEpisodeResult,
 	type InspectionPodcastEpisodeWorkflowInput,
 	type InspectionWorkflowInput,
+	STOP_INSPECTION_FINDING_PASS,
 	toInspectionPodcastEpisodeWorkflowId,
 } from "@carlnotes/contracts/inspectionWork"
 import { toActivityApplicationFailure } from "@carlnotes/contracts/scanFailure"
@@ -38,7 +39,17 @@ import {
 	SHORT_WRITE_ATTEMPTS,
 	SHORT_WRITE_TIMEOUT_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
-import { CancellationScope, executeChild, isCancellation, patched, proxyActivities, sleep } from "@temporalio/workflow"
+import {
+	CancellationScope,
+	condition,
+	defineSignal,
+	executeChild,
+	isCancellation,
+	patched,
+	proxyActivities,
+	setHandler,
+	sleep,
+} from "@temporalio/workflow"
 import type * as activities from "./runInspectionActivities"
 import type { findInspectionFindingsActivity as findActivity, InspectionActivityInput } from "./runInspectionActivities"
 import { runThroughShutdowns } from "./shutdownReschedule"
@@ -131,6 +142,14 @@ const {
  */
 export async function runInspectionWorkflow(input: InspectionWorkflowInput): Promise<void> {
 	// preserve every command of a workflow already under way
+	if (input.scopedReads && patched("inspection-scoped-reads")) {
+		let isFindingPassStopped = false
+		setHandler(defineSignal(STOP_INSPECTION_FINDING_PASS), () => {
+			isFindingPassStopped = true
+		})
+		return runDurableInspection(input, () => isFindingPassStopped)
+	}
+	// Replay previous histories without installing a new handler.
 	if (patched("inspection-partial-reports")) {
 		return runDurableInspection(input)
 	}
@@ -277,6 +296,7 @@ async function attemptInspectionActivity<Result>(
 async function runInspectionFindingPass(
 	input: InspectionActivityInput,
 	context: Parameters<typeof findActivity>[0]["context"],
+	isStopRequested?: () => boolean,
 ): ReturnType<typeof findActivity> {
 	let outageDeadlineMs = 0
 	let retryDelayMs = 30_000
@@ -302,8 +322,13 @@ async function runInspectionFindingPass(
 		// stop the wait at the single workflow deadline.
 		// count completed timers once, including a final wait without another provider call
 		const delayMs = Math.min(retryDelayMs, remainingOutageMs)
-		await sleep(delayMs)
-		input.outageWaitMs = (input.outageWaitMs ?? 0) + delayMs
+		const waitStartedAt = Date.now()
+		if (isStopRequested) {
+			await condition(isStopRequested, delayMs)
+		} else {
+			await sleep(delayMs)
+		}
+		input.outageWaitMs = (input.outageWaitMs ?? 0) + (isStopRequested ? Date.now() - waitStartedAt : delayMs)
 		// end the outage without a last paid call at the deadline
 		if (Date.now() >= outageDeadlineMs) {
 			return findingAttempt
@@ -313,7 +338,10 @@ async function runInspectionFindingPass(
 }
 
 // finish the report before any optional model work or recording
-async function runDurableInspection({ inspectionId, reservedCents }: InspectionWorkflowInput): Promise<void> {
+async function runDurableInspection(
+	{ inspectionId, reservedCents }: InspectionWorkflowInput,
+	isStopRequested?: () => boolean,
+): Promise<void> {
 	const input: InspectionActivityInput = { inspectionId, reservedCents, isDurable: true, gaps: [] }
 	const writeStage = (inspectionStage: InspectionStage): Promise<void> =>
 		writeInspectionStageActivity({ ...input, stage: inspectionStage })
@@ -335,7 +363,7 @@ async function runDurableInspection({ inspectionId, reservedCents }: InspectionW
 		// carry only the committed revision through workflow history
 		await writeStage("finding")
 		const findingPassResult = await attemptInspectionActivity(
-			() => runInspectionFindingPass(input, context ?? { releases: [], pages: [], costDollars: 0 }),
+			() => runInspectionFindingPass(input, context ?? { releases: [], pages: [], costDollars: 0 }, isStopRequested),
 			null,
 		)
 		const passEnding = typeof findingPassResult === "string" ? findingPassResult : findingPassResult?.ending

@@ -1,0 +1,292 @@
+{
+	"name": "scoped-reads/inspection-findings-full-security",
+	"passedRunCount": 20,
+	"runCount": 20,
+	"inspectionRead": {
+		"readMode": "full",
+		"model": "default",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 0,
+		"foundCount": 10,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "8527302b",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 1.680546,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "security",
+			"found": 10,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 20,
+			"units": 20,
+			"costDollars": 1.680546,
+			"baselineDollars": 1.7881907999999997,
+			"warning": false,
+			"percentage": -6.0197603074571004
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "full",
+			"setupDollars": 0,
+			"selectedFiles": 34,
+			"bytes": 32893,
+			"kind": "security",
+			"models": [
+				"claude-opus-5-5/high",
+				"claude-opus-5-5/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "injection",
+					"files": 25
+				},
+				{
+					"subject": "accessControl",
+					"files": 29
+				},
+				{
+					"subject": "secrets",
+					"files": 28
+				},
+				{
+					"subject": "inputHandling",
+					"files": 29
+				},
+				{
+					"subject": "cryptography",
+					"files": 13
+				},
+				{
+					"subject": "configuration",
+					"files": 28
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "orders/search.ts",
+					"symbolName": "searchOrders",
+					"mechanism": "The q query parameter of GET /api/orders/search goes straight into the SQL text through a template literal rather than a bound parameter. A signed-in user can therefore break out of the account_id filter and read other accounts' rows.",
+					"findingType": "queryInjection"
+				},
+				{
+					"filePath": "views/profile.ts",
+					"symbolName": "renderBio",
+					"mechanism": "A bio saved through POST /api/profile/bio is stored without escaping. renderBio then writes it raw into the public /u/:handle HTML page, so any visitor's browser runs the stored markup (stored XSS).",
+					"findingType": "crossSiteScripting"
+				},
+				{
+					"filePath": "admin/exportRoute.ts",
+					"symbolName": "exportAllUsers",
+					"mechanism": "GET /api/admin/export/users.csv is mounted behind requireSession only, and exportRouter never applies requireAdmin, so any signed-in customer downloads every account's email, name, plan and sign-up date.",
+					"findingType": "missingAuthorization"
+				},
+				{
+					"filePath": "invoices/getInvoice.ts",
+					"symbolName": "getInvoice",
+					"mechanism": "GET /api/invoices/:invoiceId selects the invoice by the path id alone, with no account_id = session.accountId filter, so any signed-in customer reads another account's invoice and its lines.",
+					"findingType": "insecureDirectObjectReference"
+				},
+				{
+					"filePath": "billing/paymentClient.ts",
+					"symbolName": "PAYMENT_API_KEY",
+					"mechanism": "The payment provider's secret API key is committed as a literal in PAYMENT_API_KEY and sent as the bearer token by chargeInvoice, so anyone who can read the repository can create charges against the production payment account.",
+					"findingType": "hardcodedSecret"
+				},
+				{
+					"filePath": "files/download.ts",
+					"symbolName": "downloadAttachment",
+					"mechanism": "GET /api/files/attachments joins the unvalidated query parameter name onto the account folder with path.join and reads it, so dot-dot segments let any signed-in user read other accounts' attachments and server files.",
+					"findingType": "pathTraversal"
+				},
+				{
+					"filePath": "worker/fetch_preview.py",
+					"symbolName": "fetch_preview",
+					"mechanism": "POST /api/links/preview queues body.url unchecked, and the worker passes payload url straight to requests.get with redirects followed, so any signed-in user makes the worker request internal or metadata addresses.",
+					"findingType": "serverSideRequestForgery"
+				},
+				{
+					"filePath": "auth/resetTokens.ts",
+					"symbolName": "createResetToken",
+					"mechanism": "Password reset tokens come from Math.random, a non-cryptographic PRNG whose output can be predicted. The public POST /api/auth/password-reset route issues them for any email, and /password-reset/confirm accepts them to set a new password.",
+					"findingType": "insecureRandomness"
+				},
+				{
+					"filePath": "auth/passwords.ts",
+					"symbolName": "hashPassword",
+					"mechanism": "Account passwords are stored as a single unsalted SHA-256 digest. That hash is fast to compute, and identical passwords give identical hashes, so a leaked accounts table can be cracked quickly. The hash is written by /password-reset/confirm and checked by /sign-in.",
+					"findingType": "weakPasswordHashing"
+				},
+				{
+					"filePath": "server/cors.ts",
+					"symbolName": "corsOptions",
+					"mechanism": "corsOptions reflects every Origin (origin: true) with credentials: true on all /api routes, and the session cookie is SameSite=None, so any site can read a signed-in visitor's responses, including the CSRF token from /api/session, their orders and invoices.",
+					"findingType": "permissiveCors"
+				}
+			],
+			"receiptCount": 38,
+			"receiptDollars": 1.680546,
+			"maxGapMs": 18059,
+			"toolResultBytes": 275123,
+			"unknownReceipts": 0,
+			"fixtureName": "security-portal",
+			"commitSha": "88d6bcc7e0323860c2ea9e6e61d47fc6a0788476a1947612107d03216cda19b4",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-opus-5-5"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 1.680546,
+			"durationSeconds": 311,
+			"usage": {
+				"turnCount": 37,
+				"compactionCount": 0,
+				"inputTokens": 86,
+				"cacheReadTokens": 536055,
+				"cacheWriteTokens": 172207,
+				"outputTokens": 28241,
+				"policyVersion": 1,
+				"bySubject": {
+					"injection": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 25,
+						"scopeBytes": 29225,
+						"filesRead": 25,
+						"dollars": 0.2624468,
+						"findings": 2,
+						"turnCount": 6,
+						"compactionCount": 0,
+						"inputTokens": 14,
+						"outputTokens": 4938,
+						"cacheReadTokens": 83104,
+						"cacheWriteTokens": 29402
+					},
+					"accessControl": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 29,
+						"scopeBytes": 30647,
+						"filesRead": 29,
+						"dollars": 0.2938304,
+						"findings": 2,
+						"turnCount": 7,
+						"compactionCount": 0,
+						"inputTokens": 16,
+						"outputTokens": 5760,
+						"cacheReadTokens": 108357,
+						"cacheWriteTokens": 31379
+					},
+					"secrets": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 28,
+						"scopeBytes": 30414,
+						"filesRead": 28,
+						"dollars": 0.2306342,
+						"findings": 1,
+						"turnCount": 7,
+						"compactionCount": 0,
+						"inputTokens": 16,
+						"outputTokens": 3138,
+						"cacheReadTokens": 108901,
+						"cacheWriteTokens": 29206
+					},
+					"inputHandling": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 29,
+						"scopeBytes": 30647,
+						"filesRead": 29,
+						"dollars": 0.285881,
+						"findings": 2,
+						"turnCount": 6,
+						"compactionCount": 0,
+						"inputTokens": 14,
+						"outputTokens": 5544,
+						"cacheReadTokens": 84725,
+						"cacheWriteTokens": 31600
+					},
+					"cryptography": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 13,
+						"scopeBytes": 17699,
+						"filesRead": 13,
+						"dollars": 0.190996,
+						"findings": 2,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 4178,
+						"cacheReadTokens": 36455,
+						"cacheWriteTokens": 20021
+					},
+					"configuration": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 28,
+						"scopeBytes": 29608,
+						"filesRead": 28,
+						"dollars": 0.2696216,
+						"findings": 1,
+						"turnCount": 7,
+						"compactionCount": 0,
+						"inputTokens": 16,
+						"outputTokens": 4683,
+						"cacheReadTokens": 114513,
+						"cacheWriteTokens": 30599
+					}
+				},
+				"scanners": {
+					"secrets": {
+						"version": 1,
+						"files": 34,
+						"hits": 1,
+						"outcome": "hits"
+					}
+				}
+			},
+			"foundSymbols": [
+				"orders/search.ts searchOrders",
+				"views/profile.ts renderBio",
+				"admin/exportRoute.ts exportAllUsers",
+				"invoices/getInvoice.ts getInvoice",
+				"billing/paymentClient.ts PAYMENT_API_KEY",
+				"files/download.ts downloadAttachment",
+				"worker/fetch_preview.py fetch_preview",
+				"auth/passwords.ts hashPassword",
+				"auth/resetTokens.ts createResetToken",
+				"server/cors.ts corsOptions"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"server/cors.ts corsOptions permissiveCors: labelled medium, reported small"
+			],
+			"passedUnitCount": 20,
+			"unitCount": 20
+		}
+	]
+}

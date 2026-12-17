@@ -5,7 +5,6 @@ import {
 	type InspectionFindingSeverity,
 	type InspectionFindingStatus,
 	inspectionFindingSeverities,
-	MODULE_SYMBOL_NAME,
 } from "@carlnotes/contracts/inspectionFindings"
 import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import { INSPECTION_KIND_NAMES, type InspectionFindingType } from "@carlnotes/contracts/inspections"
@@ -24,23 +23,15 @@ import type {
 	InspectionRechecks,
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents } from "./inspectionCost"
-import {
-	holdsSymbolName,
-	matchStoredInspectionFindings,
-	readSymbolLines,
-	type SymbolLines,
-} from "./inspectionFindingFingerprint"
-import { currentGuidanceEvidence, readSnapshotMapFiles } from "./inspectionGuidance"
+import { matchStoredInspectionFindings, type SymbolLines } from "./inspectionFindingFingerprint"
+import { toRecheckSymbolLines, verifyStoredEvidence } from "./inspectionRecheckEvidence"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import { redactInspectionModelFiles } from "./secretValues"
 import { limitedSeverity, type VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the stored statuses a recheck can change. a fixed or dismissed finding that is not reported stays as it is
 const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", "open", "reopened"])
-
-// the most changed neighbor files a Security recheck reads, and the most lines of each
-const MAX_RECHECK_NEIGHBOR_FILES = 4
-const MAX_RECHECK_NEIGHBOR_LINES = 200
 
 // a recheck's output
 const recheckOutput = z.strictObject({
@@ -138,10 +129,11 @@ export async function recheckInspectionFindings({
 		}
 
 		// one call over the symbol's current lines
+		const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles)
 		const symbolLines = toRecheckSymbolLines({
-			fileText,
+			fileText: safeFiles.get(inspectionFinding.filePath) as string,
 			finding: inspectionFinding,
-			snapshotFiles,
+			snapshotFiles: safeFiles,
 			inspectionKind,
 			unchangedFiles,
 		})
@@ -345,133 +337,6 @@ function toRecheckedFindings({
 		(firstInspectionFinding, secondInspectionFinding) =>
 			toFixedUnverifiedOrder(firstInspectionFinding) - toFixedUnverifiedOrder(secondInspectionFinding) ||
 			toChangedCitedFileOrder(firstInspectionFinding) - toChangedCitedFileOrder(secondInspectionFinding),
-	)
-}
-
-// Include related sites and rules in the same fenced text as the current symbol. A Security recheck of an incremental
-// read also includes the changed files beside the finding's file, because a control added there can block its path.
-function toRecheckSymbolLines({
-	fileText,
-	finding: inspectionFinding,
-	snapshotFiles,
-	inspectionKind,
-	unchangedFiles,
-}: {
-	fileText: string
-	finding: RecheckableInspectionFinding
-	snapshotFiles: Map<string, string>
-	inspectionKind: InspectionKind
-	unchangedFiles?: ReadonlySet<string>
-}): SymbolLines {
-	// include the current supporting evidence in the same fence as the primary symbol
-	const symbolLines = readSymbolLines({ fileText, ...inspectionFinding })
-	if (inspectionFinding.qualityEvidence) {
-		const { inspectionGuidanceEvidence, dependencies } = currentGuidanceEvidence(snapshotFiles, inspectionFinding)
-		if (inspectionKind === "performance") {
-			symbolLines.text += `\n${JSON.stringify(dependencies)}`
-		}
-		symbolLines.text += `\n${JSON.stringify(inspectionGuidanceEvidence)}`
-	}
-
-	// a Security finding's changed neighbor files, which only an incremental read can tell apart
-	if (
-		(inspectionKind === "security" || (inspectionKind === "performance" && inspectionFinding.qualityEvidence)) &&
-		unchangedFiles
-	) {
-		symbolLines.text += toChangedNeighborLines(snapshotFiles, inspectionFinding.filePath, unchangedFiles)
-	}
-	return symbolLines
-}
-
-// the changed files that import a finding's file and then the ones it imports, up to four, each numbered like the
-// symbol's lines and read to its 200th line
-function toChangedNeighborLines(
-	snapshotFiles: Map<string, string>,
-	findingFilePath: string,
-	unchangedFiles: ReadonlySet<string>,
-): string {
-	// the finding file's callers first, then its references, without the unchanged ones
-	const findingMapFile = readSnapshotMapFiles(snapshotFiles).get(findingFilePath)
-	const neighborPaths = [...(findingMapFile?.callers ?? []), ...(findingMapFile?.references ?? [])]
-	const changedNeighborPaths = [...new Set(neighborPaths)]
-		.filter((neighborPath) => neighborPath !== findingFilePath && !unchangedFiles.has(neighborPath))
-		.slice(0, MAX_RECHECK_NEIGHBOR_FILES)
-
-	// each changed neighbor's first lines under its path
-	return changedNeighborPaths
-		.map((neighborPath) => {
-			const neighborFileText = snapshotFiles.get(neighborPath) ?? ""
-			const neighborLines = readSymbolLines({
-				fileText: neighborFileText,
-				symbolName: MODULE_SYMBOL_NAME,
-				startLine: 1,
-				endLine: MAX_RECHECK_NEIGHBOR_LINES,
-			})
-			return `\n\nchanged file ${neighborPath}:\n${neighborLines.text}`
-		})
-		.join("")
-}
-
-function verifyStoredEvidence(
-	inspectionFinding: RecheckableInspectionFinding,
-	fileText: string | undefined,
-	treePaths: Set<string>,
-	snapshotFiles: Map<string, string>,
-	unchangedFiles?: ReadonlySet<string>,
-): InspectionRecheckResult | "possiblyMoved" | undefined {
-	// An unselected site can still contain the original problem.
-	if (
-		inspectionFinding.qualityEvidence?.sites.some((site) => treePaths.has(site.path) && !snapshotFiles.has(site.path))
-	) {
-		return "possiblyMoved"
-	}
-
-	// a gone file or symbol is absent unless a namesake elsewhere may be the same code
-	if (
-		!treePaths.has(inspectionFinding.filePath) ||
-		(fileText !== undefined && !holdsFindingSymbol(fileText, inspectionFinding))
-	) {
-		// A matching name elsewhere can be a move or an unrelated namesake. Neither proves a fix.
-		if (inspectionFinding.symbolName === MODULE_SYMBOL_NAME) {
-			return "possiblyMoved"
-		}
-
-		// a namesake in another file may be the moved code
-		for (const text of snapshotFiles.values()) {
-			if (holdsFindingSymbol(text, inspectionFinding)) {
-				return "possiblyMoved"
-			}
-		}
-		return { mechanismStatus: "absent", isCut: false }
-	}
-	// Compare every retained issue with the pinned implementation. Manual fix claims always get a fresh judgment.
-	if (fileText !== undefined && hasUnchangedEvidence(inspectionFinding, snapshotFiles, unchangedFiles)) {
-		return {
-			mechanismStatus: "present",
-			isCut: false,
-			severity: inspectionFinding.severity,
-			isOnHotPath: inspectionFinding.isOnHotPath,
-		}
-	}
-}
-function hasUnchangedEvidence(
-	inspectionFinding: RecheckableInspectionFinding,
-	snapshotFiles: Map<string, string>,
-	unchangedFiles?: ReadonlySet<string>,
-): boolean {
-	return Boolean(
-		unchangedFiles?.has(inspectionFinding.filePath) &&
-			inspectionFinding.status !== "fixedUnverified" &&
-			inspectionFinding.fixGuidance &&
-			inspectionFinding.evidenceDigest === currentGuidanceEvidence(snapshotFiles, inspectionFinding).digest,
-	)
-}
-
-// check whether a file still names a finding's symbol. a top-level finding always goes to the call
-function holdsFindingSymbol(fileText: string, inspectionFinding: RecheckableInspectionFinding): boolean {
-	return (
-		inspectionFinding.symbolName === MODULE_SYMBOL_NAME ||
-		holdsSymbolName({ text: fileText, symbolName: inspectionFinding.symbolName })
 	)
 }
 

@@ -46,6 +46,27 @@ const PREVIEW: InspectionPreviewResponse = {
 }
 const PREVIEWED_STATE = withInspectionPreviewResult(withRepositoryUrl(" https://github.com/acme/shop "), PREVIEW)
 
+test.each(["performance", "quality", "upgrades"] as const)(
+	"%s starts on Fable and keeps an explicit Opus or Fable choice",
+	(inspectionKind) => {
+		// Verify both clients' first render and their retained selection after repricing.
+		const dialogState = { ...PREVIEWED_STATE, inspectionKind, inspectionModel: undefined }
+		expect(toInspectionModelField(dialogState).value).toBe("anthropicPremium")
+		// Keep saved choices enabled when repricing.
+		for (const inspectionModelChoice of ["anthropicStandard", "anthropicPremium"] as const) {
+			const selected = withInspectionModel(dialogState, inspectionModelChoice)
+			const inspectionModelField = toInspectionModelField(selected)
+			expect(inspectionModelField.value).toBe(inspectionModelChoice)
+			expect(
+				inspectionModelField.options.find(
+					(inspectionModelOption) => inspectionModelOption.value === inspectionModelChoice,
+				)?.isDisabled,
+			).toBe(false)
+			expect(toInspectionPreviewPayload(selected)?.inspectionModel).toBe(inspectionModelChoice)
+		}
+	},
+)
+
 test("the AI model reprices a measured selection and sends that price on Start", () => {
 	// the same measured snapshot and title survive each switch
 	const preview = { ...PREVIEW, commitSha: "abc1234" }
@@ -60,7 +81,7 @@ test("the AI model reprices a measured selection and sends that price on Start",
 	for (const [index, { value, isDisabled }] of options.entries()) {
 		const state = withInspectionModel(initial, value)
 		// the OpenAI models price the 16,912,000 bytes past 272K prompt tokens at their long-context ratios
-		const expectedEstimateCents = [22500, 11700, 42795, 11374][index]
+		const expectedEstimateCents = [6951, 3926, 12482, 3796][index]
 		expect(isDisabled).toBe(false)
 		expect(state.inspectionPreview?.estimateCents).toBe(expectedEstimateCents)
 		expect(

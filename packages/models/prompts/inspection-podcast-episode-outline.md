@@ -1,12 +1,14 @@
 ---
 title: Inspection podcast episode outline
-version: 10
+version: 11
 model tier: premium
 description: Titles one Health Code Inspection podcast episode. Writes its title, its description, and a short title for each planned chapter.
-updated: 2026-12-14
+updated: 2026-12-17
 ---
 
 When ranked issues include AI guardrails or Worker reliability, make their effects clear in the corresponding planned chapters. Cover both when present. Preserve chapter order, identifiers and duration. Never add an issue for a missing grade or invent an outage, cost or configuration value.
+
+When the supplied summary says the reader stopped the Inspection, describe the part Carl read and what he found. Leave unread subjects ungraded. Never imply that a stopped read covered the whole repository.
 
 {{currentDayBlock}}
 

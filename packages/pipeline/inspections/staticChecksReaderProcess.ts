@@ -12,13 +12,13 @@ const READER_MEMORY_LIMIT_BYTES = 768 * 1024 * 1024
  * Returns the result of a reader's child script over the pinned files, or throws an error naming the reader if the
  * child runs out of time or stops.
  */
-export function readStaticChecksInChildProcess<Result>({
+export function readStaticChecksInChildProcess<Result, Input = Map<string, string>>({
 	childScriptUrl,
 	files: snapshotFiles,
 	readerName,
 }: {
 	childScriptUrl: URL
-	files: Map<string, string>
+	files: Input
 	readerName: string
 }): Promise<Result> {
 	return runChildProcessRequest({
@@ -37,11 +37,11 @@ export function readStaticChecksInChildProcess<Result>({
  * Runs a reader's checks in its child script: reads the pinned files over IPC without a checkout or project
  * configuration, and sends the checks' result back.
  */
-export function serveStaticChecksInChildProcess<Result>(
-	runStaticChecks: (snapshotFiles: Map<string, string>) => Result,
+export function serveStaticChecksInChildProcess<Result, Input = Map<string, string>>(
+	runStaticChecks: (snapshotFiles: Input) => Result,
 ): void {
 	// read the files under the memory limit, and end with the parent
-	process.on("message", async (snapshotFiles: Map<string, string>) => {
+	process.on("message", async (snapshotFiles: Input) => {
 		await startMemoryWatchdog(READER_MEMORY_LIMIT_BYTES)
 		process.send?.(runStaticChecks(snapshotFiles))
 	})

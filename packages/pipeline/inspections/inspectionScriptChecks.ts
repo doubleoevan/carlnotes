@@ -16,7 +16,7 @@ import {
 	toClippedText,
 } from "../podcast/podcastEpisodeScript"
 import type { InspectionFindingHighlight } from "../topicVideo/inspectionVisuals"
-import { INSPECTABLE_EXTENSIONS } from "./inspectableFiles"
+import { INSPECTABLE_EXTENSIONS } from "./inspectionFileRules"
 import type {
 	InspectionChapterDraft,
 	InspectionPodcastEpisodeOutline,

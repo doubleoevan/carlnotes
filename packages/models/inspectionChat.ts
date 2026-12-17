@@ -7,8 +7,8 @@ import {
 	settleInspectionChatAttempt,
 } from "@carlnotes/db/inspectionChat"
 import { InspectionProviderError, invokeInspectionChat } from "@carlnotes/server/inspectionProviderProbe"
-import { customerRequest } from "./inspectionModelCalls"
 import { toInspectionTokenCounts, toTokenCostDollars } from "./inspectionModelCallUsage"
+import { prepareInspectionModelRequest } from "./inspectionProviderRequest"
 
 /**
  * Reserves each SDK dispatch on the owner's account before sending it to the adapter.
@@ -25,7 +25,11 @@ export function customerChatFetch(
 			}
 
 			// bound the request and reserve once per physical call
-			const { body: requestBody, pendingCents } = await customerRequest(input, init, testedSelection.rates)
+			const { body: requestBody, pendingCents } = await prepareInspectionModelRequest({
+				requestInput: input,
+				requestOptions: init,
+				modelRates: testedSelection.rates,
+			})
 			const { id: attemptId, credential: providerCredential } = await reserveInspectionChatAttempt(
 				customerChat,
 				chatRole,

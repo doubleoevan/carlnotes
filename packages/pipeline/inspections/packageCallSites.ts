@@ -395,7 +395,10 @@ function readsStandardMethod(reference: NodePath): boolean {
 	)
 }
 
-function workspaceForFile(files: Map<string, string>, path: string): string {
+/**
+ * Finds the nearest declaring package for both Tech Stack call sites and Quality dependency checks.
+ */
+export function workspaceForFile(files: Map<string, string>, path: string): string {
 	let workspaceDirectory = posix.dirname(path)
 	while (workspaceDirectory !== "." && !files.has(posix.join(workspaceDirectory, "package.json"))) {
 		workspaceDirectory = posix.dirname(workspaceDirectory)

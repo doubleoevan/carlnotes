@@ -15,7 +15,7 @@ import { encryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { eq, sql } from "drizzle-orm"
 import { createStoredCheckpointStore, type StoredCheckpointOptions } from "./inspectionCheckpoint"
 import { readInspectionCommitPages, saveInspectionCommitPages } from "./inspectionCommitPages"
-import { commitInspectionProgress, findInspectionResumeSource, readInspectionProgress } from "./inspectionProgress"
+import { commitInspectionProgress, readInspectionProgress } from "./inspectionProgress"
 import { publishRecoveredInspection } from "./inspectionPublication"
 import {
 	INSPECTION_FIXTURE_COMMIT_SHA,
@@ -27,6 +27,7 @@ import {
 	startFullInspection,
 	withInspectionFixture,
 } from "./inspectionRecoveryTestFixtures"
+import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { loadPinnedInspection } from "./pinnedInspection"
 
 setUpInspectionRecoveryTests()
@@ -454,8 +455,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				)
 			await expect(write()).rejects.toThrow("upload failed")
 			await write()
+			// A recheck can consume its allowance without returning a judgment.
+			checkpoint.rechecks = { results: {}, spentDollars: 1, limitDollars: 5 }
+			await write()
+			checkpoint.rechecks.spentDollars = 2
+			await write()
+			await write()
 			const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, options.charge.inspectionId))
-			expect(Number(inspectionRow?.cost)).toBe(1)
+			expect(Number(inspectionRow?.cost)).toBe(3)
 		})
 	},
 )
@@ -482,3 +489,34 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 		})
 	},
 )
+
+test.skipIf(!isIsolatedInspectionDatabase)("restoring private reports respects a committed rejection", async () => {
+	await withInspectionFixture("performance", async (checkpointOptions) => {
+		// Lose the worker after guidance rejected a previously committed report.
+		const checkpoint = toInspectionCheckpointFixture("performance", 1)
+		await commitInspectionProgress({ options: checkpointOptions, previous: 0, checkpoint, dollars: 1 })
+		checkpoint.excludedFindingFingerprints = checkpoint.pass.findings.map(
+			(inspectionFinding) => inspectionFinding.fingerprint,
+		)
+		checkpoint.pass.findings = []
+		// Reload the encrypted cursor without an object checkpoint.
+		await commitInspectionProgress({ options: checkpointOptions, previous: 1, checkpoint, dollars: 0 })
+		const recovered = await readInspectionProgress(checkpointOptions.charge.inspectionId, checkpointOptions.topicId)
+		expect(recovered?.pass.findings).toEqual([])
+		// Keep the replacement identity when matching recovers a prior symbol name.
+		const replacementFinding = toInspectionCheckpointFixture("performance", 2).pass.findings[0]
+		if (!replacementFinding) {
+			throw Error("Missing replacement finding")
+		}
+		// Restore only the committed replacement after another restart.
+		const checkpointStore = createStoredCheckpointStore({ ...checkpointOptions, progressRevision: 2 })
+		await checkpointStore.read()
+		checkpoint.pass.findings = [replacementFinding]
+		await checkpointStore.write(checkpoint, 0)
+		const restoredCheckpoint = await readInspectionProgress(
+			checkpointOptions.charge.inspectionId,
+			checkpointOptions.topicId,
+		)
+		expect(restoredCheckpoint?.pass.findings).toEqual([replacementFinding])
+	})
+})

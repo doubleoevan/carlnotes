@@ -152,9 +152,12 @@ test("the estimate scales the size default by the last succeeded totals, held at
 	const toEstimate = (succeededTotalCostDollars: number[], readBytes: number, inspectableBytes: number): number =>
 		toInspectionEstimateCents({
 			inspectionKind: "performance",
+			scopeBytes: succeededTotalCostDollars.length ? { hotPathIo: inspectableBytes } : undefined,
 			succeededInspectionCosts: succeededTotalCostDollars.map((totalCostDollars) => ({
 				totalCostDollars,
 				inspectableBytes: readBytes,
+				finderDollars: totalCostDollars - 2,
+				subjectBytes: { hotPathIo: readBytes },
 			})),
 			inspectableBytes,
 		})
@@ -162,14 +165,14 @@ test("the estimate scales the size default by the last succeeded totals, held at
 	expect(toEstimate([9, 10, 11], 3_000_000, 3_000_000)).toBe(1000)
 	expect(toEstimate([3, 4, 5], 3_000_000, 3_000_000)).toBe(500)
 
-	// half the default for the whole repository's 14,800,000 bytes is half the default for a pick of 3,000,000
+	// Keep the two dollars of finishing spend fixed while halving finder work.
 	expect(toEstimate([90.8], 14_800_000, 14_800_000)).toBe(9080)
-	expect(toEstimate([90.8], 14_800_000, 3_000_000)).toBe(2190)
+	expect(toEstimate([90.8], 14_800_000, 7_400_000)).toBe(4640)
 
 	// with no succeeded Inspection the measured size sets it
-	expect(toEstimate([], 0, 2_900_000)).toBe(4380)
-	expect(toEstimate([], 0, 14_800_000)).toBe(18_660)
-	expect(toEstimate([], 0, 600_000)).toBe(1620)
+	expect(toEstimate([], 0, 2_900_000)).toBe(2014)
+	expect(toEstimate([], 0, 14_800_000)).toBe(5905)
+	expect(toEstimate([], 0, 600_000)).toBe(1262)
 })
 
 test("the reserve lowers the manual Inspections cutoff and no other", () => {
@@ -266,4 +269,38 @@ test("Growth and Scale keep the UTC weekday and one retry across a month boundar
 			"2026-12-14T09:00:00.000Z",
 		)
 	}
+})
+
+test("a five-subject baseline scales only paid reading as subjects narrow and new ones enter", () => {
+	const subjectBytes = {
+		hotPathIo: 1000000,
+		memoryAndAllocation: 1000000,
+		databaseQueries: 1000000,
+		concurrencyAndJobs: 1000000,
+		frontendRenderingAndBundle: 1000000,
+	}
+	const completedInspectionCost = { totalCostDollars: 110, finderDollars: 100, inspectableBytes: 1000000, subjectBytes }
+	const estimateOptions = {
+		inspectionKind: "performance" as const,
+		inspectionModel: "anthropicPremium" as const,
+		inspectableBytes: 1000000,
+		succeededInspectionCosts: [completedInspectionCost],
+	}
+	// Reduce two old scopes by half and keep the ten dollars of fixed work.
+	const smallerSubjectBytes = { ...subjectBytes, concurrencyAndJobs: 500000, databaseQueries: 500000 }
+	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: subjectBytes })).toBe(11000)
+	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: smallerSubjectBytes })).toBe(9000)
+	// Use the measured default rate for the two subjects absent from that read.
+	const expanded = { ...smallerSubjectBytes, aiCalls: 122000, capacityAndDeploys: 87000 }
+	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: expanded })).toBe(9022)
+	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: {} })).toBe(1000)
+	// Preserve an observed free subject when the rest of the pass cost money.
+	const measured = { ...completedInspectionCost, subjectDollars: { hotPathIo: 0, databaseQueries: 100 } }
+	expect(
+		toInspectionEstimateCents({
+			...estimateOptions,
+			scopeBytes: { hotPathIo: 1000000 },
+			succeededInspectionCosts: [measured],
+		}),
+	).toBe(1000)
 })

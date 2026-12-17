@@ -16,12 +16,17 @@ const PRIVATE_KEY_END_PATTERN = /-----END [A-Z ]*PRIVATE KEY-----/g
 
 // a name, then a quoted literal assigned to it or given as its fallback after ?? or ||. the name is one run of name
 // characters, so a long run of them is read once
-const ASSIGNED_LITERAL_PATTERN = /\b([A-Za-z0-9_]+)["']?\s*(?:[:=]|\?\?|\|\|)\s*(["'`])([^"'`\s]{6,})\2/g
+const ASSIGNED_LITERAL_PATTERN =
+	/\b([A-Za-z0-9_]+)["']?\s*(?:[:=]|\?\?|\|\|)\s*(?:"((?:[^"\\\r\n]|\\.){6,})"|'((?:[^'\\\r\n]|\\.){6,})'|`((?:[^`\\\r\n]|\\.){6,})`)/g
 
 // an unquoted value alone on its line under an environment-style name, as a .env file or a YAML setting writes it, and
 // a value that is code instead: a property path such as env.DATABASE_PASSWORD
 const SETTING_LINE_PATTERN =
-	/^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]*)[ \t]*[:=][ \t]*["']?([^\s"'#,;()]{6,})["']?[ \t]*$/gm
+	/^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]*)[ \t]*[:=][ \t]*["']?([^\s"'#,;()]{6,})["']?(?:[ \t]+#.*)?[ \t]*$/gim
+// skip standalone comments and close each here document at its own delimiter
+const embeddedTextPattern =
+	/(?<![^\n])[ \t]*(?:\/\/|#(?=\s))[^\r\n]*|`(?:\\[\s\S]|[^`\\])*(?:`|$)|"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|<<[-~]?[ \t]*["']?(\w+)["']?[ \t]*\r?\n[\s\S]*?(?:(?<=\n)[ \t]*\1[ \t]*;?(?=\r?\n|$)|$)/g
+const sourceReferencePattern = /^(?:[A-Za-z_$][\w$]*(?:\.[\w$]+)*!?(?:<[\w$.<>[\]|]+>)?|[\w$]+(?:\[\])+)$/
 const PROPERTY_PATH_PATTERN = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/
 
 // the password inside a connection string such as scheme://user:password@host, and the word that only names one
@@ -47,7 +52,7 @@ const REDACTION_MARK = "••••"
  * Returns each distinct secret-shaped value in the named files of a snapshot.
  */
 export function findFileSecretValues(snapshotFiles: Map<string, string>, filePaths: Iterable<string>): string[] {
-	return [...new Set(filePaths)].flatMap((filePath) => findSecretValues(snapshotFiles.get(filePath) ?? ""))
+	return [...new Set(filePaths)].flatMap((filePath) => findSecretValues(snapshotFiles.get(filePath) ?? "", filePath))
 }
 
 /**
@@ -67,7 +72,7 @@ export function redactInspectionSecretValues(
 /**
  * Returns each distinct secret-shaped value in a text, placeholders left out.
  */
-export function findSecretValues(searchedText: string): string[] {
+export function findSecretValues(searchedText: string, filePath?: string): string[] {
 	// provider keys, web tokens and private key blocks count wherever they appear
 	const matchedValues = [
 		...Array.from(searchedText.matchAll(PROVIDER_SECRET_PATTERN), ([providerSecret]) => providerSecret),
@@ -86,16 +91,50 @@ export function findSecretValues(searchedText: string): string[] {
 		(connectionPassword) => !isPlaceholder(connectionPassword) && !PASSWORD_WORD_PATTERN.test(connectionPassword),
 	)
 
-	// a quoted literal or an unquoted setting under a secret's name
+	// advance through literal ranges once as the ordered settings are checked
+	const embeddedText = searchedText.matchAll(embeddedTextPattern)
+	let currentLiteral: RegExpExecArray | undefined
+	// test bare references against the next enclosing literal
+	function isEmbeddedSetting(settingOffset: number): boolean {
+		while (!currentLiteral || currentLiteral.index + currentLiteral[0].length <= settingOffset) {
+			currentLiteral = embeddedText.next().value
+			if (!currentLiteral) {
+				return false
+			}
+		}
+		// distinguish a later literal from the one containing the setting
+		return currentLiteral.index <= settingOffset
+	}
+
+	// collect both inline literals and complete setting lines
 	const namedSettings = [
-		...Array.from(searchedText.matchAll(ASSIGNED_LITERAL_PATTERN), ([, settingName = "", , settingValue = ""]) => ({
-			name: settingName,
-			value: settingValue,
-		})),
-		...Array.from(searchedText.matchAll(SETTING_LINE_PATTERN), ([, settingName = "", settingValue = ""]) => ({
-			name: settingName,
-			value: settingValue,
-		})),
+		...Array.from(
+			searchedText.matchAll(ASSIGNED_LITERAL_PATTERN),
+			([, settingName = "", doubleQuoted, singleQuoted, template]) => ({
+				name: settingName,
+				value: doubleQuoted ?? singleQuoted ?? template ?? "",
+			}),
+		),
+		...Array.from(searchedText.matchAll(SETTING_LINE_PATTERN)).flatMap((settingMatch) => {
+			const [settingLine, settingName = "", settingValue = ""] = settingMatch
+			// keep bare source references outside embedded configuration readable
+			const isSourceFile = filePath && /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kt|php|cs|astro|vue|svelte)$/i.test(filePath)
+			const isBareReference = sourceReferencePattern.test(settingValue) && !/["']/.test(settingLine)
+			if (isSourceFile && isBareReference && !isEmbeddedSetting(settingMatch.index)) {
+				return []
+			}
+			// Keep type examples in documentation without exempting arbitrary credentials in prose.
+			if (
+				filePath &&
+				/\.mdx?$/i.test(filePath) &&
+				/^(?:string|number|boolean|unknown)$/.test(settingValue) &&
+				!/["']/.test(settingLine)
+			) {
+				return []
+			}
+			// Keep quoted credentials and settings data in the redaction pass.
+			return [{ name: settingName, value: settingValue }]
+		}),
 	]
 	const namedValues = namedSettings
 		.filter(({ name: settingName, value: settingValue }) => isNamedSecret(settingName, settingValue))
@@ -149,9 +188,40 @@ export function redactSecretValues(unredactedText: string, knownSecretValues: re
 		.sort((firstSecretValue, secondSecretValue) => secondSecretValue.length - firstSecretValue.length)
 	return sortedValues.reduce((redactedText, secretValue) => {
 		// Preserve source positions after a multiline private key.
-		const redactedValue = toRedactedSecret(secretValue)
-		return redactedText.split(secretValue).join(secretValue.replace(/[^\r\n]+/g, () => redactedValue))
+		return redactedText.split(secretValue).join(maskSourceSecret(secretValue))
 	}, unredactedText)
+}
+
+// Share one masked view per pinned snapshot across prompts and discard it with the input.
+const maskedSnapshotCache = new WeakMap<Map<string, string>, Map<string, string>>()
+
+export function redactInspectionModelFiles(
+	inspectionKind: InspectionKind,
+	selectionFiles: Map<string, string>,
+	snapshotFiles = selectionFiles,
+): Map<string, string> {
+	if (inspectionKind !== "security" && inspectionKind !== "performance") {
+		return selectionFiles
+	}
+	const cachedFiles = snapshotFiles === selectionFiles ? maskedSnapshotCache.get(selectionFiles) : undefined
+	if (cachedFiles) {
+		return cachedFiles
+	}
+	// Mask copies even when a different file is the only place naming the credential.
+	const secretValues = [...new Set(findFileSecretValues(snapshotFiles, snapshotFiles.keys()))].sort(
+		(firstSecret, secondSecret) => secondSecret.length - firstSecret.length,
+	)
+	const maskedFiles = new Map(selectionFiles)
+	maskKnownValues(maskedFiles, secretValues)
+	if (snapshotFiles === selectionFiles) {
+		maskedSnapshotCache.set(selectionFiles, maskedFiles)
+	}
+	return maskedFiles
+}
+
+function maskSourceSecret(secretValue: string): string {
+	const redactedValue = toRedactedSecret(secretValue)
+	return secretValue.replace(/[^\r\n]+/g, () => redactedValue)
 }
 
 // the Shannon entropy of a value in bits a character, which separates random keys from words
@@ -192,4 +262,47 @@ function findPrivateKeyBlocks(searchedText: string): string[] {
 		beginPattern.lastIndex = endPattern.lastIndex
 	}
 	return privateKeyBlocks
+}
+
+function maskKnownValues(maskedFiles: Map<string, string>, secretValues: string[]): void {
+	let escapedPatterns: string[] = []
+	let patternLength = 0
+	function applyPatterns(): void {
+		if (!escapedPatterns.length) {
+			return
+		}
+		// Match only escaped literal credentials.
+		const secretPattern = new RegExp(escapedPatterns.join("|"), "g")
+		for (const [filePath, fileText] of maskedFiles) {
+			const maskedText = fileText.replace(secretPattern, (matchedValue) => maskSourceSecret(matchedValue))
+			if (fileText !== maskedText) {
+				maskedFiles.set(filePath, maskedText)
+			}
+		}
+		// Release the compiled batch before collecting more literals.
+		escapedPatterns = []
+		patternLength = 0
+	}
+	for (const secretValue of secretValues) {
+		// Bound compiled patterns, including unusually long private keys.
+		const escapedSecret = RegExp.escape(secretValue)
+		if (patternLength + escapedSecret.length > 32000) {
+			applyPatterns()
+		}
+		if (escapedSecret.length > 32000) {
+			for (const [filePath, fileText] of maskedFiles) {
+				if (fileText.includes(secretValue)) {
+					maskedFiles.set(
+						filePath,
+						fileText.replaceAll(secretValue, () => maskSourceSecret(secretValue)),
+					)
+				}
+			}
+			continue
+		}
+		// Keep each expression within the compiler limit.
+		escapedPatterns.push(escapedSecret)
+		patternLength += escapedSecret.length
+	}
+	applyPatterns()
 }

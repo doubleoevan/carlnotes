@@ -10,26 +10,29 @@ import type {
 import {
 	type InspectionProvider,
 	type InspectionRole,
-	inspectionEffort,
-	isCustomerInspectionModelAllowed,
-	isSecurityInspectionModelId,
 	toDefaultInspectionModel,
 } from "@carlnotes/contracts/inspectionProviders"
-import { inspectionGrant, loadInspectionExecution, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
+import { inspectionGrant, loadInspectionExecution } from "@carlnotes/db/inspectionExecution"
 import {
 	readInspectionResult,
 	saveInspectionAttempt,
 	saveInspectionResult,
 	saveInspectionTools,
 } from "@carlnotes/db/inspectionModelCalls"
-import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
-import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
+import { InspectionProviderError } from "@carlnotes/server/inspectionProviderProbe"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { applyInspectionReceipt } from "./inspectionModelCallUsage"
-import { configuredModelId, readLiteLLMModelPrices, toCallTokenPrices } from "./litellmProxy"
+import {
+	handleInspectionDispatchFailure,
+	type InspectionRequestSender,
+	isAmbiguousGatewayResponse,
+	prepareInspectionDispatch,
+} from "./inspectionProviderRequest"
+import { readLiteLLMModelPrices } from "./litellmProxy"
 import { checkInspectionDispatchDeadline, retryInspectionModelCall } from "./modelCallRetry"
 
 // The Inspection, role, payer, model, and kind that an activity's calls run under.
-type CallContext = Pick<InspectionModelAttempt, "inspectionId" | "role"> & {
+export type InspectionCallContext = Pick<InspectionModelAttempt, "inspectionId" | "role"> & {
 	inspectionPayer: InspectionModelAttempt["payer"]
 	customerProvider?: InspectionProvider
 	inspectionModel: InspectionModel
@@ -43,8 +46,7 @@ type CallContext = Pick<InspectionModelAttempt, "inspectionId" | "role"> & {
 }
 
 // One context per activity, and the fetch signature that an SDK client calls.
-const context = new AsyncLocalStorage<CallContext>()
-type Send = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+const inspectionCallContext = new AsyncLocalStorage<InspectionCallContext>()
 
 /**
  * Bind consecutive calls to their activity without sharing state across concurrent inspections. A fixture supplies
@@ -63,7 +65,7 @@ export async function withInspectionCalls<T>(
 	const inspectionModel =
 		execution?.inspectionModel ?? inspectionFixture?.inspectionModel ?? toDefaultInspectionModel(inspectionKind)
 	const customerProvider = execution?.grant?.credential.provider
-	return context.run(
+	return inspectionCallContext.run(
 		{
 			inspectionId,
 			role,
@@ -81,7 +83,7 @@ export async function withInspectionCalls<T>(
  * Returns the bound activity's model, so nested steps and retries use the same one, or else the kind's default model.
  */
 export function currentInspectionModel(inspectionKind?: InspectionKind): InspectionModel {
-	const inspectionCallScope = context.getStore()
+	const inspectionCallScope = inspectionCallContext.getStore()
 	return (
 		inspectionCallScope?.inspectionModel ??
 		toDefaultInspectionModel(inspectionKind ?? inspectionCallScope?.inspectionKind)
@@ -92,13 +94,13 @@ export function currentInspectionModel(inspectionKind?: InspectionKind): Inspect
  * Returns the kind of the bound activity's Inspection, if an Inspection or a fixture bound it.
  */
 export function currentInspectionKind(): InspectionKind | undefined {
-	return context.getStore()?.inspectionKind
+	return inspectionCallContext.getStore()?.inspectionKind
 }
 
 /** Only Claude routes request explicit caching and compaction. */
 export function isUsingAnthropicInspectionOptions(): boolean {
 	// A customer connection overrides the Topic's platform choice.
-	const customerProvider = context.getStore()?.customerProvider
+	const customerProvider = inspectionCallContext.getStore()?.customerProvider
 	if (customerProvider) {
 		return customerProvider === "anthropic"
 	}
@@ -113,13 +115,13 @@ export function withInspectionStep<T>(
 	step?: number,
 	subject?: string,
 ): Promise<T> {
-	const parent = context.getStore()
-	return parent ? context.run({ ...parent, role, step, subject, completed: undefined }, run) : run()
+	const parent = inspectionCallContext.getStore()
+	return parent ? inspectionCallContext.run({ ...parent, role, step, subject, completed: undefined }, run) : run()
 }
 
 /** Add fenced UTF-8 result sizes after the model turn has returned and the tools have run. */
 export async function recordInspectionTools(tools: InspectionToolMeasurement[]): Promise<void> {
-	const scope = context.getStore()
+	const scope = inspectionCallContext.getStore()
 	if (scope?.completed && tools.length) {
 		// include the tool measurements with the atomic step.
 		if (pendingStepReceipt()) {
@@ -131,55 +133,9 @@ export async function recordInspectionTools(tools: InspectionToolMeasurement[]):
 	}
 }
 
-/**
- * Extracts the JSON request body and calculates the maximum hold.
- */
-export async function customerRequest(
-	input: RequestInfo | URL,
-	init: RequestInit | undefined,
-	rates: InspectionModelAttempt["rates"],
-): Promise<{ body: Record<string, unknown>; pendingCents: number }> {
-	// The request body as text, from the init or from a clone of the request.
-	const requestBodyText =
-		init?.body !== undefined
-			? await new Response(init.body).text()
-			: input instanceof Request
-				? await input.clone().text()
-				: ""
-
-	// Parse the body and check its output limit.
-	const body = JSON.parse(requestBodyText) as Record<string, unknown>
-	const maxOutputTokens = body.max_tokens ?? body.max_completion_tokens ?? 32768
-	// require a whole number from 1 to 200,000 output tokens
-	if (
-		typeof maxOutputTokens !== "number" ||
-		!Number.isSafeInteger(maxOutputTokens) ||
-		maxOutputTokens <= 0 ||
-		maxOutputTokens > 200000
-	) {
-		throw new Error("Invalid inspection output limit")
-	}
-
-	// A body that names no output limit gets the default limit.
-	if (!body.max_tokens && !body.max_completion_tokens) {
-		body.max_completion_tokens = maxOutputTokens
-	}
-	// A UTF-8 byte upper bound keeps concurrent requests within the owner's remaining hold, at the prices a prompt of
-	// that bound pays.
-	const promptTokenBound = Buffer.byteLength(requestBodyText) + 4096
-	const callPrices = toCallTokenPrices(rates, promptTokenBound)
-	const maxInputCostDollars =
-		promptTokenBound *
-		Math.max(callPrices.inputCostPerToken, callPrices.cacheCreationInputTokenCost, callPrices.cacheReadInputTokenCost)
-	return {
-		body,
-		pendingCents: Math.ceil(100 * (maxInputCostDollars + maxOutputTokens * callPrices.outputCostPerToken)),
-	}
-}
-
 export async function inspectionCallPrices(aiModelAlias: string): Promise<InspectionModelAttempt["rates"]> {
 	// A platform call reads LiteLLM's prices for its alias.
-	const scope = context.getStore()
+	const scope = inspectionCallContext.getStore()
 	if (scope?.inspectionPayer !== "customer") {
 		return readLiteLLMModelPrices(aiModelAlias)
 	}
@@ -196,98 +152,32 @@ export async function inspectionCallPrices(aiModelAlias: string): Promise<Inspec
  * Returns a podcast script's charge, which is zero on a customer model key. The owner's spend rows already include it.
  */
 export function inspectionScriptCharge(dollars: number): number {
-	return context.getStore()?.inspectionPayer === "customer" ? 0 : dollars
-}
-
-type Dispatch = {
-	aiModelAlias: string
-	rates: InspectionModelAttempt["rates"]
-	effort: InspectionModelAttempt["effort"]
-	send: Send
-	pendingCents?: number
-	fallbackAiModelAlias?: string
-}
-
-// Returns how a call is sent and priced, on the platform or on the customer's connected model.
-async function inspectionDispatch(
-	scope: CallContext,
-	modelRole: InspectionRole,
-	platform: Omit<Dispatch, "rates">,
-	input: RequestInfo | URL,
-	init?: RequestInit,
-): Promise<Dispatch> {
-	// a platform call is priced at its alias, and a Security call's alias must run Claude Opus
-	if (scope.inspectionPayer === "platform") {
-		const aliasModelPrices = await readLiteLLMModelPrices(platform.aiModelAlias)
-		const modelId = configuredModelId(aliasModelPrices)
-		if (scope.inspectionKind === "security" && !(modelId && isSecurityInspectionModelId(modelId))) {
-			throw new Error(`Security inspections refuse ${platform.aiModelAlias}, which does not run Claude Opus`)
-		}
-		return { ...platform, rates: aliasModelPrices }
-	}
-
-	// a customer call runs the grant's model, which Security limits to Claude Opus on its allowed providers
-	const grant = await inspectionGrant(scope.inspectionId)
-	if (!grant) {
-		throw new Error("Inspection provider unavailable")
-	}
-
-	// a model the inspection kind does not allow is refused
-	if (
-		scope.inspectionKind &&
-		!isCustomerInspectionModelAllowed(scope.inspectionKind, grant.credential.provider, grant.modelId)
-	) {
-		throw new Error("Security inspections refuse a customer model other than Claude Opus")
-	}
-
-	// the checked request body, its pending cents, and the grant's effort for this role
-	const { body, pendingCents } = await customerRequest(input, init, grant.rates)
-	const effort = inspectionEffort(modelRole, grant.efforts)
-	return {
-		aiModelAlias: `customer-${grant.credential.provider}`,
-		rates: grant.rates,
-		effort,
-		pendingCents,
-		send: () =>
-			invokeInspectionAdapter(
-				{
-					ownerId: grant.ownerId,
-					inspectionId: scope.inspectionId,
-					credential: grant.credential,
-					version: grant.version,
-					role: modelRole,
-					effort,
-					modelId: grant.modelId,
-					body,
-				},
-				init?.signal,
-			),
-	}
+	return inspectionCallContext.getStore()?.inspectionPayer === "customer" ? 0 : dollars
 }
 
 /** Create one logical call per SDK client. Each retry gets an independent dispatch row. */
 export function inspectionFetch(
 	aiModelAlias: string,
 	effort: InspectionModelAttempt["effort"],
-	send: Send,
+	send: InspectionRequestSender,
 	modelRole: InspectionRole,
 	fallbackAiModelAlias?: string,
-): Send {
+): InspectionRequestSender {
 	const callId = randomUUID()
 	let dispatchAttemptNumber = 0
 	const sendAttempt = async (deadlineMs: number, input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-		const scope = context.getStore()
+		const scope = inspectionCallContext.getStore()
 		if (!scope) {
 			return send(input, init)
 		}
 
-		const dispatch = await inspectionDispatch(
-			scope,
+		const dispatch = await prepareInspectionDispatch({
+			callContext: scope,
 			modelRole,
-			{ aiModelAlias, effort, send, fallbackAiModelAlias },
-			input,
-			init,
-		)
+			platformDispatch: { aiModelAlias, effort, send, fallbackAiModelAlias },
+			requestInput: input,
+			requestOptions: init,
+		})
 		const modelAttempt = toAttempt(scope, dispatch, ++dispatchAttemptNumber, callId)
 
 		// Save the attempt as pending with its hold.
@@ -318,7 +208,7 @@ export function inspectionFetch(
 				modelAttempt.costDollars = 0
 				throw error
 			}
-			return await rejectAttempt(modelAttempt, error)
+			return await handleInspectionDispatchFailure(modelAttempt, error)
 		} finally {
 			modelAttempt.durationMs = Date.now() - modelAttempt.startedAt
 			// leave the finder receipt for the step transaction.
@@ -331,18 +221,32 @@ export function inspectionFetch(
 		}
 	}
 	// Give every physical dispatch a fresh attempt on this logical call.
-	return (input, init) =>
-		retryInspectionModelCall((deadlineMs) => sendAttempt(deadlineMs, input, init), init?.signal ?? undefined)
+	return async (input, init) => {
+		// buffer a one-shot request stream before pricing or sending any physical attempt
+		const requestOptions =
+			init?.body instanceof ReadableStream ? { ...init, body: await new Response(init.body).arrayBuffer() } : init
+		return retryInspectionModelCall(
+			(deadlineMs) => {
+				// Preserve the original body for the next physical attempt after a free rejection.
+				const attemptInput = input instanceof Request && requestOptions?.body == null ? input.clone() : input
+				return sendAttempt(deadlineMs, attemptInput, requestOptions)
+			},
+			init?.signal ?? (input instanceof Request ? input.signal : undefined),
+		)
+	}
 }
 
 // Save an invoice even when the parser cannot produce a reusable response.
-async function generateInspectionResult<T>(scope: CallContext, generate: () => Promise<T>): Promise<T> {
+async function generateInspectionResult<T>(
+	inspectionResultContext: InspectionCallContext,
+	generate: () => Promise<T>,
+): Promise<T> {
 	try {
-		return await context.run(scope, generate)
+		return await inspectionCallContext.run(inspectionResultContext, generate)
 	} catch (error) {
 		// settle the successful call without saving an unvalidated output
-		if (scope.completed) {
-			await scope.save({ ...scope.completed })
+		if (inspectionResultContext.completed) {
+			await inspectionResultContext.save({ ...inspectionResultContext.completed })
 		}
 		throw error
 	}
@@ -352,7 +256,7 @@ async function generateInspectionResult<T>(scope: CallContext, generate: () => P
 export async function withInspectionResult<
 	T extends { dollars: number; output: unknown; stopReason: unknown; outputIssues: unknown[] },
 >(input: unknown, generateResult: () => Promise<T>): Promise<T> {
-	const inspectionCall = context.getStore()
+	const inspectionCall = inspectionCallContext.getStore()
 	const activity = inspectionAttempt.getStore()
 	if (!activity?.durable || !inspectionCall || inspectionCall.save !== saveInspectionAttempt) {
 		return generateResult()
@@ -363,7 +267,7 @@ export async function withInspectionResult<
 		.digest("hex")
 	const resultKey = `result:${digest}`
 	const storedResult = await readInspectionResult<T>(inspectionCall.inspectionId, resultKey)
-	const resultContext: CallContext = { ...inspectionCall, resultKey, completed: undefined }
+	const resultContext: InspectionCallContext = { ...inspectionCall, resultKey, completed: undefined }
 	const callResult = storedResult ?? (await generateInspectionResult(resultContext, generateResult))
 	// keep the parsed result alone and exclude parser messages and raw SDK metadata.
 	if (resultContext.completed) {
@@ -386,7 +290,7 @@ export async function withInspectionScriptDraft<Draft>(
 	}: { podcastEpisodeId?: string; chapterIndex?: number; draftNumber?: number },
 	generateDraft: () => Promise<{ scriptDraft: Draft | null; costDollars: number }>,
 ): Promise<{ scriptDraft: Draft | null; costDollars: number }> {
-	const inspectionCall = context.getStore()
+	const inspectionCall = inspectionCallContext.getStore()
 	// keep unrelated callers on their original model path
 	if (
 		!podcastEpisodeId ||
@@ -403,7 +307,7 @@ export async function withInspectionScriptDraft<Draft>(
 		return { ...savedDraft, costDollars: 0 }
 	}
 	// store only the parsed output, including a rejected draft, before returning to the workflow
-	const draftCall: CallContext = { ...inspectionCall, resultKey, completed: undefined }
+	const draftCall: InspectionCallContext = { ...inspectionCall, resultKey, completed: undefined }
 	const draft = await generateInspectionResult(draftCall, generateDraft)
 	if (!draftCall.completed) {
 		return draft
@@ -424,7 +328,7 @@ export function unsettledInspectionDollars(dollars: number): number {
 
 /** Returns the current successful turn for atomic settlement with the finding pass. */
 export function pendingStepReceipt(): InspectionModelAttempt | undefined {
-	const inspectionCall = context.getStore()
+	const inspectionCall = inspectionCallContext.getStore()
 	// defer settlement only for durable finder calls.
 	if (
 		inspectionAttempt.getStore()?.durable &&
@@ -438,53 +342,9 @@ export function pendingStepReceipt(): InspectionModelAttempt | undefined {
 	return undefined
 }
 
-function isAmbiguousGatewayResponse(status: number | undefined, costDollars: number | null = null): boolean {
-	return costDollars === null && (status === 500 || status === 502 || status === 504)
-}
-
-function isSafeDispatchRetry(error: unknown): boolean {
-	return error instanceof InspectionProviderError
-		? isTransientDependency(error, "model") && !isAmbiguousGatewayResponse(error.status)
-		: /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN)$/.test((error as { code?: string } | null)?.code ?? "")
-}
-
-async function rejectAttempt(row: InspectionModelAttempt, error: unknown): Promise<never> {
-	// Network failures may be billed. Preserve unresolved cost until the receipt arrives.
-	row.status = "failed"
-	if (row.costDollars) {
-		throw new Error("Inspection response billed without a result")
-	}
-	// Release a hold only for a definite rejection or a connection that never opened.
-	if (isSafeDispatchRetry(error)) {
-		row.costDollars = 0
-		throw error
-	}
-	// A gateway timeout and a lost transport response can both hide paid upstream work.
-	if (
-		error instanceof InspectionProviderError ? isAmbiguousGatewayResponse(error.status) : inspectionAttempt.getStore()
-	) {
-		row.status = "pending"
-		throw new Error("Inspection outcome unconfirmed")
-	}
-	// Apply permanent rejection handling to the payer that owns this call.
-	if (row.payer === "platform") {
-		row.costDollars = 0
-	}
-	if (row.payer === "customer") {
-		const reason = error instanceof InspectionProviderError ? error.reason : "unconfirmed"
-		// Only an explicit rejection rules out a charge. Unknown outcomes keep the hold.
-		if (reason !== "unconfirmed") {
-			row.costDollars = 0
-		}
-		await pauseInspectionProvider(row.inspectionId, reason)
-		throw new Error("Inspection provider paused")
-	}
-	throw error
-}
-
 function toAttempt(
-	inspectionCall: CallContext,
-	dispatch: Awaited<ReturnType<typeof inspectionDispatch>>,
+	inspectionCall: InspectionCallContext,
+	dispatch: Awaited<ReturnType<typeof prepareInspectionDispatch>>,
 	dispatchAttemptNumber: number,
 	callId: string,
 ): InspectionModelAttempt {

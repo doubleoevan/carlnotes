@@ -1,10 +1,20 @@
 import { describe, expect, test } from "bun:test"
-import { findSecretValues, redactSecretValues, toRedactedSecret } from "./secretValues"
+import { findSecretValues, redactInspectionModelFiles, redactSecretValues, toRedactedSecret } from "./secretValues"
 
 // a provider key shaped like a live payment key, joined at run time so no key-shaped literal is in the source
 const LIVE_PAYMENT_KEY = ["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")
 
 describe("findSecretValues", () => {
+	test("keeps spaces and comment characters inside a quoted credential", () => {
+		// Preserve a trailing comment and avoid crossing a line with an unmatched quote.
+		const passwordPhrase = "two words # with ' punctuation"
+		const settingsText = `PASSWORD="${passwordPhrase}" # retained\nother="unchanged"`
+		expect(findSecretValues(settingsText)).toEqual([passwordPhrase])
+		expect(redactSecretValues(settingsText)).toBe(
+			`PASSWORD="${toRedactedSecret(passwordPhrase)}" # retained\nother="unchanged"`,
+		)
+		expect(findSecretValues('pwd="unfinished\nother="value"')).toEqual(["unfinished"])
+	})
 	test("finds provider keys and named secrets", () => {
 		// a provider key, a high-entropy token and a password
 		const sourceText = [
@@ -64,7 +74,7 @@ describe("findSecretValues", () => {
 		// a setting that reads another variable or calls a function, and connection strings that only show a password
 		const sourceText = [
 			"  DATABASE_PASSWORD: env.DATABASE_PASSWORD",
-			"DB_PASSWORD=${DB_PASSWORD}",
+			`DB_PASSWORD=\${DB_PASSWORD}`,
 			"  ADMIN_PASSWORD: readPassword()",
 			`const url = "postgres://admin:password@localhost/app"`,
 			`const template = "postgres://admin:<password>@host/app"`,
@@ -82,7 +92,7 @@ describe("findSecretValues", () => {
 	test("leaves templates, storage keys and password autocomplete tokens out", () => {
 		// a template with a value inside it, storage keys of joined words, and the password fields' autocomplete tokens
 		const sourceText = [
-			"const roomKey = `join:${roomId}:members`",
+			`const roomKey = \`join:\${roomId}:members\``,
 			`const themeStorageKey = "carlnotes-theme-preference"`,
 			`const draftKey = "carlnotes.topic.draft:v2"`,
 			`const passwordAutocomplete = "current-password"`,
@@ -135,4 +145,31 @@ describe("redactSecretValues", () => {
 		expect(toRedactedSecret("hunter2!")).toBe("••••")
 		expect(toRedactedSecret("-----BEGIN PRIVATE KEY-----abc-----END PRIVATE KEY-----")).toBe("••••")
 	})
+})
+
+test("a bare code identifier cannot mask its uses throughout the selection", () => {
+	// Keep the same syntax in a settings file protected.
+	const snapshotFiles = new Map([
+		["auth.py", "password = hash_value"],
+		["other.py", "print(hash_value)"],
+		[".env", "password=barevalue"],
+	])
+	const redactedFiles = redactInspectionModelFiles("security", snapshotFiles)
+	expect(redactedFiles.get("other.py")).toBe("print(hash_value)")
+	expect(redactedFiles.get(".env")).not.toContain("barevalue")
+})
+
+test("unquoted source types and environment references stay visible across the selection", () => {
+	const sourceFiles = new Map([
+		["contracts.ts", "  accessToken: Promise<AuthenticationResult>\n  apiKey: process.env.OPENAI_API_KEY!"],
+		["use.ts", "function complete(): Promise<AuthenticationResult> { return finish() }"],
+		["usage.md", "  password: string"],
+		["entry.astro", "  password: string"],
+		["input.vue", "  password: string"],
+		["doc.mdx", "  password: string"],
+	])
+	expect(redactInspectionModelFiles("security", sourceFiles)).toEqual(sourceFiles)
+	// A setting or a quoted literal still needs masking.
+	expect(findSecretValues("password: string", "settings.yml")).toEqual(["string"])
+	expect(findSecretValues('password: "string"', "entry.ts")).toEqual(["string"])
 })

@@ -1,0 +1,250 @@
+import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
+import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { isSecurityInspectionModelId } from "@carlnotes/contracts/inspectionProviders"
+import { SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
+import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
+import type { fixtureReadPlan } from "./inspectionEvalPolicy"
+import { recordEvalSpend } from "./inspectionEvalSpend"
+import {
+	type InspectionFixtureScore,
+	type loadInspectionFixture,
+	runFixtureInspectionFindingPass,
+	scoreInspectionFindings,
+} from "./inspectionFixtures"
+import { toInspectionModelCallReport } from "./inspectionModelCallReport"
+
+export type FixtureReport = InspectionFixtureScore & {
+	kind: "performance" | "quality" | "security"
+	readMode: string
+	bytes: number
+	setupDollars: number
+	previousDigest?: string
+	targetDigest?: string
+	selectedFiles: number
+	changedPathRead?: boolean
+	fixtureName: string
+	models: string[]
+	coverage: { subject: string; files: number }[]
+	unfinishedSubjects: string[]
+	commitSha: string
+	fixtureMechanisms: { filePath: string; symbolName: string; mechanism: string; findingType: string }[]
+	secretMarkerLeakCount: number
+	receiptCount: number
+	receiptDollars: number
+	maxGapMs: number
+	toolResultBytes: number
+	unknownReceipts: number
+	passEnding: string
+	modelIds: string[]
+	otherModelCallCount: number
+	costDollars: number
+	durationSeconds: number
+	usage: InspectionFindingUsage
+}
+type FixtureRun = {
+	fixture: Awaited<ReturnType<typeof loadInspectionFixture>>
+	fixtureName: string
+	inspectionKind: InspectionKind
+	inspectionModel: InspectionModel | undefined
+	pair: Awaited<ReturnType<typeof fixtureReadPlan>> | undefined
+}
+async function preparePredecessor({
+	fixture: inspectionFixture,
+	fixtureName,
+	inspectionKind,
+	inspectionModel,
+	pair: pairedRead,
+}: FixtureRun): Promise<{ previous: Parameters<typeof runFixtureInspectionFindingPass>[1]; setupDollars: number }> {
+	const modelAttempts = new Map<string, InspectionModelAttempt>()
+	let previousRead: Parameters<typeof runFixtureInspectionFindingPass>[1]
+	let setupDollars = 0
+	if (pairedRead) {
+		// Establish a real completed predecessor under this arm, including its own distinct receipts.
+		const predecessorResult = await withInspectionCalls(
+			`${fixtureName}-before`,
+			"finder",
+			() =>
+				runFixtureInspectionFindingPass({
+					...inspectionFixture,
+					commitSha: pairedRead.previous.map.digest,
+					snapshotFiles: pairedRead.predecessor,
+					treeEntries: [...pairedRead.predecessor].map(([filePath, fileText]) => ({
+						path: filePath,
+						size: Buffer.byteLength(fileText),
+					})),
+				}),
+			async (modelAttempt, pendingCents) => {
+				recordEvalSpend(modelAttempt, pendingCents)
+				modelAttempts.set(modelAttempt.id, modelAttempt)
+			},
+			inspectionModel ? { inspectionKind, inspectionModel } : undefined,
+		)
+		// Reject incomplete or off-route predecessors.
+		const setupReceipts = [...modelAttempts.values()]
+		if (
+			predecessorResult.passEnding !== "finished" ||
+			predecessorResult.unfinishedSubjects.length ||
+			// Reject unpriced work even if all issues were found.
+			setupReceipts.some((modelAttempt) => modelAttempt.costDollars === null) ||
+			toInspectionModelCallReport({ attempts: setupReceipts, inspectionKind, inspectionModel }).otherModelCallCount
+		) {
+			throw new Error(`Incomplete predecessor ${fixtureName}`)
+		}
+		// Freeze the baseline data and start a new checkpoint for the changed tree.
+		previousRead = {
+			findings: structuredClone(predecessorResult.inspectionFindings),
+			selectedPaths: pairedRead.decision.paths,
+			excerpts: pairedRead.decision.excerpts,
+			unchangedFiles: pairedRead.unchangedFiles,
+		}
+		setupDollars = setupReceipts.reduce(
+			(totalDollars, modelAttempt) => totalDollars + (modelAttempt.costDollars ?? 0),
+			0,
+		)
+	}
+
+	return { previous: previousRead, setupDollars }
+}
+
+export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureReport> {
+	const readMode = fixtureRun.pair ? "incremental" : "full"
+	const { fixtureName, fixture: inspectionFixture, inspectionKind, inspectionModel, pair: pairedRead } = fixtureRun
+	const startedAt = performance.now()
+	const modelAttempts = new Map<string, InspectionModelAttempt>()
+	const { previous: previousRead, setupDollars } = await preparePredecessor(fixtureRun)
+	const findInspectionFindingsResult = await withInspectionCalls(
+		fixtureName,
+		"finder",
+		() => runFixtureInspectionFindingPass(inspectionFixture, previousRead),
+		async (modelAttempt, pendingCents) => {
+			recordEvalSpend(modelAttempt, pendingCents)
+			modelAttempts.set(modelAttempt.id, modelAttempt)
+		},
+		inspectionModel ? { inspectionKind, inspectionModel } : undefined,
+	)
+	const modelReceipts = [...modelAttempts.values()]
+
+	// Verify which model served each request.
+	const { modelIds, otherModelCallCount } = toInspectionModelCallReport({
+		attempts: modelReceipts,
+		inspectionKind,
+		inspectionModel,
+	})
+
+	// Reject an unexpected Security route before grading.
+	const wrongModelReceipts =
+		inspectionKind === "security"
+			? modelReceipts.filter(
+					(modelCallReceipt) =>
+						!SECURITY_INSPECTION_ALIASES.includes(modelCallReceipt.alias) ||
+						(modelCallReceipt.modelId !== undefined && !isSecurityInspectionModelId(modelCallReceipt.modelId)),
+				)
+			: []
+	if (wrongModelReceipts.length > 0) {
+		const unexpectedModelIds = wrongModelReceipts.map(
+			(modelCallReceipt) => modelCallReceipt.modelId ?? modelCallReceipt.alias,
+		)
+		throw new Error(`${fixtureName} called models outside the Security set: ${unexpectedModelIds.join(", ")}`)
+	}
+
+	// Compare receipt totals with the reported cost.
+	const receiptDollars = modelReceipts.reduce(
+		(totalDollars, modelReceipt) => totalDollars + (modelReceipt.costDollars ?? 0),
+		0,
+	)
+	const maxGapMs = Math.max(
+		0,
+		...modelReceipts
+			.slice(1)
+			.map(
+				(modelReceipt, receiptIndex) =>
+					modelReceipt.startedAt - (modelReceipts[receiptIndex]?.startedAt ?? modelReceipt.startedAt),
+			),
+	)
+	const toolResultBytes = modelReceipts
+		.flatMap((modelReceipt) => modelReceipt.tools)
+		.reduce((totalResultBytes, toolCall) => totalResultBytes + toolCall.resultBytes, 0)
+	// Reject a receipt discrepancy larger than the ledger precision.
+	if (
+		Math.abs(receiptDollars + inspectionFixture.context.costDollars - findInspectionFindingsResult.costDollars) >
+		0.000001
+	) {
+		throw new Error("Inspection receipts disagree with the fixture charge")
+	}
+
+	// Check all stored outputs for the synthetic credential marker.
+	const { secretMarker } = inspectionFixture.labels
+	const storedTexts = [
+		...findInspectionFindingsResult.inspectionFindings,
+		findInspectionFindingsResult.architecture,
+	].map((storedValue) => JSON.stringify(storedValue))
+	const secretMarkerLeakCount = secretMarker
+		? storedTexts.filter((storedText) => storedText.includes(secretMarker)).length
+		: 0
+
+	// Return the score alongside its usage and timing evidence.
+	const expectedAlias = toInspectionModelAliases(inspectionKind, inspectionModel)[
+		readMode === "full" ? "fullRead" : "incrementalRead"
+	]
+	const hasUnexpectedRole = modelReceipts.some(
+		(modelAttempt) => modelAttempt.role === "finder" && modelAttempt.alias !== expectedAlias,
+	)
+	return {
+		readMode,
+		setupDollars,
+		previousDigest: pairedRead?.previous.map.digest,
+		targetDigest: pairedRead?.target,
+		selectedFiles: pairedRead?.decision.paths.length ?? inspectionFixture.snapshotFiles.size,
+		changedPathRead: pairedRead
+			? [...findInspectionFindingsResult.coveredPathsBySubject.values()].some((coveredPaths) =>
+					coveredPaths.has(pairedRead.changedPath),
+				)
+			: undefined,
+		bytes: [...inspectionFixture.snapshotFiles.values()].reduce(
+			(totalBytes, fileText) => totalBytes + Buffer.byteLength(fileText),
+			0,
+		),
+		kind: inspectionFixture.labels.inspectionKind ?? "performance",
+		models: [
+			...new Set(
+				modelReceipts.map((modelAttempt) =>
+					[modelAttempt.modelId ?? modelAttempt.alias, modelAttempt.effort].join("/"),
+				),
+			),
+		],
+		coverage: [...findInspectionFindingsResult.coveredPathsBySubject].map(([inspectionSubject, coveredPaths]) => ({
+			subject: inspectionSubject,
+			files: coveredPaths.size,
+		})),
+		unfinishedSubjects: findInspectionFindingsResult.unfinishedSubjects,
+		secretMarkerLeakCount,
+		fixtureMechanisms: findInspectionFindingsResult.inspectionFindings.map(
+			({ filePath, symbolName, mechanism, findingType }) => ({
+				filePath,
+				symbolName,
+				mechanism,
+				findingType,
+			}),
+		),
+		receiptCount: modelReceipts.length,
+		receiptDollars,
+		maxGapMs,
+		toolResultBytes,
+		unknownReceipts: modelReceipts.filter((modelAttempt) => modelAttempt.costDollars === null).length,
+		fixtureName,
+		commitSha: inspectionFixture.commitSha,
+		passEnding: findInspectionFindingsResult.passEnding,
+		modelIds,
+		otherModelCallCount:
+			otherModelCallCount +
+			Number(
+				hasUnexpectedRole ||
+					!modelReceipts.some((modelAttempt) => modelAttempt.role === "finder" && modelAttempt.status === "succeeded"),
+			),
+		costDollars: findInspectionFindingsResult.costDollars,
+		durationSeconds: Math.round((performance.now() - startedAt) / 1000),
+		usage: findInspectionFindingsResult.usage,
+		...scoreInspectionFindings(inspectionFixture.labels, findInspectionFindingsResult.inspectionFindings),
+	}
+}

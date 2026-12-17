@@ -20,7 +20,8 @@ import {
 	toCitedSites,
 	toFindingReportSchema,
 } from "./inspectionFindingReports"
-import { isRolloutInstruction, isWorkerQueueLine } from "./inspectionStaticChecks"
+import { isRolloutInstruction } from "./inspectionRollout"
+import { isWorkerQueueLine } from "./inspectionStaticChecks"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
 import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
 import { toLimitedSecuritySeverity, verifySecurityInspectionFinding } from "./verifySecurityInspectionFinding"

@@ -3,6 +3,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject, performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { isGuideCandidate, isReadmePath } from "./inspectableFiles"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { isRolloutInstruction } from "./inspectionRollout"
 import { countCandidates } from "./staticCheckCounts"
 
 // the Security pre-pass's checks: a sink called with a value that is not constant, or a secret-shaped value
@@ -36,6 +37,8 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 			| "noStaticCallers"
 			| "possibleImportCycle"
 			| "declaredDependency"
+			| "unusedExport"
+			| "moduleBoundary"
 			| "matchingTokenSequence"
 		// what the check saw, and a duplicate's matching site
 		checkObservation: string
@@ -51,6 +54,48 @@ export const SCRIPT_PATH_PATTERN = /\.[cm]?[jt]sx?$/i
 
 // the most candidates the Quality and Security checks keep for one subject
 export const MAX_SUBJECT_CANDIDATES = 1000
+
+/**
+ * Rejects malformed candidates so a subject can use its ordinary scope.
+ */
+export function validateInspectionFindingCandidates(
+	snapshotFiles: Map<string, string>,
+	inspectionFindingCandidates: InspectionFindingCandidate<"security" | "quality">[],
+): void {
+	// Limit each subject independently across the whole reader reply.
+	const candidateCounts = new Map<InspectionSubject, number>()
+	for (const inspectionFindingCandidate of inspectionFindingCandidates) {
+		// Reject paths outside this selection and oversized observations before rendering the task.
+		const candidateCount = (candidateCounts.get(inspectionFindingCandidate.subject) ?? 0) + 1
+		candidateCounts.set(inspectionFindingCandidate.subject, candidateCount)
+		if (
+			candidateCount > MAX_SUBJECT_CANDIDATES ||
+			!snapshotFiles.has(inspectionFindingCandidate.path) ||
+			// Validate the source location without reading an arbitrary path.
+			!Number.isSafeInteger(inspectionFindingCandidate.line) ||
+			inspectionFindingCandidate.line < 1 ||
+			typeof inspectionFindingCandidate.checkObservation !== "string" ||
+			inspectionFindingCandidate.checkObservation.length > 2048
+		) {
+			throw new Error("Invalid inspection scanner response")
+		}
+		// A paired location cannot authorize a read or name a path off the map.
+		if (
+			"matchingFilePath" in inspectionFindingCandidate &&
+			inspectionFindingCandidate.matchingFilePath &&
+			!snapshotFiles.has(inspectionFindingCandidate.matchingFilePath)
+		) {
+			throw new Error("Invalid inspection scanner pair")
+		}
+		// Accept only the mask and up to four visible trailing characters.
+		if (
+			inspectionFindingCandidate.checkName === "secretShapedValue" &&
+			!/^(?:a secret-shaped value )?••••.{0,4}$/.test(inspectionFindingCandidate.checkObservation)
+		) {
+			throw new Error("Unmasked inspection scanner response")
+		}
+	}
+}
 
 /**
  * Parses a JavaScript or TypeScript file's text directly, with no file resolver, config discovery or repository
@@ -86,7 +131,7 @@ const database = /\b(?:db|prisma|session|pool|repository|connection|transaction|
 
 // Hints only. The finder resolves aliases, effective controls, queues and release targets.
 const modelCall =
-	/\b(?:(?:completions|responses|messages|embeddings|predictions)\.(?:create|stream|parse)|(?:generate|stream)(?:Text|Object|Content|ContentStream)|(?:invoke|call|run|ask)(?:Model|Llm|Claude|OpenAI)|(?:model|llm|chatModel)\.(?:invoke|ainvoke|generate|chat|complete)|a?completion|converse|embedMany|streamChatReply|runModelCall)\s*\(/i
+	/\b(?:(?:completions|responses|messages|embeddings|predictions)\.(?:create|stream|parse)|(?:generate|stream)(?:Text|Object|Content|ContentStream)|(?:invoke|call|run|ask)(?:Model|Llm|Claude|OpenAI)|(?:model|llm|chatModel)\.(?:invoke|ainvoke|generate|chat|complete)|a?completion|converse|embed(?:Many)?|streamChatReply|runModelCall)\s*\(/i
 const providerRoute =
 	/(?:\/v\d+(?:beta)?\/(?:chat\/completions|responses|messages|embeddings)|:generateContent\b|["']?(?:litellm_params|model_list|model_endpoint|inference_endpoint)["']?\s*[:=])/i
 
@@ -96,98 +141,6 @@ const workerQueue =
 /** Identify an actual worker registration before transferring a rollout's history. */
 export function isWorkerQueueLine(line: string): boolean {
 	return workerQueue.test(line.replace(quotedStringsAndComments, " ").replace(/`[^`]*`/g, " "))
-}
-
-/** Match executable rollout instructions without promoting a quoted example or a logged command. */
-export function isRolloutInstruction(line: string): boolean {
-	// Unwrap workflow steps while keeping quoted shell arguments intact.
-	if (!/\b(?:kubectl|helm|flyctl|aws|docker)\b/i.test(line)) {
-		return false
-	}
-	const instruction = line.trim().replace(/^-\s+/, "")
-	const step = /^(?:run|command|script)\s*:\s*(.*)$/i.exec(instruction)?.[1]
-	const shell = step?.replace(/^(["'])(.*)\1$/, "$2") ?? instruction
-	const tokens = shell.match(/(?:[^\s"';&|]|"(?:\\.|[^"\\])*"|'[^']*')+|[;&|]+|["']/g) ?? []
-	// Split only at unquoted command boundaries and ignore trailing shell comments.
-	let command: string[] = []
-	for (const token of tokens) {
-		if (token.startsWith("#")) {
-			break
-		}
-		// keep arguments together until the next command separator.
-		if (!/^[;&|]/.test(token)) {
-			command.push(token)
-			continue
-		}
-		// Check each complete command before starting the next one.
-		if (isRolloutCommand(command)) {
-			return true
-		}
-		command = []
-	}
-	return isRolloutCommand(command)
-}
-
-function isRolloutCommand(command: string[]): boolean {
-	// A local or server dry run cannot replace the running worker.
-	if (command.some((token) => /^--dry-run(?:$|=(?!false$|none$))/.test(token))) {
-		return false
-	}
-	// Inspect the command position, never a phrase embedded in an argument.
-	const [executable, ...commandArguments] = command[0] === "sudo" ? command.slice(1) : command
-	const [verb, action] = commandArguments
-	switch (executable) {
-		case "kubectl":
-			return isKubectlRelease(commandArguments)
-		// recognize service updates and forced Compose replacements.
-		case "docker":
-			return (
-				(verb === "service" && action === "update") ||
-				(verb === "compose" && isComposeRollout(commandArguments.slice(1)))
-			)
-		// Require explicit deployment commands from each supported tool.
-		case "docker-compose":
-			return isComposeRollout(commandArguments)
-		case "helm":
-			return verb === "upgrade"
-		case "flyctl":
-			return verb === "deploy"
-		// require the ECS service update verb for the AWS CLI.
-		case "aws":
-			return verb === "ecs" && action === "update-service"
-		default:
-			return false
-	}
-}
-
-function isComposeRollout(commandArguments: string[]): boolean {
-	// Skip Compose global switches before checking for an explicit service recreation.
-	let index = 0
-	for (let option = commandArguments[index]; option?.startsWith("-"); option = commandArguments[index]) {
-		index += option.includes("=") || /^(?:--compatibility|--all-resources|-[fp].+)$/.test(option) ? 1 : 2
-	}
-	return commandArguments[index] === "up" && commandArguments.includes("--force-recreate", index + 1)
-}
-
-function isKubectlRelease(commandArguments: string[]): boolean {
-	// Skip kubectl options before matching the first verb.
-	let index = 0
-	for (let flag = commandArguments[index]; flag?.startsWith("-"); flag = commandArguments[index]) {
-		index +=
-			flag.includes("=") ||
-			/^(?:--(?:warnings-as-errors|insecure-skip-tls-verify|disable-compression|match-server-version)?|-n.+)$/.test(
-				flag,
-			)
-				? 1
-				: 2
-	}
-	// accept only commands that can replace the running workload.
-	return (
-		commandArguments[index] === "apply" ||
-		commandArguments[index] === "replace" ||
-		(commandArguments[index] === "rollout" && ["restart", "undo"].includes(commandArguments[index + 1] ?? "")) ||
-		(commandArguments[index] === "set" && commandArguments[index + 1] === "image")
-	)
 }
 
 const releaseInstruction =
@@ -333,7 +286,7 @@ export function runPerformanceStaticChecks(
 		const modelCallAliases = new Set(
 			[
 				...source.matchAll(
-					/\b(?:generateText|generateObject|streamText|generateContent|invokeModel|completion)\s+as\s+(\w+)|\b(\w+)\s*=\s*[\w.]*\b(?:messages\.create|responses\.create|generateText|streamText)\b/g,
+					/\b(?:generateText|generateObject|streamText|generateContent|invokeModel|completion|embed(?:Many)?)\s+as\s+(\w+)|\b(\w+)\s*=\s*[\w.]*\b(?:messages\.create|responses\.create|generateText|streamText|embed(?:Many)?)\b/g,
 				),
 			].map((match) => match[1] ?? match[2] ?? ""),
 		)

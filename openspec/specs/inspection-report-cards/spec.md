@@ -488,7 +488,7 @@ the Security severity limits on reports and rechecks before ranking and scoring.
 
 #### Scenario: A clean subject
 
-- **WHEN** no open Secrets in code issue exists
+- **WHEN** Secrets in code was applicable and fully inspected and no open Secrets in code issue exists
 - **THEN** that row shows 100% with its trend
 
 ### Requirement: Security Fix all keeps the Security ranking
@@ -515,7 +515,7 @@ popup and the MCP report card tool.
 
 ### Requirement: Coverage of each new subject is independent of issue counts
 
-Performance SHALL use capped static candidates from the full selected snapshot. A model call candidate in source or config qualifies AI guardrails. A worker, queue or release candidate qualifies Worker reliability. Exclude docs, READMEs and comments. With a completed check and no candidate record `noEvidence`. An applicable unfinished subject SHALL be ungraded as `incomplete`. Grade an applicable completed subject normally, including 100% when clean.
+Every graded subject SHALL distinguish a proven empty scope (`noEvidence`) from applicable work left unfinished (`incomplete`). Neither receives a grade. Grade a completed applicable subject normally, including 100% when clean. Determine applicability on the selected snapshot. AI guardrails requires a model call in source or config. Worker reliability requires a worker, queue, schedule or release candidate. Exclude comments and documentation as proof of those operations.
 
 #### Scenario: Ungraded rows share one presentation
 
@@ -546,6 +546,22 @@ Performance SHALL use capped static candidates from the full selected snapshot. 
 - **WHEN** an applicable subject session is incomplete even with a verified issue
 - **THEN** return it in `ungradedSubjects` with reason `incomplete` and retain the partial-read explanation
 - **AND** a failed comparison preserves the prior grade separately while publishing current issues
+
+#### Scenario: An empty scope outside the control subjects
+
+- **WHEN** a successfully mapped service has no frontend code or bundler configuration
+- **THEN** skip Frontend rendering and bundle with zero turns, no Budget share and no grade
+- **AND** this absence alone does not make the report partial
+
+#### Scenario: A read runs out of Budget
+
+- **WHEN** the Inspection cannot start two applicable subjects or finish a third
+- **THEN** list all three as incomplete in the existing coverage details and preserve verified issues without grading those subjects
+
+#### Scenario: No changes affect an applicable subject
+
+- **WHEN** incremental evidence contains no affected paths for a subject that still applies to the selection
+- **THEN** preserve its supported coverage under the existing baseline rules without marking it inapplicable
 
 ### Requirement: Severity and hot path follow the affected operation
 
@@ -600,3 +616,17 @@ All four kinds SHALL show unresolved omissions in the existing coverage section 
 
 - **WHEN** older data contains no detailed reason
 - **THEN** preserve the known coverage and omit invented details
+
+### Requirement: A stopped read reports work without moving the score
+
+A stopped Inspection SHALL store the count of distinct eligible source lines actually returned to the finder. Exclude map entries, scanner-only observations, repeated ranges and Quality guides. Keep complete-read scoring on the existing full denominator. Every partial read SHALL preserve the last complete overall score, README badge and trend even if its comparison succeeds.
+
+#### Scenario: Repeated source reads before Stop
+
+- **WHEN** two sessions read lines 1–10 and 6–15 of the same source file, then a retry replays the second read and the owner stops
+- **THEN** store 15 inspected lines and publish current issues and gaps without moving the prior score, badge or trend
+
+#### Scenario: No prior score
+
+- **WHEN** the first read ends partial without any issue
+- **THEN** show the partial coverage and leave the overall score, badge value and trend unavailable

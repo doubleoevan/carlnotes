@@ -11,7 +11,23 @@
 - Pause spending through an outage. Resume safely or publish partial results.
 - Fail only when nothing was spent and there is nothing to show.
 
+## Scope, cost and Stop
+
+- Lower the cost by reading less. Keep every finding type covered. If a scope loses a finding, restore that subject’s whole eligible selection. Run the affected suites and keep the version 19 gate at 39/39 planted issues and 97/97 labels.
+- Share the groups in `inspectableFiles.ts`. Performance and Security omit support files except for the Security secret scan. Quality keeps them. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
+- `inspectionScopes.ts` owns the versioned subject paths. `inspectionAgentReadiness.ts` counts distinct manifest targets and repository roots for both scope selection and the layout. Use those paths for the prompt, tools, evidence verification, continuation and recovery. Empty scopes receive no grade or Budget share. Keep scanner inputs as inert text in the isolated reader. Never load repository configs, plugins or tools.
+- Bump the corresponding scanner version when changing credential recognition, reachability and dependencies, cycle and boundary rules, or clone matching. `qualityInspectionFindingCandidates.ts` uses the map, manifests, rulebook and literal Knip JSON or JSONC. `inspectionClonePairs.ts` verifies both spans. `incrementalCloneReaderChild.ts` indexes changed files and streams the remaining selection in a time-limited child. These leads come first in a whole Quality read. Only Agent readiness narrows. Restore the full eligible selection for an unguided module with at least two entry points and 25 source files or 5,000 lines. A missing or incomplete scanner never suppresses a subject.
+- `inspectionSubjectUsage.ts` keeps numeric counters by subject. Only the encrypted cursor holds paths, distinct reads and source intervals. Persist these with the findings and the step debit.
+- Reserve the smaller of the kind limit and the quoted cents times 1.5 rounded down for the finder, plus the separate finishing hold. A $102.46 estimate caps the finder at $153.69 and the reservation at $183.69. Enforce tighter funding and incremental limits through every attempt. Subtract inherited work and pending charges once.
+- Stop closes finder dispatch. Settle the current turn, finish the report and continue into recording and single email delivery. Keep the previous complete grade, trend, badge and baseline on partial results.
+
+`inspectionCandidates.ts` supplies the scanner evidence for preview and execution. `inspectionFileRules.ts` classifies paths. `inspectionReadDependencies.ts` expands incremental dependencies and `inspectionReadHistory.ts` saves the model binding and baseline. `inspectionRollout.ts` recognizes rollout commands as text.
+
+`inspectionSubjectSessions.ts` freezes paths and eligibility. `inspectionFinder.ts` runs the loop. `inspectionFindingAnswers.ts` verifies answers and `inspectionPassEnding.ts` closes or suspends a pass. `inspectionGuidanceEvidence.ts` and `inspectionRecheckEvidence.ts` prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and stubs.
+
 ## Recovery and publication
+
+`inspectionCursor.ts` stores ordered file references in encrypted steps. `inspectionResumeSource.ts` checks retry compatibility, `restoreInspectionCheckpoint.ts` restores the pass and `restartInspection.ts` renews the funded ceiling. `writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
 
 `inspectableFiles.ts` selects whole files in order of manifests and rules, production, tests, fixtures, examples, documentation and generated files. Sort by path inside a group. The quote and the pinned snapshot use the same selection.
 

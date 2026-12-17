@@ -358,3 +358,12 @@ test("the Security kind writes its own finding and recheck prompts and fences th
 	expect(untrustedFences.map(({ value }) => value.split("\n")[0])).toEqual(["file: api/billing.ts", symbolLines.text])
 	expect(new Set(untrustedFences.map(({ nonce }) => nonce)).size).toBe(1)
 })
+
+test("the isolated scanner reports repeated secrets in support files without copying a value", () => {
+	const fixtureText = JSON.stringify({ example: KEY_MARKER })
+	const securityCandidates = runSecurityStaticChecks(
+		new Map([["evals/test.json", [fixtureText, fixtureText].join("\n")]]),
+	)
+	expect(securityCandidates.map((securityCandidate) => securityCandidate.line)).toEqual([1, 2])
+	expect(JSON.stringify(securityCandidates)).not.toContain(KEY_MARKER)
+})

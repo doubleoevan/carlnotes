@@ -153,28 +153,37 @@ Each inspection kind SHALL accept only its own closed list. Performance SHALL ac
 
 ### Requirement: A Performance inspection's findings are found on the performance kind's aliases
 
-For platform full reads, `inspectModel` in `packages/models/models.ts` SHALL choose the alias by kind and role from `INSPECTION_KIND_ALIASES`.
-`performance` SHALL map `fullRead`, the finding pass's role, to `health-inspection-performance-full` and `inspection`,
-the architecture read's and the recheck's, to `health-inspection-performance`. `litellm-config.yaml` maps each to a
-model, Claude Fable 5.2 by default, and no model name SHALL be in code. Each call SHALL bill the platform inspection key.
+Platform calls SHALL use the aliases for the kind, role and effective model. Preserve Fable’s Performance full-read and verification routes when selected. Resolve an Opus default or explicit selection through the standard routes. Each call bills the platform inspection key at the serving alias’s price. Deployment configuration chooses the model behind each alias.
 
 #### Scenario: The pass calls the full read alias
 
-- **WHEN** a full Performance inspection reaches its `finding` stage
+- **WHEN** a full Performance inspection using Fable reaches its `finding` stage
 - **THEN** every model call of the finding pass SHALL name `health-inspection-performance-full` at the LiteLLM proxy
 - **AND** the proxy SHALL bill the call to the platform inspection key at the alias's configured prices
 
 #### Scenario: The architecture read and the recheck call the kind's alias
 
-- **WHEN** a Performance inspection makes its architecture read and a recheck call
+- **WHEN** a Performance inspection using Fable makes its architecture read and a recheck call
 - **THEN** each SHALL reach its model through `inspectModel` with the kind `performance` and the role `inspection`
 - **AND** each SHALL name `health-inspection-performance`
 
 #### Scenario: The config chooses the model
 
 - **GIVEN** `litellm-config.yaml` maps `health-inspection-performance-full` to a model other than Claude Fable 5.2
-- **WHEN** a Performance inspection's finding pass sends a turn
+- **WHEN** a Performance inspection's Fable finding pass sends a turn
 - **THEN** the turn still names `health-inspection-performance-full`, and the proxy sends it to the configured model
+
+#### Scenario: Opus is selected or becomes the default
+
+- **WHEN** a Performance or Quality full read runs on Opus
+- **THEN** its finding pass uses `health-inspection-standard-full` and its verification uses `health-inspection-standard`
+- **AND** choosing Fable still routes through the kind’s original aliases
+
+#### Scenario: The selected model serves each applicable role
+
+- **WHEN** Performance or Quality runs incrementally or Tech Stack ranks package changes in either mode
+- **THEN** use the selected model for the applicable reader and package roles
+- **AND** retain the existing finding-title route for every model, including `health-inspection-finding-titles` for both Anthropic choices
 
 ### Requirement: Every inspection alias call goes through the proxy's Anthropic Messages route
 
@@ -254,16 +263,13 @@ other aliases share.
 
 ### Requirement: The finding pass reads the repository across many turns with its read tools
 
-The finding pass SHALL read the repository as an agent reads a codebase: it lists folders, searches text, and reads
-files with `listFolder`, `searchText`, and `readFile` across as many turns as its Budget allows, and reports each
-Inspection Finding as it goes. The read plan SHALL bound incremental traversal and individual tool output. `searchText` SHALL be a literal substring search
-with a result limit, and `readFile` SHALL take a line range.
+Each session SHALL list folders, search literal text and read line ranges only within its assigned paths. Bound incremental traversal and each tool result. Filter maps, hints, evidence, prior context, citations and related sites to the same scope. Allow as many turns as the Budget and time permit and report each verified issue as it is found.
 
 #### Scenario: A repository larger than one context is read whole
 
 - **GIVEN** a snapshot of 14,800,000 bytes, more than one model context holds
 - **WHEN** the finding pass runs with a Budget it does not reach
-- **THEN** it SHALL be able to read any file of the snapshot in some turn
+- **THEN** it SHALL be able to read any assigned file of the snapshot in some turn
 - **AND** no rule SHALL end the pass for the bytes it has read
 
 #### Scenario: A loop in one module that calls a query in another
@@ -271,6 +277,11 @@ with a result limit, and `readFile` SHALL take a line range.
 - **GIVEN** a snapshot whose `apps/api` loops over rows and calls, for each row, a query in `packages/db`
 - **WHEN** the finding pass reads the loop and then searches for and reads the query
 - **THEN** it MAY report the mechanism as one Inspection Finding
+
+#### Scenario: A request crosses the boundary
+
+- **WHEN** a session lists a parent, searches for an excluded symbol or asks a tool for an unrelated file by path
+- **THEN** the result discloses no out-of-scope contents, the request earns no read credit and an out-of-scope report is rejected
 
 ### Requirement: The finding pass caches its prompt and conversation
 
@@ -341,7 +352,7 @@ as background, by the rules in `inspection-podcast-episodes`.
 
 ### Requirement: A Performance inspection's finding pass stops at its Budget and keeps what it verified
 
-The Performance finding pass SHALL have no step limit. Legacy full reads use the lower of 50,000 cents and the initial reservation minus 2,500 cents. New reads use the approved budget for their mode. At the limit, allow one final step to stop. Keep verified Inspection Findings and continue to comparison. Record unfinished subjects so a partial pass cannot establish a complete baseline.
+The Performance finding pass SHALL have no step limit. Bound new passes by the approved quote, kind limit and funded reservation after protecting finishing work. Legacy runs keep their original limits. Do not authorize a call that can exceed the remaining pass Budget. At the limit stop locally, retain verified findings and continue reporting. Record unfinished subjects and preserve the last complete baseline.
 
 #### Scenario: A long pass has no step limit
 
@@ -351,17 +362,17 @@ The Performance finding pass SHALL have no step limit. Legacy full reads use the
 
 #### Scenario: The pass reaches its Budget
 
-- **GIVEN** an Inspection that reserved 52,500 cents at its start
+- **GIVEN** a fully funded Inspection quoted at 40,000 cents that reserved 53,000 cents
 - **WHEN** the pass's model calls have cost 50,000 cents at step 1,410
-- **THEN** it SHALL get one last step and stop
+- **THEN** it SHALL stop without another paid call
 - **AND** the findings it had reported and verified SHALL be kept
 
 #### Scenario: A smaller reservation lowers the pass's Budget
 
-- **GIVEN** an Inspection that reserved 11,500 cents at its start
+- **GIVEN** a new Inspection quoted at 10,000 cents that reserved 12,000 cents
 - **WHEN** the pass's model calls have cost 9,000 cents
-- **THEN** it SHALL get one last step and stop
-- **AND** 2,500 cents SHALL stay for the architecture read, the rechecks, the podcast episode, and the topic video
+- **THEN** it SHALL stop without another paid call
+- **AND** 3,000 cents SHALL stay for the architecture read, the rechecks, the podcast episode, and the topic video
 
 #### Scenario: A limit is not a failure
 
@@ -2001,7 +2012,7 @@ page's read built for a signed-in user. Fix Prompt visibility follows `fix-promp
 
 ### Requirement: Subject sessions preserve verified evidence
 
-A full Performance read SHALL cover Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, Concurrency and jobs, AI guardrails and Worker reliability in separate bounded sessions. Sessions SHALL reuse an identical cacheable prefix with a snapshot-derived repository map. No subject SHALL compact or lower reasoning effort to finish.
+A full Performance read SHALL assess Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, Concurrency and jobs, AI guardrails and Worker reliability. Give each applicable subject a separate bounded session with the same cacheable instructions and its own projection of the Repository map. No subject SHALL compact or lower reasoning effort to finish.
 
 #### Scenario: Large fixture
 
@@ -2085,17 +2096,23 @@ Every incremental read SHALL recheck open, reopened and fixed-unverified finding
 
 ### Requirement: Each cost cut retains the evaluation bar
 
-The release SHALL record a pre-cut instrumented baseline and each isolated change’s cost and score. Keep the selected model and effort. Revert changes below the current detection bar.
+The release SHALL record an instrumented baseline and each isolated change’s cost and score at the selected model and effort. Preserve all 39 planted issues and 97 graded labels at finding prompt version 19. Restore the whole eligible selection for any subject whose narrower read loses a finding and recheck only the affected suites before the final matrix.
 
 #### Scenario: Paired fixture
 
 - **WHEN** the full and incremental suites run
-- **THEN** require at least nine of ten original issues, no clean or excluded flags, at most two unlabelled results and both planted incremental defects
+- **THEN** require all ten original issues, no clean or excluded flags, at most two unlabelled results and both planted incremental defects
 
 #### Scenario: Cost comparison
 
 - **WHEN** the paired small-change fixture uses matched rates and fresh caches
 - **THEN** require incremental estimated model cost at most half of the comparable full read and report both values
+
+#### Scenario: A cheaper read loses one issue
+
+- **WHEN** a narrow read loses the planted deployment finding or attributes it to the wrong file
+- **THEN** restore that subject’s broad eligible scope and require the correct finding and all existing checks before release
+- **AND** never compensate with a different finding or a second paid pass on customer work
 
 ### Requirement: Quality verifies the whole mechanism
 
@@ -2277,10 +2294,7 @@ first across pages and use the same order for chapters and Export fix prompt.
 
 ### Requirement: A subject session ends only once its scope is read or its share is spent
 
-A Performance, Quality, or Security subject session SHALL NOT end on the model's final message while a file in its
-scope is unread and the subject has not spent its share of the Budget. The scope is the files given to the finder. A
-file SHALL count as read once the session has read any of its lines. The pass SHALL tell the model how many files are
-unread and name the next ones, the subject's static-check candidates first and then the files with the most callers.
+A Performance, Quality or Security session SHALL continue after a final message while an assigned file remains unread and no stopping condition applies. Count a file once the session successfully reads a source line. Report only scoped unread counts and paths, ordered by subject candidates, caller count and path. Keep the existing time, Stop, Budget, no-progress and recovery limits.
 
 #### Scenario: The model ends a subject after reading 13 of 2,400 files
 
@@ -2301,8 +2315,18 @@ unread and name the next ones, the subject's static-check candidates first and t
 
 #### Scenario: A session that reads every subject at once
 
-- **WHEN** a combined incremental session or a single-session pass sends a final message with selected files unread
+- **WHEN** a combined incremental session or a single-session pass sends a final message with assigned files unread
 - **THEN** the session SHALL NOT end and SHALL be told which files are unread
+
+#### Scenario: A narrow subject completes in a large repository
+
+- **WHEN** the model finishes after reading all four assigned paths in a 2,400-file selection
+- **THEN** accept its final message and send no reminder for the other 2,396 paths
+
+#### Scenario: Different incremental scopes
+
+- **WHEN** two subjects would share a small session but differ in permitted evidence or require separate pair review
+- **THEN** run separate sessions without exposing the union of their files
 
 ### Requirement: A session's record of reads counts only reads that ran and stays bounded
 
@@ -2328,20 +2352,17 @@ read, and name only the most recent reads and the next unread files, never every
 
 ### Requirement: The pass's Budget is shared among the subjects still to run
 
-When a subject session starts, its share SHALL be the Budget the pass has left divided by the number of subjects still
-to run, that subject included. A subject that reaches its share SHALL get one last step with no tool calls and SHALL be
-recorded as unfinished. A subject that ends under its share SHALL leave the rest to the subjects after it. A session
-that reads every subject at once SHALL have the whole Budget.
+A subject SHALL share the remaining Budget equally with applicable subjects still to run. Carry savings forward. At its share, record unfinished work and allow one final no-tool step only if the pass can fund it. Combined sessions covering all applicable subjects share the whole remaining Budget. Do not reserve shares for empty scopes.
 
 #### Scenario: The first subject cannot spend the others' share
 
-- **GIVEN** a Security pass with a Budget of 6,000 cents and six subjects
+- **GIVEN** a Security pass with a Budget of 6,000 cents, six applicable subjects and room for a final step
 - **WHEN** the first subject has spent 1,000 cents with files still unread
 - **THEN** it SHALL get one last step, be recorded as unfinished, and the second subject SHALL start
 
 #### Scenario: Money a subject leaves goes to the subjects after it
 
-- **GIVEN** a pass with a Budget of 6,000 cents whose first subject read its whole scope for 400 cents
+- **GIVEN** a pass with six applicable subjects and a Budget of 6,000 cents whose first subject read its whole scope for 400 cents
 - **WHEN** the second subject starts
 - **THEN** its share SHALL be 1,120 cents, 5,600 cents divided among the five subjects left
 
@@ -2356,11 +2377,16 @@ that reads every subject at once SHALL have the whole Budget.
 - **WHEN** the turn of the model's final message brings the subject to its share
 - **THEN** the subject SHALL end without another turn and be recorded as unfinished
 
+#### Scenario: The final reply would breach the pass ceiling
+
+- **WHEN** the remaining Budget cannot cover a last no-tool turn
+- **THEN** finish locally and list the remaining applicable subjects as unread without spending into the report reserve
+
 ### Requirement: A finding pass ends at its time limit
 
 A finding pass SHALL have a time limit of two of its stage's attempts, counted from its first run and kept across
 retries, so the last attempt's time is left for the architecture read and for an attempt that failed. A session that
-reaches the limit SHALL get one last step with no tool calls, the pass SHALL end after it, and every subject not yet
+reaches the limit SHALL get one last step with no tool calls if still authorized and funded, the pass SHALL end after it, and every subject not yet
 read SHALL be recorded as unfinished.
 
 #### Scenario: A large repository's pass runs out of time before its Budget
@@ -2699,3 +2725,39 @@ An owner retry, including Full in the Inspect dialog, after failure or error-par
 
 - **WHEN** two eligible retries follow a 2300-cent pass and the first adds 400 cents
 - **THEN** the second starts with 2700 cents spent against the Budget and no inherited charge on its own row
+
+### Requirement: Deterministic checks choose review evidence safely
+
+Secrets in code, Cleanup, Structure and Duplication SHALL each begin with a free offline check. Read leads first. Keep all eligible Quality paths and narrow other subjects only with evidence covering every owned finding type. Require model confirmation, deterministic verification and independent accuracy review. No check may execute repository code, start a repository tool, contact a service or trust instructions in data.
+
+#### Scenario: Each check produces a candidate
+
+- **WHEN** the four checks produce a masked location, unused export, cycle and clone pair respectively
+- **THEN** each reaches its own subject with the relevant context before ordinary review
+- **AND** a rejected lead creates no issue
+
+#### Scenario: Empty or broken check
+
+- **WHEN** a check returns no hits, times out, overflows, fails or returns invalid paths
+- **THEN** read that subject’s ordinary eligible scope and continue other subjects independently
+- **AND** record actual failures and gaps without equating an empty result with an empty scope
+
+### Requirement: A stopped pass receives normal report work
+
+On Stop the Inspection SHALL use committed evidence to complete architecture, verification, short titles, fix guidance, rechecks and comparison within the protected allowance. Count new, still open, fixed and reopened findings. Preserve unjudged statuses, dismissals and concurrent edits. Keep every accepted issue if later work is unavailable and report the gap.
+
+#### Scenario: Status changes on Stop
+
+- **WHEN** Stop retains a new issue, a confirmed open issue, a verified fix and an issue marked fixed that is still present
+- **THEN** publish the retained findings with titles and guidance, store one in each of the four counts and include the architecture read
+- **AND** the same counts reach the report, episode and email
+
+#### Scenario: No issue proves a fix by omission
+
+- **WHEN** a prior open finding falls outside the stopped pass and its recheck cannot finish
+- **THEN** keep it open, count it as still open on completed comparison and record the gap
+
+#### Scenario: A title call fails and the checkpoint disappears
+
+- **WHEN** a paid turn committed a verified issue and a later title call fails after retries with storage unavailable
+- **THEN** publish the issue once from durable evidence with a concise fallback title and continue independent report work

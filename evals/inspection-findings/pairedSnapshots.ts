@@ -1,10 +1,8 @@
 // The three original locked repositories form the unchanged portion of this fixture.
 // The second commit changes a pricing query and introduces per-product I/O in its unchanged caller.
 import { join } from "node:path"
-import {
-	decideInspectionRead,
-	expandPerformanceReadPaths,
-} from "@carlnotes/pipeline/inspections/inspectionReadDecision"
+import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
+import { expandPerformanceReadPaths } from "@carlnotes/pipeline/inspections/inspectionReadDependencies"
 import { buildInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import {
 	BASELINE_PERFORMANCE_FIXTURE_NAMES,

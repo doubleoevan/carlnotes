@@ -16,7 +16,7 @@ import { isReadmePath } from "./inspectableFiles"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { findSecretValues, redactSecretValues } from "./secretValues"
+import { findSecretValues, redactInspectionModelFiles, redactSecretValues } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the most tree entries, manifest and README files, and characters of each such file the call is given
@@ -207,7 +207,7 @@ export async function buildArchitectureReadPrompt({
 	// every repository and model value fenced, and the block fenced by its own writer
 	const untrustedValues = {
 		treeListing,
-		manifests: toManifestText(snapshotFiles),
+		manifests: toManifestText(redactInspectionModelFiles(inspectionKind, snapshotFiles)),
 		findings: findingLines.join("\n") || "none",
 		riskPlaces: riskPlaceLines.join("\n") || "none",
 	}

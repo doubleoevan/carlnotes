@@ -394,6 +394,8 @@ private annotations, caps model spend per case, and removes its accounts and tem
 
 ## Inspection findings eval
 
+`inspection-findings/evaluateInspectionFixture.ts` prepares the predecessor and scores a single target. `inspectionFindingsEval.ts` schedules the fixtures and checks their combined cost and coverage.
+
 `inspection-findings/` runs the finding pass, verification and architecture read on five Performance fixtures, one
 Quality fixture and one Security fixture under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the
 repository, `manifest.json` describes it as GitHub would with the sha256 of the tree as its commit SHA, and
@@ -426,7 +428,15 @@ saves one unit for each label, the cost, whether the bar was met, and each fixtu
 turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
 nor the Evals workflow.
 
-The two new Performance suites independently require all six and all three types after verification and independent guidance. Match the exact subject, fingerprint and focus line. Fail on a protected site, a duplicate, an extra, an excluded file, incomplete coverage or an unresolved charge. The original Performance bar remains 9 of 10. Fix effort differences are reported separately.
+The model calls suite requires all six planted issues. The worker deployments suite requires all three. Both check the results after verification and independent guidance. Match the exact subject, fingerprint and focus line. Fail on a protected site, a duplicate, an extra, an excluded file, incomplete coverage or an unresolved charge. The overall release gate requires all 39 source issues and all 97 labels, including ten verified package actions and ten clean package controls. A refusal, failed fixture, unresolved receipt, incomplete read or off-route model blocks the switch. Fix effort is reported separately.
+
+### Compare Inspection models
+
+Use `--dry-run` to inspect the bound model and file counts without paying for a call. The unflagged command writes the badge result. Add `--inspection-model anthropicPremium` or `--inspection-model anthropicStandard` and `--read-mode full` or `--read-mode incremental` for a separate result under `evals/results/scoped-reads/`. Security always uses Opus. Add `--suite` with `performance`, `model-calls`, `worker-deploys`, `quality`, `security` or `upgrades` for a focused check.
+
+Set `INSPECTION_EVAL_LEDGER` to the same local SQLite file for every run in a change. The harness holds the worst-case charge before dispatch, settles each receipt once and refuses a call that would reach $200. Keep the ledger across restarts. For the baseline, save a copy of the initial unflagged result as `scoped-reads/before.json`. A full suite costing more than 20% above its reference in `before.json` prints a warning when its models match. The results record predecessor setup costs separately from the target read.
+
+An incremental run establishes its own predecessor on the selected model and applies a pinned edit. It runs the production planner and rechecks, then grades the resulting open issues. Tech Stack refreshes a frozen package snapshot. The results record actual model IDs, setup dollars, target receipt dollars, scope usage, changed-path coverage, failures and scores. Sum setup and target costs for total spend. Only complete fixtures and comparable complete history inform estimates.
 
 `inspection-findings/carlNotesFixture.ts` holds the pinned commit, its temporary export and the checks for the shared worker and guarded calls. It loads the export with `loadInspectionFixture`.
 

@@ -50,6 +50,7 @@ export type GradedInspectionFinding = {
 type InspectionReportCardOptions = {
 	subjectsWithInspectionFindingCandidates?: ReadonlySet<InspectionSubject>
 	unfinishedSubjects?: readonly string[]
+	emptySubjects?: readonly string[]
 	inspectionKind: InspectionKind
 	findings: GradedInspectionFinding[]
 	inspectedLineCount: number
@@ -63,6 +64,7 @@ type InspectionReportCardOptions = {
 export function toInspectionReportCard({
 	subjectsWithInspectionFindingCandidates,
 	unfinishedSubjects = [],
+	emptySubjects = [],
 	inspectionKind,
 	findings,
 	inspectedLineCount,
@@ -84,9 +86,15 @@ export function toInspectionReportCard({
 	// each subject's row from its own findings over the same lines
 	const ungradedSubjects: NonNullable<StoredInspectionReportCard["ungradedSubjects"]> = []
 	const subjects = INSPECTION_KINDS[inspectionKind].subjects.flatMap((subject) => {
-		if (isPerformanceControlSubject(subject)) {
+		if (
+			emptySubjects.includes(subject) ||
+			unfinishedSubjects.includes(subject) ||
+			isPerformanceControlSubject(subject)
+		) {
 			// check whether this control applies
-			const isApplicable = subjectsWithInspectionFindingCandidates?.has(subject)
+			const isApplicable =
+				!emptySubjects.includes(subject) &&
+				(!isPerformanceControlSubject(subject) || subjectsWithInspectionFindingCandidates?.has(subject))
 			if (!isApplicable || unfinishedSubjects.includes(subject)) {
 				// record the ungraded subject
 				ungradedSubjects.push({ subject, reason: isApplicable ? "incomplete" : "noEvidence" })

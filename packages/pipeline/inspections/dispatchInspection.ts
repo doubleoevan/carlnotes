@@ -31,8 +31,12 @@ import { recordInspectionMeasurements } from "@carlnotes/server/monitoringTracin
 import { and, eq, sql } from "drizzle-orm"
 import { isTemporalTransportFailure, readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
+import { toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { closeInspectionStage } from "./inspectionMeasurements"
 import type { InspectionStartResult, RunningInspectionRow } from "./startInspection"
+
+// Reserve zero for an admitted pass that has exhausted its finder allowance.
+export const UNADMITTED_FINDING_BUDGET_CENTS = -1
 
 type StartedInspection = Pick<RunningInspectionRow, "topicId" | "ownerId" | "inspectionKind" | "readMode"> & {
 	inspectionId: string
@@ -51,11 +55,7 @@ async function holdInspectionSpend(
 	})
 	const minimumStartCents = toInspectionStartCents(inspectionKind, estimateCents)
 	// Fund the changed selection and rechecks without holding the whole monthly fund for a small incremental read.
-	const fullReservationCents = toInspectionReservationCents(inspectionKind)
-	const maximumReservationCents =
-		readMode === "incremental"
-			? Math.min(fullReservationCents, minimumStartCents + estimateCents)
-			: fullReservationCents
+	const maximumReservationCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
 	const recordingReservationCents = INSPECTION_RECORDING_RESERVATION_CENTS
 	const customerHoldCents = await reserveInspectionModels(
 		inspectionId,
@@ -66,7 +66,9 @@ async function holdInspectionSpend(
 	const platformHoldCents =
 		customerHoldCents === null ? Math.min(maximumReservationCents, availableCents) : recordingReservationCents
 	const reservedCents = platformHoldCents + (customerHoldCents ?? 0)
+	// Admit only a funded reservation across both payers.
 	const reservation =
+		maximumReservationCents >= minimumStartCents &&
 		customerHoldCents !== 0 &&
 		availableCents >= (customerHoldCents === null ? minimumStartCents : recordingReservationCents)
 			? await retryOperation({
@@ -116,7 +118,28 @@ export async function reserveAndStartInspection(started: StartedInspection): Pro
 
 	// the workflow. one that does not start fails the row and releases the reservation
 	try {
-		await startInspectionWorkflow({ inspectionId, reservedCents })
+		// Freeze the funded ceiling before any worker can authorize a step.
+		const findingBudgetCents = toInspectionFindingPassBudgetCents(inspectionKind, reservedCents, estimateCents)
+		const [admittedInspection] = await retryOperation({
+			boundary: "postgres",
+			operation: "pinInspectionBudget",
+			run: () =>
+				db
+					.update(inspections)
+					.set({ findingBudgetCents, readEstimateCents: estimateCents })
+					.where(
+						and(
+							eq(inspections.id, inspectionId),
+							eq(inspections.status, "running"),
+							sql`(${inspections.findingBudgetCents} = ${UNADMITTED_FINDING_BUDGET_CENTS} or ${inspections.findingBudgetCents} is null or ${inspections.findingBudgetCents} = ${findingBudgetCents})`,
+						),
+					)
+					.returning({ id: inspections.id }),
+		})
+		if (!admittedInspection) {
+			return { status: "unavailable" }
+		}
+		await startInspectionWorkflow({ inspectionId, reservedCents, scopedReads: true })
 	} catch (error) {
 		reportError(error, "inspection", { inspectionId })
 		// A deadline can hide a successful start. Keep its reservation until Temporal confirms the id is absent.
@@ -214,6 +237,9 @@ export async function failInspection({
 			if (
 				findingPass?.ending?.status === "finished" ||
 				findingPass?.coveredPaths?.length ||
+				(cursorRow?.payload as { coverage?: { coveredPaths?: unknown[] } } | undefined)?.coverage?.coveredPaths
+					?.length ||
+				// Include free Tech Stack results in recovery.
 				currentInspection.packages?.rows.length
 			) {
 				return

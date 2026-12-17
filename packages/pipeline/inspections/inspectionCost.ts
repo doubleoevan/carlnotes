@@ -8,6 +8,7 @@ import {
 	INSPECTION_RECORDING_RESERVATION_CENTS,
 	type InspectionGap,
 	toInspectionKeptCents,
+	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
@@ -16,14 +17,13 @@ import { unsettledInspectionDollars } from "@carlnotes/models/inspectionModelCal
 import { replaceUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { inspectionAttempt, retryOperation } from "@carlnotes/server/inspectionRetry"
 import { and, eq, sql } from "drizzle-orm"
-import { mergeInspectionGaps } from "./inspectionProgress"
+import { mergeInspectionGaps, remainingPlatformDollars } from "./inspectionProgress"
 
 // an Inspection a charge bills: its row, its owner, and the cents its start reserved
 export type InspectionCharge = { inspectionId: string; ownerId: string; reservedCents: number }
 
 /**
- * Adds a paid call's dollars to the Inspection's cost and replaces its reservation by the reserved amount less the
- * cost, so the owner's budget counts the call once. A charge of nothing writes nothing.
+ * Applies the charge once, retaining keyed work even when the call costs zero dollars.
  */
 export async function chargeInspection({
 	inspectionId,
@@ -62,13 +62,13 @@ export async function chargeInspection({
 				.where(
 					sql`${eq(inspections.id, inspectionId)} and (${isPlatformContext} or ${inspections.inspectionPayer}='platform')`,
 				)
-				.returning({ cost: inspections.cost, status: inspections.status })
+				.returning({ cost: inspections.cost, status: inspections.status, inspectionPayer: inspections.inspectionPayer })
 
 	// the reservation holds what the reserved amount has left
 	if (chargedRow?.status !== "running") {
 		return
 	}
-	const leftDollars = Math.max(0, reservedCents / 100 - Number(chargedRow.cost))
+	const remainingDollars = remainingPlatformDollars(chargedRow.inspectionPayer, reservedCents, Number(chargedRow.cost))
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	await retryOperation({
 		boundary: "reservation",
@@ -78,19 +78,25 @@ export async function chargeInspection({
 				userId: ownerId,
 				kind: "inspection",
 				reservationId,
-				maxDollars: leftDollars,
+				maxDollars: remainingDollars,
 				onlyIfHeld: true,
 			}),
 	})
 }
 
 /**
- * Returns the finding pass's Budget in cents: the lower of the kind's pass limit and the reserved amount less what the
- * architecture read, the rechecks, and the recording keep.
+ * Caps the finding Budget at the kind limit, the quote ceiling and the funds left after reserving finishing work.
  */
-export function toInspectionFindingPassBudgetCents(inspectionKind: InspectionKind, reservedCents: number): number {
-	const { passCentLimit } = INSPECTION_KINDS[inspectionKind]
-	return Math.max(0, Math.min(passCentLimit, reservedCents - toInspectionKeptCents(inspectionKind)))
+export function toInspectionFindingPassBudgetCents(
+	inspectionKind: InspectionKind,
+	reservedCents: number,
+	estimateCents?: number,
+): number {
+	return Math.max(
+		0,
+		Math.min(toInspectionReservationCents(inspectionKind, estimateCents), reservedCents) -
+			toInspectionKeptCents(inspectionKind),
+	)
 }
 
 /**
@@ -126,13 +132,13 @@ async function recordInspectionStepCharge(
 	isPlatformContext: boolean,
 	payload: unknown,
 	gap?: InspectionGap,
-): Promise<{ cost: string; status: string }[]> {
+): Promise<{ cost: string; status: string; inspectionPayer: string }[]> {
 	return db.transaction(async (transaction) => {
 		// fence an already finished or detached Inspection under the row lock.
 		const [inspectionRow] = await transaction
 			.select({
 				topicId: inspections.topicId,
-				payer: inspections.inspectionPayer,
+				inspectionPayer: inspections.inspectionPayer,
 				...(gap ? { reportGaps: inspections.reportGaps } : {}),
 				cost: inspections.cost,
 				status: inspections.status,
@@ -146,10 +152,19 @@ async function recordInspectionStepCharge(
 			return []
 		}
 		// use the stored payer and claim the auxiliary charge once.
-		const cost = (isPlatformContext || inspectionRow.payer === "platform" ? dollars : 0).toFixed(6)
+		const platformCostDollars = (
+			isPlatformContext || inspectionRow.inspectionPayer === "platform" ? dollars : 0
+		).toFixed(6)
 		const [stepClaim] = await transaction
 			.insert(inspectionSteps)
-			.values({ inspectionId, topicId: inspectionRow.topicId, stepKey, cost, payload: payload ?? true, revision: 0 })
+			.values({
+				inspectionId,
+				topicId: inspectionRow.topicId,
+				stepKey,
+				cost: platformCostDollars,
+				payload: payload ?? true,
+				revision: 0,
+			})
 			.onConflictDoNothing()
 			.returning({ stepKey: inspectionSteps.stepKey })
 		// reconcile a previously committed charge after a lost acknowledgement.
@@ -160,10 +175,10 @@ async function recordInspectionStepCharge(
 		return transaction
 			.update(inspections)
 			.set({
-				cost: sql`${inspections.cost}+${cost}`,
+				cost: sql`${inspections.cost}+${platformCostDollars}`,
 				...(gap ? { reportGaps: mergeInspectionGaps(inspectionRow.reportGaps, [gap]) } : {}),
 			})
 			.where(eq(inspections.id, inspectionId))
-			.returning({ cost: inspections.cost, status: inspections.status })
+			.returning({ cost: inspections.cost, status: inspections.status, inspectionPayer: inspections.inspectionPayer })
 	})
 }

@@ -1,9 +1,11 @@
 // Parse only the text returned by the isolated snapshot reader. Never load a module or execute a project tool.
 import { createHash } from "node:crypto"
 import { posix } from "node:path"
+import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
+import { isPerformanceControlPath } from "./inspectionStaticChecks"
 
 type SymbolRange = { name: string; line: number; endLine: number; exported: boolean; kind: string }
-type FileEntry = {
+export type InspectionRepositoryMapFile = {
 	// record file identity and size
 	path: string
 	hash: string
@@ -13,13 +15,16 @@ type FileEntry = {
 	symbols: SymbolRange[]
 	references: string[]
 	unresolved: string[]
+	resolvedPackages?: string[]
+	performanceControls?: (typeof performanceControlSubjects)[number][]
 	callers: string[]
 	// locate routes, jobs and queries
 	routes: number[]
 	jobs: number[]
+	watchedQueues?: string[]
 	queries: number[]
 }
-export type InspectionRepositoryMap = { version: 1; digest: string; files: FileEntry[] }
+export type InspectionRepositoryMap = { version: 1; digest: string; files: InspectionRepositoryMapFile[] }
 
 // An unchanged symbol alone is insufficient. Follow both versions of every edge, including deleted callers.
 // Invalidate the entire package on ambiguous local imports or file changes within its directory tree.
@@ -127,41 +132,83 @@ function declarations(lines: string[]): SymbolRange[] {
 	return found.map((symbol, i) => ({ ...symbol, endLine: (found[i + 1]?.line ?? lines.length + 1) - 1 }))
 }
 
-function toFileImports(path: string, source: string, paths: Set<string>): Pick<FileEntry, "references" | "unresolved"> {
+function toFileImports(
+	filePath: string,
+	fileText: string,
+	paths: Set<string>,
+): Pick<InspectionRepositoryMapFile, "references" | "unresolved" | "resolvedPackages"> {
 	// collect resolved and missing references
 	const references = new Set<string>()
 	const unresolved = new Set<string>()
-	for (const [, specifier] of source.matchAll(importPath)) {
+	const resolvedPackages = new Set<string>()
+	for (const [, specifier] of fileText.matchAll(importPath)) {
 		// skip missing specifiers
 		if (!specifier) {
 			continue
 		}
 		// resolve imports against known paths
-		const target = resolveReference(path, specifier, paths)
+		const target = resolveReference(filePath, specifier, paths)
 		if (target) {
 			references.add(target)
+			if (!specifier.startsWith(".")) {
+				resolvedPackages.add(specifier)
+			}
 		} else {
 			// remember unresolved names
 			unresolved.add(specifier)
 		}
 	}
-	return { references: [...references].sort(), unresolved: [...unresolved].sort() }
+	return {
+		references: [...references].sort(),
+		unresolved: [...unresolved].sort(),
+		resolvedPackages: resolvedPackages.size ? [...resolvedPackages].sort() : undefined,
+	}
 }
 
-function parseFile(path: string, source: string, hash: string, paths: Set<string>): FileEntry {
-	const lines = source.split("\n")
+// Keep fingerprints of literal queue subscriptions alongside their pinned revision.
+export function queueIdentity(queueName: string): string {
+	return digest(queueName)
+}
+// Index only code that inspects queue depth.
+function watchedQueues(fileText: string): string[] | undefined {
+	if (!/\b(?:getWaitingCount|getJobCounts|getQueueLength|queueDepth|queue\.waiting)\b/.test(fileText)) {
+		return
+	}
+	const queueNames = new Set<string>()
+	for (const [, queueList] of fileText.matchAll(
+		/(?:\bof\s*|(?:watch|monitoredQueues|queuesToWatch)\s*[:=]\s*)\[([^\]]{1,8192})\]/gi,
+	)) {
+		// Ignore code and dynamic expressions. Only compare literal names.
+		for (const [, queueValue] of (queueList ?? "").matchAll(/["']([\w.-]{1,128})["']/g)) {
+			if (queueValue) {
+				queueNames.add(queueIdentity(queueValue))
+			}
+		}
+	}
+	return [...queueNames].sort()
+}
+
+function parseFile(filePath: string, fileText: string, hash: string, paths: Set<string>): InspectionRepositoryMapFile {
+	const lines = fileText.split("\n")
 	// locate matching source lines
 	const locations = (pattern: RegExp): number[] =>
 		lines.flatMap((line, index) => (pattern.test(line) ? [index + 1] : []))
 	return {
-		path,
+		path: filePath,
 		hash,
-		bytes: Buffer.byteLength(source),
+		bytes: Buffer.byteLength(fileText),
 		lines: lines.length,
 		symbols: declarations(lines),
-		...toFileImports(path, source, paths),
+		...toFileImports(filePath, fileText, paths),
+		// Preserve content-only controls for removals in a later revision.
+		performanceControls: /\.(?:jsonc?|ya?ml|toml)$/i.test(filePath)
+			? performanceControlSubjects.filter((controlSubject) =>
+					isPerformanceControlPath(filePath, controlSubject, fileText),
+				)
+			: undefined,
 		callers: [],
 		routes: locations(/\.(?:get|post|put|patch|delete|route)\s*\(\s*["'`]/i),
+		watchedQueues: watchedQueues(fileText),
 		jobs: locations(/\b(?:cron|schedule|setInterval|workflow|startChild)\b/i),
 		queries: locations(/\.(?:select|findMany|query|execute|fetchall)\s*\(/),
 	}
@@ -209,15 +256,15 @@ export function joinInspectionMaps(
 	return toRepositoryMap(files)
 }
 
-function toRepositoryMap(files: FileEntry[]): InspectionRepositoryMap {
+function toRepositoryMap(mapFiles: InspectionRepositoryMapFile[]): InspectionRepositoryMap {
 	// Both the manifest and the adjacency lists are deterministic across archive order.
-	const byPath = new Map(files.map((file) => [file.path, file]))
-	for (const file of files) {
+	const byPath = new Map(mapFiles.map((file) => [file.path, file]))
+	for (const file of mapFiles) {
 		for (const target of file.references) {
 			byPath.get(target)?.callers.push(file.path)
 		}
 	}
-	return { version: 1, digest: digest(JSON.stringify(files.map((file) => [file.path, file.hash]))), files }
+	return { version: 1, digest: digest(JSON.stringify(mapFiles.map((file) => [file.path, file.hash]))), files: mapFiles }
 }
 
 /** Provide a stable, compact first page. Page IDs are valid only within this pinned snapshot. */

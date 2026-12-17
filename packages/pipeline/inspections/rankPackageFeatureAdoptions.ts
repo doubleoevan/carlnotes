@@ -26,7 +26,11 @@ const rankScores = new Map<string, z.infer<typeof scores>["scores"]>()
 export async function rankPackageFeatureAdoptions(
 	rankedPackageChanges: InspectionPackageChange[],
 	options: InspectionFinderOptions,
-): Promise<{ packageRankingCostDollars: number; ranking?: PackageFeatureAdoptionRanking; remember?: () => void }> {
+): Promise<{
+	packageRankingCostDollars: number
+	ranking?: PackageFeatureAdoptionRanking
+	cachePackageRankingScores?: () => void
+}> {
 	const { signal } = options
 	const packageFeatureCandidates = rankedPackageChanges
 		.filter((row) => row.packageChangeKinds.includes("New features"))
@@ -106,7 +110,7 @@ export async function rankPackageFeatureAdoptions(
 		return {
 			packageRankingCostDollars: call.dollars,
 			ranking: { packageRankingInputDigest, scores: featureScores },
-			remember: canShare ? () => rememberScores(packageRankingInputDigest, featureScores) : undefined,
+			cachePackageRankingScores: canShare ? () => rememberScores(packageRankingInputDigest, featureScores) : undefined,
 		}
 	}
 	return { packageRankingCostDollars: call.dollars }

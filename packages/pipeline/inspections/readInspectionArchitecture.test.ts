@@ -27,7 +27,12 @@ async function readArchitectureEchoingToken(
 		groups: [{ name: "Server", componentNames: ["Api", "Store"] }],
 		riskPlaces: [{ path: "src/api.ts", description: `reads ${README_TOKEN} at start` }],
 	}
-	stubInspectModel(async () => toStubTextTurn(JSON.stringify(echoedArchitecture)))
+	stubInspectModel(async (request) => {
+		if (inspectionKind === "security" || inspectionKind === "performance") {
+			expect(JSON.stringify(request)).not.toContain(README_TOKEN)
+		}
+		return toStubTextTurn(JSON.stringify(echoedArchitecture))
+	})
 
 	// the snapshot and its tree
 	const snapshotFiles = new Map([

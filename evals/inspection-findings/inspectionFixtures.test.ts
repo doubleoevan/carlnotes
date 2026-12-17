@@ -18,6 +18,9 @@ import {
 	toInspectionFindingFingerprint,
 } from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"
 import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
+import { buildInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
+import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
+import { toInspectionScopePaths } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
 import { findSecretValues, redactSecretValues } from "@carlnotes/pipeline/inspections/secretValues"
 import {
 	type VerifiedInspectionFinding,
@@ -353,35 +356,49 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 		for (const name of PERFORMANCE_CONTROL_FIXTURE_NAMES) {
 			const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, name))
 			const { labels, snapshotFiles } = fixture
-			const turns = INSPECTION_KINDS.performance.subjects.flatMap((subject) => [
-				...[...snapshotFiles.keys()].map((path) => toReadFileTurn(path)),
-				...labels.plantedFindings
-					.filter((item) => item.subject === subject)
-					.map(({ filePath, symbolName, findingType, focusLine, fixEffort }) =>
-						toToolTurn("reportInspectionFinding", {
-							filePath,
-							symbolName,
-							findingType,
-							focusLine,
-							fixEffort,
-							subject,
-							startLine: 1,
-							endLine: focusLine,
-							controlCheckExplanation: "Checked the caller, guard and proxy.",
-							mechanism: "Missing control.",
-							fix: "Apply the bound.",
-							impact: "medium",
-							severity: "medium",
-							isOnHotPath: false,
-						}),
-					),
-				toStubTextTurn('{"riskPlaces":[]}'),
-			])
+			const repositoryMap = buildInspectionMap(snapshotFiles)
+			const candidatesBySubject = runPerformanceStaticChecks(snapshotFiles, repositoryMap)
+			// Issue calls for applicable subjects only.
+			const findingTurns = INSPECTION_KINDS.performance.subjects.flatMap((inspectionSubject) => {
+				const scopePaths = toInspectionScopePaths({
+					snapshotFiles,
+					repositoryMap,
+					inspectionSubject,
+					candidates: candidatesBySubject.get(inspectionSubject),
+				})
+				if (!scopePaths.length) {
+					return []
+				}
+				return [
+					...scopePaths.map((filePath) => toReadFileTurn(filePath)),
+					...labels.plantedFindings
+						.filter((inspectionFindingCandidate) => inspectionFindingCandidate.subject === inspectionSubject)
+						.map(({ filePath, symbolName, findingType, focusLine, fixEffort }) =>
+							toToolTurn("reportInspectionFinding", {
+								filePath,
+								symbolName,
+								findingType,
+								focusLine,
+								fixEffort,
+								subject: inspectionSubject,
+								startLine: 1,
+								endLine: focusLine,
+								controlCheckExplanation: "Checked the caller, guard and proxy.",
+								mechanism: "Missing control.",
+								fix: "Apply the bound.",
+								impact: "medium",
+								severity: "medium",
+								isOnHotPath: false,
+							}),
+						),
+					toStubTextTurn('{"riskPlaces":[]}'),
+				]
+			})
 			// serve the scripted tool turns
 			let confirmationCount = 0
 			stubInspectModel(async (request) => {
 				if (request.tools) {
-					return turns.shift()
+					return findingTurns.shift()
 				}
 				// count confirmation requests and supply the reply
 				if (JSON.stringify(request).includes("Check whether this specific performance issue")) {

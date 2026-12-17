@@ -166,9 +166,13 @@ test("the scope lists the most called files first, then by path", () => {
 	// a map where only the last file has callers
 	const snapshotFiles = new Map(SCOPE_PATHS.map((path) => [path, ""]))
 	const files = SCOPE_PATHS.map((path) => ({ path, callers: path === "apps/api/c.ts" ? ["apps/api/a.ts"] : [] }))
-	const map = { files } as unknown as Parameters<typeof toInspectionScopePaths>[1]
-	expect(toInspectionScopePaths(snapshotFiles, map)).toEqual(["apps/api/c.ts", "apps/api/a.ts", "apps/api/b.ts"])
-	expect(toInspectionScopePaths(snapshotFiles)).toEqual(SCOPE_PATHS)
+	const repositoryMap = { files } as unknown as Parameters<typeof toInspectionScopePaths>[0]["repositoryMap"]
+	expect(toInspectionScopePaths({ snapshotFiles, repositoryMap: repositoryMap })).toEqual([
+		"apps/api/c.ts",
+		"apps/api/a.ts",
+		"apps/api/b.ts",
+	])
+	expect(toInspectionScopePaths({ snapshotFiles })).toEqual(SCOPE_PATHS)
 })
 
 test("the reminder names at most 40 unread files and fences them", async () => {

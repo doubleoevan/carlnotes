@@ -9,16 +9,17 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionCommitPages"
 import { readInspectionStep, toArchitectureAndRecheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/inspectionFieldNotes"
-import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionFinder"
 import { beginInspectionRead, saveInspectionReadMetrics } from "@carlnotes/pipeline/inspections/inspectionMeasurements"
+import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
 import { recordInspectionGap, toInspectionPassResult } from "@carlnotes/pipeline/inspections/inspectionProgress"
+import { planInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	inspectionUpdate,
-	planInspectionRead,
+	pinInspectionRead,
 	priorInspectionNotes,
 	saveInspectionUpdate,
 	stageInspectionEvidence,
-} from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
+} from "@carlnotes/pipeline/inspections/inspectionReadHistory"
 import {
 	loadPinnedInspection,
 	readInspectionCommit,
@@ -29,6 +30,7 @@ import { pinnedPackageChangeRead } from "@carlnotes/pipeline/inspections/pinnedP
 import type { InspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import { repositoryReadContext } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
 import { staticCheckCounts } from "@carlnotes/pipeline/inspections/staticCheckCounts"
+import { isInspectionStopRequested } from "@carlnotes/pipeline/inspections/stopInspection"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "./activityHeartbeat"
@@ -161,14 +163,8 @@ export async function findInspectionFindingsActivity({
 						await recordInspectionGap(inspectionId, { reason: "reader", items: unreadPaths })
 					}
 					await saveInspectionReadMetrics(inspectionId, readAttemptNumber, inspectionReadMetrics).catch(() => {})
-					// verify the read still matches the pinned estimate
-					if (
-						pinnedInspection.readAlias &&
-						(inspectionReadPlan.aiModelAlias !== pinnedInspection.readAlias ||
-							inspectionReadPlan.decision.mode !== pinnedInspection.readMode)
-					) {
-						throw new Error("Inspection estimate changed")
-					}
+					// Bind unquoted starts before the first dispatch.
+					await pinInspectionRead(pinnedInspection, inspectionReadPlan)
 					// load the repository context for this read
 					const repositoryReadContextResult = await repositoryReadContext(
 						pinnedInspection.topicId,
@@ -205,7 +201,14 @@ export async function findInspectionFindingsActivity({
 							return findInspectionFindings({
 								packageChangeRead,
 								chargedDollars: Number(pinnedInspection.cost),
+								scopedReads: pinnedInspection.findingBudgetCents != null,
+								findingBudgetCents: pinnedInspection.findingBudgetCents,
+								stopRequested:
+									pinnedInspection.findingBudgetCents != null
+										? () => isInspectionStopRequested(inspectionId)
+										: undefined,
 								readMode: inspectionReadPlan.decision.mode,
+								excerpts: inspectionReadPlan.decision.excerpts,
 								selectedPaths:
 									inspectionReadPlan.decision.mode === "incremental" ? inspectionReadPlan.decision.paths : undefined,
 								inspectionKind: pinnedInspection.inspectionKind,

@@ -11,10 +11,10 @@ import {
 } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_RECORDING_RESERVATION_CENTS } from "@carlnotes/contracts/inspections"
 import { PLANS } from "@carlnotes/contracts/plans"
-import { and, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
-import { inspectionRepositories, inspections } from "./schema/inspections"
+import { inspectionModelCalls, inspectionRepositories, inspections } from "./schema/inspections"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
@@ -33,11 +33,21 @@ type EstimatedTopic = {
 	inspectableBytes: number
 }
 
+type PlannedInspectionWork = {
+	bytes: number
+	scopeBytes: Record<string, number>
+	alias: string
+	mode: "full" | "incremental"
+}
+
 /**
- * Returns an inspection Topic's estimate in cents, from its last succeeded Inspections with their podcast episodes and
- * topic videos, or from its Inspection Repository's measured size.
+ * Prices the planned selection from comparable complete Inspections or the kind’s measured defaults.
  */
-export async function loadInspectionEstimateCents(topicId: string, handle: DbHandle = db): Promise<number | null> {
+export async function loadInspectionEstimateCents(
+	topicId: string,
+	handle: DbHandle = db,
+	plannedWork?: PlannedInspectionWork,
+): Promise<number | null> {
 	// the Inspection Repository's kind and measured size
 	const [inspectionRepository] = await handle
 		.select({
@@ -52,7 +62,7 @@ export async function loadInspectionEstimateCents(topicId: string, handle: DbHan
 	if (!inspectionRepository) {
 		return null
 	}
-	return toEstimateCents({ topicId, ...inspectionRepository }, handle)
+	return toEstimateCents({ topicId, ...inspectionRepository }, handle, plannedWork)
 }
 
 /**
@@ -166,12 +176,22 @@ export async function loadInspectionHistories(
 }
 
 // a Topic's estimate for its pick, scaled by its last succeeded Inspections' totals and the sizes they read
-async function toEstimateCents(estimatedTopic: EstimatedTopic, handle: DbHandle = db): Promise<number> {
+async function toEstimateCents(
+	estimatedTopic: EstimatedTopic,
+	handle: DbHandle = db,
+	plannedWork?: PlannedInspectionWork,
+): Promise<number> {
 	return toInspectionEstimateCents({
 		inspectionKind: estimatedTopic.inspectionKind,
 		inspectionModel: estimatedTopic.inspectionModel,
-		succeededInspectionCosts: await loadSucceededInspectionCosts(estimatedTopic.topicId, handle),
-		inspectableBytes: estimatedTopic.inspectableBytes,
+		succeededInspectionCosts: await loadSucceededInspectionCosts(
+			estimatedTopic.topicId,
+			handle,
+			plannedWork?.mode,
+			plannedWork?.alias,
+		),
+		inspectableBytes: plannedWork?.bytes ?? estimatedTopic.inspectableBytes,
+		scopeBytes: plannedWork?.scopeBytes,
 	})
 }
 
@@ -183,19 +203,51 @@ export async function loadSucceededInspectionCosts(
 	topicId: string,
 	handle: DbHandle = db,
 	mode: "full" | "incremental" = "full",
+	readAlias?: string,
 ): Promise<SucceededInspectionCost[]> {
+	// Attribute a missing legacy route only to a compatible platform model.
+	const historicalModel = sql`${inspections.findingUsage}->>'inspectionModel'`
+	const matchesInspectionModel = sql`${historicalModel}=${inspectionRepositories.inspectionModel}`
+	const legacyPremiumCondition = and(
+		isNull(inspections.readAlias),
+		eq(inspectionRepositories.inspectionModel, "anthropicPremium"),
+		eq(inspections.inspectionPayer, "platform"),
+		or(isNull(historicalModel), matchesInspectionModel),
+	)
 	const succeededTotals = await handle
 		.select({
-			totalCost: sql<string>`${inspections.cost} + ${inspections.customerModelCents}/100.0 + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0)`,
+			usage: inspections.findingUsage,
+			reportCard: inspections.reportCard,
+			finderDollars: sql<
+				string | null
+			>`(select sum(cast(${inspectionModelCalls.measurement}->>'costDollars' as numeric)) from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id} and ${inspectionModelCalls.measurement}->>'role'='finder')`,
+			totalCostDollars: sql<string>`${inspections.cost} + ${inspections.customerModelCents}/100.0 + coalesce(${podcastEpisodes.cost}, 0) + coalesce(${topicVideos.cost}, 0)`,
 			inspectableBytes: sql<string>`${inspections.inspectableBytes}`,
 		})
 		.from(inspections)
+		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
+		.leftJoin(billingSubscriptions, eq(billingSubscriptions.userId, inspections.ownerId))
 		.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
 		.leftJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
 		.where(
 			and(
 				eq(inspections.topicId, topicId),
 				eq(inspections.status, "succeeded"),
+				eq(inspections.inspectionKind, inspectionRepositories.inspectionKind),
+				eq(inspections.isPassStoppedAtBudget, false),
+				// A resumed success paid only for the remaining work. It cannot price an entire selection.
+				isNull(inspections.resumedFrom),
+				isNull(inspections.stopRequestedAt),
+				isNull(inspections.reportGaps),
+				isNotNull(inspections.reportCard),
+				eq(inspections.stage, "done"),
+				sql`array_position(${inspections.readReasons},'incomplete') is null`,
+				sql`${inspections.inspectionPayer}=coalesce(${billingSubscriptions.inspectionPayer},'platform')`,
+				readAlias
+					? or(eq(inspections.readAlias, readAlias), legacyPremiumCondition)
+					: or(and(eq(inspections.inspectionPayer, "platform"), matchesInspectionModel), legacyPremiumCondition),
+				sql`not exists (select 1 from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id} and
+					(${inspectionModelCalls.pendingCents}>0 or ${inspectionModelCalls.measurement}->>'status'='pending'))`,
 				// Tech Stack checks the same dependency set on full and incremental reads
 				or(eq(inspections.readMode, mode), eq(inspections.inspectionKind, "upgrades")),
 				isNotNull(inspections.inspectableBytes),
@@ -203,8 +255,34 @@ export async function loadSucceededInspectionCosts(
 		)
 		.orderBy(desc(inspections.startedAt))
 		.limit(ESTIMATE_INSPECTION_COUNT)
-	return succeededTotals.map((succeededTotal) => ({
-		totalCostDollars: Number(succeededTotal.totalCost),
-		inspectableBytes: Number(succeededTotal.inspectableBytes),
-	}))
+	return succeededTotals.map((inspectionCost) => {
+		// Legacy complete reports covered every file in the subject roster recorded on the card.
+		const inspectableBytes = Number(inspectionCost.inspectableBytes)
+		const priorSubjectUsage = inspectionCost.usage?.bySubject
+		const subjectGrades = [
+			...(inspectionCost.reportCard?.subjects ?? []),
+			...(inspectionCost.reportCard?.ungradedSubjects ?? []),
+		]
+		const subjectBytes = priorSubjectUsage
+			? Object.fromEntries(
+					Object.entries(priorSubjectUsage).map(([subjectName, subjectUsage]) => [
+						subjectName,
+						subjectUsage.scopeBytes,
+					]),
+				)
+			: Object.fromEntries(subjectGrades.map(({ subject: inspectionSubject }) => [inspectionSubject, inspectableBytes]))
+		// Retain actual subject charges when present.
+		const subjectDollars = priorSubjectUsage
+			? Object.fromEntries(
+					Object.entries(priorSubjectUsage).map(([subjectName, subjectUsage]) => [subjectName, subjectUsage.dollars]),
+				)
+			: undefined
+		return {
+			totalCostDollars: Number(inspectionCost.totalCostDollars),
+			inspectableBytes,
+			subjectBytes,
+			subjectDollars,
+			finderDollars: inspectionCost.finderDollars == null ? undefined : Number(inspectionCost.finderDollars),
+		}
+	})
 }

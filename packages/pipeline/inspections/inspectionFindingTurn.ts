@@ -1,6 +1,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
+import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
 import { type Anthropic, INSPECTION_OUTPUT_TOKENS, inspectModel } from "@carlnotes/models/models"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
@@ -65,6 +66,10 @@ export function sendInspectionFindingPassTurn({
 
 	// keep the normal retry path when no subject got a response and there is no other session to try
 	return request.catch((error) => {
+		const closedPass = closedInspectionPass(error)
+		if (closedPass) {
+			throw closedPass
+		}
 		// whether another subject's session remains, if the subjects are read one at a time
 		if (inspectionAttempt.getStore()?.durable) {
 			signal?.throwIfAborted()
@@ -96,6 +101,7 @@ export function addInspectionFindingTurnUsage(
 	const sumTokens = (readTokens: (tokens: (typeof passes)[number]) => number | null | undefined): number =>
 		passes.reduce((sum, tokens) => sum + (readTokens(tokens) ?? 0), 0)
 	return {
+		...usage,
 		turnCount: usage.turnCount + 1,
 		compactionCount: usage.compactionCount + message.content.filter((block) => block.type === "compaction").length,
 		inputTokens: usage.inputTokens + sumTokens((tokens) => tokens.input_tokens),

@@ -1,0 +1,272 @@
+import { expect, test } from "bun:test"
+import { join } from "node:path"
+import { toAgentReadinessLayout } from "@carlnotes/pipeline/inspections/inspectionAgentReadiness"
+import { buildInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
+import { toInspectionScopePaths } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
+import {
+	evaluatedInspectionModel,
+	fixtureReadPlan,
+	hasComparableSuiteCosts,
+	passesInspectionGate,
+	suiteCostChange,
+	toInspectionEvalSuite,
+} from "./inspectionEvalPolicy"
+import { createEvaluationLedger } from "./inspectionEvalSpend"
+import { FIXTURE_REPOSITORIES_PATH, loadInspectionFixture } from "./inspectionFixtures"
+
+test("a missed worker, a clean label, an incomplete read, an unknown charge or a different model blocks switching", () => {
+	const passingScore = { found: 39, passed: 97, units: 97, complete: true, offRoute: 0, unsettled: 0, checks: true }
+	expect(passesInspectionGate(passingScore)).toBe(true)
+	expect(evaluatedInspectionModel(passingScore, passingScore)).toBe("anthropicStandard")
+	for (const failingFields of [
+		{ found: 38 },
+		{ passed: 96 },
+		{ complete: false },
+		{ offRoute: 1 },
+		{ unsettled: 1 },
+		{ checks: false },
+	]) {
+		const failedScore = { ...passingScore, ...failingFields }
+		expect(passesInspectionGate(failedScore)).toBe(false)
+		expect(evaluatedInspectionModel(passingScore, failedScore)).toBe("anthropicPremium")
+		expect(evaluatedInspectionModel(failedScore, passingScore)).toBe("anthropicPremium")
+	}
+})
+
+type FixtureScore = {
+	fixtureName: string
+	passedUnitCount: number
+	unitCount: number
+	passEnding: string
+	unknownReceipts: number
+	modelIds: string[]
+	otherModelCallCount: number
+	foundSymbols?: string[]
+	found?: number
+	receiptDollars: number
+	setupDollars: number
+	digest?: string
+	previousDigest?: string
+	targetDigest?: string
+	changedPathRead?: boolean
+}
+
+async function verifyTarget(fixtureScore: FixtureScore, modelName: string, readMode: string): Promise<void> {
+	const usesOpus = modelName === "standard" || fixtureScore.fixtureName === "security-portal"
+	expect(fixtureScore.modelIds).toEqual([usesOpus ? "claude-opus-5-5" : "claude-fable-5-2"])
+	if (readMode !== "incremental") {
+		return
+	}
+
+	// Reject a carried target without distinct earlier evidence.
+	const targetDigest =
+		fixtureScore.fixtureName === "tech-stack" ? await verifyTechStackTarget(fixtureScore) : fixtureScore.targetDigest
+	expect(fixtureScore.previousDigest).toHaveLength(64)
+	expect(targetDigest).toHaveLength(64)
+	expect(fixtureScore.previousDigest).not.toBe(targetDigest)
+	// Check changed source coverage separately from package evidence.
+	if (fixtureScore.fixtureName !== "tech-stack") {
+		expect(fixtureScore.changedPathRead).toBe(true)
+	}
+}
+
+async function verifyTechStackTarget(fixtureScore: FixtureScore): Promise<string> {
+	// Authenticate the frozen files and labels before reconstructing a missing target.
+	const fixture = await Bun.file(new URL("./tech-stack.json", import.meta.url)).json()
+	const digest = new Bun.CryptoHasher("sha256").update(`${JSON.stringify(fixture, null, 2)}\n`).digest("hex")
+	expect(fixtureScore.digest).toBe(digest)
+
+	// Require the same predecessor as the paid run.
+	const pairedRead = await fixtureReadPlan("tech-stack", new Map(Object.entries<string>(fixture.files)), "upgrades")
+	expect(fixtureScore.previousDigest).toBe(pairedRead.previous.map.digest)
+	if (fixtureScore.targetDigest !== undefined) {
+		expect(fixtureScore.targetDigest).toBe(pairedRead.target)
+	}
+	return pairedRead.target
+}
+
+async function comparisonScore(
+	modelName: string,
+	readMode: string,
+): Promise<Parameters<typeof passesInspectionGate>[0]> {
+	// Check the experiment independently of the mutable public badge.
+	const resultName = `inspection-findings-anthropic-${modelName}-${readMode}`
+	const evalReport = await Bun.file(join(import.meta.dir, "../results/scoped-reads", `${resultName}.json`)).json()
+	const fixtureScores: FixtureScore[] = evalReport.fixtureReports
+	expect(fixtureScores).toHaveLength(8)
+	expect(evalReport.inspectionRead.findingPromptVersion).toBe(19)
+	// Require the served model and an actual predecessor for every paired target.
+	for (const fixtureScore of fixtureScores) {
+		await verifyTarget(fixtureScore, modelName, readMode)
+	}
+	// Reconcile the six distinct suites without counting controls twice or adding package issues.
+	const scoresBySuite = Map.groupBy(fixtureScores, (fixtureScore) => toInspectionEvalSuite(fixtureScore.fixtureName))
+	expect(scoresBySuite.size).toBe(6)
+	for (const suiteScore of evalReport.suites) {
+		const fixtures = scoresBySuite.get(suiteScore.kind) ?? []
+		expect(fixtures.reduce((totalDollars, fixtureScore) => totalDollars + fixtureScore.receiptDollars, 0)).toBeCloseTo(
+			suiteScore.costDollars,
+			7,
+		)
+		expect(
+			fixtures.reduce((passedLabelCount, fixtureScore) => passedLabelCount + fixtureScore.passedUnitCount, 0),
+		).toBe(suiteScore.labels)
+	}
+	// Keep predecessor charges separate from the aggregate score.
+	expect(fixtureScores.reduce((totalDollars, fixtureScore) => totalDollars + fixtureScore.setupDollars, 0)).toBeCloseTo(
+		evalReport.inspectionRead.setupDollars,
+		7,
+	)
+	expect(
+		fixtureScores.reduce((totalDollars, fixtureScore) => totalDollars + fixtureScore.receiptDollars, 0),
+	).toBeCloseTo(evalReport.costDollars, 7)
+	const evalScore = {
+		found: fixtureScores.reduce((foundCount, fixtureScore) => foundCount + (fixtureScore.foundSymbols?.length ?? 0), 0),
+		passed: fixtureScores.reduce(
+			(passedLabelCount, fixtureScore) => passedLabelCount + fixtureScore.passedUnitCount,
+			0,
+		),
+		units: fixtureScores.reduce((labelCount, fixtureScore) => labelCount + fixtureScore.unitCount, 0),
+		offRoute: fixtureScores.reduce(
+			(offRouteCount, fixtureScore) => offRouteCount + fixtureScore.otherModelCallCount,
+			0,
+		),
+		unsettled: fixtureScores.reduce((unsettledCount, fixtureScore) => unsettledCount + fixtureScore.unknownReceipts, 0),
+		complete: fixtureScores.every((fixtureScore) => fixtureScore.passEnding === "finished"),
+		checks: evalReport.suites.every((suiteScore: { passed: boolean }) => suiteScore.passed),
+	}
+	// Recompute the bar from the stored fixture evidence.
+	expect(evalScore.units).toBe(97)
+	expect(evalScore.found).toBe(evalReport.inspectionRead.foundCount)
+	expect(evalScore.passed).toBe(evalReport.passedRunCount)
+	expect(passesInspectionGate(evalScore)).toBe(evalReport.isBarMet)
+	return evalScore
+}
+
+test("the four saved comparisons reconcile disjoint target and setup receipts and retain every miss", async () => {
+	const fullOpusScore = await comparisonScore("standard", "full")
+	const incrementalOpusScore = await comparisonScore("standard", "incremental")
+	expect(evaluatedInspectionModel(fullOpusScore, incrementalOpusScore)).toBe("anthropicPremium")
+	// Validate Fable's independent receipts under both reads as well.
+	await comparisonScore("premium", "full")
+	await comparisonScore("premium", "incremental")
+})
+
+test("suite cost warnings distinguish an exact 20 percent increase, zero and an unknown price", () => {
+	expect(suiteCostChange(1.2, 1).warning).toBe(false)
+	expect(suiteCostChange(1.2000001, 1).warning).toBe(true)
+	expect(suiteCostChange(0, 0).warning).toBe(false)
+	expect(suiteCostChange(0.01, 0).warning).toBe(true)
+	expect(suiteCostChange(9)).toEqual({ warning: false, percentage: null })
+})
+
+test("the ledger reserves before dispatch, settles once and retains unknown costs against the limit", () => {
+	const evaluationLedger = createEvaluationLedger(":memory:")
+	try {
+		const pendingAttempt = { id: "entry", status: "pending" as const, costDollars: null }
+		evaluationLedger.record(pendingAttempt, 19000)
+		expect(() => evaluationLedger.record({ ...pendingAttempt, id: "other" }, 1000)).toThrow()
+		evaluationLedger.record({ ...pendingAttempt, status: "failed" })
+		expect(evaluationLedger.totalMicrodollars()).toBe(190000000)
+		// Check that repeated receipts settle once.
+		const settledAttempt = { ...pendingAttempt, status: "succeeded" as const, costDollars: 0.1234567 }
+		evaluationLedger.record(settledAttempt)
+		evaluationLedger.record(settledAttempt)
+		expect(evaluationLedger.totalMicrodollars()).toBe(123457)
+	} finally {
+		evaluationLedger.close()
+	}
+})
+
+test("incremental evidence includes the worker registration and the real source of a queued URL", async () => {
+	for (const fixtureName of ["security-portal", "worker-deploys"]) {
+		const inspectionFixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
+		const { decision: readDecision, changedPath } = await fixtureReadPlan(
+			fixtureName,
+			inspectionFixture.snapshotFiles,
+			inspectionFixture.labels.inspectionKind ?? "performance",
+		)
+		// Require the subject to receive every eligible file in the corrected incremental selection.
+		const selectedFiles = new Map(
+			readDecision.paths.map((filePath) => [
+				filePath,
+				readDecision.excerpts?.get(filePath) ?? inspectionFixture.snapshotFiles.get(filePath) ?? "",
+			]),
+		)
+		const inspectionSubject = fixtureName === "security-portal" ? "inputHandling" : "capacityAndDeploys"
+		const scopePaths = toInspectionScopePaths({
+			snapshotFiles: selectedFiles,
+			repositoryMap: buildInspectionMap(selectedFiles),
+			inspectionSubject,
+		})
+		expect(new Set(scopePaths)).toEqual(new Set(readDecision.paths))
+		const neighbors = readDecision.paths.filter((filePath) => filePath !== changedPath)
+		// Keep the exact caller or registration inside the unchanged exploration allowance.
+		const neighborBytes = neighbors.reduce(
+			(byteCount, filePath) =>
+				byteCount +
+				Buffer.byteLength(readDecision.excerpts?.get(filePath) ?? inspectionFixture.snapshotFiles.get(filePath) ?? ""),
+			0,
+		)
+		expect(neighborBytes).toBeLessThanOrEqual(Math.floor(readDecision.totalBytes / 10))
+		// Check the cross-language queue path.
+		if (fixtureName === "security-portal") {
+			expect(neighbors).toContain("worker/main.py")
+			expect(neighbors).toContain("links/linkRoutes.ts")
+		} else {
+			// Preserve the affected registration line without adjacent source.
+			expect(neighbors).toContain("src/jobs.js")
+			const workerExcerpt = readDecision.excerpts?.get("src/jobs.js")
+			expect(workerExcerpt?.split("\n")[5]).toContain('new Worker("archive"')
+			expect(workerExcerpt).not.toContain("startJobs")
+		}
+	}
+})
+
+test("each source comparison uses a changed tree and the production incremental decision", async () => {
+	for (const fixtureName of [
+		"inventory-service",
+		"shop-monorepo",
+		"orders-api",
+		"model-calls",
+		"worker-deploys",
+		"quality-store",
+		"security-portal",
+	]) {
+		const inspectionFixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
+		const fixturePlan = await fixtureReadPlan(
+			fixtureName,
+			inspectionFixture.snapshotFiles,
+			inspectionFixture.labels.inspectionKind ?? "performance",
+			"anthropicStandard",
+		)
+		expect(fixturePlan.target).not.toBe(fixturePlan.previous.map.digest)
+		expect(fixturePlan.decision.mode).toBe("incremental")
+		expect(fixturePlan.decision.paths).toContain(fixturePlan.changedPath)
+		expect(fixturePlan.decision.paths.length).toBeLessThan(inspectionFixture.snapshotFiles.size)
+	}
+})
+
+test("Agent readiness confirms an unchanged script target outside the incremental Quality selection", async () => {
+	// Reproduce the saved Quality run without calling either model.
+	const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, "quality-store"))
+	const { decision } = await fixtureReadPlan("quality-store", fixture.snapshotFiles, "quality")
+	const selectedFiles = new Map(decision.paths.map((filePath) => [filePath, fixture.snapshotFiles.get(filePath) ?? ""]))
+	expect(selectedFiles.has("shop.ts")).toBe(false)
+	expect(fixture.snapshotFiles.has("shop.ts")).toBe(true)
+	// Assert existence using the pinned tree without sending the implementation.
+	const layoutText = toAgentReadinessLayout(buildInspectionMap(selectedFiles), selectedFiles, fixture.snapshotFiles)
+	expect(layoutText).toContain('"confirmedEntryOutsideRead":"shop.ts"')
+	expect(layoutText).not.toContain(fixture.snapshotFiles.get("shop.ts") ?? "")
+})
+
+test("suite cost warnings require both reports to contain exactly the same fixtures and models", () => {
+	const firstReport = { fixtureName: "first", modelIds: ["one"] }
+	const secondReport = { fixtureName: "second", modelIds: ["two"] }
+	const baseline = [firstReport, secondReport]
+	// Reject incomplete or duplicated results before accepting a reordered suite.
+	expect(hasComparableSuiteCosts([firstReport], baseline)).toBe(false)
+	expect(hasComparableSuiteCosts([firstReport, firstReport], baseline)).toBe(false)
+	expect(hasComparableSuiteCosts([firstReport, { ...secondReport, modelIds: ["one"] }], baseline)).toBe(false)
+	expect(hasComparableSuiteCosts([secondReport, firstReport], baseline)).toBe(true)
+})

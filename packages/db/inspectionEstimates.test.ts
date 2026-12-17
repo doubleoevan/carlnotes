@@ -20,13 +20,21 @@ create table billing_subscriptions(user_id text,inspection_payer text);
 			paused_at text, inspection_model text default 'anthropicPremium', scheduled_frequency text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
 		create table topics (id text, scheduled_time text, scheduled_day_of_week text);
 		create table inspections (id text, topic_id text, trigger text, status text, started_at text, cost numeric,
-			inspectable_bytes integer,read_mode text default 'full',inspection_kind text default 'performance',customer_model_cents integer default 0);
+			inspectable_bytes integer,read_mode text default 'full',inspection_kind text default 'performance',customer_model_cents integer default 0, resumed_from text,
+			owner_id text default 'owner', inspection_payer text default 'platform', read_alias text, read_reasons text, report_card text default '{}',
+			finding_usage text, stage text default 'done', report_gaps text, stop_requested_at text, is_pass_stopped_at_budget integer default 0);
+		create table inspection_model_calls (inspection_id text, measurement text, pending_cents integer default 0);
 		create table episodes (id text, inspection_id text, cost numeric);
 		create table topic_videos (id text, episode_id text, cost numeric);
 	`)
 
 	// run each query on the fixture database
-	stubConnectionPool((sentQuery) => toSqliteRows(fixtures, sentQuery))
+	stubConnectionPool((estimateQuery) =>
+		toSqliteRows(fixtures, {
+			...estimateQuery,
+			text: estimateQuery.text.replace(/array_position\(([^,]+),'incomplete'\)/g, "nullif(instr($1,'incomplete'),0)"),
+		}),
+	)
 })
 
 // close the fixtures and put the connection pool back
@@ -36,6 +44,14 @@ afterEach(() => {
 })
 
 test("the estimate is the mean of the last three succeeded totals with their media, and leaves a failure out", async () => {
+	// Price the same one-subject selection as the complete reads.
+	const estimate = (): Promise<number | null> =>
+		loadInspectionEstimateCents("topic-1", undefined, {
+			mode: "full",
+			bytes: 2900000,
+			alias: "legacy",
+			scopeBytes: { hotPathIo: 2900000 },
+		})
 	// four succeeded Inspections and a failed one, the latest three totals $22.10, $23.40, and $25.00 with their media
 	fixtures.exec(`
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes,paused_at,scheduled_week_of_month) values ('topic-1', 'owner', 'performance', 2900000, null, 'first');
@@ -45,25 +61,36 @@ test("the estimate is the mean of the last three succeeded totals with their med
 			('second', 'topic-1', 'scheduled', 'succeeded', '2026-10-01 00:00:00+00', 23.4, 2900000),
 			('third', 'topic-1', 'scheduled', 'succeeded', '2026-11-01 00:00:00+00', 24, 2900000),
 			('failed', 'topic-1', 'scheduled', 'failed', '2026-12-01 00:00:00+00', 9, 2900000);
+		update inspections set finding_usage = '{"bySubject":{"hotPathIo":{"scopeBytes":2900000,"dollars":10}}}';
+		insert into inspection_model_calls(inspection_id,measurement) select id,'{"role":"finder","costDollars":10}' from inspections;
 		insert into episodes values ('first-episode', 'first', 1.5), ('third-episode', 'third', 0.6);
 		insert into topic_videos values ('first-video', 'first-episode', 0.6), ('third-video', 'third-episode', 0.4);
 	`)
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(2350)
+	expect(await estimate()).toBe(2350)
 	// A cheap incremental success cannot depress a later full estimate.
 	fixtures.exec("update inspections set read_mode='incremental' where id='third'")
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(2517)
+	expect(await estimate()).toBe(2517)
 	fixtures.exec("update inspections set customer_model_cents=300 where id='first'")
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(2617)
+	expect(await estimate()).toBe(2617)
 })
 
 test("a pick smaller than what the last Inspection read scales the estimate down", async () => {
-	// $90.80 for 14,800,000 bytes is half the default for that size, and half the default for the pick's 2,900,000
+	// Halve the $80 finder work and retain $10.80 for the report and recording.
 	fixtures.exec(`
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes,paused_at,scheduled_week_of_month) values ('topic-1', 'owner', 'performance', 2900000, null, 'first');
 		insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes) values
 			('whole', 'topic-1', 'creation', 'succeeded', '2026-11-01 00:00:00+00', 90.8, 14800000);
 	`)
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(2132)
+	fixtures.exec(`update inspections set finding_usage='{"bySubject":{"hotPathIo":{"scopeBytes":14800000,"dollars":80}}}';
+		insert into inspection_model_calls(inspection_id,measurement) values ('whole','{"role":"finder","costDollars":80}')`)
+	expect(
+		await loadInspectionEstimateCents("topic-1", undefined, {
+			mode: "full",
+			bytes: 7400000,
+			alias: "legacy",
+			scopeBytes: { hotPathIo: 7400000 },
+		}),
+	).toBe(5080)
 })
 
 test("a Topic with no succeeded Inspection is estimated from its measured size, and another Topic has none", async () => {
@@ -71,12 +98,12 @@ test("a Topic with no succeeded Inspection is estimated from its measured size, 
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes,paused_at,scheduled_week_of_month) values ('topic-1', 'owner', 'performance', 2900000, null, 'first');
 		insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes) values ('failed', 'topic-1', 'creation', 'failed', '2026-11-01 00:00:00+00', 9, 2900000);
 	`)
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(4380)
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(2014)
 	expect(await loadInspectionEstimateCents("topic-2")).toBeNull()
 
-	// The same 2.9 MB selection starts at $23.14 with Sol, whose bytes past 1,088,000 cost twice as much.
+	// The same 2.9 MB selection starts at $13.27 with Sol, whose bytes past 1,088,000 cost twice as much.
 	fixtures.exec("update topic_repositories set inspection_model = 'openaiStandard' where topic_id = 'topic-1'")
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(2314)
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(1327)
 })
 
 test("Tech Stack averages full and incremental charges without scaling by source size", async () => {
@@ -85,7 +112,7 @@ test("Tech Stack averages full and incremental charges without scaling by source
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes)
 			values ('stack','owner','upgrades',24398890);
 	`)
-	expect(await loadInspectionEstimateCents("stack")).toBe(900)
+	expect(await loadInspectionEstimateCents("stack")).toBe(551)
 
 	// the most recent dependency checks cost $8 and $6, despite very different snapshot sizes
 	fixtures.exec(`
@@ -106,6 +133,7 @@ test("the reserve uses the stored schedule for Tech Stack", async () => {
 			values ('initial','stack','creation','succeeded','2026-11-30 12:00:00+00',21,1000000);
 	`)
 
+	fixtures.exec("update inspections set inspection_kind='upgrades' where topic_id='stack'")
 	// the monthly schedule reserves one start, and the weekly one four
 	const now = new Date("2026-12-01")
 	expect(await loadScheduledInspectionCentsLeft("owner", now)).toBe(2100)
@@ -114,7 +142,7 @@ test("the reserve uses the stored schedule for Tech Stack", async () => {
 })
 
 test("the reserve sums each Topic left to schedule this month, and a paused Topic adds nothing", async () => {
-	// one Topic due December 7, the month's first Monday, at 2430 cents, one paused, and one whose scheduled Inspection
+	// Separate scheduled work from paused and completed Topics.
 	// of the month is under way
 	fixtures.exec(`
 		insert into topics values
@@ -133,7 +161,9 @@ test("the reserve sums each Topic left to schedule this month, and a paused Topi
 			('running-creation', 'running', 'creation', 'succeeded', '2026-11-02 00:00:00+00', 0, 2900000),
 			('running-scheduled', 'running', 'scheduled', 'running', '2026-12-02 00:00:00+00', 0, 2900000);
 	`)
-	expect(await loadScheduledInspectionCentsLeft("owner", new Date("2026-12-03T00:00:00Z"))).toBe(2430)
+	expect(await loadScheduledInspectionCentsLeft("owner", new Date("2026-12-03T00:00:00Z"))).toBe(
+		Number(await loadInspectionEstimateCents("due")),
+	)
 	fixtures.exec("insert into billing_subscriptions values ('owner','customer')")
 	expect(await loadScheduledInspectionCentsLeft("owner", new Date("2026-12-03T00:00:00Z"))).toBe(1500)
 	expect(await loadScheduledInspectionCentsLeft("nobody", new Date("2026-12-03T00:00:00Z"))).toBe(0)
@@ -147,4 +177,48 @@ test("the reserve sums each Topic left to schedule this month, and a paused Topi
 	expect(await loadScheduledInspectionCentsLeft("owner", now)).toBe(1500)
 	fixtures.exec("update users set plan = 'enterpriseGrowth' where id = 'owner'")
 	expect(await loadScheduledInspectionCentsLeft("owner", now)).toBeGreaterThan(1500)
+})
+
+test("only complete, settled reads for this payer and route count toward the last three", async () => {
+	fixtures.exec(`insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes) values('t','owner','upgrades',500);
+	insert into inspections(id,topic_id,inspection_kind,status,cost,inspectable_bytes,started_at,read_alias)
+	values ('complete','t','upgrades','succeeded',12,500,'1','one'),('partial','t','upgrades','succeeded',100,500,'3','one'),
+	('other','t','upgrades','succeeded',80,500,'4','two'),('customer','t','upgrades','succeeded',44,500,'5','one'),
+	('pending','t','upgrades','succeeded',31,500,'6','one'),('stopped','t','upgrades','succeeded',33,500,'7','one');
+	update inspections set inspection_payer='customer' where id='customer';
+	update inspections set report_gaps='private' where id='partial';
+	update inspections set stop_requested_at='now' where id='stopped';
+	insert into inspection_model_calls values ('pending','{"role":"finder","status":"pending"}',100);`)
+	expect(
+		await loadInspectionEstimateCents("t", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" }),
+	).toBe(1200)
+	// A partial predecessor already paid for some of the completed selection.
+	fixtures.exec("update inspections set resumed_from='first-attempt' where id='complete'")
+	expect(
+		await loadInspectionEstimateCents("t", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" }),
+	).toBe(551)
+})
+
+test("unquoted reads use the selected model even after switching back", async () => {
+	fixtures.exec(`insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes) values ('switch','owner','performance',2900000);
+ insert into inspections(id,topic_id,status,started_at,cost,inspectable_bytes,read_alias,finding_usage)
+ values ('cheaper','switch','succeeded','2026-12-01',10,2900000,'reader','{"inspectionModel":"anthropicStandard"}');
+ insert into inspection_model_calls(inspection_id,measurement) values ('cheaper','{"role":"finder","costDollars":9}')`)
+	expect(await loadInspectionEstimateCents("switch")).toBe(2014)
+	fixtures.exec("update topic_repositories set inspection_model='anthropicStandard'")
+	expect(await loadInspectionEstimateCents("switch")).not.toBe(1007)
+	fixtures.exec("update topic_repositories set inspection_model='anthropicPremium'")
+	expect(await loadInspectionEstimateCents("switch")).toBe(2014)
+})
+
+test("a missing route cannot override an explicit historical model", async () => {
+	// Reuse premium history only when its model is compatible with the selected route.
+	fixtures.exec(`insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes) values ('changed','owner','upgrades',500);
+	insert into inspections(id,topic_id,inspection_kind,status,cost,inspectable_bytes,started_at,finding_usage)
+	values ('cheap','changed','upgrades','succeeded',12,500,'1','{"inspectionModel":"anthropicStandard"}')`)
+	const loadPlannedEstimateCents = (): Promise<number | null> =>
+		loadInspectionEstimateCents("changed", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" })
+	expect(await loadPlannedEstimateCents()).toBe(551)
+	fixtures.exec("update inspections set finding_usage=null where id='cheap'")
+	expect(await loadPlannedEstimateCents()).toBe(1200)
 })

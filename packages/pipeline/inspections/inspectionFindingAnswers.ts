@@ -1,0 +1,102 @@
+// Performance, Code Quality and Security share a checkpointed pass over the selected snapshot.
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import type { Anthropic } from "@carlnotes/models/models"
+import { reportErrorName } from "@carlnotes/server/monitoring"
+import { z } from "zod"
+import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { toFindingReportSchema } from "./inspectionFindingReports"
+import { type RiskPlace, riskPlace } from "./readInspectionArchitecture"
+import { type InspectionTool, toInspectionTool } from "./snapshotReadTools"
+import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
+
+const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional() })
+
+export function toAnsweredPass({
+	pass: findingPass,
+	message: assistantMessage,
+	isLastStep,
+	answerToolUses,
+}: {
+	pass: InspectionFindingPassCheckpoint
+	message: Anthropic.Beta.BetaMessage
+	isLastStep: boolean
+	answerToolUses: (toolUses: Anthropic.Beta.BetaToolUseBlock[]) => Anthropic.Beta.BetaMessageParam
+}): InspectionFindingPassCheckpoint {
+	// End the session on a refusal.
+	const toolUses = assistantMessage.content.filter((contentBlock) => contentBlock.type === "tool_use")
+	if (assistantMessage.stop_reason === "refusal") {
+		return { ...findingPass, ending: { status: "refused", riskPlaces: [] } }
+	}
+
+	// Retry from the last complete exchange after truncation.
+	if (assistantMessage.stop_reason === "max_tokens") {
+		const completeMessages = findingPass.messages.slice(0, -1)
+		if (isLastStep) {
+			return { ...findingPass, messages: completeMessages, ending: { status: "stoppedAtBudget", riskPlaces: [] } }
+		}
+
+		// Restart in a fresh context after a second truncation.
+		if (findingPass.isRetryingTruncatedTurn) {
+			return { ...findingPass, messages: completeMessages, ending: { status: "partial", riskPlaces: [] } }
+		}
+		return { ...findingPass, isRetryingTruncatedTurn: true, messages: completeMessages }
+	}
+
+	// Answer tool calls while the session still has time.
+	findingPass = { ...findingPass, isRetryingTruncatedTurn: false }
+	if (toolUses.length && !isLastStep) {
+		return { ...findingPass, messages: [...findingPass.messages, answerToolUses(toolUses)] }
+	}
+
+	// Continue a paused response or collect its final risk places.
+	if (assistantMessage.stop_reason === "pause_turn" || assistantMessage.stop_reason === "compaction") {
+		return findingPass
+	}
+	return {
+		...findingPass,
+		ending: { status: isLastStep ? "stoppedAtBudget" : "finished", riskPlaces: toRiskPlaces(assistantMessage) },
+	}
+}
+
+// Return a correction when the verifier rejects a report.
+export function toReportTool(
+	inspectionKind: InspectionKind,
+	snapshotFiles: Map<string, string>,
+	addInspectionFinding: (inspectionFinding: VerifiedInspectionFinding) => void,
+	permittedSubjects?: readonly InspectionSubject[],
+): InspectionTool {
+	return toInspectionTool({
+		name: "reportInspectionFinding",
+		description: "Records one finding. Code checks it against the snapshot and returns why it was refused, if it was.",
+		inputSchema: toFindingReportSchema(inspectionKind),
+		run: (findingReport) => {
+			const findingVerification = verifyInspectionFinding({ inspectionKind, report: findingReport, snapshotFiles })
+			if (findingVerification.status === "refused") {
+				return { text: findingVerification.reason, isError: true }
+			}
+			// Reject a finding for a subject outside this session.
+			if (permittedSubjects && !permittedSubjects.includes(findingVerification.inspectionFinding.subject)) {
+				return { text: "Choose a finding type owned by the current subject.", isError: true }
+			}
+			addInspectionFinding(findingVerification.inspectionFinding)
+			return { text: "Recorded.", isError: false }
+		},
+	})
+}
+
+function toRiskPlaces(assistantMessage: Anthropic.Beta.BetaMessage): RiskPlace[] {
+	// Isolate the JSON object from surrounding prose.
+	const answerText = assistantMessage.content
+		.flatMap((contentBlock) => (contentBlock.type === "text" ? [contentBlock.text] : []))
+		.join("")
+	const answerJson = answerText.slice(answerText.indexOf("{"), answerText.lastIndexOf("}") + 1)
+
+	// Log only the error type to protect source text.
+	try {
+		return finalMessage.parse(JSON.parse(answerJson)).riskPlaces ?? []
+	} catch (error) {
+		reportErrorName(error, "inspection", { read: "finalMessage" })
+		return []
+	}
+}

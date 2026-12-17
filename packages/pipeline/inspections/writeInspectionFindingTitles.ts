@@ -21,6 +21,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm"
 import { z } from "zod"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { redactInspectionSecretValues } from "./secretValues"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the most findings one call titles, the most words a title holds, and the most the shorter title the call adds holds
 const TITLE_BATCH_SIZE = 100
@@ -250,4 +251,36 @@ async function saveInspectionFindingTitles(topicId: string, titles: Map<string, 
 		)
 		.returning({ id: inspectionFindings.id })
 	return savedRows.length
+}
+
+/** Title a stopped pass from private evidence before the comparison makes it visible. */
+export async function requestStoppedInspectionTitles(
+	inspectionKind: InspectionKind,
+	findingReports: VerifiedInspectionFinding[],
+): ReturnType<typeof requestInspectionFindingTitles> {
+	const reportBatch = findingReports
+		.slice(0, TITLE_BATCH_SIZE)
+		.map(({ fingerprint, findingType, subject: inspectionSubject, filePath, mechanism }) => ({
+			id: fingerprint,
+			findingType,
+			subject: inspectionSubject,
+			filePath,
+			mechanism,
+		}))
+	if (!reportBatch.length) {
+		return { titles: new Map<string, string>(), dollars: 0 }
+	}
+	return requestInspectionFindingTitles({ inspectionKind, inspectionFindings: reportBatch })
+}
+
+/** Limit fallback titles to the fixed check name. Never copy the mechanism or untrusted source text. */
+export function stoppedInspectionTitle({ findingType }: Pick<VerifiedInspectionFinding, "findingType">): string {
+	const titleWords = findingType
+		.replace(/([a-z])([A-Z])/g, "$1 $2")
+		.toLowerCase()
+		.split(" ")
+		.slice(0, MAX_TITLE_WORDS)
+	// Capitalize the first word of the fallback title.
+	const titleText = titleWords.join(" ").slice(0, MAX_FINDING_TITLE_CHARS)
+	return titleText.charAt(0).toUpperCase() + titleText.slice(1)
 }

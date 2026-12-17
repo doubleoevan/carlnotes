@@ -119,10 +119,24 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 		return insertStubRow(values)
 	}
 
+	return updateStubRow(text, values)
+}
+function updateStubRow(statementText: string, statementValues: unknown[]): unknown[] {
+	// Return the row fenced by the pinned Budget before starting the workflow.
+	if (
+		statementText.startsWith('update "inspections" set "finding_budget_cents"') ||
+		(statementText.includes('"finding_budget_cents" =') && statementText.includes('returning "id"'))
+	) {
+		const runningInspection = inspectionRows.find(
+			(inspectionRow) => inspectionRow.status === "running" && statementValues.includes(inspectionRow.id),
+		)
+		return runningInspection ? [[runningInspection.id]] : []
+	}
+
 	// a failed row
-	if (text.startsWith('update "inspections"')) {
-		const [status, failureReason] = values as string[]
-		const failedRow = inspectionRows.find((inspectionRow) => inspectionRow.id === values.at(-1))
+	if (statementText.startsWith('update "inspections"')) {
+		const [status, failureReason] = statementValues as string[]
+		const failedRow = inspectionRows.find((inspectionRow) => inspectionRow.id === statementValues.at(-1))
 		Object.assign(failedRow ?? {}, { status, failureReason })
 		return []
 	}
@@ -130,7 +144,7 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 }
 
 // the insert's row, which the one-running index turns into nothing while an Inspection is under way. its values are
-// the id, the Topic, the kind, the trigger, the status, the payer, the estimate, the public and private module paths, the visibility, the GitHub owner, the owner,
+// Read the test row in the same order as the insert fields.
 // and who started it
 function insertStubRow(values: unknown[]): unknown[] {
 	// an Inspection under way
@@ -139,17 +153,17 @@ function insertStubRow(values: unknown[]): unknown[] {
 	}
 
 	// the new running row
-	const [id, , , , , , , , , , , ownerId, startedByUserId] = values.map((value) =>
-		value === null ? null : String(value),
+	const [inspectionId, , , , , , , , , , , , ownerId, startedByUserId] = values.map((columnValue) =>
+		columnValue === null ? null : String(columnValue),
 	)
 	inspectionRows.push({
 		...toSucceededRow(),
-		id: String(id),
+		id: String(inspectionId),
 		ownerId: String(ownerId),
 		startedByUserId: startedByUserId ?? null,
 		status: "running",
 	})
-	return [[id]]
+	return [[inspectionId]]
 }
 
 // the stubbed pool, and spies that let every start through
@@ -207,8 +221,8 @@ function expectNothingWritten(): void {
 	expect(workflowSpy).not.toHaveBeenCalled()
 }
 
-test("a start writes the running row, reserves the lower of 53,000 cents and what is left, and starts the workflow", async () => {
-	// the whole 11,500 cents left reserves all of it
+test("a start writes the running row, reserves the quoted ceiling and finishing hold, and starts the workflow", async () => {
+	// Hold $36 for the $24 quote and $30 for finishing.
 	const startResult = await startManual()
 	expect(startResult.status).toBe("started")
 	const startedRow = inspectionRows.find((inspectionRow) => inspectionRow.status === "running")
@@ -216,12 +230,12 @@ test("a start writes the running row, reserves the lower of 53,000 cents and wha
 		userId: OWNER_ID,
 		kind: "inspection",
 		reservationId: `inspection-${startedRow?.id}`,
-		maxDollars: 115,
+		maxDollars: 66,
 	})
 	expect(workflowSpy).toHaveBeenCalledWith(
 		expect.objectContaining({
 			workflowId: `inspection-${startedRow?.id}`,
-			args: [{ inspectionId: startedRow?.id, reservedCents: expect.any(Number) }],
+			args: [{ inspectionId: startedRow?.id, reservedCents: 6600, scopedReads: true }],
 		}),
 	)
 })

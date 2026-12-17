@@ -1,104 +1,19 @@
-// the rechecks over a stubbed model: a gone file or symbol makes no call, a file outside the snapshot stores no result,
-// a cut read is stored as cut, a top-level finding always makes a call, fixed unverified findings go first, the limit
-// leaves the rest unchecked, a retry repeats no stored call, no call binds a tool, and Security rechecks keep half the
-// allowance, go to findings with a changed cited file first and read the changed files beside the finding's file
-
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import * as monitoring from "@carlnotes/server/monitoring"
-import {
-	type InspectionCheckpointStore,
-	type InspectionRechecks,
-	toFreshInspectionFindingPass,
-} from "./inspectionCheckpoint"
-import { guidanceEvidence, prepareInspectionGuidance } from "./inspectionGuidance"
+import { expect, test } from "bun:test"
+import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
+import { prepareInspectionGuidance } from "./inspectionGuidance"
+import { guidanceEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import {
-	hasCompleteRechecks,
-	type RecheckableInspectionFinding,
-	recheckInspectionFindings,
-} from "./recheckInspectionFindings"
-import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
+	recheckStoredInspectionFindings,
+	SNAPSHOT_FILES,
+	setUpRecheckModel,
+	TREE_ENTRIES,
+	toCheckpointStore,
+	toStoredInspectionFinding,
+} from "./inspectionRecheckTestFixtures"
+import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
 
-// a short file that still names its symbol, a long file that names it every 100 lines, and the commit's tree, which
-// holds a file the snapshot left out
-const ORDERS_TEXT = "export function listOrders() {\n  return orders.map(load)\n}"
-const LONG_TEXT = Array.from({ length: 1000 }, (_, i) => (i % 100 === 0 ? `function loadAll() {}` : `line ${i}`)).join(
-	"\n",
-)
-const SNAPSHOT_FILES = new Map([
-	["api/orders.ts", ORDERS_TEXT],
-	["api/long.ts", LONG_TEXT],
-])
-const TREE_ENTRIES = [...SNAPSHOT_FILES.keys(), "vendor/big.ts"].map((path) => ({ path, size: 10 }))
-
-// each request the stubbed model was sent, and the status it returns
-let sentRequests: Record<string, unknown>[]
-let mechanismStatus: "present" | "absent" | "uncertain"
-
-// the stubbed model, and the error reports
-beforeEach(() => {
-	sentRequests = []
-	mechanismStatus = "present"
-
-	// each request returns the test's status
-	stubInspectModel(async (request) => {
-		sentRequests.push(request)
-		return toStubTextTurn(JSON.stringify({ mechanismStatus, severity: "high", isOnHotPath: true }))
-	})
-	spyOn(monitoring, "reportError").mockImplementation(() => undefined)
-	spyOn(monitoring, "reportErrorName").mockImplementation(() => undefined)
-})
-
-// put every spy back
-afterEach(() => {
-	mock.restore()
-})
-
-// a stored finding in a file, with a symbol and a status
-function toStoredInspectionFinding(
-	id: string,
-	fields: Partial<RecheckableInspectionFinding> = {},
-): RecheckableInspectionFinding {
-	return {
-		id,
-		fingerprint: `fingerprint-${id}`,
-		status: "open",
-		filePath: "api/orders.ts",
-		symbolName: "listOrders",
-		findingType: "unboundedFanOut",
-		startLine: 1,
-		endLine: 3,
-		mechanism: "Loads every order at once.",
-		severity: "medium",
-		isOnHotPath: false,
-		...fields,
-	}
-}
-
-// a store whose checkpoint holds an ended pass with no reports and the architecture read with its shared limit
-async function toCheckpointStore(
-	sharedLimitDollars = 10,
-	rechecks: InspectionRechecks | null = null,
-): Promise<InspectionCheckpointStore> {
-	const pass = { ...toFreshInspectionFindingPass(100), ending: { status: "finished" as const, riskPlaces: [] } }
-	return toTestCheckpointStore({ pass, sharedLimitDollars, rechecks })
-}
-
-// the rechecks of the stored findings over the test's snapshot
-function recheckStoredInspectionFindings(
-	storedFindings: RecheckableInspectionFinding[],
-	checkpointStore: InspectionCheckpointStore,
-): ReturnType<typeof recheckInspectionFindings> {
-	return recheckInspectionFindings({
-		reservedCents: 52500,
-		inspectionKind: "performance",
-		snapshotFiles: SNAPSHOT_FILES,
-		treeEntries: TREE_ENTRIES,
-		storedFindings,
-		checkpointStore,
-	})
-}
-
+const { sentRequests, recheckModel } = setUpRecheckModel()
 test("at the spending limit a recheck reuses saved guidance but never starts a paid refresh", async () => {
 	// The previous accuracy pass spent the entire allowance.
 	const inspectionFinding = toStoredInspectionFinding("retained", { fixGuidance: "Add a page limit" })
@@ -137,7 +52,7 @@ test("at the spending limit a recheck reuses saved guidance but never starts a p
 })
 
 test("an identical signed-off issue is checked locally, while stale evidence and fix claims get fresh reviews", async () => {
-	mechanismStatus = "absent"
+	recheckModel.mechanismStatus = "absent"
 	const inspectionFinding = toStoredInspectionFinding("retained", { fixGuidance: "Add a page limit" })
 	const digest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
 	const results = await recheckInspectionFindings({
@@ -181,7 +96,7 @@ test("a gone file and a gone symbol are absent with no call, and a file outside 
 
 test("a cut read is stored as cut, a top-level finding makes a call, and no call binds a tool", async () => {
 	// a symbol named on ten lines of a long file, and a top-level finding past its file's end
-	mechanismStatus = "absent"
+	recheckModel.mechanismStatus = "absent"
 	const results = await recheckStoredInspectionFindings(
 		[
 			toStoredInspectionFinding("long", { filePath: "api/long.ts", symbolName: "loadAll" }),
@@ -364,141 +279,4 @@ test("Tech Stack does not require a model decision for a previously verified pac
 	expect(await recheckInspectionFindings(options)).toEqual({})
 	expect(await hasCompleteRechecks(options)).toBe(true)
 	expect(sentRequests).toHaveLength(0)
-})
-
-test("a Security finding in an unchanged file keeps its local result, and a changed one keeps its limit", async () => {
-	// a signed-off pattern finding off the hot path, in a file that did not change while another file did
-	const inspectionFinding = toStoredInspectionFinding("pattern", {
-		findingType: "regexDenialOfService",
-		fixGuidance: "Bound the pattern",
-	})
-	const evidenceDigest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
-	const recheckOptions = {
-		reservedCents: 53000,
-		inspectionKind: "security" as const,
-		snapshotFiles: SNAPSHOT_FILES,
-		treeEntries: TREE_ENTRIES,
-		storedFindings: [{ ...inspectionFinding, evidenceDigest }],
-	}
-
-	// Security keeps the unchanged evidence with no call, like the other kinds
-	const unchangedResults = await recheckInspectionFindings({
-		...recheckOptions,
-		unchangedFiles: new Set([inspectionFinding.filePath]),
-		checkpointStore: await toCheckpointStore(),
-	})
-	expect(sentRequests).toHaveLength(0)
-	expect(unchangedResults.pattern).toMatchObject({ mechanismStatus: "present", severity: "medium" })
-
-	// a changed file calls the model with the Security prompt, and the result stays medium and off the hot path
-	const changedResults = await recheckInspectionFindings({
-		...recheckOptions,
-		unchangedFiles: new Set(["api/long.ts"]),
-		checkpointStore: await toCheckpointStore(),
-	})
-	expect(sentRequests).toHaveLength(1)
-	expect(JSON.stringify(sentRequests[0])).toContain("an earlier Security inspection")
-	expect(changedResults.pattern).toMatchObject({ mechanismStatus: "present", severity: "medium", isOnHotPath: false })
-})
-
-test("a Security recheck of an incremental read also reads the changed files beside the finding's file", async () => {
-	// a handler that a changed route file imports, beside an unchanged file the handler does not touch
-	const securitySnapshotFiles = new Map([
-		["api/handler.ts", 'export function getRow(c) {\n  return loadRow(c.req.param("id"))\n}'],
-		["api/routes.ts", 'import { getRow } from "./handler"\napp.get("/rows/:id", requireOwner, getRow)'],
-		["api/unrelated.ts", "export const ignoredValue = 1"],
-	])
-	const inspectionFinding = toStoredInspectionFinding("access", {
-		filePath: "api/handler.ts",
-		symbolName: "getRow",
-		findingType: "missingAuthorization",
-	})
-	const recheckOptions = {
-		reservedCents: 53000,
-		inspectionKind: "security" as const,
-		snapshotFiles: securitySnapshotFiles,
-		treeEntries: [...securitySnapshotFiles.keys()].map((path) => ({ path, size: 10 })),
-		storedFindings: [inspectionFinding],
-	}
-
-	// an incremental read sends the changed route's lines with the handler's, and leaves the unrelated file out
-	await recheckInspectionFindings({
-		...recheckOptions,
-		unchangedFiles: new Set(["api/unrelated.ts"]),
-		checkpointStore: await toCheckpointStore(),
-	})
-	const incrementalRequest = JSON.stringify(sentRequests[0])
-	expect(incrementalRequest).toContain("changed file api/routes.ts")
-	expect(incrementalRequest).toContain("requireOwner")
-	expect(incrementalRequest).not.toContain("ignoredValue")
-
-	// a full read sends the handler's lines alone
-	sentRequests.length = 0
-	await recheckInspectionFindings({ ...recheckOptions, checkpointStore: await toCheckpointStore() })
-	expect(JSON.stringify(sentRequests[0])).not.toContain("requireOwner")
-})
-
-test("Security rechecks keep half the allowance for new reports, and go to findings with a changed cited file first", async () => {
-	// an older finding whose file did not change, listed before a finding whose file changed
-	const unchangedFinding = toStoredInspectionFinding("unchanged", {
-		filePath: "api/long.ts",
-		symbolName: "loadAll",
-		findingType: "queryInjection",
-		startLine: 1,
-		endLine: 1,
-	})
-	const changedFinding = toStoredInspectionFinding("changed", { findingType: "queryInjection" })
-	const checkpointStore = await toCheckpointStore()
-	await recheckInspectionFindings({
-		reservedCents: 53000,
-		inspectionKind: "security",
-		snapshotFiles: SNAPSHOT_FILES,
-		treeEntries: TREE_ENTRIES,
-		unchangedFiles: new Set(["api/long.ts"]),
-		storedFindings: [unchangedFinding, changedFinding],
-		checkpointStore,
-	})
-
-	// the changed finding is rechecked first, and the rechecks may spend half of the $10 left after the architecture read
-	expect(JSON.stringify(sentRequests[0])).toContain("listOrders")
-	expect((await checkpointStore.read())?.rechecks?.limitDollars).toBe(5)
-})
-
-test("a config-only guard update rechecks unchanged work and an uncertain verdict cannot advance coverage", async () => {
-	for (const findingType of ["unboundedModelSpend", "sharedWorkerPool"] as const) {
-		const source = findingType === "sharedWorkerPool" ? "new Worker(queue)" : "generateText(options)"
-		const snapshotFiles = new Map([
-			["api/orders.ts", `function listOrders(){\n${source}\n}`],
-			["proxy.yaml", "budget: 20\nworker: isolated"],
-		])
-		const stored = toStoredInspectionFinding("one", {
-			findingType,
-			qualityEvidence: { sites: [{ path: "api/orders.ts", line: 2 }] },
-			fixGuidance: "Stale advice",
-			evidenceDigest: "old",
-		})
-		for (const status of ["present", "absent", "uncertain"] as const) {
-			mechanismStatus = status
-			const checkpointStore = await toCheckpointStore()
-			const options = {
-				storedFindings: [stored],
-				snapshotFiles,
-				treeEntries: [...snapshotFiles.keys()].map((path) => ({ path, size: 10 })),
-				checkpointStore,
-				inspectionKind: "performance" as const,
-				reservedCents: 52500,
-				unchangedFiles: new Set(["api/orders.ts"]),
-			}
-			// run the recheck and load its checkpoint
-			await recheckInspectionFindings(options)
-			const result = (await checkpointStore.read())?.rechecks?.results.one
-			expect(JSON.stringify(sentRequests.at(-1))).toContain("worker: isolated")
-			expect(result?.mechanismStatus).toBe(status === "uncertain" ? undefined : status)
-			expect(await hasCompleteRechecks(options)).toBe(status !== "uncertain")
-			// verify the details of a present mechanism
-			if (status === "present") {
-				expect(result).toMatchObject({ severity: "high", isOnHotPath: true })
-			}
-		}
-	}
 })

@@ -1,12 +1,8 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { and, eq, ne, type SQL, sql } from "drizzle-orm"
+import { and, eq, ne, sql } from "drizzle-orm"
 import { type DbHandle, type DbTransaction, db } from "./index"
-import {
-	customerCommittedCents,
-	inspectionGrant,
-	lockInspectionProvider,
-	pauseInspectionProvider,
-} from "./inspectionExecution"
+import { InspectionLimitError, inspectionLineage, reserveInspectionModelAttempt } from "./inspectionDispatchLimits"
+import { pauseInspectionProvider } from "./inspectionExecution"
 import { inspectionModelCalls, inspectionSteps, inspections } from "./schema/inspections"
 import { podcastEpisodes } from "./schema/podcast"
 
@@ -15,7 +11,7 @@ export async function saveInspectionAttempt(measurement: InspectionModelAttempt,
 	const { inspectionId } = measurement
 	if (measurement.durationMs === null) {
 		try {
-			await reserveAttempt(measurement, pendingCents)
+			await reserveInspectionModelAttempt(measurement, pendingCents)
 		} catch (error) {
 			// only an exhausted model allowance pauses the Inspection here
 			if (error instanceof InspectionLimitError) {
@@ -46,7 +42,7 @@ export async function settleInspectionAttempt(
 		.for("update")
 	// A late worker timeout cannot overwrite an already settled receipt or reopen its hold.
 	const [storedModelAttempt] = await transaction
-		.select({ recorded: inspectionModelCalls.measurement })
+		.select({ recorded: inspectionModelCalls.measurement, pendingCents: inspectionModelCalls.pendingCents })
 		.from(inspectionModelCalls)
 		.where(and(eq(inspectionModelCalls.inspectionId, inspectionId), eq(inspectionModelCalls.id, modelAttemptId)))
 		.for("update")
@@ -59,6 +55,18 @@ export async function settleInspectionAttempt(
 			status: storedModelAttempt.recorded.status === "succeeded" ? "credited" : "ignored",
 			costDollars: storedModelAttempt.recorded.costDollars,
 		}
+	}
+	// Release the original hold exactly once, including duplicate invoices and late settlement.
+	const settleFinderHold = async (costDollars: number): Promise<void> => {
+		if (storedModelAttempt.recorded.role !== "finder") {
+			return
+		}
+		await transaction
+			.update(inspections)
+			.set({
+				finderCommittedCents: sql`${inspections.finderCommittedCents} - ${storedModelAttempt.pendingCents} + ${String(costDollars)}::numeric * 100`,
+			})
+			.where(and(eq(inspections.id, inspectionId), sql`${inspections.finderCommittedCents} is not null`))
 	}
 	// a retried response may belong to a different attempt
 	if (receipt) {
@@ -75,6 +83,8 @@ export async function settleInspectionAttempt(
 			)
 		// record a duplicate receipt at zero cost
 		if (priorReceipt) {
+			await settleFinderHold(0)
+			// Record a duplicate without a second debit.
 			await transaction
 				.update(inspectionModelCalls)
 				.set({ pendingCents: 0, measurement: { ...measurement, status: "duplicate", costDollars: 0, tokens: null } })
@@ -82,7 +92,11 @@ export async function settleInspectionAttempt(
 			return { status: "ignored", costDollars: 0 }
 		}
 	}
-	// only measured usage releases the dispatch hold
+	// Keep an unknown outcome reserved through settlement.
+	if (measurement.costDollars !== null) {
+		await settleFinderHold(measurement.costDollars)
+	}
+	// Only measured usage releases the dispatch hold.
 	await transaction
 		.update(inspectionModelCalls)
 		.set({ measurement, receipt, pendingCents: measurement.costDollars === null ? undefined : 0 })
@@ -142,20 +156,6 @@ async function creditInspectionUsage(
 	}
 }
 
-// Follow only the linked predecessors and stop at a repeated id on a malformed historical chain.
-function inspectionLineage(inspectionId: string): SQL {
-	return sql`(
-		with recursive lineage(id, parent, path) as (
-			select id, resumed_from, array[id] from ${inspections} where id = ${inspectionId}
-			union all
-			select i.id, i.resumed_from, l.path || i.id
-			from ${inspections} i join lineage l on i.id = l.parent
-			where not (i.id = any(l.path))
-		)
-		select id, cardinality(path) as depth from lineage
-	) as ancestry`
-}
-
 /** Recover only a previously validated output in this run's authorized resume chain. */
 export async function readInspectionResult<T>(inspectionId: string, stepKey: string): Promise<T | undefined> {
 	// Scope the lookup to the authorized resume chain.
@@ -200,57 +200,6 @@ export async function saveInspectionResult(
 	})
 }
 
-class InspectionLimitError extends Error {}
-// Serialize dispatches within a run, including parallel chapter drafts. Fail closed on mismatched billing.
-async function reserveAttempt(measurement: InspectionModelAttempt, pendingCents: number): Promise<void> {
-	const { id: modelAttemptId, inspectionId, startedAt, payer: inspectionPayer } = measurement
-	await db.transaction(async (transaction) => {
-		// Use the same lock order as connection edits and initial reservations.
-		const [owner] = await transaction
-			.select({ id: inspections.ownerId })
-			.from(inspections)
-			.where(eq(inspections.id, inspectionId))
-		if (inspectionPayer === "customer" && owner?.id) {
-			await lockInspectionProvider(transaction, owner.id)
-		}
-		// read the remaining hold after acquiring the owner lock
-		const [inspectionRow] = await transaction
-			.select({
-				customerHoldCents: inspections.customerHoldCents,
-				revision: inspections.progressRevision,
-				parent: inspections.resumedFrom,
-				status: inspections.status,
-				stage: inspections.stage,
-				customerModelCents: inspections.customerModelCents,
-				inspectionPayer: inspections.inspectionPayer,
-			})
-			.from(inspections)
-			.where(eq(inspections.id, inspectionId))
-			.for("update")
-		if (!inspectionRow || inspectionRow.inspectionPayer !== inspectionPayer) {
-			throw new Error("Inspection payer changed")
-		}
-		// A retry after a lost commit can reuse its own reservation.
-		if (inspectionRow.revision != null) {
-			assertOpenDispatch(inspectionRow.status, inspectionRow.stage, measurement.role)
-			if (await isInspectionDispatchReserved(transaction, measurement, inspectionRow.parent)) {
-				return
-			}
-		}
-		await verifyAttemptLimit(transaction, inspectionId, inspectionRow, pendingCents, owner?.id)
-		// the attempt id admits one physical dispatch
-		const [reservedModelAttempt] = await transaction
-			.insert(inspectionModelCalls)
-			.values({ id: modelAttemptId, inspectionId, startedAt: new Date(startedAt), measurement, pendingCents })
-			.onConflictDoNothing()
-			.returning({ id: inspectionModelCalls.id })
-		// a duplicate reservation cannot start another provider call
-		if (!reservedModelAttempt) {
-			throw new Error("Inspection attempt already reserved")
-		}
-	})
-}
-
 // Tool measurements arrive after settlement and cannot change cost or release a pending charge.
 export async function saveInspectionTools(
 	{ id: modelAttemptId, inspectionId, tools }: InspectionModelAttempt,
@@ -272,103 +221,5 @@ export async function pauseUnsettledInspection(inspectionId: string): Promise<vo
 	// unresolved usage stops the next stage
 	if (pending) {
 		await pauseInspectionProvider(inspectionId, "unconfirmed")
-	}
-}
-
-// Count a metered error as paid work even if the gateway lost the response body.
-const paidOrCompletedAttempt = sql`(${inspectionModelCalls.measurement}->>'status'='succeeded' or (${inspectionModelCalls.measurement}->>'costDollars')::numeric > 0)`
-
-/** Fence an ambiguous dispatch across activity attempts before contacting either payer again. */
-async function isInspectionDispatchReserved(
-	transaction: DbTransaction,
-	measurement: InspectionModelAttempt,
-	parent: string | null,
-): Promise<boolean> {
-	// An attempt id is allocated before entering the retrying transaction.
-	const { inspectionId, id: modelAttemptId, logicalCallId, role } = measurement
-	const [existingAttempt] = await transaction
-		.select({ id: inspectionModelCalls.id })
-		.from(inspectionModelCalls)
-		.where(and(eq(inspectionModelCalls.inspectionId, inspectionId), eq(inspectionModelCalls.id, modelAttemptId)))
-	if (existingAttempt) {
-		return true
-	}
-
-	// A rerun cannot spend through an outstanding invoice on a predecessor.
-	if (parent) {
-		const [priorAttempt] = await transaction
-			.select({ id: inspectionModelCalls.id })
-			.from(inspectionModelCalls)
-			.innerJoin(inspectionLineage(parent), sql`${inspectionModelCalls.inspectionId} = ancestry.id`)
-			// Block pending invoices across the chain and completed work for this step.
-			.where(sql`(${inspectionModelCalls.pendingCents} > 0 or ${inspectionModelCalls.measurement}->>'status'='pending' or
-               (${paidOrCompletedAttempt} and (
-                 (${role}='finder' and ${inspectionModelCalls.measurement}->>'role'='finder' and ${inspectionModelCalls.measurement}->>'step'=${String(measurement.step)})
-                 or (${logicalCallId} like 'result:%' and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId})
-               )))`)
-			.limit(1)
-		// reject a repeated step and an outstanding invoice alike.
-		if (priorAttempt) {
-			throw new Error("Inspection outcome unconfirmed or already committed")
-		}
-	}
-	// block an unresolved request or a logical finding step that a previous writer finished.
-	const [blockingAttempt] = await transaction
-		.select({ id: inspectionModelCalls.id })
-		.from(inspectionModelCalls)
-		.where(
-			and(
-				eq(inspectionModelCalls.inspectionId, inspectionId),
-				sql`(
-					((${inspectionModelCalls.measurement}->>'status'='pending' or ${inspectionModelCalls.pendingCents}>0) and not (
-						${role}='chapter' and ${logicalCallId} like 'script:%' and ${inspectionModelCalls.measurement}->>'role'='chapter'
-						and ${inspectionModelCalls.measurement}->>'logicalCallId' like 'script:%' and ${inspectionModelCalls.measurement}->>'logicalCallId'<>${logicalCallId}
-						and ${inspectionModelCalls.measurement}->>'durationMs' is null
-					)) or
-					((${role}='finder' or ${logicalCallId} like 'result:%' or ${logicalCallId} like 'script:%')
-						and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId} and ${paidOrCompletedAttempt})
-				)`,
-			),
-		)
-		.limit(1)
-	if (blockingAttempt) {
-		throw new Error("Inspection outcome unconfirmed or already committed")
-	}
-	return false
-}
-
-async function verifyAttemptLimit(
-	transaction: DbTransaction,
-	inspectionId: string,
-	inspectionSpend: { customerHoldCents: number; customerModelCents: number },
-	pendingCents: number,
-	ownerId?: string,
-): Promise<void> {
-	const grant = await inspectionGrant(inspectionId, transaction)
-	if (grant) {
-		const [pendingAttempts] = await transaction
-			.select({ cents: sql<number>`coalesce(sum(${inspectionModelCalls.pendingCents}),0)`.mapWith(Number) })
-			.from(inspectionModelCalls)
-			.where(eq(inspectionModelCalls.inspectionId, inspectionId))
-		// include all outstanding requests on this Inspection
-		if (
-			!Number.isSafeInteger(pendingCents) ||
-			pendingCents <= 0 ||
-			inspectionSpend.customerModelCents + (pendingAttempts?.cents ?? 0) + pendingCents >
-				inspectionSpend.customerHoldCents ||
-			grant.ownerId !== ownerId ||
-			// a chat can reserve the same owner's remaining allowance
-			(await customerCommittedCents(transaction, grant.ownerId)) > grant.monthlyLimitCents
-		) {
-			throw new InspectionLimitError("Inspection model limit reached")
-		}
-	}
-}
-
-function assertOpenDispatch(status: string, stage: string, role: string): void {
-	// reject delayed pass work when the report is already visible.
-	const isEnrichment = ["fieldNotes", "findingTitles", "findingRanks", "outline", "chapter"].includes(role)
-	if (status !== "running" && !(status === "succeeded" && stage === "recording" && isEnrichment)) {
-		throw new Error("Inspection already ended")
 	}
 }

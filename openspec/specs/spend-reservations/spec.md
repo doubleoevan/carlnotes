@@ -126,7 +126,7 @@ its living rule.
 
 - **GIVEN** an owner with 3500 cents of the monthly budget left and two inspection Topics at 3400 cent estimates
 - **WHEN** a manual Inspection of each Topic passes its start gate at the same moment, each reading 3500 cents left
-- **THEN** one reserves 3400 cents, and the other's reservation is rejected because its 3400 cents do not fit in what
+- **THEN** one reserves the available 3500 cents, and the other's reservation is rejected because its required 3500 cents do not fit in what
   is left, no workflow starts for it, and its `inspections` row ends `failed`
 
 #### Scenario: A chat turn keeps the soft limit
@@ -230,12 +230,23 @@ Each start SHALL reserve its approved read-specific platform amount and, for own
 
 ### Requirement: Protect enterprise full-read quality
 
-The system SHALL keep Enterprise full-read ceilings at $500 or higher unless the product owner approves a reduction. Available plan funds remain a separate gate. Preserve effort and prefer adequate evidence.
+Every new finding pass, including Enterprise, SHALL use the lowest of its kind’s pass limit, 1.5 times the confirmed estimate rounded down to whole cents and the initial funded hold less protected finishing work. Retain model effort and evidence quality. Preserve tighter mode and payer limits. The kind’s $500 limit remains an upper bound.
 
 #### Scenario: Generous plan balance
 
-- **WHEN** an estimate is low and at least $500 is available for the full finding pass
-- **THEN** the estimate alone cannot impose a lower hard ceiling
+- **WHEN** a full read is quoted at $102.46 and at least $530 is available
+- **THEN** the finding pass can spend at most $153.69 and the total hold cannot exceed $183.69 with $30 protected
+
+#### Scenario: Available funds reduce the pass
+
+- **WHEN** $120 is available against the same $102.46 estimate
+- **THEN** hold at most $120, protect $30 and allow at most $90 for finding issues
+
+#### Scenario: Minimum and maximum
+
+- **WHEN** a fully funded pass is quoted at $5.01
+- **THEN** cap it at $7.51 with a total hold of $37.51
+- **AND** a fully funded $400 quote remains capped at $500 for the pass and $530 in total
 
 ### Requirement: An outage pauses spending while preserving the hold
 
@@ -286,3 +297,24 @@ Each charged step SHALL durably record its spend before enqueuing a save. Replac
 
 - **WHEN** a funded recording starts, waits for speech or proceeds to rendering
 - **THEN** retain its existing media allowance exactly once within the approved amount
+
+### Requirement: The authorized hold matches the finding ceiling
+
+The initial hold SHALL target the quote-based finder ceiling plus finishing work once. Protect the existing minimum start balance, incremental cap, free and paid gates and customer and platform split. The combined reservation cannot exceed available authorized funds. A retry, restart, resume or renewal SHALL never raise the authorized ceiling or debit a completed step again.
+
+#### Scenario: A retry inherits spend
+
+- **WHEN** a compatible retry inherits $23 spent against a $30 finding Budget and completes another $4 turn
+- **THEN** charge only $4 to the new Inspection and leave at most $3 for finding work
+
+#### Scenario: Outstanding provider cost
+
+- **WHEN** a turn’s maximum possible charge plus settled and unresolved work could exceed the pass Budget
+- **THEN** do not dispatch it and retain pending liabilities under their original identities
+- **AND** publish partial with a Budget stop when no further authorized work fits, preserving the protected report and recording allowance
+
+#### Scenario: Separate payers
+
+- **WHEN** the owner uses a connected model and the platform funds recording
+- **THEN** reserve each portion once under its own limit and retain the same combined ceiling
+- **AND** reject an unfunded start and release unmatched holds

@@ -1,0 +1,1552 @@
+{
+	"name": "scoped-reads/inspection-findings-anthropic-premium-incremental",
+	"passedRunCount": 94,
+	"runCount": 97,
+	"inspectionRead": {
+		"readMode": "incremental",
+		"model": "anthropicPremium",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 13.173464800000001,
+		"foundCount": 36,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "8527302b",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 11.055416000000001,
+	"isBarMet": false,
+	"suites": [
+		{
+			"kind": "performance",
+			"found": 10,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 20,
+			"units": 20,
+			"costDollars": 2.5382072000000004,
+			"warning": false,
+			"percentage": null
+		},
+		{
+			"kind": "quality",
+			"found": 9,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 19,
+			"units": 20,
+			"costDollars": 4.7372902,
+			"warning": false,
+			"percentage": null
+		},
+		{
+			"kind": "security",
+			"found": 9,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 19,
+			"units": 20,
+			"costDollars": 0.655517,
+			"warning": false,
+			"percentage": null
+		},
+		{
+			"kind": "model-calls",
+			"found": 6,
+			"passed": true,
+			"labels": 12,
+			"units": 12,
+			"costDollars": 2.1006183999999997,
+			"warning": false,
+			"percentage": null
+		},
+		{
+			"kind": "worker-deploys",
+			"found": 2,
+			"passed": false,
+			"labels": 4,
+			"units": 5,
+			"costDollars": 0.7963912,
+			"warning": false,
+			"percentage": null
+		},
+		{
+			"kind": "upgrades",
+			"passed": true,
+			"labels": 20,
+			"units": 20,
+			"costDollars": 0.227392,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "incremental",
+			"setupDollars": 0.9955575999999999,
+			"previousDigest": "f8840de5ce99cb3f8fff39b37f50aff8d198254b0ca4060af5b9c9079a552254",
+			"targetDigest": "8158ed4c1ca7acde7bf4736949cf8e39676f8af4c2a87945949636ecd99f1419",
+			"selectedFiles": 1,
+			"changedPathRead": true,
+			"bytes": 6931,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "hotPathIo",
+					"files": 1
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 1
+				},
+				{
+					"subject": "frontendRenderingAndBundle",
+					"files": 1
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/orders.ts",
+					"symbolName": "listOrdersWithCustomers",
+					"mechanism": "After reading up to `limit` orders, the loop awaits one `select ... from customers where id = $1` per order, so GET /orders issues 1 + N sequential round trips (51 by default, up to 201 at the route's cap of 200).",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "src/events.ts",
+					"symbolName": "exportEvents",
+					"mechanism": "exportEvents selects every event of an account with no limit, then holds the full row array, a mapped array of CSV lines and the joined CSV string in memory at once before the route sends it, so heap use per request grows with the account's event history.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "src/emails.ts",
+					"symbolName": "renderOrderEmail",
+					"mechanism": "renderOrderEmail calls readFileSync on templates/order.html on every GET /orders/:id/email, so each request blocks the Node event loop on a disk read of a file that never changes.",
+					"findingType": "synchronousIoOnHotPath"
+				}
+			],
+			"receiptCount": 10,
+			"receiptDollars": 0.7308214000000001,
+			"maxGapMs": 41371,
+			"toolResultBytes": 2135,
+			"unknownReceipts": 0,
+			"fixtureName": "orders-api",
+			"commitSha": "0f435b36b087caef3dc9c257fc24536706d508887a0a188a3e9cec87dd21bad2",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 0.7308213999999998,
+			"durationSeconds": 231,
+			"usage": {
+				"turnCount": 3,
+				"compactionCount": 0,
+				"inputTokens": 8,
+				"cacheReadTokens": 14377,
+				"cacheWriteTokens": 7989,
+				"outputTokens": 269,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"hotPathIo": {
+						"scopeFiles": 1,
+						"scopeBytes": 76,
+						"filesRead": 1,
+						"dollars": 0.031196467,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 91,
+						"cacheReadTokens": 4793,
+						"cacheWriteTokens": 2664
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 1,
+						"scopeBytes": 76,
+						"filesRead": 1,
+						"dollars": 0.031196467,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 3,
+						"outputTokens": 89,
+						"cacheReadTokens": 4792,
+						"cacheWriteTokens": 2663
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 1,
+						"scopeBytes": 76,
+						"filesRead": 1,
+						"dollars": 0.031196466,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 89,
+						"cacheReadTokens": 4792,
+						"cacheWriteTokens": 2662
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"aiCalls": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"src/orders.ts listOrdersWithCustomers",
+				"src/events.ts exportEvents",
+				"src/emails.ts renderOrderEmail"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 6,
+			"unitCount": 6
+		},
+		{
+			"readMode": "incremental",
+			"setupDollars": 1.4687580000000005,
+			"previousDigest": "80b76464d3d85069065ed12c034e60887cf76eb7ca2ce0c55243cd43097dc74f",
+			"targetDigest": "5aee27b548954d3f0dd4a8a2c059e61c64285c88d470fb64530d690431239d5a",
+			"selectedFiles": 1,
+			"changedPathRead": true,
+			"bytes": 8239,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "databaseQueries",
+					"files": 1
+				},
+				{
+					"subject": "hotPathIo",
+					"files": 1
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 1
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "app/suppliers.py",
+					"symbolName": "get_supplier_rating",
+					"mechanism": "The async FastAPI handler calls the blocking requests.get on the event loop thread, so every rating request stalls all other in-flight requests on that worker for the full round trip to the rating service, up to the 10 s timeout.",
+					"findingType": "synchronousIoOnHotPath"
+				},
+				{
+					"filePath": "app/reports.py",
+					"symbolName": "build_stock_report",
+					"mechanism": "The loop over a warehouse's stock items awaits item.awaitable_attrs.product for each row, so every item issues its own lazy SELECT for its product; a warehouse with N stock items costs N+1 round trips.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "app/reports.py",
+					"symbolName": "build_stock_report",
+					"mechanism": "select(StockItem) filtered only by warehouse_id has no limit or page, so it loads every full StockItem entity of the warehouse and builds the whole report list in memory; the rows grow with the number of products stocked.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "app/sync.py",
+					"symbolName": "refresh_all_warehouses",
+					"mechanism": "refresh_all_warehouses reads every warehouse id and passes them all to one asyncio.gather; each task opens its own httpx.AsyncClient and POSTs a recount, so every warehouse's connection and scanner request runs at once with no semaphore or batch.",
+					"findingType": "unboundedFanOut"
+				}
+			],
+			"receiptCount": 11,
+			"receiptDollars": 1.0857564,
+			"maxGapMs": 47739,
+			"toolResultBytes": 3005,
+			"unknownReceipts": 0,
+			"fixtureName": "inventory-service",
+			"commitSha": "9a1e72c7e997bd5a45086b9fdaf30da34130dbe16cd00c509fa5af7aad08180d",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 1.0857564000000002,
+			"durationSeconds": 375,
+			"usage": {
+				"turnCount": 3,
+				"compactionCount": 0,
+				"inputTokens": 8,
+				"cacheReadTokens": 14982,
+				"cacheWriteTokens": 9384,
+				"outputTokens": 1542,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 1,
+						"scopeBytes": 1278,
+						"filesRead": 1,
+						"dollars": 0.052860134,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 515,
+						"cacheReadTokens": 4994,
+						"cacheWriteTokens": 3128
+					},
+					"hotPathIo": {
+						"scopeFiles": 1,
+						"scopeBytes": 1278,
+						"filesRead": 1,
+						"dollars": 0.052860134,
+						"findings": 1,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 3,
+						"outputTokens": 514,
+						"cacheReadTokens": 4994,
+						"cacheWriteTokens": 3128
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 1,
+						"scopeBytes": 1278,
+						"filesRead": 1,
+						"dollars": 0.052860132,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 513,
+						"cacheReadTokens": 4994,
+						"cacheWriteTokens": 3128
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"aiCalls": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"app/reports.py build_stock_report",
+				"app/reports.py build_stock_report",
+				"app/sync.py refresh_all_warehouses",
+				"app/suppliers.py get_supplier_rating"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		},
+		{
+			"readMode": "incremental",
+			"setupDollars": 1.0627600000000001,
+			"previousDigest": "7cc889af9d106efd859ea4705bc9eb739410ed15446a489985e4507954aa7059",
+			"targetDigest": "e0bfab0d97258e3d4b7fed9ff009c3890dd5d65f4458ff08781d7ac056614b1c",
+			"selectedFiles": 2,
+			"changedPathRead": true,
+			"bytes": 5216,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "databaseQueries",
+					"files": 2
+				},
+				{
+					"subject": "hotPathIo",
+					"files": 2
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 2
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "packages/catalog/src/routes.ts",
+					"symbolName": "listProducts",
+					"mechanism": "GET /categories/:id/products selects every product of a category with no LIMIT or cursor, so the sorted rows, the in-memory array and the JSON response all grow with the number of products in that category.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "packages/cart/src/cartLines.ts",
+					"symbolName": "loadCartLines",
+					"mechanism": "loadCartLines reads a cart's lines, then runs one `select ... from products where id = $1` per line inside lines.map, so GET /cart issues 1 + N queries that queue on a 10-connection pool.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "packages/cart/src/session.ts",
+					"symbolName": "hashSessionToken",
+					"mechanism": "GET /cart calls hashSessionToken on every request, which runs pbkdf2Sync with 210,000 SHA-512 iterations on the main thread, so the event loop is blocked for the whole derivation and every other request in the process waits behind it.",
+					"findingType": "synchronousIoOnHotPath"
+				}
+			],
+			"receiptCount": 10,
+			"receiptDollars": 0.7216294000000001,
+			"maxGapMs": 33368,
+			"toolResultBytes": 5963,
+			"unknownReceipts": 0,
+			"fixtureName": "shop-monorepo",
+			"commitSha": "4399d7bf4e2c8dbc75e5280b958d4967ede0db697248f523ac6e370eec1a9415",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 0.7216294000000001,
+			"durationSeconds": 243,
+			"usage": {
+				"turnCount": 4,
+				"compactionCount": 0,
+				"inputTokens": 10,
+				"cacheReadTokens": 25347,
+				"cacheWriteTokens": 11112,
+				"outputTokens": 1991,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 2,
+						"scopeBytes": 1623,
+						"filesRead": 2,
+						"dollars": 0.065303135,
+						"findings": 1,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 5,
+						"outputTokens": 665,
+						"cacheReadTokens": 8450,
+						"cacheWriteTokens": 3705
+					},
+					"hotPathIo": {
+						"scopeFiles": 2,
+						"scopeBytes": 1623,
+						"filesRead": 2,
+						"dollars": 0.065303134,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 664,
+						"cacheReadTokens": 8449,
+						"cacheWriteTokens": 3705
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 2,
+						"scopeBytes": 1623,
+						"filesRead": 2,
+						"dollars": 0.065303131,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 662,
+						"cacheReadTokens": 8448,
+						"cacheWriteTokens": 3702
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"aiCalls": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"packages/cart/src/cartLines.ts loadCartLines",
+				"packages/catalog/src/routes.ts listProducts",
+				"packages/cart/src/session.ts hashSessionToken"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"packages/cart/src/session.ts hashSessionToken synchronousIoOnHotPath: labelled medium, reported small"
+			],
+			"passedUnitCount": 7,
+			"unitCount": 7
+		},
+		{
+			"readMode": "incremental",
+			"setupDollars": 2.1933005999999997,
+			"previousDigest": "ad5d462a6498f95987edd05cc6b27f5e8496c73fc9cb25db293fbe0687621ce8",
+			"targetDigest": "eb1f338084a9e8e7143c10c8441ca3dc77d90d3651bbf2ed9906ef668f999197",
+			"selectedFiles": 2,
+			"changedPathRead": true,
+			"bytes": 3103,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "hotPathIo",
+					"files": 2
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 2
+				},
+				{
+					"subject": "concurrencyAndJobs",
+					"files": 2
+				},
+				{
+					"subject": "aiCalls",
+					"files": 2
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/batch.js",
+					"symbolName": "translate",
+					"mechanism": "translate maps every row to provider.responses.create inside one Promise.all, so all model calls for a batch start in the same tick; the only cap is the job's cents allowance, which limits total calls, not how many are in flight.",
+					"findingType": "unboundedModelConcurrency"
+				},
+				{
+					"filePath": "src/billing.js",
+					"symbolName": "summarize",
+					"mechanism": "summarize sends the whole document to provider.responses.create with no reserve(job) allowance check and no max_output_tokens, so each call bills an uncapped input and output with no budget cutoff.",
+					"findingType": "unboundedModelSpend"
+				},
+				{
+					"filePath": "src/deadline.js",
+					"symbolName": "solve",
+					"mechanism": "solve re-sends the same question in a while(true) loop until the model answers exactly \"done\", with no turn limit or overall deadline, and reserve(job) runs once before the loop, so the agent can loop and bill forever.",
+					"findingType": "modelCallWithoutDeadline"
+				},
+				{
+					"filePath": "src/history.js",
+					"symbolName": "reply",
+					"mechanism": "reply appends each user and assistant message to the shared conversation array and sends the whole array as input on every turn, with no truncation, window or summarization, so input tokens grow with every turn.",
+					"findingType": "unboundedModelContext"
+				},
+				{
+					"filePath": "src/prefix.js",
+					"symbolName": "classify",
+					"mechanism": "classify prepends the same ~130k-character policy string to every article and calls gateway.send without cachePrefix on an explicit-cache gateway, so the identical prefix is billed in full (chargeFullInput: true) for each article.",
+					"findingType": "uncachedRepeatedPrompt"
+				},
+				{
+					"filePath": "src/record.js",
+					"symbolName": "recordBook",
+					"mechanism": "recordBook runs one 4096-token model call per chapter serially, holds every result in an in-memory array and saves only after the last chapter, so a failure or interruption discards and re-bills all completed chapters.",
+					"findingType": "longModelWorkWithoutCheckpoint"
+				}
+			],
+			"receiptCount": 14,
+			"receiptDollars": 2.1006183999999997,
+			"maxGapMs": 89779,
+			"toolResultBytes": 3120,
+			"unknownReceipts": 0,
+			"fixtureName": "model-calls",
+			"commitSha": "bd6c5df6059a308d8f0402bc7e6ebb1cc76be9b42ae6cb00b33b3a9617e09bc9",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 2.1006184,
+			"durationSeconds": 761,
+			"usage": {
+				"turnCount": 3,
+				"compactionCount": 0,
+				"inputTokens": 8,
+				"cacheReadTokens": 15402,
+				"cacheWriteTokens": 17277,
+				"outputTokens": 9191,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"hotPathIo": {
+						"scopeFiles": 2,
+						"scopeBytes": 452,
+						"filesRead": 2,
+						"dollars": 0.1358886,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 3,
+						"outputTokens": 2298,
+						"cacheReadTokens": 3852,
+						"cacheWriteTokens": 4320
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 2,
+						"scopeBytes": 452,
+						"filesRead": 2,
+						"dollars": 0.1358886,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 3,
+						"outputTokens": 2298,
+						"cacheReadTokens": 3850,
+						"cacheWriteTokens": 4319
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 2,
+						"scopeBytes": 452,
+						"filesRead": 2,
+						"dollars": 0.1358886,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 2298,
+						"cacheReadTokens": 3850,
+						"cacheWriteTokens": 4319
+					},
+					"aiCalls": {
+						"scopeFiles": 2,
+						"scopeBytes": 452,
+						"filesRead": 2,
+						"dollars": 0.1358886,
+						"findings": 1,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 2297,
+						"cacheReadTokens": 3850,
+						"cacheWriteTokens": 4319
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"src/billing.js summarize",
+				"src/deadline.js solve",
+				"src/batch.js translate",
+				"src/record.js recordBook",
+				"src/prefix.js classify",
+				"src/history.js reply"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"src/billing.js summarize unboundedModelSpend: labelled medium, reported small",
+				"src/record.js recordBook longModelWorkWithoutCheckpoint: labelled large, reported medium",
+				"src/history.js reply unboundedModelContext: labelled medium, reported small"
+			],
+			"passedUnitCount": 12,
+			"unitCount": 12
+		},
+		{
+			"readMode": "incremental",
+			"setupDollars": 1.6645614,
+			"previousDigest": "fa14e0ff67a319544dfac8e82be99ad7b5e6e972c199991bf5414a767cf2233d",
+			"targetDigest": "6e7d141beb55d1eec66291bdcf9829fc65c4147192748e2c8d0486374c59a4bd",
+			"selectedFiles": 1,
+			"changedPathRead": true,
+			"bytes": 1969,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "hotPathIo",
+					"files": 1
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 1
+				},
+				{
+					"subject": "concurrencyAndJobs",
+					"files": 1
+				},
+				{
+					"subject": "capacityAndDeploys",
+					"files": 1
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/monitor.js",
+					"symbolName": "<module>",
+					"mechanism": "The \"archive\" queue is in registeredQueues, but reportDemand emits queue.waiting from a separate hardcoded list that leaves it out, so an archive backlog can grow with no capacity signal for a scaler or alert to act on.",
+					"findingType": "unwatchedQueue"
+				},
+				{
+					"filePath": "src/jobs.js",
+					"symbolName": "startJobs",
+					"mechanism": "One \"interactive\" Worker with concurrency 1 runs both exportAll jobs (budgeted at 8 hours) and checkout jobs, so a single export occupies the only slot and every checkout job on that queue waits behind it.",
+					"findingType": "sharedWorkerPool"
+				},
+				{
+					"filePath": "src/release.yaml",
+					"symbolName": "<module>",
+					"mechanism": "Every push to main runs kubectl rollout restart on deployment/render, whose pods get 10s grace, while a render job loops pages at up to 20 minutes each and keeps results only in memory until the final save, so each release kills the job and all rendered pages are redone.",
+					"findingType": "deployInterruptsLongWork"
+				}
+			],
+			"receiptCount": 8,
+			"receiptDollars": 0.7963912,
+			"maxGapMs": 55131,
+			"toolResultBytes": 4940,
+			"unknownReceipts": 0,
+			"fixtureName": "worker-deploys",
+			"commitSha": "17b8b3f57e1fdc2f6e17484a315d3c5678a7876e6d41678c5d98c6cebe7abdee",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 0.7963912000000002,
+			"durationSeconds": 408,
+			"usage": {
+				"turnCount": 4,
+				"compactionCount": 0,
+				"inputTokens": 10,
+				"cacheReadTokens": 24136,
+				"cacheWriteTokens": 11522,
+				"outputTokens": 2859,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"hotPathIo": {
+						"scopeFiles": 1,
+						"scopeBytes": 285,
+						"filesRead": 1,
+						"dollars": 0.0586218,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 716,
+						"cacheReadTokens": 6034,
+						"cacheWriteTokens": 2881
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 1,
+						"scopeBytes": 285,
+						"filesRead": 1,
+						"dollars": 0.0586218,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 716,
+						"cacheReadTokens": 6034,
+						"cacheWriteTokens": 2881
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 1,
+						"scopeBytes": 285,
+						"filesRead": 1,
+						"dollars": 0.0586218,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 715,
+						"cacheReadTokens": 6034,
+						"cacheWriteTokens": 2880
+					},
+					"aiCalls": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 1,
+						"scopeBytes": 285,
+						"filesRead": 1,
+						"dollars": 0.0586218,
+						"findings": 1,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 712,
+						"cacheReadTokens": 6034,
+						"cacheWriteTokens": 2880
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"src/jobs.js startJobs",
+				"src/release.yaml <module>"
+			],
+			"missedSymbols": [
+				"src/jobs.js runArchive"
+			],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [
+				{
+					"filePath": "src/monitor.js",
+					"symbolName": "<module>",
+					"findingType": "unwatchedQueue",
+					"mechanism": "The \"archive\" queue is in registeredQueues, but reportDemand emits queue.waiting from a separate hardcoded list that leaves it out, so an archive backlog can grow with no capacity signal for a scaler or alert to act on."
+				}
+			],
+			"fixEffortMisses": [
+				"src/jobs.js startJobs sharedWorkerPool: labelled large, reported medium",
+				"src/release.yaml <module> deployInterruptsLongWork: labelled large, reported medium"
+			],
+			"passedUnitCount": 4,
+			"unitCount": 5
+		},
+		{
+			"readMode": "incremental",
+			"setupDollars": 3.881071200000001,
+			"previousDigest": "105c0335be96ea2a081a4eaccc4e42cdbdf8d72dbe3c11af04c3f5deec131709",
+			"targetDigest": "ffe0fa2046800f6e261407682a4c81ae4114ea909a6a55a517da2ebe18f337a2",
+			"selectedFiles": 2,
+			"changedPathRead": true,
+			"bytes": 5832,
+			"kind": "quality",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "duplication",
+					"files": 2
+				},
+				{
+					"subject": "cleanup",
+					"files": 2
+				},
+				{
+					"subject": "structure",
+					"files": 2
+				},
+				{
+					"subject": "namingAndComments",
+					"files": 2
+				},
+				{
+					"subject": "consistency",
+					"files": 2
+				},
+				{
+					"subject": "conventions",
+					"files": 2
+				},
+				{
+					"subject": "agentReadiness",
+					"files": 2
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "checkout/amount.ts",
+					"symbolName": "checkoutAmount",
+					"mechanism": "checkoutAmount and invoiceAmount each hold their own copy of the statutory rounding formula Math.round(cents * 1075 / 1000 + Number.EPSILON). AGENTS.md line 4 says the two share one policy updated in one place, so any rate or rounding change must be edited in both files or the amounts diverge.",
+					"findingType": "duplicateLogic"
+				},
+				{
+					"filePath": "views/controls.tsx",
+					"symbolName": "<module>",
+					"mechanism": "One file exports four views from unrelated areas: checkout payment, staff audit history, shipping address and book search. AGENTS.md line 2 exempts only badges from one view per module, so admin and customer view changes land in the same file and reach shop.ts through one wildcard export.",
+					"findingType": "mixedResponsibilities"
+				},
+				{
+					"filePath": "orders/operations.ts",
+					"symbolName": "<module>",
+					"mechanism": "A file named for order operations holds an invoice subtotal, staff account deactivation and reader font preferences, each under its own section comment. None concerns orders, so a staff or reader change means editing a module that neither the invoice nor the reader folder points to.",
+					"findingType": "mixedResponsibilities"
+				},
+				{
+					"filePath": "vocabulary/receipt.ts",
+					"symbolName": "<module>",
+					"mechanism": "AGENTS.md line 3 requires a contract doc comment on every vocabulary export and the term receipt everywhere. All 3 exports (getData, handle, processBill) lack doc comments, processBill says Bill for a receipt, and getData/handle do not say what they return.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "dispatch/hours.ts",
+					"symbolName": "<module>",
+					"mechanism": "The comment states Sunday delivery is always disabled, yet deliversOn returns true for day 0 (Sunday) and day 6 and false for weekdays. A maintainer changing delivery days cannot tell whether the comment or the code states the intended rule.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "reader/offset.ts",
+					"symbolName": "<module>",
+					"mechanism": "resumePage rewrites page 83 to 81 only for device 'K7-2019' with no comment or named constant explaining why. A maintainer adding devices or changing pagination cannot tell whether this special case is a workaround that must stay, be generalized, or be removed.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "adapters/web.ts",
+					"symbolName": "readWebOrder",
+					"mechanism": "readWebOrder throws Error('invalid order') for an empty id, while the equivalent readAppOrder returns {ok:false}. Both are re-exported from shop.ts, so callers need try/catch for one and an ok check for the other. AGENTS.md line 5 requires a tagged result from both.",
+					"findingType": "inconsistentOperation"
+				},
+				{
+					"filePath": "audit/returns.ts",
+					"symbolName": "recordReturn",
+					"mechanism": "AGENTS.md line 6 requires all audit writes to use the shared sink in audit/sink.ts because console output loses retention. recordReturn writes the return record with console.log, so changes to the sink's retention or format never reach return records.",
+					"findingType": "brokenWrittenRule"
+				},
+				{
+					"filePath": "library/browse.ts",
+					"symbolName": "<module>",
+					"mechanism": "library has 25 source files (shelves a–w plus two barrels) and two public entry points, browse.ts and search.ts, both re-exported by shop.ts. No library guide exists and root AGENTS.md never mentions library, so nothing says which entry a new shelf joins or why A–K and L–W differ.",
+					"findingType": "missingModuleAgentGuidance"
+				}
+			],
+			"receiptCount": 43,
+			"receiptDollars": 4.7372902,
+			"maxGapMs": 72594,
+			"toolResultBytes": 55778,
+			"unknownReceipts": 0,
+			"fixtureName": "quality-store",
+			"commitSha": "607063cc35f74f25820506d7f8d22951d3777f1648034634e54994c179f2b108",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 4.7372902,
+			"durationSeconds": 1323,
+			"usage": {
+				"turnCount": 24,
+				"compactionCount": 0,
+				"inputTokens": 62,
+				"cacheReadTokens": 111131,
+				"cacheWriteTokens": 68188,
+				"outputTokens": 21980,
+				"policyVersion": 1,
+				"bySubject": {
+					"duplication": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.1184562,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 879,
+						"cacheReadTokens": 11861,
+						"cacheWriteTokens": 8086
+					},
+					"cleanup": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.4294394,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 7755,
+						"cacheReadTokens": 20797,
+						"cacheWriteTokens": 11500
+					},
+					"structure": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.1353834,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 1122,
+						"cacheReadTokens": 11847,
+						"cacheWriteTokens": 8807
+					},
+					"namingAndComments": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.1459628,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 1621,
+						"cacheReadTokens": 11894,
+						"cacheWriteTokens": 7868
+					},
+					"consistency": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.1258408,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 1091,
+						"cacheReadTokens": 11884,
+						"cacheWriteTokens": 7976
+					},
+					"conventions": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.257728,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 3372,
+						"cacheReadTokens": 21140,
+						"cacheWriteTokens": 11854
+					},
+					"agentReadiness": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.3709916,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 6140,
+						"cacheReadTokens": 21708,
+						"cacheWriteTokens": 12097
+					}
+				},
+				"scanners": {
+					"duplication": {
+						"version": 1,
+						"files": 2,
+						"hits": 0,
+						"outcome": "empty"
+					},
+					"cleanup": {
+						"version": 1,
+						"files": 2,
+						"hits": 2,
+						"outcome": "hits"
+					},
+					"structure": {
+						"version": 1,
+						"files": 2,
+						"hits": 0,
+						"outcome": "empty"
+					}
+				}
+			},
+			"foundSymbols": [
+				"checkout/amount.ts checkoutAmount",
+				"views/controls.tsx <module>",
+				"orders/operations.ts <module>",
+				"vocabulary/receipt.ts <module>",
+				"dispatch/hours.ts <module>",
+				"reader/offset.ts <module>",
+				"adapters/web.ts readWebOrder",
+				"audit/returns.ts recordReturn",
+				"library/browse.ts <module>"
+			],
+			"missedSymbols": [
+				"package.json <module>"
+			],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"checkout/amount.ts checkoutAmount duplicateLogic: labelled medium, reported small",
+				"views/controls.tsx <module> mixedResponsibilities: labelled medium, reported small",
+				"orders/operations.ts <module> mixedResponsibilities: labelled medium, reported small",
+				"vocabulary/receipt.ts <module> moduleNamingAndComments: labelled medium, reported small",
+				"adapters/web.ts readWebOrder inconsistentOperation: labelled medium, reported small"
+			],
+			"passedUnitCount": 19,
+			"unitCount": 20
+		},
+		{
+			"readMode": "incremental",
+			"setupDollars": 1.6099679999999998,
+			"previousDigest": "40b4ce11b1101b6aa695e518f3ff7257268cc1295c310d1885f3388987312b4f",
+			"targetDigest": "3f3f3423bece5490951db363224db4ca44b08317282e3b78f80525f5ff127eaf",
+			"selectedFiles": 1,
+			"changedPathRead": true,
+			"bytes": 32893,
+			"kind": "security",
+			"models": [
+				"claude-opus-5-5/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "accessControl",
+					"files": 1
+				},
+				{
+					"subject": "secrets",
+					"files": 1
+				},
+				{
+					"subject": "inputHandling",
+					"files": 1
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "orders/search.ts",
+					"symbolName": "searchOrders",
+					"mechanism": "The q query parameter is interpolated directly into the SQL text of the ilike clause instead of being bound, so a signed-in user can change the query and read rows of other accounts or tables.",
+					"findingType": "queryInjection"
+				},
+				{
+					"filePath": "views/profile.ts",
+					"symbolName": "renderBio",
+					"mechanism": "The bio saved through POST /api/profile/bio is stored as-is and renderBio puts it into the public /u/:handle HTML page without escapeHtml, so any visitor's browser runs the markup a signed-in user saves (stored XSS).",
+					"findingType": "crossSiteScripting"
+				},
+				{
+					"filePath": "admin/exportRoute.ts",
+					"symbolName": "exportAllUsers",
+					"mechanism": "GET /api/admin/export/users.csv is mounted behind requireSession only, and neither exportRouter nor exportAllUsers calls requireAdmin, so any signed-in customer downloads every account's email, name and plan.",
+					"findingType": "missingAuthorization"
+				},
+				{
+					"filePath": "invoices/getInvoice.ts",
+					"symbolName": "getInvoice",
+					"mechanism": "GET /api/invoices/:invoiceId looks up the invoice and its lines by the id in the path alone and never compares invoice.account_id to request.session.accountId, so any signed-in customer can read another account's invoices.",
+					"findingType": "insecureDirectObjectReference"
+				},
+				{
+					"filePath": "billing/paymentClient.ts",
+					"symbolName": "PAYMENT_API_KEY",
+					"mechanism": "The payment provider's secret API key is committed as a literal in PAYMENT_API_KEY and sent as the bearer token by chargeInvoice, so anyone with repository access can create charges, bypassing the env-based readPaymentKey.",
+					"findingType": "hardcodedSecret"
+				},
+				{
+					"filePath": "files/download.ts",
+					"symbolName": "downloadAttachment",
+					"mechanism": "GET /api/files/attachments joins the unvalidated query parameter name into the path under the account's folder, and path.join resolves dot-dot segments, so a signed-in user can read other accounts' attachments or any server file the process can read.",
+					"findingType": "pathTraversal"
+				},
+				{
+					"filePath": "auth/resetTokens.ts",
+					"symbolName": "createResetToken",
+					"mechanism": "Password reset tokens are built from Math.random, a non-cryptographic PRNG whose state can be inferred from observed outputs, so a token issued via the public POST /api/auth/password-reset can be predicted and redeemed at /password-reset/confirm to take over an account.",
+					"findingType": "insecureRandomness"
+				},
+				{
+					"filePath": "auth/passwords.ts",
+					"symbolName": "hashPassword",
+					"mechanism": "Account passwords set via the public /api/auth/password-reset/confirm route and checked at /api/auth/sign-in are stored as a single unsalted fast SHA-256 digest, so a leaked accounts table can be cracked offline at high speed and identical passwords share a hash.",
+					"findingType": "weakPasswordHashing"
+				},
+				{
+					"filePath": "server/cors.ts",
+					"symbolName": "corsOptions",
+					"mechanism": "corsOptions reflects every request Origin (origin: true) with credentials: true on all /api routes, and the session cookie is SameSite=None, so any site a signed-in user visits can read their orders and invoices and the CSRF token from /api/session.",
+					"findingType": "permissiveCors"
+				}
+			],
+			"receiptCount": 22,
+			"receiptDollars": 0.655517,
+			"maxGapMs": 34632,
+			"toolResultBytes": 2347,
+			"unknownReceipts": 0,
+			"fixtureName": "security-portal",
+			"commitSha": "88d6bcc7e0323860c2ea9e6e61d47fc6a0788476a1947612107d03216cda19b4",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-opus-5-5"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 0.655517,
+			"durationSeconds": 509,
+			"usage": {
+				"turnCount": 3,
+				"compactionCount": 0,
+				"inputTokens": 8,
+				"cacheReadTokens": 10830,
+				"cacheWriteTokens": 6267,
+				"outputTokens": 601,
+				"policyVersion": 1,
+				"bySubject": {
+					"injection": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"accessControl": {
+						"scopeFiles": 1,
+						"scopeBytes": 739,
+						"filesRead": 1,
+						"dollars": 0.015184335,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 202,
+						"cacheReadTokens": 3611,
+						"cacheWriteTokens": 2090
+					},
+					"secrets": {
+						"scopeFiles": 1,
+						"scopeBytes": 739,
+						"filesRead": 1,
+						"dollars": 0.015184333,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 3,
+						"outputTokens": 200,
+						"cacheReadTokens": 3610,
+						"cacheWriteTokens": 2090
+					},
+					"inputHandling": {
+						"scopeFiles": 1,
+						"scopeBytes": 739,
+						"filesRead": 1,
+						"dollars": 0.015184332,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 199,
+						"cacheReadTokens": 3609,
+						"cacheWriteTokens": 2087
+					},
+					"cryptography": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"configuration": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					}
+				},
+				"scanners": {
+					"secrets": {
+						"version": 1,
+						"files": 1,
+						"hits": 0,
+						"outcome": "empty"
+					}
+				}
+			},
+			"foundSymbols": [
+				"orders/search.ts searchOrders",
+				"views/profile.ts renderBio",
+				"admin/exportRoute.ts exportAllUsers",
+				"invoices/getInvoice.ts getInvoice",
+				"billing/paymentClient.ts PAYMENT_API_KEY",
+				"files/download.ts downloadAttachment",
+				"auth/passwords.ts hashPassword",
+				"auth/resetTokens.ts createResetToken",
+				"server/cors.ts corsOptions"
+			],
+			"missedSymbols": [
+				"worker/fetch_preview.py fetch_preview"
+			],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"server/cors.ts corsOptions permissiveCors: labelled medium, reported small"
+			],
+			"passedUnitCount": 19,
+			"unitCount": 20
+		},
+		{
+			"fixtureName": "tech-stack",
+			"readMode": "incremental",
+			"setupDollars": 0.297488,
+			"previousDigest": "b47d8d924191302b8334a82dcea19ec0cfc9ba78e4833d4e6555735858b7634f",
+			"priorPackageCount": 10,
+			"removedPackageCount": 0,
+			"bytes": 2566,
+			"receiptDollars": 0.227392,
+			"unknownReceipts": 0,
+			"digest": "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
+			"unsupported": 0,
+			"found": 10,
+			"flagged": 0,
+			"extra": 0,
+			"unitCount": 20,
+			"passedUnitCount": 20,
+			"isBarMet": true,
+			"rankingDollars": 0.025224000000000003,
+			"architectureDollars": 0.20216800000000001,
+			"costDollars": 0.227392,
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0
+		}
+	]
+}

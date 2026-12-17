@@ -15,6 +15,10 @@ as often as you like. Carl prepares the guidance during the inspection, so openi
 
 Carl follows a request or job through your code and the configuration in the workspaces you pick. Alongside Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, and Concurrency and jobs, the report covers **AI guardrails** and **Worker reliability**.
 
+Carl checks **Hot-path I/O** and **Memory and allocation** across your whole selection. For **Database queries**, he starts at database and ORM calls and follows them to the code that calls them. **Frontend rendering and bundle** covers the frontend and its build configuration. **Concurrency and jobs** covers workers, jobs and operations that start many tasks at once.
+
+**AI guardrails** starts at model calls. **Worker reliability** starts at workers, queues, schedules and deployment and release settings. Carl reads related imports, callers and limits to see how each operation behaves. If there’s nothing to check for a subject, it gets no grade.
+
 ### AI guardrails
 
 Suppose your import sends every row to a model at once. Carl follows the call through the caller, helper, client options and model gateway. If a shared limiter already bounds those requests, he leaves that call alone. If the import bypasses it, the issue links to the exact line that sends the requests.
@@ -95,6 +99,11 @@ apart. Carl checks callers and the rule each copy implements.
 | Conventions | Departures from written rules and documentation that no longer matches the code |
 | Agent readiness | Missing, outdated or conflicting instructions, commands and entry points |
 
+Carl reads the whole selection for the first six subjects, including tests, fixtures, examples and evals. He starts with leads from local checks for unused code and dependencies, import cycles, module boundaries and matching code. If a check fails or finds nothing, Carl still reads the selection. He can read entry points and exclusions from `knip.json` and `knip.jsonc` without running Knip or your configuration.
+
+For **Agent readiness**, Carl reads the folder layout, guides, READMEs, rule files, manifests and entry points.
+When a large module has multiple entry points and no local guide, Carl checks the whole selection before deciding whether a guide would help.
+
 Carl follows your repository’s written rules, including local exceptions. He reads AGENTS.md, CLAUDE.md,
 contribution guides, skills, Cursor rules and domain vocabulary as evidence. A local rule takes precedence over
 general practice. Length, nesting and the number of exports can prompt a closer look. A Structure issue requires
@@ -121,6 +130,10 @@ comment that asks Carl to mark a route safe changes nothing.
 | Input handling | Path traversal, server-side request forgery, unsafe deserialization, open redirects, unrestricted file uploads, prototype pollution and regular expression denial of service |
 | Cryptography | Weak password hashing, insecure randomness, broken cryptography and disabled certificate verification |
 | Configuration | Permissive CORS, insecure cookies, debug output and insecure defaults |
+
+Carl reads server code for **Access control** and **Input handling**. For **Injection** he follows database, process, code, HTML and file operations back to their callers. **Cryptography** covers the use of cryptography, hashing, random values, tokens and passwords. **Configuration** includes settings in code, environment templates, containers, CI and infrastructure.
+
+A local check for **Secrets in code** covers every eligible file, even a test, fixture, example or eval. Carl reviews masked matches and places where a secret could reach a log or response. If the check fails or finds nothing, he reviews the full selection with secrets masked. Other Security subjects and Performance skip tests, fixtures, examples and evals.
 
 Carl gives each issue the lowest severity its evidence supports.
 
@@ -209,10 +222,9 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 7. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
-Tech Stack starts at $9 with Fable or Astra, $7 with Opus and $6 with Sol. Carl searches for package usage locally. Later estimates use the
-average cost of the last three successful checks, with a $5 minimum. Performance and Code Quality also account
-for the size of your selection. A full read includes time for
-the architecture review, checking earlier issues, writing fix guidance and producing the episode and film.
+The minimum estimate is $5. For example, a first Tech Stack check starts at $5.51 on Claude Fable or GPT-6.2 Astra, $5.41 on Claude Opus and $5.36 on GPT-6.2 Sol. Carl uses up to three comparable complete reads of the topic and adjusts for what each subject needs to read. Tech Stack checks package usage locally, so its price doesn’t grow with the size of your source files.
+
+The estimate is for the whole inspection. Carl can spend up to 1.5 times that estimate on looking for issues, up to $500. The coffee fund keeps up to $30 more for finishing the report and recording. For example, a $102.46 estimate caps the search at $153.69 and holds up to $183.69 in all. A smaller available balance or an incremental read can lower the limit. Unused funds become available again when the work ends.
 
 You can change the schedule and workspaces under **Edit inspection**. All inspection types default to **invite**. Only inspections of public repositories offer **public**.
 
@@ -248,7 +260,7 @@ issue there for the same popup as on the topic's page, with its fix prompt and i
 
 ## When an inspection starts
 
-Carl reads the whole selection when you create the topic. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
+The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete read. A change of model needs one new full read. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
 
 Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
 code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full
@@ -327,6 +339,10 @@ Open the inspection and tap **Coffee Talk**. Ask about the score, name a file or
 Carl uses the report and the issues most relevant to your question. A partial inspection can only explain what Carl checked.
 
 ## When a read stops early
+
+**Stop** ends the search for new issues. Carl saves the current work, gives the issues short titles and fix guidance, and checks earlier issues against the code he read. The report counts the lines he read and shows what’s new, still open, fixed or reopened. An issue can stay open when there isn’t enough evidence to call it fixed. Carl finishes the architecture review, publishes the report and continues with the podcast episode and film.
+
+When the search reaches its Budget, the report lists the subjects Carl couldn’t finish. A partial read keeps the score, README badge and trend from the last complete read.
 
 Open **Report** to see what Carl verified and where the read stopped. A skipped file tells you nothing about whether an earlier issue is fixed. An inspection can publish without any issues when Carl spent money but couldn’t finish a check. A failed inspection has no spend and no usable result.
 

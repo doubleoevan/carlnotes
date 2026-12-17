@@ -15,7 +15,6 @@ import {
 	readInspectionSubjects,
 	readLoopRequestList,
 	restoreInspectionFindingModel,
-	SNAPSHOT_FILES,
 	scriptTurns,
 	sentRequests,
 	stubInspectionFindingModel,
@@ -26,8 +25,8 @@ import {
 	toToolTurn,
 } from "./findInspectionFindingsTestFixtures"
 import { createMemoryCheckpointStore, toFreshInspectionFindingPass } from "./inspectionCheckpoint"
-import { InspectionOutage } from "./inspectionFinder"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { InspectionOutage } from "./inspectionPassEnding"
 import * as qualityReader from "./qualityReader"
 import * as securityReader from "./securityReader"
 
@@ -170,164 +169,6 @@ test("a compaction block is sent back as returned and stored on the checkpoint",
 	expect(secondMessages[1]).toEqual({ role: "assistant", content: compactingTurn.content as unknown[] })
 	expect(JSON.stringify((await checkpointStore.read())?.pass.messages)).toContain('"encrypted_content":"x1"')
 	expect(findInspectionFindingsResult.usage.compactionCount).toBe(1)
-})
-
-test("one small incremental read covers all seven subjects without a compaction or a lower effort", async () => {
-	scriptTurns(toReadAndFinishTurns())
-	await findInspectionFindings({
-		readerVersion: 2,
-		readMode: "incremental",
-		inspectionKind: "performance",
-		snapshotFiles: SNAPSHOT_FILES,
-		treeEntries: TREE_ENTRIES,
-		context: { releases: [], pages: [], costDollars: 0 },
-		modulePaths: null,
-		reservedCents: 53000,
-	})
-	const requests = toLoopRequests()
-	expect(requests).toHaveLength(2)
-	expect(requests[0]?.context_management).toBeUndefined()
-	expect(JSON.stringify(requests[0]?.messages)).toContain(
-		"Database queries, Hot-path I/O, Memory and allocation, Frontend rendering and bundle, Concurrency and jobs, AI guardrails, Worker reliability",
-	)
-	expect(JSON.stringify(requests[0]?.messages)).toContain("inspectionFindingCandidates")
-	expect(requests[0]?.model).toBe("health-inspection-performance-incremental")
-})
-
-test("a failed combined read restarts with one subject in the prompt", async () => {
-	// Fail only the initial request and then finish each subject.
-	const turns = INSPECTION_KINDS.performance.subjects.flatMap(() => toReadAndFinishTurns())
-	stubInspectModel(async (request) => {
-		if (!request.tools) {
-			return toStubTextTurn(ARCHITECTURE_TEXT)
-		}
-		// reject the first combined turn before switching to individual replies
-		sentRequests.push(request)
-		if (sentRequests.length === 1) {
-			throw Object.assign(new Error("unavailable"), { status: 503 })
-		}
-		return turns.shift() ?? toStubTextTurn('{"riskPlaces":[]}')
-	})
-	// Compare the actual prompts sent before and after the fallback.
-	await inspectionAttempt.run({ durable: true, deadline: Infinity, rates: {}, metrics: {} }, () =>
-		findInspectionFindings({
-			readerVersion: 2,
-			readMode: "incremental",
-			inspectionKind: "performance",
-			snapshotFiles: SNAPSHOT_FILES,
-			treeEntries: TREE_ENTRIES,
-			context: { releases: [], pages: [], costDollars: 0 },
-			modulePaths: null,
-			reservedCents: 53000,
-		}),
-	)
-	const [combined, first] = toLoopRequests()
-	expect(JSON.stringify(combined?.messages)).toContain("Database queries, Hot-path I/O")
-	expect(JSON.stringify(first?.messages)).toContain("Database queries")
-	expect(JSON.stringify(first?.messages)).not.toContain("Database queries, Hot-path I/O")
-})
-
-test("an incremental read under 64 KiB shares one session, and a larger one reads each subject alone", async () => {
-	// a selection of one file of the given size, read incrementally
-	const readSizedSelection = async (fileBytes: number): Promise<void> => {
-		const fileText = `export const padding = "${"x".repeat(fileBytes - 32)}"\n`
-		await findInspectionFindings({
-			readerVersion: 2,
-			readMode: "incremental",
-			inspectionKind: "performance",
-			snapshotFiles: new Map([["apps/api/padding.ts", fileText]]),
-			treeEntries: [{ path: "apps/api/padding.ts", size: fileText.length }],
-			context: { releases: [], pages: [], costDollars: 0 },
-			modulePaths: null,
-			reservedCents: 53000,
-		})
-	}
-
-	// each session reads the padding file, then sends a final message
-	const toPaddingReadTurns = (): Partial<models.Anthropic.Beta.BetaMessage>[] => [
-		toReadFileTurn("apps/api/padding.ts"),
-		toStubTextTurn('{"riskPlaces":[]}'),
-	]
-
-	// 40 KiB combines the seven subjects, and 70 KiB runs seven sessions
-	scriptTurns(toPaddingReadTurns())
-	await readSizedSelection(40 * 1024)
-	expect(toLoopRequests()).toHaveLength(2)
-	sentRequests.length = 0
-	scriptTurns(Array.from({ length: 7 }, toPaddingReadTurns).flat())
-	await readSizedSelection(70 * 1024)
-	expect(toLoopRequests()).toHaveLength(14)
-})
-
-test("seven independent subject histories share one prefix without compaction", async () => {
-	scriptTurns(Array.from({ length: 7 }, toReadAndFinishTurns).flat())
-	const findInspectionFindingsResult = await findInspectionFindings({
-		readerVersion: 2,
-		inspectionKind: "performance",
-		snapshotFiles: SNAPSHOT_FILES,
-		treeEntries: TREE_ENTRIES,
-		context: { releases: [], pages: [], costDollars: 0 },
-		modulePaths: null,
-		reservedCents: 52500,
-	})
-	// two requests a subject, each subject's first request a conversation of its own
-	const requests = toLoopRequests()
-	const firstSubjectRequests = requests.filter((_request, i) => i % 2 === 0)
-	expect(requests).toHaveLength(14)
-	expect(new Set(requests.map((r) => JSON.stringify(r.system))).size).toBe(1)
-	expect(new Set(firstSubjectRequests.map((r) => JSON.stringify(r.messages))).size).toBe(7)
-	expect(requests.every((r) => !r.context_management)).toBe(true)
-	expect(findInspectionFindingsResult.usage.compactionCount).toBe(0)
-})
-
-for (const inspectionKind of ["performance", "quality", "security"] as const) {
-	test(`${inspectionKind} restarts a subject after a refusal and after repeated truncation, and finishes every subject`, async () => {
-		// the first subject is refused once and the second truncated twice, and each then reads the file and finishes
-		const store = createMemoryCheckpointStore()
-		const subjects = INSPECTION_KINDS[inspectionKind].subjects
-		scriptTurns([
-			toStubTextTurn("", "refusal"),
-			...toReadAndFinishTurns(),
-			toStubTextTurn("", "max_tokens"),
-			toStubTextTurn("", "max_tokens"),
-			...toReadAndFinishTurns(),
-			...subjects.slice(2).flatMap(toReadAndFinishTurns),
-		])
-		const result = await readInspectionSubjects(inspectionKind, store)
-
-		// each restart sends a fresh conversation, and no subject is left unfinished
-		expect(toLoopRequests()).toHaveLength(subjects.length * 2 + 3)
-		expect(readLoopRequestList(1, "messages")).toHaveLength(1)
-		expect(readLoopRequestList(5, "messages")).toHaveLength(1)
-		expect((await store.read())?.pass.unfinishedSubjects ?? []).toEqual([])
-		expect(result.architecture.components).toHaveLength(1)
-	})
-}
-
-test("each subject session stops at its share of the Budget, and the next subject takes what is left", async () => {
-	// a reservation of 3,700 cents gives a Budget of $7, so each of the seven subjects starts with a $1 share
-	const store = createMemoryCheckpointStore()
-	const subjects = INSPECTION_KINDS.performance.subjects
-	scriptTurns([
-		toReadFileTurn("apps/api/orders.ts", 25_000),
-		toStubTextTurn('{"riskPlaces": []}'),
-		...subjects.slice(1).flatMap(toReadAndFinishTurns),
-	])
-	const result = await findInspectionFindings({
-		inspectionKind: "performance",
-		snapshotFiles: SNAPSHOT_FILES,
-		treeEntries: TREE_ENTRIES,
-		context: { releases: [], pages: [], costDollars: 0 },
-		modulePaths: null,
-		reservedCents: 3700,
-		checkpointStore: store,
-	})
-
-	// the first subject calls no tool once its dollar is spent, and the second subject may call tools again
-	expect(toLoopRequests()[1]?.tool_choice).toEqual({ type: "none" })
-	expect(toLoopRequests()[2]?.tool_choice).toBeUndefined()
-	expect((await store.read())?.pass.unfinishedSubjects).toEqual(subjects.slice(0, 1))
-	expect(result.passEnding).toBe("partial")
 })
 
 test("a failed request keeps earlier findings and starts its subject again", async () => {
@@ -490,4 +331,40 @@ test("an unavailable model price route suspends the pass before any paid call", 
 	await expect(read).rejects.toBeInstanceOf(InspectionOutage)
 	expect(priceRead).toHaveBeenCalledTimes(3)
 	expect((await inspectionStore.read())?.pass.spentDollars).toBe(0)
+})
+
+test("only the active subject sees its tools, reminders and evidence, even after a forbidden read", async () => {
+	// pair a database query with a distinguishable file outside its scope
+	const filePath = "apps/api/orders.ts"
+	const unrelatedPath = "unrelated/hidden.ts"
+	const snapshotFiles = new Map([
+		[filePath, "export const orders = db.query('select * from orders')"],
+		[unrelatedPath, "export const uniqueHiddenMarker = 7"],
+	])
+	const finishTurn = toStubTextTurn('{"riskPlaces":[]}')
+	// try to access an unrelated file during the database session. Read both files during the two broad sessions.
+	const combinedTurns = [toReadFileTurn(filePath), toReadFileTurn(unrelatedPath), finishTurn]
+	scriptTurns([toReadFileTurn(unrelatedPath), toReadFileTurn(filePath), finishTurn, ...combinedTurns, ...combinedTurns])
+	const findInspectionFindingsResult = await findInspectionFindings({
+		inspectionKind: "performance",
+		snapshotFiles: snapshotFiles,
+		readerVersion: 2,
+		scopedReads: true,
+		treeEntries: [...snapshotFiles].map(([filePath, fileText]) => ({ path: filePath, size: fileText.length })),
+		modulePaths: null,
+		fieldNotes: ["uniqueHiddenMarker"],
+		context: { releases: [], pages: [], costDollars: 0 },
+		reservedCents: 53000,
+	})
+	// require the projected session to close after its single permitted file.
+	expect(findInspectionFindingsResult.passEnding).toBe("finished")
+	expect(findInspectionFindingsResult.usage.bySubject?.databaseQueries).toMatchObject({
+		scopeFiles: 1,
+		filesRead: 1,
+		turnCount: 3,
+	})
+	// check the skipped subject and every request sent before the database session ends
+	expect(findInspectionFindingsResult.usage.bySubject?.aiCalls).toMatchObject({ scopeFiles: 0, turnCount: 0 })
+	expect(JSON.stringify(toLoopRequests().slice(0, 3))).not.toContain("uniqueHiddenMarker")
+	expect(toLoopRequests()).toHaveLength(9)
 })

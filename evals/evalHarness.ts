@@ -26,6 +26,8 @@ export const { values: evalFlags } = parseArgs({
 	options: {
 		repeat: { type: "string", default: "1" },
 		"inspection-model": { type: "string" },
+		"read-mode": { type: "string" },
+		suite: { type: "string" },
 		"dry-run": { type: "boolean", default: false },
 		...(Bun.main.endsWith("inspectionFindingsEval.ts")
 			? { plan: { type: "boolean" as const }, "dogfood-carlnotes": { type: "boolean" as const } }
@@ -65,6 +67,7 @@ type SavedEvalResult = {
 	isBarMet?: boolean
 	suites?: unknown[]
 	fixtureReports?: unknown[]
+	inspectionRead?: unknown
 }
 
 // an eval's pass rate, its 95% interval, and whether the rate clears the eval's gate
@@ -289,6 +292,10 @@ export async function saveEvalResult(savedEvalResult: SavedEvalResult): Promise<
 		`${JSON.stringify(savedEvalResult, null, "\t")}\n`,
 	)
 
+	// Keep diagnostic and comparison arms outside the badge's count.
+	if (savedEvalResult.name.includes("/")) {
+		return
+	}
 	// add up the runs of every eval that has a saved result
 	const resultFileNames = readdirSync(RESULTS_DIRECTORY).filter(
 		(fileName) => fileName.endsWith(".json") && fileName !== BADGE_FILE_NAME,

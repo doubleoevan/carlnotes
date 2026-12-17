@@ -195,4 +195,4 @@ Quality rules.
 
 ## Inspection reports
 
-`inspectionModelCalls.ts` reserves the physical dispatch and hands the finder receipt and measurements to the step transaction. `modelCallRetry.ts` applies one bounded retry policy. `modelCallFailure.ts` distinguishes exhausted Budget and provider rejections. An uncertain dispatch retains its hold until settlement.
+`inspectionProviderRequest.ts` builds the provider request and classifies gateway outcomes. `inspectionModelCalls.ts` reserves the physical dispatch and hands the finder receipt and measurements to the step transaction. `modelCallRetry.ts` applies one bounded retry policy. `modelCallFailure.ts` distinguishes exhausted Budget and provider rejections. An uncertain dispatch retains its hold until settlement.

@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto"
-import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
-
-type RepositoryFile = InspectionRepositoryMap["files"][number]
+import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 
 // one cited claim and the tag it is filed under
 type Takeaway = {
@@ -39,11 +37,11 @@ export function takeawayIdentity(fact: Takeaway): string {
 
 // Derive only verifiable single-sentence claims from local references. Never ingest Binder prose.
 export function toRepositoryTakeaways(
-	files: RepositoryFile[],
+	mapFiles: InspectionRepositoryMapFile[],
 	inspectionKind: "performance" | "quality" | "security" = "performance",
 ): Takeaway[] {
 	const claims: Takeaway[] = []
-	for (const file of files) {
+	for (const file of mapFiles) {
 		// skip a path that a claim cannot cite as it is
 		if (!/^[\w./@+-]+$/.test(file.path) || file.path.length > 210) {
 			continue
@@ -87,20 +85,20 @@ export function toRepositoryTakeaways(
 	}
 	return claims.slice(0, 100)
 }
-function collectQueries(file: RepositoryFile, claims: Takeaway[]): void {
-	for (const symbol of file.symbols) {
+function collectQueries(mapFile: InspectionRepositoryMapFile, claims: Takeaway[]): void {
+	for (const symbol of mapFile.symbols) {
 		// cite an exported function only if a query line falls inside it
 		if (!symbol.exported || !functionKinds.includes(symbol.kind)) {
 			continue
 		}
-		const line = file.queries.find((line) => line >= symbol.line && line <= symbol.endLine)
+		const line = mapFile.queries.find((line) => line >= symbol.line && line <= symbol.endLine)
 		if (!line) {
 			continue
 		}
 		// keep a claim short enough to store
-		const text = `${file.path} contains a database query in ${symbol.name}.`
+		const text = `${mapFile.path} contains a database query in ${symbol.name}.`
 		if (text.length <= 400) {
-			claims.push({ tag: "performance", text, path: file.path, line, symbol: symbol.name, digest: file.hash })
+			claims.push({ tag: "performance", text, path: mapFile.path, line, symbol: symbol.name, digest: mapFile.hash })
 		}
 	}
 }
@@ -108,7 +106,7 @@ function collectQueries(file: RepositoryFile, claims: Takeaway[]): void {
 // Cite exported functions named for a credential loader or an authentication check. The claim says only what the name
 // shows, and it names only the file and the function, so it never includes a credential value.
 // ponytail: matches names only, read the Security candidate pass's evidence if name matches prove too loose
-function collectSecurityFunctions(repositoryFile: RepositoryFile, collectedClaims: Takeaway[]): void {
+function collectSecurityFunctions(repositoryFile: InspectionRepositoryMapFile, collectedClaims: Takeaway[]): void {
 	for (const fileSymbol of repositoryFile.symbols) {
 		// skip anything but an exported function
 		if (!fileSymbol.exported || !functionKinds.includes(fileSymbol.kind)) {

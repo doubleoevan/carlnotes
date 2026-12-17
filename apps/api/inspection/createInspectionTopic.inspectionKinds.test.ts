@@ -153,7 +153,7 @@ test("Tech Stack defaults to monthly and an Enterprise owner can choose weekly",
 	const request = { inspectionKind: "upgrades" }
 	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
 	expect(status).toBe(200)
-	expect(preview).toMatchObject({ frequency: "monthly", canScheduleWeekly: true, estimateCents: 900 })
+	expect(preview).toMatchObject({ frequency: "monthly", canScheduleWeekly: true, estimateCents: 551 })
 	expect(stubbedInspectionTopicCreate.repositoryLimitSpy).toHaveBeenCalled()
 	expect(stubbedInspectionTopicCreate.topicsRemainingSpy).toHaveBeenCalled()
 
@@ -164,7 +164,7 @@ test("Tech Stack defaults to monthly and an Enterprise owner can choose weekly",
 	)
 	expect(repository?.values).toContain("weekly")
 	expect(stubbedInspectionTopicCreate.reserveSpy).toHaveBeenCalledWith(
-		expect.objectContaining({ inspectionKind: "upgrades", estimateCents: 900 }),
+		expect.objectContaining({ inspectionKind: "upgrades", estimateCents: 551 }),
 	)
 })
 

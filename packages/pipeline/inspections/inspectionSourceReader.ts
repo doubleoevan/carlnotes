@@ -2,9 +2,14 @@ import { readFileSync } from "node:fs"
 import { readdir, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { readerMetricKeys } from "@carlnotes/contracts/inspectionMeasurements"
+import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
 import { readProcessTree } from "../processTree"
-import { type InspectionRepositoryMap, joinInspectionMaps } from "./inspectionRepositoryMap"
+import {
+	type InspectionRepositoryMap,
+	type InspectionRepositoryMapFile,
+	joinInspectionMaps,
+} from "./inspectionRepositoryMap"
 
 type ReaderMetrics = Record<string, number>
 type InspectionSourceReaderOptions = {
@@ -300,10 +305,19 @@ function isDigest(fileOrMapDigest: string): boolean {
 	return typeof fileOrMapDigest === "string" && /^[a-f0-9]{64}$/.test(fileOrMapDigest)
 }
 
-function isMapEntry(mapEntry: InspectionRepositoryMap["files"][number]): boolean {
+function isMapEntry(mapEntry: InspectionRepositoryMapFile): boolean {
 	// require all fields the next incremental read consumes
 	return (
 		isDigest(mapEntry.hash) &&
+		(mapEntry.resolvedPackages === undefined ||
+			(Array.isArray(mapEntry.resolvedPackages) &&
+				mapEntry.resolvedPackages.every((specifier) => typeof specifier === "string"))) &&
+		// Validate prior control subjects before comparing revisions.
+		(mapEntry.performanceControls === undefined ||
+			(Array.isArray(mapEntry.performanceControls) &&
+				mapEntry.performanceControls.length <= performanceControlSubjects.length &&
+				mapEntry.performanceControls.every((controlSubject) => performanceControlSubjects.includes(controlSubject)))) &&
+		// Reject unbounded or invalid file measurements.
 		Number.isSafeInteger(mapEntry.bytes) &&
 		mapEntry.bytes >= 0 &&
 		Number.isSafeInteger(mapEntry.lines) &&

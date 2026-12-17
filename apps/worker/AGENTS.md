@@ -150,7 +150,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `reapStaleScans` in `@carlnotes/pipeline/staleScans`, and starts the url Source screen of every Source still waiting
   on one through `@carlnotes/pipeline/screen`.
 - `reaper.ts` is the sweep's reaper, which runs under the sweep's lease right after `reapStaleScans`, and
-  `reapedKinds.ts` holds the six kinds of row it reaps and `reapStaleWork`, which the sweep calls. It reads the rows
+  `staleWorkRows.ts` shares row selection and restart bookkeeping. `reapedKinds.ts` holds the six kinds of row it reaps and `reapStaleWork`, which the sweep calls. It reads the rows
   still in progress past their limit: a podcast episode at `recording` that names no Inspection, an Inspection at
   `running`, a film at `rendering`, a Topic Post Discussion at `recording`, a topic image
   render at `pending`, and an attachment at `pending`. A limit is the workflow's longest
@@ -282,13 +282,13 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   at a concurrency of 0 and while the spend control settings pause new films. The backfill and the rebuild never ask it.
 - An Inspection runs in `workflows/runInspection.ts` under the workflow id `inspection-<inspectionId>`, with its
   activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The
-  comparison reads private Postgres results. The entry patch is `inspection-partial-reports`. Keep the old path until its last history closes. Performance uses
+  comparison reads private Postgres results. Preserve the original and `inspection-partial-reports` paths for old histories. New starts carry `scopedReads` and use the `inspection-scoped-reads` patch. The Stop signal wakes the outage wait. Recheck the durable request before the next turn and fence charges under the row lock. Finish comparison and publication from private evidence before recording. Replay both previous generations with `workflows/workflowReplays.test.ts`. Performance uses
   seven subjects and the existing Budget, heartbeat and resume behavior. The pin, the snapshot, the context, the finding
   pass, and the rechecks run on the `inspections` queue, which only the inspections queue group polls,
   `INSPECTION_CONCURRENCY` slots on a replica.
   The stage writes, the comparison, the field notes, the finding titles and ranks, the recording pause's asks, the
   success, the email, the topic video's status, and the failure run on `inspection-writes`, a Worker with no workflow
-  bundle, so none waits behind a finding pass. The field notes and the finding titles follow the comparison behind the patches
+  bundle, so none waits behind a finding pass. For a stopped read, prepare finding titles privately before comparison and reuse them. Otherwise the field notes and finding titles follow comparison behind the patches
   `inspection-field-notes` and `inspection-finding-titles`, five minutes and three attempts each, then Carl's ranks of
   the open findings behind `inspection-finding-ranks`, ten minutes and three attempts, and a step that fails every
   attempt is reported and leaves the Inspection going on to its recording. The titles' and the ranks' calls are charged

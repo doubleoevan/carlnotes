@@ -1,26 +1,27 @@
-import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
+import { STOP_INSPECTION_FINDING_PASS, toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
+import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { WorkflowNotFoundError } from "@temporalio/client"
-import { and, eq } from "drizzle-orm"
+import { and, eq, inArray, isNull, sql } from "drizzle-orm"
 import { getClient, withClientDeadline } from "../temporalClient"
+import { UNADMITTED_FINDING_BUDGET_CENTS } from "./dispatchInspection"
 import { recoverInterruptedInspection } from "./inspectionPublication"
 import { endFailedInspection } from "./inspectionStages"
 
-// bound the wait for publication or a zero-spend failure
+// Bound the wait for older cancellation workflows.
 const STOP_WAIT_MS = 20_000
 
-// a stop that cancelled the running Inspection, or found none running
+// Report whether Stop reached a running Inspection.
 export type InspectionStop = { status: "stopped" } | { status: "idle" }
 
 /**
- * Stops an Inspection and waits briefly for the workflow to publish paid work or record a zero-spend failure.
- * A Topic with no Inspection running returns idle.
+ * Requests an end to the finding pass or cancels a revoked or legacy Inspection.
  */
 export async function stopTopicInspection(topicId: string, expectedInspectionId?: string): Promise<InspectionStop> {
 	// the Topic's running Inspection, if any
 	const [runningInspection] = await db
-		.select({ id: inspections.id, revision: inspections.progressRevision })
+		.select({ id: inspections.id, revision: inspections.progressRevision, budget: inspections.findingBudgetCents })
 		.from(inspections)
 		.where(
 			and(
@@ -33,16 +34,17 @@ export async function stopTopicInspection(topicId: string, expectedInspectionId?
 		return { status: "idle" }
 	}
 
+	// Stop only the finding pass on new interactive reads. Revocation still cancels the workflow.
+	if (!expectedInspectionId && runningInspection.budget != null) {
+		return requestFindingStop(runningInspection.id, topicId)
+	}
 	// the server accepts a cancel on a finished workflow, so read its status first
 	const finalizeMissing = async (): Promise<InspectionStop> => {
 		// Finalize a stranded run under the same guard as a live cancellation.
 		if (runningInspection.revision == null) {
 			return { status: "idle" }
 		}
-		// fail only a genuinely empty run.
-		if (!(await recoverInterruptedInspection(runningInspection.id, "stopped"))) {
-			await endFailedInspection({ inspectionId: runningInspection.id, failureReason: "stopped" })
-		}
+		await finishMissingInspection(runningInspection.id)
 		return { status: "stopped" }
 	}
 	// ask Temporal about the existing workflow before finalizing.
@@ -70,4 +72,65 @@ export async function stopTopicInspection(topicId: string, expectedInspectionId?
 		await Promise.race([workflowHandle.result().catch(() => undefined), Bun.sleep(STOP_WAIT_MS)])
 	}
 	return { status: "stopped" }
+}
+
+// Recover paid or reportable work first. An empty pre-pin run can end and release its hold.
+async function finishMissingInspection(inspectionId: string): Promise<void> {
+	if (!(await recoverInterruptedInspection(inspectionId, "stopped"))) {
+		await endFailedInspection({ inspectionId, failureReason: "stopped", runningOnly: true })
+	}
+}
+
+async function requestFindingStop(inspectionId: string, topicId: string): Promise<InspectionStop> {
+	// Serialize Stop with model admission and the final accepted step.
+	const [acceptedStop] = await retryOperation({
+		boundary: "postgres",
+		operation: "stopFindingPass",
+		run: () =>
+			db
+				.update(inspections)
+				.set({ stopRequestedAt: sql`coalesce(${inspections.stopRequestedAt},now())` })
+				.where(
+					and(
+						eq(inspections.id, inspectionId),
+						eq(inspections.topicId, topicId),
+						eq(inspections.status, "running"),
+						inArray(inspections.stage, ["pinning", "snapshotting", "reading", "finding"]),
+						isNull(inspections.findingEndedAt),
+					),
+				)
+				.returning({ budget: inspections.findingBudgetCents }),
+	})
+	if (!acceptedStop) {
+		return { status: "idle" }
+	}
+
+	// The durable row remains authoritative if the signal is lost during a worker restart.
+	async function wakeFinder(): Promise<void> {
+		const workflowClient = await getClient()
+		await withClientDeadline(workflowClient, () =>
+			workflowClient.workflow.getHandle(toInspectionWorkflowId(inspectionId)).signal(STOP_INSPECTION_FINDING_PASS),
+		)
+	}
+	// A confirmed missing workflow cannot drain the pass. Publish the durable work through stopped recovery.
+	const signalResult = await Promise.race([
+		wakeFinder().catch((error: unknown) => (error instanceof WorkflowNotFoundError ? "missing" : undefined)),
+		Bun.sleep(STOP_WAIT_MS),
+	])
+	// A dispatcher still obtaining the initial reservation will observe the durable request at start.
+	if (signalResult === "missing" && acceptedStop.budget !== UNADMITTED_FINDING_BUDGET_CENTS) {
+		await finishMissingInspection(inspectionId)
+	}
+	return { status: "stopped" }
+}
+
+/** Check the durable request between turns, including the first retry after a provider outage. */
+export async function isInspectionStopRequested(inspectionId: string): Promise<boolean> {
+	const [inspectionRow] = await retryOperation({
+		boundary: "postgres",
+		operation: "readFindingStop",
+		run: () =>
+			db.select({ stoppedAt: inspections.stopRequestedAt }).from(inspections).where(eq(inspections.id, inspectionId)),
+	})
+	return Boolean(inspectionRow?.stoppedAt)
 }

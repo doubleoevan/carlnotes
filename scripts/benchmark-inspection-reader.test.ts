@@ -48,7 +48,8 @@ test("the fixture runs offline and the reports agree", () => {
 		// verify the file count and kind-specific candidate total
 		expect(kindReport.kind).toBe(inspectionKind)
 		expect(kindReport.filesParsed).toBe(9)
-		expect(kindReport.staticCheckCandidates).toBe(inspectionKind === "quality" ? 8 : 0)
+		// Avoid reporting eight unused files when the fixture has no known entry point.
+		expect(kindReport.staticCheckCandidates).toBe(0)
 
 		// check for a positive peak below one GiB
 		expect(kindReport.peakResidentBytes).toBeGreaterThan(0)

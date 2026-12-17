@@ -1681,6 +1681,20 @@
       "when": 1797464200461,
       "tag": "0239_inspection_report_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1797496046030,
+      "tag": "0240_scoped_inspection_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1797504576337,
+      "tag": "0241_inspection_finder_commitment",
+      "breakpoints": true
     }
   ]
 }

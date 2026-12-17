@@ -1,0 +1,252 @@
+{
+	"name": "scoped-reads/inspection-findings-anthropic-premium-full-model-calls",
+	"passedRunCount": 12,
+	"runCount": 12,
+	"inspectionRead": {
+		"readMode": "full",
+		"model": "anthropicPremium",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"setupDollars": 0,
+		"foundCount": 6,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "8527302b",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 2.7264198000000004,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "model-calls",
+			"found": 6,
+			"passed": true,
+			"labels": 12,
+			"units": 12,
+			"costDollars": 2.7264198000000004,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "full",
+			"setupDollars": 0,
+			"selectedFiles": 8,
+			"bytes": 3103,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/high",
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "aiCalls",
+					"files": 8
+				},
+				{
+					"subject": "hotPathIo",
+					"files": 8
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 8
+				},
+				{
+					"subject": "frontendRenderingAndBundle",
+					"files": 2
+				},
+				{
+					"subject": "concurrencyAndJobs",
+					"files": 2
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/batch.js",
+					"symbolName": "translate",
+					"mechanism": "translate maps every row to provider.responses.create inside one Promise.all, so all model calls for the batch are dispatched at once; in-flight requests grow linearly with rows.length with no batch, pool or rate limit.",
+					"findingType": "unboundedModelConcurrency"
+				},
+				{
+					"filePath": "src/billing.js",
+					"symbolName": "summarize",
+					"mechanism": "summarize sends an arbitrary-size document to provider.responses.create without calling reserve and without max_output_tokens, so the billable call is covered by no allowance, token cap or input size limit.",
+					"findingType": "unboundedModelSpend"
+				},
+				{
+					"filePath": "src/deadline.js",
+					"symbolName": "solve",
+					"mechanism": "solve re-sends the same question in a while(true) loop until the model answers exactly \"done\"; there is no turn limit, overall deadline or cancellation, and reserve runs once outside the loop, so the loop can run and bill indefinitely.",
+					"findingType": "modelCallWithoutDeadline"
+				},
+				{
+					"filePath": "src/history.js",
+					"symbolName": "reply",
+					"mechanism": "reply appends the user turn and the assistant answer to the caller's conversation array and sends the whole array as input on every call, so input tokens grow with every turn with no truncation, window or summarization.",
+					"findingType": "unboundedModelContext"
+				},
+				{
+					"filePath": "src/prefix.js",
+					"symbolName": "classify",
+					"mechanism": "classify sends the identical ~130 KB policy prefix ahead of each article but calls gateway.send without cachePrefix, so on this explicit-cache gateway every article is billed for the full policy input again.",
+					"findingType": "uncachedRepeatedPrompt"
+				},
+				{
+					"filePath": "src/record.js",
+					"symbolName": "recordBook",
+					"mechanism": "recordBook generates every chapter serially (up to 4096 output tokens each), holds results only in an in-memory array and saves once after the loop, so any failure, timeout or restart mid-book discards all completed chapters and a rerun pays for them again.",
+					"findingType": "longModelWorkWithoutCheckpoint"
+				}
+			],
+			"receiptCount": 18,
+			"receiptDollars": 2.7264198000000004,
+			"maxGapMs": 103195,
+			"toolResultBytes": 29826,
+			"unknownReceipts": 0,
+			"fixtureName": "model-calls",
+			"commitSha": "bd6c5df6059a308d8f0402bc7e6ebb1cc76be9b42ae6cb00b33b3a9617e09bc9",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 2.7264198000000004,
+			"durationSeconds": 463,
+			"usage": {
+				"turnCount": 11,
+				"compactionCount": 0,
+				"inputTokens": 32,
+				"cacheReadTokens": 48369,
+				"cacheWriteTokens": 58125,
+				"outputTokens": 14040,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"hotPathIo": {
+						"scopeFiles": 8,
+						"scopeBytes": 3103,
+						"filesRead": 8,
+						"dollars": 0.1649134,
+						"findings": 0,
+						"turnCount": 2,
+						"compactionCount": 0,
+						"inputTokens": 6,
+						"outputTokens": 1278,
+						"cacheReadTokens": 7527,
+						"cacheWriteTokens": 11224
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 8,
+						"scopeBytes": 3103,
+						"filesRead": 8,
+						"dollars": 0.2068218,
+						"findings": 0,
+						"turnCount": 2,
+						"compactionCount": 0,
+						"inputTokens": 6,
+						"outputTokens": 2328,
+						"cacheReadTokens": 7519,
+						"cacheWriteTokens": 11215
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 2,
+						"scopeBytes": 379,
+						"filesRead": 2,
+						"dollars": 0.1065206,
+						"findings": 0,
+						"turnCount": 2,
+						"compactionCount": 0,
+						"inputTokens": 6,
+						"outputTokens": 697,
+						"cacheReadTokens": 6963,
+						"cacheWriteTokens": 7720
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 2,
+						"scopeBytes": 452,
+						"filesRead": 2,
+						"dollars": 0.1374316,
+						"findings": 0,
+						"turnCount": 2,
+						"compactionCount": 0,
+						"inputTokens": 6,
+						"outputTokens": 1458,
+						"cacheReadTokens": 6968,
+						"cacheWriteTokens": 7767
+					},
+					"aiCalls": {
+						"scopeFiles": 8,
+						"scopeBytes": 3103,
+						"filesRead": 8,
+						"dollars": 0.5370924,
+						"findings": 6,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 8279,
+						"cacheReadTokens": 19392,
+						"cacheWriteTokens": 20199
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"src/billing.js summarize",
+				"src/deadline.js solve",
+				"src/batch.js translate",
+				"src/record.js recordBook",
+				"src/prefix.js classify",
+				"src/history.js reply"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"src/billing.js summarize unboundedModelSpend: labelled medium, reported small",
+				"src/batch.js translate unboundedModelConcurrency: labelled medium, reported small",
+				"src/record.js recordBook longModelWorkWithoutCheckpoint: labelled large, reported medium",
+				"src/history.js reply unboundedModelContext: labelled medium, reported small"
+			],
+			"passedUnitCount": 12,
+			"unitCount": 12
+		}
+	]
+}

@@ -21,5 +21,5 @@ test("the paired repository makes only its changes and the unchanged caller reac
 		expect(before.get(path)).not.toBe(after.get(path))
 	}
 	// require complete coverage
-	expect(decision.uncovered).toHaveLength(0)
+	expect(decision.uncoveredNeighborPaths).toHaveLength(0)
 })

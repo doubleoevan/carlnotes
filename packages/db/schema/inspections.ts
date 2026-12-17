@@ -294,6 +294,12 @@ export const inspections = pgTable(
 		failureReason: text("failure_reason").$type<InspectionFailureReason>(),
 		// null identifies workflows admitted before durable reporting
 		progressRevision: integer("progress_revision"),
+		// Null keeps already dispatched workflows on their original policy.
+		findingBudgetCents: integer("finding_budget_cents"),
+		// Include unsettled finder holds at receipt precision under the dispatch lock.
+		finderCommittedCents: numeric("finder_committed_cents"),
+		stopRequestedAt: timestamp("stop_requested_at", { withTimezone: true }),
+		findingEndedAt: timestamp("finding_ended_at", { withTimezone: true }),
 		resumedFrom: text("resumed_from"),
 		inheritedCents: integer("inherited_cents").notNull().default(0),
 		reportGaps: encryptedJson("report_gaps").$type<InspectionGap[]>(),

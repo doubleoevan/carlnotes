@@ -404,3 +404,11 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Scheduled CodeQL • `17 6 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
 | Scheduled evals • `0 10 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
 | Release jobs • migrate, docs-sync, edge-purge, inspections-release | +`release_job_finished` | Stage | elapsed ms, outcome |
+
+## Inspection coverage and spending
+
+Use the existing Inspection start, outcome and recording events for web, mobile and MCP. A Stop during finding closes only that pass. The terminal event follows report publication. Carry the same Inspection ID through retries and delivery. Preserve the existing partial and failure alert with kind, bounded reason and spend.
+
+The Inspection's finding usage holds versioned per-subject turns, input, output, cache reads and writes, compacted turns, dollars, file counts, bytes and accepted findings. Scanner records include rules version, file count, hit count and outcome. Separate inherited work from new spend. Keep prior retry and outage wait counters. Use the committed receipts to reconcile costs.
+
+Keep source paths, credentials, prompts, repository names, private evidence, excerpts and raw errors out of logs, PostHog, Sentry, spans and Temporal payloads. Keep exact line intervals, file membership and findings in private Postgres records. The existing report surfaces coverage gaps. This change adds no client action or dialog.

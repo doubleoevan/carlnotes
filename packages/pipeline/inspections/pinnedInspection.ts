@@ -11,6 +11,8 @@ import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./re
 // a pinned Inspection as its activities read it
 export type PinnedInspectionRow = {
 	progressRevision?: number | null
+	findingBudgetCents?: number | null
+	stopRequestedAt?: Date | null
 	inheritedCents?: number
 	inspectionPayer?: "platform" | "customer"
 	cost: string
@@ -58,6 +60,8 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			readAlias: inspections.readAlias,
 			inspectionPayer: inspections.inspectionPayer,
 			progressRevision: inspections.progressRevision,
+			findingBudgetCents: inspections.findingBudgetCents,
+			stopRequestedAt: inspections.stopRequestedAt,
 			inheritedCents: inspections.inheritedCents,
 		})
 		.from(inspections)

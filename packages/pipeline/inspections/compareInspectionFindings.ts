@@ -5,30 +5,30 @@ import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFin
 import { type InspectionPackageChange, isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { type DbTransaction, db } from "@carlnotes/db"
-import {
-	inspectionFindingEvents,
-	inspectionFindings,
-	inspectionSteps,
-	inspections,
-} from "@carlnotes/db/schema/inspections"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
-import { and, desc, eq, getTableColumns, inArray, isNotNull, type SQL, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull } from "drizzle-orm"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
-import {
-	type InspectionFindingMarks,
-	type InspectionFindingUpdate,
-	toInspectionFindingChanges,
-} from "./inspectionFindingChanges"
+import { type InspectionFindingMarks, toInspectionFindingChanges } from "./inspectionFindingChanges"
 import { mergeInspectionGaps } from "./inspectionProgress"
 import { countInspectedLines, toInspectionReportCard, toWrittenInspectionFindings } from "./inspectionReportCard"
-import { publishInspectionStatus } from "./inspectionStages"
+import { buildInspectionMap } from "./inspectionRepositoryMap"
+import { inspectionSubjectPaths } from "./inspectionScopes"
 import { runPerformanceStaticChecks } from "./inspectionStaticChecks"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+import {
+	applyFindingChanges,
+	closeInspectionReport,
+	readInspectionFindingMarks,
+	toFixedFindingIds,
+	toPartialInspectionFields,
+} from "./writeInspectionComparison"
 
 // what the comparison reads beside the Inspection's row
 export type CompareInspectionFindingsOptions = {
@@ -39,6 +39,8 @@ export type CompareInspectionFindingsOptions = {
 	interrupted?: boolean
 	gaps?: InspectionGap[]
 	unfinishedSubjects?: string[]
+	readLines?: number
+	scopedReads?: boolean
 	inspectionId: string
 	reports: VerifiedInspectionFinding[]
 	recheckResults: Record<string, InspectionRecheckResult>
@@ -77,6 +79,16 @@ export async function compareInspectionFindings(
 			? new Set(runPerformanceStaticChecks(options.snapshotFiles).keys())
 			: undefined
 
+	// Determine applicable subjects from the complete pinned selection.
+	const fullRepositoryMap =
+		options.scopedReads && !options.preserveUnjudged ? buildInspectionMap(options.snapshotFiles) : undefined
+	const emptySubjects = fullRepositoryMap
+		? INSPECTION_KINDS[inspectionKind].subjects.filter(
+				(inspectionSubject) =>
+					!inspectionSubjectPaths({ subject: inspectionSubject, files: options.snapshotFiles, map: fullRepositoryMap })
+						.size,
+			)
+		: undefined
 	// read durable coverage and the writer generation under the publication lock.
 	const progressFields = {
 		...(options.isDurable
@@ -161,11 +173,12 @@ export async function compareInspectionFindings(
 		})
 		await applyFindingChanges(transaction, inspectionId, topicId, commitSha, changes)
 		// the counts and the report card, with findings_written_at, which a second call finds
-		const inspectedLineCount = countInspectedLines(options.snapshotFiles, inspectionKind)
+		const inspectedLineCount = options.readLines ?? countInspectedLines(options.snapshotFiles, inspectionKind)
 		const reportCard = isPartialReport
 			? null
 			: gradeInspection({
 					subjectsWithInspectionFindingCandidates,
+					emptySubjects,
 					unfinishedSubjects: options.unfinishedSubjects,
 					inspectionKind,
 					findings: toWrittenInspectionFindings({
@@ -228,91 +241,6 @@ function gradeInspection(options: Parameters<typeof toInspectionReportCard>[0]):
 	} catch (error) {
 		reportError(error, "inspection")
 		return null
-	}
-}
-
-// the latest mark fixed and the latest confirmed fix of each finding, by its id
-async function readInspectionFindingMarks(
-	transaction: Pick<typeof db, "selectDistinctOn">,
-	findingIds: string[],
-): Promise<Map<string, InspectionFindingMarks>> {
-	// no fixed finding reads no events
-	const marksByFindingId = new Map<string, InspectionFindingMarks>()
-	if (!findingIds.length) {
-		return marksByFindingId
-	}
-
-	// the newest event of each kind for each finding
-	const { inspectionFindingId, kind, createdAt } = inspectionFindingEvents
-	const latestEvents = await transaction
-		.selectDistinctOn([inspectionFindingId, kind], {
-			findingId: inspectionFindingId,
-			kind,
-			commitSha: inspectionFindingEvents.commitSha,
-			createdAt,
-		})
-		.from(inspectionFindingEvents)
-		.where(and(inArray(inspectionFindingId, findingIds), inArray(kind, ["markedFixed", "confirmedFixed"])))
-		.orderBy(inspectionFindingId, kind, desc(createdAt))
-
-	// each finding's two marks
-	for (const event of latestEvents) {
-		const marks = marksByFindingId.get(event.findingId) ?? { markedFixedAt: null, fixedCommitSha: null }
-		const isMarkedFixed = event.kind === "markedFixed"
-		marksByFindingId.set(event.findingId, {
-			markedFixedAt: isMarkedFixed ? event.createdAt : marks.markedFixedAt,
-			fixedCommitSha: isMarkedFixed ? marks.fixedCommitSha : event.commitSha,
-		})
-	}
-	return marksByFindingId
-}
-
-// an update's column values, where a finding this Inspection saw takes its Inspection, its commit, and the time
-function toUpdateValues(
-	{ fields }: InspectionFindingUpdate,
-	seen: { lastSeenInspectionId: string; lastSeenCommitSha: string },
-): Partial<typeof inspectionFindings.$inferInsert> {
-	const { isLastSeen, ...values } = fields
-	return isLastSeen ? { ...values, ...seen, lastSeenAt: new Date() } : values
-}
-
-// The comparison can change two fields of the same finding in separate steps. Last write wins per field.
-async function updateInspectionFindings(
-	transaction: DbTransaction,
-	updates: InspectionFindingUpdate[],
-	seen: { lastSeenInspectionId: string; lastSeenCommitSha: string },
-): Promise<void> {
-	const byId = new Map<string, Partial<typeof inspectionFindings.$inferInsert>>()
-	for (const update of updates) {
-		byId.set(update.id, { ...byId.get(update.id), ...toUpdateValues(update, seen) })
-	}
-
-	// Bound the parameter count even when every field of a finding changes.
-	const rows = [...byId]
-	const columns = getTableColumns(inspectionFindings)
-	for (let offset = 0; offset < rows.length; offset += 100) {
-		// A bound parameter uses the same column encoder as a normal update, including encryption.
-		const batch = rows.slice(offset, offset + 100)
-		const values: Record<string, SQL> = {}
-		for (const name of Object.keys(columns) as (keyof typeof columns)[]) {
-			const column = columns[name]
-			const cases = batch.flatMap(([id, fields]) =>
-				fields[name] === undefined ? [] : [sql`when ${id} then ${sql.param(fields[name], column)}`],
-			)
-			if (cases.length) {
-				values[name] = sql`case ${inspectionFindings.id} ${sql.join(cases, sql` `)} else ${column} end`
-			}
-		}
-		// update the batch's findings in one statement
-		await transaction
-			.update(inspectionFindings)
-			.set(values)
-			.where(
-				inArray(
-					inspectionFindings.id,
-					batch.map(([id]) => id),
-				),
-			)
 	}
 }
 
@@ -398,93 +326,4 @@ function isInspectionIncomplete(
 				inspectionRow?.budget ||
 				inspectionRow?.readReasons?.includes("incomplete")),
 	)
-}
-
-async function applyFindingChanges(
-	transaction: import("@carlnotes/db").DbTransaction,
-	inspectionId: string,
-	topicId: string,
-	commitSha: string,
-	changes: ReturnType<typeof toInspectionFindingChanges>,
-): Promise<void> {
-	const seen = { lastSeenInspectionId: inspectionId, lastSeenCommitSha: commitSha }
-	if (changes.inserts.length) {
-		const insertedRows = changes.inserts.map((insert) => ({
-			...insert,
-			topicId,
-			firstInspectionId: inspectionId,
-			...seen,
-		}))
-		await transaction.insert(inspectionFindings).values(insertedRows)
-	}
-
-	// write sparse patches without changing untouched fields.
-	await updateInspectionFindings(transaction, changes.updates, seen)
-
-	// the events, each with the Inspection and its commit
-	if (changes.events.length) {
-		const eventRows = changes.events.map(({ findingId, kind, reason }) => ({
-			inspectionFindingId: findingId,
-			kind,
-			reason,
-			inspectionId,
-			commitSha,
-		}))
-		await transaction.insert(inspectionFindingEvents).values(eventRows)
-	}
-}
-
-function toFixedFindingIds({ id, status }: { id: string; status: string }): string[] {
-	return status === "fixed" || status === "fixedUnverified" ? [id] : []
-}
-
-function toPartialInspectionFields(
-	isPartialReport: boolean,
-	inspectionRow?: {
-		gaps?: import("@carlnotes/contracts/inspections").InspectionGap[] | null
-		readReasons?: string[] | null
-	},
-): Partial<import("drizzle-orm/pg-core").PgUpdateSetSource<typeof inspections>> {
-	// merge numeric coverage counts separately from encrypted details.
-	if (!isPartialReport) {
-		return {}
-	}
-	const counts = Object.fromEntries((inspectionRow?.gaps ?? []).map((gap) => [`partial_${gap.reason}`, 1]))
-	return {
-		reportGaps: inspectionRow?.gaps ?? null,
-		recoveryMetrics: sql`coalesce(${inspections.recoveryMetrics},'{}'::jsonb) || ${JSON.stringify(counts)}::jsonb`,
-		readReasons: [...new Set([...(inspectionRow?.readReasons ?? []), "incomplete"])],
-		readEvidence: null,
-	}
-}
-
-async function closeInspectionReport(
-	options: CompareInspectionFindingsOptions,
-	transaction: import("@carlnotes/db").DbTransaction,
-	topicId: string,
-	commitSha: string,
-): Promise<void> {
-	if (!options.isDurable) {
-		return
-	}
-	// Identify interruption separately from a normal pause that releases report-only mail.
-	if (options.interrupted) {
-		await transaction.insert(inspectionSteps).values({
-			topicId,
-			inspectionId: options.inspectionId,
-			stepKey: "interrupted-report",
-			revision: options.revision ?? 0,
-			payload: true,
-		})
-	}
-	const completedInspection = await publishInspectionStatus(transaction, {
-		inspectionId: options.inspectionId,
-		topicId,
-		commitSha,
-		isDurable: true,
-		interrupted: options.interrupted,
-	})
-	if (!completedInspection) {
-		throw new Error("Inspection no longer running")
-	}
 }

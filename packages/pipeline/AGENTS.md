@@ -652,10 +652,10 @@ type and the `parseSourceFile` that both readers use. Performance caps hints at 
 model invocations. The Worker reliability check starts at worker, queue and release definitions. The finder traces callers,
 helpers and config. Supporting sites use the same range and symbol checks as the primary and the existing encrypted
 sites field. The report recomputes candidates from the entire selection and reads `unfinishedSubjects` from the pass.
-`inspectionReadDecision.ts` follows old and new edges and settings. An expansion over the allowance needs a full read.
-`collectInspectionFindingCandidates` groups the results for the shared finding pass. `inspections/inspectionRulebook.ts` scopes written conventions.
+`inspectionReadDecision.ts` chooses the mode. `inspectionReadDependencies.ts` follows old and new edges and settings. `inspectionReadHistory.ts` binds the model and stores coverage. An expansion over the allowance needs a full read.
+`inspectionCandidates.ts` groups leads for the quote and the finding pass. `inspectionRollout.ts` recognizes release operations. `inspections/inspectionRulebook.ts` scopes written conventions.
 
-`inspections/inspectableFiles.ts` holds the inspectable file rules as one pure function over a tree listing and the
+`inspections/inspectionFileRules.ts` classifies paths. `inspections/inspectableFiles.ts` applies the kind's selection as a pure function over a tree listing and the
 picked module paths. It returns the inspectable files, their total size, the omitted paths and the tree size. Read whole files in order of manifests and rules, production source, tests, fixtures, examples, docs and generated files. Break ties by UTF-8 path order. Every rule reads a path or a blob size and never a file's content. A file selection change raises the affected kind’s entry in
 `INSPECTABLE_FILE_RULES_VERSION`. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the existing source and config selection. Include worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the same module, file and 50 MB limits. Mask config with the shared secret redaction before caching it. `inspections/repositoryModules.ts` detects a repository's modules from the members of
 `package.json`, `pnpm-workspace.yaml`, `go.work`, and `Cargo.toml`, the top-level folders outside them, and the root
@@ -748,7 +748,7 @@ end it as unfinished.
 Claude routes request prompt caching and support server-side compaction. At a session's share of the Budget the final
 turn disables tools. `inspections/inspectionProgress.ts` commits the pass cursor, reports, tool measurements and charge together.
 `inspections/inspectionCheckpoint.ts` limits encrypted conversation saves to one every 30 seconds plus a final flush.
-Postgres holds the evidence required for publication. A manual Full rerun may inherit completed work from a matching
+`inspectionCursor.ts` stores scope order and private coverage in Postgres. `inspectionResumeSource.ts` checks which prior read is compatible. `restoreInspectionCheckpoint.ts` restores the pass, deadlines and inherited spend. A manual Full rerun may inherit completed work from a matching
 failed or error-partial predecessor, including a named legacy checkpoint.
 `inspections/readInspectionArchitecture.ts` is the architecture read, whose components, edges, and risk places code
 checks against the snapshot and the tree. It and the rechecks send their one schema-locked call with no tools through

@@ -84,19 +84,31 @@ export function runSecurityStaticChecks(snapshotFiles: Map<string, string>): Sec
 	})
 }
 
-// each secret-shaped value of a file at the line it first appears, shown only redacted: the first values the secret
-// text pass finds, up to the candidate limit
+// Preserve repeated locations without emitting any unmasked value.
 function findSecretShapedValues(filePath: string, fileText: string): SecurityInspectionFindingCandidate[] {
 	const toLineNumber = toLineNumberReader(fileText)
-	return findSecretValues(fileText)
-		.slice(0, MAX_SUBJECT_CANDIDATES)
-		.map((secretValue) => ({
-			subject: CHECK_SUBJECTS.secretShapedValue,
-			path: filePath,
-			line: toLineNumber(fileText.indexOf(secretValue)),
-			checkName: "secretShapedValue",
-			checkObservation: `a secret-shaped value ${toRedactedSecret(secretValue)}`,
-		}))
+	const secretHits: SecurityInspectionFindingCandidate[] = []
+	for (const secretValue of findSecretValues(fileText, filePath)) {
+		const redactedValue = toRedactedSecret(secretValue)
+		// Bound work even for many occurrences of one repeated credential.
+		for (
+			let matchIndex = fileText.indexOf(secretValue);
+			matchIndex !== -1;
+			matchIndex = fileText.indexOf(secretValue, matchIndex + secretValue.length)
+		) {
+			secretHits.push({
+				subject: CHECK_SUBJECTS.secretShapedValue,
+				path: filePath,
+				line: toLineNumber(matchIndex),
+				checkName: "secretShapedValue",
+				checkObservation: `a secret-shaped value ${redactedValue}`,
+			})
+			if (secretHits.length === MAX_SUBJECT_CANDIDATES) {
+				return secretHits
+			}
+		}
+	}
+	return secretHits
 }
 
 // the line number of an offset in a text, from one pass over its line breaks and a binary search of their offsets

@@ -1,10 +1,5 @@
-import { createHash } from "node:crypto"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import {
-	FINDING_TYPE_SUBJECTS,
-	isPerformanceControlSubject,
-	type performanceControlSubjects,
-} from "@carlnotes/contracts/inspections"
+import { FINDING_TYPE_SUBJECTS, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
 import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import { fetchPromptTemplate, type PromptName } from "@carlnotes/models/prompts/fetch"
 import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
@@ -12,174 +7,19 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
-import { matchStoredInspectionFindings, readSymbolLines } from "./inspectionFindingFingerprint"
-import { collectPerformanceCallPaths } from "./inspectionReadDecision"
-import { buildInspectionMap, type InspectionRepositoryMap } from "./inspectionRepositoryMap"
-import { readInspectionRulebook } from "./inspectionRulebook"
-import { isPerformanceControlPath } from "./inspectionStaticChecks"
+import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
+import { currentGuidanceEvidence, type InspectionGuidanceInput } from "./inspectionGuidanceEvidence"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
-import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+import { findFileSecretValues, redactInspectionModelFiles, redactInspectionSecretValues } from "./secretValues"
 
 // the guidance prompt of a kind with its own, and Performance's for the rest
 const GUIDANCE_PROMPT_NAMES: Partial<Record<InspectionKind, PromptName>> = {
 	quality: "prepare-quality-guidance",
 	security: "prepare-security-guidance",
 }
-
-// Reuse a parsed map only while the caller retains this exact snapshot, never across accounts.
-const indexes = new WeakMap<Map<string, string>, Map<string, InspectionRepositoryMap["files"][number]>>()
-
-/**
- * Returns a snapshot's map files by path, parsed once per snapshot.
- */
-export function readSnapshotMapFiles(
-	snapshot: Map<string, string>,
-): Map<string, InspectionRepositoryMap["files"][number]> {
-	const snapshotMapFiles =
-		indexes.get(snapshot) ?? new Map(buildInspectionMap(snapshot).files.map((mapFile) => [mapFile.path, mapFile]))
-	indexes.set(snapshot, snapshotMapFiles)
-	return snapshotMapFiles
-}
-
-export function guidanceEvidence(
-	snapshot: Map<string, string>,
-	inspectionGuidanceInput: Pick<InspectionGuidanceInput, "filePath" | "symbolName" | "startLine" | "endLine">,
-): {
-	digest: string
-	lines: ReturnType<typeof readSymbolLines>
-	dependencies: { path: string; line: number; source: string }[]
-} {
-	// the finding's file
-	const fileText = snapshot.get(inspectionGuidanceInput.filePath)
-	if (fileText === undefined) {
-		throw new Error("Missing evidence for inspection guidance")
-	}
-
-	// the snapshot's map, parsed once per snapshot
-	const entries = readSnapshotMapFiles(snapshot)
-
-	// the symbol's lines
-	const lines = readSymbolLines({ fileText, ...inspectionGuidanceInput })
-
-	// the symbol's whole declaration if the map knows it
-	const file = entries.get(inspectionGuidanceInput.filePath)
-	const subject = file?.symbols.find((symbol) => symbol.name === inspectionGuidanceInput.symbolName)
-	const source = subject
-		? fileText
-				.split("\n")
-				.slice(subject.line - 1, subject.endLine)
-				.join("\n")
-		: lines.text
-
-	// Include called implementations. A changed helper can alter an unchanged caller's diagnosis.
-	const dependencySources: { path: string; line: number; source: string }[] = []
-	for (const path of file?.references ?? []) {
-		const dependency = entries.get(path)
-		const text = snapshot.get(path)
-		if (!text || !dependency) {
-			continue
-		}
-
-		// each exported symbol the declaration calls, up to six
-		for (const symbol of dependency.symbols) {
-			if (!symbol.exported || !source.includes(`${symbol.name}(`) || dependencySources.length >= 6) {
-				continue
-			}
-			dependencySources.push({
-				path,
-				line: symbol.line,
-				source: text
-					.split("\n")
-					.slice(symbol.line - 1, Math.min(symbol.endLine, symbol.line + 79))
-					.join("\n")
-					.slice(0, 4000),
-			})
-		}
-	}
-
-	// the digest of the declaration and its dependencies
-	const digest = createHash("sha256")
-		.update(JSON.stringify([source, dependencySources.map(({ path, source }) => [path, source])]))
-		.digest("hex")
-	return { digest, lines, dependencies: dependencySources }
-}
-
-type InspectionGuidanceInput = VerifiedInspectionFinding | RecheckableInspectionFinding
 type Judgment = { failure?: string; confirmed: boolean | null; guidance: string; digest: string; dollars: number }
 const outputSchema = z.object({ confirmed: z.boolean(), guidance: z.string().max(12000) })
-
-/**
- * Builds the evidence shared by guidance reuse, rechecks and independent confirmation.
- */
-export function currentGuidanceEvidence(
-	snapshotFiles: Map<string, string>,
-	inspectionGuidanceInput: InspectionGuidanceInput,
-): ReturnType<typeof guidanceEvidence> & { inspectionGuidanceEvidence?: unknown; quotedControlPaths: string[] } {
-	const { lines, digest: primaryDigest, dependencies } = guidanceEvidence(snapshotFiles, inspectionGuidanceInput)
-	// Bind prepared advice to every cited site and applicable policy, including unchanged callers.
-	const storedInspectionFindingEvidence = inspectionGuidanceInput.qualityEvidence
-	const allCitedSites = storedInspectionFindingEvidence?.sites.map(({ path, line }) => ({
-		path,
-		line,
-		source: snapshotFiles
-			.get(path)
-			?.split("\n")
-			.slice(Math.max(0, line - 4), line + 3)
-			.join("\n")
-			.slice(0, 1200),
-	}))
-
-	// Bind both directions of the call path and deployment settings, even when the primary lines did not move.
-	const subject = FINDING_TYPE_SUBJECTS[inspectionGuidanceInput.findingType]
-	const shouldCollectPerformanceControlEvidence = isPerformanceControlSubject(subject)
-	const performanceControlEvidence = shouldCollectPerformanceControlEvidence
-		? collectPerformanceControlEvidence(snapshotFiles, inspectionGuidanceInput, subject)
-		: []
-	// the written rules whose scope holds a cited site
-	const applicableRulebookEntries =
-		storedInspectionFindingEvidence && !shouldCollectPerformanceControlEvidence
-			? readInspectionRulebook(snapshotFiles).filter(
-					(rulebookEntry) =>
-						!rulebookEntry.scope || allCitedSites?.some((site) => site.path.startsWith(`${rulebookEntry.scope}/`)),
-				)
-			: undefined
-	const inspectionGuidanceEvidence = shouldCollectPerformanceControlEvidence
-		? {
-				sites: allCitedSites,
-				controls: performanceControlEvidence.filter((row) => row.source),
-				subject,
-				findingType: inspectionGuidanceInput.findingType,
-			}
-		: storedInspectionFindingEvidence
-			? { ...storedInspectionFindingEvidence, sites: allCitedSites, rules: applicableRulebookEntries?.slice(0, 12) }
-			: undefined
-
-	// the digest binds the cited sites, the rules and the mechanism too
-	const digest = inspectionGuidanceEvidence
-		? createHash("sha256")
-				.update(
-					JSON.stringify([
-						primaryDigest,
-						...(shouldCollectPerformanceControlEvidence
-							? [performanceControlEvidence.map(({ path, hash }) => [path, hash])]
-							: []),
-						inspectionGuidanceEvidence,
-						applicableRulebookEntries?.map((rulebookEntry) => rulebookEntry.digest),
-						inspectionGuidanceInput.mechanism,
-					]),
-				)
-				.digest("hex")
-		: primaryDigest
-	return {
-		lines,
-		digest,
-		dependencies,
-		inspectionGuidanceEvidence,
-		quotedControlPaths: performanceControlEvidence.filter(({ source }) => source).map(({ path }) => path),
-	}
-}
 
 // A retained digest belongs to this owner's stored inspectionGuidanceInput. Never cache by source hash across repositories.
 async function judge(
@@ -189,26 +29,24 @@ async function judge(
 	priorInspectionGuidanceInput?: InspectionGuidanceInput,
 ): Promise<Judgment> {
 	const { snapshotFiles, signal, inspectionKind, litellmApiKey } = options
-	const { lines, digest, dependencies, inspectionGuidanceEvidence, quotedControlPaths } = currentGuidanceEvidence(
-		snapshotFiles,
-		inspectionGuidanceInput,
-	)
+	const guidanceEvidence = currentGuidanceEvidence(snapshotFiles, inspectionGuidanceInput)
+	const { digest: evidenceDigest, quotedControlPaths } = guidanceEvidence
 	// A removed supporting file can invalidate both a decision and the proposed fix.
 	if (
 		inspectionKind === "performance" &&
 		inspectionGuidanceInput.qualityEvidence?.sites.some(({ path }) => !snapshotFiles.has(path))
 	) {
-		return { confirmed: null, guidance: "", digest, dollars: 0 }
+		return { confirmed: null, guidance: "", digest: evidenceDigest, dollars: 0 }
 	}
 	const saved = [inspectionGuidanceInput, priorInspectionGuidanceInput].find(
-		(row) => row?.evidenceDigest === digest && row.fixGuidance,
+		(inspectionFinding) => inspectionFinding?.evidenceDigest === evidenceDigest && inspectionFinding.fixGuidance,
 	)
 	if (saved?.fixGuidance) {
-		return { confirmed: true, guidance: saved.fixGuidance, digest, dollars: 0 }
+		return { confirmed: true, guidance: saved.fixGuidance, digest: evidenceDigest, dollars: 0 }
 	}
 	// Reusing signed-off guidance needs no model allowance, even at the recheck limit.
 	if (!canPrepare(checkpoint)) {
-		return { confirmed: null, guidance: "", digest, dollars: 0 }
+		return { confirmed: null, guidance: "", digest: evidenceDigest, dollars: 0 }
 	}
 
 	// Send only the cited evidence and proposed mechanism, fenced as repository data.
@@ -218,6 +56,11 @@ async function judge(
 		loadPerformanceControlsBlock(inspectionKind),
 		loadPromptFragment("inspection-fix-guidance"),
 	])
+	const maskedSnapshotFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles)
+	const { lines, dependencies, inspectionGuidanceEvidence } =
+		maskedSnapshotFiles === snapshotFiles
+			? guidanceEvidence
+			: currentGuidanceEvidence(maskedSnapshotFiles, inspectionGuidanceInput)
 	const prompt = writePrompt(
 		promptTemplate,
 		{
@@ -259,7 +102,7 @@ async function judge(
 			preparedGuidance,
 			toEvidenceSecretValues(snapshotFiles, evidencePaths, inspectionGuidanceInput),
 		),
-		digest,
+		digest: evidenceDigest,
 		dollars: call.dollars,
 	}
 }
@@ -362,20 +205,27 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	// judge each new report, matched to its stored row
 	const reports = matchStoredInspectionFindings({ storedFindings, reports: checkpoint.pass.findings })
 	const stored = new Map(storedFindings.map((row) => [row.fingerprint, row]))
-	checkpoint.pass.findings = reports
+	const excludedFingerprints = await persistMatchedFindings({ checkpointStore, checkpoint, findingReports: reports })
+	// Skip completed decisions on recovery.
 	for (const report of reports) {
 		options.signal?.throwIfAborted()
 		if (report.evidenceDigest) {
 			continue
 		}
 
-		// keep confirmed guidance, and drop a report without it
+		// Save a usable fix or retain the verified original when guidance is unavailable.
 		const decision = await judge(options, checkpoint, report, stored.get(report.fingerprint))
 		if (decision.confirmed && decision.guidance) {
 			report.fixGuidance = decision.guidance
 			report.evidenceDigest = decision.digest
+		} else if (decision.confirmed !== false && checkpoint.pass.usage.policyVersion) {
+			// A missing answer cannot disprove an accepted finding. Retain the verifier's original fix.
+			checkpoint.isGuidanceIncomplete = true
 		} else {
-			// publish only confirmed findings with usable guidance
+			// Persist an explicit rejection alongside its charge before the next judgment.
+			if (decision.confirmed === false) {
+				excludedFingerprints.push(report.fingerprint)
+			}
 			checkpoint.pass.findings = checkpoint.pass.findings.filter(
 				(verifiedInspectionFinding) => verifiedInspectionFinding !== report,
 			)
@@ -383,67 +233,51 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 		await saveJudgment(options, checkpoint, decision)
 	}
 	// A recheck without a fresh report may still have changed the affected code.
-	for (const finding of storedFindings) {
-		options.signal?.throwIfAborted()
-		const result = checkpoint.rechecks?.results[finding.id]
-		if (result) {
-			await refreshRecheck(options, checkpoint, finding, result)
+	await refreshStoredGuidance(options, checkpoint)
+}
+
+type PersistMatchedFindingsOptions = {
+	checkpointStore: RecheckInspectionFindingsOptions["checkpointStore"]
+	checkpoint: InspectionCheckpoint
+	findingReports: InspectionCheckpoint["pass"]["findings"]
+}
+
+async function persistMatchedFindings({
+	checkpointStore,
+	checkpoint,
+	findingReports,
+}: PersistMatchedFindingsOptions): Promise<string[]> {
+	// Retire the original identity whenever matching keeps the Topic's existing fingerprint.
+	const excludedFingerprints = new Set(checkpoint.excludedFindingFingerprints)
+	for (const [reportIndex, originalReport] of checkpoint.pass.findings.entries()) {
+		if (findingReports[reportIndex]?.fingerprint !== originalReport.fingerprint) {
+			excludedFingerprints.add(originalReport.fingerprint)
+		}
+	}
+	// Persist a replacement even when every judgment is already complete.
+	const previousExclusionCount = checkpoint.excludedFindingFingerprints?.length ?? 0
+	checkpoint.pass.findings = findingReports
+	checkpoint.excludedFindingFingerprints = [...excludedFingerprints]
+	if (excludedFingerprints.size > previousExclusionCount) {
+		await checkpointStore.write(checkpoint, 0)
+	}
+	return checkpoint.excludedFindingFingerprints
+}
+
+async function refreshStoredGuidance(
+	recheckOptions: RecheckInspectionFindingsOptions,
+	checkpoint: NonNullable<Awaited<ReturnType<RecheckInspectionFindingsOptions["checkpointStore"]["read"]>>>,
+): Promise<void> {
+	for (const inspectionFinding of recheckOptions.storedFindings) {
+		recheckOptions.signal?.throwIfAborted()
+		const recheckResult = checkpoint.rechecks?.results[inspectionFinding.id]
+		if (recheckResult) {
+			await refreshRecheck(recheckOptions, checkpoint, inspectionFinding, recheckResult)
 		}
 	}
 
 	// persist any remaining exclusions, including a read that had no guidance budget
 	if (checkpoint.isGuidanceIncomplete) {
-		await checkpointStore.write(checkpoint, 0)
+		await recheckOptions.checkpointStore.write(checkpoint, 0)
 	}
-}
-
-// Use the already parsed map and keep control excerpts bounded independently of the surrounding symbol.
-function collectPerformanceControlEvidence(
-	snapshotFiles: Map<string, string>,
-	inspectionGuidanceInput: InspectionGuidanceInput,
-	subject: (typeof performanceControlSubjects)[number],
-): { path: string; hash?: string; source?: string }[] {
-	const performanceControlEvidence: { path: string; hash?: string; source?: string }[] = []
-
-	const entries = readSnapshotMapFiles(snapshotFiles)
-	const paths = collectPerformanceCallPaths(
-		[
-			inspectionGuidanceInput.filePath,
-			...(inspectionGuidanceInput.qualityEvidence?.sites ?? []).map((site) => site.path),
-		],
-		entries,
-	)
-	for (const path of entries.keys()) {
-		if (isPerformanceControlPath(path, subject, snapshotFiles.get(path))) {
-			paths.add(path)
-		}
-	}
-
-	// Keep focused excerpts bounded. Hash every relevant file even when its excerpt would not fit.
-	let remainingCharacters = 24000
-	for (const path of paths) {
-		// redact excerpts within the remaining budget
-		const excerpt =
-			remainingCharacters > 0
-				? redactInspectionSecretValues("performance", snapshotFiles.get(path) ?? "")
-						.split("\n")
-						// select lines about performance controls
-						.filter(
-							(line) =>
-								/budget|reserv|cost|token|deadline|timeout|signal|abort|heartbe|checkpoint|resume|cach|compact|truncat|limit|retry|semaphore|recover|backoff|parallel|concurr|slots|queue|worker|demand|scal|alert|drain|deploy|grace|replica|service/i.test(
-									line,
-								) || line.includes(inspectionGuidanceInput.symbolName),
-						)
-						.join("\n")
-						.slice(0, Math.min(remainingCharacters, 2800))
-				: undefined
-		// debit the excerpt length
-		if (excerpt) {
-			remainingCharacters -= excerpt.length
-		}
-		// record evidence for this path
-		performanceControlEvidence.push({ path, hash: entries.get(path)?.hash, source: excerpt || undefined })
-	}
-
-	return performanceControlEvidence
 }

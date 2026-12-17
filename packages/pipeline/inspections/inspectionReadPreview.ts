@@ -1,18 +1,24 @@
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspectionKinds"
 import {
 	INSPECTION_RECORDING_RESERVATION_CENTS,
 	toDefaultInspectionEstimateCents,
-	toInspectionStartCents,
+	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { eq } from "drizzle-orm"
+import { collectInspectionFindingCandidates } from "./inspectionCandidates"
+import { toFindingPass } from "./inspectionFindingPrompts"
 import { planInspectionRead } from "./inspectionReadEvidence"
+import { buildInspectionMap, type InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 
 export type InspectionReadQuote = {
+	policyKey?: string
 	topicId: string
 	ownerId: string
 	ownerFull: boolean
@@ -124,31 +130,71 @@ async function calculateInspectionReadOptions(
 		snapshotFiles,
 	})
 	const { mode, changedBytes, totalBytes, reasons, paths } = plan.decision
+	// Project the same evidence used by the finder. Missing scanner data prices the full fallback.
+	const estimateReadCostCents = async (
+		readMode: "full" | "incremental",
+		readBytes: number,
+		selectionFiles: Map<string, string>,
+	): Promise<number | null> => {
+		const repositoryMap = readMode === "full" ? plan.map : buildInspectionMap(selectionFiles)
+		const candidatesBySubject = await estimateCandidates(inspectionKind, selectionFiles, repositoryMap)
+		const bytesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile.bytes]))
+		const scopeBytes: Record<string, number> = {}
+		// Rebuild applicability on the mode's evidence, including the fallback from an empty scan.
+		for (const inspectionSubject of INSPECTION_KINDS[inspectionKind].subjects) {
+			const subjectPaths = inspectionSubjectPaths({
+				subject: inspectionSubject,
+				files: selectionFiles,
+				map: repositoryMap,
+				candidates: candidatesBySubject ? candidatesBySubject.get(inspectionSubject) : null,
+			})
+			scopeBytes[inspectionSubject] = [...subjectPaths].reduce(
+				(byteCount, filePath) => byteCount + (bytesByPath.get(filePath) ?? 0),
+				0,
+			)
+		}
+		return loadInspectionEstimateCents(topicId, db, {
+			mode: readMode,
+			bytes: readBytes,
+			alias: plan.aiModelAlias,
+			scopeBytes,
+		})
+	}
 	// The estimate covers every included file. Rechecks keep their own reservation even when the changed set is empty.
 	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
 	const fullEstimate =
 		inspectionKind === "upgrades" || mode === "full" || ownerFull || offerFullInspection
-			? ((await loadInspectionEstimateCents(topicId)) ??
+			? ((await estimateReadCostCents("full", totalBytes, snapshotFiles)) ??
 				toDefaultInspectionEstimateCents(inspectionKind, totalBytes, inspectionModel))
 			: null
-	const included = new Set(paths)
-	const bytes = plan.map.files.reduce((sum, file) => sum + (included.has(file.path) ? file.bytes : 0), 0)
-
-	// Each confirmation binds the selected mode, its estimate and both minimum balances.
+	// Price the incremental selection with the same excerpts and rulebook as the finder.
+	const includedFiles =
+		!ownerFull && mode === "incremental" && inspectionKind !== "upgrades"
+			? selectInspectionSnapshotFiles(snapshotFiles, paths, inspectionKind, plan.decision.excerpts)
+			: undefined
+	// Price only the source visible in this selection.
+	const includedBytes = includedFiles
+		? [...includedFiles.values()].reduce((byteCount, fileText) => byteCount + Buffer.byteLength(fileText), 0)
+		: totalBytes
+	const incrementalEstimateCents = includedFiles
+		? await estimateReadCostCents("incremental", includedBytes, includedFiles)
+		: null
+	// Sign the maximum hold even when the current balance can fund only part of it.
 	function toQuote(forceFull: boolean): InspectionReadQuote {
 		const readMode = forceFull ? "full" : mode
 		// estimate the selected read mode
 		const estimateCents =
 			(inspectionKind === "upgrades" || readMode === "full") && fullEstimate !== null
 				? fullEstimate
-				: toDefaultInspectionEstimateCents(inspectionKind, bytes, inspectionModel)
-		// calculate the minimum and platform hold
-		const minimum = toInspectionStartCents(inspectionKind, estimateCents)
-		const platformHoldCents = plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : minimum
+				: (incrementalEstimateCents ?? toDefaultInspectionEstimateCents(inspectionKind, includedBytes, inspectionModel))
+		const reservedCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
+		const platformHoldCents =
+			plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents
 		return {
+			policyKey: inspectionPolicyKey(inspectionKind),
 			payer: plan.inspectionPayer,
 			platformHoldCents,
-			customerHoldCents: minimum - platformHoldCents,
+			customerHoldCents: reservedCents - platformHoldCents,
 			topicId,
 			ownerId,
 			ownerFull: forceFull,
@@ -164,4 +210,17 @@ async function calculateInspectionReadOptions(
 		}
 	}
 	return { quote: toQuote(ownerFull), fullInspection: offerFullInspection ? toQuote(true) : undefined }
+}
+
+// Only subjects with scanner-dependent coverage need candidates for an estimate.
+async function estimateCandidates(
+	inspectionKind: keyof typeof INSPECTION_KINDS,
+	selectionFiles: Map<string, string>,
+	repositoryMap: InspectionRepositoryMap,
+): ReturnType<typeof collectInspectionFindingCandidates> {
+	if (inspectionKind === "performance" || inspectionKind === "security") {
+		return collectInspectionFindingCandidates(toFindingPass(inspectionKind), selectionFiles, repositoryMap).catch(
+			() => undefined,
+		)
+	}
 }

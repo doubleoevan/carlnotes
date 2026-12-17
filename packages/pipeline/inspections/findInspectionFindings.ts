@@ -4,7 +4,7 @@
 // evaluation scripts pass none
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
-import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import { currentInspectionModel, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import {
 	createMemoryCheckpointStore,
 	type InspectionCheckpointStore,
@@ -14,7 +14,7 @@ import {
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
-import { isRulebookPath } from "./inspectionRulebook"
+import { inspectionPolicyKey, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
 import {
 	EMPTY_ARCHITECTURE,
@@ -23,6 +23,7 @@ import {
 } from "./readInspectionArchitecture"
 import type { InspectionContext } from "./readInspectionContext"
 import type { RepositoryTreeEntry } from "./repositoryReader"
+import { redactInspectionModelFiles } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // a finder: a function from the snapshot and the context to the ended pass with its verified reports
@@ -41,9 +42,13 @@ export type FindInspectionFindingsOptions = {
 	packageChangeRead?: PackageChangeRead
 	inspectionKind: InspectionKind
 	readerVersion?: 1 | 2
+	scopedReads?: boolean
+	stopRequested?: () => Promise<boolean>
+	findingBudgetCents?: number | null
 	readMode?: "full" | "incremental"
 	// the selected files, the commit's tree, the context and the module paths
 	selectedPaths?: string[]
+	excerpts?: ReadonlyMap<string, string>
 	snapshotFiles: Map<string, string>
 	treeEntries: RepositoryTreeEntry[]
 	context: InspectionContext
@@ -82,14 +87,24 @@ export async function findInspectionFindings({
 	const { inspectionKind, reservedCents, snapshotFiles, treeEntries, context, litellmApiKey, fieldNotes } = options
 	const storedCheckpoint = await checkpointStore.read()
 	const preserved = storedCheckpoint ?? { architecture: null, rechecks: null }
-	const budgetDollars = toInspectionFindingPassBudgetCents(inspectionKind, reservedCents) / 100
+	const budgetDollars =
+		Math.min(
+			options.findingBudgetCents ?? Infinity,
+			toInspectionFindingPassBudgetCents(inspectionKind, reservedCents),
+		) / 100
 	let pass: InspectionFindingPassCheckpoint = storedCheckpoint?.pass ?? {
 		...toFreshInspectionFindingPass(budgetDollars),
 		subjectIndex: options.readerVersion === 1 ? undefined : 0,
 	}
 	// The database charge precedes the object upload. Recover missing spend without charging those turns again.
 	const chargedPassDollars = (options.chargedDollars ?? 0) - context.costDollars
-	pass = toBudgetedFindingPass(pass, budgetDollars, chargedPassDollars)
+	// Let the scoped finder list its applicable unread subjects before closing a recovered Budget.
+	if (options.scopedReads) {
+		pass.usage.policyKey ??= inspectionPolicyKey(inspectionKind)
+		pass.usage.inspectionModel ??= currentInspectionModel(inspectionKind)
+	}
+	const closeBeforePlanning = !options.scopedReads || inspectionKind === "upgrades"
+	pass = toBudgetedFindingPass(pass, budgetDollars, chargedPassDollars, closeBeforePlanning)
 	// the kind's finder over the selected files, saving each step
 	if (!pass.ending) {
 		const savePass = (savedPass: InspectionFindingPassCheckpoint, stepDollars: number): Promise<void> =>
@@ -100,8 +115,15 @@ export async function findInspectionFindings({
 				},
 				stepDollars,
 			)
-		const files = selectedSnapshot(snapshotFiles, options.selectedPaths, inspectionKind)
-		pass = await INSPECTION_FINDERS[inspectionKind]({ ...options, snapshotFiles: files, pass, savePass })
+		const { files: selectedFiles, dependencyFiles } = finderEvidence(options)
+		pass = await INSPECTION_FINDERS[inspectionKind]({
+			...options,
+			dependencyFiles,
+			modelFiles: redactInspectionModelFiles(inspectionKind, selectedFiles, snapshotFiles),
+			snapshotFiles: selectedFiles,
+			pass,
+			savePass,
+		})
 	}
 
 	// the architecture read once, under the limit it shares with the rechecks, after any pass, one at its Budget too
@@ -152,34 +174,39 @@ export async function findInspectionFindings({
 	}
 }
 
-/**
- * Returns the snapshot files that a finder reads: every file, or the selected paths with Quality's rulebook files.
- */
-export function selectedSnapshot(
-	files: Map<string, string>,
-	paths: string[] | undefined,
-	inspectionKind: InspectionKind,
-): Map<string, string> {
-	if (!paths || inspectionKind === "upgrades") {
-		return files
-	}
-	const selectedInspectionPaths = new Set(paths)
-	return new Map(
-		[...files].filter(
-			([path]) => selectedInspectionPaths.has(path) || (inspectionKind === "quality" && isRulebookPath(path)),
-		),
+function finderEvidence(findingOptions: FindInspectionFindingsOptions): {
+	files: Map<string, string>
+	dependencyFiles?: Map<string, string>
+} {
+	const { inspectionKind, snapshotFiles } = findingOptions
+	const selectedFiles = selectInspectionSnapshotFiles(
+		snapshotFiles,
+		findingOptions.selectedPaths,
+		inspectionKind,
+		findingOptions.excerpts,
 	)
+	// Let the isolated dependency scan check unchanged imports without widening the model's tools.
+	const dependencyFiles =
+		findingOptions.scopedReads &&
+		inspectionKind === "quality" &&
+		selectedFiles !== snapshotFiles &&
+		[...selectedFiles.keys()].some((filePath) => /(?:^|\/)package\.json$/.test(filePath))
+			? snapshotFiles
+			: undefined
+	// Keep static evidence separate from the model's selection.
+	return { files: selectedFiles, dependencyFiles }
 }
 
 function toBudgetedFindingPass(
 	stored: InspectionFindingPassCheckpoint,
 	budgetDollars: number,
 	chargedPassDollars: number,
+	closeBeforePlanning: boolean,
 ): InspectionFindingPassCheckpoint {
 	let findingPass = { ...stored, budgetDollars: Math.min(stored.budgetDollars, budgetDollars) }
 	if (!findingPass.ending && chargedPassDollars > findingPass.spentDollars) {
 		findingPass = { ...findingPass, spentDollars: chargedPassDollars }
-		if (chargedPassDollars >= findingPass.budgetDollars) {
+		if (closeBeforePlanning && chargedPassDollars >= findingPass.budgetDollars) {
 			findingPass = { ...findingPass, ending: { status: "stoppedAtBudget", riskPlaces: [] } }
 		}
 	}

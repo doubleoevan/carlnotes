@@ -6,6 +6,8 @@ import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import type { PackageReleaseEvidence } from "@carlnotes/pipeline/inspections/packageReleaseEvidence"
+import { fixtureReadPlan } from "./inspectionEvalPolicy"
+import { recordEvalSpend } from "./inspectionEvalSpend"
 import { toInspectionModelCallReport } from "./inspectionModelCallReport"
 
 type Fixture = {
@@ -39,9 +41,78 @@ const digest = "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386
  * Exercises the real inspection alias against an immutable synthetic repository and frozen upstream evidence, on the
  * bound platform model if one is given.
  */
-export async function runTechStackEval(inspectionModel?: InspectionModel): Promise<{
+type PackageSave = import("@carlnotes/pipeline/inspections/packageChangeFinder").PackageChangeRead["save"]
+type Prior = { setupDollars: number; packages?: Parameters<PackageSave>[0] }
+async function packageBaseline(
+	fixture: Fixture,
+	pairedRead: Awaited<ReturnType<typeof fixtureReadPlan>> | undefined,
+	inspectionModel?: InspectionModel,
+): Promise<Prior> {
+	if (!pairedRead) {
+		return { setupDollars: 0 }
+	}
+	// Keep the predecessor's verified package evidence independent of the target's scores.
+	const modelAttempts = new Map<string, InspectionModelAttempt>()
+	const priorRead: Prior = { setupDollars: 0 }
+	const predecessorStore = createMemoryCheckpointStore()
+	const predecessorResult = await withInspectionCalls(
+		"tech-stack-before",
+		"finder",
+		() =>
+			findTechStackFindings({
+				fixture,
+				snapshotFiles: pairedRead.predecessor,
+				checkpointStore: predecessorStore,
+				readMode: "full",
+				rankScope: JSON.stringify([inspectionModel, "before", pairedRead.previous.map.digest]),
+				save: async (packageRows) => {
+					priorRead.packages = structuredClone(packageRows)
+				},
+				asOf: new Date("2026-12-07T00:00:00Z"),
+			}),
+		async (modelAttempt, pendingCents) => {
+			recordEvalSpend(modelAttempt, pendingCents)
+			modelAttempts.set(modelAttempt.id, modelAttempt)
+		},
+		inspectionModel ? { inspectionKind: "upgrades", inspectionModel } : undefined,
+	)
+	if (predecessorResult.passEnding !== "finished" || !predecessorResult.inspectionFindings.length) {
+		throw new Error("Incomplete Tech Stack predecessor")
+	}
+	priorRead.setupDollars = [...modelAttempts.values()].reduce(
+		(totalDollars, modelAttempt) => totalDollars + (modelAttempt.costDollars ?? 0),
+		0,
+	)
+
+	const modelReceipts = [...modelAttempts.values()]
+	// Require a complete predecessor on the selected model.
+	if (
+		!priorRead.packages?.length ||
+		modelReceipts.some((modelAttempt) => modelAttempt.costDollars === null) ||
+		toInspectionModelCallReport({ attempts: modelReceipts, inspectionKind: "upgrades", inspectionModel })
+			.otherModelCallCount
+	) {
+		throw new Error("Invalid package predecessor")
+	}
+	// Return the prior package list with its setup cost.
+	return priorRead
+}
+
+export async function runTechStackEval(
+	inspectionModel?: InspectionModel,
+	readMode: "full" | "incremental" = "full",
+): Promise<{
 	report: {
 		fixtureName: string
+		setupDollars: number
+		readMode: "full" | "incremental"
+		previousDigest?: string
+		targetDigest?: string
+		priorPackageCount?: number
+		removedPackageCount?: number
+		receiptDollars: number
+		unknownReceipts: number
+		bytes: number
 		digest: string
 		unsupported: number
 		found: number
@@ -78,12 +149,33 @@ export async function runTechStackEval(inspectionModel?: InspectionModel): Promi
 	const checkpointStore = createMemoryCheckpointStore()
 	// record each call, on the bound model if one is given
 	const attempts = new Map<string, InspectionModelAttempt>()
+	// Recreate the predecessor package list and refresh all packages against the new usage.
+	const pairedRead =
+		readMode === "incremental"
+			? await fixtureReadPlan("tech-stack", snapshotFiles, "upgrades", inspectionModel)
+			: undefined
+	const rankScope = JSON.stringify([inspectionModel, readMode, pairedRead?.target ?? digest])
+	const { setupDollars, packages: previousPackages } = await packageBaseline(fixture, pairedRead, inspectionModel)
+	const comparedPackages = new Set(previousPackages?.map((packageRow) => packageRow.packageName))
 	const findInspectionFindingsResult = await withInspectionCalls(
 		"tech-stack",
 		"finder",
-		() => findTechStackFindings({ fixture, snapshotFiles, checkpointStore }),
-		async (row) => {
-			attempts.set(row.id, row)
+		() =>
+			findTechStackFindings({
+				fixture,
+				snapshotFiles,
+				checkpointStore,
+				readMode,
+				rankScope,
+				save: async (packageRows) => {
+					for (const packageRow of packageRows) {
+						comparedPackages.delete(packageRow.packageName)
+					}
+				},
+			}),
+		async (modelAttempt, pendingCents) => {
+			recordEvalSpend(modelAttempt, pendingCents)
+			attempts.set(modelAttempt.id, modelAttempt)
 		},
 		inspectionModel ? { inspectionKind: "upgrades", inspectionModel } : undefined,
 	)
@@ -127,6 +219,18 @@ export async function runTechStackEval(inspectionModel?: InspectionModel): Promi
 	})
 	const report = {
 		fixtureName: "tech-stack",
+		readMode,
+		setupDollars,
+		previousDigest: pairedRead?.previous.map.digest,
+		targetDigest: pairedRead?.target,
+		priorPackageCount: previousPackages?.length,
+		removedPackageCount: comparedPackages.size,
+		bytes: [...snapshotFiles.values()].reduce((totalBytes, fileText) => totalBytes + Buffer.byteLength(fileText), 0),
+		receiptDollars: [...attempts.values()].reduce(
+			(totalDollars, modelAttempt) => totalDollars + (modelAttempt.costDollars ?? 0),
+			0,
+		),
+		unknownReceipts: [...attempts.values()].filter((modelAttempt) => modelAttempt.costDollars === null).length,
 		digest,
 		unsupported: unsupportedCount,
 		found: foundCount,
@@ -150,7 +254,15 @@ function findTechStackFindings({
 	fixture,
 	snapshotFiles,
 	checkpointStore,
+	readMode,
+	rankScope,
+	save,
+	asOf = new Date("2026-12-08T00:00:00Z"),
 }: {
+	save: PackageSave
+	asOf?: Date
+	readMode: "full" | "incremental"
+	rankScope: string
 	fixture: Fixture
 	snapshotFiles: Map<string, string>
 	checkpointStore: ReturnType<typeof createMemoryCheckpointStore>
@@ -159,13 +271,14 @@ function findTechStackFindings({
 		checkpointStore,
 		inspectionKind: "upgrades",
 		modulePaths: null,
-		readMode: "full",
+		readMode,
 		reservedCents: toInspectionReservationCents("upgrades"),
 		snapshotFiles,
 		treeEntries: [...snapshotFiles].map(([path, body]) => ({ path, size: body.length })),
 		context: { releases: [], pages: [], costDollars: 0 },
 		packageChangeRead: {
-			asOf: new Date("2026-12-08T00:00:00Z"),
+			rankScope,
+			asOf,
 			isPrivate: false,
 			metadata: new Map(),
 			loadPackageEvidence: async (name) => {
@@ -188,7 +301,7 @@ function findTechStackFindings({
 					},
 				}
 			},
-			save: async () => {},
+			save,
 		},
 	})
 }

@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test"
-import { ARCHIVE_TOO_LARGE_FAILURE_TYPE } from "@carlnotes/contracts/inspectionWork"
+import { ARCHIVE_TOO_LARGE_FAILURE_TYPE, STOP_INSPECTION_FINDING_PASS } from "@carlnotes/contracts/inspectionWork"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 
 import { ALL_STAGES, setUpInspectionWorkflowTests, toInspectionStubs } from "./inspectionActivityTestFixtures"
 
-const { runInspection } = setUpInspectionWorkflowTests()
+const { runInspection, environment } = setUpInspectionWorkflowTests()
 
 test("a whole Inspection writes every stage in order, succeeds at the publish, emails, and waits for the topic video", async () => {
 	// a topic video still rendering at the first ask, and ready at the second
@@ -329,4 +329,52 @@ test("a failed recheck keeps the earlier issues and recording denial releases wi
 	expect(steps).toContain("succeed")
 	expect(steps.filter((name) => name === "email")).toHaveLength(1)
 	expect(steps).not.toContain("record")
+}, 60000)
+
+test("Stop wakes an outage and finishes comparison, publication, episode, film and mail once", async () => {
+	const { activities, steps: workflowSteps, stages: inspectionStages } = toInspectionStubs()
+	let attempts = 0
+	activities.findInspectionFindingsActivity = async ({ inspectionId, outageWaitMs }) => {
+		// Deliver two identical requests after the provider suspended the finding pass.
+		if (++attempts === 1) {
+			const workflowId = Context.current().info.workflowExecution?.workflowId
+			if (!workflowId) {
+				throw new Error("Missing test workflow ID")
+			}
+			// Repeat the signal while the activity still owns the attempt.
+			const workflowHandle = environment().client.workflow.getHandle(workflowId)
+			await workflowHandle.signal(STOP_INSPECTION_FINDING_PASS)
+			await workflowHandle.signal(STOP_INSPECTION_FINDING_PASS)
+			return {
+				inspectionId,
+				version: 1,
+				step: 1,
+				findingCount: 1,
+				coveredFileCount: 1,
+				remainingDollars: 2,
+				revision: 1,
+				ending: "outage",
+			}
+		}
+		expect(outageWaitMs ?? 0).toBeLessThan(30000)
+		return "partial"
+	}
+	// Drain local progress without cancelling publication or recording.
+	expect(await runInspection(activities, true)).toBeUndefined()
+	expect(attempts).toBe(2)
+	expect(inspectionStages).toEqual(ALL_STAGES)
+	expect(workflowSteps).toEqual([
+		"pin",
+		"snapshot",
+		"context",
+		"recheck",
+		"compare",
+		"succeed",
+		"fieldNotes",
+		"findingTitles",
+		"ask",
+		"record",
+		"email",
+		"video",
+	])
 }, 60000)

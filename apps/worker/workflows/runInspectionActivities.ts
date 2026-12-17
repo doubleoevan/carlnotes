@@ -21,7 +21,7 @@ import {
 import { readInspectionCommitPages } from "@carlnotes/pipeline/inspections/inspectionCommitPages"
 import { chargeInspection, readInspectionStep } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
-import { findInspectionResumeSource, recordInspectionGap } from "@carlnotes/pipeline/inspections/inspectionProgress"
+import { recordInspectionGap } from "@carlnotes/pipeline/inspections/inspectionProgress"
 import { preserveProviderCheckpoint } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
 import {
 	notifyInspectionEnding,
@@ -29,7 +29,8 @@ import {
 	recoverInterruptedInspection,
 	releaseReportEmail,
 } from "@carlnotes/pipeline/inspections/inspectionPublication"
-import { markPartialRead, unchangedInspectionEvidence } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
+import { markPartialRead, unchangedInspectionEvidence } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
+import { findInspectionResumeSource } from "@carlnotes/pipeline/inspections/inspectionResumeSource"
 import {
 	endFailedInspection,
 	loadPinnedInspection,
@@ -50,7 +51,10 @@ import {
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
-import { writeInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
+import {
+	requestStoppedInspectionTitles,
+	writeInspectionFindingTitles,
+} from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { INSPECTION_SHORT_ATTEMPTS } from "@carlnotes/pipeline/stageTimeouts"
 import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -210,6 +214,23 @@ export async function recheckInspectionFindingsActivity({
 			const options = { ...recheckOptions, checkpointStore, signal, reservedCents }
 			await recheckInspectionFindings(options)
 			await prepareInspectionGuidance(options)
+			// Reuse the title route and claim its normal step before publishing a stopped read.
+			if (pinned.stopRequestedAt && !(await readInspectionStep(inspectionId, "findingTitles"))) {
+				const findingReports = (await checkpointStore.read())?.pass.findings ?? []
+				const { titles: findingTitles, dollars: titleCostDollars } = await withInspectionCalls(
+					inspectionId,
+					"findingTitles",
+					() => requestStoppedInspectionTitles(pinned.inspectionKind, findingReports),
+				)
+				await chargeInspection({
+					inspectionId,
+					ownerId: pinned.ownerId,
+					reservedCents,
+					dollars: titleCostDollars,
+					stepKey: "findingTitles",
+					payload: { titles: Object.fromEntries(findingTitles) },
+				})
+			}
 			// mark the read partial if the rechecks are not complete
 			if (!(await hasCompleteRechecks(options))) {
 				if (

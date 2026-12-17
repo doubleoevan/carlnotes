@@ -1,0 +1,251 @@
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import {
+	type InspectionRole,
+	inspectionEffort,
+	isCustomerInspectionModelAllowed,
+	isSecurityInspectionModelId,
+} from "@carlnotes/contracts/inspectionProviders"
+import { inspectionGrant, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
+import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
+import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
+import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
+import type { InspectionCallContext } from "./inspectionModelCalls"
+import { configuredModelId, readLiteLLMModelPrices, toCallTokenPrices } from "./litellmProxy"
+
+export type InspectionRequestSender = (
+	requestInput: RequestInfo | URL,
+	requestOptions?: RequestInit,
+) => Promise<Response>
+
+type InspectionModelRequestOptions = {
+	requestInput: RequestInfo | URL
+	requestOptions?: RequestInit
+	modelRates: InspectionModelAttempt["rates"]
+	outputLimitField?: "max_tokens" | "max_completion_tokens"
+}
+
+/**
+ * Prices the request with the same token limit that will reach the provider.
+ */
+export async function prepareInspectionModelRequest({
+	requestInput,
+	requestOptions,
+	modelRates,
+	outputLimitField = "max_completion_tokens",
+}: InspectionModelRequestOptions): Promise<{
+	body: Record<string, unknown>
+	pendingCents: number
+	normalizedBody?: string
+}> {
+	// Clone an SDK request before inspecting the body.
+	const requestBody = requestOptions?.body ?? (requestInput instanceof Request ? requestInput.clone().body : undefined)
+	const requestBodyText = await new Response(requestBody).text()
+
+	// Parse the body and check its output limit.
+	const requestFields = JSON.parse(requestBodyText) as Record<string, unknown>
+	if (requestFields.max_tokens != null && requestFields.max_completion_tokens != null) {
+		throw new Error("Conflicting inspection output limits")
+	}
+	const maxOutputTokens = requestFields.max_tokens ?? requestFields.max_completion_tokens ?? 32_768
+	// Validate the output token limit before pricing the request.
+	if (
+		typeof maxOutputTokens !== "number" ||
+		!Number.isSafeInteger(maxOutputTokens) ||
+		maxOutputTokens <= 0 ||
+		maxOutputTokens > 200000
+	) {
+		throw new Error("Invalid inspection output limit")
+	}
+
+	// Preserve the original request bytes for calls with an explicit limit.
+	let normalizedBody: string | undefined
+	if (requestFields.max_tokens == null && requestFields.max_completion_tokens == null) {
+		delete requestFields.max_tokens
+		delete requestFields.max_completion_tokens
+		requestFields[outputLimitField] = maxOutputTokens
+		normalizedBody = JSON.stringify(requestFields)
+	}
+	// A UTF-8 byte upper bound keeps concurrent requests within the owner's remaining hold, at the prices a prompt of
+	// that bound pays.
+	const promptTokenBound = Buffer.byteLength(normalizedBody ?? requestBodyText) + 4096
+	const callPrices = toCallTokenPrices(modelRates, promptTokenBound)
+	const maxInputCostDollars =
+		promptTokenBound *
+		Math.max(callPrices.inputCostPerToken, callPrices.cacheCreationInputTokenCost, callPrices.cacheReadInputTokenCost)
+	return {
+		body: requestFields,
+		normalizedBody,
+		pendingCents: Math.ceil(100 * (maxInputCostDollars + maxOutputTokens * callPrices.outputCostPerToken)),
+	}
+}
+
+type InspectionDispatch = {
+	aiModelAlias: string
+	rates: InspectionModelAttempt["rates"]
+	effort: InspectionModelAttempt["effort"]
+	send: InspectionRequestSender
+	pendingCents?: number
+	fallbackAiModelAlias?: string
+}
+
+type InspectionDispatchOptions = {
+	callContext: InspectionCallContext
+	modelRole: InspectionRole
+	platformDispatch: Omit<InspectionDispatch, "rates">
+	requestInput: RequestInfo | URL
+	requestOptions?: RequestInit
+}
+
+/**
+ * Resolves the provider, spending hold and sender for a single model dispatch.
+ */
+export async function prepareInspectionDispatch(
+	dispatchOptions: InspectionDispatchOptions,
+): Promise<InspectionDispatch> {
+	const { callContext, modelRole, requestInput, requestOptions } = dispatchOptions
+	if (callContext.inspectionPayer === "platform") {
+		return preparePlatformInspectionDispatch(dispatchOptions)
+	}
+
+	// Use the owner’s provider grant for customer calls.
+	const providerGrant = await inspectionGrant(callContext.inspectionId)
+	if (!providerGrant) {
+		throw new Error("Inspection provider unavailable")
+	}
+
+	// Reject a provider model outside the allowed set.
+	if (
+		callContext.inspectionKind &&
+		!isCustomerInspectionModelAllowed(
+			callContext.inspectionKind,
+			providerGrant.credential.provider,
+			providerGrant.modelId,
+		)
+	) {
+		throw new Error("Security inspections refuse a customer model other than Claude Opus")
+	}
+
+	// Apply the configured effort and hold the estimated request cost.
+	const { body, pendingCents } = await prepareInspectionModelRequest({
+		requestInput,
+		requestOptions,
+		modelRates: providerGrant.rates,
+	})
+	const effort = inspectionEffort(modelRole, providerGrant.efforts)
+	return {
+		aiModelAlias: `customer-${providerGrant.credential.provider}`,
+		rates: providerGrant.rates,
+		effort,
+		pendingCents,
+		send: () =>
+			invokeInspectionAdapter(
+				{
+					ownerId: providerGrant.ownerId,
+					inspectionId: callContext.inspectionId,
+					credential: providerGrant.credential,
+					version: providerGrant.version,
+					role: modelRole,
+					effort,
+					modelId: providerGrant.modelId,
+					body,
+				},
+				requestOptions?.signal,
+			),
+	}
+}
+
+async function preparePlatformInspectionDispatch({
+	callContext,
+	modelRole,
+	platformDispatch,
+	requestInput,
+	requestOptions,
+}: InspectionDispatchOptions): Promise<InspectionDispatch> {
+	// Check the serving model before pricing a Security dispatch.
+	const aliasModelPrices = await readLiteLLMModelPrices(platformDispatch.aiModelAlias)
+	const modelId = configuredModelId(aliasModelPrices)
+	if (callContext.inspectionKind === "security" && !(modelId && isSecurityInspectionModelId(modelId))) {
+		throw new Error(`Security inspections refuse ${platformDispatch.aiModelAlias}, which does not run Claude Opus`)
+	}
+	// Bound each finder dispatch and each paid fixture request before it leaves the worker.
+	const requiresHold = callContext.role === "finder" || callContext.save !== saveInspectionAttempt
+	if (!requiresHold || (!requestOptions?.body && !(requestInput instanceof Request))) {
+		return { ...platformDispatch, rates: aliasModelPrices }
+	}
+	const { pendingCents, normalizedBody } = await prepareInspectionModelRequest({
+		requestInput,
+		requestOptions,
+		modelRates: aliasModelPrices,
+		outputLimitField: modelRole === "script" ? "max_completion_tokens" : "max_tokens",
+	})
+	// Send a missing limit explicitly so the proxy cannot substitute a larger allowance.
+	const send = normalizedBody ? withPricedInspectionBody(platformDispatch.send, normalizedBody) : platformDispatch.send
+	return { ...platformDispatch, rates: aliasModelPrices, pendingCents, send }
+}
+
+function withPricedInspectionBody(
+	sendRequest: InspectionRequestSender,
+	normalizedBody: string,
+): InspectionRequestSender {
+	return (requestInput, requestOptions) => {
+		// Let the transport compute the size of the updated body.
+		const headers = new Headers(
+			requestOptions?.headers ?? (requestInput instanceof Request ? requestInput.headers : undefined),
+		)
+		headers.delete("content-length")
+		return sendRequest(requestInput, { ...requestOptions, headers, body: normalizedBody })
+	}
+}
+
+/**
+ * Identifies a gateway failure without a receipt that could hide a billed upstream call.
+ */
+export function isAmbiguousGatewayResponse(status: number | undefined, costDollars: number | null = null): boolean {
+	return costDollars === null && (status === 500 || status === 502 || status === 504)
+}
+
+function isSafeDispatchRetry(error: unknown): boolean {
+	return error instanceof InspectionProviderError
+		? isTransientDependency(error, "model") && !isAmbiguousGatewayResponse(error.status)
+		: /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN)$/.test((error as { code?: string } | null)?.code ?? "")
+}
+
+/**
+ * Releases a definite rejection, preserves an uncertain hold and propagates the failure without repeating paid work.
+ */
+export async function handleInspectionDispatchFailure(
+	modelAttempt: InspectionModelAttempt,
+	error: unknown,
+): Promise<never> {
+	// Network failures may be billed. Preserve unresolved cost until the receipt arrives.
+	modelAttempt.status = "failed"
+	if (modelAttempt.costDollars) {
+		throw new Error("Inspection response billed without a result")
+	}
+	// Release the hold only after a definite rejection or a failed connection.
+	if (isSafeDispatchRetry(error)) {
+		modelAttempt.costDollars = 0
+		throw error
+	}
+	// A gateway timeout and a lost transport response can both hide paid upstream work.
+	if (
+		error instanceof InspectionProviderError ? isAmbiguousGatewayResponse(error.status) : inspectionAttempt.getStore()
+	) {
+		modelAttempt.status = "pending"
+		throw new Error("Inspection outcome unconfirmed")
+	}
+	// Apply permanent rejection handling to the payer that owns this call.
+	if (modelAttempt.payer === "platform") {
+		modelAttempt.costDollars = 0
+	}
+	if (modelAttempt.payer === "customer") {
+		const reason = error instanceof InspectionProviderError ? error.reason : "unconfirmed"
+		// Only an explicit rejection rules out a charge. Unknown outcomes keep the hold.
+		if (reason !== "unconfirmed") {
+			modelAttempt.costDollars = 0
+		}
+		await pauseInspectionProvider(modelAttempt.inspectionId, reason)
+		throw new Error("Inspection provider paused")
+	}
+	throw error
+}

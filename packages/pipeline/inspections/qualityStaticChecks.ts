@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import { findInspectionClones } from "./inspectionClonePairs"
 import { buildInspectionMap } from "./inspectionRepositoryMap"
 import {
 	type InspectionFindingCandidate,
@@ -7,8 +7,7 @@ import {
 	parseSourceFile,
 	SCRIPT_PATH_PATTERN,
 } from "./inspectionStaticChecks"
-
-const MAX_TOKEN_WINDOWS = 100_000
+import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
 
 type ReportInspectionFindingCandidate = (
 	subject: InspectionSubject,
@@ -64,38 +63,53 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 			.filter(([filePath]) => SCRIPT_PATH_PATTERN.test(filePath))
 			.sort(([leftPath], [rightPath]) => leftPath.localeCompare(rightPath)),
 	)
-	// Static checks supply evidence for verification. A missing static reference cannot exclude runtime consumers.
-	for (const [path, text] of files) {
-		if (/(^|\/)package\.json$/.test(path)) {
-			checkManifestDependencies(path, text, reportInspectionFindingCandidate)
-		}
+	// Rank likely unused symbols, paths, dependencies and misplaced imports ahead of the rest.
+	const repositoryMap = buildInspectionMap(sources)
+	for (const inspectionFindingCandidate of collectQualityInspectionFindingCandidates(files, repositoryMap)) {
+		reportInspectionFindingCandidate(
+			inspectionFindingCandidate.subject,
+			inspectionFindingCandidate.path,
+			inspectionFindingCandidate.line,
+			inspectionFindingCandidate.checkName,
+			inspectionFindingCandidate.checkObservation,
+			inspectionFindingCandidate.matchingFilePath
+				? { path: inspectionFindingCandidate.matchingFilePath, line: inspectionFindingCandidate.matchingStartLine ?? 1 }
+				: undefined,
+		)
 	}
 
-	// each mapped source file's size, callers, token windows and functions
-	const windows = new Map<string, { path: string; line: number }>()
-	const map = buildInspectionMap(sources)
-	for (const file of map.files) {
+	// Supply both sites for verification across languages.
+	const inspectionClones = findInspectionClones(files)
+	for (const { left: leftSpan, right: rightSpan } of inspectionClones.pairs) {
+		reportInspectionFindingCandidate(
+			"duplication",
+			rightSpan.path,
+			rightSpan.line,
+			"matchingTokenSequence",
+			"At least 50 matching tokens",
+			leftSpan,
+		)
+	}
+	// Include declarations and functions as additional leads.
+	for (const mapFile of repositoryMap.files) {
 		// surface counts and possible unused declarations for verification
-		const path = file.path
-		const declared = file.symbols.filter((symbol) => symbol.exported && /^(?:[A-Z]|use[A-Z])/.test(symbol.name))
-		if (file.lines > 400 || declared.length >= 3) {
+		const path = mapFile.path
+		const declared = mapFile.symbols.filter((symbol) => symbol.exported && /^(?:[A-Z]|use[A-Z])/.test(symbol.name))
+		if (mapFile.lines > 400 || declared.length >= 3) {
 			reportInspectionFindingCandidate(
 				"structure",
 				path,
 				1,
 				"fileStructure",
-				`${file.lines} lines, ${declared.length} public declarations`,
+				`${mapFile.lines} lines, ${declared.length} public declarations`,
 			)
 		}
 
-		// a file nothing calls, then its syntax
-		if (!file.callers.length) {
-			reportInspectionFindingCandidate("cleanup", path, 1, "noStaticCallers", "No static callers in selection")
-		}
-		inspectSource(path, sources.get(path) ?? "", windows, reportInspectionFindingCandidate)
+		// Inspect syntax without following a name into the repository.
+		inspectSource(path, sources.get(path) ?? "", reportInspectionFindingCandidate)
 	}
 	// visit each edge once and identify back edges on the active path
-	const edges = new Map(map.files.map((file) => [file.path, file.references]))
+	const edges = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile.references]))
 	const seen = new Set<string>()
 	const active = new Set<string>()
 	function visit(path: string): void {
@@ -113,7 +127,8 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 					path,
 					1,
 					"possibleImportCycle",
-					[...Array.from(active).slice(Array.from(active).indexOf(next)), next].join(" → "),
+					[...Array.from(active).slice(Array.from(active).indexOf(next)), next].join(" → ").slice(0, 1024),
+					{ path: next, line: 1 },
 				)
 			} else {
 				visit(next)
@@ -129,28 +144,7 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 	// A bounded index can miss later copies even when it produced very few matches.
 	return {
 		inspectionFindingCandidates,
-		hasCompleteDuplicatePairs: hasCompleteDuplicatePairs && windows.size < MAX_TOKEN_WINDOWS,
-	}
-}
-
-// inspect syntax nodes without following any name into the repository
-function checkManifestDependencies(
-	path: string,
-	text: string,
-	reportInspectionFindingCandidate: ReportInspectionFindingCandidate,
-): void {
-	try {
-		// each declared dependency at its line, at most 250 of each group
-		const manifest = JSON.parse(text)
-		for (const group of ["dependencies", "devDependencies", "optionalDependencies"]) {
-			for (const name of Object.keys(manifest[group] ?? {}).slice(0, 250)) {
-				const line = text.slice(0, text.indexOf(JSON.stringify(name))).split("\n").length
-				reportInspectionFindingCandidate("cleanup", path, line, "declaredDependency", name)
-			}
-		}
-	} catch {
-		// Leave malformed manifests to the text reader.
-		return
+		hasCompleteDuplicatePairs: hasCompleteDuplicatePairs && inspectionClones.complete,
 	}
 }
 
@@ -196,41 +190,11 @@ function inspectFunctions(
 function inspectSource(
 	path: string,
 	text: string,
-	windows: Map<string, { path: string; line: number }>,
 	reportInspectionFindingCandidate: ReportInspectionFindingCandidate,
 ): void {
 	try {
-		// parse text directly and keep comments out of clone comparison
-		const syntaxTree = parseSourceFile({ path, text, isTokenListKept: true })
-		const tokens = (syntaxTree.tokens ?? []).filter((token) => typeof token.type !== "string")
-		const words = tokens.map((token) =>
-			token.type.label === "name" ? "identifier" : text.slice(token.start, token.end),
-		)
-		for (let i = 0; i + 50 <= words.length; i++) {
-			// keep comparison work bounded for large generated-looking inputs
-			const key = createHash("sha256")
-				.update(words.slice(i, i + 50).join("\0"))
-				.digest("hex")
-			const prior = windows.get(key)
-			const line = tokens[i]?.loc?.start.line ?? 1
-
-			// a window seen before is a duplicate, and a new one is kept while the index has room
-			if (prior) {
-				reportInspectionFindingCandidate(
-					"duplication",
-					path,
-					line,
-					"matchingTokenSequence",
-					"50 matching tokens",
-					prior,
-				)
-				i += 49
-			} else if (windows.size < MAX_TOKEN_WINDOWS) {
-				windows.set(key, { path, line })
-			}
-		}
-
-		// the functions' length and nesting
+		// Check the size and nesting of each parsed function.
+		const syntaxTree = parseSourceFile({ path, text })
 		inspectFunctions(syntaxTree.program, path, reportInspectionFindingCandidate, 0)
 	} catch {
 		return

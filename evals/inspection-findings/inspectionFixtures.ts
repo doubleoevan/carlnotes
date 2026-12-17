@@ -24,7 +24,10 @@ import {
 	redactPerformanceConfigSecrets,
 } from "@carlnotes/pipeline/inspections/inspectionSnapshot"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
-import { recheckInspectionFindings } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
+import {
+	hasCompleteRechecks,
+	recheckInspectionFindings,
+} from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import type { RepositoryName, RepositoryTreeEntry } from "@carlnotes/pipeline/inspections/repositoryReader"
 import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import { z } from "zod"
@@ -167,8 +170,34 @@ export function refuseRepositoryRequests(): void {
  * Runs Performance's finding pass and its architecture read on a fixture with the Performance reservation's Budget, and
  * returns the result with what the pass, the architecture read, and the context cost. It calls the model.
  */
+function combinedFindings(
+	finalCheckpoint: NonNullable<Awaited<ReturnType<ReturnType<typeof createMemoryCheckpointStore>["read"]>>>,
+	priorInspectionFindings: VerifiedInspectionFinding[] = [],
+): VerifiedInspectionFinding[] {
+	// Carry forward only findings preserved by the recheck.
+	const openInspectionFindings = [...finalCheckpoint.pass.findings]
+	for (const storedInspectionFinding of priorInspectionFindings) {
+		const recheckResult = finalCheckpoint.rechecks?.results[storedInspectionFinding.fingerprint]
+		if (
+			recheckResult?.mechanismStatus !== "absent" &&
+			!openInspectionFindings.some(
+				(inspectionFinding) => inspectionFinding.fingerprint === storedInspectionFinding.fingerprint,
+			)
+		) {
+			openInspectionFindings.push(storedInspectionFinding)
+		}
+	}
+	// Return each still-open fingerprint once.
+	return openInspectionFindings
+}
 export async function runFixtureInspectionFindingPass(
 	fixture: InspectionFixture,
+	previousRead?: {
+		findings: VerifiedInspectionFinding[]
+		selectedPaths: string[]
+		excerpts?: ReadonlyMap<string, string>
+		unchangedFiles: ReadonlySet<string>
+	},
 ): Promise<FixtureInspectionFindingPass> {
 	// the pass at the labels' module paths, from a fresh checkpoint
 	const checkpointStore = createMemoryCheckpointStore()
@@ -182,20 +211,27 @@ export async function runFixtureInspectionFindingPass(
 		const writeCheckpoint = checkpointStore.write
 		checkpointStore.write = async (checkpoint, dollars) => {
 			// track paths for the performance control
-			const subject = INSPECTION_KINDS[inspectionKind].subjects[checkpoint.pass.subjectIndex ?? -1]
-			if (isPerformanceControlSubject(subject)) {
-				const paths = coveredPathsBySubject.get(subject) ?? new Set<string>()
+			const inspectionSubject = (checkpoint.pass.activeSubjects ?? INSPECTION_KINDS[inspectionKind].subjects)[
+				checkpoint.pass.subjectIndex ?? -1
+			] as (typeof INSPECTION_KINDS)[typeof inspectionKind]["subjects"][number] | undefined
+			if (isPerformanceControlSubject(inspectionSubject)) {
+				const paths = coveredPathsBySubject.get(inspectionSubject) ?? new Set<string>()
 				// merge checkpoint paths into the subject's coverage
 				for (const path of checkpoint.pass.coveredPaths ?? []) {
 					paths.add(path)
 				}
-				coveredPathsBySubject.set(subject, paths)
+				coveredPathsBySubject.set(inspectionSubject, paths)
 			}
 			// delegate to the original checkpoint writer
 			await writeCheckpoint(checkpoint, dollars)
 		}
 	}
 	const inspectionOptions = {
+		scopedReads: true,
+		readMode: previousRead ? ("incremental" as const) : ("full" as const),
+		selectedPaths: previousRead?.selectedPaths,
+		excerpts: previousRead?.excerpts,
+		unchangedFiles: previousRead?.unchangedFiles,
 		inspectionKind,
 		snapshotFiles: fixture.snapshotFiles,
 		treeEntries: fixture.treeEntries,
@@ -203,10 +239,14 @@ export async function runFixtureInspectionFindingPass(
 		modulePaths: fixture.labels.modulePaths,
 		reservedCents: toInspectionReservationCents(inspectionKind),
 		checkpointStore,
-		storedFindings: [],
+		storedFindings: (previousRead?.findings ?? []).map((inspectionFinding) => ({
+			...inspectionFinding,
+			id: inspectionFinding.fingerprint,
+			status: "open" as const,
+		})),
 	}
 	const findInspectionFindingsResult = await findInspectionFindings(inspectionOptions)
-	if (shouldVerifyPerformanceControls) {
+	if (previousRead || shouldVerifyPerformanceControls) {
 		await withInspectionStep("recheck", () => recheckInspectionFindings(inspectionOptions))
 		await prepareInspectionGuidance(inspectionOptions)
 	}
@@ -216,6 +256,12 @@ export async function runFixtureInspectionFindingPass(
 	if (!finalCheckpoint) {
 		throw new Error("Missing inspection checkpoint")
 	}
+	// Read the final committed per-subject coverage, including a last turn that advanced the cursor.
+	for (const [subjectName, coveredPaths] of Object.entries(finalCheckpoint.pass.subjectReads ?? {})) {
+		coveredPathsBySubject.set(subjectName, new Set(coveredPaths))
+	}
+	const openInspectionFindings = combinedFindings(finalCheckpoint, previousRead?.findings)
+	const isReadIncomplete = previousRead && !(await hasCompleteRechecks(inspectionOptions))
 	// combine pass, guidance and recheck costs
 	const passDollars =
 		finalCheckpoint.pass.spentDollars +
@@ -225,10 +271,9 @@ export async function runFixtureInspectionFindingPass(
 		...findInspectionFindingsResult,
 		coveredPathsBySubject,
 		unfinishedSubjects: finalCheckpoint.pass.unfinishedSubjects ?? [],
-		inspectionFindings: shouldVerifyPerformanceControls
-			? finalCheckpoint.pass.findings
-			: findInspectionFindingsResult.inspectionFindings,
-		passEnding: finalCheckpoint.isGuidanceIncomplete ? "partial" : findInspectionFindingsResult.passEnding,
+		inspectionFindings: openInspectionFindings,
+		passEnding:
+			isReadIncomplete || finalCheckpoint.isGuidanceIncomplete ? "partial" : findInspectionFindingsResult.passEnding,
 		costDollars: passDollars + findInspectionFindingsResult.architectureDollars + fixture.context.costDollars,
 	}
 }

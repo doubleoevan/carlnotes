@@ -14,8 +14,9 @@ import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
 import { and, desc, eq, sql } from "drizzle-orm"
-import { reserveAndStartInspection } from "./dispatchInspection"
+import { reserveAndStartInspection, UNADMITTED_FINDING_BUDGET_CENTS } from "./dispatchInspection"
 import type { InspectionReadQuote } from "./inspectionReadPreview"
+import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import type { RepositoryReader } from "./repositoryReader"
@@ -262,6 +263,8 @@ export async function insertRunningInspection(
 		.insert(inspections)
 		.values({
 			...runningInspectionRow,
+			// Keep an interrupted new admission distinct from a legacy workflow without a quote.
+			findingBudgetCents: UNADMITTED_FINDING_BUDGET_CENTS,
 			...(inspectionBillingPin ??
 				(await loadInspectionBillingPin(runningInspectionRow.ownerId, handle, runningInspectionRow.inspectionKind))),
 			...protectedModules(runningInspectionRow.modulePaths, runningInspectionRow.repositoryVisibility),
@@ -353,6 +356,7 @@ function matchesReadQuote(
 ): boolean {
 	return (
 		// verify the quoted topic and owner
+		quote.policyKey === inspectionPolicyKey(row.inspectionKind) &&
 		quote.topicId === row.topicId &&
 		quote.ownerId === row.ownerId &&
 		(!quote.ownerFull || row.ownerId === userId) &&

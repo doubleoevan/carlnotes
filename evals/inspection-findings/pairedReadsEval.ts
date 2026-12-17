@@ -9,7 +9,7 @@ import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAlias
 import { withInspectionCalls, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import { toTokenCostDollars } from "@carlnotes/models/inspectionModelCallUsage"
 import { readLiteLLMModelPrices } from "@carlnotes/models/litellmProxy"
-import { findInspectionFindings, selectedSnapshot } from "@carlnotes/pipeline/inspections/findInspectionFindings"
+import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { toInspectableFiles } from "@carlnotes/pipeline/inspections/inspectableFiles"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
@@ -17,6 +17,7 @@ import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspection
 import { countInspectedLines, toInspectionReportCard } from "@carlnotes/pipeline/inspections/inspectionReportCard"
 import { buildInspectionMap, unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { readInspectionRulebook } from "@carlnotes/pipeline/inspections/inspectionRulebook"
+import { selectInspectionSnapshotFiles } from "@carlnotes/pipeline/inspections/inspectionScopes"
 import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
 import { expandQualityReadPaths } from "@carlnotes/pipeline/inspections/qualityReader"
 import {
@@ -167,7 +168,7 @@ async function measureInspectionRead(
 			)
 
 			// the files and lines the finder read of its selection, and each subject's calls, tokens, and cost
-			const snapshotSelection = selectedSnapshot(snapshotFiles, selectedPaths, inspectionKind)
+			const snapshotSelection = selectInspectionSnapshotFiles(snapshotFiles, selectedPaths, inspectionKind)
 			console.log(
 				JSON.stringify({ stage, coverage: toReadCoverage(snapshotSelection, toolCalls, [...modelAttempts.values()]) }),
 			)

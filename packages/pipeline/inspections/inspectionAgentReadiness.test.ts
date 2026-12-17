@@ -1,0 +1,111 @@
+import { expect, test } from "bun:test"
+import { toAgentReadinessLayout } from "./inspectionAgentReadiness"
+import { buildInspectionMap } from "./inspectionRepositoryMap"
+import { inspectionSubjectPaths } from "./inspectionScopes"
+
+test.each(["", "books/"])(
+	"a large module with two entry points and no local instructions restores full Agent readiness coverage at %s",
+	(moduleFolder) => {
+		// Construct a folder that exactly meets the source and entry thresholds.
+		const moduleFiles = new Map<string, string>([
+			["other/AGENTS.md", "Build with bun"],
+			["other/x.ts", "export const unrelated=1"],
+		])
+		for (let fileIndex = 0; fileIndex < 23; fileIndex++) {
+			moduleFiles.set(`${moduleFolder}part${fileIndex}.ts`, "export const value=1")
+		}
+		// Confirm the fallback is independent of directory and entry names.
+		moduleFiles.set(`${moduleFolder}read.ts`, "export {value} from './part0'")
+		moduleFiles.set(`${moduleFolder}buy.ts`, "export {value} from './part1'")
+		const readAgentReadinessPaths = (): Set<string> =>
+			inspectionSubjectPaths({ files: moduleFiles, map: buildInspectionMap(moduleFiles), subject: "agentReadiness" })
+		expect(readAgentReadinessPaths()).toEqual(new Set(moduleFiles.keys()))
+		const agentReadinessLayout = toAgentReadinessLayout(buildInspectionMap(moduleFiles), moduleFiles)
+		expect(JSON.parse(agentReadinessLayout.split("\n")[0] ?? "{}")).toMatchObject({
+			folder: moduleFolder,
+			entryPointCount: 2,
+			sourceFiles: 25,
+			guides: [],
+		})
+		expect(agentReadinessLayout).not.toContain("unrelated")
+		moduleFiles.set(`${moduleFolder}AGENTS.md`, "Read from read.ts and buy from buy.ts")
+		expect(readAgentReadinessPaths()).not.toContain("other/x.ts")
+		expect(readAgentReadinessPaths()).toContain(`${moduleFolder}AGENTS.md`)
+	},
+)
+
+test("standalone manifest commands count toward the same Agent readiness threshold as imports", () => {
+	// List the same script twice and declare a second independent entry point.
+	const moduleFiles = new Map([
+		[
+			"pkg/package.json",
+			JSON.stringify({ scripts: { build: "bun make.ts", also: "bun make.ts", start: "bun ./start.ts" } }),
+		],
+		["pkg/make.ts", "write()"],
+		["pkg/start.ts", "start()"],
+	])
+	for (let i = 0; i < 22; i++) {
+		moduleFiles.set(`pkg/code${i}.ts`, "export const price=1")
+	}
+	const readScope = (): Set<string> =>
+		inspectionSubjectPaths({ files: moduleFiles, map: buildInspectionMap(moduleFiles), subject: "agentReadiness" })
+	expect(readScope()).toEqual(new Set(["pkg/package.json", "pkg/make.ts", "pkg/start.ts"]))
+	// Cross the threshold without changing either entry.
+	moduleFiles.set("pkg/extra.ts", "export const price=2")
+	expect(readScope()).toEqual(new Set(moduleFiles.keys()))
+	const layoutText = toAgentReadinessLayout(buildInspectionMap(moduleFiles), moduleFiles)
+	expect(JSON.parse(layoutText)).toMatchObject({
+		entryPointCount: 2,
+		entryPoints: ["pkg/make.ts", "pkg/start.ts"],
+		sourceFiles: 25,
+	})
+})
+
+test("Agent readiness counts executable entries without promoting filenames from package descriptions", () => {
+	const snapshotFiles = new Map([
+		[
+			"package.json",
+			JSON.stringify({ main: "./main.ts", description: "See ./legacy.ts", exports: { ".": { default: "./main.ts" } } }),
+		],
+		["main.ts", "start()"],
+		["legacy.ts", "old()"],
+	])
+	// Meet the file threshold with only one real entry point.
+	for (let fileIndex = 0; fileIndex < 23; fileIndex++) {
+		snapshotFiles.set(`part${fileIndex}.ts`, "void 0")
+	}
+	const repositoryMap = buildInspectionMap(snapshotFiles)
+	expect(inspectionSubjectPaths({ subject: "agentReadiness", files: snapshotFiles, map: repositoryMap })).toEqual(
+		new Set(["package.json", "main.ts"]),
+	)
+	expect(JSON.parse(toAgentReadinessLayout(repositoryMap, snapshotFiles))).toMatchObject({ entryPointCount: 1 })
+})
+
+test.each(["src", "packages/orders"])("Agent readiness counts the whole %s module and its own guide", (modulePath) => {
+	// Spread the source and the two entries across different directories in a single module.
+	const snapshotFiles = new Map([
+		["package.json", JSON.stringify(modulePath === "src" ? {} : { workspaces: ["packages/*"] })],
+		[`${modulePath}/package.json`, JSON.stringify({ scripts: { build: "bun build.ts", start: "bun start.ts" } })],
+		[`${modulePath}/start.ts`, "start()"],
+		[`${modulePath}/build.ts`, "build()"],
+		["README.md", "Overview"],
+	])
+	for (let index = 0; index < 23; index++) {
+		snapshotFiles.set(`${modulePath}/domain/value${index}.ts`, "export const value=1")
+	}
+	// Verify that both readers use the same module totals.
+	const readScope = (): Set<string> =>
+		inspectionSubjectPaths({ subject: "agentReadiness", files: snapshotFiles, map: buildInspectionMap(snapshotFiles) })
+	expect(readScope()).toEqual(new Set(snapshotFiles.keys()))
+	const layoutText = toAgentReadinessLayout(buildInspectionMap(snapshotFiles), snapshotFiles)
+	expect(JSON.parse(layoutText.split("\n")[0] ?? "{}")).toMatchObject({
+		folder: `${modulePath}/`,
+		entryPointCount: 2,
+		sourceFiles: 25,
+	})
+	// A guide only in a subfolder does not cover its parent.
+	snapshotFiles.set(`${modulePath}/domain/AGENTS.md`, "Local guide")
+	expect(readScope()).toContain(`${modulePath}/domain/value0.ts`)
+	snapshotFiles.set(`${modulePath}/AGENTS.md`, "Module guide")
+	expect(readScope()).not.toContain(`${modulePath}/domain/value0.ts`)
+})

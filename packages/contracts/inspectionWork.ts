@@ -10,7 +10,8 @@ export const INSPECTION_WORKFLOW = "runInspectionWorkflow"
 export const INSPECTION_PODCAST_EPISODE_WORKFLOW = "recordInspectionPodcastEpisodeWorkflow"
 
 // an Inspection workflow's input: its row, and the cents its start reserved, which its Budget and its limits read
-export type InspectionWorkflowInput = { inspectionId: string; reservedCents: number }
+export const STOP_INSPECTION_FINDING_PASS = "stopInspectionFindingPass"
+export type InspectionWorkflowInput = { inspectionId: string; reservedCents: number; scopedReads?: boolean }
 
 // the failure type of a snapshot whose archive is past its limits, which the workflow fails the Inspection with as its
 // reason

@@ -1,30 +1,26 @@
-import type { InspectionKind, topicVideoStatuses } from "@carlnotes/contracts/enums"
+import type { topicVideoStatuses } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_RECORDING_RESERVATION_CENTS,
 	type InspectionFailureReason,
 	type InspectionStage,
-	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { type DbTransaction, db } from "@carlnotes/db"
-import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
 import { inspectionRepositories, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import {
 	INSPECTION_RECORDING_RESERVATION_MS,
-	loadUnreservedBudgetCents,
 	releaseUserSpendReservation,
 	replaceUserSpendReservation,
-	reserveWholeUserSpend,
 } from "@carlnotes/models/spendReservations"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { recordInspectionMeasurements } from "@carlnotes/server/monitoringTracing"
 import { and, eq, lt, or, sql } from "drizzle-orm"
 import { failPodcastEpisode } from "../podcast/publishPodcastEpisode"
-import { failInspection, startInspectionWorkflow } from "./dispatchInspection"
+import { failInspection } from "./dispatchInspection"
 import { closeInspectionStage } from "./inspectionMeasurements"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import type { PinnedInspectionRow } from "./pinnedInspection"
@@ -39,7 +35,7 @@ export {
 } from "./pinnedInspection"
 
 // the stages that hold the recording's reservation instead of what the reserved amount has left
-const RECORDING_STAGES = new Set<InspectionStage>(["recording", "rendering"])
+export const RECORDING_STAGES = new Set<InspectionStage>(["recording", "rendering"])
 
 /**
  * Writes an Inspection's stage and replaces its reservation: what the reserved amount has left before the recording,
@@ -197,8 +193,7 @@ export async function renewInspectionRecordingReservation({
 }
 
 /**
- * Marks an Inspection succeeded once its podcast episode published, and stores its commit as the Inspection Repository's
- * inspected commit. Clears the Topic's status read.
+ * Publishes the Inspection’s status and inspected commit together.
  */
 export async function succeedInspection({ inspectionId, topicId, commitSha }: PinnedInspectionRow): Promise<void> {
 	let hasPublishedInspection = false
@@ -251,7 +246,9 @@ export async function endFailedInspection({
 	inspectionId,
 	failureReason,
 	staleBefore,
+	runningOnly,
 }: {
+	runningOnly?: boolean
 	staleBefore?: Date
 	inspectionId: string
 	failureReason: InspectionFailureReason
@@ -260,7 +257,7 @@ export async function endFailedInspection({
 	const [inspectionRow] = await db
 		.select({ topicId: inspections.topicId, ownerId: inspections.ownerId, status: inspections.status })
 		.from(inspections)
-		.where(eq(inspections.id, inspectionId))
+		.where(and(eq(inspections.id, inspectionId), runningOnly ? eq(inspections.status, "running") : undefined))
 	if (!inspectionRow || (staleBefore && inspectionRow.status !== "succeeded")) {
 		return
 	}
@@ -334,83 +331,6 @@ async function failDetachedInspection(inspectionId: string): Promise<boolean> {
 	recordInspectionMeasurements(detachedInspectionRow.durations ?? {})
 	trackBotEvent("inspection_failed", "worker", { entryPoint: "worker", inspectionId, reason: "topicDeleted" })
 	return true
-}
-
-type RestartedInspection = {
-	customerHoldCents?: number
-	inspectionId: string
-	ownerId: string
-	inspectionKind: InspectionKind
-	stage: InspectionStage
-	cost: string
-}
-
-/**
- * Starts a running Inspection's workflow again under its own id, so it resumes what its row, snapshot, and checkpoint
- * stored, and returns "rejected" without a start if its Budget has nothing left. Its reservation expired with its
- * workflow, so the restart holds the recording's reservation from that stage on, and before it what the Budget has
- * left: the lower of the kind's reservation and what it spent plus what the owner has left unreserved. A workflow that
- * does not start releases the reservation and throws.
- */
-export async function restartInspection({
-	inspectionId,
-	ownerId,
-	inspectionKind,
-	stage,
-	cost,
-	customerHoldCents,
-}: RestartedInspection): Promise<"restarted" | "rejected"> {
-	// the Budget the workflow reads, which counts what the Inspection already spent
-	const reservationId = toInspectionWorkflowId(inspectionId)
-	const spentCents = Math.ceil(Number(cost) * 100)
-	// An own-key restart must still own the same grant and can reserve only media on the platform.
-	if (customerHoldCents) {
-		const grant = await inspectionGrant(inspectionId)
-		if (!grant || grant.ownerId !== ownerId || grant.monthlyLimitCents < customerHoldCents) {
-			return "rejected"
-		}
-	}
-	// customer coverage and platform reservations use different ceilings
-	const reservedCents = customerHoldCents
-		? customerHoldCents + INSPECTION_RECORDING_RESERVATION_CENTS
-		: RECORDING_STAGES.has(stage)
-			? spentCents
-			: Math.min(toInspectionReservationCents(inspectionKind), spentCents + (await loadUnreservedBudgetCents(ownerId)))
-
-	// the reservation: the recording's from its stage on, and what the Budget has left before it
-	if (RECORDING_STAGES.has(stage)) {
-		await renewInspectionRecordingReservation({ inspectionId, ownerId })
-	} else if (
-		reservedCents <= spentCents ||
-		(await retryOperation({
-			boundary: "reservation",
-			operation: "hold",
-			run: () =>
-				reserveWholeUserSpend({
-					userId: ownerId,
-					kind: "inspection",
-					reservationId,
-					maxDollars: customerHoldCents
-						? INSPECTION_RECORDING_RESERVATION_CENTS / 100
-						: (reservedCents - spentCents) / 100,
-				}),
-		})) === "rejected"
-	) {
-		return "rejected"
-	}
-
-	// the workflow under its own id. one that does not start releases the reservation for the next sweep's try
-	try {
-		await startInspectionWorkflow({ inspectionId, reservedCents })
-	} catch (error) {
-		await retryOperation({
-			boundary: "reservation",
-			operation: "releaseUserSpendReservation",
-			run: () => releaseUserSpendReservation({ userId: ownerId, reservationId }),
-		})
-		throw error
-	}
-	return "restarted"
 }
 
 /** Closes a report inside the transaction that publishes its findings. */

@@ -50,6 +50,10 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		"customerHoldCents",
 		"customerModelCents",
 		"readEstimateCents",
+		"findingBudgetCents",
+		"finderCommittedCents",
+		"findingEndedAt",
+		"stopRequestedAt",
 		"changedBytes",
 		"selectionBytes",
 		"inspectableBytes",
@@ -94,6 +98,24 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		cacheReadTokens: 3,
 		cacheWriteTokens: 2,
 		outputTokens: 7,
+		policyVersion: 1,
+		bySubject: {
+			aiCalls: {
+				turnCount: 1,
+				compactionCount: 0,
+				inputTokens: 3,
+				outputTokens: 4,
+				cacheReadTokens: 5,
+				cacheWriteTokens: 0,
+				dollars: 0.03,
+				scopeBytes: 567,
+				scopeFiles: 4,
+				filesRead: 3,
+				findings: 1,
+				privatePath: inspectionContentMarker,
+			},
+		},
+		scanners: { secrets: { version: 1, files: 3, hits: 1, outcome: "hits", value: inspectionContentMarker } },
 		extra: inspectionContentMarker,
 	}
 	const inspectionFindingCounts = {
@@ -128,6 +150,9 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 	expect(JSON.stringify(inspectionUpdate?.values)).not.toContain(inspectionContentMarker)
 	expect(JSON.stringify(inspectionUpdate?.values)).toContain("stackHealth")
 	expect(JSON.stringify(inspectionUpdate?.values)).toContain("inputTokens")
+	// Retain only numeric scope and scanner measurements.
+	expect(JSON.stringify(inspectionUpdate?.values)).toContain("scopeBytes")
+	expect(JSON.stringify(inspectionUpdate?.values)).toContain("scanners")
 	expect(inspectionUpdate?.values).toContain("selected")
 	expect(inspectionUpdate?.values).toContain("deleted")
 	expect(inspectionUpdate?.text).toContain('"updated_at" = "inspections"."updated_at"')

@@ -1,29 +1,27 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingSeverity, InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
-import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { toInspectionCheckpointKey } from "@carlnotes/db/inspectionObjectKeys"
 import { inspections } from "@carlnotes/db/schema/inspections"
-import {
-	attachmentExists,
-	getAttachmentBytes,
-	recordPendingObjectDeletions,
-	uploadAttachment,
-} from "@carlnotes/db/store"
+import { getAttachmentBytes, recordPendingObjectDeletions, uploadAttachment } from "@carlnotes/db/store"
 import type { Anthropic } from "@carlnotes/models/models"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { decryptPrivateBytes, encryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { and, eq } from "drizzle-orm"
 import { createInspectionCheckpointWriter } from "./inspectionCheckpointWriter"
-import { chargeInspection, type InspectionCharge } from "./inspectionCost"
-import {
-	findInspectionResumeSource,
-	prepareInspectionProgressCommit,
-	readInspectionProgress,
-} from "./inspectionProgress"
+import type { InspectionCharge } from "./inspectionCost"
+import { prepareInspectionProgressCommit, readInspectionProgress } from "./inspectionProgress"
+import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { toModulePathsHash } from "./inspectionSnapshot"
+import { emptyInspectionTurnUsage } from "./inspectionSubjectUsage"
 import type { PackageFeatureAdoptionRanking } from "./rankPackageFeatureAdoptions"
 import type { InspectionArchitecture, RiskPlace } from "./readInspectionArchitecture"
+import {
+	createLegacyCheckpointStore,
+	inheritedFinderCents,
+	prepareResume,
+	resumeFindingDeadline,
+} from "./restoreInspectionCheckpoint"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // A pass that finishes after skipping a subject or a preliminary check stays partial.
@@ -38,6 +36,11 @@ export type InspectionFindingPassCheckpoint = {
 	subjectIndex?: number
 	unfinishedSubjects?: string[]
 	resumedSubjects?: string[]
+	// Keep private coverage with the encrypted step. Publish counters alone.
+	readRanges?: Array<{ path: string; start: number; end: number }>
+	subjectReads?: Record<string, string[]>
+	activeSubjects?: string[]
+	scopePathsBySubject?: Record<string, string[]>
 	outageFailures?: number
 	outageSubject?: number
 	outagePausedAt?: number
@@ -91,6 +94,8 @@ export type InspectionCheckpoint = {
 	inspectionUpdate?: { commitCount: number | null; areas: string[] }
 	inspectionId?: string
 	guidanceDollars?: number
+	// Keep rejected and superseded private rows out of the next recovery.
+	excludedFindingFingerprints?: string[]
 	isGuidanceIncomplete?: boolean
 	pass: InspectionFindingPassCheckpoint
 	// the architecture read, then the rechecks
@@ -132,99 +137,11 @@ export function createStoredCheckpointStore(options: StoredCheckpointOptions): I
 	return createLegacyCheckpointStore(options)
 }
 
-function createLegacyCheckpointStore({
-	inspectionKind,
-	topicId,
-	commitSha,
-	modulePaths,
-	charge,
-	heartbeat,
-}: StoredCheckpointOptions): InspectionCheckpointStore {
-	const checkpointKey = toInspectionCheckpointKey({
-		topicId,
-		commitSha,
-		modulePathsHash: toModulePathsHash(modulePaths, inspectionKind),
-	})
-	// A retry can reuse only paid turns from this exact Inspection.
-	const readCheckpoint = async (key: string): Promise<InspectionCheckpoint | null> => {
-		if (!(await attachmentExists(key))) {
-			return null
-		}
-		// decrypt and parse the checkpoint
-		const bytes = decryptPrivateBytes(await getAttachmentBytes(key))
-		const savedCheckpoint = JSON.parse(new TextDecoder().decode(bytes)) as InspectionCheckpoint
-		return savedCheckpoint.inspectionId === charge.inspectionId ? savedCheckpoint : null
-	}
-	return {
-		// try the current checkpoint first
-		read: async () => {
-			const checkpoint = await readCheckpoint(checkpointKey)
-			if (checkpoint || inspectionKind !== "performance") {
-				return checkpoint
-			}
-
-			// mark both unchecked subjects incomplete on a finished five-subject pass
-			const previousCheckpoint = await readCheckpoint(
-				toInspectionCheckpointKey({
-					topicId,
-					commitSha,
-					modulePathsHash: toModulePathsHash(modulePaths, 1),
-				}),
-			)
-			if (!previousCheckpoint?.pass.ending || !previousCheckpoint.architecture) {
-				return null
-			}
-			previousCheckpoint.pass.unfinishedSubjects = [
-				...new Set([...(previousCheckpoint.pass.unfinishedSubjects ?? []), ...performanceControlSubjects]),
-			]
-			if (previousCheckpoint.pass.ending.status === "finished") {
-				previousCheckpoint.pass.ending.status = "partial"
-			}
-			return previousCheckpoint
-		},
-		write: async (checkpoint, chargedDollars) => {
-			// Use the original logical cursor across legacy upload and activity retries.
-			if (chargedDollars > 0) {
-				const { pass, architecture, rechecks, guidanceDollars } = checkpoint
-				const stepKey = [
-					"legacy",
-					pass.step,
-					pass.subjectIndex ?? 0,
-					pass.partition ?? 0,
-					architecture ? 1 : 0,
-					Object.keys(rechecks?.results ?? {}).length,
-					guidanceDollars ?? 0,
-				].join(":")
-				await chargeInspection({ ...charge, dollars: chargedDollars, stepKey })
-			}
-			const checkpointBytes = encryptPrivateBytes(
-				new TextEncoder().encode(JSON.stringify({ ...checkpoint, inspectionId: charge.inspectionId })),
-			)
-			await uploadAttachment(checkpointKey, checkpointBytes, "application/octet-stream")
-
-			// once the pass ends, the row records what it used and whether its Budget stopped the pass
-			const { ending, usage } = checkpoint.pass
-			if (ending) {
-				const passFields = { isPassStoppedAtBudget: ending.status === "stoppedAtBudget", findingUsage: usage }
-				await db.update(inspections).set(passFields).where(eq(inspections.id, charge.inspectionId))
-			}
-			heartbeat?.(checkpoint.pass.step)
-		},
-	}
-}
-
 /**
  * Returns a fresh pass with its Budget and a new nonce. The finder writes its first message.
  */
 export function toFreshInspectionFindingPass(budgetDollars: number): InspectionFindingPassCheckpoint {
-	const usage = {
-		turnCount: 0,
-		compactionCount: 0,
-		inputTokens: 0,
-		cacheReadTokens: 0,
-		cacheWriteTokens: 0,
-		outputTokens: 0,
-	}
+	const usage = emptyInspectionTurnUsage()
 	return {
 		step: 0,
 		budgetDollars,
@@ -433,10 +350,7 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 			)
 
 			// carry the prior ledger forward without duplicating the debit
-			const inheritedCents =
-				(previousInspection.inheritedCents ?? 0) +
-				Math.ceil(Number(previousInspection.cost) * 100) +
-				previousInspection.customerModelCents
+			const inheritedCents = inheritedFinderCents(previousCheckpoint, previousInspection)
 			await db
 				.update(inspections)
 				.set({ resumedFrom: previousInspection.id, inheritedCents })
@@ -450,48 +364,5 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 			await write(previousCheckpoint, 0)
 			return latestCheckpoint
 		},
-	}
-}
-
-// Consume a paused interval once, before returning the same pass to the finder.
-function resumeFindingDeadline(findingPass: InspectionFindingPassCheckpoint): void {
-	if (findingPass.outagePausedAt != null) {
-		if (findingPass.passDeadlineAt != null) {
-			findingPass.passDeadlineAt += Math.max(0, Date.now() - findingPass.outagePausedAt)
-		}
-		findingPass.outagePausedAt = undefined
-	}
-}
-
-function prepareResume(previousCheckpoint: InspectionCheckpoint, inheritedCents: number): void {
-	// carry the predecessor’s spend into a fresh activity deadline.
-	const findingPass = previousCheckpoint.pass
-	findingPass.passDeadlineAt = undefined
-	findingPass.outageFailures = 0
-	findingPass.outageSubject = undefined
-	findingPass.outagePausedAt = undefined
-	findingPass.spentDollars = Math.max(findingPass.spentDollars, inheritedCents / 100)
-	// resume only unfinished work.
-	if (findingPass.ending?.status === "partial" || findingPass.ending?.status === "refused") {
-		// Reopen only the subjects that were left unfinished.
-		if (findingPass.unfinishedSubjects?.length && findingPass.subjectIndex !== undefined) {
-			findingPass.resumedSubjects = findingPass.unfinishedSubjects
-			findingPass.unfinishedSubjects = []
-			findingPass.subjectIndex = 0
-			// start a fresh context for this unfinished subject.
-			findingPass.coveredPaths = []
-			findingPass.indexLookups = []
-			findingPass.messages = []
-			findingPass.subjectStartSpentDollars = findingPass.spentDollars
-		}
-		// Reset continuation limits for the next run.
-		findingPass.ending = null
-		findingPass.stalledContinuationCount = undefined
-		findingPass.lastContinuationUnreadFileCount = undefined
-		findingPass.isStaticAnalysisIncomplete = false
-	}
-	// import the recovered progress without billing it again.
-	if (previousCheckpoint.architecture?.isArchitectureIncomplete) {
-		previousCheckpoint.architecture = null
 	}
 }

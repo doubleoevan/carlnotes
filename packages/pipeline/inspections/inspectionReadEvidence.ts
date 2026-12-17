@@ -3,51 +3,24 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { evaluationVersion } from "@carlnotes/contracts/inspectionProviders"
 import { db } from "@carlnotes/db"
 import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
-import { and, eq } from "drizzle-orm"
-import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
-import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
-import { decideInspectionRead, expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDecision"
-import { type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
+import { eq } from "drizzle-orm"
+import { isAdditionalPolicyPath } from "./inspectableFiles"
+import { decideInspectionRead } from "./inspectionReadDecision"
+import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
+import { INSPECTION_READ_RULES, type InspectionReadEvidence, type InspectionReadPlan } from "./inspectionReadHistory"
+import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
+import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import { readAvailableSource, readInspectionSource } from "./inspectionSourceReader"
-import type { PinnedInspectionRow } from "./inspectionStages"
 import { expandQualityReadPaths } from "./qualityReader"
-import type { InspectionArchitecture } from "./readInspectionArchitecture"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 
-type ReadEvidence = {
-	// the commit, map, module selection, rules, and alias the read ran on
-	commitSha: string
-	map: InspectionRepositoryMap
-	selection: string
-	rules: string
-	alias: string
-	// what the read found, and how many commits it covered
-	lastFullAt: string
-	architecture: InspectionArchitecture
-	notes: ModuleNote[]
-	commitCount: number | null
-}
-
-// one module's note from a read
-type ModuleNote = {
-	path: string
-	role: string
-	digest: string
-	callers: string[]
-	outputs: string[]
-	// the queries it runs, what the read could not confirm, and the lines it cites
-	queries: number[]
-	uncertain: string[]
-	citations: number[]
-}
-
 // what planning a read takes
-type PlanInput = {
+type InspectionReadPlanInput = {
 	onUnread?: (paths: string[]) => void
 	treeEntries?: ReadonlyArray<{ path: string }>
 	metrics?: Record<string, number>
@@ -63,21 +36,6 @@ type PlanInput = {
 	snapshotFiles: Map<string, string>
 	ownerFull: boolean
 }
-
-// the planned read, and the inputs its evidence records
-type EvidencePlan = {
-	rules?: string
-	rejectedPaths?: ReadonlySet<string>
-	inspectionPayer: "platform" | "customer"
-	decision: ReturnType<typeof decideInspectionRead>
-	prior?: ReadEvidence
-	// the model identity, the map, the modules, and the commits since the last read
-	aiModelAlias: string
-	map: InspectionRepositoryMap
-	selection: string
-	commitCount: number | null
-}
-const RULES = "snapshot-v1/notes-v1"
 
 // Avoid putting a private project, account or provider model identifier into the public alias column.
 async function customerModelIdentity(ownerId: string, inspectionKind: InspectionKind): Promise<string> {
@@ -95,8 +53,66 @@ async function customerModelIdentity(ownerId: string, inspectionKind: Inspection
 	return `customer-${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`
 }
 
-/** Reconstruct changed edges from complete manifests, independently of the provider's paged compare result. */
-export async function planInspectionRead(readPlanInput: PlanInput): Promise<EvidencePlan> {
+type PolicyChangesOptions = {
+	previousEvidence?: InspectionReadEvidence
+	currentMap: InspectionRepositoryMap
+	readPlanInput: InspectionReadPlanInput
+}
+
+async function loadNewlyEligiblePaths({
+	previousEvidence,
+	currentMap,
+	readPlanInput,
+}: PolicyChangesOptions): Promise<Set<string>> {
+	// restrict the extra tree lookup to newly admitted evidence on a different revision
+	const { inspectionKind, modulePaths, reader, repository, commitSha, ownerFull } = readPlanInput
+	const addedPaths = new Set<string>()
+	if (!previousEvidence || ownerFull || previousEvidence.policyKey === inspectionPolicyKey(inspectionKind)) {
+		return addedPaths
+	}
+
+	// Include files that older selection rules left out.
+	const previousPaths = new Set(previousEvidence.map.files.map((mapFile) => mapFile.path))
+	for (const { path: filePath } of currentMap.files) {
+		if (!previousPaths.has(filePath) && isAdditionalPolicyPath(filePath, inspectionKind, modulePaths)) {
+			addedPaths.add(filePath)
+		}
+	}
+	// skip the historical tree request when the pinned commit already proves membership
+	if (!addedPaths.size || previousEvidence.commitSha === commitSha) {
+		return addedPaths
+	}
+	// exempt only files proven to exist before this change, counting uncertain additions as edits
+	const previousEntries = await reader.listTree(repository, previousEvidence.commitSha).catch(() => [])
+	const confirmedPolicyPaths = new Set<string>()
+	// intersect the candidate set with the historical listing in one pass
+	for (const { path: filePath } of previousEntries) {
+		if (addedPaths.has(filePath)) {
+			confirmedPolicyPaths.add(filePath)
+		}
+	}
+	return confirmedPolicyPaths
+}
+
+function readRules(inspectionKind: InspectionKind, snapshotFiles: Map<string, string>): string {
+	if (inspectionKind === "performance") {
+		return `${INSPECTION_READ_RULES}:performance-v2`
+	}
+	if (inspectionKind !== "quality") {
+		return INSPECTION_READ_RULES
+	}
+
+	// Include inherited repository instructions in the Quality read identity.
+	const rulebookDigests = readInspectionRulebook(snapshotFiles).map(({ path, digest }) => [path, digest])
+	return createHash("sha256")
+		.update(JSON.stringify(["quality-v3", rulebookDigests]))
+		.digest("hex")
+}
+
+/**
+ * Returns the plan for the pinned selection and its compatible baseline.
+ */
+export async function planInspectionRead(readPlanInput: InspectionReadPlanInput): Promise<InspectionReadPlan> {
 	const {
 		topicId,
 		snapshotFiles,
@@ -120,7 +136,7 @@ export async function planInspectionRead(readPlanInput: PlanInput): Promise<Evid
 		.where(eq(inspectionRepositories.topicId, topicId))
 
 	// the last read counts only if it read the last inspected commit on this map version
-	const storedReadEvidence = repositoryRow?.baseline as ReadEvidence | undefined
+	const storedReadEvidence = repositoryRow?.baseline as InspectionReadEvidence | undefined
 	const previousReadEvidence =
 		storedReadEvidence?.commitSha === repositoryRow?.last && storedReadEvidence?.map?.version === 1
 			? storedReadEvidence
@@ -140,19 +156,7 @@ export async function planInspectionRead(readPlanInput: PlanInput): Promise<Evid
 
 	// the payer and the rules identity, which for Quality covers the repository's rulebook
 	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(repositoryRow.ownerId))
-	const rules =
-		inspectionKind === "quality"
-			? createHash("sha256")
-					.update(
-						JSON.stringify([
-							"quality-v3",
-							readInspectionRulebook(snapshotFiles).map(({ path, digest }) => [path, digest]),
-						]),
-					)
-					.digest("hex")
-			: inspectionKind === "performance"
-				? `${RULES}:performance-v${INSPECTABLE_FILE_RULES_VERSION.performance}`
-				: RULES
+	const readRulesIdentity = readRules(inspectionKind, snapshotFiles)
 
 	// the model identity and the commits since the last read
 	const aiModelAlias =
@@ -160,34 +164,47 @@ export async function planInspectionRead(readPlanInput: PlanInput): Promise<Evid
 			? await customerModelIdentity(repositoryRow.ownerId, inspectionKind)
 			: await readInspectionAliasIdentity(inspectionKind, repositoryRow.inspectionModel)
 	const comparison =
-		previousReadEvidence && repositoryReader.compareCommits
+		previousReadEvidence && previousReadEvidence.commitSha !== commitSha && repositoryReader.compareCommits
 			? await repositoryReader.compareCommits(repository, previousReadEvidence.commitSha, commitSha).catch(() => null)
 			: null
 
 	// Keep omissions from the snapshot or parser distinct from confirmed repository deletions.
-	const unreadPaths = readPlanInput.onUnread ? toUnreadPaths(readPlanInput) : undefined
+	const hasOmissions = previousReadEvidence?.map.files.some((mapFile) => !snapshotFiles.has(mapFile.path))
+	const treeEntries =
+		readPlanInput.treeEntries ?? (hasOmissions ? await repositoryReader.listTree(repository, commitSha) : [])
+	const unreadPaths = toUnreadInspectionPaths(treeEntries, snapshotFiles)
+	const policyAdditions = await loadNewlyEligiblePaths({
+		previousEvidence: previousReadEvidence,
+		currentMap: repositoryMap,
+		readPlanInput,
+	})
 	// a full or incremental read, with the incremental read's paths widened
 	const readDecision = decideInspectionRead({
 		previous: previousReadEvidence,
+		policyAdditions,
 		current: repositoryMap,
 		unreadPaths,
 		first: !repositoryRow?.last,
 		ownerFull,
 		selection: modulePathsHash,
 		alias: aiModelAlias,
-		rules,
-		isAncestor: comparison?.isAncestor === true,
+		rules: readRulesIdentity,
+		isAncestor: previousReadEvidence?.commitSha === commitSha || comparison?.isAncestor === true,
 		now: new Date(),
 	})
+	// Expand only real edits, then add uncovered policy paths once.
+	readDecision.paths = readDecision.paths.filter((filePath) => !policyAdditions.has(filePath))
 	await expandIncrementalReadPaths({
 		decision: readDecision,
 		inspectionKind,
 		snapshotFiles,
 		map: repositoryMap,
+		policyAdditions,
 		previous: previousReadEvidence?.map,
 	})
+	readDecision.paths = [...new Set([...readDecision.paths, ...policyAdditions])]
 	return {
-		rules,
+		rules: readRulesIdentity,
 		decision: readDecision,
 		prior: previousReadEvidence,
 		aiModelAlias,
@@ -198,48 +215,67 @@ export async function planInspectionRead(readPlanInput: PlanInput): Promise<Evid
 	}
 }
 
-function toUnreadPaths({ treeEntries, snapshotFiles }: PlanInput): Set<string> {
+/**
+ * Returns paths present in the pinned tree but outside the current snapshot.
+ */
+export function toUnreadInspectionPaths(
+	treeEntries: ReadonlyArray<{ path: string }>,
+	snapshotFiles: Map<string, string>,
+): Set<string> {
 	// Exclude files the pinned tree still lists from the removal count.
 	const unread = new Set<string>()
-	for (const { path } of treeEntries ?? []) {
+	for (const { path: filePath } of treeEntries) {
 		// Remember only files that are absent from the usable snapshot.
-		if (!snapshotFiles.has(path)) {
-			unread.add(path)
+		if (!snapshotFiles.has(filePath)) {
+			unread.add(filePath)
 		}
 	}
 	return unread
 }
 
-// Include affected Performance controls, Quality duplicates or Security imports within the priced allowance.
-async function expandIncrementalReadPaths({
+/**
+ * Expands incremental evidence in the priced allowance or selects Full when it cannot fit.
+ */
+export async function expandIncrementalReadPaths({
 	previous,
 	decision,
 	inspectionKind,
 	snapshotFiles,
 	map,
+	policyAdditions,
 }: {
+	policyAdditions?: ReadonlySet<string>
 	previous?: InspectionRepositoryMap
-	decision: EvidencePlan["decision"]
+	decision: InspectionReadPlan["decision"]
 	inspectionKind: InspectionKind
 	snapshotFiles: Map<string, string>
 	map: InspectionRepositoryMap
 }): Promise<void> {
-	// a full read already reads every file
-	if (decision.mode !== "incremental") {
+	// A deleted control can affect an unchanged operation without any surviving import edge.
+	const hasRemovedControlCandidate = inspectionKind === "performance" && decision.removed.length > 0
+	if (decision.mode !== "incremental" || (!decision.paths.length && !hasRemovedControlCandidate)) {
 		return
 	}
 
-	// the kind's expanded selection, or undefined for a kind that keeps the planner's
-	const expandedPaths =
-		inspectionKind === "performance"
-			? expandPerformanceReadPaths(snapshotFiles, map, previous, decision)
-			: inspectionKind === "quality"
-				? await expandQualityReadPaths(snapshotFiles, decision.paths, decision.remainingBytes)
-				: inspectionKind === "security"
-					? expandSecurityReadPaths(map, decision.paths, decision.remainingBytes)
-					: undefined
+	// expand actual edits without charging already selected policy paths as new evidence
+	let expandedPaths: string[] | null | undefined
+	if (inspectionKind === "performance") {
+		expandedPaths = expandPerformanceReadPaths(snapshotFiles, map, previous, decision)
+	} else if (inspectionKind === "quality") {
+		// search for clone counterparts only outside the policy selection
+		const qualityFiles = policyAdditions?.size
+			? new Map(snapshotFiles.entries().filter(([filePath]) => !policyAdditions.has(filePath)))
+			: snapshotFiles
+		expandedPaths = await expandQualityReadPaths(qualityFiles, decision.paths, decision.remainingBytes)
+	} else if (inspectionKind === "security") {
+		// retain the original source for resolving cross-language producers
+		const securityMap = policyAdditions?.size
+			? { ...map, files: map.files.filter((mapFile) => !policyAdditions.has(mapFile.path)) }
+			: map
+		expandedPaths = expandSecurityReadPaths(securityMap, decision.paths, decision.remainingBytes, snapshotFiles)
+	}
 
-	// an expansion that does not fit turns the read full
+	// require a Full read when the remaining allowance cannot cover the evidence
 	if (expandedPaths) {
 		decision.paths = expandedPaths
 	} else if (expandedPaths === null) {
@@ -247,178 +283,4 @@ async function expandIncrementalReadPaths({
 		decision.reasons.push("coverage")
 		decision.paths = [...snapshotFiles.keys()]
 	}
-}
-
-/** Compute changed areas from both pinned trees. Never narrate the wider follow-up search as a change. */
-export function inspectionUpdate(plan: EvidencePlan): { commitCount: number | null; areas: string[] } | undefined {
-	if (plan.decision.mode !== "incremental" || !plan.prior) {
-		return
-	}
-
-	// the changed and removed paths, by their first two folders
-	const old = new Map(plan.prior.map.files.map((file) => [file.path, file.hash]))
-	const changed = plan.map.files.filter((file) => file.hash !== old.get(file.path)).map((file) => file.path)
-	const areas = new Set([...changed, ...plan.decision.removed].map((path) => path.split("/").slice(0, 2).join("/")))
-	return { commitCount: plan.commitCount, areas: [...areas].sort().slice(0, 20) }
-}
-
-/** Keep paths inside the encrypted checkpoint and outside workflow history. */
-export async function saveInspectionUpdate(
-	checkpointStore: InspectionCheckpointStore,
-	update: ReturnType<typeof inspectionUpdate>,
-): Promise<void> {
-	if (!update) {
-		return
-	}
-
-	// the update joins the completed checkpoint
-	const completed = await checkpointStore.read()
-	if (!completed) {
-		throw new Error("Missing inspection checkpoint")
-	}
-	await checkpointStore.write({ ...completed, inspectionUpdate: update }, 0)
-}
-
-// Keep unchanged citations and retire paths missing from the new pinned tree.
-function moduleNotes(plan: EvidencePlan, architecture: InspectionArchitecture): ModuleNote[] {
-	const prior = new Map(plan.prior?.notes.map((note) => [note.path, note]))
-	const affected = new Set(plan.decision.paths)
-	return plan.map.files.map((file) => {
-		const saved = prior.get(file.path)
-		// Feedback invalidates the linked summary independently of the source digest. Rebuild from current references only.
-		const repair = plan.rejectedPaths?.has(file.path)
-		if (!repair && saved?.digest === file.hash && !affected.has(file.path)) {
-			return saved
-		}
-		const component = architecture.components.find((item) => item.filePaths.includes(file.path))
-		const outputs = file.symbols.filter((symbol) => symbol.exported)
-		return {
-			path: file.path,
-			digest: file.hash,
-			role: repair ? "Review the current source" : (component?.role ?? "Unclassified"),
-			callers: file.callers,
-			queries: repair ? [] : file.queries,
-			outputs: outputs.map((item) => item.name),
-			uncertain: file.unresolved,
-			citations: [...new Set([1, ...file.routes, ...file.jobs, ...file.queries, ...outputs.map((item) => item.line)])],
-		}
-	})
-}
-
-/** Keep the last complete baseline when accuracy or recheck evidence ran out. */
-export async function markPartialRead(pinned: PinnedInspectionRow): Promise<void> {
-	const readReasons = [...new Set([...(pinned.readReasons ?? []), "incomplete"])]
-	await db
-		.update(inspections)
-		.set({ readEvidence: null, readReasons })
-		.where(
-			and(
-				eq(inspections.id, pinned.inspectionId),
-				eq(inspections.topicId, pinned.topicId),
-				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinned.commitSha),
-			),
-		)
-}
-
-/** Retain only notes still backed by identical files. Revalidate the Journal separately on every use. */
-export function priorInspectionNotes(plan: EvidencePlan): string[] {
-	if (plan.decision.mode !== "incremental" || !plan.prior) {
-		return []
-	}
-	const current = new Map(plan.map.files.map((file) => [file.path, file]))
-	const paths = new Set(plan.decision.paths)
-	const adjacent = new Set(
-		plan.map.files.filter((f) => paths.has(f.path)).flatMap((f) => [...f.references, ...f.callers]),
-	)
-	return plan.prior.notes
-		.filter(
-			(note) =>
-				!plan.rejectedPaths?.has(note.path) &&
-				current.get(note.path)?.hash === note.digest &&
-				(paths.has(note.path) || adjacent.has(note.path)),
-		)
-		.slice(0, 30)
-		.map(({ path, role, outputs, queries, citations }) =>
-			JSON.stringify({
-				path,
-				role: role.slice(0, 400),
-				outputs: outputs.slice(0, 10),
-				queries: queries.slice(0, 8),
-				citations: citations.slice(0, 8),
-			}),
-		)
-}
-
-// Both maps come from this Topic. A missing or superseded baseline always takes the model recheck.
-export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): Promise<Set<string> | undefined> {
-	if (pinned.readMode !== "incremental") {
-		return
-	}
-
-	// this Inspection's evidence and the repository's last read
-	const [row] = await db
-		.select({
-			current: inspections.readEvidence,
-			previous: inspectionRepositories.readBaseline,
-			last: inspectionRepositories.inspectedCommitSha,
-		})
-		.from(inspections)
-		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		.where(and(eq(inspections.id, pinned.inspectionId), eq(inspections.topicId, pinned.topicId)))
-
-	// the reads compare only on the same last commit, modules, rules, and alias
-	const previous = row?.previous as ReadEvidence | null
-	const current = row?.current as ReadEvidence | null
-	if (
-		!previous ||
-		!current ||
-		previous.commitSha !== row?.last ||
-		current.commitSha !== pinned.commitSha ||
-		// or reads on other modules, rules, or a model
-		previous.selection !== current.selection ||
-		previous.rules !== current.rules ||
-		previous.alias !== current.alias
-	) {
-		return
-	}
-	return unchangedInspectionFiles(previous.map, current.map)
-}
-
-/** Stage complete evidence only. Publication takes place in the transaction that marks this inspection successful. */
-export async function stageInspectionEvidence(
-	pinned: PinnedInspectionRow,
-	plan: EvidencePlan,
-	architecture: InspectionArchitecture,
-): Promise<void> {
-	const { map, selection, aiModelAlias, prior, decision, commitCount, rules = RULES } = plan
-	const lastFullAt = decision.mode === "incremental" && prior ? prior.lastFullAt : pinned.startedAt.toISOString()
-	const evidence: ReadEvidence = {
-		commitSha: pinned.commitSha,
-		selection,
-		map,
-		alias: aiModelAlias,
-		rules,
-		lastFullAt,
-		architecture,
-		notes: moduleNotes(plan, architecture),
-		commitCount,
-	}
-	await db
-		.update(inspections)
-		.set({
-			readMode: decision.mode,
-			baseCommitSha: decision.mode === "incremental" ? prior?.commitSha : null,
-			readAlias: aiModelAlias,
-			readReasons: decision.reasons,
-			readEvidence: evidence,
-		})
-		.where(
-			and(
-				eq(inspections.id, pinned.inspectionId),
-				eq(inspections.topicId, pinned.topicId),
-				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinned.commitSha),
-			),
-		)
 }

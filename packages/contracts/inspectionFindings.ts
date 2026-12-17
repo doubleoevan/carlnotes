@@ -4,7 +4,7 @@
 // label
 
 import { z } from "zod"
-import { ratings } from "./enums"
+import { type InspectionModel, ratings } from "./enums"
 import { inspectionFindingTypes, inspectionSubjects } from "./inspectionKinds"
 import { inspectionPackageChange, packageChangeKinds } from "./inspectionPackageChanges"
 import { inspectionSubjectDisplay } from "./inspections"
@@ -73,7 +73,26 @@ export const inspectionFindingEventKinds = [
 export type InspectionFindingEventKind = (typeof inspectionFindingEventKinds)[number]
 
 // what a finding pass used: its turns, its compactions, and its tokens by price
-export type InspectionFindingUsage = {
+export type InspectionFindingUsage = InspectionTurnUsage & {
+	policyVersion?: number
+	policyKey?: string
+	inspectionModel?: InspectionModel
+	scanners?: Record<string, { version: number; files: number; hits: number; outcome: "hits" | "empty" | "failed" }>
+	bySubject?: Record<string, InspectionSubjectUsage>
+	inheritedDollars?: number
+}
+
+export type InspectionSubjectUsage = InspectionTurnUsage & {
+	sharedTurns?: number
+	coverage?: "noEvidence" | "unread" | "incomplete" | "read"
+	dollars: number
+	filesRead: number
+	scopeFiles: number
+	scopeBytes: number
+	findings: number
+}
+
+type InspectionTurnUsage = {
 	turnCount: number
 	compactionCount: number
 	inputTokens: number

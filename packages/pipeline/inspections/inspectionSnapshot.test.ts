@@ -317,7 +317,7 @@ test("Performance v2 measures release definitions once and keeps module, byte an
 	])
 	expect(
 		toInspectableFiles({ ...selection, inspectionKind: "security" }).files.some((row) => row.path === "app/Procfile"),
-	).toBe(false)
+	).toBe(true)
 
 	// A quote and checkpoint for Performance change, while all other selection hashes stay stable.
 	expect(toModulePathsHash(null, "performance")).toBe(toModulePathsHash(null, 2))

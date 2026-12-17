@@ -1,4 +1,4 @@
-import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import { type InspectionFindingCandidate, validateInspectionFindingCandidates } from "./inspectionStaticChecks"
 import { countCandidates } from "./staticCheckCounts"
 import { readStaticChecksInChildProcess } from "./staticChecksReaderProcess"
 
@@ -15,6 +15,7 @@ export async function readSecurityInspectionFindingCandidates(
 		files: snapshotFiles,
 		readerName: "Security",
 	})
+	validateInspectionFindingCandidates(snapshotFiles, inspectionFindingCandidates)
 	countCandidates(inspectionFindingCandidates.length, staticChecksStartedAtMs)
 	return inspectionFindingCandidates
 }

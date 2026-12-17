@@ -1,0 +1,327 @@
+{
+	"name": "scoped-reads/inspection-findings-anthropic-premium-incremental-quality",
+	"passedRunCount": 20,
+	"runCount": 20,
+	"inspectionRead": {
+		"readMode": "incremental",
+		"model": "anthropicPremium",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 4.2059998,
+		"foundCount": 10,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "8527302b",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 6.304551400000001,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "quality",
+			"found": 10,
+			"flagged": 0,
+			"extras": 1,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 20,
+			"units": 20,
+			"costDollars": 6.3045514,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "incremental",
+			"setupDollars": 4.2059998,
+			"previousDigest": "105c0335be96ea2a081a4eaccc4e42cdbdf8d72dbe3c11af04c3f5deec131709",
+			"targetDigest": "ffe0fa2046800f6e261407682a4c81ae4114ea909a6a55a517da2ebe18f337a2",
+			"selectedFiles": 2,
+			"changedPathRead": true,
+			"bytes": 5832,
+			"kind": "quality",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "duplication",
+					"files": 2
+				},
+				{
+					"subject": "cleanup",
+					"files": 2
+				},
+				{
+					"subject": "structure",
+					"files": 2
+				},
+				{
+					"subject": "namingAndComments",
+					"files": 2
+				},
+				{
+					"subject": "consistency",
+					"files": 2
+				},
+				{
+					"subject": "conventions",
+					"files": 2
+				},
+				{
+					"subject": "agentReadiness",
+					"files": 2
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "package.json",
+					"symbolName": "<module>",
+					"mechanism": "package.json declares runtime dependency left-pad@1.3.0, but no snapshot file imports or requires it and none of the test, build, lint or start scripts invoke it. Dependency upgrades and audits must carry a package with no consumer.",
+					"findingType": "unusedDependency"
+				},
+				{
+					"filePath": "package.json",
+					"symbolName": "scripts",
+					"mechanism": "scripts.build (`bun build shop.ts --outdir dist`) and scripts.start (`bun shop.ts`) target shop.ts, but the snapshot root holds only AGENTS.md and package.json and the root folder record lists zero entry points. AGENTS.md:1 sends agents to both commands and to shop.ts.",
+					"findingType": "missingOrBrokenCommand"
+				},
+				{
+					"filePath": "checkout/amount.ts",
+					"symbolName": "checkoutAmount",
+					"mechanism": "checkoutAmount and invoiceAmount each inline the same statutory rounding formula, Math.round(cents * 1075 / 1000 + Number.EPSILON). AGENTS.md line 4 says both share one policy updated in one place, so a rate or rounding change must be edited in both files or the amounts diverge.",
+					"findingType": "duplicateLogic"
+				},
+				{
+					"filePath": "views/controls.tsx",
+					"symbolName": "<module>",
+					"mechanism": "One file exports four views from unrelated areas: checkout payment, staff audit history, shipping address and book search. AGENTS.md line 2 exempts only badges from one view per module, so a change to the admin audit view lands in the same file as checkout payment.",
+					"findingType": "mixedResponsibilities"
+				},
+				{
+					"filePath": "orders/operations.ts",
+					"symbolName": "<module>",
+					"mechanism": "The orders module holds three unrelated jobs marked by its own section comments: invoice subtotal maths, staff account deactivation and reader font preferences. A staff-account or reader-preference change must be made in the orders module, where nobody would look for it.",
+					"findingType": "mixedResponsibilities"
+				},
+				{
+					"filePath": "vocabulary/receipt.ts",
+					"symbolName": "<module>",
+					"mechanism": "AGENTS.md line 3 requires a contract doc comment on every vocabulary export and the term receipt everywhere. All 3 exports (getData, handle, processBill) lack doc comments; processBill says Bill for a receipt; getData and handle do not say what they return.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "dispatch/hours.ts",
+					"symbolName": "<module>",
+					"mechanism": "The comment says Sunday delivery is always disabled, but deliversOn returns true for day 0 (Sunday in the JS Date convention) and day 6. A maintainer changing delivery days cannot tell whether the comment or the code states the intended rule.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "reader/offset.ts",
+					"symbolName": "<module>",
+					"mechanism": "resumePage rewrites page 83 to 81 only for device 'K7-2019', with no comment or named constant explaining why. A maintainer cannot tell whether this is a device firmware workaround, a book-specific fix or leftover code, so cannot safely extend or remove it.",
+					"findingType": "moduleNamingAndComments"
+				},
+				{
+					"filePath": "adapters/web.ts",
+					"symbolName": "readWebOrder",
+					"mechanism": "readWebOrder throws Error('invalid order') for an empty id, while the equivalent readAppOrder returns the tagged {ok:false}. Both are re-exported from shop.ts, so callers need try/catch for one adapter and an ok check for the other.",
+					"findingType": "inconsistentOperation"
+				},
+				{
+					"filePath": "audit/returns.ts",
+					"symbolName": "recordReturn",
+					"mechanism": "AGENTS.md line 6 requires all audit writes to use the shared sink in audit/sink.ts because console output loses retention. recordReturn writes the return record with console.log and never calls audit(), so return records bypass the sink.",
+					"findingType": "brokenWrittenRule"
+				},
+				{
+					"filePath": "library/browse.ts",
+					"symbolName": "<module>",
+					"mechanism": "library/ has 25 source files and two entry barrels (browse.ts: shelves A-K, search.ts: shelves L-W) but no guide. Root AGENTS.md names only shop.ts and never mentions library, so nothing says which barrel a new shelf belongs to or why the split exists.",
+					"findingType": "missingModuleAgentGuidance"
+				}
+			],
+			"receiptCount": 48,
+			"receiptDollars": 6.3045514,
+			"maxGapMs": 169567,
+			"toolResultBytes": 62184,
+			"unknownReceipts": 0,
+			"fixtureName": "quality-store",
+			"commitSha": "607063cc35f74f25820506d7f8d22951d3777f1648034634e54994c179f2b108",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 6.304551400000001,
+			"durationSeconds": 1678,
+			"usage": {
+				"turnCount": 27,
+				"compactionCount": 0,
+				"inputTokens": 68,
+				"cacheReadTokens": 144247,
+				"cacheWriteTokens": 92239,
+				"outputTokens": 35178,
+				"policyVersion": 1,
+				"bySubject": {
+					"duplication": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.1218118,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 943,
+						"cacheReadTokens": 11839,
+						"cacheWriteTokens": 8166
+					},
+					"cleanup": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.4872598,
+						"findings": 1,
+						"turnCount": 5,
+						"compactionCount": 0,
+						"inputTokens": 12,
+						"outputTokens": 7597,
+						"cacheReadTokens": 34919,
+						"cacheWriteTokens": 17630
+					},
+					"structure": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.1420928,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 1439,
+						"cacheReadTokens": 12044,
+						"cacheWriteTokens": 8206
+					},
+					"namingAndComments": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.1257558,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 1171,
+						"cacheReadTokens": 11859,
+						"cacheWriteTokens": 7648
+					},
+					"consistency": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.168338,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 1564,
+						"cacheReadTokens": 20240,
+						"cacheWriteTokens": 10165
+					},
+					"conventions": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 0.2466588,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 3385,
+						"cacheReadTokens": 20044,
+						"cacheWriteTokens": 10717
+					},
+					"agentReadiness": {
+						"scopeFiles": 2,
+						"scopeBytes": 935,
+						"filesRead": 2,
+						"dollars": 1.0669864,
+						"findings": 1,
+						"turnCount": 5,
+						"compactionCount": 0,
+						"inputTokens": 12,
+						"outputTokens": 19079,
+						"cacheReadTokens": 33302,
+						"cacheWriteTokens": 29707
+					}
+				},
+				"scanners": {
+					"duplication": {
+						"version": 1,
+						"files": 2,
+						"hits": 0,
+						"outcome": "empty"
+					},
+					"cleanup": {
+						"version": 1,
+						"files": 2,
+						"hits": 2,
+						"outcome": "hits"
+					},
+					"structure": {
+						"version": 1,
+						"files": 2,
+						"hits": 0,
+						"outcome": "empty"
+					}
+				}
+			},
+			"foundSymbols": [
+				"checkout/amount.ts checkoutAmount",
+				"package.json <module>",
+				"views/controls.tsx <module>",
+				"orders/operations.ts <module>",
+				"vocabulary/receipt.ts <module>",
+				"dispatch/hours.ts <module>",
+				"reader/offset.ts <module>",
+				"adapters/web.ts readWebOrder",
+				"audit/returns.ts recordReturn",
+				"library/browse.ts <module>"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [
+				{
+					"filePath": "package.json",
+					"symbolName": "scripts",
+					"findingType": "missingOrBrokenCommand",
+					"mechanism": "scripts.build (`bun build shop.ts --outdir dist`) and scripts.start (`bun shop.ts`) target shop.ts, but the snapshot root holds only AGENTS.md and package.json and the root folder record lists zero entry points. AGENTS.md:1 sends agents to both commands and to shop.ts."
+				}
+			],
+			"fixEffortMisses": [
+				"checkout/amount.ts checkoutAmount duplicateLogic: labelled medium, reported small",
+				"views/controls.tsx <module> mixedResponsibilities: labelled medium, reported small",
+				"orders/operations.ts <module> mixedResponsibilities: labelled medium, reported small",
+				"vocabulary/receipt.ts <module> moduleNamingAndComments: labelled medium, reported small",
+				"adapters/web.ts readWebOrder inconsistentOperation: labelled medium, reported small"
+			],
+			"passedUnitCount": 20,
+			"unitCount": 20
+		}
+	]
+}

@@ -1,14 +1,14 @@
-import type { InspectionGap } from "@carlnotes/contracts/inspections"
+import { INSPECTION_RECORDING_RESERVATION_CENTS, type InspectionGap } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
-import { pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 import { settleInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { inspectionReportedFindings, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { pendingStepReceipt, unsettledInspectionDollars } from "@carlnotes/models/inspectionModelCalls"
 import { replaceUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
-import { and, desc, eq, lt, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import type { InspectionCheckpoint, StoredCheckpointOptions } from "./inspectionCheckpoint"
+import { prepareInspectionCursor, restoreInspectionCursor } from "./inspectionCursor"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 /** Combines numeric activity observations without exposing private evidence. */
@@ -113,7 +113,7 @@ export async function readInspectionProgress(
 				return null
 			}
 			// combine the cursor with every committed fingerprint.
-			const checkpoint = step.payload as InspectionCheckpoint
+			const checkpoint = await restoreInspectionCursor(transaction, inspectionId, step.payload as InspectionCheckpoint)
 			const storedFindings = await transaction
 				.select({ payload: inspectionReportedFindings.payload })
 				.from(inspectionReportedFindings)
@@ -125,7 +125,10 @@ export async function readInspectionProgress(
 				)
 				.orderBy(inspectionReportedFindings.revision, inspectionReportedFindings.fingerprint)
 			// restore accepted findings from the committed rows
-			checkpoint.pass.findings = storedFindings.map((findingRow) => findingRow.payload as VerifiedInspectionFinding)
+			const excludedFingerprints = new Set(checkpoint.excludedFindingFingerprints)
+			checkpoint.pass.findings = storedFindings
+				.map((findingRow) => findingRow.payload as VerifiedInspectionFinding)
+				.filter((inspectionFinding) => !excludedFingerprints.has(inspectionFinding.fingerprint))
 			return checkpoint
 		},
 		{ isolationLevel: "repeatable read", accessMode: "read only" },
@@ -164,14 +167,20 @@ export function prepareInspectionProgressCommit({
 	const stepKey = `step:${revision}`
 	// Keep the active turn in the encrypted cursor until the subject closes. A lost upload cannot replay paid work.
 	const { findings: inspectionFindings, ...passMetadata } = checkpoint.pass
-	const payload = { ...checkpoint, inspectionId, revision, pass: { ...passMetadata, findings: [] } }
+	const progressCursor = prepareInspectionCursor(checkpoint, inspectionId, topicId, revision)
 	const commitToken = crypto.randomUUID()
+	const findingEndedAt = passMetadata.ending ? sql`coalesce(${inspections.findingEndedAt},now())` : undefined
 
 	return async () => {
 		// lock the generation before accepting any evidence
+		let inspectionPayer: string | undefined
 		const totalCostDollars = await db.transaction(async (transaction) => {
 			const [inspectionRow] = await transaction
-				.select({ revision: inspections.progressRevision, cost: inspections.cost, payer: inspections.inspectionPayer })
+				.select({
+					revision: inspections.progressRevision,
+					cost: inspections.cost,
+					inspectionPayer: inspections.inspectionPayer,
+				})
 				.from(inspections)
 				.where(
 					and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId), eq(inspections.status, "running")),
@@ -181,6 +190,7 @@ export function prepareInspectionProgressCommit({
 			if (!inspectionRow) {
 				throw new Error("Inspection already ended")
 			}
+			inspectionPayer = inspectionRow.inspectionPayer
 			if (inspectionRow.revision !== previousRevision) {
 				return readCommittedCostDollars(transaction, inspectionId, stepKey, commitToken, inspectionRow.cost)
 			}
@@ -196,12 +206,13 @@ export function prepareInspectionProgressCommit({
 				payload: { token: commitToken, step: passMetadata.step },
 			})
 			// Advance the cursor in the same transaction as the receipt.
+			await progressCursor.saveScope(transaction)
 			await transaction
 				.insert(inspectionSteps)
-				.values({ inspectionId, topicId, stepKey: "cursor", revision, payload })
+				.values({ inspectionId, topicId, stepKey: "cursor", revision, payload: progressCursor.payload })
 				.onConflictDoUpdate({
 					target: [inspectionSteps.inspectionId, inspectionSteps.stepKey],
-					set: { revision, payload },
+					set: { revision, payload: sql`excluded.payload` },
 				})
 
 			await saveReportedInspectionFindings(
@@ -216,17 +227,19 @@ export function prepareInspectionProgressCommit({
 				.update(inspections)
 				.set({
 					progressRevision: revision,
+					findingEndedAt,
 					outageStartedAt: passMetadata.outagePausedAt ? sql`coalesce(${inspections.outageStartedAt},now())` : null,
 					findingUsage: passMetadata.usage,
 					isPassStoppedAtBudget: passMetadata.ending?.status === "stoppedAtBudget",
-					cost: inspectionRow.payer === "platform" ? sql`${inspections.cost}+${cost}` : undefined,
+					cost: inspectionRow.inspectionPayer === "platform" ? sql`${inspections.cost}+${cost}` : undefined,
 				})
 				.where(eq(inspections.id, inspectionId))
 				.returning({ cost: inspections.cost })
 			return Number(updatedInspection?.cost ?? inspectionRow.cost)
 		})
 
-		// reconcile the external hold from the committed amount
+		progressCursor.committed()
+		// Reconcile the external hold from the committed amount.
 		if (dollars > 0 && reservedCents > 0) {
 			await retryOperation({
 				boundary: "reservation",
@@ -236,96 +249,13 @@ export function prepareInspectionProgressCommit({
 						userId: ownerId,
 						kind: "inspection",
 						reservationId: toInspectionWorkflowId(inspectionId),
-						maxDollars: Math.max(0, reservedCents / 100 - totalCostDollars),
+						maxDollars: remainingPlatformDollars(inspectionPayer, reservedCents, totalCostDollars),
 						onlyIfHeld: true,
 					}),
 			})
 		}
 		return revision
 	}
-}
-
-/** Finds the immediate eligible predecessor, including pre-change failed reads. */
-export async function findInspectionResumeSource(
-	options: StoredCheckpointOptions,
-): Promise<typeof inspections.$inferSelect | null> {
-	const {
-		topicId,
-		commitSha,
-		inspectionKind,
-		modulePaths,
-		charge: { inspectionId, ownerId },
-	} = options
-	if (!inspectionKind) {
-		return null
-	}
-	// check the current read before looking for a predecessor.
-	const [currentInspection] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
-	// require every pinned field to match.
-	if (currentInspection?.trigger !== "manual" || currentInspection.readMode !== "full") {
-		return null
-	}
-	// restrict resumed work to the same Topic and commit
-	if (
-		currentInspection.topicId !== topicId ||
-		currentInspection.ownerId !== ownerId ||
-		currentInspection.commitSha !== commitSha ||
-		currentInspection.inspectionKind !== inspectionKind ||
-		currentInspection.status !== "running"
-	) {
-		// reject a caller outside the authorized scope.
-		return null
-	}
-
-	// never cross an intervening completion, Budget stop or explicit stop
-	const [priorSelection] = await db
-		.select({ inspection: inspections, paths: pinnedModulePaths })
-		.from(inspections)
-		.where(
-			and(
-				eq(inspections.topicId, topicId),
-				eq(inspections.ownerId, ownerId),
-				eq(inspections.inspectionKind, inspectionKind),
-				lt(inspections.startedAt, currentInspection.startedAt),
-			),
-		)
-		.orderBy(desc(inspections.startedAt))
-		.limit(1)
-	// check the last attempt’s scope and ending.
-	const previousInspection = priorSelection?.inspection
-	if (
-		!previousInspection ||
-		previousInspection.commitSha !== commitSha ||
-		previousInspection.isPassStoppedAtBudget ||
-		previousInspection.failureReason === "stopped" ||
-		previousInspection.reportGaps?.some((gap) => gap.reason === "stopped" || gap.reason === "budget")
-	) {
-		// reject owner stops and Budget stops.
-		return null
-	}
-	if (
-		previousInspection.status !== "failed" &&
-		(previousInspection.status !== "succeeded" || !previousInspection.reportGaps?.some((gap) => gap.reason !== "size"))
-	) {
-		return null
-	}
-	// require compatible access and pricing.
-	if (
-		previousInspection.githubOwner !== currentInspection.githubOwner ||
-		previousInspection.repositoryVisibility !== currentInspection.repositoryVisibility ||
-		previousInspection.inspectionPayer !== currentInspection.inspectionPayer ||
-		previousInspection.providerModelId !== currentInspection.providerModelId ||
-		previousInspection.provider !== currentInspection.provider ||
-		previousInspection.credentialVersion !== currentInspection.credentialVersion
-	) {
-		// Decline any change of payer or credential.
-		return null
-	}
-	// compare the normalized workspace selection.
-	if (JSON.stringify(priorSelection?.paths?.toSorted() ?? []) !== JSON.stringify(modulePaths?.toSorted() ?? [])) {
-		return null
-	}
-	return previousInspection
 }
 
 async function readCommittedCostDollars(
@@ -435,4 +365,15 @@ async function saveReportedInspectionFindings(
 				set: { payload: sql`excluded.payload` },
 			})
 	}
+}
+
+/** Keep own-key authorizations out of the platform reservation. */
+export function remainingPlatformDollars(
+	inspectionPayer: string | undefined,
+	reservedCents: number,
+	spentDollars: number,
+): number {
+	return inspectionPayer === "customer"
+		? INSPECTION_RECORDING_RESERVATION_CENTS / 100
+		: Math.max(0, reservedCents / 100 - spentDollars)
 }

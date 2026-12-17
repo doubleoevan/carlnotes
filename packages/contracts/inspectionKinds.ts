@@ -298,7 +298,7 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		passStepLimit: null,
 		compactionTriggerTokens: 300000,
 		architectureAndRecheckCentLimit: 1500,
-		defaultEstimateFixedCents: 900,
+		defaultEstimateFixedCents: 551,
 		// dependency resolution and call-site searches run locally. the model ranks a bounded shortlist
 		defaultEstimateCentsPerMegabyte: 0,
 		// three measured Tech Stack scripts of two calls each cost 21 to 35 cents
@@ -315,8 +315,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
 		architectureAndRecheckCentLimit: 1_500,
-		defaultEstimateFixedCents: 900,
-		defaultEstimateCentsPerMegabyte: 1_200,
+		defaultEstimateFixedCents: 1065,
+		defaultEstimateCentsPerMegabyte: 327,
 		// a measured Performance script of an outline and 30 chapters cost 879 cents
 		defaultEstimateScriptCents: 880,
 		architectureMinutes: { min: 3, max: 5 },
@@ -331,8 +331,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
 		architectureAndRecheckCentLimit: 1_500,
-		defaultEstimateFixedCents: 900,
-		defaultEstimateCentsPerMegabyte: 1_200,
+		defaultEstimateFixedCents: 1305,
+		defaultEstimateCentsPerMegabyte: 676,
 		// a measured Performance script of an outline and 30 chapters cost 879 cents
 		defaultEstimateScriptCents: 880,
 		architectureMinutes: { min: 3, max: 5 },
@@ -347,8 +347,8 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
 		architectureAndRecheckCentLimit: 1_500,
-		defaultEstimateFixedCents: 900,
-		defaultEstimateCentsPerMegabyte: 1_200,
+		defaultEstimateFixedCents: 1217,
+		defaultEstimateCentsPerMegabyte: 514,
 		// a measured Performance script of an outline and 30 chapters cost 879 cents
 		defaultEstimateScriptCents: 880,
 		architectureMinutes: { min: 3, max: 5 },

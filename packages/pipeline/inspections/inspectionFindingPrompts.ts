@@ -65,6 +65,7 @@ type InspectionFindingPassPromptsOptions = {
 	modulePaths: string[] | null
 	// the Topic's active field notes, the repository map if the pass reads by subject, and the pass's nonce
 	fieldNotes?: string[]
+	agentReadinessLayout?: string
 	map?: InspectionRepositoryMap
 	pass: InspectionFindingPassCheckpoint
 }
@@ -103,6 +104,7 @@ export async function buildInspectionFindingPassPrompts({
 	context,
 	modulePaths,
 	fieldNotes = [],
+	agentReadinessLayout,
 	map,
 	pass,
 }: InspectionFindingPassPromptsOptions): Promise<InspectionFindingPassPrompts> {
@@ -121,6 +123,7 @@ export async function buildInspectionFindingPassPrompts({
 			: "",
 		toInspectionContextText(context, pass.nonce),
 		fieldNotesBlock,
+		agentReadinessLayout ? fenceRepositoryText(agentReadinessLayout, pass.nonce) : "",
 		map ? fenceRepositoryText(inspectionDirectory(map), pass.nonce) : "",
 		taskLine,
 	]
@@ -183,6 +186,7 @@ export function writeInspectionSubjectTask({
 }: WriteInspectionSubjectTaskOptions): string {
 	// the session's subjects, the files it has read, and the files in its scope it has not
 	const sessionSubjects = toInspectionSessionSubjects({ pass, inspectionSubjects, isCombinedSubjectRead })
+	const allowedPaths = new Set(scopePaths)
 	const coveredPathSet = new Set(pass.coveredPaths)
 	const unreadPaths = toUnreadInspectionScopePaths({
 		pass,
@@ -198,8 +202,21 @@ export function writeInspectionSubjectTask({
 					(inspectionSubject) =>
 						inspectionFindingCandidatesBySubject
 							?.get(inspectionSubject)
-							?.filter((inspectionFindingCandidate) => !coveredPathSet.has(inspectionFindingCandidate.path))
-							.slice(0, 100) ?? [],
+							// Avoid reintroducing covered or unrelated evidence.
+							?.filter(
+								(inspectionFindingCandidate) =>
+									allowedPaths.has(inspectionFindingCandidate.path) &&
+									!coveredPathSet.has(inspectionFindingCandidate.path) &&
+									(!("matchingFilePath" in inspectionFindingCandidate) ||
+										!inspectionFindingCandidate.matchingFilePath ||
+										allowedPaths.has(inspectionFindingCandidate.matchingFilePath)),
+							)
+							.slice(0, 100)
+							.map((inspectionFindingCandidate) =>
+								"entry" in inspectionFindingCandidate && !allowedPaths.has(inspectionFindingCandidate.entry)
+									? { ...inspectionFindingCandidate, entry: inspectionFindingCandidate.path }
+									: inspectionFindingCandidate,
+							) ?? [],
 				),
 				partition: pass.partition ?? 0,
 				previousLookups: pass.indexLookups ?? [],
@@ -208,15 +225,20 @@ export function writeInspectionSubjectTask({
 				recentReadFiles: (pass.coveredPaths ?? []).slice(-SUBJECT_TASK_RECENT_READ_COUNT),
 				unreadFileCount: unreadPaths.length,
 				unreadFiles: unreadPaths.slice(0, SUBJECT_TASK_UNREAD_PATH_COUNT),
-				reports: inspectionSubjects.includes("structure")
-					? pass.findings.map((inspectionFinding) => [
-							inspectionFinding.filePath,
-							inspectionFinding.symbolName,
-							inspectionFinding.findingType,
-							inspectionFinding.mechanism,
-						])
+				reports: sessionSubjects.includes("structure")
+					? pass.findings
+							.filter((inspectionFinding) => allowedPaths.has(inspectionFinding.filePath))
+							.map((inspectionFinding) => [
+								inspectionFinding.filePath,
+								inspectionFinding.symbolName,
+								inspectionFinding.findingType,
+								inspectionFinding.mechanism,
+							])
 					: pass.findings
-							.filter((inspectionFinding) => sessionSubjects.includes(inspectionFinding.subject))
+							.filter(
+								(inspectionFinding) =>
+									allowedPaths.has(inspectionFinding.filePath) && sessionSubjects.includes(inspectionFinding.subject),
+							)
 							.map((inspectionFinding) => [inspectionFinding.filePath, inspectionFinding.symbolName]),
 			}),
 		},

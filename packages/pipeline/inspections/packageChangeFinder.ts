@@ -3,6 +3,7 @@ import {
 	type PackageCoverageGap,
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
+import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
@@ -51,10 +52,25 @@ export async function findPackageChangeFindings(
 	}
 	const rows = await loadPackageChanges(dependencies, packageChangeRead, packageCoverageGaps, signal)
 	const rankedPackageChanges = groupPackageChanges(rows, dependencies)
-	const { packageRankingCostDollars, ranking, remember } = await rankPackageFeatureAdoptions(
-		rankedPackageChanges,
-		options,
-	)
+	// Deterministic package evidence remains publishable even if the optional ranking cannot start.
+	let ending: "finished" | "partial" | "stoppedAtBudget" = "finished"
+	let packageRankingResult: Awaited<ReturnType<typeof rankPackageFeatureAdoptions>> = { packageRankingCostDollars: 0 }
+	try {
+		// Retain verified package evidence when ranking is stopped.
+		if (await options.stopRequested?.()) {
+			ending = "partial"
+		} else {
+			packageRankingResult = await rankPackageFeatureAdoptions(rankedPackageChanges, options)
+		}
+	} catch (error) {
+		// Distinguish a rejected authorization from a provider error.
+		const inspectionPassClosedError = closedInspectionPass(error)
+		if (!inspectionPassClosedError) {
+			throw error
+		}
+		ending = inspectionPassClosedError.reason === "budget" ? "stoppedAtBudget" : "partial"
+	}
+	const { packageRankingCostDollars, ranking, cachePackageRankingScores } = packageRankingResult
 	// The charged checkpoint must survive either a list write failure or a lost completion write.
 	const spentDollars = pass.spentDollars + packageRankingCostDollars
 	if (packageRankingCostDollars > 0) {
@@ -63,7 +79,7 @@ export async function findPackageChangeFindings(
 			packageRankingCostDollars,
 		)
 	}
-	remember?.()
+	cachePackageRankingScores?.()
 	// Attach verified Inspection Finding fingerprints to the ordered actions.
 	const orderedPackageChanges = selectInspectionPackageChanges(rankedPackageChanges)
 	const { inspectionFindings, fixGuidanceByPackageChangeActionId } = verifyPackageChanges(
@@ -86,7 +102,7 @@ export async function findPackageChangeFindings(
 		packageFeatureAdoptionRanking: undefined,
 		upgradeRanking: undefined,
 		findings: toUniqueInspectionFindings(inspectionFindings),
-		ending: { status: "finished" as const, riskPlaces: [] },
+		ending: { status: ending, riskPlaces: [] },
 	}
 	await savePass(completedPass, 0)
 	return completedPass

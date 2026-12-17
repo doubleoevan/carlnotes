@@ -1,7 +1,7 @@
 // an Inspection's estimates and limits: the minimum estimate, the recording's reservation, the inspection size limit,
 // what an Inspection reserves and needs to start, and the default estimate of a Topic with no succeeded Inspection
 
-import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel } from "./enums"
+import type { InspectionKind, InspectionModel } from "./enums"
 import { INSPECTION_KINDS } from "./inspectionKinds"
 import { toDefaultInspectionModel } from "./inspectionProviders"
 
@@ -35,12 +35,22 @@ export function toInspectionSizeText(bytes: number): string {
 }
 
 /**
- * Returns the most an Inspection of a kind reserves at its start: its finding pass's limit, its architecture read's and
- * rechecks' limit, and its recording's reservation.
+ * Reserves the lower of the kind limit, 1.5 times the quote and any incremental limit, plus finishing funds.
  */
-export function toInspectionReservationCents(inspectionKind: InspectionKind): number {
-	const { passCentLimit, architectureAndRecheckCentLimit } = INSPECTION_KINDS[inspectionKind]
-	return passCentLimit + architectureAndRecheckCentLimit + INSPECTION_RECORDING_RESERVATION_CENTS
+export function toInspectionReservationCents(
+	inspectionKind: InspectionKind,
+	estimateCents?: number,
+	readMode?: "full" | "incremental",
+): number {
+	// Keep finishing funds outside the quote multiplier. Legacy reservations have no pinned quote.
+	const { passCentLimit } = INSPECTION_KINDS[inspectionKind]
+	const finderCeilingCents =
+		estimateCents === undefined ? passCentLimit : Math.min(passCentLimit, Math.floor((3 * estimateCents) / 2))
+	const reservedCents = Math.max(0, finderCeilingCents) + toInspectionKeptCents(inspectionKind)
+	// Preserve the tighter incremental limit in both preview and admission.
+	return readMode === "incremental" && estimateCents !== undefined
+		? Math.min(reservedCents, toInspectionStartCents(inspectionKind, estimateCents) + estimateCents)
+		: reservedCents
 }
 
 /**
@@ -74,6 +84,21 @@ const INSPECTION_MODEL_COST_RATIOS: Record<InspectionModel, { shortContext: numb
 export const LONG_CONTEXT_PROMPT_TOKENS = 272_000
 const LONG_CONTEXT_INSPECTABLE_BYTES = LONG_CONTEXT_PROMPT_TOKENS * 4
 
+// Preserve the existing non-reader allowance, including the independent title route.
+const FIXED_REPORT_CENTS = 20
+
+/**
+ * Weights each context range by the selected reader’s model prices before rounding money.
+ */
+export function toPriceWeightedInspectionBytes(inspectableBytes: number, inspectionModel: InspectionModel): number {
+	const shortContextBytes = Math.min(Math.max(0, inspectableBytes), LONG_CONTEXT_INSPECTABLE_BYTES)
+	const inspectionModelRates = INSPECTION_MODEL_COST_RATIOS[inspectionModel]
+	return (
+		shortContextBytes * inspectionModelRates.shortContext +
+		Math.max(0, inspectableBytes - shortContextBytes) * inspectionModelRates.longContext
+	)
+}
+
 /**
  * Returns the estimate in cents of a Topic with no succeeded Inspection, from its kind and its inspectable bytes,
  * rounded up to a cent and never under the minimum.
@@ -81,9 +106,9 @@ const LONG_CONTEXT_INSPECTABLE_BYTES = LONG_CONTEXT_PROMPT_TOKENS * 4
 export function toDefaultInspectionEstimateCents(
 	inspectionKind: InspectionKind,
 	inspectableBytes: number,
-	inspectionModel: InspectionModel = DEFAULT_INSPECTION_MODEL,
+	inspectionModel: InspectionModel = toDefaultInspectionModel(inspectionKind),
 ): number {
-	// scale the variable cost by each model’s input and output rates. fixed work and the minimum stay the same
+	// Keep the package minimum and non-reader charges independent of the selected model.
 	const { defaultEstimateFixedCents, defaultEstimateCentsPerMegabyte, defaultEstimateScriptCents } =
 		INSPECTION_KINDS[inspectionKind]
 	const aiModelCostRatios = INSPECTION_MODEL_COST_RATIOS[inspectionModel]
@@ -98,12 +123,10 @@ export function toDefaultInspectionEstimateCents(
 		return MIN_INSPECTION_ESTIMATE_CENTS + Math.ceil(allowanceCents * aiModelCostRatios.shortContext + scriptCents)
 	}
 
-	// source inspections scale with the picked modules' bytes, the bytes past the long-context threshold at its ratio
-	const shortContextBytes = Math.min(inspectableBytes, LONG_CONTEXT_INSPECTABLE_BYTES)
-	const longContextBytes = inspectableBytes - shortContextBytes
-	const priceWeightedBytes =
-		shortContextBytes * aiModelCostRatios.shortContext + longContextBytes * aiModelCostRatios.longContext
-	const fixedCents = defaultEstimateFixedCents - defaultEstimateScriptCents + scriptCents
+	// Price the reference reader and the default script independently.
+	const priceWeightedBytes = toPriceWeightedInspectionBytes(inspectableBytes, inspectionModel)
+	const fixedReaderCents = defaultEstimateFixedCents - defaultEstimateScriptCents - FIXED_REPORT_CENTS
+	const fixedCents = FIXED_REPORT_CENTS + fixedReaderCents * aiModelCostRatios.shortContext + scriptCents
 	const cents = fixedCents + (defaultEstimateCentsPerMegabyte * priceWeightedBytes) / BYTES_PER_MEGABYTE
 	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(cents))
 }

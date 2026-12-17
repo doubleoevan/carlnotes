@@ -9,8 +9,6 @@ export {
 	type InspectionSnapshotOptions,
 	listSnapshotFilePaths,
 	redactPerformanceConfigSecrets,
-	type SnapshotArchiveReply,
-	type SnapshotArchiveRequest,
 } from "./prepareInspectionSnapshot"
 /**
  * Returns the hash a snapshot's key holds: of the sorted module paths and the version of the inspectable file rules, so
@@ -18,8 +16,7 @@ export {
  */
 export function toModulePathsHash(modulePaths: string[] | null, policy: number | InspectionKind = 1): string {
 	// Quote, baseline and checkpoint keys for other kinds retain their original selection version.
-	const rulesVersion =
-		typeof policy === "number" ? policy : policy === "performance" ? INSPECTABLE_FILE_RULES_VERSION.performance : 1
+	const rulesVersion = typeof policy === "number" ? policy : policy === "performance" ? 2 : 1
 	const hashed = JSON.stringify({ modulePaths: modulePaths?.toSorted() ?? null, rulesVersion })
 	return new Bun.CryptoHasher("sha256").update(hashed).digest("hex")
 }
@@ -64,10 +61,9 @@ function toSnapshotKey({
 		repositoryVisibility: repository.visibility,
 		topicId,
 		commitSha,
-		modulePathsHash: toModulePathsHash(
-			modulePaths,
-			inspectionKind && inspectionKind !== "security" ? INSPECTABLE_FILE_RULES_VERSION[inspectionKind] : undefined,
-		),
+		modulePathsHash: inspectionKind
+			? snapshotSelectionKey(inspectionKind, modulePaths)
+			: toModulePathsHash(modulePaths),
 	})
 }
 
@@ -89,4 +85,14 @@ async function writeInspectionSnapshot(snapshotOptions: InspectionSnapshotOption
 	const snapshotBytes = await new Bun.Archive(Object.fromEntries(snapshotFiles), { compress: "gzip" }).bytes()
 	await uploadAttachment(toSnapshotKey(snapshotOptions), encryptPrivateBytes(snapshotBytes), "application/octet-stream")
 	return snapshotFiles
+}
+
+function snapshotSelectionKey(inspectionKind: InspectionKind, modulePaths: string[] | null): string {
+	// Separate archive identity from compatibility of an existing coverage baseline.
+	const fileRulesVersion = INSPECTABLE_FILE_RULES_VERSION[inspectionKind]
+	if (inspectionKind === "upgrades") {
+		return toModulePathsHash(modulePaths, fileRulesVersion)
+	}
+	const snapshotKey = JSON.stringify([inspectionKind, fileRulesVersion, toModulePathsHash(modulePaths)])
+	return new Bun.CryptoHasher("sha256").update(snapshotKey).digest("hex")
 }

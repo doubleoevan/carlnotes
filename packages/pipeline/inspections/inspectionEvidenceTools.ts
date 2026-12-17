@@ -76,11 +76,13 @@ function pageLines(source: string[], start: number, end: number, offset: number,
 }
 
 // one page of a file read, with a header that names the next page if the read is cut
+type RecordInspectionRead = (readPage: { path: string; start: number; end: number }) => void
 function fileResult(
 	files: Map<string, string>,
 	map: InspectionRepositoryMap,
 	input: RangeInput,
 	limits: Limit,
+	recordInspectionRead?: RecordInspectionRead,
 ): ToolOutcome {
 	// the file, as the snapshot keys its path
 	const path = toSnapshotPath(input.path)
@@ -107,6 +109,9 @@ function fileResult(
 
 	// the page, under a header that says where the next one starts
 	const page = pageLines(lines, start, end, input.offset ?? 0, limits.bytes - 160)
+	if (page.lines.length) {
+		recordInspectionRead?.({ path, start, end: start + page.lines.length - 1 })
+	}
 	const next = page.nextLine <= lines.length ? { startLine: page.nextLine, offset: page.offset } : null
 	const header = JSON.stringify({ startLine: start, totalLines: lines.length, truncated: !!next, next })
 	return result([header, ...page.lines].join("\n"))
@@ -169,6 +174,7 @@ export function createEvidenceTools(
 	map: InspectionRepositoryMap,
 	turn: () => number,
 	limits = defaults,
+	recordInspectionRead?: RecordInspectionRead,
 ): InspectionTool[] {
 	// the turn each range was last read in, which a restart starts again empty
 	const seen = new Map<string, number>()
@@ -188,11 +194,11 @@ export function createEvidenceTools(
 				}
 
 				// read the page, and record the turn of a read that worked
-				const outcome = fileResult(files, map, input, limits)
-				if (!outcome.isError) {
+				const toolOutcome = fileResult(files, map, input, limits, recordInspectionRead)
+				if (!toolOutcome.isError) {
 					seen.set(key, turn())
 				}
-				return outcome
+				return toolOutcome
 			},
 		}),
 		toInspectionTool({

@@ -19,12 +19,15 @@ import {
 } from "../stageTimeouts"
 import { compareInspectionFindings } from "./compareInspectionFindings"
 import { readInspectionCommitPages } from "./inspectionCommitPages"
+import { readInspectionStep } from "./inspectionCost"
 import { readInspectionProgress } from "./inspectionProgress"
 import { checkInspectionRepositoryPause } from "./inspectionRepositoryPause"
 import { endFailedInspection, pendingMediaCleanup, writeInspectionStage } from "./inspectionStages"
+import { countPartialReadLines } from "./inspectionSubjectUsage"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { loadPinnedInspection } from "./pinnedInspection"
 import { sendInspectionEmail } from "./sendInspectionEmail"
+import { stoppedInspectionTitle } from "./writeInspectionFindingTitles"
 
 type InspectionPublicationOptions = {
 	inspectionId: string
@@ -72,8 +75,11 @@ export async function publishRecoveredInspection({
 			),
 		)
 		.limit(1)
+	// Allow an explicit Stop to publish even before any spend.
 	const hasEvidence = Boolean(
-		spentDollars > 0 ||
+		inspectionRow.stopRequestedAt ||
+			findingPass?.ending?.status === "stoppedAtBudget" ||
+			spentDollars > 0 ||
 			findingPass?.findings.length ||
 			findingPass?.ending?.status === "finished" ||
 			findingPass?.coveredPaths?.length ||
@@ -82,7 +88,7 @@ export async function publishRecoveredInspection({
 	if (!hasEvidence && !unsettledAttempt) {
 		return "empty"
 	}
-	if (!hasEvidence && unsettledAttempt && !atDeadline) {
+	if ((!hasEvidence || inspectionRow.stopRequestedAt) && unsettledAttempt && !atDeadline) {
 		return "pending"
 	}
 
@@ -97,6 +103,8 @@ export async function publishRecoveredInspection({
 			inspectionRow.reportGaps?.length ||
 			inspectionRow.readReasons?.includes("incomplete"),
 	)
+	const findingReports = findingPass?.findings ?? []
+	await applyStoppedTitles(inspectionId, findingReports, !!inspectionRow.stopRequestedAt)
 	await compareInspectionFindings({
 		inspectionId,
 		isDurable: true,
@@ -105,8 +113,10 @@ export async function publishRecoveredInspection({
 		interrupted,
 		gaps: reportGaps,
 		preserveUnjudged: isPartialReport,
-		reports: findingPass?.findings ?? [],
+		reports: findingReports,
 		unfinishedSubjects: findingPass?.unfinishedSubjects,
+		readLines: isPartialReport ? countPartialReadLines(inspectionRow, findingPass, commit?.snapshotFiles) : undefined,
+		scopedReads: findingPass?.usage.policyVersion != null,
 		snapshotFiles: commit?.snapshotFiles ?? new Map(),
 		treePaths: new Set(commit?.treeEntries.map((file) => file.path)),
 		recheckResults: progress?.rechecks?.results ?? {},
@@ -122,10 +132,17 @@ export async function notifyInspectionEnding(inspectionId: string): Promise<void
 		return
 	}
 	// Exclude expected limits from terminal alerts.
+	const hasIntentionalLimit = inspectionRow.reportGaps?.some(
+		(reportGap) => reportGap.reason === "budget" || reportGap.reason === "stopped",
+	)
 	const reason =
 		inspectionRow.status === "failed"
 			? (inspectionRow.failureReason ?? "error")
-			: inspectionRow.reportGaps?.find((gap) => !["budget", "size", "stopped"].includes(gap.reason))?.reason
+			: inspectionRow.reportGaps?.find(
+					(reportGap) =>
+						!["budget", "size", "stopped"].includes(reportGap.reason) &&
+						!(hasIntentionalLimit && reportGap.reason === "subject"),
+				)?.reason
 	if (!reason) {
 		return
 	}
@@ -333,19 +350,18 @@ function toInspectionGaps(
 	const isBudgetExhausted = findingPass?.ending?.status === "stoppedAtBudget"
 	if (isBudgetExhausted) {
 		reportGaps.push({ reason: "budget" })
+	} else if (inspectionRow.stopRequestedAt && !reportGaps.some((reportGap) => reportGap.reason === "stopped")) {
+		reportGaps.push({ reason: "stopped" })
 	}
+	// Preserve independent scanner gaps.
 	if (findingPass?.isStaticAnalysisIncomplete) {
 		reportGaps.push({ reason: "static" })
 	}
 	// include only work that remains incomplete.
-	if (
-		findingPass?.unfinishedSubjects?.length &&
-		!isBudgetExhausted &&
-		!gaps.some((reportGap) => reportGap.reason === "stopped")
-	) {
+	if (findingPass?.unfinishedSubjects?.length) {
 		reportGaps.push({ reason: "subject", items: findingPass.unfinishedSubjects })
 	}
-	// keep unfinished rechecks visible even if comparison can proceed
+	// Record an incomplete architecture read even when comparison can proceed.
 	if (progress?.architecture?.isArchitectureIncomplete && !isBudgetExhausted) {
 		reportGaps.push({ reason: "architecture" })
 	}
@@ -362,4 +378,19 @@ function toInspectionGaps(
 	}
 
 	return reportGaps
+}
+
+async function applyStoppedTitles(
+	inspectionId: string,
+	findingReports: (Parameters<typeof stoppedInspectionTitle>[0] & { fingerprint: string; title?: string })[],
+	isStopRequested: boolean,
+): Promise<void> {
+	if (!isStopRequested) {
+		return
+	}
+	// Prefer titles committed before publication.
+	const titleStep = await readInspectionStep<{ titles?: Record<string, string> }>(inspectionId, "findingTitles")
+	for (const findingReport of findingReports) {
+		findingReport.title = titleStep?.titles?.[findingReport.fingerprint] ?? stoppedInspectionTitle(findingReport)
+	}
 }

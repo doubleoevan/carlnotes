@@ -1,0 +1,228 @@
+{
+	"name": "scoped-reads/inspection-findings-anthropic-premium-incremental-worker-deploys",
+	"passedRunCount": 5,
+	"runCount": 5,
+	"inspectionRead": {
+		"readMode": "incremental",
+		"model": "anthropicPremium",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 1.94394,
+		"foundCount": 3,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "8527302b",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 0.7975380000000001,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "worker-deploys",
+			"found": 3,
+			"passed": true,
+			"labels": 5,
+			"units": 5,
+			"costDollars": 0.7975380000000001,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "incremental",
+			"setupDollars": 1.94394,
+			"previousDigest": "fa14e0ff67a319544dfac8e82be99ad7b5e6e972c199991bf5414a767cf2233d",
+			"targetDigest": "6e7d141beb55d1eec66291bdcf9829fc65c4147192748e2c8d0486374c59a4bd",
+			"selectedFiles": 2,
+			"changedPathRead": true,
+			"bytes": 1969,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "hotPathIo",
+					"files": 2
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 2
+				},
+				{
+					"subject": "concurrencyAndJobs",
+					"files": 2
+				},
+				{
+					"subject": "capacityAndDeploys",
+					"files": 2
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/jobs.js",
+					"symbolName": "runArchive",
+					"mechanism": "The \"archive\" queue is consumed by a BullMQ Worker at concurrency 2 and is listed in registeredQueues, but reportDemand emits queue.waiting only for a hardcoded list that omits it, so its backlog can grow with no capacity signal.",
+					"findingType": "unwatchedQueue"
+				},
+				{
+					"filePath": "src/jobs.js",
+					"symbolName": "startJobs",
+					"mechanism": "One \"interactive\" Worker with concurrency 1 runs both the 8-hour exportAll job and latency-sensitive checkout jobs, so a single export holds the only slot and every checkout job waits behind it for up to 8 hours.",
+					"findingType": "sharedWorkerPool"
+				},
+				{
+					"filePath": "src/release.yaml",
+					"symbolName": "<module>",
+					"mechanism": "Every push to main restarts deployment/render, whose pod gets a 10-second grace period while its worker renders pages at up to 20 minutes each and saves only after the last page, so an in-flight job is killed and all rendered pages are redone.",
+					"findingType": "deployInterruptsLongWork"
+				}
+			],
+			"receiptCount": 8,
+			"receiptDollars": 0.7975380000000001,
+			"maxGapMs": 62551,
+			"toolResultBytes": 5375,
+			"unknownReceipts": 0,
+			"fixtureName": "worker-deploys",
+			"commitSha": "17b8b3f57e1fdc2f6e17484a315d3c5678a7876e6d41678c5d98c6cebe7abdee",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 0.7975380000000001,
+			"durationSeconds": 481,
+			"usage": {
+				"turnCount": 4,
+				"compactionCount": 0,
+				"inputTokens": 10,
+				"cacheReadTokens": 25000,
+				"cacheWriteTokens": 11241,
+				"outputTokens": 2178,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"hotPathIo": {
+						"scopeFiles": 2,
+						"scopeBytes": 431,
+						"filesRead": 2,
+						"dollars": 0.0511525,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 547,
+						"cacheReadTokens": 6251,
+						"cacheWriteTokens": 2812
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 2,
+						"scopeBytes": 431,
+						"filesRead": 2,
+						"dollars": 0.0511525,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 4,
+						"outputTokens": 545,
+						"cacheReadTokens": 6250,
+						"cacheWriteTokens": 2811
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 2,
+						"scopeBytes": 431,
+						"filesRead": 2,
+						"dollars": 0.0511525,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 543,
+						"cacheReadTokens": 6250,
+						"cacheWriteTokens": 2810
+					},
+					"aiCalls": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 2,
+						"scopeBytes": 431,
+						"filesRead": 2,
+						"dollars": 0.0511525,
+						"findings": 1,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 1,
+						"outputTokens": 543,
+						"cacheReadTokens": 6249,
+						"cacheWriteTokens": 2808
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"src/jobs.js startJobs",
+				"src/jobs.js runArchive",
+				"src/release.yaml <module>"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"src/jobs.js startJobs sharedWorkerPool: labelled large, reported medium",
+				"src/jobs.js runArchive unwatchedQueue: labelled medium, reported small"
+			],
+			"passedUnitCount": 5,
+			"unitCount": 5
+		}
+	]
+}

@@ -6,6 +6,7 @@ import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { inspectionSubjectPaths } from "./inspectionScopes"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { type InspectionSessionSubjectsOptions, isInspectionSessionAtLimit } from "./inspectionSubjectProgress"
 
@@ -114,14 +115,37 @@ export async function buildInspectionSubjectContinuationPrompt({
 	return { prompt, name, registryPrompt }
 }
 
+type InspectionScopePathsOptions = {
+	snapshotFiles: Map<string, string>
+	repositoryMap?: InspectionRepositoryMap
+	inspectionSubject?: InspectionSubject
+	candidates?: readonly InspectionFindingCandidate[] | null
+}
+
 /**
- * Returns the paths of the snapshot's files, the most used first by their callers in the map, then by path.
+ * Orders the permitted paths by caller count, then by path.
  */
-export function toInspectionScopePaths(snapshotFiles: Map<string, string>, map?: InspectionRepositoryMap): string[] {
+export function toInspectionScopePaths({
+	snapshotFiles,
+	repositoryMap,
+	inspectionSubject,
+	candidates: inspectionFindingCandidates,
+}: InspectionScopePathsOptions): string[] {
 	// count each mapped file's callers, and sort the paths by that count, then by path
-	const callerCountByPath = new Map(map?.files.map((mapFile) => [mapFile.path, mapFile.callers.length]))
+	const callerCountByPath = new Map(repositoryMap?.files.map((mapFile) => [mapFile.path, mapFile.callers.length]))
 	const toCallerCount = (path: string): number => callerCountByPath.get(path) ?? 0
-	return [...snapshotFiles.keys()].sort((a, b) => toCallerCount(b) - toCallerCount(a) || a.localeCompare(b))
+	const scopePaths = inspectionSubject
+		? inspectionSubjectPaths({
+				subject: inspectionSubject,
+				files: snapshotFiles,
+				map: repositoryMap,
+				candidates: inspectionFindingCandidates,
+			})
+		: snapshotFiles.keys()
+	return [...scopePaths].sort(
+		(firstPath, secondPath) =>
+			toCallerCount(secondPath) - toCallerCount(firstPath) || firstPath.localeCompare(secondPath),
+	)
 }
 
 /**
@@ -163,8 +187,10 @@ export function toUnreadInspectionScopePaths({
 	// the candidates' paths in scope, then every path in scope, each once
 	const scopePathSet = new Set(scopePaths)
 	const inspectionFindingCandidatePaths = sessionSubjects.flatMap((inspectionSubject) =>
-		(inspectionFindingCandidatesBySubject?.get(inspectionSubject) ?? []).map(
-			(inspectionFindingCandidate) => inspectionFindingCandidate.path,
+		(inspectionFindingCandidatesBySubject?.get(inspectionSubject) ?? []).flatMap((inspectionFindingCandidate) =>
+			"matchingFilePath" in inspectionFindingCandidate && inspectionFindingCandidate.matchingFilePath
+				? [inspectionFindingCandidate.path, inspectionFindingCandidate.matchingFilePath]
+				: [inspectionFindingCandidate.path],
 		),
 	)
 	const scopeInspectionFindingCandidatePaths = inspectionFindingCandidatePaths.filter(

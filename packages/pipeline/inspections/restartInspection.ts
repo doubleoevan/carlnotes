@@ -1,0 +1,203 @@
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import {
+	INSPECTION_RECORDING_RESERVATION_CENTS,
+	type InspectionStage,
+	toInspectionKeptCents,
+	toInspectionReservationCents,
+} from "@carlnotes/contracts/inspections"
+import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
+import { db } from "@carlnotes/db"
+import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
+import { inspections } from "@carlnotes/db/schema/inspections"
+import {
+	loadUnreservedBudgetCents,
+	releaseUserSpendReservation,
+	reserveWholeUserSpend,
+} from "@carlnotes/models/spendReservations"
+import { retryOperation } from "@carlnotes/server/inspectionRetry"
+import { and, eq, inArray } from "drizzle-orm"
+import { isTemporalTransportFailure, readWorkflowStatus } from "../temporalClient"
+import { startInspectionWorkflow, UNADMITTED_FINDING_BUDGET_CENTS } from "./dispatchInspection"
+import { RECORDING_STAGES, renewInspectionRecordingReservation } from "./inspectionStages"
+
+type RestartedInspection = {
+	findingBudgetCents?: number | null
+	customerHoldCents?: number
+	inspectionId: string
+	ownerId: string
+	inspectionKind: InspectionKind
+	stage: InspectionStage
+	cost: string
+}
+
+/**
+ * Starts a running Inspection's workflow again under its own id, so it resumes what its row, snapshot, and checkpoint
+ * stored, and returns "rejected" without a start if its Budget has nothing left. Its reservation expired with its
+ * workflow, so the restart holds the recording's reservation from that stage on, and before it what the Budget has
+ * left: the lower of the kind's reservation and what it spent plus what the owner has left unreserved. A confirmed failed
+ * start releases the reservation. An uncertain start keeps it for the next sweep.
+ */
+export async function restartInspection({
+	inspectionId,
+	ownerId,
+	inspectionKind,
+	stage,
+	cost: recordedCostDollars,
+	customerHoldCents,
+	findingBudgetCents,
+}: RestartedInspection): Promise<"restarted" | "rejected"> {
+	// A dispatcher that stopped before admission has no authority to spend.
+	if (findingBudgetCents === UNADMITTED_FINDING_BUDGET_CENTS) {
+		return "rejected"
+	}
+	// Include spend already committed before the worker stopped.
+	const reservationId = toInspectionWorkflowId(inspectionId)
+	const spentCents = Math.ceil(Number(recordedCostDollars) * 100)
+	// An own-key restart must still own the same grant and can reserve only media on the platform.
+	if (customerHoldCents) {
+		const providerGrant = await inspectionGrant(inspectionId)
+		if (!providerGrant || providerGrant.ownerId !== ownerId || providerGrant.monthlyLimitCents < customerHoldCents) {
+			return "rejected"
+		}
+	}
+	// Separate the customer grant from the platform recording allowance.
+	const restartCeilingCents =
+		findingBudgetCents == null
+			? toInspectionReservationCents(inspectionKind)
+			: findingBudgetCents + toInspectionKeptCents(inspectionKind)
+	// Clamp a renewed hold to the balance still available.
+	const reservedCents = customerHoldCents
+		? customerHoldCents + INSPECTION_RECORDING_RESERVATION_CENTS
+		: RECORDING_STAGES.has(stage)
+			? spentCents
+			: Math.min(restartCeilingCents, spentCents + (await loadUnreservedBudgetCents(ownerId)))
+
+	// Renew only the funds required for the current stage.
+	if (RECORDING_STAGES.has(stage)) {
+		await renewInspectionRecordingReservation({ inspectionId, ownerId })
+	} else if (
+		reservedCents <= spentCents ||
+		(await retryOperation({
+			boundary: "reservation",
+			operation: "hold",
+			run: () =>
+				reserveWholeUserSpend({
+					userId: ownerId,
+					kind: "inspection",
+					reservationId,
+					maxDollars: customerHoldCents
+						? INSPECTION_RECORDING_RESERVATION_CENTS / 100
+						: (reservedCents - spentCents) / 100,
+				}),
+		})) === "rejected"
+	) {
+		return "rejected"
+	}
+
+	// Keep the renewed reservation until the workflow start is resolved.
+	const restartLimit = toRestartLimit({ inspectionId, inspectionKind, findingBudgetCents, stage, reservedCents })
+	try {
+		if (restartLimit) {
+			await writeRestartLimit(restartLimit)
+		}
+		await startInspectionWorkflow({
+			inspectionId,
+			reservedCents,
+			scopedReads: findingBudgetCents != null || undefined,
+		})
+	} catch (error) {
+		return resolveInspectionRestart({ error, reservationId, ownerId, restartLimit })
+	}
+	return "restarted"
+}
+
+type InspectionRestartBudget = {
+	inspectionId: string
+	previousFindingBudgetCents: number
+	fundedFindingBudgetCents: number
+}
+
+async function resolveInspectionRestart({
+	error,
+	reservationId,
+	ownerId,
+	restartLimit,
+}: {
+	error: unknown
+	reservationId: string
+	ownerId: string
+	restartLimit?: InspectionRestartBudget
+}): Promise<"restarted"> {
+	// A lost reply can hide an active workflow. An unreadable status also leaves the hold intact.
+	if ((await readWorkflowStatus(reservationId)) === "RUNNING") {
+		return "restarted"
+	}
+	// A timed-out request can still arrive after the status lookup.
+	if (isTemporalTransportFailure(error)) {
+		throw error
+	}
+	// Restore only the cap this rejected start lowered. A later sweep will price its own renewal.
+	try {
+		if (restartLimit && restartLimit.fundedFindingBudgetCents !== restartLimit.previousFindingBudgetCents) {
+			await writeRestartLimit({
+				...restartLimit,
+				previousFindingBudgetCents: restartLimit.fundedFindingBudgetCents,
+				fundedFindingBudgetCents: restartLimit.previousFindingBudgetCents,
+			})
+		}
+	} finally {
+		// A closed Inspection can reject the restore after the start has already failed.
+		await retryOperation({
+			boundary: "reservation",
+			operation: "releaseUserSpendReservation",
+			run: () => releaseUserSpendReservation({ userId: ownerId, reservationId }),
+		})
+	}
+	throw error
+}
+
+function toRestartLimit({
+	inspectionId,
+	inspectionKind,
+	findingBudgetCents,
+	stage,
+	reservedCents,
+}: Pick<RestartedInspection, "inspectionId" | "inspectionKind" | "findingBudgetCents" | "stage"> & {
+	reservedCents: number
+}): InspectionRestartBudget | undefined {
+	if (findingBudgetCents == null || RECORDING_STAGES.has(stage)) {
+		return
+	}
+	const fundedFindingBudgetCents = Math.min(
+		findingBudgetCents,
+		Math.max(0, reservedCents - toInspectionKeptCents(inspectionKind)),
+	)
+	return { inspectionId, previousFindingBudgetCents: findingBudgetCents, fundedFindingBudgetCents }
+}
+
+async function writeRestartLimit({
+	inspectionId,
+	previousFindingBudgetCents,
+	fundedFindingBudgetCents,
+}: InspectionRestartBudget): Promise<void> {
+	// A retry can see its own previous write after a lost database reply.
+	const [fundedInspection] = await retryOperation({
+		boundary: "postgres",
+		operation: "renewFindingLimit",
+		run: () =>
+			db
+				.update(inspections)
+				.set({ findingBudgetCents: fundedFindingBudgetCents })
+				.where(
+					and(
+						eq(inspections.id, inspectionId),
+						eq(inspections.status, "running"),
+						inArray(inspections.findingBudgetCents, [previousFindingBudgetCents, fundedFindingBudgetCents]),
+					),
+				)
+				.returning({ id: inspections.id }),
+	})
+	if (!fundedInspection) {
+		throw new Error("Inspection or its funding changed")
+	}
+}

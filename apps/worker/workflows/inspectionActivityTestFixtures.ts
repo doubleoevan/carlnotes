@@ -76,7 +76,7 @@ function toStepRecorder(steps: string[]): <Result>(step: string, stepResult: Res
 /** Give each suite one server with a fresh timer and two task queues. */
 export function setUpInspectionWorkflowTests(): {
 	environment: () => TestWorkflowEnvironment
-	runInspection: (activities: InspectionTestActivities) => Promise<unknown>
+	runInspection: (activities: InspectionTestActivities, scopedReads?: boolean) => Promise<unknown>
 } {
 	// the local test server with time skipping, shared by the tests in this file
 	let testEnvironment: TestWorkflowEnvironment
@@ -88,11 +88,11 @@ export function setUpInspectionWorkflowTests(): {
 	})
 
 	// run an Inspection on its two queues' workers, and return its result or its error
-	function runInspection(activities: InspectionTestActivities): Promise<unknown> {
+	function runInspection(activities: InspectionTestActivities, scopedReads = false): Promise<unknown> {
 		return runTestWorkflow({
 			testEnvironment,
 			workflowName: "runInspectionWorkflow",
-			workflowArgs: [{ inspectionId: "inspection-1", reservedCents: 2000 }],
+			workflowArgs: [{ inspectionId: "inspection-1", reservedCents: 2000, ...(scopedReads ? { scopedReads } : {}) }],
 			taskQueue: INSPECTION_TASK_QUEUE,
 			workers: [
 				{ taskQueue: INSPECTION_TASK_QUEUE, workflowsPath: WORKFLOWS_PATH, activities },

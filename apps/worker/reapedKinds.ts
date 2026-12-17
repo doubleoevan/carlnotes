@@ -21,7 +21,8 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { topicImageRenders } from "@carlnotes/db/schema/topicImages"
 import { topicPostDiscussions } from "@carlnotes/db/schema/topicPosts"
 import { attachments } from "@carlnotes/db/schema/topics"
-import { endFailedInspection, restartInspection } from "@carlnotes/pipeline/inspections/inspectionStages"
+import { endFailedInspection } from "@carlnotes/pipeline/inspections/inspectionStages"
+import { restartInspection } from "@carlnotes/pipeline/inspections/restartInspection"
 import { failPodcastEpisode } from "@carlnotes/pipeline/podcast/publishPodcastEpisode"
 import {
 	MAX_ATTACHMENT_PROCESSING_MS,
@@ -47,8 +48,7 @@ import { markTopicVideoFailed } from "@carlnotes/pipeline/topicVideo/topicVideoF
 import { startTopicVideoRenderWorkflow } from "@carlnotes/pipeline/topicVideo/topicVideoWorkflowClient"
 import { reportError } from "@carlnotes/server/monitoring"
 import { newTopicVideoRenderVersion } from "@carlnotes/server/podcastEpisodeSettings"
-import { and, asc, eq, type InferColumnsDataTypes, isNull, lt, sql } from "drizzle-orm"
-import type { PgColumn, PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core"
+import { and, asc, eq, isNull, lt, sql } from "drizzle-orm"
 import {
 	REAP_BATCH_SIZE,
 	type ReapedKind,
@@ -56,11 +56,11 @@ import {
 	type RestartOutcome,
 	reapStaleRows,
 	type StaleRow,
-	toCreatedStaleRow,
 	toRestartState,
 	toStartedBeforeFilter,
 } from "./reaper"
 import { toScanTrigger } from "./scanQueue"
+import { loadCreatedStaleRows, recordRestart } from "./staleWorkRows"
 import { failAttachment } from "./workflows/processAttachmentActivities"
 import { isTopicPodcastEpisodeVideoEnabled } from "./workflows/recordPodcastEpisodeActivities"
 
@@ -140,6 +140,7 @@ export const STALE_PODCAST_EPISODES: ReapedKind<StalePodcastEpisodeRow> = {
 type StaleInspectionRow = StaleRow & {
 	progressRevision?: number | null
 	customerHoldCents?: number
+	findingBudgetCents?: number | null
 	ownerId: string
 	inspectionKind: InspectionKind
 	stage: InspectionStage
@@ -161,6 +162,7 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 			startedAt: inspections.startedAt,
 			restartedAt: inspections.restartedAt,
 			customerHoldCents: inspections.customerHoldCents,
+			findingBudgetCents: inspections.findingBudgetCents,
 			progressRevision: inspections.progressRevision,
 		})
 		.from(inspections)
@@ -196,6 +198,7 @@ async function restartStaleInspection(staleRow: StaleInspectionRow): Promise<Res
 			stage,
 			cost,
 			customerHoldCents: staleRow.customerHoldCents,
+			findingBudgetCents: staleRow.findingBudgetCents,
 		})) === "rejected"
 	) {
 		await endFailedInspection({ inspectionId, failureReason: "reservationRejected" })
@@ -377,73 +380,6 @@ export const STALE_ATTACHMENTS: ReapedKind<StaleRow> = {
 		}),
 	restartWork: restartAttachmentProcessing,
 	failRow: failStaleAttachment,
-}
-
-// a table whose rows the reaper starts again: its id, its status, and when the reaper last started a row again
-type RestartedTable = PgTable & { id: PgColumn; status: PgColumn; restartedAt: PgColumn }
-
-// the table to read, the status of its rows still in progress, a row's workflow id, the time their work began before,
-// and any more columns that a kind's restart reads
-type LoadCreatedStaleRowsOptions<ExtraColumns extends Record<string, PgColumn>> = {
-	table: RestartedTable & { createdAt: PgColumn }
-	status: string
-	toWorkflowId: (id: string) => string
-	startedBefore: Date
-	extraColumns?: ExtraColumns
-}
-
-// read a table's rows still in a status whose work began before a time, oldest first, for a kind whose limit runs
-// from a row's creation. the status is written into the query as a literal
-async function loadCreatedStaleRows<ExtraColumns extends Record<string, PgColumn> = Record<never, PgColumn>>({
-	table,
-	status,
-	toWorkflowId,
-	startedBefore,
-	extraColumns,
-}: LoadCreatedStaleRowsOptions<ExtraColumns>): Promise<(StaleRow & ExtraRowData<ExtraColumns>)[]> {
-	const createdRows = await db
-		.select({ id: table.id, ...extraColumns, createdAt: table.createdAt, restartedAt: table.restartedAt })
-		.from(table)
-		.where(
-			and(
-				sql`${table.status} = ${sql.raw(`'${status}'`)}`,
-				toStartedBeforeFilter(table.restartedAt, table.createdAt, startedBefore),
-			),
-		)
-		.orderBy(asc(table.createdAt))
-		.limit(REAP_BATCH_SIZE)
-
-	// each row's workflow is named by its id, and any more columns go with it
-	return (createdRows as CreatedStaleRowData<ExtraColumns>[]).map(({ id, createdAt, restartedAt, ...extraRow }) => ({
-		...extraRow,
-		...toCreatedStaleRow({ id, createdAt, restartedAt, workflowId: toWorkflowId(id) }),
-	}))
-}
-
-// a row that loadCreatedStaleRows reads: its id, when it was written and started again, and any more columns
-type CreatedStaleRowData<ExtraColumns extends Record<string, PgColumn>> = {
-	id: string
-	createdAt: Date
-	restartedAt: Date | null
-} & InferColumnsDataTypes<ExtraColumns>
-
-// the more columns of a row that loadCreatedStaleRows reads, without the ones every row has
-type ExtraRowData<ExtraColumns extends Record<string, PgColumn>> = Omit<
-	CreatedStaleRowData<ExtraColumns>,
-	"id" | "createdAt" | "restartedAt"
->
-
-// record on a row that the reaper started its work again, if the row still has the status the reaper read
-async function recordRestart<Table extends RestartedTable>(
-	table: Table,
-	id: string,
-	status: string,
-): Promise<RestartOutcome> {
-	await db
-		.update(table)
-		.set({ restartedAt: new Date() } as PgUpdateSetSource<Table>)
-		.where(and(eq(table.id, id), eq(table.status, status)))
-	return "restarted"
 }
 
 // reap one kind's rows, with the signal that the sweep's lease aborts

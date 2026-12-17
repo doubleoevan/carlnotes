@@ -1,0 +1,225 @@
+{
+	"name": "scoped-reads/inspection-findings-anthropic-premium-full-worker-deploys",
+	"passedRunCount": 5,
+	"runCount": 5,
+	"inspectionRead": {
+		"readMode": "full",
+		"model": "anthropicPremium",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"setupDollars": 0,
+		"foundCount": 3,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "8527302b",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 1.9059864,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "worker-deploys",
+			"found": 3,
+			"passed": true,
+			"labels": 5,
+			"units": 5,
+			"costDollars": 1.9059864,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "full",
+			"setupDollars": 0,
+			"selectedFiles": 9,
+			"bytes": 1969,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/high",
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "capacityAndDeploys",
+					"files": 9
+				},
+				{
+					"subject": "hotPathIo",
+					"files": 9
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 9
+				},
+				{
+					"subject": "concurrencyAndJobs",
+					"files": 6
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "src/jobs.js",
+					"symbolName": "startJobs",
+					"mechanism": "One \"interactive\" Worker with concurrency 1 runs both the 8-hour exportAll job and latency-sensitive checkout jobs, so a single export occupies the only slot and every checkout waits behind it for hours.",
+					"findingType": "sharedWorkerPool"
+				},
+				{
+					"filePath": "src/jobs.js",
+					"symbolName": "runArchive",
+					"mechanism": "The \"archive\" queue has a registered worker and is listed in registeredQueues, but reportDemand never emits queue.waiting for it and the scaler targets omit it, so its backlog can grow with no scaling and no alert.",
+					"findingType": "unwatchedQueue"
+				},
+				{
+					"filePath": "src/release.yaml",
+					"symbolName": "<module>",
+					"mechanism": "Every push to main restarts the render deployment with a 10-second grace period, while a render job awaits pages serially at up to 20 minutes each and keeps results only in memory, so a release kills the job and all finished pages are rendered again.",
+					"findingType": "deployInterruptsLongWork"
+				}
+			],
+			"receiptCount": 13,
+			"receiptDollars": 1.9059864,
+			"maxGapMs": 108485,
+			"toolResultBytes": 28130,
+			"unknownReceipts": 0,
+			"fixtureName": "worker-deploys",
+			"commitSha": "17b8b3f57e1fdc2f6e17484a315d3c5678a7876e6d41678c5d98c6cebe7abdee",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 1.9059864,
+			"durationSeconds": 309,
+			"usage": {
+				"turnCount": 9,
+				"compactionCount": 0,
+				"inputTokens": 26,
+				"cacheReadTokens": 41732,
+				"cacheWriteTokens": 48724,
+				"outputTokens": 10865,
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"hotPathIo": {
+						"scopeFiles": 9,
+						"scopeBytes": 1969,
+						"filesRead": 9,
+						"dollars": 0.1786114,
+						"findings": 0,
+						"turnCount": 2,
+						"compactionCount": 0,
+						"inputTokens": 6,
+						"outputTokens": 1664,
+						"cacheReadTokens": 7517,
+						"cacheWriteTokens": 11050
+					},
+					"memoryAndAllocation": {
+						"scopeFiles": 9,
+						"scopeBytes": 1969,
+						"filesRead": 9,
+						"dollars": 0.192251,
+						"findings": 0,
+						"turnCount": 2,
+						"compactionCount": 0,
+						"inputTokens": 6,
+						"outputTokens": 1999,
+						"cacheReadTokens": 7515,
+						"cacheWriteTokens": 11074
+					},
+					"frontendRenderingAndBundle": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"concurrencyAndJobs": {
+						"scopeFiles": 6,
+						"scopeBytes": 1495,
+						"filesRead": 6,
+						"dollars": 0.1608666,
+						"findings": 0,
+						"turnCount": 2,
+						"compactionCount": 0,
+						"inputTokens": 6,
+						"outputTokens": 1551,
+						"cacheReadTokens": 7293,
+						"cacheWriteTokens": 9732
+					},
+					"aiCalls": {
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"capacityAndDeploys": {
+						"scopeFiles": 9,
+						"scopeBytes": 1969,
+						"filesRead": 9,
+						"dollars": 0.3986654,
+						"findings": 3,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 5651,
+						"cacheReadTokens": 19407,
+						"cacheWriteTokens": 16868
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"src/jobs.js startJobs",
+				"src/jobs.js runArchive",
+				"src/release.yaml <module>"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"src/jobs.js startJobs sharedWorkerPool: labelled large, reported medium",
+				"src/jobs.js runArchive unwatchedQueue: labelled medium, reported small"
+			],
+			"passedUnitCount": 5,
+			"unitCount": 5
+		}
+	]
+}

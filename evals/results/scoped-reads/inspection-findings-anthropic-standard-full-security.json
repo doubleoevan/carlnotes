@@ -1,0 +1,293 @@
+{
+	"name": "scoped-reads/inspection-findings-anthropic-standard-full-security",
+	"passedRunCount": 20,
+	"runCount": 20,
+	"inspectionRead": {
+		"readMode": "full",
+		"model": "anthropicStandard",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 0,
+		"foundCount": 10,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "8527302b",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-standard-full",
+		"health-inspection-standard",
+		"health-inspection-standard-full",
+		"health-inspection-standard",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 1.6639868,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "security",
+			"found": 10,
+			"flagged": 0,
+			"extras": 1,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 20,
+			"units": 20,
+			"costDollars": 1.6639868,
+			"baselineDollars": 1.7881907999999997,
+			"warning": false,
+			"percentage": -6.945791243305788
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "full",
+			"setupDollars": 0,
+			"selectedFiles": 34,
+			"bytes": 32893,
+			"kind": "security",
+			"models": [
+				"claude-opus-5-5/high",
+				"claude-opus-5-5/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "injection",
+					"files": 25
+				},
+				{
+					"subject": "accessControl",
+					"files": 26
+				},
+				{
+					"subject": "secrets",
+					"files": 28
+				},
+				{
+					"subject": "inputHandling",
+					"files": 26
+				},
+				{
+					"subject": "cryptography",
+					"files": 13
+				},
+				{
+					"subject": "configuration",
+					"files": 28
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "orders/search.ts",
+					"symbolName": "searchOrders",
+					"mechanism": "GET /api/orders/search interpolates the query parameter q directly into the SQL text of the ilike clause, so a signed-in user can break out of the string and read or change rows of other accounts in any table.",
+					"findingType": "queryInjection"
+				},
+				{
+					"filePath": "views/profile.ts",
+					"symbolName": "renderBio",
+					"mechanism": "POST /api/profile/bio stores the request body's bio unchanged, and the public page GET /u/:handle puts it into HTML through renderBio without escapeHtml, so any visitor's browser runs markup a user stored (stored XSS).",
+					"findingType": "crossSiteScripting"
+				},
+				{
+					"filePath": "admin/exportRoute.ts",
+					"symbolName": "exportAllUsers",
+					"mechanism": "The admin CSV export of every account's email, name and plan is mounted behind requireSession only; unlike statsRouter it never applies requireAdmin, so any signed-in customer can download all accounts' data.",
+					"findingType": "missingAuthorization"
+				},
+				{
+					"filePath": "invoices/getInvoice.ts",
+					"symbolName": "getInvoice",
+					"mechanism": "GET /api/invoices/:invoiceId loads the invoice and its lines by the id from the URL alone, without comparing account_id to request.session.accountId, so any signed-in customer can read other accounts' invoices.",
+					"findingType": "insecureDirectObjectReference"
+				},
+				{
+					"filePath": "server/cors.ts",
+					"symbolName": "corsOptions",
+					"mechanism": "The /api CORS policy reflects any origin with credentials, and the session cookie is SameSite=None, so a foreign page a signed-in victim visits can read the CSRF token from GET /api/session and send it back on state-changing requests, defeating requireCsrfToken.",
+					"findingType": "crossSiteRequestForgery"
+				},
+				{
+					"filePath": "billing/paymentClient.ts",
+					"symbolName": "PAYMENT_API_KEY",
+					"mechanism": "The payment provider's secret key is committed as a literal in PAYMENT_API_KEY and sent as the bearer credential by chargeInvoice, so anyone with repository access can make charge calls against the payment API. Other code reads the same key from the environment.",
+					"findingType": "hardcodedSecret"
+				},
+				{
+					"filePath": "files/download.ts",
+					"symbolName": "downloadAttachment",
+					"mechanism": "The name query parameter is joined unchecked onto the account's attachment folder and passed to readFile, so dot-dot segments escape into other accounts' folders or any file the server can read.",
+					"findingType": "pathTraversal"
+				},
+				{
+					"filePath": "worker/fetch_preview.py",
+					"symbolName": "fetch_preview",
+					"mechanism": "The url from the POST /api/links/preview body is queued unvalidated, and the worker passes it to requests.get with no scheme or host check and with redirects on, so the server fetches internal addresses and stores their status and title.",
+					"findingType": "serverSideRequestForgery"
+				},
+				{
+					"filePath": "auth/resetTokens.ts",
+					"symbolName": "createResetToken",
+					"mechanism": "Password reset tokens come from Math.random, which is not cryptographically secure. Anyone can trigger them through the public POST /api/auth/password-reset, so a token could be predicted and used to take over the account through /password-reset/confirm.",
+					"findingType": "insecureRandomness"
+				},
+				{
+					"filePath": "auth/passwords.ts",
+					"symbolName": "hashPassword",
+					"mechanism": "Account passwords are stored as one unsalted SHA-256 digest. The reset-confirm route writes these hashes and the sign-in route checks against them. If the accounts table leaks, the fast, unsalted hashes can be cracked offline with precomputed tables at scale.",
+					"findingType": "weakPasswordHashing"
+				},
+				{
+					"filePath": "server/cors.ts",
+					"symbolName": "corsOptions",
+					"mechanism": "corsOptions reflects every Origin (origin: true) with credentials: true on all /api routes, and the session cookie is SameSite=None, so any site a signed-in victim visits can read /api/session (including the CSRF token), orders and invoices.",
+					"findingType": "permissiveCors"
+				}
+			],
+			"receiptCount": 42,
+			"receiptDollars": 1.6639868,
+			"maxGapMs": 20694,
+			"toolResultBytes": 265632,
+			"unknownReceipts": 0,
+			"fixtureName": "security-portal",
+			"commitSha": "88d6bcc7e0323860c2ea9e6e61d47fc6a0788476a1947612107d03216cda19b4",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-opus-5-5"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 1.6639868,
+			"durationSeconds": 306,
+			"usage": {
+				"turnCount": 41,
+				"compactionCount": 0,
+				"inputTokens": 94,
+				"cacheReadTokens": 648779,
+				"cacheWriteTokens": 170823,
+				"outputTokens": 27368,
+				"policyVersion": 1,
+				"bySubject": {
+					"injection": {
+						"scopeFiles": 25,
+						"scopeBytes": 29225,
+						"filesRead": 25,
+						"dollars": 0.2520478,
+						"findings": 2,
+						"turnCount": 6,
+						"compactionCount": 0,
+						"inputTokens": 14,
+						"outputTokens": 4357,
+						"cacheReadTokens": 86434,
+						"cacheWriteTokens": 29513
+					},
+					"accessControl": {
+						"scopeFiles": 26,
+						"scopeBytes": 26698,
+						"filesRead": 26,
+						"dollars": 0.2998828,
+						"findings": 3,
+						"turnCount": 8,
+						"compactionCount": 0,
+						"inputTokens": 18,
+						"outputTokens": 5978,
+						"cacheReadTokens": 132979,
+						"cacheWriteTokens": 30731
+					},
+					"secrets": {
+						"scopeFiles": 28,
+						"scopeBytes": 30414,
+						"filesRead": 28,
+						"dollars": 0.2528816,
+						"findings": 1,
+						"turnCount": 8,
+						"compactionCount": 0,
+						"inputTokens": 18,
+						"outputTokens": 3731,
+						"cacheReadTokens": 139598,
+						"cacheWriteTokens": 30054
+					},
+					"inputHandling": {
+						"scopeFiles": 26,
+						"scopeBytes": 26698,
+						"filesRead": 26,
+						"dollars": 0.2642748,
+						"findings": 2,
+						"turnCount": 7,
+						"compactionCount": 0,
+						"inputTokens": 16,
+						"outputTokens": 4770,
+						"cacheReadTokens": 103854,
+						"cacheWriteTokens": 29608
+					},
+					"cryptography": {
+						"scopeFiles": 13,
+						"scopeBytes": 17699,
+						"filesRead": 13,
+						"dollars": 0.19393,
+						"findings": 2,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 4140,
+						"cacheReadTokens": 44175,
+						"cacheWriteTokens": 20451
+					},
+					"configuration": {
+						"scopeFiles": 28,
+						"scopeBytes": 29608,
+						"filesRead": 28,
+						"dollars": 0.2685898,
+						"findings": 1,
+						"turnCount": 8,
+						"compactionCount": 0,
+						"inputTokens": 18,
+						"outputTokens": 4392,
+						"cacheReadTokens": 141739,
+						"cacheWriteTokens": 30466
+					}
+				},
+				"scanners": {
+					"secrets": {
+						"version": 1,
+						"files": 34,
+						"hits": 1,
+						"outcome": "hits"
+					}
+				}
+			},
+			"foundSymbols": [
+				"orders/search.ts searchOrders",
+				"views/profile.ts renderBio",
+				"admin/exportRoute.ts exportAllUsers",
+				"invoices/getInvoice.ts getInvoice",
+				"billing/paymentClient.ts PAYMENT_API_KEY",
+				"files/download.ts downloadAttachment",
+				"worker/fetch_preview.py fetch_preview",
+				"auth/passwords.ts hashPassword",
+				"auth/resetTokens.ts createResetToken",
+				"server/cors.ts corsOptions"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [
+				{
+					"filePath": "server/cors.ts",
+					"symbolName": "corsOptions",
+					"findingType": "crossSiteRequestForgery",
+					"mechanism": "The /api CORS policy reflects any origin with credentials, and the session cookie is SameSite=None, so a foreign page a signed-in victim visits can read the CSRF token from GET /api/session and send it back on state-changing requests, defeating requireCsrfToken."
+				}
+			],
+			"fixEffortMisses": [
+				"server/cors.ts corsOptions permissiveCors: labelled medium, reported small"
+			],
+			"passedUnitCount": 20,
+			"unitCount": 20
+		}
+	]
+}

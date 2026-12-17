@@ -15,7 +15,7 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { readWorkflowStatus } from "../temporalClient"
 import { sendInspectionRepositoryNotice } from "./inspectionRepositoryPause"
-import { restartInspection } from "./inspectionStages"
+import { restartInspection } from "./restartInspection"
 
 // An activity retry uses the same delivery id. Leave the snapshot, checkpoint and unresolved model holds intact.
 export async function preserveProviderCheckpoint(inspectionId: string): Promise<boolean> {
@@ -60,6 +60,7 @@ const pauseFields = {
 	stage: inspections.stage,
 	cost: inspections.cost,
 	customerHoldCents: inspections.customerHoldCents,
+	findingBudgetCents: inspections.findingBudgetCents,
 	inspectionKind: inspections.inspectionKind,
 	modelId: inspections.providerModelId,
 	provider: inspections.provider,
