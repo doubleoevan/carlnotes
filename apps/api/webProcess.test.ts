@@ -5,6 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import * as runtimeGauges from "@carlnotes/server/runtimeGauges"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { DOCS_BUNDLE_ROOT } from "./bundlePaths"
 import {
@@ -52,6 +53,14 @@ async function requestWeb(path: string): Promise<{ status: number; body: string 
 test("each service's health check names the process that answered", async () => {
 	expect(JSON.parse((await requestWeb("/api/health")).body)).toEqual({ status: "ok", process: "web" })
 	expect(JSON.parse((await request("/api/health")).body)).toEqual({ status: "ok", process: "api" })
+})
+
+test("importing the server leaves the periodic Redis and runtime gauges stopped", async () => {
+	// Evaluate a fresh entry so an earlier import cannot hide a timer started at module scope.
+	const startGauges = spyOn(runtimeGauges, "startRuntimeGauges").mockImplementation(() => {})
+	const entryPath = "./index?checkRuntimeGauges"
+	await import(entryPath)
+	expect(startGauges).not.toHaveBeenCalled()
 })
 
 test("the entry under the web name serves readiness, a page, a Specials page, a document, and the docs", async () => {

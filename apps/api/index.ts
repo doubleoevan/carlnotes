@@ -93,10 +93,6 @@ await sizeConnectionPool()
 // load the ui's server build before serving. a production boot that cannot load it exits here
 await importUiServerAtStartup()
 
-// log the process's connection pool, event loop delay, Redis gauges, and page render counts once a minute, under its
-// own name
-startRuntimeGauges({ processName, readPoolGauges, readExtraGauges: readApiExtraGauges })
-
 // the hosts the Specials map loads its images from
 const GOOGLE_MAPS_IMAGE_ORIGINS =
 	"https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.googleusercontent.com"
@@ -359,10 +355,10 @@ async function flushProcess(): Promise<void> {
 	await connectionPool.end().catch(() => undefined)
 }
 
-// the platform stops a replica with SIGTERM on every deploy. drain it, so that a request in progress and a rate-limited
-// edge purge's retry finish, and a stream's client reconnects elsewhere, then exit. the api and the web service both
-// start this entry, and a test that imports it installs no handler
+// Start process-wide timers and signal handlers only for the API and web services.
 if (import.meta.main) {
+	// Report the replica's gauges each minute and drain requests and edge purge retries on deploy.
+	startRuntimeGauges({ processName, readPoolGauges, readExtraGauges: readApiExtraGauges })
 	process.once("SIGTERM", () => {
 		const drainOptions = { ...readDrainSettings(), waitForBackgroundWork: waitForPendingPurgeRetries }
 		void drain({ ...drainOptions, flush: flushProcess }).finally(() => process.exit(0))
