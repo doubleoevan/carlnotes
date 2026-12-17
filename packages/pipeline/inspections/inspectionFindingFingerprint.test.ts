@@ -147,3 +147,74 @@ describe("the symbol's lines", () => {
 		expect(toSymbolLinesHash(movedSymbolLines)).toBe(toSymbolLinesHash(symbolLines))
 	})
 })
+
+test("a uniquely cited worker keeps its history when the rollout becomes primary", () => {
+	// Match the original registration to a supporting line on its own file and range.
+	const worker = {
+		findingType: "deployInterruptsLongWork" as const,
+		filePath: "worker.ts",
+		symbolName: "startWorker",
+		startLine: 12,
+		endLine: 20,
+		fingerprint: "worker",
+	}
+	const report = {
+		...worker,
+		filePath: "release.yaml",
+		symbolName: "<module>",
+		fingerprint: "release",
+		rolloutWorkerSites: [{ path: "worker.ts", line: 15, symbolName: worker.symbolName }],
+		qualityEvidence: {
+			sites: [
+				{ path: "release.yaml", line: 1 },
+				{ path: "worker.ts", line: 15 },
+			],
+		},
+	}
+	const match = (reports: (typeof report)[], storedFindings = [worker]): (typeof report)[] =>
+		matchStoredInspectionFindings({ storedFindings, reports })
+	expect(match([report])).toEqual([{ ...report, fingerprint: "worker" }])
+	// Avoid transferring history when a different registration occupies the original line.
+	const otherWorker = {
+		...report,
+		rolloutWorkerSites: [{ path: "worker.ts", line: 15, symbolName: "startOtherWorker" }],
+	}
+	expect(match([otherWorker])).toEqual([otherWorker])
+	// Reuse the same row when a subsequent fallback sees the promoted location with its old fingerprint.
+	const relocated = { ...report, fingerprint: worker.fingerprint }
+	expect(matchStoredInspectionFindings({ storedFindings: [relocated], reports: [report], onlyRollouts: true })).toEqual(
+		[relocated],
+	)
+	// A one-line citation can match only its exact line when the range end is unavailable.
+	const { endLine: _endLine, ...singleLine } = worker
+	expect(
+		matchStoredInspectionFindings({ storedFindings: [{ ...singleLine, startLine: 15 }], reports: [report] }),
+	).toEqual([{ ...report, fingerprint: "worker" }])
+	// Do not merge two release files that cite each other.
+	const oldRelease = { ...worker, filePath: "ci/old.yml", symbolName: "<module>", fingerprint: "old" }
+	const otherRelease = {
+		...report,
+		qualityEvidence: { sites: [...report.qualityEvidence.sites, { path: "ci/old.yml", line: 15 }] },
+	}
+	expect(match([otherRelease], [oldRelease])).toEqual([otherRelease])
+	// Reserve the historical identity for the rollout before considering a renamed symbol.
+	const renamed = { ...worker, symbolName: "Worker.startWorker", fingerprint: "renamed" }
+	for (const reports of [
+		[renamed, report],
+		[report, renamed],
+	]) {
+		expect(matchStoredInspectionFindings({ storedFindings: [worker], reports })).toEqual(
+			reports.map((entry) => (entry === report ? { ...report, fingerprint: "worker" } : renamed)),
+		)
+	}
+	// Exact matches still take precedence over rollout history.
+	expect(matchStoredInspectionFindings({ storedFindings: [worker], reports: [report, worker] })).toEqual([
+		report,
+		worker,
+	])
+	// Never merge two rollouts, an unrelated worker or competing historical rows.
+	const second = { ...report, filePath: "another.yaml", fingerprint: "second" }
+	expect(match([report, second])).toEqual([report, second])
+	expect(match([report], [{ ...worker, startLine: 22, endLine: 26 }])).toEqual([report])
+	expect(match([report], [worker, { ...worker, fingerprint: "other" }])).toEqual([report])
+})

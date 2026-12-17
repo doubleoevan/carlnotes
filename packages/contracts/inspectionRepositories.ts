@@ -38,6 +38,7 @@ export const inspectionRepositoryLine = z.object({
 	// which of a UTC month's scheduled weekdays a monthly Inspection starts on. absent from an api older than the field
 	scheduledWeekOfMonth: displayEnum(weeksOfMonth).optional(),
 	inspectionStatus: z.enum(inspectionStatuses).nullable(),
+	mediaStage: z.enum(["recording", "rendering"]).optional(),
 	pauseReason: inspectionPauseReasonDisplay.nullable(),
 	failureReason: inspectionFailureReasonDisplay.nullable(),
 })
@@ -73,6 +74,7 @@ export const inspectionRepositoryModulesResponse = z.object({
 	modules: z.array(repositoryModule),
 	modulePaths: z.array(z.string()).nullable(),
 	inspectableBytes: z.number().int().nonnegative(),
+	omittedFileCount: z.number().int().nonnegative().optional(),
 	succeededInspectionCosts: z.array(succeededInspectionCost).optional(),
 })
 export type InspectionRepositoryModulesResponse = z.infer<typeof inspectionRepositoryModulesResponse>
@@ -82,6 +84,7 @@ export const inspectionRepositoryModulePathsPayload = z.object({ modulePaths: z.
 
 // a saved pick: the stored module paths, the measured size, and the pause that remains, if any
 export const inspectionRepositoryModulePathsResponse = z.object({
+	omittedFileCount: z.number().int().nonnegative().optional(),
 	modulePaths: z.array(z.string()).nullable(),
 	inspectableBytes: z.number().int().nonnegative(),
 	pauseReason: inspectionPauseReasonDisplay.nullable(),

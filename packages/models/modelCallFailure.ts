@@ -31,7 +31,7 @@ export function toModelCallFailure(httpStatus: number, errorBody: string): Model
 /**
  * Returns whether a proxy response body names a spent key budget.
  */
-export function isBudgetExhaustedBody(errorBody: string): boolean {
+function isBudgetExhaustedBody(errorBody: string): boolean {
 	return errorBody.includes("budget_exceeded") || errorBody.includes("Budget has been exceeded")
 }
 
@@ -42,4 +42,41 @@ export function toRetryableModelCallFailure(error: unknown): ModelCallFailure {
 	const reason =
 		error instanceof Error && error.name === "TimeoutError" ? "the model request timed out" : "the model request failed"
 	return { outcome: "retryable", httpStatus: null, reason }
+}
+
+/**
+ * Returns whether the proxy rejected this call because the caller's key has spent its budget.
+ */
+export function isBudgetRejection(error: unknown): boolean {
+	// read the whole error chain. the AI SDK wraps the proxy's response, and a retry wrapper may wrap the AI SDK's
+	// error again
+	for (const errorCause of toErrorCauses(error)) {
+		const { statusCode, responseBody } = errorCause as { statusCode?: unknown; responseBody?: unknown }
+		if (statusCode !== 429 && statusCode !== 422) {
+			continue
+		}
+		// LiteLLM uses both statuses for budget exhaustion. the body distinguishes other proxy errors
+		if (typeof responseBody === "string" && isBudgetExhaustedBody(responseBody)) {
+			return true
+		}
+	}
+	return false
+}
+
+/**
+ * Returns the error itself, whatever it wraps, and whatever a retry collected.
+ */
+export function toErrorCauses(error: unknown, seenErrors = new Set<unknown>()): unknown[] {
+	if (typeof error !== "object" || error === null || seenErrors.has(error)) {
+		return []
+	}
+	seenErrors.add(error)
+	// the error cause follows cause and fans out through an AggregateError's list
+	const { cause, errors } = error as { cause?: unknown; errors?: unknown }
+	const nestedErrors = Array.isArray(errors) ? errors : []
+	return [
+		error,
+		...toErrorCauses(cause, seenErrors),
+		...nestedErrors.flatMap((nestedError) => toErrorCauses(nestedError, seenErrors)),
+	]
 }

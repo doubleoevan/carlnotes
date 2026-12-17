@@ -50,3 +50,7 @@ eligibility, and the shared daily limit. The old email-forwarding URL redirects 
 that chats and emails are encrypted and visible only to the sender.
 
 [Telemetry coverage](telemetry-coverage.md) maps actions, jobs and workflows to events, errors, spans and metrics.
+
+## Inspection reports
+
+The Health Code inspection guide covers partial reads, optional workspaces, report delivery and recovery. `telemetry-coverage.md` tracks the report transition separately from media.

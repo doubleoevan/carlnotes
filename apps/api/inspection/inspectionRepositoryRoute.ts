@@ -1,4 +1,3 @@
-import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 // an editor's routes for an inspection Topic's Inspection Repository: the picker's read of its modules, the save of its
 // module paths, and Check again, which clears a pause that no longer holds. each reads GitHub, so each counts against
 // the tool callers' limit
@@ -11,6 +10,7 @@ import {
 	inspectionRepositoryModulePathsPayload,
 } from "@carlnotes/contracts/inspectionRepositories"
 import { db } from "@carlnotes/db"
+import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
@@ -53,12 +53,13 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 		if (modulesResult.status === "refused") {
 			return toModulesRefusalResponse(context, modulesResult)
 		}
-		const { modules, modulePaths, inspectableBytes, succeededInspectionCosts } = modulesResult
+		const { modules, modulePaths, inspectableBytes, omittedFileCount, succeededInspectionCosts } = modulesResult
 		const modulesResponse: InspectionRepositoryModulesResponse = {
 			inspectionModel: editable.inspectionModel,
 			modules,
 			modulePaths,
 			inspectableBytes,
+			omittedFileCount,
 			succeededInspectionCosts,
 		}
 		return context.json(modulesResponse)
@@ -91,8 +92,13 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 			if (saveResult.status === "refused") {
 				return toModulesRefusalResponse(context, saveResult)
 			}
-			const { modulePaths, inspectableBytes, pauseReason } = saveResult
-			const savedResponse: InspectionRepositoryModulePathsResponse = { modulePaths, inspectableBytes, pauseReason }
+			const { modulePaths, inspectableBytes, pauseReason, omittedFileCount } = saveResult
+			const savedResponse: InspectionRepositoryModulePathsResponse = {
+				modulePaths,
+				inspectableBytes,
+				pauseReason,
+				omittedFileCount,
+			}
 			return context.json(savedResponse)
 		},
 	)
@@ -173,8 +179,7 @@ async function readGitHub<Result>(
 }
 
 /**
- * Returns a refused read or save of the modules: a repository that reads as archived or unavailable is a conflict,
- * and a path that is no module or a pick over the limit is unprocessable.
+ * Reports a conflict for an unavailable or archived repository and rejects unknown workspace paths.
  */
 function toModulesRefusalResponse(context: Context<AppEnv>, refused: InspectionRepositoryModulesRefused): Response {
 	const { refusal, modules, inspectableBytes } = refused

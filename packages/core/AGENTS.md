@@ -546,9 +546,9 @@ pill at the top right of an inspection podcast episode's card, film card, player
 `components/InspectionReadmeBadge.tsx` opens the four README formats from `lib/inspectionReadmeBadge.ts` beside Issues on public, invite and private inspection pages. Both apps supply their existing inspection dialog controls and clipboard.
 `components/CopyFormatsDialog.tsx` is the dialog both copy one of several formats of a snippet through, with
 `FormatTabs` for its rows of choices, over each app's `components/common/copyFormatsDialogElements.tsx`.
-`components/TopicWidgetDialog.tsx` is the topic widget's copy dialog the share menu's Add topic widget option opens: the
+`components/TopicWidgetDialog.tsx` is the topic widget's copy dialog the share menu's Add Widget option opens: the
 live widget from each app's `Preview` element over a Theme row over the HTML, Embed URL, and Prompt formats from
-`lib/topicWidget.ts`, which also holds `toTopicWidgetShareOptionState`, the row's live, disabled, or absent state.
+`lib/topicWidget.ts`, which chooses **Topic Widget** or **Inspection Widget** by `inspectionKind` and holds `toTopicWidgetShareOptionState`, the row's live, disabled, or absent state.
 `lib/topicCopy.ts` holds the topic not-found line the topic page and the widget share.
 
 `components/InspectionTopicSection` is an inspection Topic's page section in place of the Findings feed:
@@ -557,7 +557,7 @@ repository, the count of its picked workspaces, and its commit, in three parts t
 which the headers and the info popup show over the byline and reactions, the podcast episode header at its own commit
 and workspaces, `InspectionRepositoryActions` under it with Check again and the pause and failure lines, and
 `InspectionFindingsList`, the findings with the status menu's Filter button and the counts beside it, ten rows to a
-numbered page with each app's `Pagination` under the card as the Audit log's, Mark fixed, Dismiss, Restore, and the
+numbered page with each app's `Pagination` under the card as the Inspection log's, Mark fixed, Dismiss, Restore, and the
 app's Fix Prompt panel. Its copy says issue where the code says finding. `InspectionFindingInfo` is a finding's popup,
 which each app draws under the heading from `toInspectionIssueHeading`, as "Performance issue", with the host's icon by
 its title, the metadata line after it, the rating field with no title, and the Fix Prompt with the update buttons in its
@@ -565,7 +565,7 @@ row. `InspectionTopicFindings` reads an inspection Topic's findings and shows th
 page, five issues per page, with the popup the Topic's page offers. The findings read's page says whether the reader
 may read Fix Prompts and update findings, so the topics feed reads no permission, and the Fix Prompt loads once its
 popup opens. `RepositoryModulesDialog` is the module picker an editor opens at any time. `hooks/useInspectionStatusPoll.ts`
-reads the Inspection's status every 10 seconds while it runs and the page once after, and
+refreshes the page at publication and tracks recording and rendering independently, and
 `hooks/useInspectionFindings.ts` reads one numbered page of the findings at a time with its permissions and the count
 that numbers the pages, and sends each finding's update. `hooks/useInspectionFinding.ts` also exports
 `useChapterInspectionFindingsRead`, a chapter list's one read of its shown chapters' findings, and the context that
@@ -789,3 +789,7 @@ viewer-specific page at a time and keeps correction drafts through failed saves.
 `lib/visitActions.ts` dispatches shared controls to the installed platform adapter. Keep the presentation key local. Pass only safe dimensions.
 
 `hooks/useSearchResult.ts` owns the shared row popup and search selection on both clients.
+
+## Inspection reports
+
+Web and mobile share `InspectionWorkspacesSection`, `InspectionTopicFindings`, `InspectionReportCard` and `InspectionLog`. Use the shared `useInspectionStatusPoll` for the report transition and separate media refresh. An ungraded report can have omissions even without a score.

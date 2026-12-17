@@ -99,6 +99,11 @@ export function toUntrustedPromptText(value: string): string {
 	return value.replace(FORGED_DELIMITER_PATTERN, "").replaceAll("`", "")
 }
 
+/** Removes random fence identifiers for comparison while preserving the boundaries and enclosed text. */
+export function toStablePromptIdentity(prompt: string): string {
+	return prompt.replace(/(<\/?untrusted-data)-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}>/g, "$1>")
+}
+
 // a text between this call's open and close tags, on its own lines
 function toFence(text: string, nonce: string): string {
 	return `<${UNTRUSTED_DATA_TAG}-${nonce}>\n${text}\n</${UNTRUSTED_DATA_TAG}-${nonce}>`

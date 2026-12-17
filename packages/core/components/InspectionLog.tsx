@@ -1,4 +1,4 @@
-import { INSPECTION_LOG_PAGE_SIZE } from "@carlnotes/contracts/inspections"
+import { INSPECTION_LOG_PAGE_SIZE, INSPECTION_LOG_TITLE } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
@@ -6,10 +6,10 @@ import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionT
 import { toCentsLabel, toScanTimestamp } from "../lib/labels"
 import { useVisitAction } from "../lib/visitActions"
 
-// the Audit log's words: its title, its pages' name, the line of a Topic with no Inspection, and a row's status
+// the Inspection log's words: its title, its pages' name, the line of a Topic with no Inspection, and a row's status
 const INSPECTION_LOG_COPY = {
-	title: "Audit log",
-	paginationLabel: "Audit log pages",
+	title: INSPECTION_LOG_TITLE,
+	paginationLabel: `${INSPECTION_LOG_TITLE} pages`,
 	emptyLine: "Carl hasn't inspected this repository yet.",
 	runningLine: "· Inspecting…",
 	failedLine: "Failed",
@@ -32,11 +32,11 @@ export type InspectionLogElements = {
 	}>
 }
 
-// the fields of the page read that the Audit log reads
+// the fields of the page read that the Inspection log reads
 type InspectionLogTopic = Pick<TopicResponse, "inspectionLog" | "inspectionRepository">
 
 /**
- * An inspection Topic's Audit log, in place of the Brew diary of a Topic that runs Scans: its Inspections newest first,
+ * An inspection Topic's Inspection log, in place of the Brew diary of a Topic that runs Scans: its Inspections newest first,
  * five to a page, each with when it started, whether it failed, "at" and the commit it read linked to GitHub, the
  * running line after the commit while it runs, and its podcast episode's film and audio pills. The app gives the
  * Binder button beside the title through notebookButton.
@@ -78,6 +78,9 @@ export function InspectionLog({
 							/>
 						)}
 						{entry.readMode && <Text tone="muted" text={toInspectionReadLabel(entry)} />}
+						{entry.coverage?.map((line) => (
+							<Text key={line} tone="muted" text={line} />
+						))}
 						{entry.customerModelCents !== undefined && (
 							<Text tone="muted" text={`Model cost ${toCentsLabel(entry.customerModelCents)}`} />
 						)}

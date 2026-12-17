@@ -1,109 +1,11 @@
-// the Inspection workflow in the Temporal test environment with stubbed activities: the stages in order, a pin that
-// finds a pause, an archive past its limits, a failure that keeps the stage it reached, a finding pass that a worker's
-// shutdown cut short, the recording pause's wait and its failure after a day, the topic video pause, a render that
-// fails for good, an email that fails, and a field notes step that fails
-import { afterAll, beforeAll, expect, test } from "bun:test"
-import type { InspectionFailureReason, InspectionStage } from "@carlnotes/contracts/inspections"
-import {
-	ARCHIVE_TOO_LARGE_FAILURE_TYPE,
-	INSPECTION_TASK_QUEUE,
-	INSPECTION_WRITE_TASK_QUEUE,
-} from "@carlnotes/contracts/inspectionWork"
+import { expect, test } from "bun:test"
+import { ARCHIVE_TOO_LARGE_FAILURE_TYPE } from "@carlnotes/contracts/inspectionWork"
 import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { ApplicationFailure, Context } from "@temporalio/activity"
-import type { TestWorkflowEnvironment } from "@temporalio/testing"
-import type { InspectionRecordingTestActivities } from "./inspectionWorkflowTestFixtures"
-import type * as inspectionActivities from "./runInspectionActivities"
-import { createWorkflowTestEnvironment, runTestWorkflow } from "./workflowTestFixtures"
 
-// the local test server with time skipping, shared by the tests in this file
-let testEnvironment: TestWorkflowEnvironment
-beforeAll(async () => {
-	testEnvironment = await createWorkflowTestEnvironment()
-}, 120_000)
-afterAll(async () => {
-	await testEnvironment?.teardown()
-})
+import { ALL_STAGES, setUpInspectionWorkflowTests, toInspectionStubs } from "./inspectionActivityTestFixtures"
 
-// the workflows file with the stub recording, and every stage of a whole Inspection in order
-const WORKFLOWS_PATH = new URL("./inspectionWorkflowTestFixtures.ts", import.meta.url).pathname
-const ALL_STAGES: InspectionStage[] = [
-	"pinning",
-	"snapshotting",
-	"reading",
-	"finding",
-	"comparing",
-	"recording",
-	"rendering",
-	"done",
-]
-
-// every activity a test may give, the recording's among them
-type InspectionTestActivities = Partial<typeof inspectionActivities> & Partial<InspectionRecordingTestActivities>
-
-// what a run's stubs recorded: each step by name, each stage written, and each failure written
-type InspectionRunRecord = { steps: string[]; stages: InspectionStage[]; failureReasons: InspectionFailureReason[] }
-
-// the stubs of a whole Inspection that succeeds with a ready topic video, which a test replaces one by one
-function toInspectionStubs(): InspectionRunRecord & {
-	recordStep: ReturnType<typeof toStepRecorder>
-	activities: InspectionTestActivities
-} {
-	const record: InspectionRunRecord = { steps: [], stages: [], failureReasons: [] }
-	const recordStep = toStepRecorder(record.steps)
-	const activities: InspectionTestActivities = {
-		// the stage writes and the failure are recorded apart from the steps
-		writeInspectionStageActivity: async ({ stage }) => {
-			record.stages.push(stage)
-		},
-		failInspectionActivity: async ({ failureReason }) => {
-			record.failureReasons.push(failureReason)
-		},
-
-		// the opening steps and the finding work
-		pinInspectionCommitActivity: async () => recordStep("pin", "pinned"),
-		storeInspectionSnapshotActivity: async () => void record.steps.push("snapshot"),
-		readInspectionContextActivity: async () => recordStep("context", { releases: [], pages: [], costDollars: 0 }),
-		findInspectionFindingsActivity: async () => recordStep("find", "finished"),
-		recheckInspectionFindingsActivity: async () => void record.steps.push("recheck"),
-		compareInspectionFindingsActivity: async () =>
-			recordStep("compare", { newCount: 1, fixedCount: 0, stillOpenCount: 0, reopenedCount: 0 }),
-		updateInspectionFieldNotesActivity: async () => void record.steps.push("fieldNotes"),
-		writeInspectionFindingTitlesActivity: async () => void record.steps.push("findingTitles"),
-		rankInspectionFindingsActivity: async () => {},
-
-		// the recording, the success, the email, and the topic video
-		askInspectionRecordingPauseActivity: async () => recordStep("ask", false),
-		recordInspectionPodcastEpisodeTestActivity: async () =>
-			recordStep("record", { podcastEpisodeId: "episode-1", isTopicVideoStarted: true }),
-		succeedInspectionActivity: async () => void record.steps.push("succeed"),
-		sendInspectionEmailActivity: async () => void record.steps.push("email"),
-		readInspectionTopicVideoStatusActivity: async () => recordStep("video", "ready"),
-	}
-	return { ...record, recordStep, activities }
-}
-
-// a step recorder: it records the step by name and returns the result the stub returns
-function toStepRecorder(steps: string[]): <Result>(step: string, result: Result) => Result {
-	return (step, result) => {
-		steps.push(step)
-		return result
-	}
-}
-
-// run an Inspection on its two queues' workers, and return its result or its error
-function runInspection(activities: InspectionTestActivities): Promise<unknown> {
-	return runTestWorkflow({
-		testEnvironment,
-		workflowName: "runInspectionWorkflow",
-		workflowArgs: [{ inspectionId: "inspection-1", reservedCents: 2000 }],
-		taskQueue: INSPECTION_TASK_QUEUE,
-		workers: [
-			{ taskQueue: INSPECTION_TASK_QUEUE, workflowsPath: WORKFLOWS_PATH, activities },
-			{ taskQueue: INSPECTION_WRITE_TASK_QUEUE, activities },
-		],
-	})
-}
+const { runInspection } = setUpInspectionWorkflowTests()
 
 test("a whole Inspection writes every stage in order, succeeds at the publish, emails, and waits for the topic video", async () => {
 	// a topic video still rendering at the first ask, and ready at the second
@@ -126,11 +28,11 @@ test("a whole Inspection writes every stage in order, succeeds at the publish, e
 		"find",
 		"recheck",
 		"compare",
+		"succeed",
 		"fieldNotes",
 		"findingTitles",
 		"ask",
 		"record",
-		"succeed",
 		"email",
 		"video",
 		"video",
@@ -166,7 +68,7 @@ test("an archive past its limits fails the Inspection once with its reason", asy
 	expect(failureReasons).toEqual(["archiveTooLarge"])
 }, 60_000)
 
-test("a failed comparison keeps its stage, never succeeds, and fails the workflow", async () => {
+test("an exhausted comparison publishes the available findings without a comparison", async () => {
 	let compareAttemptCount = 0
 	const { steps, stages, failureReasons, activities } = toInspectionStubs()
 	activities.compareInspectionFindingsActivity = async () => {
@@ -175,12 +77,16 @@ test("a failed comparison keeps its stage, never succeeds, and fails the workflo
 	}
 	const workflowResult = await runInspection(activities)
 
-	// three attempts, the comparing stage kept, no success, so the inspected commit is left alone
-	expect(workflowResult).toBeInstanceOf(Error)
+	// publish once through the fallback after bounded retries
+	expect(workflowResult).toBeUndefined()
 	expect(compareAttemptCount).toBe(3)
-	expect(stages.at(-1)).toBe("comparing")
-	expect(steps).not.toContain("succeed")
-	expect(failureReasons).toEqual(["error"])
+	expect(stages.at(-1)).toBe("done")
+	expect(steps).toContain("fallback")
+	// require both markers before comparing their positions
+	expect(steps).toContain("succeed")
+	expect(steps).toContain("record")
+	expect(steps.indexOf("succeed")).toBeLessThan(steps.indexOf("record"))
+	expect(failureReasons).toEqual([])
 }, 60_000)
 
 test("a finding pass that a worker's shutdown cut short runs again without failing the Inspection", async () => {
@@ -226,7 +132,7 @@ test("a recording pause that goes off within a day holds the recording until the
 	expect(failureReasons).toEqual([])
 }, 60_000)
 
-test("a recording pause still on after a day fails the Inspection with recordingPaused and keeps its findings", async () => {
+test("a recording pause still on after a day leaves a published report and one email", async () => {
 	const { steps, stages, failureReasons, recordStep, activities } = toInspectionStubs()
 	activities.askInspectionRecordingPauseActivity = async () => recordStep("ask", true)
 	const workflowResult = await runInspection(activities)
@@ -236,8 +142,11 @@ test("a recording pause still on after a day fails the Inspection with recording
 	expect(steps.filter((step) => step === "ask")).toHaveLength(97)
 	expect(steps).toContain("compare")
 	expect(steps).not.toContain("record")
-	expect(stages.at(-1)).toBe("recording")
-	expect(failureReasons).toEqual(["recordingPaused"])
+	// keep report success and release the email before the next poll.
+	expect(stages.at(-1)).toBe("done")
+	expect(steps.filter((step) => step === "email")).toHaveLength(1)
+	expect(steps.indexOf("email")).toBeLessThan(steps.lastIndexOf("ask"))
+	expect(failureReasons).toEqual([])
 }, 60_000)
 
 test("a topic video pause at the publish leaves the Inspection succeeded with no wait for a topic video", async () => {
@@ -307,3 +216,117 @@ test("field notes and finding titles steps that fail every attempt leave the Ins
 	expect(stages).toEqual(ALL_STAGES)
 	expect(failureReasons).toEqual([])
 }, 60_000)
+
+test("ten minutes without a model resumes the real pending step exactly once with no probe spend", async () => {
+	const { steps, activities } = toInspectionStubs()
+	let probes = 0
+	let charges = 0
+	activities.findInspectionFindingsActivity = async ({ inspectionId }) => {
+		// cross ten minutes on the fifth wait after four waits totaling seven and a half minutes
+		if (++probes <= 5) {
+			expect(charges).toBe(0)
+			return {
+				inspectionId,
+				version: 1,
+				step: 1,
+				findingCount: 1,
+				coveredFileCount: 1,
+				remainingDollars: 1,
+				revision: 1,
+				ending: "outage",
+			}
+		}
+		charges++
+		return {
+			inspectionId,
+			version: 1,
+			step: 2,
+			findingCount: 2,
+			coveredFileCount: 2,
+			remainingDollars: 0,
+			revision: 2,
+			ending: "finished",
+		}
+	}
+	// verify that only the successful step was charged.
+	await runInspection(activities)
+	expect(probes).toBe(6)
+	expect(charges).toBe(1)
+	expect(steps).toContain("succeed")
+	expect(steps.filter((step) => step === "email")).toHaveLength(1)
+}, 60000)
+
+test("the one-hour outage limit publishes once and prevents enrichment and media spend", async () => {
+	let probes = 0
+	const { activities, steps } = toInspectionStubs()
+	activities.findInspectionFindingsActivity = async ({ inspectionId }) => {
+		probes++
+		return {
+			inspectionId,
+			version: 1,
+			step: 1,
+			findingCount: 1,
+			coveredFileCount: 1,
+			remainingDollars: 1,
+			revision: 1,
+			ending: "outage",
+		}
+	}
+	// require the entire timer budget, including the last wait with no new provider call
+	let outageWaitMs: number | undefined
+	activities.compareInspectionFindingsActivity = async (input) => {
+		outageWaitMs = input.outageWaitMs
+		expect(input.gaps).toEqual([{ reason: "outage" }])
+		return { newCount: 1, stillOpenCount: 0, reopenedCount: 0, fixedCount: 0 }
+	}
+	// stop before another real call at the deadline.
+	await runInspection(activities)
+	// exclude activity runtime from the hour and require the final shortened timer
+	expect(outageWaitMs).toBeGreaterThan(3_590_000)
+	expect(outageWaitMs).toBeLessThanOrEqual(3_600_000)
+	expect(probes).toBe(15)
+	expect(steps.slice(-2)).toEqual(["succeed", "email"])
+	expect(steps).not.toContain("record")
+	expect(steps).not.toContain("recheck")
+}, 60000)
+
+test("unavailable context, an exhausted pass, ranking and failed recording still release the report email", async () => {
+	const { activities, steps, failureReasons } = toInspectionStubs()
+	const fail = async (): Promise<never> => {
+		throw ApplicationFailure.nonRetryable("dependency unavailable")
+	}
+	// fail independent activities in the same run.
+	activities.readInspectionContextActivity = fail
+	activities.findInspectionFindingsActivity = fail
+	activities.rankInspectionFindingsActivity = fail
+	activities.recordInspectionPodcastEpisodeTestActivity = fail
+	activities.compareInspectionFindingsActivity = async ({ gaps }) => {
+		expect(gaps).toEqual([{ reason: "context" }, { reason: "error" }])
+		return { newCount: 1, stillOpenCount: 0, reopenedCount: 0, fixedCount: 0 }
+	}
+	// A failed child cannot undo the publication or block delivery.
+	await runInspection(activities)
+	expect(steps).toContain("succeed")
+	expect(steps.filter((step) => step === "email")).toHaveLength(1)
+	expect(steps).not.toContain("video")
+	expect(failureReasons).toEqual([])
+}, 60000)
+
+test("a failed recheck keeps the earlier issues and recording denial releases without a film", async () => {
+	const { activities, steps } = toInspectionStubs()
+	const reject = async (): Promise<never> => {
+		throw ApplicationFailure.nonRetryable("denied")
+	}
+	// reject both the recheck and the call that admits recording.
+	activities.recheckInspectionFindingsActivity = reject
+	activities.askInspectionRecordingPauseActivity = reject
+	activities.compareInspectionFindingsActivity = async ({ gaps }) => {
+		expect(gaps).toEqual([{ reason: "recheck" }])
+		return { newCount: 1, stillOpenCount: 0, reopenedCount: 0, fixedCount: 0 }
+	}
+	// keep delivery independent of the recording child.
+	await runInspection(activities)
+	expect(steps).toContain("succeed")
+	expect(steps.filter((name) => name === "email")).toHaveLength(1)
+	expect(steps).not.toContain("record")
+}, 60000)

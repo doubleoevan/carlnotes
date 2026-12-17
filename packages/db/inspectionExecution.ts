@@ -10,6 +10,7 @@ import {
 	toDefaultInspectionModel,
 } from "@carlnotes/contracts/inspectionProviders"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { and, eq, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
@@ -187,6 +188,8 @@ export async function loadInspectionExecution(
 			modelId: inspections.providerModelId,
 			version: inspections.credentialVersion,
 			status: inspections.status,
+			stage: inspections.stage,
+			progressRevision: inspections.progressRevision,
 			paused: inspections.providerPause,
 			inspectionModel: inspectionRepositories.inspectionModel,
 		})
@@ -198,10 +201,17 @@ export async function loadInspectionExecution(
 	if (
 		!pin?.ownerId ||
 		pin.paused ||
-		pin.status !== "running" ||
+		// allow media calls only while a published report is recording.
+		(pin.status !== "running" &&
+			!(pin.status === "succeeded" && pin.progressRevision != null && pin.stage === "recording")) ||
 		(await loadInspectionPayer(pin.ownerId, handle)) !== pin.inspectionPayer
 	) {
 		throw new Error("Inspection payer unavailable")
+	}
+	// apply the same settlement fence in child and enrichment activities.
+	const inspectionAttemptContext = inspectionAttempt.getStore()
+	if (inspectionAttemptContext && pin.progressRevision != null) {
+		inspectionAttemptContext.durable = true
 	}
 	// a platform payer runs the Topic's model
 	const { inspectionKind } = pin
@@ -330,7 +340,7 @@ export async function reserveInspectionModels(
 }
 
 // Under the owner's provider lock, count settled calls in their own UTC month. Only outstanding obligations
-// cross the month boundary. Pending dispatches use part of a running hold, never an additional reservation.
+// cross the month boundary. Keep the unused allowance until the last billable stage ends.
 export async function customerCommittedCents(
 	handle: DbHandle,
 	ownerId: string,
@@ -341,7 +351,9 @@ export async function customerCommittedCents(
 	const settledInspectionCents = sql`(select ceil(coalesce(sum((${calls.measurement}->>'costDollars')::numeric),0)*100)
 		from ${calls} where ${calls.inspectionId}=${inspections.id} and ${calls.startedAt}>=${monthStart})`
 	const pendingInspectionCents = sql`(select coalesce(sum(${calls.pendingCents}),0) from ${calls} where ${calls.inspectionId}=${inspections.id})`
-	const unusedInspectionHoldCents = sql`case when ${inspections.status}='running' and ${inspections.id} is distinct from ${inspectionIdForHoldReplacement ?? null}
+	const unusedInspectionHoldCents = sql`case when
+		(${inspections.status}='running' or (${inspections.status}='succeeded' and ${inspections.stage}='recording' and ${inspections.progressRevision} is not null))
+		and ${inspections.id} is distinct from ${inspectionIdForHoldReplacement ?? null}
 		then ${inspections.customerHoldCents}-${inspections.customerModelCents} else 0 end`
 
 	// the settled cost plus the larger of the pending cents and the unused hold, over the owner's customer-paid

@@ -10,6 +10,7 @@ import { toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProvide
 import type { CustomerChat, CustomerChatRole } from "@carlnotes/db/inspectionChat"
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
 import { customerChatFetch } from "./inspectionChat"
 import {
@@ -27,7 +28,10 @@ import {
 	isUsingAnthropicInspectionOptions,
 } from "./inspectionModelCalls"
 import { readLiteLLMModelPrices } from "./litellmProxy"
-import { isBudgetExhaustedBody } from "./modelCallFailure"
+import { toErrorCauses } from "./modelCallFailure"
+
+export { isBudgetRejection, toErrorCauses } from "./modelCallFailure"
+
 import { PRIVATE_MODEL_OPTIONS } from "./privateModelOptions"
 
 // how long a model request may run before the request aborts. the default sits above twice the proxy's longest model timeout
@@ -70,25 +74,6 @@ export const SPENT_BUDGET_REJECTION = `${SPENT_BUDGET_LINE} Top up to keep chatt
 // what carl posts if his chat turn broke for any other reason
 export const MODEL_CHAT_TURN_FAILED_REJECTION = "Carl couldn't answer that one. Mention him again to retry."
 
-/**
- * Returns whether the proxy rejected this call because the caller's key has spent its budget.
- */
-export function isBudgetRejection(error: unknown): boolean {
-	// read the whole error chain. the AI SDK wraps the proxy's response, and a retry wrapper may wrap the AI SDK's
-	// error again
-	for (const errorCause of toErrorCauses(error)) {
-		const { statusCode, responseBody } = errorCause as { statusCode?: unknown; responseBody?: unknown }
-		if (statusCode !== 429 && statusCode !== 422) {
-			continue
-		}
-		// LiteLLM uses both statuses for budget exhaustion. the body distinguishes other proxy errors
-		if (typeof responseBody === "string" && isBudgetExhaustedBody(responseBody)) {
-			return true
-		}
-	}
-	return false
-}
-
 /** Detects a gateway authentication rejection without exposing its response body. */
 export function isModelAuthenticationRejection(error: unknown): boolean {
 	return toErrorCauses(error).some((cause) => (cause as { statusCode?: unknown }).statusCode === 401)
@@ -99,24 +84,6 @@ export function isModelAuthenticationRejection(error: unknown): boolean {
  */
 export function isInvalidModelRequest(error: unknown): boolean {
 	return toErrorCauses(error).some((cause) => (cause as { statusCode?: unknown }).statusCode === 400)
-}
-
-/**
- * Returns the error itself, whatever it wraps, and whatever a retry collected.
- */
-export function toErrorCauses(error: unknown, seenErrors = new Set<unknown>()): unknown[] {
-	if (typeof error !== "object" || error === null || seenErrors.has(error)) {
-		return []
-	}
-	seenErrors.add(error)
-	// the error cause follows cause and fans out through an AggregateError's list
-	const { cause, errors } = error as { cause?: unknown; errors?: unknown }
-	const nestedErrors = Array.isArray(errors) ? errors : []
-	return [
-		error,
-		...toErrorCauses(cause, seenErrors),
-		...nestedErrors.flatMap((nestedError) => toErrorCauses(nestedError, seenErrors)),
-	]
 }
 
 /**
@@ -168,6 +135,7 @@ export function inspectModel(
 			role === "inspectionFindingTitles" ? "findingTitles" : role,
 		),
 		timeout: INSPECT_MODEL_TIMEOUT_MS,
+		...(inspectionAttempt.getStore() ? { maxRetries: 0 } : {}),
 	})
 	return { client, aiModelAlias, isUsingAnthropicOptions: isUsingAnthropicInspectionOptions() }
 }
@@ -186,7 +154,7 @@ export function readInspectionModelPrices(
 /**
  * Returns the model that writes an inspection podcast episode's script, the alias its calls name, and the alias the
  * proxy falls back to. The kind's default model writes every script the platform pays for, whatever model the
- * Topic chose, so Carl and Vienna sound the same on every Inspection. A customer's key sends the call to the
+ * Topic chose, so the hosts sound the same on every Inspection. A customer's key sends the call to the
  * customer's model.
  */
 export function inspectionScriptModel(litellmApiKey?: string): {

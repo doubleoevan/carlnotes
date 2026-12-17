@@ -1,6 +1,9 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto"
-import type { InspectionRole, ProviderCredential } from "@carlnotes/contracts/inspectionProviders"
-import { inspectionProviderPause } from "@carlnotes/contracts/inspectionProviders"
+import {
+	type InspectionRole,
+	inspectionProviderPause,
+	type ProviderCredential,
+} from "@carlnotes/contracts/inspectionProviders"
 import { bedrockAccess } from "./inspectionInventory"
 
 export type InspectionInvocation = {
@@ -46,9 +49,12 @@ function decryptInvocationResult(
 
 export class InspectionProviderError extends Error {
 	readonly reason
+	readonly status?: number
+	// Expose a bounded reason without the provider response.
 	constructor(status?: number) {
 		super("Inspection provider unavailable")
 		this.reason = inspectionProviderPause(status)
+		this.status = status
 	}
 }
 

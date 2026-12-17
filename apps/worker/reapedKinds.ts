@@ -1,3 +1,7 @@
+import {
+	notifyInspectionEnding,
+	recoverInterruptedInspection,
+} from "@carlnotes/pipeline/inspections/inspectionPublication"
 // the six kinds of row that the sweep's reaper reaps, each with the read of its rows past their limit, the restart
 // of a row's work, and the write that fails a row for good, and the sweep's reap of them all. each limit is the kind's
 // workflow's longest run from stageTimeouts.ts and the reaper's margin.
@@ -134,6 +138,7 @@ export const STALE_PODCAST_EPISODES: ReapedKind<StalePodcastEpisodeRow> = {
 // an Inspection still running past its limit, with what its restart reads: its owner, its kind, the stage it reached,
 // and what it spent in dollars
 type StaleInspectionRow = StaleRow & {
+	progressRevision?: number | null
 	customerHoldCents?: number
 	ownerId: string
 	inspectionKind: InspectionKind
@@ -156,11 +161,12 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 			startedAt: inspections.startedAt,
 			restartedAt: inspections.restartedAt,
 			customerHoldCents: inspections.customerHoldCents,
+			progressRevision: inspections.progressRevision,
 		})
 		.from(inspections)
 		.where(
 			and(
-				sql`${inspections.status} = 'running' and ${inspections.providerPause} is null`,
+				sql`${inspections.status} = 'running' and (${inspections.providerPause} is null or ${inspections.progressRevision} is not null)`,
 				toStartedBeforeFilter(inspections.restartedAt, inspections.startedAt, startedBefore),
 			),
 		)
@@ -176,10 +182,12 @@ async function loadStaleInspectionRows(startedBefore: Date): Promise<StaleInspec
 	}))
 }
 
-// start an Inspection's workflow again on its own row, which resumes what it stored, then record the restart. one whose
-// Budget has nothing left is failed instead
+// recover the paid report before considering a legacy restart
 async function restartStaleInspection(staleRow: StaleInspectionRow): Promise<RestartOutcome> {
 	const { id: inspectionId, ownerId, inspectionKind, stage, cost } = staleRow
+	if (staleRow.progressRevision != null && (await recoverInterruptedInspection(inspectionId, "error", true))) {
+		return "recovered"
+	}
 	if (
 		(await restartInspection({
 			inspectionId,
@@ -196,14 +204,23 @@ async function restartStaleInspection(staleRow: StaleInspectionRow): Promise<Res
 	return recordRestart(inspections, inspectionId, "running")
 }
 
-// the Inspections stuck running. failing one fails its recording with it, and one whose Topic was deleted fails as that
+// settle stale Inspections through the same report recovery path as the workflow
 export const STALE_INSPECTIONS: ReapedKind<StaleInspectionRow> = {
 	name: "inspection",
 	stage: "inspection",
 	limitMs: MAX_INSPECTION_MS + REAPER_MARGIN_MS,
 	loadStaleRows: loadStaleInspectionRows,
 	restartWork: restartStaleInspection,
-	failRow: ({ id }) => endFailedInspection({ inspectionId: id, failureReason: "reaped" }),
+	failRow: async ({ id, progressRevision }) => {
+		// publish settled work or unresolved usage at the final deadline.
+		if (progressRevision != null && (await recoverInterruptedInspection(id, "error", true))) {
+			return
+		}
+		await endFailedInspection({ inspectionId: id, failureReason: "reaped" })
+		if (progressRevision != null) {
+			await notifyInspectionEnding(id)
+		}
+	},
 }
 
 // a film still rendering past its limit: its podcast episode, and whether the platform pays for a render started again
@@ -453,9 +470,9 @@ export async function reapStaleWork(signal?: AbortSignal): Promise<void> {
 			// log a kind that had a row past its limit
 			const reapSummary = await reapKind(signal)
 			if (Object.values(reapSummary).some((rowCount) => rowCount > 0)) {
-				const { restarted, failed, running, terminated, unread } = reapSummary
+				const { restarted, failed, running, terminated, unread, recovered = 0 } = reapSummary
 				console.log(
-					`reaper: ${kindName}: ${restarted} started again, ${failed} failed, ${running} still running, ${terminated} terminated, ${unread} left unread`,
+					`reaper: ${kindName}: ${restarted} started again, ${recovered} recovered, ${failed} failed, ${running} still running, ${terminated} terminated, ${unread} left unread`,
 				)
 			}
 		} catch (error) {

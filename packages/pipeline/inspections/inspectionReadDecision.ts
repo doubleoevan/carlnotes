@@ -8,6 +8,7 @@ type Baseline = { selection: string; rules: string; alias: string; lastFullAt: s
 type ReadInput = {
 	// compare current and previous inputs
 	previous?: Baseline
+	unreadPaths?: ReadonlySet<string>
 	current: InspectionRepositoryMap
 	selection: string
 	rules: string
@@ -36,6 +37,7 @@ type ReadDecision = {
 function changedPaths(
 	before: InspectionRepositoryMap,
 	current: InspectionRepositoryMap,
+	unreadPaths?: ReadonlySet<string>,
 ): { bytes: number; changed: Set<string>; removed: string[] } {
 	// index previous files and initialize change totals
 	const old = new Map(before.files.map((file) => [file.path, file]))
@@ -56,6 +58,10 @@ function changedPaths(
 		} else {
 			added.push(file)
 		}
+	}
+	// Exclude unread files still present in the pinned tree from deletions and rename matching.
+	for (const path of unreadPaths ?? []) {
+		old.delete(path)
 	}
 	// Removed files count at their original size. An exact addition consumes one removal.
 	const byHash = new Map<string, number>()
@@ -122,7 +128,7 @@ export function decideInspectionRead(input: ReadInput): ReadDecision {
 	// compare sizes and select the read scope
 	const prior = previous?.map ?? { ...current, files: [] }
 	const totalBytes = Math.max(size(prior), bytes)
-	const change = changedPaths(prior, current)
+	const change = changedPaths(prior, current, input.unreadPaths)
 	const reasons = readReasons(input, prior, change.bytes, totalBytes)
 	const { paths, uncovered, remainingBytes } = neighborhood(
 		prior,

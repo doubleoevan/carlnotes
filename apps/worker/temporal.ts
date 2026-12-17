@@ -4,6 +4,7 @@ import { readPoolGauges, sizeConnectionPool } from "@carlnotes/db"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { shutdownAnalytics } from "@carlnotes/server/analytics"
 import { waitForPendingPurgeRetries } from "@carlnotes/server/edgePurge"
+import { inspectionFaultRates } from "@carlnotes/server/inspectionSettings"
 import { exitOnFatalError, shutdownMonitoring, startMonitoring } from "@carlnotes/server/monitoring"
 import { validatePersonalSourcesEmailSettings } from "@carlnotes/server/personalSourcesSettings"
 import { runWithRetries } from "@carlnotes/server/retry"
@@ -49,6 +50,7 @@ async function run(): Promise<void> {
 	// monitoring, then tracing for this worker's model calls, in that order so Langfuse keeps its own provider beside Sentry's.
 	// both do nothing without their keys. then size the connection pool from the database: a worker that runs Scans
 	// takes two pool shares, and a film or inspection replica one
+	inspectionFaultRates()
 	startMonitoring()
 	startTelemetry()
 	const isMainGroup = queueGroup === "main" || queueGroup === "all"

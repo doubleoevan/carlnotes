@@ -1,5 +1,7 @@
 import type { Visibility } from "@carlnotes/contracts/enums"
+import type { InspectionShareRepository } from "@carlnotes/core/lib/newInspection"
 import { type SharedTopicPost, TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
+import type { TopicWidgetSubject } from "@carlnotes/core/lib/topicWidget"
 import { Share } from "lucide-react"
 import { useState } from "react"
 import { InlineLazyDialogFrame } from "@/components/common/LazyDialogFrame"
@@ -12,12 +14,10 @@ import { type ReportedTopicSubjectKind, ReportTopicDialog } from "./ReportTopicO
 
 export type ShareTopicProps = {
 	// the topic being shared. only a public topic can be posted, and only its owner can make it public
-	topic: {
-		id: string
-		name: string
+	topic: TopicWidgetSubject & {
 		visibility: Visibility
 		isTopicOwner?: boolean
-		inspectionRepository?: { isVisibilityLocked?: boolean; isPrivateRepository?: boolean } | null
+		inspectionRepository?: InspectionShareRepository | null
 	}
 	// the topic's Topic Post that is shared in the topic's place: its page, its card, and an invite that opens it
 	topicPost?: SharedTopicPost

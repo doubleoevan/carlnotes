@@ -142,7 +142,7 @@ The report card SHALL show each numeric score as a percent with up to two decima
 
 ### Requirement: Each succeeded Inspection stores its report card
 
-The comparison SHALL store the snapshot line count in `inspections.inspected_line_count` and the report card in `inspections.report_card` in the transaction that writes the Inspection Findings. Store the overall score, open counts by severity, confirmed fixes, dismissals, subject scores and counts, and the subjects left ungraded. Report grading failures, leave the card null and continue the Inspection.
+Publication SHALL store available inspected lines and report card with the Inspection Findings. Store supported overall and subject scores, open counts by severity, confirmed fixes, dismissals and ungraded subjects. Report grading failures and leave the card null without losing findings or coverage.
 
 #### Scenario: A succeeded Inspection holds its report card
 
@@ -152,7 +152,7 @@ The comparison SHALL store the snapshot line count in `inspections.inspected_lin
 #### Scenario: Failed grading does not stop the Inspection
 
 - **WHEN** grading throws an error
-- **THEN** the error is reported, `report_card` stays null, and the Inspection goes on to its podcast episode
+- **THEN** the error is reported, `report_card` stays null, and the findings and coverage publish before any recording
 
 #### Scenario: A historical report has five rows
 
@@ -409,7 +409,7 @@ The inspection docs page SHALL explain in one paragraph how the report card comp
 
 ### Requirement: An incremental score covers the whole selected repository
 
-A successful incremental inspection SHALL recompute the overall and subject percentages from all currently verified, counted findings and the selected repository’s current inspectable lines. Retain the existing penalty, hot-path, reopening, formatting and trend rules.
+A complete incremental inspection SHALL recompute the overall and subject percentages from all currently verified, counted findings and the selected repository’s current inspectable lines. Retain the existing penalty, hot-path, reopening, formatting and trend rules.
 
 #### Scenario: Partial read
 
@@ -424,7 +424,7 @@ A successful incremental inspection SHALL recompute the overall and subject perc
 #### Scenario: Incomplete inspection
 
 - **WHEN** work stops before comparison succeeds
-- **THEN** keep the previous published report and trend intact
+- **THEN** publish current verified issues and partial coverage, keeping the last comparable grade and trend separate from this read
 
 ### Requirement: Quality grades seven subjects with bounded severity
 
@@ -515,7 +515,7 @@ popup and the MCP report card tool.
 
 ### Requirement: Coverage of each new subject is independent of issue counts
 
-Performance SHALL use capped static candidates from the full selected snapshot. A model call candidate in source or config qualifies AI guardrails. A worker, queue or release candidate qualifies Worker reliability. Exclude docs, READMEs and comments. With no candidate record `noEvidence`. An applicable unfinished subject SHALL be ungraded as `incomplete`. Grade an applicable completed subject normally, including 100% when clean.
+Performance SHALL use capped static candidates from the full selected snapshot. A model call candidate in source or config qualifies AI guardrails. A worker, queue or release candidate qualifies Worker reliability. Exclude docs, READMEs and comments. With a completed check and no candidate record `noEvidence`. An applicable unfinished subject SHALL be ungraded as `incomplete`. Grade an applicable completed subject normally, including 100% when clean.
 
 #### Scenario: Ungraded rows share one presentation
 
@@ -545,7 +545,7 @@ Performance SHALL use capped static candidates from the full selected snapshot. 
 
 - **WHEN** an applicable subject session is incomplete even with a verified issue
 - **THEN** return it in `ungradedSubjects` with reason `incomplete` and retain the partial-read explanation
-- **AND** a failed comparison preserves the last published report
+- **AND** a failed comparison preserves the prior grade separately while publishing current issues
 
 ### Requirement: Severity and hot path follow the affected operation
 
@@ -565,3 +565,38 @@ For both new subjects, admission and recheck SHALL use the existing Performance 
 
 - **WHEN** the evidence shows contention with medium impact on each execution of a scheduled job
 - **THEN** grade it high and on the hot path even if its registration lives in configuration
+
+### Requirement: Only complete reads change comparable scores
+
+The overall score, README badge and trend SHALL keep their last complete values through partial reads. Show the latest findings and gaps independently.
+
+#### Scenario: An incomplete read appears better or worse
+
+- **WHEN** an incomplete read would change a score in either direction
+- **THEN** keep the prior complete score and badge and add no trend point
+- **AND** compare the next complete read with the previous complete read
+
+#### Scenario: No complete read exists
+
+- **WHEN** the first report is partial
+- **THEN** show no overall grade or trend and return an ungraded badge
+
+### Requirement: Reports explain partial coverage inline
+
+All four kinds SHALL show unresolved omissions in the existing coverage section and Inspection log in plain words. Include affected subjects, missed rechecks, architecture, packages and unread files with reasons as applicable. Keep details permission-checked and available when grades are missing. Do not add a banner, warning or dialog.
+
+#### Scenario: A reader opens a partial report
+
+- **WHEN** Carl read 82 of 85 files and skipped an architecture read
+- **THEN** web and mobile state what did not finish and why and offer the three unread paths within coverage
+- **AND** the related log entry explains the same omissions and the verified issues remain accessible
+
+#### Scenario: There are no verified issues in an unfinished subject
+
+- **WHEN** a check fails without establishing coverage
+- **THEN** show that subject as incomplete without assigning a clean score
+
+#### Scenario: A historical read
+
+- **WHEN** older data contains no detailed reason
+- **THEN** preserve the known coverage and omit invented details

@@ -102,14 +102,14 @@ export function InspectionReportCardInfoSection({ topic }: { topic: ReportCardTo
 function InspectionScoreBadge({ score, size, scoreColors }: InspectionScoreBadgeProps) {
 	return (
 		<View
-			style={{ backgroundColor: scoreColors?.backgroundColor }}
+			style={scoreColors && { backgroundColor: scoreColors.backgroundColor }}
 			className={cn(
 				"shrink-0 items-center justify-center rounded-md bg-muted px-2",
 				INSPECTION_SCORE_BADGE_CLASSES[size].badge,
 			)}
 		>
 			<Text
-				style={{ color: scoreColors?.color }}
+				style={scoreColors && { color: scoreColors.color }}
 				className={cn("font-semibold tabular-nums", INSPECTION_SCORE_BADGE_CLASSES[size].score)}
 			>
 				{score}
@@ -139,10 +139,10 @@ function RowLine({ trend, line }: { trend?: InspectionScoreTrend | null; line: s
 // export's outline button
 const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 	Frame: FIX_PROMPT_DIALOG_ELEMENTS.Frame,
-	PackageCoverageLine: ({ coverageLabel, packageCoverageReason }) => (
+	InspectionCoverageLine: ({ coverageLabel, coverageReason }) => (
 		<View className="min-w-0">
 			<Text className="text-sm font-semibold">{coverageLabel}</Text>
-			<Text className="text-sm text-muted-foreground">{packageCoverageReason}</Text>
+			<Text className="text-sm text-muted-foreground">{coverageReason}</Text>
 		</View>
 	),
 	Row: ({ score, scoreColors, name, trend, line, action, isOverall }) => (

@@ -1,4 +1,3 @@
-import { trackBotEvent } from "@carlnotes/server/analytics"
 // the sweep's scheduled Inspections: each inspection Topic whose kind's frequencyDays have passed is read once a day at
 // its default branch, a quiet repository starts nothing, and a moved commit or changed module paths ask the start
 // gate, whose refusal for budget sends the owner one notice a UTC month. it runs under the sweep's job lease
@@ -17,11 +16,8 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
-import {
-	isInspectionSwitchedOff,
-	isSameModulePaths,
-	startInspection,
-} from "@carlnotes/pipeline/inspections/startInspection"
+import { isSameModulePaths, startInspection } from "@carlnotes/pipeline/inspections/startInspection"
+import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm"
 import {
@@ -65,9 +61,6 @@ export async function startScheduledInspections({
 		failed: 0,
 	}
 	signal.throwIfAborted()
-	if (await isInspectionSwitchedOff()) {
-		return summary
-	}
 
 	// each due Topic in turn, under the lease
 	const scheduledInspectionRepositories = await loadScheduledInspectionRepositories(now)

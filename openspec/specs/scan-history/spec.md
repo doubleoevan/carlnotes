@@ -175,27 +175,6 @@ SHALL apply to a Topic that is not an inspection Topic.
 - **WHEN** the owner opens the page of a Topic that is not an inspection Topic
 - **THEN** the page shows the manual Scan control, and its Scan history shows the Journal button as before
 
-### Requirement: An inspection Topic's Audit log lists its Inspections where the Brew diary would be
-
-An inspection Topic's page SHALL show the Audit log in the Brew diary's place: its Inspections newest first, five to a
-page, each with when it started, "Failed" for a failed one, the commit it read linked after a muted "at", a shimmering
-"Inspecting…" after the commit while it runs, and its podcast episode's film pill before its audio pill. A row SHALL
-show no counts of what changed. The Binder button sits beside its title. Both apps SHALL show the same.
-
-#### Scenario: A finished Inspection's row
-
-- **GIVEN** a succeeded Inspection that started on Dec 4 at 8:23 am at commit `08dcada`, whose podcast episode 1 has a
-  ready film
-- **WHEN** a member opens the Topic's page
-- **THEN** its Audit log row reads "Dec 4 · 8:23 am at 08dcada", with "at" muted, then the film pill and the "E1" pill
-- **AND** the row shows no new, fixed, still open, or reopened counts
-
-#### Scenario: An Inspection under way
-
-- **WHEN** a member opens the page while an Inspection runs at commit `60d5ef1`
-- **THEN** its row reads "Dec 4 · 9:38 pm at 60d5ef1 Inspecting…", and "Inspecting…" shimmers as a running Scan's line
-  does in the Brew diary
-
 ### Requirement: A Brew diary row shows its podcast episode's film pill before its audio pill
 
 A Brew diary row whose Scan's podcast episode has a ready film SHALL show the film's pill before the podcast episode's
@@ -255,3 +234,36 @@ popover SHALL read its recap from the Scan's own read.
 
 - **WHEN** a signed-in user who neither owns the Topic nor is an admin reads its page
 - **THEN** no Scan row and no sum in the payload holds a cost
+
+### Requirement: The Inspection log shows coverage and available media
+
+Web and mobile SHALL show “Audit log” in place of the Brew diary, with “Audit log pages” as the accessible pagination label and the Binder beside the title. List five Inspections per page, newest first. Show start time, linked commit after a muted “at”, status and available film then audio pills. Keep change counts out of rows. Components, types, copy keys, routes, tests and specs SHALL retain their Inspection log names.
+
+#### Scenario: A finished Inspection's row
+
+- **GIVEN** a succeeded Inspection that started on Dec 4 at 8:23 am at commit `08dcada`, whose podcast episode 1 has a
+  ready film
+- **WHEN** a member opens the Topic's page
+- **THEN** its Inspection log row reads "Dec 4 · 8:23 am at 08dcada", with "at" muted, then the film pill and the "E1" pill
+- **AND** the row shows no new, fixed, still open, or reopened counts
+
+#### Scenario: An Inspection under way
+
+- **WHEN** a member opens the page while an Inspection runs at commit `60d5ef1`
+- **THEN** its row reads "Dec 4 · 9:38 pm at 60d5ef1 Inspecting…", and "Inspecting…" shimmers as a running Scan's line
+  does in the Brew diary
+
+#### Scenario: Partial success
+
+- **WHEN** an Inspection skips two rechecks and finishes without media
+- **THEN** explain the skipped rechecks and reason in the row, with no Failed label, empty media link, warning or new dialog
+
+#### Scenario: Static checks are incomplete
+
+- **WHEN** the static checks are incomplete
+- **THEN** the report and the Inspection log show “Static checks did not finish” on web and mobile
+
+#### Scenario: A failed read
+
+- **WHEN** there is no publishable result and the Inspection fails
+- **THEN** show Failed and keep restricted failure details behind existing permissions

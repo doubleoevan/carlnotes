@@ -7,6 +7,7 @@ import { DefaultLogger, Runtime, Worker } from "@temporalio/worker"
 // the histories' folder, and the workflows file that each history's workflow type is exported from
 const HISTORIES_PATH = new URL("./replayHistories/", import.meta.url).pathname
 const REPLAYED_HISTORIES = [
+	{ workflowsFile: "runInspection.ts", historyFile: "inspection-before-partial-reports.json" },
 	{ workflowsFile: "renderTopicVideo.ts", historyFile: "film-rendered-before-launch-hardening.json" },
 	{ workflowsFile: "renderTopicVideo.ts", historyFile: "film-failed-before-launch-hardening.json" },
 	{ workflowsFile: "renderTopicVideo.ts", historyFile: "film-cancelled-before-launch-hardening.json" },
@@ -51,7 +52,7 @@ test.each(REPLAYED_HISTORIES)(
 			},
 			workflowHistory,
 		)
-		await expect(replayPromise).resolves.toBeUndefined()
+		expect(await replayPromise).toBeUndefined()
 		expect(replaySendCount).toBe(0)
 	},
 	60_000,

@@ -33,7 +33,7 @@ export const REPOSITORY_ACTIONS_COPY = {
 const PAUSE_LINES: Record<InspectionPauseReason | UnknownCase, string> = {
 	archived: "Inspections are paused because this repository is archived on GitHub.",
 	unavailable: "Inspections are paused because this repository is private or was deleted.",
-	oversized: `Inspections are paused because what this repository picks is over ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}. Pick workspaces that fit.`,
+	oversized: "Choose Check again to read what fits. Workspaces are optional.",
 	unknown: "Inspections of this repository are paused.",
 }
 
@@ -51,7 +51,7 @@ const FAILURE_LINES: Record<InspectionFailureReason | UnknownCase, string> = {
 	archived: "The last inspection failed because this repository is archived on GitHub.",
 	unavailable: "The last inspection failed because this repository is private or was deleted.",
 	oversized: `The last inspection failed because what this repository picks is over ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}.`,
-	archiveTooLarge: "The last inspection failed because this repository's code was too large to read.",
+	archiveTooLarge: "Carl couldn’t read the repository archive. Try again or choose workspaces.",
 	reservationRejected: "The last inspection failed because this month's budget couldn't cover it.",
 	recordingPaused: TRY_AGAIN_LINE,
 	workflowStartFailed: TRY_AGAIN_LINE,
@@ -103,7 +103,7 @@ const MODULES_REFUSAL_LINES: Record<InspectionRepositoryModulesRefusal | Unknown
 	unavailable: "This repository is private or was deleted, so its workspaces can't be read.",
 	overTreeLimit: toInspectionRefusalLine({ refusal: "overTreeLimit" }),
 	unknownModulePath: "A picked workspace is no longer in the repository. Open the picker again.",
-	overSizeLimit: `Pick workspaces that fit within ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}.`,
+	overSizeLimit: "Carl reads what fits. You can choose workspaces to narrow the read.",
 	unknown: "Carl couldn't read this repository's workspaces. Try again.",
 }
 
@@ -125,6 +125,7 @@ export function toModulesPicker(
 	modules: RepositoryModule[]
 	savedPaths: string[]
 	wholeRepositoryBytes: number | null
+	omittedFileCount?: number
 	refusalLine: string | null
 	isSavable: boolean
 } {
@@ -145,6 +146,7 @@ export function toModulesPicker(
 		modules,
 		savedPaths: modulePaths ?? [],
 		wholeRepositoryBytes: modulePaths === null ? inspectableBytes : null,
+		...(modulesRead.omittedFileCount ? { omittedFileCount: modulesRead.omittedFileCount } : {}),
 		refusalLine: null,
 		isSavable: true,
 	}

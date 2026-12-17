@@ -1,17 +1,11 @@
-// an editor's pick of an Inspection Repository's modules: the picker's read of its modules at the default branch's
-// commit, and the save of its module paths, which clears an `oversized` pause unless the tree is over 1 GB
+// measure the selected files and clear a historical size pause on a valid save
 
 import type {
 	InspectionRepositoryModulePathsResponse,
 	InspectionRepositoryModulesRefusal,
 	InspectionRepositoryModulesResponse,
 } from "@carlnotes/contracts/inspectionRepositories"
-import {
-	INSPECTION_SIZE_LIMIT_BYTES,
-	INSPECTION_TREE_LIMIT_BYTES,
-	type InspectionPauseReason,
-	type RepositoryModule,
-} from "@carlnotes/contracts/inspections"
+import type { InspectionPauseReason, RepositoryModule } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { loadSucceededInspectionCosts } from "@carlnotes/db/inspectionEstimates"
 import { protectedModules } from "@carlnotes/db/inspectionMetadata"
@@ -37,7 +31,7 @@ export type PickedInspectionRepository = {
 	pauseReason: InspectionPauseReason | null
 }
 
-// a refused read or save, with every module and the measured size for a pick over the limit
+// preserve refusal details for clients that still handle a size refusal
 export type InspectionRepositoryModulesRefused = {
 	status: "refused"
 	refusal: InspectionRepositoryModulesRefusal
@@ -65,14 +59,14 @@ export async function readInspectionRepositoryModules(
 		modules,
 		modulePaths: inspectionRepository.modulePaths,
 		inspectableBytes,
+		...(measure.omittedPaths?.length ? { omittedFileCount: measure.omittedPaths.length } : {}),
 		succeededInspectionCosts,
 	}
 }
 
 /**
- * Saves an Inspection Repository's module paths, or null for none picked, if what they pick is at or under the inspection
- * size limit, and clears an `oversized` pause unless the tree is over 1 GB. A path that names no detected module and
- * a pick over the limit are refused, and the refusal of a pick over the limit returns every module.
+ * Saves a valid workspace selection and clears a historical size pause.
+ * The stored bytes cover only whole files in the bounded selection.
  */
 export async function saveInspectionRepositoryModulePaths(
 	inspectionRepository: PickedInspectionRepository,
@@ -86,24 +80,14 @@ export async function saveInspectionRepositoryModulePaths(
 		return measure
 	}
 
-	// a path that is no module, then a pick over the limit, which returns every module so the picker stays open
-	const { modules, inspectableBytes, treeBytes, unknownModulePaths } = measure
-	// a tree over 1 GB, unless the repository is already paused as oversized
-	if (treeBytes > INSPECTION_TREE_LIMIT_BYTES && inspectionRepository.pauseReason !== "oversized") {
-		return { status: "refused", refusal: "overTreeLimit" }
-	}
-	// then a path that is no module, and a pick over the size limit
+	// reject only workspace paths missing from the pinned tree.
+	const { modules, inspectableBytes, unknownModulePaths } = measure
 	if (unknownModulePaths.length > 0) {
 		return { status: "refused", refusal: "unknownModulePath" }
 	}
-	if (inspectableBytes > INSPECTION_SIZE_LIMIT_BYTES) {
-		return { status: "refused", refusal: "overSizeLimit", modules, inspectableBytes }
-	}
 
-	// the pick with the workspace count, which clears an oversized pause in the same write unless the archive is still
-	// over 1 GB
-	const isOversizedCleared =
-		inspectionRepository.pauseReason === "oversized" && treeBytes <= INSPECTION_TREE_LIMIT_BYTES
+	// clear a historical size pause on a valid selection
+	const isOversizedCleared = inspectionRepository.pauseReason === "oversized"
 	await db
 		.update(inspectionRepositories)
 		.set({
@@ -114,7 +98,13 @@ export async function saveInspectionRepositoryModulePaths(
 		})
 		.where(eq(inspectionRepositories.topicId, inspectionRepository.topicId))
 	const pauseReason = isOversizedCleared ? null : inspectionRepository.pauseReason
-	return { status: "saved", modulePaths, inspectableBytes, pauseReason }
+	return {
+		status: "saved",
+		modulePaths,
+		inspectableBytes,
+		pauseReason,
+		...(measure.omittedPaths?.length ? { omittedFileCount: measure.omittedPaths.length } : {}),
+	}
 }
 
 /**

@@ -78,3 +78,11 @@ test("a dropped connection affects only its file, while cancellation still stops
 	}
 	await expect(readPackageMetadata(cancelled, repository, "abc", [".nvmrc"], [])).rejects.toThrow("cancelled")
 })
+
+test("a full selected snapshot leaves no additional bytes for a workspace lock", () => {
+	const files = Array.from({ length: 250 }, (_, i) => ({ path: `src/${i}.ts`, size: 200_000 }))
+	const snapshot = new Map(files.map(({ path }) => [path, "source"]))
+	const selection = selectPackageMetadata([...files, { path: "package-lock.json", size: 31 }], snapshot, false)
+	expect(selection.paths).toEqual([])
+	expect(selection.packageMetadataGaps).toMatchObject([{ filePath: "package-lock.json" }])
+})

@@ -1667,6 +1667,20 @@
       "when": 1797311119636,
       "tag": "0237_needy_king_bedlam",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1797450157912,
+      "tag": "0238_gifted_rocket_racer",
+      "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1797464200461,
+      "tag": "0239_inspection_report_delivery",
+      "breakpoints": true
     }
   ]
 }

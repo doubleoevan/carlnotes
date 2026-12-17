@@ -38,10 +38,14 @@ export function toModulePickTotal({
 	modules: repositoryModules,
 	modulePaths,
 	wholeRepositoryBytes,
+	savedPaths,
+	omittedFileCount,
 }: {
 	modules: RepositoryModule[]
 	modulePaths: string[]
 	wholeRepositoryBytes: number | null
+	savedPaths?: string[]
+	omittedFileCount?: number
 }): { totalText: string; isOverLimit: boolean; inspectableBytes: number } | null {
 	// the picked modules' bytes, or the whole repository's
 	const pickedPaths = new Set(modulePaths)
@@ -57,9 +61,11 @@ export function toModulePickTotal({
 	if (pickedBytes === null) {
 		return null
 	}
+	// use the server's omissions only while the selection still matches the measured paths
+	const isSavedPick = savedPaths?.length === pickedPaths.size && savedPaths.every((path) => pickedPaths.has(path))
 	return {
 		totalText: toInspectionSizeText(pickedBytes),
-		isOverLimit: pickedBytes > INSPECTION_SIZE_LIMIT_BYTES,
+		isOverLimit: pickedBytes > INSPECTION_SIZE_LIMIT_BYTES || (isSavedPick && Boolean(omittedFileCount)),
 		inspectableBytes: pickedBytes,
 	}
 }
@@ -100,10 +106,21 @@ export function toPickerTotal(
 ): NonNullable<ReturnType<typeof toModulePickTotal>> {
 	const wholeRepositoryBytes =
 		newInspectionState.refusal?.inspectableBytes ?? newInspectionState.inspectionPreview?.inspectableBytes ?? 0
+	const modules = toPickerModules(newInspectionState)
+	const preview = newInspectionState.inspectionPreview
+	const available = modules.reduce((sum, module) => sum + module.inspectableBytes, 0)
+	if (preview?.omittedFileCount) {
+		return {
+			totalText: toInspectionSizeText(preview.inspectableBytes),
+			isOverLimit: true,
+			inspectableBytes: preview.inspectableBytes,
+		}
+	}
 	const pickTotal = toModulePickTotal({
-		modules: toPickerModules(newInspectionState),
+		modules,
 		modulePaths: newInspectionState.modulePaths,
-		wholeRepositoryBytes,
+		wholeRepositoryBytes:
+			available > INSPECTION_SIZE_LIMIT_BYTES ? Math.max(available, wholeRepositoryBytes) : wholeRepositoryBytes,
 	})
 	return (
 		pickTotal ?? {

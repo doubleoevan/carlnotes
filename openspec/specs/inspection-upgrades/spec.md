@@ -79,7 +79,7 @@ Web and mobile SHALL show one issue row per package change. Link its package nam
 
 ### Requirement: Explain incomplete package checks
 
-The Tech Stack inspection SHALL exclude synthetic eval fixture repositories and store each observed coverage gap with the affected package or file and a safe reason. The web and mobile report SHALL show these details alongside the grade.
+Tech Stack SHALL retry transient registry and package failures independently. After exhaustion, skip the affected lookup, preserve verified changes and record each gap with its package or file and a safe reason. Exclude synthetic evaluation projects. Show gaps alongside the grade and in the Inspection log on web and mobile.
 
 #### Scenario: A dependency has missing release notes
 - **WHEN** an inspection can verify one release but lacks evidence for another
@@ -95,8 +95,18 @@ The Tech Stack inspection SHALL exclude synthetic eval fixture repositories and 
 
 #### Scenario: An older report only records partial coverage
 - **WHEN** no detailed reasons were stored
-- **THEN** show the general warning without inventing reasons
+- **THEN** show a plain partial coverage line without inventing reasons
 
 #### Scenario: A library or optional workspace file cannot be read
 - **WHEN** a package lookup or an optional metadata request fails temporarily
 - **THEN** finish the independent checks, keep verified findings and report the gap without suppressing cancellation or loss of repository access
+
+#### Scenario: A registry lookup recovers
+
+- **WHEN** the first lookup fails transiently and its retry succeeds
+- **THEN** evaluate that evidence once and record no outstanding gap
+
+#### Scenario: A registry remains unavailable
+
+- **WHEN** one package fails all retries and another has a verifiable change
+- **THEN** publish the other change, name the unchecked package and keep its prior evidence intact

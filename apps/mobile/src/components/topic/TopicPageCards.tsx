@@ -35,7 +35,7 @@ export function TopicPageCards({ topic, onNoteCountChange, onTopicMemoryRemoved 
 			<TopicSettingsCard topic={topic} />
 			{/* the topic's podcast episodes, history, notes, and related topics follow its configuration */}
 			<PodcastEpisodesCard topic={topic} />
-			{/* the scan history with its Journal, or an inspection Topic's Audit log with its Binder in its place */}
+			{/* the scan history with its Journal, or an inspection Topic's Inspection log with its Binder in its place */}
 			{isInspectionTopic(topic) ? (
 				<InspectionLog topic={topic} onTopicMemoryRemoved={onTopicMemoryRemoved} />
 			) : (

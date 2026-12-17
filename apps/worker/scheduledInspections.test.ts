@@ -17,7 +17,6 @@ import {
 	NOW,
 	noticeDeliveryIds,
 	quietRepositoryIds,
-	readRepositoryIds,
 	runScheduledInspectionsStage,
 	sentQueries,
 	setInspectionStartResult,
@@ -121,13 +120,12 @@ test("a failed scheduled Inspection is started again a day later, and a failed r
 	expect(startedTopicIds).toEqual([])
 })
 
-test("an admin's pause reads and starts nothing and leaves the Topic scheduled", async () => {
+test("a scheduled read does not wait for a recording switch", async () => {
+	// start the report independently of recording
 	addDueInspectionRepository("topic-1")
-	spyOn(startInspectionModule, "isInspectionSwitchedOff").mockResolvedValue(true)
-	const stageSummary = await runScheduledInspectionsStage()
-	expect(stageSummary.scheduled).toBe(0)
-	expect(readRepositoryIds).toEqual([])
-	expect(sentQueries).toEqual([])
+	const summary = await runScheduledInspectionsStage()
+	expect(summary.scheduled).toBe(1)
+	expect(startedTopicIds).toEqual(["topic-1"])
 })
 
 test("a repository that turned private pauses its Inspection Repository and the next Topic goes on", async () => {

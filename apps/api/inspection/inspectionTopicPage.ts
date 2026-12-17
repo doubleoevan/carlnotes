@@ -1,6 +1,6 @@
 // what an inspection Topic's page reads beside every Topic's: its inspection kind, its repository line, what the
 // signed-in user may do with its Fix Prompts, its Inspection Findings, and its Inspections, an editor's counts, the
-// month's cost for whoever sees the owner's details, its Audit log, and its Binder's count of field notes with
+// month's cost for whoever sees the owner's details, its Inspection log, and its Binder's count of field notes with
 // whether the user may rate them
 
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
@@ -164,6 +164,7 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 				baseCommitSha: inspections.baseCommitSha,
 				readReasons: inspections.readReasons,
 				providerPause: inspections.providerPause,
+				stage: inspections.stage,
 			})
 			.from(inspections)
 			.where(eq(inspections.topicId, topicId))
@@ -192,6 +193,11 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 		commitSha: lastInspection?.commitSha ?? null,
 		commitSubject: lastInspection?.commitSubject ?? null,
 		inspectionStatus: lastInspection?.status ?? null,
+		mediaStage:
+			lastInspection?.status === "succeeded" &&
+			(lastInspection.stage === "recording" || lastInspection.stage === "rendering")
+				? lastInspection.stage
+				: undefined,
 		failureReason: lastInspection?.status === "failed" ? lastInspection.failureReason : null,
 	}
 }

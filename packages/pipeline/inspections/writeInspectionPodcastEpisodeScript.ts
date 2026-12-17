@@ -86,13 +86,18 @@ export async function outlineInspectionPodcastEpisode(
 
 	// write the outline's drafts, and record each draft's cost before it is checked
 	const scriptInput = await loadInspectionScriptInput(scriptCallOptions)
+	let draftNumber = 0
 	const outline = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
 		const { scriptDraft, costDollars } = await generateInspectionPodcastEpisodeOutline({
 			...scriptInput,
+			podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
+			draftNumber: ++draftNumber,
 			onRejectedDraftCost: (dollars) => addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, dollars),
 			rejectionReason,
 		})
-		await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
+		if (costDollars) {
+			await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
+		}
 		return toCheckedInspectionOutline({
 			outline: scriptDraft,
 			plannedChapters: scriptCallOptions.plan.chapters,
@@ -136,16 +141,21 @@ export async function writeInspectionPodcastEpisodeChapter({
 	const inspectionFindingId = plannedChapter.chapterKind === "finding" ? plannedChapter.inspectionFindingId : undefined
 
 	// write the chapter's drafts, and record each draft's cost before it is checked
+	let draftNumber = 0
 	const checkedChapter = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
 		const generateOptions = {
 			...scriptInput,
+			podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
+			draftNumber: ++draftNumber,
 			outline,
 			chapterIndex,
 			rejectionReason,
 			onRejectedDraftCost: (dollars: number) => addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, dollars),
 		}
 		const { scriptDraft, costDollars } = await generateInspectionChapterDraft(generateOptions)
-		await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
+		if (costDollars) {
+			await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
+		}
 		return toCheckedInspectionChapter({
 			chapterDraft: scriptDraft,
 			plannedChapter,

@@ -95,7 +95,10 @@ test("terminal writes attach the measured interval once and guard against a late
 
 	// simulate one successful transition followed by stale writes
 	let canUpdateInspection = true
-	const stageQueries = stubConnectionPool(() => {
+	const stageQueries = stubConnectionPool(({ text }) => {
+		if (text.startsWith("select")) {
+			return [[null, null]]
+		}
 		if (!canUpdateInspection) {
 			return []
 		}
@@ -111,8 +114,12 @@ test("terminal writes attach the measured interval once and guard against a late
 		}
 
 		// require every stop to test eligibility and keep the offset monotonic
-		expect(stageQueries).toHaveLength(2)
-		for (const { text: queryText, values: queryParameters } of stageQueries) {
+		const writes = stageQueries.filter((query) => query.text.startsWith("update"))
+		expect(writes).toHaveLength(2)
+		expect(
+			stageQueries.filter((query) => query.text.startsWith("select") && query.text.includes("for update")),
+		).toHaveLength(2)
+		for (const { text: queryText, values: queryParameters } of writes) {
 			expect(queryText).toMatch(/where .*"status" = \$\d+/i)
 			expect(queryParameters).toContain("running")
 			expect(queryText).toContain("greatest(coalesce(")

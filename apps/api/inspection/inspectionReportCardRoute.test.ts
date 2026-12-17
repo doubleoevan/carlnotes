@@ -9,10 +9,12 @@ import {
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import * as dbAuthorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { canSeeTopic } from "@carlnotes/db/topicPermissions"
 import { toInspectionReportCard } from "@carlnotes/pipeline/inspections/inspectionReportCard"
 import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { toToolHandler, VISITOR } from "../mcp/toolTestFixtures"
 import { toSignedInApp } from "../testSession"
 import * as accessibleFindings from "../topic/accessibleFindings"
@@ -38,14 +40,22 @@ const REPORT_CARD_PATH = "/topics/topic-1/inspection-report-card"
 
 // the Topic's graded Inspections as the read selects them, the latest first
 let gradedInspectionRows: unknown[][]
+let latestCoverage: unknown[][] = []
 
 // two graded Inspections, a Topic an outsider may not view, and the gate, which only the member passes
 beforeEach(() => {
+	latestCoverage = []
 	gradedInspectionRows = [
 		[toStoredReportCard(88), 48_210, "2026-12-05 12:00:00+00", "inspection-88"],
 		[toStoredReportCard(80), 47_900, "2026-12-01 12:00:00+00", "inspection-80"],
 	]
-	stubConnectionPool(({ text }) => (text.includes('from "inspections"') ? gradedInspectionRows : []))
+	stubConnectionPool(({ text }) =>
+		text.startsWith('select "id", "report_gaps"')
+			? latestCoverage
+			: text.includes('from "inspections"') && text.includes('"report_gaps" is null')
+				? gradedInspectionRows
+				: [],
+	)
 
 	// the Topics, and the gate
 	spyOn(accessibleFindings, "loadViewableTopic").mockImplementation(async (userId, topicId) => {
@@ -254,4 +264,46 @@ test("the route and MCP read the same stored five rows, seven grades and config-
 	// check the incremental report
 	expect(incrementalReportCard.subjects.at(-2)?.score).toBe(100)
 	expect(incrementalReportCard.subjects.at(-1)?.score).toBe(76.59)
+})
+
+test("coverage is authorized, paged and independent of the last complete grade and trend", async () => {
+	const restore = saveEnvSettings(["ENCRYPTION_KEYS"])
+	try {
+		// Assign an omitted file to each position in a three-page read.
+		Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
+		const items = Array.from({ length: 56 }, (_, index) => `omitted/${index}.ts`)
+		const gaps = inspections.reportGaps.mapToDriverValue([{ reason: "size", items }])
+		latestCoverage = [["latest", gaps, false, null]]
+		const paths: string[] = []
+		// read the entire list through the bounded endpoint.
+		for (const offset of [0, 25, 50]) {
+			const path = `${REPORT_CARD_PATH}?offset=${offset}`
+			const [status, body] = await readReportCard("member-1", path)
+			expect(status).toBe(200)
+			const { reportCard, coverage } = inspectionReportCardResponse.parse(body)
+			expect(reportCard?.score).toBe(88)
+			expect(reportCard?.scoreChange).toBe(8)
+			// check the page size and viewer permissions.
+			expect(coverage?.total).toBe(56)
+			expect(coverage?.lines.length).toBeLessThanOrEqual(25)
+			paths.push(...(coverage?.lines.flatMap((line) => (line.item ? [line.item] : [])) ?? []))
+			expect((await readReportCard("outsider", path))[0]).toBe(404)
+		}
+		// preserve the first partial report even without a baseline.
+		expect(paths).toEqual(items)
+		gradedInspectionRows = []
+		const [, body] = await readReportCard(null)
+		expect(inspectionReportCardResponse.parse(body).coverage?.total).toBe(56)
+		expect(inspectionReportCardResponse.parse(body).reportCard).toBeNull()
+		// reject invalid offsets before reading coverage.
+		expect((await readReportCard(null, `${REPORT_CARD_PATH}?offset=-1`))[0]).toBe(400)
+	} finally {
+		restore()
+	}
+})
+
+test("pre-change budget stops still explain missing coverage", async () => {
+	latestCoverage = [["previous", null, true, null]]
+	const [, body] = await readReportCard("member-1")
+	expect(inspectionReportCardResponse.parse(body).coverage?.lines[0]?.reason).toContain("Budget")
 })

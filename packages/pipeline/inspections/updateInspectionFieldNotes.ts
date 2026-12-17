@@ -108,7 +108,7 @@ export async function updateInspectionFieldNotes({
 	}
 
 	// the call over the Topic's findings and field notes, charged before its result is read
-	const [findings, dismissedFindings, fieldNotes, rejectedFieldNotes] = await Promise.all([
+	const [fieldNoteInspectionFindings, dismissedFindings, fieldNotes, rejectedFieldNotes] = await Promise.all([
 		loadPromptFindings(pinned.topicId),
 		loadPromptDismissedFindings(pinned.topicId),
 		loadActiveInspectionFieldNotes(pinned.topicId, FIELD_NOTE_READ_LIMIT),
@@ -119,7 +119,7 @@ export async function updateInspectionFieldNotes({
 		inspectionKind: pinned.inspectionKind,
 		repositoryName: `${githubOwner}/${githubName}`,
 		architecture: checkpoint.architecture.read,
-		findings,
+		findings: fieldNoteInspectionFindings,
 		dismissedFindings,
 		fieldNotes,
 		rejectedFieldNotes,
@@ -129,7 +129,13 @@ export async function updateInspectionFieldNotes({
 		prompt,
 		outputSchema: fieldNotesOutput,
 	})
-	await chargeInspection({ inspectionId, ownerId: pinned.ownerId, reservedCents, dollars: call.dollars })
+	await chargeInspection({
+		inspectionId,
+		ownerId: pinned.ownerId,
+		reservedCents,
+		dollars: call.dollars,
+		...(pinned.progressRevision != null ? { stepKey: "fieldNotes" } : {}),
+	})
 
 	// a refused or unreadable result is reported and writes nothing
 	if (!call.output) {
@@ -214,15 +220,15 @@ export async function buildInspectionFieldNotesPrompt({
 	inspectionKind,
 	repositoryName,
 	architecture,
-	findings,
+	findings: fieldNoteInspectionFindings,
 	dismissedFindings,
 	fieldNotes,
 	rejectedFieldNotes,
 }: InspectionFieldNotesPromptInput): Promise<BuiltPrompt> {
 	// one line for each finding, dismissed finding, field note with its raters' notes under it, and rejected note
-	const findingLines = findings.map(
-		(finding) =>
-			`- ${finding.status}, ${finding.impact} impact ${finding.findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject(finding)]}) in ${finding.symbolName} at ${finding.filePath} lines ${finding.startLine} to ${finding.endLine}: ${finding.mechanism}`,
+	const findingLines = fieldNoteInspectionFindings.map(
+		(inspectionFinding) =>
+			`- ${inspectionFinding.status}, ${inspectionFinding.impact} impact ${inspectionFinding.findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject(inspectionFinding)]}) in ${inspectionFinding.symbolName} at ${inspectionFinding.filePath} lines ${inspectionFinding.startLine} to ${inspectionFinding.endLine}: ${inspectionFinding.mechanism}`,
 	)
 	const dismissedFindingLines = dismissedFindings.map(toDismissedFindingLine)
 	const fieldNoteLines = fieldNotes.flatMap(({ id, text, feedback }) => [
@@ -353,13 +359,16 @@ function loadPromptDismissedFindings(topicId: string): Promise<PromptDismissedFi
 }
 
 // a dismissed finding's line: what and where it is, the reason in plain words, the day, and its note if it has one
-function toDismissedFindingLine(finding: PromptDismissedFinding): string {
-	const reasonWords = finding.issueDismissalReason
-		? ISSUE_DISMISSAL_REASON_WORDS[finding.issueDismissalReason]
+function toDismissedFindingLine(inspectionFinding: PromptDismissedFinding): string {
+	const reasonWords = inspectionFinding.issueDismissalReason
+		? ISSUE_DISMISSAL_REASON_WORDS[inspectionFinding.issueDismissalReason]
 		: "no reason given"
-	const dayWords = finding.dismissedAt ? ` on ${finding.dismissedAt.toISOString().slice(0, 10)}` : ""
-	const noteWords = finding.note ? ` Note: ${finding.note}` : ""
-	return `- ${finding.findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject(finding)]}) in ${finding.symbolName} at ${finding.filePath}, dismissed as ${reasonWords}${dayWords}: ${finding.mechanism}${noteWords}`
+	// format the dismissal date and note for the field notes prompt
+	const dayWords = inspectionFinding.dismissedAt
+		? ` on ${inspectionFinding.dismissedAt.toISOString().slice(0, 10)}`
+		: ""
+	const noteWords = inspectionFinding.note ? ` Note: ${inspectionFinding.note}` : ""
+	return `- ${inspectionFinding.findingType} (${INSPECTION_SUBJECT_NAMES[toInspectionFindingSubject(inspectionFinding)]}) in ${inspectionFinding.symbolName} at ${inspectionFinding.filePath}, dismissed as ${reasonWords}${dayWords}: ${inspectionFinding.mechanism}${noteWords}`
 }
 
 // the architecture read as lines: each component with its role and files, each edge, and each risk place

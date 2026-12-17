@@ -1,11 +1,15 @@
-// the runner a Scan's model calls go through: a rate limit, an overloaded or failing provider, or a timeout waits and
-// tries again, within limits that fit inside one review attempt, and every other failure ends the call at once
+// Keep model retries inside the caller's time and spending limits.
 
 import { toJitteredBackoffMs } from "@carlnotes/contracts/time"
+import {
+	countInspectionMetric,
+	injectInspectionFailure,
+	inspectionAttempt,
+	isTransientDependency,
+} from "@carlnotes/server/inspectionRetry"
 import { runWithRetries } from "@carlnotes/server/retry"
 import { APICallError, NoObjectGeneratedError } from "ai"
-import { toModelCallFailure } from "./modelCallFailure"
-import { isBudgetRejection, toErrorCauses } from "./models"
+import { isBudgetRejection, toErrorCauses, toModelCallFailure } from "./modelCallFailure"
 
 // how many attempts one call makes, the longest single wait, and the longest total wait across the call
 const MODEL_CALL_ATTEMPTS = 5
@@ -189,9 +193,13 @@ function readRetryAfter(error: unknown): RetryAfter | null {
 		return null
 	}
 
-	// a header holds a number in its unit, or a retry-after holds an http date
+	return readRetryAfterHeaders((name) => responseHeaders[name])
+}
+
+function readRetryAfterHeaders(getHeader: (name: string) => string | null | undefined): RetryAfter | null {
+	// Read the first recognized header as a number in its own unit or an HTTP date.
 	for (const { headerName, unitMs } of RETRY_AFTER_HEADERS) {
-		const headerValue = responseHeaders[headerName]
+		const headerValue = getHeader(headerName)
 		const delayMs = headerValue ? toRetryAfterDelayMs(headerValue, unitMs) : null
 		if (delayMs !== null) {
 			return { headerName, delayMs }
@@ -246,4 +254,70 @@ function logModelCallRetry({ label, isPrivate, attempt, error, delayMs }: LogMod
 	console.warn(
 		`model call ${label} attempt ${attempt} failed with status ${statusCode}, trying again in ${delayMs} ms from ${retryAfterHeader}`,
 	)
+}
+
+/** Check the same cutoff before reserving a request and immediately before sending it. */
+export function checkInspectionDispatchDeadline(deadlineMs: number, signal?: AbortSignal | null): void {
+	signal?.throwIfAborted()
+	inspectionAttempt.getStore()?.signal?.throwIfAborted()
+	if (Date.now() >= deadlineMs) {
+		throw new Error("Dependency deadline reached")
+	}
+}
+
+/** Keep Inspection dispatch retries below the SDK so every provider attempt has its own receipt. */
+export function retryInspectionModelCall(
+	run: (deadlineMs: number) => Promise<Response>,
+	signal?: AbortSignal,
+): Promise<Response> {
+	// use the same wall-clock and backoff bounds as other model calls.
+	const scope = inspectionAttempt.getStore()
+	if (!scope) {
+		return run(Infinity)
+	}
+	const retryDeadlineMs = Math.min(scope.deadline, Date.now() + MAX_MODEL_CALL_ELAPSED_MS)
+	let totalRetryWaitMs = 0
+	return runWithRetries({
+		attempts: MODEL_CALL_ATTEMPTS,
+		signal: signal ?? scope.signal,
+		runAttempt: async () => {
+			// inject only before dispatch. A lost acknowledgement cannot be assumed free.
+			checkInspectionDispatchDeadline(retryDeadlineMs, signal)
+			injectInspectionFailure("model")
+			const response = await run(retryDeadlineMs)
+			if (response.ok || !isTransientDependency({ status: response.status }, "model")) {
+				return response
+			}
+
+			// Respect the proxy's rejection and rate limit.
+			const body = await response.clone().text()
+			if (toModelCallFailure(response.status, body).outcome === "budget-spent") {
+				return response
+			}
+			// honor the route’s minimum wait before another attempt.
+			const retryAfterMs = readRetryAfterHeaders((name) => response.headers.get(name))?.delayMs ?? 0
+			await response.body?.cancel()
+			throw Object.assign(new Error("Inspection model unavailable"), {
+				status: response.status,
+				retryAfter: retryAfterMs,
+			})
+		},
+		isRetryable: (error) => isTransientDependency(error, "model"),
+		toDelayMs: (error, retryAttemptNumber) => {
+			// Never exceed the provider or activity deadline.
+			const backoffMs = toJitteredBackoffMs({
+				firstWaitMs: MODEL_CALL_BACKOFF_MS,
+				doublingCount: retryAttemptNumber - 1,
+				maximumWaitMs: MAX_MODEL_CALL_WAIT_MS,
+			})
+			const retryDelayMs = Math.max((error as { retryAfter?: number }).retryAfter || 0, backoffMs)
+			totalRetryWaitMs += retryDelayMs
+			return retryDelayMs > MAX_MODEL_CALL_WAIT_MS ||
+				totalRetryWaitMs > MAX_MODEL_CALL_TOTAL_WAIT_MS ||
+				Date.now() + retryDelayMs >= retryDeadlineMs
+				? null
+				: retryDelayMs
+		},
+		onRetry: () => countInspectionMetric("modelRetries"),
+	})
 }

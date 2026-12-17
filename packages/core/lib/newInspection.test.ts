@@ -18,6 +18,7 @@ import {
 	toInspectionKindOptions,
 	toInspectionPreviewPayload,
 	toInspectionRefusalLine,
+	toInspectionShareRestriction,
 	toInspectionVisibilityMessage,
 	toModuleLabel,
 	toNewInspectionTopicName,
@@ -219,7 +220,9 @@ describe("refusal lines", () => {
 		expect(toInspectionRefusalLine({ refusal: "overRepositoryLimit" })).toBe(
 			"You already inspect as many repositories as your plan allows.",
 		)
-		expect(toInspectionRefusalLine({ refusal: "overSizeLimit" })).toBe("Pick workspaces that fit within 50.0 MB.")
+		expect(toInspectionRefusalLine({ refusal: "overSizeLimit" })).toBe(
+			"Carl reads up to 50.0 MB. You can choose workspaces.",
+		)
 		expect(toInspectionRefusalLine({ refusal: "short", shortCents: 1250 })).toBe(
 			"This month's budget is short by $12.50 for this inspection.",
 		)
@@ -389,4 +392,15 @@ test("changing inspection type keeps the draft and workspace selection through a
 	const recovered = withInspectionPreviewResult(withInspectionKind(refused, "performance"), PREVIEW)
 	expect(canCreateInspection(recovered)).toBe(true)
 	expect(recovered.modulePaths).toEqual(["apps/api"])
+})
+
+test("share sheets explain private inspection restrictions on either client", () => {
+	expect(toInspectionShareRestriction(undefined)).toBeUndefined()
+	expect(toInspectionShareRestriction({ isPrivateRepository: false })).toBeUndefined()
+	expect(toInspectionShareRestriction({ isPrivateRepository: true })).toBe(
+		"Private repos can’t have public inspections.",
+	)
+	expect(toInspectionShareRestriction({ isPrivateRepository: true, isVisibilityLocked: true })).toBe(
+		"This inspection stays private.",
+	)
 })

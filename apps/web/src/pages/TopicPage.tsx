@@ -82,6 +82,7 @@ export function TopicPage() {
 		topicId,
 		isTopicPublic: topic?.visibility === "public",
 		isRunning: inspectionRepository?.inspectionStatus === "running",
+		mediaStage: inspectionRepository?.mediaStage,
 		onPoll: reloadTopicPage,
 	})
 
@@ -153,7 +154,7 @@ export function TopicPage() {
 						onToggleFollowTopic: () => void handleSubscriptionToggle(),
 						onRankHomeTopic: () => setOpenDialog("rank"),
 						onRankProfileTopic: () => setOpenDialog("rank-profile"),
-						// an inspection Topic's edit opens the form, with no choice of Carl
+						// Open the edit form directly for an inspection Topic.
 						onEditTopic: () => setOpenDialog(isInspection ? "edit" : "edit-choice"),
 						onEditTopicVideo: () => setOpenDialog("edit-film"),
 						onEditPodcastEpisode: () => setOpenDialog("edit-podcast"),

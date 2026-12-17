@@ -127,9 +127,8 @@ function declarations(lines: string[]): SymbolRange[] {
 	return found.map((symbol, i) => ({ ...symbol, endLine: (found[i + 1]?.line ?? lines.length + 1) - 1 }))
 }
 
-function parseFile(path: string, source: string, hash: string, paths: Set<string>): FileEntry {
+function toFileImports(path: string, source: string, paths: Set<string>): Pick<FileEntry, "references" | "unresolved"> {
 	// collect resolved and missing references
-	const lines = source.split("\n")
 	const references = new Set<string>()
 	const unresolved = new Set<string>()
 	for (const [, specifier] of source.matchAll(importPath)) {
@@ -146,6 +145,11 @@ function parseFile(path: string, source: string, hash: string, paths: Set<string
 			unresolved.add(specifier)
 		}
 	}
+	return { references: [...references].sort(), unresolved: [...unresolved].sort() }
+}
+
+function parseFile(path: string, source: string, hash: string, paths: Set<string>): FileEntry {
+	const lines = source.split("\n")
 	// locate matching source lines
 	const locations = (pattern: RegExp): number[] =>
 		lines.flatMap((line, index) => (pattern.test(line) ? [index + 1] : []))
@@ -155,8 +159,7 @@ function parseFile(path: string, source: string, hash: string, paths: Set<string
 		bytes: Buffer.byteLength(source),
 		lines: lines.length,
 		symbols: declarations(lines),
-		references: [...references].sort(),
-		unresolved: [...unresolved].sort(),
+		...toFileImports(path, source, paths),
 		callers: [],
 		routes: locations(/\.(?:get|post|put|patch|delete|route)\s*\(\s*["'`]/i),
 		jobs: locations(/\b(?:cron|schedule|setInterval|workflow|startChild)\b/i),
@@ -184,6 +187,29 @@ export function buildInspectionMap(
 			: parseFile(path, source, hash, paths)
 	})
 
+	return toRepositoryMap(files)
+}
+
+/** Resolve imports across the successful batches without parsing every file together again. */
+export function joinInspectionMaps(
+	snapshotFiles: Map<string, string>,
+	batches: InspectionRepositoryMap[],
+): InspectionRepositoryMap {
+	// Reuse each isolated parser's symbols and line numbers in canonical path order.
+	const paths = new Set(snapshotFiles.keys())
+	const entries = new Map(batches.flatMap((batch) => batch.files.map((file) => [file.path, file] as const)))
+	const files = [...paths].sort().map((path) => {
+		// restore each file's imports against all surviving paths
+		const entry = entries.get(path)
+		if (!entry) {
+			throw new Error("Inspection source unavailable")
+		}
+		return { ...entry, ...toFileImports(path, snapshotFiles.get(path) ?? "", paths), callers: [] }
+	})
+	return toRepositoryMap(files)
+}
+
+function toRepositoryMap(files: FileEntry[]): InspectionRepositoryMap {
 	// Both the manifest and the adjacency lists are deterministic across archive order.
 	const byPath = new Map(files.map((file) => [file.path, file]))
 	for (const file of files) {

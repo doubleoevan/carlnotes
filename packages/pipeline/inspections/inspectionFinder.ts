@@ -7,6 +7,7 @@ import { type Anthropic, readInspectionModelPrices } from "@carlnotes/models/mod
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { toToolResultFence } from "@carlnotes/models/prompts/write"
+import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
@@ -67,7 +68,7 @@ export async function runInspectionFindingPass(
 	// the prompts, and the pass, which a fresh pass starts with the task line
 	const { inspectionKind, snapshotFiles, litellmApiKey, savePass, signal } = options
 	const map = options.pass.subjectIndex === undefined ? undefined : buildInspectionMap(snapshotFiles)
-	const inspectionSubjects = INSPECTION_KINDS[inspectionKind].subjects
+	const inspectionSubjects = remainingSubjects(inspectionKind, options.pass.resumedSubjects)
 	const findingPass = toFindingPass(inspectionKind)
 	const scopePaths = toInspectionScopePaths(snapshotFiles, map)
 
@@ -87,7 +88,8 @@ export async function runInspectionFindingPass(
 	})
 
 	// prepare the shared instructions before the first subject
-	const isCombinedSubjectRead = shouldCombineInspectionSubjects(options.readMode, map)
+	const isCombinedSubjectRead =
+		shouldCombineInspectionSubjects(options.readMode, map) && !pass.outageFailures && !pass.resumedSubjects
 	const prompts = await buildInspectionFindingPassPrompts({ ...options, map })
 	const [{ template: subjectTemplate }, sessionEndRule] = await Promise.all([
 		fetchPromptTemplate(findingPass.subjectPromptName),
@@ -108,27 +110,11 @@ export async function runInspectionFindingPass(
 	}
 	startEvidenceWindow()
 
-	// the map lookup, if the pass reads by subject
-	if (map) {
-		tools.push(
-			toInspectionTool({
-				name: "readMap",
-				description:
-					"Look up declarations and dependencies by exact file or directory prefix. Use ./ for top-level files. Continue with next within the same prefix.",
-				inputSchema: z.strictObject({
-					prefix: z.string().min(1).max(4096),
-					start: z.number().int().nonnegative().optional(),
-				}),
-				run: ({ prefix, start = 0 }) => ({ text: readModuleIndex(map, prefix, start), isError: false }),
-			}),
-		)
-	}
+	addMapTool(tools, map)
 	const fenceToolResult = toToolResultFence(prompts.taskLine, pass.nonce)
 
 	// what each session reads: its subjects, its scope, and its possible issues
-	const sessionSubjects = { inspectionSubjects, isCombinedSubjectRead }
-	const sessionScope = { ...sessionSubjects, scopePaths, inspectionFindingCandidatesBySubject }
-	const subjectTaskOptions = { ...sessionScope, subjectTemplate, sessionEndRule }
+	const sessionScope = { inspectionSubjects, isCombinedSubjectRead, scopePaths, inspectionFindingCandidatesBySubject }
 
 	// keep a session going that ended with files in its scope unread
 	const continueSession = (endedPass: InspectionFindingPassCheckpoint): Promise<InspectionFindingPassCheckpoint> =>
@@ -137,16 +123,22 @@ export async function runInspectionFindingPass(
 	// one step at a time until the pass ends. the step at the session's share of the Budget may call no tool
 	while (!pass.ending) {
 		signal?.throwIfAborted()
-		const subject = pass.subjectIndex === undefined ? undefined : inspectionSubjects[pass.subjectIndex]
+		if (await stopAtBudget(pass, savePass)) {
+			break
+		}
+		// start a new subject with a fresh evidence window.
+		const subject = inspectionSubjects[pass.subjectIndex ?? -1]
 		if (!pass.messages.length) {
 			startEvidenceWindow()
-			const task = subject ? writeInspectionSubjectTask({ ...subjectTaskOptions, pass }) : prompts.taskLine
+			const task = subject
+				? writeInspectionSubjectTask({ ...sessionScope, subjectTemplate, sessionEndRule, pass })
+				: prompts.taskLine
 			pass = { ...pass, messages: [{ role: "user", content: task }] }
 		}
 
 		// the step at the session's share of the Budget or past the time limit is its last, and the turn's model follows
 		// the read mode
-		const isLastStep = isInspectionSessionAtLimit({ ...sessionSubjects, pass })
+		const isLastStep = isInspectionSessionAtLimit({ ...sessionScope, pass })
 		const role = options.readMode === "incremental" ? ("incrementalRead" as const) : ("fullRead" as const)
 		const turn = {
 			role,
@@ -157,19 +149,38 @@ export async function runInspectionFindingPass(
 			pass,
 			isLastStep,
 			signal,
-			isCombinedSubjectRead,
+			isCombinedSubjectRead: sessionScope.isCombinedSubjectRead,
 		}
-		const prices = await readInspectionModelPrices(inspectionKind, role)
 		const step = pass.step + 1
 		await withInspectionStep(
 			"finder",
 			async () => {
 				// a turn that exhausts its request retries starts its session again, keeping the findings so far
-				const message = await sendInspectionFindingPassTurn(turn)
-				if (!message) {
+				let message: Anthropic.Beta.BetaMessage | null
+				let prices: Awaited<ReturnType<typeof readInspectionModelPrices>> | undefined
+				try {
+					prices = await readInspectionModelPrices(inspectionKind, role)
+					message = await sendInspectionFindingPassTurn(turn)
+					pass = { ...pass, outageFailures: 0, outageSubject: undefined, outagePausedAt: undefined }
+				} catch (error) {
+					// retain progress and stop dispatch during an outage.
+					signal?.throwIfAborted()
+					pass = await handleTurnFailure(error, pass, inspectionSubjects, savePass)
+					if (needsAnotherProbe(pass, inspectionSubjects.length, sessionScope.isCombinedSubjectRead)) {
+						// Fall back to individual subjects on a failed combined read.
+						sessionScope.isCombinedSubjectRead = false
+						pass.messages = []
+						await savePass(pass, 0)
+						return
+					}
+					// Advance beyond a failed turn while retaining its findings.
+					message = null
+				}
+				if (!message || !prices) {
 					const failedPass = { ...pass, step, ending: { status: "partial" as const, riskPlaces: [] } }
 					const continuedPass = await continueSession(failedPass)
-					pass = advanceInspectionSubject({ ...sessionSubjects, pass: continuedPass, message: null, resultBytes: 0 })
+					pass = advanceInspectionSubject({ ...sessionScope, pass: continuedPass, message: null, resultBytes: 0 })
+					// persist the new cursor without charging a rejected request.
 					await savePass(pass, 0)
 					return
 				}
@@ -188,17 +199,23 @@ export async function runInspectionFindingPass(
 				const measurements: { name: string; resultBytes: number }[] = []
 				const answerToolUses = (toolUses: Anthropic.Beta.BetaToolUseBlock[]): Anthropic.Beta.BetaMessageParam =>
 					runToolUses(toolUses, tools, fenceToolResult, measurements)
-				const answeredPass = toAnsweredPass({ pass, message, isLastStep, answerToolUses })
-				pass = await continueSession({ ...answeredPass, findings: reportedInspectionFindings })
+				try {
+					const answeredPass = toAnsweredPass({ pass, message, isLastStep, answerToolUses })
+					pass = await continueSession({ ...answeredPass, findings: reportedInspectionFindings })
+				} catch (error) {
+					// preserve verified siblings and the receipt if another tool or continuation failed.
+					requireDurablePass(error)
+					pass = { ...pass, findings: reportedInspectionFindings, ending: { status: "partial", riskPlaces: [] } }
+				}
 
 				// the pass's next session or partition, saved with what the step cost
 				const resultBytes = measurements.reduce((sum, result) => sum + result.resultBytes, 0)
-				pass = advanceInspectionSubject({ ...sessionSubjects, pass, message, resultBytes })
+				pass = advanceInspectionSubject({ ...sessionScope, pass, message, resultBytes })
 				await recordInspectionTools(measurements)
 				await savePass(pass, stepDollars)
 			},
 			step,
-			isCombinedSubjectRead ? "incremental" : subject,
+			sessionScope.isCombinedSubjectRead ? "incremental" : subject,
 		)
 	}
 	return pass
@@ -312,4 +329,115 @@ async function collectInspectionFindingCandidates(
 		: map
 			? runPerformanceStaticChecks(snapshotFiles, map)
 			: undefined
+}
+
+/** Returns control to the workflow so the worker releases its activity slot. */
+export class InspectionOutage extends Error {}
+
+function needsAnotherProbe(
+	findingPass: InspectionFindingPassCheckpoint,
+	inspectionSubjectCount: number,
+	isCombinedSubjectRead: boolean,
+): boolean {
+	return (
+		isCombinedSubjectRead ||
+		Boolean(
+			findingPass.outageFailures &&
+				(findingPass.subjectIndex === undefined || findingPass.subjectIndex + 1 >= inspectionSubjectCount),
+		)
+	)
+}
+
+async function handleTurnFailure(
+	error: unknown,
+	findingPass: InspectionFindingPassCheckpoint,
+	inspectionSubjects: readonly string[],
+	save: InspectionFinderOptions["savePass"],
+): Promise<InspectionFindingPassCheckpoint> {
+	// Refuse a second dispatch for uncertain usage or a denied payer.
+	if (!inspectionAttempt.getStore()?.durable) {
+		throw error
+	}
+	// Escalate unresolved receipts instead of trying another model.
+	const cause = (error as Error)?.cause
+	const isTransientModelFailure = isTransientDependency(error, "model") || isTransientDependency(cause, "model")
+	if (
+		!isTransientModelFailure &&
+		/provider paused|payer unavailable|limit reached|outcome unconfirmed/i.test(String(error) + String(cause))
+	) {
+		throw error
+	}
+
+	// count failed logical steps once, regardless of request retries.
+	const consecutiveModelFailureCount = isTransientModelFailure ? (findingPass.outageFailures ?? 0) + 1 : 0
+	const firstOutageSubjectIndex = isTransientModelFailure
+		? (findingPass.outageSubject ?? findingPass.subjectIndex)
+		: undefined
+	const updatedFindingPass = {
+		...findingPass,
+		outageFailures: consecutiveModelFailureCount,
+		outageSubject: firstOutageSubjectIndex,
+	}
+	if (consecutiveModelFailureCount < 3) {
+		return updatedFindingPass
+	}
+
+	// resume at the first unavailable subject after the workflow timer.
+	const subjectsToRetry = new Set(inspectionSubjects.slice(firstOutageSubjectIndex ?? 0))
+	await save(
+		{
+			...updatedFindingPass,
+			subjectIndex: firstOutageSubjectIndex,
+			messages: [],
+			ending: null,
+			outagePausedAt: Date.now(),
+			unfinishedSubjects: findingPass.unfinishedSubjects?.filter((name) => !subjectsToRetry.has(name)),
+		},
+		0,
+	)
+	throw new InspectionOutage()
+}
+
+async function stopAtBudget(
+	findingPass: InspectionFindingPassCheckpoint,
+	save: InspectionFinderOptions["savePass"],
+): Promise<boolean> {
+	if (!inspectionAttempt.getStore()?.durable || findingPass.spentDollars < findingPass.budgetDollars) {
+		return false
+	}
+	findingPass.ending = { status: "stoppedAtBudget", riskPlaces: [] }
+	await save(findingPass, 0)
+	return true
+}
+
+function requireDurablePass(error: unknown): void {
+	if (!inspectionAttempt.getStore()?.durable) {
+		throw error
+	}
+}
+
+function addMapTool(tools: InspectionTool[], map: InspectionRepositoryMap | undefined): void {
+	// the map lookup, if the pass reads by subject
+	if (map) {
+		tools.push(
+			toInspectionTool({
+				name: "readMap",
+				description:
+					"Look up declarations and dependencies by exact file or directory prefix. Use ./ for top-level files. Continue with next within the same prefix.",
+				inputSchema: z.strictObject({
+					prefix: z.string().min(1).max(4096),
+					start: z.number().int().nonnegative().optional(),
+				}),
+				run: ({ prefix, start = 0 }) => ({ text: readModuleIndex(map, prefix, start), isError: false }),
+			}),
+		)
+	}
+}
+
+function remainingSubjects(
+	kind: InspectionKind,
+	unfinished: string[] | undefined,
+): (typeof INSPECTION_KINDS)[InspectionKind]["subjects"] {
+	const subjects = INSPECTION_KINDS[kind].subjects
+	return unfinished ? subjects.filter((name) => unfinished.includes(name)) : subjects
 }

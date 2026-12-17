@@ -123,6 +123,7 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `inspectionObjectKeys.ts` names a repository's snapshot, which every Topic that inspects a public repository shares
   and which belongs to one Topic for any other repository, and a finding pass's checkpoint, which belongs to one Topic.
   The Topic delete lists the Topic's checkpoint prefix and its own snapshots' prefix.
+- `storedObjectRequests.ts` signs requests, retries transient errors and resumes an interrupted read at the first undelivered byte.
 - `store.ts` is object storage, through Bun's built-in S3 client that the `S3_*` settings select: the uploads, the
   reads, the object keys, and `deleteStoredObject`. `listStoredObjects` lists a prefix's keys with their last modified
   times, and `deleteListedStoredObjects` deletes listed keys with no pending row and returns the keys that failed. It deletes through the bucket and clears the key's row in
@@ -519,3 +520,7 @@ Dashboard snapshot generations live in Postgres. The source-table withdrawal tri
 ## Telemetry
 
 The two nullable numeric documents in `schema/inspections.ts` hold stage milliseconds and source read observations. Keep internal offsets out of aggregates. Generate changes through Drizzle.
+
+## Inspection reports
+
+`schema/inspections.ts` owns the private `inspection_steps` and `inspection_reported_findings` tables. The cursor, result pages, reported issues and omission details rotate through `encryptedColumns.ts`. Deleting a Topic cascades through temporary data. `inspectionRetention.ts` strips report and delivery details from retained accounting. The worker expires temporary data after 90 days. `index.ts` retries scoped standalone queries or whole Drizzle transactions. `store.ts` retries remote I/O within the same 60-second window and resumes streams only against the same object version.

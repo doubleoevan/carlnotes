@@ -1,7 +1,16 @@
-import { INSPECTION_WORKFLOW } from "@carlnotes/contracts/inspectionWork"
+import {
+	ARCHIVE_TOO_LARGE_FAILURE_TYPE,
+	INSPECTION_PODCAST_EPISODE_WORKFLOW,
+	INSPECTION_WORKFLOW,
+} from "@carlnotes/contracts/inspectionWork"
+import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { saveInspectionSteps } from "@carlnotes/pipeline/inspections/inspectionMeasurements"
-import { recordOperation } from "@carlnotes/server/monitoring"
-import { traceActivity } from "@carlnotes/server/monitoringTracing"
+import { saveInspectionRecoveryMetrics } from "@carlnotes/pipeline/inspections/inspectionProgress"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
+import { inspectionFaultRates } from "@carlnotes/server/inspectionSettings"
+import { captureActivityFailure, recordOperation } from "@carlnotes/server/monitoring"
+import { recordInspectionMeasurements, traceActivity } from "@carlnotes/server/monitoringTracing"
+import { ApplicationFailure, CancelledFailure } from "@temporalio/activity"
 import { finishWorkflow, withWorkflowTelemetryDeadline } from "./workflowOutcomes"
 import type { WorkflowTimeline } from "./workflows/workflowTelemetry"
 // what every queue group's Temporal Workers share: one Worker per task queue on the connection, created with the
@@ -13,7 +22,7 @@ import { type NativeConnection, Worker, type WorkerOptions } from "@temporalio/w
 import { readWorkerQueueGroup } from "./workerQueueGroup"
 
 // the SDK shuts a Worker down on its own on SIGINT/SIGTERM, but gives a running activity zero time to finish
-const SHUTDOWN_GRACE_MS = 2 * 60 * 1000
+export const SHUTDOWN_GRACE_MS = 2 * 60 * 1000
 
 // a Worker's options without its connection and shutdown grace, which every Worker shares. a Worker that runs
 // workflows names its workflow file by a url of a literal path beside import.meta.url, so the inspection worker hash
@@ -35,6 +44,12 @@ export function createWorker(
 		dataConverter: TEMPORAL_DATA_CONVERTER,
 		sinks: {
 			telemetry: {
+				timeout: {
+					callDuringReplay: false,
+					fn(_info, activity: string) {
+						captureActivityFailure(new Error("Activity timed out"), activity)
+					},
+				},
 				finish: {
 					callDuringReplay: false,
 					async fn(workflowInfo, workflowTimeline: WorkflowTimeline) {
@@ -72,6 +87,25 @@ export function createWorker(
 								attempt: activityAttempt,
 								currentAttemptScheduledTimestampMs,
 							} = activityContext.info
+							const isInspection =
+								workflowType === INSPECTION_WORKFLOW || workflowType === INSPECTION_PODCAST_EPISODE_WORKFLOW
+							const metrics: Record<string, number> = {}
+							const executeWithMeasurements = async () => {
+								try {
+									return await executeActivity(activityInput)
+								} catch (error) {
+									// filter Inspection failures before the SDK can write them to its local log.
+									const failure = isInspection ? inspectionActivityFailure(error, activityAttempt) : error
+									if (!activityContext.cancellationSignal?.aborted) {
+										captureActivityFailure(failure, activityType, activityAttempt)
+									}
+									throw failure
+								} finally {
+									// record numeric timings even if the activity failed.
+									recordInspectionMeasurements(metrics)
+								}
+							}
+							// record the result after leaving the activity span.
 							let activityOutcome = "succeeded"
 							try {
 								return await traceActivity(
@@ -80,13 +114,42 @@ export function createWorker(
 									activityType,
 									activityAttempt,
 									Math.max(0, activityStartedAtMs - currentAttemptScheduledTimestampMs),
-									() => executeActivity(activityInput),
+									() =>
+										isInspection
+											? inspectionAttempt.run(
+													{
+														metrics,
+														rates: inspectionFaultRates(),
+														signal: activityContext.cancellationSignal,
+														deadline: activityStartedAtMs + activityContext.info.startToCloseTimeoutMs,
+													},
+													executeWithMeasurements,
+												)
+											: executeWithMeasurements(),
 								)
 							} catch (activityError) {
 								activityOutcome = "failed"
+
 								throw activityError
 							} finally {
 								recordOperation(activityType, activityOutcome, Date.now() - activityStartedAtMs)
+								// persist observed retries even when the attempt failed.
+								const input = activityInput.args[0]
+								const inspectionId =
+									typeof input === "string" ? input : (input as { inspectionId?: string } | null)?.inspectionId
+								if (isInspection && typeof inspectionId === "string" && Object.keys(metrics).length) {
+									// retry metrics separately with a stable key even if the activity was cancelled.
+									const activityAttemptKey = [
+										activityContext.info.workflowExecution?.runId,
+										activityContext.info.activityId,
+										activityAttempt,
+									].join("/")
+									await inspectionAttempt
+										.run({ deadline: Date.now() + 2000, metrics: {}, rates: {} }, () =>
+											saveInspectionRecoveryMetrics(inspectionId, metrics, activityAttemptKey),
+										)
+										.catch(() => undefined)
+								}
 							}
 						},
 					},
@@ -118,4 +181,28 @@ export function readTopicVideoStartup(): TopicVideoStartup {
 		isTopicVideoQueuePolled: isRenderingTopicVideos && topicVideoConcurrency() > 0,
 		isTopicVideoBackfillStarted: isRenderingTopicVideos && isTopicVideoBackfillEnabled(),
 	}
+}
+
+// keep only the control signals that the workflow needs to schedule a retry or recognize cancellation.
+function inspectionActivityFailure(error: unknown, attempt: number): Error {
+	if (error instanceof CancelledFailure) {
+		return new CancelledFailure("Activity cancelled")
+	}
+	// preserve typed failure signals without their free-form details.
+	const original = error instanceof ApplicationFailure ? error : null
+	const shutdown = original?.type === WORKER_SHUTDOWN_FAILURE_TYPE
+	const archive = original?.type === ARCHIVE_TOO_LARGE_FAILURE_TYPE
+	const type = shutdown
+		? WORKER_SHUTDOWN_FAILURE_TYPE
+		: archive
+			? ARCHIVE_TOO_LARGE_FAILURE_TYPE
+			: "InspectionActivityFailure"
+	// rebuild the failure without any original message, stack or cause.
+	return ApplicationFailure.create({
+		type,
+		message: "Activity failed",
+		nonRetryable: original?.nonRetryable ?? undefined,
+		nextRetryDelay: original?.nextRetryDelay ?? undefined,
+		details: shutdown ? [attempt] : undefined,
+	})
 }

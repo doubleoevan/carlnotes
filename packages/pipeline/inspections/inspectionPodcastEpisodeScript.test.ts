@@ -1,6 +1,8 @@
 // the inspection podcast episode's script calls: each is priced at the alias that served it, the fallback's prices if
 // the fallback served it, and sends a strict schema whose null keys parse as absent
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
+import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import {
 	generateInspectionChapterDraft,
 	generateInspectionPodcastEpisodeOutline,
@@ -67,4 +69,32 @@ test("a chapter call sends a strict schema with every key required, and a null k
 		signOff: undefined,
 		goodbye: undefined,
 	})
+})
+
+test("one Inspection retry loop recovers an outline after two proxy rejections", async () => {
+	// Keep SDK retries disabled and count the requests at the HTTP boundary.
+	sentChatRequestBodies.length = 0
+	const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	const metrics: Record<string, number> = {}
+	try {
+		const scriptCallResult = await sendStubbedScriptCall(
+			"code-inspection-model",
+			OUTLINE,
+			() =>
+				inspectionAttempt.run({ rates: {}, metrics, deadline: Infinity }, () =>
+					withInspectionCalls(
+						"fixture",
+						"outline",
+						() => generateInspectionPodcastEpisodeOutline(SCRIPT_INPUT),
+						async () => {},
+					),
+				),
+			2,
+		)
+		expect(scriptCallResult.scriptDraft).toEqual(OUTLINE)
+		expect(sentChatRequestBodies).toHaveLength(3)
+		expect(metrics.modelRetries).toBe(2)
+	} finally {
+		sleep.mockRestore()
+	}
 })

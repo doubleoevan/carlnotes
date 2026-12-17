@@ -179,11 +179,13 @@ test("an Inspection whose every context read fails still gets a context for its 
 
 test("a missing README keeps the homepage and missing metadata keeps only repository links", async () => {
 	// a failed file lookup leaves the homepage available
+	const onGap = mock(() => {})
 	const noReadme = toFakeReader()
 	noReadme.readFiles = async () => {
 		throw new Error("README unavailable")
 	}
-	const first = await readInspectionContext({ reader: noReadme, repository: REPOSITORY, commitSha: "abcdef1" })
+	const first = await readInspectionContext({ reader: noReadme, onGap, repository: REPOSITORY, commitSha: "abcdef1" })
+	expect(onGap).toHaveBeenCalledTimes(1)
 	expect(first.pages.map((page) => page.url)).toEqual(["https://shop.example/"])
 
 	// the README alone cannot establish an external homepage domain
@@ -192,6 +194,12 @@ test("a missing README keeps the homepage and missing metadata keeps only reposi
 		throw new Error("metadata unavailable")
 	}
 	readmeText = "[Docs](https://github.com/acme/shop/docs) [Changelog](https://shop.example/changelog)"
-	const second = await readInspectionContext({ reader: noMetadata, repository: REPOSITORY, commitSha: "abcdef1" })
+	const second = await readInspectionContext({
+		reader: noMetadata,
+		onGap,
+		repository: REPOSITORY,
+		commitSha: "abcdef1",
+	})
+	expect(onGap).toHaveBeenCalledTimes(2)
 	expect(second.pages.map((page) => page.url)).toEqual(["https://github.com/acme/shop/docs"])
 })

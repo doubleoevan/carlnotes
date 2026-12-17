@@ -8,10 +8,29 @@ out the snippet that embeds it. Every link in the card opens CarlNotes and says 
 
 ### Requirement: The widget route renders a public topic's card
 
-`GET /embed/topics/<topicId>` SHALL render the topic widget for a public topic: the topic's image, name, and Carl's
-short line, which is the description of the topic's page head, with a Follow button; then its five newest findings in
-a card, each row with its title, Carl's relevance line, and its chapter pills, film first; then its latest Coffee Break
-film and podcast episode as the topic popover's two labeled rows. The brand mark links to CarlNotes on every plan.
+`GET /embed/topics/<topicId>` SHALL render a public topic’s image, name and short description from the page head.
+The card SHALL show one **Follow** link, followed by its five newest findings with their titles, Carl’s
+relevance lines and chapter pills, film first. The latest Coffee Break film and podcast episode SHALL appear below
+in the same two labeled rows as the topic popover. The brand mark SHALL link to CarlNotes on every plan.
+The embedded card and both live previews SHALL place **Follow** at the top right beside CarlNotes at every width.
+
+#### Scenario: Follow shares the brand row
+
+- **WHEN** a public widget opens in a narrow, medium or wide frame
+- **THEN** **Follow** sits at the right of the CarlNotes header on the same row
+- **AND** the linked topic name starts level with the top of the image below the brand row
+
+#### Scenario: The description wraps below the topic image
+
+- **WHEN** the description extends past the bottom of the image
+- **THEN** it starts immediately below the title and continues at the left edge beneath the image without a line limit
+- **AND** the findings begin below both the text and image, even when the description is absent
+
+#### Scenario: A reader resizes the widget
+
+- **WHEN** the reader widens or narrows the widget while **Follow** has keyboard focus
+- **THEN** the same link stays focused at the top right with the same destination
+- **AND** exactly one Follow link appears in the document and in the tab order
 
 #### Scenario: A public topic renders its card
 
@@ -408,13 +427,20 @@ A podcast episode's page SHALL open its Subscribe dialog on arrival if its url's
 
 ### Requirement: The widget dialog copies a chosen format and theme
 
-The Add topic widget option SHALL open a dialog titled Topic widget, with a theme choice of Auto, Light, and Dark that
+The Add Widget option SHALL open a dialog titled **Inspection Widget** for an inspection Topic and **Topic Widget**
+for any other Topic. The dialog SHALL offer a theme choice of Auto, Light, and Dark that
 starts on Auto above the live widget in the chosen theme, a format choice of HTML, Embed URL, and Prompt that starts
 on HTML, the chosen format's text, and a Copy button that confirms a copy only after the clipboard took it.
 
+#### Scenario: The title follows the Topic type on web and mobile
+
+- **WHEN** a user activates Add Widget on a public inspection Topic
+- **THEN** the heading reads **Inspection Widget** even when the client does not recognize the Inspection kind
+- **AND** a Topic with no Inspection kind opens **Topic Widget**
+
 #### Scenario: The dialog shows the theme above the live widget
 
-- **WHEN** a user activates Add topic widget on a public topic
+- **WHEN** a user activates Add Widget on a public topic
 - **THEN** the dialog shows Auto, Light, and Dark above the topic's live widget
 
 #### Scenario: The live widget follows the theme
@@ -424,7 +450,7 @@ on HTML, the chosen format's text, and a Copy button that confirms a copy only a
 
 #### Scenario: The dialog opens on Auto and HTML
 
-- **WHEN** a user activates Add topic widget on a public topic
+- **WHEN** a user activates Add Widget on a public topic
 - **THEN** the dialog shows Auto and HTML chosen and the HTML snippet with no theme
 
 #### Scenario: Changing the theme rewrites the shown format
@@ -455,7 +481,7 @@ copy dialog on both apps, unchanged for its reader.
 
 #### Scenario: The mobile app opens the same dialog
 
-- **WHEN** a user presses Add topic widget in the mobile share sheet of a public topic
+- **WHEN** a user presses Add Widget in the mobile share sheet of a public topic
 - **THEN** the sheet closes and the same dialog opens, with the same choices, formats, and text as on the web
 
 #### Scenario: The README badge dialog is unchanged

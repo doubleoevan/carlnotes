@@ -10,6 +10,9 @@ afterEach(restoreConnectionPool)
 
 test("the retained Inspection keeps only accounting, grades and operational fields for every kind", async () => {
 	const clearedInspectionFields = [
+		"reportGaps",
+		"emailState",
+		"resumedFrom",
 		"readEvidence",
 		"inspectionPackageChanges",
 		"commitSubject",
@@ -58,6 +61,11 @@ test("the retained Inspection keeps only accounting, grades and operational fiel
 		"cost",
 		"isPassStoppedAtBudget",
 		"inspectedLineCount",
+		"progressRevision",
+		"inheritedCents",
+		"recoveryMetrics",
+		"terminalEventSent",
+		"outageStartedAt",
 		"sourceReadMetrics",
 		"stageDurationsMs",
 		"createdAt",

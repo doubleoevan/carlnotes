@@ -4,7 +4,8 @@
 // possible issues
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
-import type * as models from "@carlnotes/models/models"
+import * as models from "@carlnotes/models/models"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { findInspectionFindings } from "./findInspectionFindings"
 import {
 	ARCHITECTURE_TEXT,
@@ -24,7 +25,8 @@ import {
 	toReadFileTurn,
 	toToolTurn,
 } from "./findInspectionFindingsTestFixtures"
-import { createMemoryCheckpointStore } from "./inspectionCheckpoint"
+import { createMemoryCheckpointStore, toFreshInspectionFindingPass } from "./inspectionCheckpoint"
+import { InspectionOutage } from "./inspectionFinder"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import * as qualityReader from "./qualityReader"
 import * as securityReader from "./securityReader"
@@ -190,6 +192,39 @@ test("one small incremental read covers all seven subjects without a compaction 
 	)
 	expect(JSON.stringify(requests[0]?.messages)).toContain("inspectionFindingCandidates")
 	expect(requests[0]?.model).toBe("health-inspection-performance-incremental")
+})
+
+test("a failed combined read restarts with one subject in the prompt", async () => {
+	// Fail only the initial request and then finish each subject.
+	const turns = INSPECTION_KINDS.performance.subjects.flatMap(() => toReadAndFinishTurns())
+	stubInspectModel(async (request) => {
+		if (!request.tools) {
+			return toStubTextTurn(ARCHITECTURE_TEXT)
+		}
+		// reject the first combined turn before switching to individual replies
+		sentRequests.push(request)
+		if (sentRequests.length === 1) {
+			throw Object.assign(new Error("unavailable"), { status: 503 })
+		}
+		return turns.shift() ?? toStubTextTurn('{"riskPlaces":[]}')
+	})
+	// Compare the actual prompts sent before and after the fallback.
+	await inspectionAttempt.run({ durable: true, deadline: Infinity, rates: {}, metrics: {} }, () =>
+		findInspectionFindings({
+			readerVersion: 2,
+			readMode: "incremental",
+			inspectionKind: "performance",
+			snapshotFiles: SNAPSHOT_FILES,
+			treeEntries: TREE_ENTRIES,
+			context: { releases: [], pages: [], costDollars: 0 },
+			modulePaths: null,
+			reservedCents: 53000,
+		}),
+	)
+	const [combined, first] = toLoopRequests()
+	expect(JSON.stringify(combined?.messages)).toContain("Database queries, Hot-path I/O")
+	expect(JSON.stringify(first?.messages)).toContain("Database queries")
+	expect(JSON.stringify(first?.messages)).not.toContain("Database queries, Hot-path I/O")
 })
 
 test("an incremental read under 64 KiB shares one session, and a larger one reads each subject alone", async () => {
@@ -385,4 +420,74 @@ test("the AI guardrails and Worker reliability sessions receive their own pre-pa
 	expect(aiCallsMessages).not.toContain("workerQueue")
 	expect(capacityAndDeploysMessages).toContain("workerQueue")
 	expect(capacityAndDeploysMessages).not.toContain("modelCall")
+})
+
+for (const status of [429, 503]) {
+	test(`three exhausted ${status} steps suspend, preserve prior findings and resume on the next real call`, async () => {
+		const store = createMemoryCheckpointStore()
+		const context = { durable: true, deadline: Infinity, metrics: {}, rates: {} }
+		let attemptCount = 0
+		// simulate a confirmed finding followed by rejected calls.
+		stubInspectModel(async (request) => {
+			if (!request.tools) {
+				return toStubTextTurn(ARCHITECTURE_TEXT)
+			}
+			// return the first report before the route goes down.
+			attemptCount++
+			if (attemptCount === 1) {
+				return toToolTurn("reportInspectionFinding", ORDERS_REPORT)
+			}
+			throw Object.assign(new Error("Inspection model unavailable"), { status })
+		})
+		// Suspend once after the failure streak, independent of the committed turn.
+		const run = (): ReturnType<typeof readInspectionSubjects> =>
+			inspectionAttempt.run(context, () => readInspectionSubjects("performance", store))
+		await expect(run()).rejects.toBeInstanceOf(InspectionOutage)
+		expect(attemptCount).toBe(4)
+		const paused = await store.read()
+		expect(paused?.pass.outageFailures).toBe(3)
+		expect(paused?.pass.findings).toHaveLength(1)
+		expect(paused?.pass.outagePausedAt).toBeGreaterThan(0)
+		// Reset the streak only when a real request succeeds.
+		stubInspectModel(async (request) => {
+			if (!request.tools) {
+				return toStubTextTurn(ARCHITECTURE_TEXT)
+			}
+			return hasReadFile(request) ? toStubTextTurn('{"riskPlaces": []}') : toReadFileTurn()
+		})
+		// check recovery without losing the prior finding.
+		const findingPassResult = await run()
+		expect(findingPassResult.passEnding).toBe("finished")
+		expect(findingPassResult.inspectionFindings).toHaveLength(1)
+		expect((await store.read())?.pass.outageFailures).toBe(0)
+	})
+}
+
+test("a paid pass at its Budget issues no model probe even when an outage was pending", async () => {
+	const store = createMemoryCheckpointStore()
+	const findingPass = toFreshInspectionFindingPass(2)
+	await store.write(
+		{ pass: { ...findingPass, spentDollars: 2, outageFailures: 3 }, architecture: null, rechecks: null },
+		0,
+	)
+	const findingPassResult = await inspectionAttempt.run(
+		{ durable: true, metrics: {}, rates: {}, deadline: Infinity },
+		() => readInspectionSubjects("performance", store),
+	)
+	expect(findingPassResult.passEnding).toBe("stoppedAtBudget")
+	expect(toLoopRequests()).toEqual([])
+})
+
+test("an unavailable model price route suspends the pass before any paid call", async () => {
+	// let the price lookup fail before the first model request
+	const inspectionStore = createMemoryCheckpointStore()
+	const priceRead = spyOn(models, "readInspectionModelPrices").mockRejectedValue(
+		Object.assign(new Error("price service unavailable"), { status: 503 }),
+	)
+	const read = inspectionAttempt.run({ durable: true, deadline: Infinity, metrics: {}, rates: {} }, () =>
+		readInspectionSubjects("performance", inspectionStore),
+	)
+	await expect(read).rejects.toBeInstanceOf(InspectionOutage)
+	expect(priceRead).toHaveBeenCalledTimes(3)
+	expect((await inspectionStore.read())?.pass.spentDollars).toBe(0)
 })

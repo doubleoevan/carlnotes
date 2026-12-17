@@ -382,8 +382,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
 - `inspection/` — the inspection routes: `inspectionsRoute.ts` (`POST /api/inspection-topics/preview` and
   `POST /api/inspection-topics`, the preview and the create of an inspection Topic, and
   `POST /api/topics/:id/inspections`, an editor's manual start behind `inspection:start`, through
-  `@carlnotes/pipeline/inspections/startInspection`). `createInspectionTopic.ts` lets every signed-in user preview an authorized
-  repository in the dialog, including workspace sizes and cost. The MCP tool and creation require `inspection:create`.
+  `@carlnotes/pipeline/inspections/startInspection`). `createInspectionTopic.ts` lets signed-in users estimate an authorized
+  repository in the dialog, including workspace sizes and cost. Security previews, the MCP tool and creation require
+  `inspection:create`.
   Eligible accounts also check topic and repository limits, duplicates and the first run’s budget. The preview writes
   nothing. The create writes the invite-only Topic by default, its prompt version, the owner's subscription, its Topic
   Repository, and its first Inspection's running row in one transaction under the user-row lock, then reserves and
@@ -392,9 +393,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   Topic with no Inspection Repository reads as a 404, returns 409 for a paused repository or an unchanged commit, and returns
   an Inspection under way as already under way. `inspectionTopicNames.ts` resolves default private titles from authorized repository metadata. `inspectionTopicPage.ts` adds an inspection Topic's fields to its page:
   the inspection kind, the repository line with the last Inspection's commit and status and the saved module paths, null
-  for the whole repository, the pause reason and the failure reason for an editor alone, the Audit log of
+  for the whole repository, the pause reason and the failure reason for an editor alone, the Inspection log of
   `inspectionLog.ts` (the newest 20 Inspections with their count, each failed one's reason for an editor alone, and each
-  one's published podcast episode that the reader may listen to), the reader's count of audit notes as
+  one's published podcast episode that the reader may listen to), the reader's count of Inspection field notes as
   `topicMemoryCount` with `canRateTopicMemories` from `topicMemory:rate`, and for a signed-in user alone whether they
   pass `fixPrompt:read` and `inspectionFinding:update`. `inspectionFieldNotesPage.ts` reads a page of an inspection
   Topic's active field notes, newest first, as the Journal's facts and corrections with the reader's own thumbs.
@@ -434,9 +435,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   Repository routes behind `topic:edit`, each counted against the tool callers' limit: `GET
   /api/topics/:id/repository/modules`, the picker's modules at the default branch's commit, `PUT
   /api/topics/:id/repository/module-paths`, the save, and `POST /api/topics/:id/repository/check`, Check again, through
-  `@carlnotes/pipeline/inspections/inspectionRepositoryPause`. `inspectionRepositoryModules.ts` measures the pick, refuses a path
-  that is no module and a pick over the limit with 422 and a repository that reads as archived or unavailable with 409,
-  and clears an `oversized` pause in the pick's write unless the tree is over 1 GB. The edit form's update and
+  `@carlnotes/pipeline/inspections/inspectionRepositoryPause`.  `inspectionRepositoryModules.ts` measures the selection and returns its omitted file count. It refuses
+  unknown module paths with 422 and an archived or unavailable repository with 409. A valid selection clears
+  a historical size pause. The edit form's update and
   `edit_topic` refuse a visibility change while the Inspection Repository is paused as `unavailable`, through
   `isVisibilityLockedByPause` in `topic/inspectionTopicEdits.ts`. `fixPromptRoute.ts` serves an Inspection Finding's Fix
   Prompt on `GET /api/topics/:id/inspection-findings/:findingId/fix-prompt`, kept by no cache, as `{ commitSha,
@@ -453,7 +454,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   that the issue still holds, measure a local fixture, make the change and carry any contract change through every
   caller, measure again, and report the difference), and the fix sketch last in a fenced block. The read calls no model,
   reads nothing from GitHub, and writes and charges nothing. Its commit subject comes from the Inspection that last saw
-  the finding, and the repository line, the Audit log, and each finding return their own commit's from the Inspection
+  the finding, and the repository line, the Inspection log, and each finding return their own commit's from the Inspection
   that pinned it. The same route file serves the export on `GET /api/topics/:id/fix-prompt?statuses=`, as `{ issueCount,
   text, modelLines }`: `readFixPromptExport` passes the same gate and reads at most 500 findings of the issues list's
   statuses in its order with their fix sketches and fix efforts, through `readFixPromptFindings` in
@@ -510,9 +511,10 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   status as those tools return it), `dashboardTool.ts` (`read_dashboard`, a person's Topic or Podcast Dashboard or a
   team's Team Dashboard under the page's access rules, defaulting to the caller or the caller's first team, with the
   summary, Carl's fenced AI summary, the day, and the page url, and the read for the dashboard MCP view),
-  `inspectionTools.ts` (registered last: `create_inspection`, `read_inspection_findings`,
+  `inspectionTools.ts` (registered last: `create_inspection` from `createInspectionTool.ts`, `read_inspection_findings`,
   `read_inspection_report_card` from `inspectionReportCardTool.ts`, `read_fix_prompt`, `mark_inspection_finding_fixed`,
   and `dismiss_inspection_finding`, each through the function its inspection route calls, with no MCP view, and a findings page of whole findings in its own item shape within the result limit),
+  `inspectionUpgradesTool.ts` (`read_inspection_upgrades` for Tech Stack). `inspectionToolTestFixtures.ts` sets up the shared permissions and signed confirmations for `inspectionTools.test.ts`, `createInspectionTool.test.ts` and `inspectionUpgradesTool.test.ts`.
   `createInspectionResults.ts` (what `create_inspection` returns: the preview with the estimate in cents and a
   confirmation, the created Topic, and each refusal's words), `fixPromptResults.ts` (what `read_fix_prompt` returns:
   the Fix Prompt in the asked format, `agentPrompt` by default, fenced as untrusted repository text with the variant
@@ -1091,3 +1093,7 @@ refusals, and the refusal of a repository over the limit or already inspected un
 `operationTelemetry.ts` counts registered successful request patterns. Use the commit site for state transitions. `operationTelemetry.test.ts` checks API writes and MCP registrations against the guide. `topicWidget/renderTopicWidgetPage.ts` counts embed responses and discards Referer before SSR.
 
 `documentVisits.ts` strips tracking parameters before redirection and adds the anonymous client to configured document responses.
+
+## Inspection reports
+
+`inspection/inspectionReportCardRead.ts` reads the two latest complete grades and the latest published coverage separately. Require Topic access on each coverage page. Never return private progress, draft reports or filenames from status or log summaries. `adminInspectionWeeks.ts` aggregates bounded recovery measurements.

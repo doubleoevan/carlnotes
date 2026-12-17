@@ -19,6 +19,8 @@ import {
 	toInspectionGraph,
 	toInspectionVisuals,
 } from "../topicVideo/inspectionVisuals"
+import { readInspectionCommitPages } from "./inspectionCommitPages"
+import { releaseReportEmail } from "./inspectionPublication"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -72,7 +74,9 @@ export async function publishInspectionPodcastEpisode({
 		loadFindingLinesRows(pinned, inspectionFindingIds),
 	])
 	// A later inspection can move the same finding. Use the original pass for its pinned lines and sketch.
-	const pinnedFindings = new Map(checkpoint?.pass.findings.map((finding) => [finding.fingerprint, finding]))
+	const pinnedFindings = new Map(
+		checkpoint?.pass.findings.map((inspectionFinding) => [inspectionFinding.fingerprint, inspectionFinding]),
+	)
 	const findingLinesRows = currentFindings.flatMap((row): FindingLinesRow[] => {
 		if (pinned.inspectionKind !== "upgrades" || row.lastSeenInspectionId === inspectionId) {
 			return [row]
@@ -95,7 +99,13 @@ export async function publishInspectionPodcastEpisode({
 	if (findingLinesRows.length !== new Set(inspectionFindingIds).size) {
 		throw new Error("Inspection chapter evidence changed")
 	}
-	const snapshotFiles = findingLinesRows.length > 0 ? await readPinnedSnapshot(pinned) : new Map<string, string>()
+	// use Postgres for published report evidence.
+	const snapshotFiles =
+		findingLinesRows.length > 0
+			? pinned.progressRevision != null
+				? ((await readInspectionCommitPages(pinned))?.snapshotFiles ?? new Map<string, string>())
+				: await readPinnedSnapshot(pinned)
+			: new Map<string, string>()
 
 	// each chapter's url, and the visuals drawn from the architecture read and the findings' stills
 	const inspectionChapterSources = toInspectionChapterSources(pinned, findingLinesRows)
@@ -106,7 +116,17 @@ export async function publishInspectionPodcastEpisode({
 		findingHighlights,
 		findingStills: toFindingStills(findingLinesRows, snapshotFiles, pinned.inspectionKind),
 	})
-	return publishPodcastEpisode({ ...publishOptions, plannedFindings: [], inspectionChapterSources, inspectionVisuals })
+	const episode = await publishPodcastEpisode({
+		...publishOptions,
+		plannedFindings: [],
+		inspectionChapterSources,
+		inspectionVisuals,
+	})
+	// release the link before image and film work. The parent and sweep retry any unsent receipts.
+	if (pinned.progressRevision != null) {
+		await releaseReportEmail(inspectionId).catch(() => undefined)
+	}
+	return episode
 }
 
 // each finding chapter's GitHub url: its code still's shown lines at the pinned commit by its id

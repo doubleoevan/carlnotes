@@ -149,20 +149,19 @@ export const RightArrowFill: Story = {
 	},
 }
 
-// a url over the limit shows its workspaces with Estimate cost alone, a pick shows its estimate, the title, the schedule,
-// and the visibility with Cancel and Start inspection, and only the start creates the Topic
+// Offer the bounded read before the owner optionally narrows it.
 export const PickAndStart: Story = {
 	play: async ({ canvasElement, args }) => {
-		// preview the url, which is over the limit, so the workspaces table shows and Estimate cost is the one button
+		// Preview a bounded read and allow an immediate start.
 		const dialog = within(canvasElement.ownerDocument.body)
 		await userEvent.type(
 			dialog.getByLabelText("Enter a GitHub repository"),
 			"https://github.com/roastery-labs/bean-market",
 		)
 		await userEvent.click(dialog.getByRole("button", { name: "Estimate cost" }))
-		await expect(await dialog.findByText("Pick workspaces that fit within 50.0 MB.")).toBeVisible()
+		await expect(await dialog.findByText(/Carl will read what fits and list skipped files/)).toBeVisible()
 		await expect(dialog.getByRole("columnheader", { name: "Workspace" })).toBeVisible()
-		await expect(dialog.queryByRole("button", { name: "Start inspection" })).toBeNull()
+		await expect(dialog.getByRole("button", { name: "Start inspection" })).toBeEnabled()
 
 		// a pick previews again with its estimate under the table and the size at the right, with the title, the tags,
 		// the schedule, and the visibility above the table
@@ -183,7 +182,7 @@ export const PickAndStart: Story = {
 		await expect(aiModel).toHaveTextContent("Claude Fable 5.2")
 		await userEvent.click(aiModel)
 		await userEvent.click(await dialog.findByRole("option", { name: "GPT-6.2 Sol" }))
-		await expect(await dialog.findByText("$46.20")).toBeVisible()
+		await expect(await dialog.findByText("$80.14")).toBeVisible()
 		await waitFor(() => expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("GPT-6.2 Sol"))
 
 		// Cancel and Start inspection, and nothing is created until the start

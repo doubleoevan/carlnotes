@@ -150,7 +150,24 @@ test("a checkpoint is read only by the Inspection that wrote it, and each row is
 	spyOn(store, "uploadAttachment").mockImplementation(async (key, bytes) => {
 		storedObjects.set(key, bytes)
 	})
-	const sentQueries = stubConnectionPool(({ text }) => (text.includes("returning") ? [["1.000000"]] : []))
+	// Model the locked Inspection, each successful step claim and its resulting cost.
+	const stepClaims = new Set<string>()
+	const sentQueries = stubConnectionPool(({ text, values }) => {
+		if (text.includes('from "inspections"') && text.includes("for update")) {
+			return [["topic-1", "platform", "0", "running", "finding"]]
+		}
+		// Refuse a repeated legacy step even if the provider returned another invoice.
+		if (text.includes('insert into "inspection_steps"')) {
+			const key = values.find((value) => typeof value === "string" && value.startsWith("legacy:"))
+			if (typeof key !== "string" || stepClaims.has(key)) {
+				return []
+			}
+			stepClaims.add(key)
+			return [[key]]
+		}
+		// return the active row so the test exercises the reservation update
+		return text.includes("returning") ? [["1.000000", "running"]] : []
+	})
 	spyOn(spendReservations, "replaceUserSpendReservation").mockResolvedValue(undefined)
 
 	// the first Topic's checkpoint, written by another row with $40 spent
@@ -169,9 +186,10 @@ test("a checkpoint is read only by the Inspection that wrote it, and each row is
 	await findFixtureInspectionFindings(53_000, toStore("topic-1", "inspection-2"))
 
 	// each cost write charges the new row
-	const costWrites = sentQueries.filter(({ text }) => text.includes('"cost" = "inspections"."cost" + '))
+	const costWrites = sentQueries.filter(({ text }) => /"cost"\s*=\s*"inspections"\."cost"\s*\+/.test(text))
 	const chargedDollars = costWrites.reduce((sum, { values }) => sum + Number(values[0]), 0)
 	expect(costWrites.every(({ values }) => values.includes("inspection-2"))).toBe(true)
+	expect(costWrites).toHaveLength(stepClaims.size)
 	expect(chargedDollars).toBeGreaterThan(0)
 	expect(chargedDollars).toBeLessThan(1)
 })

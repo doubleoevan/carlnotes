@@ -10,13 +10,16 @@ Carl's reason for each, and its latest Coffee Break film and podcast, which both
 opens the podcast on CarlNotes, ready to add to your podcast app. Carl keeps it fresh after every
 brew.
 
+**Follow** sits at the top right beside CarlNotes. The topic name lines up with the top of the image. The description
+starts below the name and wraps under the image when it needs more room.
+
 Visitors who click a finding, **Follow**, or a podcast episode's title open CarlNotes in a new tab. Nothing in the
 widget signs anyone in or sets a cookie on your site.
 
 ## Copy the widget
 
 1. Open the topic and select **Share**.
-2. Select **Add topic widget**.
+2. Select **Add Widget**. The dialog opens with the title **Topic Widget** or **Inspection Widget** for an inspection Topic.
 3. Choose a theme and a format, then select **Copy**.
 
 The row works only for a public topic. On an invite or private topic it shows why, and the topic's owner can make the

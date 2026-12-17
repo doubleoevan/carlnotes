@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildInspectionMap } from "./inspectionRepositoryMap"
-import { readInspectionSource, toPeakResidentBytes } from "./inspectionSourceReader"
+import { readAvailableSource, readInspectionSource, toPeakResidentBytes } from "./inspectionSourceReader"
 
 test("raw peak units agree to the byte", () => {
 	// normalize both platform readings to 64 MiB
@@ -219,3 +219,51 @@ async function helperState(helperProcessId: number): Promise<string> {
 		throw statusReadError
 	}
 }
+
+test("split a crashing batch and rebuild the read with all readable siblings", async () => {
+	const files = new Map([
+		["a.ts", "export const a=1"],
+		["crash.ts", ""],
+		["b.ts", "export const b=2"],
+	])
+	const unreadPaths: string[] = []
+	const read: typeof readInspectionSource = async ({ files }) => {
+		if (files.has("crash.ts")) {
+			throw new Error("Reader stopped")
+		}
+		return buildInspectionMap(files)
+	}
+	// Reindex the surviving siblings together.
+	const repositoryMap = await readAvailableSource(
+		{ files, metrics: {}, onFailed: (paths) => unreadPaths.push(...paths) },
+		read,
+	)
+	expect(unreadPaths).toEqual(["crash.ts"])
+	expect(repositoryMap.files.map((file) => file.path)).toEqual(["a.ts", "b.ts"])
+	// A genuinely empty result cannot be passed off as a clean read.
+	await expect(
+		readAvailableSource({ files: new Map([["crash.ts", ""]]), metrics: {}, onFailed: () => {} }, read),
+	).rejects.toThrow("unavailable")
+})
+
+test("a batch size limit preserves every smaller result and cross-batch import", async () => {
+	const files = new Map([
+		["a.ts", 'import {b} from "./b"'],
+		["b.ts", "export const b=2"],
+	])
+	const unreadPaths: string[] = []
+	// Reject only the combined batch, even on a second attempt.
+	const read: typeof readInspectionSource = async ({ files }) => {
+		if (files.size > 1) {
+			throw new Error("Reader memory limit")
+		}
+		return buildInspectionMap(files)
+	}
+	// compare the reconstructed graph to a complete read
+	const repositoryMap = await readAvailableSource(
+		{ files, metrics: {}, onFailed: (paths) => unreadPaths.push(...paths) },
+		read,
+	)
+	expect(repositoryMap).toEqual(buildInspectionMap(files))
+	expect(unreadPaths).toEqual([])
+})

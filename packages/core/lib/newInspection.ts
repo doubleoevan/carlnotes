@@ -12,6 +12,7 @@ import {
 	type WeekOfMonth,
 } from "@carlnotes/contracts/enums"
 import { SECURITY_INSPECTION_MODEL, SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
+import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import {
 	INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
 	INSPECTION_KIND_NAMES,
@@ -29,7 +30,6 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { toInspectionTopicName } from "@carlnotes/contracts/topics"
 import { toCentsLabel } from "./labels"
-import { toPickerTotal } from "./newInspectionModules"
 import { inspectionAvailabilitySuffix } from "./planCards"
 
 // the dialog's words
@@ -55,7 +55,7 @@ export const NEW_INSPECTION_COPY = {
 	sizeColumn: "Size",
 	pickColumn: "Inspect",
 	rootModuleLabel: "Everything else",
-	pickerOverLimit: "Pick workspaces that fit within the size limit.",
+	pickerOverLimit: "Carl reads what fits and lists skipped files.",
 	titleLabel: "Title",
 	tagsLabel: "Tags",
 	estimateLabel: "About",
@@ -67,6 +67,18 @@ export const NEW_INSPECTION_COPY = {
 } as const
 
 type InspectionKindOption = { value: InspectionKind; label: string; isDisabled: boolean }
+
+export type InspectionShareRepository = Pick<InspectionRepositoryLineData, "isVisibilityLocked" | "isPrivateRepository">
+
+/** Returns the reason a share menu cannot offer to make an Inspection public. */
+export function toInspectionShareRestriction(
+	repository: InspectionShareRepository | null | undefined,
+): string | undefined {
+	if (repository?.isVisibilityLocked) {
+		return "This inspection stays private."
+	}
+	return repository?.isPrivateRepository ? NEW_INSPECTION_COPY.privateVisibility : undefined
+}
 
 /**
  * Returns the kinds the picker lists. Security shows "Security (soon)" and can't be picked until its flag turns on, and
@@ -128,10 +140,10 @@ const REFUSAL_LINES: Record<Exclude<InspectionCreateRefusalResponse["refusal"], 
 	overRepositoryLimit: "You already inspect as many repositories as your plan allows.",
 	duplicate: "You already have this kind of inspection for this repository.",
 	overTopicLimit: "You're at your topic limit. Delete a topic to make room.",
-	overSizeLimit: `Pick workspaces that fit within ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}.`,
+	overSizeLimit: `Carl reads up to ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}. You can choose workspaces.`,
 	unsupportedStack: `Choose a JavaScript or TypeScript workspace with a package.json no larger than ${INSPECTABLE_FILE_SIZE_LIMIT_BYTES / 1000} KB.`,
 	unknownModulePath: "A picked workspace is no longer in the repository. Get a new cost estimate.",
-	overTreeLimit: "This repository is over 1 GB, too large to inspect.",
+	overTreeLimit: "Carl couldn’t read the repository. Try again or select workspaces.",
 	budgetSpent: "This month's budget is spent. Inspections come back on the 1st.",
 	paused: INSPECTION_START_UNAVAILABLE,
 	securityModelUnavailable: SECURITY_MODEL_UNAVAILABLE_LINE,
@@ -315,10 +327,7 @@ export function canCreateInspection(
 	settings: NewInspectionSettings = DEFAULT_NEW_INSPECTION_SETTINGS,
 ): boolean {
 	return (
-		state.inspectionPreview !== null &&
-		state.refusal === null &&
-		!toPickerTotal(state).isOverLimit &&
-		!!toNewInspectionTopicName(state, settings).trim()
+		state.inspectionPreview !== null && state.refusal === null && !!toNewInspectionTopicName(state, settings).trim()
 	)
 }
 

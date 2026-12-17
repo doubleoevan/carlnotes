@@ -1,6 +1,4 @@
-// an editor's Inspection Repository routes: the picker reads the modules, a save stores module paths at or under the limit
-// or null for a whole repository under it, refuses one over it, and clears an oversized pause unless the tree is over
-// 1 GB, Check again clears a pause that no longer holds, and a user who may not edit is refused before any read
+// cover authorized edits, bounded file selections and recovery from a size pause
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
@@ -116,6 +114,15 @@ test("the picker reads every module with its size and the module paths picked", 
 	})
 })
 
+test("a saved whole repository distinguishes omitted files from an exact fit", async () => {
+	storedModulePaths = null
+	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 49_000_000)]
+	const [status, body] = await requestInspectionRepository(editorId, "/modules")
+	expect(status).toBe(200)
+	expect(body.inspectableBytes).toBe(50_000_000)
+	expect(body.omittedFileCount).toBeGreaterThan(0)
+})
+
 test("an editor's save stores module paths at or under the limit", async () => {
 	const [status, body] = await saveModulePaths(["apps/api"])
 	expect([status, body]).toEqual([200, { modulePaths: ["apps/api"], inspectableBytes: 3_000_000, pauseReason: null }])
@@ -128,35 +135,35 @@ test("a save of no module path stores null for a whole repository under the limi
 	expect(toInspectionRepositoryWrites()).toHaveLength(1)
 })
 
-test("a save over the limit is refused with every module and writes nothing", async () => {
+test("a save over the limit stores the measured selection", async () => {
 	// a whole repository that grew to 52,000,000 bytes
 	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 49_000_000)]
 	const [status, body] = await saveModulePaths([])
-	expect(status).toBe(422)
-	expect(body).toMatchObject({ refusal: "overSizeLimit", inspectableBytes: 52_000_000 })
-	expect(body.modules).toHaveLength(2)
+	expect(status).toBe(200)
+	expect(body).toMatchObject({ inspectableBytes: 50_000_000 })
+	expect(body.omittedFileCount).toBeGreaterThan(0)
 
-	// a path that names no module is refused too
+	// keep rejecting invalid paths
 	expect((await saveModulePaths(["apps/missing"]))[1]).toEqual({ refusal: "unknownModulePath" })
-	expect(toInspectionRepositoryWrites()).toEqual([])
+	expect(toInspectionRepositoryWrites()).toHaveLength(1)
 })
 
-test("a small workspace cannot bypass the whole repository limit for an active Topic", async () => {
+test("a small workspace still fits beside an unrelated dataset", async () => {
 	tree = [...tree, { path: "data/dump.bin", size: 2_000_000_000 }]
-	expect((await saveModulePaths(["apps/api"]))[1]).toMatchObject({ refusal: "overTreeLimit" })
-	expect(toInspectionRepositoryWrites()).toHaveLength(0)
+	expect((await saveModulePaths(["apps/api"]))[1]).toMatchObject({ pauseReason: null })
+	expect(toInspectionRepositoryWrites()).toHaveLength(1)
 })
 
-test("a save that fits clears an oversized pause, unless the tree is over 1 GB", async () => {
+test("a save that fits clears an oversized pause, even for a tree over 1 GB", async () => {
 	// the pause clears in the same write as the pick
 	pauseReason = "oversized"
 	expect((await saveModulePaths(["apps/api"]))[1]).toMatchObject({ pauseReason: null })
 	expect(toInspectionRepositoryWrites()[0]?.text).toContain('"paused_at" = ')
 
-	// 2 GB of datasets keep the archive over 1 GB whatever is picked
+	// ignore unselected assets when checking a size pause
 	tree = [...tree, { path: "data/dump.bin", size: 2_000_000_000 }]
-	expect((await saveModulePaths(["apps/api"]))[1]).toMatchObject({ pauseReason: "oversized" })
-	expect(toInspectionRepositoryWrites()[1]?.text).not.toContain('"paused_at" = ')
+	expect((await saveModulePaths(["apps/api"]))[1]).toMatchObject({ pauseReason: null })
+	expect(toInspectionRepositoryWrites()[1]?.text).toContain('"paused_at" = ')
 })
 
 test("Check again clears an archived pause once the repository is no longer archived", async () => {

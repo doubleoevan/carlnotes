@@ -52,6 +52,13 @@ beforeEach(() => {
 	storedCommitSha = null
 	isRepositoryRead = false
 	sentQueries = stubConnectionPool(({ text }) => {
+		// return a locked row without reportable progress for a rejected start.
+		if (
+			text.startsWith('select "progress_revision", "upgrade_rows" from "inspections"') &&
+			text.includes("for update")
+		) {
+			return [[null, null]]
+		}
 		// the Inspection and its Inspection Repository
 		if (text.startsWith('select "topic_repositories"."topic_id"')) {
 			return [["topic-1", "owner-1", "performance", storedCommitSha, null, null, 42, "acme", "shop", null]]
@@ -98,13 +105,11 @@ test("a pin stores the commit, the measured size, and the repository as read on 
 })
 
 test("each pause reason pauses the Inspection Repository, releases the reservation, and fails the Inspection", async () => {
-	// a deleted or private repository, an archived one, picked modules over the limit, and a tree over 1 GB
+	// a deleted or private repository, or an archived one
 	const pausedCases: [() => void, InspectionPauseReason][] = [
 		[() => (repository = new RepositoryReadError("notFound", "not found")), "unavailable"],
 		[() => (repository = { ...SHOP_REPOSITORY, visibility: "private" }), "unavailable"],
 		[() => (repository = { ...SHOP_REPOSITORY, isArchived: true }), "archived"],
-		[() => (tree = [...tree, ...toFolderFiles("apps/data", 40_000_000)]), "oversized"],
-		[() => (tree = [...tree, { path: "data/dump.bin", size: 1_200_000_000 }]), "oversized"],
 	]
 	for (const [setUpCase, pauseReason] of pausedCases) {
 		// a fresh repository and tree for each case

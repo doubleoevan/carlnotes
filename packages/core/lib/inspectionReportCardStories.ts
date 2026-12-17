@@ -1,7 +1,16 @@
 // the invented report card the web and mobile report card stories show: the one a member reads with Fix all, and the
 // one a visitor reads without it
-import type { InspectionReportCard, InspectionReportCardSubject } from "@carlnotes/contracts/inspectionReportCards"
-import { INSPECTION_KIND_NAMES, INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import type {
+	InspectionCoveragePage,
+	InspectionReportCard,
+	InspectionReportCardSubject,
+} from "@carlnotes/contracts/inspectionReportCards"
+import {
+	INSPECTION_KIND_NAMES,
+	INSPECTION_KINDS,
+	type InspectionSubject,
+	inspectionGapLabels,
+} from "@carlnotes/contracts/inspections"
 
 /** The fictional inspection Topic the stories grade. */
 export const INSPECTION_REPORT_CARD_STORY_TOPIC = {
@@ -43,7 +52,26 @@ const STORY_REPORT_CARD: InspectionReportCard = {
 /** The report card as a member and as a visitor read it. */
 export const INSPECTION_REPORT_CARD_STORY_READS = {
 	member: { reportCard: STORY_REPORT_CARD, canFixAll: true },
+	ungraded: {
+		reportCard: null,
+		canFixAll: false,
+		coverage: {
+			id: "first",
+			offset: 0,
+			total: 1,
+			lines: [{ reason: inspectionGapLabels.size, item: "examples/large.ts" }],
+		} satisfies InspectionCoveragePage,
+	},
 	partial: {
+		coverage: {
+			id: "later",
+			offset: 0,
+			total: 2,
+			lines: [
+				{ reason: inspectionGapLabels.static },
+				{ item: "src/orders/repository.ts", reason: inspectionGapLabels.reader },
+			],
+		} satisfies InspectionCoveragePage,
 		reportCard: {
 			...STORY_REPORT_CARD,
 			subjects: STORY_REPORT_CARD.subjects.slice(0, 5),

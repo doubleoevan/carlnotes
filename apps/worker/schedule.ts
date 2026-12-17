@@ -1,6 +1,14 @@
+import { maintainInspectionReports } from "@carlnotes/pipeline/inspections/inspectionPublication"
 import { deleteExpiredRecentUpdatesVideoRecordings } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
-import { trackBotEvent } from "@carlnotes/server/analytics"
-import { recordOperation } from "@carlnotes/server/monitoring"
+import { shutdownAnalytics, trackBotEvent } from "@carlnotes/server/analytics"
+import {
+	limitReportsBySlot,
+	type ReportedStage,
+	recordOperation,
+	reportError,
+	shutdownMonitoring,
+	startMonitoring,
+} from "@carlnotes/server/monitoring"
 import { recoverWorkflowOutcomes } from "./workflowOutcomes"
 // scans every Topic scheduled by its frequency and emails its new Findings to subscribers
 
@@ -18,15 +26,7 @@ import { recoverPersonalSourcesWork } from "@carlnotes/pipeline/personalSources/
 import { screenPendingSources } from "@carlnotes/pipeline/screen"
 import { reapStaleScans } from "@carlnotes/pipeline/staleScans"
 import { checkUncheckedImages } from "@carlnotes/pipeline/uncheckedImageChecks"
-import { shutdownAnalytics } from "@carlnotes/server/analytics"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
-import {
-	limitReportsBySlot,
-	type ReportedStage,
-	reportError,
-	shutdownMonitoring,
-	startMonitoring,
-} from "@carlnotes/server/monitoring"
 import { reportDailySpend } from "./dailySpend"
 import { deleteExpiredInspectionObjects } from "./inspectionObjectExpiry"
 import { sendNotificationsEmails } from "./notificationsEmails"
@@ -85,6 +85,7 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 	// reap the other rows left in progress past their workflow's longest run
 	signal.throwIfAborted()
 	await reapStaleWork(signal)
+	await maintainInspectionReports(signal).catch((error) => reportError(error, "inspection"))
 
 	// a Source row is written before its screen starts
 	signal.throwIfAborted()

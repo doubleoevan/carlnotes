@@ -1,19 +1,19 @@
-// an Inspection's email, sent once its podcast episode publishes, for every trigger, with no wait for the topic video:
-// to each active subscriber with the Topic's email on who can still read it, the owner among them through their own
-// Subscription, in batches of up to 100. each accepted batch is recorded with the Inspection, so a retry never sends to
-// a recipient twice
+// release the report with the episode when available and retain a stable provider key per batch
 import { db } from "@carlnotes/db"
 import { readRedisJson, saveRedisJson, saveRedisJsonIfAbsent } from "@carlnotes/db/redis"
+import { waitForResendSlot } from "@carlnotes/db/resendRateLimit"
 import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { topics } from "@carlnotes/db/schema/topics"
 import {
+	type EmailMessage,
 	isSendableAddress,
 	RESEND_BATCH_LIMIT,
 	reportDroppedAddresses,
 	sendIdempotentEmailCall,
 } from "@carlnotes/emails/email"
+import { inspectionAttempt, retryOperation } from "@carlnotes/server/inspectionRetry"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm"
 import { loadTopicScanEmailSubscribers } from "../notify"
@@ -40,10 +40,10 @@ type EmailInspection = Omit<ToInspectionEmailPropsOptions, "inspectionFindings">
 
 /**
  * Sends an Inspection's email to every recipient it has not reached, and returns how many it reached now. An
- * Inspection that did not succeed, or whose podcast episode did not publish, sends none.
+ * Inspection that did not succeed, or whose delivery is waiting for recording, sends none.
  */
 export async function sendInspectionEmail(inspectionId: string): Promise<number> {
-	// only a succeeded Inspection with a published podcast episode sends its email
+	// send only a released report, with its episode when available.
 	const emailInspection = await loadEmailInspection(inspectionId)
 	if (!emailInspection) {
 		return 0
@@ -76,9 +76,18 @@ export async function sendInspectionEmail(inspectionId: string): Promise<number>
 			continue
 		}
 
-		inspectionEmailDelivery = await recheckInspectionDelivery(inspectionEmailDelivery, emailInspection)
+		const recheckDelivery = async (): Promise<InspectionEmailDelivery> => {
+			inspectionEmailDelivery = await recheckInspectionDelivery(inspectionEmailDelivery, emailInspection)
+			return inspectionEmailDelivery
+		}
 		// Keep the original batch number when someone leaves. Only record readers whom the provider accepted.
-		const acceptedRecipients = await deliverInspectionBatch({ inspectionEmailDelivery, batch, batchStart, sentUserIds })
+		const acceptedRecipients = await deliverInspectionBatch({
+			inspectionId,
+			recheckDelivery,
+			batch,
+			batchStart,
+			sentUserIds,
+		})
 		if (!acceptedRecipients.length) {
 			continue
 		}
@@ -133,18 +142,19 @@ async function recheckInspectionDelivery(
 
 // Restore the accepted subset after a receipt failure, or check access again immediately before posting.
 async function deliverInspectionBatch({
-	inspectionEmailDelivery,
+	inspectionId,
+	recheckDelivery,
 	batch,
 	batchStart,
 	sentUserIds,
 }: {
-	inspectionEmailDelivery: InspectionEmailDelivery
+	inspectionId: string
+	recheckDelivery: () => Promise<InspectionEmailDelivery>
 	batch: InspectionEmailDelivery["recipients"]
 	batchStart: number
 	sentUserIds: Set<string>
 }): Promise<InspectionEmailDelivery["recipients"]> {
 	// A receipt contains offsets in this exact encrypted batch, never addresses.
-	const { inspectionId, topicId, subject, sharedProps } = inspectionEmailDelivery
 	const deliveryId = `${inspectionId}/${batchStart}`
 	const batchHash = new Bun.CryptoHasher("sha256").update(JSON.stringify(batch)).digest("hex")
 	const acceptedOffsetsKey = `inspection-email:accepted:${deliveryId}:${batchHash}`
@@ -153,30 +163,107 @@ async function deliverInspectionBatch({
 		return batch.filter((_, index) => acceptedOffsets.includes(index))
 	}
 
-	// Recheck email, subscription and visibility without dropping the rest of the batch.
-	const renderedMessages = await Promise.all(
-		batch.map((recipient) => toInspectionMessage({ recipient, topicId, subject, sharedProps })),
-	)
-	const currentSubscribers = await loadTopicScanEmailSubscribers(
-		topicId,
-		batch.map(({ userId }) => userId),
-	)
-	const currentAddresses = new Map(currentSubscribers.map(({ userId, email }) => [userId, email]))
-	const currentOffsets = batch.flatMap(({ userId, email }, index) =>
-		currentAddresses.get(userId) === email && !sentUserIds.has(userId) ? [index] : [],
-	)
-	if (!currentOffsets.length) {
-		return []
-	}
+	// Tie a lost acknowledgement to the exact subset that was eligible before the first post.
+	const attemptedOffsetsKey = `inspection-email:attempted:${deliveryId}:${batchHash}`
+	// recheck visibility and subscriptions after every provider delay
+	const send = async (): Promise<number[]> => {
+		await waitForResendSlot()
+		const { topicId, subject, sharedProps } = await recheckDelivery()
+		const currentSubscribers = await loadTopicScanEmailSubscribers(
+			topicId,
+			batch.map(({ userId }) => userId),
+		)
+		const currentAddresses = new Map(currentSubscribers.map(({ userId, email }) => [userId, email]))
+		const previousEmailAttempt = await readRedisJson<InspectionEmailAttempt>(attemptedOffsetsKey)
+		const currentOffsets = batch.flatMap(({ userId, email }, index) =>
+			currentAddresses.get(userId) === email &&
+			!sentUserIds.has(userId) &&
+			(!previousEmailAttempt || previousEmailAttempt.offsets.includes(index))
+				? [index]
+				: [],
+		)
+		if (!currentOffsets.length) {
+			return []
+		}
 
-	// Keep the same provider key if an earlier attempt lost its response.
-	const currentMessages = renderedMessages.filter((_, index) => currentOffsets.includes(index))
-	const sendResult = await sendIdempotentEmailCall({ deliveryId, messages: currentMessages, hasStableKey: true })
-	if (sendResult.outcome !== "accepted") {
-		throw new Error(`the inspection email batch was not accepted: ${sendResult.outcome}`)
+		// render only the messages still allowed to leave the service
+		const currentMessages = await Promise.all(
+			batch
+				.filter((_, index) => currentOffsets.includes(index))
+				.map((recipient) => toInspectionMessage({ recipient, topicId, subject, sharedProps })),
+		)
+		return postInspectionBatch({
+			deliveryId,
+			attemptedOffsetsKey,
+			previousEmailAttempt,
+			offsets: currentOffsets,
+			messages: currentMessages,
+		})
 	}
-	await saveRedisJson({ key: acceptedOffsetsKey, value: currentOffsets, ttlMs: INSPECTION_EMAIL_RETRY_MS })
+	// save the accepted subset outside the provider retry loop
+	const currentOffsets = await retryOperation({ boundary: "delivery", operation: "email", run: send })
+	if (currentOffsets.length) {
+		await saveRedisJson({ key: acceptedOffsetsKey, value: currentOffsets, ttlMs: INSPECTION_EMAIL_RETRY_MS })
+	}
 	return batch.filter((_, index) => currentOffsets.includes(index))
+}
+
+type InspectionEmailAttempt = { offsets: number[]; messageHash: string }
+
+async function postInspectionBatch({
+	deliveryId,
+	attemptedOffsetsKey,
+	previousEmailAttempt,
+	offsets,
+	messages,
+}: {
+	deliveryId: string
+	attemptedOffsetsKey: string
+	previousEmailAttempt: InspectionEmailAttempt | null | undefined
+	offsets: number[]
+	messages: EmailMessage[]
+}): Promise<number[]> {
+	// Bind a possible lost acknowledgement to the first eligible subset without storing personal data.
+	const messageHash = new Bun.CryptoHasher("sha256").update(JSON.stringify(messages)).digest("hex")
+	if (!previousEmailAttempt) {
+		await saveRedisJsonIfAbsent({
+			key: attemptedOffsetsKey,
+			value: { offsets, messageHash },
+			ttlMs: INSPECTION_EMAIL_RETRY_MS,
+		})
+		const recordedEmailAttempt = await readRedisJson<InspectionEmailAttempt>(attemptedOffsetsKey)
+		if (recordedEmailAttempt?.messageHash !== messageHash) {
+			throw new Error("Inspection delivery identity unavailable")
+		}
+	}
+	// Reuse the endpoint and key if eligibility narrowed after a lost acknowledgement.
+	const deliveryResult = await sendIdempotentEmailCall({
+		deliveryId,
+		messages,
+		hasStableKey: true,
+		hasDeliverySlot: true,
+		wasBatch: (previousEmailAttempt?.offsets.length ?? 0) > 1,
+	})
+	if (
+		previousEmailAttempt &&
+		previousEmailAttempt.messageHash !== messageHash &&
+		deliveryResult.outcome === "rejected" &&
+		deliveryResult.failure.httpStatus === 409 &&
+		deliveryResult.failure.resendError === "invalid_idempotent_request"
+	) {
+		// A busy key has a different error. Only reconcile a known change to a previously used key.
+		return previousEmailAttempt.offsets
+	}
+	if (deliveryResult.outcome === "retryable" && inspectionAttempt.getStore()) {
+		throw Object.assign(new Error("Inspection delivery interrupted"), {
+			status: deliveryResult.failure.httpStatus === 409 ? 429 : (deliveryResult.failure.httpStatus ?? 503),
+			retryAfter: (deliveryResult.retryAfterSeconds ?? 0) * 1000,
+		})
+	}
+	if (deliveryResult.outcome !== "accepted") {
+		throw new Error(`the inspection email batch was not accepted: ${deliveryResult.outcome}`)
+	}
+	return offsets
 }
 
 // The first attempt owns the encrypted copy. Concurrent attempts must read that same copy before sending.
@@ -257,27 +344,31 @@ async function loadEmailInspection(inspectionId: string): Promise<EmailInspectio
 			inspectionKind: inspections.inspectionKind,
 			pinnedRepositoryVisibility: inspections.repositoryVisibility,
 			currentRepositoryVisibility: inspectionRepositories.repositoryVisibility,
+			emailState: inspections.emailState,
 		})
 		.from(inspections)
 		.innerJoin(topics, eq(topics.id, inspections.topicId))
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		.innerJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
+		.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
 		.where(eq(inspections.id, inspectionId))
 
-	// a failed Inspection, or a podcast episode that did not publish, sends nothing
+	// wait for release and preserve the older episode-only delivery contract.
 	if (
 		inspectionRow?.status !== "succeeded" ||
-		inspectionRow.podcastEpisode.status !== "published" ||
+		inspectionRow.emailState === "sent" ||
+		inspectionRow.emailState === "waiting" ||
+		(inspectionRow.emailState !== "report" && inspectionRow.podcastEpisode?.status !== "published") ||
+		// require published counts and the original Topic.
 		!inspectionRow.commitSha ||
-		!inspectionRow.counts
+		(!inspectionRow.emailState && !inspectionRow.counts)
 	) {
 		return null
 	}
 
 	// a published podcast episode has its title and number
 	const { topic, inspectionKind, githubOwner, githubName, commitSha, commitSubject, counts } = inspectionRow
-	const { id, title, description, season, episodeNumber, imageHash } = inspectionRow.podcastEpisode
-	if (!title || season === null || episodeNumber === null) {
+	const episode = inspectionRow.emailState === "report" ? null : inspectionRow.podcastEpisode
+	if (episode && (!episode.title || episode.season === null || episode.episodeNumber === null)) {
 		return null
 	}
 	return {
@@ -290,7 +381,10 @@ async function loadEmailInspection(inspectionId: string): Promise<EmailInspectio
 		commitSha,
 		commitSubject,
 		counts,
-		podcastEpisode: { id, title, description, season, episodeNumber, imageHash },
+		podcastEpisode:
+			episode?.title && episode.season !== null && episode.episodeNumber !== null
+				? { ...episode, title: episode.title, season: episode.season, episodeNumber: episode.episodeNumber }
+				: undefined,
 	}
 }
 

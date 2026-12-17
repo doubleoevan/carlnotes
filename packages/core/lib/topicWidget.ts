@@ -1,5 +1,6 @@
 import type { Visibility } from "@carlnotes/contracts/enums"
 import { SITE_URL } from "@carlnotes/contracts/site"
+import type { TopicDetails } from "@carlnotes/contracts/topics"
 import {
 	TOPIC_WIDGET_SCRIPT_PATH,
 	type TopicWidgetTheme,
@@ -7,10 +8,22 @@ import {
 	toTopicWidgetTitle,
 } from "@carlnotes/contracts/topicWidgets"
 
+import { isInspectionTopic } from "./inspectionTopicPage"
+
+export const ADD_TOPIC_WIDGET_LABEL = "Add Widget"
+export type TopicWidgetSubject = Pick<TopicDetails, "id" | "name" | "inspectionKind">
+
+/**
+ * Names the widget for its Topic type, including an Inspection kind this client does not recognize.
+ */
+export function toTopicWidgetDialogTitle(topic: Pick<TopicWidgetSubject, "inspectionKind">): string {
+	return isInspectionTopic(topic) ? "Inspection Widget" : "Topic Widget"
+}
+
 export const TOPIC_WIDGET_FORMATS = ["HTML", "Embed URL", "Prompt"] as const
 export type TopicWidgetFormat = (typeof TOPIC_WIDGET_FORMATS)[number]
 
-// the state of the Add topic widget option in a share menu: live, disabled, or not shown
+// hide the row for posts and disable it on nonpublic Topics
 export type TopicWidgetShareOptionState = "live" | "disabled" | null
 
 /**
@@ -44,7 +57,7 @@ Change nothing else.`,
 }
 
 /**
- * Returns the Add topic widget option's state: none in a Topic Post's share menu, live for a public topic, else disabled.
+ * Returns the Add Widget option's state: none in a Topic Post's share menu, live for a public topic, else disabled.
  */
 export function toTopicWidgetShareOptionState({
 	visibility,

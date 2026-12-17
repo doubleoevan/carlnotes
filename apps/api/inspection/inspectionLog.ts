@@ -1,6 +1,6 @@
-// an inspection Topic's Audit log on its page: its newest Inspections, how many it has, and each one's published
+// an inspection Topic's Inspection log on its page: its newest Inspections, how many it has, and each one's published
 // podcast episode that the reader may listen to
-import { INSPECTION_LOG_LIMIT } from "@carlnotes/contracts/inspections"
+import { INSPECTION_LOG_LIMIT, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
@@ -9,7 +9,7 @@ import type { topics } from "@carlnotes/db/schema/topics"
 import { desc, eq, sql } from "drizzle-orm"
 import { loadListenablePodcastEpisodes } from "../podcast/helpers"
 
-// the Audit log fields of an inspection Topic's page
+// the Inspection log fields of an inspection Topic's page
 type InspectionLogFields = Required<Pick<TopicResponse, "inspectionLog" | "inspectionLogCount">>
 
 // the reader, null for a visitor, the inspection Topic, and whether the reader may edit it
@@ -42,6 +42,7 @@ export async function loadInspectionLog({
 			inspectionPayer: inspections.inspectionPayer,
 			podcastEpisodeId: podcastEpisodes.id,
 			inspectionCount: sql<number>`count(*) over ()`.mapWith(Number),
+			recoveryMetrics: inspections.recoveryMetrics,
 		})
 		.from(inspections)
 		.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
@@ -58,19 +59,30 @@ export async function loadInspectionLog({
 		({
 			podcastEpisodeId,
 			inspectionCount: _,
+			recoveryMetrics,
 			providerPause,
 			customerModelCents,
 			inspectionPayer,
 			...inspectionRow
-		}) => ({
-			...inspectionRow,
-			...(userId === topic.ownerId && inspectionPayer === "customer"
-				? { customerModelCents, isProviderPaused: !!providerPause }
-				: {}),
-			startedAt: inspectionRow.startedAt.toISOString(),
-			failureReason: canEdit && inspectionRow.status === "failed" ? inspectionRow.failureReason : null,
-			podcastEpisode: podcastEpisodeById.get(podcastEpisodeId ?? "") ?? null,
-		}),
+		}) => {
+			// show only published reasons and leave encrypted paths on the authorized report page
+			const coverage =
+				inspectionRow.status === "succeeded" && recoveryMetrics
+					? Object.entries(inspectionGapLabels).flatMap(([reason, label]) =>
+							recoveryMetrics[`partial_${reason}`] ? [label] : [],
+						)
+					: []
+			return {
+				...inspectionRow,
+				...(coverage.length ? { coverage } : {}),
+				...(userId === topic.ownerId && inspectionPayer === "customer"
+					? { customerModelCents, isProviderPaused: !!providerPause }
+					: {}),
+				startedAt: inspectionRow.startedAt.toISOString(),
+				failureReason: canEdit && inspectionRow.status === "failed" ? inspectionRow.failureReason : null,
+				podcastEpisode: podcastEpisodeById.get(podcastEpisodeId ?? "") ?? null,
+			}
+		},
 	)
 	return { inspectionLog, inspectionLogCount: inspectionRows[0]?.inspectionCount ?? 0 }
 }

@@ -174,3 +174,13 @@ test("a proxy change reaches operations beyond the finder hint limit without pul
 		expandPerformanceReadPaths(files, buildInspectionMap(files), prior, { paths, removed: [], remainingBytes: 0 }),
 	).toEqual(paths)
 })
+
+test("an unread path still in the tree is not counted as a deletion", () => {
+	const currentRepositoryMap = buildInspectionMap(new Map([["two", "1234567"]]))
+	expect(
+		decideInspectionRead({ ...input, current: currentRepositoryMap, unreadPaths: new Set(["one"]) }),
+	).toMatchObject({
+		removed: [],
+		changedBytes: 0,
+	})
+})

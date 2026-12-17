@@ -1,7 +1,7 @@
-import { apiTraceTarget, safeReport } from "@carlnotes/contracts/telemetryPrivacy"
 // error monitoring through Sentry: its start, the error reports and their hourly limit, and the threshold warnings
 
 import type { ClientTelemetry } from "@carlnotes/contracts/clientTelemetry"
+import { apiTraceTarget, safeReport } from "@carlnotes/contracts/telemetryPrivacy"
 import { HOUR_MS } from "@carlnotes/contracts/time"
 import * as Sentry from "@sentry/bun"
 import { safeLogAttributes } from "./monitoringOperations"
@@ -90,6 +90,7 @@ export function startMonitoring(): void {
 	const tracesSampleRate = Number(Bun.env.SENTRY_TRACES_SAMPLE_RATE ?? DEFAULT_TRACES_SAMPLE_RATE)
 	Sentry.init({
 		dsn: Bun.env.SENTRY_DSN,
+
 		tracePropagationTargets: [apiTraceTarget],
 		environment,
 		release: toSentryRelease(Bun.env),
@@ -397,4 +398,61 @@ export async function exitOnFatalError({
 	reportError(fatalError, failureStage)
 	await shutdownMonitoring()
 	process.exit(1)
+}
+
+/** Reports a physical attempt without the general error throttle. */
+export function captureActivityFailure(error: unknown, activity: string, attempt?: number): void {
+	if (!isMonitoringStarted()) {
+		return
+	}
+	try {
+		// give each physical attempt an independent exception identity.
+		const event = new Error(error instanceof Error ? error.message : "Activity failed")
+		if (error instanceof Error) {
+			event.stack = error.stack
+		}
+		// keep identical attempts distinct through SDK deduplication. The send filter removes the nonce.
+		Sentry.captureException(event, {
+			fingerprint: [crypto.randomUUID()],
+			tags: { stage: "worker", operation: activity, attempt },
+		})
+	} catch {
+		// Monitoring must never replace the original failure.
+	}
+}
+
+/** Reports a cache miss that leaves the durable result intact. */
+export function warnCheckpointFailure(): void {
+	console.warn("Inspection checkpoint save failed")
+	if (isMonitoringStarted()) {
+		try {
+			Sentry.captureMessage("Inspection checkpoint save failed", "warning")
+		} catch {
+			// leave the writer available for the next step.
+		}
+	}
+}
+
+/** Sends the terminal signal separately from individual attempt errors. */
+export function captureInspectionEnding({
+	kind,
+	reason,
+	dollars,
+}: {
+	kind: string
+	reason: string
+	dollars: number
+}): void {
+	if (!isMonitoringStarted()) {
+		return
+	}
+	try {
+		Sentry.captureMessage("Inspection ended with an error", {
+			level: "error",
+			tags: { stage: "inspection", kind, reason },
+			extra: { dollars },
+		})
+	} catch {
+		// preserve publication even if the transport rejects the event.
+	}
 }

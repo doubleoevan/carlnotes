@@ -111,10 +111,10 @@ function ScoreTrend({ trend: { direction, text } }: { trend: InspectionScoreTren
 // Fix all as the export's outline button
 const INSPECTION_REPORT_CARD_ELEMENTS: InspectionReportCardElements = {
 	Frame: FIX_PROMPT_DIALOG_ELEMENTS.Frame,
-	PackageCoverageLine: ({ coverageLabel, packageCoverageReason }) => (
+	InspectionCoverageLine: ({ coverageLabel, coverageReason }) => (
 		<div className="min-w-0 wrap-anywhere text-sm">
 			<p className="font-semibold">{coverageLabel}</p>
-			<p className="text-muted-foreground">{packageCoverageReason}</p>
+			<p className="text-muted-foreground">{coverageReason}</p>
 		</div>
 	),
 	Row: ({ score, scoreColors, name, trend, line, action, isOverall }) => (

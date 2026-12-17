@@ -111,29 +111,41 @@ export async function recheckInspectionFindings({
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	let hasUnsavedResult = false
 
-	for (const finding of recheckedFindings) {
+	for (const inspectionFinding of recheckedFindings) {
 		// a result from local evidence needs no call, and a possibly moved finding keeps its status
 		signal?.throwIfAborted()
-		const fileText = snapshotFiles.get(finding.filePath)
-		const verifyStoredEvidenceResult = verifyStoredEvidence(finding, fileText, treePaths, snapshotFiles, unchangedFiles)
+		const fileText = snapshotFiles.get(inspectionFinding.filePath)
+		const verifyStoredEvidenceResult = verifyStoredEvidence(
+			inspectionFinding,
+			fileText,
+			treePaths,
+			snapshotFiles,
+			unchangedFiles,
+		)
 		if (verifyStoredEvidenceResult === "possiblyMoved") {
 			continue
 		}
 
 		// a local result is saved with the next write
 		if (verifyStoredEvidenceResult) {
-			rechecks = toRechecksWithResult(rechecks, finding.id, verifyStoredEvidenceResult)
+			rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, verifyStoredEvidenceResult)
 			hasUnsavedResult = true
 			continue
 		}
 		// Only verified local evidence can prove that a project adopted a change.
-		if (inspectionKind === "upgrades" || fileText === undefined || rechecks.spentDollars >= rechecks.limitDollars) {
+		if (fileText === undefined || skipModelRecheck(inspectionKind, rechecks)) {
 			continue
 		}
 
 		// one call over the symbol's current lines
-		const symbolLines = toRecheckSymbolLines({ fileText, finding, snapshotFiles, inspectionKind, unchangedFiles })
-		const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding, symbolLines })
+		const symbolLines = toRecheckSymbolLines({
+			fileText,
+			finding: inspectionFinding,
+			snapshotFiles,
+			inspectionKind,
+			unchangedFiles,
+		})
+		const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding: inspectionFinding, symbolLines })
 		const call = await sendSchemaLockedInspectionCall({
 			canSkipFailedInspectionRequest: true,
 			inspectionKind,
@@ -141,18 +153,24 @@ export async function recheckInspectionFindings({
 			prompt,
 			outputSchema: recheckOutput,
 			signal,
-		})
+		}).catch((error) => skipRecheck(error, checkpointStore, signal))
+		// skip only this unanswered judgment.
+		if (!call) {
+			continue
+		}
 		rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + call.dollars }
 
 		// a refused or unreadable recheck stores no result, so the finding keeps its status
 		if (call.output) {
-			const modelRecheckResult = toModelRecheckResult({ inspectionKind, finding, output: call.output, symbolLines })
-			rechecks = toRechecksWithResult(rechecks, finding.id, modelRecheckResult)
-		} else if (call.dollars) {
-			reportError(new Error(`a recheck returned no result: ${call.stopReason}`), "inspection")
+			const modelRecheckResult = toModelRecheckResult({
+				inspectionKind,
+				finding: inspectionFinding,
+				output: call.output,
+				symbolLines,
+			})
+			rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheckResult)
 		} else {
-			// A skipped request changes nothing. Keep earlier results for the next write.
-			continue
+			reportError(new Error(`a recheck returned no result: ${call.stopReason}`), "inspection")
 		}
 		// the call's cost is charged with the write, and the results before it are saved with it
 		await checkpointStore.write({ ...checkpoint, rechecks }, call.dollars)
@@ -230,7 +248,7 @@ export async function loadRecheckableInspectionFindings(
  */
 export async function buildFindingRecheckPrompt({
 	inspectionKind,
-	finding,
+	finding: inspectionFinding,
 	symbolLines,
 }: {
 	inspectionKind: InspectionKind
@@ -241,7 +259,7 @@ export async function buildFindingRecheckPrompt({
 	symbolLines: SymbolLines
 }): Promise<BuiltPrompt> {
 	// the finding's fields, one a line, and the current lines with their line numbers
-	const { filePath, symbolName, findingType, mechanism, severity, isOnHotPath } = finding
+	const { filePath, symbolName, findingType, mechanism, severity, isOnHotPath } = inspectionFinding
 	const findingText = [
 		`file: ${filePath}`,
 		`symbol: ${symbolName}`,
@@ -307,8 +325,10 @@ function toRecheckedFindings({
 	// the findings left to recheck, in a stable order: fixed unverified ones first, then the ones with a changed cited
 	// file, which a Security recheck's limit reaches before the ones whose cited files are all unchanged
 	const rechecked = storedFindings.filter(
-		(finding) =>
-			RECHECKED_STATUSES.has(finding.status) && !reportedFingerprints.has(finding.fingerprint) && !results[finding.id],
+		(inspectionFinding) =>
+			RECHECKED_STATUSES.has(inspectionFinding.status) &&
+			!reportedFingerprints.has(inspectionFinding.fingerprint) &&
+			!results[inspectionFinding.id],
 	)
 
 	// the two sort keys, each 0 for a finding that goes first
@@ -332,7 +352,7 @@ function toRecheckedFindings({
 // read also includes the changed files beside the finding's file, because a control added there can block its path.
 function toRecheckSymbolLines({
 	fileText,
-	finding,
+	finding: inspectionFinding,
 	snapshotFiles,
 	inspectionKind,
 	unchangedFiles,
@@ -344,9 +364,9 @@ function toRecheckSymbolLines({
 	unchangedFiles?: ReadonlySet<string>
 }): SymbolLines {
 	// include the current supporting evidence in the same fence as the primary symbol
-	const symbolLines = readSymbolLines({ fileText, ...finding })
-	if (finding.qualityEvidence) {
-		const { inspectionGuidanceEvidence, dependencies } = currentGuidanceEvidence(snapshotFiles, finding)
+	const symbolLines = readSymbolLines({ fileText, ...inspectionFinding })
+	if (inspectionFinding.qualityEvidence) {
+		const { inspectionGuidanceEvidence, dependencies } = currentGuidanceEvidence(snapshotFiles, inspectionFinding)
 		if (inspectionKind === "performance") {
 			symbolLines.text += `\n${JSON.stringify(dependencies)}`
 		}
@@ -355,10 +375,10 @@ function toRecheckSymbolLines({
 
 	// a Security finding's changed neighbor files, which only an incremental read can tell apart
 	if (
-		(inspectionKind === "security" || (inspectionKind === "performance" && finding.qualityEvidence)) &&
+		(inspectionKind === "security" || (inspectionKind === "performance" && inspectionFinding.qualityEvidence)) &&
 		unchangedFiles
 	) {
-		symbolLines.text += toChangedNeighborLines(snapshotFiles, finding.filePath, unchangedFiles)
+		symbolLines.text += toChangedNeighborLines(snapshotFiles, inspectionFinding.filePath, unchangedFiles)
 	}
 	return symbolLines
 }
@@ -393,54 +413,65 @@ function toChangedNeighborLines(
 }
 
 function verifyStoredEvidence(
-	finding: RecheckableInspectionFinding,
+	inspectionFinding: RecheckableInspectionFinding,
 	fileText: string | undefined,
 	treePaths: Set<string>,
 	snapshotFiles: Map<string, string>,
 	unchangedFiles?: ReadonlySet<string>,
 ): InspectionRecheckResult | "possiblyMoved" | undefined {
 	// An unselected site can still contain the original problem.
-	if (finding.qualityEvidence?.sites.some((site) => treePaths.has(site.path) && !snapshotFiles.has(site.path))) {
+	if (
+		inspectionFinding.qualityEvidence?.sites.some((site) => treePaths.has(site.path) && !snapshotFiles.has(site.path))
+	) {
 		return "possiblyMoved"
 	}
 
 	// a gone file or symbol is absent unless a namesake elsewhere may be the same code
-	if (!treePaths.has(finding.filePath) || (fileText !== undefined && !holdsFindingSymbol(fileText, finding))) {
+	if (
+		!treePaths.has(inspectionFinding.filePath) ||
+		(fileText !== undefined && !holdsFindingSymbol(fileText, inspectionFinding))
+	) {
 		// A matching name elsewhere can be a move or an unrelated namesake. Neither proves a fix.
-		if (finding.symbolName === MODULE_SYMBOL_NAME) {
+		if (inspectionFinding.symbolName === MODULE_SYMBOL_NAME) {
 			return "possiblyMoved"
 		}
 
 		// a namesake in another file may be the moved code
 		for (const text of snapshotFiles.values()) {
-			if (holdsFindingSymbol(text, finding)) {
+			if (holdsFindingSymbol(text, inspectionFinding)) {
 				return "possiblyMoved"
 			}
 		}
 		return { mechanismStatus: "absent", isCut: false }
 	}
 	// Compare every retained issue with the pinned implementation. Manual fix claims always get a fresh judgment.
-	if (fileText !== undefined && hasUnchangedEvidence(finding, snapshotFiles, unchangedFiles)) {
-		return { mechanismStatus: "present", isCut: false, severity: finding.severity, isOnHotPath: finding.isOnHotPath }
+	if (fileText !== undefined && hasUnchangedEvidence(inspectionFinding, snapshotFiles, unchangedFiles)) {
+		return {
+			mechanismStatus: "present",
+			isCut: false,
+			severity: inspectionFinding.severity,
+			isOnHotPath: inspectionFinding.isOnHotPath,
+		}
 	}
 }
 function hasUnchangedEvidence(
-	finding: RecheckableInspectionFinding,
+	inspectionFinding: RecheckableInspectionFinding,
 	snapshotFiles: Map<string, string>,
 	unchangedFiles?: ReadonlySet<string>,
 ): boolean {
 	return Boolean(
-		unchangedFiles?.has(finding.filePath) &&
-			finding.status !== "fixedUnverified" &&
-			finding.fixGuidance &&
-			finding.evidenceDigest === currentGuidanceEvidence(snapshotFiles, finding).digest,
+		unchangedFiles?.has(inspectionFinding.filePath) &&
+			inspectionFinding.status !== "fixedUnverified" &&
+			inspectionFinding.fixGuidance &&
+			inspectionFinding.evidenceDigest === currentGuidanceEvidence(snapshotFiles, inspectionFinding).digest,
 	)
 }
 
 // check whether a file still names a finding's symbol. a top-level finding always goes to the call
-function holdsFindingSymbol(fileText: string, finding: RecheckableInspectionFinding): boolean {
+function holdsFindingSymbol(fileText: string, inspectionFinding: RecheckableInspectionFinding): boolean {
 	return (
-		finding.symbolName === MODULE_SYMBOL_NAME || holdsSymbolName({ text: fileText, symbolName: finding.symbolName })
+		inspectionFinding.symbolName === MODULE_SYMBOL_NAME ||
+		holdsSymbolName({ text: fileText, symbolName: inspectionFinding.symbolName })
 	)
 }
 
@@ -479,4 +510,17 @@ function toBudgetedInspectionRechecks(
 	// for the guidance that the pass's new reports need to publish
 	const recheckDollars = inspectionKind === "security" ? leftDollars / 2 : leftDollars
 	return { ...rechecks, limitDollars: Math.max(0, Math.min(rechecks.limitDollars, recheckDollars)) }
+}
+
+function skipRecheck(error: unknown, store: InspectionCheckpointStore, signal?: AbortSignal): null {
+	// preserve cancellation and the legacy retry path.
+	signal?.throwIfAborted()
+	if (!store.flush) {
+		throw error
+	}
+	return null
+}
+
+function skipModelRecheck(kind: InspectionKind, rechecks: InspectionRechecks): boolean {
+	return kind === "upgrades" || rechecks.spentDollars >= rechecks.limitDollars
 }

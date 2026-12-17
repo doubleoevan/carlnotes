@@ -10,6 +10,8 @@ import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./re
 
 // a pinned Inspection as its activities read it
 export type PinnedInspectionRow = {
+	progressRevision?: number | null
+	inheritedCents?: number
 	inspectionPayer?: "platform" | "customer"
 	cost: string
 	hasReadEvidence?: boolean
@@ -55,6 +57,8 @@ export async function loadPinnedInspection(inspectionId: string): Promise<Pinned
 			readReasons: inspections.readReasons,
 			readAlias: inspections.readAlias,
 			inspectionPayer: inspections.inspectionPayer,
+			progressRevision: inspections.progressRevision,
+			inheritedCents: inspections.inheritedCents,
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
@@ -95,10 +99,19 @@ export async function readInspectionCommit(
 		inspectionKind,
 	}: Pick<PinnedInspectionRow, "inspectionKind" | "topicId" | "repository" | "commitSha" | "modulePaths">,
 	repositoryReader?: RepositoryReader,
+	onMissing?: (paths: string[]) => void,
 ): Promise<InspectionCommit> {
 	repositoryReader ??= await inspectionRepositoryReader(topicId)
 	const [snapshotFiles, treeEntries] = await Promise.all([
-		readInspectionSnapshot({ reader: repositoryReader, inspectionKind, topicId, repository, commitSha, modulePaths }),
+		readInspectionSnapshot({
+			onMissing,
+			reader: repositoryReader,
+			inspectionKind,
+			topicId,
+			repository,
+			commitSha,
+			modulePaths,
+		}),
 		repositoryReader.listTree(repository, commitSha),
 	])
 	return { snapshotFiles, treeEntries }
@@ -108,12 +121,13 @@ export async function readInspectionCommit(
  * Returns the pinned Inspection's checkpoint store, whose writes charge it against the cents its start reserved.
  */
 export function toPinnedCheckpointStore(
-	{ inspectionId, ownerId, topicId, commitSha, modulePaths, inspectionKind }: PinnedInspectionRow,
+	{ inspectionId, ownerId, topicId, commitSha, modulePaths, inspectionKind, progressRevision }: PinnedInspectionRow,
 	reservedCents: number,
 	reportCheckpointStep?: (checkpointStep: number) => void,
 ): InspectionCheckpointStore {
 	const inspectionCharge = { inspectionId, ownerId, reservedCents }
 	return createStoredCheckpointStore({
+		progressRevision,
 		inspectionKind,
 		topicId,
 		commitSha,

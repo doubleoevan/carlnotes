@@ -1,3 +1,4 @@
+import { retryRemoteRead } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
 import { z } from "zod"
 
@@ -51,11 +52,13 @@ export async function readNpmMetadata(packageName: string): Promise<NpmPackageMe
 	// Revalidate the cached document with the registry.
 	const packageUrl = toNpmPackageUrl(packageName)
 	const cachedMetadata = npmMetadataCache.get(packageUrl)
-	const response = await fetchPublicUrl(packageUrl, {
-		signal: AbortSignal.timeout(12000),
-		redirect: "error",
-		headers: cachedMetadata ? { "If-None-Match": cachedMetadata.entityTag } : {},
-	})
+	const response = await retryRemoteRead("registry", (requestSignal) =>
+		fetchPublicUrl(packageUrl, {
+			signal: AbortSignal.any([requestSignal, AbortSignal.timeout(12000)]),
+			redirect: "error",
+			headers: cachedMetadata ? { "If-None-Match": cachedMetadata.entityTag } : {},
+		}),
+	)
 	if (response.status === 304 && cachedMetadata) {
 		return cachedMetadata.packageMetadata
 	}

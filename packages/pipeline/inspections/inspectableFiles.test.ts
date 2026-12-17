@@ -1,7 +1,9 @@
 // inspectable files tests: each rule by path and size, the README at a module's root, and this repository's measure
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
-import { toInspectableFiles } from "./inspectableFiles"
+import { inspectionKinds } from "@carlnotes/contracts/enums"
+import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspectionEstimates"
+import { selectInspectionFiles, toInspectableFiles } from "./inspectableFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // the repository root, three folders above this file
@@ -221,4 +223,82 @@ test("Tech Stack ignores eval fixture repositories while keeping application tes
 	})
 	expect(result.files.map((row) => row.path)).toEqual(paths.slice(2))
 	expect(result.inspectableBytes).toBe(30)
+})
+
+test("a partial selection prioritizes production and continues after a file that cannot fit", () => {
+	// reverse a mixed tree to test independence from archive order
+	const paths = [
+		"README",
+		"a.test.ts",
+		"fixtures/a.ts",
+		"examples/b.ts",
+		"docs/x.ts",
+		"generated/first.ts",
+		"z.ts",
+		"package.json",
+		"large.ts",
+	]
+	const tree = paths.map((path) => ({ path, size: path === "large.ts" ? 9 : 2 }))
+	const selection = selectInspectionFiles(tree, 7)
+	expect(selection.files.map((file) => file.path)).toEqual(["package.json", "z.ts", "a.test.ts"])
+	expect(selection.inspectableBytes).toBe(6)
+	expect(selection.omittedPaths).toEqual([
+		"large.ts",
+		"fixtures/a.ts",
+		"examples/b.ts",
+		"README",
+		"docs/x.ts",
+		"generated/first.ts",
+	])
+	expect(selectInspectionFiles(tree.reverse(), 7)).toEqual(selection)
+})
+
+for (const inspectionKind of inspectionKinds) {
+	test(`${inspectionKind} selects the same production files in either tree order up to the exact byte limit`, () => {
+		// include supporting code in earlier paths and let the kind-specific eligibility rules apply.
+		const source = Array.from({ length: 251 }, (_, index) => `src/${String(index).padStart(3, "0")}.ts`)
+		const treeEntries = [
+			"package.json",
+			"AGENTS.md",
+			"a.test.ts",
+			"docs/a.ts",
+			"examples/a.ts",
+			"fixtures/a.ts",
+			"generated/a.ts",
+			...source,
+		].map((path) => ({ path, size: 200_000 }))
+		const options = { inspectionKind, treeEntries, modulePaths: null }
+		const chosen = toInspectableFiles(options)
+		const paths = chosen.files.map((file) => file.path)
+		expect(chosen.inspectableBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
+		expect(chosen.files.reduce((sum, file) => sum + file.size, 0)).toBe(chosen.inspectableBytes)
+		expect(toInspectableFiles({ ...options, treeEntries: [...treeEntries].reverse() })).toEqual(chosen)
+
+		// keep eligible manifests and guides ahead of all source, and production ahead of support.
+		if (inspectionKind === "quality") {
+			expect(paths[0]).toBe("AGENTS.md")
+		}
+		expect(paths).toContain("src/000.ts")
+		expect(paths.filter((path) => path.startsWith("src/"))).toEqual(
+			source.slice(0, paths.filter((path) => path.startsWith("src/")).length),
+		)
+		expect(chosen.omittedPaths).toContain("src/250.ts")
+		expect(paths).not.toContain("fixtures/a.ts")
+		expect(paths).not.toContain("a.test.ts")
+	})
+}
+
+test("a selected Tech Stack source folder budgets its root manifest once before filling the remaining space", () => {
+	const source = Array.from({ length: 250 }, (_, i) => ({ path: `src/${i}.ts`, size: 200_000 }))
+	const treeEntries = [...source, { path: "package.json", size: 200_000 }, { path: "other/app.ts", size: 1 }]
+	const selected = toInspectableFiles({
+		inspectionKind: "upgrades",
+		modulePaths: ["src"],
+		memberPaths: [],
+		treeEntries,
+	})
+	expect(selected.inspectableBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
+	expect(selected.files[0]?.path).toBe("package.json")
+	expect(selected.files.filter(({ path }) => path.startsWith("src/"))).toHaveLength(249)
+	expect(selected.omittedPaths).toHaveLength(1)
 })

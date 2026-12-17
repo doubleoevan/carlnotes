@@ -1,5 +1,6 @@
 import { TOPIC_WIDGET_FONT_MESSAGE, TOPIC_WIDGET_HEIGHT_MESSAGE } from "@carlnotes/contracts/topicWidgets"
 import { TopicWidgetDialog, type TopicWidgetDialogElements } from "@carlnotes/core/components/TopicWidgetDialog"
+import type { TopicWidgetSubject } from "@carlnotes/core/lib/topicWidget"
 import { useEffect, useRef } from "react"
 import { COPY_FORMATS_DIALOG_ELEMENTS } from "@/components/common/copyFormatsDialogElements"
 
@@ -18,13 +19,7 @@ export const TOPIC_WIDGET_DIALOG_ELEMENTS: TopicWidgetDialogElements = {
 /**
  * The topic widget's copy dialog with the web's elements, which the share menu loads when its row opens it.
  */
-export function TopicWidgetShareDialog({
-	topic,
-	onClose,
-}: {
-	topic: { id: string; name: string }
-	onClose: () => void
-}) {
+export function TopicWidgetShareDialog({ topic, onClose }: { topic: TopicWidgetSubject; onClose: () => void }) {
 	return <TopicWidgetDialog topic={topic} elements={TOPIC_WIDGET_DIALOG_ELEMENTS} onClose={onClose} />
 }
 

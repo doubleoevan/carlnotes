@@ -78,10 +78,23 @@ export const Partial: Story = {
 	play: async () => {
 		// Reuse the normal rows without grades or actions.
 		const dialog = within(await findVisibleByRole("dialog", { name: "Performance inspection report" }))
+		await expect(dialog.getByText("src/orders/repository.ts")).toBeVisible()
+		await expect(dialog.getByText("Static checks did not finish")).toBeVisible()
+		await expect(dialog.getByText("88.42%")).toBeVisible()
 		await expect(dialog.getByText("AI guardrails")).toBeVisible()
 		await expect(dialog.getByText("Worker reliability")).toBeVisible()
 		await expect(dialog.getByText("Not inspected")).toBeVisible()
 		await expect(dialog.getByText("Not inspected · Partial read")).toBeVisible()
 		await expect(dialog.getAllByRole("button", { name: "Fix" })).toHaveLength(2)
+	},
+}
+
+export const Ungraded: Story = {
+	args: INSPECTION_REPORT_CARD_STORY_READS.ungraded,
+	play: async () => {
+		const dialog = within(await findVisibleByRole("dialog", { name: "Performance inspection report" }))
+		await expect(dialog.getByText("examples/large.ts")).toBeVisible()
+		await expect(dialog.queryByText("Overall")).toBeNull()
+		await expect(dialog.queryByRole("button", { name: "Fix all" })).toBeNull()
 	},
 }

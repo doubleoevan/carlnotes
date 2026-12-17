@@ -20,3 +20,33 @@ export function inspectionConcurrency(value = Bun.env.INSPECTION_CONCURRENCY): n
 	}
 	return concurrency
 }
+
+export type InspectionFaultRates = Partial<Record<"storage" | "postgres" | "model", number>>
+
+/** Checks the fault setting before any worker polls. */
+export function inspectionFaultRates(environment: Record<string, string | undefined> = Bun.env): InspectionFaultRates {
+	// keep fault injection off unless explicitly configured locally
+	const value = environment.INSPECTION_FAULT_RATES
+	if (value === undefined) {
+		return {}
+	}
+
+	// reject every configured value in production, including zero
+	const deployment = environment.DOPPLER_ENVIRONMENT ?? environment.NODE_ENV
+	if (environment.NODE_ENV === "production" || !["dev", "development", "test"].includes(deployment ?? "")) {
+		throw new Error("Inspection fault injection requires development or test")
+	}
+
+	// validate each probability before accepting the setting
+	const rates: unknown = JSON.parse(value)
+	if (!rates || typeof rates !== "object" || Array.isArray(rates)) {
+		throw new Error("Invalid Inspection fault rates")
+	}
+	// validate each boundary against the allowed range.
+	for (const [name, rate] of Object.entries(rates)) {
+		if (!["storage", "postgres", "model"].includes(name) || typeof rate !== "number" || !(rate >= 0 && rate <= 1)) {
+			throw new Error("Invalid Inspection fault rate")
+		}
+	}
+	return rates
+}

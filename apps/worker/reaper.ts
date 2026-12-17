@@ -30,7 +30,7 @@ export type RestartState = "available" | "used" | "unavailable"
 export type StaleRow = { id: string; workflowId: string | null; startedAt: Date; restartState: RestartState }
 
 // what a restart did with a row: started its work again and recorded the restart, or failed the row instead
-export type RestartOutcome = "restarted" | "failed"
+export type RestartOutcome = "restarted" | "failed" | "recovered"
 
 // one kind of row that the reaper reaps: its name in logs and reports with the stage its reports are filed under, how
 // long a row may stay in progress, the read of the rows whose work began before a time, the restart of a row's work,
@@ -46,7 +46,14 @@ export type ReapedKind<Row extends StaleRow> = {
 
 // what the reaper did with one kind of row: how many it started again, failed for good, left because the workflow
 // still runs, terminated a day past the limit, and left unread because Temporal could not be read
-export type ReapSummary = { restarted: number; failed: number; running: number; terminated: number; unread: number }
+export type ReapSummary = {
+	recovered?: number
+	restarted: number
+	failed: number
+	running: number
+	terminated: number
+	unread: number
+}
 
 // the kind to reap, the time of the sweep, and the signal that the sweep's lease aborts
 type ReapStaleRowsOptions<Row extends StaleRow> = { reapedKind: ReapedKind<Row>; now?: Date; signal?: AbortSignal }
@@ -75,7 +82,7 @@ export async function reapStaleRows<Row extends StaleRow>({
 			reapSummary.unread = staleRows.length - i
 			break
 		}
-		reapSummary[rowOutcome]++
+		reapSummary[rowOutcome] = (reapSummary[rowOutcome] ?? 0) + 1
 	}
 
 	// report the workflows that still run past their limit, which is what a queue that is backed up for hours looks like

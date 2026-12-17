@@ -1,6 +1,6 @@
 // GitHub repository reader tests, against responses recorded from GitHub's REST api and trimmed. no test reaches the
 // network: each read goes through a stand-in fetch that returns the recorded response for its url
-import { afterEach, beforeEach, expect, test } from "bun:test"
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { createGitHubRepositoryReader, parseGitHubRepositoryUrl } from "./githubRepositoryReader"
 import { RepositoryReadError, type RepositoryReadFailure } from "./repositoryReader"
@@ -376,4 +376,21 @@ test("a public release page needs fresh confirmation and cannot cross into an in
 	expect((await installed.readReleases(repo, 100))[0]?.body).toBe("installed")
 	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("corrected")
 	expect(tags).toEqual([null, "first", "first", "corrected", null, "corrected"])
+})
+
+test("exhausted GitHub service failures keep the status for a package coverage gap", async () => {
+	const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	try {
+		const { fetchUrl, requests } = createRecordedFetch({
+			[`https://api.github.com/repos/acme/shop/contents/package.json?ref=${COMMIT_SHA}`]: () =>
+				new Response(null, { status: 503 }),
+		})
+		// preserve the final response status when the retry budget runs out
+		const reader = createGitHubRepositoryReader({ fetchUrl })
+		const read = reader.readFiles({ githubOwner: "acme", githubName: "shop" }, COMMIT_SHA, ["package.json"])
+		await expect(read).rejects.toMatchObject({ failure: "failed", httpStatus: 503 })
+		expect(requests).toHaveLength(5)
+	} finally {
+		sleep.mockRestore()
+	}
 })

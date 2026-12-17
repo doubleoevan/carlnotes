@@ -8,9 +8,17 @@ They cannot tell whether a person completed a particular action.
 
 - Visit events belong to the anonymous web or mobile visit. Use the committed navigation and the result the client actually displayed. Keep query strings and search text on the device. Count empty search results as zero.
 - Account events use the existing server identity. A successful request count can include repeated writes. For changed state, count the transition where the write succeeds. For eligible views and Link Clicks, use the same gate as the counter. A media request alone does not mean playback began.
-- The server counts every successful widget GET, with the public referring hostname when available. The browser counts links and Follow separately. A cached badge can have more tagged arrivals than origin requests.
+- The server counts every successful widget GET, with the public referring hostname when available. The browser counts links and Follow separately. The single Follow link in the brand row uses the same click event at every width. Resizing the widget emits no event. A cached badge can have more tagged arrivals than origin requests.
 - Visitor and worker events disable person processing. Keep only approved identifiers, kinds, outcomes, public hostnames, counts and durations. Drop text, paths, prompts, code, symbols, private names, credentials, addresses and SDK request context. Never add a query, even for debugging. See [deployment settings](deployment.md#checking-telemetry).
 - Use `operation.count` for volume by outcome and `operation.duration` for latency in milliseconds. Use trace fields to explain a slow sample. The structured server log has the fixed body `operation`. PostHog owns web vitals. The default trace fraction is 0.1. Inspection workflows force sampling. A missing key disables its sender.
+
+## Partial Inspection reports
+
+The shared web and mobile estimate, Inspect, stop, Report and Inspection log controls retain their visit events. Track a stop independently from the server outcome. The worker emits `inspection_started`, then `inspection_succeeded` at publication or `inspection_failed` for an empty failure. Stopping after spend publishes a partial report. Recording, rendering and `email_delivery` keep separate outcomes. Opening an ungraded report counts as a report view.
+
+Inspection traces link physical activity attempts and omit repository paths, code, prompts and credentials. Sentry receives an error for each failed attempt, a warning when a checkpoint cannot be saved, and one terminal error per failed or error-partial Inspection with kind, reason and recorded dollars. Size, Budget and owner stops alone do not alert. Storage retries log a bounded operation, status, attempt and delay and add a breadcrumb. A failed speech recovery reports only the speech step. Retrying media cleanup preserves the original stage duration. Replays send nothing.
+
+The admin weekly read combines stage durations with boundary retry counts, `outageWaitMs`, `checkpointBytes`, `checkpointMs`, `checkpointFailures`, latest `checkpointLag`, `checkpointPeakLag` and `partial_` counts by reason. Keep missing observations distinct from measured zero. Detailed omissions remain encrypted and require Topic access.
 
 ## Reading an Inspection week
 
@@ -101,7 +109,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Account • sign-in failure, verification and reset flow | +`visit_auth_action` | Both | method, step, outcome |
 | Topic • Inspection creation and repeat estimates shown | +`visit_inspection_estimate_shown` | Both | kind, mode, ready ms |
 | Inspection • report shown in dialog, sheet or info, subject/filter/order change | +`visit_inspection_report_card_viewed` +`visit_inspection_filter_changed` | Both | kind, subject, action |
-| Inspection • Audit log, Inspection Finding detail, Binder and Repository Memory opened | +`visit_inspection_detail_opened` | Both | detail kind, count |
+| Inspection • Inspection log, Inspection Finding detail, Binder and Repository Memory opened | +`visit_inspection_detail_opened` | Both | detail kind, count |
 | Inspection • Fix Prompt shown, copy single, Rule, Sweep or export, save text on web or share on mobile | +`visit_fix_prompt_opened` +`visit_fix_prompt_copied` +`visit_fix_prompt_exported` | Both | format, part, action, fix group count |
 | Inspection • README copy and attributed Topic arrival | +`visit_inspection_badge_copied` +`visit_inspection_badge_clicked` | Both | format, kind |
 | Topic Widget • copy selected snippet | +`visit_topic_widget_copied` | Both | format |

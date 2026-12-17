@@ -1,7 +1,14 @@
 // model call runner tests: which failures try again, how long each wait is, and the limits that end a call
 import { afterEach, beforeEach, expect, type Mock, spyOn, test } from "bun:test"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { APICallError, NoObjectGeneratedError } from "ai"
-import { isRetryableModelCallError, runModelCall, toModelCallBackoffMs, toRetryAfterWaitMs } from "./modelCallRetry"
+import {
+	isRetryableModelCallError,
+	retryInspectionModelCall,
+	runModelCall,
+	toModelCallBackoffMs,
+	toRetryAfterWaitMs,
+} from "./modelCallRetry"
 
 // the fake clock's start, and the waits the runner asked to sleep
 const CLOCK_START_MS = 1_700_000_000_000
@@ -244,4 +251,45 @@ test("the backoff doubles from four seconds to thirty, scaled by a random half t
 	expect([1, 2, 3, 4, 5].map((attempt) => toModelCallBackoffMs(attempt, () => 1))).toEqual([
 		4000, 8000, 16_000, 30_000, 30_000,
 	])
+})
+
+test("an explicit Inspection timeout retries while a permanent denial stops", async () => {
+	let requests = 0
+	const statuses = [408, 408, 403]
+	const response = await inspectionAttempt.run({ metrics: {}, rates: {}, deadline: Infinity }, () =>
+		retryInspectionModelCall(async () => new Response("", { status: statuses[requests++] })),
+	)
+	expect(response.status).toBe(403)
+	expect(requests).toBe(3)
+	expect(sleptMs).toHaveLength(2)
+})
+
+test("a delayed Inspection retry waking at its deadline cannot dispatch paid work", async () => {
+	// Delay the scheduled retry past the remaining activity time.
+	const deadline = nowMs + 10_000
+	;(Bun.sleep as Mock<typeof Bun.sleep>).mockImplementation(async () => {
+		nowMs = deadline
+	})
+	let requests = 0
+	const modelCallResult = inspectionAttempt.run({ metrics: {}, rates: {}, deadline }, () =>
+		retryInspectionModelCall(async () => new Response("", { status: ++requests === 1 ? 503 : 200 })),
+	)
+	await expect(modelCallResult).rejects.toThrow()
+	expect(Bun.sleep).toHaveBeenCalledTimes(1)
+	expect(nowMs).toBe(deadline)
+	expect(requests).toBe(1)
+})
+
+test("an Inspection respects a provider wait beyond the single wait limit without retrying early", async () => {
+	// Reject a retry past the 30 second limit even if the total wait budget would allow it.
+	let requestCount = 0
+	const call = inspectionAttempt.run({ metrics: {}, rates: {}, deadline: Infinity }, () =>
+		retryInspectionModelCall(async () => {
+			requestCount++
+			return new Response("", { status: 429, headers: { "retry-after": "45" } })
+		}),
+	)
+	await expect(call).rejects.toThrow()
+	expect(requestCount).toBe(1)
+	expect(sleptMs).toHaveLength(0)
 })

@@ -3,12 +3,16 @@
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
-import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
+	INSPECTION_SIZE_LIMIT_BYTES,
+	ROOT_MODULE_PATH,
+} from "@carlnotes/contracts/inspections"
 import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 2, quality: 3, upgrades: 5 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 2, quality: 3, upgrades: 6 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -135,13 +139,18 @@ const MIGRATIONS_FOLDER_NAME = "migrations"
 
 // what the rules are given: a tree listing, and null for the whole repository, or the picked module paths with the
 // workspace member paths that decide which module each file belongs to
-type ToInspectableFilesOptions = { inspectionKind?: InspectionKind } & (
+type ToInspectableFilesOptions = { inspectionKind?: InspectionKind; measureOnly?: boolean } & (
 	| { treeEntries: RepositoryTreeEntry[]; modulePaths: null }
 	| { treeEntries: RepositoryTreeEntry[]; modulePaths: string[]; memberPaths: string[] }
 )
 
 // the inspectable files, the sum of their sizes, and the sum of every blob size in the tree
-type InspectableFiles = { files: RepositoryTreeEntry[]; inspectableBytes: number; treeBytes: number }
+type InspectableFiles = {
+	omittedPaths?: string[]
+	files: RepositoryTreeEntry[]
+	inspectableBytes: number
+	treeBytes: number
+}
 
 // one file's path split into its folder names, its folder path, and its file name
 type SplitPath = { folderNames: string[]; folderPath: string; fileName: string }
@@ -154,13 +163,18 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 	const { treeEntries, modulePaths } = options
 	const isInPickedModule = toPickedModuleCheck(options)
 	const isQualityInspection = options.inspectionKind === "quality"
+	const needsRootManifest =
+		options.inspectionKind === "upgrades" && modulePaths !== null && options.memberPaths.length === 0
 	const files = treeEntries.filter((treeEntry) => {
 		// read inherited rules without admitting source from an unselected sibling
 		const scope = isQualityInspection && isRulebookPath(treeEntry.path) ? rulebookScope(treeEntry.path) : null
 		const isInheritedGuide =
 			scope !== null && modulePaths?.some((path) => !scope || path === scope || path.startsWith(`${scope}/`))
+		// Charge an inherited manifest exactly once and apply the same file limits.
 		return (
-			(isInheritedGuide || isInPickedModule(treeEntry.path)) &&
+			(isInheritedGuide ||
+				(needsRootManifest && treeEntry.path === "package.json") ||
+				isInPickedModule(treeEntry.path)) &&
 			isInspectableFile({ treeEntry, modulePaths }, options.inspectionKind)
 		)
 	})
@@ -168,7 +182,10 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 	// sum the kept files and every blob in the tree
 	const inspectableBytes = sumSizes(files)
 	const treeBytes = sumSizes(treeEntries)
-	return { files, inspectableBytes, treeBytes }
+	if (options.measureOnly || inspectableBytes <= INSPECTION_SIZE_LIMIT_BYTES) {
+		return { files, inspectableBytes, treeBytes }
+	}
+	return { ...selectInspectionFiles(files, INSPECTION_SIZE_LIMIT_BYTES), treeBytes }
 }
 
 // one file and the picked module paths
@@ -368,4 +385,64 @@ function isPerformanceFile(splitPath: SplitPath, modulePaths: string[] | null): 
 		hasInspectableExtension(fileName) ||
 		isRootReadme({ splitPath, modulePaths })
 	)
+}
+
+// keep governing files and production code ahead of supporting material
+function selectionPriority(path: string): number {
+	if (
+		isRulebookPath(path) ||
+		/(^|\/)(package\.json|pnpm-workspace\.yaml|go\.work|go\.mod|pom\.xml|Cargo\.toml|pyproject\.toml|Gemfile|composer\.json|build\.gradle(\.kts)?|[^/]+\.csproj)$/.test(
+			path,
+		)
+	) {
+		return 0
+	}
+	// Rank generated and documentation files last.
+	if (/(^|\/)(generated|gen|dist)\/|\.(generated|gen|pb)\./i.test(path)) {
+		return 6
+	}
+	if (isReadmePath(path) || /(^|\/)docs?\/|\.(mdx?|rst|txt)$/i.test(path)) {
+		return 5
+	}
+	// Place supporting files behind production code.
+	if (/(^|\/)(examples?|samples?|demos?)\//i.test(path)) {
+		return 4
+	}
+	if (/(^|\/)(__)?(fixtures?|mocks?)(__)?\//i.test(path)) {
+		return 3
+	}
+	// keep eligible test files before fixtures.
+	if (/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec)\./i.test(path)) {
+		return 2
+	}
+	return 1
+}
+
+/** Fits whole files under the same limit for quotes, reservations and snapshots. */
+export function selectInspectionFiles(
+	candidates: RepositoryTreeEntry[],
+	limit: number,
+): Omit<InspectableFiles, "treeBytes"> {
+	// sort bytewise independently of the host locale and tree traversal
+	const ordered = candidates.map((file) => ({
+		file,
+		priority: selectionPriority(file.path),
+		path: Buffer.from(file.path),
+	}))
+	ordered.sort((left, right) => left.priority - right.priority || Buffer.compare(left.path, right.path))
+	const files: RepositoryTreeEntry[] = []
+	const omittedPaths: string[] = []
+	let inspectableBytes = 0
+
+	// keep looking after an entry that misses the remaining space
+	for (const { file } of ordered) {
+		if (inspectableBytes + file.size > limit) {
+			omittedPaths.push(file.path)
+			continue
+		}
+		// Charge the byte allowance only for selected whole files.
+		files.push(file)
+		inspectableBytes += file.size
+	}
+	return { files, inspectableBytes, omittedPaths }
 }

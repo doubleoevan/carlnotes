@@ -9,36 +9,6 @@ and the queues that its script activities and its encode wait in.
 
 ## Requirements
 
-### Requirement: An Inspection records one inspection podcast episode for its Topic
-
-After an Inspection compares its Inspection Findings, it SHALL record exactly one Podcast Episode for its inspection
-Topic, with `episodes.kind` set to `inspection`, `inspection_id` set to the Inspection, and no Scan.
-`recordInspectionPodcastEpisodeWorkflow` SHALL record it as a child of the Inspection's workflow. It SHALL never be a
-short Podcast Episode. An Inspection that fails before its `recording` stage SHALL record none.
-
-#### Scenario: An Inspection that succeeds has one Podcast Episode
-
-- **WHEN** an Inspection of an inspection Topic succeeds
-- **THEN** the Topic has one published Podcast Episode whose `kind` is `inspection` and whose `inspection_id` is that
-  Inspection
-- **AND** the Podcast Episode names no Scan and `isShort` is false
-
-#### Scenario: A retried recording writes no second Podcast Episode
-
-- **GIVEN** an Inspection whose Podcast Episode row exists
-- **WHEN** the Inspection's `recording` stage is retried
-- **THEN** the recording continues on the existing row, and no second row names that Inspection
-
-#### Scenario: An Inspection that fails while it finds records nothing
-
-- **WHEN** an Inspection fails in its `finding` stage
-- **THEN** no Podcast Episode names that Inspection
-
-#### Scenario: A Scan's Podcast Episode keeps its kind
-
-- **WHEN** a Scan's Podcast Episode is recorded after this change
-- **THEN** its `kind` is `scan`, and its recording workflow and its commands are the ones it had before
-
 ### Requirement: An inspection podcast episode's script activities run on the recordings queue
 
 The script activities of `recordInspectionPodcastEpisodeWorkflow` SHALL run on the `episode-recordings` queue, whatever
@@ -367,7 +337,7 @@ found past the ones the plan gave chapters. No chapter SHALL do this in its plac
 
 ### Requirement: Each podcast episode after the Topic's first opens with what changed
 
-Each inspection podcast episode after its Topic's first SHALL open with the comparison's counts of Inspection
+Each inspection podcast episode with comparison counts after its Topic's first SHALL open with the comparison's counts of Inspection
 Findings, said in its cold open: fixed, new, still open, and reopened. An Inspection Finding is new if this Inspection
 first reported it. A count of zero MAY be left unsaid. The cold open of a Topic's first inspection podcast episode
 SHALL say no counts. Whether one is its Topic's first SHALL be counted over the Topic's published inspection podcast
@@ -402,6 +372,11 @@ episodes.
 - **GIVEN** a Topic whose one inspection podcast episode was removed
 - **WHEN** the cold open of its next Inspection's Podcast Episode is written
 - **THEN** no published inspection podcast episode comes before it, and its cold open says no counts
+
+#### Scenario: Comparison was skipped
+
+- **WHEN** the report has verified issues but no comparison
+- **THEN** describe available coverage without invented changes or counts
 
 ### Requirement: A reopened Inspection Finding's chapter says its note
 
@@ -522,9 +497,7 @@ An inspection podcast episode SHALL have no minimum length. No chapter, part, or
 
 ### Requirement: An Inspection with no Inspection Finding to narrate records one architecture chapter
 
-Tech Stack SHALL use one short scope chapter in a quiet week. The following architecture-only fallback covers other kinds’ full reads. If an Inspection leaves no `open` or `reopened` Inspection Finding, `planInspectionPodcastEpisode` SHALL plan one
-architecture chapter, because a Podcast Episode records at least one chapter. In it the host SHALL say that the
-inspection found nothing to fix, tell how the repository is built and its risk places, and say what to keep doing.
+Tech Stack SHALL retain the quiet-week scope chapter. Other full reads with no open or reopened issue and verified architecture SHALL use one architecture chapter describing the available scope, risks and what to keep doing. Limit claims to the inspected scope. When there is no supported chapter, skip the episode.
 
 #### Scenario: Nothing to narrate
 
@@ -539,6 +512,11 @@ inspection found nothing to fix, tell how the repository is built and its risk p
 - **GIVEN** an architecture read with two risk places and a Performance or Quality Inspection with no Inspection Finding to narrate
 - **WHEN** the architecture chapter is written
 - **THEN** it tells each risk place, and a turn may say that a place is fine and why
+
+#### Scenario: Architecture is unavailable
+
+- **WHEN** neither issues nor architecture can support a chapter
+- **THEN** keep the report available without fabricating audio or a clean result
 
 ### Requirement: A dismissed Inspection Finding gets no chapter and at most one line
 
@@ -1001,9 +979,7 @@ mobile.
 
 ### Requirement: The podcast cutoffs never shorten or skip an inspection podcast episode
 
-`planInspectionPodcastEpisode` SHALL read neither the `fullPodcastEpisodes` nor the `podcastEpisodes` monthly budget
-cutoff. An Inspection that starts SHALL get its whole Podcast Episode, because the Inspection's reservation holds the
-cost of its Podcast Episode and its topic video from the start, as the repository-inspections capability rules.
+An eligible inspection recording SHALL ignore the fullPodcastEpisodes and podcastEpisodes monthly cutoffs. Its approved media allowance covers whole planned chapters. This rule leaves pauses, recording failures and skipped media independent of the report.
 
 #### Scenario: An owner past the podcast cutoffs
 
@@ -1305,3 +1281,32 @@ Tech Stack. The model the Topic chose SHALL never scale the script's share.
 
 - **WHEN** an owner chooses GPT-6.2 Sol for a Tech Stack Inspection
 - **THEN** the estimate is 623 cents: 500, a quarter of the 370 cent allowance, and the 30 cent script
+
+### Requirement: A published Inspection can record one episode independently
+
+After publication, eligible media SHALL use one child workflow and at most one non-short inspection Podcast Episode tied to the Inspection and no Scan. Recording, publishing or film failures SHALL leave findings, coverage and success unchanged. No failed Inspection starts media.
+
+#### Scenario: A normal recording
+
+- **WHEN** a report publishes and recording succeeds
+- **THEN** publish one episode of kind inspection linked to that Inspection with no Scan
+
+#### Scenario: A recording retry
+
+- **WHEN** an episode row already exists
+- **THEN** resume on that row without creating another episode
+
+#### Scenario: No usable report
+
+- **WHEN** an Inspection fails before publication
+- **THEN** record no episode
+
+#### Scenario: A chapter fails
+
+- **WHEN** a chapter exhausts recording retries
+- **THEN** fail only the recording and leave the Inspection succeeded
+
+#### Scenario: A Scan records
+
+- **WHEN** a Scan produces an episode
+- **THEN** keep its existing kind and workflow

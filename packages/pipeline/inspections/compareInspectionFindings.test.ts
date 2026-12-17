@@ -48,12 +48,12 @@ async function compare(
 			return [["topic-1"]]
 		}
 
-		// the written time and counts, then the Inspection's Topic, commit, and start
+		// Return package coverage with the locked counts and leave the pin read to its four fields.
 		if (text.startsWith('select "findings_written_at"')) {
-			return [writtenRow]
+			return [[...writtenRow, null]]
 		}
 		return text.startsWith('select "topic_id"')
-			? [["topic-1", inspectionKind, null, "abc1234", "2026-12-02 12:00:00+00"]]
+			? [["topic-1", inspectionKind, "abc1234", "2026-12-02 12:00:00+00"]]
 			: []
 	})
 

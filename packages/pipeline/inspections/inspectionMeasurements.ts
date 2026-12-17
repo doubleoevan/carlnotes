@@ -207,7 +207,7 @@ export async function saveInspectionSteps(
 
 	// preserve existing keys atomically if a worker delivers a timeline twice
 	if (Object.keys(inspectionStepDurationsMs).length) {
-		await db
+		const [reported] = await db
 			.update(inspections)
 			.set({
 				// keep the product timestamp unchanged on a telemetry-only write
@@ -215,6 +215,9 @@ export async function saveInspectionSteps(
 				stageDurationsMs: sql`${JSON.stringify(inspectionStepDurationsMs)}::jsonb || coalesce(${inspections.stageDurationsMs},'{}'::jsonb)`,
 			})
 			.where(eq(inspections.id, inspectionId))
+			.returning({ observations: inspections.recoveryMetrics })
+		// attach only completed observations to the final trace.
+		Object.assign(inspectionStepDurationsMs, reported?.observations)
 	}
 	return inspectionStepDurationsMs
 }

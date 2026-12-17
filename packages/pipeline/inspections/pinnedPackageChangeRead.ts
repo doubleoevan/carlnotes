@@ -5,7 +5,7 @@ import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { readInspectionRankIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/publicFetch"
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { hasRootManifest, oversizedPackageManifests } from "./measureRepository"
@@ -98,7 +98,13 @@ export async function pinnedPackageChangeRead({
 					},
 				})
 				.where(
-					and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId), eq(inspections.commitSha, commitSha)),
+					and(
+						eq(inspections.id, inspectionId),
+						eq(inspections.topicId, topicId),
+						eq(inspections.commitSha, commitSha),
+						eq(inspections.status, "running"),
+						isNull(inspections.findingsWrittenAt),
+					),
 				)
 		},
 	}
@@ -187,6 +193,7 @@ export function selectPackageMetadata(
 	const paths = includeRootManifest ? ["package.json"] : []
 	let remaining =
 		INSPECTION_SIZE_LIMIT_BYTES -
+		entries.reduce((total, entry) => total + (snapshotFiles.has(entry.path) ? entry.size : 0), 0) -
 		(includeRootManifest ? (entries.find((entry) => entry.path === "package.json")?.size ?? 0) : 0)
 	const packageMetadataGaps: PackageCoverageGap[] = []
 

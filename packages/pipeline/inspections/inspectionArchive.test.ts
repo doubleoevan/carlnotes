@@ -22,10 +22,17 @@ test("the archive preserves a literal replacement character and omits invalid UT
 		{ header: { name: `${TOP_FOLDER}/valid.ts` }, content: Buffer.from(validSourceText) },
 		{ header: { name: `${TOP_FOLDER}/invalid.ts` }, content: Buffer.from([0xff]) },
 	])
-	const decodedArchiveFiles = await readArchiveFiles(sourceArchive, {
-		...INSPECTION_ARCHIVE_LIMITS,
-		filePaths: ["valid.ts", "invalid.ts"],
-	})
+	const onFile = mock()
+	const decodedArchiveFiles = await readArchiveFiles(
+		sourceArchive,
+		{
+			...INSPECTION_ARCHIVE_LIMITS,
+			filePaths: ["valid.ts", "invalid.ts"],
+		},
+		onFile,
+	)
+	expect(onFile).toHaveBeenCalledTimes(1)
+	expect(onFile).toHaveBeenCalledWith("valid.ts", validSourceText)
 	expect([...decodedArchiveFiles]).toEqual([["valid.ts", validSourceText]])
 })
 
@@ -122,3 +129,18 @@ function toGzippedTar(archiveEntries: { header: Headers; content?: string | Buff
 	// gzip the tar as GitHub's tarball is
 	return tarPack.pipe(createGzip())
 }
+
+test("an unrelated asset past the byte limit preserves only the fully decoded earlier file", async () => {
+	// stop before reading the large body, even though a second selected file follows it.
+	const archive = toGzippedTar([
+		{ header: { name: `${TOP_FOLDER}/first.ts` }, content: "ok" },
+		{ header: { name: `${TOP_FOLDER}/asset` }, content: "a".repeat(1024) },
+		{ header: { name: `${TOP_FOLDER}/last.ts` }, content: "unread" },
+	])
+	const files = await readArchiveFiles(archive, {
+		maxEntryCount: 10,
+		maxUnpackedBytes: 1000,
+		filePaths: ["first.ts", "last.ts"],
+	})
+	expect([...files]).toEqual([["first.ts", "ok"]])
+})

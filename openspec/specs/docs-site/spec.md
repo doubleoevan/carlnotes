@@ -316,16 +316,12 @@ It SHALL explain the estimate before creation, confirmation before charging and 
 
 ### Requirement: The Health Code Inspection page explains the module picker
 
-The page SHALL explain the module picker in the copy's word, workspaces: the dialog's table of any repository's
-workspaces with each one's size and a switch, and every other file as "Everything else", with a total against the
-limit, which a repository over the size limit must keep under.
+The guide SHALL explain optional workspaces, sizes, switches, Everything else and the running total against the current size limit. Explain how Carl chooses files that fit, estimates only that scope and lists omissions.
 
 #### Scenario: A reader's repository is over the size limit
 
-- **WHEN** a reader opens the page to learn why Start inspection waits for a pick
-- **THEN** the page names the size limit as the picker shows it, 40.0 MB, and says that the picked workspaces must fit
-  inside it
-- **AND** it says that a repository at or under the limit is inspected whole unless the reader picks workspaces
+- **WHEN** a reader previews more than 50.0 MB of eligible files
+- **THEN** the guide explains that the reader can proceed with what fits or narrow the workspace selection
 
 #### Scenario: A reader wants to inspect part of a repository
 
@@ -337,6 +333,11 @@ limit, which a repository over the size limit must keep under.
 
 - **WHEN** a reader on the free, Plus, or Premium plan reads the page
 - **THEN** it says that the Enterprise plan includes one repository for inspections and links the plans and limits page
+
+#### Scenario: A smaller selection
+
+- **WHEN** the chosen workspaces fit
+- **THEN** explain that the size limit excludes none of their eligible files
 
 ### Requirement: The Health Code Inspection page explains when an inspection starts
 
@@ -361,12 +362,27 @@ of its team.
 - **THEN** the page says that "Inspect" on the Topic's page starts one, for the topic's owner and the members of its
   team, while the owner is on the Enterprise plan
 - **AND** it says that the pause beside "Carl is Inspecting…" stops it
-- **AND** it says that one is refused if the repository has no new commit and the picked modules have not changed
+- **AND** it explains that a confirmed owner Full inspection can repeat the same commit and selection, including after a partial report. A failed or error-partial read on the same Topic and kind resumes eligible work. A complete read, Budget stop or user stop starts fresh.
+
+#### Scenario: A stop after spending
+
+- **WHEN** a reader checks how stopping works
+- **THEN** explain that paid work produces a report and completed issues remain available
+
+#### Scenario: An outage
+
+- **WHEN** a reader checks how a provider interruption affects cost
+- **THEN** explain that spending pauses for up to an hour, recovered work resumes and prolonged outages leave a partial report
+
+#### Scenario: An eligible retry
+
+- **WHEN** the owner repeats an error-interrupted read at the same commit and selection
+- **THEN** explain same-Topic reuse, carried Budget and no second charge for completed steps
 
 ### Requirement: The Health Code Inspection page explains what an inspection makes and its Inspection Findings
 
-The page SHALL describe what an inspection makes: a podcast episode of up to about 150 minutes, with an opening, a
-chapter for each of Carl's top 30 findings, and a closing, and a topic video of diagrams and code. It SHALL say that the
+The page SHALL describe the report and any available podcast episode of up to about 150 minutes, with an opening, a
+chapter for each of Carl's top 30 findings, and a closing, and an optional topic video of diagrams and code. It SHALL say that the
 podcast episode's page links each finding chapter's code on GitHub at the pinned commit. It SHALL name the findings
 list's five statuses, "Open", "Marked fixed", "Verified fixed", "Dismissed", and "Reopened", and say the status filter
 can pick several at once.
@@ -389,7 +405,7 @@ can pick several at once.
 #### Scenario: A reader asks what changed since the last inspection
 
 - **WHEN** a reader looks for how a later inspection differs from the first
-- **THEN** the page says that each podcast episode after a Topic's first opens with the counts of Inspection Findings
+- **THEN** the page says that each podcast episode after a Topic's first with comparison data opens with the counts of Inspection Findings
   fixed, new, still open, and reopened
 
 #### Scenario: An inspection finds more than thirty findings
@@ -408,7 +424,12 @@ can pick several at once.
 #### Scenario: An inspection finds nothing to fix
 
 - **WHEN** a reader looks for what a podcast episode says if no finding is open
-- **THEN** the page says that it is one short chapter on how the repo is built and what to keep doing
+- **THEN** the page explains the architecture chapter when evidence is available and limits its claims to the scope Carl actually read
+
+#### Scenario: No playable media
+
+- **WHEN** an episode fails or stays paused
+- **THEN** the page explains how to read the issues and receive the report email without an episode
 
 ### Requirement: The Health Code Inspection page explains who gets a Fix Prompt and what it costs
 
@@ -477,9 +498,7 @@ recommended model and effort table. It SHALL include the untrusted data note.
 
 ### Requirement: The Health Code Inspection page explains a paused repository
 
-The page SHALL say that an inspection pauses if its repository is archived, if it "is private or was deleted", or if
-its picked modules grow past the size limit, and that the owner is emailed once. It SHALL say that no scheduled
-inspection starts and "Inspect" is refused while the pause lasts. It SHALL explain "Check again" on the Topic's page.
+The page SHALL explain archived and unavailable repositories, using “is private or was deleted” for unavailable. Only an archive Carl cannot read at all warrants a size-related pause. Explain the one owner notice, blocked starts during a genuine pause, preserved reports and Check again.
 
 #### Scenario: A reader's repository was archived
 
@@ -490,15 +509,15 @@ inspection starts and "Inspect" is refused while the pause lasts. It SHALL expla
 
 #### Scenario: A reader's repository is private or was deleted
 
-- **WHEN** a reader looks for what happens once a repository is made private or deleted
+- **WHEN** Carl can no longer access a repository after a visibility change or deletion
 - **THEN** the page says that the inspection is paused because the repository "is private or was deleted"
 - **AND** it says that the Topic is set to private and that its visibility cannot be changed while that pause lasts
+- **AND** a private repository that remains accessible through its GitHub App grant continues to be inspected
 
 #### Scenario: A reader's picked modules grew past the size limit
 
-- **WHEN** a reader looks for why an inspection asks for a new pick
-- **THEN** the page says that the picked modules are over the size limit at the latest commit, and that a new pick
-  that fits clears the pause
+- **WHEN** the reader looks for what happens at the next commit
+- **THEN** the guide offers an inspection of what fits and explains where to find the unread files
 
 #### Scenario: A reader presses Check again
 
@@ -670,3 +689,29 @@ The docs SHALL publish the complete “Security FAQ (customer copy)” callout f
 - **AND** all 15 questions and answers appear once in the original order with the original wording and punctuation
 - **AND** both email links point to `mailto:security@carlnotes.com`
 - **AND** the page excludes internal notes, planning references and publishing instructions
+
+### Requirement: Customer language describes verified findings
+
+Customer copy, docs, emails and MCP descriptions SHALL present Health Code Inspections as reports of issues Carl verified within the stated scope. The only permitted customer use of “audit” SHALL be “Audit log” for the list of Inspections on an inspection Topic. An Inspection, a finding and a report SHALL never be called an audit, a certification or a guarantee. The Binder SHALL keep “inspection note”.
+
+#### Scenario: Branding stays in customer copy
+
+- **WHEN** the report identifies who read the repository or found an issue
+- **THEN** the reader sees “Carl”, including “Files Carl could not read” for an unread file
+- **AND** code identifiers, variables and test names describe the Inspection role or operation
+
+#### Scenario: The Inspection log has one customer name
+
+- **WHEN** web, mobile, an accessible label, an email, the guide or an MCP description names that list
+- **THEN** the reader sees or hears “Audit log” and the pagination label says “Audit log pages”
+- **AND** code, tests and spec names use Inspection log
+
+#### Scenario: A reader checks incomplete work
+
+- **WHEN** the reader opens the guide, report or Inspection log
+- **THEN** explain what finished and what did not, without claiming a clean result from missing evidence
+
+#### Scenario: A reader rates a note
+
+- **WHEN** the guide describes the Binder feedback control
+- **THEN** the text refers to an inspection note

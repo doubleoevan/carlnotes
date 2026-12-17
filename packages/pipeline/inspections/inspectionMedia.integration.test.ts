@@ -1,0 +1,267 @@
+import { afterEach, expect, spyOn, test } from "bun:test"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { db } from "@carlnotes/db"
+import { saveInspectionAttempt, saveInspectionResult } from "@carlnotes/db/inspectionModelCalls"
+import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
+import { inspections } from "@carlnotes/db/schema/inspections"
+import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import * as store from "@carlnotes/db/store"
+import * as calls from "@carlnotes/models/inspectionModelCalls"
+import * as litellm from "@carlnotes/models/litellm"
+import * as speech from "@carlnotes/models/speech"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
+import { eq } from "drizzle-orm"
+import { claimInspectionSpeech, settleInspectionSpeech } from "../podcast/inspectionSpeech"
+import { recordPodcastEpisodeChapter } from "../podcast/podcastEpisodeAudio"
+import * as conversion from "../podcast/podcastPersonalSourcesMigration"
+import { addPodcastEpisodeCost } from "../podcast/writePodcastEpisodeScript"
+import { generateInspectionPodcastEpisodeOutline } from "./inspectionPodcastEpisodeScript"
+import {
+	OUTLINE,
+	SCRIPT_INPUT,
+	sendStubbedScriptCall,
+	sentChatRequestBodies,
+} from "./inspectionPodcastEpisodeScriptTestFixtures"
+import { maintainInspectionReports } from "./inspectionPublication"
+import { isIsolatedInspectionDatabase } from "./inspectionRecoveryFixtures"
+import {
+	paidInspectionModelAttempt,
+	pendingInspectionModelAttempt,
+	setUpInspectionRecoveryTests,
+	withInspectionFixture,
+} from "./inspectionRecoveryTestFixtures"
+
+setUpInspectionRecoveryTests()
+afterEach(restoreRedisClient)
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"independent chapters can reserve concurrently while the same draft stays fenced",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId } }) => {
+			// run the requests under the published report’s recording hold
+			await db
+				.update(inspections)
+				.set({ stage: "recording", status: "succeeded" })
+				.where(eq(inspections.id, inspectionId))
+			const chapterAttempt = (index: number): InspectionModelAttempt => ({
+				...pendingInspectionModelAttempt(inspectionId, "platform", index),
+				logicalCallId: `script:episode:chapter:${index}:1`,
+				role: "chapter",
+			})
+			await Promise.all([0, 1].map((index) => saveInspectionAttempt(chapterAttempt(index))))
+			await expect(saveInspectionAttempt(chapterAttempt(0))).rejects.toThrow("unconfirmed")
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a retried episode draft and speech debit charge only the episode once",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+			// simulate a recording activity losing the response after the provider was paid
+			const podcastEpisodeId = crypto.randomUUID()
+			await db
+				.update(inspections)
+				.set({ stage: "recording", status: "succeeded" })
+				.where(eq(inspections.id, inspectionId))
+			await db
+				.insert(podcastEpisodes)
+				.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+			// count only the provider calls for this draft
+			sentChatRequestBodies.length = 0
+			const draft = (): ReturnType<typeof generateInspectionPodcastEpisodeOutline> =>
+				inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
+					calls.withInspectionCalls(inspectionId, "outline", () =>
+						generateInspectionPodcastEpisodeOutline({ ...SCRIPT_INPUT, podcastEpisodeId, draftNumber: 1 }),
+					),
+				)
+			await sendStubbedScriptCall("code-inspection-model", OUTLINE, async () => {
+				const firstOutline = await draft()
+				expect((await draft()).scriptDraft).toEqual(firstOutline.scriptDraft)
+				expect(sentChatRequestBodies.length).toBe(1)
+			})
+
+			// replay the same speech charge after a lost commit acknowledgement
+			for (let i = 0; i < 2; i++) {
+				await inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
+					addPodcastEpisodeCost(podcastEpisodeId, 0.25, "speech:clip1"),
+				)
+			}
+			const [episode] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
+			const [inspection] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+			expect(Number(episode?.cost)).toBeCloseTo(0.298, 6)
+			expect(Number(inspection?.cost)).toBe(0)
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a failed upload reuses paid speech without a second synthesis",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+			const podcastEpisodeId = crypto.randomUUID()
+			const chapter = { findingId: null, title: "An example", turns: [{ speaker: "host" as const, text: "Hello." }] }
+			// Create one recording and a missing storage object.
+			await db
+				.update(inspections)
+				.set({ stage: "recording", status: "succeeded" })
+				.where(eq(inspections.id, inspectionId))
+			await db.insert(podcastEpisodes).values({
+				id: podcastEpisodeId,
+				inspectionId,
+				ownerId,
+				topicId,
+				kind: "inspection",
+				script: { coldOpen: [], segments: [{ transition: [], chapters: [chapter] }], signOff: [] },
+			})
+			spyOn(store, "loadStoredObjectByteSize").mockResolvedValue(null)
+			spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("fixture")
+			spyOn(conversion, "assertPodcastPersonalSourcesConverted").mockResolvedValue(undefined)
+			// Lose the first upload after a paid speech response.
+			const audioBytes = new Uint8Array([4, 5, 6])
+			stubRedisClient()
+			const record = spyOn(speech, "recordSpeech").mockImplementation(async () => {
+				// Exhaust the transaction window after synthesis, before saving the charge.
+				spyOn(db, "transaction").mockRejectedValueOnce(
+					Object.assign(new Error("database offline"), { code: "ECONNRESET" }),
+				)
+				return {
+					outcome: "recorded",
+					audioBytes,
+					inputTokens: 100,
+					audioTokens: 1000,
+				}
+			})
+			const upload = spyOn(store, "uploadAttachment")
+				.mockRejectedValueOnce(new Error("offline"))
+				.mockResolvedValue(undefined)
+			const run = (): ReturnType<typeof recordPodcastEpisodeChapter> =>
+				inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
+					recordPodcastEpisodeChapter({
+						podcastEpisodeId,
+						billedUserId: ownerId,
+						position: 0,
+						speechTier: "standard",
+					}),
+				)
+			// Lose the claim acknowledgement before the provider ever receives a request.
+			const transact = db.transaction.bind(db)
+			spyOn(db, "transaction").mockImplementationOnce(async (save, config) => {
+				await transact(save, config)
+				throw Object.assign(new Error("claim lost"), { code: "ECONNRESET" })
+			})
+			// recover only the reservation that never reached the provider
+			await expect(run()).rejects.toThrow("claim lost")
+			expect(record).not.toHaveBeenCalled()
+			// Let the next activity retry an explicit rate limit.
+			record.mockResolvedValueOnce({ outcome: "retryable", httpStatus: 429, reason: "rate limited" })
+			await expect(run()).rejects.toThrow("rate limited")
+			await expect(run()).rejects.toThrow("database offline")
+			await expect(run()).rejects.toThrow("offline")
+			// Retry on a fresh activity with no local audio or object.
+			const [paid] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
+			expect(Number(paid?.cost)).toBeGreaterThan(0)
+			expect((await run()).byteSize).toBe(audioBytes.length)
+			expect(record).toHaveBeenCalledTimes(2)
+			expect(upload).toHaveBeenCalledTimes(2)
+			expect(upload.mock.calls[1]?.[1]).toEqual(audioBytes)
+			// verify that the upload retry left the original charge intact
+			const [done] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
+			expect(done?.cost).toBe(paid?.cost)
+			// Simulate an unknown invoice for a different clip and retry the activity.
+			await db
+				.update(podcastEpisodes)
+				.set({ script: { coldOpen: [], segments: [{ transition: [], chapters: [chapter, chapter] }], signOff: [] } })
+				.where(eq(podcastEpisodes.id, podcastEpisodeId))
+			record.mockResolvedValue({ outcome: "retryable", httpStatus: 503, reason: "upstream unavailable" })
+			const retry = (): ReturnType<typeof recordPodcastEpisodeChapter> =>
+				inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
+					recordPodcastEpisodeChapter({ podcastEpisodeId, billedUserId: ownerId, position: 1, speechTier: "standard" }),
+				)
+			await expect(retry()).rejects.toThrow()
+			await expect(retry()).rejects.toMatchObject({ isRetryable: false })
+			expect(record).toHaveBeenCalledTimes(3)
+			// Lose the authorization acknowledgement for a new clip after the database retry window.
+			const claimNext = (): ReturnType<typeof claimInspectionSpeech> =>
+				inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
+					claimInspectionSpeech(podcastEpisodeId, "unknown-dispatch"),
+				)
+			spyOn(db, "transaction")
+				.mockImplementationOnce(transact)
+				.mockImplementationOnce(async (save, config) => {
+					await transact(save, config)
+					throw Object.assign(new Error("authorization lost"), { code: "ECONNRESET" })
+				})
+			// Keep permission fenced even if the first caller never sees it.
+			await expect(claimNext()).rejects.toThrow("authorization lost")
+			expect(await claimNext()).toBe("unconfirmed")
+			expect(record).toHaveBeenCalledTimes(3)
+		})
+	},
+)
+
+for (const status of ["recording", "failed"] as const) {
+	test.skipIf(!isIsolatedInspectionDatabase)(
+		`a ${status} episode retains buffered paid speech after activity cancellation`,
+		async () => {
+			await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+				// Issue a clip while Postgres cannot accept the paid response.
+				stubRedisClient()
+				const podcastEpisodeId = crypto.randomUUID()
+				await db
+					.update(inspections)
+					.set({ stage: "recording", status: "succeeded" })
+					.where(eq(inspections.id, inspectionId))
+				// create a recording before the first dispatch
+				await db
+					.insert(podcastEpisodes)
+					.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
+				const speechClaim = await inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Infinity }, () =>
+					claimInspectionSpeech(podcastEpisodeId, "cancelled-clip"),
+				)
+				// Lose settlement on either side of the episode closing.
+				if (!speechClaim || speechClaim === "unconfirmed") {
+					throw new Error("Missing speech claim")
+				}
+				await db.update(podcastEpisodes).set({ status }).where(eq(podcastEpisodes.id, podcastEpisodeId))
+				spyOn(db, "transaction").mockRejectedValueOnce(Object.assign(new Error("offline"), { code: "ECONNRESET" }))
+				const speechResult = { costDollars: 0.125, audioBytes: new Uint8Array([4, 5]) }
+				await expect(settleInspectionSpeech(podcastEpisodeId, speechClaim, speechResult)).rejects.toThrow("offline")
+				// A sweep can settle the response without reopening the episode or dispatching again.
+				await maintainInspectionReports(new AbortController().signal)
+				await maintainInspectionReports(new AbortController().signal)
+				const [episode] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
+				expect(episode?.status).toBe(status)
+				expect(Number(episode?.cost)).toBe(0.125)
+			})
+		},
+	)
+}
+
+test.skipIf(!isIsolatedInspectionDatabase)("late script usage credits the owning episode exactly once", async () => {
+	await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+		// Save a draft with pending usage.
+		const podcastEpisodeId = crypto.randomUUID()
+		await db
+			.update(inspections)
+			.set({ stage: "recording", status: "succeeded" })
+			.where(eq(inspections.id, inspectionId))
+		// give the draft its own episode to charge
+		await db
+			.insert(podcastEpisodes)
+			.values({ id: podcastEpisodeId, topicId, ownerId, inspectionId, kind: "inspection" })
+		const attempt = {
+			...pendingInspectionModelAttempt(inspectionId, "platform", 1),
+			role: "chapter" as const,
+			logicalCallId: `script:${podcastEpisodeId}:chapter:1:1`,
+		}
+		await saveInspectionAttempt(attempt)
+		await saveInspectionResult({ ...attempt, durationMs: 99 }, { scriptDraft: "fixture" }, podcastEpisodeId)
+		// Reconcile twice after the original transaction.
+		const receipt = paidInspectionModelAttempt(attempt)
+		await Promise.all([saveInspectionAttempt(receipt), saveInspectionAttempt(receipt)])
+		const [episode] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
+		const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+		expect(Number(episode?.cost)).toBe(1)
+		expect(Number(inspectionRow?.cost)).toBe(0)
+	})
+})

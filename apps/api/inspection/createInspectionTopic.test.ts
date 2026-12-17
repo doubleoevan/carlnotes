@@ -211,25 +211,7 @@ test("an eligible owner sees repository and budget refusals in the preview befor
 			status: 409,
 			body: { refusal: "duplicate" },
 		},
-		{
-			setUp: () => {
-				stubbedInspectionTopicCreate.tree = [...SHOP_TREE, { path: "data/archive.bin", size: 1_100_000_000 }]
-			},
-			status: 422,
-			body: { refusal: "overTreeLimit" },
-		},
 		{ setUp: () => {}, payload: { modulePaths: ["apps/admin"] }, status: 422, body: { refusal: "unknownModulePath" } },
-		{
-			setUp: () => {
-				stubbedInspectionTopicCreate.tree = [
-					...toFolderFiles("apps/api", 3_000_000),
-					...toFolderFiles("apps/web", 51_000_000),
-				]
-			},
-			payload: { modulePaths: ["apps/web"] },
-			status: 422,
-			body: { refusal: "overSizeLimit" },
-		},
 	]
 
 	// the first Inspection's start refusals
@@ -284,23 +266,16 @@ test("a whole repository at the 50 MB limit can be previewed without picking mod
 	expect(preview).toMatchObject({ inspectableBytes: 50_000_000 })
 })
 
-test("a repository over the limit with no pick is refused with its modules, so the dialog opens the picker", async () => {
-	// 60,000,000 measured bytes and no module picked
+test("a repository over the limit quotes only the files that fit, with optional workspaces", async () => {
+	// include a large unrelated archive in the tree
 	stubbedInspectionTopicCreate.tree = [
 		...toFolderFiles("apps/api", 3_000_000),
 		...toFolderFiles("apps/web", 57_000_000),
+		{ path: "data/file.bin", size: 1_100_000_000 },
 	]
-	expect(await postInspectionTopic("/inspection-topics/preview", {})).toEqual([
-		422,
-		{
-			refusal: "overSizeLimit",
-			modules: [
-				{ path: "apps/api", inspectableBytes: 3_000_000 },
-				{ path: "apps/web", inspectableBytes: 57_000_000 },
-			],
-			inspectableBytes: 60_000_000,
-		},
-	])
+	const [status, body] = await postInspectionTopic("/inspection-topics/preview", {})
+	expect(status).toBe(200)
+	expect(body).toMatchObject({ inspectableBytes: 50_000_000 })
 
 	// a pick at or under the limit passes
 	expect((await postInspectionTopic("/inspection-topics/preview", { modulePaths: ["apps/api"] }))[0]).toBe(200)

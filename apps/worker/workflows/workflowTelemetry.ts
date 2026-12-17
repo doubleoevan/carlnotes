@@ -1,9 +1,11 @@
 import {
+	ActivityFailure,
 	ContinueAsNew,
 	isCancellation,
 	ParentClosePolicy,
 	proxySinks,
 	TemporalFailure,
+	TimeoutFailure,
 	type WorkflowInterceptorsFactory,
 	workflowInfo,
 } from "@temporalio/workflow"
@@ -21,7 +23,9 @@ export type WorkflowTimeline = {
 	previousRunId?: string
 	hasPublishedEpisode?: boolean
 }
-const telemetrySink = proxySinks<{ telemetry: { finish: (workflowTimeline: WorkflowTimeline) => void } }>()
+const telemetrySink = proxySinks<{
+	telemetry: { finish: (workflowTimeline: WorkflowTimeline) => void; timeout: (activity: string) => void }
+}>()
 
 // reconstruct intervals on replay without recording arguments, results or workflow commands
 export const interceptors: WorkflowInterceptorsFactory = () => {
@@ -98,6 +102,10 @@ export const interceptors: WorkflowInterceptorsFactory = () => {
 						terminalOutcome = activityOutcome(activityInput.activityType, activityResult, terminalOutcome)
 						return activityResult
 					} catch (activityError) {
+						// report one observed timeout at the scheduling boundary, outside replay.
+						if (activityError instanceof ActivityFailure && activityError.cause instanceof TimeoutFailure) {
+							telemetrySink.telemetry.timeout(activityInput.activityType)
+						}
 						// count failed stages even when the workflow handles the error
 						workflowStage.failed++
 						terminalOutcome =

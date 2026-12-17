@@ -4,7 +4,7 @@ import {
 } from "@carlnotes/client/inspectionClient"
 import type { InspectionKind, UnknownCase } from "@carlnotes/contracts/enums"
 import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionSchedule"
-import type { RepositoryModule } from "@carlnotes/contracts/inspections"
+import { INSPECTION_SIZE_LIMIT_BYTES, type RepositoryModule } from "@carlnotes/contracts/inspections"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { REPOSITORY_ACTIONS_COPY, toModulesPicker, toModulesRefusalLine } from "../lib/inspectionRepositoryActions"
@@ -57,23 +57,22 @@ export function useInspectionWorkspaces({
 		sendErrorLine ?? (modulesQuery.isError ? REPOSITORY_ACTIONS_COPY.failedLine : modulesPicker.refusalLine)
 
 	// the pick's estimate, for a kind this release knows and a read that brought the succeeded Inspections
-	const succeededInspectionCosts =
-		modulesQuery.data && "succeededInspectionCosts" in modulesQuery.data
-			? modulesQuery.data.succeededInspectionCosts
-			: undefined
+	const measured = modulesQuery.data && "succeededInspectionCosts" in modulesQuery.data ? modulesQuery.data : undefined
 	const estimateCents =
-		pickTotal && succeededInspectionCosts && inspectionKind && inspectionKind !== "unknown"
+		pickTotal && measured?.succeededInspectionCosts && inspectionKind && inspectionKind !== "unknown"
 			? toInspectionEstimateCents({
 					inspectionKind,
-					inspectionModel:
-						modulesQuery.data && "inspectionModel" in modulesQuery.data ? modulesQuery.data.inspectionModel : undefined,
-					succeededInspectionCosts,
-					inspectableBytes: pickTotal.inspectableBytes,
+					inspectionModel: measured.inspectionModel,
+					succeededInspectionCosts: measured.succeededInspectionCosts,
+					inspectableBytes:
+						pickedPaths === null
+							? measured.inspectableBytes
+							: Math.min(INSPECTION_SIZE_LIMIT_BYTES, pickTotal.inspectableBytes),
 				})
 			: null
 
-	// a changed pick must be one the read allows saving, and no pick may be over the limit
-	const isPickBlocked = (pickedPaths !== null && !modulesPicker.isSavable) || pickTotal?.isOverLimit === true
+	// Permit an oversized selection once the read authorizes a save.
+	const isPickBlocked = pickedPaths !== null && !modulesPicker.isSavable
 
 	// save a changed pick, where an unchanged pick, and a Topic with no workspaces, save nothing
 	const savePick = async (): Promise<boolean> => {

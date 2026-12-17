@@ -7,6 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { toInspectionSnapshotKey } from "@carlnotes/db/inspectionObjectKeys"
 import * as store from "@carlnotes/db/store"
+import * as childRequests from "@carlnotes/server/childProcessRequest"
 import {
 	createFixtureRepositoryReader,
 	type FixtureRepositoryReader,
@@ -20,6 +21,7 @@ import {
 	storeInspectionSnapshot,
 	toModulePathsHash,
 } from "./inspectionSnapshot"
+import { prepareInspectionSnapshot } from "./prepareInspectionSnapshot"
 
 // the fixture repository, its GitHub id, and the child process's script that reads its archive
 const REPOSITORY = { githubOwner: "carlnotes-fixtures", githubName: "orders-api", githubRepositoryId: 1001 }
@@ -87,6 +89,29 @@ beforeEach(async () => {
 afterEach(() => {
 	rmSync(folderPath, { recursive: true, force: true })
 	mock.restore()
+})
+
+test("a hard archive reader exit preserves only complete selected files already delivered", async () => {
+	// Simulate losing the reader after one valid entry and before the final reply.
+	const options = await toSnapshotOptions(null)
+	spyOn(childRequests, "runChildProcessRequest").mockImplementation(async ({ onProgress }) => {
+		onProgress?.({ status: "file", path: "src/keep.ts", text: "export const kept = true" })
+		onProgress?.({ status: "file", path: "src/other.ts", text: "unselected" })
+		onProgress?.({ status: "file", path: "src/keep.ts", text: "duplicate" })
+		throw new Error("killed")
+	})
+	// Leave pinned recovery unavailable so a missing final reply cannot hide a lost file.
+	spyOn(reader, "readArchive").mockResolvedValue(new ReadableStream<Uint8Array>())
+	const readFiles = spyOn(reader, "readFiles").mockResolvedValue(new Map())
+	const onMissing = mock()
+	const files = await prepareInspectionSnapshot({
+		...options,
+		selectedPaths: ["src/keep.ts", "src/missing.ts"],
+		onMissing,
+	})
+	expect([...files]).toEqual([["src/keep.ts", "export const kept = true"]])
+	expect(readFiles).toHaveBeenCalledTimes(1)
+	expect(onMissing).toHaveBeenCalledWith(["src/missing.ts"])
 })
 
 test("a snapshot holds the inspectable files that the tree measured, with their text", async () => {

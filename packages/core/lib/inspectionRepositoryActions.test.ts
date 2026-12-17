@@ -62,6 +62,17 @@ describe("inspection repository actions", () => {
 		).toMatchObject({ savedPaths: ["apps/web"], wholeRepositoryBytes: null })
 	})
 
+	test("a saved whole repository warns when the selected bytes fit but some files did not", () => {
+		const picker = toModulesPicker({
+			modules: MODULES,
+			modulePaths: null,
+			inspectableBytes: 49_999_999,
+			omittedFileCount: 1,
+		})
+		expect(toModulePickTotal({ ...picker, modulePaths: [] })?.isOverLimit).toBe(true)
+		expect(toModulePickTotal({ ...picker, modulePaths: ["apps/web"] })?.isOverLimit).toBe(false)
+	})
+
 	test("a refused read keeps its modules and cannot be saved, and a read under way shows nothing", () => {
 		expect(toModulesPicker({ refusal: "unavailable", modules: MODULES })).toMatchObject({
 			modules: MODULES,

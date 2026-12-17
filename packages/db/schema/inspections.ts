@@ -1,7 +1,17 @@
 import { DEFAULT_INSPECTION_MODEL, inspectionModels, scheduledInspectionFrequencies } from "@carlnotes/contracts/enums"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import {
+	type InspectionFailureReason,
+	type InspectionGap,
+	inspectionFindingTypes,
+	inspectionPauseReasons,
+	inspectionStages,
+	inspectionStatuses,
+	inspectionSubjects,
+	inspectionTriggers,
+} from "@carlnotes/contracts/inspections"
 
-// the Health Code Inspection tables: each inspection Topic's Inspection Repository, its Inspections, its Inspection
+// the Inspection tables: each inspection Topic's Inspection Repository, its Inspections, its Inspection
 // Findings with each reader's thumbs on them, its field notes with each rater's thumbs on them, and the Inspection
 // Finding Events. no table tracks a snapshot or a read of one
 
@@ -22,15 +32,6 @@ import type {
 	ProviderCredential,
 } from "@carlnotes/contracts/inspectionProviders"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
-import {
-	type InspectionFailureReason,
-	inspectionFindingTypes,
-	inspectionPauseReasons,
-	inspectionStages,
-	inspectionStatuses,
-	inspectionSubjects,
-	inspectionTriggers,
-} from "@carlnotes/contracts/inspections"
 import { sql } from "drizzle-orm"
 import {
 	bigint,
@@ -291,6 +292,15 @@ export const inspections = pgTable(
 		// running until it succeeds or fails, with the failure reason, and the stage it reached apart from the status
 		status: inspectionStatus("status").notNull().default("running"),
 		failureReason: text("failure_reason").$type<InspectionFailureReason>(),
+		// null identifies workflows admitted before durable reporting
+		progressRevision: integer("progress_revision"),
+		resumedFrom: text("resumed_from"),
+		inheritedCents: integer("inherited_cents").notNull().default(0),
+		reportGaps: encryptedJson("report_gaps").$type<InspectionGap[]>(),
+		recoveryMetrics: jsonb("recovery_metrics").$type<Record<string, number>>(),
+		outageStartedAt: timestamp("outage_started_at", { withTimezone: true }),
+		emailState: text("email_state").$type<"waiting" | "report" | "episode" | "sent">(),
+		terminalEventSent: boolean("terminal_event_sent").notNull().default(false),
 		stageDurationsMs: jsonb("stage_durations_ms").$type<Record<string, number>>(),
 		sourceReadMetrics: jsonb("source_read_metrics").$type<Record<string, number>>(),
 		stage: inspectionStage("stage").notNull().default("pinning"),
@@ -358,6 +368,11 @@ export const inspections = pgTable(
 		index("inspections_topic_started_idx").on(table.topicId, table.startedAt),
 		index("inspections_owner_started_idx").on(table.ownerId, table.startedAt),
 		// the few Inspections under way, which the reaper reads by when each began
+		index("inspections_pending_report_idx")
+			.on(table.updatedAt, table.id)
+			.where(
+				sql`${table.status}='succeeded' and ${table.topicId} is not null and (${table.emailState} in ('waiting','report','episode') or ${table.stage} in ('recording','rendering'))`,
+			),
 		index("inspections_running_started_idx").on(table.startedAt).where(sql`${table.status} = 'running'`),
 		check("inspection_provider_model", toCiphertextCheckSql(table.providerModelId)),
 		check("inspections_evidence_ciphertext", toJsonCiphertextCheckSql(table.readEvidence)),
@@ -455,8 +470,7 @@ export const inspectionFindings = pgTable(
 	],
 )
 
-// one reader's thumbs on one Inspection Finding, with the words they wrote for Carl beside them. nothing reads them into
-// the finder yet
+// Store each reader’s rating and optional feedback separately from the finder’s evidence.
 export const inspectionFindingRatings = pgTable(
 	"inspection_finding_ratings",
 	{
@@ -482,8 +496,7 @@ export const inspectionFindingRatings = pgTable(
 // holds, and rejected once a rater gives it a thumbs-down with no note
 const inspectionFieldNoteStatuses = ["active", "outdated", "rejected"] as const
 
-// one field note of an inspection Topic: a durable fact about how its codebase is built or what its owners decided,
-// which Carl writes after an Inspection and reads on the next one
+// Retain repository facts and owner decisions for subsequent Inspections.
 export const inspectionFieldNotes = pgTable(
 	"inspection_field_notes",
 	{
@@ -625,5 +638,48 @@ export const repositoryTakeawayFeedback = pgTable(
 		primaryKey({ columns: [table.takeawayId, table.version] }),
 		index("repository_takeaway_feedback_actor_idx").on(table.userId),
 		check("repository_takeaway_feedback_ciphertext", toCiphertextCheckSql(table.note)),
+	],
+)
+
+// encrypted progress and bounded result pages disappear with their Topic
+export const inspectionSteps = pgTable(
+	"inspection_steps",
+	{
+		inspectionId: text("inspection_id")
+			.notNull()
+			.references(() => inspections.id, { onDelete: "cascade" }),
+		topicId: text("topic_id")
+			.notNull()
+			.references(() => topics.id, { onDelete: "cascade" }),
+		stepKey: text("step_key").notNull(),
+		revision: integer("revision").notNull(),
+		cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
+		payload: encryptedJson("payload"),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.inspectionId, table.stepKey] }),
+		index("inspection_steps_created").on(table.createdAt),
+	],
+)
+
+// private reports have no public lifecycle until comparison commits
+export const inspectionReportedFindings = pgTable(
+	"inspection_reported_findings",
+	{
+		inspectionId: text("inspection_id")
+			.notNull()
+			.references(() => inspections.id, { onDelete: "cascade" }),
+		topicId: text("topic_id")
+			.notNull()
+			.references(() => topics.id, { onDelete: "cascade" }),
+		fingerprint: text("fingerprint").notNull(),
+		revision: integer("revision").notNull(),
+		payload: encryptedJson("payload").notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.inspectionId, table.fingerprint] }),
+		index("inspection_reports_created").on(table.createdAt),
 	],
 )

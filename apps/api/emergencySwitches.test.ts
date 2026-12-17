@@ -97,15 +97,12 @@ test("each pause is read by the activities that start new work", () => {
 			.map(({ path }) => path)
 			.sort()
 
-	// the podcast plan and an Inspection read the pause on new podcast episodes, and the film switch and an Inspection's
-	// start the pause on new films
+	// read media switches only where the corresponding work starts.
 	expect(toSettingReaderPaths("isPodcastEpisodeRecordingPaused")).toEqual([
 		"apps/worker/workflows/runInspectionActivities.ts",
-		"packages/pipeline/inspections/startInspection.ts",
 		"packages/pipeline/podcast/planPodcastEpisode.ts",
 	])
 	expect(toSettingReaderPaths("isTopicVideoRenderingPaused")).toEqual([
 		"apps/worker/workflows/recordPodcastEpisodeActivities.ts",
-		"packages/pipeline/inspections/startInspection.ts",
 	])
 })

@@ -41,9 +41,9 @@ export type ToInspectionEmailPropsOptions = {
 	commitSha: string
 	commitSubject: string | null
 	// the comparison's counts, and the Topic's Inspection Findings as it left them
-	counts: InspectionFindingCounts
+	counts: InspectionFindingCounts | null
 	inspectionFindings: EmailInspectionFindingRow[]
-	podcastEpisode: InspectionEmailPodcastEpisode
+	podcastEpisode?: InspectionEmailPodcastEpisode
 }
 
 // the published podcast episode, with the id and image hash that its cover needs
@@ -74,7 +74,8 @@ export function toInspectionEmailProps({
 	// the links back into the app, all undefined if no app base url is configured
 	const appUrl = appBaseUrl()
 	const topicUrl = appUrl ? `${appUrl}${toTopicPath(topic)}` : undefined
-	const podcastEpisodeUrl = appUrl ? `${appUrl}${toPodcastEpisodePath(topic, podcastEpisode)}` : undefined
+	const podcastEpisodeUrl =
+		appUrl && podcastEpisode ? `${appUrl}${toPodcastEpisodePath(topic, podcastEpisode)}` : undefined
 
 	// the first Inspection Findings in chapter order, with the fields that the email shows and each one's lines on GitHub
 	// at the commit that last saw it
@@ -112,10 +113,10 @@ export function toInspectionEmailProps({
 			commitSubject: commitSubject ?? undefined,
 			counts,
 			inspectionFindings: emailInspectionFindings,
-			podcastEpisodeTitle: podcastEpisode.title,
-			podcastEpisodeDescription: podcastEpisode.description ?? undefined,
+			podcastEpisodeTitle: podcastEpisode?.title,
+			podcastEpisodeDescription: podcastEpisode?.description ?? undefined,
 			podcastEpisodeUrl,
-			podcastEpisodeCoverUrl: toEmailPodcastCoverUrl(podcastEpisode, topic),
+			podcastEpisodeCoverUrl: podcastEpisode ? toEmailPodcastCoverUrl(podcastEpisode, topic) : undefined,
 			appUrl,
 			topicUrl,
 		},
@@ -141,9 +142,10 @@ export function toRestrictedInspectionEmailProps(
 			findingTitles,
 			appUrl,
 			topicUrl: appUrl ? `${appUrl}/topics/${topic.id}` : undefined,
-			podcastEpisodeTitle: podcastEpisode.title,
-			podcastEpisodeCoverUrl: toEmailPodcastCoverUrl(podcastEpisode, topic),
-			podcastEpisodeUrl: appUrl ? `${appUrl}${toPodcastEpisodePath(episodeLinkTopic, podcastEpisode)}` : undefined,
+			podcastEpisodeTitle: podcastEpisode?.title,
+			podcastEpisodeCoverUrl: podcastEpisode ? toEmailPodcastCoverUrl(podcastEpisode, topic) : undefined,
+			podcastEpisodeUrl:
+				appUrl && podcastEpisode ? `${appUrl}${toPodcastEpisodePath(episodeLinkTopic, podcastEpisode)}` : undefined,
 		},
 	}
 }
@@ -185,7 +187,7 @@ export async function toInspectionMessage({
 export type ChapterOrderInspectionFinding = Pick<EmailInspectionFindingRow, "impact" | "status" | "severityRank">
 
 /**
- * Returns the Inspection Findings that the comparison left open or reopened, in chapter order. Carl's severity ranks
+ * Returns the Inspection Findings that the comparison left open or reopened, in chapter order. Severity ranks
  * come first, from 1, then the unranked ones by impact. Unranked Inspection Findings of one impact keep their given
  * order.
  */
@@ -202,7 +204,7 @@ export function toChapterOrderedInspectionFindings<InspectionFindingRow extends 
 	)
 }
 
-// an Inspection Finding's rank, or a place after every rank if Carl did not rank it
+// Place unranked findings after all ranked findings.
 function toRankKey(inspectionFinding: ChapterOrderInspectionFinding): number {
 	return inspectionFinding.severityRank ?? Number.MAX_SAFE_INTEGER
 }

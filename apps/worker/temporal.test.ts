@@ -1,7 +1,12 @@
 // what the worker starts: the Worker on the film queue and the film backfill at each film setting, the task queues
 // each queue group polls, and how many activities the Workers on some queues have in progress
-import { afterEach, beforeEach, expect, test } from "bun:test"
-import { INSPECTION_TASK_QUEUE, INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import {
+	INSPECTION_TASK_QUEUE,
+	INSPECTION_WORKFLOW,
+	INSPECTION_WRITE_TASK_QUEUE,
+} from "@carlnotes/contracts/inspectionWork"
+import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import {
 	TOPIC_VIDEO_BACKFILL_TASK_QUEUE,
 	TOPIC_VIDEO_REBUILD_TASK_QUEUE,
@@ -9,8 +14,10 @@ import {
 } from "@carlnotes/contracts/topicVideoWork"
 import { SCAN_TASK_QUEUE } from "@carlnotes/pipeline/scanWorkflowClient"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { ApplicationFailure, type Context } from "@temporalio/activity"
+import { type NativeConnection, Worker } from "@temporalio/worker"
 import { createQueueGroupWorkers, toInFlightActivityCount } from "./temporal"
-import { readTopicVideoStartup } from "./temporalWorkers"
+import { createWorker, readTopicVideoStartup } from "./temporalWorkers"
 import type { WorkerQueueGroup } from "./workerQueueGroup"
 
 // the film settings the tests change
@@ -104,4 +111,45 @@ test("the activities in progress are summed over the Workers on the asked queues
 	expect(toInFlightActivityCount(workers, ["episode-videos", "episode-video-backfill"])).toBe(3)
 	expect(toInFlightActivityCount(workers, ["topic-scans"])).toBe(5)
 	expect(toInFlightActivityCount(workers, ["episode-video-rebuilds"])).toBe(0)
+})
+
+test("Inspection activity failures hide provider text before reaching the SDK logger and retain shutdown semantics", async () => {
+	// Inspect the production inbound wrapper without connecting a worker.
+	const createWorkerSpy = spyOn(Worker, "create").mockRejectedValue(new Error("captured"))
+	try {
+		await expect(createWorker({} as NativeConnection, { taskQueue: INSPECTION_TASK_QUEUE })).rejects.toThrow("captured")
+		const createActivityInterceptors = createWorkerSpy.mock.calls[0]?.[0]?.interceptors?.activity?.[0]
+		if (!createActivityInterceptors) {
+			throw new Error("Missing activity interceptor")
+		}
+		const activityInfo = {
+			workflowType: INSPECTION_WORKFLOW,
+			activityType: "findInspectionFindingsActivity",
+			attempt: 2,
+			startToCloseTimeoutMs: 1000,
+			currentAttemptScheduledTimestampMs: Date.now(),
+		}
+		const activityContext = { info: activityInfo, cancellationSignal: new AbortController().signal } as Context
+		const executeActivity = createActivityInterceptors(activityContext).inbound?.execute
+		if (!executeActivity) {
+			throw new Error("Missing activity handler")
+		}
+		// model raw exception text and an unsafe nested cause without transmitting them.
+		const privateErrorText = "private-org/private-repo/path.ts prompt fixture-secret"
+		const failure = ApplicationFailure.create({
+			message: privateErrorText,
+			type: WORKER_SHUTDOWN_FAILURE_TYPE,
+			nonRetryable: true,
+			details: [2, privateErrorText],
+			cause: new Error(privateErrorText),
+		})
+		const caught = await executeActivity({ args: [], headers: {} }, async () => {
+			throw failure
+		}).catch((error: unknown) => error)
+		// keep the safe attempt number and drop every private detail.
+		expect(caught).toMatchObject({ type: WORKER_SHUTDOWN_FAILURE_TYPE, nonRetryable: true, details: [2] })
+		expect(Bun.inspect(caught)).not.toContain(privateErrorText)
+	} finally {
+		createWorkerSpy.mockRestore()
+	}
 })

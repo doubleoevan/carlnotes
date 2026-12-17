@@ -1,8 +1,8 @@
 // the repository reader over GitHub's REST api. it reads with GITHUB_PUBLIC_TOKEN, a token granted no permission, so a
 // private repository reads as not found, as a deleted one does. every api url is built from a checked owner and name,
 // and the token is sent to api.github.com alone
-import { INSPECTION_TREE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { readGitHubPublicToken } from "@carlnotes/server/githubPublicSettings"
+import { retryRemoteRead } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody, readLimitedBody } from "@carlnotes/server/publicFetch"
 import {
 	type RepositoryMetadata,
@@ -228,7 +228,6 @@ async function listTree({
 	const treeEntries: RepositoryTreeEntry[] = []
 	const folderTrees = new Map<string, GitHubTree>()
 	let entryCount = 0
-	let treeBytes = 0
 	const deadline = Date.now() + TREE_TIMEOUT_MS
 	// Reuse a subtree's bytes under each path that refers to it.
 	async function readFolder(treeSha: string): Promise<GitHubTree> {
@@ -260,12 +259,7 @@ async function listTree({
 		// keep the folder's blobs and queue the folders it holds
 		const folderEntries = toTreeEntries({ githubTree: folderTree, folderPath: folder.folderPath })
 		for (const entry of folderEntries.treeEntries) {
-			// check the cumulative byte limit
-			treeBytes += entry.size
-			if (treeBytes > INSPECTION_TREE_LIMIT_BYTES) {
-				throw new RepositoryReadError("failed", "GitHub tree exceeded the inspection byte limit")
-			}
-			// collect entries and queue nested folders
+			// collect entries under the entry count and request limits
 			treeEntries.push(entry)
 		}
 		unreadFolders.push(...folderEntries.subfolders)
@@ -486,7 +480,18 @@ async function requestGitHub({
 		if (tag && !redirectCount) {
 			headers.set("If-None-Match", tag)
 		}
-		const response = await fetchUrl(requestUrl.toString(), { headers, redirect: "manual", signal })
+		const response = await retryRemoteRead(
+			"github",
+			(requestSignal) => fetchUrl(requestUrl.toString(), { headers, redirect: "manual", signal: requestSignal }),
+			signal,
+		).catch((error: unknown) => {
+			// Preserve a final HTTP rejection for per-file coverage without wrapping cancellation.
+			const status = (error as { status?: unknown } | null)?.status
+			if (typeof status === "number") {
+				throw new RepositoryReadError("failed", `GitHub returned ${status}`, status)
+			}
+			throw error
+		})
 
 		// anything that is not a redirect is the response, and so is a redirect that names nowhere to go
 		const location = response.headers.get("location")

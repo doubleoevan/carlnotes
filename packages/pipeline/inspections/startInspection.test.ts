@@ -158,7 +158,17 @@ beforeEach(() => {
 	pausedAt = null
 	topicModulePaths = null
 	inspectionRows = []
-	stubConnectionPool(toQueryRows)
+	stubConnectionPool((query) => {
+		// return the locked row before applying any failure update.
+		if (
+			query.text.startsWith('select "progress_revision", "upgrade_rows" from "inspections"') &&
+			query.text.includes("for update")
+		) {
+			return [[null, null]]
+		}
+		return toQueryRows(query)
+	})
+	// use the configured speech model when estimating a recording.
 	Bun.env.PODCAST_SPEECH_MODEL = "gemini-speech"
 
 	// the owner's plan, budget, and estimate
@@ -247,19 +257,18 @@ test("a manual start with a baseline cannot bypass confirmation by omitting the 
 	expectNothingWritten()
 })
 
-test("each admin pause refuses a start", async () => {
-	// the pause on new podcast episodes, and the pause on new topic videos
+test.each(["recording", "film", "speech"])("a %s pause leaves report admission open", async (pause) => {
+	// isolate media-only switches
 	const settings = dailySpendCutoffs.defaultSpendControlSettings()
-	spendControlSpy.mockResolvedValue({ ...settings, isPodcastEpisodeRecordingPaused: true })
-	expect(await startManual()).toEqual({ status: "refused", refusal: "switchedOff" })
-	spendControlSpy.mockResolvedValue({ ...settings, isTopicVideoRenderingPaused: true })
-	expect(await startManual()).toEqual({ status: "refused", refusal: "switchedOff" })
-
-	// an empty speech model
-	spendControlSpy.mockResolvedValue(settings)
-	Bun.env.PODCAST_SPEECH_MODEL = ""
-	expect(await startManual()).toEqual({ status: "refused", refusal: "switchedOff" })
-	expectNothingWritten()
+	spendControlSpy.mockResolvedValue({
+		...settings,
+		isPodcastEpisodeRecordingPaused: pause === "recording",
+		isTopicVideoRenderingPaused: pause === "film",
+	})
+	if (pause === "speech") {
+		Bun.env.PODCAST_SPEECH_MODEL = ""
+	}
+	expect((await startManual()).status).toBe("started")
 })
 
 test("a scheduled start asks no cutoff and still meets the start gate", async () => {

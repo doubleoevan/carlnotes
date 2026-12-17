@@ -1083,37 +1083,42 @@ paths, sorted, with `.` for the files at the root. No settings column on `topics
 
 ### Requirement: An Inspection Repository and an Inspection store the measured size
 
-`topic_repositories.inspectable_bytes` SHALL be a non-null `bigint`, the measured size of its module paths, or of the
-whole repository if they are null, written at the create and at each pin. `inspections.inspectable_bytes` SHALL be a
-nullable `bigint`, the size its pin measured, null until the pin stores it.
+At creation and pin the Inspection Repository SHALL hold the selected whole-file byte sum in inspectable_bytes. Preserve the requested scope separately. The Inspection’s measured size stays null until pin, then holds that same selected size.
 
 #### Scenario: A pin writes both
 
 - **WHEN** an Inspection's pin measures 15,100,000 bytes
 - **THEN** the Inspection's `inspectable_bytes` and its Inspection Repository's `inspectable_bytes` are both 15,100,000
 
+#### Scenario: An oversized request
+
+- **WHEN** 60 MB are eligible and 49,980,000 bytes fit
+- **THEN** store 49,980,000 as the measured size and record the omitted scope separately
+
 ### Requirement: An Inspection Repository records its last inspected commit and its last check
 
-`topic_repositories` SHALL hold `inspected_commit_sha`, the commit SHA of the Topic's last succeeded Inspection, null
-until one succeeds, and `commit_checked_at`, a nullable timestamp of when the sweep last read the default branch's
-commit for a scheduled inspection Topic and started nothing. A failed Inspection SHALL NOT change
-`inspected_commit_sha`.
+The repository SHALL keep the last complete commit in inspected_commit_sha, initially null, and the nullable last skipped check time in commit_checked_at. A failed or partial Inspection SHALL NOT advance the commit or evidence.
 
 #### Scenario: A succeeded Inspection stores its commit SHA
 
-- **WHEN** an Inspection of the Topic succeeds
+- **WHEN** an Inspection of the Topic succeeds with complete coverage
 - **THEN** the Inspection Repository's `inspected_commit_sha` is that Inspection's `commit_sha`
 
 #### Scenario: A failed Inspection leaves the commit SHA
 
 - **WHEN** an Inspection of the Topic fails
-- **THEN** the Inspection Repository keeps the `inspected_commit_sha` of the last Inspection that succeeded
+- **THEN** the Inspection Repository keeps the `inspected_commit_sha` of the last complete Inspection
 
 #### Scenario: An unchanged commit writes the check time alone
 
-- **GIVEN** a scheduled inspection Topic whose module paths have not changed since its last succeeded Inspection
+- **GIVEN** a scheduled inspection Topic whose module paths have not changed since its last complete Inspection
 - **WHEN** the sweep reads the default branch and the commit equals `inspected_commit_sha`
 - **THEN** `commit_checked_at` is written and no `inspections` row is
+
+#### Scenario: A partial success
+
+- **WHEN** a partial Inspection succeeds at a new commit
+- **THEN** preserve the last complete commit and evidence
 
 ### Requirement: An Inspection Repository records its skipped-for-budget notice
 
@@ -1181,8 +1186,8 @@ read, cache write, and output tokens.
 
 #### Scenario: A failed Inspection keeps its reason and its cost
 
-- **WHEN** an Inspection fails during the stage `finding`
-- **THEN** its row reads `failed` with the failure reason, and its cost holds what its model calls cost
+- **WHEN** an Inspection spends nothing and cannot recover any usable read or verified issue at the stage `finding`
+- **THEN** its row reads `failed` with the failure reason, and its recorded spend is zero
 
 #### Scenario: A pin that pauses the Inspection Repository ends the row failed
 
@@ -1191,15 +1196,17 @@ read, cache write, and output tokens.
 
 ### Requirement: An Inspection's stage is apart from its status
 
-`inspections.stage` SHALL be one of `pinning`, `snapshotting`, `reading`, `finding`, `comparing`, `recording`,
-`rendering`, and `done`. The stage SHALL be a column apart from the status: a failed Inspection SHALL keep the last
-stage that it reached, and a `succeeded` Inspection SHALL read `rendering` until its topic video is ready or has
-failed, as `repository-inspections` states.
+The stage SHALL remain separate from status. Keep pinning, snapshotting, reading, finding, comparing, recording, rendering and done. Failed Inspections retain the reached stage. A report SHALL be succeeded at publication even during recording, rendering or a media pause.
 
 #### Scenario: An Inspection that waited out the recording pause keeps its reason
 
-- **WHEN** an Inspection fails after a day of waiting at its recording stage for an admin's recording pause
-- **THEN** its row reads `failed` with the failure reason `recordingPaused`, and its stage is `recording`
+- **WHEN** a historical failed Inspection with a recording pause reason is read
+- **THEN** leave the historical reason intact without assigning it to a new Inspection
+
+#### Scenario: A day-long pause ends only media work
+
+- **WHEN** a recording remains paused for a day after publication
+- **THEN** the report remains succeeded without a failure reason and the stage reaches done
 
 #### Scenario: A succeeded Inspection may still be rendering
 
@@ -1288,9 +1295,7 @@ comparison writes nothing twice.
 
 ### Requirement: An Inspection records its restart
 
-`inspections` SHALL include `restarted_at`, a nullable timestamp, null until the reaper restarts the Inspection's
-workflow. The reaper SHALL read it to restart a row once and to fail it the next time, as
-`stale-work-reaper` states.
+The nullable restarted_at SHALL record the first reaper restart. Recover available work before deciding whether a restart is needed. A second loss SHALL publish remaining work or fail only if nothing usable exists and spend is zero.
 
 #### Scenario: A new row has no restart
 
@@ -1791,3 +1796,70 @@ is `public`. The constraint SHALL compare the kind as text, so it can ship in th
 
 - **WHEN** a write changes a Security Topic's visibility to `public`
 - **THEN** the database rejects it and the row keeps its visibility
+
+### Requirement: Finding and charge records commit atomically
+
+For every step the system SHALL commit the private reported findings, cursor, pass fields, usage and step charge together in Postgres. Scope deduplication to the authorized resume chain. Keep physical attempt measurements separate from once-only step charging. No API, cache, MCP or media read can expose unpublished records.
+
+#### Scenario: A write fails halfway
+
+- **WHEN** a transient failure interrupts the transaction after the charge statement
+- **THEN** commit neither the charge nor the reports until the complete transaction succeeds
+
+#### Scenario: An acknowledgement is lost
+
+- **WHEN** the same completed step is submitted after a connection loss
+- **THEN** return its committed progress without another charge, duplicate issue, tool measurement or public event
+
+#### Scenario: An issue is awaiting publication
+
+- **WHEN** a reader opens a Topic that has new private progress
+- **THEN** the reader sees only previously published issues until the new report commits
+
+### Requirement: Inspection queries retry transient Postgres failures
+
+Every query in an Inspection activity and every per-step database write SHALL retry connection errors, terminated connections, serialization failures and deadlocks. Retry an interrupted transaction as a unit with jittered exponential backoff for about 60 seconds or the remaining activity time if shorter. Keep stable step and dispatch identities. Suppress additional spending while a required result or charge remains unsettled.
+
+#### Scenario: An activity loses a connection
+
+- **WHEN** a query fails twice with a transient connection error
+- **THEN** retry and return the third result
+
+#### Scenario: A failover lasts several seconds
+
+- **WHEN** Neon recovers after more than five transient failures inside the time limit
+- **THEN** the activity continues and commits the step exactly once
+
+#### Scenario: A step write conflicts
+
+- **WHEN** a charge, pass update, finding write or tool measurement encounters a deadlock or serialization failure
+- **THEN** retry safely and retain exactly one committed effect
+
+#### Scenario: A permanent database error
+
+- **WHEN** a query has invalid input
+- **THEN** do not retry as a transient failure or dispatch a second paid call
+
+### Requirement: Inspection progress survives cache loss
+
+Each Inspection SHALL retain its selected scope, coverage, reason codes, current revision, verified result deltas and once-only step receipts independently of checkpoint objects. Result pages SHALL reside only in the private Postgres tables. Distinguish new charges from inherited Budget spend. Encrypt protected data, support rotation and remove temporary evidence on expiry or deletion. Preserve permitted billing records.
+
+#### Scenario: An error interrupts a pass
+
+- **WHEN** a paid step commits but its save fails
+- **THEN** its output and charge can be recovered and the error does not set a Budget-stop flag
+
+#### Scenario: A reader lists omissions
+
+- **WHEN** coverage contains private paths or package names
+- **THEN** only authorized readers can access details and no protected names appear in numeric metrics
+
+#### Scenario: A Topic is removed
+
+- **WHEN** temporary progress exists when the Topic is deleted
+- **THEN** erase its content, prohibit resume and retain only permitted non-content history
+
+#### Scenario: A historical row
+
+- **WHEN** a client reads an Inspection predating these fields
+- **THEN** return the historical status without inventing detailed coverage or billable steps

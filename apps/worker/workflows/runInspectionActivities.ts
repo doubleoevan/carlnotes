@@ -6,6 +6,7 @@
 import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
 import {
 	type InspectionFailureReason,
+	type InspectionGap,
 	type InspectionStage,
 	performanceControlSubjects,
 } from "@carlnotes/contracts/inspections"
@@ -17,9 +18,17 @@ import {
 	compareInspectionFindings,
 	readWrittenFindingCounts,
 } from "@carlnotes/pipeline/inspections/compareInspectionFindings"
-import { chargeInspection } from "@carlnotes/pipeline/inspections/inspectionCost"
+import { readInspectionCommitPages } from "@carlnotes/pipeline/inspections/inspectionCommitPages"
+import { chargeInspection, readInspectionStep } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
+import { findInspectionResumeSource, recordInspectionGap } from "@carlnotes/pipeline/inspections/inspectionProgress"
 import { preserveProviderCheckpoint } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
+import {
+	notifyInspectionEnding,
+	publishRecoveredInspection,
+	recoverInterruptedInspection,
+	releaseReportEmail,
+} from "@carlnotes/pipeline/inspections/inspectionPublication"
 import { markPartialRead, unchangedInspectionEvidence } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	endFailedInspection,
@@ -40,23 +49,35 @@ import {
 	loadRecheckableInspectionFindings,
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
-import { sendInspectionEmail } from "@carlnotes/pipeline/inspections/sendInspectionEmail"
 import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
 import { writeInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { INSPECTION_SHORT_ATTEMPTS } from "@carlnotes/pipeline/stageTimeouts"
+import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "../activityHeartbeat"
 import { storeSnapshotWithHeartbeat } from "../inspectionSnapshotStep"
 
 // an activity's Inspection, and the cents its start reserved
-export type InspectionActivityInput = { inspectionId: string; reservedCents: number }
+export type InspectionActivityInput = {
+	inspectionId: string
+	reservedCents: number
+	isDurable?: boolean
+	gaps?: InspectionGap[]
+	revision?: number
+	outageWaitMs?: number
+}
 
 /**
  * Pins the Inspection's commit, and returns whether it is pinned or ended by a pause the pin found.
  */
 export async function pinInspectionCommitActivity(inspectionId: string): Promise<"pinned" | "paused"> {
-	return (await pinInspectionCommit({ inspectionId })).status
+	const { status } = await pinInspectionCommit({ inspectionId })
+	// report an empty terminal read once, even if pinning returned a pause.
+	if (status === "paused") {
+		await notifyInspectionEnding(inspectionId)
+	}
+	return status
 }
 
 /**
@@ -65,12 +86,15 @@ export async function pinInspectionCommitActivity(inspectionId: string): Promise
 export async function writeInspectionStageActivity(
 	input: InspectionActivityInput & { stage: InspectionStage },
 ): Promise<void> {
+	// report the workflow timer total even if no further finding activity runs
+	if (input.stage === "comparing" && input.outageWaitMs) {
+		countInspectionMetric("outageWaitMs", input.outageWaitMs)
+	}
 	await writeInspectionStage(input)
 }
 
 /**
- * Stores the pinned commit's snapshot, once for each commit and set of module paths. An archive past its limits fails
- * with no retry and the failure type `archiveTooLarge`, which the workflow fails the Inspection with.
+ * Stores the pinned snapshot with bounded recovery for an oversized archive.
  */
 export async function storeInspectionSnapshotActivity(inspectionId: string): Promise<void> {
 	// the pinned commit, and the snapshot written while the heartbeat beats
@@ -79,18 +103,54 @@ export async function storeInspectionSnapshotActivity(inspectionId: string): Pro
 }
 
 /**
- * Reads the context the finding pass is given, charges what Exa charged, and returns it unfenced.
+ * Saves context and its charge together. Only the cost travels through new workflow histories.
  */
 export async function readInspectionContextActivity({
+	isDurable,
 	inspectionId,
 	reservedCents,
 }: InspectionActivityInput): Promise<InspectionContext> {
-	const { repository, commitSha, ownerId, topicId } = await loadPinnedInspection(inspectionId)
+	const pinned = await loadPinnedInspection(inspectionId)
+	const { repository, commitSha, ownerId, topicId } = pinned
 	// Keep private repository references out of external page lookups and workflow history.
 	if (repository.visibility !== "public") {
 		return { releases: [], pages: [], costDollars: 0 }
 	}
+	// leave private page contents out of Temporal history.
+	const storedInspectionContext = isDurable
+		? await readInspectionStep<InspectionContext>(inspectionId, "context")
+		: null
+	if (storedInspectionContext) {
+		return { releases: [], pages: [], costDollars: storedInspectionContext.costDollars }
+	}
+	// import a completed context step without a second paid lookup.
+	if (isDurable) {
+		const previousInspection = await findInspectionResumeSource({
+			...pinned,
+			charge: { inspectionId, ownerId, reservedCents },
+		})
+		const context =
+			previousInspection && !previousInspection.reportGaps?.some((gap) => gap.reason === "context")
+				? await readInspectionStep<InspectionContext>(previousInspection.id, "context")
+				: undefined
+		if (context) {
+			await chargeInspection({
+				inspectionId,
+				ownerId,
+				reservedCents,
+				isPlatformContext: true,
+				stepKey: "context",
+				payload: context,
+				dollars: 0,
+			})
+			return { releases: [], pages: [], costDollars: context.costDollars }
+		}
+	}
+	let isContextIncomplete = false
 	const context = await readInspectionContext({
+		onGap: () => {
+			isContextIncomplete = true
+		},
 		reader: await inspectionRepositoryReader(topicId),
 		repository,
 		commitSha,
@@ -100,9 +160,12 @@ export async function readInspectionContextActivity({
 		ownerId,
 		reservedCents,
 		isPlatformContext: true,
+		...(isDurable
+			? { stepKey: "context", payload: context, gap: isContextIncomplete ? { reason: "context" as const } : undefined }
+			: {}),
 		dollars: context.costDollars,
 	})
-	return context
+	return isDurable ? { releases: [], pages: [], costDollars: context.costDollars } : context
 }
 
 export { findInspectionFindingsActivity } from "../inspectionFindingActivity"
@@ -112,12 +175,24 @@ export { findInspectionFindingsActivity } from "../inspectionFindingActivity"
  */
 export async function recheckInspectionFindingsActivity({
 	inspectionId,
+	revision,
 	reservedCents,
 }: InspectionActivityInput): Promise<void> {
 	// the pinned commit, the Topic's stored findings, and the checkpoint the results go on
 	const pinned = await loadPinnedInspection(inspectionId)
+	if (revision !== undefined && (pinned.progressRevision ?? 0) < revision) {
+		throw new Error("Inspection progress unavailable")
+	}
 	const [{ snapshotFiles, treeEntries }, storedFindings] = await Promise.all([
-		readInspectionCommit(pinned),
+		pinned.progressRevision != null
+			? readInspectionCommitPages(pinned).then((commit) => {
+					// require private evidence for every new recheck.
+					if (!commit) {
+						throw new Error("Missing private Inspection pages")
+					}
+					return commit
+				})
+			: readInspectionCommit(pinned),
 		loadRecheckableInspectionFindings(pinned.topicId, pinned.inspectionKind),
 	])
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
@@ -137,6 +212,13 @@ export async function recheckInspectionFindingsActivity({
 			await prepareInspectionGuidance(options)
 			// mark the read partial if the rechecks are not complete
 			if (!(await hasCompleteRechecks(options))) {
+				if (
+					pinned.progressRevision != null &&
+					(await checkpointStore.read())?.pass.ending?.status !== "stoppedAtBudget"
+				) {
+					await recordInspectionGap(inspectionId, { reason: "recheck" })
+				}
+				// preserve the existing baseline on an incomplete check.
 				await markPartialRead(pinned)
 			}
 		}),
@@ -147,13 +229,25 @@ export async function recheckInspectionFindingsActivity({
  * Writes the Inspection's findings by the comparison's table once, and returns the four counts.
  */
 export async function compareInspectionFindingsActivity({
+	isDurable,
+	gaps,
 	inspectionId,
 	reservedCents,
-}: InspectionActivityInput): Promise<InspectionFindingCounts> {
+}: InspectionActivityInput): Promise<InspectionFindingCounts | "published" | null> {
 	// counts already written return at once
+	if (isDurable) {
+		const outcome = await publishRecoveredInspection({ inspectionId, gaps })
+		if (outcome !== "published") {
+			throw new Error("Inspection publication pending")
+		}
+	}
+	// return the committed counts after a lost response.
 	const writtenCounts = await readWrittenFindingCounts(inspectionId)
 	if (writtenCounts) {
 		return writtenCounts
+	}
+	if (isDurable) {
+		return "published"
 	}
 
 	// the pass's reports and the rechecks' results from the checkpoint, over the pinned commit
@@ -188,6 +282,9 @@ export async function compareInspectionFindingsActivity({
 export async function updateInspectionFieldNotesActivity(input: InspectionActivityInput): Promise<void> {
 	// the update, and a report of its last failed attempt
 	try {
+		if (input.isDurable && (await readInspectionStep(input.inspectionId, "fieldNotes"))) {
+			return
+		}
 		await withInspectionCalls(input.inspectionId, "fieldNotes", () => updateInspectionFieldNotes(input))
 	} catch (error) {
 		// the attempts before the last are retried unreported
@@ -203,16 +300,26 @@ export async function updateInspectionFieldNotesActivity(input: InspectionActivi
  * because the workflow goes on to the recording with the findings untitled, and the next Inspection titles them.
  */
 export async function writeInspectionFindingTitlesActivity({
+	isDurable,
 	inspectionId,
 	reservedCents,
 }: InspectionActivityInput): Promise<void> {
 	// the titles, then the charge of their call
 	try {
+		if (isDurable && (await readInspectionStep(inspectionId, "findingTitles"))) {
+			return
+		}
 		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
 		const { dollars } = await withInspectionCalls(inspectionId, "findingTitles", () =>
 			writeInspectionFindingTitles({ topicId, inspectionKind }),
 		)
-		await chargeInspection({ inspectionId, ownerId, reservedCents, dollars })
+		await chargeInspection({
+			inspectionId,
+			ownerId,
+			reservedCents,
+			dollars,
+			stepKey: isDurable ? "findingTitles" : undefined,
+		})
 	} catch (error) {
 		// the attempts before the last are retried unreported
 		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
@@ -227,16 +334,26 @@ export async function writeInspectionFindingTitlesActivity({
  * attempt is reported, because the workflow goes on to the recording with the findings in impact order.
  */
 export async function rankInspectionFindingsActivity({
+	isDurable,
 	inspectionId,
 	reservedCents,
 }: InspectionActivityInput): Promise<void> {
 	// the ranks, then the charge of their call
 	try {
+		if (isDurable && (await readInspectionStep(inspectionId, "findingRanks"))) {
+			return
+		}
 		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
 		const { dollars } = await withInspectionCalls(inspectionId, "findingRanks", () =>
 			rankInspectionFindings({ topicId, inspectionKind }),
 		)
-		await chargeInspection({ inspectionId, ownerId, reservedCents, dollars })
+		await chargeInspection({
+			inspectionId,
+			ownerId,
+			reservedCents,
+			dollars,
+			stepKey: isDurable ? "findingRanks" : undefined,
+		})
 	} catch (error) {
 		// the attempts before the last are retried unreported
 		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
@@ -259,10 +376,15 @@ export async function askInspectionRecordingPauseActivity(inspectionId: string):
 }
 
 /**
- * Marks the Inspection succeeded once its podcast episode published, and stores its commit as the inspected one.
+ * Confirms report publication before recording. Older workflows still finalize after the episode.
  */
 export async function succeedInspectionActivity(inspectionId: string): Promise<void> {
-	await succeedInspection(await loadPinnedInspection(inspectionId))
+	const pin = await loadPinnedInspection(inspectionId)
+	if (pin.progressRevision != null) {
+		await notifyInspectionEnding(inspectionId)
+	} else {
+		await succeedInspection(pin)
+	}
 }
 
 /**
@@ -272,7 +394,7 @@ export async function succeedInspectionActivity(inspectionId: string): Promise<v
 export async function sendInspectionEmailActivity(inspectionId: string): Promise<void> {
 	// the send, and a report of its last failed attempt
 	try {
-		await sendInspectionEmail(inspectionId)
+		await releaseReportEmail(inspectionId)
 	} catch (error) {
 		// the attempts before the last are retried unreported
 		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
@@ -292,15 +414,23 @@ export function readInspectionTopicVideoStatusActivity(
 }
 
 /**
- * Marks a running Inspection failed with its reason, keeping its stage, and releases its reservation.
+ * Recovers paid work before deciding whether an interrupted Inspection can fail.
  */
 export async function failInspectionActivity({
+	isDurable,
 	inspectionId,
 	failureReason,
 }: {
 	inspectionId: string
 	failureReason: InspectionFailureReason
+	isDurable?: boolean
 }): Promise<void> {
+	if (
+		isDurable &&
+		(await recoverInterruptedInspection(inspectionId, failureReason === "stopped" ? "stopped" : "error"))
+	) {
+		return
+	}
 	// on an error, pause the Inspection if a model call is unsettled, and keep its checkpoint if the provider paused it
 	if (failureReason === "error") {
 		await pauseUnsettledInspection(inspectionId)
@@ -310,4 +440,18 @@ export async function failInspectionActivity({
 	}
 	// end the Inspection as failed
 	await endFailedInspection({ inspectionId, failureReason })
+	if (isDurable) {
+		await notifyInspectionEnding(inspectionId)
+	}
+}
+
+/** Publishes private reports without comparing the prior read. */
+export async function publishInspectionFallbackActivity(input: InspectionActivityInput): Promise<boolean> {
+	return (
+		(await publishRecoveredInspection({
+			...input,
+			gaps: [...(input.gaps ?? []), { reason: "comparison" }],
+			withoutComparison: true,
+		})) === "published"
+	)
 }

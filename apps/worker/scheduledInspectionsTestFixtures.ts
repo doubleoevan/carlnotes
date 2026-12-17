@@ -200,7 +200,6 @@ export function stubScheduledInspectionStage(): void {
 
 	// the plan, the admin's pause, and the start, each stubbed
 	spyOn(authorization, "hasInspectionPlan").mockImplementation(async (userId) => userId !== "off-plan")
-	spyOn(startInspectionModule, "isInspectionSwitchedOff").mockResolvedValue(false)
 	spyOn(startInspectionModule, "startInspection").mockImplementation(async ({ topicId }) => {
 		startedTopicIds.push(topicId)
 		return startResult

@@ -139,3 +139,7 @@ player id that names a Topic Post's discussion from the post, and resolves its a
 `topicUpdatesClient.ts` reads the home, profile and Team windows. The released home and profile paths remain in `newsClient.ts`. `recentUpdatesVideoClient.ts` prepares the reel on a Play press, polls that recording and resolves private media for Expo.
 
 `pageReadClient.fetchPlatformDashboardPage` reads the public platform Dashboard window and its initial Topics series. `dashboardClient.fetchPlatformDashboardSeries` reads the selection a chart switches to.
+
+## Inspection reports
+
+`readInspectionReportCard` in `inspectionClient.ts` accepts an optional coverage offset. Callers discard a page if its Inspection changed between requests.

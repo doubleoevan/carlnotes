@@ -12,7 +12,6 @@ import {
 	checkInspectionRepositoryPause,
 	pauseInspectionRepository,
 	readRepositoryOrPauseReason,
-	toMeasurePauseReason,
 } from "./inspectionRepositoryPause"
 import { checkedRepositoryVisibility } from "./installedRepositoryReader"
 import { type RepositoryMetadata, RepositoryReadError, type RepositoryReader } from "./repositoryReader"
@@ -155,13 +154,6 @@ test("a private repository and a deleted one both read as unavailable, and an ar
 test("a read that fails for another reason throws an error and finds no pause", async () => {
 	const failed = new RepositoryReadError("failed", "GitHub is down")
 	expect(readRepositoryOrPauseReason(toFakeReader(failed), 42)).rejects.toThrow("GitHub is down")
-})
-
-test("a measure over the size limit or a tree over 1 GB is oversized", () => {
-	expect(toMeasurePauseReason({ inspectableBytes: 50_000_000, treeBytes: 60_000_000 })).toBeNull()
-	expect(toMeasurePauseReason({ inspectableBytes: 50_000_001, treeBytes: 60_000_000 })).toBe("oversized")
-	expect(toMeasurePauseReason({ inspectableBytes: 400_000, treeBytes: 1_200_000_000 })).toBe("oversized")
-	expect(toMeasurePauseReason({ inspectableBytes: 36_000_000, treeBytes: 300_000_000 })).toBeNull()
 })
 
 test("an archived pause sends one notice and keeps the Topic's visibility and the snapshots", async () => {

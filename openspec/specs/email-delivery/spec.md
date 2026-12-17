@@ -102,78 +102,13 @@ wait Resend names. A send that fails every try SHALL be reported by its kind.
 - **WHEN** a signup's verification email is waiting to be tried again
 - **THEN** the signup has already responded
 
-### Requirement: An Inspection sends its email once, after its podcast episode publishes
-
-An Inspection is `succeeded` once its podcast episode publishes, and the worker SHALL then send the inspection email,
-of the email kind `inspection`, whatever the Inspection's trigger, without waiting for the topic video. An Inspection
-that fails before its podcast episode publishes and a scheduled start that is skipped SHALL send none. Each provider
-call SHALL go through `sendIdempotentEmailCall` under a delivery id made from the Inspection, so a retry sends no
-recipient a second copy.
-
-#### Scenario: A succeeded Inspection sends its email
-
-- **GIVEN** an Inspection that is `succeeded` because its podcast episode has published
-- **WHEN** the Inspection's email step starts
-- **THEN** each recipient is sent one email of the kind `inspection`, and the page it links already plays the podcast
-  episode
-
-#### Scenario: The email does not wait for the topic video
-
-- **GIVEN** an Inspection whose podcast episode has published and whose topic video is still rendering
-- **WHEN** the Inspection's email step starts
-- **THEN** the inspection email is sent while the Inspection's stage reads `rendering`, before it reads `done`
-
-#### Scenario: Every trigger sends the email
-
-- **GIVEN** three Inspections of one Topic with the triggers `creation`, `manual`, and `scheduled`
-- **WHEN** each one's podcast episode publishes
-- **THEN** each sends the inspection email, to recipients picked by the same rule
-
-#### Scenario: A retry sends no second copy
-
-- **GIVEN** an inspection email whose first call reached Resend and whose response was lost
-- **WHEN** the call is made again for the same Inspection
-- **THEN** Resend returns its first result, and each recipient has one email
-
-#### Scenario: An Inspection that ends with no topic video has sent its email
-
-- **GIVEN** an Inspection whose podcast episode published, and an admin's topic video pause that turned on meanwhile
-- **WHEN** the Inspection's stage reads `done` with its podcast episode and no topic video
-- **THEN** its inspection email was sent once, after the podcast episode published
-
-#### Scenario: A topic video that fails for good changes nothing about the email
-
-- **GIVEN** a `succeeded` Inspection whose inspection email was sent after its podcast episode published
-- **WHEN** its topic video's render fails for good
-- **THEN** the Inspection stays `succeeded`, and no second inspection email and no notice is sent
-
-#### Scenario: A failed Inspection sends no email
-
-- **WHEN** an Inspection fails before its podcast episode publishes
-- **THEN** no inspection email is sent
-
-#### Scenario: An Inspection that fails after its findings were written sends no email
-
-- **GIVEN** an Inspection that waited a day at its recording stage for an admin's recording pause
-- **WHEN** it fails with the reason `recordingPaused`, its Inspection Findings already written
-- **THEN** no inspection email is sent
-
-#### Scenario: A skipped scheduled start sends no email
-
-- **GIVEN** a scheduled inspection Topic whose default branch commit equals its last succeeded Inspection's commit,
-  with unchanged module paths
-- **WHEN** the sweep checks it and starts nothing
-- **THEN** no Inspection row is written and no email is sent
-
 ### Requirement: The inspection email is an activity of the Inspection's workflow
 
-The Inspection's workflow SHALL send the inspection email, built from the template `inspection-email.tsx`, in its own
-activity, `sendInspectionEmail`, after the workflow that records its podcast episode has published it. An Inspection
-SHALL start no `sendScanEmailWorkflow`, and that workflow SHALL NOT change.
+The Inspection workflow SHALL use its own email activity and template after report publication. Recover pending delivery after workflow loss. Keep the Scan email workflow unchanged.
 
 #### Scenario: An Inspection starts no Scan email workflow
 
-- **WHEN** an Inspection's podcast episode publishes
+- **WHEN** an Inspection's report publishes
 - **THEN** the Inspection's workflow sends the inspection email itself, from `inspection-email.tsx`, and no
   `sendScanEmailWorkflow` is started
 
@@ -287,10 +222,7 @@ inspection email for it.
 
 ### Requirement: Three notices to an inspection Topic's owner share one template
 
-Three notices SHALL be sent from one template, `inspection-notice-email.tsx`, under the email kind
-`inspection-notice`, to the Topic's owner alone. The first tells of a pause as `archived`, or as `unavailable` with the
-copy "is private or was deleted". The second tells of an `oversized` pause and asks the owner to pick workspaces, the
-email's word for modules. The third says that a scheduled Inspection was skipped for the owner's monthly budget.
+Send owner-only inspection notices through the shared template. Explain archived or unavailable repositories, an unreadable archive, or a scheduled budget skip. For legacy oversized notices offer to inspect what fits. An eligible selection exceeding the size limit alone SHALL NOT trigger a pause notice.
 
 #### Scenario: An archived repository's notice names the reason
 
@@ -308,10 +240,18 @@ email's word for modules. The third says that a scheduled Inspection was skipped
 
 #### Scenario: Picked modules over the limit ask the owner to pick again
 
-- **GIVEN** picked module paths that a later commit grew past the inspection size limit
-- **WHEN** the Inspection Repository is paused with the reason `oversized`
-- **THEN** the owner is sent a notice that says "The workspaces picked in acme/shop are now 41.2 MB, over the 40.0 MB
-  size limit." and asks the owner to pick workspaces that fit
+- **WHEN** a legacy notice for an earlier oversized pause is retried
+- **THEN** offer to inspect what fits and present a new workspace pick as optional
+
+#### Scenario: A workspace grows
+
+- **WHEN** a later commit takes the requested selection past the size limit
+- **THEN** send the normal report with coverage and no pause notice
+
+#### Scenario: A size-related notice
+
+- **WHEN** a genuine archive pause or an existing oversized notice needs explanation
+- **THEN** describe the read limitation and offer to check again and inspect what fits
 
 #### Scenario: A skipped scheduled Inspection's notice says why
 
@@ -323,7 +263,7 @@ email's word for modules. The third says that a scheduled Inspection was skipped
 
 #### Scenario: An unchanged commit sends no budget notice
 
-- **GIVEN** a scheduled inspection Topic whose default branch commit equals its last succeeded Inspection's, with
+- **GIVEN** a scheduled inspection Topic whose default branch commit equals its last complete Inspection's, with
   unchanged module paths, and whose owner's remaining monthly budget is below the Topic's inspection estimate
 - **WHEN** the sweep checks it
 - **THEN** the sweep reads the commit before it asks the budget gate, starts nothing, and sends no notice
@@ -436,10 +376,7 @@ kind, capitalized repository name and applicable counts. For other repositories 
 
 ### Requirement: The inspection email is laid out like the topic scan email
 
-Every inspection email SHALL link the Topic and show the published Podcast Episode's cover, title and episode
-page link. It SHALL link no audio or video file. Only public repository reports SHALL include the episode description
-when present, repository heading, counts and "Carl's notes" with GitHub repository and pinned commit links.
-Other reports SHALL omit that material and use a generic Topic link label.
+Every report email SHALL link the Topic. Include episode cover, title and page link only if published. Never link raw media. Only public repository reports can include episode description, repository heading, available counts and Carl’s notes with GitHub and commit links. Retain generic Topic links and restricted content for other repositories.
 
 #### Scenario: The heading names the inspection kind and the repository
 
@@ -472,7 +409,7 @@ Other reports SHALL omit that material and use a generic Topic link label.
 #### Scenario: The email links no media
 
 - **WHEN** a recipient reads the inspection email
-- **THEN** its podcast episode links open the podcast episode's page, and no link opens the MP3 or the topic video's
+- **THEN** any podcast episode links open the podcast episode's page, and no link opens the MP3 or the topic video's
   file
 
 #### Scenario: A private repository has no listed titles
@@ -482,9 +419,14 @@ Other reports SHALL omit that material and use a generic Topic link label.
 - **AND** the plain text includes the episode title and both page links
 - **AND** neither version includes the episode description, and each keeps the recipient's unsubscribe link
 
+#### Scenario: No episode exists
+
+- **WHEN** the report publishes without an episode or comparison
+- **THEN** both formats link the report, omit unsupported counts and media, and retain unsubscribe and visibility protections
+
 ### Requirement: The inspection email lists five Inspection Findings linked to GitHub
 
-The inspection email SHALL select the first five `open` or `reopened` Inspection Findings in chapter order.
+The inspection email SHALL select the first five `open` or `reopened` Inspection Findings in chapter order if available, otherwise in report order.
 For public repositories each SHALL show its title or fallback symbol linked to its lines on GitHub at the last
 seen commit, with its file path, impact and mechanism. For all other repositories the list SHALL contain only
 the selected titles in order, with a link to the inspection Topic. Those reports SHALL omit missing or blank titles.
@@ -571,3 +513,27 @@ notification triggers SHALL remain unchanged.
 
 - **WHEN** an existing mention notification names a non-public repository's inspection Topic
 - **THEN** it uses a generic Health Code label and preserves the sender and room link without exposing the repository name
+
+### Requirement: A published report sends its email once
+
+Every succeeded Inspection SHALL queue one email per eligible recipient at publication. Wait for the published episode and include its link, or release immediately when recording is skipped, paused, fails or reaches its deadline. Never wait for video. Apply the same recipient rules on creation, manual and scheduled triggers. Use stable delivery identities through worker and provider retries. A failed or skipped Inspection sends no report email.
+
+#### Scenario: A report is ready
+
+- **WHEN** a complete or partial report publishes under any trigger
+- **THEN** hold delivery while recording normally, then send the report and episode link once on audio publication
+
+#### Scenario: A retry follows acceptance
+
+- **WHEN** the provider accepted a batch but the response or worker was lost
+- **THEN** retry under the original identity, deliver remaining batches and give no recipient a second copy
+
+#### Scenario: Media fails or is delayed
+
+- **WHEN** recording fails, pauses, is skipped or reaches its deadline
+- **THEN** the report sends immediately once and later media does not trigger another email
+
+#### Scenario: No publication
+
+- **WHEN** an Inspection fails or its scheduled start is skipped
+- **THEN** send no report email

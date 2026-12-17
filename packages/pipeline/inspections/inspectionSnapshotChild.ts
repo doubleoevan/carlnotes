@@ -1,5 +1,5 @@
 // the child process that reads one repository archive. it takes the archive on its standard input and one request
-// from the process that started it, reads the archive under a memory watchdog, and replies with the kept files' text
+// from the process that started it, reads the archive under a memory watchdog, and sends each complete file as it is read
 import { startMemoryCollection, startMemoryWatchdog } from "../childProcessMemory"
 import { ArchiveTooLargeError, readArchiveFiles } from "./inspectionArchive"
 import type { SnapshotArchiveReply, SnapshotArchiveRequest } from "./prepareInspectionSnapshot"
@@ -25,8 +25,8 @@ async function toSnapshotArchiveReply(request: SnapshotArchiveRequest): Promise<
 	try {
 		await startMemoryWatchdog(request.memoryLimitBytes)
 		startMemoryCollection()
-		const files = await readArchiveFiles(process.stdin, request)
-		return { status: "read", files: [...files] }
+		await readArchiveFiles(process.stdin, request, (path, text) => process.send?.({ status: "file", path, text }))
+		return { status: "read" }
 	} catch (error) {
 		// an archive past its limits crosses back apart from any other failure
 		const reason = error instanceof Error ? error.message : String(error)

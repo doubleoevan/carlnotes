@@ -282,7 +282,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   at a concurrency of 0 and while the spend control settings pause new films. The backfill and the rebuild never ask it.
 - An Inspection runs in `workflows/runInspection.ts` under the workflow id `inspection-<inspectionId>`, with its
   activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The
-  comparison passes the checkpoint’s unfinished subjects alongside the complete selected snapshot. Performance uses
+  comparison reads private Postgres results. The entry patch is `inspection-partial-reports`. Keep the old path until its last history closes. Performance uses
   seven subjects and the existing Budget, heartbeat and resume behavior. The pin, the snapshot, the context, the finding
   pass, and the rechecks run on the `inspections` queue, which only the inspections queue group polls,
   `INSPECTION_CONCURRENCY` slots on a replica.
@@ -295,10 +295,9 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   to the Inspection, and a finding left untitled is tried again by the next Inspection. Each
   stage is written to `inspections.stage` with its reservation before its steps run, and each activity returns at once
   if its output is stored. The finding pass has 8 hours an attempt and 3 attempts, and an attempt that a worker's
-  shutdown cut short is scheduled again without counting through `runThroughShutdowns`. An archive past its limits
-  fails the snapshot with no retry and the Inspection with `archiveTooLarge`. The recording waits while an admin's
-  recording pause is on, asking every 15 minutes and renewing the reservation, and fails the Inspection with
-  `recordingPaused` after a day. The podcast episode records in the child workflow
+  shutdown cut short is scheduled again without counting through `runThroughShutdowns`. Recover selected files within the archive limits. Publish the report and its email intent together before recording.
+  Release the email with the episode on publication, or immediately on a skip, pause, failure or recording deadline.
+  The paused recording can still resume within a day. No film delays delivery. The podcast episode records in the child workflow
   `recordInspectionPodcastEpisodeWorkflow` in `workflows/recordInspectionPodcastEpisode.ts`, which `runInspection.ts`
   exports so it runs on the `inspections` queue. It writes the `episodes` row of kind `inspection` whatever the Topic's
   podcast switch and the owner's podcast cutoff hold, bills the Topic's owner, and runs every activity on the podcast
@@ -308,13 +307,8 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `episode-encodes`. Its own activities are in `workflows/recordInspectionPodcastEpisodeActivities.ts`, which
   `recordPodcastEpisodeActivities.ts` exports, and its script failures go through `nonRetryableScriptFailures.ts`
   beside the Scan's, which ends a rejected script, a spent budget, and a request the provider rejects with a 400 with
-  no retry. It starts the topic video unless topic videos are off or paused, and fails the podcast episode and
-  the Inspection if any activity fails for good, a chapter's speech too, because no finding chapter is left out. `recordInspectionPodcastEpisode.test.ts` runs
-  it with stubbed activities on each trigger's queues. Its publish marks the Inspection succeeded and
-  stores the inspected commit, the email follows, and an email that fails every attempt is reported and leaves the
-  success alone. The `rendering` stage asks for the topic video's status every two minutes until it is ready or failed,
-  and then the stage is `done`, which releases the reservation. Any other failure fails a running Inspection with its
-  reason, keeps the stage it reached, and releases the reservation. `runInspection.test.ts` runs it on the stub
+  no retry. It starts the topic video unless topic videos are off or paused, and a final recording failure affects only the episode. The report stays available. The `rendering` stage asks for the topic video's status every two minutes until it is ready or failed,
+  and then the stage is `done`, which releases the reservation. Stops and stale work share the guarded publication path. `runInspection.test.ts` runs it on the stub
   recording in `workflows/inspectionWorkflowTestFixtures.ts`. `inspectionSnapshotStep.ts` stores a commit's snapshot
   inside an Inspection's activity.
 - `workflows/backfillTopicVideos.ts` gives each Topic's latest published podcast episode a film, and of the podcast
@@ -389,11 +383,11 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   worker polls, through `workflows/workflowTestFixtures.ts`, whose client and workers use the same data converter as
   production, so every payload in a workflow test is encrypted. The first run downloads the test server binary, about
   65 MB, into the temp folder, and later runs reuse it. `recordPodcastEpisode.test.ts`, `runTopicScan.test.ts`,
-  `runInspection.test.ts`, `renderTopicVideo.test.ts`, and `backfillTopicVideos.test.ts` use it, the last two with its
+  `runInspection.test.ts`, `inspectionActivityFailures.test.ts`, `renderTopicVideo.test.ts`, and `backfillTopicVideos.test.ts` use it, the last two with its
   film workers
   (`toFilmWorkers`) and recorded short writes (`toRecordedWrites`). The test server skips no time while an
   activity waits for its retry, so a test of a retry's backoff moves the clock with `testEnvironment.sleep`, on a
-  test server of its own.
+  test server of its own. `inspectionActivityTestFixtures.ts` shares the Inspection stubs and gives each suite its own test server.
 
 `workflows/personalSourcesContextLoop.ts` shares the durable revision decisions with deterministic virtual-time tests;
 Temporal supplies replayable waits and activity calls.
@@ -463,3 +457,11 @@ The platform build retries a superseded nightly read and writes and purges only 
 `workflows/workflowTelemetry.ts` collects deterministic stage intervals. `workflowOutcomes.ts` emits only from worker code and recovers external closures at sweep time. `scheduledCheckIn.ts` pairs scheduled start and end IDs. See [deployment](../docs/deployment.md#checking-telemetry) for UTC monitors, retention and rollback.
 
 `inspectionFindingActivity.ts` owns the finding pass, its checkpoint, primary reader measurements and shutdown retry. `workflows/runInspectionActivities.ts` registers the activity under its existing name.
+
+## Inspection recovery
+
+The activity interceptor scopes database and remote retries. Set `INSPECTION_FAULT_RATES` to `{"storage":0.05,"postgres":0.05,"model":0.05}` only in tests or development. Leave the variable absent in production. Any configured value stops worker startup there.
+
+The finder commits each charge and reported issue together. A 30-second writer coalesces encrypted checkpoints and drains at pass exit or within `SHUTDOWN_GRACE_MS`. Recover from Postgres first. Three exhausted steps suspend model work on workflow timers for at most an hour. Retry the pending real step when a free route check is unavailable. Owner cancellation publishes paid work without starting media. The stale-work sweep publishes unresolved usage at its deadline and retains the hold for reconciliation. `maintainInspectionReports` retries pending deliveries, releases stale media and expires temporary records after 90 days.
+
+Use `workflows/inspectionChaos.integration.test.ts` with `INSPECTION_TEST_DATABASE=isolated` and a loopback WebSocket proxy for a disposable Postgres database. Its `inspectionChaosTestFixtures.ts` runs the Inspection workflow on the local Temporal test server, with an offline provider, deterministic fault streams and separate workers that the test kills before acknowledgement. The parent owns those subprocesses. Recheck and finding recovery take up to the heartbeat timeout. Comparison and publication each take up to their five-minute activity timeout.

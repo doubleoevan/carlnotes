@@ -93,6 +93,103 @@ const providerRoute =
 // detect worker queues and release instructions
 const workerQueue =
 	/\b(?:new\s+(?:\w+\.)?(?:Worker|Queue|WorkerPool|QueueEvents)|Worker\.(?:create|run)|(?:create|start|register|run|build)(?:Task)?(?:Workers?|Queues?|Consumer)|(?:worker|queue)\.(?:process|register|consume|add|listen)|(?:task[_-]?queue|queueName|queue_name|worker_concurrency)["']?\s*[:=]|(?:sqs|pubsub|celery)\.(?:send_message|subscribe|task))/i
+/** Identify an actual worker registration before transferring a rollout's history. */
+export function isWorkerQueueLine(line: string): boolean {
+	return workerQueue.test(line.replace(quotedStringsAndComments, " ").replace(/`[^`]*`/g, " "))
+}
+
+/** Match executable rollout instructions without promoting a quoted example or a logged command. */
+export function isRolloutInstruction(line: string): boolean {
+	// Unwrap workflow steps while keeping quoted shell arguments intact.
+	if (!/\b(?:kubectl|helm|flyctl|aws|docker)\b/i.test(line)) {
+		return false
+	}
+	const instruction = line.trim().replace(/^-\s+/, "")
+	const step = /^(?:run|command|script)\s*:\s*(.*)$/i.exec(instruction)?.[1]
+	const shell = step?.replace(/^(["'])(.*)\1$/, "$2") ?? instruction
+	const tokens = shell.match(/(?:[^\s"';&|]|"(?:\\.|[^"\\])*"|'[^']*')+|[;&|]+|["']/g) ?? []
+	// Split only at unquoted command boundaries and ignore trailing shell comments.
+	let command: string[] = []
+	for (const token of tokens) {
+		if (token.startsWith("#")) {
+			break
+		}
+		// keep arguments together until the next command separator.
+		if (!/^[;&|]/.test(token)) {
+			command.push(token)
+			continue
+		}
+		// Check each complete command before starting the next one.
+		if (isRolloutCommand(command)) {
+			return true
+		}
+		command = []
+	}
+	return isRolloutCommand(command)
+}
+
+function isRolloutCommand(command: string[]): boolean {
+	// A local or server dry run cannot replace the running worker.
+	if (command.some((token) => /^--dry-run(?:$|=(?!false$|none$))/.test(token))) {
+		return false
+	}
+	// Inspect the command position, never a phrase embedded in an argument.
+	const [executable, ...commandArguments] = command[0] === "sudo" ? command.slice(1) : command
+	const [verb, action] = commandArguments
+	switch (executable) {
+		case "kubectl":
+			return isKubectlRelease(commandArguments)
+		// recognize service updates and forced Compose replacements.
+		case "docker":
+			return (
+				(verb === "service" && action === "update") ||
+				(verb === "compose" && isComposeRollout(commandArguments.slice(1)))
+			)
+		// Require explicit deployment commands from each supported tool.
+		case "docker-compose":
+			return isComposeRollout(commandArguments)
+		case "helm":
+			return verb === "upgrade"
+		case "flyctl":
+			return verb === "deploy"
+		// require the ECS service update verb for the AWS CLI.
+		case "aws":
+			return verb === "ecs" && action === "update-service"
+		default:
+			return false
+	}
+}
+
+function isComposeRollout(commandArguments: string[]): boolean {
+	// Skip Compose global switches before checking for an explicit service recreation.
+	let index = 0
+	for (let option = commandArguments[index]; option?.startsWith("-"); option = commandArguments[index]) {
+		index += option.includes("=") || /^(?:--compatibility|--all-resources|-[fp].+)$/.test(option) ? 1 : 2
+	}
+	return commandArguments[index] === "up" && commandArguments.includes("--force-recreate", index + 1)
+}
+
+function isKubectlRelease(commandArguments: string[]): boolean {
+	// Skip kubectl options before matching the first verb.
+	let index = 0
+	for (let flag = commandArguments[index]; flag?.startsWith("-"); flag = commandArguments[index]) {
+		index +=
+			flag.includes("=") ||
+			/^(?:--(?:warnings-as-errors|insecure-skip-tls-verify|disable-compression|match-server-version)?|-n.+)$/.test(
+				flag,
+			)
+				? 1
+				: 2
+	}
+	// accept only commands that can replace the running workload.
+	return (
+		commandArguments[index] === "apply" ||
+		commandArguments[index] === "replace" ||
+		(commandArguments[index] === "rollout" && ["restart", "undo"].includes(commandArguments[index + 1] ?? "")) ||
+		(commandArguments[index] === "set" && commandArguments[index + 1] === "image")
+	)
+}
+
 const releaseInstruction =
 	/\b(?:deploy(?:ment|Service|ments)?|rollout|release[-_ ]?(?:service|job|worker)|kubectl\s+(?:apply|set)|helm\s+upgrade|flyctl\s+deploy|kubernetes_(?:deployment|job|stateful_set)|aws_(?:ecs_service|sqs_queue)|northflank_service|statefulset|horizontalpodautoscaler|scaledobject|cronjob)\b/i
 
@@ -298,9 +395,10 @@ function findInspectionFindingCandidatesForPerformanceControls(
 	}
 
 	// classify worker queues before checking deployment instructions
-	if (workerQueue.test(code) || /["'](?:taskQueue|queueName|queue_name)["']\s*:/.test(statement)) {
+	if (isWorkerQueueLine(code) || /["'](?:taskQueue|queueName|queue_name)["']\s*:/.test(statement)) {
 		inspectionFindingCandidates.push({ ...location, checkName: "workerQueue", subject: "capacityAndDeploys" })
 	} else if (
+		isRolloutInstruction(statement) ||
 		(deploymentFile.test(location.path) &&
 			(releaseInstruction.test(statement) ||
 				/^\s*(?:CMD|ENTRYPOINT|(?:web|worker|release|services|processes)\s*:|\[processes\]|app\s*=)/i.test(

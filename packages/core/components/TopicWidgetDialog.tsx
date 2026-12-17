@@ -5,7 +5,13 @@ import {
 	toTopicWidgetTitle,
 } from "@carlnotes/contracts/topicWidgets"
 import { type ComponentType, useState } from "react"
-import { TOPIC_WIDGET_FORMATS, type TopicWidgetFormat, toTopicWidgetFormats } from "../lib/topicWidget"
+import {
+	TOPIC_WIDGET_FORMATS,
+	type TopicWidgetFormat,
+	type TopicWidgetSubject,
+	toTopicWidgetDialogTitle,
+	toTopicWidgetFormats,
+} from "../lib/topicWidget"
 import { CopyFormatsDialog, type CopyFormatsDialogElements, FormatTabs } from "./CopyFormatsDialog"
 
 /**
@@ -26,7 +32,7 @@ export function TopicWidgetDialog({
 	elements,
 	onClose,
 }: {
-	topic: { id: string; name: string }
+	topic: TopicWidgetSubject
 	initialTheme?: TopicWidgetTheme
 	initialFormat?: TopicWidgetFormat
 	elements: TopicWidgetDialogElements
@@ -37,7 +43,7 @@ export function TopicWidgetDialog({
 	return (
 		<CopyFormatsDialog
 			copyEvent="visit_topic_widget_copied"
-			title="Topic widget"
+			title={toTopicWidgetDialogTitle(topic)}
 			description={`Put ${topic.name} on your site. Carl keeps it fresh after every brew.`}
 			formatLabel="Format"
 			formatNames={TOPIC_WIDGET_FORMATS}

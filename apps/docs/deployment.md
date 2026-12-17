@@ -182,6 +182,27 @@ fail the release. A new table's indexes are created with the table and need none
 4. Push. The migration opens with a 3-second lock timeout and declares each index with `IF NOT EXISTS`, so it finds
    them built and adds nothing.
 
+For partial Inspection reports on an existing database, keep the old workers running and use a disposable copy
+of the release build for the first migration job. The normal job applies every entry in the Drizzle journal.
+Limit only that copy to `0238` so it can create the nullable `email_state` column before the index build.
+Run these commands in the disposable build root with the usual migration configuration.
+
+```bash
+set -eu
+jq -e '.entries |= map(select(.idx <= 238)) | select(.entries[-1].tag == "0238_gifted_rocket_racer")' packages/db/migrations/meta/_journal.json > packages/db/migrations/meta/through-0238.json
+mv packages/db/migrations/meta/through-0238.json packages/db/migrations/meta/_journal.json
+bun run db:migrate
+```
+
+Discard that build. Keep the release journal intact. Confirm that `inspections.email_state` exists, then run the
+following statement by itself using steps 1 and 2 above. Verify the index using step 3 before running the normal
+migration job from the full release build. That job applies `0239` and reuses the index. Deploy workers after
+the job succeeds. A new, empty database can run the full job directly.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "inspections_pending_report_idx" ON "inspections" USING btree ("updated_at","id") WHERE "status" = 'succeeded' AND "topic_id" IS NOT NULL AND ("email_state" IN ('waiting','report','episode') OR "stage" IN ('recording','rendering'));
+```
+
 The launch hardening release holds eleven, in `0187_launch_hardening.sql`:
 
 ```sql

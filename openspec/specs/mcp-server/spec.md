@@ -1491,18 +1491,14 @@ The server SHALL expose `create_inspection` with `repository_url`, `inspection_k
 
 ### Requirement: create_inspection previews the repository before it creates anything
 
-A `create_inspection` call with no valid `confirmation` SHALL create nothing, reserve nothing, and charge nothing. It
-SHALL return the repository's owner and name, each repository module's inspectable bytes, the total bytes of what is
-picked against the 40,000,000 byte inspection size limit, and the estimate in cents of what is picked. If that total is
-at or under the limit and the create would not be refused, it SHALL also return a signed confirmation for that
-estimate.
+Without a valid confirmation, create_inspection SHALL create, reserve and charge nothing. Return owner, repository, workspace sizes, requested and selected bytes, current limit, omissions and estimated cents for what fits. An eligible preview SHALL include a signed confirmation for the selected scope and price.
 
 #### Scenario: A small repository previews with a confirmation
 
 - **GIVEN** a user on the Enterprise plan with no inspection Topic
 - **WHEN** their client calls `create_inspection` with a public repository of 2,900,000 inspectable bytes and no
   `module_paths`
-- **THEN** the result lists the repository's modules with their sizes, a total of 2,900,000 bytes against 40,000,000,
+- **THEN** the result lists the repository's modules with their sizes, a total of 2,900,000 bytes against 50,000,000,
   an estimate of 3880 cents, and a confirmation
 - **AND** no Topic, Inspection Repository, or Inspection exists, and nothing is reserved or charged
 
@@ -1522,42 +1518,6 @@ estimate's dollars if the estimate is the minimum estimate.
 - **GIVEN** a user on the Enterprise plan with no inspection Topic
 - **WHEN** their client calls `create_inspection` with a public repository of 50,000 inspectable bytes
 - **THEN** the result's estimate is 500 cents, and its text says the inspection costs the minimum estimate of $5.00
-
-### Requirement: create_inspection takes module paths at any size and needs them only over the limit
-
-`module_paths` SHALL be optional at any size and required only for a repository over the inspection size limit. With
-none, what is picked is the whole repository. Nothing SHALL be charged until a call confirms the previewed estimate.
-
-#### Scenario: A repository over the limit asks for module paths
-
-- **WHEN** the client calls `create_inspection` with a repository of 60,000,000 inspectable bytes and no
-  `module_paths`
-- **THEN** the result lists each module with its size, says to pick module paths whose total is at or under the
-  limit, and holds no confirmation
-
-#### Scenario: Picked module paths under the limit preview with a confirmation
-
-- **WHEN** the client repeats the call with `module_paths` naming two modules that total 12,000,000 bytes
-- **THEN** the result shows a total of 12,000,000 bytes against 40,000,000, an estimate of 14,800 cents, and a
-  confirmation for those paths
-
-#### Scenario: Picked module paths over the limit hold no confirmation
-
-- **WHEN** the client calls with `module_paths` that total 41,000,000 bytes
-- **THEN** the result shows the total over the limit and holds no confirmation
-
-#### Scenario: A path that is no module is refused
-
-- **WHEN** the client calls with a `module_paths` entry that is not one of the repository's modules
-- **THEN** the result names the modules it may pick and holds no confirmation
-
-#### Scenario: Module paths for a repository at or under the limit are kept
-
-- **WHEN** the client calls `create_inspection` with a repository of 14,800,000 inspectable bytes and `module_paths`
-  naming its `apps/api` module of 3,000,000 bytes
-- **THEN** the preview's total is 3,000,000 bytes, its estimate is 4000 cents, and its confirmation is for `apps/api`
-- **AND** the Inspection Repository that the confirmed call writes has the module paths `apps/api`, as the web's create
-  writes
 
 ### Requirement: A confirmed create_inspection call creates the inspection Topic and starts its first Inspection
 
@@ -1614,79 +1574,6 @@ them refuses SHALL name the reason and SHALL write nothing.
 - **GIVEN** a repository its owner made private after the preview, which the repository reader no longer finds
 - **WHEN** the client sends the confirmed call
 - **THEN** the result says GitHub shows no public repository at that url, and nothing is created
-
-### Requirement: create_inspection names the reason it refuses
-
-A `create_inspection` call that the web's create would refuse SHALL return a result that names the reason, on the
-first call and with no confirmation, and SHALL write nothing. A refusal for `inspection:create`, which is asked
-before the repository is read, SHALL link the plans page on carlnotes.com and SHALL start no purchase. The repository
-limit SHALL be a refusal of its own once the repository is known, and its result SHALL link no plans page.
-
-#### Scenario: The user's plan has no inspections
-
-- **WHEN** a user on the Premium plan, whose `repositoryLimit` is 0, calls `create_inspection`
-- **THEN** the result says inspections need the Enterprise plan, links the plans page, and holds no confirmation
-- **AND** GitHub is not read
-
-#### Scenario: Manual inspections are paused by the cutoff
-
-- **GIVEN** a user on the Enterprise plan past the `manualInspections` cutoff, at which the `creation` trigger
-  counts as manual
-- **WHEN** their client calls `create_inspection` with a public repository
-- **THEN** the result says manual inspections are paused until the 1st, which the web's create returns as a 402,
-  and it holds no confirmation
-
-#### Scenario: The remaining budget does not cover the first Inspection
-
-- **GIVEN** a user on the Enterprise plan with no inspection Topic and no open reservation, whose spend of 19650
-  cents of a 25000 cent monthly budget is under the `manualInspections` cutoff and leaves 5350 cents, and an
-  inspection estimate of 5400 cents
-- **WHEN** their client calls `create_inspection`
-- **THEN** the result says the budget is 50 cents short of the first Inspection, which the web's create returns as a
-  402, and it holds no confirmation
-
-#### Scenario: An admin's pause refuses the create
-
-- **GIVEN** an admin's recording pause or topic video pause is on, or the speech model is empty
-- **WHEN** a client calls `create_inspection`
-- **THEN** the result says inspections are paused, and nothing is created
-
-#### Scenario: The repository limit is reached
-
-- **GIVEN** a non-admin user on the Enterprise plan, who passes `inspection:create`, and whose inspection Topics
-  already name one repository
-- **WHEN** their client calls `create_inspection` with another repository
-- **THEN** the result says the plan's limit of 1 repository is reached and links no plans page, it holds no
-  confirmation, and nothing is created
-
-#### Scenario: A private repository and one that does not exist are refused alike
-
-- **WHEN** the client calls `create_inspection` with the url of a private repository, or with a GitHub url whose
-  owner and name match no repository, both of which the repository reader reads as not found
-- **THEN** the result says GitHub shows no public repository at that url, it holds no module and no confirmation,
-  and nothing is created
-
-#### Scenario: A repository over 1 GB is refused
-
-- **WHEN** the client calls `create_inspection` with a public repository whose files total over 1 GB
-- **THEN** the result says the repository is too large to inspect whatever module paths are picked, and it holds no
-  confirmation
-
-#### Scenario: A repository the user already inspects is refused
-
-- **GIVEN** a user who owns a Performance inspection Topic for a repository
-- **WHEN** their client calls `create_inspection` with that repository and `performance`
-- **THEN** the result names the Topic they already have, and nothing is created
-
-#### Scenario: An archived repository is refused
-
-- **WHEN** the client calls `create_inspection` with an archived public repository
-- **THEN** the result says an archived repository cannot be inspected, and nothing is created
-
-#### Scenario: A url that is not a GitHub repository is refused
-
-- **WHEN** the client calls `create_inspection` with a url on another host
-- **THEN** the result says the url is not a GitHub repository, and no request is sent to that host
 
 ### Requirement: read_inspection_findings returns an inspection Topic's Inspection Findings with their statuses
 
@@ -2098,3 +1985,104 @@ through the existing Topic access check.
 
 - **WHEN** an editor calls `edit_topic` with `public` on a Security Topic
 - **THEN** the tool returns the refusal and the Topic keeps its visibility
+
+### Requirement: create_inspection accepts optional module paths at all sizes
+
+Both MCP routes SHALL describe and offer an Inspection of the files that fit. With no module_paths consider all eligible files. With valid paths consider those workspaces alone. Use the same ordering, byte limit, price and explicit confirmation rules as the apps. Describe issues and coverage without assurance claims.
+
+#### Scenario: No workspace selected
+
+- **WHEN** the caller requests a 60 MB eligible repository
+- **THEN** return the bounded selection and confirmation and explain omitted scope without demanding module_paths
+
+#### Scenario: A pick fits
+
+- **WHEN** the caller selects one or more workspaces within the limit
+- **THEN** price those workspaces only and persist their paths upon confirmation
+
+#### Scenario: A pick exceeds the limit
+
+- **WHEN** the selected workspaces together exceed 50 MB
+- **THEN** offer the files that fit within those workspaces, matching both apps
+
+#### Scenario: An unknown path
+
+- **WHEN** the caller names an undetected module
+- **THEN** list available choices and withhold confirmation
+
+#### Scenario: A stale quote
+
+- **WHEN** selection, commit or cost changes before confirmation
+- **THEN** offer a new preview and charge nothing
+
+### Requirement: create_inspection applies the same admission rules as the apps
+
+A `create_inspection` call that the web's create would refuse SHALL return a result that names the reason, on the
+first call and with no confirmation, and SHALL write nothing. A refusal for `inspection:create`, which is asked
+before the repository is read, SHALL link the plans page on carlnotes.com and SHALL start no purchase. The repository
+limit SHALL be a refusal of its own once the repository is known, and its result SHALL link no plans page.
+
+#### Scenario: The user's plan has no inspections
+
+- **WHEN** a user on the Premium plan, whose `repositoryLimit` is 0, calls `create_inspection`
+- **THEN** the result says inspections need the Enterprise plan, links the plans page, and holds no confirmation
+- **AND** GitHub is not read
+
+#### Scenario: Manual inspections are paused by the cutoff
+
+- **GIVEN** a user on the Enterprise plan past the `manualInspections` cutoff, at which the `creation` trigger
+  counts as manual
+- **WHEN** their client calls `create_inspection` with a public repository
+- **THEN** the result says manual inspections are paused until the 1st, which the web's create returns as a 402,
+  and it holds no confirmation
+
+#### Scenario: The remaining budget does not cover the first Inspection
+
+- **GIVEN** a user on the Enterprise plan with no inspection Topic and no open reservation, whose spend of 19650
+  cents of a 25000 cent monthly budget is under the `manualInspections` cutoff and leaves 5350 cents, and an
+  inspection estimate of 5400 cents
+- **WHEN** their client calls `create_inspection`
+- **THEN** the result says the budget is 50 cents short of the first Inspection, which the web's create returns as a
+  402, and it holds no confirmation
+
+#### Scenario: A media pause permits the preview
+
+- **GIVEN** an admin's recording pause or topic video pause is on, or the speech model is empty
+- **WHEN** a client calls `create_inspection`
+- **THEN** the eligible preview offers confirmation without waiting for media
+
+#### Scenario: The repository limit is reached
+
+- **GIVEN** a non-admin user on the Enterprise plan, who passes `inspection:create`, and whose inspection Topics
+  already name one repository
+- **WHEN** their client calls `create_inspection` with another repository
+- **THEN** the result says the plan's limit of 1 repository is reached and links no plans page, it holds no
+  confirmation, and nothing is created
+
+#### Scenario: A private repository and one that does not exist are refused alike
+
+- **WHEN** the client calls `create_inspection` with the url of a private repository, or with a GitHub url whose
+  owner and name match no repository, both of which the repository reader reads as not found
+- **THEN** the result says GitHub shows no public repository at that url, it holds no module and no confirmation,
+  and nothing is created
+
+#### Scenario: A tree over 1 GB can contain readable files
+
+- **WHEN** the client calls `create_inspection` with a public repository whose files total over 1 GB
+- **THEN** an eligible readable selection gets its bounded estimate and confirmation
+
+#### Scenario: A repository the user already inspects is refused
+
+- **GIVEN** a user who owns a Performance inspection Topic for a repository
+- **WHEN** their client calls `create_inspection` with that repository and `performance`
+- **THEN** the result names the Topic they already have, and nothing is created
+
+#### Scenario: An archived repository is refused
+
+- **WHEN** the client calls `create_inspection` with an archived public repository
+- **THEN** the result says an archived repository cannot be inspected, and nothing is created
+
+#### Scenario: A url that is not a GitHub repository is refused
+
+- **WHEN** the client calls `create_inspection` with a url on another host
+- **THEN** the result says the url is not a GitHub repository, and no request is sent to that host

@@ -24,7 +24,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const Default: Story = {}
 
-// an inspection Topic's Clipboard, its podcast episodes, its Audit log with its Binder, and its Inspection Notes
+// an inspection Topic's Clipboard, its podcast episodes, its Inspection log with its Binder, and its Inspection Notes
 export const InspectionTopic: Story = {
 	args: { topic: { ...STORY_TOPIC_PAGE, ...INSPECTION_STORY_TOPIC_FIELDS, inspectionLog: [], inspectionLogCount: 0 } },
 }

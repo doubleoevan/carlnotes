@@ -17,7 +17,7 @@ type TopicJournalButtonProps = {
 	onTopicMemoryRemoved?: () => void
 }
 
-/** Places the Journal next to the Brew diary's or Audit log's count and reads it on open. */
+/** Places the Journal next to the Brew diary's or Inspection log's count and reads it on open. */
 export function TopicJournalButton({
 	topicId,
 	entryCount,

@@ -126,7 +126,7 @@ export type TopicVideoDialogSurface =
 	| "topic-info"
 	// the Video button on a podcast episode's search result
 	| "search"
-	// the Video pill before a podcast episode's pill in a Topic's Brew diary or Audit log
+	// the Video pill before a podcast episode's pill in a Topic's Brew diary or Inspection log
 	| "history"
 
 // the film visit events, each with only the ids and short codes it holds

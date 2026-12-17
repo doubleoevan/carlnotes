@@ -295,3 +295,89 @@ test("concurrent Bun requests retain their own trace, sanitized route and stage 
 	expect(capturedTraceIds.has("invalid")).toBe(false)
 	expect(capturedTraceIds.has("c".repeat(32))).toBe(false)
 }, 15000)
+
+test("worker transport keeps each attempt, first-party frames and the terminal event without customer input", () => {
+	// collect actual SDK envelopes without sending them to a network endpoint.
+	const probe = Bun.spawnSync(
+		[
+			process.execPath,
+			"-e",
+			`
+        import * as Sentry from "@sentry/bun"
+        import {safeReport} from "@carlnotes/contracts/telemetryPrivacy"
+        import {redactEvent} from "./monitoringRedaction"
+        import {captureActivityFailure,captureInspectionEnding} from "./monitoring"
+        import {traceActivity} from "./monitoringTracing"
+        const events=[]
+        Sentry.init({dsn:"https://public@127.0.0.1:9/1",traceLifecycle:"static",tracesSampler:ctx=>ctx.inheritOrSampleWith(0),
+            beforeSend:event=>safeReport(redactEvent(event)),beforeSendTransaction:safeReport,
+            transport:()=>({send:async envelope=>{events.push(...envelope[1].map(([,payload])=>payload));return {statusCode:200}},flush:async()=>true})})
+        const error=new Error("Object storage returned HTTP 503 customerMarker/private.ts sk-secretMarker")
+        error.stack=error.message+"\\n    at uploadAttachment (/private/customerMarker/packages/db/store.ts:9:14)\\n    at customerMarker (/customerMarker/src/file.ts:3:10)"
+        Sentry.setExtra("prompt","customerMarker source text")
+        Sentry.addBreadcrumb({category:"storage",data:{operation:"write",status:503,attempt:1,delay:125,key:"customerMarker"}})
+        for (const attempt of [1,2,3]) {
+            await traceActivity("run","runInspectionWorkflow","findInspectionFindingsActivity",attempt,0,async()=>{
+                if(attempt<3)captureActivityFailure(error,"findInspectionFindingsActivity",attempt)
+            })
+        }
+        captureInspectionEnding({kind:"performance",reason:"outage",dollars:32.07})
+        await Sentry.flush(2000)
+        console.log(JSON.stringify(events))
+        await Sentry.close(500)
+    `,
+		],
+		{ cwd: import.meta.dir, env: { PATH: process.env.PATH } },
+	)
+	const serialized = probe.stdout.toString()
+	expect(probe.exitCode).toBe(0)
+	expect(serialized).not.toMatch(/customerMarker|secretMarker|private\.ts|source text/)
+	const events = JSON.parse(serialized) as {
+		exception?: object
+		tags?: { attempt?: number }
+		message?: string
+		contexts?: { trace?: { trace_id?: string } }
+	}[]
+	// preserve each failed attempt under the active trace.
+	const errorEvents = events.filter((event) => event.exception && event.tags?.attempt)
+	expect(errorEvents).toHaveLength(2)
+	expect(new Set(errorEvents.map((event) => event.contexts?.trace?.trace_id)).size).toBe(1)
+	expect(errorEvents[0]?.contexts?.trace?.trace_id).toBeDefined()
+	// Inspect the outbound frames and terminal message.
+	expect(serialized).toContain("Object storage returned HTTP 503")
+	expect(serialized).toContain("store.ts")
+	expect(serialized).toContain("uploadAttachment")
+	expect(serialized).toContain("storage retry")
+	expect(events.filter((event) => event.message === "Inspection ended with an error")).toMatchObject([
+		{ tags: { kind: "performance", reason: "outage" }, extra: { dollars: 32.07 } },
+	])
+})
+
+test("storage breadcrumbs retain finite numbers and never coerce malformed values", () => {
+	const retryDetails = { operation: "read", status: "network", attempt: 1, delay: 0 }
+	const valid = { category: "storage", data: retryDetails, message: "storage retry" }
+	const invalid = [
+		{ attempt: null },
+		{ delay: undefined },
+		{ attempt: Symbol() },
+		{ delay: Infinity },
+		{ status: NaN },
+		{ operation: { toString: null } },
+	]
+	const breadcrumbs = [
+		valid,
+		...invalid.map((fields) => ({ category: "storage", data: { ...retryDetails, ...fields } })),
+	]
+	expect(safeReport({ breadcrumbs }).breadcrumbs).toEqual([valid])
+})
+
+test("Sentry measurements keep zero and drop missing or non-finite observations", () => {
+	const measurements = {
+		"pool.total": { value: 0, unit: "none" },
+		"pool.waiting": { value: null },
+		"pool.idle": { value: Symbol() },
+		"event_loop.lag": { value: Infinity },
+		"db.query_count": { value: "2" },
+	}
+	expect<unknown>(safeReport({ measurements }).measurements).toEqual({ "pool.total": measurements["pool.total"] })
+})

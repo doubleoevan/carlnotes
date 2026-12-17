@@ -1,27 +1,26 @@
-// stopping an inspection Topic's running Inspection by hand, which cancels its workflow. the workflow writes the
-// failure with the reason `stopped` and releases the reservation, as every ending does
-
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { WorkflowNotFoundError } from "@temporalio/client"
 import { and, eq } from "drizzle-orm"
 import { getClient, withClientDeadline } from "../temporalClient"
+import { recoverInterruptedInspection } from "./inspectionPublication"
+import { endFailedInspection } from "./inspectionStages"
 
-// the longest the stop waits for the workflow to write the failure, so a page read after the stop shows it
+// bound the wait for publication or a zero-spend failure
 const STOP_WAIT_MS = 20_000
 
 // a stop that cancelled the running Inspection, or found none running
 export type InspectionStop = { status: "stopped" } | { status: "idle" }
 
 /**
- * Stops the Inspection an inspection Topic is running and waits a little for its workflow to write the failure.
+ * Stops an Inspection and waits briefly for the workflow to publish paid work or record a zero-spend failure.
  * A Topic with no Inspection running returns idle.
  */
 export async function stopTopicInspection(topicId: string, expectedInspectionId?: string): Promise<InspectionStop> {
 	// the Topic's running Inspection, if any
 	const [runningInspection] = await db
-		.select({ id: inspections.id })
+		.select({ id: inspections.id, revision: inspections.progressRevision })
 		.from(inspections)
 		.where(
 			and(
@@ -35,12 +34,24 @@ export async function stopTopicInspection(topicId: string, expectedInspectionId?
 	}
 
 	// the server accepts a cancel on a finished workflow, so read its status first
+	const finalizeMissing = async (): Promise<InspectionStop> => {
+		// Finalize a stranded run under the same guard as a live cancellation.
+		if (runningInspection.revision == null) {
+			return { status: "idle" }
+		}
+		// fail only a genuinely empty run.
+		if (!(await recoverInterruptedInspection(runningInspection.id, "stopped"))) {
+			await endFailedInspection({ inspectionId: runningInspection.id, failureReason: "stopped" })
+		}
+		return { status: "stopped" }
+	}
+	// ask Temporal about the existing workflow before finalizing.
 	const client = await getClient()
 	const workflowHandle = client.workflow.getHandle(toInspectionWorkflowId(runningInspection.id))
 	try {
 		const { status } = await withClientDeadline(client, () => workflowHandle.describe())
 		if (status.name !== "RUNNING") {
-			return { status: "idle" }
+			return finalizeMissing()
 		}
 
 		// cancel the running workflow
@@ -48,7 +59,7 @@ export async function stopTopicInspection(topicId: string, expectedInspectionId?
 	} catch (error) {
 		// a workflow that is missing leaves nothing to cancel
 		if (error instanceof WorkflowNotFoundError) {
-			return { status: "idle" }
+			return finalizeMissing()
 		}
 		throw error
 	}

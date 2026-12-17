@@ -2,11 +2,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 // an Inspection Repository's pause: the pause reason a read of its repository finds, the pause a read sets with the one notice
 // to the owner, the clear, an editor's Check again, and the owner's notices. at an `unavailable` pause the code is no
 // longer public, so the Topic turns private and the repository's snapshots are deleted
-import {
-	INSPECTION_SIZE_LIMIT_BYTES,
-	INSPECTION_TREE_LIMIT_BYTES,
-	type InspectionPauseReason,
-} from "@carlnotes/contracts/inspections"
+import type { InspectionPauseReason } from "@carlnotes/contracts/inspections"
 import { toTopicPath } from "@carlnotes/contracts/seo"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
@@ -83,18 +79,6 @@ export async function readRepositoryOrPauseReason(
 }
 
 /**
- * Returns `oversized` for a measure whose tree is over 1 GB or whose measured size is over the inspection size limit,
- * or null.
- */
-export function toMeasurePauseReason({
-	inspectableBytes,
-	treeBytes,
-}: Pick<RepositoryMeasure, "inspectableBytes" | "treeBytes">): "oversized" | null {
-	const isOversized = treeBytes > INSPECTION_TREE_LIMIT_BYTES || inspectableBytes > INSPECTION_SIZE_LIMIT_BYTES
-	return isOversized ? "oversized" : null
-}
-
-/**
  * Reads an Inspection Repository's repository as an Inspection's pin does: its metadata, its default branch's commit, and
  * the measure of its module paths at that commit. Returns the pause reason the read finds, or what it read.
  */
@@ -113,10 +97,7 @@ export async function readInspectionRepositoryPauseReason({
 	// the measure at the default branch's commit
 	const commitSha = await reader.readDefaultBranchCommit(repository)
 	const measure = await measureRepository({ reader, inspectionKind, repository, commitSha, modulePaths })
-	const pauseReason = toMeasurePauseReason(measure)
-	return pauseReason
-		? { pauseReason, inspectableBytes: measure.inspectableBytes }
-		: { pauseReason: null, repository, commitSha, measure }
+	return { pauseReason: null, repository, commitSha, measure }
 }
 
 /**
@@ -249,6 +230,7 @@ export async function checkInspectionRepositoryPause({
 			modulePaths: authorizedRepositoryColumns.modulePaths,
 			pauseReason: inspectionRepositories.pauseReason,
 			pausedAt: inspectionRepositories.pausedAt,
+			inspectionKind: inspectionRepositories.inspectionKind,
 		})
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))

@@ -29,7 +29,7 @@ export const Empty: Story = {
 	render: (args) => <JournalStory key="empty" {...args} />,
 }
 
-// an inspection Topic's Binder of field notes beside its Audit log
+// an inspection Topic's Binder of field notes beside its Inspection log
 export const InspectionBinder: Story = {
 	args: { canRateTopicMemories: true, copy: BINDER_COPY },
 	render: (args) => <JournalStory key="inspection-journal" {...args} />,

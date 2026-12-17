@@ -62,14 +62,17 @@ function toChanges({
 	reports = [],
 	recheckResults = {},
 	marks = {},
+	preserveUnjudged = false,
 }: {
 	storedFindings?: StoredInspectionFinding[]
 	reports?: VerifiedInspectionFinding[]
 	recheckResults?: Record<string, InspectionRecheckResult>
 	marks?: Record<string, InspectionFindingMarks>
+	preserveUnjudged?: boolean
 }): InspectionFindingChanges {
 	return toInspectionFindingChanges({
 		inspection: INSPECTION,
+		preserveUnjudged,
 		storedFindings,
 		marksByFindingId: new Map(Object.entries(marks)),
 		reports,
@@ -225,6 +228,20 @@ describe("a stored finding's file", () => {
 		expect(toChanges({ storedFindings: [back] }).updates).toEqual([
 			{ id: "stored-1", fields: { isNotInspected: false } },
 		])
+	})
+
+	test("a partial read updates coverage without judging an unchecked finding", () => {
+		const omitted = toStored("open", { filePath: "vendor/big.ts" })
+		const included = toStored("open", { isNotInspected: true })
+		// Check both directions without inferring a status or count.
+		for (const inspectionFinding of [omitted, included]) {
+			const changes = toChanges({ storedFindings: [inspectionFinding], preserveUnjudged: true })
+			expect(changes.updates).toEqual([
+				{ id: inspectionFinding.id, fields: { isNotInspected: !inspectionFinding.isNotInspected } },
+			])
+			expect(changes.events).toEqual([])
+			expect(changes.counts).toEqual(toCounts({}))
+		}
 	})
 
 	test("moved gives one fixed row and one new row", () => {

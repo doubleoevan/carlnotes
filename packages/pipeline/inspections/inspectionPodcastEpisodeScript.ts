@@ -6,7 +6,11 @@ import type { InspectionFindingImpact, InspectionFindingStatus } from "@carlnote
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import { podcastEpisodeTurnPayload } from "@carlnotes/contracts/payloads"
 import { aliasModelCost } from "@carlnotes/models/budget"
-import { inspectionCallPrices, inspectionScriptCharge } from "@carlnotes/models/inspectionModelCalls"
+import {
+	inspectionCallPrices,
+	inspectionScriptCharge,
+	withInspectionScriptDraft,
+} from "@carlnotes/models/inspectionModelCalls"
 import { toServedAlias } from "@carlnotes/models/litellmProxy"
 import { inspectionScriptModel } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
@@ -14,6 +18,7 @@ import type { BuiltPrompt } from "@carlnotes/models/prompts/fetch"
 import { generateText, NoObjectGeneratedError, Output } from "ai"
 import { z } from "zod"
 import { type ScriptCallResult, throwScriptDraftError } from "../podcast/generatePodcastEpisodeScript"
+import { RejectedScriptError } from "../podcast/podcastEpisodeScript"
 import { inspectionChapterMotions } from "../topicVideo/inspectionVisuals"
 import { buildInspectionChapterPrompt, buildInspectionOutlinePrompt } from "./inspectionPodcastEpisodePrompts"
 import type { InspectionPodcastEpisodePlan } from "./planInspectionPodcastEpisode"
@@ -108,6 +113,8 @@ const strictInspectionChapterDraftPayload = inspectionChapterDraftPayload.extend
 
 // one outline call: the script input, and why the previous draft was rejected
 export type GenerateInspectionOutlineOptions = InspectionScriptInput & {
+	podcastEpisodeId?: string
+	draftNumber?: number
 	rejectionReason?: string
 	onRejectedDraftCost?: (dollars: number) => Promise<void>
 }
@@ -127,6 +134,7 @@ export async function generateInspectionPodcastEpisodeOutline(
 	// the prompt, then the call
 	const outlinePrompt = await buildInspectionOutlinePrompt(generateInspectionOutlineOptions)
 	return sendScriptCall({
+		draftIdentity: generateInspectionOutlineOptions,
 		litellmApiKey: generateInspectionOutlineOptions.litellmApiKey,
 		onRejectedDraftCost: generateInspectionOutlineOptions.onRejectedDraftCost,
 		schema: inspectionPodcastEpisodeOutlinePayload,
@@ -143,6 +151,7 @@ export async function generateInspectionChapterDraft(
 	// the prompt, then the call
 	const chapterPrompt = await buildInspectionChapterPrompt(generateInspectionChapterOptions)
 	return sendScriptCall<InspectionChapterDraft>({
+		draftIdentity: generateInspectionChapterOptions,
 		litellmApiKey: generateInspectionChapterOptions.litellmApiKey,
 		onRejectedDraftCost: generateInspectionChapterOptions.onRejectedDraftCost,
 		schema: strictInspectionChapterDraftPayload,
@@ -154,44 +163,60 @@ export async function generateInspectionChapterDraft(
 // aliases' prices are read first so the call does not start if its spend could not be charged, and the draft is priced
 // at the alias that served it, the fallback's if the proxy fell back
 async function sendScriptCall<Draft>({
+	draftIdentity,
 	litellmApiKey,
 	schema,
 	builtPrompt,
 	onRejectedDraftCost,
 }: {
+	draftIdentity: Pick<GenerateInspectionOutlineOptions, "podcastEpisodeId" | "draftNumber"> & { chapterIndex?: number }
 	onRejectedDraftCost?: (dollars: number) => Promise<void>
 	litellmApiKey?: string
 	schema: z.ZodType<Draft>
 	builtPrompt: BuiltPrompt
 }): Promise<ScriptCallResult<Draft>> {
-	// the aliases and their prices
-	const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel(litellmApiKey)
-	const [prices, fallbackPrices] = await Promise.all([
-		inspectionCallPrices(aiModelAlias),
-		fallbackAiModelAlias ? inspectionCallPrices(fallbackAiModelAlias) : undefined,
-	])
+	const draft = await withInspectionScriptDraft<Draft>(draftIdentity, async () => {
+		// the aliases and their prices
+		const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel(litellmApiKey)
+		const [prices, fallbackPrices] = await Promise.all([
+			inspectionCallPrices(aiModelAlias),
+			fallbackAiModelAlias ? inspectionCallPrices(fallbackAiModelAlias) : undefined,
+		])
 
-	// Only the default script route can fall back to a different model.
-	const servedPrices = (headers: Record<string, string> | undefined): typeof prices =>
-		fallbackPrices && toServedAlias(headers, aiModelAlias) === fallbackAiModelAlias ? fallbackPrices : prices
+		// Only the default script route can fall back to a different model.
+		const servedPrices = (headers: Record<string, string> | undefined): typeof prices =>
+			fallbackPrices && toServedAlias(headers, aiModelAlias) === fallbackAiModelAlias ? fallbackPrices : prices
 
-	// the call, priced at the alias that served it. an OpenAI route sends the schema strict, so every key is required
-	const { output, usage, response } = await generateText({
-		model: aiModel,
-		output: Output.object({ schema }),
-		prompt: builtPrompt.prompt,
-		...PRIVATE_MODEL_OPTIONS,
-	}).catch(async (error: unknown) => {
-		// A draft with invalid output still used model tokens.
-		if (NoObjectGeneratedError.isInstance(error) && error.usage && onRejectedDraftCost) {
-			await onRejectedDraftCost(
-				inspectionScriptCharge(aliasModelCost(error.usage, servedPrices(error.response?.headers))),
-			)
+		// the call, priced at the alias that served it. an OpenAI route sends the schema strict, so every key is required
+		try {
+			const { output, usage, response } = await generateText({
+				model: aiModel,
+				maxRetries: 0,
+				output: Output.object({ schema }),
+				prompt: builtPrompt.prompt,
+				...PRIVATE_MODEL_OPTIONS,
+			})
+			return {
+				scriptDraft: output,
+				costDollars: inspectionScriptCharge(aliasModelCost(usage, servedPrices(response.headers))),
+			}
+		} catch (error) {
+			// keep a rejected, paid draft distinct from a failed request
+			if (NoObjectGeneratedError.isInstance(error) && error.usage) {
+				return {
+					scriptDraft: null,
+					costDollars: inspectionScriptCharge(aliasModelCost(error.usage, servedPrices(error.response?.headers))),
+				}
+			}
+			return throwScriptDraftError(error)
 		}
-		return throwScriptDraftError(error)
 	})
-	return {
-		scriptDraft: output,
-		costDollars: inspectionScriptCharge(aliasModelCost(usage, servedPrices(response.headers))),
+	// account for a paid draft even if the script failed validation
+	if (!draft.scriptDraft) {
+		if (draft.costDollars) {
+			await onRejectedDraftCost?.(draft.costDollars)
+		}
+		throw new RejectedScriptError("The inspection draft did not match the script schema.")
 	}
+	return { scriptDraft: draft.scriptDraft, costDollars: draft.costDollars }
 }

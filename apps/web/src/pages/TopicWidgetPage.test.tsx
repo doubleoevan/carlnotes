@@ -31,6 +31,17 @@ test("every link has the widget's ref, the findings lead the film and podcast ep
 		<TopicWidgetPage topic={WIDGET_TOPIC} description="Carl reads coffee." siteUrl="https://carlnotes.com" />,
 	)
 
+	// Keep a single link in the brand row above the topic at every frame width.
+	expect(widgetHtml.match(/>Follow</g)).toHaveLength(1)
+	expect(widgetHtml.indexOf(">Follow<")).toBeGreaterThan(widgetHtml.indexOf("Open CarlNotes in a new tab"))
+	expect(widgetHtml.indexOf(">Follow<")).toBeLessThan(widgetHtml.indexOf(`>${WIDGET_TOPIC.name}<`))
+
+	// Keep the description with the linked title and the findings outside the wrapping header.
+	const header = widgetHtml.match(/<header\b[^>]*>([\s\S]*?)<\/header>/)?.[1]
+	expect(header).toContain("<h1")
+	expect(header).toContain("Carl reads coffee.")
+	expect(header).not.toContain("Latest findings")
+
 	// every href is on the site and names the ref
 	const hrefs = [...widgetHtml.matchAll(/href="([^"]*)"/g)].map(([, href]) => href)
 	expect(hrefs.length).toBeGreaterThan(5)
@@ -100,6 +111,8 @@ test("a topic it may not show and a failed read show their lines and nothing of 
 	expect(notFoundHtml).toContain(TOPIC_NOT_FOUND_LINE.replace("'", "&#x27;"))
 	expect(failedHtml).toContain(TOPIC_WIDGET_READ_FAILED_LINE.replace("'", "&#x27;"))
 	expect(notFoundHtml).not.toContain("Latest findings")
+	expect(notFoundHtml).not.toContain(">Follow<")
+	expect(failedHtml).not.toContain(">Follow<")
 })
 
 test("the widget shows the system font, takes the font list the parent window sends, and ignores any other value", async () => {

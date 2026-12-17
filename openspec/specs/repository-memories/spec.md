@@ -54,7 +54,7 @@ A member SHALL be able to thumb a visible claim up or down with an optional desc
 
 ### Requirement: Inspection and codebase checklists share one Binder
 
-The Binder SHALL open on Inspection checklist and count only its notes beside the Audit log as “1 note” or “N notes”. Codebase checklist SHALL read authorized repository facts separately.
+The Binder SHALL open on Inspection checklist and count only its notes beside the Inspection log as “1 note” or “N notes”. Codebase checklist SHALL read authorized repository facts separately.
 
 #### Scenario: Filter the Codebase checklist
 
@@ -67,6 +67,11 @@ The Binder SHALL open on Inspection checklist and count only its notes beside th
 
 - **WHEN** a member corrects a Binder field note or rates an issue
 - **THEN** preserve existing feedback on that Topic alone and never migrate or pool it
+
+#### Scenario: Inspection note labels
+
+- **WHEN** a reader views the Binder or rates a note
+- **THEN** use inspection note and count only notes in the Inspection checklist
 
 ### Requirement: Quality shares only authorized Codebase Takeaways
 

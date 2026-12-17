@@ -31,7 +31,9 @@ import {
 	inspectionFindingEvents,
 	inspectionFindingRatings,
 	inspectionFindings,
+	inspectionReportedFindings,
 	inspectionRepositories,
+	inspectionSteps,
 	inspections,
 	repositoryTakeawayFeedback,
 	repositoryTakeaways,
@@ -85,6 +87,9 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	repositoryTakeawayFeedback.note,
 	inspections.commitSubject,
 	inspections.readEvidence,
+	inspections.reportGaps,
+	inspectionSteps.payload,
+	inspectionReportedFindings.payload,
 	inspections.inspectionPackageChanges,
 	inspectionRepositories.readBaseline,
 	inspectionRepositories.privateRepository,
@@ -101,7 +106,7 @@ export const ENCRYPTED_TYPE_COLUMNS: PgColumn[] = [
 	inspectionFindings.title,
 	inspectionFindings.note,
 
-	// the notes that readers and Carl write about the findings, and why a finding changed
+	// Encrypt reader feedback, generated field notes and reasons for finding changes.
 	inspectionFindingRatings.note,
 	inspectionFieldNotes.text,
 	inspectionFieldNoteFeedback.note,

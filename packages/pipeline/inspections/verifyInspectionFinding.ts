@@ -20,6 +20,7 @@ import {
 	toCitedSites,
 	toFindingReportSchema,
 } from "./inspectionFindingReports"
+import { isRolloutInstruction, isWorkerQueueLine } from "./inspectionStaticChecks"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
 import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
 import { toLimitedSecuritySeverity, verifySecurityInspectionFinding } from "./verifySecurityInspectionFinding"
@@ -73,6 +74,7 @@ export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingTy
 	fingerprint: string
 	// the cited sites, which Security stores here too, and the breadth that ranking reads
 	qualityEvidence?: QualityEvidence | null
+	rolloutWorkerSites?: (CitedSite & { symbolName?: string })[]
 	affectedModules?: number
 	affectedSites?: number
 }
@@ -137,7 +139,69 @@ export function verifyInspectionFinding({
 		return verifySecurityInspectionFinding(parsedReport.data, findingType, subject, snapshotFiles)
 	}
 
+	if (findingType === "deployInterruptsLongWork") {
+		return verifyReleaseLocation(parsedReport.data, subject, snapshotFiles, inspectionKind)
+	}
 	return verifyPerformance(parsedReport.data, findingType, subject, snapshotFiles, fileText, inspectionKind)
+}
+
+// Only promote an explicit rollout in the submitted evidence. A deployment definition alone need not replace a worker.
+function verifyReleaseLocation(
+	report: PerformanceFindingReport,
+	subject: InspectionSubject,
+	files: Map<string, string>,
+	kind: InspectionKind,
+): InspectionFindingVerification {
+	const { supportingSites = [], filePath, symbolName, startLine, endLine, focusLine } = report
+	const invalid = toSupportingSiteRefusal(supportingSites, files)
+	if (invalid) {
+		return invalid
+	}
+	// use only lines explicitly submitted as evidence.
+	const primary = { filePath, symbolName, startLine, endLine, focusLine }
+	const line = (site: typeof primary): string =>
+		(toFileLines(files.get(site.filePath) ?? "")[site.focusLine - 1] ?? "").trim()
+
+	// Prefer an explicitly cited replacement over a registration, duration, or grace period.
+	const isRollout = (site: typeof primary): boolean => isRolloutInstruction(line(site))
+	const matches = supportingSites.filter(isRollout)
+	const target = isRollout(primary) ? primary : matches.length === 1 ? matches[0] : undefined
+	// reject an ambiguous rollout instead of guessing a file.
+	if (
+		!target &&
+		(/\b(?:new\s+(?:\w+\.)?Worker|Worker\.(?:run|create)|terminationGracePeriodSeconds|kubectl|helm|docker(?:-compose)?|flyctl)\b/.test(
+			line(primary),
+		) ||
+			matches.length > 1)
+	) {
+		return {
+			status: "refused",
+			reason:
+				"Cite the release instruction that replaces the busy worker as the primary site. Cite the worker and its shutdown settings as supporting sites.",
+		}
+	}
+
+	// Change the full location before deriving the fingerprint and evidence digest.
+	const site = target ?? primary
+	const located =
+		site === primary
+			? report
+			: { ...report, ...site, supportingSites: [primary, ...supportingSites.filter((other) => other !== site)] }
+	const verified = verifyPerformance(
+		located,
+		"deployInterruptsLongWork",
+		subject,
+		files,
+		files.get(site.filePath) ?? "",
+		kind,
+	)
+	// Transfer history only from supporting lines that actually register a worker.
+	if (target && verified.status === "verified") {
+		verified.inspectionFinding.rolloutWorkerSites = (located.supportingSites ?? [])
+			.filter((support) => isWorkerQueueLine(line(support)) && !isRollout(support))
+			.map((support) => ({ path: support.filePath, line: support.focusLine, symbolName: support.symbolName }))
+	}
+	return verified
 }
 
 // Reuse the primary verifier for every cited location. The model traces controls, not the static patterns.

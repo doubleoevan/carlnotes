@@ -5,6 +5,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { inspectModelCost } from "@carlnotes/models/budget"
 import type { InspectionModelRole } from "@carlnotes/models/inspectionModelAliases"
+import { withInspectionResult } from "@carlnotes/models/inspectionModelCalls"
 import {
 	type Anthropic,
 	INSPECTION_OUTPUT_TOKENS,
@@ -12,6 +13,7 @@ import {
 	readInspectionModelPrices,
 	toStructuredOutputSchema,
 } from "@carlnotes/models/models"
+import { toStablePromptIdentity } from "@carlnotes/models/prompts/write"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import type { z } from "zod"
 import { toJsonSchema } from "./snapshotReadTools"
@@ -65,16 +67,37 @@ export function skipFailedInspectionRequest(error: unknown, signal?: AbortSignal
  * Makes one call with no tools and the output locked to the schema, and returns the parsed output with its cost. A
  * refusal, or a result the schema does not parse, returns a null output, and the latter returns the schema's issues.
  */
-export async function sendSchemaLockedInspectionCall<Output>({
-	inspectionKind,
-	role = "inspection",
-	litellmApiKey,
-	system,
-	prompt,
-	outputSchema,
-	signal,
-	canSkipFailedInspectionRequest,
-}: SchemaLockedInspectionCallOptions<Output>): Promise<SchemaLockedInspectionCallResult<Output>> {
+export async function sendSchemaLockedInspectionCall<Output>(
+	options: SchemaLockedInspectionCallOptions<Output>,
+): Promise<SchemaLockedInspectionCallResult<Output>> {
+	// reuse validated results across interrupted attempts with identical inputs.
+	options.signal?.throwIfAborted()
+	const { inspectionKind, role, system, prompt, outputSchema } = options
+	const schema = toStructuredOutputSchema(toJsonSchema(outputSchema))
+	// compare stable identities and send the original randomly fenced request
+	const requestIdentity = {
+		inspectionKind,
+		role,
+		system: system && toStablePromptIdentity(system),
+		prompt: toStablePromptIdentity(prompt),
+		schema,
+	}
+	return withInspectionResult(requestIdentity, () => requestStructuredOutput(options, schema))
+}
+
+async function requestStructuredOutput<Output>(
+	{
+		inspectionKind,
+		role = "inspection",
+		litellmApiKey,
+		system,
+		prompt,
+		outputSchema,
+		signal,
+		canSkipFailedInspectionRequest,
+	}: SchemaLockedInspectionCallOptions<Output>,
+	schema: ReturnType<typeof toStructuredOutputSchema>,
+): Promise<SchemaLockedInspectionCallResult<Output>> {
 	// the role's prices, then the call, with the schema as its output format
 	signal?.throwIfAborted()
 	const prices = await readInspectionModelPrices(inspectionKind, role)
@@ -84,7 +107,7 @@ export async function sendSchemaLockedInspectionCall<Output>({
 			model: aiModelAlias,
 			max_tokens: INSPECTION_OUTPUT_TOKENS,
 			...(system ? { system } : {}),
-			output_config: { format: { type: "json_schema", schema: toStructuredOutputSchema(toJsonSchema(outputSchema)) } },
+			output_config: { format: { type: "json_schema", schema } },
 			messages: [{ role: "user", content: prompt }],
 		},
 		{ signal },

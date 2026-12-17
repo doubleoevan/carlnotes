@@ -3,6 +3,7 @@
 
 import { createHash } from "node:crypto"
 import type { CallTokenPrices, ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
+import { inspectionAttempt, retryRemoteRead } from "@carlnotes/server/inspectionRetry"
 
 // how long a proxy admin call may run before it counts as failed
 const LITELLM_ADMIN_TIMEOUT_MS = 5000
@@ -209,12 +210,16 @@ export async function readModelIdentity(alias: string): Promise<string> {
 async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 	// ask the proxy for every alias and its model info
 	const { baseURL, masterKey } = litellmConfig()
-	const response = await fetch(`${baseURL}/model/info`, {
-		headers: authHeaders(masterKey),
-		signal: AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS),
-	})
+	const readPrices = (signal?: AbortSignal): Promise<Response> =>
+		fetch(`${baseURL}/model/info`, {
+			headers: authHeaders(masterKey),
+			signal: signal
+				? AbortSignal.any([signal, AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS)])
+				: AbortSignal.timeout(LITELLM_ADMIN_TIMEOUT_MS),
+		})
+	const response = inspectionAttempt.getStore() ? await retryRemoteRead("model", readPrices) : await readPrices()
 	if (!response.ok) {
-		throw new Error(`litellm model/info failed: ${response.status}`)
+		throw Object.assign(new Error(`litellm model/info failed: ${response.status}`), { status: response.status })
 	}
 
 	// keep each alias whose four costs are numbers

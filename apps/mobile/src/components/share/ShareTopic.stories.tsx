@@ -20,6 +20,16 @@ export default meta
 type Story = StoryObj<typeof meta>
 export const Public: Story = {}
 export const Labeled: Story = { args: { isLabeled: true } }
+export const PrivateInspection: Story = {
+	args: {
+		topic: {
+			...toTestTopicFeed({ visibility: "private" }),
+			isTopicOwner: true,
+			inspectionKind: "performance",
+			inspectionRepository: { isPrivateRepository: true },
+		},
+	},
+}
 export const Private: Story = { args: { topic: toTestTopicFeed({ visibility: "private" }) } }
 
 // a public topic's post shared in the topic's place, under the labeled button the post's popup shows
@@ -30,12 +40,21 @@ export const InviteTopicPost: Story = {
 	args: { topic: { ...STORY_TOPIC, visibility: "invite" }, topicPost: STORY_TOPIC_POST, isLabeled: true },
 }
 
-// the topic widget's copy dialog the Add topic widget option opens in the share sheet's place: on Auto and HTML, on Dark,
+// the topic widget's copy dialog the Add Widget option opens in the share sheet's place: on Auto and HTML, on Dark,
 // and on the Prompt
 export const TopicWidget: Story = {
 	render: () => (
 		<TopicWidgetDialog
 			topic={toTestTopicFeed()}
+			elements={{ ...COPY_FORMATS_DIALOG_ELEMENTS, Preview: TopicWidgetPreview }}
+			onClose={() => {}}
+		/>
+	),
+}
+export const InspectionWidget: Story = {
+	render: () => (
+		<TopicWidgetDialog
+			topic={{ ...toTestTopicFeed(), inspectionKind: "performance" }}
 			elements={{ ...COPY_FORMATS_DIALOG_ELEMENTS, Preview: TopicWidgetPreview }}
 			onClose={() => {}}
 		/>

@@ -2,6 +2,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { type Anthropic, INSPECTION_OUTPUT_TOKENS, inspectModel } from "@carlnotes/models/models"
+import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { skipFailedInspectionRequest } from "./schemaLockedInspectionCall"
 import type { InspectionTool } from "./snapshotReadTools"
@@ -65,6 +66,14 @@ export function sendInspectionFindingPassTurn({
 	// keep the normal retry path when no subject got a response and there is no other session to try
 	return request.catch((error) => {
 		// whether another subject's session remains, if the subjects are read one at a time
+		if (inspectionAttempt.getStore()?.durable) {
+			signal?.throwIfAborted()
+			if (isTransientDependency(error, "model") || isTransientDependency((error as Error).cause, "model")) {
+				throw error
+			}
+			return skipFailedInspectionRequest(error, signal)
+		}
+		// keep older attempts on their original retry policy.
 		const hasNextSubject =
 			!isCombinedSubjectRead &&
 			pass.subjectIndex !== undefined &&

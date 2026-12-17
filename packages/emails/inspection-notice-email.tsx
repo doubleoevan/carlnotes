@@ -117,7 +117,7 @@ function toNoticeText(props: InspectionNoticeEmailProps): string {
 		case "unavailable":
 			return `${repositoryName} is private or was deleted, so Carl paused its Health Code Inspections and made the topic private. Once the repository is public again, open the Health Code Inspection and choose Check again.`
 		case "oversized":
-			return `${toOversizedText({ repositoryName, notice })} Carl paused its Health Code Inspections until you open the Health Code Inspection and pick workspaces that fit.`
+			return `${toOversizedText({ repositoryName, notice })} Choose Check again to read what fits. You can also select workspaces.`
 		case "fullRead":
 			return "The changes affect more code than an incremental inspection can cover. Carl started a full read within your plan’s budget."
 		case "budgetSkipped":

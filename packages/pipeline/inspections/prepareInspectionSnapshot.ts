@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
-import { isGuideCandidate, toInspectableFiles } from "./inspectableFiles"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, isGuideCandidate, toInspectableFiles } from "./inspectableFiles"
 import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS } from "./inspectionArchive"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
@@ -38,16 +38,17 @@ const CHILD_PROCESS_PATH = Bun.fileURLToPath(new URL("./inspectionSnapshotChild.
 // pass the selected paths and resource limits to the archive reader
 export type SnapshotArchiveRequest = ArchiveReadLimits & { filePaths: string[]; memoryLimitBytes: number }
 
-// distinguish readiness, file delivery and the reason for an interrupted read
+// Distinguish readiness and completion from an interrupted read.
 export type SnapshotArchiveReply =
 	| { status: "ready" }
-	| { status: "read"; files: [string, string][] }
+	| { status: "read" }
 	| { status: "tooLarge"; reason: string }
 	| { status: "failed"; reason: string }
 
 // select a commit and its modules or use the whole repository when module paths are null
 export type InspectionSnapshotOptions = {
 	reader: RepositoryReader
+	onMissing?: (paths: string[]) => void
 	inspectionKind?: InspectionKind
 	topicId: string
 	repository: RepositoryName & { githubRepositoryId: number; visibility: string }
@@ -61,11 +62,35 @@ export async function prepareInspectionSnapshot(
 	// select the paths and read their text from the archive
 	const filePaths = snapshotOptions.selectedPaths ?? (await listSnapshotFilePaths(snapshotOptions))
 	const { reader: repositoryReader, repository, commitSha } = snapshotOptions
-	const archiveFiles = await readArchiveInChildProcess(
-		await repositoryReader.readArchive(repository, commitSha),
-		filePaths,
-	)
+	let failure: unknown
+	// keep the archive error until the individual reads finish.
+	const archiveFiles = await (async () => {
+		try {
+			return await readArchiveInChildProcess(await repositoryReader.readArchive(repository, commitSha), filePaths)
+		} catch (error) {
+			// try pinned file reads before reporting the archive failure.
+			failure = error
+			return new Map<string, string>()
+		}
+	})()
+	const missingFilePaths = filePaths.filter((path) => !archiveFiles.has(path))
 
+	// recover individual files at the same pin without expanding archive or request limits.
+	for (const path of missingFilePaths.slice(0, 64)) {
+		const text = (await repositoryReader.readFiles(repository, commitSha, [path]).catch(() => null))?.get(path)
+		if (text !== undefined) {
+			archiveFiles.set(path, text)
+		}
+	}
+	// reject a wholly unreadable selection.
+	if (!archiveFiles.size && filePaths.length) {
+		throw failure ?? new Error("Inspection source unavailable")
+	}
+	// record only paths still missing after recovery.
+	const omittedFilePaths = missingFilePaths.filter((path) => !archiveFiles.has(path))
+	if (omittedFilePaths.length) {
+		snapshotOptions.onMissing?.(omittedFilePaths)
+	}
 	return prepareSourceFiles(archiveFiles, snapshotOptions.inspectionKind)
 }
 export function prepareSourceFiles(
@@ -134,28 +159,52 @@ async function readArchiveInChildProcess(
 ): Promise<Map<string, string>> {
 	// give the child a temporary directory for the duration of the read
 	const temporaryFolder = mkdtempSync(join(tmpdir(), "inspection-snapshot-"))
+	const selectedPaths = new Set(filePaths)
+	const files = new Map<string, string>()
 	try {
-		const archiveFileEntries = await runChildProcessRequest({
+		await runChildProcessRequest({
 			scriptPath: CHILD_PROCESS_PATH,
 			request: { ...INSPECTION_ARCHIVE_LIMITS, filePaths, memoryLimitBytes: SNAPSHOT_MEMORY_LIMIT_BYTES },
 			stdin: archiveStream,
 			env: toChildProcessEnvironment(temporaryFolder, []),
 			timeLimitMs: SNAPSHOT_TIME_LIMIT_MS,
 			killSignal: "SIGKILL",
-			toResult: toSnapshotFiles,
+			onProgress: (message) => {
+				// Retain only the first complete copy of a selected file, in memory in the parent.
+				const entry = message as { status?: unknown; path?: unknown; text?: unknown } | null
+				if (entry?.status !== "file") {
+					return false
+				}
+				// accept one complete message per selected path.
+				const { path, text } = entry
+				if (typeof path !== "string" || typeof text !== "string") {
+					return true
+				}
+				// Enforce the per-file limit before accepting a path from the child.
+				if (Buffer.byteLength(text) <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && selectedPaths.delete(path)) {
+					files.set(path, text)
+				}
+				return true
+			},
+			toResult: checkArchiveReply,
 			toTimeLimitError: () => new Error("the repository's archive was not read before its time limit"),
 			toExitError,
 		})
-		return new Map(archiveFileEntries)
+	} catch (error) {
+		// Keep verified entries on a watchdog exit and recover only missing paths at the pinned commit.
+		if (!files.size) {
+			throw error
+		}
 	} finally {
 		rmSync(temporaryFolder, { recursive: true, force: true })
 	}
+	return files
 }
 
-// return the selected files or propagate the read error
-function toSnapshotFiles(archiveReply: Exclude<SnapshotArchiveReply, { status: "ready" }>): [string, string][] {
+// Propagate a terminal error when the child could not finish the archive.
+function checkArchiveReply(archiveReply: Exclude<SnapshotArchiveReply, { status: "ready" }>): void {
 	if (archiveReply.status === "read") {
-		return archiveReply.files
+		return
 	}
 	throw archiveReply.status === "tooLarge"
 		? new ArchiveTooLargeError(archiveReply.reason)

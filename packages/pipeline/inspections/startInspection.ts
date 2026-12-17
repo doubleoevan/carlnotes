@@ -8,13 +8,11 @@ import {
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { type DbHandle, db } from "@carlnotes/db"
 import { hasInspectionPlan, loadMonthlyBudgetCutoffStatus } from "@carlnotes/db/authorization"
-import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { loadInspectionBillingPin, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
-import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, desc, eq, sql } from "drizzle-orm"
 import { reserveAndStartInspection } from "./dispatchInspection"
 import type { InspectionReadQuote } from "./inspectionReadPreview"
@@ -225,11 +223,6 @@ export async function checkInspectionStart({
 		return { status: "refused", refusal: "repositoryPaused" }
 	}
 
-	// an admin's pause, because an Inspection always records a podcast episode and a topic video
-	if (await isInspectionSwitchedOff()) {
-		return { status: "refused", refusal: "switchedOff" }
-	}
-
 	// a manual start that would read what the last succeeded Inspection read
 	if (trigger === "manual" && (await loadIsUnchanged?.())) {
 		return { status: "refused", refusal: "unchanged" }
@@ -288,14 +281,6 @@ export async function insertRunningInspection(
 		return { inspectionId: underWayInspectionId, isAlreadyUnderWay: true }
 	}
 	return insertRunningInspection(runningInspectionRow, handle, inspectionBillingPin)
-}
-
-/**
- * Whether an admin's pause of podcast episode recording, of topic videos, or of speech stops every Inspection's start.
- */
-export async function isInspectionSwitchedOff(): Promise<boolean> {
-	const { isPodcastEpisodeRecordingPaused, isTopicVideoRenderingPaused } = await loadSpendControlSettings()
-	return isPodcastEpisodeRecordingPaused || isTopicVideoRenderingPaused || podcastEpisodeSpeechModel() === null
 }
 
 // the id of the Topic's Inspection under way, if one is

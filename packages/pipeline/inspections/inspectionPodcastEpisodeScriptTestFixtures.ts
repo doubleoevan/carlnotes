@@ -113,6 +113,7 @@ export async function sendStubbedScriptCall<Result>(
 	servedAlias: string,
 	scriptDraft: unknown,
 	sendScriptCall: () => Promise<Result>,
+	transientFailures = 0,
 ): Promise<Result> {
 	// the proxy's url and key, and a fresh price read
 	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
@@ -137,6 +138,10 @@ export async function sendStubbedScriptCall<Result>(
 
 		// the request body kept, then the draft reply
 		sentChatRequestBodies.push(JSON.parse(String(init?.body)))
+		if (transientFailures > 0) {
+			transientFailures--
+			return new Response("Unavailable", { status: 503 })
+		}
 		return toScriptReply(servedAlias, scriptDraft)
 	}) as unknown as typeof fetch)
 	try {

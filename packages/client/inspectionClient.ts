@@ -1,10 +1,3 @@
-import type { InspectionIssueType } from "@carlnotes/contracts/inspectionFindings"
-import { repositoryPicker } from "@carlnotes/contracts/inspectionRepositories"
-
-// the typed Hono RPC api client for the inspection routes: the preview and the create of an inspection Topic, the
-// start and the stop of an Inspection, the read of its Inspection Findings and of one finding, a reader's thumbs, mark
-// fixed, dismiss, and restore, an editor's module picker and Check again of its Inspection Repository, and its report card
-
 import {
 	type InspectionDismissalReason,
 	type InspectionFinding,
@@ -12,15 +5,12 @@ import {
 	type InspectionFindingStatus,
 	type InspectionFindingsResponse,
 	type InspectionFindingUpdateRefusalResponse,
+	type InspectionIssueType,
 	inspectionFindingResponse,
 	inspectionFindingsByIdResponse,
 	inspectionFindingsResponse,
 	inspectionFindingUpdateRefusalResponse,
 } from "@carlnotes/contracts/inspectionFindings"
-import {
-	type InspectionReportCardResponse,
-	inspectionReportCardResponse,
-} from "@carlnotes/contracts/inspectionReportCards"
 import {
 	type InspectionRepositoryCheckResponse,
 	type InspectionRepositoryModulePathsResponse,
@@ -30,7 +20,17 @@ import {
 	inspectionRepositoryModulePathsResponse,
 	inspectionRepositoryModulesRefusalResponse,
 	inspectionRepositoryModulesResponse,
+	repositoryPicker,
 } from "@carlnotes/contracts/inspectionRepositories"
+
+// the typed Hono RPC api client for the inspection routes: the preview and the create of an inspection Topic, the
+// start and the stop of an Inspection, the read of its Inspection Findings and of one finding, a reader's thumbs, mark
+// fixed, dismiss, and restore, an editor's module picker and Check again of its Inspection Repository, and its report card
+
+import {
+	type InspectionReportCardResponse,
+	inspectionReportCardResponse,
+} from "@carlnotes/contracts/inspectionReportCards"
 import {
 	type InspectionCreatePayload,
 	type InspectionCreateRefusalResponse,
@@ -172,8 +172,10 @@ export async function readInspectionFindings(
  * Reads an inspection Topic's latest report card, null if no Inspection stored one, and whether the reader may use Fix
  * all. A failure throws an error with the api's reason.
  */
-export async function readInspectionReportCard(topicId: string): Promise<InspectionReportCardResponse> {
-	const response = await apiClient().api.topics[":id"]["inspection-report-card"].$get({ param: { id: topicId } })
+export async function readInspectionReportCard(topicId: string, offset = 0): Promise<InspectionReportCardResponse> {
+	// keep older clients on the first page.
+	const request = { param: { id: topicId }, query: offset ? { offset: String(offset) } : {} }
+	const response = await apiClient().api.topics[":id"]["inspection-report-card"].$get(request)
 	if (!response.ok) {
 		throw new Error((await readApiErrorMessage(response)) ?? `inspection report card read failed: ${response.status}`)
 	}

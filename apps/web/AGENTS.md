@@ -62,8 +62,8 @@ the browser bundle and renders pages through the server build, behind its own ro
   `LEGAL_PAGE_CLASS` and `legalTableMarkdownOptions.tsx` for matching typography, spacing and scrollable tables.
   `trust.ts` renders Trust's provider list from `subprocessors.ts`. Other pages follow their routes,
   `SearchPage.tsx` among them, the `/search` page over the site search in its url,
-  `TopicWidgetPage.tsx`, the topic widget built from the MCP views' shell, header, finding title, and podcast player
-  with the topic popover's latest film and podcast rows,
+  `TopicWidgetPage.tsx`, the topic widget with Follow in the MCP shell’s brand row, the Topic image and wrapping page
+  heading, the MCP finding title and podcast player, and the topic popover’s latest film and podcast rows,
   whose links open in a new tab through `LinkOpenerContext` with the ref `LinkRefContext` in `AnchorLink` adds, with
   `legalMarkdownOptions.ts`, the base Markdown options that Terms, Privacy and Trust share; `components/<area>/` —
   components by domain area. `components/markupTestFixtures.ts` holds `toElementClassNames`, which returns the class
@@ -223,7 +223,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   a `topicPost` to share a Topic Post in its topic's place. `ShareDashboard.tsx` shares a Dashboard page and
   `ShareTeam.tsx` a team, both through the option list in `PageShareDialog.tsx`, and `usePageShare.ts` holds the page's
   title and url, the copy, the device's share sheet that falls back to the copy, and each option's report by its
-  channel. `TopicShareOptions.tsx` adds the Add topic widget option, and `ShareTopic.tsx` opens
+  channel. `TopicShareOptions.tsx` adds the Add Widget option, and `ShareTopic.tsx` opens
   `TopicWidgetShareDialog.tsx`, core's `TopicWidgetDialog` over `common/copyFormatsDialogElements.tsx` with the live
   widget's frame, in the menu's place. `TopicShareOptions.test.tsx` and `TopicWidgetDialog.test.tsx` test the row and
   the dialog.
@@ -368,7 +368,7 @@ the browser bundle and renders pages through the server build, behind its own ro
   issue", whose finding heading puts the host's icon by the title with the metadata line right after it, and whose
   rating is the `RatingWithFeedback` primitive with no title. `CommitTooltip.tsx` shows a commit's subject, the first
   line of its message, as a hover tooltip over the commit's link on the repository line, a finding's metadata line, and
-  the Audit log, and over a Fix Prompt's commit line. `FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a browser dialog, and its
+  the Inspection log, and over a Fix Prompt's commit line. `FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a browser dialog, and its
   `FixPromptPanel` core's panel inside a finding's popup. `FixPromptButton.tsx` is the Fix prompt button that opens it,
   which `PodcastEpisodeTranscript.tsx` draws under each actionable chapter's heading for a reader who may read fix
   prompts. The Topics feed and inspection page share the Report button.

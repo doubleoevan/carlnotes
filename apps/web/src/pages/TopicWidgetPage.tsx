@@ -1,4 +1,3 @@
-import type { McpViewTopic } from "@carlnotes/contracts/mcpViews"
 import { type PodcastEpisodeFormat, toPodcastFeedDialogPath } from "@carlnotes/contracts/podcast"
 import { toFindingPath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
@@ -15,11 +14,17 @@ import { useEffect, useRef, useState } from "react"
 import { AnchorLink, LinkBaseUrlContext, LinkOpenerContext, LinkRefContext } from "@/components/common/AnchorLink"
 import { Button } from "@/components/primitives/button"
 import { TableCard } from "@/components/table/TableCard"
+import { TopicImageLink } from "@/components/topic/TopicImageLink"
 import { TopicLatestPodcastEpisodeSections } from "@/components/topic/TopicLatestPodcastEpisodeSections"
+import {
+	PAGE_HEADER_AVATAR_FLOAT_CLASS,
+	PAGE_HEADER_DESCRIPTION_CLASS,
+	PAGE_HEADER_FLOW_CLASS,
+} from "@/lib/pageHeaderClasses"
+import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { captureVisitEvent } from "@/lib/visitAnalytics"
 import { McpViewFindingTitle } from "@/mcpViews/McpViewFindingCells"
 import { McpViewShell } from "@/mcpViews/McpViewShell"
-import { McpViewTopicHeader } from "@/mcpViews/McpViewTopicHeader"
 
 // the font the widget shows until the resize script sends the site's own, and the font lists it accepts from a site:
 // names, quotes, commas, and spaces, short enough to be a font list
@@ -65,7 +70,7 @@ type TopicWidgetPageProps = {
 }
 
 /**
- * The topic widget, which another site frames: a public topic's header with Follow, its latest findings with their
+ * The topic widget, which another site frames: Follow beside the brand, a public topic's name, its findings with their
  * chapter pills, and its latest film and podcast episode with Subscribe. The film and the audio play in the frame.
  * Every link opens CarlNotes in a new tab with the widget's ref, the page posts its height to the frame's parent, and
  * all its text takes the embedding site's font once the resize script sends it.
@@ -81,7 +86,12 @@ export function TopicWidgetPage({ topic, description, siteUrl, isReadFailed = fa
 					<div ref={pageRef} style={{ fontFamily }} className="[&_*]:!font-[inherit]">
 						{/* the film plays from the film row's dialog, so the podcast player shows no second film. the smaller top
 						and bottom margins match the space above the brand bar's mark and below the last row to the sides */}
-						<McpViewShell isFilmShown={false} isVisitorOnly className="pt-1 pb-2">
+						<McpViewShell
+							isFilmShown={false}
+							isVisitorOnly
+							className="pt-1 pb-2"
+							brandAction={topic && <TopicSubscribeLink topic={topic} />}
+						>
 							{topic ? (
 								<TopicWidgetCard topic={topic} description={description} />
 							) : (
@@ -99,38 +109,30 @@ export function TopicWidgetPage({ topic, description, siteUrl, isReadFailed = fa
 
 // the header, Carl's line, the latest findings, and the latest film and podcast episode of a topic the widget may show
 function TopicWidgetCard({ topic, description }: { topic: TopicWidgetTopic; description?: string | null }) {
-	// the header's topic, with no play button there because the podcast episode's row has the one
-	const headerTopic: McpViewTopic = {
-		id: topic.id,
-		name: topic.name,
-		prompt: topic.prompt,
-		visibility: topic.visibility,
-		canRate: false,
-		canBookmark: false,
-		image: topic.image,
-		latestPodcastEpisode: null,
-		isSubscribed: null,
-	}
-
 	// the newest findings, and the podcast episode the film and podcast rows show
+	const topicPath = toTopicPath(topic)
 	const latestFindings = toLatestFindings(topic.findings)
 	const podcastEpisode = topic.latestPodcastEpisode
 	return (
 		<>
-			<McpViewTopicHeader
-				topic={headerTopic}
-				action={
-					<Button asChild size="sm">
-						<AnchorLink
-							onClick={() => captureVisitEvent("visit_topic_widget_subscribe_clicked")}
-							href={toTopicPath(topic)}
-						>
-							Follow
-						</AnchorLink>
-					</Button>
-				}
-			/>
-			{description && <p className="text-muted-foreground mb-3 line-clamp-2 text-sm">{description}</p>}
+			{/* Let the title and description flow past the image, as on the Topic page. */}
+			<header className={cn(PAGE_HEADER_FLOW_CLASS, "mb-3")}>
+				<TopicImageLink
+					image={topic.image}
+					size="list"
+					name={topic.name}
+					path={topicPath}
+					linkClassName={PAGE_HEADER_AVATAR_FLOAT_CLASS}
+				/>
+				<h1 className="font-display text-lg leading-tight">
+					<AnchorLink href={topicPath} className={STANDALONE_LINK_CLASS}>
+						{topic.name}
+					</AnchorLink>
+				</h1>
+				{description && (
+					<p className={cn(PAGE_HEADER_DESCRIPTION_CLASS, "text-muted-foreground text-sm")}>{description}</p>
+				)}
+			</header>
 			{/* the latest findings in a card, each opening on the topic's page with its film and podcast chapter pills, or
 			the line a topic with none shows. a row's bottom padding matches the title's line height above it */}
 			<h2 className="font-display mb-1 text-base">Latest findings</h2>
@@ -170,6 +172,17 @@ function TopicWidgetCard({ topic, description }: { topic: TopicWidgetTopic; desc
 				/>
 			</div>
 		</>
+	)
+}
+
+// Link the visitor to the topic from the right end of the brand row.
+function TopicSubscribeLink({ topic }: { topic: TopicWidgetTopic }) {
+	return (
+		<Button asChild size="sm">
+			<AnchorLink onClick={() => captureVisitEvent("visit_topic_widget_subscribe_clicked")} href={toTopicPath(topic)}>
+				Follow
+			</AnchorLink>
+		</Button>
 	)
 }
 

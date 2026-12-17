@@ -61,7 +61,7 @@ const INSPECTION_LOG_ELEMENTS: InspectionLogElements = {
 }
 
 /**
- * The app's Audit log on an inspection Topic's screen, in place of the Brew diary, with the Binder beside its title.
+ * The app's Inspection log on an inspection Topic's screen, in place of the Brew diary, with the Binder beside its title.
  */
 export function InspectionLog({
 	topic,

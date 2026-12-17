@@ -201,7 +201,7 @@ the active one, and a poll on a covered screen SHALL stop.
 The topic page of an inspection Topic SHALL poll the Topic's Inspection status read while its latest Inspection's
 status is `running`, on web and mobile, every 10 seconds for every reader. The poll SHALL keep that one interval until
 the status leaves `running`. The page SHALL show the stage that each poll returns and SHALL read its page once when
-the status leaves `running`, so the new podcast episode and its Inspection Findings show with no reload. A `failed`
+the status leaves `running`, so the new report and its Inspection Findings show with no reload. A `failed`
 status SHALL stop the poll.
 
 #### Scenario: The first poll comes after 10 seconds
@@ -222,32 +222,14 @@ status SHALL stop the poll.
 
 #### Scenario: A finished Inspection shows with no reload
 
-- **GIVEN** a topic page that shows an Inspection at the stage `recording`
+- **GIVEN** a topic page that shows an Inspection at the stage `comparing`
 - **WHEN** a status poll returns `succeeded`
-- **THEN** the page reads its page once and shows the new podcast episode and the Inspection Findings, with no reload
+- **THEN** the page reads its page once and shows the coverage and the Inspection Findings, with no reload
 
 #### Scenario: A failed Inspection stops the poll
 
 - **WHEN** a status poll returns `failed`
 - **THEN** the page reads its page once, shows that the Inspection failed, and sends no further status read
-
-### Requirement: The Inspection's poll stops once its podcast episode publishes
-
-An Inspection is `succeeded` once its podcast episode publishes, while its stage is still `rendering`. The topic
-page's poll of the Inspection's status SHALL stop at that status and SHALL NOT wait for the stage `done`. The topic
-video's render SHALL be polled by a film's status read, as any topic video's is.
-
-#### Scenario: A succeeded Inspection at its rendering stage stops the poll
-
-- **GIVEN** a topic page that polls an Inspection at the stage `recording`
-- **WHEN** a status poll returns `succeeded` with the stage `rendering`
-- **THEN** the page reads its page once and sends no further read of the Inspection's status
-
-#### Scenario: The topic video's render has its own poll
-
-- **GIVEN** a topic page whose latest Inspection is `succeeded` and whose topic video is rendering
-- **WHEN** the page waits for the topic video
-- **THEN** it polls the film's status read at a film's interval and sends no read of the Inspection's status
 
 ### Requirement: A stage that an app does not know reads as a label
 
@@ -260,3 +242,17 @@ is `running`.
 - **GIVEN** an app released before a later change added a stage
 - **WHEN** a status poll returns `running` with that stage
 - **THEN** the page shows a generic label for the stage and polls again 10 seconds later
+
+### Requirement: The Inspection poll ends at report publication
+
+The page SHALL stop polling report status at success even if recording or rendering continues. Refresh media separately without reopening a completed report. Stop media checks at terminal or skipped media.
+
+#### Scenario: Report ready before the episode
+
+- **WHEN** a poll returns succeeded while recording or rendering is pending
+- **THEN** refresh the page once, show verified issues and partial reasons and stop polling Inspection status
+
+#### Scenario: Media appears later
+
+- **WHEN** an episode publishes or a film starts rendering after the report
+- **THEN** show the episode when available and use the existing film status interval without polling the Inspection again

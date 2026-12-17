@@ -1,14 +1,17 @@
-// an inspection Topic's report card read, for the route and read_inspection_report_card: the latest stored report card,
-// and its score's change against the report card before. its caller checks the Topic's access first
+// Keep the latest report’s gaps separate from the last complete scores used for the trend.
+// The route and read_inspection_report_card check Topic access before this read.
 
 import {
+	INSPECTION_COVERAGE_PAGE_SIZE,
+	type InspectionCoveragePage,
 	type InspectionReportCard,
 	toInspectionScoreChange,
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
+import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
-import { and, desc, eq, isNotNull } from "drizzle-orm"
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm"
 
 // the report cards a score's change compares: the latest and the one before
 const COMPARED_REPORT_CARD_COUNT = 2
@@ -33,7 +36,15 @@ export async function readGradedInspection(
 			inspectionId: inspections.id,
 		})
 		.from(inspections)
-		.where(and(eq(inspections.topicId, topicId), isNotNull(inspections.reportCard)))
+		.where(
+			and(
+				eq(inspections.topicId, topicId),
+				isNotNull(inspections.reportCard),
+				eq(inspections.status, "succeeded"),
+				isNull(inspections.reportGaps),
+				sql`${inspections.isPassStoppedAtBudget} is not true and not coalesce('incomplete'=any(${inspections.readReasons}),false)`,
+			),
+		)
 		.orderBy(desc(inspections.startedAt))
 		.limit(COMPARED_REPORT_CARD_COUNT)
 
@@ -53,4 +64,67 @@ export async function readGradedInspection(
 			gradedAt: (latest.findingsWrittenAt ?? new Date()).toISOString(),
 		},
 	}
+}
+
+/** Load one authorized page of the current report independently of the most recent grade. */
+export async function readInspectionCoverage(
+	topicId: string,
+	offset: number,
+): Promise<{
+	inspectionId: string
+	coverage?: InspectionCoveragePage
+} | null> {
+	// Only a committed report may expose omitted paths.
+	const [latestInspection] = await db
+		.select({
+			inspectionId: inspections.id,
+			gaps: inspections.reportGaps,
+			isPassStoppedAtBudget: inspections.isPassStoppedAtBudget,
+			reasons: inspections.readReasons,
+		})
+		.from(inspections)
+		.where(and(eq(inspections.topicId, topicId), eq(inspections.status, "succeeded")))
+		.orderBy(desc(inspections.startedAt), desc(inspections.id))
+		.limit(1)
+	if (!latestInspection) {
+		return null
+	}
+	// recognize incomplete reports from earlier releases.
+	const gaps = latestInspection.gaps ?? []
+	if (!gaps.length && latestInspection.isPassStoppedAtBudget) {
+		gaps.push({ reason: "budget" })
+	}
+	if (!gaps.length && latestInspection.reasons?.includes("incomplete")) {
+		gaps.push({ reason: "subject" })
+	}
+	// keep a complete report free of empty coverage fields.
+	if (!gaps.length) {
+		return { inspectionId: latestInspection.inspectionId }
+	}
+
+	// send a bounded slice even when the tree contains many omitted files.
+	return {
+		inspectionId: latestInspection.inspectionId,
+		coverage: toInspectionCoveragePage(latestInspection.inspectionId, gaps, offset),
+	}
+}
+
+function toInspectionCoveragePage(inspectionId: string, gaps: InspectionGap[], offset: number): InspectionCoveragePage {
+	const lines: InspectionCoveragePage["lines"] = []
+	let total = 0
+	for (const gap of gaps) {
+		// skip whole groups outside this page and count a reason without paths once.
+		const gapStartOffset = total
+		total += gap.items?.length || 1
+		if (total <= offset || lines.length >= INSPECTION_COVERAGE_PAGE_SIZE) {
+			continue
+		}
+		// visit only the items this page will show.
+		const reason = inspectionGapLabels[gap.reason] ?? "Read incomplete"
+		const end = Math.min(total, offset + INSPECTION_COVERAGE_PAGE_SIZE)
+		for (let index = Math.max(gapStartOffset, offset); index < end; index++) {
+			lines.push({ reason, item: gap.items?.[index - gapStartOffset] })
+		}
+	}
+	return { id: inspectionId, lines, offset, total }
 }

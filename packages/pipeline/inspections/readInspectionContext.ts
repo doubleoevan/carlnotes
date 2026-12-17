@@ -5,6 +5,7 @@
 // returned for the activity to charge to the Inspection
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { fenceUntrusted } from "@carlnotes/models/prompts/write"
+import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { readExaContents } from "../exaClient"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
@@ -39,6 +40,7 @@ export type InspectionContextOptions = {
 	reader: RepositoryReader
 	repository: RepositoryName & { githubRepositoryId: number }
 	commitSha: string
+	onGap?: () => void
 	readContextPage?: ContextPageReader
 }
 
@@ -51,16 +53,26 @@ export async function readInspectionContext({
 	repository,
 	commitSha,
 	readContextPage = readExaContextPage,
+	onGap,
 }: InspectionContextOptions): Promise<InspectionContext> {
 	// the releases, and the urls that the homepage and the README name, read side by side
 	const [releases, contextUrls] = await Promise.all([
-		reportReadFailure(() => readReleaseTexts(reader, repository), []),
-		reportReadFailure(() => readContextUrls({ reader, repository, commitSha }), []),
+		reportReadFailure(() => readReleaseTexts(reader, repository), [], onGap),
+		reportReadFailure(() => readContextUrls({ reader, repository, commitSha, onGap }), [], onGap),
 	])
 
 	// each page on its own, so one failed page leaves the others
 	const pageReads = await Promise.all(
-		contextUrls.map((url) => reportReadFailure(async () => ({ url, ...(await readContextPage(url)) }), null)),
+		contextUrls.map((url) =>
+			reportReadFailure(
+				async () => ({
+					url,
+					...(await retryOperation({ boundary: "context", operation: "page", run: () => readContextPage(url) })),
+				}),
+				null,
+				onGap,
+			),
+		),
 	)
 
 	// the pages that were read, each trimmed, and what their reads cost
@@ -147,11 +159,12 @@ async function readContextUrls({
 	reader,
 	repository,
 	commitSha,
+	onGap,
 }: Omit<InspectionContextOptions, "readContextPage">): Promise<string[]> {
 	// keep the homepage and the repository’s own README links independent
 	const [metadata, readmeFiles] = await Promise.all([
-		reportReadFailure(() => reader.readRepositoryById(repository.githubRepositoryId), null),
-		reportReadFailure(() => reader.readFiles(repository, commitSha, README_PATHS), new Map<string, string>()),
+		reportReadFailure(() => reader.readRepositoryById(repository.githubRepositoryId), null, onGap),
+		reportReadFailure(() => reader.readFiles(repository, commitSha, README_PATHS), new Map<string, string>(), onGap),
 	])
 	const readmeText = README_PATHS.map((path) => readmeFiles.get(path)).find((text) => text !== undefined) ?? ""
 	return toContextUrls({ homepage: metadata?.homepage ?? null, readmeText, repository })
@@ -205,10 +218,13 @@ function isInRepositoryPath(url: URL, { githubOwner, githubName }: RepositoryNam
 async function reportReadFailure<ReadResult>(
 	read: () => Promise<ReadResult>,
 	fallback: ReadResult,
+	onGap?: () => void,
 ): Promise<ReadResult> {
 	try {
 		return await read()
 	} catch (error) {
+		// report a missing dependency without discarding its siblings.
+		onGap?.()
 		reportErrorName(error, "inspection", { read: "context" })
 		return fallback
 	}

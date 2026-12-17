@@ -1,8 +1,12 @@
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
-import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	INSPECTION_LOG_WITHOUT_EPISODE,
+	INSPECTION_STORY_TOPIC_FIELDS,
+	PAGED_INSPECTION_LOG,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
 import { PODCAST_STORY_FILM_EPISODE } from "@carlnotes/core/lib/podcastEpisodeStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { fn } from "storybook/test"
+import { expect, fn } from "storybook/test"
 import { InspectionLog } from "./InspectionLog"
 
 // the date, commit and read label leave room for one or both playback buttons depending on the screen width
@@ -32,3 +36,30 @@ const meta = {
 export default meta
 type Story = StoryObj<typeof meta>
 export const Playback: Story = {}
+
+export const WithoutEpisode: Story = {
+	args: {
+		topic: toTestTopicResponse({
+			...INSPECTION_STORY_TOPIC_FIELDS,
+			inspectionLog: [INSPECTION_LOG_WITHOUT_EPISODE],
+			inspectionLogCount: 1,
+		}),
+	},
+	play: async ({ canvas }) => {
+		await expect(canvas.getByText("Audit log")).toBeVisible()
+		await expect(canvas.getByText("Static checks did not finish")).toBeVisible()
+	},
+}
+
+export const Paged: Story = {
+	args: {
+		topic: toTestTopicResponse({
+			...INSPECTION_STORY_TOPIC_FIELDS,
+			inspectionLog: PAGED_INSPECTION_LOG,
+			inspectionLogCount: PAGED_INSPECTION_LOG.length,
+		}),
+	},
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("navigation", { name: "Audit log pages" })).toBeVisible()
+	},
+}

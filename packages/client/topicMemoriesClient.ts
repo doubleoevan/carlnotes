@@ -43,7 +43,7 @@ export async function rateTopicMemory({
 	return readApiResponse(topicMemoryFeedbackResult, response)
 }
 
-/** Read only the selected tag's repository facts. Never reuse the audit notes response. */
+/** Reads the selected tag’s repository facts independently of the Inspection field notes. */
 export async function fetchRepositoryTakeaways({
 	topicId,
 	page,

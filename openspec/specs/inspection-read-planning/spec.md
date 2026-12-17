@@ -12,12 +12,12 @@ The system SHALL show and persist mode, reason, base and target commits, measure
 #### Scenario: First inspection
 
 - **WHEN** there is no successful baseline
-- **THEN** choose full and record first inspection internally. The Audit log shows “Full read” without a redundant first-inspection sentence
+- **THEN** choose full and record first inspection internally. The Inspection log shows “Full read” without a redundant first-inspection sentence
 
 #### Scenario: Ordinary week
 
 - **WHEN** the SHA changes and no full trigger applies
-- **THEN** start incrementally from the last successful SHA and identify both commits on the info card
+- **THEN** start incrementally from the last complete SHA and identify both commits on the info card
 
 #### Scenario: Explicit request
 
@@ -26,7 +26,7 @@ The system SHALL show and persist mode, reason, base and target commits, measure
 
 #### Scenario: Unchanged work
 
-- **WHEN** the SHA and selection match the previous success
+- **WHEN** the SHA and selection match the previous complete read
 - **THEN** refresh external evidence for a due weekly Tech Stack inspection and permit a confirmed owner Full re-read
 
 #### Scenario: Stale estimate
@@ -98,7 +98,7 @@ When an incremental inspection exceeds its evidence allowance the system SHALL r
 
 ### Requirement: Baselines advance only on success
 
-Every usable read SHALL save a versioned map, an architecture note and one evidence-backed note per selected module. Full reads SHALL replace prior notes and incremental reads SHALL revise affected evidence and retire deleted references.
+A complete read SHALL save a versioned map, architecture note and evidence-backed module notes. Full reads replace prior notes and incremental reads revise affected evidence and retire deleted references. Any partial report SHALL retain the last complete baseline and full-read date. Select the next mode exactly as after a Budget stop, independently of checkpoint eligibility.
 
 #### Scenario: Resume
 
@@ -109,6 +109,21 @@ Every usable read SHALL save a versioned map, an architecture note and one evide
 
 - **WHEN** a read fails, loses its write race or stops short of required coverage
 - **THEN** preserve the last usable baseline and its full-read date
+
+#### Scenario: An error leaves partial coverage
+
+- **WHEN** an owner requests the same commit after a partial report
+- **THEN** allow a new Inspection, apply Budget-stop planning and consider only verified compatible progress for reuse
+
+#### Scenario: No earlier complete report
+
+- **WHEN** the only prior result was partial
+- **THEN** plan a full read without promoting that result to a baseline
+
+#### Scenario: Missing files
+
+- **WHEN** a selected file was skipped or crashed the reader
+- **THEN** do not infer a removal or retire evidence for that file
 
 ### Requirement: Performance ties the read to the selected file rules
 

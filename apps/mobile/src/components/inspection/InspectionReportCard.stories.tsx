@@ -35,7 +35,9 @@ export const OpenButton: Story = {
 }
 
 // mount the sheet from a persistent trigger, so closing it returns focus there
-function ReportCardExample(props: Pick<ComponentProps<typeof InspectionReportCardDialog>, "reportCard" | "canFixAll">) {
+function ReportCardExample(
+	props: Pick<ComponentProps<typeof InspectionReportCardDialog>, "reportCard" | "canFixAll" | "coverage">,
+) {
 	const [isOpen, setIsOpen] = useState(false)
 	const triggerRef = useRef<ComponentRef<typeof View>>(null)
 	return (
@@ -57,3 +59,5 @@ function ReportCardExample(props: Pick<ComponentProps<typeof InspectionReportCar
 }
 
 export const Partial: Story = { args: INSPECTION_REPORT_CARD_STORY_READS.partial }
+
+export const Ungraded: Story = { args: INSPECTION_REPORT_CARD_STORY_READS.ungraded }

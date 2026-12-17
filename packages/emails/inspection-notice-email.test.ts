@@ -92,13 +92,13 @@ test("a private repository and a deleted one get the same unavailable copy", asy
 	expect(privateRepositoryText.replaceAll("made-private", "deleted")).toBe(deletedRepositoryText)
 })
 
-test("an oversized notice gives the size and asks for workspaces that fit", async () => {
+test("an oversized notice gives the size and explains optional workspaces", async () => {
 	// picked modules over the limit
 	const pickedModulesText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[2] as InspectionNotice))
 	expect(pickedModulesText).toContain(
 		"The workspaces picked in acme/shop are now 51.2 MB, over the 50.0 MB size limit.",
 	)
-	expect(pickedModulesText).toContain("pick workspaces that fit")
+	expect(pickedModulesText).toContain("read what fits")
 
 	// the whole repository over the limit
 	const wholeRepositoryText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[3] as InspectionNotice))

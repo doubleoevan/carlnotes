@@ -48,6 +48,9 @@ const retainedInspectionAccounting = z.object({
 
 // the same list drives detection and erasure, even when a column cannot be decrypted
 const nullInspectionContent = {
+	reportGaps: null,
+	emailState: null,
+	resumedFrom: null,
 	readEvidence: null,
 	inspectionPackageChanges: null,
 	commitSubject: null,

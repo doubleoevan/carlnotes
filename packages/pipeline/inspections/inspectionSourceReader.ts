@@ -4,10 +4,11 @@ import { tmpdir } from "node:os"
 import { readerMetricKeys } from "@carlnotes/contracts/inspectionMeasurements"
 import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
 import { readProcessTree } from "../processTree"
-import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { type InspectionRepositoryMap, joinInspectionMaps } from "./inspectionRepositoryMap"
 
 type ReaderMetrics = Record<string, number>
 type InspectionSourceReaderOptions = {
+	onFailed?: (paths: string[]) => void
 	// supply the selected files and optional prior index
 	files: Map<string, string>
 	prior?: InspectionRepositoryMap
@@ -110,6 +111,7 @@ function recordReaderProgress(readerMessage: unknown, readerMetrics: ReaderMetri
 /** Runs the planning map in its own process and retains observations on every exit. */
 export async function readInspectionSource({
 	files: snapshotFiles,
+	onFailed,
 	prior: previousRepositoryMap,
 	metrics: readerMetrics,
 	signal: cancellationSignal,
@@ -257,6 +259,9 @@ export async function readInspectionSource({
 		// reject a queued reply if the caller cancelled while the child was stopping
 		cancellationSignal?.throwIfAborted()
 		countMappedFiles(repositoryMap, snapshotFiles, previousRepositoryMap, failedFilePaths, readerMetrics)
+		if (failedFilePaths.size) {
+			onFailed?.([...failedFilePaths])
+		}
 		return repositoryMap
 	} finally {
 		// keep the original error if a measurement is unavailable
@@ -358,5 +363,80 @@ function recordPeakResidentMemory(processStatus: string, readerMetrics: ReaderMe
 			readerMetrics.peakResidentBytes ?? 0,
 			toPeakResidentBytes(peakResidentKiB, "linux"),
 		)
+	}
+}
+
+/** Isolate a crashing parser without trusting an incomplete map as a new baseline. */
+export async function readAvailableSource(
+	options: InspectionSourceReaderOptions,
+	readBatch = readInspectionSource,
+): Promise<InspectionRepositoryMap> {
+	const unreadPaths = new Set<string>()
+	const batches: InspectionRepositoryMap[] = []
+	const read = (files: Map<string, string>): Promise<InspectionRepositoryMap> =>
+		readBatch({
+			...options,
+			files,
+			onFailed: (paths) => {
+				for (const path of paths) {
+					unreadPaths.add(path)
+				}
+			},
+		})
+	try {
+		// avoid splitting healthy batches or repeating their work.
+		const map = await read(options.files)
+		if (!unreadPaths.size) {
+			return map
+		}
+		batches.push(map)
+	} catch (error) {
+		// keep cancellations separate from unreadable input.
+		options.signal?.throwIfAborted()
+		if (!options.onFailed) {
+			throw error
+		}
+		await isolateUnreadableFiles([...options.files], read, unreadPaths, batches, options.signal)
+	}
+	// Recompute dependencies across the remaining siblings once.
+	for (const path of unreadPaths) {
+		options.files.delete(path)
+	}
+	if (unreadPaths.size) {
+		options.onFailed?.([...unreadPaths])
+	}
+	// require usable files before producing a map.
+	if (!options.files.size) {
+		throw new Error("Inspection source unavailable")
+	}
+	options.signal?.throwIfAborted()
+	return joinInspectionMaps(options.files, batches)
+}
+
+async function isolateUnreadableFiles(
+	entries: [string, string][],
+	read: (files: Map<string, string>) => Promise<InspectionRepositoryMap>,
+	unreadPaths: Set<string>,
+	batches: InspectionRepositoryMap[],
+	signal?: AbortSignal,
+): Promise<void> {
+	// split only the failed batch until a failing file is alone.
+	if (entries.length <= 1) {
+		if (entries[0]) {
+			unreadPaths.add(entries[0][0])
+		}
+		return
+	}
+	// Divide the failed input into deterministic halves.
+	const middle = Math.floor(entries.length / 2)
+	for (const batch of [entries.slice(0, middle), entries.slice(middle)]) {
+		signal?.throwIfAborted()
+		try {
+			batches.push(await read(new Map(batch)))
+		} catch {
+			// preserve the working half and split only the other.
+			signal?.throwIfAborted()
+			await isolateUnreadableFiles(batch, read, unreadPaths, batches, signal)
+		}
 	}
 }

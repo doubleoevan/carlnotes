@@ -65,6 +65,8 @@ const REPLACE_SPEND_SCRIPT = [
 // key expires with its latest member. the reply is 1 if the reservation was added and 0 if the budget was taken
 const RESERVE_SPEND_SCRIPT = [
 	"redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])",
+	// treat an identical reservation as held after a lost acknowledgement.
+	"if redis.call('ZSCORE', KEYS[1], ARGV[4]) then return 1 end",
 	"local openDollars = 0",
 	"for _, member in ipairs(redis.call('ZRANGE', KEYS[1], 0, -1)) do",
 	"  openDollars = openDollars + tonumber(string.match(member, ':([^:]+)$'))",

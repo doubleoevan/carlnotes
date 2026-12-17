@@ -62,10 +62,20 @@ export type InspectionReportCard = z.infer<typeof inspectionReportCard>
 export const inspectionReportCardResponse = z.object({
 	reportCard: inspectionReportCard.nullable(),
 	canFixAll: z.boolean(),
+	coverage: z
+		.object({
+			id: z.string(),
+			offset: z.number(),
+			total: z.number(),
+			lines: z.array(z.object({ reason: z.string(), item: z.string().optional() })),
+		})
+		.optional(),
 	isPackageCoverageIncomplete: z.boolean().optional(),
 	packageCoverageGaps: z.array(packageCoverageGap).optional(),
 })
 export type InspectionReportCardResponse = z.infer<typeof inspectionReportCardResponse>
+export type InspectionCoveragePage = NonNullable<InspectionReportCardResponse["coverage"]>
+export const INSPECTION_COVERAGE_PAGE_SIZE = 25
 
 /**
  * Returns how many percentage points a score rose or fell against the score before, to two decimals, null if there is

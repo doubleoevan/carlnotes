@@ -1,4 +1,4 @@
-// inspection email tests: the subject, the counts, Carl's summary of the repository and the commit, the Inspection
+// inspection email tests: the subject, the counts, the summary of the repository and the commit, the Inspection
 // Findings linked to GitHub with their text unlinked and escaped, the podcast episode's cover, and never a link to a
 // media file
 import { expect, test } from "bun:test"
@@ -31,7 +31,7 @@ test("the intro gives the new count, then the other nonzero counts", async () =>
 	expect(text).toContain(" with 10 still open and 38 fixed.")
 })
 
-test("Carl's notes link the repository and the commit on GitHub", async () => {
+test("the Inspection summary links the repository and the commit on GitHub", async () => {
 	const html = await renderInspectionEmail(inspectionEmailProps)
 	expect(html).toContain("Carl&#x27;s notes")
 	expect(html).toContain('href="https://github.com/doubleoevan/carlnotes"')
@@ -113,4 +113,41 @@ test("each copy has its unsubscribe link", async () => {
 	const html = await renderInspectionEmail(inspectionEmailProps)
 	expect(html).toContain(`href="${inspectionEmailProps.unsubscribeUrl}"`)
 	expect(html).toContain("Unsubscribe")
+})
+
+test("a partial report without a comparison or episode links the Topic and unsubscribe in both formats", async () => {
+	// Strip optional results independently of the valid issues.
+	const props = {
+		...inspectionEmailProps,
+		counts: null,
+		podcastEpisodeTitle: undefined,
+		podcastEpisodeUrl: undefined,
+		podcastEpisodeCoverUrl: undefined,
+	}
+	expect(toInspectionEmailSubject(props)).toBe("Health Code Performance Inspection of Carlnotes")
+	for (const rendered of [await renderInspectionEmail(props), await renderInspectionEmailText(props)]) {
+		// check the report and unsubscribe links without suggesting a recording exists.
+		expect(rendered).toContain("partial report")
+		expect(rendered).toContain("comparison with the previous inspection was unavailable")
+		expect(rendered).toContain(props.topicUrl ?? "missing topic")
+		expect(rendered).toContain(props.unsubscribeUrl ?? "missing unsubscribe")
+		expect(rendered).not.toContain("Health Code podcast")
+		expect(rendered).not.toContain("11 new")
+	}
+})
+
+test("the Inspection log keeps its customer name in public and restricted email", async () => {
+	for (const inspectionEmail of [
+		inspectionEmailProps,
+		{ findingTitles: [], topicUrl: inspectionEmailProps.topicUrl },
+	]) {
+		// check both formats without treating the list title as a claim about the report
+		for (const emailBody of [
+			await renderInspectionEmail(inspectionEmail),
+			await renderInspectionEmailText(inspectionEmail),
+		]) {
+			expect(emailBody).toContain("Audit log")
+			expect(emailBody.replaceAll("Audit log", "")).not.toMatch(/\baudit\w*\b|certification|guarantee|inspection log/i)
+		}
+	}
 })

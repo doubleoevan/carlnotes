@@ -13,7 +13,7 @@ import { decideInspectionRead, expandPerformanceReadPaths, expandSecurityReadPat
 import { type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { toModulePathsHash } from "./inspectionSnapshot"
-import { readInspectionSource } from "./inspectionSourceReader"
+import { readAvailableSource, readInspectionSource } from "./inspectionSourceReader"
 import type { PinnedInspectionRow } from "./inspectionStages"
 import { expandQualityReadPaths } from "./qualityReader"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
@@ -48,6 +48,8 @@ type ModuleNote = {
 
 // what planning a read takes
 type PlanInput = {
+	onUnread?: (paths: string[]) => void
+	treeEntries?: ReadonlyArray<{ path: string }>
 	metrics?: Record<string, number>
 	signal?: AbortSignal
 	inspectionPayer?: "platform" | "customer"
@@ -124,7 +126,9 @@ export async function planInspectionRead(readPlanInput: PlanInput): Promise<Evid
 			? storedReadEvidence
 			: undefined
 	const modulePathsHash = toModulePathsHash(modulePaths, inspectionKind)
-	const repositoryMap = await readInspectionSource({
+	// Map the readable files and keep track of the pinned tree for incomplete reads.
+	const repositoryMap = await (readPlanInput.onUnread ? readAvailableSource : readInspectionSource)({
+		onFailed: readPlanInput.onUnread,
 		files: snapshotFiles,
 		prior: previousReadEvidence?.map,
 		metrics: readPlanInput.metrics ?? {},
@@ -160,10 +164,13 @@ export async function planInspectionRead(readPlanInput: PlanInput): Promise<Evid
 			? await repositoryReader.compareCommits(repository, previousReadEvidence.commitSha, commitSha).catch(() => null)
 			: null
 
+	// Keep omissions from the snapshot or parser distinct from confirmed repository deletions.
+	const unreadPaths = readPlanInput.onUnread ? toUnreadPaths(readPlanInput) : undefined
 	// a full or incremental read, with the incremental read's paths widened
 	const readDecision = decideInspectionRead({
 		previous: previousReadEvidence,
 		current: repositoryMap,
+		unreadPaths,
 		first: !repositoryRow?.last,
 		ownerFull,
 		selection: modulePathsHash,
@@ -189,6 +196,18 @@ export async function planInspectionRead(readPlanInput: PlanInput): Promise<Evid
 		selection: modulePathsHash,
 		commitCount: comparison?.commitCount ?? null,
 	}
+}
+
+function toUnreadPaths({ treeEntries, snapshotFiles }: PlanInput): Set<string> {
+	// Exclude files the pinned tree still lists from the removal count.
+	const unread = new Set<string>()
+	for (const { path } of treeEntries ?? []) {
+		// Remember only files that are absent from the usable snapshot.
+		if (!snapshotFiles.has(path)) {
+			unread.add(path)
+		}
+	}
+	return unread
 }
 
 // Include affected Performance controls, Quality duplicates or Security imports within the priced allowance.

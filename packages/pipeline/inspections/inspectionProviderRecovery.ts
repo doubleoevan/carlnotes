@@ -10,12 +10,12 @@ import {
 	inspections,
 } from "@carlnotes/db/schema/inspections"
 import { releaseUserSpendReservation } from "@carlnotes/models/spendReservations"
+import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { readWorkflowStatus } from "../temporalClient"
 import { sendInspectionRepositoryNotice } from "./inspectionRepositoryPause"
 import { restartInspection } from "./inspectionStages"
-import { isInspectionSwitchedOff } from "./startInspection"
 
 // An activity retry uses the same delivery id. Leave the snapshot, checkpoint and unresolved model holds intact.
 export async function preserveProviderCheckpoint(inspectionId: string): Promise<boolean> {
@@ -38,7 +38,12 @@ export async function preserveProviderCheckpoint(inspectionId: string): Promise<
 	if (!run?.topicId || !run.reason || !run.pausedAt) {
 		return false
 	}
-	await releaseUserSpendReservation({ userId: run.ownerId, reservationId: toInspectionWorkflowId(inspectionId) })
+	await retryOperation({
+		boundary: "reservation",
+		operation: "release",
+		run: () =>
+			releaseUserSpendReservation({ userId: run.ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+	})
 	await sendInspectionRepositoryNotice({
 		topicId: run.topicId,
 		githubOwner: "selected",
@@ -49,21 +54,25 @@ export async function preserveProviderCheckpoint(inspectionId: string): Promise<
 	return true
 }
 
-async function verifiedPauses() {
+const pauseFields = {
+	inspectionId: inspections.id,
+	ownerId: inspections.ownerId,
+	stage: inspections.stage,
+	cost: inspections.cost,
+	customerHoldCents: inspections.customerHoldCents,
+	inspectionKind: inspections.inspectionKind,
+	modelId: inspections.providerModelId,
+	provider: inspections.provider,
+	pausedAt: inspections.providerPausedAt,
+	reason: inspections.providerPause,
+	repositoryId: inspectionRepositories.githubRepositoryId,
+}
+async function verifiedPauses(): Promise<
+	{ [K in keyof typeof pauseFields]: import("drizzle-orm").GetColumnData<(typeof pauseFields)[K]> }[]
+> {
+	// leave durable pauses to the owning workflow and reaper.
 	return db
-		.select({
-			inspectionId: inspections.id,
-			ownerId: inspections.ownerId,
-			stage: inspections.stage,
-			cost: inspections.cost,
-			customerHoldCents: inspections.customerHoldCents,
-			inspectionKind: inspections.inspectionKind,
-			modelId: inspections.providerModelId,
-			provider: inspections.provider,
-			pausedAt: inspections.providerPausedAt,
-			reason: inspections.providerPause,
-			repositoryId: inspectionRepositories.githubRepositoryId,
-		})
+		.select(pauseFields)
 		.from(inspections)
 		.innerJoin(connections, eq(connections.ownerId, inspections.ownerId))
 		.innerJoin(
@@ -87,6 +96,7 @@ async function verifiedPauses() {
 				eq(inspections.status, "running"),
 				eq(inspections.inspectionPayer, "customer"),
 				isNotNull(inspections.providerPause),
+				isNull(inspections.progressRevision),
 				isNull(inspectionRepositories.pauseReason),
 				or(
 					and(isNull(inspectionRepositories.githubGrantId), eq(inspectionRepositories.repositoryVisibility, "public")),
@@ -178,7 +188,7 @@ async function restorePause(run: PausedRun): Promise<void> {
 export async function resumeProviderInspections(signal: AbortSignal): Promise<void> {
 	// load verified paused runs
 	const runs = await verifiedPauses()
-	if (!runs.length || (await isInspectionSwitchedOff())) {
+	if (!runs.length) {
 		return
 	}
 	for (const run of runs) {

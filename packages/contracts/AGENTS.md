@@ -286,3 +286,7 @@ response schemas.
 `telemetryPrivacy.ts` shapes reports and event properties. `publicHostname.ts` validates public hostnames. Update the visit and event contracts together.
 
 `inspectionMeasurements.ts` names the reader observations and timed Inspection steps used by storage, the benchmark and the admin console.
+
+## Inspection reports
+
+`inspections.ts` owns typed coverage reasons and safe summary text. `inspectionReportCards.ts` adds optional pages of omissions. `topics.ts` exposes only log summaries. `inspectionRepositories.ts` separates report completion from media polling.

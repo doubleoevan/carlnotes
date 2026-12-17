@@ -26,11 +26,15 @@ export type InspectionFindingFingerprintParts = {
 // what the match reads of a stored row or a report
 export type InspectionFindingIdentity = Omit<InspectionFindingFingerprintParts, "inspectionKind"> & {
 	fingerprint: string
+	startLine?: number
+	endLine?: number
+	rolloutWorkerSites?: { path: string; line: number; symbolName?: string }[]
 }
 
 // a Topic's stored rows and a pass's reports
 export type MatchStoredInspectionFindingsOptions<Report extends InspectionFindingIdentity> = {
 	storedFindings: InspectionFindingIdentity[]
+	onlyRollouts?: boolean
 	reports: Report[]
 }
 
@@ -64,10 +68,26 @@ export function toInspectionFindingFingerprint({
  */
 export function matchStoredInspectionFindings<Report extends InspectionFindingIdentity>({
 	storedFindings,
+	onlyRollouts,
 	reports,
 }: MatchStoredInspectionFindingsOptions<Report>): Report[] {
 	// look each report up by the fingerprints already stored
 	const storedFingerprints = new Set(storedFindings.map((storedFinding) => storedFinding.fingerprint))
+	// Resolve exact identities and unique rollout citations before considering symbol aliases.
+	const rolloutMatches = new Map<Report, string>()
+	const claimedFingerprints = new Set<string>()
+	for (const report of reports) {
+		if (report.findingType !== "deployInterruptsLongWork" || storedFingerprints.has(report.fingerprint)) {
+			continue
+		}
+		// A release can replace its worker as the primary citation without creating another finding.
+		const prior = matchRolloutHistory(report, storedFindings, reports)
+		if (prior) {
+			rolloutMatches.set(report, prior.fingerprint)
+			claimedFingerprints.add(prior.fingerprint)
+		}
+	}
+
 	return reports.map((report) => {
 		// Tech Stack action links reference the exact fingerprint saved during verification.
 		if (
@@ -82,6 +102,15 @@ export function matchStoredInspectionFindings<Report extends InspectionFindingId
 			return report
 		}
 
+		// Keep competing reports distinct even if a worker symbol changed names.
+		const rolloutFingerprint = rolloutMatches.get(report)
+		if (rolloutFingerprint) {
+			return { ...report, fingerprint: rolloutFingerprint }
+		}
+		// skip symbol guesses during fallback publication
+		if (onlyRollouts) {
+			return report
+		}
 		// the stored rows and the reports of the report's file and finding type that share its last segment
 		const groupStoredFindings = storedFindings.filter((storedFinding) => isSameSymbolGroup(storedFinding, report))
 		const groupReports = reports.filter((groupReport) => isSameSymbolGroup(groupReport, report))
@@ -93,11 +122,62 @@ export function matchStoredInspectionFindings<Report extends InspectionFindingId
 		}
 
 		// the one stored row is the report's if one name is the end of the other
-		if (!isNameEndOfOther(storedFinding.symbolName, report.symbolName)) {
+		if (
+			claimedFingerprints.has(storedFinding.fingerprint) ||
+			!isNameEndOfOther(storedFinding.symbolName, report.symbolName)
+		) {
 			return report
 		}
+		// use the historical name only for the unclaimed symbol
 		return { ...report, fingerprint: storedFinding.fingerprint, symbolName: storedFinding.symbolName }
 	})
+}
+
+// Reuse an exact relocated site first, then a uniquely cited worker.
+function matchRolloutHistory(
+	report: InspectionFindingIdentity,
+	stored: InspectionFindingIdentity[],
+	reports: InspectionFindingIdentity[],
+): InspectionFindingIdentity | undefined {
+	// A previous publication may have moved the primary site while preserving the worker's fingerprint.
+	const sameSite = (candidate: InspectionFindingIdentity, prior: InspectionFindingIdentity): boolean =>
+		candidate.findingType === prior.findingType &&
+		candidate.filePath === prior.filePath &&
+		candidate.symbolName === prior.symbolName
+	const relocated = stored.filter((prior) => sameSite(report, prior))
+
+	// Restrict cross-file matches to a worker line verified when the report was accepted.
+	const cites = (candidate: InspectionFindingIdentity, storedFinding: InspectionFindingIdentity): boolean =>
+		candidate.findingType === storedFinding.findingType &&
+		candidate.filePath !== storedFinding.filePath &&
+		Boolean(
+			candidate.rolloutWorkerSites?.some(
+				(site) =>
+					// require the verified worker name and path as well as the range.
+					site.path === storedFinding.filePath &&
+					site.symbolName === storedFinding.symbolName &&
+					site.line >= (storedFinding.startLine ?? Infinity) &&
+					site.line <= (storedFinding.endLine ?? storedFinding.startLine ?? 0),
+			),
+		)
+	const matches = relocated.length ? relocated : stored.filter((storedFinding) => cites(report, storedFinding))
+	const [prior] = matches
+	// leave ambiguous or already claimed worker locations alone
+	if (
+		!prior ||
+		matches.length !== 1 ||
+		reports.some(
+			(other) =>
+				other !== report &&
+				(other.fingerprint === prior.fingerprint ||
+					sameSite(other, prior) ||
+					(!relocated.length && cites(other, prior))),
+		)
+	) {
+		return
+	}
+	// retain the historical identity
+	return prior
 }
 
 /**
@@ -159,11 +239,14 @@ function toSymbolLastSegment(symbolName: string): string {
 }
 
 // check that two findings name one file and finding type and share the last segment of their symbol names
-function isSameSymbolGroup(finding: InspectionFindingIdentity, otherFinding: InspectionFindingIdentity): boolean {
+function isSameSymbolGroup(
+	inspectionFinding: InspectionFindingIdentity,
+	otherFinding: InspectionFindingIdentity,
+): boolean {
 	return (
-		finding.filePath === otherFinding.filePath &&
-		finding.findingType === otherFinding.findingType &&
-		toSymbolLastSegment(finding.symbolName) === toSymbolLastSegment(otherFinding.symbolName)
+		inspectionFinding.filePath === otherFinding.filePath &&
+		inspectionFinding.findingType === otherFinding.findingType &&
+		toSymbolLastSegment(inspectionFinding.symbolName) === toSymbolLastSegment(otherFinding.symbolName)
 	)
 }
 

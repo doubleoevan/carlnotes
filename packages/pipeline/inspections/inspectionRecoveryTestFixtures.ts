@@ -1,0 +1,92 @@
+import { afterEach, mock, spyOn } from "bun:test"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import { db } from "@carlnotes/db"
+import { inspections } from "@carlnotes/db/schema/inspections"
+import { users } from "@carlnotes/db/schema/users"
+import * as caches from "@carlnotes/db/statusReadCaches"
+import * as pages from "@carlnotes/db/visitorPageCaches"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { eq } from "drizzle-orm"
+import type { StoredCheckpointOptions } from "./inspectionCheckpoint"
+import { INSPECTION_FIXTURE_COMMIT_SHA, seedInspectionRecoveryFixture } from "./inspectionRecoveryFixtures"
+
+/** Restore the local credentials and test doubles separately for each test file. */
+export function setUpInspectionRecoveryTests(): void {
+	const restore = saveEnvSettings(["ENCRYPTION_KEYS", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	afterEach(() => {
+		mock.restore()
+		restore()
+	})
+}
+
+export async function withInspectionFixture(
+	kind: InspectionKind,
+	run: (options: StoredCheckpointOptions) => Promise<void>,
+): Promise<void> {
+	// suppress external updates and clean up the isolated owner even on assertion failure.
+	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 7).toString("base64")}`
+	spyOn(caches, "clearStatusReads").mockResolvedValue(undefined)
+	spyOn(pages, "clearVisitorPagesOfTopic").mockResolvedValue(undefined)
+	// remove the disposable account after each scenario.
+	const options = await seedInspectionRecoveryFixture(kind)
+	try {
+		await run(options)
+	} finally {
+		await db.delete(users).where(eq(users.id, options.charge.ownerId))
+	}
+}
+
+export async function startFullInspection(options: StoredCheckpointOptions): Promise<StoredCheckpointOptions> {
+	// pin the same repository on an owner-requested Full read.
+	const rerunInspectionId = crypto.randomUUID()
+	await db.insert(inspections).values({
+		id: rerunInspectionId,
+		topicId: options.topicId,
+		ownerId: options.charge.ownerId,
+		inspectionKind: options.inspectionKind ?? "performance",
+		githubOwner: "sample",
+		repositoryVisibility: "public",
+		commitSha: INSPECTION_FIXTURE_COMMIT_SHA,
+		trigger: "manual",
+		progressRevision: 0,
+		readMode: "full",
+	})
+	return { ...options, charge: { ...options.charge, inspectionId: rerunInspectionId }, heartbeat: () => {} }
+}
+
+export function pendingInspectionModelAttempt(
+	inspectionId: string,
+	payer: InspectionModelAttempt["payer"],
+	step: number,
+): InspectionModelAttempt {
+	return {
+		id: crypto.randomUUID(),
+		inspectionId,
+		logicalCallId: `${inspectionId}:finder:${step}`,
+		role: "finder",
+		step,
+		subject: null,
+		attempt: 1,
+		payer,
+		alias: "test",
+		effort: "high",
+		startedAt: Date.now(),
+		durationMs: null,
+		status: "pending",
+		receipt: null,
+		requestedLifetime: null,
+		effectiveLifetime: null,
+		tokens: null,
+		rates: { inputCostPerToken: 0, cacheReadInputTokenCost: 0, cacheCreationInputTokenCost: 0, outputCostPerToken: 0 },
+		costDollars: null,
+		tools: [],
+	}
+}
+
+export function paidInspectionModelAttempt(
+	attempt: InspectionModelAttempt,
+	receipt = crypto.randomUUID(),
+): InspectionModelAttempt {
+	return { ...attempt, receipt, status: "succeeded", durationMs: 100, costDollars: 1 }
+}

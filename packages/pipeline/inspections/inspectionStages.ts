@@ -6,9 +6,9 @@ import {
 	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
-import { db } from "@carlnotes/db"
+import { type DbTransaction, db } from "@carlnotes/db"
 import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
-import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
@@ -20,8 +20,9 @@ import {
 	reserveWholeUserSpend,
 } from "@carlnotes/models/spendReservations"
 import { trackBotEvent } from "@carlnotes/server/analytics"
+import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { recordInspectionMeasurements } from "@carlnotes/server/monitoringTracing"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, lt, or, sql } from "drizzle-orm"
 import { failPodcastEpisode } from "../podcast/publishPodcastEpisode"
 import { failInspection, startInspectionWorkflow } from "./dispatchInspection"
 import { closeInspectionStage } from "./inspectionMeasurements"
@@ -44,50 +45,92 @@ const RECORDING_STAGES = new Set<InspectionStage>(["recording", "rendering"])
  * Writes an Inspection's stage and replaces its reservation: what the reserved amount has left before the recording,
  * the recording's 1,500 cents from it on, and none once the stage is done. Clears the Topic's status read.
  */
-export async function writeInspectionStage({
-	inspectionId,
-	stage: inspectionStage,
-	reservedCents,
-}: {
+export async function writeInspectionStage(options: InspectionStageOptions): Promise<void> {
+	await updateInspectionStage(options)
+}
+
+type InspectionStageOptions = {
 	inspectionId: string
 	stage: InspectionStage
+	isDurable?: boolean
 	reservedCents: number
-}): Promise<void> {
-	// A provider rejection during optional work must stop publication too.
-	if (inspectionStage === "recording") {
-		// a paused provider cannot start a recording
-		const [paused] = await db
-			.select({ reason: inspections.providerPause })
-			.from(inspections)
-			.where(eq(inspections.id, inspectionId))
-		if (paused?.reason) {
-			throw new Error("Inspection provider paused")
-		}
-	}
-	// the stage, with the cost and owner the reservation reads
-	const [inspectionStageRow] = await db
-		.update(inspections)
-		.set({ stage: inspectionStage, stageDurationsMs: closeInspectionStage(inspectionStage) })
+}
 
-		// prevent delayed attempts from reopening closed work and allow rendering after publication
-		.where(
-			and(
-				eq(inspections.id, inspectionId),
-				inspectionStage === "done" || inspectionStage === "rendering"
-					? and(eq(inspections.status, "succeeded"), sql`${inspections.stage} in ('recording','rendering')`)
-					: eq(inspections.status, "running"),
-			),
-		)
-		.returning({
-			stageDurationsMs: inspections.stageDurationsMs,
-			topicId: inspections.topicId,
-			ownerId: inspections.ownerId,
-			cost: inspections.cost,
-			inspectionPayer: inspections.inspectionPayer,
-			isPlatformSponsored: inspections.isPlatformSponsored,
-		})
+const MEDIA_CLEANUP_STEP = "media:cleanup"
+
+// Retain the right to retry an abandoned recording only for the close that won the conditional update.
+export const pendingMediaCleanup = sql<boolean>`${inspections.stage}='done' and exists (
+	select 1 from ${inspectionSteps} where ${inspectionSteps.inspectionId}=${inspections.id} and ${inspectionSteps.stepKey}=${MEDIA_CLEANUP_STEP}
+)`
+
+async function updateInspectionStage(
+	{ inspectionId, stage: inspectionStage, isDurable, reservedCents }: InspectionStageOptions,
+	staleBefore?: Date,
+): Promise<boolean> {
+	// keep the original workflow compatible while separating recording from report success.
+	await checkRecordingStage(inspectionId, inspectionStage, isDurable)
+
+	// the stage, with the cost and owner the reservation reads
+	const saveStage = async (
+		handle: typeof db | DbTransaction,
+	): Promise<
+		Pick<
+			typeof inspections.$inferSelect,
+			"stageDurationsMs" | "topicId" | "ownerId" | "cost" | "inspectionPayer" | "isPlatformSponsored"
+		>[]
+	> =>
+		handle
+			.update(inspections)
+			.set({
+				...(isDurable && inspectionStage === "pinning"
+					? { progressRevision: sql`coalesce(${inspections.progressRevision},0)` }
+					: {}),
+				stage: inspectionStage,
+				stageDurationsMs:
+					inspectionStage === "done"
+						? sql`case when ${inspections.stage}='done' then ${inspections.stageDurationsMs} else ${closeInspectionStage(inspectionStage)} end`
+						: closeInspectionStage(inspectionStage),
+			})
+
+			// prevent delayed attempts from reopening closed work and allow rendering after publication
+			.where(
+				and(
+					eq(inspections.id, inspectionId),
+					writableInspectionStage(inspectionStage, isDurable),
+					staleBefore
+						? or(
+								and(sql`${inspections.stage} in ('recording','rendering')`, lt(inspections.updatedAt, staleBefore)),
+								pendingMediaCleanup,
+							)
+						: undefined,
+				),
+			)
+			.returning({
+				stageDurationsMs: inspections.stageDurationsMs,
+				topicId: inspections.topicId,
+				ownerId: inspections.ownerId,
+				cost: inspections.cost,
+				inspectionPayer: inspections.inspectionPayer,
+				isPlatformSponsored: inspections.isPlatformSponsored,
+			})
+	// Commit ownership of outstanding cleanup before attempting any external effects.
+	const [inspectionStageRow] = staleBefore
+		? await db.transaction(async (transaction) => {
+				const updatedStages = await saveStage(transaction)
+				const topicId = updatedStages[0]?.topicId
+				// keep one cleanup marker across lost acknowledgements
+				if (topicId) {
+					await transaction
+						.insert(inspectionSteps)
+						.values({ inspectionId, topicId, stepKey: MEDIA_CLEANUP_STEP, revision: 0 })
+						.onConflictDoNothing()
+				}
+				// return the rows that won the stage update
+				return updatedStages
+			})
+		: await saveStage(db)
 	if (!inspectionStageRow) {
-		return
+		return false
 	}
 
 	recordInspectionMeasurements(inspectionStageRow.stageDurationsMs ?? {})
@@ -96,7 +139,11 @@ export async function writeInspectionStage({
 	const reservationId = toInspectionWorkflowId(inspectionId)
 	const userId = inspectionStageRow.ownerId
 	if (inspectionStage === "done" || inspectionStageRow.isPlatformSponsored) {
-		await releaseUserSpendReservation({ userId, reservationId })
+		await retryOperation({
+			boundary: "reservation",
+			operation: "releaseUserSpendReservation",
+			run: () => releaseUserSpendReservation({ userId, reservationId }),
+		})
 	} else if (RECORDING_STAGES.has(inspectionStage)) {
 		// the recording's 1,500 cents from its stage on
 		await renewInspectionRecordingReservation({ inspectionId, ownerId: userId })
@@ -106,7 +153,11 @@ export async function writeInspectionStage({
 			inspectionStageRow.inspectionPayer === "customer"
 				? INSPECTION_RECORDING_RESERVATION_CENTS / 100
 				: Math.max(0, reservedCents / 100 - Number(inspectionStageRow.cost))
-		await replaceUserSpendReservation({ userId, kind: "inspection", reservationId, maxDollars })
+		await retryOperation({
+			boundary: "reservation",
+			operation: "replaceUserSpendReservation",
+			run: () => replaceUserSpendReservation({ userId, kind: "inspection", reservationId, maxDollars }),
+		})
 	}
 
 	// report a successful start after reservation renewal, including retries
@@ -118,6 +169,7 @@ export async function writeInspectionStage({
 	if (inspectionStageRow.topicId) {
 		await clearStatusReads("inspection", inspectionStageRow.topicId)
 	}
+	return true
 }
 
 /**
@@ -130,12 +182,17 @@ export async function renewInspectionRecordingReservation({
 	inspectionId: string
 	ownerId: string
 }): Promise<void> {
-	await replaceUserSpendReservation({
-		userId: ownerId,
-		kind: "inspection",
-		reservationId: toInspectionWorkflowId(inspectionId),
-		maxDollars: INSPECTION_RECORDING_RESERVATION_CENTS / 100,
-		expiryMs: INSPECTION_RECORDING_RESERVATION_MS,
+	await retryOperation({
+		boundary: "reservation",
+		operation: "replaceUserSpendReservation",
+		run: () =>
+			replaceUserSpendReservation({
+				userId: ownerId,
+				kind: "inspection",
+				reservationId: toInspectionWorkflowId(inspectionId),
+				maxDollars: INSPECTION_RECORDING_RESERVATION_CENTS / 100,
+				expiryMs: INSPECTION_RECORDING_RESERVATION_MS,
+			}),
 	})
 }
 
@@ -159,56 +216,9 @@ export async function succeedInspection({ inspectionId, topicId, commitSha }: Pi
 		}
 
 		// a stale completion cannot publish evidence for a detached Inspection
-		const [completedInspection] = await transaction
-			.update(inspections)
-			.set({ status: "succeeded", stageDurationsMs: closeInspectionStage() })
-			.where(
-				and(
-					eq(inspections.id, inspectionId),
-					eq(inspections.status, "running"),
-					eq(inspections.topicId, topicId),
-					eq(inspections.commitSha, commitSha),
-				),
-			)
-			.returning({
-				inspectionPackageChanges: inspections.inspectionPackageChanges,
-				readReasons: inspections.readReasons,
-				readEvidence: inspections.readEvidence,
-				durations: inspections.stageDurationsMs,
-			})
+		const completedInspection = await publishInspectionStatus(transaction, { inspectionId, topicId, commitSha })
 		stageDurationsMs = completedInspection?.durations
 		hasPublishedInspection = Boolean(completedInspection)
-		if (!completedInspection || completedInspection.readReasons?.includes("incomplete")) {
-			return
-		}
-		// A partial package read can publish findings but cannot advance the baseline or retire prior evidence.
-		if (completedInspection.inspectionPackageChanges?.incomplete) {
-			await transaction
-				.update(inspections)
-				.set({
-					readEvidence: null,
-					readReasons: [...(completedInspection.readReasons ?? []), "incomplete"],
-				})
-				.where(and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId)))
-			return
-		}
-		const evidence = completedInspection.readEvidence as { map?: InspectionRepositoryMap } | null
-		if (evidence?.map) {
-			await publishRepositoryTakeaways(
-				transaction,
-				topicId,
-				commitSha,
-				evidence.map,
-				completedInspection.inspectionPackageChanges?.rows ?? null,
-			)
-		}
-		await transaction
-			.update(inspectionRepositories)
-			.set({
-				inspectedCommitSha: commitSha,
-				...(completedInspection.readEvidence ? { readBaseline: completedInspection.readEvidence } : {}),
-			})
-			.where(eq(inspectionRepositories.topicId, topicId))
 	})
 
 	if (hasPublishedInspection) {
@@ -240,7 +250,9 @@ export async function readInspectionTopicVideoStatus(
 export async function endFailedInspection({
 	inspectionId,
 	failureReason,
+	staleBefore,
 }: {
+	staleBefore?: Date
 	inspectionId: string
 	failureReason: InspectionFailureReason
 }): Promise<void> {
@@ -249,31 +261,29 @@ export async function endFailedInspection({
 		.select({ topicId: inspections.topicId, ownerId: inspections.ownerId, status: inspections.status })
 		.from(inspections)
 		.where(eq(inspections.id, inspectionId))
-	if (!inspectionRow) {
+	if (!inspectionRow || (staleBefore && inspectionRow.status !== "succeeded")) {
 		return
 	}
 
-	// a running row is failed, one with no Topic as deleted, and a row that already ended keeps its status
-	if (inspectionRow.status === "running" && inspectionRow.topicId) {
-		await failInspection({ inspectionId, topicId: inspectionRow.topicId, failureReason })
-	} else if (inspectionRow.status === "running") {
-		// close the last stage of an inspection whose topic was deleted
-		const [detachedInspectionRow] = await db
-			.update(inspections)
-			.set({ status: "failed", failureReason: "topicDeleted", stageDurationsMs: closeInspectionStage() })
-			.where(and(eq(inspections.id, inspectionId), eq(inspections.status, "running")))
-			.returning({ durations: inspections.stageDurationsMs })
-
-		// report the failure only if this attempt closed the inspection
-		if (detachedInspectionRow) {
-			recordInspectionMeasurements(detachedInspectionRow.durations ?? {})
-			trackBotEvent("inspection_failed", "worker", { entryPoint: "worker", inspectionId, reason: "topicDeleted" })
+	// Leave the reservation and recording to the winner if another writer protected this read.
+	if (inspectionRow.status === "running") {
+		const isFailureRecorded = inspectionRow.topicId
+			? await failInspection({ inspectionId, topicId: inspectionRow.topicId, failureReason })
+			: await failDetachedInspection(inspectionId)
+		if (!isFailureRecorded) {
+			return
 		}
 	}
 
 	// close email or rendering after cancellation without changing a published result
 	if (inspectionRow.status === "succeeded") {
-		await writeInspectionStage({ inspectionId, stage: "done", reservedCents: 0 })
+		const isMediaStageClosed = await updateInspectionStage(
+			{ inspectionId, stage: "done", reservedCents: 0 },
+			staleBefore,
+		)
+		if (!isMediaStageClosed) {
+			return
+		}
 	}
 
 	// its recording fails with it, which leaves a podcast episode that ended alone
@@ -285,15 +295,47 @@ export async function endFailedInspection({
 		await failPodcastEpisode({ podcastEpisodeId: recordingRow.podcastEpisodeId, reason: failureReason })
 	}
 
-	// the reservation goes either way
-	await releaseUserSpendReservation({
-		userId: inspectionRow.ownerId,
-		reservationId: toInspectionWorkflowId(inspectionId),
+	// Acknowledge stale cleanup only after both the reservation and episode have closed.
+	if (staleBefore) {
+		await db
+			.delete(inspectionSteps)
+			.where(and(eq(inspectionSteps.inspectionId, inspectionId), eq(inspectionSteps.stepKey, MEDIA_CLEANUP_STEP)))
+	}
+	// A successful report already released its reservation in the conditional stage update.
+	if (inspectionRow.status === "succeeded") {
+		return
+	}
+	// release the failed Inspection’s reservation
+	await retryOperation({
+		boundary: "reservation",
+		operation: "releaseUserSpendReservation",
+		run: () =>
+			releaseUserSpendReservation({
+				userId: inspectionRow.ownerId,
+				reservationId: toInspectionWorkflowId(inspectionId),
+			}),
 	})
 }
 
 // a running Inspection the reaper starts again: its row, its owner, its kind, the stage it reached, and what it spent
 // in dollars
+async function failDetachedInspection(inspectionId: string): Promise<boolean> {
+	// close the last stage of an inspection whose topic was deleted
+	const [detachedInspectionRow] = await db
+		.update(inspections)
+		.set({ status: "failed", failureReason: "topicDeleted", stageDurationsMs: closeInspectionStage() })
+		.where(and(eq(inspections.id, inspectionId), eq(inspections.status, "running")))
+		.returning({ durations: inspections.stageDurationsMs })
+
+	if (!detachedInspectionRow) {
+		return false
+	}
+	// Track the detached row only after this writer closed it.
+	recordInspectionMeasurements(detachedInspectionRow.durations ?? {})
+	trackBotEvent("inspection_failed", "worker", { entryPoint: "worker", inspectionId, reason: "topicDeleted" })
+	return true
+}
+
 type RestartedInspection = {
 	customerHoldCents?: number
 	inspectionId: string
@@ -340,11 +382,18 @@ export async function restartInspection({
 		await renewInspectionRecordingReservation({ inspectionId, ownerId })
 	} else if (
 		reservedCents <= spentCents ||
-		(await reserveWholeUserSpend({
-			userId: ownerId,
-			kind: "inspection",
-			reservationId,
-			maxDollars: customerHoldCents ? INSPECTION_RECORDING_RESERVATION_CENTS / 100 : (reservedCents - spentCents) / 100,
+		(await retryOperation({
+			boundary: "reservation",
+			operation: "hold",
+			run: () =>
+				reserveWholeUserSpend({
+					userId: ownerId,
+					kind: "inspection",
+					reservationId,
+					maxDollars: customerHoldCents
+						? INSPECTION_RECORDING_RESERVATION_CENTS / 100
+						: (reservedCents - spentCents) / 100,
+				}),
 		})) === "rejected"
 	) {
 		return "rejected"
@@ -354,8 +403,113 @@ export async function restartInspection({
 	try {
 		await startInspectionWorkflow({ inspectionId, reservedCents })
 	} catch (error) {
-		await releaseUserSpendReservation({ userId: ownerId, reservationId })
+		await retryOperation({
+			boundary: "reservation",
+			operation: "releaseUserSpendReservation",
+			run: () => releaseUserSpendReservation({ userId: ownerId, reservationId }),
+		})
 		throw error
 	}
 	return "restarted"
+}
+
+/** Closes a report inside the transaction that publishes its findings. */
+export async function publishInspectionStatus(
+	transaction: DbTransaction,
+	{
+		inspectionId,
+		topicId,
+		commitSha,
+		isDurable,
+		interrupted,
+	}: { inspectionId: string; topicId: string; commitSha: string; isDurable?: boolean; interrupted?: boolean },
+): Promise<{ durations: Record<string, number> | null } | undefined> {
+	const [completedInspection] = await transaction
+		.update(inspections)
+		.set({
+			status: "succeeded",
+			...(isDurable
+				? { stage: "recording" as const, emailState: interrupted ? ("report" as const) : ("waiting" as const) }
+				: {}),
+			stageDurationsMs: closeInspectionStage(),
+		})
+		.where(
+			and(
+				eq(inspections.id, inspectionId),
+				eq(inspections.status, "running"),
+				eq(inspections.topicId, topicId),
+				eq(inspections.commitSha, commitSha),
+			),
+		)
+		.returning({
+			inspectionPackageChanges: inspections.inspectionPackageChanges,
+			readReasons: inspections.readReasons,
+			readEvidence: inspections.readEvidence,
+			durations: inspections.stageDurationsMs,
+		})
+	if (!completedInspection || completedInspection.readReasons?.includes("incomplete")) {
+		return completedInspection
+	}
+	// A partial package read can publish findings but cannot advance the baseline or retire prior evidence.
+	if (completedInspection.inspectionPackageChanges?.incomplete) {
+		await transaction
+			.update(inspections)
+			.set({
+				readEvidence: null,
+				readReasons: [...(completedInspection.readReasons ?? []), "incomplete"],
+			})
+			.where(and(eq(inspections.id, inspectionId), eq(inspections.topicId, topicId)))
+		return completedInspection
+	}
+	const evidence = completedInspection.readEvidence as { map?: InspectionRepositoryMap } | null
+	if (evidence?.map) {
+		await publishRepositoryTakeaways(
+			transaction,
+			topicId,
+			commitSha,
+			evidence.map,
+			completedInspection.inspectionPackageChanges?.rows ?? null,
+		)
+	}
+	await transaction
+		.update(inspectionRepositories)
+		.set({
+			inspectedCommitSha: commitSha,
+			...(completedInspection.readEvidence ? { readBaseline: completedInspection.readEvidence } : {}),
+		})
+		.where(eq(inspectionRepositories.topicId, topicId))
+	return completedInspection
+}
+
+// allow a replay of the final release without reopening media work
+function writableInspectionStage(stage: InspectionStage, isDurable?: boolean): ReturnType<typeof and> {
+	if (stage === "done") {
+		return and(eq(inspections.status, "succeeded"), sql`${inspections.stage} in ('recording','rendering','done')`)
+	}
+	if (stage === "rendering") {
+		return and(eq(inspections.status, "succeeded"), sql`${inspections.stage} in ('recording','rendering')`)
+	}
+	// keep an older recording attempt from overwriting a later rendering stage
+	if (isDurable && stage === "recording") {
+		return and(eq(inspections.status, "succeeded"), eq(inspections.stage, "recording"))
+	}
+	return eq(inspections.status, "running")
+}
+
+async function checkRecordingStage(
+	inspectionId: string,
+	inspectionStage: InspectionStage,
+	isDurable?: boolean,
+): Promise<void> {
+	if (!isDurable && inspectionStage === "recording") {
+		// a paused provider cannot start a recording
+		const [paused] = await db
+			.select({ reason: inspections.providerPause })
+			.from(inspections)
+			.where(eq(inspections.id, inspectionId))
+		// leave a paused legacy recording on its original failure path.
+		if (paused?.reason) {
+			throw new Error("Inspection provider paused")
+		}
+	}
 }

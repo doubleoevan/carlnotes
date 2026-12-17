@@ -192,3 +192,7 @@ The Performance finder, recheck and confirmation share `inspection-performance-c
 changes, one default fix with an alternative only as "Only if <condition>, <alternative> instead.", and a measurement
 taken on a local fixture. Both use the existing fragment loader. The episode hosts fragment holds the shared update and
 Quality rules.
+
+## Inspection reports
+
+`inspectionModelCalls.ts` reserves the physical dispatch and hands the finder receipt and measurements to the step transaction. `modelCallRetry.ts` applies one bounded retry policy. `modelCallFailure.ts` distinguishes exhausted Budget and provider rejections. An uncertain dispatch retains its hold until settlement.

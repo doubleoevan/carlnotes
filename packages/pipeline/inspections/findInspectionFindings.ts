@@ -16,7 +16,11 @@ import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents 
 import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
 import { isRulebookPath } from "./inspectionRulebook"
 import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
-import { type InspectionArchitecture, readInspectionArchitecture } from "./readInspectionArchitecture"
+import {
+	EMPTY_ARCHITECTURE,
+	type InspectionArchitecture,
+	readInspectionArchitecture,
+} from "./readInspectionArchitecture"
 import type { InspectionContext } from "./readInspectionContext"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
@@ -77,6 +81,7 @@ export async function findInspectionFindings({
 	// the pass at its stored step, or fresh, run until it ends. a pass that ended is not made again
 	const { inspectionKind, reservedCents, snapshotFiles, treeEntries, context, litellmApiKey, fieldNotes } = options
 	const storedCheckpoint = await checkpointStore.read()
+	const preserved = storedCheckpoint ?? { architecture: null, rechecks: null }
 	const budgetDollars = toInspectionFindingPassBudgetCents(inspectionKind, reservedCents) / 100
 	let pass: InspectionFindingPassCheckpoint = storedCheckpoint?.pass ?? {
 		...toFreshInspectionFindingPass(budgetDollars),
@@ -84,18 +89,17 @@ export async function findInspectionFindings({
 	}
 	// The database charge precedes the object upload. Recover missing spend without charging those turns again.
 	const chargedPassDollars = (options.chargedDollars ?? 0) - context.costDollars
-	pass = { ...pass, budgetDollars: Math.min(pass.budgetDollars, budgetDollars) }
-	if (!pass.ending && chargedPassDollars > pass.spentDollars) {
-		pass = { ...pass, spentDollars: chargedPassDollars }
-		if (chargedPassDollars >= pass.budgetDollars) {
-			pass = { ...pass, ending: { status: "stoppedAtBudget", riskPlaces: [] } }
-		}
-	}
-
+	pass = toBudgetedFindingPass(pass, budgetDollars, chargedPassDollars)
 	// the kind's finder over the selected files, saving each step
 	if (!pass.ending) {
 		const savePass = (savedPass: InspectionFindingPassCheckpoint, stepDollars: number): Promise<void> =>
-			checkpointStore.write({ pass: savedPass, architecture: null, rechecks: null }, stepDollars)
+			checkpointStore.write(
+				{
+					...preserved,
+					pass: savedPass,
+				},
+				stepDollars,
+			)
 		const files = selectedSnapshot(snapshotFiles, options.selectedPaths, inspectionKind)
 		pass = await INSPECTION_FINDERS[inspectionKind]({ ...options, snapshotFiles: files, pass, savePass })
 	}
@@ -108,10 +112,7 @@ export async function findInspectionFindings({
 	if (architecture && architecture.sharedLimitDollars > limitCents / 100) {
 		// A smaller reservation also limits the field notes that read this checkpoint later.
 		architecture = { ...architecture, sharedLimitDollars: limitCents / 100 }
-		await checkpointStore.write(
-			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
-			0,
-		)
+		await checkpointStore.write({ ...preserved, pass, architecture }, 0)
 	}
 	if (!architecture) {
 		const architectureOptions = { inspectionKind, litellmApiKey, treeEntries, snapshotFiles, fieldNotes, limitCents }
@@ -126,9 +127,19 @@ export async function findInspectionFindings({
 				findings: pass.findings,
 				riskPlaces: ending.riskPlaces,
 			}),
-		)
+		).catch((error) => {
+			options.signal?.throwIfAborted()
+			if (!checkpointStore.flush) {
+				throw error
+			}
+			// keep verified reports usable without an architecture read.
+			return { architecture: EMPTY_ARCHITECTURE, dollars: 0, isArchitectureIncomplete: true }
+		})
 		architecture = { read, dollars, isArchitectureIncomplete, sharedLimitDollars: limitCents / 100 }
-		await checkpointStore.write({ pass, architecture, rechecks: null }, dollars)
+		await checkpointStore.write(
+			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
+			dollars,
+		)
 	}
 
 	// the verified findings, the pass's ending and usage, and the architecture read with its cost
@@ -158,4 +169,20 @@ export function selectedSnapshot(
 			([path]) => selectedInspectionPaths.has(path) || (inspectionKind === "quality" && isRulebookPath(path)),
 		),
 	)
+}
+
+function toBudgetedFindingPass(
+	stored: InspectionFindingPassCheckpoint,
+	budgetDollars: number,
+	chargedPassDollars: number,
+): InspectionFindingPassCheckpoint {
+	let findingPass = { ...stored, budgetDollars: Math.min(stored.budgetDollars, budgetDollars) }
+	if (!findingPass.ending && chargedPassDollars > findingPass.spentDollars) {
+		findingPass = { ...findingPass, spentDollars: chargedPassDollars }
+		if (chargedPassDollars >= findingPass.budgetDollars) {
+			findingPass = { ...findingPass, ending: { status: "stoppedAtBudget", riskPlaces: [] } }
+		}
+	}
+
+	return findingPass
 }

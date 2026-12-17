@@ -330,7 +330,14 @@ function stubInspectionReap(
 ): InspectionReapSpies {
 	spyOnTemporal({ isRunning: false })
 	const sentQueries = stubConnectionPool(({ text }) => {
-		// the reaper's read, the fail's read of the row, and the fail's read of its recording
+		// return an old row with no durable cursor when the failure locks it.
+		if (
+			text.startsWith('select "progress_revision", "upgrade_rows" from "inspections"') &&
+			text.includes("for update")
+		) {
+			return [[null, null]]
+		}
+		// return the reaper's read, the fail's read of the row and the fail's read of its recording.
 		if (text.includes('"inspection_kind"')) {
 			return [inspectionRow]
 		}
@@ -364,10 +371,10 @@ test("the reaper reads only the Inspections still running past an Inspection's l
 	expect(readQuery?.text).toContain(`order by "inspections"."started_at" asc limit `)
 
 	// the opening steps, three eight-hour finding attempts, the rechecks, the comparison, the field notes, the finding
-	// titles, the finding ranks, a day's recording pause, and the inspection podcast episode's recording: 63 hours and
+	// titles, the finding ranks, a day's recording pause, and the inspection podcast episode's recording plus one hour of outage recovery: 64 hours and
 	// 46 minutes before the margin
 	expect(STALE_INSPECTIONS.limitMs).toBe(MAX_INSPECTION_MS + REAPER_MARGIN_MS)
-	expect(MAX_INSPECTION_MS).toBe(229_563_000)
+	expect(MAX_INSPECTION_MS).toBe(233_163_000)
 })
 
 test("an Inspection whose workflow is gone starts again once under its own id, with what its Budget has left", async () => {

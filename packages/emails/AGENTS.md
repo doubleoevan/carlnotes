@@ -67,3 +67,7 @@ RESEND_FROM_EMAIL.
 through React Email on port 3011. Email Carl previews cover confirmation, numbered clarification, quota, and plan.
 Inspection notice previews cover archived, unavailable, oversized, and budget. Retired previews are removed from its
 temporary catalog. `reportEmail.ts` builds links and sends reports outside the previewable template.
+
+## Inspection reports
+
+The `inspection-partial` preview covers a report without comparison or media. The report publishes before the episode. Release one email with the episode link on publication or with just the report on pause, skip, failure or recording deadline. The report link, subscription checks and unsubscribe controls are present in both versions. The worker never waits for the film.

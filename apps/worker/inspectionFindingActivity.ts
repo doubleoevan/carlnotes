@@ -2,9 +2,16 @@ import { WORKER_SHUTDOWN_FAILURE_TYPE } from "@carlnotes/contracts/scanFailure"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import type { InspectionFindingPassEnding } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
-import { toArchitectureAndRecheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
+import { flushInspectionCheckpoint } from "@carlnotes/pipeline/inspections/inspectionCheckpointWriter"
+import {
+	readInspectionCommitPages,
+	saveInspectionCommitPages,
+} from "@carlnotes/pipeline/inspections/inspectionCommitPages"
+import { readInspectionStep, toArchitectureAndRecheckLimitCents } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/inspectionFieldNotes"
+import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionFinder"
 import { beginInspectionRead, saveInspectionReadMetrics } from "@carlnotes/pipeline/inspections/inspectionMeasurements"
+import { recordInspectionGap, toInspectionPassResult } from "@carlnotes/pipeline/inspections/inspectionProgress"
 import {
 	inspectionUpdate,
 	planInspectionRead,
@@ -22,8 +29,10 @@ import { pinnedPackageChangeRead } from "@carlnotes/pipeline/inspections/pinnedP
 import type { InspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import { repositoryReadContext } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
 import { staticCheckCounts } from "@carlnotes/pipeline/inspections/staticCheckCounts"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { ApplicationFailure, Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "./activityHeartbeat"
+import { SHUTDOWN_GRACE_MS } from "./temporalWorkers"
 import type { InspectionActivityInput } from "./workflows/runInspectionActivities"
 
 /**
@@ -34,48 +43,63 @@ import type { InspectionActivityInput } from "./workflows/runInspectionActivitie
 export async function findInspectionFindingsActivity({
 	inspectionId,
 	reservedCents,
-	context: inspectionContext,
-}: InspectionActivityInput & { context: InspectionContext }): Promise<InspectionFindingPassEnding> {
+	context: activityInputContext,
+}: InspectionActivityInput & { context: InspectionContext }): Promise<
+	InspectionFindingPassEnding | ReturnType<typeof toInspectionPassResult>
+> {
 	// send only the checkpoint step with each heartbeat
 	let checkpointStep = 0
 	const pinnedInspection = await loadPinnedInspection(inspectionId)
+	const isDurable = pinnedInspection.progressRevision != null
+	const inspectionContext = !isDurable
+		? activityInputContext
+		: ((await readInspectionStep<InspectionContext>(inspectionId, "context")) ?? activityInputContext)
+	// track the last completed step without exposing source text.
 	const checkpointStore = toPinnedCheckpointStore(pinnedInspection, reservedCents, (savedCheckpointStep) => {
 		checkpointStep = savedCheckpointStep
 	})
 
 	// restore the pass fields on this row and limit later work without reading the repository again
-	const storedCheckpoint = await checkpointStore.read()
-	if (
-		storedCheckpoint?.pass.ending &&
-		storedCheckpoint.architecture &&
-		(pinnedInspection.hasReadEvidence !== false || storedCheckpoint.pass.ending.status !== "finished")
-	) {
-		// compare saved and charged costs before estimating the remaining budget
-		const { pass: findingPass, architecture: inspectionArchitecture } = storedCheckpoint
-		const savedCostDollars = findingPass.spentDollars + inspectionContext.costDollars
-		const chargedCostDollars =
-			Number(pinnedInspection.cost) -
-			inspectionArchitecture.dollars -
-			(storedCheckpoint.rechecks?.spentDollars ?? 0) -
-			(storedCheckpoint.guidanceDollars ?? 0)
-		// lower the architecture read's shared limit to what the reservation leaves, and return the pass's ending
-		const inspectionLimitCents = toArchitectureAndRecheckLimitCents({
-			inspectionKind: pinnedInspection.inspectionKind,
-			reservedCents,
-			spentCents: Math.ceil(Math.max(savedCostDollars, chargedCostDollars) * 100),
-		})
-		const sharedLimitDollars = Math.min(inspectionArchitecture.sharedLimitDollars, inspectionLimitCents / 100)
-		await checkpointStore.write(
-			{ ...storedCheckpoint, architecture: { ...inspectionArchitecture, sharedLimitDollars } },
-			0,
-		)
-		return storedCheckpoint.pass.ending.status
+	const inspectionAttemptContext = inspectionAttempt.getStore()
+	if (inspectionAttemptContext) {
+		inspectionAttemptContext.durable = pinnedInspection.progressRevision != null
 	}
-
-	// track cancellation while reading the pinned commit
-	const activityContext = Context.current()
+	// restore the cursor before requesting any paid work.
+	let activityContext: Context | undefined
 	try {
+		const storedCheckpoint = await checkpointStore.read()
+		// skip the source read when all required results survived.
+		if (
+			storedCheckpoint?.pass.ending &&
+			storedCheckpoint.architecture &&
+			canReuseInspectionRead(pinnedInspection.hasReadEvidence, storedCheckpoint.pass.ending.status)
+		) {
+			// compare saved and charged costs before estimating the remaining budget
+			const { pass: findingPass, architecture: inspectionArchitecture } = storedCheckpoint
+			const savedCostDollars = findingPass.spentDollars + inspectionContext.costDollars
+			const chargedCostDollars =
+				Number(pinnedInspection.cost) -
+				inspectionArchitecture.dollars -
+				(storedCheckpoint.rechecks?.spentDollars ?? 0) -
+				(storedCheckpoint.guidanceDollars ?? 0)
+			// lower the architecture read's shared limit to what the reservation leaves, and return the pass's ending
+			const inspectionLimitCents = toArchitectureAndRecheckLimitCents({
+				inspectionKind: pinnedInspection.inspectionKind,
+				reservedCents,
+				spentCents: Math.ceil(Math.max(savedCostDollars, chargedCostDollars) * 100),
+			})
+			const sharedLimitDollars = Math.min(inspectionArchitecture.sharedLimitDollars, inspectionLimitCents / 100)
+			await checkpointStore.write(
+				{ ...storedCheckpoint, architecture: { ...inspectionArchitecture, sharedLimitDollars } },
+				0,
+			)
+			return pinnedInspection.progressRevision == null
+				? storedCheckpoint.pass.ending.status
+				: toInspectionPassResult(inspectionId, await checkpointStore.read(), storedCheckpoint.pass.ending.status)
+		}
+
 		// keep the heartbeat active while loading the snapshot and field notes
+		activityContext = Context.current()
 		return await runWithHeartbeat(
 			async (activityAbortSignal) => {
 				activityAbortSignal.throwIfAborted()
@@ -89,22 +113,53 @@ export async function findInspectionFindingsActivity({
 					// time snapshot I/O independently of the concurrent field notes read
 					const snapshotStartedAtMs = performance.now()
 					const [{ snapshotFiles, treeEntries }, fieldNotes] = await Promise.all([
-						readInspectionCommit(pinnedInspection).then((inspectionSnapshot) => {
+						(async () => {
+							const storedCommit =
+								pinnedInspection.progressRevision != null ? await readInspectionCommitPages(pinnedInspection) : null
+							if (storedCommit) {
+								return storedCommit
+							}
+							// use the pinned source only for the first successful attempt.
+							let missingPaths: string[] = []
+							const commit = await readInspectionCommit(pinnedInspection, undefined, (paths) => {
+								missingPaths = paths
+							})
+							if (pinnedInspection.progressRevision != null) {
+								if (missingPaths.length) {
+									await recordInspectionGap(inspectionId, { reason: "reader", items: missingPaths })
+								}
+								// keep the selected inputs available independently of the snapshot.
+								await saveInspectionCommitPages(pinnedInspection, commit)
+							}
+							return commit
+						})().then((inspectionSnapshot) => {
 							inspectionReadMetrics.snapshotMs = Math.round(performance.now() - snapshotStartedAtMs)
 							return inspectionSnapshot
 						}),
-						loadInspectionFieldNoteTexts(pinnedInspection.topicId),
+						loadInspectionFieldNoteTexts(pinnedInspection.topicId).catch(async (error) => {
+							if (pinnedInspection.progressRevision == null) {
+								throw error
+							}
+							await recordInspectionGap(inspectionId, { reason: "context" })
+							return []
+						}),
 					])
 
 					// capture the plan before starting the finding pass
+					const unreadPaths: string[] = []
 					const inspectionReadPlan = await planInspectionRead({
+						onUnread: pinnedInspection.progressRevision != null ? (paths) => unreadPaths.push(...paths) : undefined,
 						metrics: inspectionReadMetrics,
 						signal: activityAbortSignal,
 						...pinnedInspection,
 						reader: await inspectionRepositoryReader(pinnedInspection.topicId),
 						snapshotFiles,
+						treeEntries,
 						ownerFull: pinnedInspection.readReasons?.includes("owner") ?? false,
 					})
+					if (unreadPaths.length) {
+						await recordInspectionGap(inspectionId, { reason: "reader", items: unreadPaths })
+					}
 					await saveInspectionReadMetrics(inspectionId, readAttemptNumber, inspectionReadMetrics).catch(() => {})
 					// verify the read still matches the pinned estimate
 					if (
@@ -120,7 +175,13 @@ export async function findInspectionFindingsActivity({
 						pinnedInspection.ownerId,
 						inspectionReadPlan.map,
 						"read",
-					)
+					).catch(async (error) => {
+						if (pinnedInspection.progressRevision == null || activityAbortSignal.aborted) {
+							throw error
+						}
+						await recordInspectionGap(inspectionId, { reason: "context" })
+						return { lines: [], rejectedPaths: new Set<string>(), rankScope: undefined }
+					})
 					inspectionReadPlan.rejectedPaths = repositoryReadContextResult.rejectedPaths
 
 					// use the selected model for both ranking and its cache key
@@ -173,6 +234,10 @@ export async function findInspectionFindingsActivity({
 							findInspectionFindingsResult.architecture,
 						)
 					}
+					if (pinnedInspection.progressRevision != null) {
+						const progress = await checkpointStore.read()
+						return toInspectionPassResult(inspectionId, progress, findInspectionFindingsResult.passEnding)
+					}
 					return findInspectionFindingsResult.passEnding
 				} finally {
 					// preserve any measurements even when the pass fails
@@ -183,7 +248,7 @@ export async function findInspectionFindingsActivity({
 		)
 	} catch (findingActivityError) {
 		// preserve the attempt number for a worker shutdown retry
-		if (activityContext.cancellationDetails?.workerShutdown) {
+		if (activityContext?.cancellationDetails?.workerShutdown) {
 			throw ApplicationFailure.create({
 				message: "the worker shut down during the finding pass",
 				type: WORKER_SHUTDOWN_FAILURE_TYPE,
@@ -191,6 +256,22 @@ export async function findInspectionFindingsActivity({
 				details: [activityContext.info.attempt],
 			})
 		}
+		if (findingActivityError instanceof InspectionOutage) {
+			// return only the suspended revision to Temporal.
+			const progress = await checkpointStore.read()
+			return toInspectionPassResult(inspectionId, progress, "outage")
+		}
 		throw findingActivityError
+	} finally {
+		// Await the final write even on the shutdown path.
+		await flushInspectionCheckpoint(
+			checkpointStore.flush,
+			activityContext?.cancellationSignal,
+			SHUTDOWN_GRACE_MS - 1000,
+		)
 	}
+}
+
+function canReuseInspectionRead(hasEvidence: boolean | undefined, ending: InspectionFindingPassEnding): boolean {
+	return hasEvidence !== false || ending !== "finished"
 }

@@ -86,7 +86,7 @@ export type TopicMemoriesDialogElements = {
 
 /** Formats the visible total for the Journal heading on web and mobile. */
 export function toTopicMemoriesTitle(topicMemoryCount = 0, copy: JournalCopy = JOURNAL_COPY): string {
-	// The Audit log’s count applies only to the first tab.
+	// The Inspection log’s count applies only to the first tab.
 	if (copy.isInspection) {
 		return copy.buttonLabel
 	}
@@ -101,7 +101,7 @@ export function toScanHistoryCounts(
 	topicMemoryCount = 0,
 	copy: JournalCopy = JOURNAL_COPY,
 ): string {
-	// The Audit log counts the inspection notes for this Topic.
+	// The Inspection log counts the inspection notes for this Topic.
 	if (copy.isInspection) {
 		return `${topicMemoryCount} ${topicMemoryCount === 1 ? "note" : "notes"}`
 	}

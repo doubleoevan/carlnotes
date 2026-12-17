@@ -75,7 +75,7 @@ const CREATE_REFUSAL_TEXTS: Record<
 	notPublic: "GitHub shows no public repository at that URL.",
 	archived: "That repository is archived on GitHub, and an archived repository cannot be inspected.",
 	overTopicLimit: "The account is at its topic limit. Delete a topic to make room, then try again.",
-	overTreeLimit: "That repository is over 1 GB, too large to inspect whatever module paths are picked.",
+	overTreeLimit: "Carl couldn’t read that repository. Try again or choose workspaces.",
 	budgetSpent: "The account's monthly budget is spent. Inspections come back on the 1st.",
 	paused: "Carl couldn’t start this inspection. Check the topic and try again.",
 	switchedOff: "Inspections are paused for now. Try again later.",
@@ -83,8 +83,7 @@ const CREATE_REFUSAL_TEXTS: Record<
 }
 
 /**
- * Previews an inspection Topic for a call with no valid confirmation, with a confirmation if what is picked fits the
- * limit and nothing refuses it, or creates it for a call that repeats a preview with its confirmation.
+ * Quote the files that fit and create the Topic when the caller confirms this exact selection.
  */
 export async function callCreateInspection({
 	plan,
@@ -102,6 +101,8 @@ export async function callCreateInspection({
 	if (previewResult.status === "previewed") {
 		const confirmedPreview = {
 			estimateCents: previewResult.inspectionPreview.estimateCents,
+			inspectableBytes: previewResult.inspectionPreview.inspectableBytes,
+			omittedFileCount: previewResult.inspectionPreview.omittedFileCount ?? 0,
 			commitSha: previewResult.inspectionPreview.commitSha,
 			githubRepositoryId: previewResult.githubRepositoryId,
 		}
@@ -123,7 +124,15 @@ export async function callCreateInspection({
 // a preview with its estimate and confirmation, which says to show it and wait for the user
 function toPreviewedResult(
 	{ toFencedText }: CreateInspectionRequest,
-	{ githubOwner, githubName, modules, inspectableBytes, estimateCents, commitSha }: InspectionPreviewResponse,
+	{
+		githubOwner,
+		githubName,
+		modules,
+		inspectableBytes,
+		omittedFileCount,
+		estimateCents,
+		commitSha,
+	}: InspectionPreviewResponse,
 	confirmation: string,
 ): CallToolResult {
 	// the repository, what is picked against the limit, the estimate as the minimum or about its dollars, and each module
@@ -135,6 +144,9 @@ function toPreviewedResult(
 		`${NOTHING_CREATED_LINE} Inspecting ${toFencedText(`${githubOwner}/${githubName}`)} costs ${estimateText} from the account's monthly budget.`,
 		`What is picked measures ${toInspectionSizeText(inspectableBytes)}. The repository's modules:`,
 		toFencedModuleList(modules, toFencedText),
+		omittedFileCount
+			? `Carl will read what fits and list ${omittedFileCount} skipped ${omittedFileCount === 1 ? "file" : "files"} in the report. Choosing workspaces is optional.`
+			: "Workspaces are optional. Carl lists any skipped files in the report.",
 		"Show the estimate to the user and wait for them to confirm. Then call create_inspection with the same repository_url, inspection_kind, and module_paths, and this confirmation.",
 		REPOSITORY_TEXT_NOTICE,
 	].join("\n")
@@ -148,6 +160,7 @@ function toPreviewedResult(
 		githubName: toFencedText(githubName),
 		modules: toFencedModules(modules, toFencedText),
 		inspectableBytes,
+		...(omittedFileCount ? { omittedFileCount } : {}),
 		sizeLimitBytes: INSPECTION_SIZE_LIMIT_BYTES,
 		estimateCents,
 		confirmation,
@@ -246,7 +259,7 @@ async function toModulePathsResult(
 			? "A picked module path is not one of the repository's modules."
 			: `What is picked measures ${pickedBytes === null ? "over the limit" : toInspectionSizeText(pickedBytes)}, over the inspection size limit.`
 	const text = [
-		`${NOTHING_CREATED_LINE} ${refusalLine} Pick module_paths from the repository's modules whose total is at or under ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}, then call create_inspection again with them.`,
+		`${NOTHING_CREATED_LINE} ${refusalLine} Use valid module_paths or leave them out to read what fits.`,
 		...(modules ? ["The repository's modules:", toFencedModuleList(modules, request.toFencedText)] : []),
 		REPOSITORY_TEXT_NOTICE,
 	].join("\n")

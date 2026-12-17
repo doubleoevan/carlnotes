@@ -11,6 +11,8 @@ import { and, eq, gt, inArray, like, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { pendingObjectDeletions } from "./schema/storage"
 
+import { objectBucket, readObjectStream, requestStorage, signedRead } from "./storedObjectRequests"
+
 export { MAX_KEY_FILENAME_CHARS, toAttachmentKey, toChatAttachmentKey, toChatRoomAttachmentKey } from "./attachmentKeys"
 export {
 	toDashboardShareImageKey,
@@ -38,7 +40,7 @@ export type RecordPendingObjectDeletionsOptions = { handle: DbHandle; objectKeys
 
 // upload an attachment's bytes to object storage under the given key, tagged with its content type
 export async function uploadAttachment(key: string, bytes: Uint8Array, contentType: string): Promise<void> {
-	await bucket().write(key, bytes, { type: contentType })
+	await requestStorage("write", () => objectBucket().write(key, bytes, { type: contentType }))
 }
 
 /**
@@ -122,7 +124,7 @@ export async function deleteStoredObject(objectKey: string): Promise<boolean> {
 	// delete the object, keeping a failure for the pending row
 	let deleteError: unknown = null
 	try {
-		await bucket().delete(objectKey)
+		await requestStorage("delete", () => objectBucket().delete(objectKey))
 	} catch (error) {
 		console.error(`stored object delete failed for ${objectKey}`, error)
 		deleteError = error
@@ -169,7 +171,7 @@ export async function listStoredObjectPage(
 	keyPrefix: string,
 	startAfter?: string,
 ): Promise<{ objects: ListedStoredObject[]; nextKey?: string }> {
-	const page = await bucket().list({ prefix: keyPrefix, startAfter })
+	const page = await requestStorage("list", () => objectBucket().list({ prefix: keyPrefix, startAfter }))
 	const objects = (page.contents ?? []).map(({ key, lastModified }) => ({
 		key,
 		lastModified: lastModified ? new Date(lastModified) : null,
@@ -185,9 +187,7 @@ export async function deleteListedStoredObjects(objectKeys: string[]): Promise<s
 	// each delete that fails is kept, and the others go on
 	const failedKeys: string[] = []
 	await runWithConcurrency(objectKeys, OBJECT_DELETE_CONCURRENCY, async (objectKey) => {
-		await bucket()
-			.delete(objectKey)
-			.catch(() => failedKeys.push(objectKey))
+		await requestStorage("delete", () => objectBucket().delete(objectKey)).catch(() => failedKeys.push(objectKey))
 	})
 	return failedKeys
 }
@@ -256,30 +256,32 @@ async function savePendingObjectDeletionOutcome(objectKey: string, deleteError: 
 
 // whether a stored object exists
 export async function attachmentExists(attachmentKey: string): Promise<boolean> {
-	return bucket().exists(attachmentKey)
+	return requestStorage("exists", () => objectBucket().exists(attachmentKey))
 }
 
 /**
  * Returns a stored object's byte size, or null if no object is stored under the key.
  */
 export async function loadStoredObjectByteSize(objectKey: string): Promise<number | null> {
-	const storedObject = bucket().file(objectKey)
-	return (await storedObject.exists()) ? (await storedObject.stat()).size : null
+	const storedObject = objectBucket().file(objectKey)
+	return (await requestStorage("exists", () => storedObject.exists()))
+		? (await requestStorage("stat", () => storedObject.stat())).size
+		: null
 }
 
 // read a stored attachment as a byte stream, so the whole file doesn't sit in memory
 export function attachmentStream(attachmentKey: string): ReadableStream {
-	return bucket().file(attachmentKey).stream()
+	return readObjectStream(attachmentKey)
 }
 
 // read one byte range of a stored attachment, with the end exclusive
 export function attachmentRangeStream(attachmentKey: string, start: number, end: number): ReadableStream {
-	return bucket().file(attachmentKey).slice(start, end).stream()
+	return readObjectStream(attachmentKey, { start, end })
 }
 
 // read a stored attachment's raw bytes, for work that needs the whole file
 export async function getAttachmentBytes(attachmentKey: string): Promise<Uint8Array> {
-	return new Uint8Array(await bucket().file(attachmentKey).arrayBuffer())
+	return new Uint8Array(await requestStorage("read", () => objectBucket().file(attachmentKey).arrayBuffer()))
 }
 
 /**
@@ -300,23 +302,28 @@ export async function replaceStoredObject({
 	etag,
 	contentType = "application/octet-stream",
 }: ReplaceStoredObjectOptions): Promise<boolean> {
-	const url = bucket().file(objectKey).presign({ method: "PUT", expiresIn: 60 })
-	const response = await fetch(url, {
-		method: "PUT",
-		headers: { "If-Match": etag, "Content-Type": contentType },
-		body: new Uint8Array(bytes),
-		redirect: "error",
-	})
-	await response.body?.cancel()
+	return requestStorage("write", async (signal) => {
+		// sign each replacement with its original precondition
+		const url = objectBucket().file(objectKey).presign({ method: "PUT", expiresIn: 60 })
+		const response = await fetch(url, {
+			method: "PUT",
+			signal,
+			headers: { "If-Match": etag, "Content-Type": contentType },
+			body: new Uint8Array(bytes),
+			redirect: "error",
+		})
+		await response.body?.cancel()
 
-	// A missing or different version must never be overwritten.
-	if ([404, 409, 412].includes(response.status)) {
-		return false
-	}
-	if (!response.ok) {
-		throw new Error(`Object replacement returned HTTP ${response.status}`)
-	}
-	return true
+		// A missing or different version must never be overwritten.
+		if ([404, 409, 412].includes(response.status)) {
+			return false
+		}
+		// Surface other failures to the shared retry classifier.
+		if (!response.ok) {
+			throw Object.assign(new Error(`Object replacement returned HTTP ${response.status}`), { status: response.status })
+		}
+		return true
+	})
 }
 
 /**
@@ -324,13 +331,12 @@ export async function replaceStoredObject({
  */
 export async function openStoredObject(objectKey: string): Promise<Response | null> {
 	// request uncompressed bytes so R2 returns a strong ETag for If-Match
-	const signedObjectReadUrl = bucket().file(objectKey).presign({ method: "GET", expiresIn: 60 })
-	const storedObjectResponse = await fetch(signedObjectReadUrl, {
-		headers: { "Accept-Encoding": "identity" },
-		redirect: "error",
-	})
+	const storedObjectResponse = await signedRead(objectKey)
 	if (storedObjectResponse.ok && storedObjectResponse.body) {
-		return storedObjectResponse
+		return new Response(readObjectStream(objectKey, undefined, storedObjectResponse), {
+			status: storedObjectResponse.status,
+			headers: storedObjectResponse.headers,
+		})
 	}
 
 	// a missing object is null, and any other failure throws an error
@@ -349,15 +355,15 @@ export async function uploadResourceContent(
 	// write the Markdown under the resource's content key, then report the content key and size to store on the row
 	const contentKey = toResourceContentKey(resourceId)
 	const body = new TextEncoder().encode(markdown)
-	await bucket().write(contentKey, body, { type: "text/markdown" })
+	await requestStorage("write", () => objectBucket().write(contentKey, body, { type: "text/markdown" }))
 	return { contentKey, bytes: body.byteLength }
 }
 
 // read a Resource's stored Markdown back to score a reused or revalidated Resource
 export async function getResourceContent(contentKey: string, maxChars?: number): Promise<string> {
 	// UTF-8 needs at most three bytes per UTF-16 unit, plus a possible leading BOM and a split surrogate pair.
-	const file = bucket().file(contentKey)
-	return maxChars === undefined ? file.text() : file.slice(0, 3 * maxChars + 6).text()
+	const file = objectBucket().file(contentKey)
+	return requestStorage("read", () => (maxChars === undefined ? file.text() : file.slice(0, 3 * maxChars + 6).text()))
 }
 
 // how long a presigned podcast episode file url works. the url only has to last until a download or a playback starts
@@ -374,15 +380,16 @@ export async function uploadPodcastEpisodeFile({
 	signal,
 }: UploadPodcastEpisodeFileOptions): Promise<void> {
 	signal?.throwIfAborted()
-	const file = Bun.file(filePath)
-	if (signal) {
-		// Cancelling the source stream also stops reading a large film from disk while the upload is in flight.
-		await bucket().write(key, new Response(file.stream().pipeThrough(new TransformStream(), { signal })), {
-			type: contentType,
-		})
-	} else {
-		await bucket().write(key, file, { type: contentType })
-	}
+	await requestStorage(
+		"write",
+		async (attemptSignal) => {
+			// reopen the upload for each attempt
+			const file = Bun.file(filePath)
+			const source = new Response(file.stream().pipeThrough(new TransformStream(), { signal: attemptSignal }))
+			await objectBucket().write(key, source, { type: contentType })
+		},
+		signal,
+	)
 	signal?.throwIfAborted()
 }
 
@@ -396,29 +403,15 @@ export async function downloadPodcastEpisodeFile({
 	signal,
 }: DownloadPodcastEpisodeFileOptions): Promise<void> {
 	signal?.throwIfAborted()
-	await pipeline(bucket().file(key).stream(), createWriteStream(filePath), { signal })
+	await requestStorage(
+		"read",
+		(attemptSignal) =>
+			pipeline(objectBucket().file(key).stream(), createWriteStream(filePath), { signal: attemptSignal }),
+		signal,
+	)
 }
 
 // a presigned url that reads a Podcast Episode's audio, film, or captions from object storage, with range requests
 export function toPodcastEpisodeFileUrl(objectKey: string): string {
-	return bucket().file(objectKey).presign({ expiresIn: PODCAST_EPISODE_FILE_URL_LIFETIME_SECONDS, method: "GET" })
-}
-
-// build the S3 client from env, throwing if any value is unset
-function bucket(): Bun.S3Client {
-	// every S3_* value is required. a missing one fails loudly
-	const { S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY } = Bun.env
-	if (!S3_ENDPOINT || !S3_REGION || !S3_BUCKET || !S3_ACCESS_KEY_ID || !S3_SECRET_ACCESS_KEY) {
-		throw new Error(
-			"S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY must be set to store attachments",
-		)
-	}
-	// the endpoint is a configuration, so the same code can target Cloudflare R2, MinIO, or AWS S3
-	return new Bun.S3Client({
-		endpoint: S3_ENDPOINT,
-		region: S3_REGION,
-		bucket: S3_BUCKET,
-		accessKeyId: S3_ACCESS_KEY_ID,
-		secretAccessKey: S3_SECRET_ACCESS_KEY,
-	})
+	return objectBucket().file(objectKey).presign({ expiresIn: PODCAST_EPISODE_FILE_URL_LIFETIME_SECONDS, method: "GET" })
 }

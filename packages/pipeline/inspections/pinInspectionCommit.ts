@@ -13,6 +13,7 @@ import {
 } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { releaseUserSpendReservation } from "@carlnotes/models/spendReservations"
+import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { and, eq, isNull } from "drizzle-orm"
 import { failInspection } from "./dispatchInspection"
 import { pauseInspectionRepository, readInspectionRepositoryPauseReason } from "./inspectionRepositoryPause"
@@ -31,10 +32,8 @@ type PinnedInspection = {
 export type InspectionPinResult = PinnedInspection | { status: "paused"; pauseReason: InspectionPauseReason }
 
 /**
- * Pins an Inspection's commit. A pin that finds the repository archived or unavailable, the picked modules or the whole
- * repository over the limit, or the tree over 1 GB pauses the Inspection Repository with its one notice, releases the
- * reservation, and ends the Inspection failed with the pause reason. Throws an error for an Inspection whose Topic was
- * deleted, which the reaper fails.
+ * Pin a usable repository and record omitted files alongside the selected size.
+ * Pause archived or unavailable repositories and release their reservation.
  */
 export async function pinInspectionCommit({
 	inspectionId,
@@ -83,7 +82,12 @@ export async function pinInspectionCommit({
 		const { pauseReason, inspectableBytes } = pauseRead
 		await pauseInspectionRepository({ topicId, pauseReason, inspectableBytes })
 		await failInspection({ inspectionId, topicId, failureReason: pauseReason })
-		await releaseUserSpendReservation({ userId: pinRow.ownerId, reservationId: toInspectionWorkflowId(inspectionId) })
+		await retryOperation({
+			boundary: "reservation",
+			operation: "release",
+			run: () =>
+				releaseUserSpendReservation({ userId: pinRow.ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+		})
 		return { status: "paused", pauseReason }
 	}
 
@@ -123,6 +127,9 @@ export async function pinInspectionCommit({
 			...repositoryFields,
 			commitSha,
 			commitSubject,
+			...(measure.omittedPaths?.length
+				? { reportGaps: [{ reason: "size" as const, items: measure.omittedPaths }] }
+				: {}),
 			...protectedModules(pinRow.modulePaths, repository.visibility),
 		})
 		.where(

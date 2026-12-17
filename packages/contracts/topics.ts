@@ -201,6 +201,7 @@ export type TopicScan = z.infer<typeof topicScan>
 // one row of an inspection Topic's Inspection log: when the Inspection started, how it ended, the commit it read, what
 // changed, and its published podcast episode, null if it has none or the user may not listen to it
 const inspectionLogEntry = z.object({
+	coverage: z.array(z.string()).optional(),
 	...inspectionReadFields,
 	customerModelCents: z.number().int().nonnegative().optional(),
 	id: z.string(),

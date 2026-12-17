@@ -49,7 +49,7 @@ import { scheduledTimePayload } from "./time"
 import { displayEnum } from "./tolerantReads"
 
 // the most Inspections a topic page read lists in the Inspection log, newest first, and the rows the log shows a page
-// The Topic page includes the newest 20 inspections.
+export const INSPECTION_LOG_TITLE = "Audit log"
 export const INSPECTION_LOG_LIMIT = 20
 export const INSPECTION_LOG_PAGE_SIZE = 5
 
@@ -199,6 +199,7 @@ export const inspectionPreviewResponse = z.object({
 	topicName: z.string(),
 	modules: z.array(repositoryModule),
 	inspectableBytes: z.number().int().nonnegative(),
+	omittedFileCount: z.number().int().nonnegative().optional(),
 	estimateCents: z.number().int().positive(),
 })
 export type InspectionPreviewResponse = z.infer<typeof inspectionPreviewResponse>
@@ -276,3 +277,43 @@ export type InspectionReadPreview = z.infer<typeof inspectionReadEstimate>
 export const inspectionReadPreview = inspectionReadEstimate.extend({
 	fullInspection: inspectionReadEstimate.optional(),
 })
+
+/** Coverage omitted from the current report. Paths stay on authorized report reads. */
+export type InspectionGap = {
+	reason:
+		| "size"
+		| "reader"
+		| "static"
+		| "context"
+		| "subject"
+		| "architecture"
+		| "recheck"
+		| "comparison"
+		| "outage"
+		| "provider"
+		| "stopped"
+		| "error"
+		| "budget"
+		| "package"
+		| "guidance"
+	items?: string[]
+}
+
+/** Describe coverage without exposing filenames in shared status or log reads. */
+export const inspectionGapLabels: Record<InspectionGap["reason"], string> = {
+	size: "Files beyond the read limit",
+	reader: "Files Carl could not read",
+	static: "Static checks did not finish",
+	context: "Repository context unavailable",
+	subject: "Subjects Carl could not finish",
+	architecture: "Architecture review incomplete",
+	recheck: "Earlier issues awaiting verification",
+	comparison: "Comparison unavailable",
+	outage: "Model service unavailable for an hour",
+	provider: "Model access or usage could not be confirmed",
+	stopped: "Stopped by the owner",
+	error: "Read interrupted",
+	budget: "Stopped at the Budget",
+	package: "Package checks incomplete",
+	guidance: "Fix guidance incomplete",
+}

@@ -142,3 +142,7 @@ gives every `bun test` run a test ring. Literal network address classification l
 ## Telemetry
 
 `monitoringOperations.ts` owns structured summaries and metrics, `monitoringTracing.ts` links worker attempts and timelines. `childProcessRequest.ts` offers opt-in progress and pre-stop observation. Keep analytics and errors behind the shared privacy filters.
+
+## Inspection reports
+
+`inspectionRetry.ts` scopes deadlines, cancellation, retry counters and development faults to one activity. `inspectionSettings.ts` rejects configured fault rates outside test and development. Storage and database calls use a 60-second ceiling with jitter. Never log object keys, prompts or provider response bodies.

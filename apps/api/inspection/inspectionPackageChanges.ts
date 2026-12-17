@@ -70,7 +70,7 @@ async function readLatestPublishedPackageInspection(
 	return latestInspection
 }
 
-/** Read coverage from the same inspection that supplied the grade, even during publication. */
+/** Reads package coverage from the latest published Inspection, independently of the grade. */
 export async function readInspectionPackageCoverage(
 	topicId: string,
 	inspectionId: string,

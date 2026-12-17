@@ -12,7 +12,7 @@ import { ShareTopic } from "./ShareTopic"
 import { TOPIC_WIDGET_DIALOG_ELEMENTS, TOPIC_WIDGET_PREVIEW_CLASS } from "./TopicWidgetShareDialog"
 
 // the share option that opens the topic widget's copy dialog
-const ADD_TOPIC_WIDGET = "Add topic widget"
+const ADD_TOPIC_WIDGET = "Add Widget"
 
 // the story post's topic, as its owner shares it, and the post that is shared in its place
 const { topic: STORY_TOPIC, topicPost: STORY_TOPIC_POST } = toTopicPostShare(TOPIC_POST_DISCUSSION_STORY)
@@ -91,7 +91,22 @@ export const InviteTopicPost: Story = {
 	},
 }
 
-// a private topic, shared by someone who does not own it: the Add topic widget option is disabled like the posting options
+// a private topic, shared by someone who does not own it: the Add Widget option is disabled like the posting options
+export const PrivateInspection: Story = {
+	args: {
+		topic: {
+			...STORY_TOPIC,
+			visibility: "private",
+			isTopicOwner: true,
+			inspectionKind: "performance",
+			inspectionRepository: { isPrivateRepository: true },
+		},
+	},
+	play: async () => {
+		const widgetOption = await findVisibleByRole("button", { name: ADD_TOPIC_WIDGET })
+		await expect(widgetOption).toHaveAttribute("aria-disabled", "true")
+	},
+}
 export const PrivateTopic: Story = {
 	args: { topic: { ...STORY_TOPIC, visibility: "private", isTopicOwner: false } },
 	play: async () => {
@@ -100,14 +115,22 @@ export const PrivateTopic: Story = {
 	},
 }
 
-// the Add topic widget option opens the widget's copy dialog on Auto and HTML in the share dialog's place
+// the Add Widget option opens the widget's copy dialog on Auto and HTML in the share dialog's place
 export const TopicWidget: Story = {
 	play: async ({ args }) => {
 		;(await findVisibleByRole("button", { name: ADD_TOPIC_WIDGET })).click()
-		await findVisibleByRole("heading", { name: "Topic widget" })
+		await findVisibleByRole("heading", { name: "Topic Widget" })
 		await expect(await findVisibleByRole("tab", { name: "Auto" })).toHaveAttribute("aria-selected", "true")
 		await expect(await findVisibleByRole("tab", { name: "HTML" })).toHaveAttribute("aria-selected", "true")
 		await expect(args.onClose).not.toHaveBeenCalled()
+	},
+}
+
+export const InspectionWidget: Story = {
+	args: { topic: { ...STORY_TOPIC, inspectionKind: "performance" } },
+	play: async () => {
+		;(await findVisibleByRole("button", { name: ADD_TOPIC_WIDGET })).click()
+		await findVisibleByRole("heading", { name: "Inspection Widget" })
 	},
 }
 

@@ -390,7 +390,7 @@ cache read, cache write, and output tokens, so the estimate's cents a megabyte c
 ### Requirement: A refused, failed, or truncated turn restarts its subject
 
 A refused turn, a request that fails after its retries, a truncated turn whose retry is also truncated, and a final
-message with no text while files in scope are unread SHALL NOT end the subject. The subject SHALL start again in a
+message with no text while files in scope are unread SHALL NOT by itself end the subject while retries remain. The subject SHALL start again in a
 fresh conversation that keeps its record of the files read and its verified findings, as a continuation that the
 no-progress rule counts. The inspection SHALL retain a partial result when any subject was left unfinished. A refusal
 alone SHALL NOT mark any issue fixed.
@@ -419,10 +419,7 @@ alone SHALL NOT mark any issue fixed.
 
 ### Requirement: A stopped worker resumes the finding pass at its stored step
 
-The finding pass SHALL write each step's messages, the step number, and the Budget to one checkpoint object in
-storage. It SHALL store each assistant message exactly as the model returned it, its compaction blocks with it. It
-SHALL keep the step number alone in its activity's heartbeat details. A retry after a stopped worker, and a restart by
-the reaper, SHALL resume at the stored step with the Budget already spent and SHALL NOT start again at the first step.
+The pass SHALL commit the active conversation, including compaction blocks, in the encrypted private cursor with its step charge before queuing the checkpoint with the exact messages, step number and Budget. Loss of the object SHALL NOT repeat a committed tool turn. Only the step number goes in heartbeat details. A worker retry SHALL restore compatible saved progress and reconcile newer receipts before continuing. A reaper with publishable evidence SHALL finalize it.
 
 #### Scenario: A deploy stops the worker mid-pass
 
@@ -434,11 +431,13 @@ the reaper, SHALL resume at the stored step with the Budget already spent and SH
 
 #### Scenario: The reaper starts the Inspection again
 
-- **GIVEN** an Inspection whose workflow was lost after its finding pass's checkpoint object held step 31 and a Budget
-  with 1900 cents spent
-- **WHEN** the reaper starts the Inspection again
-- **THEN** the pass SHALL read the messages, the step number, and the Budget from the checkpoint object
-- **AND** it SHALL resume at step 31 with 1900 cents of its Budget already spent
+- **WHEN** a workflow has no usable work or spend yet and qualifies for its first restart
+- **THEN** reuse the pinned commit and uncharged preparation steps without creating a second row
+
+#### Scenario: The reaper finds an interrupted Inspection
+
+- **WHEN** a lost workflow left usable reports at step 31 with 1900 cents spent
+- **THEN** publish them once as partial with the recorded spend
 
 #### Scenario: Heartbeat details hold the step number alone
 
@@ -464,12 +463,14 @@ the reaper, SHALL resume at the stored step with the Budget already spent and SH
 - **WHEN** its calls after the resume cost 200 cents more
 - **THEN** it SHALL stop as a pass that reached its Budget does
 
+#### Scenario: A lagging upload
+
+- **WHEN** a worker dies with step 30 saved but 31 and 32 already charged
+- **THEN** recover accepted results through 32, count each step once and resume remaining work without redispatching either completed step
+
 ### Requirement: The checkpoint object is keyed by the Topic, the commit SHA, and the module paths
 
-The finding pass's checkpoint object SHALL be keyed by the Topic id, the commit SHA, and the module paths hash, so one
-owner's Inspection SHALL never read another's. The next day's retry of a failed scheduled Inspection is of the same
-Topic, so it SHALL resume at the stored step if it pins the same commit SHA with the same module paths. A pass that the
-checkpoint object marks complete SHALL NOT be made again.
+Scope each checkpoint to the Topic, kind, commit and normalized module selection with its file policy. A compatible scheduled retry SHALL reuse prior progress in that Topic only. Skip completed work. Reject a changed selection or unproven provenance.
 
 #### Scenario: The next day's retry at the same commit
 
@@ -497,7 +498,7 @@ checkpoint object marks complete SHALL NOT be made again.
 - **GIVEN** a finding pass that its checkpoint object marks complete
 - **WHEN** the activity is tried again
 - **THEN** the finder SHALL make no model call
-- **AND** the verified reports SHALL be the ones the checkpoint object holds
+- **AND** the verified reports SHALL include saved reports and newer committed results
 
 ### Requirement: A checkpoint is deleted with its Topic and 90 days after it was written
 
@@ -530,7 +531,7 @@ scripts SHALL pass none, so an evaluation SHALL start each pass at its first ste
 #### Scenario: An Inspection's pass
 
 - **WHEN** `findInspectionFindings` calls the finder
-- **THEN** it SHALL pass the checkpoint store, and the pass SHALL write each step to it
+- **THEN** it SHALL pass the checkpoint store, and the pass SHALL offer each step for coalesced saving
 
 ### Requirement: The finding activity has 8 hours an attempt and 3 attempts
 
@@ -547,13 +548,16 @@ scheduled again without counting against the 3, as the topic video's render is.
 
 - **WHEN** an attempt of the activity reaches 8 hours
 - **THEN** that attempt SHALL end and count as one of the 3
-- **AND** the next attempt SHALL resume the pass at its stored step
+- **AND** a remaining attempt SHALL resume from reconciled progress
+
+#### Scenario: Attempts exhausted
+
+- **WHEN** the third attempt fails with a verified result
+- **THEN** finish the pass as partial and publish that result with the failure reason
 
 ### Requirement: The finding activity calls the inspection kind's finder and then the architecture read
 
-`findInspectionFindings` SHALL call the inspection kind's finder, a function from the snapshot and the context to
-verified reports. It SHALL then call `readInspectionArchitecture`, a function of its own, in the same activity and the
-same stage. Performance's finder SHALL be the tool loop of the finding pass.
+The finding activity SHALL run the selected kind’s finder on the snapshot and context and pass verified results to the architecture read during finding. Performance uses the tool loop. Attempt architecture only where possible. A skipped or failed read leaves verified results available.
 
 #### Scenario: A Performance inspection's finder
 
@@ -1047,10 +1051,7 @@ one SHALL be in no count. A present result from such a read SHALL act as any pre
 
 ### Requirement: The rechecks are made by their own activity before the comparison and each result is stored
 
-The rechecks SHALL be made by their own activity, `recheckInspectionFindings`, after the finding pass and before the
-comparison, on the `inspections` queue, inside the `comparing` stage. The activity SHALL store each result and its
-Budget on the checkpoint object, and a retry SHALL skip a finding whose result is stored. The recheck call SHALL be
-made for an inspection kind whose finder can stop at a limit, which Performance's can.
+Recheck after finding and before comparison in a separate activity on the inspections queue. Persist each judgment and spend independently of cache uploads. A retry SHALL skip completed judgments. Retry transient failures, keep the pass reports on failure, continue remaining checks and record missed rechecks.
 
 #### Scenario: The rechecks come before the comparison
 
@@ -1070,6 +1071,11 @@ made for an inspection kind whose finder can stop at a limit, which Performance'
 
 - **WHEN** `recheckInspectionFindings` makes a model call
 - **THEN** the comparison's transaction SHALL NOT be open and the Topic's row lock SHALL NOT be held
+
+#### Scenario: An entire recheck activity fails
+
+- **WHEN** no recheck can finish after retries
+- **THEN** retain every verified report, mark unrechecked issues and preserve prior statuses
 
 ### Requirement: The next Inspection confirms or reopens an Inspection Finding marked fixed
 
@@ -1158,7 +1164,7 @@ call.
 
 ### Requirement: The comparison is written once
 
-The comparison SHALL apply the pass's reports and the stored recheck results in one transaction under the Topic's row
+A successful comparison SHALL apply the pass's reports and the stored recheck results in one transaction under the Topic's row
 lock, taken `for no key update`. It SHALL read each stored status again under the lock before it applies them. It SHALL
 write its rows and its Inspection Finding Events and set `inspections.findings_written_at` in that transaction. A retry
 that finds the mark set SHALL write nothing.
@@ -1202,7 +1208,7 @@ the status it reads under the lock, and not by the status the finding had when t
 
 ### Requirement: The comparison counts what changed in each Inspection
 
-The comparison SHALL give each Inspection four counts. New counts the Inspection Findings this Inspection first
+A completed comparison SHALL give the Inspection four counts. New counts the Inspection Findings this Inspection first
 reported. Fixed counts the findings it set to `fixed`. Reopened counts the findings it set to `reopened`. Still open
 counts the findings that stay `open` or `reopened`: reported again, found present by a recheck, or not yet rechecked
 at the recheck limit. A dismissed finding and a finding that stays `fixed` or `fixedUnverified` SHALL be in no count.
@@ -1745,7 +1751,7 @@ After titles are saved, Quality SHALL rank all open and reopened issues by its e
 ### Requirement: The findings list shows ten rows to a numbered page
 
 On web and mobile the findings list SHALL read one page of ten findings at a time and SHALL show the page numbers under
-its card, as the Audit log does. Each row SHALL keep its number across the pages. A checked or unchecked status filter
+its card, as the Inspection log does. Each row SHALL keep its number across the pages. A checked or unchecked status filter
 SHALL open the first page, and the page shown SHALL stay until the next one loads.
 
 #### Scenario: 137 findings show on fourteen pages
@@ -2161,7 +2167,7 @@ with the clock icon.
 
 ### Requirement: Independent checks preserve confirmed inspection findings
 
-An inspection SHALL keep verified work after an isolated request failure, an incomplete confirmation or a skipped recheck. It SHALL retain its last complete baseline when a required check is incomplete. It SHALL NOT turn cancelled work, failed storage or a complete provider outage into a successful empty report.
+An inspection SHALL keep verified work after an isolated request failure, an incomplete confirmation or a skipped recheck. It SHALL retain its last complete baseline when a required check is incomplete. A cancelled attempt, failed storage or provider outage with no spend, usable work or verified reports SHALL NOT produce a clean report. Any paid work SHALL yield a report even when no issue was confirmed.
 
 #### Scenario: One recheck fails
 
@@ -2382,17 +2388,6 @@ already read SHALL NOT count as progress.
 - **WHEN** the model reads a new file in its scope after a continuation and later sends another final message
 - **THEN** that final message SHALL count as the first continuation in a row
 
-### Requirement: A finding pass reuses only its own Inspection's checkpoint
-
-A finding pass SHALL resume only from a checkpoint object written by its own Inspection. A checkpoint object that names
-another Inspection or no Inspection SHALL be read as absent, and the pass SHALL start at its first step.
-
-#### Scenario: A checkpoint written before checkpoints named their Inspection
-
-- **GIVEN** a checkpoint object with no Inspection id whose pass ended
-- **WHEN** a new Inspection pins the same commit with the same module paths
-- **THEN** its pass SHALL start at its first step and read the repository
-
 ### Requirement: A podcast episode's chapter list reads its chapters' Inspection Findings in one request
 
 On the web, the chapter list of an inspection podcast episode SHALL read the Inspection Findings of its shown chapters
@@ -2542,3 +2537,165 @@ Performance field notes SHALL retain durable facts about model gateways, guardra
 - **WHEN** a previous note says two jobs share a worker and the current snapshot proves separate workers
 - **THEN** the finder uses current evidence and the field notes pass retires the obsolete fact
 - **AND** the new note describes the architecture without restating an issue, score, secret or recommendation
+
+### Requirement: A reader can lose part of a snapshot
+
+For each kind, the reader SHALL retry transient failures, narrow a failing batch to isolate bad files and continue over readable material. Retain working context and skip failed static checks. Mark affected scope and reason. Validate every reported issue under the same evidence rules.
+
+#### Scenario: One file crashes the reader
+
+- **WHEN** one input repeatedly kills its batch
+- **THEN** read the surviving files in smaller groups, isolate the unread file and mark the report partial
+
+#### Scenario: Static candidates fail
+
+- **WHEN** a preliminary check fails after retries
+- **THEN** continue on readable files without its hints, retain verified reports and record incomplete analysis
+
+#### Scenario: Context is unavailable
+
+- **WHEN** one context source or the whole context activity fails
+- **THEN** keep usable context, record the gap and proceed within the selected scope
+
+### Requirement: Failed work cannot erase accepted reports
+
+Retry transient model, tool, turn, session and subject failures within the existing deadlines, spend and continuation limits. On exhaustion the pass SHALL preserve accepted reports, name the unfinished work and cause, and continue independent subjects. Stop further paid work on withdrawal of access, cancellation or an unresolved payer hold.
+
+#### Scenario: A tool fails after accepting an issue
+
+- **WHEN** a later call or tool fails repeatedly in the same subject
+- **THEN** retain the verified issue once and start the next eligible subject
+
+#### Scenario: A combined read breaks
+
+- **WHEN** a session cannot finish its multiple subjects
+- **THEN** record what remains unread and continue independently where time and Budget allow
+
+#### Scenario: An activity cannot return
+
+- **WHEN** the last attempt fails, the stage times out or the heartbeat expires
+- **THEN** recover live or durable reports, including valid checkpoint data, mark missed work and proceed to publication
+
+### Requirement: Every accepted report is durable immediately
+
+The pass SHALL persist each verified Inspection Finding in Postgres in the transaction charging its step before acknowledging it. The published report SHALL use those private records. A retry, resume or eligible rerun SHALL reconcile finished steps and reuse their findings once. Never depend exclusively on a checkpoint.
+
+#### Scenario: A process dies after reporting
+
+- **WHEN** the worker crashes immediately after accepting three reports and all checkpoints are lost
+- **THEN** the report still contains the three accepted issues once and charges each completed step once
+
+#### Scenario: A turn reports several issues
+
+- **WHEN** two valid reports belong to one paid step
+- **THEN** both become durable with the single step charge and neither appears publicly before publication
+
+#### Scenario: A fingerprint repeats
+
+- **WHEN** a resumed pass reports a previously recorded issue
+- **THEN** merge verified evidence without a second issue or a second charge for the original step
+
+### Requirement: A checkpoint is a background resume cache
+
+Ordinary checkpoint saves SHALL start at most once every 30 seconds. The pass SHALL continue while a save retries. Per key, allow one write in flight and only the newest unsent revision. Charge each step before queuing its save. Await the final revision with bounded storage retries at pass exit. A failed upload SHALL log a sanitized Sentry warning, leave progress intact and allow the next save.
+
+#### Scenario: The next save uses the latest revision
+
+- **WHEN** one save starts and five steps complete over the next 29 seconds
+- **THEN** no ordinary save starts in those 29 seconds
+- **AND** at the next eligible instant send only the latest revision once the writer is free
+
+#### Scenario: Shutdown with a pending save
+
+- **WHEN** a worker begins shutdown within the ordinary interval
+- **THEN** flush the newest checkpoint within the worker shutdown grace period and reschedule without spending an attempt
+- **AND** if the flush fails, resume from the latest committed work without another charge
+
+#### Scenario: Slow storage
+
+- **WHEN** step 10 is uploading while steps 11 and 12 complete
+- **THEN** both steps advance and charge once before the upload finishes
+- **AND** send 12 next and never send 11 or overlap writes
+
+#### Scenario: Final flush
+
+- **WHEN** the pass ends with a newer revision pending
+- **THEN** bypass the ordinary interval, wait for the active save and then the newest save through success or bounded failure
+
+#### Scenario: Permanent upload failures
+
+- **WHEN** every checkpoint upload exhausts retries
+- **THEN** warn on each failed save, attempt later revisions, and publish the complete verified result without a coverage gap caused solely by cache loss
+
+#### Scenario: An old writer wakes up
+
+- **WHEN** a timed-out attempt finishes after its replacement
+- **THEN** it cannot replace the newer recovery point
+
+### Requirement: Later stages receive bounded results independently of checkpoint availability
+
+The finding activity SHALL return enough durable progress and result references for architecture, rechecks, comparison and field notes to read all applicable evidence from private Postgres result pages without any R2 access for evidence. Preserve stage results through worker loss. Fit every payload within Temporal limits and keep repository content and prompts out of workflow history.
+
+#### Scenario: A report exceeds a single payload
+
+- **WHEN** verified reports exceed the activity payload allowance and the cache is unavailable
+- **THEN** all later stages can retrieve the complete authorized evidence without truncating it or exposing it in history
+
+#### Scenario: The architecture read fails
+
+- **WHEN** architecture retries are exhausted after valid findings
+- **THEN** record the skipped read and continue rechecks and publication without invented architecture
+
+### Requirement: A missed comparison does not block publication
+
+After bounded comparison retries the Inspection SHALL write verified reports once without comparison. Preserve concurrent actions and dismissals, retain unjudged statuses, and mark missing comparisons. Use the same publication guard as normal comparison.
+
+#### Scenario: The prior report is unreadable
+
+- **WHEN** comparison cannot load prior evidence
+- **THEN** publish verified issues and the omission, leave earlier unreported issues unchanged and show no invented counts
+
+#### Scenario: A late successful retry
+
+- **WHEN** a retry follows a committed fallback
+- **THEN** change no status, write no duplicate issue or event and send no duplicate email
+
+### Requirement: Owner retries can resume compatible interrupted work
+
+An owner retry, including Full in the Inspect dialog, after failure or error-partial publication SHALL reuse compatible progress only within the same Topic, repository, kind, commit, selection and policy. Validate predecessor identity, access and payer. Carry forward spent Budget once and charge the new Inspection only for new steps.
+
+#### Scenario: Full with a pre-change checkpoint
+
+- **WHEN** Full follows a failed Performance read at `215ebd3` and the old checkpoint names that Inspection and matches Topic, kind, commit and module paths
+- **THEN** resume its messages and verified findings without requiring new metadata or recharging completed work
+- **AND** reject any mismatch even for the same repository
+
+#### Scenario: Same selection
+
+- **WHEN** an owner retries at the same commit after an error with completed and unfinished subjects
+- **THEN** load this predecessor’s private Postgres findings and compatible checkpoint, reconcile paid steps and retry only unfinished work
+
+#### Scenario: No checkpoint survives the rerun
+
+- **WHEN** an owner retries eligible failed work with stored findings and no checkpoint
+- **THEN** include those findings once and skip completed steps without adding their cost to the new row
+
+#### Scenario: A different Topic or selection
+
+- **WHEN** a matching repository is inspected in another Topic, or kind, commit or selection changes
+- **THEN** start independently without using earlier messages, findings or charges
+
+#### Scenario: Ineligible endings
+
+- **WHEN** the predecessor completed the selected read, stopped at Budget or was stopped by hand
+- **THEN** do not resume that predecessor on a new Inspection
+
+#### Scenario: A checkpoint lacks an Inspection ID
+
+- **WHEN** a new Inspection encounters a nameless or unrelated checkpoint
+- **THEN** treat it as absent and never import its contents
+
+#### Scenario: A chain of retries
+
+- **WHEN** two eligible retries follow a 2300-cent pass and the first adds 400 cents
+- **THEN** the second starts with 2700 cents spent against the Budget and no inherited charge on its own row

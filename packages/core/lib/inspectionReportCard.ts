@@ -8,6 +8,7 @@ import { INSPECTION_SUBJECT_NAMES, type InspectionSubject, inspectionSubjects } 
 // the words of the report card and of the button that opens it
 export const INSPECTION_REPORT_CARD_COPY = {
 	openButtonLabel: "Report",
+	coverageUnavailable: "Could not load coverage. Refresh the report.",
 	description:
 		"Health Code starts at 100%. Each open issue lowers the score based on its severity and the amount of code inspected. Reopened issues and issues in frequently used code count more.",
 	stackHealthDescription:

@@ -2,6 +2,7 @@
 
 import { MINIMUM_SHOWN_FINDINGS } from "@carlnotes/contracts/enums"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
+import { inspectionAttempt, retryOperation } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import type { PoolGauges } from "@carlnotes/server/runtimeGauges"
 import { neonConfig, Pool } from "@neondatabase/serverless"
@@ -116,6 +117,33 @@ export const schema = {
 	...viewerCounts,
 }
 export const db = drizzle(connectionPool, { schema })
+
+// retry pooled standalone statements, leaving transactional queries to their enclosing transaction
+const poolQuery = connectionPool.query.bind(connectionPool) as (...queryArguments: unknown[]) => Promise<unknown>
+connectionPool.query = ((...queryArguments: unknown[]) => {
+	if (!inspectionAttempt.getStore() || typeof queryArguments.at(-1) === "function") {
+		return poolQuery(...queryArguments)
+	}
+	return retryOperation({ boundary: "postgres", operation: "query", run: () => poolQuery(...queryArguments) })
+}) as typeof connectionPool.query
+
+// restart the transaction on a fresh connection after a rollback or failover
+const transact = db.transaction.bind(db)
+db.transaction = (run, config) =>
+	inspectionAttempt.getStore()
+		? retryOperation({
+				boundary: "postgres",
+				operation: "transaction",
+				run: (signal) =>
+					transact(async (transaction) => {
+						// Roll back a late transaction if its activity has already released the caller.
+						signal.throwIfAborted()
+						const transactionResult = await run(transaction)
+						signal.throwIfAborted()
+						return transactionResult
+					}, config),
+			})
+		: transact(run, config)
 
 // the client that a db.transaction callback gets, which runs its statements in the transaction
 export type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0]

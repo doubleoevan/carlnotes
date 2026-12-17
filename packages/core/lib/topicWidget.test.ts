@@ -1,9 +1,22 @@
 import { expect, test } from "bun:test"
 import { TOPIC_WIDGET_THEMES } from "@carlnotes/contracts/topicWidgets"
-import { toTopicWidgetFormats, toTopicWidgetShareOptionState } from "./topicWidget"
+import {
+	ADD_TOPIC_WIDGET_LABEL,
+	toTopicWidgetDialogTitle,
+	toTopicWidgetFormats,
+	toTopicWidgetShareOptionState,
+} from "./topicWidget"
 
 // a topic whose name needs escaping in an attribute
 const topic = { id: "topic-12", name: `Bean "Market" <Tech> & Co` }
+
+test("Add Widget opens the dialog named for the topic type", () => {
+	expect(ADD_TOPIC_WIDGET_LABEL).toBe("Add Widget")
+	expect(toTopicWidgetDialogTitle({})).toBe("Topic Widget")
+	expect(toTopicWidgetDialogTitle({ inspectionKind: null })).toBe("Topic Widget")
+	expect(toTopicWidgetDialogTitle({ inspectionKind: "performance" })).toBe("Inspection Widget")
+	expect(toTopicWidgetDialogTitle({ inspectionKind: "unknown" })).toBe("Inspection Widget")
+})
 
 test("auto writes no theme in any format", () => {
 	// the frame url with no theme, in the embed url and the html

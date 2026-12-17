@@ -1,8 +1,10 @@
 // the report card's rows: each score as a percent, Fix all for a member on the overall row and on each subject row
 // with open issues, scoped to the row's subject and the findings the latest Inspection read in severity order, none for
 // a visitor, and a link that shows the subject's issues only for a subject with open issues
+
 import { expect, test } from "bun:test"
 import { isValidElement, type ReactNode } from "react"
+import { INSPECTION_REPORT_CARD_COPY } from "../lib/inspectionReportCard"
 import {
 	INSPECTION_REPORT_CARD_STORY_READS,
 	INSPECTION_REPORT_CARD_STORY_TOPIC,
@@ -12,7 +14,7 @@ import { type InspectionReportCardElements, InspectionReportCardRows } from "./I
 // elements that render nothing, so the test reads the tree the shared rows return
 const ELEMENTS: InspectionReportCardElements = {
 	Frame: () => null,
-	PackageCoverageLine: () => null,
+	InspectionCoverageLine: () => null,
 	Row: () => null,
 	Link: () => null,
 	FixAll: () => null,
@@ -137,4 +139,8 @@ test("a graded AI guardrails row links to its issues and has a Fix action before
 	const openSubject = subjectLink?.onOpen as () => void
 	openSubject()
 	expect(openedSubjects).toEqual(["aiCalls"])
+})
+
+test("an outdated coverage page points to a fresh report", () => {
+	expect(INSPECTION_REPORT_CARD_COPY.coverageUnavailable).toBe("Could not load coverage. Refresh the report.")
 })

@@ -38,7 +38,7 @@ export type InspectionFindingsListElements = {
 	// which may be checked, which stays open as each one is checked or unchecked, as search's filters do
 	MultiSelect: ComponentType<InspectionFilterProps>
 	Text: ComponentType<{ text: string; tone: "muted" | "error" }>
-	// the page numbers under the card, as the Audit log's
+	// the page numbers under the card, as the Inspection log's
 	Pagination: InspectionLogElements["Pagination"]
 	Loading: ComponentType
 	// one finding's row: its number in the list, whether it is the page's first, its title, bold while open and muted
@@ -172,7 +172,7 @@ export function InspectionFindingsList({
 			{/* the first page loading, a filter with no finding, or the findings */}
 			{isLoading && <Loading />}
 			{!isLoading && issues.length === 0 && !errorLine && <Text tone="muted" text={toEmptyFilterLine(filters)} />}
-			{issues.map(({ finding, packageChange }, index) => {
+			{issues.map(({ finding: inspectionFinding, packageChange }, index) => {
 				// Keep evidence-only issues readable without offering a write against a made-up finding ID.
 				const key =
 					packageChange?.packageChangeActionId ??
@@ -184,14 +184,14 @@ export function InspectionFindingsList({
 								packageChange.packageEvidenceUrl,
 								packageChange.packageChangeReason,
 							])
-						: finding?.id)
-				if (finding) {
+						: inspectionFinding?.id)
+				if (inspectionFinding) {
 					return (
 						<InspectionFindingListRow
 							key={key}
 							rank={firstRank + index}
 							isFirst={index === 0}
-							finding={finding}
+							finding={inspectionFinding}
 							packageChange={packageChange}
 							findingsState={findingsState}
 							elements={elements}
@@ -247,7 +247,7 @@ function InspectionFindingListRow({
 	packageChange,
 	rank,
 	isFirst,
-	finding,
+	finding: inspectionFinding,
 	findingsState,
 	elements: { Row, info: infoElements },
 	inspectionKind,
@@ -266,36 +266,36 @@ function InspectionFindingListRow({
 	const packageSource = packageChange
 		? { name: packageChange.packageName, href: toPackageSource(packageChange, findingsState) }
 		: undefined
-	const chapter = toInspectionFindingChapter(podcastEpisode, finding.id)
+	const chapter = toInspectionFindingChapter(podcastEpisode, inspectionFinding.id)
 	const chapterPill = podcastEpisode && chapter && renderChapterPill?.(podcastEpisode, chapter)
-	const isChapterPlaying = useIsInspectionFindingChapterPlaying(podcastEpisode, finding.id)
+	const isChapterPlaying = useIsInspectionFindingChapterPlaying(podcastEpisode, inspectionFinding.id)
 	return (
 		<Row
 			rank={rank}
 			isFirst={isFirst}
-			title={packageChange?.packageChangeSummary ?? toInspectionFindingTitle(finding)}
-			isMuted={!isActionableInspectionFinding(finding)}
+			title={packageChange?.packageChangeSummary ?? toInspectionFindingTitle(inspectionFinding)}
+			isMuted={!isActionableInspectionFinding(inspectionFinding)}
 			isHighlighted={isChapterPlaying}
 			heading={toInspectionIssueHeading(inspectionKind)}
 			metadata={
 				<>
 					<infoElements.Metadata
-						host={toHostWithoutWww(packageSource?.href ?? finding.permalink)}
+						host={toHostWithoutWww(packageSource?.href ?? inspectionFinding.permalink)}
 						sourceHref={packageSource?.href}
-						sourceName={packageChange?.packageName ?? toFileName(finding.filePath)}
-						texts={toInspectionFindingMetadataTexts(finding)}
+						sourceName={packageChange?.packageName ?? toFileName(inspectionFinding.filePath)}
+						texts={toInspectionFindingMetadataTexts(inspectionFinding)}
 					/>
 					{chapterPill}
 				</>
 			}
 			info={
 				<InspectionFindingInfo
-					finding={packageChange ? { ...finding, packageChange } : finding}
-					isUpdating={findingsState.updatingFindingId === finding.id}
+					finding={packageChange ? { ...inspectionFinding, packageChange } : inspectionFinding}
+					isUpdating={findingsState.updatingFindingId === inspectionFinding.id}
 					errorLine={findingsState.errorLine}
 					chapterPill={chapterPill}
-					onUpdate={(findingUpdate) => void findingsState.updateFinding(finding.id, findingUpdate)}
-					onRate={(rating, note) => void findingsState.rateFinding(finding, rating, note)}
+					onUpdate={(findingUpdate) => void findingsState.updateFinding(inspectionFinding.id, findingUpdate)}
+					onRate={(rating, note) => void findingsState.rateFinding(inspectionFinding, rating, note)}
 					elements={infoElements}
 					{...infoOptions}
 				/>
@@ -341,17 +341,17 @@ function toIssueFilters(
 function toIssueRows(
 	findingsState: InspectionFindingsState,
 ): { finding?: InspectionFinding; packageChange?: InspectionPackageChange }[] {
-	const { findings } = findingsState
+	const { findings: inspectionFindings } = findingsState
 	const packageChanges = findingsState.inspectionPackageChanges ?? []
 	const issues: { finding?: InspectionFinding; packageChange?: InspectionPackageChange }[] = []
-	for (const finding of findings) {
-		const linked = packageChanges.filter((packageChange) => packageChange.inspectionFindingId === finding.id)
+	for (const inspectionFinding of inspectionFindings) {
+		const linked = packageChanges.filter((packageChange) => packageChange.inspectionFindingId === inspectionFinding.id)
 		if (linked.length) {
 			for (const packageChange of linked) {
-				issues.push({ finding, packageChange })
+				issues.push({ finding: inspectionFinding, packageChange })
 			}
 		} else {
-			issues.push({ finding })
+			issues.push({ finding: inspectionFinding })
 		}
 	}
 	for (const packageChange of packageChanges) {

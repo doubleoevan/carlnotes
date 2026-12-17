@@ -1,5 +1,9 @@
 import type { InspectionLogEntry, TopicResponse } from "@carlnotes/contracts/topics"
-import { INSPECTION_STORY_TOPIC_FIELDS } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import {
+	INSPECTION_LOG_WITHOUT_EPISODE,
+	INSPECTION_STORY_TOPIC_FIELDS,
+	PAGED_INSPECTION_LOG,
+} from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
 import { STORY_PODCAST_EPISODE, STORY_TOPIC_PAGE, TopicPageStoryProvider } from "@/components/topic/topicPageStories"
@@ -28,7 +32,7 @@ const STORY_INSPECTION_TOPIC: TopicResponse = {
 	inspectionLogCount: 3,
 }
 
-// the Audit log with its Binder, empty, and over two pages, as the web's card shows it at phone width, without api
+// the Inspection log with its Binder, empty, and over two pages, as the web's card shows it at phone width, without api
 // reads
 const meta: Meta<typeof InspectionLog> = {
 	title: "Inspection/InspectionLog",
@@ -53,8 +57,14 @@ export const Paged: Story = {
 	args: {
 		topic: {
 			...STORY_INSPECTION_TOPIC,
-			inspectionLog: Array.from({ length: 7 }, (_, i) => ({ ...STORY_ENTRY, id: `inspection-${i}` })),
-			inspectionLogCount: 7,
+			inspectionLog: PAGED_INSPECTION_LOG,
+			inspectionLogCount: PAGED_INSPECTION_LOG.length,
 		},
+	},
+}
+
+export const WithoutEpisode: Story = {
+	args: {
+		topic: { ...STORY_INSPECTION_TOPIC, inspectionLog: [INSPECTION_LOG_WITHOUT_EPISODE], inspectionLogCount: 1 },
 	},
 }

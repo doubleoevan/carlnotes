@@ -6,7 +6,7 @@ import type { AdminInspectionContext, AdminInspectionRow, AdminInspectionWeekRow
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import type { InspectionDismissalReason, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
 import { inspectionReadKeys, inspectionStepDurations } from "@carlnotes/contracts/inspectionMeasurements"
-import { inspectionStages } from "@carlnotes/contracts/inspections"
+import { inspectionGapLabels, inspectionStages } from "@carlnotes/contracts/inspections"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { DAY_MS, toUtcDay } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
@@ -41,6 +41,16 @@ const inspectionMeasurementKeys = [
 	"failedReadCount",
 	"totalParseWallMs",
 	"maxPeakResidentBytes",
+	"outageWaitMs",
+	"checkpointFailures",
+	"checkpointLag",
+	"checkpointPeakLag",
+	"checkpointBytes",
+	"checkpointMs",
+	...["storage", "postgres", "model", "registry", "github", "delivery", "media", "reservation", "context"].map(
+		(boundary) => `${boundary}Retries`,
+	),
+	...Object.keys(inspectionGapLabels).map((reason) => `partial_${reason}`),
 ]
 
 // an Inspection's start and cost in dollars, which the database returns as text
@@ -97,7 +107,7 @@ export async function loadAdminInspectionWeeks(
  select inspection_kind as kind, to_char(date_trunc('week',started_at at time zone 'UTC'),'YYYY-MM-DD') as week,
  observation.key as name,avg(observation.value::double precision) as mean,count(*)::integer as samples
  from ${inspections} cross join lateral jsonb_each(
- coalesce(stage_durations_ms,'{}') || coalesce(source_read_metrics,'{}')
+ coalesce(stage_durations_ms,'{}') || coalesce(source_read_metrics,'{}') || coalesce(recovery_metrics,'{}')
  ) as observation
  where started_at>=${oldestWeekStart.toISOString()}::timestamptz and observation.key in (${sql.join(
 		inspectionMeasurementKeys.map((inspectionMeasurementKey) => sql`${inspectionMeasurementKey}`),

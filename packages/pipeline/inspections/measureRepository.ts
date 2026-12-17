@@ -1,8 +1,8 @@
-import type { InspectionKind } from "@carlnotes/contracts/enums"
 // the measure of a repository at a commit, read from its tree listing and its workspace manifests with no file
 // download: its repository modules with their sizes, the measured size of the picked module paths or of the whole
 // repository, the sum of every blob in the tree, and the picked paths that name no detected repository module
 
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
 import {
@@ -28,6 +28,7 @@ export type RepositoryMeasure = {
 	modules: RepositoryModule[]
 	inspectableBytes: number
 	treeBytes: number
+	omittedPaths?: string[]
 	unknownModulePaths: string[]
 }
 
@@ -53,14 +54,21 @@ export async function measureRepository({
 	const unknownModulePaths = (modulePaths ?? []).filter((modulePath) => !detectedModulePaths.has(modulePath))
 	const memberPaths =
 		modulePaths || inspectionKind === "upgrades" ? findWorkspaceMemberPaths({ treeEntries, manifestTexts }) : []
-	const { files, inspectableBytes, treeBytes } = toInspectableFiles({
+	const { files, inspectableBytes, treeBytes, omittedPaths } = toInspectableFiles({
 		treeEntries,
 		inspectionKind,
 		modulePaths,
 		memberPaths,
 	})
 	if (inspectionKind !== "upgrades") {
-		return { modules, inspectableBytes, treeBytes, unknownModulePaths, supportsPackageChanges: false }
+		return {
+			modules,
+			inspectableBytes,
+			treeBytes,
+			...(omittedPaths ? { omittedPaths } : {}),
+			unknownModulePaths,
+			supportsPackageChanges: false,
+		}
 	}
 	// Require source and its own manifest in the selected tree.
 	const memberFolders = new Set(memberPaths)
@@ -70,7 +78,15 @@ export async function measureRepository({
 		hasRootManifest(treeEntries),
 		oversizedPackageManifests(treeEntries),
 	)
-	return { modules, inspectableBytes, treeBytes, unknownModulePaths, supportsPackageChanges, unsupportedWorkspaces }
+	return {
+		modules,
+		inspectableBytes,
+		treeBytes,
+		...(omittedPaths ? { omittedPaths } : {}),
+		unknownModulePaths,
+		supportsPackageChanges,
+		unsupportedWorkspaces,
+	}
 }
 
 /**

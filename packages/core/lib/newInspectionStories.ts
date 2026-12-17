@@ -39,7 +39,9 @@ const TYPED_STATE: NewInspectionState = {
 function toStoryInspectionPreview(newInspectionState: NewInspectionState): InspectionPreviewResponse {
 	const { inspectionKind, inspectionModel, modulePaths = [] } = toInspectionPreviewPayload(newInspectionState)
 	const pickedModules = STORY_MODULES.filter((module) => modulePaths.includes(module.path))
-	const inspectableBytes = pickedModules.reduce((sum, module) => sum + module.inspectableBytes, 0)
+	const inspectableBytes = modulePaths.length
+		? pickedModules.reduce((sum, module) => sum + module.inspectableBytes, 0)
+		: 50_000_000
 	return {
 		githubOwner: "roastery-labs",
 		githubName: "bean-market",
@@ -47,17 +49,14 @@ function toStoryInspectionPreview(newInspectionState: NewInspectionState): Inspe
 		canScheduleWeekly: inspectionKind === "upgrades",
 		topicName: toInspectionTopicName({ githubName: "bean-market" }, inspectionKind),
 		modules: STORY_MODULES,
+		...(!modulePaths.length ? { omittedFileCount: 10 } : {}),
 		inspectableBytes,
 		estimateCents: toDefaultInspectionEstimateCents(inspectionKind, inspectableBytes, inspectionModel),
 	}
 }
 
-// the repository over the limit, with its picker opened by the refusal
-const OVER_SIZE_LIMIT_STATE = withInspectionPreviewResult(TYPED_STATE, {
-	refusal: "overSizeLimit",
-	modules: STORY_MODULES,
-	inspectableBytes: 52_000_000,
-})
+// Preview the bounded read without requiring a workspace choice.
+const OVER_SIZE_LIMIT_STATE = withInspectionPreviewResult(TYPED_STATE, toStoryInspectionPreview(TYPED_STATE))
 
 // two modules picked and previewed, 20.9 MB of the limit, and the same pick for a Security inspection
 const PICKED_STATE = withToggledModule(
@@ -104,10 +103,7 @@ export const NEW_INSPECTION_STORY_TEAM = { teamId: "team-roasters", name: "Roast
 export const NEW_INSPECTION_STORY_REQUESTS: NewInspectionRequests = {
 	inspectionKindOptions: INSPECTION_KIND_OPTIONS,
 	readInstalledRepositories: async () => [],
-	readInspectionPreview: async (state) =>
-		state.modulePaths.length
-			? toStoryInspectionPreview(state)
-			: { refusal: "overSizeLimit", modules: STORY_MODULES, inspectableBytes: 52_000_000 },
+	readInspectionPreview: async (state) => toStoryInspectionPreview(state),
 	sendInspectionCreate: async () => ({ topicId: "topic-bean-market", inspectionId: "inspection-bean-market" }),
 }
 

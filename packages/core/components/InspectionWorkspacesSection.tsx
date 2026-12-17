@@ -70,11 +70,9 @@ export function InspectionWorkspacesSection({
 
 			{/* under the table, the row's start, and the pick's size against the limit at the right */}
 			{(pickTotal || modules.length > 0) && (
-				<Row
-					start={startLine}
-					end={pickTotal && <Line tone={pickTotal.isOverLimit ? "error" : "muted"} text={pickTotal.totalText} />}
-				/>
+				<Row start={startLine} end={pickTotal && <Line tone="muted" text={pickTotal.totalText} />} />
 			)}
+			{pickTotal?.isOverLimit && <Line tone="muted" text={NEW_INSPECTION_COPY.pickerOverLimit} />}
 		</>
 	)
 }

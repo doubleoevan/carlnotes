@@ -2,19 +2,23 @@
 // leaves the key pending with its failure and whose successful delete clears the key, the clear that counts the keys
 // that were pending, and deletePendingStoredObjects, which deletes only the keys still pending
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { restoreConnectionPool, stubConnectionPool } from "./connectionPoolStub"
 import { db } from "./index"
 import {
+	attachmentRangeStream,
 	clearPendingObjectDeletions,
 	deletePendingStoredObjects,
 	deleteStoredObject,
 	openStoredObject,
 	replaceStoredObject,
+	toPodcastEpisodeFileUrl,
 	toResourceContentKey,
 	toResourceImageKey,
 	toStoredObjectKeys,
 } from "./store"
+import { readObjectStream, requestStorage } from "./storedObjectRequests"
 
 // save the bucket settings for each test
 const restoreStorageBucketSettings = saveEnvSettings([
@@ -86,10 +90,16 @@ test("a missing stored object returns null and a storage failure stops the read"
 	// distinguish a deleted attachment from a failed storage request
 	configureTestStorageBucket()
 	spyOn(globalThis, "fetch")
+		// simulate two transient storage responses.
 		.mockResolvedValueOnce(new Response(null, { status: 404 }))
 		.mockResolvedValueOnce(new Response(null, { status: 500 }))
+		.mockResolvedValueOnce(new Response(null, { status: 500 }))
+		.mockResolvedValueOnce(new Response("recovered"))
+		.mockResolvedValueOnce(new Response(null, { status: 403 }))
+	// verify success, conditional loss and permanent denial separately.
 	expect(await openStoredObject(TOPIC_ATTACHMENT_KEY)).toBeNull()
-	await expect(openStoredObject(TOPIC_ATTACHMENT_KEY)).rejects.toThrow("Object storage returned HTTP 500")
+	expect(await (await openStoredObject(TOPIC_ATTACHMENT_KEY))?.text()).toBe("recovered")
+	await expect(openStoredObject(TOPIC_ATTACHMENT_KEY)).rejects.toThrow("Object storage returned HTTP 403")
 })
 
 // a failed delete is logged, and the key's pending row keeps the failure with its next try pushed back
@@ -174,3 +184,130 @@ function configureTestStorageBucket(): void {
 	Bun.env.S3_ACCESS_KEY_ID = "key"
 	Bun.env.S3_SECRET_ACCESS_KEY = "secret"
 }
+
+function brokenRange(): Response {
+	let pulls = 0
+	const bytes = new ReadableStream({
+		pull(controller) {
+			// Break the response after the first two bytes.
+			if (pulls++ === 0) {
+				controller.enqueue(new TextEncoder().encode("ab"))
+			} else {
+				controller.error(Object.assign(new Error("interrupted"), { code: "ECONNRESET" }))
+			}
+		},
+	})
+	return new Response(bytes, { status: 206, headers: { "content-range": "bytes 4-7/12", etag: '"v1"' } })
+}
+
+for (const version of ['"v1"', '"other"']) {
+	test(`a broken stream continues at its first missing byte only for a matching strong validator ${version}`, async () => {
+		configureTestStorageBucket()
+		const request = spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(brokenRange())
+			.mockResolvedValueOnce(
+				new Response("cd", { status: 206, headers: { "content-range": "bytes 6-7/12", etag: version } }),
+			)
+		const stream = attachmentRangeStream(TOPIC_ATTACHMENT_KEY, 4, 8)
+		if (version === '"v1"') {
+			expect(await new Response(stream).text()).toBe("abcd")
+		} else {
+			await expect(new Response(stream).text()).rejects.toThrow()
+		}
+		// keep the original range end and the original object version.
+		const headers = new Headers(request.mock.calls[1]?.[1]?.headers)
+		expect(headers.get("Range")).toBe("bytes=6-7")
+		expect(headers.get("If-Match")).toBe('"v1"')
+		expect(request).toHaveBeenCalledTimes(2)
+	})
+}
+
+test("storage retries use fresh conditional bodies, key-free diagnostics and local signing", async () => {
+	configureTestStorageBucket()
+	const warn = spyOn(console, "warn").mockImplementation(() => {})
+
+	const request = spyOn(globalThis, "fetch")
+	spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	// Sign without contacting the remote service.
+	expect(toPodcastEpisodeFileUrl(TOPIC_ATTACHMENT_KEY)).toContain("https://")
+	expect(request).not.toHaveBeenCalled()
+	for (const status of [500, 502, 503, 504, 429]) {
+		request.mockResolvedValueOnce(new Response(null, { status }))
+	}
+	request.mockRejectedValueOnce(Object.assign(new Error(TOPIC_ATTACHMENT_KEY), { code: "ECONNRESET" }))
+	request.mockResolvedValueOnce(new Response(null, { status: 204 }))
+	// retry without losing the body, exposing the key or relaxing the write condition.
+	const bytes = new TextEncoder().encode("replaced")
+	expect(await replaceStoredObject({ bytes, objectKey: TOPIC_ATTACHMENT_KEY, etag: '"original"' })).toBe(true)
+	expect(request).toHaveBeenCalledTimes(7)
+	for (const [, init] of request.mock.calls) {
+		expect(new Headers(init?.headers).get("If-Match")).toBe('"original"')
+		expect(await new Response(init?.body).text()).toBe("replaced")
+	}
+	// count only actual retries.
+	expect(warn).toHaveBeenCalledTimes(6)
+	expect(JSON.stringify(warn.mock.calls)).not.toContain(TOPIC_ATTACHMENT_KEY)
+})
+
+test("cancelling a range fetch prevents any new request", async () => {
+	configureTestStorageBucket()
+	const request = spyOn(globalThis, "fetch").mockImplementation(
+		(async (_input, init) =>
+			new Promise<Response>((_, reject) => {
+				init?.signal?.addEventListener("abort", () => reject(new Error("canceled")), { once: true })
+			})) as typeof fetch,
+	)
+	// cancel the caller while the storage connection is pending.
+	const reader = attachmentRangeStream(TOPIC_ATTACHMENT_KEY, 2, 5).getReader()
+	const pending = reader.read()
+	await Bun.sleep(1)
+	await reader.cancel()
+	expect((await pending).done).toBe(true)
+	expect(request).toHaveBeenCalledTimes(1)
+	expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+})
+
+test("a signed storage request is cancelled while waiting for headers at the activity deadline", async () => {
+	// simulate an endpoint that accepts the connection but sends no headers
+	configureTestStorageBucket()
+	const request = spyOn(globalThis, "fetch").mockImplementation(
+		(async (_url, options) =>
+			new Promise<Response>((_, reject) => {
+				if (!options?.signal) {
+					throw new Error("missing deadline")
+				}
+				options.signal.addEventListener("abort", () => reject(new Error("request aborted")), { once: true })
+			})) as typeof fetch,
+	)
+	const write = inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Date.now() + 80 }, () =>
+		replaceStoredObject({ objectKey: TOPIC_ATTACHMENT_KEY, etag: '"old"', bytes: new Uint8Array([1]) }),
+	)
+	await expect(write).rejects.toThrow("request aborted")
+	expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(true)
+	expect(request).toHaveBeenCalledTimes(1)
+}, 2000)
+
+test("the storage deadline also cancels a stalled read after the first chunk", async () => {
+	const cancel = mock(() => {})
+	const stream = new ReadableStream<Uint8Array>({
+		start: (controller) => controller.enqueue(new Uint8Array([7])),
+		cancel,
+	})
+	// Let a second pull stall on the same reader after receiving one good chunk.
+	await inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Date.now() + 80 }, async () => {
+		const reader = readObjectStream("key", undefined, new Response(stream)).getReader()
+		expect((await reader.read()).value).toEqual(new Uint8Array([7]))
+		await expect(Promise.race([reader.read(), Bun.sleep(500)])).rejects.toThrow()
+		expect(cancel).toHaveBeenCalledTimes(1)
+	})
+})
+
+test("a storage call without native cancellation cannot outlive its retry budget", async () => {
+	// Model a hung S3 operation that ignores its signal.
+	const run = mock(() => new Promise<void>(() => {}))
+	const pending = inspectionAttempt.run({ rates: {}, metrics: {}, deadline: Date.now() + 80 }, () =>
+		requestStorage("exists", run),
+	)
+	await expect(Promise.race([pending, Bun.sleep(500)])).rejects.toThrow()
+	expect(run).toHaveBeenCalledTimes(1)
+})

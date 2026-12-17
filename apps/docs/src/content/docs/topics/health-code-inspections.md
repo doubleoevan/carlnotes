@@ -224,10 +224,10 @@ none is picked. A workspace is a folder that the repo's `package.json` workspace
 `Cargo.toml` workspace members name. **Everything else** holds every file outside them, the files at the
 root among them. A repo with none of those has its top-level folders as its workspaces. The size counts the source
 files Carl reads. Code Quality includes tests. Tech Stack includes JavaScript and TypeScript tests and their
-package manifests. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies, build output, and generated files don't count.
+package manifests. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies and build output stay out too. Carl skips the `generated` and `__generated__` folders and file names containing `.gen.`, `.generated.`, `_pb2.` or `.pb.`.
 
 - A repo at or under 50.0 MB is inspected whole unless you switch on workspaces.
-- A repo over 50.0 MB must pick workspaces. The picked workspaces must fit inside 50.0 MB.
+- For a larger repo, you can still start right away. Carl reads whole files up to 50.0 MB. Manifests and rulebook files come first, then production code, tests, fixtures, examples, docs and remaining eligible files in folders such as `gen`. Carl sorts each group by path. A file too large for the remaining space leaves room for smaller ones. Open **Report** to see each skipped path.
 
 The topic's owner and the members of its team can change the pick later in the workspaces table at the bottom of **Edit
 inspection**, in the action menu of the topic's page or of its podcast episodes. The estimate under the table follows
@@ -293,16 +293,15 @@ On a Performance, Code Quality, Tech Stack or Security inspection, tap the badge
 
 Anyone with the badge URL can see the inspection type and score, even for private and invite-only topics. The link includes the topic name. Readers still need access to open the topic and see its issues.
 
-The badge shows **pending** until the first successful inspection. It then shows the overall report score. A cached badge can take up to five minutes to update.
+The badge shows **pending** until the first complete inspection. It then shows that score until another complete read replaces it. A cached badge can take up to five minutes to update.
 
 ## Report card
 
-**AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the check. The row stays ungraded, and any issues he verified still count toward the overall score. Older reports keep their original rows.
+**AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the check. The report shows the verified issues and the gaps. The overall score, README badge and trend keep the last complete read’s values, even when the new issues would lower the score. Older reports keep their original rows.
 
 For example, in 10,000 inspected lines, a medium AI guardrails issue on a request path scores 86.07% for that subject. A high Worker reliability issue off the request path scores 76.59% for its subject. With just these two issues, the overall score is **65.92%**. It uses both penalties across the same lines. Dismissing the second issue leaves 86.07% at the next inspection if nothing else changes.
 
-Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Once the topic has a score, tap **Report**
-in the top right corner of **Issues**. The heading names the inspection type, for example **Code Quality inspection report**. The report shows how far the score went up or down since the last inspection. The severity of each verified open issue sets its penalty. You lose 20 points
+Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Tap **Report** in the top right corner of **Issues** to see the latest results, even when the first read is partial and there’s no score yet. The heading names the inspection type, for example **Code Quality inspection report**. The report shows how far the score went up or down since the previous complete inspection. The severity of each verified open issue sets its penalty. You lose 20 points
 for critical, 8 for high, 3 for medium, and 1 for low. An issue costs half again if it sits on a request path or a
 scheduled job, and half again if it came back after a fix. The score falls with the points over the lines the inspection
 read, and a repo ten times larger gets about six times the room, not ten, so a large repo can't hide its issues behind
@@ -327,6 +326,16 @@ The owner can see this month's cost.
 Open the inspection and tap **Coffee Talk**. Ask about the score, name a file or dependency, or ask why an issue matters.
 Carl uses the report and the issues most relevant to your question. A partial inspection can only explain what Carl checked.
 
+## When a read stops early
+
+Open **Report** to see what Carl verified and where the read stopped. A skipped file tells you nothing about whether an earlier issue is fixed. An inspection can publish without any issues when Carl spent money but couldn’t finish a check. A failed inspection has no spend and no usable result.
+
+Carl saves each reported issue with its charge. After temporary errors he retries with increasing waits. If model calls keep failing, he pauses spending for up to one hour. He resumes when the service recovers or publishes a partial report when the hour ends. A spent Budget ends the pass immediately.
+
+Choose **Inspect** and **Full inspection** on the same topic, commit and workspaces after an error to resume the saved work. Completed steps count only once against the Budget. A completed read, a Budget stop or your own stop starts a fresh read.
+
+You can open the report while Carl records the episode. If you follow the topic with email on, your one report email includes the episode link as soon as it publishes. If recording is skipped, paused, fails or takes too long, Carl sends the report link right away. A later episode or film sends no second email.
+
 ## Binder
 
 Choose **Binder** beside the **Audit log** to see what Carl has learned.
@@ -336,7 +345,7 @@ Choose **Binder** beside the **Audit log** to see what Carl has learned.
 - The **Codebase checklist** covers the repository. Other inspections of the same repository under the same owner and
   team can use relevant notes. Choose **Filter** to narrow the list by subject. All subjects start checked.
 
-The topic owner or a leader of the team that owns the topic can rate an audit note.
+The topic owner or a leader of the team that owns the topic can rate an inspection note.
 
 - **Thumbs-up** keeps the note. Add a line to say why.
 - **Thumbs-down with a note** corrects it. The next inspection reads your note in its place.
@@ -445,11 +454,12 @@ why. An issue's text stays on its own line, so it can't add a step, a heading, o
 
 ## A paused repo
 
-Carl pauses a topic's inspections in three cases:
+Carl pauses inspections when he cannot access the repository.
 
 - The repo was archived on GitHub.
-- Carl lost access to the repo. The GitHub App may need access again, or the owner may have deleted the repo.
-- The picked workspaces, or the whole repo if none are picked, grew past 50.0 MB at the latest commit.
+- The GitHub App lost access, or the owner deleted the repo. If a public repo becomes private, inspections pause
+  only if Carl loses access. GitHub can give the same response in both cases, so the topic may say the repo
+  “is private or was deleted.”
 
 The owner gets one email. While the pause lasts, no scheduled inspection starts and **Inspect** is refused. The topic's
 page says why to the topic's owner and the members of its team. Its podcast episodes, issues, and fix prompts stay as
@@ -457,9 +467,7 @@ they were.
 
 If Carl loses access, the topic stays private during the pause. After you restore access, you can choose **private** or **invite** for an inspection that has read private code. For a public repo that has never shared private code, the owner can change visibility again.
 
-If the picked workspaces are over the size limit, open **Edit inspection** from the topic's page and pick workspaces
-that fit.
-A new pick that fits clears the pause.
+For a previous size pause, choose **Check again**. Choosing workspaces is optional.
 
 **Check again** on the topic's page reads the repo and clears the pause if its reason no longer holds. The topic's
 owner and the members of its team can press it. For example, unarchive the repo on GitHub, then press **Check again**.

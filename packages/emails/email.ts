@@ -1,8 +1,8 @@
-import { trackBotEvent } from "@carlnotes/server/analytics"
 // send email through Resend's HTTP API. every call first takes a slot from a rate limit that every process shares, an
 // account email from the account emails' own limit
 
 import { waitForAccountEmailSlot, waitForResendSlot } from "@carlnotes/db/resendRateLimit"
+import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { toEmailSenderAddress } from "@carlnotes/server/personalSourcesEmailContent"
 import { runWithRetries } from "@carlnotes/server/retry"
@@ -244,10 +244,14 @@ async function deliverBatch({
 	deliveryId,
 	messages,
 	hasStableKey = false,
+	wasBatch = false,
+	hasDeliverySlot = false,
 }: {
 	deliveryId: string
 	messages: EmailMessage[]
 	hasStableKey?: boolean
+	wasBatch?: boolean
+	hasDeliverySlot?: boolean
 }): Promise<ResendCallResult> {
 	// no retry can supply a missing key or from-address
 	const emailKind = messages[0]?.emailKind ?? "topic-scan"
@@ -256,16 +260,17 @@ async function deliverBatch({
 		return { outcome: "rejected", failure: { httpStatus: null, resendError: "missing configuration" } }
 	}
 
-	// one message posts to the single endpoint and several to the batch endpoint.
-	// the key names the exact body, so a retry of the same body gets Resend's first response back instead of a second email
-	const isBatch = messages.length > 1
+	// Keep a retry on the original endpoint when the eligible list shrinks to one address.
+	const isBatch = wasBatch || messages.length > 1
 	const resendBodies = messages.map((message) => toResendEmailBody(message, resendConfig.fromEmail))
 	const requestBody = JSON.stringify(isBatch ? resendBodies : resendBodies[0])
 	const idempotencyKey = `${emailKind}/${deliveryId}${hasStableKey ? "" : `/${Bun.hash(requestBody).toString(36)}`}`
 
 	// wait for the rate limit slot, then post the call
 	try {
-		await waitForEmailSlot(emailKind)
+		if (!hasDeliverySlot) {
+			await waitForEmailSlot(emailKind)
+		}
 		const response = await fetch(isBatch ? RESEND_BATCH_URL : RESEND_EMAIL_URL, {
 			method: "POST",
 			headers: { ...toResendHeaders(resendConfig.apiKey), "Idempotency-Key": idempotencyKey },

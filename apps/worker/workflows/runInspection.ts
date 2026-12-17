@@ -25,7 +25,9 @@ import {
 	INSPECTION_FINDING_RANKS_TIMEOUT_MS,
 	INSPECTION_FINDING_TIMEOUT_MS,
 	INSPECTION_FINDING_TITLES_TIMEOUT_MS,
+	INSPECTION_OUTAGE_LIMIT_MS,
 	INSPECTION_PIN_TIMEOUT_MS,
+	INSPECTION_PODCAST_EPISODE_RECORDING_MS,
 	INSPECTION_RECHECK_TIMEOUT_MS,
 	INSPECTION_RECORDING_PAUSE_ASK_MS,
 	INSPECTION_RECORDING_PAUSE_WAIT_MS,
@@ -38,6 +40,7 @@ import {
 } from "@carlnotes/pipeline/stageTimeouts"
 import { CancellationScope, executeChild, isCancellation, patched, proxyActivities, sleep } from "@temporalio/workflow"
 import type * as activities from "./runInspectionActivities"
+import type { findInspectionFindingsActivity as findActivity, InspectionActivityInput } from "./runInspectionActivities"
 import { runThroughShutdowns } from "./shutdownReschedule"
 
 // the podcast episode's recording runs as a child on this same queue, and one bundle holds both workflows
@@ -84,7 +87,7 @@ const FINDING_OPTIONS = {
 
 // the comparison, the field notes, the finding titles, the finding ranks, and the email on the short writes' queue, so
 // none waits behind a finding pass for a slot
-const { compareInspectionFindingsActivity } = proxyActivities<typeof activities>({
+const { compareInspectionFindingsActivity, publishInspectionFallbackActivity } = proxyActivities<typeof activities>({
 	taskQueue: INSPECTION_WRITE_TASK_QUEUE,
 	startToCloseTimeout: INSPECTION_COMPARE_TIMEOUT_MS,
 	retry: SHORT_RETRY,
@@ -124,11 +127,17 @@ const {
 })
 
 /**
- * Runs an Inspection from its pin to its topic video. A pin that finds a pause ends the Inspection itself. An admin's
- * recording pause that stays on for a day fails it with the reason `recordingPaused`, and any other failure before the
- * success fails it with its reason and fails the workflow. Each ending releases the reservation.
+ * Publishes the report before recording. Replays the original commands for Inspections already in progress.
  */
-export async function runInspectionWorkflow({ inspectionId, reservedCents }: InspectionWorkflowInput): Promise<void> {
+export async function runInspectionWorkflow(input: InspectionWorkflowInput): Promise<void> {
+	// preserve every command of a workflow already under way
+	if (patched("inspection-partial-reports")) {
+		return runDurableInspection(input)
+	}
+	return runLegacyInspection(input)
+}
+
+async function runLegacyInspection({ inspectionId, reservedCents }: InspectionWorkflowInput): Promise<void> {
 	// each stage is written with the reservation it holds before its steps run
 	const activityInput = { inspectionId, reservedCents }
 	const enterStage = (stage: InspectionStage): Promise<void> =>
@@ -246,4 +255,185 @@ function toInspectionFailureReason(error: unknown): InspectionFailureReason {
 	}
 	const isArchiveTooLarge = toActivityApplicationFailure(error)?.type === ARCHIVE_TOO_LARGE_FAILURE_TYPE
 	return isArchiveTooLarge ? "archiveTooLarge" : "error"
+}
+
+// collect independent failures without swallowing a user cancellation
+async function attemptInspectionActivity<Result>(
+	executeActivity: () => Promise<Result>,
+	fallback: Result,
+): Promise<Result> {
+	try {
+		return await executeActivity()
+	} catch (error) {
+		// propagate owner cancellation to the noncancellable finalizer.
+		if (isCancellation(error)) {
+			throw error
+		}
+		return fallback
+	}
+}
+
+// wait durably and resume a pending real step when the route has no free probe
+async function runInspectionFindingPass(
+	input: InspectionActivityInput,
+	context: Parameters<typeof findActivity>[0]["context"],
+): ReturnType<typeof findActivity> {
+	let outageDeadlineMs = 0
+	let retryDelayMs = 30_000
+	for (;;) {
+		// release the activity slot while the provider is down
+		const findingAttempt = await runThroughShutdowns(INSPECTION_FINDING_ATTEMPTS, (attemptsLeft) => {
+			const { findInspectionFindingsActivity } = proxyActivities<typeof activities>({
+				...FINDING_OPTIONS,
+				retry: { maximumAttempts: attemptsLeft },
+			})
+			return findInspectionFindingsActivity({ ...input, context })
+		})
+		if (typeof findingAttempt === "string" || findingAttempt.ending !== "outage") {
+			return findingAttempt
+		}
+
+		// retain one deadline across workflow replays
+		outageDeadlineMs ||= Date.now() + INSPECTION_OUTAGE_LIMIT_MS
+		const remainingOutageMs = outageDeadlineMs - Date.now()
+		if (remainingOutageMs <= 0) {
+			return findingAttempt
+		}
+		// stop the wait at the single workflow deadline.
+		// count completed timers once, including a final wait without another provider call
+		const delayMs = Math.min(retryDelayMs, remainingOutageMs)
+		await sleep(delayMs)
+		input.outageWaitMs = (input.outageWaitMs ?? 0) + delayMs
+		// end the outage without a last paid call at the deadline
+		if (Date.now() >= outageDeadlineMs) {
+			return findingAttempt
+		}
+		retryDelayMs = Math.min(300_000, retryDelayMs * 2)
+	}
+}
+
+// finish the report before any optional model work or recording
+async function runDurableInspection({ inspectionId, reservedCents }: InspectionWorkflowInput): Promise<void> {
+	const input: InspectionActivityInput = { inspectionId, reservedCents, isDurable: true, gaps: [] }
+	const writeStage = (inspectionStage: InspectionStage): Promise<void> =>
+		writeInspectionStageActivity({ ...input, stage: inspectionStage })
+	try {
+		// pin and prepare the bounded repository selection
+		await writeStage("pinning")
+		if ((await pinInspectionCommitActivity(inspectionId)) === "paused") {
+			return
+		}
+		// Acquire the snapshot before reading optional context.
+		await writeStage("snapshotting")
+		await storeInspectionSnapshotActivity(inspectionId)
+		await writeStage("reading")
+		const context = await attemptInspectionActivity(() => readInspectionContextActivity(input), null)
+		if (!context) {
+			input.gaps?.push({ reason: "context" })
+		}
+
+		// carry only the committed revision through workflow history
+		await writeStage("finding")
+		const findingPassResult = await attemptInspectionActivity(
+			() => runInspectionFindingPass(input, context ?? { releases: [], pages: [], costDollars: 0 }),
+			null,
+		)
+		const passEnding = typeof findingPassResult === "string" ? findingPassResult : findingPassResult?.ending
+		if (!findingPassResult) {
+			input.gaps?.push({ reason: "error" })
+		}
+		// mark the part of this pass that exhausted its wait.
+		if (passEnding === "outage") {
+			input.gaps?.push({ reason: "outage" })
+		}
+		if (findingPassResult && typeof findingPassResult !== "string") {
+			input.revision = findingPassResult.revision
+		}
+
+		// retain accepted issues on a failed recheck or comparison
+		await writeStage("comparing")
+		if (passEnding !== "outage" && findingPassResult) {
+			const hasRecheckedFindings = await attemptInspectionActivity(async () => {
+				await recheckInspectionFindingsActivity(input)
+				return true
+			}, false)
+			// keep the pass even if verification exhausted its attempts.
+			if (!hasRecheckedFindings) {
+				input.gaps?.push({ reason: "recheck" })
+			}
+		}
+		// publish the available results before any optional work.
+		const comparisonResult = await attemptInspectionActivity(() => compareInspectionFindingsActivity(input), null)
+		if (!comparisonResult && !(await publishInspectionFallbackActivity(input))) {
+			throw new Error("Inspection has no reportable evidence")
+		}
+		await succeedInspectionActivity(inspectionId)
+		await writeStage("recording")
+
+		// avoid any paid enrichment after outage expiry
+		if (passEnding === "outage") {
+			await attemptInspectionActivity(() => sendInspectionEmailActivity(inspectionId), undefined)
+			await writeStage("done")
+			return
+		}
+		// keep enrichment failures independent of each other.
+		await attemptInspectionActivity(() => updateInspectionFieldNotesActivity(input), undefined)
+		await attemptInspectionActivity(() => writeInspectionFindingTitlesActivity(input), undefined)
+		await attemptInspectionActivity(() => rankInspectionFindingsActivity(input), undefined)
+		await finishInspectionRecording(inspectionId, writeStage)
+	} catch (error) {
+		await CancellationScope.nonCancellable(() =>
+			failInspectionActivity({ inspectionId, isDurable: true, failureReason: toInspectionFailureReason(error) }),
+		)
+		throw error
+	}
+}
+
+// release mail on the first pause, skip, failure, timeout or episode publication
+async function finishInspectionRecording(
+	inspectionId: string,
+	writeStage: (inspectionStage: InspectionStage) => Promise<void>,
+): Promise<void> {
+	// release the email immediately if recording is paused or the pause check fails
+	const sendReport = (): Promise<void> =>
+		attemptInspectionActivity(() => sendInspectionEmailActivity(inspectionId), undefined)
+	let isRecordingPaused = await attemptInspectionActivity(() => askInspectionRecordingPauseActivity(inspectionId), null)
+	const shouldSendBeforeRecording = isRecordingPaused !== false
+	if (shouldSendBeforeRecording) {
+		await sendReport()
+	}
+	// leave a paused recording time to resume after the email has gone out
+	let recordingPauseMs = 0
+	while (isRecordingPaused && recordingPauseMs < INSPECTION_RECORDING_PAUSE_WAIT_MS) {
+		await sleep(INSPECTION_RECORDING_PAUSE_ASK_MS)
+		recordingPauseMs += INSPECTION_RECORDING_PAUSE_ASK_MS
+		isRecordingPaused = await attemptInspectionActivity(() => askInspectionRecordingPauseActivity(inspectionId), null)
+	}
+
+	// let the child own its deadline and never delay mail for the film
+	const episodeResult =
+		isRecordingPaused === false
+			? await attemptInspectionActivity(
+					() =>
+						executeChild<(input: InspectionPodcastEpisodeWorkflowInput) => Promise<InspectionPodcastEpisodeResult>>(
+							INSPECTION_PODCAST_EPISODE_WORKFLOW,
+							{
+								workflowId: toInspectionPodcastEpisodeWorkflowId(inspectionId),
+								taskQueue: INSPECTION_TASK_QUEUE,
+								workflowExecutionTimeout: INSPECTION_PODCAST_EPISODE_RECORDING_MS,
+								args: [{ inspectionId }],
+							},
+						),
+					null,
+				)
+			: null
+	if (!shouldSendBeforeRecording) {
+		await sendReport()
+	}
+	// leave film rendering outside the email deadline.
+	await writeStage("rendering")
+	if (episodeResult?.isTopicVideoStarted) {
+		await attemptInspectionActivity(() => waitForTopicVideo(inspectionId), undefined)
+	}
+	await writeStage("done")
 }

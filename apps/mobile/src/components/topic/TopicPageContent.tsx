@@ -74,6 +74,7 @@ export function TopicPageContent({
 		topicId: topic.id,
 		isTopicPublic: topic.visibility === "public",
 		isRunning: inspectionRepository?.inspectionStatus === "running",
+		mediaStage: inspectionRepository?.mediaStage,
 		onPoll: () => onScanned(),
 		isEnabled: isPollEnabled,
 	})

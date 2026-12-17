@@ -1,7 +1,4 @@
-// the inspection email, which an Inspection sends to its Topic's subscribers once its podcast episode publishes. it is
-// laid out like the topic scan email. it shows the counts, the podcast episode with its cover, Carl's summary of the
-// repository and the commit, and up to five Inspection Findings linked to GitHub with their file paths and impacts and
-// their text unlinked. it links no audio or video file
+// the report email links the episode when available and lists up to five issues for a public repository
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_FINDING_IMPACT_LABELS,
@@ -9,7 +6,7 @@ import {
 	type InspectionFindingImpact,
 	toInspectionFindingCountsText,
 } from "@carlnotes/contracts/inspectionFindings"
-import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import { INSPECTION_KIND_NAMES, INSPECTION_LOG_TITLE } from "@carlnotes/contracts/inspections"
 import { toCapitalizedRepositoryName } from "@carlnotes/contracts/topics"
 import { Link, Section, Text } from "@react-email/components"
 import { render } from "@react-email/render"
@@ -48,10 +45,10 @@ export type InspectionEmailProps = {
 	commitSha: string
 	// the first line of the commit's message, omitted if GitHub did not return it
 	commitSubject?: string
-	counts: InspectionFindingCounts
+	counts: InspectionFindingCounts | null
 	// the first five Inspection Findings in chapter order
 	inspectionFindings: EmailInspectionFinding[]
-	podcastEpisodeTitle: string
+	podcastEpisodeTitle?: string
 	podcastEpisodeDescription?: string
 	podcastEpisodeUrl?: string
 	// the podcast episode's cover at email width
@@ -68,24 +65,28 @@ export type RestrictedInspectionEmailProps = Pick<
 > & { findingTitles: string[] }
 type InspectionEmailReportProps = InspectionEmailProps | RestrictedInspectionEmailProps
 
-// both reports link to the Topic and episode. only public reports include counts, summaries and finding details
+const inspectionLogLinkText = `View all inspections in the ${INSPECTION_LOG_TITLE}`
+
+// only public reports include counts, summaries and finding details
 export default function InspectionEmail(props: InspectionEmailReportProps): ReactElement {
 	if ("findingTitles" in props) {
 		return (
 			<EmailShell preview="Your Health Code inspection is ready." appUrl={props.appUrl}>
 				<EmailIntro heading="Health Code inspection">
 					<LinkOrText href={props.topicUrl} style={summaryLink}>
-						Open the inspection Topic
+						{inspectionLogLinkText}
 					</LinkOrText>
 				</EmailIntro>
-				<PodcastEpisodeSection
-					podcastName="Health Code podcast"
-					podcastEpisode={{
-						title: toUnlinkedText(props.podcastEpisodeTitle),
-						url: props.podcastEpisodeUrl,
-						coverUrl: props.podcastEpisodeCoverUrl,
-					}}
-				/>
+				{props.podcastEpisodeTitle && (
+					<PodcastEpisodeSection
+						podcastName="Health Code podcast"
+						podcastEpisode={{
+							title: toUnlinkedText(props.podcastEpisodeTitle),
+							url: props.podcastEpisodeUrl,
+							coverUrl: props.podcastEpisodeCoverUrl,
+						}}
+					/>
+				)}
 				{props.findingTitles.map((title) => (
 					<Text key={title} style={bodyText}>
 						{toUnlinkedText(title)}
@@ -99,8 +100,10 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 	}
 
 	// the intro's text on each side of the Topic's name
-	const leadText = toLeadText(props.counts)
-	const closingCountsText = toClosingCountsText(props.counts)
+	const leadText = props.counts ? toLeadText(props.counts) : "Carl published a partial report for "
+	const closingCountsText = props.counts
+		? toClosingCountsText(props.counts)
+		: ". A comparison with the previous inspection was unavailable."
 	return (
 		<EmailShell preview={`${leadText}${props.topicName}${closingCountsText}`} appUrl={props.appUrl}>
 			{/* the heading, then the counts with the Topic's name linking to its page */}
@@ -109,19 +112,24 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 				<LinkOrText href={props.topicUrl} style={summaryLink}>
 					{props.topicName}
 				</LinkOrText>
-				{closingCountsText}
+				{closingCountsText}{" "}
+				<LinkOrText href={props.topicUrl} style={summaryLink}>
+					{inspectionLogLinkText}
+				</LinkOrText>
 			</EmailIntro>
 
-			{/* the podcast episode with its cover, Carl's summary, and the Inspection Findings */}
-			<PodcastEpisodeSection
-				podcastName="Health Code podcast"
-				podcastEpisode={{
-					title: props.podcastEpisodeTitle,
-					description: props.podcastEpisodeDescription,
-					url: props.podcastEpisodeUrl,
-					coverUrl: props.podcastEpisodeCoverUrl,
-				}}
-			/>
+			{/* the podcast episode with its cover, the summary and the Inspection Findings */}
+			{props.podcastEpisodeTitle && (
+				<PodcastEpisodeSection
+					podcastName="Health Code podcast"
+					podcastEpisode={{
+						title: props.podcastEpisodeTitle,
+						description: props.podcastEpisodeDescription,
+						url: props.podcastEpisodeUrl,
+						coverUrl: props.podcastEpisodeCoverUrl,
+					}}
+				/>
+			)}
 			<InspectionSummarySection {...props} />
 			<FindingCards
 				findings={props.inspectionFindings.map((inspectionFinding) => ({
@@ -133,13 +141,15 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 			/>
 
 			{/* the podcast episode's page */}
-			<Text style={podcastEpisodeLine}>
-				{`Carl and Vienna walk through ${INSPECTION_KIND_NAMES[props.inspectionKind].toLowerCase()} issues in `}
-				<LinkOrText href={props.podcastEpisodeUrl} style={summaryLink}>
-					{props.podcastEpisodeTitle}
-				</LinkOrText>
-				{"."}
-			</Text>
+			{props.podcastEpisodeTitle && (
+				<Text style={podcastEpisodeLine}>
+					{`Carl and Vienna walk through ${INSPECTION_KIND_NAMES[props.inspectionKind].toLowerCase()} issues in `}
+					<LinkOrText href={props.podcastEpisodeUrl} style={summaryLink}>
+						{props.podcastEpisodeTitle}
+					</LinkOrText>
+					{"."}
+				</Text>
+			)}
 
 			{/* the footer with the one-click unsubscribe link */}
 			<EmailFooter unsubscribeUrl={props.unsubscribeUrl}>
@@ -157,8 +167,7 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 	)
 }
 
-// Carl's summary block, labeled Carl's notes. it links the repository and the commit on GitHub and shows the commit's
-// subject unlinked
+// Link the repository and commit on GitHub while leaving the subject as plain text.
 function InspectionSummarySection({
 	githubOwner,
 	githubName,
@@ -283,14 +292,16 @@ function toInspectionEmailHeading(props: Pick<InspectionEmailProps, "inspectionK
 export function toInspectionEmailSubject(
 	props: Pick<InspectionEmailProps, "inspectionKind" | "githubName" | "counts">,
 ): string {
+	if (!props.counts) {
+		return toInspectionEmailHeading(props)
+	}
 	const { newCount, fixedCount } = props.counts
 	const counts = toInspectionFindingCountsText({ newCount, fixedCount }, ", ")
 	const subject = toInspectionEmailHeading(props)
 	return counts ? `${subject}: ${counts}` : subject
 }
 
-// the intro's text before the Topic's name, as "Carl's inspection found 1 new issue worth your time on ". the visible
-// intro links the Topic's name, and the preheader does not
+// Share the lead between the linked introduction and the plain preheader.
 function toLeadText({ newCount }: InspectionFindingCounts): string {
 	const newCountText = newCount === 0 ? "nothing new" : `${newCount} new ${newCount === 1 ? "issue" : "issues"}`
 	return `Carl's inspection found ${newCountText} worth your time on `
@@ -311,6 +322,6 @@ function toClosingCountsText({ stillOpenCount, reopenedCount, fixedCount }: Insp
 	return ` with ${countsText}.`
 }
 
-// Carl's summary line, and the line that links the podcast episode's page
+// Style the summary and the episode link.
 const summaryLine: CSSProperties = { ...bodyText, margin: "0" }
 const podcastEpisodeLine: CSSProperties = { ...bodyLargeText, margin: "20px 0 0" }

@@ -28,6 +28,7 @@ import {
 	writeChapterMetadataFile,
 	writeThemeCueFiles,
 } from "./inspectionPodcastEpisodeMix"
+import { claimInspectionSpeech, clearInspectionSpeech, settleInspectionSpeech } from "./inspectionSpeech"
 import { type ChapterClip, toChapterClips, toChapterTurns } from "./podcastEpisodeScript"
 import { loadThemeClips, type ThemeClips, toThemedEpisodeTimes, toThemeMix } from "./podcastEpisodeTheme"
 import { assertPodcastPersonalSourcesConverted } from "./podcastPersonalSourcesMigration"
@@ -166,19 +167,53 @@ async function recordStoredSpeech({
 	// record the speech on the billed user's key. only a retryable failure is worth another attempt
 	const litellmApiKey = await loadOrProvisionUserLiteLLMKey(billedUserId)
 	await assertPodcastPersonalSourcesConverted({ podcastEpisodeId })
+	const speechClaim = await claimInspectionSpeech(podcastEpisodeId, objectKey)
+	if (speechClaim === "unconfirmed") {
+		// End this chapter without authorizing another potentially billable request.
+		throw new SpeechFailedError("Inspection speech dispatch unconfirmed", false)
+	}
+	// retry the upload from the encrypted clip before making a new speech call
+	if (speechClaim?.audioBytes) {
+		await uploadAttachment(objectKey, speechClaim.audioBytes, "audio/wav")
+		await clearInspectionSpeech(speechClaim)
+		return speechClaim.audioBytes.byteLength
+	}
 	const recordSpeechResult = await recordSpeech({ turns, speechTier, litellmApiKey })
 	if (recordSpeechResult.outcome !== "recorded") {
 		const isRetryable = recordSpeechResult.outcome === "retryable"
+		// Only a confirmed rejection allows a new dispatch. Keep ambiguous outcomes fenced.
+		if (
+			speechClaim &&
+			((isRetryable && recordSpeechResult.httpStatus === 429) ||
+				(recordSpeechResult.outcome === "rejected" &&
+					(recordSpeechResult.httpStatus === null ||
+						[400, 401, 403, 404, 422].includes(recordSpeechResult.httpStatus))))
+		) {
+			// release the rejected dispatch before the activity retries
+			await settleInspectionSpeech(podcastEpisodeId, speechClaim)
+		}
+		// preserve the failure for the recording activity
 		throw new SpeechFailedError(`the speech call failed: ${recordSpeechResult.reason}`, isRetryable)
 	}
 
 	// record what the call cost before the audio is stored, so a failed upload still counts the paid call
 	const { inputTokens, audioTokens } = recordSpeechResult
-	await addPodcastEpisodeCost(podcastEpisodeId, speechCost({ speechTier, inputTokens, audioTokens }))
+	const costDollars = speechCost({ speechTier, inputTokens, audioTokens })
+	if (speechClaim) {
+		await settleInspectionSpeech(podcastEpisodeId, speechClaim, {
+			costDollars,
+			audioBytes: recordSpeechResult.audioBytes,
+		})
+	} else {
+		await addPodcastEpisodeCost(podcastEpisodeId, costDollars)
+	}
 
 	// store the audio under the Podcast Episode's temporary chapter prefix
 	await assertPodcastPersonalSourcesConverted({ podcastEpisodeId })
 	await uploadAttachment(objectKey, recordSpeechResult.audioBytes, "audio/wav")
+	if (speechClaim) {
+		await clearInspectionSpeech(speechClaim)
+	}
 	return recordSpeechResult.audioBytes.byteLength
 }
 

@@ -1,6 +1,5 @@
 // Inspection tools share the web routes’ permission checks and mark repository and model text as untrusted.
 
-import { inspectionKinds, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { fixPromptFormats, fixPromptQuery } from "@carlnotes/contracts/fixPrompts"
 import {
 	INSPECTION_FINDINGS_PAGE_SIZE,
@@ -10,18 +9,8 @@ import {
 	inspectionDismissalReasons,
 	inspectionFindingStatuses,
 } from "@carlnotes/contracts/inspectionFindings"
-import { INSPECTION_KIND_NAMES, INSPECTION_SUBJECT_NAMES } from "@carlnotes/contracts/inspectionKinds"
-import {
-	packageChangeKinds,
-	packageChangeSortOptions,
-	selectInspectionPackageChanges,
-} from "@carlnotes/contracts/inspectionPackageChanges"
-import {
-	INSPECTION_SIZE_LIMIT_BYTES,
-	type InspectionSubject,
-	inspectionSubjects,
-	toMegabyteText,
-} from "@carlnotes/contracts/inspections"
+import { INSPECTION_SUBJECT_NAMES } from "@carlnotes/contracts/inspectionKinds"
+import { type InspectionSubject, inspectionSubjects } from "@carlnotes/contracts/inspections"
 import { CONTROL_CHARACTER_PATTERN } from "@carlnotes/contracts/socialText"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
@@ -32,9 +21,10 @@ import { z } from "zod"
 import { readInspectionFindings } from "../inspection/inspectionFindingsRead"
 import { type InspectionFindingAction, updateInspectionFinding } from "../inspection/inspectionFindingUpdates"
 import { readInspectionPackageChanges } from "../inspection/inspectionPackageChanges"
-import { callCreateInspection } from "./createInspectionResults"
+import { registerCreateInspectionTool } from "./createInspectionTool"
 import { callReadFixPrompt, MISSING_INSPECTION_FINDING_TEXT } from "./fixPromptResults"
 import { registerReadInspectionReportCardTool } from "./inspectionReportCardTool"
+import { registerReadInspectionUpgradesTool } from "./inspectionUpgradesTool"
 import {
 	BOUND_SERVER_TEXT,
 	CONNECT_ACCOUNT_TEXT,
@@ -91,126 +81,9 @@ export function registerInspectionTools(registerToolsOptions: RegisterToolsOptio
 	registerReadFixPromptTool(registerToolsOptions)
 	registerInspectionFindingStatusTools(registerToolsOptions)
 
-	// read_inspection_upgrades, a Tech Stack Topic's package changes a page at a time
-	const { mcpServer, toolCaller, routeTopicId } = registerToolsOptions
-	mcpServer.registerTool(
-		"read_inspection_upgrades",
-		{
-			title: "Read Tech Stack changes",
-			description:
-				"List Carl's dependency changes, release notes and adoption actions for a visible CarlNotes Tech Stack Health Code Inspection.",
-			inputSchema: {
-				topic_id: topicIdArgument,
-				search: z.string().max(200).optional(),
-				kinds: z.array(z.enum([...packageChangeKinds, "Deprecated calls in this repo"])).optional(),
-				sort: z.enum(packageChangeSortOptions).optional(),
-				offset: z.number().int().nonnegative().optional(),
-			},
-			annotations: {
-				title: "Read Tech Stack changes",
-				readOnlyHint: true,
-				destructiveHint: false,
-				idempotentHint: true,
-				openWorldHint: false,
-			},
-		},
-		async ({ topic_id, search, kinds, sort, offset = 0 }) => {
-			// recheck the bound Topic on every page
-			const toolTopicId = toToolTopicId(routeTopicId, topic_id ?? null)
-			if ("rejection" in toolTopicId) {
-				return toTextResult(toolTopicId.rejection, true)
-			}
-			const topic = await loadVisibleTopic(toolCaller, toolTopicId.topicId)
-			if (topic?.inspectionKind !== "upgrades") {
-				return toPageResult(null)
-			}
+	registerReadInspectionUpgradesTool(registerToolsOptions)
 
-			// the package changes that match the search, kinds, and sort
-			const { inspectionPackageChanges, isPackageCoverageIncomplete, packageInspectionSnapshot } =
-				await readInspectionPackageChanges(topic.id)
-			const rows = selectInspectionPackageChanges(inspectionPackageChanges, search, kinds, sort)
-			// Fence every repository and release string before applying the MCP response budget.
-			const fence = toUntrustedFence()
-			const page = rows.slice(offset, offset + 10).map((row) => ({
-				...row,
-				packageName: fence(row.packageName),
-				...(row.replacementPackageName ? { replacementPackageName: fence(row.replacementPackageName) } : {}),
-				packageEvidenceUrl: fence(row.packageEvidenceUrl),
-				...(row.packageRepositoryUrl ? { packageRepositoryUrl: fence(row.packageRepositoryUrl) } : {}),
-				packageChangeSummary: fence(row.packageChangeSummary),
-				packageChangeReason: fence(row.packageChangeReason),
-				declaringWorkspacePaths: row.declaringWorkspacePaths.slice(0, 20).map((path) => fence(path)),
-				packageCallSites: row.packageCallSites.slice(0, 20).map((site) => ({
-					...site,
-					filePath: fence(site.filePath),
-					symbolName: fence(site.symbolName),
-					api: fence(site.api),
-					...(site.subpath ? { subpath: fence(site.subpath) } : {}),
-				})),
-				packageCallSiteCount: row.packageCallSites.length,
-			}))
-			const { items } = packPage(page, 0, MCP_PAGE_MAX_CHARS, 10, 1)
-			return toJsonResult({
-				items,
-				packageInspectionSnapshot,
-				isPackageCoverageIncomplete,
-				notice: REPOSITORY_TEXT_NOTICE,
-				nextOffset: items.length && offset + items.length < rows.length ? offset + items.length : null,
-			})
-		},
-	)
 	registerReadFixPromptTool(registerToolsOptions, true)
-}
-
-// create_inspection, which takes no topic and acts alike on the bound route
-function registerCreateInspectionTool({ mcpServer, toolCaller }: RegisterToolsOptions): void {
-	// the overview and the inspection_kind input list the enabled inspection kinds
-	const enabledInspectionKinds = inspectionKinds.filter((inspectionKind) => isInspectionEnabled(inspectionKind))
-	const inspectionKindNames = enabledInspectionKinds.map((inspectionKind) => INSPECTION_KIND_NAMES[inspectionKind])
-	const inspectionKindsText = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(inspectionKindNames)
-	const createInspectionToolDescription = `Preview a public GitHub repository for a Health Code Inspection. Enterprise users and admins can create an invite-only inspection topic for ${inspectionKindsText} after confirmation.`
-	mcpServer.registerTool(
-		"create_inspection",
-		{
-			title: "Create an inspection",
-			description: `${createInspectionToolDescription} The first call creates and spends nothing. It returns the repository's modules with their sizes, what is picked against the ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)} inspection size limit, an estimate in cents, and a confirmation. Show the estimate to the user and wait for them to confirm, then repeat the same fields with that confirmation, which starts the inspection. Inspections use the monthly budget. A repository over the limit needs module_paths whose total fits. Use it when the user asks Carl or CarlNotes to inspect a repository, with phrases like inspect my repo or check my repo's performance.`,
-			inputSchema: {
-				repository_url: z.string().max(2000).describe("The repository's url, as https://github.com/owner/name."),
-				inspection_kind: z.enum(enabledInspectionKinds).describe("What to inspect the repository for."),
-				module_paths: z
-					.array(z.string().max(500))
-					.max(200)
-					.optional()
-					.describe("The repository's module paths to inspect, from the preview. Leave out for all of it."),
-				confirmation: z
-					.string()
-					.max(200)
-					.optional()
-					.describe("The confirmation of the preview the user agreed to. Leave out to preview."),
-			},
-			annotations: {
-				title: "Create an inspection",
-				readOnlyHint: false,
-				destructiveHint: false,
-				idempotentHint: false,
-				openWorldHint: true,
-			},
-		},
-		async ({ repository_url, inspection_kind, module_paths, confirmation }) => {
-			if (toolCaller.kind !== "user") {
-				return toTextResult(CONNECT_ACCOUNT_TEXT)
-			}
-			return callCreateInspection({
-				userId: toolCaller.userId,
-				plan: toolCaller.plan,
-				clientId: toolCaller.clientId,
-				repositoryUrl: repository_url.trim(),
-				inspectionKind: inspection_kind,
-				modulePaths: module_paths,
-				confirmation,
-			})
-		},
-	)
 }
 
 // read_inspection_findings, which any caller who may read the Topic calls
@@ -432,9 +305,9 @@ async function updateInspectionFindingStatus(
 		}
 		// the finding as it now is
 		case "updated": {
-			const finding = toMcpInspectionFinding(updateResult.finding, toUntrustedFence())
-			const text = `${updatedText} ${RESTORE_LINE}\n${JSON.stringify(finding)}\n${REPOSITORY_TEXT_NOTICE}`
-			return toStatusResult(text, { status: "updated", finding, notice: REPOSITORY_TEXT_NOTICE })
+			const inspectionFinding = toMcpInspectionFinding(updateResult.finding, toUntrustedFence())
+			const text = `${updatedText} ${RESTORE_LINE}\n${JSON.stringify(inspectionFinding)}\n${REPOSITORY_TEXT_NOTICE}`
+			return toStatusResult(text, { status: "updated", finding: inspectionFinding, notice: REPOSITORY_TEXT_NOTICE })
 		}
 	}
 }
@@ -478,7 +351,9 @@ async function readInspectionFindingsPage(findingsRequest: {
 
 	// how many of its whole findings fit, and a page that all fit as it is
 	const toFencedText = toUntrustedFence()
-	const items = findingsResponse.findings.map((finding) => toMcpInspectionFinding(finding, toFencedText))
+	const items = findingsResponse.findings.map((inspectionFinding) =>
+		toMcpInspectionFinding(inspectionFinding, toFencedText),
+	)
 	const { items: fittingItems } = packPage(items, 0, MCP_PAGE_MAX_CHARS, INSPECTION_FINDINGS_PAGE_SIZE, 1)
 	if (fittingItems.length === items.length) {
 		const { nextCursor, counts } = findingsResponse
@@ -495,7 +370,7 @@ async function readInspectionFindingsPage(findingsRequest: {
 		return null
 	}
 	return {
-		items: fittingResponse.findings.map((finding) => toMcpInspectionFinding(finding, toFencedText)),
+		items: fittingResponse.findings.map((inspectionFinding) => toMcpInspectionFinding(inspectionFinding, toFencedText)),
 		nextCursor: fittingResponse.nextCursor,
 		counts: fittingResponse.counts,
 		notice: REPOSITORY_TEXT_NOTICE,
@@ -505,12 +380,12 @@ async function readInspectionFindingsPage(findingsRequest: {
 // a finding as an item holds it, with its id as the other inspection tools take it, without the reader's thumbs, and
 // with the title, file path, symbol name, mechanism, fix, and note fenced
 function toMcpInspectionFinding(
-	{ id, title, filePath, symbolName, mechanism, fix, note, rating: _rating, ...finding }: InspectionFinding,
+	{ id, title, filePath, symbolName, mechanism, fix, note, rating: _rating, ...inspectionFinding }: InspectionFinding,
 	toFencedText: (text: string) => string,
 ): McpInspectionFinding {
 	return {
 		inspectionFindingId: id,
-		...finding,
+		...inspectionFinding,
 		title: title ? toFencedText(title) : null,
 		filePath: toFencedText(filePath),
 		symbolName: toFencedText(symbolName),

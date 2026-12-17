@@ -12,7 +12,12 @@ import {
 } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { reserveInspectionModels } from "@carlnotes/db/inspectionExecution"
-import { inspections } from "@carlnotes/db/schema/inspections"
+import {
+	inspectionModelCalls,
+	inspectionReportedFindings,
+	inspectionSteps,
+	inspections,
+} from "@carlnotes/db/schema/inspections"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import {
 	loadUnreservedBudgetCents,
@@ -20,10 +25,12 @@ import {
 	reserveWholeUserSpend,
 } from "@carlnotes/models/spendReservations"
 import { trackBotEvent } from "@carlnotes/server/analytics"
-import { reportError } from "@carlnotes/server/monitoring"
+import { retryOperation } from "@carlnotes/server/inspectionRetry"
+import { captureInspectionEnding, reportError } from "@carlnotes/server/monitoring"
 import { recordInspectionMeasurements } from "@carlnotes/server/monitoringTracing"
-import { and, eq } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { isTemporalTransportFailure, readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
+import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { closeInspectionStage } from "./inspectionMeasurements"
 import type { InspectionStartResult, RunningInspectionRow } from "./startInspection"
 
@@ -37,7 +44,11 @@ async function holdInspectionSpend(
 	{ inspectionId, ownerId, inspectionKind, estimateCents, readMode }: StartedInspection,
 	reservationId: string,
 ): Promise<{ reservedCents: number; reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>> }> {
-	const availableCents = await loadUnreservedBudgetCents(ownerId)
+	const availableCents = await retryOperation({
+		boundary: "reservation",
+		operation: "available",
+		run: () => loadUnreservedBudgetCents(ownerId),
+	})
 	const minimumStartCents = toInspectionStartCents(inspectionKind, estimateCents)
 	// Fund the changed selection and rechecks without holding the whole monthly fund for a small incremental read.
 	const fullReservationCents = toInspectionReservationCents(inspectionKind)
@@ -58,11 +69,16 @@ async function holdInspectionSpend(
 	const reservation =
 		customerHoldCents !== 0 &&
 		availableCents >= (customerHoldCents === null ? minimumStartCents : recordingReservationCents)
-			? await reserveWholeUserSpend({
-					userId: ownerId,
-					kind: "inspection",
-					reservationId,
-					maxDollars: platformHoldCents / 100,
+			? await retryOperation({
+					boundary: "reservation",
+					operation: "hold",
+					run: () =>
+						reserveWholeUserSpend({
+							userId: ownerId,
+							kind: "inspection",
+							reservationId,
+							maxDollars: platformHoldCents / 100,
+						}),
 				})
 			: "rejected"
 	return { reservedCents, reservation }
@@ -137,7 +153,11 @@ async function failUnstartedInspection({
 }): Promise<InspectionStartResult> {
 	const results = await Promise.allSettled([
 		failInspection({ inspectionId, topicId, failureReason }),
-		releaseUserSpendReservation({ userId: ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+		retryOperation({
+			boundary: "reservation",
+			operation: "release",
+			run: () => releaseUserSpendReservation({ userId: ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+		}),
 	])
 	for (const result of results) {
 		if (result.status === "rejected") {
@@ -160,7 +180,7 @@ export async function startInspectionWorkflow(workflowInput: InspectionWorkflowI
 }
 
 /**
- * Marks an Inspection failed with its reason, keeping the stage it reached, and clears the Topic's status read.
+ * Returns whether this writer closed the running Inspection. Only the winner may release its reservation.
  */
 export async function failInspection({
 	inspectionId,
@@ -170,16 +190,68 @@ export async function failInspection({
 	inspectionId: string
 	topicId: string
 	failureReason: InspectionFailureReason
-}): Promise<void> {
+}): Promise<boolean> {
 	// close the active stage only on a running inspection
-	const [failedInspectionRow] = await db
-		.update(inspections)
-		.set({ status: "failed", failureReason, stageDurationsMs: closeInspectionStage() })
-		.where(and(eq(inspections.status, "running"), eq(inspections.id, inspectionId)))
-		.returning({ durations: inspections.stageDurationsMs })
+	const failedInspectionRow = await db.transaction(async (transaction) => {
+		// order failure after any dispatch and cursor commit already holding the Inspection.
+		const [currentInspection] = await transaction
+			.select({ revision: inspections.progressRevision, packages: inspections.inspectionPackageChanges })
+			.from(inspections)
+			.where(and(eq(inspections.id, inspectionId), eq(inspections.status, "running")))
+			.for("update")
+		if (!currentInspection) {
+			return
+		}
+		// preserve free completed work and any portion already covered.
+		if (currentInspection.revision != null) {
+			const [cursorRow] = await transaction
+				.select({ payload: inspectionSteps.payload })
+				.from(inspectionSteps)
+				.where(and(eq(inspectionSteps.inspectionId, inspectionId), eq(inspectionSteps.stepKey, "cursor")))
+			// Inspect the encrypted cursor under the same lock.
+			const findingPass = (cursorRow?.payload as InspectionCheckpoint | undefined)?.pass
+			// keep a completed free pass or any covered work available for publication.
+			if (
+				findingPass?.ending?.status === "finished" ||
+				findingPass?.coveredPaths?.length ||
+				currentInspection.packages?.rows.length
+			) {
+				return
+			}
+		}
+		// recheck both ledgers and unsettled attempts under the same lock.
+		const [failureUpdate] = await transaction
+			.update(inspections)
+			.set({ status: "failed", failureReason, stageDurationsMs: closeInspectionStage(), terminalEventSent: true })
+			.where(
+				and(
+					eq(inspections.status, "running"),
+					eq(inspections.id, inspectionId),
+					// fence a late failure behind any progress or usage that now requires publication.
+					sql`(${inspections.progressRevision} is null or (
+				${inspections.cost}=0 and ${inspections.customerModelCents}=0 and ${inspections.findingsWrittenAt} is null
+				and not exists (select 1 from ${inspectionReportedFindings} where ${inspectionReportedFindings.inspectionId}=${inspections.id})
+				and not exists (select 1 from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspections.id}
+					and (${inspectionModelCalls.pendingCents}>0 or ${inspectionModelCalls.measurement}->>'status'='pending'))
+			))`,
+				),
+			)
+			.returning({
+				durations: inspections.stageDurationsMs,
+				kind: inspections.inspectionKind,
+				cost: inspections.cost,
+				customer: inspections.customerModelCents,
+			})
+		return failureUpdate
+	})
 
 	// report the outcome only when this write changed the inspection
 	if (failedInspectionRow) {
+		captureInspectionEnding({
+			reason: failureReason,
+			kind: failedInspectionRow.kind,
+			dollars: Number(failedInspectionRow.cost) + failedInspectionRow.customer / 100,
+		})
 		recordInspectionMeasurements(failedInspectionRow.durations ?? {})
 		trackBotEvent(failureReason === "stopped" ? "inspection_stopped" : "inspection_failed", "worker", {
 			entryPoint: "worker",
@@ -188,4 +260,5 @@ export async function failInspection({
 		})
 	}
 	await clearStatusReads("inspection", topicId)
+	return Boolean(failedInspectionRow)
 }

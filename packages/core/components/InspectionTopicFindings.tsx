@@ -57,12 +57,14 @@ export function InspectionTopicFindings({
 			renderChapterPill={renderChapterPill}
 			renderFixPrompt={renderFixPrompt}
 			reportButton={
-				(report?.reportCard ||
+				(report?.coverage ||
+					report?.reportCard ||
 					!!report?.packageCoverageGaps?.length ||
 					page?.repositoryActions ||
 					findingsState.isPackageCoverageIncomplete) &&
 				renderReportButton?.({
 					reportCard: report?.reportCard ?? null,
+					coverage: report?.coverage,
 					repositoryActions: page?.repositoryActions,
 					isPackageCoverageIncomplete: report?.isPackageCoverageIncomplete ?? findingsState.isPackageCoverageIncomplete,
 					packageCoverageGaps: report?.packageCoverageGaps,

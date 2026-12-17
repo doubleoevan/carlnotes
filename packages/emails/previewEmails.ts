@@ -22,6 +22,17 @@ await mkdir(previewRoot, { recursive: true })
 const previews: [string, ReactElement][] = [
 	["auth-email", createElement(AuthEmail, AuthEmail.PreviewProps)],
 	["inspection-email", createElement(InspectionEmail, InspectionEmail.PreviewProps)],
+	[
+		"inspection-partial",
+		createElement(InspectionEmail, {
+			...InspectionEmail.PreviewProps,
+			counts: null,
+			podcastEpisodeTitle: undefined,
+			podcastEpisodeDescription: undefined,
+			podcastEpisodeUrl: undefined,
+			podcastEpisodeCoverUrl: undefined,
+		}),
+	],
 	...toInspectionNoticeEmailPreviews(),
 	["manual-scan-email", createElement(ManualScanEmail, ManualScanEmail.PreviewProps)],
 	["notifications-email", createElement(NotificationsEmail, NotificationsEmail.PreviewProps)],

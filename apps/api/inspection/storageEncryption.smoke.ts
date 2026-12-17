@@ -412,7 +412,7 @@ async function verifyProtectedContentAccess(attachmentDownloadPath: string): Pro
 			chatRoomAttachment?.context === storageMarkersBySource.attachmentText,
 		"mapped contexts",
 	)
-	// the Audit log contains the decrypted subject only for a reader with access to this Topic
+	// the Inspection log contains the decrypted subject only for a reader with access to this Topic
 	const ownerTopicResponse = await topicOwnerApp.request(`/topics/${inspectionTopicId}`)
 	const ownerTopicPage = (await ownerTopicResponse.json()) as { inspectionLog?: { commitSubject: string | null }[] }
 	assertStorageCheck(
@@ -420,7 +420,7 @@ async function verifyProtectedContentAccess(attachmentDownloadPath: string): Pro
 			ownerTopicPage.inspectionLog?.some(
 				(inspectionLogEntry) => inspectionLogEntry.commitSubject === storageMarkersBySource.inspectionEvidence,
 			),
-		"Audit log",
+		"Inspection log",
 	)
 	assertNoProtectedMarkers({
 		checkLocation: "owner page",

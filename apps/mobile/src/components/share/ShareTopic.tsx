@@ -5,10 +5,15 @@ import { SITE_URL } from "@carlnotes/contracts/site"
 import type { TopicDetails } from "@carlnotes/contracts/topics"
 import { TopicWidgetDialog } from "@carlnotes/core/components/TopicWidgetDialog"
 import { useSubjectReportFlag } from "@carlnotes/core/hooks/useSubjectReport"
+import { type InspectionShareRepository, toInspectionShareRestriction } from "@carlnotes/core/lib/newInspection"
 import { toReportDialogTitle } from "@carlnotes/core/lib/reportCopy"
 import { toReportImageLabel } from "@carlnotes/core/lib/socialLabels"
 import { type SharedTopicPost, TOPIC_POST_LABELS } from "@carlnotes/core/lib/topicPosts"
-import { type TopicWidgetShareOptionState, toTopicWidgetShareOptionState } from "@carlnotes/core/lib/topicWidget"
+import {
+	ADD_TOPIC_WIDGET_LABEL,
+	type TopicWidgetShareOptionState,
+	toTopicWidgetShareOptionState,
+} from "@carlnotes/core/lib/topicWidget"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { ICON_ACTION_CLASS } from "@carlnotes/nightshift/iconAction"
 import { useRecyclingState } from "@shopify/flash-list"
@@ -35,7 +40,8 @@ import { ShareTargets } from "./ShareTargets"
 import { openShareSheet } from "./shareSheet"
 
 // visibility governs each option without hiding the share menu itself
-type ShareTopicDetails = Pick<TopicDetails, "id" | "name" | "visibility"> & Partial<Pick<TopicDetails, "isTopicOwner">>
+type ShareTopicDetails = Pick<TopicDetails, "id" | "name" | "visibility" | "inspectionKind"> &
+	Partial<Pick<TopicDetails, "isTopicOwner">> & { inspectionRepository?: InspectionShareRepository | null }
 
 // the topic, and the Topic Post of it that is shared in the topic's place: its page, its card, and an invite that
 // opens it
@@ -112,7 +118,7 @@ export function ShareTopicSheet({
 	const reportingSubjectKind = reportFlag.isReporting ? "topic" : imageReportFlag.isReporting ? "topicImage" : null
 	const reportingSubjectLabel = reportingSubjectKind === "topicImage" ? `the image of ${topic.name}` : topic.name
 
-	// the Add topic widget option, and its copy dialog, which takes the sheet's place because a sheet and a dialog never
+	// the Add Widget option, and its copy dialog, which takes the sheet's place because a sheet and a dialog never
 	// stack on a phone
 	const topicWidgetShareOptionState = toTopicWidgetShareOptionState({
 		visibility: topic.visibility,
@@ -140,7 +146,9 @@ export function ShareTopicSheet({
 						onShare={handleShare}
 					/>
 					{!actions.isPublic ? (
-						<Text className="px-2 py-2 text-xs text-muted-foreground">This topic must be public to post it.</Text>
+						<Text className="px-2 py-2 text-xs text-muted-foreground">
+							{toInspectionShareRestriction(topic.inspectionRepository) ?? "This topic must be public to post it."}
+						</Text>
 					) : null}
 					<View className="my-1 border-t border-separator" />
 					{topic.isTopicOwner && actions.canSend ? (
@@ -238,7 +246,7 @@ export function ShareTopicSheet({
 	)
 }
 
-// the Add topic widget option, disabled off a public topic, and none in a post's share
+// the Add Widget option, disabled off a public topic, and none in a post's share
 function TopicWidgetShareOption({
 	topicWidgetShareOptionState,
 	onPress,
@@ -251,7 +259,7 @@ function TopicWidgetShareOption({
 	}
 	return (
 		<ShareOption
-			label="Add topic widget"
+			label={ADD_TOPIC_WIDGET_LABEL}
 			icon={CodeXml}
 			isDisabled={topicWidgetShareOptionState === "disabled"}
 			onPress={onPress}

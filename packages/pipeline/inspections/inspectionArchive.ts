@@ -1,8 +1,7 @@
 // reading a repository archive, a gzipped tar from an untrusted repository, into the text of the files a snapshot
 // keeps. it writes nothing to a disk and runs nothing: a link, a device, a folder, and a path that climbs out are
 // skipped, and the read stops past its limits of entries and unpacked bytes
-import type { Readable } from "node:stream"
-import { pipeline } from "node:stream"
+import { pipeline, type Readable } from "node:stream"
 import { createGunzip } from "node:zlib"
 import { extract } from "tar-stream"
 
@@ -10,11 +9,10 @@ import { extract } from "tar-stream"
 export type ArchiveReadLimits = { maxEntryCount: number; maxUnpackedBytes: number }
 export type ReadArchiveFilesOptions = ArchiveReadLimits & { filePaths: string[] }
 
-// the limits a repository archive's read stops past: 1 GB of unpacked bytes, which the inspection size limit on the
-// tree makes a safety stop, and 200,000 entries
+// bound decompression independently of the selected source size
 export const INSPECTION_ARCHIVE_LIMITS: ArchiveReadLimits = { maxEntryCount: 200_000, maxUnpackedBytes: 1024 ** 3 }
 
-// an archive past its limits, which fails the Inspection with the reason archiveTooLarge
+// signal a limit before consuming the next entry
 export class ArchiveTooLargeError extends Error {
 	constructor(message: string) {
 		super(message)
@@ -24,11 +22,12 @@ export class ArchiveTooLargeError extends Error {
 
 /**
  * Returns the text of each listed file the archive holds, by its repository path. GitHub's tarball puts every path
- * under one top folder, which is dropped. Rejects with ArchiveTooLargeError past either limit.
+ * under one top folder, which is dropped. Keeps complete entries after an interruption and throws if none survived.
  */
 export async function readArchiveFiles(
 	archive: Readable,
 	{ filePaths, maxEntryCount, maxUnpackedBytes }: ReadArchiveFilesOptions,
+	onFile?: (path: string, text: string) => void,
 ): Promise<Map<string, string>> {
 	// gunzip the archive into the extractor, whose iteration rejects with any error of the pipeline
 	const tarExtract = extract()
@@ -41,29 +40,39 @@ export async function readArchiveFiles(
 	let unpackedBytes = 0
 
 	// read each entry's header, and stop past either limit before its content is read
-	for await (const archiveEntry of tarExtract) {
-		entryCount += 1
-		unpackedBytes += archiveEntry.header.size ?? 0
-		if (entryCount > maxEntryCount) {
-			throw new ArchiveTooLargeError(`the archive holds more than ${maxEntryCount} entries`)
-		}
+	try {
+		for await (const archiveEntry of tarExtract) {
+			entryCount += 1
+			unpackedBytes += archiveEntry.header.size ?? 0
+			if (entryCount > maxEntryCount) {
+				throw new ArchiveTooLargeError(`the archive holds more than ${maxEntryCount} entries`)
+			}
 
-		// an entry's size counts as read even if its content is skipped
-		if (unpackedBytes > maxUnpackedBytes) {
-			throw new ArchiveTooLargeError(`the archive unpacks to more than ${maxUnpackedBytes} bytes`)
-		}
+			// an entry's size counts as read even if its content is skipped
+			if (unpackedBytes > maxUnpackedBytes) {
+				throw new ArchiveTooLargeError(`the archive unpacks to more than ${maxUnpackedBytes} bytes`)
+			}
 
-		// keep a regular file at a listed path, and drain every other entry unread
-		const repositoryPath = toRepositoryPath(archiveEntry.header.name)
-		if (archiveEntry.header.type !== "file" || repositoryPath === null || !keptPaths.has(repositoryPath)) {
-			archiveEntry.resume()
-			continue
-		}
+			// keep a regular file at a listed path, and drain every other entry unread
+			const repositoryPath = toRepositoryPath(archiveEntry.header.name)
+			if (archiveEntry.header.type !== "file" || repositoryPath === null || !keptPaths.has(repositoryPath)) {
+				archiveEntry.resume()
+				continue
+			}
 
-		// read a kept file's text
-		const archiveEntryText = await readEntryText(archiveEntry)
-		if (archiveEntryText !== undefined) {
-			decodedArchiveFiles.set(repositoryPath, archiveEntryText)
+			// read a kept file's text
+			const archiveEntryText = await readEntryText(archiveEntry)
+			if (archiveEntryText !== undefined) {
+				// Deliver each complete entry once, before the reader can reach a later limit.
+				keptPaths.delete(repositoryPath)
+				decodedArchiveFiles.set(repositoryPath, archiveEntryText)
+				onFile?.(repositoryPath, archiveEntryText)
+			}
+		}
+	} catch (error) {
+		// return only entries whose entire body decoded before the stream stopped.
+		if (!decodedArchiveFiles.size) {
+			throw error
 		}
 	}
 	return decodedArchiveFiles

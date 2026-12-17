@@ -20,10 +20,14 @@ import {
 import { useMcpViewData, useMcpViewDisplayModes, useMcpViewLinkError } from "./mcpViewHost"
 import { toMcpViewRouteHeading } from "./mcpViewRouteHeading"
 
-// the content that replaces the routed MCP view, such as the topic widget's card, whether a loaded podcast episode's
-// film plays in the frame or links out, whether every listen counts as a visitor's, and a class that changes the
-// shell's margin
-type McpViewShellProps = { children?: ReactNode; isFilmShown?: boolean; isVisitorOnly?: boolean; className?: string }
+// A widget can supply its own content and place an action beside the brand.
+type McpViewShellProps = {
+	children?: ReactNode
+	brandAction?: ReactNode
+	isFilmShown?: boolean
+	isVisitorOnly?: boolean
+	className?: string
+}
 
 /**
  * The root of every MCP view: a slim brand bar, with back once the MCP view has moved, above the route or the children
@@ -31,7 +35,13 @@ type McpViewShellProps = { children?: ReactNode; isFilmShown?: boolean; isVisito
  * so the shell keeps its own margin. Fullscreen adds the route's title and its page to the brand bar. Picture in
  * picture shows only the brand bar and the player.
  */
-export function McpViewShell({ children, isFilmShown = true, isVisitorOnly = false, className }: McpViewShellProps) {
+export function McpViewShell({
+	children,
+	brandAction,
+	isFilmShown = true,
+	isVisitorOnly = false,
+	className,
+}: McpViewShellProps) {
 	// the route's history entry, which a new tool call replaces, and what it shows
 	const location = useLocation()
 	const toolResult = toMcpViewToolCall(location.state)?.toolResult
@@ -71,6 +81,7 @@ export function McpViewShell({ children, isFilmShown = true, isVisitorOnly = fal
 					</>
 				)}
 				<div className="ml-auto flex items-center gap-1">
+					{brandAction}
 					{(isPodcastPlayerShown || isPictureInPicture) && <McpViewDisplayModeButton displayMode="pip" />}
 					{isFullscreenOffered && <McpViewDisplayModeButton displayMode="fullscreen" />}
 				</div>

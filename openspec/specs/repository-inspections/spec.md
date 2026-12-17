@@ -80,10 +80,7 @@ written.
 
 ### Requirement: A preview reads the repository and writes nothing
 
-Before a create, the preview SHALL read the repository by its url and optional module paths. It SHALL return the
-GitHub owner and name, each module's inspectable size, the measured size of what is picked against the limit, and the
-estimate for that size. It SHALL write, reserve, and charge nothing, and SHALL refuse what the create would refuse. The
-new inspection dialog and `create_inspection` SHALL call the same preview.
+A preview SHALL return the GitHub owner and name, module sizes, requested and selected bytes, size limit and estimate for the files that fit. Use the same selection for the shared dialog and create_inspection. The preview SHALL write, reserve and charge nothing. Require sign-in and repository access for every preview. The shared dialog SHALL allow a Performance, Quality or Tech Stack estimate before a plan upgrade. Security previews, `create_inspection` previews and every creation SHALL require `inspection:create`. Apply the repository and model refusals and check duplicates and account limits for eligible creators.
 
 #### Scenario: A preview writes nothing
 
@@ -102,6 +99,11 @@ new inspection dialog and `create_inspection` SHALL call the same preview.
 
 - **WHEN** a user previews the url of an archived repository
 - **THEN** the preview is refused as an archived repository, as the create would be
+
+#### Scenario: A large preview
+
+- **WHEN** an eligible selection exceeds the limit
+- **THEN** return the smaller priced scope and its omissions without requiring a new selection
 
 ### Requirement: inspection:create is asked with no repository known
 
@@ -565,10 +567,7 @@ For Quality only, admit selected tests for fixture and setup duplication. The fo
 
 ### Requirement: A repository's size is measured from the tree listing with no download
 
-The measured size SHALL be the sum of the blob sizes of the inspectable files, read from GitHub's tree listing at a
-commit. Measuring SHALL download no file. A listing that GitHub cuts short SHALL be read again folder by folder. Every
-inspectable rule reads a path or a blob size, so the measured size and the snapshot SHALL hold the same files. The size
-SHALL NOT be a token count, a line count, or GitHub's `size` field.
+Measure inspectable files by blob size in the commit tree, using only the tree and workspace manifests. Read truncated listings by folder within safety limits. The measured size SHALL equal the bytes of whole files selected to fit. Record skipped files separately and distinguish planned files from unreadable files. Ignore tokens, lines and GitHub’s repository size field.
 
 #### Scenario: A repository with large binaries
 
@@ -585,7 +584,7 @@ SHALL NOT be a token count, a line count, or GitHub's `size` field.
 
 - **GIVEN** a repository whose tree listing GitHub cuts short at 100,000 entries
 - **WHEN** its size is measured
-- **THEN** the tree is read again folder by folder, and the measured size counts every inspectable file
+- **THEN** the tree is read again folder by folder, and the measured size counts every eligible file that fits
 
 #### Scenario: The measured size and the snapshot hold the same files
 
@@ -603,53 +602,6 @@ The measured size SHALL be stored as `topic_repositories.inspectable_bytes` at t
 - **GIVEN** an Inspection Repository whose `inspectable_bytes` is 14,800,000 from its create
 - **WHEN** an Inspection's pin measures its module paths at 15,100,000 bytes
 - **THEN** the Inspection Repository's `inspectable_bytes` and the Inspection's `inspectable_bytes` are both 15,100,000
-
-### Requirement: The inspection size limit is 40,000,000 bytes, against abuse alone
-
-`INSPECTION_SIZE_LIMIT_BYTES` in `packages/contracts/inspections.ts` SHALL be 40,000,000, the one copy of the
-inspection size limit. The limit SHALL stop abuse alone: the finding pass's spend limit bounds what an Inspection reads,
-and no byte count SHALL. An Inspection SHALL read at most that measured size, and the size SHALL be measured again at
-every pin.
-
-#### Scenario: A repository at the limit
-
-- **WHEN** a repository's measured size is exactly 40,000,000 bytes
-- **THEN** it is at the limit and not over it
-
-#### Scenario: The limit is shown in megabytes
-
-- **WHEN** the picker shows the limit
-- **THEN** it reads "40.0 MB", in megabytes of 1,000,000 bytes with one decimal
-
-#### Scenario: A repository of CarlNotes's size is read whole
-
-- **GIVEN** a repository of 14,800,000 measured bytes whose `apps/api` and `apps/web` are 3,000,000 bytes each
-- **WHEN** an inspection Topic is created for it with no module picked
-- **THEN** the create is not refused for its size, and its Inspections may read every inspectable file
-
-### Requirement: A repository whose tree is over 1 GB is refused at the create and paused at the pin
-
-The archive is the whole repository whatever is picked. So the create and the pin SHALL also sum every blob size in the
-tree. A create of a repository whose sum is over 1 GB SHALL be refused as over 1 GB, and a pin that finds one SHALL
-pause the Inspection Repository with the reason `oversized`.
-
-#### Scenario: A repository of large assets is refused at the create
-
-- **GIVEN** a repository with 400,000 bytes of inspectable files and 2 GB of datasets
-- **WHEN** a user submits its url
-- **THEN** the preview and the create are refused as over 1 GB, and no archive is read
-
-#### Scenario: A repository that grows past 1 GB is paused at the pin
-
-- **GIVEN** an inspection Topic whose repository's tree has grown to 1.2 GB
-- **WHEN** its next Inspection's pin sums the tree
-- **THEN** the Inspection Repository is paused with the reason `oversized`, and no archive is read
-
-#### Scenario: A repository under 1 GB passes
-
-- **GIVEN** a repository with 400,000 bytes of inspectable files and 300 MB of images
-- **WHEN** a user creates an inspection Topic for it
-- **THEN** the create is not refused for the tree's size
 
 ### Requirement: Repository modules are detected from four workspace manifests and the top-level folders
 
@@ -707,45 +659,6 @@ module added later is inspected without anyone picking it.
 - **WHEN** a user picks the root files and `packages/web` and `packages/api`
 - **THEN** the stored module paths are `.`, `packages/api`, `packages/web`
 
-### Requirement: The module picker is optional, and a repository over the limit must pick
-
-The module picker SHALL be an option for every repository. It SHALL list each module with its inspectable size and a
-running total of the picked modules against the limit, as "12.4 MB of 40.0 MB". A repository at or under the limit
-SHALL be read whole unless the user picks modules. A create SHALL be refused if its picked modules total over the
-limit, if it names a path that is no detected module, or if it picks none for a repository over the limit.
-
-#### Scenario: The running total
-
-- **GIVEN** a repository of 60,000,000 measured bytes
-- **WHEN** a user picks modules that total 12,400,000 bytes
-- **THEN** the picker reads "12.4 MB of 40.0 MB"
-
-#### Scenario: A pick over the limit is refused
-
-- **WHEN** a create names module paths that total 41,000,000 measured bytes
-- **THEN** the create is refused as over the inspection size limit
-
-#### Scenario: A repository at or under the limit is read whole unless the user picks
-
-- **WHEN** a user submits the url of a repository at or under the limit and picks no module
-- **THEN** the create stores no module paths, and its Inspections read the whole repository
-
-#### Scenario: A repository at or under the limit may still pick
-
-- **GIVEN** a repository of 14,800,000 measured bytes
-- **WHEN** a user opens the picker and picks `apps/api` alone
-- **THEN** the create stores `apps/api` as the module paths
-
-#### Scenario: A repository over the limit must pick
-
-- **WHEN** a create of a repository of 60,000,000 measured bytes names no module path
-- **THEN** the create is refused as over the inspection size limit
-
-#### Scenario: A path that is no module is refused
-
-- **WHEN** a create names a module path that the detection did not return
-- **THEN** the create is refused
-
 ### Requirement: The module picker says workspaces and lists the rest as Everything else
 
 The picker's copy SHALL call a module a workspace, as "Pick workspaces". Each row SHALL show the module's path in a
@@ -759,11 +672,7 @@ monospace font, except the module `.`, which SHALL read "Everything else" in the
 
 ### Requirement: An editor picks the modules again
 
-A user who passes `topic:edit` SHALL be able to pick an Inspection Repository's modules again in the workspaces table of the
-edit form that "Edit inspection" opens, which takes the place of "Edit topic" in the action menu of the Topic's page and
-of its podcast episode pages, in both apps. A save of module paths at or under the limit SHALL store them, a save of no
-module path SHALL store null if the whole repository is at or under the limit, and a save over the limit SHALL be
-refused.
+A user who passes topic:edit SHALL be able to change workspaces in Edit inspection from the Topic or episode page in both apps. Save valid module paths at any size or null for the whole repository. Show what fits and its estimate before saving.
 
 #### Scenario: The action menu offers Edit inspection
 
@@ -789,6 +698,11 @@ refused.
 
 - **WHEN** a subscriber with no role on the Topic saves module paths
 - **THEN** the save is refused
+
+#### Scenario: An editor broadens a selection
+
+- **WHEN** a saved pick exceeds the size limit
+- **THEN** store the intended workspaces, show the bounded read and keep inspections active
 
 ### Requirement: An Inspection Repository keeps how many workspaces its repository has
 
@@ -913,37 +827,13 @@ stages in order SHALL be `pinning`, `snapshotting`, `reading`, `finding`, `compa
 
 #### Scenario: A failed Inspection keeps its stage
 
-- **WHEN** an Inspection fails during its finding pass
+- **WHEN** an Inspection spends nothing and cannot obtain any usable evidence during its finding pass
 - **THEN** its status is `failed`, and its stage still reads `finding`
 
 #### Scenario: A new stage shows on the next poll
 
 - **WHEN** a step writes its stage
 - **THEN** the next status read returns that stage
-
-### Requirement: An Inspection is succeeded once its podcast episode publishes
-
-An Inspection's status SHALL be `succeeded` once its podcast episode publishes, and the inspection email SHALL follow,
-as `email-delivery` rules. Its `rendering` stage SHALL last until its topic video is ready or has failed by the rule of
-any topic video, and then its stage SHALL be `done`. A render that fails for good SHALL leave the Inspection `succeeded`
-with its podcast episode and no topic video.
-
-#### Scenario: Succeeded while the topic video renders
-
-- **WHEN** an Inspection's podcast episode publishes
-- **THEN** its status is `succeeded` and its stage is `rendering`, and the inspection email is sent
-
-#### Scenario: The stage is done once the topic video is ready
-
-- **GIVEN** a succeeded Inspection at the stage `rendering`
-- **WHEN** its topic video is ready
-- **THEN** its stage is `done`
-
-#### Scenario: A render that fails for good
-
-- **GIVEN** a succeeded Inspection at the stage `rendering`
-- **WHEN** its topic video's render fails for good, by the rule of any topic video
-- **THEN** the Inspection stays `succeeded` with its podcast episode and no topic video, and its stage is `done`
 
 ### Requirement: An Inspection pins the default branch's commit SHA
 
@@ -970,10 +860,7 @@ that is tried again, or started again by the reaper, SHALL keep the commit SHA t
 
 ### Requirement: An Inspection stores one snapshot of the inspectable files
 
-After the pin, the Inspection SHALL stream the repository's archive at the pinned commit, keep the inspectable files,
-and write one snapshot to object storage at `inspections/snapshots/<repositoryId>/<commitSha>/<modulePathsHash>.tar.gz`.
-The finding pass, the verification, the recheck, and the topic video's code stills SHALL read file contents from that
-snapshot. A Fix Prompt SHALL read no snapshot.
+After pinning, store one bounded snapshot of the selected readable files at that commit. Record missing files. The finder, verification, rechecks and film stills SHALL use that pinned snapshot. Never treat a truncated snapshot as a complete cache entry. Fix Prompts read stored fields alone.
 
 #### Scenario: The snapshot holds the picked modules alone
 
@@ -1028,20 +915,17 @@ archive at that commit.
 
 ### Requirement: The archive is unpacked within limits and with no links
 
-The archive SHALL be read by a tar reader in a memory-limited child process. The reader SHALL keep the inspectable files
-alone, whose bytes the size check already bounds, and SHALL skip links and device entries. At 1 GB of unpacked bytes
-read or 200,000 entries the reader SHALL stop, and the Inspection SHALL fail with the reason `archiveTooLarge`. The 1 GB
-check on the tree comes first, so this stop is a safety stop alone.
+Use the isolated memory-limited archive reader. Keep only complete, valid, selected regular files. Reject links, devices and unsafe paths. Stop safely at the existing unpacked-byte or entry limit. The Inspection SHALL keep usable files, recover missing selections where possible and report remaining gaps.
 
 #### Scenario: An archive that expands past the limit
 
-- **WHEN** the reader has read 1 GB of unpacked bytes of an archive
-- **THEN** the reader stops, no snapshot is stored, and the Inspection fails with the reason `archiveTooLarge`
+- **WHEN** the reader reaches its unpacked-byte bound after a complete file
+- **THEN** retain that file, discard incomplete entries and continue with available evidence
 
 #### Scenario: An archive with too many entries
 
-- **WHEN** an archive holds over 200,000 entries
-- **THEN** the reader stops at 200,000, and the Inspection fails with the reason `archiveTooLarge`
+- **WHEN** reading reaches the 200,000-entry bound
+- **THEN** stop extracting and publish a partial read if any selected work can be evaluated
 
 #### Scenario: A large file that is not inspectable is not kept
 
@@ -1058,6 +942,11 @@ check on the tree comes first, so this stop is a safety stop alone.
 
 - **WHEN** the tar reader passes its memory limit
 - **THEN** the child process ends, and the worker's other work goes on
+
+#### Scenario: Unsafe entries
+
+- **WHEN** a link, device or escaping path appears alongside a valid file
+- **THEN** ignore unsafe entries and keep the valid file
 
 ### Requirement: A snapshot is deleted 90 days after it was written
 
@@ -1238,8 +1127,8 @@ Inspection. Weekly inspections follow their UTC weekday independently.
 ### Requirement: A scheduled Inspection is skipped while the commit has not moved
 
 Except for the weekly Tech Stack refresh, the sweep SHALL read a scheduled inspection Topic's default branch commit at most once a day, before it asks the start
-gate. If the commit equals the Inspection Repository's `inspected_commit_sha`, the last succeeded Inspection's commit SHA,
-and the module paths have not changed, the sweep SHALL write the Inspection Repository's `commit_checked_at`, start nothing,
+gate. If the commit equals the Inspection Repository's `inspected_commit_sha`, the last complete Inspection’s commit SHA,
+and the module paths have not changed and no later read was partial, the sweep SHALL write the Inspection Repository's `commit_checked_at`, start nothing,
 write no `inspections` row, and send no notice. The Topic SHALL stay scheduled.
 
 #### Scenario: A quiet repository
@@ -1380,50 +1269,6 @@ Inspection that the gate refuses SHALL send the owner the skipped notice at most
 - **WHEN** the sweep skips its scheduled Inspection for budget in April
 - **THEN** the owner is sent one skipped notice for April, and `budget_notice_sent_at` records April
 
-### Requirement: An admin's recording or topic video pause stops Inspections from starting
-
-An Inspection SHALL start only if the recording pause, an admin's pause on new podcast episodes, and the topic video
-pause, an admin's pause on new topic videos, are both off and the speech model is not empty. Otherwise a scheduled
-inspection Topic SHALL stay scheduled and start nothing, and a manual start SHALL be refused as paused, with no row
-and no charge.
-
-#### Scenario: A scheduled Inspection during a pause
-
-- **GIVEN** an admin's pause on new topic videos
-- **WHEN** the sweep reaches a scheduled inspection Topic
-- **THEN** no Inspection starts, and the Topic is still scheduled once the pause is off
-
-#### Scenario: A manual Inspection during a pause
-
-- **GIVEN** an admin's recording pause
-- **WHEN** an editor asks for a manual Inspection
-- **THEN** the start is refused as paused, with no row and no charge
-
-#### Scenario: An empty speech model
-
-- **GIVEN** an instance whose speech model is set empty
-- **WHEN** the sweep reaches a scheduled inspection Topic, and an editor asks for a manual Inspection of another
-- **THEN** neither Inspection starts, the first Topic stays scheduled, and the manual start is refused as paused
-
-### Requirement: An Inspection under way waits out a recording pause for up to a day
-
-If an admin turns the recording pause on while an Inspection is under way, the Inspection SHALL wait at its
-`recording` stage and ask again every 15 minutes for up to a day. If the pause is still on after a day, the
-Inspection SHALL fail with the reason `recordingPaused`. Its Inspection Findings are written before that stage and
-SHALL stay.
-
-#### Scenario: The pause ends within the day
-
-- **GIVEN** an Inspection that reached its `recording` stage with the recording pause on
-- **WHEN** an admin turns the pause off two hours later
-- **THEN** the Inspection records its podcast episode within 15 minutes and goes on
-
-#### Scenario: The pause lasts a day
-
-- **GIVEN** an Inspection that has waited at its `recording` stage for a day with the recording pause still on
-- **WHEN** it asks again
-- **THEN** it fails with the reason `recordingPaused`, and the Inspection Findings it wrote stay on the Topic's page
-
 ### Requirement: A topic video pause that turns on during an Inspection leaves it succeeded with no topic video
 
 If an admin turns the topic video pause on while an Inspection is under way, the Inspection SHALL NOT wait and SHALL
@@ -1478,26 +1323,6 @@ A manual start SHALL ask `inspection:start`, which `authorization` rules, on eve
 - **WHEN** a non-member asks for a manual Inspection of a private inspection Topic
 - **THEN** the response is 404, identical to a Topic id that matches nothing
 
-### Requirement: The finding pass writes its cost with each checkpoint write, and a resumed row records its own calls
-
-With each checkpoint write the finding pass SHALL write its cost to `inspections.cost`, and the reservation SHALL be
-replaced in that step, as `spend-reservations` rules. An Inspection row that resumes another row's checkpoint SHALL
-record the cost of its own calls alone: the spend that the checkpoint holds SHALL count toward the pass's Budget and
-SHALL NOT be added to the new row's cost.
-
-#### Scenario: A pass under way shows its cost
-
-- **GIVEN** an Inspection at step 20 of its finding pass, whose calls have cost 1100 cents
-- **WHEN** the owner's month's spend is read
-- **THEN** it includes the 1100 cents, and the reservation holds what the Inspection may still spend
-
-#### Scenario: The next day's retry records its own calls
-
-- **GIVEN** a scheduled Inspection that failed with 2300 cents on its row and its checkpoint at step 44
-- **WHEN** the next day's retry resumes that checkpoint at the same commit and its pass ends after 400 cents more
-- **THEN** the retry's row records 400 cents for the pass, and the failed row keeps its 2300
-- **AND** the pass's Budget counted 2700 cents spent
-
 ### Requirement: A paid Inspection bills the Topic's owner, whoever started it
 
 Every paid Inspection SHALL bill the Topic's owner, whoever started it: a `creation`, a scheduled, and a manual one alike. A
@@ -1544,22 +1369,17 @@ nothing else.
 
 ### Requirement: A repository that can no longer be inspected pauses its Inspection Repository
 
-If a read finds the repository archived or not found, or measures its module paths over the inspection size limit, the
-Inspection Repository's `paused_at` and `pause_reason` SHALL be set, the reason being `archived`, `unavailable`, or
-`oversized`. Two reads SHALL set it: an Inspection's pin and the sweep's once-a-day commit read. A Fix Prompt reads no
-repository and sets none. The owner SHALL be sent one notice for the pause, as `email-delivery` rules.
+Pin and scheduled checks SHALL preserve archived and unavailable pauses. Only a wholly unreadable archive can cause a size-related pause. Notify the owner once per pause. A Fix Prompt SHALL never set a pause.
 
 #### Scenario: The picked modules grow past the limit
 
-- **GIVEN** an Inspection Repository whose module paths measured 36,000,000 bytes when picked
-- **WHEN** a pin measures them at 41,000,000 bytes
-- **THEN** the Inspection Repository is paused with the reason `oversized`
+- **WHEN** selected workspaces grow from 36 MB to 51 MB
+- **THEN** keep the workspaces, inspect what fits and report omitted files without a pause
 
 #### Scenario: A small repository grows past the limit
 
-- **GIVEN** an Inspection Repository whose module paths are null
-- **WHEN** a pin measures the whole repository over the limit
-- **THEN** the Inspection Repository is paused with the reason `oversized`
+- **WHEN** a whole-repository selection grows beyond the configured limit
+- **THEN** offer the bounded selection without requiring workspace choices or sending a pause notice
 
 #### Scenario: The sweep finds an archived repository
 
@@ -1677,10 +1497,7 @@ findings SHALL still show, because it reads no repository.
 
 ### Requirement: An editor's Check again clears a pause that no longer holds
 
-A user who passes `topic:edit` SHALL be able to ask to "Check again". The check SHALL read the repository and clear
-`paused_at` and `pause_reason` if the reason no longer holds, and SHALL leave the pause if it does. A pause of
-`oversized` SHALL also clear once module paths at or under the limit are saved from the picker, unless the tree is
-over 1 GB.
+Check again SHALL let editors clear a resolved pause. Re-evaluate existing oversized pauses on check, valid edit or a bounded sweep. Clear those due only to measured size. Retain genuine unreadability and enforce installation and visibility checks.
 
 #### Scenario: The repository is public again
 
@@ -1697,7 +1514,7 @@ over 1 GB.
 #### Scenario: The picker clears an oversized pause
 
 - **GIVEN** an Inspection Repository paused as `oversized`
-- **WHEN** an editor saves module paths at or under the limit
+- **WHEN** an editor saves valid module paths for a readable repository at any size
 - **THEN** the pause is cleared
 
 ### Requirement: An Inspection records the repository's visibility, its GitHub owner, and who started it
@@ -1878,7 +1695,7 @@ SHALL tell a user that a pause is on.
 
 - **GIVEN** an Inspection that failed with the reason `archiveTooLarge`
 - **WHEN** an editor opens the Topic's page
-- **THEN** the page says that the repository's archive is too large
+- **THEN** the page explains that Carl could not read the archive and offers to check again
 
 #### Scenario: A recording pause is not named
 
@@ -1938,34 +1755,9 @@ again".
 - **THEN** `create_inspection` starts the first Inspection of a new inspection Topic, and no tool starts an Inspection
   of an existing one
 
-### Requirement: A stop cancels the running Inspection, which fails as stopped
-
-A stop SHALL ask what a start asks: 404 for a user who cannot view the Topic and 403 for one who fails
-`inspection:start`. It SHALL cancel the running Inspection's workflow, which SHALL write `failed` with the reason
-`stopped` and release its reservation. The stop SHALL wait up to 20 seconds for that write and return `stopped`, or
-`idle` if nothing was running. A cancel that fails SHALL be reported and return 503.
-
-#### Scenario: An editor stops an Inspection
-
-- **GIVEN** an Inspection under way at its finding pass
-- **WHEN** a user who passes `inspection:start` presses "Stop this inspection"
-- **THEN** the Inspection reads `failed` with the reason `stopped`, its reservation is released, and the page offers
-  "Inspect" again
-- **AND** an editor reads "The last inspection was stopped before it finished."
-
-#### Scenario: A stop with nothing running
-
-- **WHEN** a stop reaches a Topic whose Inspection already finished
-- **THEN** it returns `idle` and changes nothing
-
-#### Scenario: A user who fails the gate
-
-- **WHEN** a subscriber who fails `inspection:start` sends a stop
-- **THEN** the response is 403, and the Inspection keeps running
-
 ### Requirement: The new inspection dialog creates an inspection Topic on web and mobile
 
-For users with `inspection:create`, New Topic → Inspection SHALL open `NewInspectionDialog` as a web dialog or mobile sheet titled “Health Code Inspection”. Offer Connect GitHub, an authorized picker, a public URL field and Estimate cost. After preview, show the default title, tags, schedule, visibility locked for private origins, workspace table, estimate, selected size, Cancel and Start inspection. Show refusals in place.
+For signed-in users, New Topic → Inspection SHALL open `NewInspectionDialog` as a web dialog or mobile sheet titled “Health Code Inspection”. Offer Connect GitHub, an authorized picker, a public URL field and Estimate cost. Gate Security previews and starting work on `inspection:create`. Show the upgrade action to a reader who can estimate but cannot start. After preview, show the default title, tags, schedule, visibility locked for private origins, workspace table, estimate, selected size, Cancel and Start inspection. Show refusals in place.
 
 #### Scenario: A small repository
 
@@ -1987,9 +1779,7 @@ For users with `inspection:create`, New Topic → Inspection SHALL open `NewInsp
 #### Scenario: A repository over the limit
 
 - **WHEN** the user previews the url of a repository over the limit
-- **THEN** the dialog shows the refusal, the workspaces table with each workspace's size and the running total, and
-  Cost estimate alone
-- **AND** it shows Cancel and Start inspection once the picked workspaces preview at or under the limit
+- **THEN** both apps show what fits, the estimate, workspace controls, Cancel and Start inspection
 
 #### Scenario: The workspaces table
 
@@ -2012,7 +1802,7 @@ For users with `inspection:create`, New Topic → Inspection SHALL open `NewInsp
 
 #### Scenario: A refusal stays in the dialog
 
-- **WHEN** the submitted url is refused as archived, not found, a duplicate, over the repository limit, or over 1 GB
+- **WHEN** the submitted url is refused as archived, not found, a duplicate or over the repository count limit
 - **THEN** the dialog shows that reason and keeps the url field
 
 #### Scenario: The app draws the same dialog
@@ -2170,7 +1960,7 @@ SHALL show no count.
 ### Requirement: A commit's hash shows its message's first line on hover
 
 The pin SHALL store the first line of its commit's message. On web, hovering a short commit hash on the repository
-line, a finding's info, the Audit log, or a Fix Prompt's commit line SHALL show that line as a tooltip. A commit whose
+line, a finding's info, the Inspection log, or a Fix Prompt's commit line SHALL show that line as a tooltip. A commit whose
 message GitHub did not return SHALL show no tooltip. The app SHALL show none, because a phone has no hover.
 
 #### Scenario: Hovering the repository line's commit
@@ -2431,3 +2221,235 @@ Performance SHALL select Dockerfiles, Procfiles, continuous integration and rele
 - **WHEN** an eligible Performance Inspection reads that commit under the wider policy
 - **THEN** it uses a fresh selection and cannot reuse the previous snapshot
 - **AND** another inspection kind keeps its own selection, cache identity and existing files
+
+### Requirement: Every Inspection reports the work Carl completed
+
+Performance, Code Quality, Tech Stack and Security SHALL retry transient failures within their limits, record unfinished work and continue independent checks. A live Topic with any verified Inspection Finding SHALL receive a succeeded report. A meaningful read with zero findings SHALL also succeed. Record partial coverage whenever work remains unread or unverified.
+
+#### Scenario: A later stage fails
+
+- **WHEN** an Inspection has collected two verified issues and cannot finish a later check
+- **THEN** both issues publish once with the missed work and reason
+
+#### Scenario: A clean read
+
+- **WHEN** all applicable checks complete and find no issue
+- **THEN** the report succeeds with zero issues and complete coverage
+
+#### Scenario: A partially clean read
+
+- **WHEN** one subject finishes with no issues and another times out
+- **THEN** the report succeeds with zero issues and names the unfinished subject
+
+#### Scenario: An ancillary step fails
+
+- **WHEN** titles, ranks or field notes fail after retries
+- **THEN** keep the published issues and prior or fallback presentation, record the missed step and continue independent work
+
+### Requirement: Failure requires zero spend and no publishable work
+
+An Inspection SHALL fail only with zero model spend and no reportable evidence after recovery. Eligible causes are inability to pin, store the initial snapshot or read anything, deletion or a refused start. Preserve existing pre-admission refusals. A transient publication outage SHALL keep the recovered report pending until it can be written.
+
+#### Scenario: Nothing to inspect
+
+- **WHEN** nothing was spent and no evaluation or issue survives a failed pin, initial snapshot or read
+- **THEN** record a failed row with the cause and release its reservation
+
+#### Scenario: Deletion wins
+
+- **WHEN** the Topic is deleted before publication
+- **THEN** finalize paid or reportable work as partial before erasure, suppress delivery and retain no protected content
+
+#### Scenario: Paid but no completed check
+
+- **WHEN** any model spend is recorded before the first subject finishes and no issue has been confirmed
+- **THEN** publish a succeeded partial report with actual spend for authorized readers, unfinished work and reason
+- **AND** show neither a clean score nor an unsupported assurance about the repository
+
+#### Scenario: Work cannot start
+
+- **WHEN** an archive is wholly unreadable, a reservation is rejected or dispatch fails
+- **THEN** keep the applicable refusal or failed row and release any hold without claiming a clean read
+
+#### Scenario: A write acknowledgement is lost
+
+- **WHEN** publication times out with issues available
+- **THEN** check the durable result and complete exactly one publication when storage is available
+
+### Requirement: Transient external failures are isolated at the boundary
+
+Every Inspection external call SHALL retry transient errors with bounded exponential backoff and jitter within caller deadlines. Do not retry permanent errors. Honor cancellation. After exhaustion, record what could not finish and proceed with independent work. Preserve mandatory results and charges before spending again.
+
+#### Scenario: A remote call recovers
+
+- **WHEN** each of Postgres, GitHub, package registry, storage and model services fails twice transiently and succeeds on its third attempt
+- **THEN** recover at each boundary without repeated effects or any unresolved coverage reason
+
+#### Scenario: A permanent failure
+
+- **WHEN** an external call receives an unambiguous non-retryable denial
+- **THEN** make one attempt and preserve earlier work without bypassing permissions
+
+#### Scenario: GitHub or a registry limits requests
+
+- **WHEN** a pin, archive read or package lookup returns a rate limit, server error or network failure
+- **THEN** retry transient errors respecting Retry-After without switching commit or package
+- **AND** if the requested wait exceeds the deadline, record the limitation without retrying early
+
+#### Scenario: The archive cannot be fetched
+
+- **WHEN** the initial archive remains entirely unreadable and there is no spend or reportable work
+- **THEN** apply the unreadable archive outcome after retries only
+
+### Requirement: Selection uses the configured inspection size limit
+
+Preview, create, edit, repeat inspection, sweep and pin SHALL apply identical kind and workspace rules, then select whole files within INSPECTION_SIZE_LIMIT_BYTES, currently 50,000,000. Prefer eligible manifests and rulebook files, then production source, tests, fixtures, examples, docs and generated files in order, with UTF-8 path order within each group. Skip any file that does not fit and continue. Quote and reserve only the selected work under existing pricing rules.
+
+#### Scenario: Production sorts last by path
+
+- **WHEN** only one of `a.test.ts` and `z.ts` fits after required manifests and rulebooks
+- **THEN** read `z.ts` and include the test in the skipped paths
+
+#### Scenario: An exact fit
+
+- **WHEN** eligible files total 50,000,000 bytes
+- **THEN** include all files, display 50.0 MB and record no size gap
+
+#### Scenario: A smaller later file fits
+
+- **WHEN** 49,950,000 bytes are selected and the next files need 60,000 and 30,000 bytes
+- **THEN** select the latter for 49,980,000 total and name the omitted file and reason in the partial report
+- **AND** preview, reservation, pin and snapshot agree regardless of archive order
+
+#### Scenario: A smaller repository
+
+- **WHEN** 14,800,000 eligible bytes are requested without workspace filters
+- **THEN** read the whole eligible selection
+
+#### Scenario: A quote changes
+
+- **WHEN** a new pin would change the approved paid scope or price
+- **THEN** obtain a fresh applicable confirmation or scheduled funding decision before charging
+
+### Requirement: Archive availability depends on readable files
+
+A large whole tree SHALL NOT itself cause refusal or a pause. Use bounded archive or pinned file reads. Only a wholly unreadable archive after recovery SHALL cause a size-related pause. Keep independent archive and access restrictions.
+
+#### Scenario: Large assets
+
+- **WHEN** a repository has 400,000 eligible bytes and two gigabytes of unrelated assets
+- **THEN** offer the eligible files and inspect them when readable
+
+#### Scenario: An archive grows
+
+- **WHEN** an existing Topic has a tree over one gigabyte with readable selected files
+- **THEN** keep the Topic active and report any selected files that could not be read
+
+#### Scenario: A small tree
+
+- **WHEN** a tree with 300 MB of images has readable source
+- **THEN** inspect its selected source normally
+
+### Requirement: Workspaces are optional at every size
+
+The picker SHALL show each workspace’s size and the running total against the limit. With no pick use the whole eligible repository as input. With picks restrict input to those workspaces. Keep unknown paths invalid.
+
+#### Scenario: A small pick
+
+- **WHEN** the reader selects 12,400,000 eligible bytes
+- **THEN** show 12.4 MB of 50.0 MB and retain the choice
+
+#### Scenario: An over-limit pick or no pick
+
+- **WHEN** the requested scope holds 60,000,000 eligible bytes
+- **THEN** offer the selected subset and show how much fits before confirmation
+
+#### Scenario: An invalid workspace
+
+- **WHEN** a path names no detected workspace
+- **THEN** refuse it without starting or charging
+
+### Requirement: Publishing the report completes the Inspection
+
+Saving the verified issues, coverage and publication marker SHALL make the Inspection succeeded before recording or delivery. Send its email once. A media pause, unavailable speech, failed podcast or failed film SHALL leave that status and the report intact. Finish the media stages when available work settles.
+
+#### Scenario: The report publishes
+
+- **WHEN** the worker saves findings while recording has yet to start
+- **THEN** the report is readable, the Inspection is succeeded and its email waits for episode publication or the first skip, pause, failure or recording deadline
+
+#### Scenario: Rendering fails
+
+- **WHEN** the film fails after the episode publishes
+- **THEN** keep the report and episode and finish without a film
+
+### Requirement: Media switches leave report starts available
+
+Creation, scheduled and manual Inspections SHALL remain available under the usual authorization and spend rules during recording or film pauses and when speech is unavailable.
+
+#### Scenario: A paused film
+
+- **WHEN** the sweep starts an eligible Inspection under a film pause
+- **THEN** complete the report without starting a film
+
+#### Scenario: A paused recording
+
+- **WHEN** an owner confirms a manual read during a recording pause
+- **THEN** start the read and apply the pause only to recording
+
+#### Scenario: Speech is unavailable
+
+- **WHEN** a scheduled or manual Inspection lacks a speech model
+- **THEN** publish available findings and leave out unavailable media
+
+### Requirement: A paused recording has its own deadline
+
+An active recording wait SHALL check the pause every 15 minutes for up to a day without delaying the report or its email. Expiry SHALL end only the recording attempt.
+
+#### Scenario: The pause ends within a day
+
+- **WHEN** the pause clears after two hours
+- **THEN** continue the recording within the next interval without another report or email
+
+#### Scenario: The pause lasts a day
+
+- **WHEN** recording is still paused after 24 hours
+- **THEN** finish the wait, settle the hold and keep the Inspection succeeded
+
+### Requirement: Each step records its cost before any checkpoint save
+
+A paid step SHALL record its charge and adjust the remaining reservation before queuing a checkpoint. Resuming rows count inherited spend against the pass Budget and record only their own additional spend.
+
+#### Scenario: A pass is ahead of storage
+
+- **WHEN** twenty steps cost 1100 cents and no upload has finished
+- **THEN** the month includes 1100 cents and the hold covers only the remainder
+
+#### Scenario: A new row resumes
+
+- **WHEN** a permitted retry adds 400 cents to a pass that already spent 2300 cents
+- **THEN** the new row records 400 cents and the Budget counts 2700 cents
+
+### Requirement: A stop publishes the work completed so far
+
+Keep inspection:start authorization, 404 for hidden Topics and 403 for forbidden stops. A stop SHALL cancel further work, publish recoverable evidence as partial and release its hold. Keep the 20-second wait, stopped or idle response and reported 503 on failed cancellation.
+
+#### Scenario: An editor stops a pass
+
+- **WHEN** the owner or an authorized editor stops after one verified issue
+- **THEN** publish that issue once, name the stop in coverage and offer Inspect again
+
+#### Scenario: No usable read
+
+- **WHEN** a stop precedes any spend or usable evidence
+- **THEN** end failed with the stop reason and release the hold
+
+#### Scenario: A late stop
+
+- **WHEN** the report already succeeded
+- **THEN** return idle and leave the report alone
+
+#### Scenario: A forbidden stop
+
+- **WHEN** a reader without permission requests a stop
+- **THEN** return 403 and continue the Inspection

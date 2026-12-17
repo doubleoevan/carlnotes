@@ -12,7 +12,7 @@ import { TopicSettingsCard } from "@/components/topic/TopicSettingsCard"
 
 /**
  * The topic info card and its settings on the left, or an inspection Topic's Clipboard card, and its podcast episodes,
- * scan history or Audit log, notes, and related topics on the right.
+ * scan history or Inspection log, notes, and related topics on the right.
  */
 export function TopicViews({
 	topic,
@@ -37,7 +37,7 @@ export function TopicViews({
 				    urls truncate */}
 				<div className="min-w-0">
 					<PodcastEpisodesCard topic={topic} onPodcastEpisodeRemoved={onReloadTopicPage} />
-					{/* the scan history with its Journal button, or an inspection Topic's Audit log with its Binder button */}
+					{/* the scan history with its Journal button, or an inspection Topic's Inspection log with its Binder button */}
 					{isInspectionTopic(topic) ? (
 						<InspectionLog topic={topic} onReloadTopicPage={onReloadTopicPage} />
 					) : (

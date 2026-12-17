@@ -34,6 +34,8 @@ export type InspectionFindingMarks = { markedFixedAt: Date | null; fixedCommitSh
 
 // what the table reads
 export type InspectionFindingChangesOptions = {
+	preserveUnjudged?: boolean
+	withoutComparison?: boolean
 	inspection: { id: string; commitSha: string; startedAt: Date }
 	storedFindings: StoredInspectionFinding[]
 	marksByFindingId: Map<string, InspectionFindingMarks>
@@ -82,7 +84,11 @@ export type InspectionFindingChanges = {
 export function toInspectionFindingChanges(options: InspectionFindingChangesOptions): InspectionFindingChanges {
 	// the reports, each matched to its stored row if it names one under a longer or shorter name
 	const { storedFindings, reports } = options
-	const matchedReports = matchStoredInspectionFindings({ storedFindings, reports })
+	const matchedReports = matchStoredInspectionFindings({
+		storedFindings,
+		reports,
+		onlyRollouts: options.withoutComparison,
+	})
 	const storedByFingerprint = new Map(storedFindings.map((storedFinding) => [storedFinding.fingerprint, storedFinding]))
 	const changes: InspectionFindingChanges = {
 		inserts: [],
@@ -103,7 +109,8 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 
 	// each stored finding that was not reported, changed by its recheck result or marked by its file
 	for (const storedFinding of storedFindings) {
-		if (!reportedIds.has(storedFinding.id)) {
+		if (!reportedIds.has(storedFinding.id) && !options.withoutComparison) {
+			// apply only verified judgments for a partial report.
 			applyUnreported({ options, changes, storedFinding })
 		}
 	}
@@ -122,6 +129,8 @@ function applyReport({
 	report: VerifiedInspectionFinding
 	storedFinding: StoredInspectionFinding | undefined
 }): void {
+	// Keep private rollout matching hints out of published rows.
+	const { rolloutWorkerSites: _workerSites, ...publishedReport } = report
 	// the hash of the report's symbol's lines at the commit
 	const symbolLinesHash = toSymbolLinesHash(
 		readSymbolLines({ fileText: options.snapshotFiles.get(report.filePath) ?? "", ...report }),
@@ -130,14 +139,22 @@ function applyReport({
 	// a report no stored row holds is new
 	if (!storedFinding) {
 		const id = crypto.randomUUID()
-		changes.inserts.push({ ...report, id, symbolLinesHash })
+		changes.inserts.push({ ...publishedReport, id, symbolLinesHash })
 		changes.events.push({ findingId: id, kind: "reported", reason: null })
 		changes.counts.newCount += 1
 		return
 	}
 
+	// preserve an existing mark and its evidence when comparison is unavailable.
+	const { fingerprint: _fingerprint, ...reportFields } = publishedReport
+	if (options.withoutComparison) {
+		if (storedFinding.status === "open" || storedFinding.status === "reopened") {
+			changes.updates.push({ id: storedFinding.id, fields: { ...reportFields, isLastSeen: true } })
+		}
+		return
+	}
+
 	// a dismissed finding stays dismissed, and one whose lines changed is seen again, which marks it for one mention
-	const { fingerprint: _fingerprint, ...reportFields } = report
 	const seenFields = { ...reportFields, symbolLinesHash, isNotInspected: false, isLastSeen: true }
 	if (storedFinding.status === "dismissed") {
 		if (storedFinding.symbolLinesHash !== symbolLinesHash) {
@@ -179,7 +196,12 @@ function applyUnreported({
 		changes.updates.push({ id: storedFinding.id, fields: { isNotInspected } })
 	}
 
-	// a fixed or dismissed finding, one not inspected, and a mark fixed after the start keep their status and no count
+	// A partial selection establishes file coverage independently of the recheck.
+	if (options.preserveUnjudged && !recheckResults[storedFinding.id]) {
+		return
+	}
+
+	// Keep fixed, dismissed, uninspected and newly marked findings out of the counts.
 	const isRecheckable = ["open", "reopened", "fixedUnverified"].includes(storedFinding.status)
 	if (!isRecheckable || isNotInspected || isMarkedFixedAfterStart(options, storedFinding)) {
 		return

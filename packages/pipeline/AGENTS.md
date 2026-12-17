@@ -1,5 +1,7 @@
 # packages/pipeline/
 
+Follow [the Inspection reporting rules](inspections/AGENTS.md) for every Inspection kind.
+
 `personalSources/emailMessage.ts` verifies the received message, recipient, sender, and authentication, and reads the
 headers for same-thread replies. `emailReplies.ts` rechecks live permissions and delivers each reply using its stable
 provider key.
@@ -241,7 +243,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   before the outline drafts when a Finding names the product or a distinctive feature. The checked outline
   carries the excerpts to segment drafts without another search. `podcastEpisodeOutline.ts` holds the outline's shape and checks each outline draft, and
   `podcastEpisodeScript.ts` holds the segments' shape, checks each segment draft, and builds the script, with
-  `podcastEpisodeScriptFixtures.ts` for their tests. `podcastEpisodeAudio.ts` records each chapter through
+  `podcastEpisodeScriptFixtures.ts` for their tests. `inspectionSpeech.ts` reserves one paid dispatch per Inspection clip and keeps its encrypted audio with the charge until upload succeeds.
+  The sweep settles buffered paid responses even after an episode closes. A stale media close retains a private cleanup step until its hold and episode are both settled.
+  `podcastEpisodeAudio.ts` records each chapter through
   `@carlnotes/models/speech`, stores its audio in object storage, and joins the chapters with ffmpeg. `joinChapterFiles`
   runs the join under `AUDIO_JOIN_TIMEOUT_MS`, eight minutes, and `encodePodcastEpisode` passes its `signal` to the
   downloads, the join, and the upload, so a cancelled attempt leaves no encoder running. `podcastEpisodeTheme.ts` mixes
@@ -652,8 +656,7 @@ sites field. The report recomputes candidates from the entire selection and read
 `collectInspectionFindingCandidates` groups the results for the shared finding pass. `inspections/inspectionRulebook.ts` scopes written conventions.
 
 `inspections/inspectableFiles.ts` holds the inspectable file rules as one pure function over a tree listing and the
-picked module paths. It returns the inspectable files, their total size, and the sum of every blob in the tree for the
-1 GB check. Every rule reads a path or a blob size and never a file's content. A file selection change raises the affected kind’s entry in
+picked module paths. It returns the inspectable files, their total size, the omitted paths and the tree size. Read whole files in order of manifests and rules, production source, tests, fixtures, examples, docs and generated files. Break ties by UTF-8 path order. Every rule reads a path or a blob size and never a file's content. A file selection change raises the affected kind’s entry in
 `INSPECTABLE_FILE_RULES_VERSION`. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the existing source and config selection. Include worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the same module, file and 50 MB limits. Mask config with the shared secret redaction before caching it. `inspections/repositoryModules.ts` detects a repository's modules from the members of
 `package.json`, `pnpm-workspace.yaml`, `go.work`, and `Cargo.toml`, the top-level folders outside them, and the root
 files as `.`. It measures each module by those rules. Each file belongs to one module, so the picked paths read
@@ -670,7 +673,9 @@ stored before encryption reads as it is. `storeInspectionSnapshot` writes a miss
 streams the repository's archive into `inspections/inspectionSnapshotChild.ts`, a child process under the memory
 watchdog that gets none of this process's environment. There `inspections/inspectionArchive.ts` reads the tar through
 `tar-stream` (its types in `inspections/tarStream.d.ts`), keeps the listed regular files, skips links, devices, and
-paths that climb out, and stops with `ArchiveTooLargeError` past 200,000 entries or 1 GB unpacked. Nothing from a
+paths that climb out, and stops past 200,000 entries or 1 GB unpacked. Send each validated entry to the parent in
+memory as soon as it is complete, so a watchdog exit preserves it. Try bounded individual pinned reads for missing
+paths and keep incomplete snapshots out of the cache. Nothing from a
 repository is written to a disk, run, or imported. `inspections/fixtureRepositoryReader.ts` serves the evals and tests
 from a fixture folder with no request: `tree/`, `releases/`, the context pages, and a `manifest.json` that holds the
 tree's hash as the commit SHA.
@@ -741,16 +746,17 @@ a final message with no text start the session again, and three continuations in
 end it as unfinished.
 `inspections/inspectionFindingTurn.ts` sends each turn through the proxy’s Messages route and counts its usage.
 Claude routes request prompt caching and support server-side compaction. At a session's share of the Budget the final
-turn disables tools. `inspections/inspectionCheckpoint.ts` stores the pass after each step, encrypted and keyed by the
-Topic, the commit, and the module paths, and each write charges the step's cost before it uploads. A finding pass
-reuses only a checkpoint its own Inspection wrote.
+turn disables tools. `inspections/inspectionProgress.ts` commits the pass cursor, reports, tool measurements and charge together.
+`inspections/inspectionCheckpoint.ts` limits encrypted conversation saves to one every 30 seconds plus a final flush.
+Postgres holds the evidence required for publication. A manual Full rerun may inherit completed work from a matching
+failed or error-partial predecessor, including a named legacy checkpoint.
 `inspections/readInspectionArchitecture.ts` is the architecture read, whose components, edges, and risk places code
 checks against the snapshot and the tree. It and the rechecks send their one schema-locked call with no tools through
 `inspections/schemaLockedInspectionCall.ts`, which returns the parsed output or null, the stop reason, and the dollars.
 `inspections/recheckInspectionFindings.ts` rechecks each stored finding that the pass did not report, after the pass
 and before the comparison. Tech Stack uses local evidence only. A gone file or symbol is absent without a call.
 A file outside the snapshot gets no result. For Performance, Quality and Security, each call reads the symbol's lines
-under the limit the architecture read left, writing its result and its dollars to the checkpoint. A Security finding
+under the limit the architecture read left, committing its result and charge to Postgres. A Security finding
 keeps its stored evidence like the other kinds, and a Security recheck of an incremental read also reads up to four
 changed files that import the finding's file or that it imports. Its recheck can clear the hot path flag but never set
 it. `loadRecheckableInspectionFindings` reads the Topic's open, reopened, and fixed unverified findings.
@@ -761,7 +767,8 @@ under the Topic's row lock: the rows, the events, the four counts, the inspected
 report card in code from the findings as the comparison writes them: penalty points by severity, half again on the hot
 path and half again once reopened, over the inspected lines in units of 10,000 raised to 0.8, mapped to a score as a
 percent to two decimals, overall and for each of the kind's subjects. `readWrittenFindingCounts` returns the counts
-once written.
+when available. A fallback write keeps comparison counts null and preserves unresolved issues. A partial report
+retains the most recent complete score, README badge and trend.
 `inspections/updateInspectionFieldNotes.ts` writes an Inspection's field notes after the comparison: one schema-locked
 call over the architecture read, the Topic's findings, the dismissed ones with their reasons, and the active field
 notes with their ids, under what the architecture read and the rechecks left of their shared limit. One transaction
@@ -785,12 +792,12 @@ most severe. A call with no result is reported and leaves every finding unranked
 `inspections/inspectionStages.ts` holds the workflow's steps outside its paid calls: the pinned row each activity
 reads, the commit's snapshot and tree, each stage with the reservation it holds, the recording's renewal, the success
 with the inspected commit, the topic video's status, and the failure. `inspections/sendInspectionEmail.ts` sends the
-inspection email once the podcast episode publishes, in batches recorded with the Inspection so a retry skips each
+report email when the episode publishes or immediately on skip, pause, failure or timeout. Recorded batches let retries skip each
 recipient it reached. Redis keeps the encrypted original report and recipients for 24 hours alongside batch receipts.
 The sender checks each batch’s access again before delivery. `inspections/inspectionModelTestStub.ts` stubs `inspectModel` and the alias prices for the inspection tests.
 `inspections/inspectionRepositoryPause.ts` holds an Inspection Repository's pause. `readRepositoryOrPauseReason` reads the
 repository by GitHub's id and returns `unavailable` for not found or not public and `archived` for an archived one, and
-`readInspectionRepositoryPauseReason` adds the pin's measure, where `toMeasurePauseReason` returns `oversized`.
+`readInspectionRepositoryPauseReason` measures what fits and can clear a historical size pause.
 `pauseInspectionRepository` sets the pause only on a row not already paused for that reason, so one pause sends one notice
 through `sendInspectionRepositoryNotice`, which the schedule's budget notice shares, under a key that names the pause. At `unavailable` it makes the Topic
 private through `refreshChangedTopic` and deletes the repository's snapshots. `checkInspectionRepositoryPause` is Check

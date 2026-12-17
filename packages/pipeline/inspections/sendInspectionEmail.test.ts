@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { sendInspectionEmail } from "./sendInspectionEmail"
 
@@ -40,6 +41,7 @@ const restoreEnvSettings = saveEnvSettings([
 	"RESEND_API_KEY",
 	"RESEND_FROM_EMAIL",
 	"BETTER_AUTH_URL",
+	"BETTER_AUTH_SECRET",
 	"ENCRYPTION_KEYS",
 ])
 
@@ -49,6 +51,8 @@ beforeEach(() => {
 	Bun.env.ENCRYPTION_KEYS = `1:${Buffer.alloc(32, 9).toString("base64")}`
 	Bun.env.RESEND_API_KEY = "test-key"
 	Bun.env.RESEND_FROM_EMAIL = "carl@example.com"
+	Bun.env.BETTER_AUTH_SECRET = "inspection-email-fixture"
+	// exercise the live delivery path with a stubbed provider
 	delete Bun.env.BETTER_AUTH_URL
 	spyOn(redisRateLimits, "takeRateLimitSlot").mockResolvedValue(0)
 })
@@ -251,4 +255,120 @@ test("a lost acknowledgement keeps the key and downgrades a detailed copy when t
 	expect(requestBodies.at(-1)).not.toContain("shop")
 	expect(requestBodies.at(-1)).toContain("Health Code inspection")
 	expect(requestBodies.at(-1)).toContain("Two")
+})
+
+test("a report waits for release and sends once without a comparison even when an episode arrives later", async () => {
+	// Hold every field a recording and comparison would normally provide.
+	const inspectionRow: unknown[] = [...SUCCEEDED_ROW, "public", "public", "waiting"]
+	inspectionRow.fill(null, 8, 16)
+	stubDatabase([
+		{ sqlPattern: /from "inspections"/, rows: [inspectionRow] },
+		{ sqlPattern: /from "subscriptions"/, rows: toSubscriberRows(1) },
+	])
+	const bodies: string[] = []
+	const posted = stubResend([], bodies)
+	expect(await sendInspectionEmail("inspection-1")).toBe(0)
+
+	// release the partial copy and retry with late media.
+	inspectionRow[19] = "report"
+	expect(await sendInspectionEmail("inspection-1")).toBe(1)
+	expect(bodies[0]).toContain("partial report")
+	expect(bodies[0]).not.toContain("Health Code podcast")
+	// attach the late recording without changing the delivery decision.
+	inspectionRow.splice(9, 7, ...SUCCEEDED_ROW.slice(9, 16))
+	inspectionRow[19] = "sent"
+	expect(await sendInspectionEmail("inspection-1")).toBe(0)
+	expect(posted).toEqual([["user1@example.com"]])
+})
+
+test("a rate-limited send rechecks the repository and subscribers before its next request", async () => {
+	// start with two readers of a public repository
+	const inspectionRow = [...SUCCEEDED_ROW, "public", "public"]
+	const subscribers = toSubscriberRows(2)
+	const { recordedWrites } = stubDatabase([
+		{ sqlPattern: /from "inspections"/, rows: [inspectionRow] },
+		{ sqlPattern: /from "subscriptions"/, rows: subscribers },
+	])
+	const deliveryKeys: string[] = []
+	const requestBodies: string[] = []
+
+	// remove access and restrict the repository during the provider delay
+	globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+		deliveryKeys.push(new Headers(init?.headers).get("Idempotency-Key") ?? "")
+		requestBodies.push(String(init?.body))
+		// revoke access between two delivery attempts
+		if (requestBodies.length === 1) {
+			subscribers.pop()
+			inspectionRow[18] = "private"
+			return new Response("{}", { status: 429, headers: { "Retry-After": "0" } })
+		}
+		return new Response("{}", { status: 200 })
+	}) as typeof fetch
+	// send only a restricted copy to the remaining subscriber with the original delivery key
+	const recipientCount = await inspectionAttempt.run({ deadline: Infinity, rates: {}, metrics: {} }, () =>
+		sendInspectionEmail("inspection-1"),
+	)
+	expect(recipientCount).toBe(1)
+	expect(requestBodies[0]).toContain("github.com/acme/shop")
+	expect(requestBodies[1]).not.toContain("shop")
+	expect(requestBodies[1]).not.toContain("user2@example.com")
+	expect(deliveryKeys[1]).toBe(deliveryKeys[0])
+	expect(recordedWrites.at(-1)?.values).not.toContain("user-2")
+})
+
+for (const count of [2, 101]) {
+	test(`lost provider acceptance with ${count} readers survives a changed list without a second delivery`, async () => {
+		const subscribers = toSubscriberRows(count)
+		const { recordedWrites } = stubDatabase([
+			{ sqlPattern: /from "inspections"/, rows: [SUCCEEDED_ROW] },
+			{ sqlPattern: /from "subscriptions"/, rows: subscribers },
+		])
+		const accepted = new Map<string, string>()
+		const recipients: string[] = []
+		// Store the original request but lose its acknowledgement.
+		globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+			const key = `${String(_url)}/${new Headers(init?.headers).get("Idempotency-Key")}`
+			const body = String(init?.body)
+			const prior = accepted.get(key)
+			if (prior && prior !== body) {
+				return Response.json({ name: "invalid_idempotent_request" }, { status: 409 })
+			}
+			// simulate acceptance followed by a lost response
+			if (!prior) {
+				accepted.set(key, body)
+				for (const message of [JSON.parse(body)].flat()) {
+					recipients.push(message.to)
+				}
+				// drop the acknowledgement for the first delivery only
+				if (accepted.size === 1) {
+					throw new Error("lost response")
+				}
+			}
+			return Response.json({})
+		}) as typeof fetch
+		await expect(sendInspectionEmail("inspection-1")).rejects.toThrow()
+		// Drop one address before the retry and still reach the last batch.
+		subscribers.shift()
+		await sendInspectionEmail("inspection-1")
+		expect(recipients.length).toBe(count)
+		expect(new Set(recipients).size).toBe(count)
+		expect(recordedWrites.flatMap((write) => write.values)).toContain("user-2")
+	})
+}
+
+test("a reader removed while waiting for a send slot never receives the report", async () => {
+	// Revoke access after loading the batch and before its bulk mail slot opens.
+	const subscribers = toSubscriberRows(2)
+	stubDatabase([
+		{ sqlPattern: /from "inspections"/, rows: [SUCCEEDED_ROW] },
+		{ sqlPattern: /from "subscriptions"/, rows: subscribers },
+	])
+	spyOn(redisRateLimits, "takeRateLimitSlot").mockImplementationOnce(async () => {
+		subscribers.pop()
+		return 0
+	})
+	// check the posted addresses after the wait
+	const recipients = stubResend()
+	expect(await sendInspectionEmail("inspection-1")).toBe(1)
+	expect(recipients).toEqual([["user1@example.com"]])
 })

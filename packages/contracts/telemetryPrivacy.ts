@@ -162,33 +162,12 @@ export function safeReport<ReportEvent extends object>(rawEvent: ReportEvent): R
 
 	// replace the original message with a fixed description
 	if (sdkEvent.message) {
-		sanitizedEvent.message = "operation failed"
+		sanitizedEvent.message = safeFailureMessage(sdkEvent.message)
+		retainInspectionCost(sdkEvent, sanitizedEvent)
 	}
 
-	// keep approved tags and performance alert grouping
-	if (sdkEvent.tags) {
-		sanitizedEvent.tags = safeProperties(toTelemetryRecord(sdkEvent.tags))
-		preserveThreshold(sdkEvent, sanitizedEvent)
-	}
-
-	// restrict measurements to known timing and resource fields
-	if (sdkEvent.measurements) {
-		sanitizedEvent.measurements = Object.fromEntries(
-			Object.entries(toTelemetryRecord(sdkEvent.measurements))
-				.filter(([measurementName]) =>
-					/^(?:time_to_initial_display|time_to_full_display|db\.query_count|pool\.(?:total|idle|waiting)|event_loop\.lag|cache\.\w+)$/.test(
-						measurementName,
-					),
-				)
-				.map(([measurementName, measurement]) => [
-					measurementName,
-					{
-						value: Number(toTelemetryRecord(measurement).value),
-						unit: toTelemetryRecord(measurement).unit === "millisecond" ? "millisecond" : "none",
-					},
-				]),
-		)
-	}
+	retainEventTags(sdkEvent, sanitizedEvent)
+	retainMeasurements(sdkEvent, sanitizedEvent)
 	if (Array.isArray(sdkEvent.spans)) {
 		sanitizedEvent.spans = sdkEvent.spans.map((rawSpan) => {
 			const traceSpan = toTelemetryRecord(rawSpan)
@@ -239,6 +218,42 @@ export function safeReport<ReportEvent extends object>(rawEvent: ReportEvent): R
 		}
 	}
 
+	// reconstruct storage breadcrumbs from operational fields alone
+	if (Array.isArray(sdkEvent.breadcrumbs)) {
+		const breadcrumbs = sdkEvent.breadcrumbs.flatMap((item) => {
+			const crumb = toTelemetryRecord(item)
+			const retryDetails = toTelemetryRecord(crumb.data)
+			// accept only the storage operations emitted by the retry helper.
+			if (
+				crumb.category !== "storage" ||
+				typeof retryDetails.operation !== "string" ||
+				!["read", "write", "delete", "list", "exists", "stat"].includes(retryDetails.operation)
+			) {
+				return []
+			}
+			// Preserve zero without converting a missing observation into a measurement.
+			if (
+				(retryDetails.status !== "network" && !Number.isFinite(retryDetails.status)) ||
+				!Number.isFinite(retryDetails.attempt) ||
+				!Number.isFinite(retryDetails.delay)
+			) {
+				return []
+			}
+			// discard all fields outside the bounded retry details.
+			const { operation, status, attempt, delay } = retryDetails
+			return [
+				{
+					category: "storage",
+					message: "storage retry",
+					data: { operation, status, attempt, delay },
+				},
+			]
+		})
+		if (breadcrumbs.length) {
+			sanitizedEvent.breadcrumbs = breadcrumbs
+		}
+	}
+
 	// rebuild the exception chain from sanitized stack frames
 	const exceptions = toTelemetryRecord(sdkEvent.exception).values
 	if (Array.isArray(exceptions)) {
@@ -247,7 +262,7 @@ export function safeReport<ReportEvent extends object>(rawEvent: ReportEvent): R
 				const stackFrames = toTelemetryRecord(toTelemetryRecord(exception).stacktrace).frames
 				return {
 					type: "Error",
-					value: "operation failed",
+					value: safeFailureMessage(toTelemetryRecord(exception).value),
 					...(Array.isArray(stackFrames)
 						? {
 								stacktrace: {
@@ -302,6 +317,20 @@ function safeFrame(stackFrame: Record<string, unknown>, debugIdByScript: Map<str
 	const sanitizedFrame = traceFields(stackFrame)
 	if (typeof stackFrame.filename !== "string") {
 		return sanitizedFrame
+	}
+
+	// retain known application frames without a local directory or source context
+	const file = stackFrame.filename.split("/").at(-1)
+	if (
+		file &&
+		workerFiles.has(file) &&
+		/\/(apps\/worker|packages\/(db|models|server|pipeline))\//.test(stackFrame.filename)
+	) {
+		// retain only known application frame names.
+		sanitizedFrame.filename = file
+		if (typeof stackFrame.function === "string" && workerFunctions.has(stackFrame.function)) {
+			sanitizedFrame.function = stackFrame.function
+		}
 	}
 
 	// identify a browser script by its debug ID
@@ -370,5 +399,110 @@ function setReportNames(
 	}
 	if (typeof sdkEvent.transaction === "string" && sdkEvent.transaction.startsWith("/") && !reportedRoute) {
 		sanitizedEvent.transaction = toReportedPath(sdkEvent.transaction)
+	}
+}
+
+// restrict messages and source symbols to build-owned values
+const workerFiles = new Set([
+	"store.ts",
+	"inspectionCheckpoint.ts",
+	"inspectionProgress.ts",
+	"inspectionFinder.ts",
+	"inspectionFindingActivity.ts",
+	"runInspectionActivities.ts",
+	"temporalWorkers.ts",
+	"inspectionModelCalls.ts",
+	"inspectionRetry.ts",
+	"inspectionSnapshot.ts",
+	"inspectionPublication.ts",
+	"runInspection.ts",
+	"compareInspectionFindings.ts",
+	"inspectionStages.ts",
+	"githubRepositoryReader.ts",
+	"recheckInspectionFindings.ts",
+	"inspectionCost.ts",
+	"sendInspectionEmail.ts",
+])
+const workerFunctions = new Set([
+	"uploadAttachment",
+	"getAttachmentBytes",
+	"getResourceContent",
+	"openStoredObject",
+	"loadStoredObjectByteSize",
+	"listStoredObjectPage",
+	"deleteStoredObject",
+	"replaceStoredObject",
+	"readProgress",
+	"commitProgress",
+	"runInspectionFindingPass",
+	"findInspectionFindingsActivity",
+	"runInspectionWorkflow",
+	"compareInspectionFindingsActivity",
+	"storeInspectionSnapshotActivity",
+	"pinInspectionCommitActivity",
+	"recheckInspectionFindingsActivity",
+	"sendInspectionEmailActivity",
+	"saveInspectionAttempt",
+	"saveInspectionTools",
+	"readInspectionSnapshot",
+	"writeInspectionSnapshot",
+	"chargeInspection",
+	"retryOperation",
+	"publishRecoveredInspection",
+	"sendInspectionEmail",
+	"compareInspectionFindings",
+	"runAttempt",
+	"execute",
+])
+
+// keep approved message templates and discard all interpolated repository data
+function safeFailureMessage(message: unknown): string {
+	if (typeof message !== "string") {
+		return "operation failed"
+	}
+	const known =
+		/^(?:Activity timed out|Activity failed|Object stream unavailable|Inspection outcome unconfirmed|Inspection has no reportable evidence|Inspection estimate changed|Inspection checkpoint save failed|Inspection ended with an error|Inspection model unavailable|Inspection provider unavailable|Inspection payer unavailable|Inspection already ended|Inspection progress superseded|Inspection publication pending|Missing private Inspection pages|Transient remote response|Object storage returned HTTP [45]\d\d|Object replacement returned HTTP [45]\d\d|Dependency deadline reached|the worker shut down during the finding pass)\b/.exec(
+			message,
+		)
+	return known?.[0] ?? "operation failed"
+}
+
+function retainInspectionCost(sdkEvent: Record<string, unknown>, sanitizedEvent: Record<string, unknown>): void {
+	// retain only the numeric total for terminal Inspection alerts.
+	if (sdkEvent.message === "Inspection ended with an error") {
+		const dollars = toTelemetryRecord(sdkEvent.extra).dollars
+		if (typeof dollars === "number" && Number.isFinite(dollars) && dollars >= 0) {
+			sanitizedEvent.extra = { dollars }
+		}
+	}
+}
+
+function retainMeasurements(sdkEvent: Record<string, unknown>, sanitizedEvent: Record<string, unknown>): void {
+	// restrict measurements to known timing and resource fields
+	if (sdkEvent.measurements) {
+		sanitizedEvent.measurements = Object.fromEntries(
+			Object.entries(toTelemetryRecord(sdkEvent.measurements))
+				.filter(([, measurement]) => Number.isFinite(toTelemetryRecord(measurement).value))
+				.filter(([measurementName]) =>
+					/^(?:time_to_initial_display|time_to_full_display|db\.query_count|pool\.(?:total|idle|waiting)|event_loop\.lag|cache\.\w+)$/.test(
+						measurementName,
+					),
+				)
+				.map(([measurementName, measurement]) => [
+					measurementName,
+					{
+						value: toTelemetryRecord(measurement).value,
+						unit: toTelemetryRecord(measurement).unit === "millisecond" ? "millisecond" : "none",
+					},
+				]),
+		)
+	}
+}
+
+function retainEventTags(sdkEvent: Record<string, unknown>, sanitizedEvent: Record<string, unknown>): void {
+	// keep approved tags and performance alert grouping
+	if (sdkEvent.tags) {
+		sanitizedEvent.tags = safeProperties(toTelemetryRecord(sdkEvent.tags))
+		preserveThreshold(sdkEvent, sanitizedEvent)
 	}
 }

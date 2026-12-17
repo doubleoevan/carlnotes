@@ -5,10 +5,12 @@ import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { FULL_PODCAST_EPISODE_MINUTES, SHORT_PODCAST_EPISODE_MINUTES } from "@carlnotes/contracts/podcastEpisodes"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { db, isCurrentModelEmbedding, isFindingShown } from "@carlnotes/db"
+import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { findings, resources } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { readResourceText } from "../chat/retrieve"
@@ -213,7 +215,49 @@ export async function savePodcastEpisodeScript(
 /**
  * Adds what one call cost in dollars to the Podcast Episode's recorded cost.
  */
-export async function addPodcastEpisodeCost(podcastEpisodeId: string, costDollars: number): Promise<void> {
+export async function addPodcastEpisodeCost(
+	podcastEpisodeId: string,
+	costDollars: number,
+	chargeKey?: string,
+): Promise<void> {
+	if (inspectionAttempt.getStore()) {
+		// claim one debit across a lost acknowledgement, including recording on older workflows
+		const stepKey = `episode:${podcastEpisodeId}:${chargeKey ?? crypto.randomUUID()}`
+		await db.transaction(async (transaction) => {
+			const [episode] = await transaction
+				.select({ inspectionId: podcastEpisodes.inspectionId, topicId: podcastEpisodes.topicId })
+				.from(podcastEpisodes)
+				.where(eq(podcastEpisodes.id, podcastEpisodeId))
+				.for("update")
+			// skip a deleted episode or a detached Inspection
+			if (!episode?.inspectionId || !episode.topicId) {
+				return
+			}
+
+			const [debit] = await transaction
+				.insert(inspectionSteps)
+				.values({
+					stepKey,
+					inspectionId: episode.inspectionId,
+					topicId: episode.topicId,
+					cost: costDollars.toFixed(6),
+					revision: 0,
+					payload: true,
+				})
+				.onConflictDoNothing()
+				.returning({ stepKey: inspectionSteps.stepKey })
+			// debit the episode only for a newly claimed step
+			if (debit) {
+				// keep the update inside the claim transaction
+				await transaction
+					.update(podcastEpisodes)
+					.set({ cost: sql`${podcastEpisodes.cost}+${costDollars}` })
+					.where(eq(podcastEpisodes.id, podcastEpisodeId))
+			}
+		})
+		return
+	}
+	// preserve the ordinary podcast charge outside an Inspection
 	await db
 		.update(podcastEpisodes)
 		.set({ cost: sql`${podcastEpisodes.cost} + ${costDollars}` })

@@ -1,14 +1,14 @@
-import { useVisitAction } from "../lib/visitActions"
-// an inspection Topic's report card in each app's dialog and in its info popup: the overall row with its score, its
-// trend with a green up or red down arrow, its open issues, the issues the inspection confirmed fixed, and the
-// dismissed issues, then a row for each subject with its score and its open issues by severity, whose link in the
-// dialog shows the subject's issues in the issues list. a reader who may read Fix Prompts gets Fix all on the overall
-// row and Fix on each subject row with open issues, and anyone else sees the rows alone
+// Show the current findings and gaps beside the score and trend from complete Inspections.
+// Share the report across both apps and gate the Fix Prompt actions on the reader's access.
 
+import { readInspectionReportCard } from "@carlnotes/client/inspectionClient"
 import { actionableInspectionFindingStatuses } from "@carlnotes/contracts/inspectionFindings"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
+	INSPECTION_COVERAGE_PAGE_SIZE,
+	type InspectionCoveragePage,
 	type InspectionReportCard as InspectionReportCardFields,
+	type InspectionReportCardResponse,
 	toInspectionScoreText,
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
@@ -31,6 +31,7 @@ import {
 	toSeverityCountsLine,
 } from "../lib/inspectionReportCard"
 import { NOT_INSPECTED_LABEL, toInspectionReadLabel, toTopicInfoTitle } from "../lib/inspectionTopicPage"
+import { useVisitAction } from "../lib/visitActions"
 import type { FixPromptExportScope } from "./FixPromptButton"
 
 export type InspectionScoreBadgeProps = {
@@ -49,6 +50,7 @@ function toInspectionReportTitle(topic: ReportCardTopic): string {
 // what the report card shows and does: the report card the read returned, whether the reader may export its issues
 // with Fix all, and the call that shows one subject's issues in the issues list under it
 export type InspectionReportCardProps = {
+	coverage?: InspectionReportCardResponse["coverage"]
 	reportCard: InspectionReportCardFields | null
 	repositoryActions?: ReactNode
 	isPackageCoverageIncomplete?: boolean
@@ -59,7 +61,7 @@ export type InspectionReportCardProps = {
 
 // each app's dialog frame, row, link that shows a subject's issues, and Fix all, the export button under its label
 export type InspectionReportCardElements = {
-	PackageCoverageLine: ComponentType<{ coverageLabel: string; packageCoverageReason: string }>
+	InspectionCoverageLine: ComponentType<{ coverageLabel: string; coverageReason: string }>
 	Frame: ComponentType<{ title: string; description: string; onClose: () => void; children: ReactNode }>
 	// one row: its score as a percent, its name, the line under its name after the overall row's trend with its green up
 	// or red down arrow, and the row's Fix all at its right. the overall row is set apart from the subjects' rows
@@ -88,6 +90,7 @@ export type InspectionReportCardInfoElements = InspectionReportCardRowsElements 
  * The report card dialog. A subject link shows that subject's issues in the issues list and closes the dialog.
  */
 export function InspectionReportCardDialog({
+	coverage,
 	reportCard,
 	repositoryActions,
 	isPackageCoverageIncomplete,
@@ -101,7 +104,7 @@ export function InspectionReportCardDialog({
 	onClose: () => void
 	elements: InspectionReportCardElements
 }) {
-	useVisitAction("visit_inspection_report_card_viewed", reportCard && rowsProps.topic.id, {
+	useVisitAction("visit_inspection_report_card_viewed", (reportCard || coverage) && rowsProps.topic.id, {
 		kind: rowsProps.topic.inspectionKind ?? "unknown",
 	})
 	// show the subject's issues under the closed dialog
@@ -117,13 +120,20 @@ export function InspectionReportCardDialog({
 		<Frame
 			title={toInspectionReportTitle(rowsProps.topic)}
 			description={[
-				reportCard && (isStackHealth ? stackHealthDescription : description),
-				hasIncompleteChecks && "Some checks were incomplete. The score reflects verified issues.",
+				coverage &&
+					(reportCard
+						? "This read is partial. Scores and trends come from the last complete read."
+						: "This read is partial. The first complete read will set the score."),
+				reportCard && !coverage && (isStackHealth ? stackHealthDescription : description),
+				hasIncompleteChecks && !coverage && "Some package checks were incomplete.",
 			]
 				.filter(Boolean)
 				.join(" ")}
 			onClose={onClose}
 		>
+			{coverage && (
+				<InspectionCoverage key={coverage.id} page={coverage} topicId={rowsProps.topic.id} elements={elements} />
+			)}
 			{reportCard && (
 				<InspectionReportCardRows
 					{...rowsProps}
@@ -143,7 +153,7 @@ export function InspectionReportCardDialog({
 // keep the grade visible even when many packages lack evidence
 function IncompletePackageChecks({
 	packageCoverageGaps,
-	elements: { Link, PackageCoverageLine },
+	elements: { Link, InspectionCoverageLine },
 }: {
 	packageCoverageGaps: PackageCoverageGap[]
 	elements: InspectionReportCardElements
@@ -170,10 +180,10 @@ function IncompletePackageChecks({
 				[...coverageReasonsByLabel]
 					.sort(([first], [second]) => first.localeCompare(second))
 					.map(([coverageLabel, coverageReasons]) => (
-						<PackageCoverageLine
+						<InspectionCoverageLine
 							key={coverageLabel}
 							coverageLabel={coverageLabel}
-							packageCoverageReason={[...coverageReasons].join(" ")}
+							coverageReason={[...coverageReasons].join(" ")}
 						/>
 					))}
 		</>
@@ -314,6 +324,69 @@ export function InspectionReportCardRows({
 					/>
 				)
 			})}
+		</>
+	)
+}
+
+function InspectionCoverage({
+	page,
+	topicId,
+	elements: { Link, InspectionCoverageLine },
+}: {
+	page: InspectionCoveragePage
+	topicId: string
+	elements: InspectionReportCardElements
+}) {
+	const [coveragePage, setCoveragePage] = useState(page)
+	const [coverageStatus, setCoverageStatus] = useState<"loading" | "failed" | "ready">("ready")
+	const handleOpenCoveragePage = async (offset: number) => {
+		if (coverageStatus === "loading") {
+			return
+		}
+		setCoverageStatus("loading")
+		try {
+			const { coverage } = await readInspectionReportCard(topicId, offset)
+			if (!coverage || coverage.id !== page.id) {
+				setCoverageStatus("failed")
+				return
+			}
+			setCoveragePage(coverage)
+			setCoverageStatus("ready")
+		} catch {
+			setCoverageStatus("failed")
+		}
+	}
+	return (
+		<>
+			{coveragePage.lines.map(({ reason, item }) => (
+				<InspectionCoverageLine
+					key={`${reason} ${item ?? ""}`}
+					coverageLabel={item ?? "Partial read"}
+					coverageReason={reason}
+				/>
+			))}
+			{coverageStatus !== "ready" && (
+				<InspectionCoverageLine
+					coverageLabel="Coverage"
+					coverageReason={coverageStatus === "loading" ? "Loading…" : INSPECTION_REPORT_CARD_COPY.coverageUnavailable}
+				/>
+			)}
+			{coveragePage.offset > 0 && (
+				<Link
+					label="Previous coverage page"
+					onOpen={() => void handleOpenCoveragePage(Math.max(0, coveragePage.offset - INSPECTION_COVERAGE_PAGE_SIZE))}
+				>
+					Previous
+				</Link>
+			)}
+			{coveragePage.offset + coveragePage.lines.length < coveragePage.total && (
+				<Link
+					label="Next coverage page"
+					onOpen={() => void handleOpenCoveragePage(coveragePage.offset + coveragePage.lines.length)}
+				>
+					Next
+				</Link>
+			)}
 		</>
 	)
 }

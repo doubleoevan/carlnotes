@@ -416,10 +416,10 @@ of `components/common/FilterChoice.tsx` rows, the feed controls' choice row.
 `components/inspection/InspectionFindingPopup.tsx` is that popup for the finding a podcast chapter narrates, which the
 chapter list's and the chapter table's rows open, under core's heading of the kind's name and issue, as "Performance
 issue". `components/inspection/InspectionStartButton.tsx` is the Inspect button in Brew's place in the action bar, with
-the pause that stops a running Inspection, and `components/inspection/InspectionLog.tsx` is the Audit log with its
+the pause that stops a running Inspection, and `components/inspection/InspectionLog.tsx` is the Inspection log with its
 Binder in the Brew diary's place. The Binder opens Inspection checklist first. Codebase checklist and Issues share the
 `components/inspection/InspectionFilter.tsx` sheet. `components/common/DashedDividers.tsx` draws the dashed lines
-between the Audit log's rows and between the popup's sections. While an inspection Topic loads,
+between the Inspection log's rows and between the popup's sections. While an inspection Topic loads,
 `components/topic/TopicFeedStatus.tsx` shows the steeping mug in place of the skeleton if the Home feed's preview of the
 Topic names its inspection kind. `components/inspection/FixPromptDialog.tsx` adapts core's Fix Prompt dialog in a sheet
 in place of the web's dialog, and its `FixPromptPanel` is the Fix Prompt inside a finding's popup.
@@ -428,7 +428,7 @@ sheet closes, which `components/podcast/PodcastEpisodeTranscript.tsx` draws unde
 a reader who may read fix prompts. The Topics feed and inspection page share the Report button. The report's Fix all and
 Fix actions use `FixPromptExportButton` and `FixPromptExportDialog`, whose Share opens the share sheet with the prompt
 through `shareText` in `components/share/shareSheet.ts` in place of the web's Download.
-`components/share/ShareTopic.tsx`'s sheet adds the Add topic widget option, which turns the sheet into core's
+`components/share/ShareTopic.tsx`'s sheet adds the Add Widget option, which turns the sheet into core's
 `TopicWidgetDialog` with the elements of `components/common/copyFormatsDialogElements.tsx`, whose
 `useCopyFormatsDialogElements` returns focus to the share trigger, and its own `TopicWidgetPreview`, the live widget in
 a `react-native-webview`. The inspection README badge uses the same elements. `components/topic/TopicNotePopover.tsx`

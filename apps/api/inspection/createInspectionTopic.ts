@@ -50,7 +50,13 @@ import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRe
 type InspectionCreateRequest = InspectionTopicRequest &
 	Partial<InspectionSchedule> & {
 		// the confirmed preview, and the payer, commit, and estimate the owner expects
-		confirmedPreview?: { estimateCents: number; githubRepositoryId: number; commitSha?: string }
+		confirmedPreview?: {
+			estimateCents: number
+			githubRepositoryId: number
+			commitSha?: string
+			inspectableBytes?: number
+			omittedFileCount?: number
+		}
 		expectedInspectionPayer?: InspectionPayer
 		expectedCommitSha?: string
 		expectedEstimateCents?: number
@@ -111,6 +117,7 @@ export async function previewInspectionTopic(
 			githubName,
 			topicName,
 			modules,
+			...(checked.omittedFileCount ? { omittedFileCount: checked.omittedFileCount } : {}),
 			inspectableBytes,
 			estimateCents,
 		},
@@ -131,6 +138,11 @@ function matchesInspectionEstimate(request: InspectionCreateRequest, checked: Ch
 		(confirmedPreview?.commitSha === undefined || confirmedPreview.commitSha === commitSha) &&
 		(!confirmedPreview ||
 			(confirmedPreview.estimateCents === estimateCents &&
+				// bind the exact selected bytes and omissions even when the price is unchanged.
+				(confirmedPreview.inspectableBytes === undefined ||
+					confirmedPreview.inspectableBytes === checked.inspectableBytes) &&
+				(confirmedPreview.omittedFileCount === undefined ||
+					confirmedPreview.omittedFileCount === (checked.omittedFileCount ?? 0)) &&
 				confirmedPreview.githubRepositoryId === repository.githubRepositoryId))
 	)
 }

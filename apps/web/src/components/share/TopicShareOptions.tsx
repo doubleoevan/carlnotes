@@ -1,6 +1,10 @@
 import { toTopicFeedPath, toTopicPath } from "@carlnotes/contracts/seo"
-import { NEW_INSPECTION_COPY } from "@carlnotes/core/lib/newInspection"
-import { type TopicWidgetShareOptionState, toTopicWidgetShareOptionState } from "@carlnotes/core/lib/topicWidget"
+import { toInspectionShareRestriction } from "@carlnotes/core/lib/newInspection"
+import {
+	ADD_TOPIC_WIDGET_LABEL,
+	type TopicWidgetShareOptionState,
+	toTopicWidgetShareOptionState,
+} from "@carlnotes/core/lib/topicWidget"
 import { Check, CodeXml, Link, Rss, Share } from "lucide-react"
 import { useIsMounted, useOrigin } from "@/hooks/useBrowserValue"
 import { canOpenShareSheet } from "@/lib/shareSheet"
@@ -21,9 +25,6 @@ import {
 } from "./ShareOptions"
 import type { ShareTopicProps } from "./ShareTopic"
 import { useShareTopicActions } from "./useShareTopicActions"
-
-// the share menu option that opens the topic widget's copy dialog
-const ADD_TOPIC_WIDGET_LABEL = "Add topic widget"
 
 // what a disabled share option shows, which names the owner's way to fix it
 function toDisabledReason(isTopicOwner?: boolean): string {
@@ -157,7 +158,7 @@ export function TopicShareOptions({
 	})
 
 	// a disabled option shows the user why and offers the owner a call-to-action
-	const restriction = inspectionShareRestriction(topic.inspectionRepository)
+	const restriction = toInspectionShareRestriction(topic.inspectionRepository)
 	const disabledReason = restriction ?? toDisabledReason(isTopicOwner)
 	const handleDisabledOptionClick =
 		isTopicOwner && !restriction && onMakeTopicPublic
@@ -275,12 +276,4 @@ export function TopicShareOptions({
 			)}
 		</>
 	)
-}
-
-// A disabled share option should only offer publication when the editor permits it.
-function inspectionShareRestriction(repository: ShareTopicProps["topic"]["inspectionRepository"]): string | undefined {
-	if (repository?.isVisibilityLocked) {
-		return "This inspection stays private."
-	}
-	return repository?.isPrivateRepository ? NEW_INSPECTION_COPY.privateVisibility : undefined
 }

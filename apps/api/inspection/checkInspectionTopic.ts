@@ -7,8 +7,6 @@ import {
 } from "@carlnotes/contracts/enums"
 import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import {
-	INSPECTION_SIZE_LIMIT_BYTES,
-	INSPECTION_TREE_LIMIT_BYTES,
 	type InspectionCreateRefusal,
 	type RepositoryModule,
 	toDefaultInspectionEstimateCents,
@@ -72,6 +70,7 @@ export type CheckedInspectionTopic = {
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
 	inspectableBytes: number
+	omittedFileCount?: number
 	estimateCents: number
 	customerModelId?: string
 }
@@ -256,11 +255,11 @@ type PickedModules = {
 	modules: RepositoryModule[]
 	modulePaths: string[] | null
 	inspectableBytes: number
+	omittedFileCount?: number
 }
 
 /**
- * Measures what a request picks at the default branch's commit, refusing a tree over 1 GB, a path that is no detected
- * module, and a measured size over the limit, which for no pick includes the modules so the dialog opens the picker.
+ * Measures the selected whole files at the default branch commit and rejects unknown workspaces.
  */
 async function measurePickedModules({
 	reader,
@@ -271,7 +270,7 @@ async function measurePickedModules({
 	// the measure at the default branch's commit
 	const modulePaths = toStoredModulePaths(requestedModulePaths)
 	const commitSha = await reader.readDefaultBranchCommit(repository)
-	const { modules, inspectableBytes, treeBytes, unknownModulePaths, supportsPackageChanges, unsupportedWorkspaces } =
+	const { modules, inspectableBytes, omittedPaths, unknownModulePaths, supportsPackageChanges, unsupportedWorkspaces } =
 		await measureRepository({
 			inspectionKind,
 			reader,
@@ -281,9 +280,6 @@ async function measurePickedModules({
 		})
 
 	// the archive's size, a path that is no module, and the measured size against the limit
-	if (treeBytes > INSPECTION_TREE_LIMIT_BYTES) {
-		return { status: "refused", refusal: "overTreeLimit" }
-	}
 	if (unknownModulePaths.length > 0) {
 		return { status: "refused", refusal: "unknownModulePath" }
 	}
@@ -294,12 +290,14 @@ async function measurePickedModules({
 		return { status: "refused", refusal: "unsupportedStack", ...picker }
 	}
 
-	// a measured size over the limit
-	if (inspectableBytes > INSPECTION_SIZE_LIMIT_BYTES) {
-		const pickerFields = modulePaths === null ? { modules, inspectableBytes } : {}
-		return { status: "refused", refusal: "overSizeLimit", ...pickerFields }
+	return {
+		status: "measured",
+		commitSha,
+		modules,
+		modulePaths,
+		inspectableBytes,
+		...(omittedPaths?.length ? { omittedFileCount: omittedPaths.length } : {}),
 	}
-	return { status: "measured", commitSha, modules, modulePaths, inspectableBytes }
 }
 
 /**

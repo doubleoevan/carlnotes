@@ -9,7 +9,7 @@ import {
 } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
-import { FINDING_TYPE_SUBJECTS, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import { FINDING_TYPE_SUBJECTS, type InspectionSubject, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { useState } from "react"
 import type { InspectionFindingsState } from "../hooks/useInspectionFindings"
@@ -216,7 +216,7 @@ export function useInspectionIssueFiltersStory(
 	const [sort, setSort] = useState<"rank" | "recent">("rank")
 	const [issueTypes, setIssueTypes] = useState<InspectionIssueType[]>([])
 	const [subject, setSubject] = useState<InspectionSubject>()
-	const findings = filterStoryFindings.filter(
+	const inspectionFindings = filterStoryFindings.filter(
 		({ findingType, status }) =>
 			(!statuses || statuses.includes(status)) &&
 			(!issueTypes.length || (findingType !== "unknown" && issueTypes.includes(FINDING_TYPE_SUBJECTS[findingType]))),
@@ -245,7 +245,7 @@ export function useInspectionIssueFiltersStory(
 			setSubject(value)
 			setIssueTypes(value ? [value] : [])
 		},
-		findings: sort === "recent" ? findings.reverse() : findings,
+		findings: sort === "recent" ? inspectionFindings.reverse() : inspectionFindings,
 		pageCount: 1,
 		counts: null,
 	})
@@ -328,7 +328,7 @@ export function useTechStackStoryState(state: InspectionFindingsState): Inspecti
 	if (controls.sort === "recent") {
 		shown.reverse()
 	}
-	const findings = shown.flatMap((change) =>
+	const inspectionFindings = shown.flatMap((change) =>
 		change.inspectionFindingId
 			? [
 					{
@@ -356,7 +356,7 @@ export function useTechStackStoryState(state: InspectionFindingsState): Inspecti
 			types,
 		),
 		isPackageCoverageIncomplete: state.isPackageCoverageIncomplete,
-		findings,
+		findings: inspectionFindings,
 		inspectionPackageChanges: shown,
 		packageInspectionSnapshot: {
 			date: "2026-12-08",
@@ -367,3 +367,23 @@ export function useTechStackStoryState(state: InspectionFindingsState): Inspecti
 		pageCount: 1,
 	}
 }
+
+/** The same published report before any episode exists on either client. */
+export const INSPECTION_LOG_WITHOUT_EPISODE = {
+	id: "inspection-partial",
+	startedAt: "2026-12-16T15:00:00Z",
+	status: "succeeded" as const,
+	failureReason: null,
+	commitSha: "215ebd3000000000000000000000000000000000",
+	readMode: "full" as const,
+	findingCounts: null,
+	coverage: [inspectionGapLabels.static, inspectionGapLabels.reader],
+	podcastEpisode: null,
+}
+
+/** Two pages of the same Inspection log in both component browsers. */
+export const PAGED_INSPECTION_LOG = Array.from({ length: 7 }, (_, i) => ({
+	...INSPECTION_LOG_WITHOUT_EPISODE,
+	id: `inspection-${i}`,
+	coverage: undefined,
+}))

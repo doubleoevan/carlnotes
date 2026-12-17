@@ -2,6 +2,7 @@
 // and each refusal with a reason the model can correct
 import { describe, expect, test } from "bun:test"
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
+import { isRolloutInstruction, runPerformanceStaticChecks } from "./inspectionStaticChecks"
 import {
 	toUniqueInspectionFindings,
 	type VerifiedInspectionFinding,
@@ -160,12 +161,12 @@ test("Performance checks supporting sites with the primary range and symbol rule
 		controlCheckExplanation: "No budget enforced by the caller or proxy",
 		supportingSites: [support],
 	}
-	const finding = toVerifiedInspectionFinding(call, files)
-	expect(finding.qualityEvidence?.sites).toEqual([
+	const inspectionFinding = toVerifiedInspectionFinding(call, files)
+	expect(inspectionFinding.qualityEvidence?.sites).toEqual([
 		{ path: "call.ts", line: 2 },
 		{ path: "proxy.yml", line: 1 },
 	])
-	expect(toUniqueInspectionFindings([finding, finding])).toHaveLength(1)
+	expect(toUniqueInspectionFindings([inspectionFinding, inspectionFinding])).toHaveLength(1)
 
 	// Never retain copied credentials in a verified report or its suggested code.
 	const marker = ["sk", "test", "artificial9876543210"].join("_")
@@ -192,4 +193,95 @@ test("Performance checks supporting sites with the primary range and symbol rule
 		expect(verify({ ...call, ...invalid }, files).status).toBe("refused")
 	}
 	expect(verify({ ...REPORT, subject: "frontendRenderingAndBundle" }).status).toBe("verified")
+})
+
+test("a disruptive release belongs to its restart instruction and preserves the worker as supporting evidence", () => {
+	// keep policy, grace and workload in three independent files.
+	const worker = { filePath: "jobs.ts", symbolName: "archive", startLine: 1, endLine: 3, focusLine: 2 }
+	const release = { filePath: "ci/publish.yml", symbolName: MODULE_SYMBOL_NAME, startLine: 1, endLine: 2, focusLine: 2 }
+	const grace = { ...release, filePath: "workload.yaml", focusLine: 1 }
+	const files = new Map([
+		[worker.filePath, "function archive(){\nreturn new Worker('archive', run)\n}"],
+		[release.filePath, "steps:\n  - run: kubectl rollout restart deployment/archive"],
+		[grace.filePath, "kind: Deployment\nterminationGracePeriodSeconds: 5"],
+	])
+	const fields = {
+		...REPORT,
+		subject: "capacityAndDeploys",
+		findingType: "deployInterruptsLongWork",
+		controlCheckExplanation: "Every release cuts the active job short.",
+	}
+
+	// require one stable primary citation and fingerprint when the same evidence arrives in either order.
+	const misplaced = toVerifiedInspectionFinding({ ...fields, ...worker, supportingSites: [grace, release] }, files)
+	const direct = toVerifiedInspectionFinding({ ...fields, ...release, supportingSites: [worker, grace] }, files)
+	expect(misplaced).toMatchObject(release)
+	expect(misplaced.fingerprint).toBe(direct.fingerprint)
+	expect(direct).toMatchObject({
+		rolloutWorkerSites: [{ path: worker.filePath, line: 2, symbolName: worker.symbolName }],
+	})
+	expect(misplaced).toMatchObject({
+		rolloutWorkerSites: [{ path: worker.filePath, line: 2, symbolName: worker.symbolName }],
+	})
+	expect(misplaced.qualityEvidence?.sites).toEqual([
+		{ path: release.filePath, line: 2 },
+		{ path: worker.filePath, line: 2 },
+		{ path: grace.filePath, line: 1 },
+	])
+
+	// Preserve the release location when the command selects a namespace or context.
+	for (const command of [
+		"kubectl -n prod apply -f worker.yaml",
+		"kubectl --kubeconfig '/tmp/prod;blue/config' apply -f worker.yaml",
+		"docker compose up -d --force-recreate archive",
+		"kubectl --context=prod --namespace 'jobs team' apply -f worker.yaml",
+	]) {
+		files.set(release.filePath, `steps:\n  - run: ${command}`)
+		const candidates = runPerformanceStaticChecks(files).get("capacityAndDeploys")
+		expect(candidates?.some((site) => site.path === release.filePath && site.checkName === "release")).toBe(true)
+		const verifiedReleaseFinding = toVerifiedInspectionFinding(
+			{ ...fields, ...worker, supportingSites: [grace, release] },
+			files,
+		)
+		expect(verifiedReleaseFinding).toMatchObject(release)
+		expect(verifiedReleaseFinding.fingerprint).toBe(direct.fingerprint)
+	}
+
+	// Never transfer the worker's history through a log message.
+	const workerSource = files.get(worker.filePath) ?? ""
+	files.set(worker.filePath, 'function archive(){\nlogger.info("new Worker registered")\n}')
+	const printed = toVerifiedInspectionFinding({ ...fields, ...release, supportingSites: [worker, grace] }, files)
+	expect(printed.rolloutWorkerSites).toEqual([])
+	files.set(worker.filePath, workerSource)
+
+	// Reject commands printed as quoted text.
+	files.set(release.filePath, "steps:\n  - run: echo 'kubectl rollout restart deployment/archive'")
+	expect(verify({ ...fields, ...worker, supportingSites: [grace, release] }, files).status).toBe("refused")
+
+	// A simulated or printed command is also invalid as the primary line.
+	expect(verify({ ...fields, ...release, supportingSites: [worker, grace] }, files).status).toBe("refused")
+	files.set(release.filePath, "steps:\n  - run: kubectl apply --dry-run=server -f worker.yaml")
+	expect(verify({ ...fields, ...release, supportingSites: [worker, grace] }, files).status).toBe("refused")
+
+	// Do not match a file name or a later command as the rollout verb.
+	files.set(release.filePath, "steps:\n  - run: kubectl -n prod get deployment/apply")
+	expect(verify({ ...fields, ...worker, supportingSites: [grace, release] }, files).status).toBe("refused")
+
+	// Never guess a release from an unrelated file or accept a fabricated site.
+	expect(verify({ ...fields, ...worker, supportingSites: [grace] }, files).status).toBe("refused")
+	expect(verify({ ...fields, ...worker, supportingSites: [{ ...release, focusLine: 10 }] }, files).status).toBe(
+		"refused",
+	)
+})
+
+test("Compose options can precede the forced rollout", () => {
+	expect(isRolloutInstruction("docker compose -f worker.yml up -d --force-recreate archive")).toBe(true)
+	expect(isRolloutInstruction("docker-compose --project-name=prod up --force-recreate")).toBe(true)
+})
+test("a release dry run cannot replace a worker", () => {
+	// Reject local and server simulations across the supported CLIs.
+	expect(isRolloutInstruction("kubectl apply --dry-run=client -f worker.yaml")).toBe(false)
+	expect(isRolloutInstruction("kubectl rollout restart deployment/archive --dry-run=server")).toBe(false)
+	expect(isRolloutInstruction("helm upgrade app ./chart --dry-run")).toBe(false)
+	expect(isRolloutInstruction("docker compose --dry-run up --force-recreate")).toBe(false)
 })

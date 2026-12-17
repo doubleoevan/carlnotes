@@ -25,7 +25,7 @@ export function toModulePathsHash(modulePaths: string[] | null, policy: number |
 }
 
 /**
- * Writes the snapshot unless it is already stored. Rejects with ArchiveTooLargeError past the archive's limits.
+ * Writes the snapshot unless it is already stored. Keeps complete files from a bounded archive read.
  */
 export async function storeInspectionSnapshot(snapshotOptions: InspectionSnapshotOptions): Promise<void> {
 	if (await attachmentExists(toSnapshotKey(snapshotOptions))) {
@@ -36,7 +36,7 @@ export async function storeInspectionSnapshot(snapshotOptions: InspectionSnapsho
 
 /**
  * Returns the snapshot's files as text by path, from storage, or from the archive with the snapshot written again if
- * none is stored. Rejects with ArchiveTooLargeError past the archive's limits.
+ * none is stored. Keeps complete files from a bounded archive read.
  */
 export async function readInspectionSnapshot(snapshotOptions: InspectionSnapshotOptions): Promise<Map<string, string>> {
 	// a missing snapshot is written again, and its files are returned with no second read
@@ -73,7 +73,18 @@ function toSnapshotKey({
 
 // read the archive's inspectable files in a child process, store them as the snapshot, and return them
 async function writeInspectionSnapshot(snapshotOptions: InspectionSnapshotOptions): Promise<Map<string, string>> {
-	const snapshotFiles = await prepareInspectionSnapshot(snapshotOptions)
+	// keep a partial archive out of the reusable snapshot cache.
+	let incomplete = false
+	const snapshotFiles = await prepareInspectionSnapshot({
+		...snapshotOptions,
+		onMissing: (paths) => {
+			incomplete = true
+			snapshotOptions.onMissing?.(paths)
+		},
+	})
+	if (incomplete) {
+		return snapshotFiles
+	}
 	// pack the kept files in memory and store them encrypted
 	const snapshotBytes = await new Bun.Archive(Object.fromEntries(snapshotFiles), { compress: "gzip" }).bytes()
 	await uploadAttachment(toSnapshotKey(snapshotOptions), encryptPrivateBytes(snapshotBytes), "application/octet-stream")

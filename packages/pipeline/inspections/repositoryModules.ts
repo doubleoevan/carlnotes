@@ -65,6 +65,7 @@ export function detectRepositoryModules({
 		path: modulePath,
 		inspectableBytes: toInspectableFiles({
 			treeEntries: treeEntriesOfModule,
+			measureOnly: true,
 			inspectionKind,
 			modulePaths: [modulePath],
 			memberPaths: memberPaths.length ? [modulePath] : [],
