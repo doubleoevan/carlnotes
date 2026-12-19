@@ -373,6 +373,12 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `topicUpdatesPodcastEpisodes.ts` reads the Podcast Episodes those rows play. `bun run smoke:news` uses the dev database and
   the records from `newsSmokeFixtures.ts`. It checks the rows in `news.smoke.ts` and Team visibility, playable
   chapters and query plans in `recentUpdatesVideoSmoke.ts`.
+- `counts/` — the view counts and the counts a page shows: `countsRoute.ts` (`POST /api/topics/:id/view`,
+  `/api/profiles/:userId/view`, `/api/teams/:id/view`, `/api/topicPosts/:id/view` and `/api/topicPosts/:id/link-click`,
+  which count a view or an article open from the app's own origin within its rate limit and return 204 in every case,
+  and `GET /api/counts/topics/:id`, `/episodes/:id`, `/profiles/:userId`, `/topicPosts/:id` and `/teams/:id`, a page's
+  counts, shared at the edge if the page is public and a 404 if the caller cannot open it) over `viewerCounts.ts`, which
+  counts a person's view or listen into the day's counts and reads the counts for the pages.
 - `status/` — the status reads a page's poll sends in place of its page: `statusReadsRoute.ts`
   (`GET /api/status/episodes/:id/topic-video`, a film's status, `GET /api/status/topic-posts/:id/discussion`, a Topic
   Post's newest discussion status, `GET /api/status/topics/:id/scan`, a Topic's latest Scan with its found and kept

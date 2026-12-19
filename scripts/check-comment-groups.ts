@@ -13,7 +13,7 @@ for (const sourceFilePath of new Set(inputFilePaths)) {
 	}
 
 	try {
-		// skip deleted paths and refuse links, devices and files outside the checkout
+		// skip deleted paths and reject links, devices and files outside the checkout
 		const fileStatus = lstatSync(sourceFilePath, { throwIfNoEntry: false })
 		if (!fileStatus) {
 			continue

@@ -85,7 +85,7 @@ async function readInspectionSample(
 	})
 	// A resumed or incremental run pays for only part of its original selection.
 	const includeInFit = isFullInspectionSample(inspectionRow)
-	// Distinguish the Inspection ledger from separately charged media.
+	// Distinguish the Inspection spend rows from separately charged media.
 	const formattedQuote =
 		inspectionRow.quoteCents == null ? "unavailable" : `$${(inspectionRow.quoteCents / 100).toFixed(2)}`
 	const reportMinutes = minutesToReport(inspectionRow.startedAt, inspectionRow.findingsWrittenAt)

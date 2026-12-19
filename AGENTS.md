@@ -245,10 +245,8 @@ package that the web server build leaves external but `apps/web` does not declar
 - State lives in module scope behind exported functions, in a `packages/core/stores/` or `apps/web/src/stores/` module,
   or in a hook. Author a class only for an `Error` subclass, or for many instances with their own lifecycle that
   something outside holds. A single-instance class is a singleton, which is a module with extra steps.
-- Domain nouns and rejected terms: the `domain-model` skill is the single source.
-- Use `frequency` for how often a task runs. `scripts/scheduleTerminology.test.ts` checks source files, mobile contracts,
-  docs, prompts and active OpenSpec changes in the test suite.
-- Follow vs subscribe: the domain-model skill owns the rule. Copy says follow, identifiers say subscribe.
+- Domain nouns and rejected terms: the `domain-model` skill is the single source, the frequency and follow rules
+  included. `scripts/scheduleTerminology.test.ts` checks the frequency rule in the test suite.
 - Bash runs from the repo root: relative paths only, never prefix commands with cd. Scripts and hooks assume repo-root cwd.
 - Diagnostic and probe commands must be static: never `$(...)`, backticks, `${...}` expansion, or `find -exec` —
   permission rules cannot auto-allow these, so every use prompts. Read files with the Read tool; extract JSON with `jq`,

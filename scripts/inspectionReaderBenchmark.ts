@@ -5,7 +5,7 @@ export type SnapshotFiles = Map<string, string>
 export type ReaderMeasurements = Record<string, number>
 type MeasureRead = (snapshotFiles: SnapshotFiles, readMetrics: ReaderMeasurements) => Promise<void>
 
-// separate the snapshot builder's safety cap from a reader failure
+// separate the snapshot builder's safety limit from a reader failure
 class SyntheticPathLimitError extends Error {}
 
 // distinguish the boundary step from completed samples in both reports

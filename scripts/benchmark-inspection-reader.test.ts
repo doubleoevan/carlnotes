@@ -104,7 +104,7 @@ test("scaled fixture keeps the limit step and the last completed size", () => {
 	const runFixture = (...benchmarkOptions: string[]): { exitCode: number; stdout: Buffer } =>
 		Bun.spawnSync([...fixtureArguments, "--json", ...benchmarkOptions], { env: { PATH: process.env.PATH } })
 
-	// lower the memory cap and step size to exercise the reader within a small budget
+	// lower the memory limit and step size to exercise the reader within a small budget
 	const scaledResult = runFixture("--scaled", "--step-mb", "1", "--memory-limit-mb", "125")
 	expect(scaledResult.exitCode).toBe(0)
 	const { steps: scaledSteps, largestCompletedBytes } = JSON.parse(scaledResult.stdout.toString())
@@ -186,8 +186,8 @@ test("a killed repetition preserves the last complete step and its own observati
 	expect(scaledReport.steps[1]).not.toHaveProperty("filesParsed")
 })
 
-test("the synthetic path cap preserves the last completed size", async () => {
-	// reach the path cap before the third read starts
+test("the synthetic path limit preserves the last completed size", async () => {
+	// reach the path limit before the third read starts
 	const sourceFiles = new Map([["small.ts", "x"]])
 	const scaledReport = await scaleReads(sourceFiles, 1, 1, async () => {}, { maxPaths: 2 })
 	expect(scaledReport.largestCompletedBytes).toBe(2)
@@ -270,7 +270,7 @@ test("slots report each slot, each measured child and the benchmark's own peak",
 		expect(slotReport.benchmarkPeakResidentBytes).toBeGreaterThan(0)
 	}
 
-	// refuse a slot count that is not a small positive integer
+	// reject a slot count that is not a small positive integer
 	expect(Bun.spawnSync([...fixtureArguments, "--slots", "0", "--json"]).exitCode).toBe(1)
 	expect(Bun.spawnSync([...fixtureArguments, "--slots", "9", "--json"]).exitCode).toBe(1)
 }, 45000)
@@ -350,14 +350,14 @@ test("a single size runs one step and needs scaled mode without a step size", ()
 	expect(sizeReport.steps).toHaveLength(1)
 	expect(sizeReport.steps[0]).toMatchObject({ targetBytes: 5_000_000, outcome: "succeeded" })
 
-	// refuse the size outside scaled mode and beside a step size
+	// reject the size outside scaled mode and beside a step size
 	expect(Bun.spawnSync([...fixtureArguments, "--size-mb", "5", "--json"]).exitCode).toBe(1)
 	const stepAndSizeOptions = ["--scaled", "--size-mb", "5", "--step-mb", "5", "--json"]
 	expect(Bun.spawnSync([...fixtureArguments, ...stepAndSizeOptions]).exitCode).toBe(1)
 }, 45000)
 
 test("an idle worker's memory needs slot measurement", () => {
-	// refuse the idle worker's memory alone and name the slot measurement that the option needs
+	// reject the idle worker's memory alone and name the slot measurement that the option needs
 	const idleWorkerResult = Bun.spawnSync([...fixtureArguments, "--idle-worker-mb", "100", "--json"], {
 		env: { PATH: process.env.PATH },
 		stderr: "pipe",

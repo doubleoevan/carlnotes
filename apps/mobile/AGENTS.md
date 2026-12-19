@@ -104,6 +104,11 @@ and the package boundary check fails anything else, a type-only import of `@carl
   `SessionErrorText.tsx`, and `OAuthProviderIcons.tsx` (the Google and Apple icons from
   `@carlnotes/nightshift/oauthProviderIcons`). Their buttons are the primitives' `Button`. A route imports `src/`
   through the `@/` alias, and so does a module whose relative import would climb two folders, as in `apps/web`.
+- `src/providers/` — the providers a signed-in account's screens share, as in `apps/web`. `app/_layout.tsx` mounts
+  `NoteDraftProvider.tsx`, which connects account-owned draft recovery to native foreground and network events,
+  `TopicFeedProvider.tsx`, which restores the account's reading cache before its feed queries mount and holds
+  `SearchBarProvider.tsx`, the search text and filters across native navigation, and `TopicResourceInfoProvider.tsx`,
+  which keeps finding details open through filtering, sorting and acknowledged actions.
 - `global.css` — the stylesheet: tailwind, uniwind, and `@carlnotes/nightshift/uniwind.css`, the theme and the
   `shadow-raised` utility Nightshift writes, with the component contracts and `field.ts` read as Tailwind sources.
   It also scans `core/lib/spendMeter.ts` for the budget bar and legend colors returned by the shared model.

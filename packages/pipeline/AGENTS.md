@@ -647,8 +647,7 @@ request and the files to the standard input of `inspections/inspectionMapChild.t
 input and output, so the child holds neither the files nor the result. `SOURCE_READER_PATH` names another binary.
 `inspections/inspectionSourceReader.ts` runs one batch under its limits and output budget, and
 `inspections/readerTreeMemory.ts` samples its process tree's memory. `inspections/readAvailableSource.ts` splits a batch
-that fails until each unreadable file is alone. `inspections/snapshotStream.ts` writes and reads the frames that hold
-files between processes, one file at a time.
+that fails until each unreadable file is alone.
 `inspections/inspectionSourceRead.ts` joins the batches into one `InspectionSourceRead`: the repository map, the static
 check candidates, the package call sites, the manifest facts and the unread paths. Every later step takes these from the
 read, and nothing else in this package parses source code. `readSnapshotSource` gives the rechecks, the guidance and the
@@ -659,10 +658,7 @@ text to its standard input. The child runs `runQualityStaticChecks` in `inspecti
 the clone, cleanup and file structure scanners to the read's candidates. `inspections/qualityFileFacts.ts` takes what
 those scanners need from each file as it arrives, so the child holds one file at a time.
 `inspections/qualityDependencyCandidates.ts` adds a Cleanup candidate for each declared dependency no file imports, in
-`package.json` and `go.mod`. An incremental Quality read
-first searches the whole selection for copies of the changed files, in `inspections/incrementalCloneReaderChild.ts`.
-Each round of that search reads every file again, so `inspections/incrementalClonePaths.ts` holds the files compressed
-and hashes only the windows that start a row of 50 tokens whose neighboring pairs the changed files also have.
+`package.json` and `go.mod`.
 `inspections/securityReader.ts` sends the read's candidates and the text the same way to
 `inspections/securityReaderChild.ts`. Both readers start their child through `inspections/staticChecksReaderProcess.ts`,
 which fails a stream that ends before its last file. The Security child's `runSecurityStaticChecks` in
@@ -674,15 +670,9 @@ redacts them in every text a Security finding, its guidance, its title and the f
 model invocations. The Worker reliability check starts at worker, queue and release definitions. The finder traces callers,
 helpers and config. Supporting sites use the same range and symbol checks as the primary and the existing encrypted
 sites field. The report recomputes candidates from the entire selection and reads `unfinishedSubjects` from the pass.
-`inspectionReadDecision.ts` chooses the mode and adds the neighbors that `inspectionReadNeighbors.ts` finds in the
-previous and the current map. `inspectionReadDependencies.ts` follows old and new edges and settings.
-`inspectionReadBinding.ts` binds the model and pins an incremental read's selection. `inspectionReadHistory.ts` stores
-coverage and decodes the read baseline. An expansion over the allowance needs a full read.
-`inspectionCandidates.ts` groups leads for the quote and the finding pass. `inspectionRollout.ts` recognizes release operations. `inspections/inspectionRulebook.ts` scopes written conventions.
+`inspections/inspectionRulebook.ts` scopes written conventions.
 
-`inspections/inspectionFileRules.ts` classifies paths. `inspections/inspectableFiles.ts` applies the kind's selection as a pure function over a tree listing and the
-picked module paths. It returns the inspectable files, their total size, the omitted paths and the tree size. Apply the shared exclusions and pinned Git attributes before measuring. Prioritize manifests, rules, runtime paths and relevant tests. Break ties by UTF-8 path order. A file selection change raises the affected kind’s entry in
-`INSPECTABLE_FILE_RULES_VERSION`. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the existing source and config selection. Include worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the same module, file and inspection size limits. Mask config with the shared secret redaction before caching it. `inspections/repositoryModules.ts` detects a repository's modules from the members of
+`inspections/repositoryModules.ts` detects a repository's modules from the members of
 `package.json`, `pnpm-workspace.yaml`, `go.work`, and `Cargo.toml`, the top-level folders outside them, and the root
 files as `.`. It measures each module by those rules. Each file belongs to one module, so the picked paths read
 only their own files, and a caller passes the workspace member paths with them. `inspections/measureRepository.ts`
@@ -766,8 +756,10 @@ Security writes only security Takeaways, and only a Security Topic reads them.
 Carl supplies Fix Prompts for coding agents and never writes to GitHub.
 `inspections/packageReplacementReviews.ts` matches reviewed manifest evidence to the selected calls and authorized Performance findings.
 
-`inspections/findInspectionFindings.ts` reads architecture first on new scoped full reads of Performance, Quality and Security. The finder and architecture read both resume from the checkpoint. `inspections/inspectionFinderScope.ts` selects the area and shared context. `inspections/inspectionFinder.ts` runs the shared finding pass
-for Performance, Code Quality and Security. `inspections/inspectionFindingPrompts.ts` holds each kind's pass and writes
+`inspections/findInspectionFindings.ts` reads architecture first on new scoped full reads of Performance, Quality and
+Security. The finder and architecture read both resume from the checkpoint. `inspections/inspectionFinderScope.ts`
+selects the area and shared context.
+`inspections/inspectionFindingPrompts.ts` holds each kind's pass and writes
 its system prompt, its shared context, and each subject session's task. `inspections/inspectionSubjectProgress.ts` gives
 each subject session an equal share of the Budget left, ends the pass at its time limit of two finding attempts from
 `stageTimeouts.ts`, tracks unfinished subjects, and keeps verified findings and spend across sessions. A session's first
@@ -778,10 +770,8 @@ a final message with no text start the session again, and three continuations in
 end it as unfinished.
 `inspections/inspectionFindingTurn.ts` sends each turn through the proxy’s Messages route and counts its usage.
 Claude routes request prompt caching and support server-side compaction. At a session's share of the Budget the final
-turn disables tools. `inspections/inspectionProgress.ts` commits the pass cursor, reports, tool measurements and charge together.
+turn disables tools.
 `inspections/inspectionCheckpoint.ts` limits encrypted conversation saves to one every 30 seconds plus a final flush.
-`inspectionCursor.ts` stores scope order and private coverage in Postgres. `inspectionResumeSource.ts` checks which prior read is compatible. `restoreInspectionCheckpoint.ts` restores the pass, deadlines and inherited spend. A manual Full rerun may inherit completed work from a matching
-failed or error-partial predecessor, including a named legacy checkpoint.
 `inspections/readInspectionArchitecture.ts` is the architecture read, whose components, edges, and risk places code
 checks against the snapshot and the tree. It and the rechecks send their one schema-locked call with no tools through
 `inspections/schemaLockedInspectionCall.ts`, which returns the parsed output or null, the stop reason, and the dollars.
@@ -847,12 +837,9 @@ open or reopened finding in chapter order until 150 minutes or 30 chapters, or t
 at the kind's longest if no finding is left to narrate, with the counts after the Topic's first inspection podcast
 episode, the modules left out, the risk places, and the dismissed findings the sign-off mentions. It writes the
 `episodes` row of kind `inspection`, never short, keyed by the Inspection.
-`inspections/inspectionReportChapters.ts` preserves the original membership and the enriched titles and ranks.
-`inspections/inspectionScriptInput.ts` gathers evidence for each draft and identifies reusable editions.
-`inspections/inspectionPodcastEpisodePrompts.ts` builds the outline and chapter prompts,
+`inspections/inspectionPodcastEpisodePrompts.ts` builds the outline and chapter prompts, and
 `inspections/inspectionPodcastEpisodeScript.ts` sends them to `inspectionScriptModel`'s alias for the kind's default
-model, or the customer's model on an own key, pricing each call at the alias that served it,
-`inspections/inspectionSpokenTokens.ts` identifies text the hosts must skip.
+model, or the customer's model on an own key, pricing each call at the alias that served it.
 `inspections/inspectionScriptChecks.ts` checks each draft's components, highlight and titles,
 repairs the last draft, and fails a script whose chapters are not the planned ones in order, and
 `inspections/writeInspectionPodcastEpisodeScript.ts` writes the outline, each chapter, and the saved script, one

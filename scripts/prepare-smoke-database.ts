@@ -6,7 +6,7 @@ import { saveTopicVectors } from "@carlnotes/pipeline/meanVectors"
 import { seedTestData as seedPodcastEpisode } from "@carlnotes/pipeline/podcast/podcastEpisodeSmokeFixtures"
 import { $ } from "bun"
 
-// Refuse a development or production connection before applying migrations or writing fixtures.
+// Reject a development or production connection before applying migrations or writing fixtures.
 const database = new URL(Bun.env.DATABASE_URL ?? "")
 if (
 	database.hostname !== "postgres" ||

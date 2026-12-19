@@ -24,24 +24,37 @@
   incremental read pins its paths and excerpts in the `read-selection` step before its first finding step. If its
   baseline is later on an earlier map version or unreadable, it finishes on that pinned selection, records the
   `baseline` gap, stores no read evidence, and the next read is full. With no pinned selection it closes as Stop does.
-  `loadFindingReadInputs` in `inspectionReadBinding.ts` decides it, and `decodeReadEvidence` in `inspectionReadHistory.ts`
-  decodes and checks a stored baseline without throwing.
-- Bump `SOURCE_READER_RULES_VERSION` when changing a rule of the source reader. Bump the corresponding scanner version when changing credential recognition, reachability and dependencies, cycle and boundary rules, or clone matching. `qualityInspectionFindingCandidates.ts` uses the map, manifests, rulebook and literal Knip JSON or JSONC. `inspectionClonePairs.ts` verifies both spans. `incrementalClonePaths.ts` indexes changed files and searches the remaining selection in a time-limited child, `incrementalCloneReaderChild.ts`. A reader child takes the files from its standard input through `snapshotStream.ts`. Keep facts about a file, never its text, so the size limit can stay where `INSPECTION_SIZE_LIMIT_BYTES` sets it. The duplicate search reads every file in each round, so it holds them compressed. These leads come first in a whole Quality read. Only Agent readiness narrows. Restore the full eligible selection for an unguided module with at least two entry points and 25 source files or 5,000 lines. A missing or incomplete scanner never suppresses a subject.
+  `loadFindingReadInputs` in `inspectionReadBinding.ts` decides it, and `decodeReadEvidence` in
+  `inspectionReadHistory.ts` decodes and checks a stored baseline without throwing.
+- Bump `SOURCE_READER_RULES_VERSION` when changing a rule of the source reader. Bump the corresponding scanner version
+  when changing credential recognition, reachability and dependencies, cycle and boundary rules, or clone matching.
+  `qualityInspectionFindingCandidates.ts` uses the map, manifests, rulebook and literal Knip JSON or JSONC.
+  `inspectionClonePairs.ts` verifies both spans. `incrementalClonePaths.ts` indexes changed files and searches the
+  remaining selection in a time-limited child, `incrementalCloneReaderChild.ts`. A reader child takes the files from its
+  standard input through `snapshotStream.ts`, which writes and reads the frames that hold files between processes, one
+  file at a time. Keep facts about a file, never its text, so the size limit can stay where
+  `INSPECTION_SIZE_LIMIT_BYTES` sets it. The duplicate search reads every file in each round, so it holds them
+  compressed and hashes only the windows that start a row of 50 tokens whose neighboring pairs the changed files also
+  have. These leads come first in a whole Quality read. Only Agent readiness narrows. Restore the full eligible
+  selection for an unguided module with at least two entry points and 25 source files or 5,000 lines. A missing or
+  incomplete scanner never suppresses a subject.
 - `inspectionSubjectUsage.ts` keeps numeric counters by subject. Only the encrypted cursor holds paths, distinct reads and source intervals. Persist these with the findings and the step debit.
 - Allocate finding work by scope bytes, preserve verification funds and carry unspent shares forward. Subtract inherited work and pending charges once.
 - Stop closes finder dispatch. Settle the current turn, finish the report and continue into recording and single email delivery. Publish coverage and open issues. Grade only finished applicable areas on the card and badge. Keep the complete baseline.
 
-`inspectionCandidates.ts` supplies the scanner evidence for preview and execution. `inspectionFileRules.ts` classifies
-paths. `inspectionReadDependencies.ts` adds an incremental read's Performance and Security dependencies.
-`inspectionReadBinding.ts` saves the model binding and an incremental read's pinned selection, and
-`inspectionReadHistory.ts` saves the baseline. `inspectionRollout.ts` recognizes rollout commands as text.
+`inspectionCandidates.ts` groups the scanner leads for the quote and the finding pass. `inspectionFileRules.ts`
+classifies paths. `inspectionReadDependencies.ts` adds an incremental read's Performance and Security dependencies from
+the old and new edges and settings. `inspectionReadBinding.ts` saves the model binding and an incremental read's pinned
+selection, and `inspectionReadHistory.ts` saves coverage and the baseline. `inspectionRollout.ts` recognizes rollout
+commands as text.
 
-`inspectionReadNeighbors.ts` widens an incremental read. Each changed or removed file adds its imports and its direct
-callers in the previous and the current map: its importers and the files whose calls reach one of its exported names
-through re-exports, within fixed limits per call and per map. A file that exports a symbol or has queries also adds the
-current callers of those callers. A neighbor is always a file of the current map, so a file that the selection policy
-leaves out is never selected. The read baseline keeps each file's calls through re-exports, once and without their
-lines, because the next read compares only those calls.
+`inspectionReadDecision.ts` chooses the read mode and widens an incremental read with the neighbors that
+`inspectionReadNeighbors.ts` finds. An expansion over the allowance needs a full read. Each changed or removed file adds
+its imports and its direct callers in the previous and the current map: its importers and the files whose calls reach
+one of its exported names through re-exports, within fixed limits per call and per map. A file that exports a symbol or
+has queries also adds the current callers of those callers. A neighbor is always a file of the current map, so a file
+that the selection policy leaves out is never selected. The read baseline keeps each file's calls through re-exports,
+once and without their lines, because the next read compares only those calls.
 
 `inspectionReadPreview.ts` estimates a read. It measures the selection from the tree first. A selection above 50,000,000
 bytes is estimated by `runInspectionReadPreviewWorkflow` on the inspections worker, because the api and the sweep have
@@ -52,7 +65,11 @@ source read, keeps each file's hash in `prior.hashes`, and collects the baseline
 Inspection with `inspectionColumnsWithoutReadEvidence` and a repository with `authorizedRepositoryColumns` unless the
 code uses the evidence, which is megabytes for a large selection.
 
-`inspectionSubjectSessions.ts` freezes paths and eligibility. `inspectionFinder.ts` runs the loop. `inspectionSubjectPool.ts` warms one real turn and admits up to three areas, merging each area's counters through one checkpoint queue. `inspectionFindingAnswers.ts` verifies answers and `inspectionPassEnding.ts` closes or suspends a pass. `inspectionGuidanceEvidence.ts` and `inspectionRecheckEvidence.ts` prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and stubs.
+`inspectionSubjectSessions.ts` freezes paths and eligibility. `inspectionFinder.ts` runs the shared finding pass for
+Performance, Quality and Security. `inspectionSubjectPool.ts` warms one real turn and admits up to three areas, merging
+each area's counters through one checkpoint queue. `inspectionFindingAnswers.ts` verifies answers and
+`inspectionPassEnding.ts` closes or suspends a pass. `inspectionGuidanceEvidence.ts` and `inspectionRecheckEvidence.ts`
+prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and stubs.
 
 ## Recovery and publication
 
@@ -66,20 +83,38 @@ for the updated worker's sweep. It starts no workflow itself.
 
 `backfillInspectionReports.ts` restores December reports using `recoverInspectionEvidence.ts`. Run `bun run inspection-reports:backfill` under Doppler to preview. Only `--apply` writes. Only production with `--media` may queue missing recordings.
 
-`inspectionCursor.ts` stores ordered file references in encrypted steps. `inspectionResumeSource.ts` checks retry compatibility, `restoreInspectionCheckpoint.ts` restores the pass and `restartInspection.ts` renews the funded ceiling. `writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
+`inspectionCursor.ts` stores the scope order, ordered file references and private coverage in encrypted Postgres steps.
+`inspectionResumeSource.ts` checks which prior read a retry can continue, `restoreInspectionCheckpoint.ts` restores the
+pass, its deadlines and inherited spend, and `restartInspection.ts` renews the reservation for the current stage.
+`writeInspectionComparison.ts` writes changes and report status inside the publication transaction.
 
-`inspectableFiles.ts` uses the same path exclusions as stored package evidence and applies Git attributes before measuring. Include only the kind’s relevant production code, manifests, configuration, rulebooks and tests. Sort by path inside a group. The quote and the pinned snapshot use the same selection.
+`inspectableFiles.ts` applies the kind’s selection as a pure function over a tree listing and the picked module paths,
+and returns the inspectable files, their total size, the omitted paths and the tree size. It uses the same path
+exclusions as stored package evidence and applies Git attributes before measuring. Include only the kind’s relevant
+production code, manifests, configuration, rulebooks and tests. Prioritize manifests, rules, runtime paths and relevant
+tests, and sort by UTF-8 path order inside a group. A file selection change raises the affected kind’s entry in
+`INSPECTABLE_FILE_RULES_VERSION`. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the source
+and config selection, with worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the same module,
+file and inspection size limits. Mask config with the shared secret redaction before caching it. The quote and the
+pinned snapshot use the same selection.
 
-`inspectionProgress.ts` commits the active conversation in the latest encrypted Postgres cursor with its charge. In a sequential read the next subject replaces that context. Keep it out of activity results. `inspectionCommitPages.ts` stores and reads the encrypted Postgres evidence pages. `inspectionCheckpointWriter.ts` keeps the latest conversation for each 30-second interval and drains at exit. A matching Full retry can import a failed predecessor or an error-partial report. Against a $30 Budget a predecessor that spent $23 leaves $7. If the new read spends $4, record $4 on the new row, $27 total and $3 remaining.
+`inspectionProgress.ts` commits the pass cursor, reports, tool measurements and charge together, with the active
+conversation in the latest encrypted Postgres cursor. In a sequential read the next subject replaces that context. Keep
+it out of activity results. `inspectionCommitPages.ts` stores and reads the encrypted Postgres evidence pages.
+`inspectionCheckpointWriter.ts` keeps the latest conversation for each 30-second interval and drains at exit. A matching
+Full rerun can inherit completed work from a failed or error-partial predecessor, including a named legacy checkpoint.
+Against a $30 Budget a predecessor that spent $23 leaves $7. If the new read spends $4, record $4 on the new row, $27
+total and $3 remaining.
 
 `inspectionPublication.ts` reconciles interruptions and report delivery. Post-pass activities read Postgres. A partial
 read shows completion on the card and badge. A grade appears once at least one applicable area finishes. The report is available while the podcast episode records.
 `inspectionApplicableSubjects.ts` finds the subjects a report card can grade while the finding pass holds its source
 read, and the checkpoint keeps them, so that the comparison reads no source.
 
-`inspectionReportChapters.ts` keeps titles and ranks with the published evidence. `inspectionScriptInput.ts`
-prepares that evidence for the recording. A later recording gives only exhausted parts fresh draft numbers.
-Accepted parts reuse their previous receipts. `inspectionSpokenTokens.ts` checks the names a host may say.
+`inspectionReportChapters.ts` keeps the original chapter membership and the enriched titles and ranks with the
+published evidence. `inspectionScriptInput.ts` gathers that evidence for each draft and identifies reusable editions. A
+later recording gives only exhausted parts fresh draft numbers, and accepted parts keep theirs.
+`inspectionSpokenTokens.ts` checks the names a host may say and the text the hosts must skip.
 `inspectionMediaAccess.ts` queues written replacements and delays repeated retries.
 `inspectionEpisodeRevision.integration.test.ts` covers the swap from interim audio to the written edition and film.
 
