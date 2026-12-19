@@ -46,6 +46,27 @@ test("an outline call is priced at the script alias, or at the fallback's prices
 	expect(await toOutlineCostDollars("code-inspection-model-fallback")).toBeCloseTo(0.024, 6)
 })
 
+test("route the explicit retry to the script fallback with titles, ranks and field notes", async () => {
+	// Exercise the alternate route with titled and ranked evidence.
+	const alias = "code-inspection-model-fallback"
+	sentChatRequestBodies.length = 0
+	const inspectionFindings = SCRIPT_INPUT.inspectionFindings.map((finding, index) => ({
+		...finding,
+		title: "A slow checkout",
+		severityRank: index + 1,
+	}))
+	// Inspect the outgoing request, independently of the serving alias in the reply.
+	const result = await sendStubbedScriptCall(alias, OUTLINE, () =>
+		generateInspectionPodcastEpisodeOutline({ ...SCRIPT_INPUT, inspectionFindings, shouldUseFallback: true }),
+	)
+	expect(sentChatRequestBodies[0]).toMatchObject({ model: alias })
+	const sent = JSON.stringify(sentChatRequestBodies[0])
+	expect(sent).toContain("A slow checkout")
+	expect(sent).toContain("severity rank: 1")
+	expect(sent).toContain("Order lists are read")
+	expect(result.costDollars).toBeCloseTo(0.024, 6)
+})
+
 test("a chapter call sends a strict schema with every key required, and a null key parses as absent", async () => {
 	// a chapter draft with no cold open, highlight, sign-off, goodbye, or style
 	sentChatRequestBodies.length = 0

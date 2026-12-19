@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto"
+import { randomUUID } from "node:crypto"
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type {
 	InspectionCallRole,
@@ -7,17 +7,13 @@ import type {
 } from "@carlnotes/contracts/inspectionModelCalls"
 import { type InspectionRole, toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
 import { inspectionGrant, loadInspectionExecution } from "@carlnotes/db/inspectionExecution"
-import {
-	readInspectionResult,
-	saveInspectionAttempt,
-	saveInspectionResult,
-	saveInspectionTools,
-} from "@carlnotes/db/inspectionModelCalls"
+import { saveInspectionAttempt, saveInspectionTools } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError } from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { currentInspectionModel, type InspectionCallContext, inspectionCallContext } from "./inspectionCallContext"
 import { applyInspectionReceipt } from "./inspectionModelCallUsage"
+import { releaseLateScript, reserveLateScript } from "./inspectionModelResults"
 import {
 	recordInspectionFallbackModel,
 	reserveVerificationCost,
@@ -34,6 +30,7 @@ import { readLiteLLMModelPrices } from "./litellmProxy"
 import { checkInspectionDispatchDeadline, retryInspectionModelCall } from "./modelCallRetry"
 
 export { currentInspectionModel, type InspectionCallContext } from "./inspectionCallContext"
+export { withInspectionResult, withInspectionScriptDraft } from "./inspectionModelResults"
 /**
  * Bind consecutive calls to their activity without sharing state across concurrent inspections. A fixture supplies
  * its own recorder and, with no database row, the kind and model its calls run as.
@@ -63,6 +60,7 @@ export async function withInspectionCalls<T>(
 			inspectionModel,
 			inspectionKind,
 			customerProvider,
+			scriptReservationOwnerId: execution?.scriptReservationOwnerId,
 			inspectionPayer: customerProvider ? "customer" : "platform",
 		},
 		run,
@@ -152,6 +150,7 @@ export function inspectionFetch(
 	send: InspectionRequestSender,
 	modelRole: InspectionRole,
 	fallbackAiModelAlias?: string,
+	useLegacyScriptFallback = false,
 ): InspectionRequestSender {
 	const callId = randomUUID()
 	let dispatchAttemptNumber = 0
@@ -185,6 +184,7 @@ export function inspectionFetch(
 		})
 		let hasDispatched = false
 		try {
+			await reserveLateScript(scope, modelAttempt.id, dispatch.pendingCents)
 			// A slow reservation can outlive the activity or the model retry window.
 			checkInspectionDispatchDeadline(deadlineMs, init?.signal)
 			// Send, then apply the response to the attempt.
@@ -221,6 +221,7 @@ export function inspectionFetch(
 				await scope.save({ ...modelAttempt }).catch(() => {
 					throw new Error("Inspection receipt write unconfirmed")
 				})
+				await releaseLateScript(scope, modelAttempt)
 			}
 		}
 	}
@@ -242,88 +243,16 @@ export function inspectionFetch(
 				},
 				init?.signal ?? (input instanceof Request ? input.signal : undefined),
 			)
-		return attempt().catch((error) => retryAlternateInspectionRoute(error, modelRole, aiModelAlias, attempt))
+		return attempt().catch((error) =>
+			retryAlternateInspectionRoute(
+				error,
+				modelRole,
+				aiModelAlias,
+				attempt,
+				useLegacyScriptFallback ? { fallbackAiModelAlias } : undefined,
+			),
+		)
 	}
-}
-
-// Save an invoice even when the parser cannot produce a reusable response.
-async function generateInspectionResult<T>(
-	inspectionResultContext: InspectionCallContext,
-	generate: () => Promise<T>,
-): Promise<T> {
-	try {
-		return await inspectionCallContext.run(inspectionResultContext, generate)
-	} catch (error) {
-		// settle the successful call without saving an unvalidated output
-		if (inspectionResultContext.completed) {
-			await inspectionResultContext.save({ ...inspectionResultContext.completed })
-		}
-		throw error
-	}
-}
-
-/** Keep validated structured outputs available when a worker dies before advancing its cursor. */
-export async function withInspectionResult<
-	T extends { dollars: number; output: unknown; stopReason: unknown; outputIssues: unknown[] },
->(input: unknown, generateResult: () => Promise<T>): Promise<T> {
-	const inspectionCall = inspectionCallContext.getStore()
-	const activity = inspectionAttempt.getStore()
-	if (!activity?.durable || !inspectionCall || inspectionCall.save !== saveInspectionAttempt) {
-		return generateResult()
-	}
-	// Hash the complete request shape without persisting the prompt or a provider response.
-	const digest = createHash("sha256")
-		.update(JSON.stringify([inspectionCall.role, inspectionCall.inspectionModel, input]))
-		.digest("hex")
-	const resultKey = `result:${digest}`
-	const storedResult = await readInspectionResult<T>(inspectionCall.inspectionId, resultKey)
-	const resultContext: InspectionCallContext = { ...inspectionCall, resultKey, completed: undefined }
-	const callResult = storedResult ?? (await generateInspectionResult(resultContext, generateResult))
-	// keep the parsed result alone and exclude parser messages and raw SDK metadata.
-	if (resultContext.completed) {
-		const { output, stopReason, dollars } = callResult
-		await saveInspectionResult(resultContext.completed, { output, stopReason, dollars, outputIssues: [] })
-	}
-	// Exclude this receipt when the enclosing stage reports its total.
-	if (storedResult || resultContext.completed) {
-		activity.settledResultDollars = (activity.settledResultDollars ?? 0) + callResult.dollars
-	}
-	return callResult
-}
-
-/** Restores the same recording draft and settles its receipt with the episode cost before acknowledgement. */
-export async function withInspectionScriptDraft<Draft>(
-	{
-		podcastEpisodeId,
-		chapterIndex,
-		draftNumber,
-	}: { podcastEpisodeId?: string; chapterIndex?: number; draftNumber?: number },
-	generateDraft: () => Promise<{ scriptDraft: Draft | null; costDollars: number }>,
-): Promise<{ scriptDraft: Draft | null; costDollars: number }> {
-	const inspectionCall = inspectionCallContext.getStore()
-	// keep unrelated callers on their original model path
-	if (
-		!podcastEpisodeId ||
-		!inspectionAttempt.getStore()?.durable ||
-		!inspectionCall ||
-		inspectionCall.save !== saveInspectionAttempt
-	) {
-		return generateDraft()
-	}
-	// isolate each chapter and validation attempt within the episode
-	const resultKey = `script:${podcastEpisodeId}:${chapterIndex === undefined ? "outline" : `chapter:${chapterIndex}`}:${draftNumber ?? 1}`
-	const savedDraft = await readInspectionResult<{ scriptDraft: Draft | null }>(inspectionCall.inspectionId, resultKey)
-	if (savedDraft) {
-		return { ...savedDraft, costDollars: 0 }
-	}
-	// store only the parsed output, including a rejected draft, before returning to the workflow
-	const draftCall: InspectionCallContext = { ...inspectionCall, resultKey, completed: undefined }
-	const draft = await generateInspectionResult(draftCall, generateDraft)
-	if (!draftCall.completed) {
-		return draft
-	}
-	await saveInspectionResult(draftCall.completed, { scriptDraft: draft.scriptDraft }, podcastEpisodeId)
-	return { scriptDraft: draft.scriptDraft, costDollars: 0 }
 }
 
 /** Exclude amounts already settled with a reusable result from the enclosing cursor or stage debit. */

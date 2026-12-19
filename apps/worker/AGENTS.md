@@ -286,7 +286,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `workflows/inspectionOutage.ts`, and replay of the original commands in
   `workflows/legacyInspectionWorkflow.ts`. `workflows/runInspectionActivities.ts` registers the reading and publication
   activities, including the optional work in `workflows/inspectionEnrichmentActivities.ts`. Find the steps in `@carlnotes/pipeline/inspections/`. The
-  comparison reads private Postgres results. Preserve the original and `inspection-partial-reports` paths for old histories. New starts carry `scopedReads` and use the `inspection-scoped-reads` patch. The Stop signal wakes the outage wait. Recheck the durable request before the next turn and fence charges under the row lock. Finish comparison and publication from private evidence before recording. Replay both previous generations with `workflows/workflowReplays.test.ts`. New Inspections deliver report mail at comparison, before recording. An outage starts an interim edition. Resume replaces its recording under the same episode ID and waits for the film worker’s completion signal. Keep the old polling commands on replay. The pin, the snapshot, the context, the finding
+  comparison reads private Postgres results. Preserve the original and `inspection-partial-reports` paths for old histories. New starts carry `scopedReads` and use the `inspection-scoped-reads` patch. The Stop signal wakes the outage wait. Recheck the durable request before the next turn and fence charges under the row lock. Finish comparison and publication from private evidence before recording. Replay both previous generations with `workflows/workflowReplays.test.ts`. New Inspections deliver report mail at comparison, before recording. An outage starts an interim edition. Keep the `inspection-written-final` and `inspection-written-script-recovery` decisions replayable. Only the written edition completes script recovery. Retry failed parts before using the configured fallback. During the interim recording, each script route gets up to two 45-second attempts within two minutes. Final scripts keep the full retry policy. The media sweep verifies paused providers before replacing an interim. Resume replaces its recording under the same episode ID and waits for the film worker’s completion signal. Keep the old polling commands on replay. The pin, the snapshot, the context, the finding
   pass, and the rechecks run on the `inspections` queue, which only the inspections queue group polls,
   `INSPECTION_CONCURRENCY` slots on a replica.
   A read preview of a selection above 50,000,000 bytes runs there too, as `previewInspectionReadWorkflow` in
@@ -342,7 +342,8 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   leaves the film that plays and records the failed render version. The queue names live in
   `@carlnotes/contracts/topicVideoWork`, which the workflow files may import.
 - `workflows/workflowReplays.test.ts` replays each history under `workflows/replayHistories/` on the workflow code as
-  it is now. Each history was recorded from the workflow code before the change that its file name gives: a film
+  it is now. The histories include a recheck outage before written final episodes and a stored replacement before
+  script recovery. Other histories cover a film
   that rendered, failed, was cancelled, and was still rendering, a backfill's first page, last page, and a page
   with a render under way, a recording that published and started its film, a scheduled recording with its encode
   under way, a discussion, a Scan that succeeded, a scheduled Scan in review, and a topic memory backfill with

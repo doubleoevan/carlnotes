@@ -4,6 +4,7 @@ import {
 	toInspectionPodcastEpisodeWorkflowId,
 } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
+import { PENDING_INSPECTION_FILM_STEP_KEY, PENDING_INSPECTION_SCRIPT_STEP_KEY } from "@carlnotes/db/inspectionExecution"
 import { inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
 import { reportError } from "@carlnotes/server/monitoring"
@@ -12,7 +13,13 @@ import { isInspectionRecordingPaused, selectNewTopicVideoRenderVersion } from ".
 import { readWorkflowStatus, startWorkflowOnce } from "../temporalClient"
 import { startTopicVideoRenderWorkflow } from "../topicVideo/topicVideoWorkflowClient"
 import { readInspectionStep } from "./inspectionCost"
-import { loadInspectionMediaOwnerId } from "./inspectionMediaAccess"
+import {
+	deferInspectionScriptRetry,
+	loadInspectionMediaOwnerId,
+	type PendingInspectionScript,
+	requestInspectionScript,
+} from "./inspectionMediaAccess"
+import { verifyPausedProvider } from "./inspectionProviderRecovery"
 
 /**
  * Submits missing recordings or topic videos and keeps blocked requests pending.
@@ -33,9 +40,17 @@ export async function resumeInspectionReportMedia(inspectionId: string): Promise
 	if (storedEpisode?.status === "removed") {
 		return acknowledgeMedia(inspectionId, true)
 	}
+	// Honor the delay between recovery attempts.
 	const request = await readInspectionStep<{ replaceInterim?: boolean }>(inspectionId, "interrupted-report")
 	const hasResumedAudio = Boolean(storedEpisode?.audioKey?.includes("/resumed/"))
-	const replaceInterim = request?.replaceInterim && !hasResumedAudio
+	const pendingScriptRetry = await readInspectionStep<PendingInspectionScript>(
+		inspectionId,
+		PENDING_INSPECTION_SCRIPT_STEP_KEY,
+	)
+	if (shouldWaitForScript(pendingScriptRetry, hasResumedAudio)) {
+		return
+	}
+	const replaceInterim = (pendingScriptRetry || request?.replaceInterim) && !hasResumedAudio
 	// A ready interim film is still playable while a new edition waits to start.
 	if (
 		!replaceInterim &&
@@ -70,9 +85,22 @@ export async function resumeInspectionReportMedia(inspectionId: string): Promise
 			!!replaceInterim,
 			storedEpisode?.film === "rendering",
 			storedEpisode?.status === "failed",
+			pendingScriptRetry,
 		)
 	}
 	await acknowledgeMedia(inspectionId)
+}
+
+function shouldWaitForScript(
+	pendingScriptRetry: PendingInspectionScript | undefined,
+	hasResumedAudio: boolean,
+): boolean {
+	if (!pendingScriptRetry || pendingScriptRetry === true || hasResumedAudio) {
+		return false
+	}
+	// Read the original timestamp field from the recovery request.
+	const { retryAt: retryAtMs } = pendingScriptRetry
+	return retryAtMs > Date.now()
 }
 
 // Wait for the prior edition before reusing its recording identity.
@@ -81,6 +109,7 @@ async function resumeReportRecording(
 	replaceInterim: boolean,
 	isRendering: boolean,
 	hasFailed: boolean,
+	pendingScriptRetry?: PendingInspectionScript,
 ): Promise<void> {
 	if (await isInspectionRecordingPaused()) {
 		return
@@ -88,6 +117,28 @@ async function resumeReportRecording(
 	const workflowId = toInspectionPodcastEpisodeWorkflowId(inspectionId)
 	if (replaceInterim && (isRendering || (await readWorkflowStatus(workflowId)) === "RUNNING")) {
 		return
+	}
+	// Authorize only the queued script, including a first recording after interruption.
+	const [report] = await db
+		.select({ topicId: inspections.topicId, paused: inspections.providerPause })
+		.from(inspections)
+		.where(eq(inspections.id, inspectionId))
+	if (!report?.topicId) {
+		return
+	}
+	// Keep the grant until publication commits.
+	await requestInspectionScript(inspectionId, report.topicId)
+	// Verify a paused provider using the original account before retrying audio.
+	if (report.paused) {
+		await verifyPausedProvider(inspectionId)
+		// Recheck the pause after provider verification.
+		const [current] = await db
+			.select({ paused: inspections.providerPause })
+			.from(inspections)
+			.where(eq(inspections.id, inspectionId))
+		if (!current || current.paused) {
+			return
+		}
 	}
 	// Give a failed or replaced recording a fresh set of clip keys.
 	const recoveryOptions = replaceInterim || hasFailed ? { replaceInterim: true } : {}
@@ -98,12 +149,17 @@ async function resumeReportRecording(
 		args: [{ inspectionId, fromStoredReport: true, ...recoveryOptions }],
 		workflowIdReusePolicy: replaceInterim ? undefined : "ALLOW_DUPLICATE_FAILED_ONLY",
 	})
-	// Stop polling after Temporal accepts responsibility.
+	// Keep a pending script eligible for the next retry after this submission.
+	await deferInspectionScriptRetry(inspectionId, pendingScriptRetry)
 	await acknowledgeMedia(inspectionId)
 }
 
 const recordingKeys = ["interrupted-report", "report-media-pending"]
-const mediaRequests = inArray(inspectionSteps.stepKey, [...recordingKeys, "report-film-pending"])
+const mediaRequests = inArray(inspectionSteps.stepKey, [
+	...recordingKeys,
+	PENDING_INSPECTION_SCRIPT_STEP_KEY,
+	PENDING_INSPECTION_FILM_STEP_KEY,
+])
 async function acknowledgeMedia(inspectionId: string, isFilmComplete = false): Promise<void> {
 	// Keep the replacement queued until its own film is ready or the owner removes the episode.
 	const completed = isFilmComplete ? mediaRequests : inArray(inspectionSteps.stepKey, recordingKeys)

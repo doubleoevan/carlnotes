@@ -14,7 +14,10 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { SpeechTier } from "@carlnotes/models/budget"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
 import { and, asc, count, desc, eq, inArray, ne, or, type SQL } from "drizzle-orm"
-import { readInspectionStep } from "./inspectionCost"
+import { type ReportChapterFinding, readReportChapters } from "./inspectionReportChapters"
+
+export { readReportChapters } from "./inspectionReportChapters"
+
 import { type ChapterOrderInspectionFinding, toChapterOrderedInspectionFindings } from "./inspectionEmailContent"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -166,17 +169,6 @@ function toInspectionSpeechTier(trigger: InspectionTrigger): SpeechTier {
 	return trigger === "scheduled" ? "flex" : "standard"
 }
 
-type ReportChapterFinding = PlanInspectionFinding & {
-	lastSeenInspectionId: string | null
-	mechanism?: string
-	fix?: string
-}
-
-/** Returns the findings saved at publication, including their original wording when available. */
-export function readReportChapters(inspectionId: string): Promise<ReportChapterFinding[] | undefined> {
-	return readInspectionStep(inspectionId, "report-chapter-findings")
-}
-
 /**
  * Reads findings in the same order for live and delayed recordings.
  */
@@ -196,6 +188,7 @@ export async function readInspectionChapterFindings(
 			lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
 			...(publicationEvidence
 				? {
+						title: inspectionFindings.title,
 						fingerprint: inspectionFindings.fingerprint,
 						mechanism: inspectionFindings.mechanism,
 						fix: inspectionFindings.fix,
@@ -226,13 +219,14 @@ export async function inspectionChapterScope(
 	topicId: string,
 	inspectionKind: InspectionKind,
 	fromStoredReport: boolean,
+	storedChapters?: ReportChapterFinding[],
 ): Promise<SQL | undefined> {
 	const lastSeen = eq(inspectionFindings.lastSeenInspectionId, inspectionId)
 	if (!fromStoredReport) {
 		return inspectionKind === "upgrades" ? lastSeen : undefined
 	}
 	// Treat an explicitly empty list as a report with no finding chapters.
-	const publishedFindings = await readReportChapters(inspectionId)
+	const publishedFindings = storedChapters ?? (await readReportChapters(inspectionId))
 	if (publishedFindings) {
 		return inArray(
 			inspectionFindings.id,

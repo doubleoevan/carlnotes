@@ -1,5 +1,6 @@
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
+import { PENDING_INSPECTION_SCRIPT_STEP_KEY } from "@carlnotes/db/inspectionExecution"
 import { inspectionColumnsWithoutReadEvidence } from "@carlnotes/db/inspectionMetadata"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import {
@@ -271,6 +272,7 @@ export async function maintainInspectionReports(signal: AbortSignal): Promise<vo
 			.where(
 				and(
 					sql`${table.createdAt} < now() - interval '90 days'`,
+					sql`not exists (select 1 from ${inspectionSteps} as waiting where waiting.inspection_id = ${table.inspectionId} and waiting.step_key=${PENDING_INSPECTION_SCRIPT_STEP_KEY})`,
 					sql`exists (select 1 from ${inspections} where ${inspections.id} = ${table.inspectionId} and ${inspections.status} <> 'running')`,
 				),
 			)

@@ -1,7 +1,11 @@
 import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { hasInspectionPlan } from "@carlnotes/db/authorization"
-import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
+import {
+	customerInspectionGrant,
+	hasPendingInspectionScript,
+	loadInspectionPayer,
+} from "@carlnotes/db/inspectionExecution"
 import {
 	inspectionModelCalls as calls,
 	inspectionConnections as connections,
@@ -90,9 +94,13 @@ async function notifyPlatformOutage(inspectionId: string): Promise<void> {
  * Verifies the original connection before clearing a provider pause.
  */
 export async function retryPausedProvider(inspectionId: string, outageWaitMs?: number): Promise<void> {
-	if (!outageWaitMs) {
-		return
+	if (outageWaitMs) {
+		await verifyPausedProvider(inspectionId)
 	}
+}
+
+/** Recheck the pinned grant for a retrying Inspection or a pending recording. */
+export async function verifyPausedProvider(inspectionId: string): Promise<void> {
 	// Apply the repository and receipt checks before probing the provider.
 	const [pausedInspection] = await verifiedPauses(inspectionId)
 	if (!pausedInspection?.pausedAt || !pausedInspection.reason) {
@@ -116,7 +124,7 @@ export async function retryPausedProvider(inspectionId: string, outageWaitMs?: n
 			return
 		}
 	}
-	// Require the same model, plan and available hold after verification.
+	// Require the original grant. Late scripts recheck monthly funds when reserving each dispatch.
 	const providerGrant = await verifiedProviderGrant(pausedInspection)
 	if (!providerGrant) {
 		return
@@ -128,7 +136,7 @@ export async function retryPausedProvider(inspectionId: string, outageWaitMs?: n
 		.where(
 			and(
 				eq(inspections.id, inspectionId),
-				eq(inspections.status, "running"),
+				or(eq(inspections.status, "running"), hasPendingInspectionScript),
 				eq(inspections.providerPausedAt, pausedInspection.pausedAt),
 				eq(inspections.providerPause, pausedInspection.reason),
 				noPendingCharges,
@@ -146,6 +154,7 @@ const pauseFields = {
 	stage: inspections.stage,
 	cost: inspections.cost,
 	customerHoldCents: inspections.customerHoldCents,
+	status: inspections.status,
 	findingBudgetCents: inspections.findingBudgetCents,
 	inspectionKind: inspections.inspectionKind,
 	modelId: inspections.providerModelId,
@@ -180,7 +189,9 @@ async function verifiedPauses(
 		)
 		.where(
 			and(
-				eq(inspections.status, "running"),
+				inspectionId
+					? or(eq(inspections.status, "running"), hasPendingInspectionScript)
+					: eq(inspections.status, "running"),
 				eq(inspections.inspectionPayer, "customer"),
 				isNotNull(inspections.providerPause),
 				inspectionId ? eq(inspections.id, inspectionId) : isNull(inspections.progressRevision),
@@ -206,11 +217,12 @@ async function verifiedProviderGrant(
 	pausedInspection: PausedRun,
 ): Promise<Awaited<ReturnType<typeof customerInspectionGrant>> | undefined> {
 	const { ownerId, repositoryId, pausedAt, reason } = pausedInspection
-	// check whether the paused run can resume
+	// Charge a pending script against the current grant after the read releases its hold.
+	const isScriptPending = pausedInspection.status === "succeeded" && pausedInspection.stage === "done"
 	if (
 		!pausedAt ||
 		!reason ||
-		!pausedInspection.customerHoldCents ||
+		(!isScriptPending && !pausedInspection.customerHoldCents) ||
 		(await loadInspectionPayer(ownerId)) !== "customer" ||
 		!(await hasInspectionPlan(ownerId, "execution", repositoryId, pausedInspection.inspectionKind))
 	) {
@@ -223,7 +235,7 @@ async function verifiedProviderGrant(
 		!grant ||
 		grant.modelId !== pausedInspection.modelId ||
 		grant.credential.provider !== pausedInspection.provider ||
-		grant.monthlyLimitCents < pausedInspection.customerHoldCents
+		(!isScriptPending && grant.monthlyLimitCents < pausedInspection.customerHoldCents)
 	) {
 		// skip a changed grant
 		return

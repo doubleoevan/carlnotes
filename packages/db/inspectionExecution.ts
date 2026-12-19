@@ -13,7 +13,7 @@ import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, eq, sql } from "drizzle-orm"
-import { type DbHandle, db } from "./index"
+import { type DbHandle, type DbTransaction, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
 import { inspectionChatAttempts } from "./schema/inspectionChat"
 import {
@@ -21,6 +21,7 @@ import {
 	inspectionConnections as connections,
 	inspectionConnectionEvents as events,
 	inspectionRepositories,
+	inspectionSteps,
 	inspections,
 	inspectionExecutionModels as models,
 } from "./schema/inspections"
@@ -173,16 +174,66 @@ export async function loadInspectionBillingPin(
 	}
 }
 
-// A stale job must never acquire a different key, model or payer on a retry.
-export async function inspectionGrant(inspectionId: string, handle: DbHandle = db): Promise<CustomerGrant | null> {
-	return (await loadInspectionExecution(inspectionId, handle)).grant
+// Identify durable recording requests independently of the encrypted payload.
+export const PENDING_INSPECTION_SCRIPT_STEP_KEY = "report-script-pending"
+export const PENDING_INSPECTION_FILM_STEP_KEY = "report-film-pending"
+
+// Limit late recording work to an explicit delivery request.
+export const hasPendingInspectionScript = sql<boolean>`(${inspections.status}='succeeded' and ${inspections.stage}='done'
+ and ${inspections.progressRevision} is not null and exists(select 1 from ${inspectionSteps}
+ where ${inspectionSteps.inspectionId}=${inspections.id} and ${inspectionSteps.stepKey}=${PENDING_INSPECTION_SCRIPT_STEP_KEY}))`
+
+class InspectionEntitlementLost extends Error {}
+
+// Wait for a failed reservation to release its row and provider locks before saving the pause.
+async function withProviderPause<T>(inspectionId: string, run: () => Promise<T>): Promise<T> {
+	try {
+		return await run()
+	} catch (error) {
+		if (!(error instanceof InspectionEntitlementLost)) {
+			throw error
+		}
+		// Keep valid credentials when only the selected model changed.
+		await pauseInspectionProvider(inspectionId, "entitlement", { isConnectionKept: true })
+		throw new Error("Inspection provider paused")
+	}
+}
+
+export function withInspectionReservation<T>(
+	inspectionId: string,
+	reserve: (transaction: DbTransaction) => Promise<T>,
+): Promise<T> {
+	return withProviderPause(inspectionId, () => db.transaction(reserve))
+}
+
+// Defer a lost entitlement to the reservation boundary while a lock is held.
+export async function inspectionGrant(
+	inspectionId: string,
+	transaction?: DbTransaction,
+): Promise<CustomerGrant | null> {
+	const execution = transaction
+		? await readInspectionExecution(inspectionId, transaction)
+		: await loadInspectionExecution(inspectionId)
+	return execution.grant
 }
 
 /** Check the payer and load the Topic’s model for this activity. */
-export async function loadInspectionExecution(
+export function loadInspectionExecution(
 	inspectionId: string,
 	handle: DbHandle = db,
-): Promise<{ grant: CustomerGrant | null; inspectionModel: InspectionModel; inspectionKind: InspectionKind }> {
+): ReturnType<typeof readInspectionExecution> {
+	return withProviderPause(inspectionId, () => readInspectionExecution(inspectionId, handle))
+}
+
+async function readInspectionExecution(
+	inspectionId: string,
+	handle: DbHandle,
+): Promise<{
+	grant: CustomerGrant | null
+	inspectionModel: InspectionModel
+	inspectionKind: InspectionKind
+	scriptReservationOwnerId?: string
+}> {
 	// the Inspection's pinned payer, provider, model, and credential version, with its Topic's model
 	const [pin] = await handle
 		.select({
@@ -196,18 +247,21 @@ export async function loadInspectionExecution(
 			stage: inspections.stage,
 			progressRevision: inspections.progressRevision,
 			paused: inspections.providerPause,
+			isScriptPending: hasPendingInspectionScript,
+			isPlatformSponsored: inspections.isPlatformSponsored,
 			inspectionModel: inspectionRepositories.inspectionModel,
 		})
 		.from(inspections)
 		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.where(eq(inspections.id, inspectionId))
 
-	// refuse an Inspection that is paused, not running, or whose owner's payer changed
+	// Require the original payer and an active read, recording or queued script retry.
 	if (
 		!pin?.ownerId ||
 		pin.paused ||
-		// allow media calls only while a published report is recording.
+		// Permit late media only while an explicit request is pending.
 		(pin.status !== "running" &&
+			!pin.isScriptPending &&
 			!(pin.status === "succeeded" && pin.progressRevision != null && pin.stage === "recording")) ||
 		(await loadInspectionPayer(pin.ownerId, handle)) !== pin.inspectionPayer
 	) {
@@ -223,6 +277,7 @@ export async function loadInspectionExecution(
 	if (pin.inspectionPayer === "platform") {
 		return {
 			grant: null,
+			...(pin.isScriptPending && !pin.isPlatformSponsored && { scriptReservationOwnerId: pin.ownerId }),
 			inspectionModel: pin.inspectionModel ?? toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
 			inspectionKind,
 		}
@@ -237,8 +292,7 @@ export async function loadInspectionExecution(
 		ownerInspectionGrant.credential.provider !== pin.provider ||
 		ownerInspectionGrant.modelId !== pin.modelId
 	if (inspectionKind === "security" && isPinnedModelLost) {
-		await pauseInspectionProvider(inspectionId, "entitlement", { isConnectionKept: true })
-		throw new Error("Inspection provider paused")
+		throw new InspectionEntitlementLost()
 	}
 
 	// refuse a grant whose provider, credential version, or model differs from the pin
@@ -268,7 +322,7 @@ export async function pauseInspectionProvider(
 				and(
 					eq(inspections.id, inspectionId),
 					eq(inspections.inspectionPayer, "customer"),
-					eq(inspections.status, "running"),
+					sql`(${inspections.status}='running' or ${hasPendingInspectionScript} or (${inspections.status}='succeeded' and ${inspections.stage}='recording'))`,
 					sql`${inspections.providerPause} is null`,
 				),
 			)
@@ -321,7 +375,7 @@ export async function reserveInspectionModels(
 	maxHoldCents: number,
 	minHoldCents: number,
 ): Promise<number | null> {
-	return db.transaction(async (tx) => {
+	return withInspectionReservation(inspectionId, async (tx) => {
 		// take the owner's provider lock and load the grant, which must still belong to the owner
 		await lockInspectionProvider(tx, ownerId)
 		const grant = await inspectionGrant(inspectionId, tx)

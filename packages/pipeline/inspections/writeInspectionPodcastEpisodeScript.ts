@@ -2,47 +2,36 @@ import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 // an inspection podcast episode's script as its workflow's activities write it: the outline, each chapter, and the saved
 // script, with each call's cost added to the podcast episode's
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "@carlnotes/contracts/payloads"
-import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
+import { PODCAST_EPISODE_TITLE_MAX_CHARS, type PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
-import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
-import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
-import { and, eq, inArray } from "drizzle-orm"
-import { writeCheckedScriptDraft } from "../podcast/generatePodcastEpisodeScript"
-import { stageInspectionRevision } from "../podcast/inspectionRevision"
-import { RejectedScriptError, toSignOffTurns } from "../podcast/podcastEpisodeScript"
+import { and, eq, isNull } from "drizzle-orm"
+import { readInspectionRevision, stageInspectionRevision } from "../podcast/inspectionRevision"
+import { RejectedScriptError, toClippedText, toSignOffTurns } from "../podcast/podcastEpisodeScript"
 import { addPodcastEpisodeCost, loadSavedPodcastEpisodeScript } from "../podcast/writePodcastEpisodeScript"
 import type { InspectionFindingHighlight } from "../topicVideo/inspectionVisuals"
-import { loadInspectionFieldNoteTexts } from "./inspectionFieldNotes"
+import { requestInspectionScript } from "./inspectionMediaAccess"
 import {
 	generateInspectionChapterDraft,
 	generateInspectionPodcastEpisodeOutline,
 	type InspectionPodcastEpisodeOutline,
-	type InspectionScriptInput,
-	type ScriptInspectionFinding,
 } from "./inspectionPodcastEpisodeScript"
 import {
+	findingChapterTitle,
 	toChapterMappingFailureReason,
 	toCheckedInspectionChapter,
 	toCheckedInspectionOutline,
 } from "./inspectionScriptChecks"
-import { loadPinnedInspection, toPinnedCheckpointStore } from "./inspectionStages"
 import {
-	type InspectionPodcastEpisodePlan,
-	inspectionChapterScope,
-	readReportChapters,
-} from "./planInspectionPodcastEpisode"
-import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
-import { scriptJournalBackground } from "./repositoryJournalReads"
+	type InspectionScriptCallOptions,
+	loadInspectionScriptInput,
+	loadScriptInspectionFindings,
+	writeInspectionPart,
+} from "./inspectionScriptInput"
+import { loadPinnedInspection } from "./inspectionStages"
+import { type InspectionPodcastEpisodePlan, readReportChapters } from "./planInspectionPodcastEpisode"
 
-// what a script call needs: the Inspection, its podcast episode, the user the call bills, and the plan
-export type InspectionScriptCallOptions = {
-	replaceInterim?: boolean
-	inspectionId: string
-	podcastEpisodeId: string
-	billedUserId: string
-	plan: InspectionPodcastEpisodePlan
-}
+export type { InspectionScriptCallOptions } from "./inspectionScriptInput"
 
 // one chapter's call: the outline, and the index of the chapter to write
 export type WriteInspectionChapterOptions = InspectionScriptCallOptions & {
@@ -62,12 +51,15 @@ export type WrittenInspectionChapter = {
 
 // what the saved script returns: each chapter's title in order, and each narrated finding's highlight by its id
 export type SavedInspectionScript = {
+	pendingScript?: boolean
+	keepInterim?: boolean
 	chapterTitles: string[]
 	findingHighlights: Record<string, InspectionFindingHighlight>
 }
 
 // what the save takes: the podcast episode, the plan its chapters are checked against, and the written chapters
 export type SaveInspectionScriptOptions = {
+	revision?: { inspectionId: string; outline: InspectionPodcastEpisodeOutline }
 	podcastEpisodeId: string
 	plan: InspectionPodcastEpisodePlan
 	writtenChapters: WrittenInspectionChapter[]
@@ -82,7 +74,16 @@ export async function outlineInspectionPodcastEpisode(
 	scriptCallOptions: InspectionScriptCallOptions,
 ): Promise<InspectionPodcastEpisodeOutline> {
 	// a saved script is kept, because its chapters were recorded from it
-	const savedPodcastEpisode = await loadSavedPodcastEpisodeScript(scriptCallOptions.podcastEpisodeId)
+	const staged = scriptCallOptions.replaceInterim
+		? await readInspectionRevision(scriptCallOptions.inspectionId, scriptCallOptions.podcastEpisodeId)
+		: null
+	if (staged?.titles) {
+		return { ...staged.titles, description: staged.titles.description ?? "", chapterTitles: [] }
+	}
+	// Reuse the public script only for an initial recording.
+	const savedPodcastEpisode = scriptCallOptions.replaceInterim
+		? null
+		: await loadSavedPodcastEpisodeScript(scriptCallOptions.podcastEpisodeId)
 	if (savedPodcastEpisode) {
 		return {
 			title: savedPodcastEpisode.title ?? "",
@@ -93,39 +94,50 @@ export async function outlineInspectionPodcastEpisode(
 
 	// write the outline's drafts, and record each draft's cost before it is checked
 	const scriptInput = await loadInspectionScriptInput(scriptCallOptions)
-	let draftNumber = 0
-	const outline = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
-		const { scriptDraft, costDollars } = await generateInspectionPodcastEpisodeOutline({
-			...scriptInput,
-			podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
-			draftNumber: ++draftNumber,
-			onRejectedDraftCost: (dollars) => addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, dollars),
-			rejectionReason,
-		})
-		if (costDollars) {
-			await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
-		}
-		return toCheckedInspectionOutline({
-			outline: scriptDraft,
-			plannedChapters: scriptCallOptions.plan.chapters,
-			isLastScriptDraft,
-		})
-	})
+	const outline = await writeInspectionPart(
+		scriptCallOptions,
+		scriptInput,
+		undefined,
+		async ({ rejectionReason, isLastScriptDraft, draftNumber }) => {
+			const { scriptDraft, costDollars } = await generateInspectionPodcastEpisodeOutline({
+				...scriptInput,
+				podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
+				draftNumber,
+				onRejectedDraftCost: (dollars) => addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, dollars),
+				rejectionReason,
+			})
+			if (costDollars) {
+				await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
+			}
+			return toCheckedInspectionOutline({
+				outline: scriptDraft,
+				plannedChapters: scriptCallOptions.plan.chapters,
+				findingTitles: new Map(
+					scriptInput.inspectionFindings.map((finding) => [
+						finding.inspectionFindingId,
+						findingChapterTitle(finding.title, finding.mechanism),
+					]),
+				),
+				isLastScriptDraft,
+			})
+		},
+	)
 
-	// save the title and the description while the status is still recording
+	// Keep the old metadata visible until the replacement audio is ready.
+	if (scriptCallOptions.replaceInterim) {
+		return outline
+	}
+	// Prevent a timed-out outline from overwriting a saved or published interim.
 	await db
 		.update(podcastEpisodes)
-		.set(
-			scriptInput.isPrivateRepository
-				? {
-						title: "Private Health Code inspection",
-						description: null,
-						privateInspectionTitle: outline.title,
-						privateInspectionDescription: outline.description,
-					}
-				: { title: outline.title, description: outline.description },
+		.set(episodeTitles(outline, scriptInput.isPrivateRepository))
+		.where(
+			and(
+				eq(podcastEpisodes.id, scriptCallOptions.podcastEpisodeId),
+				eq(podcastEpisodes.status, "recording"),
+				isNull(podcastEpisodes.script),
+			),
 		)
-		.where(eq(podcastEpisodes.id, scriptCallOptions.podcastEpisodeId))
 	return outline
 }
 
@@ -148,30 +160,34 @@ export async function writeInspectionPodcastEpisodeChapter({
 	const inspectionFindingId = plannedChapter.chapterKind === "finding" ? plannedChapter.inspectionFindingId : undefined
 
 	// write the chapter's drafts, and record each draft's cost before it is checked
-	let draftNumber = 0
-	const checkedChapter = await writeCheckedScriptDraft(async ({ rejectionReason, isLastScriptDraft }) => {
-		const generateOptions = {
-			...scriptInput,
-			podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
-			draftNumber: ++draftNumber,
-			outline,
-			chapterIndex,
-			rejectionReason,
-			onRejectedDraftCost: (dollars: number) => addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, dollars),
-		}
-		const { scriptDraft, costDollars } = await generateInspectionChapterDraft(generateOptions)
-		if (costDollars) {
-			await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
-		}
-		return toCheckedInspectionChapter({
-			chapterDraft: scriptDraft,
-			plannedChapter,
-			architecture: scriptInput.architecture,
-			isFirstChapter: chapterIndex === 0,
-			isLastChapter: chapterIndex === chapters.length - 1,
-			isLastScriptDraft,
-		})
-	})
+	const checkedChapter = await writeInspectionPart(
+		scriptCallOptions,
+		scriptInput,
+		chapterIndex,
+		async ({ rejectionReason, isLastScriptDraft, draftNumber }) => {
+			const generateOptions = {
+				...scriptInput,
+				podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
+				draftNumber,
+				outline,
+				chapterIndex,
+				rejectionReason,
+				onRejectedDraftCost: (dollars: number) => addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, dollars),
+			}
+			const { scriptDraft, costDollars } = await generateInspectionChapterDraft(generateOptions)
+			if (costDollars) {
+				await addPodcastEpisodeCost(scriptCallOptions.podcastEpisodeId, costDollars)
+			}
+			return toCheckedInspectionChapter({
+				chapterDraft: scriptDraft,
+				plannedChapter,
+				architecture: scriptInput.architecture,
+				isFirstChapter: chapterIndex === 0,
+				isLastChapter: chapterIndex === chapters.length - 1,
+				isLastScriptDraft,
+			})
+		},
+	)
 
 	// the chapter as the script stores it, its turns in order with each part's turn count
 	const { partTurns, ...bookends } = checkedChapter
@@ -192,6 +208,7 @@ export async function writeInspectionPodcastEpisodeChapter({
  * chapters are not the planned ones in order, so no planned finding publishes without its chapter.
  */
 export async function saveInspectionPodcastEpisodeScript({
+	revision,
 	podcastEpisodeId,
 	plan,
 	writtenChapters,
@@ -204,7 +221,9 @@ export async function saveInspectionPodcastEpisodeScript({
 	)
 
 	// a saved script is never written over, because its chapters were recorded from it
-	const savedPodcastEpisode = await loadSavedPodcastEpisodeScript(podcastEpisodeId)
+	const savedPodcastEpisode = revision
+		? await readInspectionRevision(revision.inspectionId, podcastEpisodeId)
+		: await loadSavedPodcastEpisodeScript(podcastEpisodeId)
 	if (savedPodcastEpisode) {
 		const savedChapters = savedPodcastEpisode.script.segments.flatMap((segment) => segment.chapters)
 		return { chapterTitles: savedChapters.map((chapter) => chapter.title), findingHighlights }
@@ -219,41 +238,98 @@ export async function saveInspectionPodcastEpisodeScript({
 
 	// write the script
 	const podcastEpisodeScript = toInspectionPodcastEpisodeScript(writtenChapters)
+	if (revision) {
+		const pinned = await loadPinnedInspection(revision.inspectionId)
+		const titles = episodeTitles(revision.outline, pinned.repository.visibility !== "public")
+		const staged = await stageInspectionRevision(revision.inspectionId, podcastEpisodeId, podcastEpisodeScript, titles)
+		// Reject a retired or removed recording.
+		if (!staged) {
+			throw Error("Inspection recording no longer eligible")
+		}
+		return {
+			chapterTitles: staged.segments.flatMap((segment) => segment.chapters.map((chapter) => chapter.title)),
+			findingHighlights,
+		}
+	}
 	await db.update(podcastEpisodes).set({ script: podcastEpisodeScript }).where(eq(podcastEpisodes.id, podcastEpisodeId))
 	return { chapterTitles: scriptChapters.map((chapter) => chapter.title), findingHighlights }
+}
+
+// Keep private descriptions and titles in encrypted columns for either edition.
+function episodeTitles(
+	outline: Pick<InspectionPodcastEpisodeOutline, "title" | "description">,
+	isPrivate = false,
+): NonNullable<Parameters<typeof stageInspectionRevision>[3]> {
+	return isPrivate
+		? {
+				title: "Private Health Code inspection",
+				description: null,
+				privateInspectionTitle: outline.title,
+				privateInspectionDescription: outline.description,
+			}
+		: { title: outline.title, description: outline.description }
 }
 
 /**
  * Writes a script from accepted findings without another model request.
  */
 export async function narrateStoredInspection({
-	replaceInterim,
 	inspectionId,
 	podcastEpisodeId,
 	plan,
 }: InspectionScriptCallOptions): Promise<SavedInspectionScript> {
 	const pinned = await loadPinnedInspection(inspectionId)
 	const inspectionKindName = INSPECTION_KIND_NAMES[pinned.inspectionKind]
-	const title = `${inspectionKindName} Inspection`
+	// Persist recovery before any template can become playable.
+	await requestInspectionScript(inspectionId, pinned.topicId)
+	// Skip synthesis when an earlier interim is still available.
+	const [existingEpisode] = await db
+		.select({ status: podcastEpisodes.status })
+		.from(podcastEpisodes)
+		.where(eq(podcastEpisodes.id, podcastEpisodeId))
+	// Preserve a published or removed episode.
+	if (existingEpisode?.status === "published" || existingEpisode?.status === "removed") {
+		return { keepInterim: true, pendingScript: true, chapterTitles: [], findingHighlights: {} }
+	}
 	// Prefer the wording saved with the report. Older receipts only recorded membership.
 	const publishedFindings = await readReportChapters(inspectionId)
-	const findings = publishedFindings?.every((finding) => finding.mechanism && finding.fix)
+	const findings = publishedFindings?.every((finding) => finding.mechanism && finding.fix && finding.title)
 		? publishedFindings
 		: await loadScriptInspectionFindings(pinned, plan, true)
-	// Keep private repository names and paths out of titles and descriptions.
+	// Name the episode for its lead finding, including before enrichment is available.
+	const lead = plan.chapters[0]
+	const inspectionFinding =
+		lead?.chapterKind === "finding"
+			? findings.find((row) => row.inspectionFindingId === lead.inspectionFindingId)
+			: null
+	const title = inspectionFinding
+		? findingChapterTitle(inspectionFinding.title, inspectionFinding.mechanism)
+		: `What the ${inspectionKindName.toLowerCase()} review covered in ${pinned.repository.githubName}`
+	// Store private episode metadata only in the encrypted fields.
 	await db
 		.update(podcastEpisodes)
-		.set({ title, description: "Open the report for coverage and Fix Prompts." })
+		.set(
+			episodeTitles(
+				{
+					title: toClippedText(title, PODCAST_EPISODE_TITLE_MAX_CHARS),
+					description: "Open the report for coverage and Fix Prompts.",
+				},
+				pinned.repository.visibility !== "public",
+			),
+		)
 		.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "recording")))
-	const writtenChapters = plan.chapters.map((plannedChapter, index): WrittenInspectionChapter => {
-		const findingId = plannedChapter.chapterKind === "finding" ? plannedChapter.inspectionFindingId : undefined
-		const issue = findings.find((scriptFinding) => scriptFinding.inspectionFindingId === findingId)
+	const writtenChapters = plan.chapters.map((plannedChapter): WrittenInspectionChapter => {
+		const inspectionFindingId =
+			plannedChapter.chapterKind === "finding" ? plannedChapter.inspectionFindingId : undefined
+		const inspectionFinding = findings.find(
+			(scriptFinding) => scriptFinding.inspectionFindingId === inspectionFindingId,
+		)
 		// Keep the original evidence and avoid making a clean bill of health from an empty read.
 		const turns: PodcastEpisodeTurn[] =
-			issue?.mechanism && issue.fix
+			inspectionFinding?.mechanism && inspectionFinding.fix
 				? [
-						{ speaker: "host", text: issue.mechanism },
-						{ speaker: "cohost", text: issue.fix },
+						{ speaker: "host", text: inspectionFinding.mechanism },
+						{ speaker: "cohost", text: inspectionFinding.fix },
 					]
 				: [
 						{ speaker: "host", text: "The report shows how much of this repository Carl could check." },
@@ -263,32 +339,24 @@ export async function narrateStoredInspection({
 			chapter: {
 				findingId: null,
 				chapterKind: plannedChapter.chapterKind,
-				...(findingId ? { inspectionFindingId: findingId } : {}),
-				title: findingId ? `Issue ${index + 1}` : "Coverage",
+				...(inspectionFindingId ? { inspectionFindingId } : {}),
+				title: inspectionFindingId
+					? findingChapterTitle(inspectionFinding?.title, inspectionFinding?.mechanism)
+					: "Coverage",
 				turns,
 				parts: [{ turnCount: turns.length }],
 			},
-			coldOpen: [{ speaker: "host", text: `Here is what we found in this ${title}.` }],
+			coldOpen: [
+				{ speaker: "host", text: `Here is what we found in this ${inspectionKindName.toLowerCase()} review.` },
+			],
 			signOff: [{ speaker: "cohost", text: "Open the report to see the evidence and the Fix Prompts." }],
 			goodbye: [{ speaker: "host", text: "Thanks for listening." }],
 			highlight: null,
 		}
 	})
-	// Record the later edition off the public row until all of its clips are ready.
-	if (replaceInterim) {
-		const revision = await stageInspectionRevision(
-			inspectionId,
-			podcastEpisodeId,
-			toInspectionPodcastEpisodeScript(writtenChapters),
-		)
-		if (revision) {
-			return {
-				chapterTitles: revision.segments.flatMap((segment) => segment.chapters.map((chapter) => chapter.title)),
-				findingHighlights: {},
-			}
-		}
-	}
-	return saveInspectionPodcastEpisodeScript({ podcastEpisodeId, plan, writtenChapters })
+	// Save only the first interim. A replacement always goes through the writer.
+	const saved = await saveInspectionPodcastEpisodeScript({ podcastEpisodeId, plan, writtenChapters })
+	return { ...saved, pendingScript: true }
 }
 
 // the script of the written chapters: one segment with no transition, the first chapter's cold open, and the last
@@ -300,84 +368,4 @@ function toInspectionPodcastEpisodeScript(writtenChapters: WrittenInspectionChap
 		segments: [{ transition: [], chapters: writtenChapters.map(({ chapter }) => chapter) }],
 		signOff: toSignOffTurns({ signOff: lastChapter?.signOff, goodbye: lastChapter?.goodbye }),
 	}
-}
-
-// load what a script call reads: the kind, the repository, the architecture read on the checkpoint, the findings the
-// plan names, the Topic's active field notes with the repository Journal's Takeaways, and the key to bill
-async function loadInspectionScriptInput({
-	inspectionId,
-	billedUserId,
-	plan,
-}: Omit<InspectionScriptCallOptions, "podcastEpisodeId">): Promise<InspectionScriptInput> {
-	// the pinned Inspection, its checkpoint, its findings, its Topic's field notes, the repository Journal, and the key
-	const pinned = await loadPinnedInspection(inspectionId)
-	const [checkpoint, inspectionFindings, fieldNotes, journal, litellmApiKey] = await Promise.all([
-		toPinnedCheckpointStore(pinned, 0).read(),
-		loadScriptInspectionFindings(pinned, plan),
-		pinned.inspectionKind === "upgrades" ? [] : loadInspectionFieldNoteTexts(pinned.topicId),
-		scriptJournalBackground(inspectionId, pinned.topicId, pinned.ownerId),
-		loadOrProvisionUserLiteLLMKey(billedUserId),
-	])
-
-	// the repository as owner/name, and an empty read if the pass stored none
-	const { githubOwner, githubName } = pinned.repository
-	const scopeOnly = pinned.inspectionKind === "upgrades" && !inspectionFindings.length
-	return {
-		inspectionKind: pinned.inspectionKind,
-		repositoryName: `${githubOwner}/${githubName}`,
-		inspectionUpdate: scopeOnly ? undefined : checkpoint?.inspectionUpdate,
-		isPrivateRepository: pinned.repository.visibility !== "public",
-		architecture: scopeOnly ? EMPTY_ARCHITECTURE : (checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE),
-		plan,
-		inspectionFindings,
-		fieldNotes: [...fieldNotes, ...journal],
-		litellmApiKey,
-	}
-}
-
-// the Inspection Findings the plan names: each finding chapter's, and each dismissed one it mentions
-async function loadScriptInspectionFindings(
-	{ inspectionId, topicId, inspectionKind }: Awaited<ReturnType<typeof loadPinnedInspection>>,
-	plan: InspectionPodcastEpisodePlan,
-	fromStoredReport = false,
-): Promise<ScriptInspectionFinding[]> {
-	// no finding to read for an Inspection with nothing to narrate and nothing to mention
-	const chapterFindingIds = plan.chapters.flatMap((chapter) =>
-		chapter.chapterKind === "finding" ? [chapter.inspectionFindingId] : [],
-	)
-	const inspectionFindingIds = [...chapterFindingIds, ...plan.dismissedMentionFindingIds]
-	if (inspectionFindingIds.length === 0) {
-		return []
-	}
-
-	// the rows, with whether this Inspection found each first
-	const findingRows = await db
-		.select({
-			inspectionFindingId: inspectionFindings.id,
-			findingType: inspectionFindings.findingType,
-			filePath: inspectionFindings.filePath,
-			symbolName: inspectionFindings.symbolName,
-			mechanism: inspectionFindings.mechanism,
-			fix: inspectionFindings.fix,
-			impact: inspectionFindings.impact,
-			status: inspectionFindings.status,
-			note: inspectionFindings.note,
-			firstInspectionId: inspectionFindings.firstInspectionId,
-		})
-		.from(inspectionFindings)
-		.where(
-			and(
-				eq(inspectionFindings.topicId, topicId),
-				inArray(inspectionFindings.id, inspectionFindingIds),
-				await inspectionChapterScope(inspectionId, topicId, inspectionKind, fromStoredReport),
-			),
-		)
-	if (findingRows.length !== new Set(inspectionFindingIds).size) {
-		throw new Error("Inspection chapter evidence changed")
-	}
-	return findingRows.map(({ firstInspectionId, ...findingRow }) => ({
-		...findingRow,
-		note: inspectionKind === "upgrades" ? null : findingRow.note,
-		isNew: firstInspectionId === inspectionId,
-	}))
 }

@@ -298,10 +298,7 @@ model_list:
       <<: *security_info
       supports_vision: true
 
-  # the script of every inspection kind's podcast episode, called at the OpenAI-compatible chat route, which LiteLLM
-  # sends with no max_tokens as the model's 128,000. it runs at high effort, the API's own default, because it writes
-  # and does not act. if a call to Claude Fable 5.2 fails after its retries, the router sends it to Claude Opus 5.5 on
-  # the fallback alias, and the app charges the fallback's prices to a call that the proxy names it served
+  # Keep both aliases available for the Inspection workflow's separate, priced script attempts.
   - model_name: code-inspection-model
     litellm_params:
       model: anthropic/claude-fable-5-2
@@ -455,13 +452,10 @@ litellm_settings:
   # AI SDK sends
   drop_params: true
 
-# retry a call once if it hits its model's timeout. a rate limit or a server error keeps the router's default of two
-# retries. a script call that still fails goes to the script's fallback alias
+# Retry a timeout once. The recording workflow chooses the script fallback after backoff.
 router_settings:
   retry_policy:
     TimeoutErrorRetries: 1
-  fallbacks:
-    - code-inspection-model: ["code-inspection-model-fallback"]
 
 general_settings:
   store_prompts_in_spend_logs: false

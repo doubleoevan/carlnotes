@@ -7,6 +7,7 @@ import { RejectedScriptError } from "../podcast/podcastEpisodeScript"
 import type { InspectionChapterDraft, InspectionTurn } from "./inspectionPodcastEpisodeScript"
 import {
 	type CheckedInspectionChapter,
+	findingChapterTitle,
 	toArchitectureNames,
 	toChapterMappingFailureReason,
 	toCheckedInspectionChapter,
@@ -189,7 +190,15 @@ describe("a chapter draft", () => {
 	})
 })
 
-test("an outline's third draft gives a chapter with a refused or missing title its kind's title", () => {
+test("keep filenames out of repaired finding titles", () => {
+	// Reject short and multi-dot file names in both title sources.
+	expect(toRefusedSpokenToken("a.json")).toBe("a.json")
+	expect(toRefusedSpokenToken("tsconfig.app.json")).toBe("tsconfig.app.json")
+	expect(findingChapterTitle(undefined, "Repeated reads of src/orders.ts delay checkout")).toBe("What needs attention")
+	expect(findingChapterTitle("Read a.json", "Orders load twice")).toBe("Orders load twice")
+})
+
+test("repair missing and refused chapter titles on the last draft", () => {
 	// a refused title and a missing one of two finding chapters
 	const outline = {
 		title: "Orders loop",
@@ -201,10 +210,32 @@ test("an outline's third draft gives a chapter with a refused or missing title i
 		RejectedScriptError,
 	)
 	expect(toCheckedInspectionOutline({ outline, plannedChapters, isLastScriptDraft: true }).chapterTitles).toEqual([
-		"Issue 1",
-		"Issue 2",
+		"What needs attention",
+		"What needs attention",
 	])
 
+	// Reject generic model titles even on the last draft.
+	const titles = new Map([
+		["inspection-finding-1", "The orders loop"],
+		["inspection-finding-2", "Duplicate receipts"],
+	])
+	const checked = toCheckedInspectionOutline({
+		outline: { ...outline, title: "Quality Inspection", chapterTitles: ["Issue 1", "issue #2"] },
+		plannedChapters,
+		findingTitles: titles,
+		isLastScriptDraft: true,
+	})
+	expect(checked.chapterTitles).toEqual([...titles.values()])
+	expect(checked.title).toBe("The orders loop")
+	// Keep chapter titles longer than the episode title limit.
+	const longTitle = "A".repeat(70)
+	const repaired = toCheckedInspectionOutline({
+		outline: { ...outline, title: "Quality Inspection", chapterTitles: [longTitle] },
+		plannedChapters: [FINDING_CHAPTER],
+		isLastScriptDraft: true,
+	})
+	expect(repaired.chapterTitles).toEqual([longTitle])
+	expect(repaired.title.length).toBeLessThanOrEqual(60)
 	// the architecture chapter of an Inspection with no finding to narrate
 	const architectureOutline = { ...outline, chapterTitles: [] }
 	const architectureTitles = toCheckedInspectionOutline({

@@ -1,12 +1,13 @@
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { type DbTransaction, db } from "@carlnotes/db"
+import { PENDING_INSPECTION_FILM_STEP_KEY } from "@carlnotes/db/inspectionExecution"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
 import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { clearPendingObjectDeletions, recordPendingObjectDeletions } from "@carlnotes/db/store"
 import { and, eq, max, ne } from "drizzle-orm"
 import { savePodcastEpisodeVector } from "../meanVectors"
-import { retireInspectionRevision } from "./inspectionRevision"
+import { readInspectionRevision, retireInspectionRevision } from "./inspectionRevision"
 import type { EncodedPodcastEpisode } from "./podcastEpisodeAudio"
 import { toPodcastEpisodeChapterRows } from "./podcastEpisodeChapterRows"
 import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
@@ -96,12 +97,15 @@ export async function savePodcastEpisodeAsPublished({
 		const podcastEpisodeNumber =
 			interim?.episodeNumber ?? (highestPodcastEpisodeNumberRow?.highestPodcastEpisodeNumber ?? 0) + 1
 
+		// Publish the written title and description with their matching audio.
+		const revision = await readInspectionRevision(stagedScriptInspectionId, podcastEpisodeId, transaction)
 		// Require the expected edition before swapping scripts.
 		const publishedRows = await transaction
 			.update(podcastEpisodes)
 			.set({
 				status: "published",
 				script: podcastEpisodeScript,
+				...revision?.titles,
 				season,
 				episodeNumber: podcastEpisodeNumber,
 				audioKey: encodedPodcastEpisode.audioKey,
@@ -126,7 +130,7 @@ export async function savePodcastEpisodeAsPublished({
 				.values({
 					inspectionId: stagedScriptInspectionId,
 					topicId,
-					stepKey: "report-film-pending",
+					stepKey: PENDING_INSPECTION_FILM_STEP_KEY,
 					revision: 0,
 					payload: true,
 				})

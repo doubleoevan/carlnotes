@@ -93,7 +93,8 @@ const SCRIPT_MODEL_INFO = {
 // the proxy's reply of 1,000 input and 1,000 output tokens with the draft, served by the alias the header names
 export function toScriptReply(servedAlias: string, scriptDraft: unknown): Response {
 	const completion = {
-		id: "chatcmpl-1",
+		// Give each physical request its own receipt for settlement.
+		id: `chatcmpl-${crypto.randomUUID()}`,
 		object: "chat.completion",
 		created: 0,
 		model: "claude",

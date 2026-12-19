@@ -94,9 +94,13 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   with `INSPECT_MODEL_TIMEOUT_MS` and `INSPECTION_OUTPUT_TOKENS`. Only the Claude routes request Anthropic compaction.
   The full read and podcast script use high effort. A call that no Inspection bound runs the kind's default model,
   which `DEFAULT_INSPECTION_MODEL` names. `inspectionScriptModel` returns the kind's default model for every
-  platform-paid script, whatever model the Topic chose: Claude Fable 5.2 on `code-inspection-model`, which falls back to
-  Opus, another default on its full-read alias, or Claude Opus 5.5 for Security. A customer's key writes the script on
-  the customer's model.
+  platform-paid script. The recording workflow retries Claude Fable 5.2 on `code-inspection-model` before
+  requesting Opus on `code-inspection-model-fallback`. Other defaults use their full-read alias. After retries,
+  the standard Anthropic and both OpenAI defaults can switch tiers within their provider. Security stays on
+  Claude Opus 5.5. Customer keys stay on the customer's model.
+  `inspectionModelResults.ts` restores paid outputs for matching evidence and holds the cost of late script calls
+  while their receipts settle. A failed receipt write leaves its hold in place until expiry. Older recordings
+  that omit `useFallback` can retry a confirmed free rejection within the same activity.
   `readInspectionModelPrices` and `litellmProxy.ts` `readLiteLLMModelPrices` read an alias's four per-token prices from
   the proxy's `/model/info`, kept for 5 minutes, so a model swap in the config swaps its prices too. `budget.ts`
   `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a

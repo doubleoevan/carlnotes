@@ -1,7 +1,14 @@
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { and, eq, type SQL, sql } from "drizzle-orm"
-import { type DbTransaction, db } from "./index"
-import { customerCommittedCents, inspectionGrant, lockInspectionProvider } from "./inspectionExecution"
+import type { DbTransaction } from "./index"
+import {
+	customerCommittedCents,
+	hasPendingInspectionScript,
+	inspectionGrant,
+	lockInspectionProvider,
+	withInspectionReservation,
+} from "./inspectionExecution"
+import { loadInspectionMediaOwnerId } from "./inspectionMedia"
 import { inspectionModelCalls, inspections } from "./schema/inspections"
 
 /**
@@ -121,7 +128,7 @@ export async function reserveInspectionModelAttempt(
 	pendingCents: number,
 ): Promise<void> {
 	const { id: modelAttemptId, inspectionId, startedAt, payer: inspectionPayer } = measurement
-	await db.transaction(async (transaction) => {
+	await withInspectionReservation(inspectionId, async (transaction) => {
 		// Use the same lock order as connection edits and initial reservations.
 		const [inspectionOwner] = await transaction
 			.select({ id: inspections.ownerId })
@@ -142,6 +149,7 @@ export async function reserveInspectionModelAttempt(
 				revision: inspections.progressRevision,
 				parent: inspections.resumedFrom,
 				status: inspections.status,
+				isScriptPending: hasPendingInspectionScript,
 				stage: inspections.stage,
 				customerModelCents: inspections.customerModelCents,
 				inspectionPayer: inspections.inspectionPayer,
@@ -149,13 +157,15 @@ export async function reserveInspectionModelAttempt(
 			.from(inspections)
 			.where(eq(inspections.id, inspectionId))
 			.for("update")
+		// Verify the locked payer and the permission for this request.
 		if (!inspectionRow || inspectionRow.inspectionPayer !== inspectionPayer) {
 			throw new Error("Inspection payer changed")
 		}
 		assertFinderOpen(measurement.role, inspectionRow)
+		await verifyScriptAccess(transaction, measurement, inspectionRow.isScriptPending)
 		// Reuse a hold only while the pass remains open.
 		if (inspectionRow.revision != null) {
-			assertOpenDispatch(inspectionRow.status, inspectionRow.stage, measurement.role)
+			assertOpenDispatch(inspectionRow.status, inspectionRow.stage, measurement.role, inspectionRow.isScriptPending)
 			if (await isInspectionDispatchReserved(transaction, measurement, inspectionRow.parent)) {
 				return
 			}
@@ -164,7 +174,14 @@ export async function reserveInspectionModelAttempt(
 		if (measurement.role === "finder") {
 			await verifyFinderLimit(transaction, inspectionId, inspectionRow, pendingCents)
 		}
-		await verifyAttemptLimit(transaction, inspectionId, inspectionRow, pendingCents, inspectionOwner?.id)
+		await verifyAttemptLimit(
+			transaction,
+			inspectionId,
+			inspectionRow,
+			pendingCents,
+			inspectionOwner?.id,
+			inspectionRow.isScriptPending,
+		)
 		// Reserve one dispatch per attempt id.
 		const [reservedModelAttempt] = await transaction
 			.insert(inspectionModelCalls)
@@ -176,6 +193,20 @@ export async function reserveInspectionModelAttempt(
 			throw new Error("Inspection attempt already reserved")
 		}
 	})
+}
+
+// Recheck the original owner's access on every route, including a queued retry.
+async function verifyScriptAccess(
+	transaction: DbTransaction,
+	{ inspectionId, role }: InspectionModelAttempt,
+	shouldVerifyPlan: boolean,
+): Promise<void> {
+	if (role !== "outline" && role !== "chapter") {
+		return
+	}
+	if (!(await loadInspectionMediaOwnerId(inspectionId, transaction, shouldVerifyPlan))) {
+		throw Error("Inspection recording access changed")
+	}
 }
 
 // Count a metered error as paid work even if the gateway lost the response body.
@@ -231,6 +262,16 @@ async function isInspectionDispatchReserved(
  and ${inspectionModelCalls.measurement}->>'parallelGroup'=${measurement.parallelGroup ?? null}::text
  and ${inspectionModelCalls.measurement}->>'logicalCallId'<>${logicalCallId}
  and ${inspectionModelCalls.measurement}->>'durationMs' is null) is true`
+	// Permit parallel chapters only within one episode and edition.
+	const chapterPattern = "^script:([^:]+)(?::([^:]+):(?:primary|fallback))?:chapter:([0-9]+):[0-9]+$"
+	const chapter = callRole === "chapter" && logicalCallId.match(chapterPattern)
+	const otherChapter = sql`regexp_match(${inspectionModelCalls.measurement}->>'logicalCallId', ${chapterPattern})`
+	// Block outstanding charges for the same chapter across routes and drafts.
+	const siblingChapter = chapter
+		? sql`(${inspectionModelCalls.measurement}->>'role'='chapter' and ${inspectionModelCalls.measurement}->>'durationMs' is null
+			and (${otherChapter})[1]=${chapter[1]} and (${otherChapter})[2] is not distinct from ${chapter[2] ?? null}::text
+			and (${otherChapter})[3]<>${chapter[3]}) is true`
+		: sql`false`
 	// Block an unresolved or previously completed step.
 	const [blockingAttempt] = await transaction
 		.select({ id: inspectionModelCalls.id })
@@ -240,10 +281,7 @@ async function isInspectionDispatchReserved(
 				eq(inspectionModelCalls.inspectionId, inspectionId),
 				sql`(
 					((${inspectionModelCalls.measurement}->>'status'='pending' or ${inspectionModelCalls.pendingCents}>0) and not (
-						${sibling} or
-                       ${callRole}='chapter' and ${logicalCallId} like 'script:%' and ${inspectionModelCalls.measurement}->>'role'='chapter'
-						and ${inspectionModelCalls.measurement}->>'logicalCallId' like 'script:%' and ${inspectionModelCalls.measurement}->>'logicalCallId'<>${logicalCallId}
-						and ${inspectionModelCalls.measurement}->>'durationMs' is null
+						${sibling} or ${siblingChapter}
 					)) or
 					((${callRole}='finder' or ${logicalCallId} like 'result:%' or ${logicalCallId} like 'script:%')
 						and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId} and ${paidOrCompletedAttempt})
@@ -263,6 +301,7 @@ async function verifyAttemptLimit(
 	inspectionSpend: { customerHoldCents: number; customerModelCents: number },
 	pendingCents: number,
 	ownerId?: string,
+	isScriptPending = false,
 ): Promise<void> {
 	const providerGrant = await inspectionGrant(inspectionId, transaction)
 	if (providerGrant) {
@@ -274,18 +313,29 @@ async function verifyAttemptLimit(
 		if (
 			!Number.isSafeInteger(pendingCents) ||
 			pendingCents <= 0 ||
-			inspectionSpend.customerModelCents + (pendingAttempts?.cents ?? 0) + pendingCents >
-				inspectionSpend.customerHoldCents ||
+			// A completed recording releases its hold. Fund late attempts from the locked monthly allowance.
+			(!isScriptPending &&
+				inspectionSpend.customerModelCents + (pendingAttempts?.cents ?? 0) + pendingCents >
+					inspectionSpend.customerHoldCents) ||
 			providerGrant.ownerId !== ownerId ||
 			// Account for chat reservations against the same owner allowance.
-			(await customerCommittedCents(transaction, providerGrant.ownerId)) > providerGrant.monthlyLimitCents
+			(await customerCommittedCents(transaction, providerGrant.ownerId)) + (isScriptPending ? pendingCents : 0) >
+				providerGrant.monthlyLimitCents
 		) {
 			throw new InspectionLimitError("Inspection model limit reached")
 		}
 	}
 }
 
-function assertOpenDispatch(inspectionStatus: string, inspectionStage: string, callRole: string): void {
+function assertOpenDispatch(
+	inspectionStatus: string,
+	inspectionStage: string,
+	callRole: string,
+	isScriptPending: boolean,
+): void {
+	if (isScriptPending && (callRole === "outline" || callRole === "chapter")) {
+		return
+	}
 	// Reject late finder work after publication.
 	const isEnrichment = ["fieldNotes", "findingTitles", "findingRanks", "outline", "chapter"].includes(callRole)
 	if (

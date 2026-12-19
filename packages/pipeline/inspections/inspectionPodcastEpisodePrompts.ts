@@ -318,6 +318,8 @@ function toInspectionFindingLines(inspectionFinding: ScriptInspectionFinding): s
 		`status: ${statusText}`,
 		`file path: ${inspectionFinding.filePath}`,
 		`symbol name: ${inspectionFinding.symbolName}`,
+		...(inspectionFinding.title ? [`title: ${inspectionFinding.title}`] : []),
+		...(inspectionFinding.severityRank != null ? [`severity rank: ${inspectionFinding.severityRank}`] : []),
 		`what goes wrong: ${inspectionFinding.mechanism}`,
 		`the fix: ${inspectionFinding.fix}`,
 		...(inspectionFinding.status === "reopened" && inspectionFinding.note ? [`note: ${inspectionFinding.note}`] : []),

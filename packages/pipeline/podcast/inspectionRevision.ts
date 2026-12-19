@@ -1,5 +1,6 @@
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { type DbHandle, type DbTransaction, db } from "@carlnotes/db"
+import { PENDING_INSPECTION_SCRIPT_STEP_KEY } from "@carlnotes/db/inspectionExecution"
 import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { toPodcastEpisodeAudioKey } from "@carlnotes/db/storedObjectKeys"
@@ -20,7 +21,13 @@ export function toRecordedStoragePrefix(podcastEpisodeId: string, objectKey: str
 		: podcastEpisodeId
 }
 
-type InspectionRevision = { script: PodcastEpisodeScript; recordingId?: string }
+type RevisionTitles = {
+	title: string
+	description: string | null
+	privateInspectionTitle?: string
+	privateInspectionDescription?: string
+}
+type InspectionRevision = { script: PodcastEpisodeScript; recordingId?: string; titles?: RevisionTitles }
 
 function revisionStep(inspectionId: string, podcastEpisodeId: string): ReturnType<typeof and> {
 	return and(
@@ -36,6 +43,7 @@ export async function stageInspectionRevision(
 	inspectionId: string,
 	podcastEpisodeId: string,
 	script: PodcastEpisodeScript,
+	titles?: RevisionTitles,
 ): Promise<PodcastEpisodeScript | null> {
 	return db.transaction(async (transaction) => {
 		const [episode] = await transaction
@@ -62,7 +70,7 @@ export async function stageInspectionRevision(
 				topicId: episode.topicId,
 				stepKey: `episode:${podcastEpisodeId}:revision`,
 				revision: 0,
-				payload: { script, recordingId: crypto.randomUUID() },
+				payload: { script, titles, recordingId: crypto.randomUUID() },
 			})
 			.onConflictDoNothing()
 		return (await readInspectionRevision(inspectionId, podcastEpisodeId, transaction))?.script ?? null
@@ -141,5 +149,16 @@ export async function retireInspectionRevision(
 	// Reject a restage between loading the recording and the publication transaction.
 	if (audioKey) {
 		assertRevisionAudio(draft, podcastEpisodeId, audioKey)
+		// Clear the request only after a written replacement wins the publication transaction.
+		if (draft.titles) {
+			await transaction
+				.delete(inspectionSteps)
+				.where(
+					and(
+						eq(inspectionSteps.inspectionId, inspectionId),
+						eq(inspectionSteps.stepKey, PENDING_INSPECTION_SCRIPT_STEP_KEY),
+					),
+				)
+		}
 	}
 }

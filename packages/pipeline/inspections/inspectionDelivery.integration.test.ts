@@ -6,13 +6,14 @@ import {
 	inspectionConnections,
 	inspectionModelCalls,
 	inspectionRepositories,
+	inspectionSteps,
 	inspections,
 } from "@carlnotes/db/schema/inspections"
 import { customerGrant } from "@carlnotes/models/inspectionGrantTestFixtures"
 import { eq } from "drizzle-orm"
 import * as temporal from "../temporalClient"
 import { loadInspectionMediaOwnerId } from "./inspectionMediaAccess"
-import { retryPausedProvider } from "./inspectionProviderRecovery"
+import { retryPausedProvider, verifyPausedProvider } from "./inspectionProviderRecovery"
 import { recoverInterruptedInspection } from "./inspectionPublication"
 import { isIsolatedInspectionDatabase } from "./inspectionRecoveryFixtures"
 import {
@@ -51,7 +52,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a durable provider pause resumes only after the last charge settles",
 	async () => {
-		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId } }) => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
 			// Keep the original payer, model and spending grant through the outage.
 			const grant = { ...customerGrant, ownerId }
 			spyOn(authorization, "hasInspectionPlan").mockResolvedValue(true)
@@ -93,6 +94,31 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				.from(inspections)
 				.where(eq(inspections.id, inspectionId))
 			expect(run).toEqual({ pause: null, status: "running" })
+			// Refuse late recovery on a completed report with no queued episode.
+			await db
+				.update(inspections)
+				.set({
+					status: "succeeded",
+					stage: "done",
+					customerHoldCents: 0,
+					providerPause: "rate",
+					providerPausedAt: new Date(),
+				})
+				.where(eq(inspections.id, inspectionId))
+			await verifyPausedProvider(inspectionId)
+			expect(recheck).toHaveBeenCalledTimes(1)
+			// Restore only the script grant without reopening the completed read.
+			await db
+				.insert(inspectionSteps)
+				.values({ inspectionId, topicId, revision: 0, stepKey: "report-script-pending", payload: true })
+			await verifyPausedProvider(inspectionId)
+			expect(recheck).toHaveBeenCalledTimes(2)
+			// Confirm that only the pause changed.
+			const [report] = await db
+				.select({ status: inspections.status, stage: inspections.stage, pause: inspections.providerPause })
+				.from(inspections)
+				.where(eq(inspections.id, inspectionId))
+			expect(report).toEqual({ status: "succeeded", stage: "done", pause: null })
 		})
 	},
 )

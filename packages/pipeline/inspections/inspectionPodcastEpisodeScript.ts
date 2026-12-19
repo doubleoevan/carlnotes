@@ -26,6 +26,8 @@ import type { InspectionArchitecture } from "./readInspectionArchitecture"
 
 // one Inspection Finding as the script prompts read it, and whether this Inspection found it first
 export type ScriptInspectionFinding = {
+	title?: string | null
+	severityRank?: number | null
 	inspectionFindingId: string
 	findingType: InspectionFindingType
 	filePath: string
@@ -43,6 +45,8 @@ export type ScriptInspectionFinding = {
 // what every script call reads: the kind, the repository as owner/name, the architecture read, the plan, the
 // findings it names, the Topic's active field notes newest first, and the key to bill
 export type InspectionScriptInput = {
+	shouldUseFallback?: boolean
+	scriptEvidenceHash?: string
 	isPrivateRepository?: boolean
 	inspectionUpdate?: { commitCount: number | null; areas: string[] }
 	inspectionKind: InspectionKind
@@ -159,9 +163,7 @@ export async function generateInspectionChapterDraft(
 	})
 }
 
-// one script call at the effort that litellm-config.yaml sets for the script alias, with no effort of its own. both
-// aliases' prices are read first so the call does not start if its spend could not be charged, and the draft is priced
-// at the alias that served it, the fallback's if the proxy fell back
+// Require prices before dispatch and charge the route that served the draft.
 async function sendScriptCall<Draft>({
 	draftIdentity,
 	litellmApiKey,
@@ -169,7 +171,10 @@ async function sendScriptCall<Draft>({
 	builtPrompt,
 	onRejectedDraftCost,
 }: {
-	draftIdentity: Pick<GenerateInspectionOutlineOptions, "podcastEpisodeId" | "draftNumber"> & { chapterIndex?: number }
+	draftIdentity: Pick<
+		GenerateInspectionOutlineOptions,
+		"podcastEpisodeId" | "draftNumber" | "scriptEvidenceHash" | "shouldUseFallback"
+	> & { chapterIndex?: number }
 	onRejectedDraftCost?: (dollars: number) => Promise<void>
 	litellmApiKey?: string
 	schema: z.ZodType<Draft>
@@ -177,7 +182,10 @@ async function sendScriptCall<Draft>({
 }): Promise<ScriptCallResult<Draft>> {
 	const draft = await withInspectionScriptDraft<Draft>(draftIdentity, async () => {
 		// the aliases and their prices
-		const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel(litellmApiKey)
+		const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel(
+			litellmApiKey,
+			draftIdentity.shouldUseFallback,
+		)
 		const [prices, fallbackPrices] = await Promise.all([
 			inspectionCallPrices(aiModelAlias),
 			fallbackAiModelAlias ? inspectionCallPrices(fallbackAiModelAlias) : undefined,

@@ -4,7 +4,7 @@
 import { createOpenAI } from "@ai-sdk/openai"
 import Anthropic from "@anthropic-ai/sdk"
 import { SPENT_BUDGET_LINE } from "@carlnotes/contracts/chat"
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type { ModelTokenPrices } from "@carlnotes/contracts/inspectionModelCalls"
 import { toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
 import type { CustomerChat, CustomerChatRole } from "@carlnotes/db/inspectionChat"
@@ -28,6 +28,7 @@ import {
 	inspectionFetch,
 	isUsingAnthropicInspectionOptions,
 } from "./inspectionModelCalls"
+import { alternateModels } from "./inspectionModelRouting"
 import { readLiteLLMModelPrices } from "./litellmProxy"
 import { toErrorCauses } from "./modelCallFailure"
 
@@ -152,13 +153,22 @@ export function readInspectionModelPrices(
 	return inspectionCallPrices(toInspectionModelAliases(inspectionKind)[role])
 }
 
+function scriptAlias(inspectionModel: InspectionModel): string {
+	return inspectionModel === "anthropicPremium"
+		? INSPECTION_SCRIPT_ALIAS
+		: `${INSPECTION_MODEL_BASE_ALIASES[inspectionModel]}-full`
+}
+
 /**
  * Returns the model that writes an inspection podcast episode's script, the alias its calls name, and the alias the
- * proxy falls back to. The kind's default model writes every script the platform pays for, whatever model the
+ * recording can fall back to. The kind's default model writes every script the platform pays for, whatever model the
  * Topic chose, so the hosts sound the same on every Inspection. A customer's key sends the call to the
  * customer's model.
  */
-export function inspectionScriptModel(litellmApiKey?: string): {
+export function inspectionScriptModel(
+	litellmApiKey?: string,
+	shouldUseFallback?: boolean,
+): {
 	aiModel: LanguageModel
 	aiModelAlias: string
 	fallbackAiModelAlias?: string
@@ -169,15 +179,20 @@ export function inspectionScriptModel(litellmApiKey?: string): {
 		assertSecurityInspectionModel(currentInspectionModel())
 	}
 
-	// the kind's default model writes the script, Claude Fable 5.2 on the script alias with its fallback and any other
-	// model on its full-read alias
+	// Keep older recordings on their original route and Security on Opus.
 	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind, defaultInspectionModel())
-	const aiModelAlias =
-		scriptInspectionModel === "anthropicPremium"
-			? INSPECTION_SCRIPT_ALIAS
-			: `${INSPECTION_MODEL_BASE_ALIASES[scriptInspectionModel]}-full`
+	const primaryAiModelAlias = scriptAlias(scriptInspectionModel)
 	const fallbackAiModelAlias =
-		scriptInspectionModel === "anthropicPremium" ? INSPECTION_SCRIPT_FALLBACK_ALIAS : undefined
+		scriptInspectionModel === "anthropicPremium"
+			? INSPECTION_SCRIPT_FALLBACK_ALIAS
+			: shouldUseFallback !== undefined && inspectionKind && inspectionKind !== "security"
+				? scriptAlias(alternateModels[scriptInspectionModel])
+				: undefined
+	// Dispatch and price the explicit retry on the same alias.
+	if (shouldUseFallback && !fallbackAiModelAlias) {
+		throw Error("No Inspection script fallback configured")
+	}
+	const aiModelAlias = (shouldUseFallback && fallbackAiModelAlias) || primaryAiModelAlias
 	const client = createModelProxyClient(
 		litellmApiKey,
 		inspectionFetch(
@@ -186,6 +201,7 @@ export function inspectionScriptModel(litellmApiKey?: string): {
 			(input, init) => fetchWithTimeout(input, init).then(toInspectionKeyResponse),
 			"script",
 			fallbackAiModelAlias,
+			shouldUseFallback === undefined,
 		),
 	)
 	return { aiModel: client.chat(aiModelAlias), aiModelAlias, fallbackAiModelAlias }

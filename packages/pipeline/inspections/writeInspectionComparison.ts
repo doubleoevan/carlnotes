@@ -14,6 +14,7 @@ import type {
 	InspectionFindingUpdate,
 	toInspectionFindingChanges,
 } from "./inspectionFindingChanges"
+import { REPORT_CHAPTER_FINDINGS } from "./inspectionReportChapters"
 import { publishInspectionStatus } from "./inspectionStages"
 import {
 	inspectionChapterScope,
@@ -163,7 +164,7 @@ export async function applyFindingChanges(
 	// Preserve the report's original status and order when a later Inspection changes a finding.
 	await transaction
 		.insert(inspectionSteps)
-		.values({ inspectionId, topicId, stepKey: "report-chapter-findings", revision: 0, payload: chapterFindings })
+		.values({ inspectionId, topicId, stepKey: REPORT_CHAPTER_FINDINGS, revision: 0, payload: chapterFindings })
 		.onConflictDoUpdate({
 			target: [inspectionSteps.inspectionId, inspectionSteps.stepKey],
 			set: { payload: chapterFindings },
@@ -198,7 +199,7 @@ export async function restoreInspectionChapters(
 	const chapterFindings = await readInspectionChapterFindings(db, topicId, scope, evidence)
 	await db
 		.insert(inspectionSteps)
-		.values({ inspectionId, topicId, stepKey: "report-chapter-findings", revision: 0, payload: chapterFindings })
+		.values({ inspectionId, topicId, stepKey: REPORT_CHAPTER_FINDINGS, revision: 0, payload: chapterFindings })
 		.onConflictDoNothing()
 }
 

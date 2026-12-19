@@ -241,7 +241,7 @@ test("ten minutes without a model resumes the real pending step exactly once wit
 	}
 	// Retain both edition markers in their launch order.
 	activities.recordInspectionPodcastEpisodeTestActivity = async (input) => {
-		editions.push(input.interim ? "interim" : input.replaceInterim ? "replacement" : "first")
+		editions.push(input.interim ? "interim" : input.replaceInterim && input.fromStoredReport ? "replacement" : "first")
 		return record(input)
 	}
 	// Track publication independently of recording.
@@ -347,12 +347,26 @@ test("unavailable context, an exhausted pass, ranking and failed recording still
 	expect(failureReasons).toEqual([])
 }, 60000)
 
-test("a recheck outage that lasts an hour retains the interim recording without paying for a second one", async () => {
+test("a recheck outage that lasts an hour still requests a written replacement", async () => {
 	const { activities, steps } = toInspectionStubs()
 	activities.recheckInspectionFindingsActivity = async () => "outage"
-	// Finish the report and retain the only recorded edition.
+	// Check the stored interim and written replacement requests.
+	const record = activities.recordInspectionPodcastEpisodeTestActivity
+	const editions: unknown[] = []
+	activities.recordInspectionPodcastEpisodeTestActivity = async (input) => {
+		editions.push(input)
+		// Relay the child result to the waiting parent.
+		if (!record) {
+			throw Error("Missing recorder")
+		}
+		return record(input)
+	}
 	await runInspection(activities)
-	expect(steps.filter((step) => step === "record")).toHaveLength(1)
+	expect(editions).toEqual([
+		expect.objectContaining({ interim: true, fromStoredReport: true }),
+		{ inspectionId: expect.any(String), replaceInterim: true, fromStoredReport: true },
+	])
+	expect(steps.filter((step) => step === "record")).toHaveLength(2)
 	expect(steps.filter((step) => step === "email")).toHaveLength(1)
 	expect(steps).toContain("compare")
 }, 60_000)

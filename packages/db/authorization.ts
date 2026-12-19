@@ -285,14 +285,15 @@ export async function hasInspectionPlan(
 	purpose: "access" | "execution" = "access",
 	repositoryId?: number,
 	inspectionKind: import("@carlnotes/contracts/enums").InspectionKind = "performance",
+	handle: DbHandle = db,
 ): Promise<boolean> {
 	// Own-key plans need a verified execution route before any reservation or model request.
 	if (purpose === "access") {
-		return canOwnInspectionTopics(await loadUserAccess(userId))
+		return canOwnInspectionTopics(await loadUserAccess(userId, handle))
 	}
 	const [access, [subscription]] = await Promise.all([
-		loadUserAccess(userId),
-		db
+		loadUserAccess(userId, handle),
+		handle
 			.select({ payer: billingSubscriptions.inspectionPayer })
 			.from(billingSubscriptions)
 			.where(eq(billingSubscriptions.userId, userId)),
@@ -300,7 +301,7 @@ export async function hasInspectionPlan(
 	// check plan and payer eligibility
 	if (
 		!canOwnInspectionTopics(access) ||
-		(subscription?.payer === "customer" && !(await customerInspectionGrant(userId, db, inspectionKind)))
+		(subscription?.payer === "customer" && !(await customerInspectionGrant(userId, handle, inspectionKind)))
 	) {
 		return false
 	}
@@ -308,7 +309,7 @@ export async function hasInspectionPlan(
 	if (access.isAdmin || repositoryId === undefined) {
 		return true
 	}
-	return isActiveRepository(await readRepositoryChoices(userId), repositoryId)
+	return isActiveRepository(await readRepositoryChoices(userId, handle), repositoryId)
 }
 
 /**

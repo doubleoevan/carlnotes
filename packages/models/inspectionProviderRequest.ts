@@ -183,9 +183,13 @@ async function preparePlatformInspectionDispatch({
 	if (callContext.inspectionKind === "security" && !(modelId && isSecurityInspectionModelId(modelId))) {
 		throw new Error(`Security inspections refuse ${platformDispatch.aiModelAlias}, which does not run Claude Opus`)
 	}
-	// Bound each finder dispatch and each paid fixture request before it leaves the worker.
+	// Price late scripts once the original recording hold has expired.
 	const requiresHold =
-		!!callContext.verificationBudget || callContext.role === "finder" || callContext.save !== saveInspectionAttempt
+		!!callContext.scriptReservationOwnerId ||
+		!!callContext.verificationBudget ||
+		callContext.role === "finder" ||
+		callContext.save !== saveInspectionAttempt
+	// Preserve the request body when no hold is needed.
 	if (!requiresHold || (!requestOptions?.body && !(requestInput instanceof Request))) {
 		return { ...platformDispatch, rates: aliasModelPrices }
 	}

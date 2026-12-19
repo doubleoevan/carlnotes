@@ -82,6 +82,22 @@ const { outlineInspectionPodcastEpisode, writeInspectionPodcastEpisodeChapter } 
 	retry: PODCAST_CHAPTER_RETRY_POLICY,
 })
 
+// Bound primary attempts so an unavailable script route leaves time for audio.
+const scriptActivities = proxyActivities<typeof podcastEpisodeActivities>({
+	taskQueue: PODCAST_EPISODE_TASK_QUEUE,
+	startToCloseTimeout: PODCAST_SCRIPT_TIMEOUT_MS,
+	scheduleToCloseTimeout: PODCAST_SCRIPT_TOTAL_TIMEOUT_MS,
+	retry: { ...PODCAST_CHAPTER_RETRY_POLICY, maximumAttempts: 3 },
+})
+
+// Give each interim route one short retry while the parent continues checking provider access.
+const interimScriptActivities = proxyActivities<typeof podcastEpisodeActivities>({
+	taskQueue: PODCAST_EPISODE_TASK_QUEUE,
+	startToCloseTimeout: "45 seconds",
+	scheduleToCloseTimeout: "2 minutes",
+	retry: { initialInterval: "10 seconds", maximumAttempts: 2 },
+})
+
 // a creation or manual Inspection's chapter on the standard tier, on the recording queue
 const { recordPodcastEpisodeChapter: recordStandardChapter } = proxyActivities<typeof podcastEpisodeActivities>({
 	taskQueue: PODCAST_EPISODE_TASK_QUEUE,
@@ -122,7 +138,7 @@ type RecordChaptersOptions = {
 }
 
 /**
- * Records the script and reports whether the topic video started.
+ * Records the script and reports whether the parent should wait for the film.
  */
 export async function recordInspectionPodcastEpisodeWorkflow({
 	inspectionId,
@@ -135,6 +151,9 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 		? planInspectionPodcastEpisode(inspectionId, true)
 		: planInspectionPodcastEpisode(inspectionId))
 
+	// Keep the old decision sequence when replaying recorded activity results.
+	const isScriptRecoveryEnabled = patched("inspection-written-script-recovery")
+	let isInterimEpisode = interim
 	// Mark a failed recording independently of the published report.
 	try {
 		// the script, then each chapter's speech
@@ -145,15 +164,35 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 			plan,
 			...(replaceInterim ? { replaceInterim: true } : {}),
 		}
-		const { chapterTitles, findingHighlights } = await (fromStoredReport
-			? narrateStoredInspection(scriptCallOptions)
-			: writeInspectionScript(scriptCallOptions).catch((error) => {
-					// Preserve cancellation and old workflow histories.
-					if (isCancellation(error) || !patched("inspection-script-from-report")) {
-						throw error
-					}
-					return narrateStoredInspection(scriptCallOptions)
-				}))
+		const savedInspectionScript = isScriptRecoveryEnabled
+			? await prepareScript(
+					{
+						...scriptCallOptions,
+						fromStoredReport,
+						scriptRunId: interim ? "interim" : "final",
+						recordingRunId: workflowInfo().runId,
+					},
+					interim,
+				)
+			: await (fromStoredReport
+					? narrateStoredInspection(scriptCallOptions)
+					: writeInspectionScript(scriptCallOptions).catch((error) => {
+							// Preserve cancellation and old workflow histories.
+							if (isCancellation(error) || !patched("inspection-script-from-report")) {
+								throw error
+							}
+							return narrateStoredInspection(scriptCallOptions)
+						}))
+		// Retain a playable interim without paying for duplicate speech.
+		const { keepInterim: shouldKeepInterim, pendingScript: isScriptPending } = savedInspectionScript
+		if (shouldKeepInterim) {
+			return { podcastEpisodeId, isTopicVideoStarted: false }
+		}
+		const { chapterTitles, findingHighlights } = savedInspectionScript
+		// Preserve the original film command when a pre-patch recording resumes.
+		if (isScriptRecoveryEnabled && isScriptPending) {
+			isInterimEpisode = true
+		}
 		// Record the saved narration regardless of how it was written.
 		const recordChaptersOptions = { podcastEpisodeId, billedUserId, speechTier, chapterCount: chapterTitles.length }
 		const recordedChapters = await recordChapters(recordChaptersOptions)
@@ -178,23 +217,92 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 
 	// the published podcast episode's own image, then its topic video
 	await drawPodcastEpisodeImageActivity(podcastEpisodeId).catch(() => undefined)
-	return { podcastEpisodeId, isTopicVideoStarted: await startTopicVideo(podcastEpisodeId, interim, replaceInterim) }
+	const hasStartedTopicVideo = await startTopicVideo(podcastEpisodeId, isInterimEpisode, replaceInterim)
+	return {
+		podcastEpisodeId,
+		isTopicVideoStarted: hasStartedTopicVideo && !(isScriptRecoveryEnabled && isInterimEpisode),
+	}
+}
+
+// Keep report membership separate from the decision to narrate an interim.
+async function prepareScript(options: InspectionScriptCallOptions, interim?: boolean): Promise<SavedInspectionScript> {
+	// A read provider outage can leave the separate script route available.
+	try {
+		// Stage a final report script even when the parent omitted the replacement flag.
+		return await writeInspectionScript(
+			options.fromStoredReport && !interim ? { ...options, replaceInterim: true } : options,
+		)
+	} catch (error) {
+		// Propagate cancellation before requesting any narration.
+		if (isCancellation(error)) {
+			throw error
+		}
+		return narrateStoredInspection(options)
+	}
+}
+
+// Retry only a failed part on the script route's fallback.
+async function tryScriptWithFallback<T>(call: (shouldUseFallback: boolean) => Promise<T>): Promise<T> {
+	try {
+		return await call(false)
+	} catch (error) {
+		// Honor cancellation and budget refusals on every route.
+		if (isCancellation(error) || (error as { cause?: { type?: string } })?.cause?.type === "BudgetSpent") {
+			throw error
+		}
+		return call(true)
+	}
 }
 
 // write the outline, each chapter against it in parallel, and the saved script. a recording that already saved its
 // script gets no chapter title from the outline, writes no chapter, and keeps the saved script
 async function writeInspectionScript(scriptCallOptions: InspectionScriptCallOptions): Promise<SavedInspectionScript> {
-	const outline = await outlineInspectionPodcastEpisode(scriptCallOptions)
-	const writtenChapters = await Promise.all(
-		outline.chapterTitles.map((_, chapterIndex) =>
-			writeInspectionPodcastEpisodeChapter({ ...scriptCallOptions, outline, chapterIndex }),
-		),
+	// Bound only the interim edition. Pre-patch recordings still use the original activities.
+	const { scriptRunId: scriptEdition } = scriptCallOptions
+	const shouldRetryScript = !!scriptEdition
+	const writer = scriptEdition === "interim" ? interimScriptActivities : scriptActivities
+	const outline = shouldRetryScript
+		? await tryScriptWithFallback((shouldUseFallback) =>
+				writer.outlineInspectionPodcastEpisode({ ...scriptCallOptions, useFallback: shouldUseFallback }),
+			)
+		: await outlineInspectionPodcastEpisode(scriptCallOptions)
+	// Keep successful chapters when another chapter needs the alternate route.
+	const chapters = outline.chapterTitles.map((_, chapterIndex) =>
+		shouldRetryScript
+			? tryScriptWithFallback((shouldUseFallback) =>
+					writer.writeInspectionPodcastEpisodeChapter({
+						...scriptCallOptions,
+						outline,
+						chapterIndex,
+						useFallback: shouldUseFallback,
+					}),
+				)
+			: writeInspectionPodcastEpisodeChapter({ ...scriptCallOptions, outline, chapterIndex }),
 	)
+	// Settle sibling receipts before switching to a temporary recording.
+	const writtenChapters = shouldRetryScript ? await settleScriptChapters(chapters) : await Promise.all(chapters)
 	return saveInspectionPodcastEpisodeScript({
 		podcastEpisodeId: scriptCallOptions.podcastEpisodeId,
 		plan: scriptCallOptions.plan,
+		...(shouldRetryScript &&
+			scriptCallOptions.replaceInterim && {
+				revision: { inspectionId: scriptCallOptions.inspectionId, outline },
+			}),
 		writtenChapters,
 	})
+}
+
+// Wait for the last outstanding draft even when one chapter exhausts both routes.
+async function settleScriptChapters<T>(chapters: Promise<T>[]): Promise<T[]> {
+	const results = await Promise.allSettled(chapters)
+	const failed =
+		results.find((row) => row.status === "rejected" && isCancellation(row.reason)) ??
+		results.find((row) => row.status === "rejected")
+	// Prefer cancellation over a draft failure.
+	if (failed?.status === "rejected") {
+		throw failed.reason
+	}
+	return results.flatMap((row) => (row.status === "fulfilled" ? [row.value] : []))
 }
 
 // record every chapter in parallel, on the flex tier's queue for a scheduled Inspection. a chapter whose speech fails

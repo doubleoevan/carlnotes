@@ -1,5 +1,6 @@
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { chargeInspection, readInspectionStep } from "@carlnotes/pipeline/inspections/inspectionCost"
+import { refreshReportChapterTitlesAndRanks } from "@carlnotes/pipeline/inspections/inspectionReportChapters"
 import { loadPinnedInspection } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { rankInspectionFindings } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
@@ -41,6 +42,7 @@ export async function writeInspectionFindingTitlesActivity({
 	// Charge the title call once across retries.
 	try {
 		if (isDurable && (await readInspectionStep(inspectionId, "findingTitles"))) {
+			await refreshReportChapterTitlesAndRanks(inspectionId)
 			return
 		}
 		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
@@ -54,6 +56,9 @@ export async function writeInspectionFindingTitlesActivity({
 			dollars,
 			stepKey: isDurable ? "findingTitles" : undefined,
 		})
+		if (isDurable) {
+			await refreshReportChapterTitlesAndRanks(inspectionId)
+		}
 	} catch (error) {
 		// Report only the exhausted attempt.
 		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
@@ -75,6 +80,7 @@ export async function rankInspectionFindingsActivity({
 	// Charge the ranking call once across retries.
 	try {
 		if (isDurable && (await readInspectionStep(inspectionId, "findingRanks"))) {
+			await refreshReportChapterTitlesAndRanks(inspectionId)
 			return
 		}
 		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
@@ -88,6 +94,9 @@ export async function rankInspectionFindingsActivity({
 			dollars,
 			stepKey: isDurable ? "findingRanks" : undefined,
 		})
+		if (isDurable) {
+			await refreshReportChapterTitlesAndRanks(inspectionId)
+		}
 	} catch (error) {
 		// Report only the exhausted attempt.
 		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {

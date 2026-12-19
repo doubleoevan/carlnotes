@@ -19,6 +19,7 @@ export type InspectionCallContext = Pick<InspectionModelAttempt, "inspectionId" 
 	completed?: InspectionModelAttempt
 	resultKey?: string
 	parallelGroup?: string
+	scriptReservationOwnerId?: string
 	verificationBudget?: { remainingDollars: number; holds?: Set<Promise<void>> }
 }
 

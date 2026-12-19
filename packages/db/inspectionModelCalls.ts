@@ -27,6 +27,26 @@ export async function saveInspectionAttempt(measurement: InspectionModelAttempt,
 	await db.transaction((transaction) => settleInspectionAttempt(transaction, measurement, false))
 }
 
+/** Check whether a late receipt already settled this exact dispatch. */
+export async function hasSettledInspectionAttempt({
+	id,
+	inspectionId,
+	logicalCallId,
+}: InspectionModelAttempt): Promise<boolean> {
+	const [settled] = await db
+		.select({ id: inspectionModelCalls.id })
+		.from(inspectionModelCalls)
+		.where(
+			and(
+				eq(inspectionModelCalls.inspectionId, inspectionId),
+				eq(inspectionModelCalls.id, id),
+				sql`${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId}`,
+				sql`${inspectionModelCalls.measurement}->>'costDollars' is not null`,
+			),
+		)
+	return !!settled
+}
+
 /** Settles the provider receipt in the transaction that accepts the step's reports. */
 export async function settleInspectionAttempt(
 	transaction: DbTransaction,

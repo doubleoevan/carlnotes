@@ -97,11 +97,25 @@ function toQueryRows({ text, values }: { text: string; values: unknown[] }): unk
 		]
 	}
 
-	// the reservation rechecks the running row's pinned payer after insertion
+	// Find the requested Inspection even when a projected expression binds its own parameters first.
 	if (text.includes('from "inspections" left join "topic_repositories"') && text.includes('"inspection_payer"')) {
 		return stubbedTables.inspectionRows
-			.filter((row) => row.id === values[0])
-			.map((row) => [row.ownerId, "platform", "performance", null, null, null, row.status, null, "anthropicPremium"])
+			.filter((row) => row.id === values.at(-1))
+			.map((row) => [
+				row.ownerId,
+				"platform",
+				"performance",
+				null,
+				null,
+				null,
+				row.status,
+				null,
+				0,
+				null,
+				false,
+				false,
+				"anthropicPremium",
+			])
 	}
 	// the Inspection under way and the last succeeded Inspection
 	if (text.startsWith("select") && text.includes('from "inspections"')) {

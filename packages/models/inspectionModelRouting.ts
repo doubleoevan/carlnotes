@@ -98,6 +98,7 @@ export async function retryAlternateInspectionRoute(
 	role: InspectionRole,
 	primaryAiModelAlias: string,
 	attempt: (alias: string) => Promise<Response>,
+	legacyScriptRoute?: { fallbackAiModelAlias?: string },
 ): Promise<Response> {
 	const callContext = inspectionCallContext.getStore()
 	if (!callContext?.inspectionKind || !(error as { freeRejection?: boolean })?.freeRejection) {
@@ -120,12 +121,26 @@ export async function retryAlternateInspectionRoute(
 			throw failure
 		}
 	}
+	// Keep the in-activity fallback for recordings whose history predates explicit route selection.
+	if (role === "script" && !legacyScriptRoute) {
+		throw error
+	}
 	// Retry a different deployment or tier within the chosen provider.
-	const alternateAiModelAlias = await alternateRoute(callContext.inspectionKind, callContext.inspectionModel, role)
+	const alternateAiModelAlias =
+		legacyScriptRoute?.fallbackAiModelAlias ??
+		(await alternateRoute(callContext.inspectionKind, callContext.inspectionModel, role))
 	if (alternateAiModelAlias === primaryAiModelAlias) {
 		throw error
 	}
 	return attempt(alternateAiModelAlias)
+}
+
+// Keep tier changes within the original provider.
+export const alternateModels: Record<InspectionModel, InspectionModel> = {
+	anthropicStandard: "anthropicPremium",
+	anthropicPremium: "anthropicStandard",
+	openaiStandard: "openaiPremium",
+	openaiPremium: "openaiStandard",
 }
 
 async function alternateRoute(
@@ -137,12 +152,6 @@ async function alternateRoute(
 		return "health-inspection-standard-full"
 	}
 	const { toInspectionModelAliases } = await import("./inspectionModelAliases")
-	const alternateModels: Record<InspectionModel, InspectionModel> = {
-		anthropicStandard: "anthropicPremium",
-		anthropicPremium: "anthropicStandard",
-		openaiStandard: "openaiPremium",
-		openaiPremium: "openaiStandard",
-	}
 	const modelAliases = toInspectionModelAliases(inspectionKind, alternateModels[inspectionModel])
 	return modelAliases[role === "script" ? "fullRead" : role === "findingTitles" ? "inspection" : role]
 }

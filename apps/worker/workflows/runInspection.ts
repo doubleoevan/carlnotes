@@ -233,7 +233,8 @@ async function finishInspectionRecording(
 	hasEndedDuringOutage: boolean,
 ): Promise<void> {
 	const interim = await media.recording
-	if (interim && hasEndedDuringOutage) {
+	const shouldWriteFinalScript = patched("inspection-written-final")
+	if (!shouldWriteFinalScript && interim && hasEndedDuringOutage) {
 		return writeStage("done")
 	}
 	const replaceInterim = !!media.recording
@@ -272,6 +273,7 @@ async function finishInspectionRecording(
 								workflowId: toInspectionPodcastEpisodeWorkflowId(inspectionId),
 								taskQueue: INSPECTION_TASK_QUEUE,
 								workflowExecutionTimeout: INSPECTION_PODCAST_EPISODE_RECORDING_MS,
+								// Pin the published findings while the child decides how to write them.
 								args: [recordingInput(inspectionId, replaceInterim, hasEndedDuringOutage)],
 							},
 						),

@@ -62,6 +62,12 @@ read shows completion on the card and badge. A grade appears once at least one a
 `inspectionApplicableSubjects.ts` finds the subjects a report card can grade while the finding pass holds its source
 read, and the checkpoint keeps them, so that the comparison reads no source.
 
+`inspectionReportChapters.ts` keeps titles and ranks with the published evidence. `inspectionScriptInput.ts`
+prepares that evidence for the recording. A later recording gives only exhausted parts fresh draft numbers.
+Accepted parts reuse their previous receipts. `inspectionSpokenTokens.ts` checks the names a host may say.
+`inspectionMediaAccess.ts` queues written replacements and delays repeated retries.
+`inspectionEpisodeRevision.integration.test.ts` covers the swap from interim audio to the written edition and film.
+
 `inspectionRecoveryFixtures.ts` creates a disposable owner, pinned Topic and deliberately repeated fingerprint for the
 database and worker tests. `inspectionRecoveryTestFixtures.ts` sets up the isolated suites in
 `inspectionRecovery.integration.test.ts`, `inspectionSettlement.integration.test.ts`,

@@ -1,15 +1,11 @@
 import { expect, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
 import { inspectionFindings, inspectionSteps, inspections } from "@carlnotes/db/schema/inspections"
-import { podcastEpisodes, topicVideos } from "@carlnotes/db/schema/podcast"
+import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import * as reservations from "@carlnotes/models/spendReservations"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { and, eq } from "drizzle-orm"
-import * as mediaSettings from "../podcast/podcastMediaSettings"
 import * as episodes from "../podcast/publishPodcastEpisode"
-import * as temporal from "../temporalClient"
-import * as videoWorkflow from "../topicVideo/topicVideoWorkflowClient"
-import * as mediaAccess from "./inspectionMediaAccess"
 import { commitInspectionProgress } from "./inspectionProgress"
 import {
 	maintainInspectionReports,
@@ -21,8 +17,12 @@ import {
 	isIsolatedInspectionDatabase,
 	toInspectionCheckpointFixture,
 } from "./inspectionRecoveryFixtures"
-import { setUpInspectionRecoveryTests, withInspectionFixture } from "./inspectionRecoveryTestFixtures"
-import { resumeInspectionReportMedia } from "./inspectionReportMedia"
+import {
+	setUpInspectionRecoveryTests,
+	startFullInspection,
+	withInspectionFixture,
+} from "./inspectionRecoveryTestFixtures"
+import { refreshReportChapterTitlesAndRanks } from "./inspectionReportChapters"
 import * as stages from "./inspectionStages"
 import { inspectionChapterScope, readReportChapters } from "./planInspectionPodcastEpisode"
 import * as recovery from "./recoverInspectionEvidence"
@@ -205,6 +205,19 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				dollars: 1,
 			})
 			await publishRecoveredInspection({ inspectionId, withoutComparison: true })
+			// Preserve the enriched title and rank for recording after an outage.
+			await db
+				.update(inspectionFindings)
+				.set({ title: "Unbounded orders", severityRank: 1 })
+				.where(eq(inspectionFindings.topicId, checkpointOptions.topicId))
+			await refreshReportChapterTitlesAndRanks(inspectionId)
+			// Rerank the open finding in a later Inspection without changing its last-seen ID.
+			await startFullInspection(checkpointOptions)
+			await db
+				.update(inspectionFindings)
+				.set({ severityRank: 7 })
+				.where(eq(inspectionFindings.topicId, checkpointOptions.topicId))
+			await refreshReportChapterTitlesAndRanks(inspectionId)
 			// Clear the movable pointer and verify the original membership still selects one chapter.
 			await db
 				.update(inspectionFindings)
@@ -212,11 +225,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					lastSeenInspectionId: null,
 					firstInspectionId: null,
 					status: "fixed",
+					title: "Later title",
+					severityRank: 2,
 					mechanism: "Later cause",
 					fix: "Later fix",
 				})
 				.where(eq(inspectionFindings.topicId, checkpointOptions.topicId))
-			// Preserve the open status at publication even after a subsequent fix.
+			// Reject a late enrichment retry after a subsequent fix.
+			await refreshReportChapterTitlesAndRanks(inspectionId)
 			const [receipt] = await db
 				.select({ payload: inspectionSteps.payload })
 				.from(inspectionSteps)
@@ -224,7 +240,13 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					and(eq(inspectionSteps.inspectionId, inspectionId), eq(inspectionSteps.stepKey, "report-chapter-findings")),
 				)
 			expect(receipt?.payload).toMatchObject([
-				{ status: "open", mechanism: "Loads unbounded orders", fix: "Use pagination" },
+				{
+					status: "open",
+					title: "Unbounded orders",
+					severityRank: 1,
+					mechanism: "Loads unbounded orders",
+					fix: "Use pagination",
+				},
 			])
 			// Select the original edition through its published IDs.
 			const scope = await inspectionChapterScope(inspectionId, checkpointOptions.topicId, "quality", true)
@@ -257,92 +279,6 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			expect(await readReportChapters(inspectionId)).toMatchObject([
 				{ mechanism: "Loads unbounded orders", fix: "Use pagination" },
 			])
-		})
-	},
-)
-
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"recover a final recording even when its interim film is ready",
-	async () => {
-		await withInspectionFixture("quality", async ({ charge: { inspectionId, ownerId }, topicId }) => {
-			// Simulate an interrupted final publication with a playable earlier edition.
-			const podcastEpisodeId = crypto.randomUUID()
-			await db.insert(podcastEpisodes).values({
-				id: podcastEpisodeId,
-				inspectionId,
-				ownerId,
-				topicId,
-				kind: "inspection",
-				status: "published",
-				audioKey: "prior/audio",
-			})
-			await db.insert(topicVideos).values({ podcastEpisodeId, status: "ready" })
-			await db.insert(inspectionSteps).values({
-				topicId,
-				inspectionId,
-				stepKey: "interrupted-report",
-				revision: 0,
-				payload: { replaceInterim: true },
-			})
-			// Keep the replacement pending while the first workflow owns the recording identity.
-			spyOn(mediaAccess, "loadInspectionMediaOwnerId").mockResolvedValue(ownerId)
-			spyOn(mediaSettings, "isInspectionRecordingPaused").mockResolvedValue(false)
-			spyOn(temporal, "readWorkflowStatus").mockResolvedValueOnce("RUNNING").mockResolvedValue("COMPLETED")
-			const submit = spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
-			await resumeInspectionReportMedia(inspectionId)
-			expect(submit).not.toHaveBeenCalled()
-			// Start the stored edition when the original finishes.
-			await resumeInspectionReportMedia(inspectionId)
-			expect(submit).toHaveBeenCalledWith(
-				expect.objectContaining({
-					args: [{ inspectionId, fromStoredReport: true, replaceInterim: true }],
-					workflowIdReusePolicy: undefined,
-				}),
-			)
-		})
-	},
-)
-
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"retain a replacement request until the film matches the resumed audio",
-	async () => {
-		await withInspectionFixture("quality", async ({ charge: { inspectionId, ownerId }, topicId }) => {
-			// Leave the old film playable after the replacement recording commits.
-			const podcastEpisodeId = crypto.randomUUID()
-			await db.insert(podcastEpisodes).values({
-				id: podcastEpisodeId,
-				inspectionId,
-				ownerId,
-				topicId,
-				kind: "inspection",
-				status: "published",
-				audioKey: "episode/resumed/audio.mp3",
-			})
-			await db.insert(topicVideos).values({ podcastEpisodeId, status: "ready", filmKey: "interim.mp4" })
-			await db
-				.insert(inspectionSteps)
-				.values({ inspectionId, topicId, stepKey: "report-film-pending", revision: 0, payload: true })
-			// Simulate a workflow collision that cannot confirm the replacement was rendered.
-			spyOn(mediaAccess, "loadInspectionMediaOwnerId").mockResolvedValue(ownerId)
-			spyOn(mediaSettings, "selectNewTopicVideoRenderVersion").mockResolvedValue(4)
-			const start = spyOn(videoWorkflow, "startTopicVideoRenderWorkflow").mockResolvedValue(undefined)
-			await resumeInspectionReportMedia(inspectionId)
-			expect(start).toHaveBeenCalledTimes(1)
-			// Retire the request only when the new film is ready.
-			const readPendingMedia = async (): Promise<{ key: string }[]> =>
-				db
-					.select({ key: inspectionSteps.stepKey })
-					.from(inspectionSteps)
-					.where(eq(inspectionSteps.inspectionId, inspectionId))
-			expect(await readPendingMedia()).toHaveLength(1)
-			// Finish rendering the new edition and retry the sweep.
-			await db
-				.update(topicVideos)
-				.set({ filmKey: "film-resumed-version.mp4" })
-				.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
-			await resumeInspectionReportMedia(inspectionId)
-			expect(start).toHaveBeenCalledTimes(1)
-			expect(await readPendingMedia()).toHaveLength(0)
 		})
 	},
 )

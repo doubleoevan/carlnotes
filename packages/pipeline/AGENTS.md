@@ -844,10 +844,13 @@ open or reopened finding in chapter order until 150 minutes or 30 chapters, or t
 at the kind's longest if no finding is left to narrate, with the counts after the Topic's first inspection podcast
 episode, the modules left out, the risk places, and the dismissed findings the sign-off mentions. It writes the
 `episodes` row of kind `inspection`, never short, keyed by the Inspection.
+`inspections/inspectionReportChapters.ts` preserves the original membership and the enriched titles and ranks.
+`inspections/inspectionScriptInput.ts` gathers evidence for each draft and identifies reusable editions.
 `inspections/inspectionPodcastEpisodePrompts.ts` builds the outline and chapter prompts,
 `inspections/inspectionPodcastEpisodeScript.ts` sends them to `inspectionScriptModel`'s alias for the kind's default
 model, or the customer's model on an own key, pricing each call at the alias that served it,
-`inspections/inspectionScriptChecks.ts` checks each draft's components, its highlight, and the never-read-aloud rule,
+`inspections/inspectionSpokenTokens.ts` identifies text the hosts must skip.
+`inspections/inspectionScriptChecks.ts` checks each draft's components, highlight and titles,
 repairs the last draft, and fails a script whose chapters are not the planned ones in order, and
 `inspections/writeInspectionPodcastEpisodeScript.ts` writes the outline, each chapter, and the saved script, one
 segment with the cold open in the first chapter and the sign-off in the last.

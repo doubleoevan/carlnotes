@@ -16,7 +16,10 @@ import {
 	toClippedText,
 } from "../podcast/podcastEpisodeScript"
 import type { InspectionFindingHighlight } from "../topicVideo/inspectionVisuals"
-import { INSPECTABLE_EXTENSIONS } from "./inspectionFileRules"
+import { toRefusedSpokenToken } from "./inspectionSpokenTokens"
+
+export { toRefusedSpokenToken } from "./inspectionSpokenTokens"
+
 import type {
 	InspectionChapterDraft,
 	InspectionPodcastEpisodeOutline,
@@ -28,17 +31,8 @@ import type { InspectionArchitecture } from "./readInspectionArchitecture"
 // how many parts a finding chapter has: where it sits, the problem, and the fix
 const FINDING_CHAPTER_PART_COUNT = 3
 
-// the longest camelCase or snake_case token a turn may say
-const MAX_SPOKEN_IDENTIFIER_CHARS = 20
-
 // the most characters of a turn that a rejection quotes
 const QUOTED_TURN_CHARS = 80
-
-// the punctuation trimmed from a token's ends before it is checked, so "and/or." reads as "and/or"
-const TOKEN_EDGE_PATTERN = /^[\s"'“”‘’(),.;:!?…]+|[\s"'“”‘’(),.;:!?…]+$/g
-
-// a dot after at least two word characters, followed by an extension and the token's end or a non-word character
-const DOTTED_EXTENSION_PATTERN = /\w{2,}\.([A-Za-z0-9]+)(?![A-Za-z0-9])/g
 
 // a chapter as it is stored: its first chapter's cold open, its parts' turns, a finding chapter's highlight, and the
 // last chapter's sign-off and goodbye
@@ -66,6 +60,7 @@ export type ToCheckedInspectionChapterOptions = {
 export type ToCheckedInspectionOutlineOptions = {
 	outline: InspectionPodcastEpisodeOutline
 	plannedChapters: PlannedInspectionChapter[]
+	findingTitles?: Map<string, string>
 	isLastScriptDraft: boolean
 }
 
@@ -79,6 +74,7 @@ type ArchitectureNames = { componentNames: Set<string>; edgeKeys: Set<string> }
 export function toCheckedInspectionOutline({
 	outline,
 	plannedChapters,
+	findingTitles,
 	isLastScriptDraft,
 }: ToCheckedInspectionOutlineOptions): InspectionPodcastEpisodeOutline {
 	// reject an earlier draft past a limit, with another number of chapter titles, or with a title no host may say
@@ -87,15 +83,19 @@ export function toCheckedInspectionOutline({
 		throw new RejectedScriptError(failureReason)
 	}
 
-	// cut the title and description to their limits, and give a chapter with no title or a refused one its kind's title
+	// Repair a missing or refused chapter title from the original finding.
 	const chapterTitles = plannedChapters.map((plannedChapter, i) => {
 		const chapterTitle = toClippedText(outline.chapterTitles[i] ?? "", MAX_CHAPTER_TITLE_CHARS)
-		return chapterTitle && toRefusedSpokenToken(chapterTitle) === null
+		return chapterTitle && !isTemplateTitle(chapterTitle) && toRefusedSpokenToken(chapterTitle) === null
 			? chapterTitle
-			: toFallbackChapterTitle(plannedChapter, i)
+			: toFallbackChapterTitle(plannedChapter, findingTitles)
 	})
+	// Repair a numbered or generic episode title with the lead chapter.
 	return {
-		title: toClippedText(outline.title, PODCAST_EPISODE_TITLE_MAX_CHARS),
+		title: toClippedText(
+			isTemplateTitle(outline.title) ? (chapterTitles[0] ?? "What the review uncovered") : outline.title,
+			PODCAST_EPISODE_TITLE_MAX_CHARS,
+		),
 		description: toClippedText(outline.description, PODCAST_EPISODE_DESCRIPTION_MAX_CHARS),
 		chapterTitles,
 	}
@@ -114,22 +114,6 @@ export function toCheckedInspectionChapter(
 		throw new RejectedScriptError(failureReason)
 	}
 	return toRepairedInspectionChapter(toCheckedInspectionChapterOptions)
-}
-
-/**
- * Returns the token of a spoken text that no host may say, or null if every token passes: a token that holds a slash
- * and a dot, one with two or more slashes, a dot followed by an inspectable file's extension, a camelCase or snake_case
- * token over 20 characters, or any backtick.
- */
-export function toRefusedSpokenToken(spokenText: string): string | null {
-	// a backtick anywhere is code
-	if (spokenText.includes("`")) {
-		return "`"
-	}
-
-	// each token with the punctuation trimmed from its ends
-	const tokens = spokenText.split(/\s+/).map((token) => token.replace(TOKEN_EDGE_PATTERN, ""))
-	return tokens.find(isRefusedToken) ?? null
 }
 
 /**
@@ -218,9 +202,34 @@ function toOutlineFailureReason(outline: InspectionPodcastEpisodeOutline, chapte
 		: `the chapter title "${refusedChapterTitle}" holds a file path, an identifier, or code`
 }
 
-// a planned chapter's title if its outline gives none: its kind's, with a finding chapter's number among the findings
-function toFallbackChapterTitle(plannedChapter: PlannedInspectionChapter, chapterIndex: number): string {
-	return plannedChapter.chapterKind === "architecture" ? "How it is built" : `Issue ${chapterIndex + 1}`
+function isTemplateTitle(title: string): boolean {
+	return (
+		!title.trim() ||
+		/^(?:issue\s*#?\s*\d+|(?:code quality|quality|security|tech stack|performance|upgrades|health code) inspection)[.!]?$/i.test(
+			title.trim(),
+		)
+	)
+}
+
+// Prefer a saved title even if the model numbered or omitted the chapter.
+function toFallbackChapterTitle(chapter: PlannedInspectionChapter, titles?: Map<string, string>): string {
+	if (chapter.chapterKind === "architecture") {
+		return "How it is built"
+	}
+	return findingChapterTitle(titles?.get(chapter.inspectionFindingId))
+}
+
+/** Use a short description when a finding has not yet received a title. */
+export function findingChapterTitle(title?: string | null, mechanism?: string): string {
+	for (const candidate of [title, mechanism]) {
+		// Reject template wording and code even in the stored finding.
+		const text = toClippedText(candidate ?? "", MAX_CHAPTER_TITLE_CHARS)
+		if (!isTemplateTitle(text) && toRefusedSpokenToken(text) === null) {
+			return text
+		}
+	}
+	// Keep the chapter descriptive when neither candidate is safe to read.
+	return "What needs attention"
 }
 
 // why a chapter draft fails, or null if it passes: its parts, its cold open, sign-off, and goodbye, each turn, and a
@@ -375,25 +384,6 @@ function toBookendTurns(chapterDraft: InspectionChapterDraft): PodcastEpisodeTur
 // a turn as the stored script keeps it, without the file, symbol, and components it cited
 function toPodcastEpisodeTurn(turn: InspectionTurn): PodcastEpisodeTurn {
 	return podcastEpisodeTurnPayload.parse(turn)
-}
-
-// whether a token holds a path, an inspectable file's name, or a long identifier
-function isRefusedToken(token: string): boolean {
-	// a path: a slash and a dot, or two or more slashes
-	const slashCount = token.split("/").length - 1
-	if ((slashCount > 0 && token.includes(".")) || slashCount >= 2) {
-		return true
-	}
-
-	// a file name with an inspectable extension
-	const dottedExtensions = [...token.matchAll(DOTTED_EXTENSION_PATTERN)].map((match) => match[1]?.toLowerCase() ?? "")
-	if (dottedExtensions.some((extension) => INSPECTABLE_EXTENSIONS.has(extension))) {
-		return true
-	}
-
-	// a camelCase or snake_case identifier over the limit
-	const isIdentifier = /[a-z][A-Z]/.test(token) || token.includes("_")
-	return isIdentifier && token.length > MAX_SPOKEN_IDENTIFIER_CHARS
 }
 
 // a name as the checks compare it: trimmed and in lowercase

@@ -1,7 +1,7 @@
 // the inspection podcast episode's recording in the Temporal test environment with stubbed activities: a scheduled
 // Inspection's chapters record on the scheduled chapter queue and a manual one's on the recording queue, the encode runs
 // on its own queue with the chapters' titles, the publish gets the highlights, the topic video pause starts no topic
-// video, and a chapter whose speech fails for good or a failed script fails the podcast episode
+// video, and a failed script leaves a playable interim
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { INSPECTION_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
 import {
@@ -32,6 +32,8 @@ afterAll(async () => {
 const WORKFLOWS_PATH = new URL("./recordInspectionPodcastEpisode.ts", import.meta.url).pathname
 
 // the titles of the three finding chapters
+const INTERIM_CHAPTER_TITLES = ["Orders never expire"]
+const REPLACEMENT = { fromStoredReport: true, replaceInterim: true }
 const CHAPTER_TITLES = ["The orders loop", "Every search sorts everything", "The cart reads every row"]
 
 // a finding chapter's highlight that the saved script returns
@@ -48,7 +50,7 @@ type RecordingRunRecord = {
 
 // the stubs of a recording of three chapters at a speech tier, which a test replaces one by one
 function toRecordingStubs(speechTier: SpeechTier): RecordingRunRecord & {
-	activities: Partial<typeof recordActivities>
+	activities: { -readonly [K in keyof typeof recordActivities]?: (typeof recordActivities)[K] }
 } {
 	// each step's name with the queue its activity ran on
 	const record: RecordingRunRecord = { steps: [], inspectionMixes: [], publishInputs: [], failureReasons: [] }
@@ -110,11 +112,14 @@ function toRecordingStubs(speechTier: SpeechTier): RecordingRunRecord & {
 }
 
 // run a recording on the Inspection's queue while a worker polls each podcast episode queue
-function runRecording(activities: Partial<typeof recordActivities>): Promise<unknown> {
+function runRecording(
+	activities: Partial<typeof recordActivities>,
+	options: { interim?: boolean; replaceInterim?: boolean; fromStoredReport?: boolean } = {},
+): Promise<unknown> {
 	return runTestWorkflow({
 		testEnvironment,
 		workflowName: "recordInspectionPodcastEpisodeWorkflow",
-		workflowArgs: [{ inspectionId: "inspection-1" }],
+		workflowArgs: [{ inspectionId: "inspection-1", ...options }],
 		taskQueue: INSPECTION_TASK_QUEUE,
 		workers: [
 			{ taskQueue: INSPECTION_TASK_QUEUE, workflowsPath: WORKFLOWS_PATH },
@@ -157,6 +162,14 @@ test("a scheduled Inspection's chapters record on the flex tier on the scheduled
 	expect(failureReasons).toEqual([])
 }, 60_000)
 
+test("try the script route even when the read provider is down", async () => {
+	// Verify that a stored interim still tries the script writer.
+	const { activities, steps } = toRecordingStubs("standard")
+	const result = await runRecording(activities, { interim: true, fromStoredReport: true })
+	expect(result).toMatchObject({ podcastEpisodeId: "episode-1" })
+	expect(steps).toContain(`outline@${PODCAST_EPISODE_TASK_QUEUE}`)
+})
+
 test("a manual Inspection's chapters record on the standard tier on the recording queue", async () => {
 	const { steps, failureReasons, activities } = toRecordingStubs("standard")
 	await runRecording(activities)
@@ -183,9 +196,14 @@ test("a chapter whose speech fails for good fails the podcast episode, because n
 	expect(steps.some((step) => step.startsWith("encode") || step.startsWith("publish"))).toBe(false)
 }, 60_000)
 
-test("a chapter call the provider refuses with a 400 fails the podcast episode once, with no retry", async () => {
+test("a chapter refused on both script routes publishes only an interim", async () => {
 	// every chapter call is refused as invalid, through the activities' own failure wrapper
-	const { steps, failureReasons, activities } = toRecordingStubs("standard")
+	const { steps, failureReasons, activities, inspectionMixes } = toRecordingStubs("standard")
+	activities.narrateStoredInspection = async () => ({
+		pendingScript: true,
+		chapterTitles: INTERIM_CHAPTER_TITLES,
+		findingHighlights: {},
+	})
 	activities.writeInspectionPodcastEpisodeChapter = () =>
 		withNonRetryableScriptFailures(async () => {
 			steps.push("chapter")
@@ -198,23 +216,116 @@ test("a chapter call the provider refuses with a 400 fails the podcast episode o
 		})
 	const recordingResult = await runRecording(activities)
 
-	// each chapter is called once, the failure is written once, and nothing is recorded or published
-	expect(recordingResult).toBeInstanceOf(Error)
-	expect(steps.filter((step) => step === "chapter")).toHaveLength(CHAPTER_TITLES.length)
-	expect(failureReasons).toHaveLength(1)
-	expect(steps.some((step) => step.startsWith("speech") || step.startsWith("publish"))).toBe(false)
+	// Keep speech available even when the fallback also fails.
+	expect(recordingResult).toEqual({ podcastEpisodeId: "episode-1", isTopicVideoStarted: false })
+	expect(steps.filter((step) => step === "chapter")).toHaveLength(CHAPTER_TITLES.length * 2)
+	expect(inspectionMixes).toEqual([{ chapterTitles: INTERIM_CHAPTER_TITLES }])
+	expect(failureReasons).toEqual([])
+	expect(steps).toContain(`publish@${PODCAST_EPISODE_TASK_QUEUE}`)
 }, 60_000)
 
-test("a script rejected on every draft fails the podcast episode and the recording", async () => {
-	// the outline fails for good
-	const { steps, failureReasons, activities } = toRecordingStubs("standard")
-	activities.outlineInspectionPodcastEpisode = async () => {
+test("bound both script routes before publishing an interim during a read outage", async () => {
+	// Observe the actual activity limits and refuse each attempt.
+	const { activities, publishInputs, inspectionMixes } = toRecordingStubs("standard")
+	const attempts: [boolean, number, number][] = []
+	activities.outlineInspectionPodcastEpisode = async (input) => {
+		// Collect the timeouts without relying on a wall clock.
+		const { startToCloseTimeoutMs, scheduleToCloseTimeoutMs } = Context.current().info
+		attempts.push([!!input.useFallback, startToCloseTimeoutMs, scheduleToCloseTimeoutMs])
+		throw Error("Script temporarily unavailable")
+	}
+	// Verify the template is published only after the limited retries.
+	activities.narrateStoredInspection = async () => ({
+		pendingScript: true,
+		chapterTitles: INTERIM_CHAPTER_TITLES,
+		findingHighlights: {},
+	})
+	const result = await runRecording(activities, { interim: true, fromStoredReport: true })
+	expect(result).toEqual({ podcastEpisodeId: "episode-1", isTopicVideoStarted: false })
+	expect(attempts).toEqual([false, false, true, true].map((fallback) => [fallback, 45_000, 120_000]))
+	expect(inspectionMixes).toEqual([{ chapterTitles: INTERIM_CHAPTER_TITLES }])
+	expect(publishInputs).toHaveLength(1)
+}, 60_000)
+
+test("back off before sending the failed outline to the fallback", async () => {
+	// Record each route and attempt time before the successful fallback.
+	const { activities, inspectionMixes, publishInputs } = toRecordingStubs("standard")
+	const fallbackByAttempt: boolean[] = []
+	const attemptTimesMs: number[] = []
+	activities.outlineInspectionPodcastEpisode = async (options) => {
+		// Fail each primary attempt and record its route.
+		fallbackByAttempt.push(!!options.useFallback)
+		attemptTimesMs.push(await testEnvironment.currentTimeMs())
+		if (!options.useFallback) {
+			throw Error("temporary failure")
+		}
+		return { title: "A slow checkout", description: "", chapterTitles: CHAPTER_TITLES }
+	}
+	// Check real Temporal activity retries with the test clock.
+	const result = await runRecording(activities)
+	expect(result).toEqual({ podcastEpisodeId: "episode-1", isTopicVideoStarted: false })
+	expect(publishInputs).toHaveLength(1)
+	// Check the primary intervals independently of the fallback result.
+	expect(fallbackByAttempt).toEqual([false, false, false, true])
+	const [first = 0, second = 0, third = 0] = attemptTimesMs
+	expect(second - first).toBeGreaterThanOrEqual(30_000)
+	expect(third - second).toBeGreaterThanOrEqual(60_000)
+	expect(inspectionMixes).toEqual([{ chapterTitles: CHAPTER_TITLES }])
+}, 60_000)
+
+test("publish one interim after script failure and replace it with the written edition on recovery", async () => {
+	// Start with both routes refusing the outline.
+	const { activities, publishInputs, inspectionMixes } = toRecordingStubs("standard")
+	const write = activities.outlineInspectionPodcastEpisode
+	const fallbackByAttempt: boolean[] = []
+	activities.outlineInspectionPodcastEpisode = async (options) => {
+		fallbackByAttempt.push(!!options.useFallback)
 		throw ApplicationFailure.create({ message: "rejected", type: "RejectedScript", nonRetryable: true })
 	}
-	const recordingResult = await runRecording(activities)
+	// Retain a playing interim across repeated outages.
+	activities.narrateStoredInspection = async (options) => {
+		expect(options.scriptRunId).toBeTruthy()
+		return {
+			pendingScript: true,
+			keepInterim: options.replaceInterim,
+			chapterTitles: INTERIM_CHAPTER_TITLES,
+			findingHighlights: {},
+		}
+	}
+	await runRecording(activities)
+	await runRecording(activities, REPLACEMENT)
+	expect(publishInputs).toHaveLength(1)
+	expect(fallbackByAttempt).toEqual([false, true, false, true])
+	// Recover through the stored report without narrating it again.
+	activities.outlineInspectionPodcastEpisode = write
+	await runRecording(activities, REPLACEMENT)
+	expect(inspectionMixes).toEqual([{ chapterTitles: INTERIM_CHAPTER_TITLES }, { chapterTitles: CHAPTER_TITLES }])
+	expect(publishInputs.map((input) => input.podcastEpisodeId)).toEqual(["episode-1", "episode-1"])
+}, 60_000)
 
-	// the failure is written, nothing is recorded or published, and the workflow fails
-	expect(recordingResult).toBeInstanceOf(Error)
-	expect(failureReasons).toHaveLength(1)
-	expect(steps.some((step) => step.startsWith("speech") || step.startsWith("publish"))).toBe(false)
+test("write the final edition after a provider outage with or without an earlier interim", async () => {
+	for (const options of [{ fromStoredReport: true }, { replaceInterim: true }]) {
+		// Observe the written revision and publication on each path.
+		const { activities, inspectionMixes, steps, publishInputs } = toRecordingStubs("standard")
+		const outline = activities.outlineInspectionPodcastEpisode
+		const save = activities.saveInspectionPodcastEpisodeScript
+		if (!outline || !save) {
+			throw Error("Missing recording stubs")
+		}
+		// Bypass any public script and save the new edition privately until publication.
+		activities.outlineInspectionPodcastEpisode = async (input) => {
+			expect(input).toMatchObject({ scriptRunId: "final", recordingRunId: expect.any(String), replaceInterim: true })
+			return outline(input)
+		}
+		activities.saveInspectionPodcastEpisodeScript = async (input) => {
+			expect(input.revision?.outline.title).toBe("Orders")
+			return save(input)
+		}
+		// Verify both paths reach the final mix.
+		const result = await runRecording(activities, options)
+		expect(result).toEqual({ podcastEpisodeId: "episode-1", isTopicVideoStarted: false })
+		expect(publishInputs).toHaveLength(1)
+		expect(steps).toContain(`outline@${PODCAST_EPISODE_TASK_QUEUE}`)
+		expect(inspectionMixes).toEqual([{ chapterTitles: CHAPTER_TITLES }])
+	}
 }, 60_000)

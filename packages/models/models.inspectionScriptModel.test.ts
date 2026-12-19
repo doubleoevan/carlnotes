@@ -9,21 +9,100 @@ import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { generateText } from "ai"
 import { toChatCompletionResponse } from "./chatCompletionTestFixtures"
 import { inspectionScriptCharge, withInspectionCalls } from "./inspectionModelCalls"
+import { retryAlternateInspectionRoute } from "./inspectionModelRouting"
 import { forgetLiteLLMModelPrices } from "./litellmProxy"
 import { ASTRA_PRICES, FABLE_PRICES, toModelInfoEntry } from "./modelPriceTestFixtures"
 import { inspectionScriptModel } from "./models"
 
-test("every inspection kind's podcast episode script is written by the script alias, with its fallback named", () => {
-	// the script calls code-inspection-model, which the proxy's config maps to a model and falls back from
+test("every inspection kind's podcast episode script is written by the script alias, with its fallback named", async () => {
+	// Leave the route change to the recording workflow after its retries.
+	const proxy = Bun.YAML.parse(await Bun.file("litellm-config.yaml").text()) as {
+		router_settings: { fallbacks?: unknown[] }
+	}
+	expect(proxy.router_settings.fallbacks ?? []).not.toContainEqual(
+		expect.objectContaining({ "code-inspection-model": expect.anything() }),
+	)
 	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
 	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
 	Bun.env.LITELLM_MASTER_KEY = "master"
 	try {
-		// the script model names the script alias, and the fallback alias is the one the config routes it to
+		// Check both model aliases before the explicit retry.
 		const { aiModel, aiModelAlias, fallbackAiModelAlias } = inspectionScriptModel("sk-user")
 		expect(aiModelAlias).toBe("code-inspection-model")
 		expect(fallbackAiModelAlias).toBe("code-inspection-model-fallback")
 		expect(typeof aiModel === "string" ? aiModel : aiModel.modelId).toBe("code-inspection-model")
+	} finally {
+		restoreEnv()
+	}
+})
+
+test("retry a free script rejection within the activity only for pre-patch recordings", async () => {
+	// Record only the alternate requests sent after a free refusal.
+	const rejected = Object.assign(new Error("unavailable"), { freeRejection: true })
+	const aliases: string[] = []
+	const attempt = async (alias: string): Promise<Response> => {
+		aliases.push(alias)
+		return Response.json({})
+	}
+	// Keep the new workflow in charge of its explicit fallback.
+	await withInspectionCalls(
+		"fixture",
+		"outline",
+		async () => {
+			const aiModelAlias = "code-inspection-model"
+			const fallbackAiModelAlias = "code-inspection-model-fallback"
+			await expect(retryAlternateInspectionRoute(rejected, "script", aiModelAlias, attempt)).rejects.toThrow(
+				"unavailable",
+			)
+			await retryAlternateInspectionRoute(rejected, "script", aiModelAlias, attempt, { fallbackAiModelAlias })
+			expect(aliases).toEqual(["code-inspection-model-fallback"])
+			// Preserve the compatible tier when the old route lacked a dedicated alternate.
+			await retryAlternateInspectionRoute(rejected, "script", aiModelAlias, attempt, {})
+			expect(aliases.at(-1)).toBe("health-inspection-standard-full")
+		},
+		async () => {},
+		{ inspectionKind: "performance", inspectionModel: "anthropicPremium" },
+	)
+})
+
+test("keep the explicit fallback on the script provider and Security on Opus", async () => {
+	// Resolve each script route without dispatching a model call.
+	const restoreEnv = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	try {
+		await withInspectionCalls(
+			"fixture",
+			"outline",
+			async () => {
+				// Choose the alternate from the script default even when the read used a different model.
+				for (const [inspectionModel, expected] of [
+					["anthropicStandard", "code-inspection-model"],
+					["openaiStandard", "health-inspection-openai-premium-full"],
+					["openaiPremium", "health-inspection-openai-standard-full"],
+				] as const) {
+					// Preserve pre-patch calls and select the named fallback only on the explicit retry.
+					Bun.env.DEFAULT_INSPECTION_MODEL = inspectionModel
+					expect(inspectionScriptModel().fallbackAiModelAlias).toBeUndefined()
+					expect(inspectionScriptModel(undefined, false).fallbackAiModelAlias).toBe(expected)
+					expect(inspectionScriptModel(undefined, true).aiModelAlias).toBe(expected)
+				}
+			},
+			async () => {},
+			{ inspectionKind: "performance", inspectionModel: "openaiPremium" },
+		)
+		// Reject alternate models on a Security Inspection even with another platform default.
+		await withInspectionCalls(
+			"fixture",
+			"outline",
+			async () => {
+				// Check both the advertised route and the actual retry.
+				expect(inspectionScriptModel(undefined, false).fallbackAiModelAlias).toBeUndefined()
+				expect(() => inspectionScriptModel(undefined, true)).toThrow("No Inspection script fallback configured")
+			},
+			async () => {},
+			{ inspectionKind: "security", inspectionModel: "anthropicStandard" },
+		)
 	} finally {
 		restoreEnv()
 	}

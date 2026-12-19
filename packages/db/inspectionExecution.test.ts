@@ -12,10 +12,15 @@ import {
 } from "@carlnotes/contracts/inspectionProviders"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import type { DbHandle } from "."
+import { type DbHandle, db } from "."
 import { restoreConnectionPool, stubConnectionPool, toTableUpdates } from "./connectionPoolStub"
 import { loadCustomerChat, reserveInspectionChatAttempt } from "./inspectionChat"
-import { customerInspectionGrant, loadInspectionExecution } from "./inspectionExecution"
+import {
+	customerInspectionGrant,
+	inspectionGrant,
+	loadInspectionExecution,
+	withInspectionReservation,
+} from "./inspectionExecution"
 
 // each provider's credential, as the connection stores it
 const CREDENTIALS: Record<Exclude<InspectionProvider, "openai">, ProviderCredential> & { openai: ProviderCredential } =
@@ -165,6 +170,36 @@ test("a running Security inspection takes the provider pause once its account lo
 	])
 	await expect(loadInspectionExecution("inspection-1", movedHandle)).rejects.toThrow("Inspection provider paused")
 	expect(toTableUpdates(sentQueries, "inspections").map(({ values }) => values.includes("entitlement"))).toEqual([true])
+})
+
+test("persist a lost Security grant only after the reservation releases its lock", async () => {
+	// Track whether the pause tried to acquire the same row twice.
+	let transactionFinished = false
+	const pauseWhileLocked: boolean[] = []
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.startsWith('update "inspections"')) {
+			pauseWhileLocked.push(!transactionFinished)
+		}
+		return []
+	})
+	// Hold the lock through the outer transaction's completion, including rollback.
+	const transact = db.transaction.bind(db)
+	db.transaction = async (work, options) => {
+		try {
+			return await transact(work, options)
+		} finally {
+			transactionFinished = true
+		}
+	}
+	// Lose the grant between activity admission and the locked check.
+	const pinned = toHandle([[toPinnedRun("security")], [{ inspectionPayer: "customer" }], []])
+	const reservation = withInspectionReservation("inspection-1", () =>
+		inspectionGrant("inspection-1", pinned as Parameters<typeof inspectionGrant>[1]),
+	)
+	// Require a durable pause and keep the valid account connection.
+	await expect(reservation).rejects.toThrow("Inspection provider paused")
+	expect(pauseWhileLocked).toEqual([false])
+	expect(toTableUpdates(sentQueries, "inspection_connections")).toEqual([])
 })
 
 test("a Security run whose account selects Fable with no recommended Opus pauses and keeps the connection", async () => {
