@@ -8,7 +8,7 @@
 # the source reader's binary. CI publishes it to GHCR under a sha256 of the crate's files, and this stage pulls it by the
 # same sha256, checks its layer's digest, and runs it for its version. a missing image, an image with no build for this
 # architecture, or a failed check compiles the crate here instead
-FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS source-reader
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS source-reader
 ARG SOURCE_READER_IMAGE=ghcr.io/doubleoevan/carlnotes/source-reader
 WORKDIR /app
 COPY scripts/sourceReaderImage.ts scripts/compile-source-reader.sh ./scripts/
@@ -17,7 +17,7 @@ RUN bun scripts/sourceReaderImage.ts pull "$SOURCE_READER_IMAGE" /usr/local/bin/
     || bash scripts/compile-source-reader.sh /usr/local/bin/source-reader
 
 # Bun is pinned to the version in .bun-version, which CI also reads, and to that tag's digest
-FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS build
 WORKDIR /app
 
 # install against the committed lockfile on its own layer, so it caches until a dependency actually changes.
@@ -86,7 +86,7 @@ RUN VITE_SENTRY_DSN= bun run build:storybook
 
 # the base of every service's image: ffmpeg and the certificates. the toolchain and every dev dependency stay behind in
 # the build stage
-FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS media-tools
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS media-tools
 WORKDIR /app
 ENV NODE_ENV=production
 
