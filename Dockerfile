@@ -3,24 +3,16 @@
 # the app service image: the Hono api, the web app's built browser files and server build, and the source reader.
 # the app starts under Doppler. the LiteLLM proxy is a separate service that builds from infra/litellm/Dockerfile
 
-# the tools that build the source reader on the Debian release of the runtime.
+# build the source reader on the Debian release of the runtime.
 # the tag is the toolchain that crates/source-reader/rust-toolchain.toml pins. rustup never installs another toolchain
-FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS cargo-tools
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS source-reader
 ENV RUSTUP_TOOLCHAIN=1.100.1
-RUN cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /app/crates/source-reader
-
-# list the crate's dependencies. a change to the crate's source leaves the dependency layer cached
-FROM cargo-tools AS source-reader-recipe
 COPY crates/source-reader ./
-RUN cargo chef prepare --recipe-path /recipe.json
-
-# build the locked dependencies and then the source reader
-FROM cargo-tools AS source-reader
-COPY --from=source-reader-recipe /recipe.json /recipe.json
-RUN cargo chef cook --release --locked --recipe-path /recipe.json
-COPY crates/source-reader ./
-RUN cargo build --release --locked
+# keep only the binary. deleting cargo's output and downloads in the same step keeps them off the builder's disk
+RUN cargo build --release --locked \
+    && cp target/release/source-reader /usr/local/bin/source-reader \
+    && rm -rf target /usr/local/cargo/registry
 
 # Bun is pinned to the version in .bun-version, which CI also reads, and to that tag's digest
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
@@ -137,7 +129,7 @@ COPY packages/server/package.json ./packages/server/
 RUN bun install --frozen-lockfile --production
 
 # the source reader's binary at the path that its default setting names
-COPY --from=source-reader /app/crates/source-reader/target/release/source-reader ./crates/source-reader/target/release/
+COPY --from=source-reader /usr/local/bin/source-reader ./crates/source-reader/target/release/
 
 # Bun runs the TypeScript directly, so the source is the artifact: the packages, and the two apps the image runs as.
 # each workspace has its own tsconfig, and the root pair ties the project references together

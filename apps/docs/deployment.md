@@ -61,9 +61,10 @@ Set `VITE_TURNSTILE_SITE_KEY`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` and the
 [browser monitoring settings](#checking-telemetry) at build time. Vite includes those public values in the
 browser bundle. Keep upload credentials in the deployment builder's secret mount.
 
-The first stages build the source reader, the Rust binary that reads source files for an Inspection. `cargo chef`
-builds the crate's locked dependencies on a layer of their own, so a change to a rule or to the crate's source rebuilds
-the binary alone. The runtime stage copies only the binary, to
+The first stage builds the source reader, the Rust binary that reads source files for an Inspection. It deletes cargo's
+output and downloaded crates in the step that builds the binary, because a build that fills the builder's ephemeral disk
+is evicted while it exports the image. The `build` service runs on `nf-compute-400-16` with 32 GB of ephemeral disk.
+The runtime stage copies only the binary, to
 `/app/crates/source-reader/target/release/source-reader`. That is the default path, so set `SOURCE_READER_PATH` only to
 run another build. The inspections worker runs the binary with `--version` at its start and stops if the binary is
 missing or its rules version differs from the code's.
