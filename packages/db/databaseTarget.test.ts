@@ -56,6 +56,14 @@ test("accept only the local database and proxy pair", () => {
 	).toBeFalse()
 })
 
+test("pair the image smoke database only with its own WebSocket proxy", () => {
+	// Match the container names that scripts/image-smoke.sh assigns to one run.
+	const url = new URL("postgresql://postgres:postgres@carl-smoke-42-postgres:5432/carlnotes?sslmode=disable")
+	expect(isLocalDatabase(url, "carl-smoke-42-wsproxy:80/v1")).toBeTrue()
+	expect(isLocalDatabase(url, "carl-smoke-43-wsproxy:80/v1")).toBeFalse()
+	expect(isLocalDatabase(url, "carl-smoke-42-proxy:80/v1")).toBeFalse()
+})
+
 test("isolate Smoke with dev settings and no remote Git history", async () => {
 	const restore = saveEnvSettings(["DATABASE_URL", "DATABASE_WS_PROXY", "DOPPLER_CONFIG"])
 	const matches = spyOn(history, "matchesOriginMainMigrations").mockImplementation(() => {

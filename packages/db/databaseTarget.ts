@@ -50,7 +50,7 @@ export function isLocalDatabase(url: URL, proxy: string | undefined): boolean {
 	}
 	// Match the image smoke test's unique network and container names.
 	const network = url.hostname.match(/^(carl-smoke-\d+)-postgres$/)?.[1]
-	return Boolean(network && url.pathname === "/carlnotes" && proxy === `${network}-proxy:80/v1`)
+	return Boolean(network && url.pathname === "/carlnotes" && proxy === `${network}-wsproxy:80/v1`)
 }
 
 type MigrationTarget = DatabaseIdentity & {
