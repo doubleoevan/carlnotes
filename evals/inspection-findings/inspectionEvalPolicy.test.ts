@@ -94,7 +94,12 @@ async function comparisonScore(
 	// Check the experiment independently of the mutable public badge.
 	const resultName = `inspection-findings-anthropic-${modelName}-${readMode}`
 	const evalReport = await Bun.file(join(import.meta.dir, "../results/scoped-reads", `${resultName}.json`)).json()
-	const fixtureScores: FixtureScore[] = evalReport.fixtureReports
+	// Set aside the Go fixtures and suites that a full read adds, because the release gate never counts them.
+	const allFixtureScores: FixtureScore[] = evalReport.fixtureReports
+	const fixtureScores = allFixtureScores.filter(
+		(fixtureScore) => !isGoSuite(toInspectionEvalSuite(fixtureScore.fixtureName)),
+	)
+	const gateSuites = evalReport.suites.filter((suiteScore: { kind: string }) => !isGoSuite(suiteScore.kind))
 	expect(fixtureScores).toHaveLength(8)
 	expect(evalReport.inspectionRead.findingPromptVersion).toBe(19)
 	// Require the served model and an actual predecessor for every paired target.
@@ -104,7 +109,7 @@ async function comparisonScore(
 	// Reconcile the six distinct suites without counting controls twice or adding package issues.
 	const scoresBySuite = Map.groupBy(fixtureScores, (fixtureScore) => toInspectionEvalSuite(fixtureScore.fixtureName))
 	expect(scoresBySuite.size).toBe(6)
-	for (const suiteScore of evalReport.suites) {
+	for (const suiteScore of gateSuites) {
 		const fixtures = scoresBySuite.get(suiteScore.kind) ?? []
 		expect(fixtures.reduce((totalDollars, fixtureScore) => totalDollars + fixtureScore.receiptDollars, 0)).toBeCloseTo(
 			suiteScore.costDollars,
@@ -119,8 +124,9 @@ async function comparisonScore(
 		evalReport.inspectionRead.setupDollars,
 		7,
 	)
+	// Reconcile the total cost over every fixture, the Go fixtures included.
 	expect(
-		fixtureScores.reduce((totalDollars, fixtureScore) => totalDollars + fixtureScore.receiptDollars, 0),
+		allFixtureScores.reduce((totalDollars, fixtureScore) => totalDollars + fixtureScore.receiptDollars, 0),
 	).toBeCloseTo(evalReport.costDollars, 7)
 	const evalScore = {
 		found: fixtureScores.reduce((foundCount, fixtureScore) => foundCount + (fixtureScore.foundSymbols?.length ?? 0), 0),
@@ -135,7 +141,7 @@ async function comparisonScore(
 		),
 		unsettled: fixtureScores.reduce((unsettledCount, fixtureScore) => unsettledCount + fixtureScore.unknownReceipts, 0),
 		complete: fixtureScores.every((fixtureScore) => fixtureScore.passEnding === "finished"),
-		checks: evalReport.suites.every((suiteScore: { passed: boolean }) => suiteScore.passed),
+		checks: gateSuites.every((suiteScore: { passed: boolean }) => suiteScore.passed),
 	}
 	// Recompute the bar from the stored fixture evidence.
 	expect(evalScore.units).toBe(97)
