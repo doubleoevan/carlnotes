@@ -53,7 +53,7 @@ How to report:
 - mechanism is one sentence of at most 300 characters on what the code does and why it is slow.
 - fix is a few sentences of at most 1,000 characters on what to change.
 - impact is high if the cost grows with the data on a request path, medium if it grows with the data off a request path or is bounded but large, and low otherwise.
-- severity is the impact times how often the code runs: critical for a high impact in code that runs on every request or every run of a scheduled job, high for a high impact on a rare path or a medium impact on every request or job run, medium for a medium impact on a rare path or a low impact on every request or job run, and low otherwise.
+{{performanceSeverityBlock}}
 {{inspectionHotPathBlock}}
 - for the four original types, subject is the part of the codebase the problem slows: databaseQueries for queries and what they read, hotPathIo for blocking file, process, or network work on a request path, memoryAndAllocation for memory held, copied, or allocated past what the work needs, frontendRenderingAndBundle for code that renders in a browser or an app or adds to what it downloads, and concurrencyAndJobs for fan-out, locks, queues, and background or scheduled jobs. Pick the subject by where the cost lands, so a query made for each row of a list a component renders is frontendRenderingAndBundle if the component runs in the browser.
 - fixEffort is how much work your fix takes: small if it changes a few lines in one place, medium if it changes one function or file and keeps behavior a test should check, and large if it changes several files or code that other callers share, or must keep an order, a lock, or what happens when one item of many fails.

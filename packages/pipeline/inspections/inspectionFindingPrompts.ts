@@ -154,11 +154,13 @@ export async function buildInspectionFindingsPrompt(
 		inspectionHotPathBlock,
 		securityConductBlock,
 		performanceControlsBlock,
+		performanceSeverityBlock,
 	] = await Promise.all([
 		fetchPromptTemplate(toFindingPass(inspectionKind).findingsPromptName),
 		loadPromptFragment("inspection-hot-path"),
 		loadSecurityConductBlock(inspectionKind),
 		loadPerformanceControlsBlock(inspectionKind),
+		inspectionKind === "performance" ? loadPromptFragment("inspection-performance-severity") : "",
 	])
 
 	// write it with the module paths fenced as data and the kind's checks named
@@ -169,6 +171,7 @@ export async function buildInspectionFindingsPrompt(
 			inspectionHotPathBlock,
 			securityConductBlock,
 			performanceControlsBlock,
+			performanceSeverityBlock,
 			checks: INSPECTION_KINDS[inspectionKind].findingTypes
 				.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
 				.join(", "),

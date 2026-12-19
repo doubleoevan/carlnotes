@@ -188,7 +188,8 @@ inspection and an empty block for every other kind. `packages/pipeline/inspectio
 `prompts/write-platform-dashboard-ai-summary.md` asks Carl to describe public chart leaders, gains and audience locations in his own words. The prompt is built by `packages/pipeline/platformDashboardAiSummary.ts` and exercised in `evals/dashboard-ai-summary/`.
 
 Run `bun run smoke:inspect-model` to check the inspection model through `inspectModel.smoke.ts`.
-The finding pass and recheck share the hot path rule in `prompts/inspection-hot-path.md`.
+The finding pass and recheck share the hot path rule in `prompts/inspection-hot-path.md` and the Performance severity
+rule in `prompts/inspection-performance-severity.md`.
 Both shows use the title, description, audience, speech and sign-off fragments in `prompts/podcast-episode-*.md`.
 The written and link Topic Post summary prompts share `topic-post-summary-length.md` and `topic-post-summary-voice.md`,
 and the two discussion prompts share `topic-post-discussion-opening.md`, `-numbers.md`, `-opinions.md`,

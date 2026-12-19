@@ -131,15 +131,23 @@ export async function buildInspectionFindingRecheckPrompt({
 		`severity: ${severity}`,
 		`isOnHotPath: ${isOnHotPath}`,
 	]
-	const [{ template, name, registryPrompt }, inspectionHotPathBlock, performanceControlsBlock] = await Promise.all([
+	// the kind's recheck prompt and the fragments it splices, with the severity rule for every kind but Security
+	const [
+		{ template, name, registryPrompt },
+		inspectionHotPathBlock,
+		performanceControlsBlock,
+		performanceSeverityBlock,
+	] = await Promise.all([
 		fetchPromptTemplate(inspectionKind === "security" ? "inspection-security-recheck" : "inspection-finding-recheck"),
 		loadPromptFragment("inspection-hot-path"),
 		loadPerformanceControlsBlock(inspectionKind),
+		inspectionKind === "security" ? "" : loadPromptFragment("inspection-performance-severity"),
 	])
 	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
 	const prompt = writePrompt(template, untrustedValues, {
 		inspectionHotPathBlock,
 		performanceControlsBlock,
+		performanceSeverityBlock,
 		inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
 	})
 	return { prompt, name, registryPrompt }

@@ -323,11 +323,13 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		inspectionKind: "security",
 		inspectionFindings: [{ ...sampleSecurityInspectionFinding, id: "finding-1" }],
 	})
-	const [securityConductBlock, performanceControlsBlock, fixGuidanceBlock] = await Promise.all([
-		loadSecurityConductBlock("security"),
-		loadPerformanceControlsBlock("performance"),
-		loadPromptFragment("inspection-fix-guidance"),
-	])
+	const [securityConductBlock, performanceControlsBlock, performanceSeverityBlock, fixGuidanceBlock] =
+		await Promise.all([
+			loadSecurityConductBlock("security"),
+			loadPerformanceControlsBlock("performance"),
+			loadPromptFragment("inspection-performance-severity"),
+			loadPromptFragment("inspection-fix-guidance"),
+		])
 
 	// the reminder a finding pass session gets when it ends with a sample file unread
 	const inspectionSubjectContinuationResult = await buildInspectionSubjectContinuationPrompt({
@@ -431,6 +433,13 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 			performanceControlsBlock.length > 0 &&
 				[inspectionFindingsResult, findingRecheckResult].every(({ prompt }) =>
 					prompt.includes(performanceControlsBlock),
+				),
+		],
+		[
+			"the Performance finder and recheck share the severity rule",
+			performanceSeverityBlock.length > 0 &&
+				[inspectionFindingsResult, findingRecheckResult].every(({ prompt }) =>
+					prompt.includes(performanceSeverityBlock),
 				),
 		],
 		[

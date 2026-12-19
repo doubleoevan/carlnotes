@@ -21,7 +21,7 @@ Judge the mechanism alone. A different problem in the same lines is not this fin
 For Quality, check all related sites and applicable written rules. Keep uncertain cases present. An isolated change is low, recurring coordination is medium and verified cross-module cost can be high. Cap Naming and comments at medium and Agent readiness at low. A Structure issue requires separate responsibilities that impede a change. Counts alone never qualify. Set isOnHotPath to false for Quality.
 
 For Performance, also check the finding's stored severity and hot path flag against the current lines, and return them as they should be now:
-- severity is the impact times how often the code runs: critical for a high impact in code that runs on every request or every run of a scheduled job, high for a high impact on a rare path or a medium impact on every request or job run, medium for a medium impact on a rare path or a low impact on every request or job run, and low otherwise.
+{{performanceSeverityBlock}}
 {{inspectionHotPathBlock}}
 
 Keep the stored values unless the lines show they are wrong.
