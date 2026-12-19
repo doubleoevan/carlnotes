@@ -3,7 +3,7 @@
 
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
-import { toPodcastEpisodeRepositoryLine } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toPodcastEpisodeRepositoryLine } from "@carlnotes/core/lib/inspectionRepositoryLine"
 import { EDIT_IMAGE_DIALOG_TITLES } from "@carlnotes/core/lib/topicImageEditor"
 import { usePageCommentMentions } from "@carlnotes/core/stores/commentMentionStore"
 import { cn } from "@carlnotes/nightshift/classNames"

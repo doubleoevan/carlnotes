@@ -49,3 +49,13 @@ export function toModelInfoEntry({
 		},
 	}
 }
+/**
+ * Rejects the primary route until a permitted alternate completes the fixture.
+ */
+export function inspectionFallbackResponse(aliases: string[], requestOptions?: RequestInit): Response {
+	const { model } = JSON.parse(String(requestOptions?.body))
+	aliases.push(model)
+	return model === "health-inspection-standard-full"
+		? Response.json({ id: "receipt", model: "claude-opus-4", usage: { input_tokens: 10, output_tokens: 5 } })
+		: Response.json({}, { status: 401 })
+}

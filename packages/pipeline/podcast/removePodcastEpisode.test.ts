@@ -28,7 +28,7 @@ test("a removed Podcast Episode clears the cached reads of the users its comment
 			return [["user-ava"], ["user-ben"]]
 		}
 		return text.startsWith("select") && text.includes('"status"')
-			? [["podcast-episode-1", "published", null, null]]
+			? [["podcast-episode-1", "published", null, null, null]]
 			: []
 	})
 
@@ -55,7 +55,7 @@ test("a removed Podcast Episode clears its Topic's visitor pages and rebuilds it
 	// the published Podcast Episode of topic-1, with no script, no image, and no comment mentions
 	stubConnectionPool(({ text }) =>
 		text.startsWith("select") && text.includes('"status"')
-			? [["podcast-episode-1", "published", null, null, "topic-1"]]
+			? [["podcast-episode-1", "published", null, null, null, "topic-1"]]
 			: [],
 	)
 	spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
@@ -73,7 +73,7 @@ test("a removed inspection podcast episode writes nothing to its Inspection Find
 	// the published inspection podcast episode of topic-1, with no script and no image
 	const sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith("select") && text.includes('"status"')
-			? [["podcast-episode-1", "published", null, null, "topic-1"]]
+			? [["podcast-episode-1", "published", null, null, null, "topic-1"]]
 			: [],
 	)
 	spyOn(redis, "deleteRedisKeys").mockResolvedValue(0)
@@ -119,6 +119,7 @@ test("a Topic's object keys are read a page at a time and match every Podcast Ep
 		const hasFilm = i % 2 === 0
 		return {
 			id: podcastEpisodeId,
+			audioKey: i === 1 ? "episodes/podcast-episode-001/resumed/audio.mp3" : null,
 			script: i % 3 === 0 ? null : TWO_CHAPTER_SCRIPT,
 			introKey: hasFilm ? `films/${podcastEpisodeId}/intro.mp4` : null,
 			chaptersKey: null,
@@ -131,6 +132,7 @@ test("a Topic's object keys are read a page at a time and match every Podcast Ep
 	})
 	const podcastEpisodeKeySelection = {
 		id: podcastEpisodes.id,
+		audioKey: podcastEpisodes.audioKey,
 		script: podcastEpisodes.script,
 		introKey: topicVideos.introKey,
 		chaptersKey: topicVideos.chaptersKey,
@@ -163,6 +165,7 @@ test("a Topic's object keys are read a page at a time and match every Podcast Ep
 	])
 	expect(objectKeys).toEqual(expectedObjectKeys)
 	expect(objectKeys).toContain("episodes/podcast-episode-000/audio.mp3")
+	expect(objectKeys).toContain("episodes/podcast-episode-001/resumed/audio.mp3")
 	expect(pageRowCounts).toEqual([50, 50, 20])
 	expect(sentQueries.every((sentQuery) => sentQuery.text.includes('order by "episodes"."id"'))).toBe(true)
 })

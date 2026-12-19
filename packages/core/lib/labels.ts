@@ -328,3 +328,9 @@ export function toSectionCountLabel(count: number | null | undefined, noun: stri
 export function toTopicOwnerName(row: { team: { name: string } | null; owner: { username: string } }): string {
 	return row.team?.name ?? row.owner.username
 }
+/**
+ * Formats the difference between an estimate and the remaining Budget.
+ */
+export function toInspectionOverageLabel(overBudgetCents: number): string {
+	return `${toCentsLabel(overBudgetCents)} over your remaining Budget`
+}

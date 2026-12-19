@@ -2,6 +2,7 @@
 // runs as a child, and the rebuild for a new image, which the film route starts. their names must not change, because a
 // workflow under way replays them by name
 
+import { INSPECTION_TOPIC_VIDEO_SETTLED } from "@carlnotes/contracts/inspectionWork"
 import { toWorkflowFailureReason } from "@carlnotes/contracts/scanFailure"
 import { TOPIC_VIDEO_WRITE_TASK_QUEUE, type TopicVideoRenderVersion } from "@carlnotes/contracts/topicVideoWork"
 import {
@@ -12,7 +13,13 @@ import {
 	TOPIC_VIDEO_WRITE_TIMEOUT_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
 import type { RenderTopicVideoResult } from "@carlnotes/pipeline/topicVideo/renderTopicVideo"
-import { CancellationScope, isCancellation, patched, proxyActivities } from "@temporalio/workflow"
+import {
+	CancellationScope,
+	getExternalWorkflowHandle,
+	isCancellation,
+	patched,
+	proxyActivities,
+} from "@temporalio/workflow"
 import type * as activities from "./renderTopicVideoActivities"
 import { runThroughShutdowns } from "./shutdownReschedule"
 
@@ -51,6 +58,8 @@ const SHUTDOWN_RESCHEDULE_PATCH = "topic-video-shutdown-reschedule"
 // the podcast episode whose film to render or rebuild, and the render version of a selected render. a render that the
 // reaper started again says so, and says whether the platform pays for it, as it does on a row no user was charged for
 export type TopicVideoWorkflowInput = {
+	inspectionWorkflowId?: string
+	inspectionRunId?: string
 	podcastEpisodeId: string
 	renderVersion?: TopicVideoRenderVersion
 	isPlatformBilled?: boolean
@@ -62,6 +71,8 @@ export type TopicVideoWorkflowInput = {
  * is marked failed after its last attempt, and a first render that a cancellation ended is marked failed too.
  */
 export async function renderTopicPodcastEpisodeVideoWorkflow({
+	inspectionWorkflowId,
+	inspectionRunId,
 	podcastEpisodeId,
 	renderVersion,
 	isPlatformBilled,
@@ -104,6 +115,9 @@ export async function renderTopicPodcastEpisodeVideoWorkflow({
 			...(renderVersion ? { renderVersion } : {}),
 		})
 		throw error
+	} finally {
+		// Wake only the Inspection that requested this film, including a failed render.
+		await signalInspection(inspectionWorkflowId, inspectionRunId, podcastEpisodeId)
 	}
 }
 
@@ -129,4 +143,20 @@ export async function rebuildTopicPodcastEpisodeVideoWorkflow({
 	podcastEpisodeId,
 }: TopicVideoWorkflowInput): Promise<void> {
 	await rebuildTopicPodcastEpisodeVideoActivity(podcastEpisodeId)
+}
+
+// Ignore late signals when the Inspection has already closed.
+async function signalInspection(
+	workflowId: string | undefined,
+	runId: string | undefined,
+	episodeId: string,
+): Promise<void> {
+	if (!workflowId || !runId) {
+		return
+	}
+	await CancellationScope.nonCancellable(() =>
+		getExternalWorkflowHandle(workflowId, runId)
+			.signal(INSPECTION_TOPIC_VIDEO_SETTLED, episodeId)
+			.catch(() => undefined),
+	)
 }

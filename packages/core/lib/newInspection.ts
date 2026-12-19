@@ -1,7 +1,4 @@
-// the new inspection dialog's words and rules, the same on the web and in the app: its copy, the inspection kinds it
-// lists, each refusal's line, the inspection estimate as "About $24.30" with its label, "Minimum" at the least an
-// inspection is estimated at, the module picker's running total against the size limit, and the visibility and
-// schedule a new inspection Topic starts with
+// Share the new Inspection dialog’s choices, estimates and refusal messages across web and mobile.
 
 import {
 	type DayOfWeek,
@@ -16,13 +13,13 @@ import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspecti
 import {
 	INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
 	INSPECTION_KIND_NAMES,
+	INSPECTION_RESERVATION_REFUSAL,
 	INSPECTION_SIZE_LIMIT_BYTES,
 	INSPECTION_START_UNAVAILABLE,
 	type InspectionCreatePayload,
 	type InspectionCreateRefusalResponse,
 	type InspectionPreviewPayload,
 	type InspectionPreviewResponse,
-	MIN_INSPECTION_ESTIMATE_CENTS,
 	ROOT_MODULE_PATH,
 	SECURITY_VISIBILITY_REFUSAL,
 	toInspectionVisibility,
@@ -58,8 +55,7 @@ export const NEW_INSPECTION_COPY = {
 	pickerOverLimit: "Carl reads what fits and lists skipped files.",
 	titleLabel: "Title",
 	tagsLabel: "Tags",
-	estimateLabel: "About",
-	minimumEstimateLabel: "Minimum",
+	estimateLabel: "Estimated",
 	startInspectionAction: "Start inspection",
 	startingInspectionAction: "Starting…",
 	previewingInspectionAction: "Reading the repository…",
@@ -167,8 +163,9 @@ export function toInspectionRefusalLine({
 		return `Leave out ${unsupportedWorkspaces.map(toModuleLabel).join(", ")}. ${REFUSAL_LINES.unsupportedStack}`
 	}
 	if (refusal === "short") {
-		const shortLabel = shortCents ? ` by ${toCentsLabel(shortCents)}` : ""
-		return `This month's budget is short${shortLabel} for this inspection.`
+		return shortCents
+			? `This month's budget is short by ${toCentsLabel(shortCents)} for this inspection.`
+			: INSPECTION_RESERVATION_REFUSAL
 	}
 
 	// every other refusal's own line
@@ -176,13 +173,10 @@ export function toInspectionRefusalLine({
 }
 
 /**
- * Returns the word before the new inspection estimate: "Minimum" if the estimate is held at the least an inspection
- * is estimated at, and "About" above it.
+ * Labels the selected Inspection’s estimate.
  */
-export function toInspectionEstimateLabel(estimateCents: number): string {
-	return estimateCents <= MIN_INSPECTION_ESTIMATE_CENTS
-		? NEW_INSPECTION_COPY.minimumEstimateLabel
-		: NEW_INSPECTION_COPY.estimateLabel
+export function toInspectionEstimateLabel(_estimateCents: number): string {
+	return NEW_INSPECTION_COPY.estimateLabel
 }
 
 /**

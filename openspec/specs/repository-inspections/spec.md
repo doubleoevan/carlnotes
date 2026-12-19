@@ -2041,20 +2041,6 @@ Free public Quality and future free Tech Stack always use monthly frequency. For
 - **WHEN** a verified push starts work
 - **THEN** record scheduled trigger with push origin, using scheduled speech and mutual exclusion
 
-### Requirement: Starts require a current funded estimate
-
-Before starting the system SHALL check active repository entitlement and all payer allowances net of reservations. Price the selected read and guidance. Reserve its approved amount atomically. Retain the current start rules for legacy workflows.
-
-#### Scenario: Refused manual start
-
-- **WHEN** either allowance falls short
-- **THEN** return the shortfall without charging or creating work
-
-#### Scenario: Automatic shortfall
-
-- **WHEN** a scheduled start cannot be funded
-- **THEN** defer it, notify at most once per budget month and avoid duplicate reservations
-
 ### Requirement: The free public repository allowance follows the monthly schedule
 
 Each signed-in owner SHALL have one free monthly Quality inspection for a public GitHub repo. The Topic defaults to private and follows ordinary visibility rules. The platform funds the inspection under daily limits. It uses no ordinary Topic slot and remains monthly after a plan downgrade. A paused Topic keeps its allowance. Require a public GitHub URL and pause on loss of public access.
@@ -2628,3 +2614,18 @@ or of its repository that does not use the evidence SHALL NOT select it.
 
 - **WHEN** a publication, a resume or a manual start reads an Inspection or its repository
 - **THEN** the read evidence stays in the database
+
+### Requirement: Starts preserve the requested scope
+
+An Inspection SHALL check repository access, owner entitlement, current selection, billing identity, configured feature switches and any applicable customer-provider limit. A missing live price SHALL use the kind’s default estimate. The existing Run action SHALL start the selected scope. Worker contention SHALL leave the request queued.
+
+#### Scenario: A quote exceeds the pass limit
+
+- **WHEN** an authorized quote exceeds the kind’s maximum pass cost
+- **THEN** admit the work with the maximum pass guard and reserved finishing work
+- **AND** publish the report even if the guard is reached
+
+#### Scenario: The billing identity changes
+
+- **WHEN** a confirmation refers to a different billing owner or credential
+- **THEN** reject that stale authorization before any call

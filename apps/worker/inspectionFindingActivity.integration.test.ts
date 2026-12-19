@@ -257,8 +257,13 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				expect(inspectionProgress?.pass.spentDollars).toBe(1)
 				expect(Number(inspectionRow.cost)).toBeCloseTo(1 + architectureAndGuidanceDollars, 4)
 
-				// the Topic keeps its earlier report card and read baseline. the Topic's next read is full
-				expect(inspectionRow.reportCard).toBeNull()
+				// Publish this grade without changing the earlier baseline.
+				expect(inspectionRow.reportCard).toMatchObject({
+					isPartial: true,
+					score: null,
+					issueCount: 1,
+					coverageLabel: "0 of 3 areas finished",
+				})
 				expect(inspectionRow.readEvidence).toBeNull()
 				const [repositoryRow] = await db
 					.select()
@@ -324,12 +329,12 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					Bun.env.SOURCE_READER_PATH = writeFixtureBinary(temporaryFolder)
 					expect(await finishInspection()).toBe("finished")
 
-					// the other file is read and its subjects finish. an incomplete read has no report card
+					// Publish a partial grade for the areas that could read the remaining file.
 					const inspectionRow = await loadInspectionRow(inspectionId)
 					const inspectionProgress = await readInspectionProgress(inspectionId, topicId)
 					expect(inspectionRow.status).toBe("succeeded")
 					expect(inspectionRow.reportGaps).toContainEqual({ reason: "reader", items: ["crash.ts"] })
-					expect(inspectionRow.reportCard).toBeNull()
+					expect(inspectionRow.reportCard).toMatchObject({ isPartial: true, score: expect.any(Number) })
 
 					// no subject is left open
 					expect(inspectionProgress?.pass.activeSubjects).toEqual([

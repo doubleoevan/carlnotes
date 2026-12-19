@@ -4,6 +4,7 @@ import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/in
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { eq, sql } from "drizzle-orm"
 import { createStoredCheckpointStore, type InspectionCheckpointStore } from "./inspectionCheckpoint"
+import { readInspectionTree } from "./inspectionFileRules"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
@@ -116,7 +117,8 @@ export async function readInspectionCommit(
 			commitSha,
 			modulePaths,
 		}),
-		repositoryReader.listTree(repository, commitSha),
+		// Preserve the existence of excluded paths when checking whether an issue was fixed.
+		readInspectionTree(repositoryReader, repository, commitSha),
 	])
 	return { snapshotFiles, treeEntries }
 }

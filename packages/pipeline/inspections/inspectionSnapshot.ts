@@ -48,6 +48,51 @@ export async function readInspectionSnapshot(snapshotOptions: InspectionSnapshot
 	return new Map([...archiveFiles.keys()].map((path, i) => [path, texts[i] ?? ""]))
 }
 
+/**
+ * Restores only a file selection tied to the recovered checkpoint.
+ */
+export async function readArchivedInspectionFiles(
+	pinned: Pick<
+		import("./pinnedInspection").PinnedInspectionRow,
+		"modulePaths" | "repository" | "topicId" | "commitSha" | "inspectionKind" | "startedAt"
+	>,
+	checkpointSelectionHash: string | undefined,
+): Promise<Map<string, string>> {
+	const { modulePaths, repository, topicId, commitSha, inspectionKind } = pinned
+	// Scoped snapshot keys cannot be inferred from a legacy checkpoint.
+	if (!checkpointSelectionHash || pinned.startedAt >= new Date("2026-12-17T14:27:16Z")) {
+		return new Map()
+	}
+	// Legacy Quality checkpoints used the shared cursor key with the separate Quality selection.
+	const sharedHash = toModulePathsHash(modulePaths)
+	// The Performance checkpoint and snapshot advanced to version two together.
+	const performanceHash =
+		pinned.startedAt < new Date("2026-12-14T19:36:43Z") ? sharedHash : toModulePathsHash(modulePaths, 2)
+	const isPerformance = inspectionKind === "performance" && checkpointSelectionHash === performanceHash
+	const isQuality = inspectionKind === "quality" && checkpointSelectionHash === sharedHash
+	if (!isPerformance && !isQuality) {
+		return new Map()
+	}
+	// Keep the selection pinned to the original repository, commit and private Topic.
+	const archivedKey = toInspectionSnapshotKey({
+		githubRepositoryId: repository.githubRepositoryId,
+		repositoryVisibility: repository.visibility,
+		topicId,
+		commitSha,
+		modulePathsHash: isQuality ? toModulePathsHash(modulePaths, 3) : checkpointSelectionHash,
+	})
+	if (!(await attachmentExists(archivedKey))) {
+		return new Map()
+	}
+	// Restore the archived selection without fetching the current tree.
+	const archivedFiles = await new Bun.Archive(decryptPrivateBytes(await getAttachmentBytes(archivedKey))).files()
+	const snapshotFiles = new Map<string, string>()
+	for (const [path, file] of archivedFiles) {
+		snapshotFiles.set(path, await file.text())
+	}
+	return snapshotFiles
+}
+
 // the snapshot's object key
 function toSnapshotKey({
 	topicId,
@@ -87,9 +132,12 @@ async function writeInspectionSnapshot(snapshotOptions: InspectionSnapshotOption
 	return snapshotFiles
 }
 
-function snapshotSelectionKey(inspectionKind: InspectionKind, modulePaths: string[] | null): string {
+function snapshotSelectionKey(
+	inspectionKind: InspectionKind,
+	modulePaths: string[] | null,
+	fileRulesVersion: number = INSPECTABLE_FILE_RULES_VERSION[inspectionKind],
+): string {
 	// Separate archive identity from compatibility of an existing coverage baseline.
-	const fileRulesVersion = INSPECTABLE_FILE_RULES_VERSION[inspectionKind]
 	if (inspectionKind === "upgrades") {
 		return toModulePathsHash(modulePaths, fileRulesVersion)
 	}

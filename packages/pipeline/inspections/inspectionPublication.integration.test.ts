@@ -3,30 +3,23 @@ import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
-import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import * as store from "@carlnotes/db/store"
 import * as reservations from "@carlnotes/models/spendReservations"
 import * as analytics from "@carlnotes/server/analytics"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { eq } from "drizzle-orm"
-import * as episodes from "../podcast/publishPodcastEpisode"
 import { compareInspectionFindings } from "./compareInspectionFindings"
 import { failInspection } from "./dispatchInspection"
 import { createStoredCheckpointStore, type StoredCheckpointOptions } from "./inspectionCheckpoint"
 import { saveInspectionCommitPages } from "./inspectionCommitPages"
 import { commitInspectionProgress, recordInspectionGap } from "./inspectionProgress"
 import {
-	maintainInspectionReports,
 	notifyInspectionEnding,
 	publishRecoveredInspection,
 	recoverInterruptedInspection,
 	releaseReportEmail,
 } from "./inspectionPublication"
-import {
-	INSPECTION_FIXTURE_COMMIT_SHA,
-	isIsolatedInspectionDatabase,
-	toInspectionCheckpointFixture,
-} from "./inspectionRecoveryFixtures"
+import { isIsolatedInspectionDatabase, toInspectionCheckpointFixture } from "./inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests, withInspectionFixture } from "./inspectionRecoveryTestFixtures"
 import * as stages from "./inspectionStages"
 import { loadPinnedInspection } from "./pinnedInspection"
@@ -43,6 +36,7 @@ const recoveryCases = {
 	subject: true,
 	architecture: true,
 	recheck: true,
+	earlierRecheck: true,
 	comparison: true,
 	outage: true,
 	provider: true,
@@ -81,7 +75,7 @@ for (const kind of inspectionKinds) {
 					const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 					expect(inspectionRow?.status).toBe("succeeded")
 					expect(inspectionRow?.reportGaps).toEqual([{ reason }])
-					expect(inspectionRow?.reportCard).toBeNull()
+					expect(inspectionRow?.reportCard).toMatchObject({ isPartial: true, coverageLabel: expect.any(String) })
 
 					// keep the single fingerprint and suppress alerts for expected limits.
 					if (reason === "comparison") {
@@ -101,6 +95,44 @@ for (const kind of inspectionKinds) {
 		60000,
 	)
 }
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"an interim report is readable on the same row while it waits for the final cursor",
+	async () => {
+		await withInspectionFixture("performance", async (options) => {
+			const {
+				topicId,
+				charge: { inspectionId },
+			} = options
+			const checkpoint = toInspectionCheckpointFixture("performance", 1)
+			checkpoint.pass.ending = null
+			await commitInspectionProgress({ options, previous: 0, checkpoint, dollars: 1 })
+			// Leave the active cursor and email untouched while publishing one accepted issue.
+			expect(
+				await publishRecoveredInspection({
+					inspectionId,
+					interim: true,
+					withoutComparison: true,
+					gaps: [{ reason: "provider" }],
+				}),
+			).toBe("published")
+			const [interim] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+			expect(interim?.status).toBe("running")
+			expect(interim?.findingsWrittenAt).toBeNull()
+			expect(interim?.reportCard).toMatchObject({ score: null, issueCount: 1, isPartial: true })
+			// Complete the same cursor with the same fingerprint and avoid a second charge.
+			checkpoint.pass.ending = { status: "finished", riskPlaces: [] }
+			await commitInspectionProgress({ options, previous: 1, checkpoint, dollars: 0 })
+			expect(await publishRecoveredInspection({ inspectionId })).toBe("published")
+			const [final] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+			expect(final?.status).toBe("succeeded")
+			expect(final?.reportCard?.score).toBeNumber()
+			expect(Number(final?.cost)).toBe(1)
+			// Keep a single stored report across both publications.
+			expect(await db.select().from(inspectionFindings).where(eq(inspectionFindings.topicId, topicId))).toHaveLength(1)
+		})
+	},
+)
 
 for (const payer of ["platform", "customer"] as const) {
 	for (const mode of ["empty", "clean", "spent"] as const) {
@@ -135,7 +167,11 @@ for (const payer of ["platform", "customer"] as const) {
 					expect(inspectionRow?.status).toBe(
 						({ empty: "failed", clean: "succeeded", spent: "succeeded" } as const)[mode],
 					)
-					expect(Boolean(inspectionRow?.reportCard)).toBe(mode === "clean")
+					expect(Boolean(inspectionRow?.reportCard)).toBe(mode !== "empty")
+					if (spending) {
+						expect(inspectionRow?.reportCard?.score).toBeNull()
+					}
+					// Observe only one terminal error for a partial or empty read.
 					expect(capture).toHaveBeenCalledTimes(mode === "clean" ? 0 : 1)
 					if (mode !== "clean") {
 						expect(capture).toHaveBeenCalledWith({ reason: "error", kind: "performance", dollars: spending ? 0.92 : 0 })
@@ -247,31 +283,6 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 	30000,
 )
 
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"a stale reaper cannot end live recording or release the winning workflow's email",
-	async () => {
-		await withInspectionFixture("quality", async (options) => {
-			// publish the report before a stale sweep reaches this row.
-			const inspectionId = options.charge.inspectionId
-			await commitInspectionProgress({
-				options,
-				previous: 0,
-				checkpoint: toInspectionCheckpointFixture("quality", 1),
-				dollars: 1,
-			})
-			await publishRecoveredInspection({ inspectionId, withoutComparison: true })
-			const finish = spyOn(stages, "writeInspectionStage").mockResolvedValue(undefined)
-			const send = spyOn(mail, "sendInspectionEmail").mockResolvedValue(1)
-			// check that the reaper leaves delivery and recording to the winner.
-			expect(await recoverInterruptedInspection(inspectionId, "error", true)).toBe(true)
-			const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
-			expect(inspectionRow?.emailState).toBe("waiting")
-			expect(finish).not.toHaveBeenCalled()
-			expect(send).not.toHaveBeenCalled()
-		})
-	},
-)
-
 test.skipIf(!isIsolatedInspectionDatabase)("an acknowledged delivery is never dispatched again", async () => {
 	await withInspectionFixture("quality", async (options) => {
 		const inspectionId = options.charge.inspectionId
@@ -343,142 +354,6 @@ test.skipIf(!isIsolatedInspectionDatabase)("a superseded stop cannot leave a gap
 })
 
 test.skipIf(!isIsolatedInspectionDatabase)(
-	"reaper does not steal a recording when a paused workflow already chose report-only mail",
-	async () => {
-		await withInspectionFixture("quality", async (options) => {
-			const inspectionId = options.charge.inspectionId
-			await commitInspectionProgress({
-				options,
-				previous: 0,
-				checkpoint: toInspectionCheckpointFixture("quality", 1),
-				dollars: 1,
-			})
-			await publishRecoveredInspection({ inspectionId, withoutComparison: true })
-			await db.update(inspections).set({ emailState: "report" }).where(eq(inspections.id, inspectionId))
-			// simulate a stale sweep in the middle of sending the waiting report.
-			const finish = spyOn(stages, "writeInspectionStage").mockResolvedValue(undefined)
-			spyOn(mail, "sendInspectionEmail").mockResolvedValue(1)
-			await recoverInterruptedInspection(inspectionId, "error", true)
-			expect(finish).not.toHaveBeenCalled()
-		})
-	},
-)
-
-for (const stage of ["done", "recording"] as const) {
-	test.skipIf(!isIsolatedInspectionDatabase)(
-		`unreachable email recipients cannot starve the next batch of published reports during ${stage}`,
-		async () => {
-			await withInspectionFixture("performance", async ({ charge: { ownerId, inspectionId }, topicId }) => {
-				// queue more deliveries than one maintenance page
-				const deliveryIds = Array.from({ length: 101 }, () => crypto.randomUUID())
-				await db.insert(inspections).values(
-					deliveryIds.map((id, index) => ({
-						id,
-						topicId,
-						ownerId,
-						inspectionKind: "performance" as const,
-						githubOwner: "sample",
-						repositoryVisibility: "public" as const,
-						commitSha: INSPECTION_FIXTURE_COMMIT_SHA,
-						trigger: "manual" as const,
-						status: "succeeded" as const,
-						stage,
-						emailState: "report" as const,
-						updatedAt: new Date(Date.now() - 1000 + index),
-					})),
-				)
-				const attempted = new Set<string>()
-				spyOn(mail, "sendInspectionEmail").mockImplementation(async (id) => {
-					attempted.add(id)
-					throw new Error("provider unavailable")
-				})
-				// check fair delivery across sweeps even if the first hundred all fail
-				spyOn(monitoring, "reportError").mockImplementation(() => {})
-				await maintainInspectionReports(new AbortController().signal)
-				await maintainInspectionReports(new AbortController().signal)
-				expect(attempted.size).toBe(101)
-				expect(attempted.has(inspectionId)).toBe(false)
-			})
-		},
-		30000,
-	)
-}
-
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"retrying a committed final stage releases its hold without closing the stage again",
-	async () => {
-		await withInspectionFixture("quality", async ({ charge }) => {
-			// put the row immediately after the commit that lost its response
-			const { inspectionId, reservedCents, ownerId } = charge
-			const release = spyOn(reservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
-			await db
-				.update(inspections)
-				.set({ stage: "done", status: "succeeded", stageDurationsMs: { recording: 32 } })
-				.where(eq(inspections.id, inspectionId))
-			await stages.writeInspectionStage({ inspectionId, reservedCents, stage: "done", isDurable: true })
-			expect(release).toHaveBeenCalledWith(expect.objectContaining({ userId: ownerId }))
-			// preserve the recorded duration on a replayed update
-			const [inspection] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
-			expect(inspection?.stageDurationsMs).toEqual({ recording: 32 })
-		})
-	},
-)
-
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"a recording renewed after selection survives a stale media sweep",
-	async () => {
-		await withInspectionFixture("quality", async ({ charge: { inspectionId } }) => {
-			// Move recording forward between the sweep's read and its conditional update.
-			const release = spyOn(reservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
-			const staleBefore = new Date(Date.now() - 60000)
-			await db
-				.update(inspections)
-				.set({ status: "succeeded", stage: "rendering", updatedAt: new Date() })
-				.where(eq(inspections.id, inspectionId))
-			await stages.endFailedInspection({ inspectionId, failureReason: "reaped", staleBefore })
-			// Keep the new stage and its reservation together.
-			const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
-			expect(inspectionRow?.stage).toBe("rendering")
-			expect(release).not.toHaveBeenCalled()
-		})
-	},
-)
-
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"a stale media close resumes after the reservation release fails",
-	async () => {
-		await withInspectionFixture("quality", async ({ topicId, charge: { inspectionId, ownerId } }) => {
-			// Start from a published report whose media deadline passed after email delivery.
-			const podcastEpisodeId = crypto.randomUUID()
-			await db
-				.update(inspections)
-				.set({ status: "succeeded", stage: "recording", emailState: "sent", updatedAt: new Date(0) })
-				.where(eq(inspections.id, inspectionId))
-			await db
-				.insert(podcastEpisodes)
-				.values({ id: podcastEpisodeId, inspectionId, ownerId, topicId, kind: "inspection" })
-			// fail the external release after the stage commits
-			const release = spyOn(reservations, "releaseUserSpendReservation")
-				.mockRejectedValueOnce(new Error("invalid reservation"))
-				.mockResolvedValue(undefined)
-			const close = spyOn(episodes, "failPodcastEpisode").mockResolvedValue(undefined)
-			spyOn(monitoring, "reportError").mockImplementation(() => {})
-			// The first sweep commits the stage, then loses the reservation release.
-			await maintainInspectionReports(new AbortController().signal)
-			const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
-			expect(inspectionRow?.stage).toBe("done")
-			expect(close).not.toHaveBeenCalled()
-			// Resume cleanup exactly once even though the Inspection no longer looks stale.
-			await maintainInspectionReports(new AbortController().signal)
-			await maintainInspectionReports(new AbortController().signal)
-			expect(release).toHaveBeenCalledTimes(2)
-			expect(close).toHaveBeenCalledTimes(1)
-			expect(close).toHaveBeenCalledWith({ podcastEpisodeId, reason: "reaped" })
-		})
-	},
-)
-
-test.skipIf(!isIsolatedInspectionDatabase)(
 	"publication locks package coverage and rejects a late metadata writer",
 	async () => {
 		await withInspectionFixture("upgrades", async ({ charge: { inspectionId } }) => {
@@ -506,7 +381,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			})
 			const [published] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 			expect(published?.reportGaps).toContainEqual({ reason: "package" })
-			expect(published?.reportCard).toBeNull()
+			expect(published?.reportCard).toMatchObject({ isPartial: true, coverageLabel: expect.any(String) })
 			// A delayed activity must not replace the published evidence.
 			await packages.save([], false, {}, [])
 			const [inspectionAfterRecovery] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))

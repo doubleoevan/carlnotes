@@ -8,12 +8,13 @@ import {
 	INSPECTION_TOP_FINDING_COUNT,
 	type InspectionTrigger,
 } from "@carlnotes/contracts/inspections"
-import { db } from "@carlnotes/db"
-import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import { type DbHandle, db } from "@carlnotes/db"
+import { inspectionFindings, inspectionReportedFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import type { SpeechTier } from "@carlnotes/models/budget"
 import { podcastEpisodeSpeechModel } from "@carlnotes/server/podcastEpisodeSettings"
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm"
+import { and, asc, count, desc, eq, inArray, ne, or, type SQL } from "drizzle-orm"
+import { readInspectionStep } from "./inspectionCost"
 import { type ChapterOrderInspectionFinding, toChapterOrderedInspectionFindings } from "./inspectionEmailContent"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -123,7 +124,10 @@ export function toInspectionPodcastEpisodePlan({
  * Plans an Inspection's podcast episode and writes its row as an inspection podcast episode that is never short,
  * whatever the Topic's podcast switch and the owner's podcast cutoffs hold. A retry returns the row it already wrote.
  */
-export async function planInspectionPodcastEpisode(inspectionId: string): Promise<PlannedInspectionPodcastEpisode> {
+export async function planInspectionPodcastEpisode(
+	inspectionId: string,
+	fromStoredReport = false,
+): Promise<PlannedInspectionPodcastEpisode> {
 	// the pinned Inspection, its trigger and counts, and the plan's inputs
 	const pinned = await loadPinnedInspection(inspectionId)
 	const [inspectionRow] = await db
@@ -131,10 +135,12 @@ export async function planInspectionPodcastEpisode(inspectionId: string): Promis
 		.from(inspections)
 		.where(eq(inspections.id, inspectionId))
 	const [planInspectionFindings, isTopicFirst, checkpoint, leftOutModulePaths] = await Promise.all([
-		loadPlanInspectionFindings(pinned),
-		isTopicFirstInspectionPodcastEpisode(pinned.topicId),
-		toPinnedCheckpointStore(pinned, 0).read(),
-		loadLeftOutModulePaths(pinned),
+		loadPlanInspectionFindings(pinned, fromStoredReport),
+		isTopicFirstInspectionPodcastEpisode(pinned.topicId, inspectionId),
+		toPinnedCheckpointStore(pinned, 0)
+			.read()
+			.catch(() => null),
+		fromStoredReport ? [] : loadLeftOutModulePaths(pinned).catch(() => []),
 	])
 
 	// the plan, with the counts only after the Topic's first inspection podcast episode
@@ -160,31 +166,111 @@ function toInspectionSpeechTier(trigger: InspectionTrigger): SpeechTier {
 	return trigger === "scheduled" ? "flex" : "standard"
 }
 
-// the Topic's open and reopened findings with their chapter order fields, and the dismissed ones whose changed lines
-// this Inspection saw, which the sign-off mentions
-async function loadPlanInspectionFindings({ inspectionId, topicId, inspectionKind }: PinnedInspectionRow): Promise<{
-	chapterInspectionFindings: PlanInspectionFinding[]
-	dismissedMentionFindingIds: string[]
-}> {
-	// the open, reopened, and dismissed rows, the newest last seen first as the findings read orders a tie
-	const inspectionFindingRows = await db
+type ReportChapterFinding = PlanInspectionFinding & {
+	lastSeenInspectionId: string | null
+	mechanism?: string
+	fix?: string
+}
+
+/** Returns the findings saved at publication, including their original wording when available. */
+export function readReportChapters(inspectionId: string): Promise<ReportChapterFinding[] | undefined> {
+	return readInspectionStep(inspectionId, "report-chapter-findings")
+}
+
+/**
+ * Reads findings in the same order for live and delayed recordings.
+ */
+export async function readInspectionChapterFindings(
+	handle: DbHandle,
+	topicId: string,
+	scope?: SQL,
+	publicationEvidence?: ReadonlyMap<string, { mechanism: string; fix: string }>,
+): Promise<ReportChapterFinding[]> {
+	// Decrypt finding text only when saving the report for later narration.
+	const rows = await handle
 		.select({
 			inspectionFindingId: inspectionFindings.id,
 			impact: inspectionFindings.impact,
 			status: inspectionFindings.status,
 			severityRank: inspectionFindings.severityRank,
 			lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
+			...(publicationEvidence
+				? {
+						fingerprint: inspectionFindings.fingerprint,
+						mechanism: inspectionFindings.mechanism,
+						fix: inspectionFindings.fix,
+					}
+				: {}),
 		})
 		.from(inspectionFindings)
 		.where(
 			and(
 				eq(inspectionFindings.topicId, topicId),
-				// A partial release read leaves old issues open. It cannot supply evidence for another chapter.
-				inspectionKind === "upgrades" ? eq(inspectionFindings.lastSeenInspectionId, inspectionId) : undefined,
+				scope,
 				inArray(inspectionFindings.status, ["open", "reopened", "dismissed"]),
 			),
 		)
 		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
+	// Use recovered wording when another Inspection has since changed the public finding.
+	return rows.map(({ fingerprint, ...finding }) => {
+		const recovered = fingerprint && publicationEvidence?.get(fingerprint)
+		return recovered ? { ...finding, mechanism: recovered.mechanism, fix: recovered.fix } : finding
+	})
+}
+
+/**
+ * Restricts stored narration to findings that belonged to the published report.
+ */
+export async function inspectionChapterScope(
+	inspectionId: string,
+	topicId: string,
+	inspectionKind: InspectionKind,
+	fromStoredReport: boolean,
+): Promise<SQL | undefined> {
+	const lastSeen = eq(inspectionFindings.lastSeenInspectionId, inspectionId)
+	if (!fromStoredReport) {
+		return inspectionKind === "upgrades" ? lastSeen : undefined
+	}
+	// Treat an explicitly empty list as a report with no finding chapters.
+	const publishedFindings = await readReportChapters(inspectionId)
+	if (publishedFindings) {
+		return inArray(
+			inspectionFindings.id,
+			publishedFindings.map((finding) => finding.inspectionFindingId),
+		)
+	}
+	// Match older reports by their original receipts when the public row has moved on.
+	const reportedFingerprints = db
+		.select({ fingerprint: inspectionReportedFindings.fingerprint })
+		.from(inspectionReportedFindings)
+		.where(
+			and(eq(inspectionReportedFindings.topicId, topicId), eq(inspectionReportedFindings.inspectionId, inspectionId)),
+		)
+	return or(
+		lastSeen,
+		eq(inspectionFindings.firstInspectionId, inspectionId),
+		inArray(inspectionFindings.fingerprint, reportedFingerprints),
+	)
+}
+
+// the Topic's open and reopened findings with their chapter order fields, and the dismissed ones whose changed lines
+// this Inspection saw, which the sign-off mentions
+async function loadPlanInspectionFindings(
+	{ inspectionId, topicId, inspectionKind }: PinnedInspectionRow,
+	fromStoredReport: boolean,
+): Promise<{
+	chapterInspectionFindings: PlanInspectionFinding[]
+	dismissedMentionFindingIds: string[]
+}> {
+	// Restore the status at publication even if a subsequent read fixed the issue.
+	const publishedFindings = fromStoredReport ? await readReportChapters(inspectionId) : undefined
+	const inspectionFindingRows =
+		publishedFindings ??
+		(await readInspectionChapterFindings(
+			db,
+			topicId,
+			await inspectionChapterScope(inspectionId, topicId, inspectionKind, fromStoredReport),
+		))
 
 	// the chapter findings, which the chapter order filters, and the dismissed ones that name this Inspection
 	const chapterInspectionFindings = inspectionFindingRows.map(
@@ -205,7 +291,7 @@ async function loadPlanInspectionFindings({ inspectionId, topicId, inspectionKin
 }
 
 // whether the Topic has never published an inspection podcast episode, counting one since removed
-async function isTopicFirstInspectionPodcastEpisode(topicId: string): Promise<boolean> {
+async function isTopicFirstInspectionPodcastEpisode(topicId: string, inspectionId: string): Promise<boolean> {
 	const [publishedRow] = await db
 		.select({ publishedCount: count() })
 		.from(podcastEpisodes)
@@ -213,6 +299,7 @@ async function isTopicFirstInspectionPodcastEpisode(topicId: string): Promise<bo
 			and(
 				eq(podcastEpisodes.topicId, topicId),
 				eq(podcastEpisodes.kind, "inspection"),
+				ne(podcastEpisodes.inspectionId, inspectionId),
 				inArray(podcastEpisodes.status, ["published", "removed"]),
 			),
 		)

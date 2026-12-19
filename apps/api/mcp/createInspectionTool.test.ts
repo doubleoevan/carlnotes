@@ -30,6 +30,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 			],
 			inspectableBytes: 3_000_000,
 			estimateCents: 2500,
+			overBudgetCents: 1500,
 		},
 	})
 	const createSpy = spyOn(createInspectionTopic, "createInspectionTopic").mockResolvedValue({
@@ -50,6 +51,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 
 	// the estimate, the picked size against the limit, and the fence that closes once around each fenced text
 	expect(previewText).toContain("about $25.00")
+	expect(previewText).toContain("$15.00 over your remaining Budget")
 	expect(previewText).toContain(toInspectionSizeText(3_000_000))
 	expect(previewText).not.toContain("</untrusted-data-0000>")
 	expect(JSON.stringify(modules)).not.toContain("</untrusted-data-0000>")
@@ -62,6 +64,24 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 		ENTERPRISE_USER,
 	)
 	expect(toStructured(otherPathsResult).status).toBe("createConfirmRequired")
+	expect(createSpy).not.toHaveBeenCalled()
+	// Keep a signed platform estimate from authorizing a later customer charge.
+	spyOn(createInspectionTopic, "previewInspectionTopic").mockResolvedValueOnce({
+		status: "previewed",
+		githubRepositoryId: 42,
+		inspectionPreview: {
+			githubOwner: "octo",
+			githubName: "shop",
+			topicName: "Shop Performance inspection",
+			modules: [],
+			inspectableBytes: 3000000,
+			estimateCents: 2500,
+			isUsingCustomerModel: true,
+		},
+	})
+	const changedPayer = await callTool("create_inspection", { ...createArguments, confirmation }, ENTERPRISE_USER)
+	expect(toStructured(changedPayer).status).toBe("createConfirmRequired")
+	expect(toResultText(changedPayer)).toContain("connected provider")
 	expect(createSpy).not.toHaveBeenCalled()
 	// Even the same paths need a new confirmation if the repository grows.
 	spyOn(createInspectionTopic, "previewInspectionTopic").mockResolvedValueOnce({

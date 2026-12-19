@@ -1,10 +1,29 @@
 import { z } from "zod"
 
+// Share the file policy with older package rows that predate the current snapshot rules.
+const exclusions: [string, RegExp][] = [
+	["specs", /(^|\/)(openspec|specs|rfcs?|adrs?|design(?:[-_]?docs?)?|proposals?)\//i],
+	[
+		"evals",
+		/(^|\/)(evals?|evaluations?|bench(?:marks?)?s?|__fixtures__|fixtures?|goldens?|__goldens__|recorded[-_]?results|test[-_]?results|__snapshots__|snapshots?)\/|[._-](?:snap|golden|bench|benchmark|fixture|eval)\b/i,
+	],
+	["examples", /(^|\/)(examples?|samples?|demos?)\//i],
+	["editor", /(^|\/)\.(claude|codex|cursor|vscode|idea|worktrees?)\//i],
+	[
+		"generated",
+		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|coverage|out|__pycache__|\.next|\.cache)\/|\.(?:min|gen|generated|pb)\.|_pb2\./i,
+	],
+	[
+		"data",
+		/\.(?:csv|tsv|ndjson|jsonl|dump|sqlite3?|db|bin|map|zip|gz|pdf|png|webp|svg|ico|jpe?g|gif|avif|mp[34]|ogg|wav|webm|mov|ttf|otf|woff2?)$/i,
+	],
+	["docs", /(^|\/)(docs?|documentation)\/.*\.(?:mdx?|rst|txt|adoc)$/i],
+]
 /**
- * Identifies synthetic eval projects whose dependencies belong to a test repository.
+ * Returns the selection rule that excludes a package path.
  */
-export function isPackageEvalFixturePath(path: string): boolean {
-	return /(?:^|\/)evals\/(?:[^/]+\/)*(?:repositories|fixtures)(?:\/|$)/.test(path)
+export function inspectionPathExclusion(path: string): string | undefined {
+	return exclusions.find(([, pattern]) => pattern.test(path))?.[0]
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands

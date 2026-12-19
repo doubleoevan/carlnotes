@@ -219,7 +219,7 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 1. Press **New Topic** and pick **Inspection**. Choose **Tech Stack**, **Performance** or **Code Quality**.
 2. Select a repository or paste its public GitHub URL and choose **Estimate cost**. Carl reads the repo and shows its title, its tags, when it runs,
    its visibility, and a table of its workspaces at the bottom, with the size at the right.
-   The estimate appears below the table, for example "About $24.30". A small selection shows "Minimum $5.00". In an
+   The estimate appears below the table, for example **Estimated $24.30**. In an
    empty url box, the right arrow key fills in `https://github.com/`. In the app,
    swipe right on the empty box.
 3. Keep the suggested title or type your own. For `doubleoevan/chatwar`, the Performance suggestion is **Chatwar Performance inspection**. Changing the inspection type updates only the suggested title. The tags start with **Health Code**. Take it off or add your own.
@@ -236,9 +236,9 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 7. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
-The minimum estimate is $5. For example, a first Tech Stack check starts at $5.51 on Claude Fable or GPT-6.2 Astra, $5.41 on Claude Opus and $5.36 on GPT-6.2 Sol. Carl uses up to three comparable complete reads of the topic and adjusts for what each subject needs to read. Tech Stack checks package usage locally, so its price doesn’t grow with the size of your source files.
+The minimum estimate is $5. Carl uses up to three comparable complete reads of the topic and adjusts for what each subject needs to read. Tech Stack checks package usage locally, so its price doesn’t grow with the size of your source files.
 
-The estimate is for the whole inspection. Carl can spend up to 1.5 times that estimate on looking for issues, up to $500. The coffee fund keeps up to $30 more for finishing the report and recording. For example, a $102.46 estimate limits the search to $153.69 and holds up to $183.69 in all. A smaller available balance or an incremental read can lower the limit. Unused funds become available again when the work ends.
+The estimate covers the full read. The final cost depends on the work Carl does. He can go over the Budget. A separate spending limit guards against runaway costs. If Carl reaches it, you still get the report and its Fix Prompts.
 
 You can change the schedule and workspaces under **Edit inspection**. All inspection types default to **invite**. Only inspections of public repositories offer **public**.
 
@@ -259,9 +259,7 @@ files Carl reads. Code Quality includes tests. Tech Stack includes JavaScript, T
   code, tests, fixtures, examples, docs and remaining eligible files in folders such as `gen`. Carl sorts each group by
   path. A file too large for the remaining space leaves room for smaller ones. Open **Report** to see each skipped
   path.
-- A large pick has a large estimate. If the estimate is more than your budget has left, the dialog says how far it is
-  short. Switch workspaces off until it fits. Carl spends up to $500 looking for issues in one inspection, so a pick
-  with a much higher estimate ends as a partial read. See [When a read stops early](#when-a-read-stops-early).
+- When the estimate exceeds your remaining Budget, Carl shows the difference. Use the same Run button to start the full read.
 
 The topic's owner and the members of its team can change the pick later in the workspaces table at the bottom of **Edit
 inspection**, in the action menu of the topic's page or of its podcast episodes. The estimate under the table follows
@@ -307,11 +305,7 @@ code. He checks earlier issues, including those you marked fixed. If the change 
 read is too old, he needs another full read. Review the cost estimate before you start. As the owner, you can also
 choose **Full inspection** on the same commit.
 
-A scheduled inspection can switch to a full read automatically when the budget covers it. Carl lets the owner know.
-If the budget falls short, the inspection waits for funds.
-
-**Inspect** pauses once the month's spend reaches 80% of the coffee fund, and scheduled inspections keep running.
-See [When the coffee fund runs low](/docs/account/plans-and-limits/#when-the-coffee-fund-runs-low).
+A scheduled inspection can switch to a full read automatically. The monthly Budget is a reminder. Your own provider’s spending limit and repository permissions still apply.
 
 ## What an inspection makes
 
@@ -345,15 +339,15 @@ On a Performance, Code Quality, Tech Stack or Security inspection, tap the badge
 
 Anyone with the badge URL can see the inspection type and score, even for private and invite-only topics. The link includes the topic name. Readers still need access to open the topic and see its issues.
 
-The badge shows **pending** until the first complete inspection. It then shows that score until another complete read replaces it. A cached badge can take up to five minutes to update.
+The badge shows **pending** until Carl publishes a report. A partial read shows its grade with a partial label. If no area finished, the badge shows the issue count and **partial**. A cached badge can take up to five minutes to update.
 
 ## Report card
 
-**AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the check. The report shows the verified issues and the gaps. The overall score, README badge and trend keep the last complete read’s values, even when the new issues would lower the score. Older reports keep their original rows.
+**AI guardrails** and **Worker reliability** both affect the overall percentage. A completed check with no open issues earns **100%**. When the selected files show no model call or no worker, queue or release, the corresponding row says **Not inspected**. It has no score, count or Fix action. **Partial read** means Carl couldn’t finish the check. The report shows the verified issues and the gaps. Only finished areas contribute to the score. If no area finished, you’ll see the issues, their Fix Prompts and how many areas finished, for example **0 of 7 areas finished**.
 
 For example, in 10,000 inspected lines, a medium AI guardrails issue on a request path scores 86.07% for that subject. A high Worker reliability issue off the request path scores 76.59% for its subject. With just these two issues, the overall score is **65.92%**. It uses both penalties across the same lines. Dismissing the second issue leaves 86.07% at the next inspection if nothing else changes.
 
-Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Tap **Report** in the top right corner of **Issues** to see the latest results, even when the first read is partial and there’s no score yet. The heading names the inspection type, for example **Code Quality inspection report**. The report shows how far the score went up or down since the previous complete inspection. The severity of each verified open issue sets its penalty. You lose 20 points
+Health Code scores the repo from 0% to 100%. A score can include two decimal places, like 98.42%. Tap **Report** in the top right corner of **Issues** to see the latest results, even when the first read is partial and there’s no score yet. The heading names the inspection type, for example **Code Quality inspection report**. The change in score appears only when Carl graded the same areas with comparable coverage. The severity of each verified open issue sets its penalty. You lose 20 points
 for critical, 8 for high, 3 for medium, and 1 for low. An issue costs half again if it sits on a request path or a
 scheduled job, and half again if it came back after a fix. The score falls with the points over the lines the inspection
 read, and a repo ten times larger gets about six times the room, not ten, so a large repo can't hide its issues behind
@@ -382,15 +376,11 @@ Carl uses the report and the issues most relevant to your question. A partial in
 
 **Stop** ends the search for new issues. Carl saves the current work, gives the issues short titles and fix guidance, and checks earlier issues against the code he read. The report counts the lines he read and shows what’s new, still open, fixed or reopened. An issue can stay open when there isn’t enough evidence to call it fixed. Carl finishes the architecture review, publishes the report and continues with the podcast episode and film.
 
-When the search reaches its Budget, the report lists the subjects Carl couldn’t finish. A partial read keeps the score, README badge and trend from the last complete read.
+Open **Report** and look under **Areas Carl didn't finish**. Each area shows how many files Carl read. **Some issues weren't double-checked** refers to new issues. **Earlier issues awaiting verification** refers to issues from an earlier inspection. Skipping a file leaves its earlier issues open.
 
-Open **Report** to see what Carl verified and where the read stopped. A skipped file tells you nothing about whether an earlier issue is fixed. An inspection can publish without any issues when Carl spent money but couldn’t finish a check. A failed inspection has no spend and no usable result.
+Carl saves each issue with its charge. He retries temporary errors, then tries another permitted model. If you use your own key, Carl stays with your provider. During an outage, he publishes an interim report and retries automatically for up to an hour. The report updates in place when service resumes.
 
-Carl saves each reported issue with its charge. After temporary errors he retries with increasing waits. If model calls keep failing, he pauses spending for up to one hour. He resumes when the service recovers or publishes a partial report when the hour ends. A spent Budget ends the pass immediately.
-
-Choose **Inspect** and **Full inspection** on the same topic, commit and workspaces after an error to resume the saved work. Completed steps count only once against the Budget. A completed read, a Budget stop or your own stop starts a fresh read.
-
-You can open the report while Carl records the episode. If you follow the topic with email on, your one report email includes the episode link as soon as it publishes. If recording is skipped, paused, fails or takes too long, Carl sends the report link right away. A later episode or film sends no second email.
+You can read the report while Carl records the episode. If you follow the topic with email on, your report email links to the Fix Prompts, the episode and the film. The players become available as the recordings finish. A pause notice is separate.
 
 ## Binder
 

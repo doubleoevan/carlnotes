@@ -7,8 +7,8 @@ import {
 	toInspectionEstimateFailedLine,
 	toInspectionStartRefusalLine,
 } from "../lib/inspectionRepositoryActions"
-import { inspectionReadReason, toRepositoryLineParts } from "../lib/inspectionTopicPage"
-import { toCentsLabel } from "../lib/labels"
+import { inspectionReadReason, toRepositoryLineParts } from "../lib/inspectionRepositoryLine"
+import { toCentsLabel, toInspectionOverageLabel } from "../lib/labels"
 import type { InspectionRepositoryLineElements } from "./InspectionRepositoryLine"
 
 type InspectionEstimates = Awaited<ReturnType<typeof sendInspectionReadPreview>>
@@ -127,7 +127,11 @@ export function InspectionStartButton({
 		const canStop = canStartInspection && pendingAction === null
 		return (
 			<Running
-				label={REPOSITORY_ACTIONS_COPY.runningLabel}
+				label={
+					topic.inspectionRepository.isWaitingForRead
+						? "Waiting to read the repository…"
+						: REPOSITORY_ACTIONS_COPY.runningLabel
+				}
 				stopLabel={REPOSITORY_ACTIONS_COPY.stopLabel}
 				onStop={canStop ? () => void handleInspectionAction("stopInspection") : null}
 			/>
@@ -176,7 +180,7 @@ function InspectionReadDialog({
 		estimate?: InspectionReadPreview,
 	): Pick<ComponentProps<typeof Choice>, "cost" | "isSelected" | "onSelect"> {
 		return {
-			cost: estimate && toCentsLabel(estimate.estimateCents),
+			cost: estimate && `Estimated ${toCentsLabel(estimate.estimateCents)}`,
 			isSelected: !!estimate && selected === estimate,
 			onSelect: estimate ? () => selectInspectionRead(estimate) : undefined,
 		}
@@ -195,9 +199,11 @@ function InspectionReadDialog({
 				)
 			}
 			payerNote={
-				selected?.payer === "customer"
-					? "The owner’s model key covers the inspection. The coffee fund covers the podcast and film."
-					: undefined
+				selected?.overBudgetCents
+					? `${toInspectionOverageLabel(selected.overBudgetCents)}.`
+					: selected?.payer === "customer"
+						? "The owner’s model key covers the inspection. The coffee fund covers the podcast and film."
+						: undefined
 			}
 			onClose={onClose}
 			onConfirm={selected ? onConfirm : undefined}

@@ -68,7 +68,7 @@ const toSavedScript = (chapters: PodcastEpisodeChapterScript[]): PodcastEpisodeS
 // what a publish is given besides the Inspection and the highlights
 const PUBLISH_OPTIONS = {
 	podcastEpisodeId: "episode-1",
-	encodedPodcastEpisode: {} as never,
+	encodedPodcastEpisode: { audioKey: "episode-1/audio.mp3", audioByteSize: 1, durationSeconds: 10, chapterTimes: [] },
 	speechTier: "standard",
 	chapterAttemptCounts: [1, 1, 1, 1],
 	recordedChapterPositions: [0, 1],

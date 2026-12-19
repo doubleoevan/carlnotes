@@ -10,8 +10,6 @@ import {
 	type InspectionStage,
 	performanceControlSubjects,
 } from "@carlnotes/contracts/inspections"
-import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
-import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
 import { pauseUnsettledInspection } from "@carlnotes/db/inspectionModelCalls"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import {
@@ -21,8 +19,13 @@ import {
 import { readInspectionCommitPages } from "@carlnotes/pipeline/inspections/inspectionCommitPages"
 import { chargeInspection, readInspectionStep } from "@carlnotes/pipeline/inspections/inspectionCost"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
+import { loadInspectionMediaOwnerId } from "@carlnotes/pipeline/inspections/inspectionMediaAccess"
+import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
 import { recordInspectionGap } from "@carlnotes/pipeline/inspections/inspectionProgress"
-import { preserveProviderCheckpoint } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
+import {
+	preserveProviderCheckpoint,
+	retryPausedProvider,
+} from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
 import {
 	notifyInspectionEnding,
 	publishRecoveredInspection,
@@ -43,18 +46,16 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
 import { pinInspectionCommit } from "@carlnotes/pipeline/inspections/pinInspectionCommit"
-import { rankInspectionFindings } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import {
 	hasCompleteRechecks,
+	hasUnverifiedEarlierFindings,
 	loadRecheckableInspectionFindings,
+	type RecheckInspectionFindingsOptions,
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
-import { updateInspectionFieldNotes } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
-import {
-	requestStoppedInspectionTitles,
-	writeInspectionFindingTitles,
-} from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
+import { requestStoppedInspectionTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
+import { isInspectionRecordingPaused } from "@carlnotes/pipeline/podcast/podcastMediaSettings"
 import { INSPECTION_SHORT_ATTEMPTS } from "@carlnotes/pipeline/stageTimeouts"
 import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
@@ -74,6 +75,7 @@ const limitFallbackPublications = createConcurrencyLimiter(FALLBACK_PUBLICATION_
 export type InspectionActivityInput = {
 	inspectionId: string
 	reservedCents: number
+	interim?: boolean
 	isDurable?: boolean
 	gaps?: InspectionGap[]
 	revision?: number
@@ -90,6 +92,28 @@ export async function pinInspectionCommitActivity(inspectionId: string): Promise
 		await notifyInspectionEnding(inspectionId)
 	}
 	return status
+}
+
+// Separate missing guidance from unfinished checks on earlier findings.
+async function recordMissedChecks(
+	options: RecheckInspectionFindingsOptions,
+	pinned: Awaited<ReturnType<typeof loadPinnedInspection>>,
+): Promise<void> {
+	if (await hasCompleteRechecks(options)) {
+		return
+	}
+	// Check both generations against their own results.
+	const checkpoint = await options.checkpointStore.read()
+	if (pinned.progressRevision != null && checkpoint) {
+		if (hasUnverifiedEarlierFindings(options, checkpoint)) {
+			await recordInspectionGap(pinned.inspectionId, { reason: "earlierRecheck" })
+		}
+		// Retain current issues when an earlier finding could not be checked.
+		if (checkpoint.isGuidanceIncomplete) {
+			await recordInspectionGap(pinned.inspectionId, { reason: "recheck" })
+		}
+	}
+	await markPartialRead(pinned)
 }
 
 /**
@@ -187,9 +211,10 @@ export { findInspectionFindingsActivity } from "../inspectionFindingActivity"
  */
 export async function recheckInspectionFindingsActivity({
 	inspectionId,
+	outageWaitMs,
 	revision,
 	reservedCents,
-}: InspectionActivityInput): Promise<void> {
+}: InspectionActivityInput): Promise<undefined | "outage"> {
 	// the pinned commit, the Topic's stored findings, and the checkpoint the results go on
 	const pinned = await loadPinnedInspection(inspectionId)
 	if (revision !== undefined && (pinned.progressRevision ?? 0) < revision) {
@@ -208,6 +233,7 @@ export async function recheckInspectionFindingsActivity({
 		loadRecheckableInspectionFindings(pinned.topicId, pinned.inspectionKind),
 	])
 	const checkpointStore = toPinnedCheckpointStore(pinned, reservedCents)
+	await retryPausedProvider(inspectionId, outageWaitMs)
 
 	// the rechecks, heartbeating between calls
 	const recheckOptions = {
@@ -217,7 +243,7 @@ export async function recheckInspectionFindingsActivity({
 		storedFindings,
 		unchangedFiles: await unchangedInspectionEvidence(pinned),
 	}
-	await runWithHeartbeat((signal) =>
+	return runWithHeartbeat((signal) =>
 		withInspectionCalls(inspectionId, "recheck", async () => {
 			const options = { ...recheckOptions, checkpointStore, signal, reservedCents }
 			await recheckInspectionFindings(options)
@@ -239,19 +265,19 @@ export async function recheckInspectionFindingsActivity({
 					payload: { titles: Object.fromEntries(findingTitles) },
 				})
 			}
-			// mark the read partial if the rechecks are not complete
-			if (!(await hasCompleteRechecks(options))) {
-				if (
-					pinned.progressRevision != null &&
-					(await checkpointStore.read())?.pass.ending?.status !== "stoppedAtBudget"
-				) {
-					await recordInspectionGap(inspectionId, { reason: "recheck" })
-				}
-				// preserve the existing baseline on an incomplete check.
-				await markPartialRead(pinned)
-			}
+			await recordMissedChecks(options, pinned)
+			return undefined
 		}),
 	)
+		.catch((error) => {
+			// Preserve paid sibling results while the workflow waits for the unavailable route.
+			const failures = error instanceof AggregateError ? error.errors : [error]
+			if (failures.some((failure) => failure instanceof InspectionOutage)) {
+				return "outage" as const
+			}
+			throw error
+		})
+		.finally(() => checkpointStore.flush?.())
 }
 
 /**
@@ -312,103 +338,20 @@ async function compareInspectionFindingsOnce({
 }
 
 /**
- * Writes the Inspection's field notes once. The last failed attempt is reported, because the workflow goes on to the
- * recording without the field notes.
+ * Checks the recording pause and renews the reservation for a final recording.
  */
-export async function updateInspectionFieldNotesActivity(input: InspectionActivityInput): Promise<void> {
-	// the update, and a report of its last failed attempt
-	try {
-		if (input.isDurable && (await readInspectionStep(input.inspectionId, "fieldNotes"))) {
-			return
-		}
-		await withInspectionCalls(input.inspectionId, "fieldNotes", () => updateInspectionFieldNotes(input))
-	} catch (error) {
-		// the attempts before the last are retried unreported
-		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
-			reportError(error, "inspection", { step: "fieldNotes", inspectionId: input.inspectionId })
-		}
-		throw error
+export async function askInspectionRecordingPauseActivity(inspectionId: string, interim = false): Promise<boolean> {
+	// Keep the full read reservation while a provider is down.
+	const ownerId = await loadInspectionMediaOwnerId(inspectionId)
+	if (!ownerId) {
+		throw new Error("Inspection recording is no longer authorized")
 	}
-}
-
-/**
- * Titles the Topic's untitled findings, charging the call to the Inspection. The last failed attempt is reported,
- * because the workflow goes on to the recording with the findings untitled, and the next Inspection titles them.
- */
-export async function writeInspectionFindingTitlesActivity({
-	isDurable,
-	inspectionId,
-	reservedCents,
-}: InspectionActivityInput): Promise<void> {
-	// the titles, then the charge of their call
-	try {
-		if (isDurable && (await readInspectionStep(inspectionId, "findingTitles"))) {
-			return
-		}
-		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
-		const { dollars } = await withInspectionCalls(inspectionId, "findingTitles", () =>
-			writeInspectionFindingTitles({ topicId, inspectionKind }),
-		)
-		await chargeInspection({
-			inspectionId,
-			ownerId,
-			reservedCents,
-			dollars,
-			stepKey: isDurable ? "findingTitles" : undefined,
-		})
-	} catch (error) {
-		// the attempts before the last are retried unreported
-		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
-			reportError(error, "inspection", { step: "findingTitles", inspectionId })
-		}
-		throw error
+	// Renew the recording allowance only after the read ends.
+	if (!interim) {
+		await pauseUnsettledInspection(inspectionId)
+		await renewInspectionRecordingReservation({ inspectionId, ownerId })
 	}
-}
-
-/**
- * Ranks the Topic's open and reopened findings by severity, charging the call to the Inspection. The last failed
- * attempt is reported, because the workflow goes on to the recording with the findings in impact order.
- */
-export async function rankInspectionFindingsActivity({
-	isDurable,
-	inspectionId,
-	reservedCents,
-}: InspectionActivityInput): Promise<void> {
-	// the ranks, then the charge of their call
-	try {
-		if (isDurable && (await readInspectionStep(inspectionId, "findingRanks"))) {
-			return
-		}
-		const { topicId, ownerId, inspectionKind } = await loadPinnedInspection(inspectionId)
-		const { dollars } = await withInspectionCalls(inspectionId, "findingRanks", () =>
-			rankInspectionFindings({ topicId, inspectionKind }),
-		)
-		await chargeInspection({
-			inspectionId,
-			ownerId,
-			reservedCents,
-			dollars,
-			stepKey: isDurable ? "findingRanks" : undefined,
-		})
-	} catch (error) {
-		// the attempts before the last are retried unreported
-		if (Context.current().info.attempt >= INSPECTION_SHORT_ATTEMPTS) {
-			reportError(error, "inspection", { step: "findingRanks", inspectionId })
-		}
-		throw error
-	}
-}
-
-/**
- * Renews the recording's reservation, and returns whether an admin's recording pause is on.
- */
-export async function askInspectionRecordingPauseActivity(inspectionId: string): Promise<boolean> {
-	// Optional analyses may have paused the provider even when the workflow can continue.
-	await pauseUnsettledInspection(inspectionId)
-	await inspectionGrant(inspectionId)
-	const { ownerId } = await loadPinnedInspection(inspectionId)
-	await renewInspectionRecordingReservation({ inspectionId, ownerId })
-	return (await loadSpendControlSettings()).isPodcastEpisodeRecordingPaused
+	return isInspectionRecordingPaused()
 }
 
 /**
@@ -481,14 +424,25 @@ export async function failInspectionActivity({
 	}
 }
 
-/** Publishes private reports without comparing the prior read. */
+/**
+ * Publishes accepted Inspection Findings when comparison is unavailable.
+ */
 export async function publishInspectionFallbackActivity(input: InspectionActivityInput): Promise<boolean> {
+	if (input.interim) {
+		await preserveProviderCheckpoint(input.inspectionId, true).catch(() => false)
+	}
 	const publicationOutcome = await limitFallbackPublications(() =>
 		publishRecoveredInspection({
 			...input,
-			gaps: [...(input.gaps ?? []), { reason: "comparison" }],
+			gaps: [...(input.gaps ?? []), { reason: input.interim ? "provider" : "comparison" }],
 			withoutComparison: true,
 		}),
 	)
 	return publicationOutcome === "published"
 }
+
+export {
+	rankInspectionFindingsActivity,
+	updateInspectionFieldNotesActivity,
+	writeInspectionFindingTitlesActivity,
+} from "./inspectionEnrichmentActivities"

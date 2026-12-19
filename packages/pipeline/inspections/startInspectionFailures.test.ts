@@ -17,11 +17,12 @@ import {
 // the stubbed connection pool and spies before each test, put back after it
 stubInspectionStartForEachTest()
 
-test("a rejected reservation fails the row and is refused as short", async () => {
-	// another paid action reserved first, leaving 2000 cents
+test("a rejected reservation keeps the owner’s remaining Budget private", async () => {
+	// Reject the hold without comparing it to a different payer's balance.
 	reserveSpy.mockResolvedValue("rejected")
-	unreservedSpy.mockResolvedValueOnce(11_500).mockResolvedValueOnce(11_500).mockResolvedValue(2000)
-	expect(await startManual()).toEqual({ status: "refused", refusal: "short", shortCents: 1500 })
+	unreservedSpy.mockResolvedValue(2000)
+	expect(await startManual()).toEqual({ status: "refused", refusal: "short" })
+	expect(unreservedSpy).not.toHaveBeenCalled()
 	expect(stubbedTables.inspectionRows).toMatchObject([{ status: "failed", failureReason: "reservationRejected" }])
 	expect(workflowSpy).not.toHaveBeenCalled()
 })

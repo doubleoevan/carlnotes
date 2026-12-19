@@ -111,9 +111,12 @@ test("an oversized notice gives the size and explains optional workspaces", asyn
 	)
 })
 
-test("a budget notice says the scheduled Health Code Inspection was skipped", async () => {
+test("a scheduled reservation refusal names the connected model’s spending limit", async () => {
 	const text = await renderInspectionNoticeEmailText(toNoticeProps({ noticeKind: "budgetSkipped" }))
-	expect(text).toContain("Carl skipped the scheduled Health Code Inspection of acme/shop because your monthly budget")
+	// Keep a provider refusal distinct from the account's monthly Budget.
+	expect(text).toContain("Carl couldn’t reserve the cost of the scheduled Health Code Inspection of acme/shop")
+	expect(text).toContain("Check your connected model’s spending limit.")
+	expect(text).not.toContain("monthly budget")
 })
 
 test("every notice links the Topic's page alone and has no unsubscribe link", async () => {

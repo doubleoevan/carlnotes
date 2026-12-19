@@ -78,7 +78,7 @@ test("a caller, proxy, retry policy or worker change invalidates an unchanged op
 	}
 })
 
-test("independent guidance sees inherited guards and a bypass, and skips missing control sites", async () => {
+test("independent guidance sees inherited guards and a bypass, and keeps a finding with incomplete guidance", async () => {
 	// The exceptional caller bypasses a reservation. Other controls are implemented outside the client.
 	const exampleValue = "demoPassphraseForTests"
 	const snapshotFiles = new Map([
@@ -155,7 +155,10 @@ test("independent guidance sees inherited guards and a bypass, and skips missing
 			expect(input).toContain(control)
 		}
 	}
-	expect(saved?.pass.findings.map((row) => row.findingType)).toEqual(["unboundedModelSpend"])
+	expect(saved?.pass.findings.map((row) => row.findingType)).toEqual([
+		"unboundedModelSpend",
+		"modelCallWithoutDeadline",
+	])
 	expect(saved?.excludedFindingFingerprints).toEqual(["uncachedRepeatedPrompt", "unboundedModelConcurrency"])
 	expect(saved?.isGuidanceIncomplete).toBe(true)
 })

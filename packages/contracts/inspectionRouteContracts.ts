@@ -15,7 +15,7 @@ import {
 	inspectionFindingsQuery,
 	inspectionFindingsResponse,
 } from "./inspectionFindings"
-import { inspectionReportCardResponse } from "./inspectionReportCards"
+import { legacyInspectionReportCardResponse } from "./inspectionReportCards"
 import {
 	inspectionRepositoryCheckResponse,
 	inspectionRepositoryModulePathsPayload,
@@ -139,7 +139,7 @@ export const inspectionRouteContracts: Record<string, ApiRouteContract> = {
 		method: "GET",
 		path: "/api/topics/:id/inspection-report-card",
 		params: idParam,
-		response: inspectionReportCardResponse,
+		response: legacyInspectionReportCardResponse,
 	},
 	"fixPromptClient.readFixPrompt": {
 		method: "GET",

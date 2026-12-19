@@ -44,8 +44,10 @@ type InspectionReadPlanInput = {
 	ownerFull: boolean
 }
 
-// Avoid putting a private project, account or provider model identifier into the public alias column.
-async function customerModelIdentity(ownerId: string, inspectionKind: InspectionKind): Promise<string> {
+/**
+ * Derives a comparison key without exposing private provider details.
+ */
+export async function customerModelIdentity(ownerId: string, inspectionKind: InspectionKind): Promise<string> {
 	const grant = await customerInspectionGrant(ownerId, db, inspectionKind)
 	if (!grant) {
 		throw new Error("Inspection model unavailable")

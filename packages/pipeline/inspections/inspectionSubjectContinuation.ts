@@ -133,6 +133,7 @@ export function toInspectionScopePaths({
 }: InspectionScopePathsOptions): string[] {
 	// count each mapped file's callers, and sort the paths by that count, then by path
 	const callerCountByPath = new Map(repositoryMap?.files.map((mapFile) => [mapFile.path, mapFile.callers.length]))
+	const leads = new Set(inspectionFindingCandidates?.map((candidate) => candidate.path))
 	const toCallerCount = (path: string): number => callerCountByPath.get(path) ?? 0
 	const scopePaths = inspectionSubject
 		? inspectionSubjectPaths({
@@ -144,7 +145,9 @@ export function toInspectionScopePaths({
 		: snapshotFiles.keys()
 	return [...scopePaths].sort(
 		(firstPath, secondPath) =>
-			toCallerCount(secondPath) - toCallerCount(firstPath) || firstPath.localeCompare(secondPath),
+			Number(leads.has(secondPath)) - Number(leads.has(firstPath)) ||
+			toCallerCount(secondPath) - toCallerCount(firstPath) ||
+			firstPath.localeCompare(secondPath),
 	)
 }
 

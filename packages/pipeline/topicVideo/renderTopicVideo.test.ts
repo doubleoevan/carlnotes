@@ -156,6 +156,28 @@ test("a platform-billed render records its minutes as the platform's spend, and 
 	expect(ownerSpends[0]?.values).toEqual(expect.arrayContaining(["topicVideoRender", 0.001, "owner-1", "episode-1"]))
 })
 
+test("resumed audio replaces a current film exactly once without hiding its ready predecessor", async () => {
+	// Change only the audio and leave the first film live.
+	const key = "episodes/episode-1/video/film-image-1-v3.mp4"
+	const podcastEpisodeRow = RENDERABLE_PODCAST_EPISODE_ROW.with(6, "episodes/episode-1/resumed/audio.mp3")
+	const queries = stubRenderReads(["ready", 3, key], { podcastEpisodeRow })
+	stubRenderSteps()
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
+	const run = (): ReturnType<typeof renderTopicVideo> =>
+		renderTopicVideo({ podcastEpisodeId: "episode-1", isPlatformBilled: true })
+	expect(await run()).toMatchObject({ outcome: "rendered" })
+	// The row switches only while it still names the old file.
+	const [swap] = toTableUpdates(queries, "topic_videos")
+	expect(swap?.values).toContain(key)
+	expect(swap?.values).not.toContain("rendering")
+	const nextKey = swap?.values.find(
+		(value) => typeof value === "string" && value.includes("-resumed-") && value.includes("/film-"),
+	)
+	expect(nextKey).toBeString()
+	stubRenderReads(["ready", 3, nextKey], { podcastEpisodeRow })
+	expect(await run()).toMatchObject({ outcome: "skipped", reason: "ready" })
+})
+
 // a ready film below the current version is rendered again while its row stays ready, then its files are swapped
 test("a ready film below the current render version is rendered again and swapped", async () => {
 	const sentQueries = stubRenderReads(toFilmStateRow("ready", 1))

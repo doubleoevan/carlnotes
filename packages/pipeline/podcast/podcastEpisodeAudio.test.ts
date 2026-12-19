@@ -15,13 +15,9 @@ import * as store from "@carlnotes/db/store"
 import * as litellm from "@carlnotes/models/litellm"
 import * as speech from "@carlnotes/models/speech"
 import { SPEECH_BYTES_PER_SECOND, toWavBytes, WAV_HEADER_BYTES } from "@carlnotes/models/speech"
-import {
-	joinChapterFiles,
-	recordPodcastEpisodeChapter,
-	SpeechFailedError,
-	toChapterTimes,
-	toJoinArguments,
-} from "./podcastEpisodeAudio"
+import { toResumedPodcastEpisodeStoragePrefix } from "./inspectionRevision"
+import { joinChapterFiles, toChapterTimes, toJoinArguments } from "./joinPodcastEpisodeAudio"
+import { encodePodcastEpisode, recordPodcastEpisodeChapter, SpeechFailedError } from "./podcastEpisodeAudio"
 import { loadThemeClips, type ThemeClips, toThemedEpisodeTimes } from "./podcastEpisodeTheme"
 import * as podcastPersonalSourcesMigration from "./podcastPersonalSourcesMigration"
 
@@ -218,7 +214,9 @@ function stubChapterRecording(
 	storedByteSize: number | null,
 ): { sentQueries: SentQuery[]; recordSpeechSpy: ReturnType<typeof spyOn>; uploadSpy: ReturnType<typeof spyOn> } {
 	const sentQueries = stubConnectionPool(({ text }) =>
-		text.includes('select "status", "script" from "episodes"') ? [[status, toStoredJson(CHAPTER_SCRIPT)]] : [],
+		text.includes('select "status", "inspection_id", "script" from "episodes"')
+			? [[status, null, toStoredJson(CHAPTER_SCRIPT)]]
+			: [],
 	)
 	spyOn(store, "loadStoredObjectByteSize").mockResolvedValue(storedByteSize)
 	spyOn(litellm, "loadOrProvisionUserLiteLLMKey").mockResolvedValue("owner-1-key")
@@ -270,4 +268,48 @@ test("a chapter with no stored audio records its speech, adds its cost, and stor
 	expect(sentQueries.filter((sentQuery) => sentQuery.text.startsWith('update "episodes" set "cost"'))).toHaveLength(1)
 	expect(uploadSpy.mock.calls[0]?.[0]).toBe(recordedChapter.chapterKey)
 	expect(recordedChapter.byteSize).toBe(WAV_HEADER_BYTES + 2 * SPEECH_BYTES_PER_SECOND)
+})
+
+test("reject mixed recording editions before uploading any audio", async () => {
+	// Simulate a retry returning one chapter from the playable interim edition.
+	spyOn(podcastPersonalSourcesMigration, "assertPodcastPersonalSourcesConverted").mockResolvedValue(undefined)
+	const episodeId = "episode-1"
+	const chapters = [episodeId, toResumedPodcastEpisodeStoragePrefix(episodeId)].map((prefix, position) => ({
+		position,
+		chapterKey: store.toPodcastEpisodeChapterKey(prefix, position),
+		byteSize: 10,
+	}))
+	await expect(encodePodcastEpisode(episodeId, chapters)).rejects.toThrow("different recordings")
+})
+
+test("two replacement attempts cannot contribute to the same episode", async () => {
+	spyOn(podcastPersonalSourcesMigration, "assertPodcastPersonalSourcesConverted").mockResolvedValue(undefined)
+	const episodeId = "episode-1"
+	// Keep clips from a retired script apart from its replacement even before cleanup.
+	const chapters = [crypto.randomUUID(), crypto.randomUUID()].map((recordingId, position) => ({
+		position,
+		chapterKey: store.toPodcastEpisodeChapterKey(
+			toResumedPodcastEpisodeStoragePrefix(episodeId, recordingId),
+			position,
+		),
+		byteSize: 10,
+	}))
+	await expect(encodePodcastEpisode(episodeId, chapters)).rejects.toThrow("different recordings")
+})
+
+test("reject clips from different drafts even without a standalone chapter recording", async () => {
+	spyOn(podcastPersonalSourcesMigration, "assertPodcastPersonalSourcesConverted").mockResolvedValue(undefined)
+	const episodeId = "episode-1"
+	// Reproduce a composed chapter with one stale clip.
+	const clips = [crypto.randomUUID(), crypto.randomUUID()].map((recordingId, index) => ({
+		clipKey: store.toPodcastEpisodeChapterClipKey(
+			toResumedPodcastEpisodeStoragePrefix(episodeId, recordingId),
+			0,
+			index,
+		),
+		byteSize: 10,
+		partIndex: index,
+	}))
+	const chapter = { position: 0, chapterKey: "", clips, byteSize: 20 }
+	await expect(encodePodcastEpisode(episodeId, [chapter])).rejects.toThrow("clips from different recordings")
 })

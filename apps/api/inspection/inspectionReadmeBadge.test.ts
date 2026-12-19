@@ -19,20 +19,32 @@ afterEach(restoreConnectionPool)
 // stub the inspection kind and completion status independently of the report rows
 function stubInspectionReadmeBadgeRead(
 	inspectionKind: string | null,
-	scores: number[],
-	hasSuccessfulInspection = true,
+	scores: (number | null)[],
+	hasPublishedInspection = true,
 ): SentQuery[] {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
-			return [[inspectionKind, hasSuccessfulInspection]]
+			return [[inspectionKind, hasPublishedInspection]]
 		}
 		return scores.map((score) => [
-			{ score, severityCounts: { critical: 0, high: 0, medium: 0, low: 0 } },
+			{
+				score,
+				...(score === null ? { issueCount: 20, isPartial: true } : {}),
+				subjects: [],
+				severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
+			},
 			100,
 			"2026-12-01 12:00:00+00",
 		])
 	})
 }
+
+test("a published report with no finished areas shows the issue count and no numeric grade", async () => {
+	stubInspectionReadmeBadgeRead("performance", [null])
+	const svg = await (await documentsRoute.request("/badge/topic-1.svg")).text()
+	expect(svg).toContain("20 issues · partial")
+	expect(svg).not.toMatch(/pending|[0-9]+%/)
+})
 
 for (const [inspectionKind, readmeBadgeLabel, scores, scoreText, color] of [
 	["performance", "performance", [99.8, 85], "99.80%", "#67ac09"],
@@ -74,7 +86,7 @@ test("private and invite badges stay public while their pages stay gated and a r
 	using fixtures = new Database(":memory:")
 	fixtures.exec(`
 		create table topics (id text, inspection_kind text, visibility text);
-		create table inspections (id text, topic_id text, status text);
+		create table inspections (id text, topic_id text, status text,report_card text);
 		create table topic_personal_source_contexts (topic_id text, public_outputs_version int);
 		create table topic_repositories (topic_id text, owner_id text, github_repository_id int, github_grant_id text, repository_visibility text);
 		create table github_repository_grants (id text, owner_id text, github_repository_id int, revoked_at text);

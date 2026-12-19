@@ -19,11 +19,7 @@ import {
 	inspections,
 } from "@carlnotes/db/schema/inspections"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
-import {
-	loadUnreservedBudgetCents,
-	releaseUserSpendReservation,
-	reserveWholeUserSpend,
-} from "@carlnotes/models/spendReservations"
+import { releaseUserSpendReservation, reserveWholeUserSpend } from "@carlnotes/models/spendReservations"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { captureInspectionEnding, reportError } from "@carlnotes/server/monitoring"
@@ -48,11 +44,7 @@ async function holdInspectionSpend(
 	{ inspectionId, ownerId, inspectionKind, estimateCents, readMode }: StartedInspection,
 	reservationId: string,
 ): Promise<{ reservedCents: number; reservation: Awaited<ReturnType<typeof reserveWholeUserSpend>> }> {
-	const availableCents = await retryOperation({
-		boundary: "reservation",
-		operation: "available",
-		run: () => loadUnreservedBudgetCents(ownerId),
-	})
+	// Preserve the customer provider limit separately from the monthly Budget.
 	const minimumStartCents = toInspectionStartCents(inspectionKind, estimateCents)
 	// Fund the changed selection and rechecks without holding the whole monthly fund for a small incremental read.
 	const maximumReservationCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
@@ -61,16 +53,13 @@ async function holdInspectionSpend(
 		inspectionId,
 		ownerId,
 		maximumReservationCents - recordingReservationCents,
-		minimumStartCents - recordingReservationCents,
+		Math.min(maximumReservationCents, minimumStartCents) - recordingReservationCents,
 	)
-	const platformHoldCents =
-		customerHoldCents === null ? Math.min(maximumReservationCents, availableCents) : recordingReservationCents
+	const platformHoldCents = customerHoldCents === null ? maximumReservationCents : recordingReservationCents
 	const reservedCents = platformHoldCents + (customerHoldCents ?? 0)
 	// Admit only a funded reservation across both payers.
 	const reservation =
-		maximumReservationCents >= minimumStartCents &&
-		customerHoldCents !== 0 &&
-		availableCents >= (customerHoldCents === null ? minimumStartCents : recordingReservationCents)
+		customerHoldCents !== 0
 			? await retryOperation({
 					boundary: "reservation",
 					operation: "hold",
@@ -80,6 +69,7 @@ async function holdInspectionSpend(
 							kind: "inspection",
 							reservationId,
 							maxDollars: platformHoldCents / 100,
+							isSoftBudget: true,
 						}),
 				})
 			: "rejected"
@@ -108,12 +98,10 @@ export async function reserveAndStartInspection(started: StartedInspection): Pro
 		return failUnstartedInspection({ inspectionId, topicId, ownerId, failureReason: "reservationRejected" })
 	}
 
-	// a reservation that another paid action took first fails the row, with the cents now short
+	// Keep the owner's platform balance private when a customer provider limit blocks the read.
 	if (reservation === "rejected") {
 		await failInspection({ inspectionId, topicId, failureReason: "reservationRejected" })
-		const shortCents =
-			toInspectionStartCents(inspectionKind, estimateCents) - (await loadUnreservedBudgetCents(ownerId))
-		return { status: "refused", refusal: "short", ...(shortCents > 0 ? { shortCents } : {}) }
+		return { status: "refused", refusal: "short" }
 	}
 
 	// the workflow. one that does not start fails the row and releases the reservation

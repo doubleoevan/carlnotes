@@ -106,16 +106,15 @@ and brews pause last:
 | New podcast episodes go short and replace the last short one | Always short | 60% | 70% | 70% | 70% | 70% |
 | New podcast episodes pause | 20% | 75% | 85% | 85% | 85% | 85% |
 | Daily brews go weekly | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day | Moves each day |
-| Manual inspections pause (scheduled ones keep running) | | | | 80% | 80% | 80% |
+| Check the Budget before running an inspection | | | | 80% | 80% | 80% |
 | Manual brews pause. Scheduled brews keep running | 90% | 90% | 90% | 90% | 90% | 90% |
-| Every brew and paid inspection pauses until the 1st | 100% | 100% | 100% | 100% | 100% | 100% |
+| Brews pause until the 1st. Inspections can still run | 100% | 100% | 100% | 100% | 100% | 100% |
 
 The daily brews cutoff moves. It sits where the rest of the fund covers your daily brews to the 1st, so it starts low
 and climbs each day. Past it, each daily topic brews once a week. Manual brews keep working until 90%.
 
-Carl sets aside funds from your budget for upcoming inspections. That can pause manual inspections earlier than the table shows.
-Check your account page for the current cutoff. Opening or copying a fix prompt is always free. The podcast cutoffs apply to a
-brew's podcast episodes alone. An inspection's podcast episode is always recorded in full.
+Carl accounts for upcoming inspections when calculating the reminder on your account page.
+You can still run a full inspection when the estimate exceeds your remaining Budget. Opening or copying a fix prompt is always free. The podcast cutoffs only shorten episodes for brews.
 
 A short podcast episode covers up to 5 findings instead of 15. Past the speaking cutoff, the microphone opens the plans
 page. On **Premium**, it says when speaking comes back instead.

@@ -2,8 +2,15 @@
 // trend against the Inspection before, and the shapes of its reads. code computes every number, and no model does
 
 import { z } from "zod"
+import type { InspectionFindingUsage } from "./inspectionFindings"
 import { packageCoverageGap } from "./inspectionPackageChanges"
-import { inspectionSubjectDisplay } from "./inspections"
+import {
+	INSPECTION_SUBJECT_NAMES,
+	type InspectionGap,
+	type InspectionSubject,
+	inspectionGapLabels,
+	inspectionSubjectDisplay,
+} from "./inspections"
 
 // a score as a percent to two decimals, and a count of findings
 const inspectionScore = z.number().min(0).max(100)
@@ -28,7 +35,10 @@ const storedSubjectGrade = z.object({
 // a report card as an Inspection stores it: the overall score and counts, the findings its comparison confirmed fixed,
 // the findings dismissed, and each subject's row
 export const storedInspectionReportCard = z.object({
-	score: inspectionScore,
+	score: inspectionScore.nullable(),
+	issueCount: findingCount.optional(),
+	isPartial: z.boolean().optional(),
+	coverageLabel: z.string().optional(),
 	severityCounts: inspectionSeverityCounts,
 	fixedCount: findingCount,
 	dismissedCount: findingCount,
@@ -50,6 +60,8 @@ export type InspectionReportCardSubject = z.infer<typeof storedSubjectGrade>
 // the latest report card as the read returns it, with its score's change since the one before in percentage points,
 // null if there is none, the open count, the lines it graded, and when its Inspection wrote it
 const inspectionReportCard = storedInspectionReportCard.extend({
+	modelNote: z.string().optional(),
+	skipNote: z.string().optional(),
 	scoreChange: z.number().nullable(),
 	openCount: findingCount,
 	inspectedLineCount: findingCount,
@@ -72,6 +84,10 @@ export const inspectionReportCardResponse = z.object({
 		.optional(),
 	isPackageCoverageIncomplete: z.boolean().optional(),
 	packageCoverageGaps: z.array(packageCoverageGap).optional(),
+})
+// The first mobile release expects a numeric score on every graded card.
+export const legacyInspectionReportCardResponse = inspectionReportCardResponse.extend({
+	reportCard: inspectionReportCard.extend({ score: inspectionScore }).nullable(),
 })
 export type InspectionReportCardResponse = z.infer<typeof inspectionReportCardResponse>
 export type InspectionCoveragePage = NonNullable<InspectionReportCardResponse["coverage"]>
@@ -97,4 +113,131 @@ export function toOpenCount(severityCounts: InspectionSeverityCounts): number {
  */
 export function toInspectionScoreText(score: number): string {
 	return `${Number.isInteger(score) ? score : score.toFixed(2)}%`
+}
+
+/**
+ * Checks that two graded reports cover the same finished and unfinished subjects.
+ */
+export function haveMatchingInspectionCoverage(
+	currentReportCard: StoredInspectionReportCard,
+	previousReportCard: StoredInspectionReportCard,
+): boolean {
+	const coverageKey = (reportCard: StoredInspectionReportCard): string =>
+		JSON.stringify([
+			!!reportCard.isPartial,
+			reportCard.subjects.map((subjectGrade) => subjectGrade.subject).sort(),
+			(reportCard.ungradedSubjects ?? [])
+				.map((ungradedSubject) => [ungradedSubject.subject, ungradedSubject.reason])
+				.sort(),
+		])
+	return currentReportCard.subjects.length > 0 && coverageKey(currentReportCard) === coverageKey(previousReportCard)
+}
+
+/**
+ * Groups unfinished subjects by display name and attaches their settled file counts.
+ */
+export function toInspectionCoverageGroups(
+	gaps: readonly InspectionGap[],
+	usage?: InspectionFindingUsage | null,
+): InspectionGap[] {
+	const unfinishedSubjects = new Set(gaps.filter((gap) => gap.reason === "subject").flatMap((gap) => gap.items ?? []))
+	for (const [subject, subjectUsage] of Object.entries(usage?.bySubject ?? {})) {
+		if (subjectUsage.coverage === "unread" || subjectUsage.coverage === "incomplete") {
+			unfinishedSubjects.add(subject)
+		}
+	}
+	// Keep other groups intact for authorized file-level pagination.
+	const coverageGroups = gaps.filter((gap) => gap.reason !== "subject")
+	if (!unfinishedSubjects.size && coverageGroups.length === gaps.length) {
+		return coverageGroups
+	}
+	// Resolve known area names before attaching counts.
+	const coverageItems: string[] = []
+	for (const subject of unfinishedSubjects) {
+		if (!Object.hasOwn(INSPECTION_SUBJECT_NAMES, subject)) {
+			continue
+		}
+		// Format only the stored counters.
+		const subjectName = INSPECTION_SUBJECT_NAMES[subject as InspectionSubject]
+		const subjectUsage = usage?.bySubject?.[subject]
+		coverageItems.push(
+			subjectUsage
+				? `${subjectName}: ${subjectUsage.filesRead.toLocaleString("en-US")} of ${subjectUsage.scopeFiles.toLocaleString("en-US")} files`
+				: subjectName,
+		)
+	}
+	return [{ reason: "subject", items: coverageItems }, ...coverageGroups]
+}
+
+/**
+ * Returns public gap reasons from the stored status metrics.
+ */
+export function inspectionSummaryGaps(metrics?: Record<string, number> | null): InspectionGap[] {
+	return (Object.keys(inspectionGapLabels) as InspectionGap["reason"][])
+		.filter((reason) => metrics?.[`partial_${reason}`])
+		.map((reason) => ({ reason }))
+}
+
+/**
+ * Summarizes deliberate exclusions separately from missing coverage.
+ */
+export function inspectionSkipNote(metrics?: Record<string, number> | null): string | undefined {
+	const skipReasons: Record<string, string> = {
+		specs: "specifications",
+		evals: "evaluations",
+		docs: "documentation",
+		examples: "examples",
+		editor: "editor settings",
+		generated: "generated or vendored code",
+		data: "data and media",
+		attributes: "Git attribute exclusions",
+		tests: "tests",
+	}
+	const skipCounts = Object.entries(skipReasons)
+		.map(([skipReason, group]) => ({ group, count: metrics?.[`skipped_${skipReason}`] ?? 0 }))
+		.filter((skipCount) => skipCount.count > 0)
+	// Count the files omitted by the selection rules.
+	const skippedFileCount = skipCounts.reduce((totalCount, skipCount) => totalCount + skipCount.count, 0)
+	return skippedFileCount
+		? `Skipped ${skippedFileCount.toLocaleString("en-US")} ${skippedFileCount === 1 ? "file" : "files"} (${skipCounts.map((skipCount) => `${skipCount.group} ${skipCount.count}`).join(", ")}).`
+		: undefined
+}
+
+/**
+ * Names the alternate models that served requests, omitting private deployment names.
+ */
+export function inspectionModelNote(metrics?: Record<string, number> | null): string | undefined {
+	const alternateModels = Object.entries(metrics ?? {}).flatMap(([key, count]) => {
+		if (!(count > 0)) {
+			return []
+		}
+		// Preserve the labels of older receipts.
+		if (key === "fallbackOpus") {
+			return ["Claude Opus"]
+		}
+		if (key === "fallbackFable") {
+			return ["Claude Fable"]
+		}
+		// Allow only the model identifiers accepted on receipts.
+		return /^fallbackModel_(?:gpt-|o[1-9]|claude-)[a-z0-9_.-]{1,64}$/.test(key) ? [key.slice(14)] : []
+	})
+	return alternateModels.length ? `Carl also used ${alternateModels.join(", ")}.` : undefined
+}
+
+/**
+ * Formats public coverage details for email and the Inspection log.
+ */
+export function toInspectionCoverageSummary(
+	gaps: readonly InspectionGap[],
+	usage?: InspectionFindingUsage | null,
+	metrics?: Record<string, number> | null,
+): string[] {
+	const modelNote = inspectionModelNote(metrics)
+	const skipNote = inspectionSkipNote(metrics)
+	return [...(modelNote ? [modelNote] : []), ...(skipNote ? [skipNote] : [])].concat(
+		toInspectionCoverageGroups(gaps, usage).flatMap((gap) => [
+			inspectionGapLabels[gap.reason],
+			...(gap.reason === "subject" ? (gap.items ?? []) : []),
+		]),
+	)
 }

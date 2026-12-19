@@ -1,0 +1,213 @@
+import { expect, mock, spyOn, test } from "bun:test"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
+import * as execution from "@carlnotes/db/inspectionExecution"
+import * as modelCallRows from "@carlnotes/db/inspectionModelCalls"
+import * as adapter from "@carlnotes/server/inspectionProviderProbe"
+import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
+import { customerGrant } from "./inspectionGrantTestFixtures"
+import { inspectionFetch, withInspectionCalls } from "./inspectionModelCalls"
+import { reserveVerificationCost, retryAlternateInspectionRoute } from "./inspectionModelRouting"
+import * as modelPrices from "./litellmProxy"
+import { FABLE_PRICES, inspectionFallbackResponse } from "./modelPriceTestFixtures"
+
+test.each([502, 504])("a gateway %i cannot prove a platform call was free", async (status) => {
+	// Lose the upstream result after the gateway accepted the call.
+	const savedAttempts: InspectionModelAttempt[] = []
+	const send = mock(async () => new Response("", { status }))
+	spyOn(modelPrices, "readLiteLLMModelPrices").mockResolvedValue(FABLE_PRICES)
+	spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	try {
+		const call = inspectionAttempt.run({ durable: true, metrics: {}, rates: {}, deadline: Infinity }, () =>
+			withInspectionCalls(
+				"gateway",
+				"finder",
+				() => inspectionFetch("fixture", "high", send, "inspection")("https://fixture.invalid/"),
+				async (attempt) => {
+					savedAttempts.push(attempt)
+				},
+			),
+		)
+		await expect(call).rejects.toThrow("unconfirmed")
+		expect(send).toHaveBeenCalledTimes(1)
+		expect(savedAttempts.at(-1)).toMatchObject({ status: "pending", costDollars: null })
+	} finally {
+		mock.restore()
+	}
+})
+
+test("an adapter gateway timeout cannot repeat a customer call", async () => {
+	// Preserve the hold when the adapter lost its upstream response.
+	const savedAttempts: InspectionModelAttempt[] = []
+	spyOn(execution, "loadInspectionExecution").mockResolvedValue({
+		grant: customerGrant,
+		inspectionModel: "anthropicStandard",
+		inspectionKind: "performance",
+	})
+	spyOn(execution, "inspectionGrant").mockResolvedValue(customerGrant)
+	spyOn(modelCallRows, "saveInspectionAttempt").mockImplementation(async (attempt) => {
+		savedAttempts.push(attempt)
+	})
+	// Simulate an ambiguous response from the connected provider.
+	const invoke = spyOn(adapter, "invokeInspectionAdapter").mockRejectedValue(new adapter.InspectionProviderError(504))
+	spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	try {
+		const call = inspectionAttempt.run({ durable: true, metrics: {}, rates: {}, deadline: Infinity }, () =>
+			withInspectionCalls("customer", "finder", () =>
+				inspectionFetch("customer", "high", fetch, "inspection")("https://fixture.invalid/", { body: "{}" }),
+			),
+		)
+		await expect(call).rejects.toThrow("unconfirmed")
+		expect(invoke).toHaveBeenCalledTimes(1)
+		expect(savedAttempts.at(-1)).toMatchObject({ status: "pending", costDollars: null })
+	} finally {
+		mock.restore()
+	}
+})
+
+test("a gateway error with reported usage keeps its invoice and halts retries", async () => {
+	// A transient error cannot justify repeating an already billed request.
+	const savedAttempts: InspectionModelAttempt[] = []
+	const send = mock(async () =>
+		Response.json({ id: "paid", usage: { prompt_tokens: 5, completion_tokens: 2 } }, { status: 503 }),
+	)
+	spyOn(modelPrices, "readLiteLLMModelPrices").mockResolvedValue(FABLE_PRICES)
+	spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	try {
+		const call = inspectionAttempt.run({ durable: true, metrics: {}, rates: {}, deadline: Infinity }, () =>
+			withInspectionCalls(
+				"gateway",
+				"finder",
+				() => inspectionFetch("fixture", "high", send, "inspection")("https://fixture.invalid/"),
+				async (attempt) => {
+					savedAttempts.push(attempt)
+				},
+			),
+		)
+		await expect(call).rejects.toThrow()
+		expect(send).toHaveBeenCalledTimes(1)
+		expect(savedAttempts.at(-1)?.costDollars).toBeGreaterThan(0)
+	} finally {
+		mock.restore()
+	}
+})
+
+test("free key rejections retry before a permitted platform route completes the turn", async () => {
+	const aliases: string[] = []
+	const attempts: InspectionModelAttempt[] = []
+	spyOn(modelPrices, "readLiteLLMModelPrices").mockResolvedValue(FABLE_PRICES)
+	spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	// Reject the primary alias until the retry policy switches routes.
+	const send = inspectionFetch(
+		"health-inspection-performance-full",
+		"high",
+		async (_, init) => inspectionFallbackResponse(aliases, init),
+		"fullRead",
+	)
+	try {
+		// Check the body and the paid receipt independently.
+		const providerResponse = await inspectionAttempt.run(
+			{ durable: true, deadline: Infinity, rates: {}, metrics: {} },
+			() =>
+				withInspectionCalls(
+					"platform",
+					"recheck",
+					() =>
+						send("http://litellm.test", {
+							body: JSON.stringify({ model: "health-inspection-performance-full", max_tokens: 100 }),
+						}),
+					async (modelAttempt) => {
+						attempts.push(modelAttempt)
+					},
+					{ inspectionKind: "performance", inspectionModel: "anthropicPremium" },
+				),
+		)
+		expect(providerResponse.ok).toBeTrue()
+		expect(aliases.length).toBeGreaterThan(2)
+		expect(attempts.at(-1)).toMatchObject({ alias: "health-inspection-standard-full", status: "succeeded" })
+	} finally {
+		mock.restore()
+	}
+})
+
+test("a rejected own key never leaves its provider when all verified models fail", async () => {
+	spyOn(execution, "loadInspectionExecution").mockResolvedValue({
+		grant: customerGrant,
+		inspectionModel: "anthropicStandard",
+		inspectionKind: "quality",
+	})
+	spyOn(execution, "inspectionGrant").mockResolvedValue(customerGrant)
+	spyOn(execution, "customerInspectionGrant").mockResolvedValue({ ...customerGrant, modelId: "gpt-6.1" })
+	spyOn(modelCallRows, "saveInspectionAttempt").mockResolvedValue(undefined)
+	// Reject each route without spending or exposing the request.
+	const pause = spyOn(execution, "pauseInspectionProvider").mockResolvedValue(undefined)
+	const providerCalls = spyOn(adapter, "invokeInspectionAdapter").mockRejectedValue(
+		new adapter.InspectionProviderError(401),
+	)
+	spyOn(Bun, "sleep").mockResolvedValue(undefined)
+	const platform = mock(async () => new Response("wrong payer"))
+	try {
+		const providerResponse = inspectionAttempt.run({ durable: true, deadline: Infinity, metrics: {}, rates: {} }, () =>
+			withInspectionCalls("customer", "finder", () =>
+				inspectionFetch("customer", "high", platform, "fullRead")("http://litellm.test", { body: "{}" }),
+			),
+		)
+		await expect(providerResponse).rejects.toThrow("provider paused")
+		// Require both the account boundary and the alternate before pausing.
+		expect(new Set(providerCalls.mock.calls.map(([providerRequest]) => providerRequest.credential.provider))).toEqual(
+			new Set(["openai"]),
+		)
+		expect(new Set(providerCalls.mock.calls.map(([providerRequest]) => providerRequest.modelId))).toEqual(
+			new Set([customerGrant.modelId, "gpt-6.1"]),
+		)
+		expect(platform).not.toHaveBeenCalled()
+		expect(pause).toHaveBeenCalledTimes(1)
+	} finally {
+		mock.restore()
+	}
+})
+
+test.each(["openaiStandard", "openaiPremium"] as const)(
+	"keep %s platform fallback within OpenAI",
+	async (inspectionModel) => {
+		const primary = inspectionModel === "openaiPremium" ? "premium" : "standard"
+		const alternate = primary === "premium" ? "standard" : "premium"
+		const providerRequest = mock(async (_alias: string) => new Response(""))
+		await withInspectionCalls(
+			"platform",
+			"finder",
+			() =>
+				retryAlternateInspectionRoute(
+					{ freeRejection: true },
+					"fullRead",
+					`health-inspection-openai-${primary}-full`,
+					providerRequest,
+				),
+			async () => {},
+			{ inspectionKind: "performance", inspectionModel },
+		)
+		expect(providerRequest).toHaveBeenCalledWith(`health-inspection-openai-${alternate}-full`)
+	},
+)
+
+test("reserve a known zero price and hold back an unpriced verification", async () => {
+	const verificationBudget = { remainingDollars: 1 }
+	const settleFree = await reserveVerificationCost(verificationBudget, 0)
+	settleFree(0)
+	expect(verificationBudget.remainingDollars).toBe(1)
+	await expect(reserveVerificationCost(verificationBudget)).rejects.toThrow("Missing inspection verification price")
+	await expect(reserveVerificationCost(verificationBudget, 101)).rejects.toThrow("allowance exhausted")
+})
+
+test("wait for a concurrent verification to return its unused allowance", async () => {
+	// Two maximums exceed the allowance but the settled calls fit.
+	const budget = { remainingDollars: 1 }
+	const first = await reserveVerificationCost(budget, 80)
+	const waiting = reserveVerificationCost(budget, 70)
+	first(0.2)
+	const next = await waiting
+	expect(budget.remainingDollars).toBeCloseTo(0.1)
+	// An unknown charge still counts against every later request.
+	const blocked = reserveVerificationCost(budget, 20)
+	next(null)
+	await expect(blocked).rejects.toThrow("allowance exhausted")
+})

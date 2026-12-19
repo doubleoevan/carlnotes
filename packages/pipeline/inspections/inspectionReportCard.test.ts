@@ -2,9 +2,13 @@
 // lines in units of 10,000 raised to 0.8, which findings count, the dismissed ones, each subject's row, and the findings as the comparison writes them
 import { expect, test } from "bun:test"
 import {
+	haveMatchingInspectionCoverage,
+	inspectionModelNote,
 	inspectionReportCardResponse,
 	type StoredInspectionReportCard,
 } from "@carlnotes/contracts/inspectionReportCards"
+import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import {
 	countInspectedLines,
 	type GradedInspectionFinding,
@@ -12,6 +16,8 @@ import {
 	toInspectionScore,
 	toWrittenInspectionFindings,
 } from "./inspectionReportCard"
+import { unfinishedInspectionSubjects } from "./inspectionReportCoverage"
+import { initializeSubjectUsage } from "./inspectionSubjectUsage"
 
 // an open, inspected, medium N+1 query off the hot path, with the fields a test sets
 function toFinding(fields: Partial<GradedInspectionFinding> = {}): GradedInspectionFinding {
@@ -160,7 +166,7 @@ test("open and reopened deprecations lower both scores once per verified issue",
 		fixedCount: 0,
 	})
 	expect(card.score).toBe(toInspectionScore(2.5, 10000))
-	expect(card.subjects[0]?.score).toBe(card.score)
+	expect(card.score).toBe(card.subjects[0]?.score ?? null)
 	expect(card.severityCounts.low).toBe(2)
 	expect(card.dismissedCount).toBe(1)
 })
@@ -245,9 +251,11 @@ test("both new subjects affect the percent and ungraded rows keep their reason a
 	).toBe(86.07)
 	expect(toInspectionReportCard({ ...options, findings: [] }).subjects.at(-2)?.score).toBe(100)
 
-	// A partial session keeps the verified penalty but no numeric row. Legacy cards keep five rows.
+	// A partial session keeps all findings but grades only finished areas. Legacy cards keep five rows.
 	const partial = toInspectionReportCard({ ...options, unfinishedSubjects: ["aiCalls"] })
-	expect(partial.score).toBe(graded.score)
+	expect(partial.score).toBe(76.59)
+	expect(partial.coverageLabel).toBe("Partial: 6 of 7 areas")
+	expect(partial.severityCounts).toEqual(graded.severityCounts)
 	expect(partial.ungradedSubjects).toEqual([{ subject: "aiCalls", reason: "incomplete" }])
 	// check a report without findings
 	const empty = toReportCard([])
@@ -258,4 +266,36 @@ test("both new subjects affect the percent and ungraded rows keep their reason a
 		const reportCard = { ...card, scoreChange: null, openCount: 0, inspectedLineCount: 10000, gradedAt: "2026-12-14" }
 		expect(inspectionReportCardResponse.parse({ reportCard, canFixAll: false }).reportCard).toEqual(reportCard)
 	}
+})
+
+test("withhold grades for skipped legacy areas and never-started areas during a pause", () => {
+	const pass = toFreshInspectionFindingPass(10)
+	const subjects = [...INSPECTION_KINDS.performance.subjects]
+	pass.ending = { status: "stoppedAtBudget", riskPlaces: [] }
+	expect(unfinishedInspectionSubjects("performance", pass)).toEqual(subjects)
+	pass.ending = { status: "finished", riskPlaces: [] }
+	expect(unfinishedInspectionSubjects("performance", pass)).toEqual([])
+	// Complete one area before the other sessions have started.
+	pass.ending = null
+	initializeSubjectUsage(pass, new Map([["source.ts", "code"]]), new Map([["databaseQueries", ["source.ts"]]]))
+	const area = pass.usage.bySubject?.databaseQueries
+	if (!area) {
+		throw new Error("Missing area")
+	}
+	area.coverage = "read"
+	expect(unfinishedInspectionSubjects("performance", pass)).toEqual(
+		subjects.filter((subject) => subject !== "databaseQueries"),
+	)
+})
+
+test("compare identical coverage across older cards that omitted empty ungraded areas", () => {
+	const card = toReportCard([])
+	expect(
+		haveMatchingInspectionCoverage({ ...card, ungradedSubjects: undefined }, { ...card, ungradedSubjects: [] }),
+	).toBeTrue()
+})
+
+test("zero fallback counts never credit a model", () => {
+	expect(inspectionModelNote({ fallbackOpus: 0, fallbackFable: 0, "fallbackModel_gpt-5": 0 })).toBeUndefined()
+	expect(inspectionModelNote({ fallbackOpus: 1 })).toContain("Claude Opus")
 })

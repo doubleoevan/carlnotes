@@ -5,7 +5,7 @@ import {
 	isCustomerInspectionModelAllowed,
 	isSecurityInspectionModelId,
 } from "@carlnotes/contracts/inspectionProviders"
-import { inspectionGrant, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
+import { customerInspectionGrant, inspectionGrant, pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
@@ -89,6 +89,7 @@ type InspectionDispatch = {
 }
 
 type InspectionDispatchOptions = {
+	alternate?: boolean
 	callContext: InspectionCallContext
 	modelRole: InspectionRole
 	platformDispatch: Omit<InspectionDispatch, "rates">
@@ -108,7 +109,11 @@ export async function prepareInspectionDispatch(
 	}
 
 	// Use the owner’s provider grant for customer calls.
-	const providerGrant = await inspectionGrant(callContext.inspectionId)
+	const pinnedGrant = await inspectionGrant(callContext.inspectionId)
+	const providerGrant =
+		dispatchOptions.alternate && pinnedGrant
+			? await loadAlternateInspectionGrant(pinnedGrant, callContext)
+			: pinnedGrant
 	if (!providerGrant) {
 		throw new Error("Inspection provider unavailable")
 	}
@@ -154,6 +159,17 @@ export async function prepareInspectionDispatch(
 	}
 }
 
+// Require the same account, provider and credential revision on a verified alternate.
+async function loadAlternateInspectionGrant(
+	pinned: NonNullable<Awaited<ReturnType<typeof inspectionGrant>>>,
+	scope: InspectionCallContext,
+): Promise<typeof pinned | null> {
+	const alternate = await customerInspectionGrant(pinned.ownerId, undefined, scope.inspectionKind, pinned.modelId)
+	return alternate?.credential.provider === pinned.credential.provider && alternate.version === pinned.version
+		? alternate
+		: null
+}
+
 async function preparePlatformInspectionDispatch({
 	callContext,
 	modelRole,
@@ -168,7 +184,8 @@ async function preparePlatformInspectionDispatch({
 		throw new Error(`Security inspections refuse ${platformDispatch.aiModelAlias}, which does not run Claude Opus`)
 	}
 	// Bound each finder dispatch and each paid fixture request before it leaves the worker.
-	const requiresHold = callContext.role === "finder" || callContext.save !== saveInspectionAttempt
+	const requiresHold =
+		!!callContext.verificationBudget || callContext.role === "finder" || callContext.save !== saveInspectionAttempt
 	if (!requiresHold || (!requestOptions?.body && !(requestInput instanceof Request))) {
 		return { ...platformDispatch, rates: aliasModelPrices }
 	}
@@ -223,6 +240,15 @@ export async function handleInspectionDispatchFailure(
 		throw new Error("Inspection response billed without a result")
 	}
 	// Release the hold only after a definite rejection or a failed connection.
+	if (
+		error instanceof InspectionProviderError &&
+		inspectionAttempt.getStore()?.durable &&
+		[401, 402, 403, 404, 429].includes(error.status ?? 0)
+	) {
+		modelAttempt.costDollars = 0
+		throw Object.assign(error, { freeRejection: true })
+	}
+	// Release definite network refusals before retrying.
 	if (isSafeDispatchRetry(error)) {
 		modelAttempt.costDollars = 0
 		throw error

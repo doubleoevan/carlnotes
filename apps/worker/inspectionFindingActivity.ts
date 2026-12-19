@@ -12,6 +12,7 @@ import { loadInspectionFieldNoteTexts } from "@carlnotes/pipeline/inspections/in
 import { beginInspectionRead, saveInspectionReadMetrics } from "@carlnotes/pipeline/inspections/inspectionMeasurements"
 import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
 import { recordInspectionGap, toInspectionPassResult } from "@carlnotes/pipeline/inspections/inspectionProgress"
+import { retryPausedProvider } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
 import { planInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	inspectionUpdate,
@@ -47,6 +48,7 @@ export async function findInspectionFindingsActivity({
 	inspectionId,
 	reservedCents,
 	context: activityInputContext,
+	outageWaitMs,
 }: InspectionActivityInput & { context: InspectionContext }): Promise<
 	InspectionFindingPassEnding | ReturnType<typeof toInspectionPassResult>
 > {
@@ -70,6 +72,7 @@ export async function findInspectionFindingsActivity({
 	// restore the cursor before requesting any paid work.
 	let activityContext: Context | undefined
 	try {
+		await retryPausedProvider(inspectionId, outageWaitMs)
 		const storedCheckpoint = await checkpointStore.read()
 		// skip the source read when all required results survived.
 		if (
@@ -262,7 +265,7 @@ export async function findInspectionFindingsActivity({
 				details: [activityContext.info.attempt],
 			})
 		}
-		if (findingActivityError instanceof InspectionOutage) {
+		if (isProviderOutage(findingActivityError, isDurable)) {
 			// return only the suspended revision to Temporal.
 			const progress = await checkpointStore.read()
 			return toInspectionPassResult(inspectionId, progress, "outage")
@@ -276,6 +279,13 @@ export async function findInspectionFindingsActivity({
 			SHUTDOWN_GRACE_MS - 1000,
 		)
 	}
+}
+
+function isProviderOutage(error: unknown, durable: boolean): boolean {
+	return (
+		error instanceof InspectionOutage ||
+		(durable && /provider (paused|unavailable)|payer unavailable|route rejected/.test(String(error)))
+	)
 }
 
 function canReuseInspectionRead(hasEvidence: boolean | undefined, ending: InspectionFindingPassEnding): boolean {

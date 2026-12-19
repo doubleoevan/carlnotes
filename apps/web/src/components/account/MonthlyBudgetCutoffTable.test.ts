@@ -25,9 +25,9 @@ test("the monthly budget cutoff table has a row per cutoff and ends with the spe
 		"New podcast episodes go short and replace the last short one",
 		"New podcast episodes pause",
 		"Daily brews go weekly",
-		"Manual inspections pause (scheduled ones keep running)",
+		"Check the Budget before running an inspection",
 		"Manual brews pause. Scheduled brews keep running",
-		"Every brew and paid inspection pauses until the 1st",
+		"Brews pause until the 1st. Inspections can still run",
 	])
 })
 
@@ -104,8 +104,8 @@ test("the docs' cutoff table matches the plans page's monthly budget cutoff tabl
 test("a docs cutoff table with None in a blank cell does not match the plans page's table", async () => {
 	const docsMarkdown = await Bun.file(DOCS_PLANS_AND_LIMITS_URL).text()
 	const noneMarkdown = docsMarkdown.replace(
-		"| Manual inspections pause (scheduled ones keep running) | | | | 80% |",
-		"| Manual inspections pause (scheduled ones keep running) | None | None | None | 80% |",
+		"| Check the Budget before running an inspection | | | | 80% |",
+		"| Check the Budget before running an inspection | None | None | None | 80% |",
 	)
 	expect(noneMarkdown).not.toBe(docsMarkdown)
 	expect(toDocsCutoffTableRows(noneMarkdown)).not.toEqual(toPlansPageCutoffTableRows())

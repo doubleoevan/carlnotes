@@ -17,6 +17,7 @@ import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toInspectableFiles } from "./inspect
 import { readInspectionRulebook } from "./inspectionRulebook"
 import {
 	type InspectionSnapshotOptions,
+	readArchivedInspectionFiles,
 	readInspectionSnapshot,
 	storeInspectionSnapshot,
 	toModulePathsHash,
@@ -92,6 +93,59 @@ afterEach(() => {
 	mock.restore()
 })
 
+test("historical Quality grading requires the exact file rules even when only a different archive survives", async () => {
+	// Retain an archive on the checkpoint key, which used a different version from the source files.
+	const pinned = {
+		...(await toSnapshotOptions(null)),
+		startedAt: new Date("2026-12-09T22:00:00Z"),
+		inspectionKind: "quality" as const,
+	}
+	const snapshotKey = (version: number): string =>
+		toInspectionSnapshotKey({
+			...pinned,
+			githubRepositoryId: REPOSITORY.githubRepositoryId,
+			repositoryVisibility: "public",
+			modulePathsHash: toModulePathsHash(null, version),
+		})
+	const bytes = await new Bun.Archive({ "src/app.ts": "original" }).bytes()
+	storedObjects.set(snapshotKey(1), bytes)
+	// Reject a shared key from before the Performance policy changed.
+	const performancePin = {
+		...pinned,
+		inspectionKind: "performance" as const,
+		startedAt: new Date("2026-12-16T16:00:00Z"),
+	}
+	expect((await readArchivedInspectionFiles(performancePin, toModulePathsHash(null))).size).toBe(0)
+	expect((await readArchivedInspectionFiles(pinned, toModulePathsHash(null))).size).toBe(0)
+	// Recover only the matching selection, and leave unverifiable pins ungraded.
+	storedObjects.set(snapshotKey(3), bytes)
+	expect((await readArchivedInspectionFiles(pinned, toModulePathsHash(null))).get("src/app.ts")).toBe("original")
+	expect((await readArchivedInspectionFiles(pinned, undefined)).size).toBe(0)
+	expect(
+		(await readArchivedInspectionFiles({ ...pinned, inspectionKind: "performance" }, toModulePathsHash(null, 2))).size,
+	).toBe(0)
+})
+
+test("a missing Git attribute scope is retried on the next snapshot read", async () => {
+	// Keep the same pin and change only the availability of directory rules.
+	const options = { ...(await toSnapshotOptions(null)), inspectionKind: "performance" as const }
+	const entries = await reader.listTree(options.repository, options.commitSha)
+	const omittedPath = "packages/orders/src/orders.ts"
+	const missing = mock()
+	spyOn(reader, "listTree")
+		.mockResolvedValueOnce(
+			entries.map((entry) => (entry.path === omittedPath ? { ...entry, isAttributeScopeMissing: true } : entry)),
+		)
+		.mockResolvedValue(entries)
+	// A partial selection remains available without becoming the reusable snapshot.
+	const partial = await readInspectionSnapshot({ ...options, onMissing: missing })
+	expect(missing).toHaveBeenCalledWith([omittedPath])
+	expect(partial.has(omittedPath)).toBe(false)
+	expect(storedObjects.size).toBe(0)
+	expect((await readInspectionSnapshot(options)).has(omittedPath)).toBe(true)
+	expect(storedObjects.size).toBe(1)
+})
+
 test("a hard archive reader exit preserves only complete selected files already delivered", async () => {
 	// Simulate losing the reader after one valid entry and before the final reply.
 	const options = await toSnapshotOptions(null)
@@ -140,7 +194,7 @@ test("a snapshot of picked module paths holds those modules' files alone", async
 	expect([...files.keys()].toSorted()).toEqual(["packages/orders/package.json", "packages/orders/src/orders.ts"])
 })
 
-test("Tech Stack includes test manifests and calls even after a Performance snapshot of the same commit", async () => {
+test("Tech Stack includes test-only manifests and excludes test calls after a Performance snapshot", async () => {
 	// Read the same public repository under both sets of file rules.
 	const snapshotOptions = await toSnapshotOptions(null)
 	const performanceSnapshot = await readInspectionSnapshot(snapshotOptions)
@@ -152,7 +206,7 @@ test("Tech Stack includes test manifests and calls even after a Performance snap
 		"packages/orders/src/__tests__/trace.test.ts",
 	]) {
 		expect(performanceSnapshot.has(path)).toBe(false)
-		expect(techStackSnapshot.has(path)).toBe(true)
+		expect(techStackSnapshot.has(path)).toBe(path.endsWith("package.json"))
 	}
 	expect(techStackSnapshot.has("packages/orders/dist/orders.js")).toBe(false)
 })

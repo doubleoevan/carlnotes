@@ -14,6 +14,7 @@ export type InspectionReadmeBadgeElements = CopyFormatsDialogElements & {
 type InspectionReadmeBadgeProps = {
 	topic: Pick<TopicResponse, "id" | "name" | "inspectionKind" | "visibility">
 	elements: InspectionReadmeBadgeElements
+	partialOpenCount?: number
 	score: number | null | undefined
 	gradedAt?: string
 }
@@ -21,7 +22,13 @@ type InspectionReadmeBadgeProps = {
 /**
  * Opens the README formats for the inspection badge.
  */
-export function InspectionReadmeBadge({ topic, elements, score, gradedAt }: InspectionReadmeBadgeProps) {
+export function InspectionReadmeBadge({
+	topic,
+	elements,
+	score,
+	gradedAt,
+	partialOpenCount,
+}: InspectionReadmeBadgeProps) {
 	// offer the same badge formats for every Topic visibility
 	const [isOpen, setIsOpen] = useState(false)
 	const readmeBadgeLabel = toInspectionReadmeBadgeLabel(topic.inspectionKind)
@@ -34,7 +41,7 @@ export function InspectionReadmeBadge({ topic, elements, score, gradedAt }: Insp
 	const imageUrl =
 		score === undefined
 			? `${toInspectionReadmeBadgePath(topic.id)}${gradedAt ? `?gradedAt=${encodeURIComponent(gradedAt)}` : ""}`
-			: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toInspectionReadmeBadgeSvg(readmeBadgeLabel, score, toInspectionScoreText))}`
+			: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(toInspectionReadmeBadgeSvg(readmeBadgeLabel, score, toInspectionScoreText, partialOpenCount))}`
 	const { Trigger } = elements
 	return (
 		<>

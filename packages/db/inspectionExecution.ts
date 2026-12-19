@@ -50,6 +50,7 @@ export async function customerInspectionGrant(
 	ownerId: string,
 	handle: DbHandle = db,
 	inspectionKind: InspectionKind = "performance",
+	excludedAiModelId?: string,
 ): Promise<CustomerGrant | null> {
 	// the owner's connection, which needs a credential and a selected model
 	const [connection] = await handle.select().from(connections).where(eq(connections.ownerId, ownerId))
@@ -91,16 +92,19 @@ export async function customerInspectionGrant(
 		inspectionCredential.provider,
 		selectedModel,
 	)
-	const modelIds = isSelectedModelAllowed
-		? [selectedModel]
-		: evidenceRows
-				.filter(
-					(evidenceRow) =>
-						evidenceRow.recommended &&
-						isCustomerInspectionModelAllowed(inspectionKind, inspectionCredential.provider, evidenceRow.modelId),
-				)
-				.map((evidenceRow) => evidenceRow.modelId)
-				.sort()
+	const modelIds =
+		isSelectedModelAllowed && !excludedAiModelId
+			? [selectedModel]
+			: evidenceRows
+					// Restrict alternates to recommended deployments on the pinned account.
+					.filter(
+						(evidenceRow) =>
+							evidenceRow.modelId !== excludedAiModelId &&
+							evidenceRow.recommended &&
+							isCustomerInspectionModelAllowed(inspectionKind, inspectionCredential.provider, evidenceRow.modelId),
+					)
+					.map((evidenceRow) => evidenceRow.modelId)
+					.sort()
 
 	// the first model the inventory lists with passing evidence and chargeable rates
 	for (const modelId of modelIds) {

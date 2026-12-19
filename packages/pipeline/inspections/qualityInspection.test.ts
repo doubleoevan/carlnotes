@@ -62,7 +62,7 @@ test("a Quality selection keeps scoped guidance and tests without siblings or ge
 		memberPaths: ["apps/cart", "apps/other"],
 		modulePaths: ["apps/cart"],
 	})
-	expect(selectedInspectionFiles.files.map((f) => f.path)).toEqual(paths.slice(0, 5))
+	expect(selectedInspectionFiles.files.map((inspectionFinding) => inspectionFinding.path)).toEqual(paths.slice(0, 4))
 	const files = new Map(paths.map((path) => [path, "rule"]))
 	expect(readInspectionRulebook(files, "apps/cart/src/file.unfamiliar").map((rule) => rule.path)).toEqual(
 		paths.slice(0, 3).reverse(),

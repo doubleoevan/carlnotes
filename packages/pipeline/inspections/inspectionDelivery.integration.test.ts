@@ -1,0 +1,98 @@
+import { expect, spyOn, test } from "bun:test"
+import { db } from "@carlnotes/db"
+import * as authorization from "@carlnotes/db/authorization"
+import * as execution from "@carlnotes/db/inspectionExecution"
+import {
+	inspectionConnections,
+	inspectionModelCalls,
+	inspectionRepositories,
+	inspections,
+} from "@carlnotes/db/schema/inspections"
+import { customerGrant } from "@carlnotes/models/inspectionGrantTestFixtures"
+import { eq } from "drizzle-orm"
+import * as temporal from "../temporalClient"
+import { loadInspectionMediaOwnerId } from "./inspectionMediaAccess"
+import { retryPausedProvider } from "./inspectionProviderRecovery"
+import { recoverInterruptedInspection } from "./inspectionPublication"
+import { isIsolatedInspectionDatabase } from "./inspectionRecoveryFixtures"
+import {
+	pendingInspectionModelAttempt,
+	setUpInspectionRecoveryTests,
+	withInspectionFixture,
+} from "./inspectionRecoveryTestFixtures"
+
+setUpInspectionRecoveryTests()
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"retry an outage without transferring the payer or publishing a snapshot alone",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId }, topicId }) => {
+			const startRecording = spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
+			await retryPausedProvider(inspectionId, 30000)
+			expect(await loadInspectionMediaOwnerId(inspectionId)).toBe(ownerId)
+			expect(await recoverInterruptedInspection(inspectionId, "error")).toBe(false)
+			// Losing the grant must prevent further access to the recording.
+			await db
+				.update(inspectionRepositories)
+				.set({ repositoryVisibility: "private" })
+				.where(eq(inspectionRepositories.topicId, topicId))
+			expect(await loadInspectionMediaOwnerId(inspectionId)).toBeUndefined()
+			expect(startRecording).not.toHaveBeenCalled()
+			// Leave a zero-work interruption to the failure handler.
+			const [inspectionRow] = await db
+				.select({ status: inspections.status })
+				.from(inspections)
+				.where(eq(inspections.id, inspectionId))
+			expect(inspectionRow?.status).toBe("running")
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a durable provider pause resumes only after the last charge settles",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId, ownerId } }) => {
+			// Keep the original payer, model and spending grant through the outage.
+			const grant = { ...customerGrant, ownerId }
+			spyOn(authorization, "hasInspectionPlan").mockResolvedValue(true)
+			spyOn(execution, "loadInspectionPayer").mockResolvedValue("customer")
+			const recheck = spyOn(execution, "customerInspectionGrant").mockResolvedValue(grant)
+			await db.insert(inspectionConnections).values({
+				ownerId,
+				version: grant.version,
+				provider: grant.credential.provider,
+				stale: false,
+				checkedAt: new Date(),
+				monthlyLimitCents: grant.monthlyLimitCents,
+			})
+			// Hold the pending receipt against a durable run.
+			await db
+				.update(inspections)
+				.set({
+					inspectionPayer: "customer",
+					provider: grant.credential.provider,
+					providerModelId: grant.modelId,
+					customerHoldCents: 100,
+					providerPause: "unconfirmed",
+					providerPausedAt: new Date(),
+				})
+				.where(eq(inspections.id, inspectionId))
+			const measurement = pendingInspectionModelAttempt(inspectionId, "customer", 1)
+			await db
+				.insert(inspectionModelCalls)
+				.values({ id: measurement.id, inspectionId, measurement, startedAt: new Date(), pendingCents: 100 })
+			await retryPausedProvider(inspectionId, 30000)
+			expect(recheck).not.toHaveBeenCalled()
+			// Require a fresh grant check after settlement and preserve the original workflow.
+			await db.update(inspectionModelCalls).set({ pendingCents: 0 }).where(eq(inspectionModelCalls.id, measurement.id))
+			await retryPausedProvider(inspectionId, 30000)
+			expect(recheck).toHaveBeenCalledTimes(1)
+			// Verify that settlement resumes this Inspection in place.
+			const [run] = await db
+				.select({ pause: inspections.providerPause, status: inspections.status })
+				.from(inspections)
+				.where(eq(inspections.id, inspectionId))
+			expect(run).toEqual({ pause: null, status: "running" })
+		})
+	},
+)

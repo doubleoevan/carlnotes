@@ -1,0 +1,146 @@
+// Request a model judgment for an earlier Inspection Finding at the pinned commit.
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
+import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
+import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
+import { writePrompt } from "@carlnotes/models/prompts/write"
+import { reportError } from "@carlnotes/server/monitoring"
+import { z } from "zod"
+import type { InspectionRecheckResult } from "./inspectionCheckpoint"
+import type { SymbolLines } from "./inspectionFindingFingerprint"
+import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
+import { toRecheckSymbolLines } from "./inspectionRecheckEvidence"
+import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
+import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import { redactInspectionModelFiles } from "./secretValues"
+import { limitedSeverity } from "./verifyInspectionFinding"
+
+const recheckOutput = z.strictObject({
+	mechanismStatus: z.enum(["present", "absent", "uncertain"]),
+	severity: z.enum(inspectionFindingSeverities),
+	isOnHotPath: z.boolean(),
+})
+
+type SendModelRecheckOptions = Pick<
+	RecheckInspectionFindingsOptions,
+	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal" | "checkpointStore"
+> & { inspectionFinding: RecheckableInspectionFinding; snapshotEvidence: SnapshotEvidence }
+
+/**
+ * Requests a model judgment for a finding that local evidence could not resolve.
+ */
+export async function sendModelRecheck({
+	checkpointStore,
+	inspectionKind,
+	inspectionFinding,
+	snapshotEvidence,
+	unchangedFiles,
+	litellmApiKey,
+	signal,
+}: SendModelRecheckOptions): Promise<{ dollars: number; result?: InspectionRecheckResult }> {
+	// Fence the cited symbol and its dependencies.
+	const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotEvidence.snapshotFiles)
+	const symbolLines = toRecheckSymbolLines({
+		fileText: safeFiles.get(inspectionFinding.filePath) as string,
+		finding: inspectionFinding,
+		snapshotEvidence: { ...snapshotEvidence, snapshotFiles: safeFiles },
+		inspectionKind,
+		unchangedFiles,
+	})
+	const { prompt } = await buildInspectionFindingRecheckPrompt({
+		inspectionKind,
+		finding: inspectionFinding,
+		symbolLines,
+	})
+	const {
+		output: recheckOutputFields,
+		dollars,
+		stopReason,
+	} = await sendSchemaLockedInspectionCall({
+		canSkipFailedInspectionRequest: true,
+		pauseOnOutage: !!checkpointStore.flush,
+		inspectionKind,
+		litellmApiKey,
+		prompt,
+		outputSchema: recheckOutput,
+		signal,
+	})
+
+	// Account for a paid call even if its judgment is unusable.
+	if (!recheckOutputFields) {
+		reportError(new Error(`a recheck returned no result: ${stopReason}`), "inspection")
+		return { dollars }
+	}
+	return {
+		dollars,
+		result: toModelRecheckResult({
+			inspectionKind,
+			finding: inspectionFinding,
+			output: recheckOutputFields,
+			symbolLines,
+		}),
+	}
+}
+
+function toModelRecheckResult({
+	inspectionKind,
+	finding: inspectionFinding,
+	output: modelRecheckOutput,
+	symbolLines,
+}: {
+	inspectionKind: InspectionKind
+	finding: RecheckableInspectionFinding
+	output: z.infer<typeof recheckOutput>
+	symbolLines: SymbolLines
+}): InspectionRecheckResult | undefined {
+	// Leave uncertain findings open.
+	if (modelRecheckOutput.mechanismStatus === "uncertain") {
+		return undefined
+	}
+	const findingLines = { filePath: inspectionFinding.filePath, linesText: symbolLines.text }
+	return {
+		mechanismStatus: modelRecheckOutput.mechanismStatus,
+		severity: limitedSeverity(inspectionKind, inspectionFinding.findingType, modelRecheckOutput.severity, findingLines),
+		isOnHotPath: modelRecheckOutput.isOnHotPath && (inspectionKind !== "security" || inspectionFinding.isOnHotPath),
+		isCut: symbolLines.isCut,
+	}
+}
+
+/**
+ * Builds a recheck's prompt, with the stored finding and the symbol's current lines fenced.
+ */
+export async function buildInspectionFindingRecheckPrompt({
+	inspectionKind,
+	finding: inspectionFinding,
+	symbolLines,
+}: {
+	inspectionKind: InspectionKind
+	finding: Pick<
+		RecheckableInspectionFinding,
+		"filePath" | "symbolName" | "findingType" | "mechanism" | "severity" | "isOnHotPath"
+	>
+	symbolLines: SymbolLines
+}): Promise<BuiltPrompt> {
+	const { filePath, symbolName, findingType, mechanism, severity, isOnHotPath } = inspectionFinding
+	const findingText = [
+		`file: ${filePath}`,
+		`symbol: ${symbolName}`,
+		`type: ${findingType}`,
+		`mechanism: ${mechanism}`,
+		`severity: ${severity}`,
+		`isOnHotPath: ${isOnHotPath}`,
+	]
+	const [{ template, name, registryPrompt }, inspectionHotPathBlock, performanceControlsBlock] = await Promise.all([
+		fetchPromptTemplate(inspectionKind === "security" ? "inspection-security-recheck" : "inspection-finding-recheck"),
+		loadPromptFragment("inspection-hot-path"),
+		loadPerformanceControlsBlock(inspectionKind),
+	])
+	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
+	const prompt = writePrompt(template, untrustedValues, {
+		inspectionHotPathBlock,
+		performanceControlsBlock,
+		inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
+	})
+	return { prompt, name, registryPrompt }
+}

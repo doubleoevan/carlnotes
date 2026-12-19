@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { db } from "@carlnotes/db"
+import { type DbTransaction, db } from "@carlnotes/db"
 import { deleteRedisKeys, readRedisJson, saveRedisJson } from "@carlnotes/db/redis"
 import { inspectionSteps } from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
@@ -7,7 +7,26 @@ import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/insp
 import { reportError } from "@carlnotes/server/monitoring"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { and, eq, gt, sql } from "drizzle-orm"
+import { loadInspectionMediaOwnerId } from "../inspections/inspectionMediaAccess"
+import { readInspectionRevision } from "./inspectionRevision"
 
+async function allowRevision(
+	transaction: DbTransaction,
+	status: string | undefined,
+	inspectionId: string | null | undefined,
+	podcastEpisodeId: string,
+	objectKey?: string,
+): Promise<boolean> {
+	if (status === "recording") {
+		return true
+	}
+	if (status !== "published" || (objectKey && !objectKey.includes("/resumed/"))) {
+		return false
+	}
+	// Reject any clip after the draft was retired.
+	return !!(await readInspectionRevision(inspectionId, podcastEpisodeId, transaction))
+}
+// Store only the dispatch reference while a provider response is pending.
 type SpeechClaim = { inspectionId: string; stepKey: string; dispatchId: string; audioBytes?: Uint8Array }
 type SpeechPayload = { dispatchId: string; isReserved?: boolean; audio?: string }
 type SpeechRecording = { costDollars: number; audioBytes: Uint8Array }
@@ -36,7 +55,21 @@ export async function claimInspectionSpeech(
 			.from(podcastEpisodes)
 			.where(eq(podcastEpisodes.id, podcastEpisodeId))
 			.for("update")
-		if (!episode?.inspectionId || !episode.topicId || episode.status !== "recording") {
+		// A dispatch for a replacement may read only its own staged audio.
+		const allowed = await allowRevision(
+			transaction,
+			episode?.status,
+			episode?.inspectionId,
+			podcastEpisodeId,
+			objectKey,
+		)
+		// Recheck access for every clip, including a resumed edition.
+		if (
+			!episode?.inspectionId ||
+			!episode.topicId ||
+			!allowed ||
+			!(await loadInspectionMediaOwnerId(episode.inspectionId, transaction))
+		) {
 			throw new Error("Inspection recording ended")
 		}
 		// look up the dispatch under the episode lock
@@ -89,7 +122,8 @@ async function authorizeSpeechDispatch(speechClaim: SpeechClaim, podcastEpisodeI
 			.from(podcastEpisodes)
 			.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.inspectionId, speechClaim.inspectionId)))
 			.for("update")
-		if (episode?.status !== "recording") {
+		// Require the same edition to still be eligible for recording.
+		if (!(await allowRevision(transaction, episode?.status, speechClaim.inspectionId, podcastEpisodeId))) {
 			throw new Error("Inspection recording ended")
 		}
 		// Read the reservation after locking the episode.
@@ -248,7 +282,15 @@ async function commitInspectionSpeech(
 		const audio = Buffer.from(recording.audioBytes).toString("base64")
 		await transaction
 			.update(inspectionSteps)
-			.set({ cost, payload: episode.status === "recording" ? { dispatchId: speechClaim.dispatchId, audio } : true })
+			.set({
+				cost,
+				payload:
+					episode.status === "recording" ||
+					(episode.status === "published" &&
+						(await readInspectionRevision(speechClaim.inspectionId, podcastEpisodeId, transaction)))
+						? { dispatchId: speechClaim.dispatchId, audio }
+						: true,
+			})
 			.where(speechStep(speechClaim))
 		// charge the episode in the same transaction
 		await transaction

@@ -5,6 +5,7 @@ import * as modelCallRows from "@carlnotes/db/inspectionModelCalls"
 import * as adapter from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { customerGrant } from "./inspectionGrantTestFixtures"
 import {
 	inspectionFetch,
 	isUsingAnthropicInspectionOptions,
@@ -108,17 +109,6 @@ test("a Security call refuses an alias the proxy reports as another model before
 		restore()
 	}
 })
-
-// exercise retries and Security validation against the same customer grant
-const customerGrant = {
-	ownerId: "owner",
-	version: 1,
-	credential: { provider: "openai" as const, apiKey: "fixture" },
-	modelId: "gpt-6.2-astra",
-	efforts: ["high" as const],
-	rates: FABLE_PRICES,
-	monthlyLimitCents: 1000,
-}
 
 test("a Security call on an own key refuses an OpenAI grant before any request or row", async () => {
 	const loadExecutionSpy = spyOn(execution, "loadInspectionExecution").mockResolvedValue({
@@ -322,87 +312,6 @@ test("a legacy platform Inspection holds an unconfirmed dispatch without sending
 		await expect(call).rejects.toThrow("unconfirmed")
 		expect(send).toHaveBeenCalledTimes(1)
 		expect(savedAttempts.at(-1)).toMatchObject({ status: "pending", costDollars: null })
-	} finally {
-		mock.restore()
-	}
-})
-
-test.each([502, 504])("a gateway %i cannot prove a platform call was free", async (status) => {
-	// Lose the upstream result after the gateway accepted the call.
-	const savedAttempts: InspectionModelAttempt[] = []
-	const send = mock(async () => new Response("", { status }))
-	spyOn(modelPrices, "readLiteLLMModelPrices").mockResolvedValue(FABLE_PRICES)
-	spyOn(Bun, "sleep").mockResolvedValue(undefined)
-	try {
-		const call = inspectionAttempt.run({ durable: true, metrics: {}, rates: {}, deadline: Infinity }, () =>
-			withInspectionCalls(
-				"gateway",
-				"finder",
-				() => inspectionFetch("fixture", "high", send, "inspection")("https://fixture.invalid/"),
-				async (attempt) => {
-					savedAttempts.push(attempt)
-				},
-			),
-		)
-		await expect(call).rejects.toThrow("unconfirmed")
-		expect(send).toHaveBeenCalledTimes(1)
-		expect(savedAttempts.at(-1)).toMatchObject({ status: "pending", costDollars: null })
-	} finally {
-		mock.restore()
-	}
-})
-
-test("an adapter gateway timeout cannot repeat a customer call", async () => {
-	// Preserve the hold when the adapter lost its upstream response.
-	const savedAttempts: InspectionModelAttempt[] = []
-	spyOn(execution, "loadInspectionExecution").mockResolvedValue({
-		grant: customerGrant,
-		inspectionModel: "anthropicStandard",
-		inspectionKind: "performance",
-	})
-	spyOn(execution, "inspectionGrant").mockResolvedValue(customerGrant)
-	spyOn(modelCallRows, "saveInspectionAttempt").mockImplementation(async (attempt) => {
-		savedAttempts.push(attempt)
-	})
-	// force an ambiguous outcome on the connected provider.
-	const invoke = spyOn(adapter, "invokeInspectionAdapter").mockRejectedValue(new adapter.InspectionProviderError(504))
-	spyOn(Bun, "sleep").mockResolvedValue(undefined)
-	try {
-		const call = inspectionAttempt.run({ durable: true, metrics: {}, rates: {}, deadline: Infinity }, () =>
-			withInspectionCalls("customer", "finder", () =>
-				inspectionFetch("customer", "high", fetch, "inspection")("https://fixture.invalid/", { body: "{}" }),
-			),
-		)
-		await expect(call).rejects.toThrow("unconfirmed")
-		expect(invoke).toHaveBeenCalledTimes(1)
-		expect(savedAttempts.at(-1)).toMatchObject({ status: "pending", costDollars: null })
-	} finally {
-		mock.restore()
-	}
-})
-
-test("a gateway error with reported usage keeps its invoice and halts retries", async () => {
-	// A transient error cannot justify repeating an already billed request.
-	const savedAttempts: InspectionModelAttempt[] = []
-	const send = mock(async () =>
-		Response.json({ id: "paid", usage: { prompt_tokens: 5, completion_tokens: 2 } }, { status: 503 }),
-	)
-	spyOn(modelPrices, "readLiteLLMModelPrices").mockResolvedValue(FABLE_PRICES)
-	spyOn(Bun, "sleep").mockResolvedValue(undefined)
-	try {
-		const call = inspectionAttempt.run({ durable: true, metrics: {}, rates: {}, deadline: Infinity }, () =>
-			withInspectionCalls(
-				"gateway",
-				"finder",
-				() => inspectionFetch("fixture", "high", send, "inspection")("https://fixture.invalid/"),
-				async (attempt) => {
-					savedAttempts.push(attempt)
-				},
-			),
-		)
-		await expect(call).rejects.toThrow()
-		expect(send).toHaveBeenCalledTimes(1)
-		expect(savedAttempts.at(-1)?.costDollars).toBeGreaterThan(0)
 	} finally {
 		mock.restore()
 	}

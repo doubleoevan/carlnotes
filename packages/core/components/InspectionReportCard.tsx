@@ -1,4 +1,4 @@
-// Show the current findings and gaps beside the score and trend from complete Inspections.
+// Show the current findings and gaps beside the grade for the same Inspection.
 // Share the report across both apps and gate the Fix Prompt actions on the reader's access.
 
 import { readInspectionReportCard } from "@carlnotes/client/inspectionClient"
@@ -14,6 +14,7 @@ import {
 } from "@carlnotes/contracts/inspectionReportCards"
 import {
 	type InspectionSubject,
+	inspectionGapLabels,
 	inspectionSubjects,
 	isPerformanceControlSubject,
 } from "@carlnotes/contracts/inspections"
@@ -30,7 +31,7 @@ import {
 	toOverallLine,
 	toSeverityCountsLine,
 } from "../lib/inspectionReportCard"
-import { NOT_INSPECTED_LABEL, toInspectionReadLabel, toTopicInfoTitle } from "../lib/inspectionTopicPage"
+import { NOT_INSPECTED_LABEL, toTopicInfoTitle } from "../lib/inspectionTopicPage"
 import { useVisitAction } from "../lib/visitActions"
 import type { FixPromptExportScope } from "./FixPromptButton"
 
@@ -120,11 +121,10 @@ export function InspectionReportCardDialog({
 		<Frame
 			title={toInspectionReportTitle(rowsProps.topic)}
 			description={[
-				coverage &&
-					(reportCard
-						? "This read is partial. Scores and trends come from the last complete read."
-						: "This read is partial. The first complete read will set the score."),
-				reportCard && !coverage && (isStackHealth ? stackHealthDescription : description),
+				reportCard?.modelNote,
+				reportCard?.skipNote,
+				coverage && !reportCard?.coverageLabel && "This read is partial.",
+				reportCard && reportCard.score !== null && !coverage && (isStackHealth ? stackHealthDescription : description),
 				hasIncompleteChecks && !coverage && "Some package checks were incomplete.",
 			]
 				.filter(Boolean)
@@ -137,6 +137,7 @@ export function InspectionReportCardDialog({
 			{reportCard && (
 				<InspectionReportCardRows
 					{...rowsProps}
+					coverage={coverage}
 					reportCard={reportCard}
 					onOpenSubject={handleOpenSubject}
 					elements={elements}
@@ -147,6 +148,14 @@ export function InspectionReportCardDialog({
 			)}
 			{repositoryActions}
 		</Frame>
+	)
+}
+
+// Saved pages may carry only a name when historical counters are unavailable.
+function hasCoverageRow(coverage: InspectionCoveragePage | undefined, subjectName: string): boolean {
+	return !!coverage?.lines.some(
+		({ reason, item }) =>
+			reason === inspectionGapLabels.subject && (item === subjectName || item?.startsWith(`${subjectName}: `)),
 	)
 }
 
@@ -228,12 +237,14 @@ export function InspectionReportCardInfo({
  * who may use it while the row has open issues. A subject's open issues link to them if a call shows them.
  */
 export function InspectionReportCardRows({
+	coverage,
 	topic,
 	reportCard,
 	canFixAll,
 	onOpenSubject,
 	elements: { Row, Link, FixAll },
 }: {
+	coverage?: InspectionCoveragePage
 	topic: ReportCardTopic
 	reportCard: InspectionReportCardFields
 	canFixAll: boolean
@@ -241,7 +252,11 @@ export function InspectionReportCardRows({
 	elements: InspectionReportCardRowsElements
 }) {
 	// merge saved grades and ungraded subjects in contract order
-	const subjectRows = [...reportCard.subjects, ...(reportCard.ungradedSubjects ?? [])]
+	const ungradedRows = reportCard.ungradedSubjects?.filter(({ subject }) => {
+		const knownSubject = toInspectionSubject(subject)
+		return knownSubject && !hasCoverageRow(coverage, toInspectionSubjectName(knownSubject))
+	})
+	const subjectRows = [...reportCard.subjects, ...(ungradedRows ?? [])]
 	const subjectOrder: readonly string[] = inspectionSubjects
 	subjectRows.sort(
 		(firstRow, secondRow) => subjectOrder.indexOf(firstRow.subject) - subjectOrder.indexOf(secondRow.subject),
@@ -265,9 +280,9 @@ export function InspectionReportCardRows({
 	return (
 		<>
 			<Row
-				score={toInspectionScoreText(reportCard.score)}
+				score={reportCard.score === null ? undefined : toInspectionScoreText(reportCard.score)}
 				scoreColors={toInspectionScoreColors(reportCard.score)}
-				name={INSPECTION_REPORT_CARD_COPY.overallName}
+				name={reportCard.coverageLabel ?? INSPECTION_REPORT_CARD_COPY.overallName}
 				trend={toInspectionScoreTrend(reportCard.scoreChange)}
 				line={toOverallLine(reportCard)}
 				action={renderFixAll(reportCard.openCount)}
@@ -280,17 +295,14 @@ export function InspectionReportCardRows({
 					return null
 				}
 
-				// show only the coverage explanation for an ungraded subject
+				// Keep the ungraded row in the info popup and when the dialog lacks its coverage row.
 				if ("reason" in subjectRow) {
+					const subjectName = toInspectionSubjectName(subject)
 					return (
 						<Row
 							key={subject}
-							name={toInspectionSubjectName(subject)}
-							line={
-								subjectRow.reason === "incomplete"
-									? `${NOT_INSPECTED_LABEL} · ${toInspectionReadLabel({ readReasons: [subjectRow.reason] })}`
-									: NOT_INSPECTED_LABEL
-							}
+							name={subjectName}
+							line={subjectRow.reason === "incomplete" ? "Incomplete" : NOT_INSPECTED_LABEL}
 						/>
 					)
 				}
@@ -358,13 +370,17 @@ function InspectionCoverage({
 	}
 	return (
 		<>
-			{coveragePage.lines.map(({ reason, item }) => (
-				<InspectionCoverageLine
-					key={`${reason} ${item ?? ""}`}
-					coverageLabel={item ?? "Partial read"}
-					coverageReason={reason}
-				/>
-			))}
+			{coveragePage.lines.map(({ reason, item }, index) => {
+				const isSubjectCoverage = reason === inspectionGapLabels.subject
+				const shouldShowSubjectHeading = isSubjectCoverage && coveragePage.lines[index - 1]?.reason !== reason
+				return (
+					<InspectionCoverageLine
+						key={`${reason} ${item ?? ""}`}
+						coverageLabel={isSubjectCoverage ? (shouldShowSubjectHeading ? reason : "") : (item ?? "Partial read")}
+						coverageReason={isSubjectCoverage ? (item ?? "Incomplete") : reason}
+					/>
+				)
+			})}
 			{coverageStatus !== "ready" && (
 				<InspectionCoverageLine
 					coverageLabel="Coverage"

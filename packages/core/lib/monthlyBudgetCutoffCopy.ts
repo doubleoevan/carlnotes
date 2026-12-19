@@ -49,9 +49,9 @@ export const MONTHLY_BUDGET_CUTOFF_COPY: Record<MonthlyBudgetCutoffKind, Monthly
 		noShareLabel: "Moves each day",
 	},
 	manualInspections: {
-		line: "Manual inspections pause",
-		tableLine: "Manual inspections pause (scheduled ones keep running)",
-		tooltipLines: ["Scheduled inspections keep running", "Manual inspections come back on the 1st"],
+		line: "Check the inspection Budget",
+		tableLine: "Check the Budget before running an inspection",
+		tooltipLines: ["Scheduled inspections keep running", "Manual inspections can go over the Budget"],
 		noShareLabel: "",
 	},
 	manualScans: {
@@ -62,7 +62,7 @@ export const MONTHLY_BUDGET_CUTOFF_COPY: Record<MonthlyBudgetCutoffKind, Monthly
 }
 
 // the last line of the monthly budget cutoff table, and of the spend meter's list for a plan with inspections
-export const SPENT_BUDGET_LIST_LINE = "Every brew and paid inspection pauses until the 1st"
+export const SPENT_BUDGET_LIST_LINE = "Brews pause until the 1st. Inspections can still run"
 
 // the last line of the spend meter's list for a plan with no inspections
 const SPENT_BUDGET_BREWS_LIST_LINE = "Every brew pauses until the 1st"

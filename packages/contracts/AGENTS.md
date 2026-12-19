@@ -254,7 +254,7 @@ authorized window, ordered chapters and host bookends.
 contracts. Both windows follow the existing Dashboard series format.
 
 `inspectionReadmeBadges.ts` selects inspection labels by kind and builds the badge path. `inspectionReportCards.ts`
-formats the percentage shared with the report card. Optional `ungradedSubjects` preserves numeric grades and records `noEvidence` or `incomplete` for AI guardrails and Worker reliability. `inspectionKinds.ts` owns the seven Performance subjects and thirteen finding types.
+formats the percentage shared with the report card. `ungradedSubjects` records `noEvidence` or `incomplete` in every kind. A card without graded areas has no numeric score. `inspectionKinds.ts` owns the seven Performance subjects and thirteen finding types.
 
 `inspections.ts` holds Health Code Inspections: `INSPECTION_KINDS`, each inspection kind's constants (its schedule, its
 finding types, the finding pass's limits, its default estimate, and its Fix Prompt cases, each with its shape), an
@@ -273,7 +273,7 @@ holds the task queues, the workflow names, and the workflow ids of an Inspection
 worker, its workflows, the api, and the Temporal client.
 `inspectionSchedule.ts` holds an inspection Topic's schedule, when its next scheduled Inspection is due, a monthly
 kind's on the first scheduled weekday of a UTC month at the scheduled time, and how many are left in the UTC month,
-and `toInspectionEstimateCents`, the estimate from its last succeeded totals.
+and `toInspectionEstimateCents`, the estimate from comparable complete reads or the kind’s cost per eligible megabyte.
 
 `inspectionPackageChanges.ts` defines Tech Stack package changes, their filters and sorting, and compatibility with
 stored evidence. `inspectionKinds.ts` defines the inspection kinds, finding types, subjects, and each kind's limits and

@@ -1,3 +1,4 @@
+import { loadRemainingInspectionBudgetCents, toInspectionBudgetOverage } from "./inspectionBudget"
 // the inspection routes: the preview and the create of an inspection Topic, and an editor's manual start of an
 // Inspection of an inspection Topic
 
@@ -163,6 +164,12 @@ export const inspectionsRoute = new Hono<AppEnv>()
 			return context.json({ error: "Inspection estimate unavailable." }, 409)
 		}
 
+		// Keep the owner's balance private from editors.
+		const remainingBudgetCents = await loadRemainingInspectionBudgetCents(
+			userId,
+			options.quote.ownerId,
+			options.quote.payer,
+		)
 		// a quote's preview with its signed confirmation
 		const toPreview = (quote: InspectionReadQuote): InspectionReadPreview => {
 			const confirmation = toSignedConfirmation({ purpose: "inspection-read", subject: { userId, ...quote } })
@@ -172,6 +179,7 @@ export const inspectionsRoute = new Hono<AppEnv>()
 				reasons,
 				commitSha,
 				estimateCents,
+				...toInspectionBudgetOverage(remainingBudgetCents, estimateCents),
 				changedBytes,
 				totalBytes,
 				ownerFull: quote.ownerFull,

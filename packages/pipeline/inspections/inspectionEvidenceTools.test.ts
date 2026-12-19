@@ -42,3 +42,23 @@ test("one long multibyte line can resume without loss", () => {
 	// compare every character with the source
 	expect(full).toBe(source)
 })
+
+test("batch reads share one allowance and credit only returned source", () => {
+	const files = new Map([
+		["one.ts", "a\nb\nc\nd"],
+		["two.ts", "w\nx\ny\nz"],
+	])
+	const pages: { path: string; start: number; end: number }[] = []
+	const [tool] = createEvidenceTools(
+		files,
+		readTestMap(files),
+		() => 0,
+		{ lines: 4, bytes: 2048, hits: 10, searchBytes: 2048 },
+		(page) => pages.push(page),
+	)
+	const response = tool?.run({ paths: ["one.ts", "two.ts", "unavailable.ts"] })
+	expect(response?.text).toContain("one.ts")
+	expect(pages.map((page) => page.path)).toEqual(["one.ts", "two.ts"])
+	expect(pages.reduce((sum, page) => sum + page.end - page.start + 1, 0)).toBeLessThanOrEqual(4)
+	expect(tool?.run({ path: "one.ts", paths: ["two.ts"] }).isError).toBeTrue()
+})

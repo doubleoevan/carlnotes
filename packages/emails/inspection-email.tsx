@@ -1,12 +1,14 @@
-// the report email links the episode when available and lists up to five issues for a public repository
+// the report email links the episode when available and links each Fix Prompt for a public repository
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_FINDING_IMPACT_LABELS,
 	type InspectionFindingCounts,
 	type InspectionFindingImpact,
+	MODULE_SYMBOL_NAME,
 	toInspectionFindingCountsText,
 } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KIND_NAMES, INSPECTION_LOG_TITLE } from "@carlnotes/contracts/inspections"
+import { FILM_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { toCapitalizedRepositoryName } from "@carlnotes/contracts/topics"
 import { Link, Section, Text } from "@react-email/components"
 import { render } from "@react-email/render"
@@ -33,6 +35,8 @@ type EmailInspectionFinding = {
 	symbolName: string
 	mechanism: string
 	permalink: string
+	id?: string
+	fixPromptUrl?: string
 }
 
 // the props that every recipient's copy renders from. the app urls are omitted if the app base url isn't configured, and
@@ -45,8 +49,9 @@ export type InspectionEmailProps = {
 	commitSha: string
 	// the first line of the commit's message, omitted if GitHub did not return it
 	commitSubject?: string
+	coverage?: string[]
 	counts: InspectionFindingCounts | null
-	// the first five Inspection Findings in chapter order
+	// the open Inspection Findings in chapter order
 	inspectionFindings: EmailInspectionFinding[]
 	podcastEpisodeTitle?: string
 	podcastEpisodeDescription?: string
@@ -61,22 +66,49 @@ export type InspectionEmailProps = {
 // only explicitly permitted fields cross the delivery boundary for non-public repositories
 export type RestrictedInspectionEmailProps = Pick<
 	InspectionEmailProps,
-	"podcastEpisodeTitle" | "podcastEpisodeUrl" | "podcastEpisodeCoverUrl" | "topicUrl" | "appUrl" | "unsubscribeUrl"
-> & { findingTitles: string[] }
+	| "podcastEpisodeTitle"
+	| "podcastEpisodeUrl"
+	| "podcastEpisodeCoverUrl"
+	| "topicUrl"
+	| "appUrl"
+	| "unsubscribeUrl"
+	| "coverage"
+> & { findingTitles: string[]; fixPromptUrls?: (string | undefined)[] }
 type InspectionEmailReportProps = InspectionEmailProps | RestrictedInspectionEmailProps
 
 const inspectionLogLinkText = `View all inspections in the ${INSPECTION_LOG_TITLE}`
 
 // only public reports include counts, summaries and finding details
 export default function InspectionEmail(props: InspectionEmailReportProps): ReactElement {
+	const reportLinks = (
+		<>
+			<LinkOrText href={props.topicUrl} style={summaryLink}>
+				{inspectionLogLinkText}
+			</LinkOrText>
+			{props.topicUrl && (
+				<>
+					{" · "}
+					<LinkOrText href={props.podcastEpisodeUrl} style={summaryLink}>
+						Episode
+					</LinkOrText>
+					{" · "}
+					<LinkOrText href={`${props.topicUrl}#${FILM_ANCHOR_ID}`} style={summaryLink}>
+						Film
+					</LinkOrText>
+				</>
+			)}
+			{props.coverage?.map((line) => (
+				<span key={line}>
+					<br />
+					{line}
+				</span>
+			))}
+		</>
+	)
 	if ("findingTitles" in props) {
 		return (
 			<EmailShell preview="Your Health Code inspection is ready." appUrl={props.appUrl}>
-				<EmailIntro heading="Health Code inspection">
-					<LinkOrText href={props.topicUrl} style={summaryLink}>
-						{inspectionLogLinkText}
-					</LinkOrText>
-				</EmailIntro>
+				<EmailIntro heading="Health Code inspection">{reportLinks}</EmailIntro>
 				{props.podcastEpisodeTitle && (
 					<PodcastEpisodeSection
 						podcastName="Health Code podcast"
@@ -87,9 +119,11 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 						}}
 					/>
 				)}
-				{props.findingTitles.map((title) => (
-					<Text key={title} style={bodyText}>
-						{toUnlinkedText(title)}
+				{props.findingTitles.map((title, index) => (
+					<Text key={props.fixPromptUrls?.[index] ?? title} style={bodyText}>
+						<LinkOrText href={props.fixPromptUrls?.[index]} style={summaryLink}>
+							{toUnlinkedText(title)}
+						</LinkOrText>
 					</Text>
 				))}
 				<EmailFooter unsubscribeUrl={props.unsubscribeUrl}>
@@ -112,10 +146,7 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 				<LinkOrText href={props.topicUrl} style={summaryLink}>
 					{props.topicName}
 				</LinkOrText>
-				{closingCountsText}{" "}
-				<LinkOrText href={props.topicUrl} style={summaryLink}>
-					{inspectionLogLinkText}
-				</LinkOrText>
+				{closingCountsText} {reportLinks}
 			</EmailIntro>
 
 			{/* the podcast episode with its cover, the summary and the Inspection Findings */}
@@ -133,9 +164,14 @@ export default function InspectionEmail(props: InspectionEmailReportProps): Reac
 			<InspectionSummarySection {...props} />
 			<FindingCards
 				findings={props.inspectionFindings.map((inspectionFinding) => ({
-					title: toUnlinkedText(inspectionFinding.title ?? inspectionFinding.symbolName),
-					url: inspectionFinding.permalink,
-					subtitle: `${inspectionFinding.filePath} · ${INSPECTION_FINDING_IMPACT_LABELS[inspectionFinding.impact]}`,
+					title: toUnlinkedText(
+						inspectionFinding.title ??
+							(inspectionFinding.symbolName === MODULE_SYMBOL_NAME
+								? inspectionFinding.filePath
+								: inspectionFinding.symbolName),
+					),
+					url: inspectionFinding.fixPromptUrl ?? inspectionFinding.permalink,
+					subtitle: `${inspectionFinding.fixPromptUrl ? "Fix Prompt · " : ""}${inspectionFinding.filePath} · ${INSPECTION_FINDING_IMPACT_LABELS[inspectionFinding.impact]}`,
 					relevanceExplanation: toUnlinkedText(inspectionFinding.mechanism),
 				}))}
 			/>

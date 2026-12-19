@@ -52,7 +52,7 @@ const FAILURE_LINES: Record<InspectionFailureReason | UnknownCase, string> = {
 	unavailable: "The last inspection failed because this repository is private or was deleted.",
 	oversized: `The last inspection failed because what this repository picks is over ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}.`,
 	archiveTooLarge: "Carl couldn’t read the repository archive. Try again or choose workspaces.",
-	reservationRejected: "The last inspection failed because this month's budget couldn't cover it.",
+	reservationRejected: "Carl couldn’t reserve the cost of the last inspection.",
 	recordingPaused: TRY_AGAIN_LINE,
 	workflowStartFailed: TRY_AGAIN_LINE,
 	reaped: TRY_AGAIN_LINE,

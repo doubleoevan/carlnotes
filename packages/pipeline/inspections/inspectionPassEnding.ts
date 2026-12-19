@@ -38,8 +38,12 @@ export async function handleTurnFailure(
 	}
 	// Retry only a provider failure with a known outcome.
 	const isTransientModelFailure = isTransientDependency(error, "model") || isTransientDependency(errorCause, "model")
-	if (!isTransientModelFailure && /provider paused|payer unavailable|limit reached/i.test(failureMessage)) {
-		throw error
+	if (
+		(error as { freeRejection?: boolean })?.freeRejection ||
+		/provider (paused|unavailable)|payer unavailable|limit reached|route rejected/i.test(failureMessage)
+	) {
+		await saveFindingPass({ ...findingPass, ending: null, outagePausedAt: Date.now() }, 0)
+		throw new InspectionOutage()
 	}
 
 	// Count a failed step once across request retries.

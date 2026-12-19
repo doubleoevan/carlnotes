@@ -226,6 +226,11 @@ async function isInspectionDispatchReserved(
 			throw new Error("Inspection outcome unconfirmed or already committed")
 		}
 	}
+	// Allow only active, distinct siblings from the same invocation of the bounded worker pool.
+	const sibling = sql`(${callRole} in ('finder','guidance','recheck') and ${inspectionModelCalls.measurement}->>'role'=${callRole}
+ and ${inspectionModelCalls.measurement}->>'parallelGroup'=${measurement.parallelGroup ?? null}::text
+ and ${inspectionModelCalls.measurement}->>'logicalCallId'<>${logicalCallId}
+ and ${inspectionModelCalls.measurement}->>'durationMs' is null) is true`
 	// Block an unresolved or previously completed step.
 	const [blockingAttempt] = await transaction
 		.select({ id: inspectionModelCalls.id })
@@ -235,7 +240,8 @@ async function isInspectionDispatchReserved(
 				eq(inspectionModelCalls.inspectionId, inspectionId),
 				sql`(
 					((${inspectionModelCalls.measurement}->>'status'='pending' or ${inspectionModelCalls.pendingCents}>0) and not (
-						${callRole}='chapter' and ${logicalCallId} like 'script:%' and ${inspectionModelCalls.measurement}->>'role'='chapter'
+						${sibling} or
+                       ${callRole}='chapter' and ${logicalCallId} like 'script:%' and ${inspectionModelCalls.measurement}->>'role'='chapter'
 						and ${inspectionModelCalls.measurement}->>'logicalCallId' like 'script:%' and ${inspectionModelCalls.measurement}->>'logicalCallId'<>${logicalCallId}
 						and ${inspectionModelCalls.measurement}->>'durationMs' is null
 					)) or

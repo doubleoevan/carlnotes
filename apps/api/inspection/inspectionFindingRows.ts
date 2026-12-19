@@ -77,6 +77,7 @@ const findingColumns = {
 	severityRank: inspectionFindings.severityRank,
 	rating: inspectionFindingRatings.rating,
 	ratingNote: inspectionFindingRatings.note,
+	isUnverified: sql<boolean>`coalesce((${lastSeenInspections.recoveryMetrics}->>'partial_recheck')='1' and ${inspectionFindings.evidenceDigest} is null,false)`,
 }
 
 // the read's order: the status key, Carl's ranks with the unranked after them, impact from high to low, the newest last
@@ -127,6 +128,7 @@ export type InspectionFindingRow = Omit<
 	lastSeenEpoch: string
 	rating: (typeof ratings)[number] | null
 	ratingNote: string | null
+	isUnverified?: boolean
 }
 
 /**

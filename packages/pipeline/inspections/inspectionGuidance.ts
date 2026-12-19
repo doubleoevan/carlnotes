@@ -1,9 +1,10 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { FINDING_TYPE_SUBJECTS, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
-import { withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import { withInspectionBatch, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
 import { fetchPromptTemplate, type PromptName } from "@carlnotes/models/prompts/fetch"
 import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
@@ -13,6 +14,7 @@ import {
 	type InspectionGuidanceInput,
 	readSnapshotEvidence,
 } from "./inspectionGuidanceEvidence"
+import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { findFileSecretValues, redactInspectionModelFiles, redactInspectionSecretValues } from "./secretValues"
@@ -50,7 +52,7 @@ async function judge(
 		return { confirmed: true, guidance: saved.fixGuidance, digest: evidenceDigest, dollars: 0 }
 	}
 	// Reusing signed-off guidance needs no model allowance, even at the recheck limit.
-	if (!canPrepare(checkpoint)) {
+	if (remainingGuidanceDollars(checkpoint) <= 0) {
 		return { confirmed: null, guidance: "", digest: evidenceDigest, dollars: 0 }
 	}
 
@@ -84,6 +86,7 @@ async function judge(
 	const call = await withInspectionStep("guidance", () =>
 		sendSchemaLockedInspectionCall({
 			canSkipFailedInspectionRequest: true,
+			pauseOnOutage: !!options.checkpointStore.flush,
 			inspectionKind,
 			litellmApiKey,
 			role: "inspection",
@@ -144,15 +147,15 @@ async function saveJudgment(
 	await options.checkpointStore.write(checkpoint, judgment.dollars)
 }
 
-// whether the shared limit has room left after guidance, the architecture read and the rechecks
-function canPrepare(checkpoint: InspectionCheckpoint): boolean {
+// Deduct committed work before reserving the next batch.
+function remainingGuidanceDollars(checkpoint: InspectionCheckpoint): number {
 	const available = checkpoint.architecture?.sharedLimitDollars ?? 0
-	// the dollars spent so far against the shared limit
+	// Keep the original allowance across retries.
 	return (
-		(checkpoint.guidanceDollars ?? 0) +
-			(checkpoint.architecture?.dollars ?? 0) +
-			(checkpoint.rechecks?.spentDollars ?? 0) <
-		available
+		available -
+		(checkpoint.guidanceDollars ?? 0) -
+		(checkpoint.architecture?.dollars ?? 0) -
+		(checkpoint.rechecks?.spentDollars ?? 0)
 	)
 }
 
@@ -162,6 +165,7 @@ async function refreshRecheck(
 	checkpoint: InspectionCheckpoint,
 	finding: RecheckableInspectionFinding,
 	result: InspectionRecheckResult,
+	queueCheckpointWrite: ReturnType<typeof inspectionWriteQueue>,
 ): Promise<void> {
 	// An incomplete or disputed recheck cannot reopen a marked fix.
 	const subject = FINDING_TYPE_SUBJECTS[finding.findingType]
@@ -184,15 +188,17 @@ async function refreshRecheck(
 
 	// keep confirmed guidance with its digest
 	const judgment = await judge(options, checkpoint, finding)
-	if (judgment.confirmed && judgment.guidance) {
-		// save confirmed guidance and evidence
-		result.fixGuidance = judgment.guidance
-		result.evidenceDigest = judgment.digest
-	} else if (isPerformanceControlSubject(subject)) {
-		// discard the unconfirmed performance result
-		discardRecheckResult()
-	}
-	await saveJudgment(options, checkpoint, judgment)
+	await queueCheckpointWrite(async () => {
+		if (judgment.confirmed && judgment.guidance) {
+			// Save confirmed guidance with its evidence digest.
+			result.fixGuidance = judgment.guidance
+			result.evidenceDigest = judgment.digest
+		} else if (isPerformanceControlSubject(subject)) {
+			// Keep the verified issue when guidance is uncertain.
+			discardRecheckResult()
+		}
+		await saveJudgment(options, checkpoint, judgment)
+	})
 }
 
 /**
@@ -214,31 +220,40 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	const stored = new Map(storedFindings.map((row) => [row.fingerprint, row]))
 	const excludedFingerprints = await persistMatchedFindings({ checkpointStore, checkpoint, findingReports: reports })
 	// Skip completed decisions on recovery.
-	for (const report of reports) {
-		options.signal?.throwIfAborted()
-		if (report.evidenceDigest) {
-			continue
-		}
+	const queueCheckpointWrite = inspectionWriteQueue()
+	await withInspectionBatch(
+		() =>
+			runWithConcurrency(reports, 4, async (findingReport) => {
+				options.signal?.throwIfAborted()
+				if (findingReport.evidenceDigest || checkpoint.unverifiedFingerprints?.includes(findingReport.fingerprint)) {
+					return
+				}
 
-		// Save a usable fix or retain the verified original when guidance is unavailable.
-		const decision = await judge(options, checkpoint, report, stored.get(report.fingerprint))
-		if (decision.confirmed && decision.guidance) {
-			report.fixGuidance = decision.guidance
-			report.evidenceDigest = decision.digest
-		} else if (decision.confirmed !== false && checkpoint.pass.usage.policyVersion) {
-			// A missing answer cannot disprove an accepted finding. Retain the verifier's original fix.
-			checkpoint.isGuidanceIncomplete = true
-		} else {
-			// Persist an explicit rejection alongside its charge before the next judgment.
-			if (decision.confirmed === false) {
-				excludedFingerprints.push(report.fingerprint)
-			}
-			checkpoint.pass.findings = checkpoint.pass.findings.filter(
-				(verifiedInspectionFinding) => verifiedInspectionFinding !== report,
-			)
-		}
-		await saveJudgment(options, checkpoint, decision)
-	}
+				// Save a usable fix or retain the verified original when guidance is unavailable.
+				const guidanceDecision = await judge(options, checkpoint, findingReport, stored.get(findingReport.fingerprint))
+				await queueCheckpointWrite(async () => {
+					if (guidanceDecision.confirmed && guidanceDecision.guidance) {
+						findingReport.fixGuidance = guidanceDecision.guidance
+						findingReport.evidenceDigest = guidanceDecision.digest
+					} else if (guidanceDecision.confirmed !== false) {
+						// A missing answer cannot disprove an accepted finding. Retain the verifier's original fix.
+						checkpoint.isGuidanceIncomplete = true
+						if (guidanceDecision.dollars) {
+							checkpoint.unverifiedFingerprints ??= []
+							checkpoint.unverifiedFingerprints.push(findingReport.fingerprint)
+						}
+					} else {
+						// Persist an explicit rejection alongside its charge before the next judgment.
+						excludedFingerprints.push(findingReport.fingerprint)
+						checkpoint.pass.findings = checkpoint.pass.findings.filter(
+							(verifiedInspectionFinding) => verifiedInspectionFinding !== findingReport,
+						)
+					}
+					await saveJudgment(options, checkpoint, guidanceDecision)
+				})
+			}),
+		remainingGuidanceDollars(checkpoint),
+	)
 	// A recheck without a fresh report may still have changed the affected code.
 	await refreshStoredGuidance(options, checkpoint)
 }
@@ -275,13 +290,20 @@ async function refreshStoredGuidance(
 	recheckOptions: RecheckInspectionFindingsOptions,
 	checkpoint: NonNullable<Awaited<ReturnType<RecheckInspectionFindingsOptions["checkpointStore"]["read"]>>>,
 ): Promise<void> {
-	for (const inspectionFinding of recheckOptions.storedFindings) {
-		recheckOptions.signal?.throwIfAborted()
-		const recheckResult = checkpoint.rechecks?.results[inspectionFinding.id]
-		if (recheckResult) {
-			await refreshRecheck(recheckOptions, checkpoint, inspectionFinding, recheckResult)
-		}
-	}
+	// Serialize refreshed guidance with the cost of each decision.
+	const queueCheckpointWrite = inspectionWriteQueue()
+	await withInspectionBatch(
+		() =>
+			runWithConcurrency([...recheckOptions.storedFindings], 4, async (inspectionFinding) => {
+				recheckOptions.signal?.throwIfAborted()
+				// Use only rechecks that survived comparison.
+				const recheckResult = checkpoint.rechecks?.results[inspectionFinding.id]
+				if (recheckResult) {
+					await refreshRecheck(recheckOptions, checkpoint, inspectionFinding, recheckResult, queueCheckpointWrite)
+				}
+			}),
+		remainingGuidanceDollars(checkpoint),
+	)
 
 	// persist any remaining exclusions, including a read that had no guidance budget
 	if (checkpoint.isGuidanceIncomplete) {

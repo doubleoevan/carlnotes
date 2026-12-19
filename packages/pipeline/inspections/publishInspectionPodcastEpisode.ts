@@ -7,6 +7,7 @@ import type { InspectionChapterKind } from "@carlnotes/contracts/payloads"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { and, eq, inArray } from "drizzle-orm"
+import { readRecordedInspectionRevision } from "../podcast/inspectionRevision"
 import type { InspectionChapterSources } from "../podcast/podcastEpisodeChapterRows"
 import { toRecordedPodcastEpisodeScript } from "../podcast/podcastEpisodeScript"
 import { type PublishPodcastEpisodeOptions, publishPodcastEpisode } from "../podcast/publishPodcastEpisode"
@@ -63,14 +64,16 @@ export async function publishInspectionPodcastEpisode({
 }: PublishInspectionPodcastEpisodeOptions): ReturnType<typeof publishPodcastEpisode> {
 	// the pinned Inspection, and the recorded chapters in their published order
 	const pinned = await loadPinnedInspection(inspectionId)
-	const inspectionChapters = await loadRecordedInspectionChapters(publishOptions)
+	const inspectionChapters = await loadRecordedInspectionChapters(inspectionId, publishOptions)
 
 	// the architecture read, each narrated finding's lines, and the snapshot that holds their files
 	const inspectionFindingIds = inspectionChapters.flatMap(({ chapterKind, inspectionFindingId }) =>
 		chapterKind === "finding" && inspectionFindingId ? [inspectionFindingId] : [],
 	)
 	const [checkpoint, currentFindings] = await Promise.all([
-		toPinnedCheckpointStore(pinned, 0).read(),
+		toPinnedCheckpointStore(pinned, 0)
+			.read()
+			.catch(() => null),
 		loadFindingLinesRows(pinned, inspectionFindingIds),
 	])
 	// A later inspection can move the same finding. Use the original pass for its pinned lines and sketch.
@@ -95,16 +98,12 @@ export async function publishInspectionPodcastEpisode({
 				]
 			: []
 	})
-	// A missing Inspection Finding or missing original evidence leaves the recording unpublished.
-	if (findingLinesRows.length !== new Set(inspectionFindingIds).size) {
-		throw new Error("Inspection chapter evidence changed")
-	}
-	// use Postgres for published report evidence.
+	// Omit missing stills without dropping the episode.
 	const snapshotFiles =
 		findingLinesRows.length > 0
 			? pinned.progressRevision != null
-				? ((await readInspectionCommitPages(pinned))?.snapshotFiles ?? new Map<string, string>())
-				: await readPinnedSnapshot(pinned)
+				? ((await readInspectionCommitPages(pinned).catch(() => null))?.snapshotFiles ?? new Map<string, string>())
+				: await readPinnedSnapshot(pinned).catch(() => new Map<string, string>())
 			: new Map<string, string>()
 
 	// each chapter's url, and the visuals drawn from the architecture read and the findings' stills
@@ -145,15 +144,22 @@ function toInspectionChapterSources(
 }
 
 // the saved script's recorded chapters in their published order. a chapter with no kind is not an inspection chapter
-async function loadRecordedInspectionChapters({
-	podcastEpisodeId,
-	recordedChapterPositions,
-}: Pick<PublishPodcastEpisodeOptions, "podcastEpisodeId" | "recordedChapterPositions">): Promise<InspectionChapter[]> {
-	const savedScript = await loadSavedPodcastEpisodeScript(podcastEpisodeId)
+async function loadRecordedInspectionChapters(
+	inspectionId: string,
+	{
+		podcastEpisodeId,
+		recordedChapterPositions,
+		encodedPodcastEpisode,
+	}: Pick<PublishPodcastEpisodeOptions, "podcastEpisodeId" | "recordedChapterPositions" | "encodedPodcastEpisode">,
+): Promise<InspectionChapter[]> {
+	const savedScript =
+		(await readRecordedInspectionRevision(inspectionId, podcastEpisodeId, encodedPodcastEpisode.audioKey)) ??
+		(await loadSavedPodcastEpisodeScript(podcastEpisodeId))?.script
 	if (!savedScript) {
 		return []
 	}
-	const recordedScript = toRecordedPodcastEpisodeScript(savedScript.script, recordedChapterPositions)
+	// Use only the positions that produced audio.
+	const recordedScript = toRecordedPodcastEpisodeScript(savedScript, recordedChapterPositions)
 	return recordedScript.segments.flatMap(({ chapters }) =>
 		chapters.flatMap(({ chapterKind, title, inspectionFindingId }) =>
 			chapterKind ? [{ chapterKind, title, inspectionFindingId }] : [],

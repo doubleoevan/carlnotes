@@ -90,6 +90,8 @@ export const inspectionFailureReasons = [
 export type InspectionFailureReason = (typeof inspectionFailureReasons)[number]
 
 // why a preview or a create of an inspection Topic is refused
+export const INSPECTION_RESERVATION_REFUSAL =
+	"Carl couldn’t reserve the inspection cost. Check your connected model’s spending limit."
 export const INSPECTION_START_UNAVAILABLE = "Carl couldn’t start this inspection. Check the topic and try again."
 
 const inspectionCreateRefusals = [
@@ -201,6 +203,7 @@ export const inspectionPreviewResponse = z.object({
 	inspectableBytes: z.number().int().nonnegative(),
 	omittedFileCount: z.number().int().nonnegative().optional(),
 	estimateCents: z.number().int().positive(),
+	overBudgetCents: z.number().int().positive().optional(),
 	// the model of every kind but Security if the owner chooses none. absent from an api older than the field
 	defaultInspectionModel: z.enum(inspectionModels).optional(),
 })
@@ -272,6 +275,7 @@ const inspectionReadEstimate = z.object({
 	reasons: z.array(z.string()),
 	commitSha: z.string(),
 	estimateCents: z.number().int().positive(),
+	overBudgetCents: z.number().int().positive().optional(),
 	changedBytes: z.number().int().nonnegative(),
 	totalBytes: z.number().int().positive(),
 	ownerFull: z.boolean(),
@@ -292,6 +296,7 @@ export type InspectionGap = {
 		| "subject"
 		| "architecture"
 		| "recheck"
+		| "earlierRecheck"
 		| "comparison"
 		| "outage"
 		| "provider"
@@ -309,11 +314,12 @@ export const inspectionGapLabels: Record<InspectionGap["reason"], string> = {
 	reader: "Files Carl could not read",
 	static: "Static checks did not finish",
 	context: "Repository context unavailable",
-	subject: "Subjects Carl could not finish",
+	subject: "Areas Carl didn't finish",
 	architecture: "Architecture review incomplete",
-	recheck: "Earlier issues awaiting verification",
+	recheck: "Some issues weren't double-checked",
+	earlierRecheck: "Earlier issues awaiting verification",
 	comparison: "Comparison unavailable",
-	outage: "Model service unavailable for an hour",
+	outage: "Model service unavailable",
 	provider: "Model access or usage could not be confirmed",
 	stopped: "Stopped by the owner",
 	error: "Read interrupted",

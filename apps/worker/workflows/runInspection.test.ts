@@ -29,12 +29,11 @@ test("a whole Inspection writes every stage in order, succeeds at the publish, e
 		"recheck",
 		"compare",
 		"succeed",
+		"email",
 		"fieldNotes",
 		"findingTitles",
 		"ask",
 		"record",
-		"email",
-		"video",
 		"video",
 	])
 	expect(failureReasons).toEqual([])
@@ -231,12 +230,31 @@ test("field notes and finding titles steps that fail every attempt leave the Ins
 
 test("ten minutes without a model resumes the real pending step exactly once with no probe spend", async () => {
 	const { steps, activities } = toInspectionStubs()
-	let probes = 0
-	let charges = 0
+	let inspectionFindingAttemptCount = 0
+	let chargedStepCount = 0
+	// Verify the first outage publishes before waiting.
+	const interim: number[] = []
+	const editions: string[] = []
+	const record = activities.recordInspectionPodcastEpisodeTestActivity
+	if (!record) {
+		throw new Error("Missing test recorder")
+	}
+	// Retain both edition markers in their launch order.
+	activities.recordInspectionPodcastEpisodeTestActivity = async (input) => {
+		editions.push(input.interim ? "interim" : input.replaceInterim ? "replacement" : "first")
+		return record(input)
+	}
+	// Track publication independently of recording.
+	activities.publishInspectionFallbackActivity = async (input) => {
+		expect(input.interim).toBeTrue()
+		interim.push(inspectionFindingAttemptCount)
+		return true
+	}
+	// Track every automatic retry without making a probe call.
 	activities.findInspectionFindingsActivity = async ({ inspectionId }) => {
 		// cross ten minutes on the fifth wait after four waits totaling seven and a half minutes
-		if (++probes <= 5) {
-			expect(charges).toBe(0)
+		if (++inspectionFindingAttemptCount <= 5) {
+			expect(chargedStepCount).toBe(0)
 			return {
 				inspectionId,
 				version: 1,
@@ -248,7 +266,7 @@ test("ten minutes without a model resumes the real pending step exactly once wit
 				ending: "outage",
 			}
 		}
-		charges++
+		chargedStepCount++
 		return {
 			inspectionId,
 			version: 1,
@@ -262,17 +280,21 @@ test("ten minutes without a model resumes the real pending step exactly once wit
 	}
 	// verify that only the successful step was charged.
 	await runInspection(activities)
-	expect(probes).toBe(6)
-	expect(charges).toBe(1)
+	expect(inspectionFindingAttemptCount).toBe(6)
+	expect(chargedStepCount).toBe(1)
+	expect(interim).toEqual([1])
+	// Verify that resuming replaces the interim edition and sends only one report.
+	expect(editions).toEqual(["interim", "replacement"])
+	expect(steps.indexOf("record")).toBeLessThan(steps.indexOf("compare"))
 	expect(steps).toContain("succeed")
 	expect(steps.filter((step) => step === "email")).toHaveLength(1)
 }, 60000)
 
-test("the one-hour outage limit publishes once and prevents enrichment and media spend", async () => {
-	let probes = 0
+test("the one-hour outage limit retains interim publication and releases media and email", async () => {
+	let inspectionFindingAttemptCount = 0
 	const { activities, steps } = toInspectionStubs()
 	activities.findInspectionFindingsActivity = async ({ inspectionId }) => {
-		probes++
+		inspectionFindingAttemptCount++
 		return {
 			inspectionId,
 			version: 1,
@@ -296,9 +318,10 @@ test("the one-hour outage limit publishes once and prevents enrichment and media
 	// exclude activity runtime from the hour and require the final shortened timer
 	expect(outageWaitMs).toBeGreaterThan(3_590_000)
 	expect(outageWaitMs).toBeLessThanOrEqual(3_600_000)
-	expect(probes).toBe(15)
-	expect(steps.slice(-2)).toEqual(["succeed", "email"])
-	expect(steps).not.toContain("record")
+	expect(inspectionFindingAttemptCount).toBe(15)
+	expect(steps).toContain("fallback")
+	expect(steps).toContain("email")
+	expect(steps).toContain("record")
 	expect(steps).not.toContain("recheck")
 }, 60000)
 
@@ -324,6 +347,42 @@ test("unavailable context, an exhausted pass, ranking and failed recording still
 	expect(failureReasons).toEqual([])
 }, 60000)
 
+test("a recheck outage that lasts an hour retains the interim recording without paying for a second one", async () => {
+	const { activities, steps } = toInspectionStubs()
+	activities.recheckInspectionFindingsActivity = async () => "outage"
+	// Finish the report and retain the only recorded edition.
+	await runInspection(activities)
+	expect(steps.filter((step) => step === "record")).toHaveLength(1)
+	expect(steps.filter((step) => step === "email")).toHaveLength(1)
+	expect(steps).toContain("compare")
+}, 60_000)
+
+test("resume verification during a slow interim publication and publish the final report once", async () => {
+	const { steps, activities } = toInspectionStubs()
+	let attempts = 0
+	const resumed = Promise.withResolvers<void>()
+	// Block interim publication until the independent retry reaches verification.
+	activities.publishInspectionFallbackActivity = async ({ interim }) => {
+		expect(interim).toBeTrue()
+		await resumed.promise
+		return true
+	}
+	// Resume the pending judgment before allowing publication to return.
+	activities.recheckInspectionFindingsActivity = async ({ outageWaitMs }) => {
+		if (++attempts === 1) {
+			return "outage"
+		}
+		expect(outageWaitMs).toBeGreaterThan(0)
+		resumed.resolve()
+		return undefined
+	}
+	// Run the retry with the same Inspection and send only the final notification.
+	await runInspection(activities)
+	expect(attempts).toBe(2)
+	expect(steps.filter((step) => step === "email")).toHaveLength(1)
+	expect(steps.filter((step) => step === "compare")).toHaveLength(1)
+}, 60_000)
+
 test("a failed recheck keeps the earlier issues and recording denial releases without a film", async () => {
 	const { activities, steps } = toInspectionStubs()
 	const reject = async (): Promise<never> => {
@@ -346,7 +405,7 @@ test("a failed recheck keeps the earlier issues and recording denial releases wi
 test("Stop wakes an outage and finishes comparison, publication, episode, film and mail once", async () => {
 	const { activities, steps: workflowSteps, stages: inspectionStages } = toInspectionStubs()
 	let attempts = 0
-	activities.findInspectionFindingsActivity = async ({ inspectionId, outageWaitMs }) => {
+	activities.findInspectionFindingsActivity = async ({ inspectionId }) => {
 		// Deliver two identical requests after the provider suspended the finding pass.
 		if (++attempts === 1) {
 			const workflowId = Context.current().info.workflowExecution?.workflowId
@@ -368,25 +427,24 @@ test("Stop wakes an outage and finishes comparison, publication, episode, film a
 				ending: "outage",
 			}
 		}
-		expect(outageWaitMs ?? 0).toBeLessThan(30000)
-		return "partial"
+		throw ApplicationFailure.nonRetryable("Stop must not dispatch another attempt")
 	}
 	// Drain local progress without cancelling publication or recording.
 	expect(await runInspection(activities, true)).toBeUndefined()
-	expect(attempts).toBe(2)
+	expect(attempts).toBe(1)
 	expect(inspectionStages).toEqual(ALL_STAGES)
 	expect(workflowSteps).toEqual([
 		"pin",
 		"snapshot",
 		"context",
-		"recheck",
+
 		"compare",
 		"succeed",
+		"email",
 		"fieldNotes",
 		"findingTitles",
 		"ask",
 		"record",
-		"email",
 		"video",
 	])
 }, 60000)

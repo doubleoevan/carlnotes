@@ -1,55 +1,23 @@
 import { describe, expect, test } from "bun:test"
-import {
-	INSPECTION_SIZE_LIMIT_BYTES,
-	type InspectionPreviewResponse,
-	toInspectionSizeText,
-	toMegabyteText,
-} from "@carlnotes/contracts/inspections"
-import {
-	canChooseInspectionModel,
-	toInspectionModelField,
-	toInspectionModelOptions,
-	withInspectionModel,
-} from "./inspectionModelOptions"
+import { INSPECTION_SIZE_LIMIT_BYTES, toInspectionSizeText, toMegabyteText } from "@carlnotes/contracts/inspections"
+import { toInspectionModelField, toInspectionModelOptions, withInspectionModel } from "./inspectionModelOptions"
 import {
 	canCreateInspection,
 	DEFAULT_NEW_INSPECTION_SETTINGS,
 	EMPTY_NEW_INSPECTION,
-	INSPECTION_KIND_OPTIONS,
-	isCustomerSecurityRefusal,
-	toCustomerModelLine,
 	toInspectionCreatePayload,
 	toInspectionEstimateLabel,
-	toInspectionKindOptions,
 	toInspectionPreviewPayload,
 	toInspectionRefusalLine,
 	toInspectionShareRestriction,
-	toInspectionVisibilityMessage,
 	toModuleLabel,
 	toNewInspectionTopicName,
-	toPickableInspectionKindOptions,
 	withInspectionKind,
 	withInspectionPreviewResult,
 	withRepositoryUrl,
-	withSecurityModelUnavailable,
 } from "./newInspection"
 import { toPickerModules, toPickerTotal, withToggledModule } from "./newInspectionModules"
-import { NEW_INSPECTION_STORY_STATES } from "./newInspectionStories"
-
-// a repository of two modules, 18.0 MB in all
-const MODULES = [
-	{ path: "apps/api", inspectableBytes: 12_400_000 },
-	{ path: "packages/db", inspectableBytes: 5_600_000 },
-]
-const PREVIEW: InspectionPreviewResponse = {
-	githubOwner: "acme",
-	githubName: "shop",
-	topicName: "Shop Performance inspection",
-	modules: MODULES,
-	inspectableBytes: 18_000_000,
-	estimateCents: 2430,
-}
-const PREVIEWED_STATE = withInspectionPreviewResult(withRepositoryUrl(" https://github.com/acme/shop "), PREVIEW)
+import { MODULES, PREVIEW, PREVIEWED_STATE } from "./newInspectionTestFixtures"
 
 test.each(["performance", "quality", "upgrades"] as const)(
 	"%s starts on Fable and keeps an explicit Opus or Fable choice",
@@ -77,7 +45,7 @@ test("a server whose default is Claude Opus starts the picker on Opus and estima
 	const opusPreview = {
 		...PREVIEW,
 		inspectableBytes: 3_000_000,
-		estimateCents: 1033,
+		estimateCents: 8044,
 		defaultInspectionModel: "anthropicStandard",
 	} as const
 	const opusState = withInspectionPreviewResult(PREVIEWED_STATE, opusPreview)
@@ -85,7 +53,7 @@ test("a server whose default is Claude Opus starts the picker on Opus and estima
 
 	// a pick of Claude Fable reads on Fable at the server's estimate, with Opus still writing the script
 	const fableState = withInspectionModel(opusState, "anthropicPremium")
-	expect(fableState.inspectionPreview?.estimateCents).toBe(1606)
+	expect(fableState.inspectionPreview?.estimateCents).toBe(15810)
 	expect(toInspectionPreviewPayload(fableState)?.inspectionModel).toBe("anthropicPremium")
 
 	// a first short refusal names the default that the picker shows
@@ -108,7 +76,7 @@ test("the AI model reprices a measured selection and sends that price on Start",
 	for (const [index, { value, isDisabled }] of options.entries()) {
 		const state = withInspectionModel(initial, value)
 		// the OpenAI models price the 16,912,000 bytes past 272K prompt tokens at their long-context ratios
-		const expectedEstimateCents = [6951, 3926, 12482, 3796][index]
+		const expectedEstimateCents = [91082, 45809, 175659, 44316][index]
 		expect(isDisabled).toBe(false)
 		expect(state.inspectionPreview?.estimateCents).toBe(expectedEstimateCents)
 		expect(
@@ -120,117 +88,6 @@ test("the AI model reprices a measured selection and sends that price on Start",
 			expectedInspectionPayer: "platform",
 		})
 	}
-})
-
-test("Security previews and creates security on Claude Opus and never public, and switching back restores both", () => {
-	// a draft on another model, switched to Security, which shows Opus and its restriction
-	const draft = withInspectionModel(NEW_INSPECTION_STORY_STATES.modulesPicked, "openaiStandard")
-	const security = withInspectionKind(draft, "security")
-	expect(security.inspectionPreview?.topicName).toBe("Bean Market Security inspection")
-	expect(toInspectionModelField(security)).toMatchObject({
-		value: "anthropicStandard",
-		description: "Security models are restricted.",
-	})
-	expect(toInspectionVisibilityMessage(true, true)).toBe("Security inspections can't be public.")
-
-	// the preview and the create name security and Opus, and a public choice is sent private
-	expect(canCreateInspection(security)).toBe(true)
-	expect(toInspectionPreviewPayload(security)).toMatchObject({
-		inspectionKind: "security",
-		inspectionModel: "anthropicStandard",
-	})
-	const publicSettings = { ...DEFAULT_NEW_INSPECTION_SETTINGS, visibility: "public" as const }
-	expect(
-		toInspectionCreatePayload({ state: security, settings: publicSettings, initialTeam: undefined }),
-	).toMatchObject({
-		inspectionKind: "security",
-		inspectionModel: "anthropicStandard",
-		visibility: "private",
-	})
-	expect(
-		toInspectionCreatePayload({ state: security, settings: DEFAULT_NEW_INSPECTION_SETTINGS, initialTeam: undefined })
-			.visibility,
-	).toBe("invite")
-
-	// both restrictions clear when the owner switches back, and the earlier model returns
-	const performance = withInspectionKind(security, "performance")
-	expect(toInspectionModelField(performance)).toMatchObject({ value: "openaiStandard", description: undefined })
-	expect(toInspectionPreviewPayload(performance)).toMatchObject({ inspectionModel: "openaiStandard" })
-	expect(
-		toInspectionCreatePayload({ state: performance, settings: publicSettings, initialTeam: undefined }).visibility,
-	).toBe("public")
-	expect(toInspectionVisibilityMessage()).toBe("Only public repos can have public inspections.")
-})
-
-test("Security disables the unavailable models without changing their names", () => {
-	const options = toInspectionModelOptions("security")
-	expect(options.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual(["anthropicStandard"])
-	expect(options.map((inspectionModelOption) => inspectionModelOption.label)).toEqual(
-		toInspectionModelOptions("performance").map((inspectionModelOption) => inspectionModelOption.label),
-	)
-})
-
-test("an own-key Security preview names the account's Opus model and offers no model choice", () => {
-	const { inspectionPreview } = NEW_INSPECTION_STORY_STATES.securityCustomerModel
-	expect(canChooseInspectionModel(NEW_INSPECTION_STORY_STATES.securityCustomerModel)).toBe(false)
-	expect(toCustomerModelLine(inspectionPreview?.customerModelId ?? "")).toBe(
-		"Carl reads with anthropic.claude-opus-5-5-v1:0 on your account.",
-	)
-})
-
-test("an own key without Claude Opus turns Security off under its own name and picks Performance in its place", () => {
-	// only an own key's refusal of Security counts, never the platform's refusal or another kind's result
-	const securityState = { ...PREVIEWED_STATE, inspectionKind: "security" as const, modulePaths: ["apps/api"] }
-	const customerRefusal = { refusal: "securityModelUnavailable", isUsingCustomerModel: true } as const
-	expect(isCustomerSecurityRefusal(securityState, customerRefusal)).toBe(true)
-	expect(isCustomerSecurityRefusal(securityState, { refusal: "securityModelUnavailable" })).toBe(false)
-	expect(isCustomerSecurityRefusal(securityState, { ...PREVIEW, isUsingCustomerModel: true })).toBe(false)
-	expect(isCustomerSecurityRefusal(PREVIEWED_STATE, customerRefusal)).toBe(false)
-
-	// Performance in Security's place, with the url and the picks kept and the refusal cleared
-	const performanceState = withSecurityModelUnavailable({ ...securityState, refusal: customerRefusal })
-	expect(performanceState).toMatchObject({
-		inspectionKind: "performance",
-		isSecurityModelUnavailable: true,
-		refusal: null,
-		repositoryUrl: PREVIEWED_STATE.repositoryUrl,
-		modulePaths: ["apps/api"],
-	})
-
-	// Security listed under its own name but off, and every other kind as the picker lists it
-	const pickerOptions = toInspectionKindOptions(true)
-	const pickableOptions = toPickableInspectionKindOptions(pickerOptions, performanceState)
-	expect(pickableOptions.find(({ value }) => value === "security")).toEqual({
-		value: "security",
-		label: "Security",
-		isDisabled: true,
-	})
-	expect(pickableOptions.filter(({ value }) => value !== "security")).toEqual(
-		pickerOptions.filter(({ value }) => value !== "security"),
-	)
-	expect(toPickableInspectionKindOptions(pickerOptions, securityState)).toEqual(pickerOptions)
-
-	// a new url keeps the kind picked and Security off
-	expect(withRepositoryUrl("https://github.com/acme/other", performanceState)).toEqual({
-		...EMPTY_NEW_INSPECTION,
-		repositoryUrl: "https://github.com/acme/other",
-		inspectionKind: "performance",
-		isSecurityModelUnavailable: true,
-	})
-})
-
-test("only platform owners can switch models after a budget refusal", () => {
-	// A short budget can be the first response to the dialog.
-	const shortRefusal = { refusal: "short", shortCents: 10 } as const
-	expect(
-		canChooseInspectionModel(
-			withInspectionPreviewResult(EMPTY_NEW_INSPECTION, { ...shortRefusal, isUsingCustomerModel: true }),
-		),
-	).toBe(false)
-	expect(
-		canChooseInspectionModel(withInspectionPreviewResult(PREVIEWED_STATE, { ...PREVIEW, isUsingCustomerModel: true })),
-	).toBe(false)
-	expect(canChooseInspectionModel(withInspectionPreviewResult(EMPTY_NEW_INSPECTION, shortRefusal))).toBe(true)
 })
 
 test("a private repository accepts an owner’s title but never publishes the inspection", () => {
@@ -279,9 +136,9 @@ describe("refusal lines", () => {
 })
 
 describe("the estimate and the picker", () => {
-	test("the estimate's label reads Minimum at the minimum estimate and About above it", () => {
-		expect(toInspectionEstimateLabel(500)).toBe("Minimum")
-		expect(toInspectionEstimateLabel(501)).toBe("About")
+	test("the estimate's label reads Estimated at every price", () => {
+		expect(toInspectionEstimateLabel(500)).toBe("Estimated")
+		expect(toInspectionEstimateLabel(501)).toBe("Estimated")
 	})
 
 	test("a module's label is its path, and the root module reads Everything else", () => {
@@ -369,39 +226,6 @@ describe("the create", () => {
 			initialTeam: undefined,
 		})
 		expect(untaggedPayload.tags).toEqual([])
-	})
-})
-
-test("the picker offers Security with its flag on and shows Security (soon) that can't be picked with it off", () => {
-	// the live flag, which is on
-	expect(INSPECTION_KIND_OPTIONS).toEqual(toInspectionKindOptions(true))
-	expect(INSPECTION_KIND_OPTIONS.map(({ label }) => label)).toEqual([
-		"Performance",
-		"Code Quality",
-		"Security",
-		"Tech Stack",
-	])
-	expect(INSPECTION_KIND_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ value }) => value)).toEqual([
-		"performance",
-		"quality",
-		"security",
-		"upgrades",
-	])
-
-	// the flag off
-	expect(toInspectionKindOptions(false).map(({ label }) => label)).toEqual([
-		"Performance",
-		"Code Quality",
-		"Security (soon)",
-		"Tech Stack",
-	])
-	expect(toInspectionKindOptions(false).find(({ value }) => value === "security")?.isDisabled).toBe(true)
-
-	// the flag on
-	expect(toInspectionKindOptions(true).find(({ value }) => value === "security")).toEqual({
-		value: "security",
-		label: "Security",
-		isDisabled: false,
 	})
 })
 

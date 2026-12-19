@@ -504,61 +504,6 @@ Each cutoff SHALL use the monthly spend from `subscription-billing`. Count only 
 - **WHEN** the owner's cutoffs are read on December 6
 - **THEN** the owner's monthly spend still includes the $21
 
-### Requirement: Manual Inspections pause at the manual Inspections cutoff
-
-Past the manual Inspections cutoff and short of the whole budget, a manual Inspection SHALL be refused with a 402 as
-paused before an `inspections` row is written or anything is reserved, and scheduled Inspections SHALL still start.
-An Inspection with the trigger `creation` SHALL count as manual. The cutoff SHALL read the monthly spend of the
-Topic's owner, whoever asks.
-
-#### Scenario: A manual Inspection past 80 percent is refused
-
-- **GIVEN** a user on the Enterprise plan whose spend this month is $205 of a $250 budget, whose Topic's inspection
-  estimate is $18, and whose Topic is not scheduled again before the month ends
-- **WHEN** they start a manual Inspection
-- **THEN** it is refused with a 402 as paused, no `inspections` row is written, and nothing is reserved or billed
-
-#### Scenario: A scheduled Inspection past the cutoff still starts
-
-- **GIVEN** a user on the Enterprise plan whose spend this month is $205 of a $250 budget, and a scheduled inspection
-  Topic that passes its start gate
-- **WHEN** the sweep starts scheduled Inspections
-- **THEN** the Topic's Inspection starts, because the cutoff holds back manual Inspections alone
-
-#### Scenario: A member's manual Inspection reads the owner's spend
-
-- **GIVEN** a team Topic whose owner's spend this month is $205 of a $250 budget, and a member who may edit the Topic
-  and has spent nothing this month
-- **WHEN** the member starts a manual Inspection
-- **THEN** it is refused as paused
-
-#### Scenario: A new inspection Topic's first Inspection past the cutoff is refused
-
-- **GIVEN** a user on the Enterprise plan with a $200 budget override, no inspection Topic, and $165 spent this month
-- **WHEN** they create an inspection Topic
-- **THEN** the create is refused with a 402 as paused, and no Topic, Inspection Repository, or `inspections` row is written
-
-### Requirement: Paid starts check the monthly budget before the manual cutoff and start gate
-
-A paid manual or `creation` start SHALL be checked for a spent budget first, then the manual Inspections cutoff, then the
-start gate that `repository-inspections` rules. At or past the whole budget it SHALL be refused as a spent budget and
-not as paused. Each check SHALL read the monthly spend of the Topic's owner.
-
-#### Scenario: A manual Inspection at a spent budget is not called paused
-
-- **GIVEN** a user on the Enterprise plan whose spend this month is $250 of a $250 budget
-- **WHEN** they start a manual Inspection
-- **THEN** it is refused as a spent budget and not as paused, and no `inspections` row is written
-
-#### Scenario: A start under the cutoff meets the start gate
-
-- **GIVEN** a user on the Enterprise plan with 5350 cents left of a 25000 cent budget, whose Topic's scheduled
-  Inspection of the month has succeeded, whose Topic's inspection estimate is 5400 cents, and whose default branch
-  has moved since
-- **WHEN** they start a manual Inspection
-- **THEN** the spent budget check and the 80 percent cutoff both pass, and the start gate refuses the Inspection with
-  a 402 as 50 cents short
-
 ### Requirement: No cutoff and no spent budget refuses a Fix Prompt
 
 A Fix Prompt SHALL be read at any monthly spend, because code builds it from the stored Inspection Finding at no cost,
@@ -839,3 +784,17 @@ For scheduled work the system SHALL protect only platform costs from manual plat
 
 - **WHEN** several deliveries merge into one eligible head
 - **THEN** reserve once for the pending head and respect the owner’s monthly limit
+
+### Requirement: Show an advisory Inspection Budget
+
+An authorized Inspection SHALL keep one Run action at any remaining monthly balance. Keep the meter’s existing reminder value and disclose the estimated overage once, on the existing confirmation. The billing owner’s spending and reservations SHALL continue to count.
+
+#### Scenario: A member starts after the reminder
+
+- **WHEN** a member confirms a full read after the owner reaches the reminder or exhausts the monthly Budget
+- **THEN** reserve the guarded full read and charge the owner for the actual work
+
+#### Scenario: The first or scheduled read exceeds the remaining Budget
+
+- **WHEN** an otherwise eligible first or scheduled read costs more than the remaining Budget
+- **THEN** start the full planned read without requiring another selection

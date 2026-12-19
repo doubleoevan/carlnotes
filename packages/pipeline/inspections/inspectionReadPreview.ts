@@ -7,18 +7,20 @@ import {
 import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
+import { loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { eq } from "drizzle-orm"
 import { INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS, INSPECTION_READ_PREVIEW_TIMEOUT_MS } from "../stageTimeouts"
 import { runInspectionReadPreviewWorkflow } from "../temporalClient"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
-import { planInspectionRead } from "./inspectionReadEvidence"
+import { customerModelIdentity, planInspectionRead } from "./inspectionReadEvidence"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
-import { readInspectionSnapshot } from "./inspectionSnapshot"
+import { readInspectionSnapshot, toModulePathsHash } from "./inspectionSnapshot"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { measureRepository } from "./measureRepository"
@@ -92,7 +94,8 @@ export async function previewInspectionReadOptions(
 	}
 	// limit concurrent previews
 	if (pendingPreviews.size >= 4) {
-		throw new Error("Inspection estimates are busy")
+		await Promise.race(pendingPreviews.values()).catch(() => null)
+		return previewInspectionReadOptions(topicId, userId, options)
 	}
 
 	// Release the slot on success, failure or loss of repository access.
@@ -117,24 +120,35 @@ async function calculateInspectionReadOptions(
 		return null
 	}
 
-	// measure the selection from the tree listing and the workspace manifests. the measure reads no file of the selection
-	const isEstimatedOnWorker =
-		!isLargeSelectionReadHere &&
-		(await measureRepository(previewRepository)).inspectableBytes > LOCAL_READ_PREVIEW_LIMIT_BYTES
-	if (!isEstimatedOnWorker) {
-		return estimateInspectionRead(previewRepository, userId, { ownerFull, includeFullInspection }, signal)
-	}
+	try {
+		// Measure the selected evidence before signing the quote.
+		const isEstimatedOnWorker =
+			!isLargeSelectionReadHere &&
+			(await measureRepository(previewRepository)).inspectableBytes > LOCAL_READ_PREVIEW_LIMIT_BYTES
+		if (!isEstimatedOnWorker) {
+			return await estimateInspectionRead(previewRepository, userId, { ownerFull, includeFullInspection }, signal)
+		}
 
-	// a person's request waits a short time for the worker. a scheduled preview waits for the whole preview
-	const waitMs = userId ? INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS : INSPECTION_READ_PREVIEW_TIMEOUT_MS
-	return runInspectionReadPreviewWorkflow({ topicId, userId, ownerFull, includeFullInspection }, waitMs)
+		// Bound how long a caller waits for a preview.
+		const waitMs = userId ? INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS : INSPECTION_READ_PREVIEW_TIMEOUT_MS
+		return (
+			(await runInspectionReadPreviewWorkflow({ topicId, userId, ownerFull, includeFullInspection }, waitMs)) ??
+			defaultReadQuote(previewRepository, ownerFull)
+		)
+	} catch (error) {
+		// Propagate cancellation and recover a failed estimate.
+		if (signal?.aborted) {
+			throw error
+		}
+		return defaultReadQuote(previewRepository, ownerFull)
+	}
 }
 
 // the repository of a Topic that can be inspected, at the commit of its default branch, with the repository row's
 // fields that an estimate reads
 type PreviewRepository = Pick<
 	typeof inspectionRepositories.$inferSelect,
-	"topicId" | "inspectionKind" | "inspectionModel" | "modulePaths" | "ownerId"
+	"inspectableBytes" | "topicId" | "inspectionKind" | "inspectionModel" | "modulePaths" | "ownerId"
 > & { reader: RepositoryReader; repository: RepositoryMetadata; commitSha: string; baseline: string | null }
 
 // load the Topic's repository row, the reader, GitHub's metadata of the repository and its default branch's commit.
@@ -168,8 +182,55 @@ async function loadPreviewRepository(
 
 	// resolve the commit of the default branch
 	const commitSha = await reader.readDefaultBranchCommit(repository)
-	const repositoryRowFields = { inspectionKind, inspectionModel, modulePaths, ownerId, baseline: inspectedCommitSha }
+	const repositoryRowFields = {
+		inspectableBytes: row.inspectableBytes,
+		inspectionKind,
+		inspectionModel,
+		modulePaths,
+		ownerId,
+		baseline: inspectedCommitSha,
+	}
 	return { topicId, reader, repository, commitSha, ...repositoryRowFields }
+}
+
+// Keep the authorized commit, provider and selection pinned when an estimate cannot load.
+async function defaultReadQuote(repository: PreviewRepository, ownerFull: boolean): Promise<InspectionQuotes> {
+	const { inspectionKind, inspectionModel, ownerId, topicId, modulePaths, commitSha, baseline } = repository
+	const totalBytes = Math.max(1, repository.inspectableBytes)
+	const payer = await loadInspectionPayer(ownerId)
+	const alias =
+		payer === "customer"
+			? await customerModelIdentity(ownerId, inspectionKind)
+			: await readInspectionAliasIdentity(inspectionKind, inspectionModel)
+	// Use the kind's full-read constants when change evidence is unavailable.
+	const estimateCents = toDefaultInspectionEstimateCents({
+		inspectionKind,
+		inspectionModel,
+		inspectableBytes: totalBytes,
+		defaultInspectionModel: defaultInspectionModel(),
+	})
+	const reserved = toInspectionReservationCents(inspectionKind, estimateCents, "full")
+	const platformHoldCents = payer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reserved
+	return {
+		quote: {
+			topicId,
+			ownerFull,
+			ownerId,
+			commitSha,
+			baseline,
+			alias,
+			payer,
+			mode: "full",
+			policyKey: inspectionPolicyKey(inspectionKind),
+			selection: toModulePathsHash(modulePaths, inspectionKind),
+			estimateCents,
+			platformHoldCents,
+			customerHoldCents: reserved - platformHoldCents,
+			changedBytes: totalBytes,
+			totalBytes,
+			reasons: ["coverage"],
+		},
+	}
 }
 
 // read the selection and estimate the next read. estimate a full read as well if asked
@@ -237,7 +298,7 @@ async function estimateInspectionRead(
 		})
 	// The estimate covers every included file. Rechecks keep their own reservation even when the changed set is empty.
 	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
-	const fullEstimate =
+	const fullEstimateCents =
 		inspectionKind === "upgrades" || mode === "full" || ownerFull || offerFullInspection
 			? ((await estimateReadCostCents("full", totalBytes, snapshotFiles)) ?? toTopicDefaultEstimateCents(totalBytes))
 			: null
@@ -253,13 +314,13 @@ async function estimateInspectionRead(
 	const incrementalEstimateCents = includedFiles
 		? await estimateReadCostCents("incremental", includedBytes, includedFiles)
 		: null
-	// Sign the maximum hold even when the current balance can fund only part of it.
+	// Include the full reservation in each quote.
 	function toQuote(forceFull: boolean): InspectionReadQuote {
 		const readMode = forceFull ? "full" : mode
 		// estimate the selected read mode
 		const estimateCents =
-			(inspectionKind === "upgrades" || readMode === "full") && fullEstimate !== null
-				? fullEstimate
+			(inspectionKind === "upgrades" || readMode === "full") && fullEstimateCents !== null
+				? fullEstimateCents
 				: (incrementalEstimateCents ?? toTopicDefaultEstimateCents(includedBytes))
 		const reservedCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
 		const platformHoldCents =

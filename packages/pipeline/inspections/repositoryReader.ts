@@ -16,7 +16,12 @@ export type RepositoryMetadata = RepositoryName & {
 }
 
 // one blob of a tree: its repository-relative path and its size in bytes
-export type RepositoryTreeEntry = { path: string; size: number }
+export type RepositoryTreeEntry = {
+	path: string
+	size: number
+	linguistExcluded?: boolean
+	isAttributeScopeMissing?: boolean
+}
 
 // one release, with its body as text
 export type RepositoryRelease = { tagName: string; name: string | null; publishedAt: string | null; body: string }

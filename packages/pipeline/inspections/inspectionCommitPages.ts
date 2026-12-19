@@ -49,7 +49,7 @@ export async function saveInspectionCommitPages(pinned: PinnedInspectionRow, com
 export async function readInspectionCommitPages({
 	inspectionId,
 	topicId,
-}: PinnedInspectionRow): Promise<InspectionCommit | null> {
+}: Pick<PinnedInspectionRow, "inspectionId" | "topicId">): Promise<InspectionCommit | null> {
 	// preserve order across pages
 	const snapshotFiles = new Map<string, string>()
 	const treeEntries: InspectionCommit["treeEntries"] = []

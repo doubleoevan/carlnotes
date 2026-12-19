@@ -170,6 +170,7 @@ async function renderFilm({
 		const byteSize = Bun.file(renderedFilm.filmPath).size
 		const renderCostDollars = toTopicVideoCostDollars(renderedFilm.durationSeconds)
 		const renderedRow = {
+			interimFilmKey: topicVideoInputs.interimFilmKey,
 			signal,
 			renderVersion,
 			topicId: topicVideoPodcastEpisode.topicId,
@@ -212,7 +213,7 @@ async function renderFilm({
 		return { outcome: "rendered", renderSeconds, byteSize, generatedChapterImageCount }
 	} catch (error) {
 		// A dropped commit acknowledgement may hide a successful swap. Its transaction owns v4 cleanup.
-		if (renderVersion < 4) {
+		if (renderVersion < 4 && !topicVideoInputs.interimFilmKey) {
 			await deleteStoredObjects(uploadedKeys)
 		}
 		throw error
@@ -269,6 +270,7 @@ type RenderInputs =
 			topicVideoPodcastEpisode: RenderableTopicVideoPodcastEpisode
 			videoChapterRows: VideoChapterRow[]
 			isRerender: boolean
+			interimFilmKey?: string
 			priorVersion?: number
 	  }
 	| Extract<RenderTopicVideoResult, { outcome: "skipped" }>
@@ -289,7 +291,16 @@ async function loadRenderInputs({
 	// a film ready at the current render version is done. one ready below it is rendered again, and replaces its files
 	const renderState = await loadTopicVideoRenderState(podcastEpisodeId)
 	const isReady = renderState?.status === "ready"
-	if (isReady && renderState.renderVersion >= renderVersion) {
+	// Replace a playable interim film once after the new audio commits, even on the same render version.
+	const interimFilmKey =
+		topicVideoPodcastEpisode.audioKey?.includes("/resumed/") &&
+		isReady &&
+		renderState.filmKey &&
+		!renderState.filmKey.includes("-resumed-")
+			? renderState.filmKey
+			: undefined
+	// Leave a current final film untouched.
+	if (isReady && renderState.renderVersion >= renderVersion && !interimFilmKey) {
 		return { outcome: "skipped", reason: "ready" }
 	}
 	const isRerender = isReady
@@ -313,6 +324,7 @@ async function loadRenderInputs({
 		topicVideoPodcastEpisode: { ...topicVideoPodcastEpisode, audioKey, script },
 		videoChapterRows,
 		isRerender,
+		interimFilmKey,
 		priorVersion: isReady ? renderState.renderVersion : undefined,
 	}
 }
@@ -336,7 +348,11 @@ async function uploadFilmFiles({
 	uploadedKeys,
 }: UploadFilmFilesOptions): Promise<FilmObjectKeys> {
 	// one upload, if the file exists
-	const attempt = renderVersion >= 4 ? crypto.randomUUID() : undefined
+	const attempt = topicVideoPodcastEpisode.audioKey?.includes("/resumed/")
+		? `resumed-${crypto.randomUUID()}`
+		: renderVersion >= 4
+			? crypto.randomUUID()
+			: undefined
 	const uploadFile = (filePath: string | null, key: string, contentType: string): Promise<string | null> =>
 		uploadTopicVideoFile({
 			filePath,

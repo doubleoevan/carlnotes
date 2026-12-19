@@ -12,7 +12,7 @@ import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 export function emptyInspectionTurnUsage(): InspectionFindingUsage {
 	return { turnCount: 0, compactionCount: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
 }
-const usageCounters = [
+export const usageCounters = [
 	"turnCount",
 	"compactionCount",
 	"inputTokens",
@@ -68,6 +68,31 @@ export function initializeSubjectUsage(
 }
 
 type ReadRange = NonNullable<InspectionSubjectPass["readRanges"]>[number]
+
+/**
+ * Merges overlapping line ranges without mutating a saved checkpoint.
+ */
+export function mergeInspectionRanges(committedRanges: ReadRange[] = [], pageRanges: ReadRange[] = []): ReadRange[] {
+	const sortedRanges = [...committedRanges, ...pageRanges].sort((firstRange, secondRange) =>
+		firstRange.path === secondRange.path
+			? firstRange.start - secondRange.start
+			: firstRange.path < secondRange.path
+				? -1
+				: 1,
+	)
+	const ranges: ReadRange[] = []
+	for (const page of sortedRanges) {
+		// Merge adjacent lines without copying earlier checkpoints into the active page.
+		const lastRange = ranges.at(-1)
+		if (lastRange && lastRange.path === page.path && page.start <= lastRange.end + 1) {
+			lastRange.end = Math.max(page.end, lastRange.end)
+		} else {
+			ranges.push({ ...page })
+		}
+	}
+	// Preserve an independent range list for every checkpoint.
+	return ranges
+}
 
 /** Coalesce overlapping or touching ranges across pages, subjects, retries and resumed checkpoints. */
 function addReadRange(readRanges: ReadRange[], readRange: ReadRange): void {

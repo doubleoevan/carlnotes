@@ -1,17 +1,21 @@
-// Keep the latest report’s gaps separate from the last complete scores used for the trend.
+// Compare the latest two publications only when their graded areas match.
 // The route and read_inspection_report_card check Topic access before this read.
 
 import {
+	haveMatchingInspectionCoverage,
 	INSPECTION_COVERAGE_PAGE_SIZE,
 	type InspectionCoveragePage,
 	type InspectionReportCard,
+	inspectionModelNote,
+	inspectionSkipNote,
+	toInspectionCoverageGroups,
 	toInspectionScoreChange,
 	toOpenCount,
 } from "@carlnotes/contracts/inspectionReportCards"
 import { type InspectionGap, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
-import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm"
+import { and, desc, eq, isNotNull, or } from "drizzle-orm"
 
 // the report cards a score's change compares: the latest and the one before
 const COMPARED_REPORT_CARD_COUNT = 2
@@ -20,36 +24,40 @@ const COMPARED_REPORT_CARD_COUNT = 2
  * Reads an inspection Topic's latest report card with its score's change, or null if no Inspection stored one.
  */
 export async function readInspectionReportCard(topicId: string): Promise<InspectionReportCard | null> {
-	return (await readGradedInspection(topicId))?.reportCard ?? null
+	return (await readLatestInspectionReport(topicId))?.reportCard ?? null
 }
 
-/** Keep the report's inspection ID available to reads that also need its package evidence. */
-export async function readGradedInspection(
+/**
+ * Returns the latest published report and compares grades only for matching coverage.
+ */
+export async function readLatestInspectionReport(
 	topicId: string,
 ): Promise<{ inspectionId: string; reportCard: InspectionReportCard } | null> {
 	// the Topic's latest two Inspections that stored a report card
-	const gradedInspections = await db
+	const publishedInspections = await db
 		.select({
 			reportCard: inspections.reportCard,
 			inspectedLineCount: inspections.inspectedLineCount,
 			findingsWrittenAt: inspections.findingsWrittenAt,
 			inspectionId: inspections.id,
+			metrics: inspections.recoveryMetrics,
 		})
 		.from(inspections)
 		.where(
 			and(
 				eq(inspections.topicId, topicId),
 				isNotNull(inspections.reportCard),
-				eq(inspections.status, "succeeded"),
-				isNull(inspections.reportGaps),
-				sql`${inspections.isPassStoppedAtBudget} is not true and not coalesce('incomplete'=any(${inspections.readReasons}),false)`,
+				or(
+					eq(inspections.status, "succeeded"),
+					and(eq(inspections.status, "running"), isNotNull(inspections.reportCard)),
+				),
 			),
 		)
 		.orderBy(desc(inspections.startedAt))
 		.limit(COMPARED_REPORT_CARD_COUNT)
 
 	// the latest report card, and its score's change against the one before
-	const [latest, previous] = gradedInspections
+	const [latest, previous] = publishedInspections
 	const reportCard = latest?.reportCard
 	if (!reportCard) {
 		return null
@@ -58,8 +66,18 @@ export async function readGradedInspection(
 		inspectionId: latest.inspectionId,
 		reportCard: {
 			...reportCard,
-			scoreChange: toInspectionScoreChange(reportCard.score, previous?.reportCard?.score ?? null),
-			openCount: toOpenCount(reportCard.severityCounts),
+			modelNote: inspectionModelNote(latest.metrics),
+			skipNote: inspectionSkipNote(latest.metrics),
+			scoreChange:
+				reportCard.score === null
+					? null
+					: toInspectionScoreChange(
+							reportCard.score,
+							previous?.reportCard && haveMatchingInspectionCoverage(reportCard, previous.reportCard)
+								? previous.reportCard.score
+								: null,
+						),
+			openCount: reportCard.issueCount ?? toOpenCount(reportCard.severityCounts),
 			inspectedLineCount: latest.inspectedLineCount ?? 0,
 			gradedAt: (latest.findingsWrittenAt ?? new Date()).toISOString(),
 		},
@@ -81,9 +99,20 @@ export async function readInspectionCoverage(
 			gaps: inspections.reportGaps,
 			isPassStoppedAtBudget: inspections.isPassStoppedAtBudget,
 			reasons: inspections.readReasons,
+			usage: inspections.findingUsage,
+			status: inspections.status,
+			written: inspections.findingsWrittenAt,
 		})
 		.from(inspections)
-		.where(and(eq(inspections.topicId, topicId), eq(inspections.status, "succeeded")))
+		.where(
+			and(
+				eq(inspections.topicId, topicId),
+				or(
+					eq(inspections.status, "succeeded"),
+					and(eq(inspections.status, "running"), isNotNull(inspections.reportCard)),
+				),
+			),
+		)
 		.orderBy(desc(inspections.startedAt), desc(inspections.id))
 		.limit(1)
 	if (!latestInspection) {
@@ -91,6 +120,15 @@ export async function readInspectionCoverage(
 	}
 	// recognize incomplete reports from earlier releases.
 	const gaps = latestInspection.gaps ?? []
+	// A completed comparison can still be recording its episode.
+	if (
+		latestInspection.status === "running" &&
+		!latestInspection.written &&
+		!gaps.some((gap) => gap.reason === "provider")
+	) {
+		gaps.push({ reason: "provider" })
+	}
+	// Recover the old flag when there is no detailed reason.
 	if (!gaps.length && latestInspection.isPassStoppedAtBudget) {
 		gaps.push({ reason: "budget" })
 	}
@@ -105,7 +143,11 @@ export async function readInspectionCoverage(
 	// send a bounded slice even when the tree contains many omitted files.
 	return {
 		inspectionId: latestInspection.inspectionId,
-		coverage: toInspectionCoveragePage(latestInspection.inspectionId, gaps, offset),
+		coverage: toInspectionCoveragePage(
+			latestInspection.inspectionId,
+			toInspectionCoverageGroups(gaps, latestInspection.usage),
+			offset,
+		),
 	}
 }
 

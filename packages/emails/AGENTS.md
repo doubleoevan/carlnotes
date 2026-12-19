@@ -16,21 +16,16 @@ Inspection's email; it imports
   the HTML and a `render<Name>EmailText` for the plain text, and the invite, report, manual scan, and Health Code
   Inspection templates their subject line.
 - The Health Code Inspection templates. Both templates use the shared sending limit.
-  - `inspection-email.tsx` (kind `inspection`) is an Inspection's email to its Topic's subscribers, laid out like the
-    topic scan email. A repository with either visibility missing or non-public gets `RestrictedInspectionEmailProps`.
-    It shows only finding titles, a separate Topic link and the podcast cover, title and episode link, with a generic
-    heading, preview and subject. The public report uses `PodcastEpisodeSection` and `FindingCards`. Its subject and heading name the
-    inspection kind and the repository's name as capitalized words. The intro gives the nonzero counts and links the
-    Topic. The podcast card shows the podcast episode's cover and description under the Health Code podcast's name.
-    Carl's notes link the repository and the commit on GitHub. Up to five Inspection Findings in chapter order link
-    their lines on GitHub, each with its file path and impact under its title and its text through `toUnlinkedText`. A
-    last line links the podcast episode's page, and no link opens a media file. Each copy has its unsubscribe link. Its
-    content builder is `@carlnotes/pipeline/inspections/inspectionEmailContent`.
-  - `inspection-notice-email.tsx` (kind `inspection-notice`) is one template for three notices to an inspection
-    Topic's owner: a pause as `archived` or `unavailable`, modules or a whole repository over the size limit, and a
-    scheduled Health Code Inspection skipped for budget. Its subject names the repository as `owner/name`. Its one
-    link is the Topic's page, and it has no unsubscribe link. `inspectionNoticeEmail.ts` holds `sendInspectionNoticeEmail`, which sends it to the owner's address under a
-    stable delivery id, whatever their Subscription's email setting.
+  - `inspection-email.tsx` sends one report to Topic subscribers. Both versions include coverage and links to
+    the Audit log, episode and film. The recording can still be in progress. A repository with missing or
+    non-public visibility uses `RestrictedInspectionEmailProps` with a generic subject and heading. It omits source
+    paths and code. The public email shows the counts and up to five findings. Each finding links to its Fix
+    Prompt when available, with a permalink as the fallback. Both versions include an unsubscribe link.
+    `@carlnotes/pipeline/inspections/inspectionEmailContent` prepares the content.
+  - `inspection-notice-email.tsx` tells the owner about repository pauses, a provider interruption, a refused
+    spending reservation or a switch to a full read. A provider notice keeps the repository name out of the
+    subject. `sendInspectionNoticeEmail` sends each notice under a stable delivery ID, independent of the
+    Subscription's email setting.
 - `emailShell.tsx` — the shell every template renders inside: `EmailShell`, `EmailIntro`, `EmailFooter`, `LinkOrText`,
   and the `summaryLink` and `footerBrandLink` styles.
 - Colors and sizes: every color and font size a template writes comes from `@carlnotes/nightshift/email`: a Latte token

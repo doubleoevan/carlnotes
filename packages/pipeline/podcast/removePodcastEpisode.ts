@@ -26,6 +26,12 @@ import { and, asc, eq, gt, inArray } from "drizzle-orm"
 import { rebuildTopicDashboardsById } from "../dashboardRebuild"
 import { deletePodcastEpisodeVectors } from "../meanVectors"
 import { toPodcastEpisodeImageObjectKeys } from "../topicImages/topicImageFiles"
+import {
+	readInspectionRevision,
+	retireInspectionRevision,
+	toRecordedStoragePrefix,
+	toResumedPodcastEpisodeStoragePrefix,
+} from "./inspectionRevision"
 import { toChapterClips, toChapterTurns } from "./podcastEpisodeScript"
 
 /**
@@ -38,6 +44,7 @@ export async function removePodcastEpisode(podcastEpisodeId: string): Promise<bo
 		.select({
 			id: podcastEpisodes.id,
 			status: podcastEpisodes.status,
+			audioKey: podcastEpisodes.audioKey,
 			script: podcastEpisodes.script,
 			imageHash: podcastEpisodes.imageHash,
 			topicId: podcastEpisodes.topicId,
@@ -112,6 +119,8 @@ export async function markPodcastEpisodesRemoved(
 	await transaction.delete(reactions).where(inArray(reactions.podcastEpisodeId, podcastEpisodeIds))
 	await transaction.delete(comments).where(inArray(comments.podcastEpisodeId, podcastEpisodeIds))
 
+	// Retire any replacement under the same lock as an owner removal.
+	await discardInspectionRecordings(transaction, podcastEpisodeIds)
 	// mark each row removed, and clear its script, its audio fields, and its image
 	await transaction
 		.update(podcastEpisodes)
@@ -179,7 +188,12 @@ export async function loadTopicPodcastEpisodeObjectKeys(topicId: string, handle:
 		// one film, so the join keeps one row for each Podcast Episode
 		const topicFilter = eq(podcastEpisodes.topicId, topicId)
 		const podcastEpisodeRows = await handle
-			.select({ id: podcastEpisodes.id, script: podcastEpisodes.script, ...TOPIC_VIDEO_KEY_COLUMNS })
+			.select({
+				id: podcastEpisodes.id,
+				audioKey: podcastEpisodes.audioKey,
+				script: podcastEpisodes.script,
+				...TOPIC_VIDEO_KEY_COLUMNS,
+			})
 			.from(podcastEpisodes)
 			.leftJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
 			.where(afterPodcastEpisodeId ? and(topicFilter, gt(podcastEpisodes.id, afterPodcastEpisodeId)) : topicFilter)
@@ -205,16 +219,43 @@ export async function loadTopicPodcastEpisodeObjectKeys(topicId: string, handle:
 }
 
 /**
+ * Schedules deletion of staged clips while preserving the published edition.
+ */
+export async function discardInspectionRecordings(transaction: DbTransaction, ids: string[]): Promise<void> {
+	const episodes = await transaction
+		.select({ id: podcastEpisodes.id, inspectionId: podcastEpisodes.inspectionId })
+		.from(podcastEpisodes)
+		.where(and(inArray(podcastEpisodes.id, ids), eq(podcastEpisodes.kind, "inspection")))
+		.orderBy(asc(podcastEpisodes.id))
+		.for("update")
+	// Persist the deletion keys before releasing a staged script.
+	for (const { id: podcastEpisodeId, inspectionId } of episodes) {
+		const revision = await readInspectionRevision(inspectionId, podcastEpisodeId, transaction)
+		// Preserve the active recording's separate keys.
+		if (inspectionId && revision) {
+			const objectKeys = toPodcastEpisodeAudioKeys({
+				id: toResumedPodcastEpisodeStoragePrefix(podcastEpisodeId, revision.recordingId),
+				script: revision.script,
+			})
+			await recordPendingObjectDeletions({ handle: transaction, objectKeys })
+			await retireInspectionRevision(transaction, inspectionId, podcastEpisodeId)
+		}
+	}
+}
+
+/**
  * Returns a Podcast Episode's audio keys: its finished audio, and one chapter object for each chapter of its script.
  */
 export function toPodcastEpisodeAudioKeys({
 	id,
 	script,
-}: Pick<typeof podcastEpisodes.$inferSelect, "id" | "script">): string[] {
+	audioKey,
+}: Pick<typeof podcastEpisodes.$inferSelect, "id" | "script"> & { audioKey?: string | null }): string[] {
+	const storagePrefix = audioKey ? toRecordedStoragePrefix(id, audioKey) : id
 	const chapterKeys = Array.from({ length: toChapterCount(script) }, (_, position) =>
-		script ? toPodcastEpisodeChapterKeys(id, script, position) : [],
+		script ? toPodcastEpisodeChapterKeys(storagePrefix, script, position) : [],
 	)
-	return [toPodcastEpisodeAudioKey(id), ...chapterKeys.flat()]
+	return [audioKey ?? toPodcastEpisodeAudioKey(id), ...chapterKeys.flat()]
 }
 
 /**

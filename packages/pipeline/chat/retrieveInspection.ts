@@ -186,7 +186,7 @@ function toReportSummary(report?: StoredInspectionReportCard | null): string {
 		(row) => `${row.subject === "unknown" ? "Other" : INSPECTION_SUBJECT_NAMES[row.subject]} ${row.score}%`,
 	)
 	return [
-		`Report: ${report.score}% · ${toOpenCount(report.severityCounts)} open · ${report.fixedCount} fixed · ${report.dismissedCount} dismissed`,
+		`Report: ${report.score === null ? report.coverageLabel : `${report.score}%`} · ${toOpenCount(report.severityCounts)} open · ${report.fixedCount} fixed · ${report.dismissedCount} dismissed`,
 		...subjects,
 	].join("\n")
 }

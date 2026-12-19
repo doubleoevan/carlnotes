@@ -3,11 +3,16 @@ import type { InspectionFinding } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_LOG_TITLE, inspectionGapLabels } from "@carlnotes/contracts/inspections"
 import { toInspectionBinderCopy } from "../components/TopicMemoriesDialog"
 import {
+	toClipboardWorkspaces,
+	toInspectionReadLabel,
+	toRepositoryLineParts,
+	toWorkspaceUrl,
+} from "./inspectionRepositoryLine"
+import {
 	DEFAULT_FINDING_STATUS_FILTERS,
 	isInspectionTopic,
 	isInspectionTopicSlug,
 	OPEN_FINDING_STATUS_FILTERS,
-	toClipboardWorkspaces,
 	toEmptyFilterLine,
 	toFilterStatuses,
 	toInspectionFindingActions,
@@ -17,15 +22,12 @@ import {
 	toInspectionFindingStatusFiltersLabel,
 	toInspectionIssueHeading,
 	toInspectionPopupMetadata,
-	toInspectionReadLabel,
 	toPodcastEpisodeKindLabel,
-	toRepositoryLineParts,
 	toToggledInspectionFindingStatusFilters,
 	toTopicInfoTitle,
 	toTopicKindLabel,
 	toTopicOwnerLabel,
 	toTopicPostsTitle,
-	toWorkspaceUrl,
 } from "./inspectionTopicPage"
 
 test("the Inspection log omits the first-inspection explanation and keeps other read reasons", () => {
@@ -233,7 +235,7 @@ test("the popup places the issue type after impact for older and current inspect
 test("the Inspection log title, incomplete checks and Binder entries have distinct copy", () => {
 	expect(INSPECTION_LOG_TITLE).toBe("Audit log")
 	expect(inspectionGapLabels.reader).toBe("Files Carl could not read")
-	expect(inspectionGapLabels.subject).toBe("Subjects Carl could not finish")
+	expect(inspectionGapLabels.subject).toBe("Areas Carl didn't finish")
 	expect(inspectionGapLabels.static).toBe("Static checks did not finish")
 	// Keep Binder entries distinct from the customer-facing log title.
 	expect(toInspectionBinderCopy(false).itemName).toBe("inspection note")

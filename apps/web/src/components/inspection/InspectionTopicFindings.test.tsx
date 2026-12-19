@@ -39,7 +39,7 @@ test("the Topics feed offers Report even when the reader has no open issues or e
 		const path = String(input)
 		requests.push(path)
 		return Response.json(
-			path.endsWith("/inspection-report-card")
+			path.endsWith("/inspection-report-card?areas=1")
 				? INSPECTION_REPORT_CARD_STORY_READS.visitor
 				: { findings: [], counts: null, nextCursor: null, findingCount: 0 },
 		)
@@ -61,7 +61,7 @@ test("the Topics feed offers Report even when the reader has no open issues or e
 			await waitForHook(() => view.container.textContent?.includes("Report") ?? false)
 			expect(view.container.textContent).not.toContain("Export prompt")
 			expect(requests.some((path) => path.includes("pageSize=5"))).toBe(true)
-			expect(requests.filter((path) => path.endsWith("/inspection-report-card"))).toHaveLength(1)
+			expect(requests.filter((path) => path.endsWith("/inspection-report-card?areas=1"))).toHaveLength(1)
 		} finally {
 			await view.close()
 		}

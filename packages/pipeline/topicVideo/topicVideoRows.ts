@@ -60,14 +60,18 @@ export async function saveTopicVideoSkipped(podcastEpisodeId: string): Promise<v
 }
 
 // a film row as a render reads it before it starts: its status, and the render version its stored film was rendered at
-export type TopicVideoRenderState = { status: "rendering" | "ready" | "failed"; renderVersion: number }
+export type TopicVideoRenderState = {
+	filmKey?: string | null
+	status: "rendering" | "ready" | "failed"
+	renderVersion: number
+}
 
 /**
  * Returns a podcast episode's film row as a render reads it, or null for a podcast episode with no film row.
  */
 export async function loadTopicVideoRenderState(podcastEpisodeId: string): Promise<TopicVideoRenderState | null> {
 	const [topicVideo] = await db
-		.select({ status: topicVideos.status, renderVersion: topicVideos.renderVersion })
+		.select({ status: topicVideos.status, renderVersion: topicVideos.renderVersion, filmKey: topicVideos.filmKey })
 		.from(topicVideos)
 		.where(eq(topicVideos.podcastEpisodeId, podcastEpisodeId))
 	return topicVideo ?? null
@@ -159,6 +163,7 @@ export async function saveImageTopicVideosRendering(
 // the podcast episode, the film's stored keys, its size and length, the image its intro and sign-off were drawn from,
 // and what the render cost
 type SaveTopicVideoReadyOptions = {
+	interimFilmKey?: string
 	signal?: AbortSignal
 	sceneSources?: VideoSceneSource[]
 	renderVersion?: number
@@ -223,7 +228,9 @@ export async function publishTopicVideoReplacement(renderedFilm: SaveTopicVideoR
 		}
 		const isRerenderable = and(
 			eq(topicVideos.status, "ready"),
-			lt(topicVideos.renderVersion, renderedFilm.renderVersion ?? TOPIC_VIDEO_RENDER_VERSION),
+			renderedFilm.interimFilmKey
+				? eq(topicVideos.filmKey, renderedFilm.interimFilmKey)
+				: lt(topicVideos.renderVersion, renderedFilm.renderVersion ?? TOPIC_VIDEO_RENDER_VERSION),
 		)
 		const [replacedFilm] = await transaction
 			.select({

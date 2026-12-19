@@ -193,6 +193,7 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 		commitSha: lastInspection?.commitSha ?? null,
 		commitSubject: lastInspection?.commitSubject ?? null,
 		inspectionStatus: lastInspection?.status ?? null,
+		...(lastInspection?.status === "running" && lastInspection.stage === "pinning" ? { isWaitingForRead: true } : {}),
 		mediaStage:
 			lastInspection?.status === "succeeded" &&
 			(lastInspection.stage === "recording" || lastInspection.stage === "rendering")

@@ -1,5 +1,3 @@
-// Track physical requests below SDK retries. No request, response body, URL or header bag reaches storage.
-import { AsyncLocalStorage } from "node:async_hooks"
 import { createHash, randomUUID } from "node:crypto"
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type {
@@ -7,11 +5,7 @@ import type {
 	InspectionModelAttempt,
 	InspectionToolMeasurement,
 } from "@carlnotes/contracts/inspectionModelCalls"
-import {
-	type InspectionProvider,
-	type InspectionRole,
-	toDefaultInspectionModel,
-} from "@carlnotes/contracts/inspectionProviders"
+import { type InspectionRole, toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
 import { inspectionGrant, loadInspectionExecution } from "@carlnotes/db/inspectionExecution"
 import {
 	readInspectionResult,
@@ -22,7 +16,14 @@ import {
 import { InspectionProviderError } from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { currentInspectionModel, type InspectionCallContext, inspectionCallContext } from "./inspectionCallContext"
 import { applyInspectionReceipt } from "./inspectionModelCallUsage"
+import {
+	recordInspectionFallbackModel,
+	reserveVerificationCost,
+	retryAlternateInspectionRoute,
+	toReroutedInspectionRequest,
+} from "./inspectionModelRouting"
 import {
 	handleInspectionDispatchFailure,
 	type InspectionRequestSender,
@@ -32,23 +33,7 @@ import {
 import { readLiteLLMModelPrices } from "./litellmProxy"
 import { checkInspectionDispatchDeadline, retryInspectionModelCall } from "./modelCallRetry"
 
-// The Inspection, role, payer, model, and kind that an activity's calls run under.
-export type InspectionCallContext = Pick<InspectionModelAttempt, "inspectionId" | "role"> & {
-	inspectionPayer: InspectionModelAttempt["payer"]
-	customerProvider?: InspectionProvider
-	inspectionModel: InspectionModel
-	inspectionKind?: InspectionKind
-	// The recorder, the nested step and its subject, and the attempt that completed.
-	save: typeof saveInspectionAttempt
-	step?: number
-	subject?: string
-	completed?: InspectionModelAttempt
-	resultKey?: string
-}
-
-// One context per activity, and the fetch signature that an SDK client calls.
-const inspectionCallContext = new AsyncLocalStorage<InspectionCallContext>()
-
+export { currentInspectionModel, type InspectionCallContext } from "./inspectionCallContext"
 /**
  * Bind consecutive calls to their activity without sharing state across concurrent inspections. A fixture supplies
  * its own recorder and, with no database row, the kind and model its calls run as.
@@ -85,17 +70,6 @@ export async function withInspectionCalls<T>(
 }
 
 /**
- * Returns the bound activity's model, so nested steps and retries use the same one, or else the kind's default model.
- */
-export function currentInspectionModel(inspectionKind?: InspectionKind): InspectionModel {
-	const inspectionCallScope = inspectionCallContext.getStore()
-	return (
-		inspectionCallScope?.inspectionModel ??
-		toDefaultInspectionModel(inspectionKind ?? inspectionCallScope?.inspectionKind, defaultInspectionModel())
-	)
-}
-
-/**
  * Returns the kind of the bound activity's Inspection, if an Inspection or a fixture bound it.
  */
 export function currentInspectionKind(): InspectionKind | undefined {
@@ -111,6 +85,17 @@ export function isUsingAnthropicInspectionOptions(): boolean {
 	}
 	const inspectionModel = currentInspectionModel()
 	return inspectionModel === "anthropicPremium" || inspectionModel === "anthropicStandard"
+}
+
+/**
+ * Groups concurrent model calls under one optional verification allowance.
+ */
+export function withInspectionBatch<T>(runBatch: () => Promise<T>, remainingDollars?: number): Promise<T> {
+	const parentCall = inspectionCallContext.getStore()
+	const verificationBudget = remainingDollars === undefined ? undefined : { remainingDollars }
+	return parentCall
+		? inspectionCallContext.run({ ...parentCall, parallelGroup: randomUUID(), verificationBudget }, runBatch)
+		: runBatch()
 }
 
 /** A nested step owns its response and tool measurements, even when several steps run in parallel. */
@@ -170,7 +155,12 @@ export function inspectionFetch(
 ): InspectionRequestSender {
 	const callId = randomUUID()
 	let dispatchAttemptNumber = 0
-	const sendAttempt = async (deadlineMs: number, input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+	const sendAttempt = async (
+		deadlineMs: number,
+		input: RequestInfo | URL,
+		init?: RequestInit,
+		alternateAiModelAlias: string = aiModelAlias,
+	): Promise<Response> => {
 		const scope = inspectionCallContext.getStore()
 		if (!scope) {
 			return send(input, init)
@@ -179,14 +169,20 @@ export function inspectionFetch(
 		const dispatch = await prepareInspectionDispatch({
 			callContext: scope,
 			modelRole,
-			platformDispatch: { aiModelAlias, effort, send, fallbackAiModelAlias },
+			alternate: alternateAiModelAlias !== aiModelAlias,
+			platformDispatch: { aiModelAlias: alternateAiModelAlias, effort, send, fallbackAiModelAlias },
 			requestInput: input,
 			requestOptions: init,
 		})
 		const modelAttempt = toAttempt(scope, dispatch, ++dispatchAttemptNumber, callId)
 
-		// Save the attempt as pending with its hold.
-		await scope.save({ ...modelAttempt }, dispatch.pendingCents)
+		// Wait for earlier verification holds before deciding whether the request fits.
+		const settleVerificationCost = await reserveVerificationCost(scope.verificationBudget, dispatch.pendingCents)
+		// Keep unknown dispatches reserved through the end of the batch.
+		await scope.save({ ...modelAttempt }, dispatch.pendingCents).catch((error) => {
+			settleVerificationCost(null)
+			throw error
+		})
 		let hasDispatched = false
 		try {
 			// A slow reservation can outlive the activity or the model retry window.
@@ -197,6 +193,7 @@ export function inspectionFetch(
 			await applyInspectionReceipt(modelAttempt, response, dispatch.fallbackAiModelAlias)
 			// Bind a successful receipt to this call alone.
 			if (response.ok) {
+				recordInspectionFallbackModel(modelAttempt, aiModelAlias, alternateAiModelAlias)
 				scope.completed = modelAttempt
 			} else if (modelAttempt.costDollars || isAmbiguousGatewayResponse(response.status, modelAttempt.costDollars)) {
 				// Keep a billable or unknown result out of the automatic HTTP retry path.
@@ -215,6 +212,8 @@ export function inspectionFetch(
 			}
 			return await handleInspectionDispatchFailure(modelAttempt, error)
 		} finally {
+			// Return the unused reservation only for a known charge.
+			settleVerificationCost(modelAttempt.costDollars)
 			modelAttempt.durationMs = Date.now() - modelAttempt.startedAt
 			// leave the finder receipt for the step transaction.
 			if (pendingStepReceipt() !== modelAttempt && !(scope.resultKey && scope.completed === modelAttempt)) {
@@ -230,14 +229,20 @@ export function inspectionFetch(
 		// buffer a one-shot request stream before pricing or sending any physical attempt
 		const requestOptions =
 			init?.body instanceof ReadableStream ? { ...init, body: await new Response(init.body).arrayBuffer() } : init
-		return retryInspectionModelCall(
-			(deadlineMs) => {
-				// Preserve the original body for the next physical attempt after a free rejection.
-				const attemptInput = input instanceof Request && requestOptions?.body == null ? input.clone() : input
-				return sendAttempt(deadlineMs, attemptInput, requestOptions)
-			},
-			init?.signal ?? (input instanceof Request ? input.signal : undefined),
-		)
+		const attempt = (alternate?: string): Promise<Response> =>
+			retryInspectionModelCall(
+				async (deadlineMs) => {
+					const attemptInput = input instanceof Request && requestOptions?.body == null ? input.clone() : input
+					// Reprice the body before dispatching on an alternate.
+					const initForRoute =
+						alternate && inspectionCallContext.getStore()?.inspectionPayer === "platform"
+							? await toReroutedInspectionRequest(alternate, attemptInput, requestOptions)
+							: requestOptions
+					return sendAttempt(deadlineMs, attemptInput, initForRoute, alternate)
+				},
+				init?.signal ?? (input instanceof Request ? input.signal : undefined),
+			)
+		return attempt().catch((error) => retryAlternateInspectionRoute(error, modelRole, aiModelAlias, attempt))
 	}
 }
 
@@ -331,6 +336,13 @@ export function unsettledInspectionDollars(dollars: number): number {
 	return dollars - settledDollars
 }
 
+/**
+ * Returns the serving route’s charge in dollars or the estimate when no receipt is available.
+ */
+export function completedInspectionCostDollars(estimateDollars: number): number {
+	return inspectionCallContext.getStore()?.completed?.costDollars ?? estimateDollars
+}
+
 /** Returns the current successful turn for atomic settlement with the finding pass. */
 export function pendingStepReceipt(): InspectionModelAttempt | undefined {
 	const inspectionCall = inspectionCallContext.getStore()
@@ -355,6 +367,7 @@ function toAttempt(
 ): InspectionModelAttempt {
 	return {
 		id: randomUUID(),
+		...(inspectionCall.parallelGroup ? { parallelGroup: inspectionCall.parallelGroup } : {}),
 		logicalCallId:
 			inspectionCall.resultKey ??
 			(inspectionCall.role === "finder" && inspectionCall.step != null

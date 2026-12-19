@@ -10,7 +10,8 @@ export const INSPECTION_WORKFLOW = "runInspectionWorkflow"
 export const INSPECTION_PODCAST_EPISODE_WORKFLOW = "recordInspectionPodcastEpisodeWorkflow"
 export const INSPECTION_READ_PREVIEW_WORKFLOW = "previewInspectionReadWorkflow"
 
-// an Inspection workflow's input: its row, and the cents its start reserved, which its Budget and its limits read
+// Preserve the signal names in existing Temporal histories.
+export const INSPECTION_TOPIC_VIDEO_SETTLED = "inspectionFilmSettled"
 export const STOP_INSPECTION_FINDING_PASS = "stopInspectionFindingPass"
 export type InspectionWorkflowInput = { inspectionId: string; reservedCents: number; scopedReads?: boolean }
 
@@ -20,7 +21,12 @@ export const ARCHIVE_TOO_LARGE_FAILURE_TYPE = "archiveTooLarge" satisfies Inspec
 
 // an Inspection's podcast episode recording, its child workflow: the Inspection, and what the recording returns once
 // its podcast episode published, with whether it started the topic video's render
-export type InspectionPodcastEpisodeWorkflowInput = { inspectionId: string }
+export type InspectionPodcastEpisodeWorkflowInput = {
+	inspectionId: string
+	fromStoredReport?: boolean
+	interim?: boolean
+	replaceInterim?: boolean
+}
 export type InspectionPodcastEpisodeResult = { podcastEpisodeId: string; isTopicVideoStarted: boolean }
 
 // a read preview workflow's input: the inspection Topic, the user who asks or null for the sweep,

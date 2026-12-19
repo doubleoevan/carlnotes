@@ -142,16 +142,21 @@ export async function reserveUserSpend({
 }
 
 /**
- * Reserves a held reservation's whole amount if it fits in the user's remaining budget less every open reservation, and
- * returns "rejected" otherwise, so two paid actions cannot both pass a gate on one budget. If Redis cannot run the
- * reservation, a user under budget is reserved for.
+ * Reserves an authorized Inspection in full when the monthly Budget is advisory.
+ * Checks the remaining balance for other holds.
  */
 export async function reserveWholeUserSpend({
 	userId,
 	kind,
 	reservationId,
 	maxDollars,
-}: Omit<HeldReservationOptions, "expiryMs">): Promise<"reserved" | "rejected"> {
+	isSoftBudget,
+}: Omit<HeldReservationOptions, "expiryMs"> & { isSoftBudget?: boolean }): Promise<"reserved" | "rejected"> {
+	// Account for the full authorized Inspection hold even when it crosses the monthly Budget.
+	if (isSoftBudget && kind === "inspection") {
+		await replaceUserSpendReservation({ userId, kind, reservationId, maxDollars })
+		return "reserved"
+	}
 	// a spent budget, and an amount past the remaining budget, are rejected before Redis is asked
 	const remainingDollars = await loadRemainingDollars(userId)
 	if (remainingDollars <= 0 || maxDollars > remainingDollars) {

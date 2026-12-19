@@ -13,14 +13,16 @@ import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { type ComponentType, type ReactNode, useState } from "react"
 import type { InspectionFindingRating, InspectionFindingUpdate } from "../hooks/useInspectionFindingActions"
 import {
-	ISSUE_DISMISSAL_REASON_CHOICES,
 	type RepositoryCommit,
+	toInspectionFindingCommit,
+	toPermalinkRepository,
+} from "../lib/inspectionRepositoryLine"
+import {
+	ISSUE_DISMISSAL_REASON_CHOICES,
 	toInspectionFindingActions,
 	toInspectionFindingCodeLabel,
-	toInspectionFindingCommit,
 	toInspectionFindingTitle,
 	toInspectionPopupMetadata,
-	toPermalinkRepository,
 } from "../lib/inspectionTopicPage"
 import { InspectionPackageChangeInfo } from "./InspectionPackageChangeInfo"
 import { RadioGroup, type RadioGroupElements } from "./RadioGroup"

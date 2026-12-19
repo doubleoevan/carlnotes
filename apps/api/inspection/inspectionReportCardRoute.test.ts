@@ -52,7 +52,7 @@ beforeEach(() => {
 	stubConnectionPool(({ text }) =>
 		text.startsWith('select "id", "report_gaps"')
 			? latestCoverage
-			: text.includes('from "inspections"') && text.includes('"report_gaps" is null')
+			: text.includes('from "inspections"') && text.includes('"report_card" is not null')
 				? gradedInspectionRows
 				: [],
 	)
@@ -195,7 +195,7 @@ test("ungraded subjects survive the report read and do not change the previous s
 		const [, body] = await readReportCard(user)
 		const { reportCard, canFixAll } = inspectionReportCardResponse.parse(body)
 		// check the score and fix permission
-		expect(reportCard).toMatchObject({ ...latestReportCard, openCount: 3, scoreChange: 8 })
+		expect(reportCard).toMatchObject({ ...latestReportCard, openCount: 3, scoreChange: null })
 		expect(canFixAll).toBe(!!user)
 	}
 })
@@ -248,7 +248,7 @@ test("the route and MCP read the same stored five rows, seven grades and config-
 	gradedInspectionRows = []
 	for (const [card, scoreChange, openCount] of [
 		[legacyReportCard, null, 0],
-		[fullReportCard, -34.08, 2],
+		[fullReportCard, null, 2],
 		[incrementalReportCard, 10.67, 1],
 	] as const) {
 		// insert the graded row and read the card

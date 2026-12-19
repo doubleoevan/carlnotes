@@ -1,5 +1,8 @@
 # apps/api/
 
+`inspection/inspectionBudget.ts` limits overage reminders to the owner of a platform-paid Inspection.
+MCP creation binds the signed estimate to the payer shown at confirmation.
+
 `mcp` serves seventeen MCP Apps views, including `suggest-topics`; twenty-two tools name MCP views.
 `personalSources/personalSourcesSendSmoke.ts` checks atomic multi-Topic sends, one charge, concurrency, rollback, and
 retries through the existing smoke entrypoint.
@@ -385,7 +388,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `@carlnotes/pipeline/inspections/startInspection`). `createInspectionTopic.ts` lets signed-in users estimate an authorized
   repository in the dialog, including workspace sizes and cost. Security previews, the MCP tool and creation require
   `inspection:create`.
-  Eligible accounts also check topic and repository limits, duplicates and the first run’s budget. The preview writes
+  Eligible accounts also check topic and repository limits, duplicates and the first run’s estimate. The Budget overage is advisory. The preview writes
   nothing. The create writes the invite-only Topic by default, its prompt version, the owner's subscription, its Topic
   Repository, and its first Inspection's running row in one transaction under the user-row lock, then reserves and
   starts the Inspection. A refusal returns its reason: 403 for the plan and the limits, 409 for a duplicate, 422 for the
@@ -413,9 +416,9 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   type, and for the export the open findings in severity order with the hot path first.
   `inspectionReportCardRoute.ts` serves `GET /api/topics/:id/inspection-report-card` to whoever may view an inspection
   Topic, kept by no cache, as the latest report card with whether the reader passes `fixPrompt:read` for Fix all.
-  `inspectionReportCardRead.ts` reads it with the score's change against the report card before.
+  `inspectionReportCardRead.ts` compares the two latest published cards when coverage matches.
   `inspectionReadmeBadge.ts` checks repository grants for every Topic visibility. `documents.ts` serves only the inspection
-  type and score or pending status at `/badge/<topicId>.svg`.
+  type and grade, an open issue count for ungraded partial reports, or pending status at `/badge/<topicId>.svg`.
   `inspectionPodcastEpisodePage.ts` adds to an inspection podcast episode's page the
   repository line at its own Inspection's commit, the positions of the chapters whose finding is `open` or `reopened` at
   the read, and the same two permissions for a signed-in user alone. An inspection podcast episode's chapter rating
@@ -1083,7 +1086,7 @@ The profile and Team note at `GET /api/topic-updates/recap` reads the visible fi
 `dashboard/platformDashboardRoute.ts` serves `/api/platform-dashboard/:window/page` and `/api/platform-dashboard/:window/:selection`. Both read the public snapshot for Week or Day. The page read returns the AI summary, head, and Topics series together. `edgeCache.ts` tags both public paths and their reads by window.
 `team/userTeams.ts` creates the default Team for a new account.
 
-`inspection/checkInspectionTopic.ts` checks repository access, size, and budget for both preview and creation.
+`inspection/checkInspectionTopic.ts` checks repository access, size and funding for preview and creation. A Budget overage still allows the full read.
 `inspection/inspectionRepositoryChecks.ts` holds its repository reads: the reader a request uses, the read with its
 refusals, and the refusal of a repository over the limit or already inspected under the kind.
 `inspection/createInspectionTopic.ts` saves the Topic and starts its first inspection.
@@ -1096,4 +1099,4 @@ refusals, and the refusal of a repository over the limit or already inspected un
 
 ## Inspection reports
 
-`inspection/inspectionReportCardRead.ts` reads the two latest complete grades and the latest published coverage separately. Require Topic access on each coverage page. Never return private progress, draft reports or filenames from status or log summaries. `adminInspectionWeeks.ts` aggregates bounded recovery measurements.
+`inspection/inspectionReportCardRead.ts` compares the two latest published cards only when coverage matches. A partial badge shows the score or, without a grade, the open issue count. Require Topic access on each coverage page. Never return private progress, draft reports or filenames from status or log summaries. `adminInspectionWeeks.ts` aggregates bounded recovery measurements.

@@ -1,6 +1,7 @@
 // an inspection Topic's Inspection log on its page: its newest Inspections, how many it has, and each one's published
 // podcast episode that the reader may listen to
-import { INSPECTION_LOG_LIMIT, inspectionGapLabels } from "@carlnotes/contracts/inspections"
+import { inspectionSummaryGaps, toInspectionCoverageSummary } from "@carlnotes/contracts/inspectionReportCards"
+import { INSPECTION_LOG_LIMIT } from "@carlnotes/contracts/inspections"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
@@ -43,6 +44,7 @@ export async function loadInspectionLog({
 			podcastEpisodeId: podcastEpisodes.id,
 			inspectionCount: sql<number>`count(*) over ()`.mapWith(Number),
 			recoveryMetrics: inspections.recoveryMetrics,
+			findingUsage: inspections.findingUsage,
 		})
 		.from(inspections)
 		.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
@@ -60,6 +62,7 @@ export async function loadInspectionLog({
 			podcastEpisodeId,
 			inspectionCount: _,
 			recoveryMetrics,
+			findingUsage,
 			providerPause,
 			customerModelCents,
 			inspectionPayer,
@@ -68,9 +71,7 @@ export async function loadInspectionLog({
 			// show only published reasons and leave encrypted paths on the authorized report page
 			const coverage =
 				inspectionRow.status === "succeeded" && recoveryMetrics
-					? Object.entries(inspectionGapLabels).flatMap(([reason, label]) =>
-							recoveryMetrics[`partial_${reason}`] ? [label] : [],
-						)
+					? toInspectionCoverageSummary(inspectionSummaryGaps(recoveryMetrics), findingUsage, recoveryMetrics)
 					: []
 			return {
 				...inspectionRow,

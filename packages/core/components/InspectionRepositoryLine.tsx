@@ -1,7 +1,7 @@
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import type { ComponentType, ReactNode } from "react"
-import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionTopicPage"
+import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionRepositoryLine"
 
 // each app's row that wraps its parts from the left one at a time, one part that keeps its words on one line, the
 // repository host's icon, muted text, link with the commit's subject as its tooltip on the web, and the count of the

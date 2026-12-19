@@ -5,7 +5,8 @@ import { type InspectionTool, type ToolOutcome, toInspectionTool, toSnapshotPath
 
 // a file read: a path, and a symbol, a line range, or the whole file, with the page to start at
 const rangeInput = z.strictObject({
-	path: z.string().min(1).max(4096),
+	path: z.string().min(1).max(4096).optional(),
+	paths: z.array(z.string().min(1).max(4096)).min(1).max(12).optional(),
 	symbol: z.string().max(512).optional(),
 	startLine: z.number().int().positive().optional(),
 	endLine: z.number().int().positive().optional(),
@@ -85,7 +86,7 @@ function fileResult(
 	recordInspectionRead?: RecordInspectionRead,
 ): ToolOutcome {
 	// the file, as the snapshot keys its path
-	const path = toSnapshotPath(input.path)
+	const path = toSnapshotPath(input.path ?? "")
 	const text = files.get(path)
 	if (text === undefined) {
 		return result("No matching snapshot file.", true)
@@ -115,6 +116,59 @@ function fileResult(
 	const next = page.nextLine <= lines.length ? { startLine: page.nextLine, offset: page.offset } : null
 	const header = JSON.stringify({ startLine: start, totalLines: lines.length, truncated: !!next, next })
 	return result([header, ...page.lines].join("\n"))
+}
+
+// Split the turn's line and byte allowances across distinct requested files.
+function readPages(
+	snapshotFiles: Map<string, string>,
+	repositoryMap: InspectionRepositoryMap,
+	rangeInput: RangeInput,
+	pageLimits: Limit,
+	recordRead?: RecordInspectionRead,
+): ToolOutcome {
+	// Keep the original range behavior for a single path.
+	if (!rangeInput.paths) {
+		return rangeInput.path
+			? fileResult(snapshotFiles, repositoryMap, rangeInput, pageLimits, recordRead)
+			: result("Specify path or paths.", true)
+	}
+	if (rangeInput.path) {
+		return result("Specify only one of path or paths.", true)
+	}
+	// Apportion a single range across distinct paths.
+	const requestedPaths = [...new Set(rangeInput.paths.map(toSnapshotPath))]
+	const pageTexts: string[] = []
+	let linesLeft = pageLimits.lines
+	let bytesLeft = pageLimits.bytes
+	// Charge coverage only for returned file pages.
+	for (const [index, path] of requestedPaths.entries()) {
+		const filesLeft = requestedPaths.length - index
+		const pathHeader = JSON.stringify(path)
+		const availableBytes = bytesLeft - Buffer.byteLength(pathHeader) - 2
+		if (linesLeft <= 0 || availableBytes < 180) {
+			break
+		}
+		// Debit only the lines served within this batch.
+		const filePage = fileResult(
+			snapshotFiles,
+			repositoryMap,
+			{ ...rangeInput, path },
+			{
+				...pageLimits,
+				lines: Math.ceil(linesLeft / filesLeft),
+				bytes: Math.min(availableBytes, Math.max(180, Math.floor(availableBytes / filesLeft))),
+			},
+			(readRange) => {
+				linesLeft -= readRange.end - readRange.start + 1
+				recordRead?.(readRange)
+			},
+		)
+		// Include a separate continuation cursor for each path.
+		const pageText = `${pathHeader}\n${filePage.text}`
+		bytesLeft -= Buffer.byteLength(pageText) + 1
+		pageTexts.push(pageText)
+	}
+	return pageTexts.length ? result(pageTexts.join("\n")) : result("File selection exceeds this page.", true)
 }
 
 // each line that holds the text, in path order under the prefix, as a row with a snippet around the match
@@ -182,7 +236,7 @@ export function createEvidenceTools(
 		toInspectionTool({
 			name: "readFile",
 			description:
-				"Read a symbol, range, or wholeFile in pages. Defaults to 200 lines. Pass next as startLine and offset. Set repeat to request the text again.",
+				"Read path or batch up to 12 paths sharing a 200-line page. Select a symbol, range or wholeFile. Pass next as startLine and offset. Set repeat to request the text again.",
 			inputSchema: rangeInput,
 			run: (input) => {
 				// a range read in an earlier turn is not sent again unless the read asks to repeat it
@@ -194,7 +248,7 @@ export function createEvidenceTools(
 				}
 
 				// read the page, and record the turn of a read that worked
-				const toolOutcome = fileResult(files, map, input, limits, recordInspectionRead)
+				const toolOutcome = readPages(files, map, input, limits, recordInspectionRead)
 				if (!toolOutcome.isError) {
 					seen.set(key, turn())
 				}

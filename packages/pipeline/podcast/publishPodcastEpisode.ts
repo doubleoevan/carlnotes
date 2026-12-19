@@ -3,10 +3,9 @@
 
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
 import { toPodcastEpisodePath } from "@carlnotes/contracts/seo"
-import { type DbTransaction, db, isUniqueViolation } from "@carlnotes/db"
-import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
+import { db, isUniqueViolation } from "@carlnotes/db"
 import { deletePodcastFeedCache } from "@carlnotes/db/podcastFeedCache"
-import { podcastEpisodeChapters, podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
 import { releasePodcastEpisodeSharedComments } from "@carlnotes/db/sharedComments"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
@@ -17,20 +16,53 @@ import { tracePodcastEpisodeRecording } from "@carlnotes/models/telemetry"
 import { appBaseUrl } from "@carlnotes/server/appUrl"
 import { reportError } from "@carlnotes/server/monitoring"
 import { runWithRetries } from "@carlnotes/server/retry"
-import { and, eq, max, ne } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { rebuildPlatformDashboard } from "../dashboardRebuild"
 import { notifyIndexNow } from "../indexNow"
-import { savePodcastEpisodeVector } from "../meanVectors"
 import type { InspectionVisuals } from "../topicVideo/inspectionVisuals"
+import { readRecordedInspectionRevision, toRecordedStoragePrefix } from "./inspectionRevision"
 import type { EncodedPodcastEpisode } from "./podcastEpisodeAudio"
-import { type InspectionChapterSources, toPodcastEpisodeChapterRows } from "./podcastEpisodeChapterRows"
+import type { InspectionChapterSources } from "./podcastEpisodeChapterRows"
 import type { SelectedPodcastEpisodeFinding } from "./podcastEpisodeFindings"
 import { toChapterTurns, toRecordedPodcastEpisodeScript, toTimedPartsScript } from "./podcastEpisodeScript"
 import {
-	markPodcastEpisodesRemoved,
+	discardInspectionRecordings,
 	toPodcastEpisodeAudioKeys,
 	toPodcastEpisodeChapterKeys,
 } from "./removePodcastEpisode"
+import { type SavePodcastEpisodeAsPublishedOptions, savePodcastEpisodeAsPublished } from "./savePodcastEpisode"
+
+async function recordingEdition(
+	episode: typeof podcastEpisodes.$inferSelect | undefined,
+	podcastEpisodeId: string,
+	audioKey: string,
+): Promise<{
+	revision: PodcastEpisodeScript | null
+	interim: InterimPodcastEpisode
+	storagePrefix: string
+	publishedAt: Date
+	stagedScriptInspectionId?: string
+}> {
+	const revision = await readRecordedInspectionRevision(episode?.inspectionId, podcastEpisodeId, audioKey)
+	const interim = revision ? interimEdition(episode) : undefined
+	// Preserve the public date, path and previous upload until replacement.
+	return {
+		revision,
+		interim,
+		stagedScriptInspectionId: revision ? (episode?.inspectionId ?? undefined) : undefined,
+		storagePrefix: toRecordedStoragePrefix(podcastEpisodeId, audioKey),
+		publishedAt: interim && episode?.publishedAt ? episode.publishedAt : new Date(),
+	}
+}
+// Retain the routing fields only for an already published episode.
+export type InterimPodcastEpisode = SavePodcastEpisodeAsPublishedOptions["interim"]
+function interimEdition(episode: typeof podcastEpisodes.$inferSelect | undefined): InterimPodcastEpisode {
+	if (episode?.status !== "published") {
+		return undefined
+	}
+	const { audioKey, episodeNumber, season } = episode
+	return audioKey && episodeNumber && season ? { audioKey, episodeNumber, season } : undefined
+}
 
 // how many times a publish tries to take the next episode number, if another publish of the Topic takes that episode number first
 const PUBLISH_ATTEMPTS = 3
@@ -52,39 +84,6 @@ export type PublishPodcastEpisodeOptions = {
 // a Podcast Episode whose recording failed for good, and the reason
 type FailPodcastEpisodeOptions = { podcastEpisodeId: string; reason: string }
 
-// what one publish attempt writes. the Topic, the Podcast Episode, the script of its recorded chapters,
-// its selected Findings or an inspection's chapter urls and visuals, its stored audio, and the publish time
-type SavePodcastEpisodeAsPublishedOptions = Pick<
-	PublishPodcastEpisodeOptions,
-	"inspectionChapterSources" | "inspectionVisuals"
-> & {
-	topicId: string
-	podcastEpisodeId: string
-	podcastEpisodeScript: PodcastEpisodeScript
-	plannedFindings: SelectedPodcastEpisodeFinding[]
-	encodedPodcastEpisode: EncodedPodcastEpisode
-	publishedAt: Date
-	// whether the Podcast Episode is short, which replaces the Topic's earlier short ones
-	isShort: boolean
-	// the stored audio of the recorded chapters, which the publish deletes
-	recordedChapterKeys: string[]
-}
-
-// what a saved publish took. its episode number, the audio keys the publish deletes: the recorded chapters'
-// audio and the replaced short Podcast Episodes' audio, and the users that the replaced ones' comments mentioned
-type SavedPodcastEpisode = {
-	hasReplacedEpisodes: boolean
-	podcastEpisodeNumber: number
-	audioKeysToDelete: string[]
-	mentionedUserIds: string[]
-}
-
-// the Topic whose short Podcast Episodes a publish replaces, and the published Podcast Episode that stays
-type ReplaceShortPodcastEpisodesOptions = { transaction: DbTransaction; topicId: string; podcastEpisodeId: string }
-
-// the stored keys of the replaced Podcast Episodes' audio and films, and the users that their comments mentioned
-type ReplacedShortPodcastEpisodes = { objectKeys: string[]; mentionedUserIds: string[] }
-
 // a published Podcast Episode's page. its Topic, its season, and its episode number
 type NotifyPodcastEpisodePageOptions = { topicId: string; season: number; podcastEpisodeNumber: number }
 
@@ -105,17 +104,28 @@ export async function publishPodcastEpisode({
 }: PublishPodcastEpisodeOptions): Promise<"published" | "failed" | "removed"> {
 	// publish only a recording Podcast Episode. a retry after a saved publish writes nothing, and a row that failed or
 	// was removed while its workflow went on publishes nothing and keeps no audio
+	const [podcastEpisode] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
+	// Match the staged recording with the new upload before replacing an interim edition.
+	const { revision, interim, storagePrefix, stagedScriptInspectionId, publishedAt } = await recordingEdition(
+		podcastEpisode,
+		podcastEpisodeId,
+		encodedPodcastEpisode.audioKey,
+	)
+	// Remove only files from this recording if publication loses a race.
 	const recordedAudioKeys = [
 		encodedPodcastEpisode.audioKey,
-		...recordedChapterPositions.map((position) => toPodcastEpisodeChapterKey(podcastEpisodeId, position)),
+		...recordedChapterPositions.map((position) => toPodcastEpisodeChapterKey(storagePrefix, position)),
 	]
-	const [podcastEpisode] = await db.select().from(podcastEpisodes).where(eq(podcastEpisodes.id, podcastEpisodeId))
-	if (podcastEpisode?.status !== "recording") {
+	if (
+		!podcastEpisode ||
+		(podcastEpisode.status !== "recording" && !interim) ||
+		(storagePrefix !== podcastEpisodeId && !revision)
+	) {
 		return stoppedRecordingOutcome(podcastEpisode?.status, recordedAudioKeys)
 	}
 
 	// throw an error if the Podcast Episode has no Topic or no script
-	const savedScript = podcastEpisode.script
+	const savedScript = revision ?? podcastEpisode.script
 	if (!podcastEpisode.topicId || !savedScript) {
 		throw new Error(`episode ${podcastEpisodeId} has no topic or no script to publish`)
 	}
@@ -139,8 +149,9 @@ export async function publishPodcastEpisode({
 
 	// save the Podcast Episode as published. if another publish of the Topic just took the episode number,
 	// the unique index rejects the save and the next attempt takes the next episode number
-	const publishedAt = new Date()
 	const savePodcastEpisodeAsPublishedOptions = {
+		stagedScriptInspectionId,
+		interim,
 		topicId: podcastEpisode.topicId,
 		podcastEpisodeId,
 		podcastEpisodeScript: recordedScript,
@@ -149,7 +160,7 @@ export async function publishPodcastEpisode({
 		publishedAt,
 		isShort: podcastEpisode.isShort,
 		recordedChapterKeys: recordedChapterPositions.flatMap((position) =>
-			toPodcastEpisodeChapterKeys(podcastEpisodeId, savedScript, position),
+			toPodcastEpisodeChapterKeys(storagePrefix, savedScript, position),
 		),
 		inspectionChapterSources,
 		inspectionVisuals,
@@ -229,6 +240,8 @@ export async function failPodcastEpisode({ podcastEpisodeId, reason }: FailPodca
 				script: podcastEpisodes.script,
 			})
 
+		// A staged replacement can fail while the original is still published.
+		await discardInspectionRecordings(transaction, [podcastEpisodeId])
 		// the audio keys as pending, if the Podcast Episode was recording
 		if (failedPodcastEpisodeRow) {
 			const objectKeys = toPodcastEpisodeAudioKeys(failedPodcastEpisodeRow)
@@ -271,129 +284,6 @@ async function stoppedRecordingOutcome(
 	}
 	// recognize a committed publish even if this attempt lost the race
 	return recordingStatus === "published" ? "published" : recordingStatus === "failed" ? "failed" : "removed"
-}
-
-// write the published row and its chapters in one transaction, with the replaced short Podcast Episodes removed.
-// return the episode number that the Podcast Episode took and the Podcast Episodes that it replaced, or null for a row
-// that is no longer recording, which writes nothing. the season is the publish time's UTC year, and the episode number
-// is one more than the Topic's highest in that season
-async function savePodcastEpisodeAsPublished({
-	topicId,
-	podcastEpisodeId,
-	podcastEpisodeScript,
-	plannedFindings,
-	encodedPodcastEpisode,
-	publishedAt,
-	isShort,
-	recordedChapterKeys,
-	inspectionChapterSources,
-	inspectionVisuals,
-}: SavePodcastEpisodeAsPublishedOptions): Promise<SavedPodcastEpisode | null> {
-	const season = publishedAt.getUTCFullYear()
-	return db.transaction(async (transaction) => {
-		// serialize publication with the first personal sources confirmation
-		if (!(await lockPersonalSourcesTopic(transaction, topicId))) {
-			throw new Error("The podcast Topic no longer exists")
-		}
-		await assertPersonalSourcesConverted(transaction, topicId)
-
-		// take the next episode number in the season. a removed Podcast Episode keeps its episode number, so none is reused
-		const [highestPodcastEpisodeNumberRow] = await transaction
-			.select({ highestPodcastEpisodeNumber: max(podcastEpisodes.episodeNumber) })
-			.from(podcastEpisodes)
-			.where(and(eq(podcastEpisodes.topicId, topicId), eq(podcastEpisodes.season, season)))
-		const podcastEpisodeNumber = (highestPodcastEpisodeNumberRow?.highestPodcastEpisodeNumber ?? 0) + 1
-
-		// publish the row with its recorded script, only while it is still recording. it is the transaction's first write,
-		// so a row that failed or was removed since the publish read it leaves nothing written
-		const publishedRows = await transaction
-			.update(podcastEpisodes)
-			.set({
-				status: "published",
-				script: podcastEpisodeScript,
-				season,
-				episodeNumber: podcastEpisodeNumber,
-				audioKey: encodedPodcastEpisode.audioKey,
-				audioByteSize: encodedPodcastEpisode.audioByteSize,
-				durationSeconds: encodedPodcastEpisode.durationSeconds,
-				musicBounds: encodedPodcastEpisode.musicBounds,
-				...(inspectionVisuals && { inspectionVisuals }),
-				publishedAt,
-			})
-			.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "recording")))
-			.returning({ id: podcastEpisodes.id })
-		if (publishedRows.length === 0) {
-			return null
-		}
-
-		// Check the selected Findings again on each attempt, under the transaction that writes the chapters.
-		const podcastEpisodeChapterRows = await toPodcastEpisodeChapterRows({
-			transaction,
-			podcastEpisodeId,
-			podcastEpisodeScript,
-			plannedFindings,
-			encodedPodcastEpisode,
-			inspectionChapterSources,
-		})
-		if (podcastEpisodeChapterRows.length > 0) {
-			await transaction.insert(podcastEpisodeChapters).values(podcastEpisodeChapterRows)
-		}
-
-		// save a Scan's published Podcast Episode's vector from its chapters' resources. an inspection's names no Resource
-		// and stores no vector, so nothing drawn from a repository's code is embedded
-		if (!inspectionChapterSources) {
-			await savePodcastEpisodeVector(podcastEpisodeId, transaction)
-		}
-
-		// a short Podcast Episode replaces the Topic's earlier short ones, and a full one replaces none
-		const { objectKeys: replacedObjectKeys, mentionedUserIds } = isShort
-			? await replaceShortPodcastEpisodes({ transaction, topicId, podcastEpisodeId })
-			: { objectKeys: [], mentionedUserIds: [] }
-
-		// record the recorded chapters' audio keys and the replaced audio keys as pending, for the delete after the commit
-		const audioKeysToDelete = [...recordedChapterKeys, ...replacedObjectKeys]
-		await recordPendingObjectDeletions({ handle: transaction, objectKeys: audioKeysToDelete })
-		return {
-			hasReplacedEpisodes: replacedObjectKeys.length > 0,
-			podcastEpisodeNumber,
-			audioKeysToDelete,
-			mentionedUserIds,
-		}
-	})
-}
-
-// remove the Topic's other published short Podcast Episodes and keep their chapters, so their Findings stay narrated.
-// return the keys of the removed Podcast Episodes' audio, read while their scripts still name the chapters, and films,
-// with the users that their deleted comments mentioned
-async function replaceShortPodcastEpisodes({
-	transaction,
-	topicId,
-	podcastEpisodeId,
-}: ReplaceShortPodcastEpisodesOptions): Promise<ReplacedShortPodcastEpisodes> {
-	// find the Topic's other published short Podcast Episodes. a full Podcast Episode is never replaced
-	const replacedPodcastEpisodes = await transaction
-		.select({ id: podcastEpisodes.id, script: podcastEpisodes.script })
-		.from(podcastEpisodes)
-		.where(
-			and(
-				eq(podcastEpisodes.topicId, topicId),
-				eq(podcastEpisodes.status, "published"),
-				eq(podcastEpisodes.isShort, true),
-				ne(podcastEpisodes.id, podcastEpisodeId),
-			),
-		)
-
-	// mark them removed with their films, if there are any
-	if (replacedPodcastEpisodes.length === 0) {
-		return { objectKeys: [], mentionedUserIds: [] }
-	}
-	const replacedPodcastEpisodeIds = replacedPodcastEpisodes.map((replacedPodcastEpisode) => replacedPodcastEpisode.id)
-	const { filmKeys, mentionedUserIds } = await markPodcastEpisodesRemoved(transaction, replacedPodcastEpisodeIds)
-	const objectKeys = [
-		...replacedPodcastEpisodes.flatMap((replacedPodcastEpisode) => toPodcastEpisodeAudioKeys(replacedPodcastEpisode)),
-		...filmKeys,
-	]
-	return { objectKeys, mentionedUserIds }
 }
 
 // tell IndexNow about a public Topic's new podcast episode page. a private or invite Topic's episode page is noindex

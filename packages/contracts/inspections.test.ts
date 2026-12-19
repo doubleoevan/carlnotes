@@ -57,37 +57,37 @@ test("the calibrated source estimates round the final cents once", () => {
 			inspectableBytes: 14_800_000,
 			inspectionModel: "anthropicPremium",
 		}),
-	).toBe(5905)
+	).toBe(75079)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 2_900_000,
 			inspectionModel: "anthropicPremium",
 		}),
-	).toBe(2014)
+	).toBe(15567)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 1_234_567,
 			inspectionModel: "anthropicPremium",
 		}),
-	).toBe(1469)
+	).toBe(7239)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "quality",
 			inspectableBytes: 1_000_000,
 			inspectionModel: "anthropicPremium",
 		}),
-	).toBe(1981)
+	).toBe(2540)
 	// Include the server handlers and shared helpers reached in frontend folders.
-	expect(toFableDefaultEstimateCents({ inspectionKind: "security", inspectableBytes: 1_000_000 })).toBe(876)
+	expect(toFableDefaultEstimateCents({ inspectionKind: "security", inspectableBytes: 1_000_000 })).toBe(572)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "security",
 			inspectableBytes: 50000,
 			inspectionModel: "anthropicStandard",
 		}),
-	).toBe(632)
+	).toBe(500)
 })
 
 test("a selection at the size limit is estimated by the same formula as a smaller one", () => {
@@ -121,28 +121,28 @@ test("GPT reader prices double only on bytes above the 272K prompt threshold", (
 			inspectableBytes: 2_000_000,
 			inspectionModel: "openaiPremium",
 		}),
-	).toBe(2018)
+	).toBe(15627)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 2_000_000,
 			inspectionModel: "anthropicPremium",
 		}),
-	).toBe(1719)
+	).toBe(11066)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 2_000_000,
 			inspectionModel: "openaiStandard",
 		}),
-	).toBe(1180)
+	).toBe(4308)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 1_000_000,
 			inspectionModel: "openaiPremium",
 		}),
-	).toBe(1392)
+	).toBe(6065)
 })
 
 test("the reader choice leaves script rates, the Tech Stack minimum and zero byte slope intact", () => {
@@ -152,39 +152,39 @@ test("the reader choice leaves script rates, the Tech Stack minimum and zero byt
 			inspectableBytes: 1_000_000,
 			inspectionModel: "openaiStandard",
 		}),
-	).toBe(1023)
+	).toBe(1918)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "performance",
 			inspectableBytes: 1_000_000,
 			inspectionModel: "anthropicStandard",
 		}),
-	).toBe(1146)
+	).toBe(3300)
 	// Add the short script and the reader's share of the package allowance once.
 	expect(
 		toFableDefaultEstimateCents({ inspectionKind: "upgrades", inspectableBytes: 0, inspectionModel: "openaiStandard" }),
-	).toBe(536)
+	).toBe(500)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "upgrades",
 			inspectableBytes: 0,
 			inspectionModel: "anthropicPremium",
 		}),
-	).toBe(551)
+	).toBe(500)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "upgrades",
 			inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES,
 			inspectionModel: "anthropicPremium",
 		}),
-	).toBe(551)
+	).toBe(500)
 	expect(
 		toFableDefaultEstimateCents({
 			inspectionKind: "upgrades",
 			inspectableBytes: 0,
 			inspectionModel: "anthropicStandard",
 		}),
-	).toBe(541)
+	).toBe(500)
 })
 
 test("an environment whose default is Claude Opus estimates the script on Opus and keeps an explicit Fable read", () => {
@@ -195,11 +195,11 @@ test("an environment whose default is Claude Opus estimates the script on Opus a
 		defaultInspectionModel: "anthropicStandard" as const,
 	}
 	expect(toDefaultInspectionEstimateCents({ ...techStackOnOpusDefault, inspectionModel: "anthropicStandard" })).toBe(
-		526,
+		500,
 	)
-	expect(toDefaultInspectionEstimateCents({ ...techStackOnOpusDefault, inspectionModel: "anthropicPremium" })).toBe(536)
+	expect(toDefaultInspectionEstimateCents({ ...techStackOnOpusDefault, inspectionModel: "anthropicPremium" })).toBe(500)
 
-	// the Opus default takes half the script's 880 reference cents off a Fable read of a Performance Topic
+	// Check both the default price and the model multiplier.
 	const performanceFableRead = {
 		inspectionKind: "performance" as const,
 		inspectableBytes: 1_000_000,
@@ -213,7 +213,7 @@ test("an environment whose default is Claude Opus estimates the script on Opus a
 		...performanceFableRead,
 		defaultInspectionModel: "anthropicStandard",
 	})
-	expect(fableDefaultEstimateCents - opusDefaultEstimateCents).toBe(440)
+	expect(fableDefaultEstimateCents - opusDefaultEstimateCents).toBe(257)
 
 	// Security writes its script on Claude Opus whatever the environment's default
 	const securityRead = {
@@ -221,8 +221,8 @@ test("an environment whose default is Claude Opus estimates the script on Opus a
 		inspectableBytes: 1_000_000,
 		inspectionModel: "anthropicStandard" as const,
 	}
-	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicPremium" })).toBe(876)
-	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicStandard" })).toBe(876)
+	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicPremium" })).toBe(572)
+	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicStandard" })).toBe(572)
 })
 
 test("a legacy start can reserve 53,000 cents and needs at least 3,500 cents", () => {

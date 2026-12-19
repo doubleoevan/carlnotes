@@ -13,7 +13,7 @@ import {
 	inspectionFindingStatuses,
 	toInspectionFilterCounts,
 } from "@carlnotes/contracts/inspectionFindings"
-import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
+import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import { FINDING_TYPE_SUBJECTS } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
@@ -240,7 +240,7 @@ async function readPackageIssues({
 	// Preserve closed history while showing one migration for all active versions.
 	const visibleInspectionFindings = storedInspectionFindings.filter(
 		({ status, fingerprint, filePath }) =>
-			!isPackageEvalFixturePath(filePath) &&
+			!inspectionPathExclusion(filePath) &&
 			((status !== "open" && status !== "reopened") || !replacedReviewFingerprints?.has(fingerprint)),
 	)
 	// Closed findings retain their evidence but cannot request Fix Prompts.

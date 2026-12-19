@@ -48,6 +48,7 @@ export type GradedInspectionFinding = {
 // what the score reads: the inspection kind, the Topic's findings as written, the lines the snapshot held, and how many
 // findings the comparison confirmed fixed
 type InspectionReportCardOptions = {
+	isPartial?: boolean
 	subjectsWithInspectionFindingCandidates?: ReadonlySet<InspectionSubject>
 	unfinishedSubjects?: readonly string[]
 	emptySubjects?: readonly string[]
@@ -63,6 +64,7 @@ type InspectionReportCardOptions = {
  */
 export function toInspectionReportCard({
 	subjectsWithInspectionFindingCandidates,
+	isPartial = false,
 	unfinishedSubjects = [],
 	emptySubjects = [],
 	inspectionKind,
@@ -102,14 +104,38 @@ export function toInspectionReportCard({
 			}
 		}
 
-		// The overall grade still counts verified findings from an incomplete subject.
+		// Grade each finished area against the inspected lines.
 		const subjectInspectionFindings = countedFindings.filter(
 			(inspectionFinding) => toInspectionFindingSubject(inspectionFinding) === subject,
 		)
 		return { subject, ...toGrade(subjectInspectionFindings, inspectedLineCount) }
 	})
+	// Keep all issues in the Fix all counts, including issues from unfinished areas.
+	const finishedSubjects = new Set(subjects.map(({ subject }) => subject))
+	const incompleteCount = ungradedSubjects.filter((ungradedSubject) => ungradedSubject.reason === "incomplete").length
+	const hasGaps = isPartial || incompleteCount > 0 || !finishedSubjects.size
+	const overallGrade = toGrade(countedFindings, inspectedLineCount)
+	if (hasGaps) {
+		// Grade only findings from completed areas.
+		const completedFindings = countedFindings.filter((countedFinding) =>
+			finishedSubjects.has(toInspectionFindingSubject(countedFinding)),
+		)
+		overallGrade.score = toGrade(completedFindings, inspectedLineCount).score
+	}
 	return {
-		...toGrade(countedFindings, inspectedLineCount),
+		...overallGrade,
+		...(hasGaps
+			? {
+					isPartial: true,
+					score: finishedSubjects.size ? overallGrade.score : null,
+					issueCount: findings.filter(
+						(row) => (row.status === "open" || row.status === "reopened") && !row.isNotInspected,
+					).length,
+					coverageLabel: finishedSubjects.size
+						? `Partial: ${finishedSubjects.size} of ${finishedSubjects.size + incompleteCount} areas`
+						: `0 of ${incompleteCount} areas finished`,
+				}
+			: {}),
 		fixedCount,
 		dismissedCount,
 		subjects,

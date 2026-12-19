@@ -1,11 +1,7 @@
-// release the report with the episode when available and retain a stable provider key per batch
 import { db } from "@carlnotes/db"
 import { readRedisJson, saveRedisJson, saveRedisJsonIfAbsent } from "@carlnotes/db/redis"
 import { waitForResendSlot } from "@carlnotes/db/resendRateLimit"
-import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
-import { topics } from "@carlnotes/db/schema/topics"
 import {
 	type EmailMessage,
 	isSendableAddress,
@@ -15,16 +11,20 @@ import {
 } from "@carlnotes/emails/email"
 import { inspectionAttempt, retryOperation } from "@carlnotes/server/inspectionRetry"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
-import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm"
 import { loadTopicScanEmailSubscribers } from "../notify"
 import {
-	type EmailInspectionFindingRow,
-	type ToInspectionEmailPropsOptions,
 	toChapterOrderedInspectionFindings,
 	toInspectionEmailProps,
 	toInspectionMessage,
 	toRestrictedInspectionEmailProps,
 } from "./inspectionEmailContent"
+import {
+	type EmailInspection,
+	loadEmailInspection,
+	loadEmailInspectionFindings,
+	loadEmailInspectionFindingTitles,
+	loadInspectionEmailRecipientUserIds,
+} from "./inspectionEmailRead"
 
 // Retain the original delivery for the provider's idempotency window.
 const INSPECTION_EMAIL_RETRY_MS = 24 * 60 * 60 * 1000
@@ -34,9 +34,6 @@ type InspectionEmailDelivery = ReturnType<typeof toInspectionEmailProps | typeof
 	topicId: string
 	recipients: { userId: string; email: string }[]
 }
-
-// the Inspection, its Topic, its repository, and its published podcast episode, as the email reads them
-type EmailInspection = Omit<ToInspectionEmailPropsOptions, "inspectionFindings"> & { isPublicRepository: boolean }
 
 /**
  * Sends an Inspection's email to every recipient it has not reached, and returns how many it reached now. An
@@ -285,7 +282,7 @@ async function loadInspectionEmailDelivery({
 			? toInspectionEmailProps({ ...emailInspection, inspectionFindings: await loadEmailInspectionFindings(topicId) })
 			: toRestrictedInspectionEmailProps(
 					emailInspection,
-					toChapterOrderedInspectionFindings(await loadEmailFindingTitles(topicId)),
+					toChapterOrderedInspectionFindings(await loadEmailInspectionFindingTitles(topicId)),
 				)
 		const inspectionEmailDelivery = {
 			inspectionId,
@@ -318,120 +315,4 @@ async function loadInspectionEmailDelivery({
 		throw new Error("inspection email delivery unavailable")
 	}
 	return inspectionEmailDelivery
-}
-
-// the succeeded Inspection with its Topic, repository, counts, and published podcast episode, or null
-async function loadEmailInspection(inspectionId: string): Promise<EmailInspection | null> {
-	// the inspectionRow with everything the email names
-	const [inspectionRow] = await db
-		.select({
-			topic: { id: topics.id, name: topics.name, imageHash: topics.imageHash },
-			githubOwner: inspectionRepositories.githubOwner,
-			githubName: inspectionRepositories.githubName,
-			status: inspections.status,
-			commitSha: inspections.commitSha,
-			commitSubject: inspections.commitSubject,
-			counts: inspections.findingCounts,
-			podcastEpisode: {
-				id: podcastEpisodes.id,
-				status: podcastEpisodes.status,
-				title: podcastEpisodes.title,
-				description: podcastEpisodes.description,
-				season: podcastEpisodes.season,
-				episodeNumber: podcastEpisodes.episodeNumber,
-				imageHash: podcastEpisodes.imageHash,
-			},
-			inspectionKind: inspections.inspectionKind,
-			pinnedRepositoryVisibility: inspections.repositoryVisibility,
-			currentRepositoryVisibility: inspectionRepositories.repositoryVisibility,
-			emailState: inspections.emailState,
-		})
-		.from(inspections)
-		.innerJoin(topics, eq(topics.id, inspections.topicId))
-		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		.leftJoin(podcastEpisodes, eq(podcastEpisodes.inspectionId, inspections.id))
-		.where(eq(inspections.id, inspectionId))
-
-	// wait for release and preserve the older episode-only delivery contract.
-	if (
-		inspectionRow?.status !== "succeeded" ||
-		inspectionRow.emailState === "sent" ||
-		inspectionRow.emailState === "waiting" ||
-		(inspectionRow.emailState !== "report" && inspectionRow.podcastEpisode?.status !== "published") ||
-		// require published counts and the original Topic.
-		!inspectionRow.commitSha ||
-		(!inspectionRow.emailState && !inspectionRow.counts)
-	) {
-		return null
-	}
-
-	// a published podcast episode has its title and number
-	const { topic, inspectionKind, githubOwner, githubName, commitSha, commitSubject, counts } = inspectionRow
-	const episode = inspectionRow.emailState === "report" ? null : inspectionRow.podcastEpisode
-	if (episode && (!episode.title || episode.season === null || episode.episodeNumber === null)) {
-		return null
-	}
-	return {
-		isPublicRepository:
-			inspectionRow.pinnedRepositoryVisibility === "public" && inspectionRow.currentRepositoryVisibility === "public",
-		topic,
-		inspectionKind,
-		githubOwner,
-		githubName,
-		commitSha,
-		commitSubject,
-		counts,
-		podcastEpisode:
-			episode?.title && episode.season !== null && episode.episodeNumber !== null
-				? { ...episode, title: episode.title, season: episode.season, episodeNumber: episode.episodeNumber }
-				: undefined,
-	}
-}
-
-// the user ids the Inspection's email already reached
-async function loadInspectionEmailRecipientUserIds(inspectionId: string): Promise<Set<string>> {
-	const sentRows = await db
-		.select({ recipientUserId: topicEmailSends.recipientUserId })
-		.from(topicEmailSends)
-		.where(eq(topicEmailSends.inspectionId, inspectionId))
-	return new Set(sentRows.flatMap((sentRow) => (sentRow.recipientUserId ? [sentRow.recipientUserId] : [])))
-}
-
-// private deliveries read only the fields required to select and order titles
-const inspectionFindingTitleColumns = {
-	impact: inspectionFindings.impact,
-	status: inspectionFindings.status,
-	severityRank: inspectionFindings.severityRank,
-	title: inspectionFindings.title,
-}
-function loadEmailFindingTitles(
-	topicId: string,
-): Promise<Pick<EmailInspectionFindingRow, keyof typeof inspectionFindingTitleColumns>[]> {
-	return db
-		.select(inspectionFindingTitleColumns)
-		.from(inspectionFindings)
-		.where(toEmailFindingFilter(topicId))
-		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
-}
-// fixed and dismissed findings never enter either report
-function toEmailFindingFilter(topicId: string): SQL | undefined {
-	return and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, ["open", "reopened"]))
-}
-
-// the Topic's open and reopened Inspection Findings with the fields that the email's chapter order and GitHub
-// permalinks read. a tie is ordered newest last seen first, as the Inspection Findings read orders one
-function loadEmailInspectionFindings(topicId: string): Promise<EmailInspectionFindingRow[]> {
-	return db
-		.select({
-			...inspectionFindingTitleColumns,
-			filePath: inspectionFindings.filePath,
-			symbolName: inspectionFindings.symbolName,
-			mechanism: inspectionFindings.mechanism,
-			startLine: inspectionFindings.startLine,
-			endLine: inspectionFindings.endLine,
-			lastSeenCommitSha: inspectionFindings.lastSeenCommitSha,
-		})
-		.from(inspectionFindings)
-		.where(toEmailFindingFilter(topicId))
-		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
 }

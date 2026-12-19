@@ -74,7 +74,7 @@ function toListedSymbolNames(inspectionFindings: EmailInspectionFindingRow[]): s
 	)
 }
 
-test("an Inspection with more than five Inspection Findings lists the first five by impact", () => {
+test("an Inspection with more than five Inspection Findings links every issue by impact", () => {
 	const inspectionFindings = [
 		toInspectionFindingRow({ symbolName: "lowOne", impact: "low" }),
 		toInspectionFindingRow({ symbolName: "mediumOne", impact: "medium" }),
@@ -90,6 +90,8 @@ test("an Inspection with more than five Inspection Findings lists the first five
 		"mediumOne",
 		"mediumTwo",
 		"mediumThree",
+		"lowOne",
+		"lowTwo",
 	])
 })
 
@@ -208,4 +210,20 @@ test("the complete restricted report contains only titles, neutral links and sub
 	expect(toRestrictedInspectionEmailProps(inspectionEmailOptions, []).sharedProps.podcastEpisodeTitle).toBe(
 		"Five hundred queries",
 	)
+})
+
+test("the immediate report links all Fix Prompts and the existing episode and film players", async () => {
+	const issue = toInspectionFindingRow({ symbolName: "example", impact: "high" })
+	const options = toOptions(Array.from({ length: 7 }, (_, index) => ({ ...issue, id: `issue-${index}` })))
+	const content = toInspectionEmailProps({ ...options, podcastEpisode: undefined })
+	const message = await toInspectionMessage({
+		...content,
+		topicId: options.topic.id,
+		recipient: { userId: "reader", email: "reader@example.com" },
+	})
+	for (const text of [message.emailContent, message.plainTextContent]) {
+		expect(text).toContain("#podcast")
+		expect(text).toContain("#film")
+		expect(text).toContain("inspection-findings/issue-6/fix-prompt")
+	}
 })

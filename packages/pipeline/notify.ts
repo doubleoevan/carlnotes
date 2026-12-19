@@ -8,6 +8,7 @@ import { scans } from "@carlnotes/db/schema/scans"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
+import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
 import {
 	type EmailKind,
 	type EmailMessage,
@@ -260,6 +261,7 @@ function toTopicScanEmailSubscriptionFilter(topicId: string): SQL | undefined {
 		eq(subscriptions.topicId, topicId),
 		eq(subscriptions.isActive, true),
 		eq(subscriptions.isEmailEnabled, true),
+		toInspectionRepositoryGrantFilter(),
 		or(ne(topics.visibility, "private"), toTopicRoleFilter(subscriptions.subscriberUserId)),
 	)
 }

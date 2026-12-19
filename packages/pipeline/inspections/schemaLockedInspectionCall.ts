@@ -5,7 +5,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { inspectModelCost } from "@carlnotes/models/budget"
 import type { InspectionModelRole } from "@carlnotes/models/inspectionModelAliases"
-import { withInspectionResult } from "@carlnotes/models/inspectionModelCalls"
+import { completedInspectionCostDollars, withInspectionResult } from "@carlnotes/models/inspectionModelCalls"
 import {
 	type Anthropic,
 	INSPECTION_OUTPUT_TOKENS,
@@ -14,14 +14,17 @@ import {
 	toStructuredOutputSchema,
 } from "@carlnotes/models/models"
 import { toStablePromptIdentity } from "@carlnotes/models/prompts/write"
+import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import type { z } from "zod"
+import { InspectionOutage } from "./inspectionPassEnding"
 import { toJsonSchema } from "./snapshotReadTools"
 
 // the call's kind, role, key, prompt with the system prompt before it if it has one, and output schema
 export type SchemaLockedInspectionCallOptions<Output> = {
 	signal?: AbortSignal
 	canSkipFailedInspectionRequest?: boolean
+	pauseOnOutage?: boolean
 	inspectionKind: InspectionKind
 	role?: InspectionModelRole
 	litellmApiKey?: string
@@ -38,6 +41,22 @@ export type SchemaLockedInspectionCallResult<Output> = {
 	outputIssues: { path: PropertyKey[]; message: string }[]
 	stopReason: Anthropic.Beta.BetaMessage["stop_reason"]
 	dollars: number
+}
+
+// Pause durable checks only after the model dispatcher has exhausted the allowed routes.
+function isUnavailableProvider(error: unknown): boolean {
+	const failure = error as { status?: number; freeRejection?: boolean; cause?: unknown }
+	if (/outcome unconfirmed|receipt write unconfirmed/i.test(String(error))) {
+		return false
+	}
+	// Keep a denied provider eligible for a later retry with refreshed access.
+	return (
+		!!failure?.freeRejection ||
+		[401, 402, 403, 404].includes(failure?.status ?? 0) ||
+		isTransientDependency(error, "model") ||
+		isTransientDependency(failure?.cause, "model") ||
+		/provider (paused|unavailable)|payer unavailable|route rejected/i.test(String(error))
+	)
 }
 
 /**
@@ -95,6 +114,7 @@ async function requestStructuredOutput<Output>(
 		outputSchema,
 		signal,
 		canSkipFailedInspectionRequest,
+		pauseOnOutage,
 	}: SchemaLockedInspectionCallOptions<Output>,
 	schema: ReturnType<typeof toStructuredOutputSchema>,
 ): Promise<SchemaLockedInspectionCallResult<Output>> {
@@ -114,12 +134,20 @@ async function requestStructuredOutput<Output>(
 	)
 	// only a failed model request can leave an optional check without a response
 	const message = await (canSkipFailedInspectionRequest
-		? request.catch((error) => skipFailedInspectionRequest(error, signal))
+		? request.catch((error) => {
+				// Give cancellation precedence over any provider pause.
+				signal?.throwIfAborted()
+				if (pauseOnOutage && isUnavailableProvider(error)) {
+					throw new InspectionOutage()
+				}
+				return skipFailedInspectionRequest(error, signal)
+			})
 		: request)
+	// Charge only a request that returned a provider response.
 	if (!message) {
 		return { output: null, outputIssues: [], stopReason: null, dollars: 0 }
 	}
-	const dollars = inspectModelCost(message.usage, prices)
+	const dollars = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
 
 	// the text's JSON parsed by the schema, or null for a refusal or a result that does not parse, with the schema's issues
 	const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")

@@ -2,7 +2,7 @@ import { INSPECTION_LOG_PAGE_SIZE, INSPECTION_LOG_TITLE } from "@carlnotes/contr
 import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { type ComponentType, type ReactNode, useState } from "react"
-import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionTopicPage"
+import { toInspectionReadLabel, toRepositoryLineParts } from "../lib/inspectionRepositoryLine"
 import { toCentsLabel, toScanTimestamp } from "../lib/labels"
 import { useVisitAction } from "../lib/visitActions"
 

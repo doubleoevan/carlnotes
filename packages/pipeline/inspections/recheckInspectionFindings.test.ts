@@ -3,6 +3,7 @@ import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { guidanceEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { InspectionOutage } from "./inspectionPassEnding"
 import {
 	recheckStoredInspectionFindings,
 	SNAPSHOT_FILES,
@@ -179,7 +180,7 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 		expect(await hasCompleteRechecks(options)).toBe(false)
 	})
 
-	test(`${inspectionKind} publishes only confirmed findings after invalid and missing guidance`, async () => {
+	test(`${inspectionKind} retains unverified issues and excludes explicit rejections after missing guidance`, async () => {
 		// let the model reject some reports while signing off the last one
 		const checkpointStore = await toCheckpointStore()
 		const checkpoint = await checkpointStore.read()
@@ -216,8 +217,8 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 		// charge each paid response once and keep the partial flag through a retry
 		await prepareInspectionGuidance(options)
 		const saved = await checkpointStore.read()
-		expect(saved?.pass.findings.map((finding) => finding.fingerprint)).toEqual(["accepted"])
-		expect(saved?.pass.findings[0]?.fixGuidance).toBe("Page orders")
+		expect(saved?.pass.findings.map((finding) => finding.fingerprint)).toEqual(["unreadable", "blank", "accepted"])
+		expect(saved?.pass.findings.at(-1)?.fixGuidance).toBe("Page orders")
 		expect(await hasCompleteRechecks(options)).toBe(false)
 
 		// a retry charges nothing more
@@ -225,6 +226,26 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 		expect(cost).toBeGreaterThan(0)
 		await prepareInspectionGuidance(options)
 		expect((await checkpointStore.read())?.guidanceDollars).toBe(cost)
+	})
+}
+
+for (const status of [401, 403, 429, 503]) {
+	test(`durable rechecks wait for provider recovery on ${status} and retain paid siblings`, async () => {
+		const store = await toCheckpointStore()
+		store.flush = async () => {}
+		const findings = [toStoredInspectionFinding("first"), toStoredInspectionFinding("second")]
+		let calls = 0
+		// Fail just one call after dispatch retries. The other result must survive the wait.
+		stubInspectModel(async () => {
+			if (++calls === 1) {
+				throw Object.assign(new Error("provider rejected request"), { status })
+			}
+			return toStubTextTurn(JSON.stringify({ mechanismStatus: "absent", severity: "low", isOnHotPath: false }))
+		})
+		// Resume only the missing judgment.
+		await expect(recheckStoredInspectionFindings(findings, store)).rejects.toBeInstanceOf(InspectionOutage)
+		await recheckStoredInspectionFindings(findings, store)
+		expect(calls).toBe(3)
 	})
 }
 

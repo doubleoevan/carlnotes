@@ -66,23 +66,23 @@ test("a zero budget keeps finite empty segments and the displayed spent state", 
 test("the inspection cutoff has its heading, its two bullets, and its state line", () => {
 	// the tooltip heading and bullets, in the form of the others
 	const manualInspections = { kind: "manualInspections" as const, budgetShare: 0.8 }
-	expect(`At ${toCutoffClause(manualInspections)}`).toBe("At 80%: manual inspections pause")
+	expect(`At ${toCutoffClause(manualInspections)}`).toBe("At 80%: check the inspection Budget")
 	expect(MONTHLY_BUDGET_CUTOFF_COPY.manualInspections.tooltipLines).toEqual([
 		"Scheduled inspections keep running",
-		"Manual inspections come back on the 1st",
+		"Manual inspections can go over the Budget",
 	])
 
 	// the state line names it
 	const monthlyBudgetCutoffs = [manualInspections]
 	expect(toSpendMeterStatusLine({ budgetUsedShare: 0.5, monthlyBudgetCutoffs })).toBe(
-		"Next at 80%: manual inspections pause.",
+		"Next at 80%: check the inspection Budget.",
 	)
 
 	// the list ends with the spent line that names inspections, and a plan without them keeps its own
 	const withInspections = toSpendMeterModel({ ...ACTIVITY, monthlyBudgetCutoffs })
 	expect(withInspections.cutoffRows.map(({ line }) => line)).toEqual([
-		"Manual inspections pause",
-		"Every brew and paid inspection pauses until the 1st",
+		"Check the inspection Budget",
+		"Brews pause until the 1st. Inspections can still run",
 	])
 	const withoutInspections = toSpendMeterModel({
 		...ACTIVITY,
@@ -143,7 +143,7 @@ test("a user who left the Enterprise plan keeps the segment and loses the inspec
 		monthlyBudgetCutoffs: toCutoffs("premium"),
 	})
 	expect(meter.spendSegments.at(-1)).toMatchObject({ key: "inspections", cents: 2100 })
-	expect(meter.cutoffRows.map(({ line }) => line)).not.toContain("Manual inspections pause")
+	expect(meter.cutoffRows.map(({ line }) => line)).not.toContain("Check the inspection Budget")
 	expect(meter.cutoffRows.at(-1)?.line).toBe("Every brew pauses until the 1st")
 })
 
@@ -163,10 +163,10 @@ test("a circle the reserve lowers is dashed and its heading and state line show 
 	// the heading and the state line at 72% name the lowered percent
 	const loweredInspectionCutoff = loweredMarker?.monthlyBudgetCutoffs[0]
 	expect(loweredInspectionCutoff && `At ${toCutoffClause(loweredInspectionCutoff)}`).toBe(
-		"At 79%: manual inspections pause",
+		"At 79%: check the inspection Budget",
 	)
 	expect(toSpendMeterStatusLine({ budgetUsedShare: 0.72, monthlyBudgetCutoffs: loweredCutoffs })).toBe(
-		"Next at 79%: manual inspections pause.",
+		"Next at 79%: check the inspection Budget.",
 	)
 
 	// with nothing left to reserve, the cutoff sits at 80% in a circle that is not dashed

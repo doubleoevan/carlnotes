@@ -160,14 +160,14 @@ export const PickAndStart: Story = {
 			"https://github.com/roastery-labs/bean-market",
 		)
 		await userEvent.click(dialog.getByRole("button", { name: "Estimate cost" }))
-		await expect(await dialog.findByText(/Carl will read what fits and list skipped files/)).toBeVisible()
+		await expect(await dialog.findByText(/Carl reads what fits and lists skipped files/)).toBeVisible()
 		await expect(dialog.getByRole("columnheader", { name: "Workspace" })).toBeVisible()
 		await expect(dialog.getByRole("button", { name: "Start inspection" })).toBeEnabled()
 
 		// a pick previews again with its estimate under the table and the size at the right, with the title, the tags,
 		// the schedule, and the visibility above the table
 		await userEvent.click(dialog.getByRole("switch", { name: "apps/checkout-api" }))
-		await expect(await dialog.findByText("$157.80")).toBeVisible()
+		await expect(await dialog.findByText("$630.77")).toBeVisible()
 		await expect(dialog.getByText(toInspectionSizeText(12_400_000))).toBeVisible()
 		await expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")
@@ -183,7 +183,7 @@ export const PickAndStart: Story = {
 		await expect(aiModel).toHaveTextContent("Claude Fable 5.2")
 		await userEvent.click(aiModel)
 		await userEvent.click(await dialog.findByRole("option", { name: "GPT-6.2 Sol" }))
-		await expect(await dialog.findByText("$80.14")).toBeVisible()
+		await expect(await dialog.findByText("$303.14")).toBeVisible()
 		await waitFor(() => expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("GPT-6.2 Sol"))
 
 		// Cancel and Start inspection, and nothing is created until the start

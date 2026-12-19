@@ -262,12 +262,16 @@ export function toInspectionEstimateCents({
 				completedInspectionCost.totalCostDollars >= completedInspectionCost.finderDollars,
 		)
 		.slice(0, 3)
+	// The fitted rate already includes overlapping areas per repository megabyte.
+	if (!comparableInspections.length) {
+		return Object.values(selectedSubjectBytes).some((bytes) => bytes > 0) ? defaultEstimateCents : fixedEstimateCents
+	}
 	const finishingCostsCents = comparableInspections.map(
 		(completedInspectionCost) =>
 			(completedInspectionCost.totalCostDollars - (completedInspectionCost.finderDollars ?? 0)) * 100,
 	)
 	// Learn one rate per shared subject, or use the complete aggregate of a known legacy roster.
-	let estimatedCents = finishingCostsCents.length ? mean(finishingCostsCents) : fixedEstimateCents
+	let estimatedCents = mean(finishingCostsCents)
 	for (const [inspectionSubject, subjectBytes] of Object.entries(selectedSubjectBytes)) {
 		if (!subjectBytes) {
 			continue

@@ -38,6 +38,7 @@ export const inspectionRepositoryLine = z.object({
 	// which of a UTC month's scheduled weekdays a monthly Inspection starts on. absent from an api older than the field
 	scheduledWeekOfMonth: displayEnum(weeksOfMonth).optional(),
 	inspectionStatus: z.enum(inspectionStatuses).nullable(),
+	isWaitingForRead: z.boolean().optional(),
 	mediaStage: z.enum(["recording", "rendering"]).optional(),
 	pauseReason: inspectionPauseReasonDisplay.nullable(),
 	failureReason: inspectionFailureReasonDisplay.nullable(),

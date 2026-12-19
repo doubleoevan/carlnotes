@@ -109,8 +109,13 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			// Simulate the definitive missing-workflow response separately from a transport outage.
 			const missingWorkflow = new WorkflowNotFoundError("missing", inspectionId, undefined)
 			spyOn(temporal, "getClient").mockRejectedValue(missingWorkflow)
+			const recovery = spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
 			spyOn(reservations, "releaseUserSpendReservation").mockResolvedValue(undefined)
 			expect(await stopTopicInspection(checkpointOptions.topicId)).toEqual({ status: "stopped" })
+			// Route the recording through the recovery child even though the parent is gone.
+			expect(recovery).toHaveBeenCalledWith(
+				expect.objectContaining({ args: [{ inspectionId, fromStoredReport: true }] }),
+			)
 			const [stoppedInspection] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
 			expect(stoppedInspection?.status).toBe("succeeded")
 			expect(stoppedInspection?.reportGaps).toContainEqual({ reason: "stopped" })

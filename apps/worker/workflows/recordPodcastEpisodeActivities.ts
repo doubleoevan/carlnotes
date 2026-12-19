@@ -5,8 +5,6 @@ import {
 // the activities that record a Scan's Podcast Episode.
 // a script or speech failure that another attempt cannot fix is marked non-retryable
 
-import type { TopicVideoRenderVersion } from "@carlnotes/contracts/topicVideoWork"
-import { loadSpendControlSettings } from "@carlnotes/db/dailySpendCutoffs"
 import { isBudgetRejection } from "@carlnotes/models/models"
 import * as podcastEpisodeAudio from "@carlnotes/pipeline/podcast/podcastEpisodeAudio"
 import {
@@ -18,7 +16,6 @@ import type { PodcastEpisodeSegment } from "@carlnotes/pipeline/podcast/podcastE
 import * as writePodcastEpisodeScript from "@carlnotes/pipeline/podcast/writePodcastEpisodeScript"
 import { storePodcastEpisodeCovers } from "@carlnotes/pipeline/podcastCover"
 import { reportError } from "@carlnotes/server/monitoring"
-import { newTopicVideoRenderVersion, topicVideoConcurrency } from "@carlnotes/server/podcastEpisodeSettings"
 import { ApplicationFailure, activityInfo } from "@temporalio/activity"
 import { runWithHeartbeat } from "../activityHeartbeat"
 import { withNonRetryableScriptFailures } from "../nonRetryableScriptFailures"
@@ -134,23 +131,10 @@ async function storePodcastEpisodeCoversOrReport(podcastEpisodeId: string): Prom
 	}
 }
 
-/**
- * Returns whether a new podcast episode starts its film: films are on, which a TOPIC_VIDEO_CONCURRENCY of zero turns
- * off, and new films are not paused in the spend control settings. Its name must not change, because a recording under
- * way calls the activity by name.
- */
-export async function isTopicPodcastEpisodeVideoEnabled(): Promise<boolean> {
-	// skip the settings read if films are off
-	if (topicVideoConcurrency() === 0) {
-		return false
-	}
-	return !(await loadSpendControlSettings()).isTopicVideoRenderingPaused
-}
-
-/** Records the admitted render version in workflow history, so a retry survives a rollout or rollback. */
-export async function selectNewTopicVideoRenderVersion(): Promise<TopicVideoRenderVersion | false> {
-	return (await isTopicPodcastEpisodeVideoEnabled()) ? newTopicVideoRenderVersion() : false
-}
+export {
+	isTopicPodcastEpisodeVideoEnabled,
+	selectNewTopicVideoRenderVersion,
+} from "@carlnotes/pipeline/podcast/podcastMediaSettings"
 
 /** Heartbeats while the worker records and encodes one reel bookend. */
 export function recordRecentUpdatesVideoBookendActivity(

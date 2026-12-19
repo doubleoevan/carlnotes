@@ -1,3 +1,4 @@
+import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 // an inspection podcast episode's script as its workflow's activities write it: the outline, each chapter, and the saved
 // script, with each call's cost added to the podcast episode's
 import type { PodcastEpisodeChapterScript, PodcastEpisodeTurn } from "@carlnotes/contracts/payloads"
@@ -8,6 +9,7 @@ import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { and, eq, inArray } from "drizzle-orm"
 import { writeCheckedScriptDraft } from "../podcast/generatePodcastEpisodeScript"
+import { stageInspectionRevision } from "../podcast/inspectionRevision"
 import { RejectedScriptError, toSignOffTurns } from "../podcast/podcastEpisodeScript"
 import { addPodcastEpisodeCost, loadSavedPodcastEpisodeScript } from "../podcast/writePodcastEpisodeScript"
 import type { InspectionFindingHighlight } from "../topicVideo/inspectionVisuals"
@@ -25,12 +27,17 @@ import {
 	toCheckedInspectionOutline,
 } from "./inspectionScriptChecks"
 import { loadPinnedInspection, toPinnedCheckpointStore } from "./inspectionStages"
-import type { InspectionPodcastEpisodePlan } from "./planInspectionPodcastEpisode"
+import {
+	type InspectionPodcastEpisodePlan,
+	inspectionChapterScope,
+	readReportChapters,
+} from "./planInspectionPodcastEpisode"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import { scriptJournalBackground } from "./repositoryJournalReads"
 
 // what a script call needs: the Inspection, its podcast episode, the user the call bills, and the plan
 export type InspectionScriptCallOptions = {
+	replaceInterim?: boolean
 	inspectionId: string
 	podcastEpisodeId: string
 	billedUserId: string
@@ -216,6 +223,74 @@ export async function saveInspectionPodcastEpisodeScript({
 	return { chapterTitles: scriptChapters.map((chapter) => chapter.title), findingHighlights }
 }
 
+/**
+ * Writes a script from accepted findings without another model request.
+ */
+export async function narrateStoredInspection({
+	replaceInterim,
+	inspectionId,
+	podcastEpisodeId,
+	plan,
+}: InspectionScriptCallOptions): Promise<SavedInspectionScript> {
+	const pinned = await loadPinnedInspection(inspectionId)
+	const inspectionKindName = INSPECTION_KIND_NAMES[pinned.inspectionKind]
+	const title = `${inspectionKindName} Inspection`
+	// Prefer the wording saved with the report. Older receipts only recorded membership.
+	const publishedFindings = await readReportChapters(inspectionId)
+	const findings = publishedFindings?.every((finding) => finding.mechanism && finding.fix)
+		? publishedFindings
+		: await loadScriptInspectionFindings(pinned, plan, true)
+	// Keep private repository names and paths out of titles and descriptions.
+	await db
+		.update(podcastEpisodes)
+		.set({ title, description: "Open the report for coverage and Fix Prompts." })
+		.where(and(eq(podcastEpisodes.id, podcastEpisodeId), eq(podcastEpisodes.status, "recording")))
+	const writtenChapters = plan.chapters.map((plannedChapter, index): WrittenInspectionChapter => {
+		const findingId = plannedChapter.chapterKind === "finding" ? plannedChapter.inspectionFindingId : undefined
+		const issue = findings.find((scriptFinding) => scriptFinding.inspectionFindingId === findingId)
+		// Keep the original evidence and avoid making a clean bill of health from an empty read.
+		const turns: PodcastEpisodeTurn[] =
+			issue?.mechanism && issue.fix
+				? [
+						{ speaker: "host", text: issue.mechanism },
+						{ speaker: "cohost", text: issue.fix },
+					]
+				: [
+						{ speaker: "host", text: "The report shows how much of this repository Carl could check." },
+						{ speaker: "cohost", text: "Check the coverage before drawing conclusions about any area." },
+					]
+		return {
+			chapter: {
+				findingId: null,
+				chapterKind: plannedChapter.chapterKind,
+				...(findingId ? { inspectionFindingId: findingId } : {}),
+				title: findingId ? `Issue ${index + 1}` : "Coverage",
+				turns,
+				parts: [{ turnCount: turns.length }],
+			},
+			coldOpen: [{ speaker: "host", text: `Here is what we found in this ${title}.` }],
+			signOff: [{ speaker: "cohost", text: "Open the report to see the evidence and the Fix Prompts." }],
+			goodbye: [{ speaker: "host", text: "Thanks for listening." }],
+			highlight: null,
+		}
+	})
+	// Record the later edition off the public row until all of its clips are ready.
+	if (replaceInterim) {
+		const revision = await stageInspectionRevision(
+			inspectionId,
+			podcastEpisodeId,
+			toInspectionPodcastEpisodeScript(writtenChapters),
+		)
+		if (revision) {
+			return {
+				chapterTitles: revision.segments.flatMap((segment) => segment.chapters.map((chapter) => chapter.title)),
+				findingHighlights: {},
+			}
+		}
+	}
+	return saveInspectionPodcastEpisodeScript({ podcastEpisodeId, plan, writtenChapters })
+}
+
 // the script of the written chapters: one segment with no transition, the first chapter's cold open, and the last
 // chapter's sign-off with the goodbye's opening turns and its goodbye
 function toInspectionPodcastEpisodeScript(writtenChapters: WrittenInspectionChapter[]): PodcastEpisodeScript {
@@ -264,6 +339,7 @@ async function loadInspectionScriptInput({
 async function loadScriptInspectionFindings(
 	{ inspectionId, topicId, inspectionKind }: Awaited<ReturnType<typeof loadPinnedInspection>>,
 	plan: InspectionPodcastEpisodePlan,
+	fromStoredReport = false,
 ): Promise<ScriptInspectionFinding[]> {
 	// no finding to read for an Inspection with nothing to narrate and nothing to mention
 	const chapterFindingIds = plan.chapters.flatMap((chapter) =>
@@ -293,7 +369,7 @@ async function loadScriptInspectionFindings(
 			and(
 				eq(inspectionFindings.topicId, topicId),
 				inArray(inspectionFindings.id, inspectionFindingIds),
-				inspectionKind === "upgrades" ? eq(inspectionFindings.lastSeenInspectionId, inspectionId) : undefined,
+				await inspectionChapterScope(inspectionId, topicId, inspectionKind, fromStoredReport),
 			),
 		)
 	if (findingRows.length !== new Set(inspectionFindingIds).size) {

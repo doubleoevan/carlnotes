@@ -5,7 +5,7 @@
 import { ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
 import { toCountLabel } from "@carlnotes/contracts/text"
 import type { ComponentType, ReactNode } from "react"
-import { toWorkspaceUrl } from "../lib/inspectionTopicPage"
+import { toWorkspaceUrl } from "../lib/inspectionRepositoryLine"
 import { toModuleLabel } from "../lib/newInspection"
 
 /** The title over the list of the workspaces an Inspection read. */

@@ -5,7 +5,11 @@ import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
-import { type CompareInspectionFindingsOptions, compareInspectionFindings } from "./compareInspectionFindings"
+import {
+	type CompareInspectionFindingsOptions,
+	compareInspectionFindings,
+	gradeInspection,
+} from "./compareInspectionFindings"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import * as readAvailableSource from "./readAvailableSource"
 
@@ -31,6 +35,40 @@ const REPORT = {
 	fingerprint: toInspectionFindingFingerprint({ inspectionKind: "performance", ...REPORT_FIELDS }),
 }
 
+test("a reader gap without area evidence cannot earn a grade", () => {
+	// Compare missing coverage with an explicit record of a completed legacy pass.
+	const partial = {
+		inspectionKind: "quality",
+		isPartial: true,
+		findings: [],
+		gaps: [{ reason: "reader" as const }],
+		inspectedLineCount: 0,
+		fixedCount: 0,
+	} as const
+	const options = { ...partial, findings: [], gaps: [...partial.gaps] }
+	expect(gradeInspection(options)).toMatchObject({ score: null, issueCount: 0, coverageLabel: "0 of 7 areas finished" })
+	expect(gradeInspection({ ...options, unfinishedSubjects: [], inspectedLineCount: 40 }).score).toBe(100)
+})
+
+test("a carried issue cannot turn an empty control into a graded area", () => {
+	const issue = {
+		...REPORT_FIELDS,
+		status: "open" as const,
+		findingType: "unboundedModelSpend" as const,
+		subject: "aiCalls" as const,
+		isNotInspected: true,
+	}
+	const options = { inspectionKind: "performance" as const, findings: [issue], inspectedLineCount: 1000, fixedCount: 0 }
+	// Check both the legacy inference and a known empty set from this read.
+	expect(gradeInspection(options).ungradedSubjects).toContainEqual({ subject: "aiCalls", reason: "noEvidence" })
+	const explicit = gradeInspection({
+		...options,
+		findings: [{ ...issue, isNotInspected: false }],
+		subjectsWithInspectionFindingCandidates: new Set(),
+	})
+	expect(explicit.ungradedSubjects).toContainEqual({ subject: "aiCalls", reason: "noEvidence" })
+})
+
 // put the pool and every spy back
 afterEach(() => {
 	restoreConnectionPool()
@@ -50,9 +88,9 @@ async function compare(
 			return [["topic-1"]]
 		}
 
-		// Return package coverage with the locked counts and leave the pin read to its four fields.
+		// Return the interim state and package coverage with the locked counts.
 		if (text.startsWith('select "findings_written_at"')) {
-			return [[...writtenRow, null]]
+			return [[writtenRow[0], false, writtenRow[1], null]]
 		}
 		return text.startsWith('select "topic_id"')
 			? [["topic-1", inspectionKind, "abc1234", "2026-12-02 12:00:00+00"]]
@@ -79,14 +117,17 @@ test("the comparison locks the Topic before it reads, then writes the finding, i
 	expect(lockIndex).toBeGreaterThanOrEqual(0)
 	expect(readIndex).toBeGreaterThan(lockIndex)
 
-	// the insert, the event, and the counts with the written time, and the page copies cleared
+	// Commit the episode's finding IDs before stamping the report as published.
 	const writes = sentQueries.filter(({ text }) => text.startsWith("insert") || text.startsWith("update"))
 	expect(writes.map(({ text }) => text.split(" ").slice(0, 3).join(" "))).toEqual([
 		'insert into "inspection_findings"',
 		'insert into "inspection_finding_events"',
+		'insert into "inspection_steps"',
 		'update "inspections" set',
 	])
-	expect(writes[2]?.values).toContain(
+	expect(writes[2]?.values).toContain("report-chapter-findings")
+	// Check the public totals after saving the private selection.
+	expect(writes[3]?.values).toContain(
 		JSON.stringify({ newCount: 1, fixedCount: 0, stillOpenCount: 0, reopenedCount: 0 }),
 	)
 	expect(clearSpy).toHaveBeenCalledWith("topic-1")

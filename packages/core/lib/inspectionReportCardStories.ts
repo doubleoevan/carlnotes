@@ -53,27 +53,42 @@ const STORY_REPORT_CARD: InspectionReportCard = {
 export const INSPECTION_REPORT_CARD_STORY_READS = {
 	member: { reportCard: STORY_REPORT_CARD, canFixAll: true },
 	ungraded: {
-		reportCard: null,
-		canFixAll: false,
+		reportCard: {
+			...STORY_REPORT_CARD,
+			score: null,
+			scoreChange: null,
+			isPartial: true,
+			coverageLabel: "0 of 7 areas finished",
+			subjects: [],
+			ungradedSubjects: STORY_REPORT_CARD.subjects.map(({ subject }) => ({ subject, reason: "incomplete" as const })),
+		} as InspectionReportCard,
+		canFixAll: true,
 		coverage: {
 			id: "first",
 			offset: 0,
-			total: 1,
-			lines: [{ reason: inspectionGapLabels.size, item: "examples/large.ts" }],
+			total: 2,
+			lines: [
+				{ reason: inspectionGapLabels.subject, item: "Database queries: 56 of 532 files" },
+				{ reason: inspectionGapLabels.subject, item: "Hot-path I/O: 51 of 1,124 files" },
+			],
 		} satisfies InspectionCoveragePage,
 	},
 	partial: {
 		coverage: {
 			id: "later",
 			offset: 0,
-			total: 2,
+			total: 3,
 			lines: [
+				{ reason: inspectionGapLabels.subject, item: "Worker reliability: 86 of 161 files" },
 				{ reason: inspectionGapLabels.static },
 				{ item: "src/orders/repository.ts", reason: inspectionGapLabels.reader },
 			],
 		} satisfies InspectionCoveragePage,
 		reportCard: {
 			...STORY_REPORT_CARD,
+			isPartial: true,
+			scoreChange: null,
+			coverageLabel: "Partial: 5 of 6 areas",
 			subjects: STORY_REPORT_CARD.subjects.slice(0, 5),
 			ungradedSubjects: [
 				{ subject: "aiCalls", reason: "noEvidence" as const },
@@ -140,7 +155,7 @@ export function toInspectionStoryReport(inspectionKind: keyof typeof STORY_REPOR
  */
 export function toInspectionReadmeBadgeStory(inspectionKind: keyof typeof STORY_REPORT_CARDS): {
 	topic: ReturnType<typeof toInspectionStoryReport>["topic"] & { visibility: "public" | "invite" }
-	score: number
+	score: number | null
 } {
 	const { topic, reportCard } = toInspectionStoryReport(inspectionKind)
 	const visibility = inspectionKind === "security" ? "invite" : "public"

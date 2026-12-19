@@ -446,3 +446,17 @@ Use the existing Inspection start, outcome and recording events for web, mobile 
 The Inspection's finding usage holds versioned per-subject turns, input, output, cache reads and writes, compacted turns, dollars, file counts, bytes and accepted findings. Scanner records include rules version, file count, hit count and outcome. Separate inherited work from new spend. Keep prior retry and outage wait counters. Use the committed receipts to reconcile costs.
 
 Keep source paths, credentials, prompts, repository names, private evidence, excerpts and raw errors out of logs, PostHog, Sentry, spans and Temporal payloads. Keep exact line intervals, file membership and findings in private Postgres records. The existing report surfaces coverage gaps. This change adds no client action or dialog.
+
+## Inspection recovery and coverage
+
+The existing visit and Run events cover the shared web and mobile controls. The server records
+`inspection_succeeded` once at final publication. Interim reports keep the running status.
+The Audit log uses `partial_*` counts, area usage and stage durations. Model receipts keep the served
+model, cost and retry counts. Keep repository paths, prompts and credentials out of analytics.
+The backfill logs the Inspection ID, recovery source, issue count, coverage, grade and media status.
+A repeated delivery uses the same workflow ID. Recovery does not resend report mail.
+
+The report records per-area file counts, skipped groups and the model that served a fallback.
+Read the stage durations from the Inspection log. `bun run inspections:calibrate INSPECTION_ID` uses Drizzle reads and prints costs, time to publication, cache charges by subject and suggested rates.
+It emits no client events, source paths or credentials. Complete reads get four times the weight of projections. Samples with insufficient evidence get zero weight.
+The existing report and Fix Prompt actions carry their usual client events. A failed film or recording leaves the report available.

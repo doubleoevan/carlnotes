@@ -62,7 +62,7 @@ export const Enterprise: Story = {
 		// The plan name lives in the account header. Check the allowance and what pauses here.
 		const canvas = within(canvasElement)
 		await expect(canvas.getByText("$0.10 of $250.00")).toBeVisible()
-		await expect(canvas.getByText("Manual inspections pause")).toBeVisible()
-		await expect(canvas.getByText("Every brew and paid inspection pauses until the 1st")).toBeVisible()
+		await expect(canvas.getByText("Check the inspection Budget")).toBeVisible()
+		await expect(canvas.getByText("Brews pause until the 1st. Inspections can still run")).toBeVisible()
 	},
 }

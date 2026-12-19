@@ -7,6 +7,7 @@ import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/se
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, isGuideCandidate, toInspectableFiles } from "./inspectableFiles"
 import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS } from "./inspectionArchive"
+import { readInspectionTree } from "./inspectionFileRules"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
@@ -142,21 +143,27 @@ export async function listSnapshotFilePaths({
 	commitSha,
 	modulePaths,
 	inspectionKind,
+	onMissing,
 }: Omit<InspectionSnapshotOptions, "topicId">): Promise<string[]> {
 	// select all inspectable paths when the scope covers the whole repository
-	const treeEntries = await repositoryReader.listTree(repository, commitSha)
-	if (modulePaths === null) {
-		return toInspectableFiles({ treeEntries, inspectionKind, modulePaths }).files.map(
-			(inspectableFile) => inspectableFile.path,
-		)
+	const treeEntries = await readInspectionTree(repositoryReader, repository, commitSha)
+	// Apply the same omission rules to the entire repository and to selected workspaces.
+	const selection =
+		modulePaths === null
+			? toInspectableFiles({ treeEntries, inspectionKind, modulePaths })
+			: toInspectableFiles({
+					treeEntries,
+					inspectionKind,
+					modulePaths,
+					memberPaths: findWorkspaceMemberPaths({
+						treeEntries,
+						manifestTexts: await repositoryReader.readFiles(repository, commitSha, REPOSITORY_MODULE_MANIFEST_PATHS),
+					}),
+				})
+	if (selection.omittedPaths?.length) {
+		onMissing?.(selection.omittedPaths)
 	}
-
-	// assign each file to its selected workspace module
-	const manifestTexts = await repositoryReader.readFiles(repository, commitSha, REPOSITORY_MODULE_MANIFEST_PATHS)
-	const memberPaths = findWorkspaceMemberPaths({ treeEntries, manifestTexts })
-	return toInspectableFiles({ treeEntries, inspectionKind, modulePaths, memberPaths }).files.map(
-		(inspectableFile) => inspectableFile.path,
-	)
+	return selection.files.map((file) => file.path)
 }
 
 // isolate the archive reader from parent credentials and enforce its memory and time limits

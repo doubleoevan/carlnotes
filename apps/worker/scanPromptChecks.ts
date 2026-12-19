@@ -17,10 +17,10 @@ import {
 	buildInspectionChapterPrompt,
 	buildInspectionOutlinePrompt,
 } from "@carlnotes/pipeline/inspections/inspectionPodcastEpisodePrompts"
+import { buildInspectionFindingRecheckPrompt } from "@carlnotes/pipeline/inspections/inspectionRecheckModel"
 import { buildInspectionSubjectContinuationPrompt } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
 import { buildInspectionFindingRanksPrompt } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
 import { buildArchitectureReadPrompt } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
-import { buildFindingRecheckPrompt } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import { buildInspectionFieldNotesPrompt } from "@carlnotes/pipeline/inspections/updateInspectionFieldNotes"
 import { buildInspectionFindingTitlesPrompt } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { buildPersonalSourcesContextPrompt } from "@carlnotes/pipeline/personalSources/contextPrompt"
@@ -224,7 +224,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		riskPlaces: [{ path: "apps/api/orders.ts", description: "a sample risk" }],
 		fieldNotes: [sampleFieldNote],
 	})
-	const findingRecheckResult = await buildFindingRecheckPrompt({
+	const findingRecheckResult = await buildInspectionFindingRecheckPrompt({
 		inspectionKind: "performance",
 		finding: sampleInspectionFinding,
 		symbolLines: { ranges: [{ startLine: 1, endLine: 1 }], text: "export function listOrders() {}", isCut: false },
@@ -309,7 +309,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		subject: "injection" as const,
 	}
 	const securityInspectionFindingsResult = await buildInspectionFindingsPrompt(["apps/api"], "security")
-	const securityFindingRecheckResult = await buildFindingRecheckPrompt({
+	const securityFindingRecheckResult = await buildInspectionFindingRecheckPrompt({
 		inspectionKind: "security",
 		finding: sampleSecurityInspectionFinding,
 		symbolLines: { ranges: [{ startLine: 1, endLine: 1 }], text: "export function searchOrders() {}", isCut: false },

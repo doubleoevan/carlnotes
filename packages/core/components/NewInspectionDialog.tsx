@@ -88,7 +88,7 @@ export type NewInspectionDialogElements = {
 	Button: ComponentType<{ label: string; onPress: () => void; isDisabled?: boolean; variant?: "default" | "outline" }>
 	// a line of text: muted for a note, error for a refusal
 	Line: ComponentType<{ text: string; tone: "muted" | "error" }>
-	// the estimate: its muted label, as "About" or "Minimum", and its price in bold, which flashes once each time it changes
+	// the estimate: its muted label, as "Estimated", and its price in bold, which flashes once each time it changes
 	Estimate: ComponentType<{ label: string; priceText: string }>
 	// a row with its start at the left and its end at the right
 	Row: ComponentType<{ start?: ReactNode; end?: ReactNode }>
@@ -365,6 +365,7 @@ export function NewInspectionDialog({
 						modules: pickerModules,
 						modulePaths: state.modulePaths,
 						pickTotal: pickerTotal,
+						overBudgetCents: validPreview?.overBudgetCents,
 						estimateCents: isPreviewing ? null : (validPreview?.estimateCents ?? null),
 						isPending: isPreviewing,
 						errorLine: null,
@@ -382,7 +383,7 @@ export function NewInspectionDialog({
 					{...aiModelField}
 					isDisabled={isBusy}
 					onChange={(value) => {
-						// Only a budget refusal needs another server check.
+						// Refresh the Budget reminder with the selected model's price.
 						const selectedInspectionModelOption = aiModelField.options.find(
 							(inspectionModelOption) => inspectionModelOption.value === value && !inspectionModelOption.isDisabled,
 						)
@@ -395,9 +396,7 @@ export function NewInspectionDialog({
 						}
 						const selectedInspectionState = withInspectionModel(state, selectedInspectionModelOption.value)
 						setState(selectedInspectionState)
-						if (state.refusal) {
-							void previewInspection(selectedInspectionState)
-						}
+						void previewInspection(selectedInspectionState)
 					}}
 				/>
 			)}

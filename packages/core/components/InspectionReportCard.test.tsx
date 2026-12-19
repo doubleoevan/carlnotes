@@ -64,6 +64,19 @@ test("a member gets Fix all of the counted issues on the overall row and each su
 	])
 })
 
+test("a member sees coverage and Fix all without any numeric grade before an area finishes", () => {
+	const rows = InspectionReportCardRows({
+		topic: INSPECTION_REPORT_CARD_STORY_TOPIC,
+		...INSPECTION_REPORT_CARD_STORY_READS.ungraded,
+		elements: ELEMENTS,
+	})
+	const reportRows = findElementProps(rows, ELEMENTS.Row)
+	expect(reportRows[0]?.name).toBe("0 of 7 areas finished")
+	expect(reportRows.map(({ name }) => name)).not.toContain("Database queries")
+	expect(reportRows.every(({ score }) => score === undefined)).toBe(true)
+	expect(findElementProps(rows, ELEMENTS.FixAll)).toHaveLength(1)
+})
+
 test("a visitor sees every row with its score and no Fix all", () => {
 	const rows = toRows(false)
 	// check the yellow-green band at 88.42%
@@ -97,13 +110,14 @@ test("the dialog and info popup pass only the name and explanation to ungraded r
 		const options = {
 			topic: INSPECTION_REPORT_CARD_STORY_TOPIC,
 			...INSPECTION_REPORT_CARD_STORY_READS.partial,
+			coverage: undefined,
 			onOpenSubject,
 			elements: ELEMENTS,
 		}
 		const tree = InspectionReportCardRows(options)
 		expect(findElementProps(tree, ELEMENTS.Row).slice(-2)).toEqual([
 			{ name: "AI guardrails", line: "Not inspected" },
-			{ name: "Worker reliability", line: "Not inspected · Partial read" },
+			{ name: "Worker reliability", line: "Incomplete" },
 		])
 		expect(findElementProps(tree, ELEMENTS.FixAll)).toHaveLength(3)
 		expect(findElementProps(tree, ELEMENTS.Link)).toHaveLength(onOpenSubject ? 2 : 0)

@@ -2,10 +2,15 @@
 // The publication timestamp lets retries return the stored counts without publishing twice.
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
-import { type InspectionPackageChange, isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { InspectionFindingCounts, InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
+import { type InspectionPackageChange, inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
-import type { InspectionGap, InspectionSubject } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_KINDS,
+	type InspectionGap,
+	type InspectionSubject,
+	toInspectionFindingSubject,
+} from "@carlnotes/contracts/inspections"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -31,6 +36,7 @@ import {
 
 // what the comparison reads beside the Inspection's row
 export type CompareInspectionFindingsOptions = {
+	interim?: boolean
 	revision?: number
 	isDurable?: boolean
 	preserveUnjudged?: boolean
@@ -88,6 +94,7 @@ export async function compareInspectionFindings(
 					gaps: inspections.reportGaps,
 					readReasons: inspections.readReasons,
 					budget: inspections.isPassStoppedAtBudget,
+					usage: inspections.findingUsage,
 				}
 			: {}),
 	}
@@ -102,6 +109,7 @@ export async function compareInspectionFindings(
 		const [writtenRow] = await transaction
 			.select({
 				findingsWrittenAt: inspections.findingsWrittenAt,
+				hasInterimReport: isNotNull(inspections.reportCard),
 				findingCounts: inspections.findingCounts,
 				inspectionPackageChanges: inspections.inspectionPackageChanges,
 				...progressFields,
@@ -123,6 +131,7 @@ export async function compareInspectionFindings(
 			.select({
 				id: inspectionFindings.id,
 				fingerprint: inspectionFindings.fingerprint,
+				firstInspectionId: inspectionFindings.firstInspectionId,
 				lastSeenInspectionId: inspectionFindings.lastSeenInspectionId,
 				status: inspectionFindings.status,
 				filePath: inspectionFindings.filePath,
@@ -141,7 +150,7 @@ export async function compareInspectionFindings(
 			.where(eq(inspectionFindings.topicId, topicId))
 		// A resumed checkpoint can contain the same historical fixture as a stored finding.
 		const isInspectionFindingInScope = ({ filePath }: { filePath: string }): boolean =>
-			inspectionKind !== "upgrades" || !isPackageEvalFixturePath(filePath)
+			inspectionKind !== "upgrades" || !inspectionPathExclusion(filePath)
 		const storedFindings = allInspectionFindings.filter(isInspectionFindingInScope)
 		const fixedIds = storedFindings.flatMap(toFixedFindingIds)
 		const marksByFindingId = options.withoutComparison
@@ -161,35 +170,35 @@ export async function compareInspectionFindings(
 			storedFindings,
 			marksByFindingId,
 		})
-		await applyFindingChanges(transaction, inspectionId, topicId, commitSha, changes)
+		await applyFindingChanges(transaction, inspectionId, topicId, commitSha, changes, inspectionKind !== "upgrades")
 		// the counts and the report card, with findings_written_at, which a second call finds
 		const inspectedLineCount = options.readLines ?? countInspectedLines(options.snapshotFiles, inspectionKind)
-		const reportCard = isPartialReport
-			? null
-			: gradeInspection({
-					subjectsWithInspectionFindingCandidates,
-					emptySubjects,
-					unfinishedSubjects: options.unfinishedSubjects,
-					inspectionKind,
-					findings: toWrittenInspectionFindings({
-						storedFindings,
-						changes,
-						packageChanges: await readPackageChangesForGrading(transaction, topicId, storedFindings, packageCoverage),
-					}),
-					inspectedLineCount,
-					fixedCount: changes.counts.fixedCount,
-				})
+		const reportCard = gradeInspection({
+			isPartial: isPartialReport,
+			usage: writtenRow?.usage,
+			gaps,
+			subjectsWithInspectionFindingCandidates,
+			emptySubjects,
+			unfinishedSubjects: options.unfinishedSubjects,
+			inspectionKind,
+			findings: toWrittenInspectionFindings({
+				storedFindings,
+				changes,
+				packageChanges: await readPackageChangesForGrading(transaction, topicId, storedFindings, packageCoverage),
+			}),
+			inspectedLineCount,
+			fixedCount: changes.counts.fixedCount,
+		})
 		await transaction
 			.update(inspections)
 			.set({
-				findingsWrittenAt: new Date(),
 				findingCounts: options.withoutComparison ? null : changes.counts,
 				inspectedLineCount,
 				reportCard,
-				...toPartialInspectionFields(isPartialReport, { ...writtenRow, gaps }),
+				...publicationFields(options, isPartialReport, { ...writtenRow, gaps }),
 			})
 			.where(eq(inspections.id, inspectionId))
-		await closeInspectionReport(options, transaction, topicId, commitSha)
+		await closeInspectionReport(options, transaction, topicId, commitSha, !!writtenRow?.hasInterimReport)
 		return {
 			counts: options.withoutComparison ? null : changes.counts,
 			isWritten: true,
@@ -198,7 +207,7 @@ export async function compareInspectionFindings(
 	})
 
 	// no visitor's copy of the Topic's pages shows a status the comparison changed
-	if (isWritten && options.isDurable) {
+	if (isWritten && options.isDurable && !options.interim) {
 		if (isStopped) {
 			trackBotEvent("inspection_stopped", "worker", { entryPoint: "worker", inspectionId, reason: "stopped" })
 		}
@@ -212,6 +221,16 @@ export async function compareInspectionFindings(
 	return counts
 }
 
+function publicationFields(
+	options: CompareInspectionFindingsOptions,
+	isPartial: boolean,
+	coverageFields: Parameters<typeof toPartialInspectionFields>[1],
+): ReturnType<typeof toPartialInspectionFields> {
+	return options.interim
+		? {}
+		: { findingsWrittenAt: new Date(), ...toPartialInspectionFields(isPartial, coverageFields) }
+}
+
 // the Performance subjects that have a candidate and the subjects of a scoped read that have no file
 async function readApplicableSubjects(
 	{ preserveUnjudged, scopedReads, snapshotFiles, applicableSubjects }: CompareInspectionFindingsOptions,
@@ -221,7 +240,7 @@ async function readApplicableSubjects(
 	emptySubjects?: InspectionSubject[]
 }> {
 	// skip the read if the comparison uses neither list
-	if (preserveUnjudged || (inspectionKind !== "performance" && !scopedReads)) {
+	if ((preserveUnjudged && !applicableSubjects) || (inspectionKind !== "performance" && !scopedReads)) {
 		return {}
 	}
 	// use the subjects that the finding pass kept. a pass saved without kept subjects reads the source again
@@ -250,14 +269,60 @@ export async function readWrittenFindingCounts(inspectionId: string): Promise<In
 	return writtenRow?.findingCounts ?? null
 }
 
-// the report card of the findings as written, or null and reported if grading fails, so the Inspection goes on
-function gradeInspection(options: Parameters<typeof toInspectionReportCard>[0]): StoredInspectionReportCard | null {
-	// a thrown error is reported and leaves the report card null
+/**
+ * Applies the same grading rules to live and recovered reports.
+ */
+export function gradeInspection(
+	options: Parameters<typeof toInspectionReportCard>[0] & {
+		usage?: InspectionFindingUsage | null
+		gaps?: InspectionGap[] | null
+	},
+): StoredInspectionReportCard {
+	// Recover subject scope from the last settled counters when a checkpoint is missing.
+	const bySubject = options.usage?.bySubject
+	const subjects = INSPECTION_KINDS[options.inspectionKind].subjects
+	const unfinishedSubjects = new Set(options.unfinishedSubjects)
+	const emptySubjects = new Set(options.emptySubjects)
+	// Infer only from inspected findings on legacy reports without a saved candidate set.
+	const subjectsWithCandidates = new Set(
+		options.findings.filter((finding) => !finding.isNotInspected).map((finding) => toInspectionFindingSubject(finding)),
+	)
+	// Include unfinished areas preserved by a prior publication.
+	const unfinishedAreaNames = (options.gaps ?? [])
+		.filter((gap) => gap.reason === "subject")
+		.flatMap((gap) => gap.items ?? [])
+	for (const areaName of unfinishedAreaNames) {
+		unfinishedSubjects.add(areaName)
+	}
+
+	// Distinguish an interrupted session from a subject with no applicable source.
+	for (const subject of subjects) {
+		const subjectUsage = bySubject?.[subject]
+		if (subjectUsage?.coverage === "noEvidence") {
+			emptySubjects.add(subject)
+		}
+		// Retain applicable subjects even without findings.
+		if (subjectUsage?.scopeFiles) {
+			subjectsWithCandidates.add(subject)
+		}
+		// Treat an explicit list as the settled pass's record of the areas it could not finish.
+		const lacksCompletion = options.unfinishedSubjects === undefined && subjectUsage?.coverage !== "read"
+		if (options.isPartial && (lacksCompletion || ["incomplete", "unread"].includes(subjectUsage?.coverage ?? ""))) {
+			unfinishedSubjects.add(subject)
+		}
+	}
 	try {
-		return toInspectionReportCard(options)
+		return toInspectionReportCard({
+			...options,
+			unfinishedSubjects: [...unfinishedSubjects],
+			emptySubjects: [...emptySubjects],
+			subjectsWithInspectionFindingCandidates:
+				options.subjectsWithInspectionFindingCandidates ?? subjectsWithCandidates,
+		})
 	} catch (error) {
+		// Retain evidence and mark every area ungraded when historic metadata cannot be interpreted.
 		reportError(error, "inspection")
-		return null
+		return toInspectionReportCard({ ...options, findings: [], isPartial: true, unfinishedSubjects: subjects })
 	}
 }
 
@@ -337,10 +402,12 @@ function isInspectionIncomplete(
 	inspectionRow: { gaps?: unknown[] | null; budget?: boolean | null; readReasons?: string[] | null } | undefined,
 ): boolean {
 	return Boolean(
-		options.isDurable &&
-			(options.preserveUnjudged ||
-				inspectionRow?.gaps?.length ||
-				inspectionRow?.budget ||
-				inspectionRow?.readReasons?.includes("incomplete")),
+		options.unfinishedSubjects?.length ||
+			options.gaps?.length ||
+			(options.isDurable &&
+				(options.preserveUnjudged ||
+					inspectionRow?.gaps?.length ||
+					inspectionRow?.budget ||
+					inspectionRow?.readReasons?.includes("incomplete"))),
 	)
 }

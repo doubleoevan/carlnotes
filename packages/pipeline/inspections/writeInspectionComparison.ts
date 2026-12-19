@@ -1,11 +1,13 @@
-import type { DbTransaction, db } from "@carlnotes/db"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { DbTransaction } from "@carlnotes/db"
+import { db } from "@carlnotes/db"
 import {
 	inspectionFindingEvents,
 	inspectionFindings,
 	inspectionSteps,
 	inspections,
 } from "@carlnotes/db/schema/inspections"
-import { and, desc, getTableColumns, inArray, type SQL, sql } from "drizzle-orm"
+import { and, desc, getTableColumns, inArray, or, type SQL, sql } from "drizzle-orm"
 import type { CompareInspectionFindingsOptions } from "./compareInspectionFindings"
 import type {
 	InspectionFindingMarks,
@@ -13,6 +15,12 @@ import type {
 	toInspectionFindingChanges,
 } from "./inspectionFindingChanges"
 import { publishInspectionStatus } from "./inspectionStages"
+import {
+	inspectionChapterScope,
+	readInspectionChapterFindings,
+	readReportChapters,
+} from "./planInspectionPodcastEpisode"
+import { recoverInspectionEvidence } from "./recoverInspectionEvidence"
 
 // Load the most recent owner and verification events per finding.
 export async function readInspectionFindingMarks(
@@ -108,6 +116,9 @@ export async function applyFindingChanges(
 	topicId: string,
 	commitSha: string,
 	findingChanges: ReturnType<typeof toInspectionFindingChanges>,
+	includeOpenFindings: boolean,
+	recoveredFindingIds: string[] = [],
+	recoveredReports: ChapterEvidence[] = [],
 ): Promise<void> {
 	const lastSeenFields = { lastSeenInspectionId: inspectionId, lastSeenCommitSha: commitSha }
 	if (findingChanges.inserts.length) {
@@ -136,6 +147,59 @@ export async function applyFindingChanges(
 		)
 		await transaction.insert(inspectionFindingEvents).values(findingEventRows)
 	}
+	// Snapshot the same open findings that a live plan would choose, including unchanged ones.
+	const observedIds = [
+		...recoveredFindingIds,
+		...findingChanges.inserts.map(({ id }) => id),
+		...findingChanges.updates.flatMap(({ id, fields }) => (fields.isLastSeen ? [id] : [])),
+	]
+	const scope = includeOpenFindings ? undefined : inArray(inspectionFindings.id, observedIds)
+	const chapterFindings = await readInspectionChapterFindings(
+		transaction,
+		topicId,
+		scope,
+		toChapterEvidence(recoveredReports),
+	)
+	// Preserve the report's original status and order when a later Inspection changes a finding.
+	await transaction
+		.insert(inspectionSteps)
+		.values({ inspectionId, topicId, stepKey: "report-chapter-findings", revision: 0, payload: chapterFindings })
+		.onConflictDoUpdate({
+			target: [inspectionSteps.inspectionId, inspectionSteps.stepKey],
+			set: { payload: chapterFindings },
+		})
+}
+
+type ChapterEvidence = { fingerprint: string; mechanism: string; fix: string }
+function toChapterEvidence(reports: ChapterEvidence[]): Map<string, ChapterEvidence> {
+	return new Map(reports.map((report) => [report.fingerprint, report]))
+}
+
+/** Restore the recording evidence for a historical report that predates chapter receipts. */
+export async function restoreInspectionChapters(
+	inspectionId: string,
+	topicId: string,
+	commitSha: string,
+	inspectionKind: InspectionKind,
+): Promise<void> {
+	if (await readReportChapters(inspectionId)) {
+		return
+	}
+	// Pair historical findings with their original wording, retaining later owner actions.
+	const { reports, archiveReadFailed } = await recoverInspectionEvidence({ inspectionId, topicId, commitSha })
+	if (archiveReadFailed) {
+		// Keep the stored report deliverable when its optional archive cannot be read.
+		return
+	}
+	const evidence = toChapterEvidence(reports)
+	const historicalScope = await inspectionChapterScope(inspectionId, topicId, inspectionKind, true)
+	const scope = or(historicalScope, inArray(inspectionFindings.fingerprint, [...evidence.keys()]))
+	// Never overwrite a receipt added by a competing migration.
+	const chapterFindings = await readInspectionChapterFindings(db, topicId, scope, evidence)
+	await db
+		.insert(inspectionSteps)
+		.values({ inspectionId, topicId, stepKey: "report-chapter-findings", revision: 0, payload: chapterFindings })
+		.onConflictDoNothing()
 }
 
 export function toFixedFindingIds({ id: inspectionFindingId, status }: { id: string; status: string }): string[] {
@@ -169,8 +233,9 @@ export async function closeInspectionReport(
 	transaction: import("@carlnotes/db").DbTransaction,
 	topicId: string,
 	commitSha: string,
+	hasInterimReport: boolean,
 ): Promise<void> {
-	if (!comparisonOptions.isDurable) {
+	if (comparisonOptions.interim || !comparisonOptions.isDurable) {
 		return
 	}
 	// Identify interruption separately from a normal pause that releases report-only mail.
@@ -180,7 +245,7 @@ export async function closeInspectionReport(
 			inspectionId: comparisonOptions.inspectionId,
 			stepKey: "interrupted-report",
 			revision: comparisonOptions.revision ?? 0,
-			payload: true,
+			payload: { replaceInterim: hasInterimReport },
 		})
 	}
 	const completedInspection = await publishInspectionStatus(transaction, {

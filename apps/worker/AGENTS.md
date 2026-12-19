@@ -282,9 +282,11 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   Worker polls it again. `isTopicPodcastEpisodeVideoEnabled` in `workflows/recordPodcastEpisodeActivities.ts` is false
   at a concurrency of 0 and while the spend control settings pause new films. The backfill and the rebuild never ask it.
 - An Inspection runs in `workflows/runInspection.ts` under the workflow id `inspection-<inspectionId>`, with its
-  activities in `workflows/runInspectionActivities.ts` and the steps in `@carlnotes/pipeline/inspections/`. The
-  comparison reads private Postgres results. Preserve the original and `inspection-partial-reports` paths for old histories. New starts carry `scopedReads` and use the `inspection-scoped-reads` patch. The Stop signal wakes the outage wait. Recheck the durable request before the next turn and fence charges under the row lock. Finish comparison and publication from private evidence before recording. Replay both previous generations with `workflows/workflowReplays.test.ts`. Performance uses
-  seven subjects and the existing Budget, heartbeat and resume behavior. The pin, the snapshot, the context, the finding
+  activity proxies in `workflows/inspectionWorkflowActivities.ts`, provider waits and interim publication in
+  `workflows/inspectionOutage.ts`, and replay of the original commands in
+  `workflows/legacyInspectionWorkflow.ts`. `workflows/runInspectionActivities.ts` registers the reading and publication
+  activities, including the optional work in `workflows/inspectionEnrichmentActivities.ts`. Find the steps in `@carlnotes/pipeline/inspections/`. The
+  comparison reads private Postgres results. Preserve the original and `inspection-partial-reports` paths for old histories. New starts carry `scopedReads` and use the `inspection-scoped-reads` patch. The Stop signal wakes the outage wait. Recheck the durable request before the next turn and fence charges under the row lock. Finish comparison and publication from private evidence before recording. Replay both previous generations with `workflows/workflowReplays.test.ts`. New Inspections deliver report mail at comparison, before recording. An outage starts an interim edition. Resume replaces its recording under the same episode ID and waits for the film worker’s completion signal. Keep the old polling commands on replay. The pin, the snapshot, the context, the finding
   pass, and the rechecks run on the `inspections` queue, which only the inspections queue group polls,
   `INSPECTION_CONCURRENCY` slots on a replica.
   A read preview of a selection above 50,000,000 bytes runs there too, as `previewInspectionReadWorkflow` in
@@ -304,7 +306,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   stage is written to `inspections.stage` with its reservation before its steps run, and each activity returns at once
   if its output is stored. The finding pass has 8 hours an attempt and 3 attempts, and an attempt that a worker's
   shutdown cut short is scheduled again without counting through `runThroughShutdowns`. The finding pass reads the files as syntax through `crates/source-reader/`, which the worker image holds and `SOURCE_READER_PATH` can replace. Its `isIncrementalReadInterrupted` check closes an incremental read that a newer map version interrupts, so it ends with a partial report and no further finding call. `inspectionFindingActivity.integration.test.ts` runs that and an unreadable file on a disposable database. Recover selected files within the archive limits. Publish the report and its email intent together before recording.
-  Release the email with the episode on publication, or immediately on a skip, pause, failure or recording deadline.
+  New workflows release report mail before enrichment. Older histories preserve the original mail order on replay.
   The paused recording can still resume within a day. No film delays delivery. The podcast episode records in the child workflow
   `recordInspectionPodcastEpisodeWorkflow` in `workflows/recordInspectionPodcastEpisode.ts`, which `runInspection.ts`
   exports so it runs on the `inspections` queue. It writes the `episodes` row of kind `inspection` whatever the Topic's
@@ -315,7 +317,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `episode-encodes`. Its own activities are in `workflows/recordInspectionPodcastEpisodeActivities.ts`, which
   `recordPodcastEpisodeActivities.ts` exports, and its script failures go through `nonRetryableScriptFailures.ts`
   beside the Scan's, which ends a rejected script, a spent budget, and a request the provider rejects with a 400 with
-  no retry. It starts the topic video unless topic videos are off or paused, and a final recording failure affects only the episode. The report stays available. The `rendering` stage asks for the topic video's status every two minutes until it is ready or failed or its podcast episode is deleted,
+  no retry. It starts the topic video unless topic videos are off or paused, and a final recording failure affects only the episode. The report stays available. New workflows wait for the topic video signal. Earlier histories poll the status every two minutes until the topic video settles,
   and then the stage is `done`, which releases the reservation. Stops and stale work share the guarded publication path. `runInspection.test.ts` runs it on the stub
   recording in `workflows/inspectionWorkflowTestFixtures.ts`. `inspectionSnapshotStep.ts` stores a commit's snapshot
   inside an Inspection's activity.
@@ -464,6 +466,7 @@ The platform build retries a superseded nightly read and writes and purges only 
 
 `workflows/workflowTelemetry.ts` collects deterministic stage intervals. `workflowOutcomes.ts` emits only from worker code and recovers external closures at sweep time. `scheduledCheckIn.ts` pairs scheduled start and end IDs. See [deployment](../docs/deployment.md#checking-telemetry) for UTC monitors, retention and rollback.
 
+`reapInspections.test.ts` verifies recovery of stale Inspections with the shared clock in `reaperTestFixtures.ts`.
 `inspectionFindingActivity.ts` owns the finding pass, its checkpoint, primary reader measurements and shutdown retry. `workflows/runInspectionActivities.ts` registers the activity under its existing name.
 
 ## Inspection recovery

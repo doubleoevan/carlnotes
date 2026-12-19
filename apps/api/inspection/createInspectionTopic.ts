@@ -14,6 +14,7 @@ import {
 	type InspectionCreateUnavailable,
 	type InspectionTopicRequest,
 } from "./checkInspectionTopic"
+import { loadRemainingInspectionBudgetCents, toInspectionBudgetOverage } from "./inspectionBudget"
 import { loadRepositoryRefusal } from "./inspectionRepositoryChecks"
 
 export type { InspectionCreateRefusalKind, InspectionCreateRefused } from "./checkInspectionTopic"
@@ -98,8 +99,14 @@ export async function previewInspectionTopic(
 
 	// the preview, with the new Topic's default title
 	const { repository, modules, inspectableBytes, estimateCents } = checked
+	const remainingBudgetCents = await loadRemainingInspectionBudgetCents(
+		request.userId,
+		request.userId,
+		checked.inspectionPayer,
+	)
 	const { githubOwner, githubName } = repository
 	const topicName = toInspectionTopicName(repository, request.inspectionKind)
+	// Describe the available frequencies for this plan.
 	const { plan } = await loadUserAccess(request.userId)
 	const planFrequency = inspectionOwnerFrequency(plan, request.inspectionKind, !!request.githubGrantId)
 	const canScheduleWeekly = canScheduleWeeklyInspections(plan, request.inspectionKind, !!request.githubGrantId)
@@ -121,6 +128,7 @@ export async function previewInspectionTopic(
 			...(checked.omittedFileCount ? { omittedFileCount: checked.omittedFileCount } : {}),
 			inspectableBytes,
 			estimateCents,
+			...toInspectionBudgetOverage(remainingBudgetCents, estimateCents),
 			defaultInspectionModel: defaultInspectionModel(),
 		},
 	}

@@ -10,7 +10,10 @@ import {
 	toToolTurn,
 } from "@carlnotes/pipeline/inspections/findInspectionFindingsTestFixtures"
 import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
-import { toInspectionScopePaths } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
+import {
+	toInspectionScopePaths,
+	toInspectionSessionSubjectNames,
+} from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
 import { readTestMap, runTestPerformanceChecks } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
 import { verifyInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import { refuseRequests, toTestInspectionFinding } from "./inspectionEvalTestFixtures"
@@ -92,7 +95,8 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 			const repositoryMap = readTestMap(snapshotFiles)
 			const candidatesBySubject = runTestPerformanceChecks(snapshotFiles)
 			// script the tool calls for applicable subjects only
-			const findingTurns = INSPECTION_KINDS.performance.subjects.flatMap((inspectionSubject) => {
+			const inspectionFindingTurnsBySubject = new Map<string, ReturnType<typeof toStubTextTurn>[]>()
+			for (const inspectionSubject of INSPECTION_KINDS.performance.subjects) {
 				const scopePaths = toInspectionScopePaths({
 					snapshotFiles,
 					repositoryMap,
@@ -100,9 +104,9 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 					candidates: candidatesBySubject.get(inspectionSubject),
 				})
 				if (!scopePaths.length) {
-					return []
+					continue
 				}
-				return [
+				inspectionFindingTurnsBySubject.set(toInspectionSessionSubjectNames([inspectionSubject]), [
 					...scopePaths.map((filePath) => toReadFileTurn(filePath)),
 					...labels.plantedFindings
 						.filter((plantedLabel) => plantedLabel.subject === inspectionSubject)
@@ -125,13 +129,15 @@ test("a scripted pass covers both control fixtures and keeps only independently 
 							}),
 						),
 					toStubTextTurn('{"riskPlaces":[]}'),
-				]
-			})
+				])
+			}
 			// serve the scripted tool turns
 			let confirmationCount = 0
 			stubInspectModel(async (request) => {
 				if (request.tools) {
-					return findingTurns.shift()
+					// Route each concurrent turn to the script for its assigned area.
+					const subject = /Inspect only (.*?) in this session/.exec(JSON.stringify(request.messages))?.[1]
+					return inspectionFindingTurnsBySubject.get(subject ?? "")?.shift()
 				}
 				// count confirmation requests and supply the reply
 				if (JSON.stringify(request).includes("Check whether this specific performance issue")) {

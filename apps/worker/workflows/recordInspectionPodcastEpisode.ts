@@ -1,7 +1,4 @@
-// an inspection podcast episode's durable recording, a child of its Inspection's workflow: the plan, the outline, one
-// script call per chapter, one speech activity per chapter, the encode with the theme cues and chapter markers, the
-// publish, the image, and the topic video's start. it records whatever the Topic's podcast switch holds, bills the
-// Topic's owner, and runs its activities on the podcast episode queues
+// Record the Inspection’s podcast episode from a new script or a stored report.
 
 import type {
 	InspectionPodcastEpisodeResult,
@@ -41,7 +38,15 @@ import {
 	PODCAST_WRITE_TIMEOUT_MS,
 	STANDARD_CHAPTER_TOTAL_TIMEOUT_MS,
 } from "@carlnotes/pipeline/stageTimeouts"
-import { ParentClosePolicy, proxyActivities, startChild } from "@temporalio/workflow"
+import {
+	isCancellation,
+	ParentClosePolicy,
+	patched,
+	proxyActivities,
+	sleep,
+	startChild,
+	workflowInfo,
+} from "@temporalio/workflow"
 import type * as podcastEpisodeActivities from "./recordPodcastEpisodeActivities"
 import type { RecordedChapterAttempt } from "./recordPodcastEpisodeActivities"
 
@@ -49,6 +54,7 @@ import type { RecordedChapterAttempt } from "./recordPodcastEpisodeActivities"
 const WRITE_RETRY = { maximumAttempts: PODCAST_WRITE_ATTEMPTS }
 const {
 	planInspectionPodcastEpisode,
+	narrateStoredInspection,
 	saveInspectionPodcastEpisodeScript,
 	failPodcastEpisode,
 	selectNewTopicVideoRenderVersion,
@@ -116,20 +122,39 @@ type RecordChaptersOptions = {
 }
 
 /**
- * Records an Inspection's podcast episode and returns it with whether its topic video started. Throws an error once the
- * podcast episode fails, which fails the Inspection.
+ * Records the script and reports whether the topic video started.
  */
 export async function recordInspectionPodcastEpisodeWorkflow({
 	inspectionId,
+	fromStoredReport,
+	interim,
+	replaceInterim,
 }: InspectionPodcastEpisodeWorkflowInput): Promise<InspectionPodcastEpisodeResult> {
 	// the row, written whatever the Topic's podcast switch holds, and its plan
-	const { podcastEpisodeId, billedUserId, speechTier, plan } = await planInspectionPodcastEpisode(inspectionId)
+	const { podcastEpisodeId, billedUserId, speechTier, plan } = await (fromStoredReport
+		? planInspectionPodcastEpisode(inspectionId, true)
+		: planInspectionPodcastEpisode(inspectionId))
 
-	// fail the podcast episode if any activity but a chapter's speech fails for good
+	// Mark a failed recording independently of the published report.
 	try {
 		// the script, then each chapter's speech
-		const scriptCallOptions = { inspectionId, podcastEpisodeId, billedUserId, plan }
-		const { chapterTitles, findingHighlights } = await writeInspectionScript(scriptCallOptions)
+		const scriptCallOptions = {
+			inspectionId,
+			podcastEpisodeId,
+			billedUserId,
+			plan,
+			...(replaceInterim ? { replaceInterim: true } : {}),
+		}
+		const { chapterTitles, findingHighlights } = await (fromStoredReport
+			? narrateStoredInspection(scriptCallOptions)
+			: writeInspectionScript(scriptCallOptions).catch((error) => {
+					// Preserve cancellation and old workflow histories.
+					if (isCancellation(error) || !patched("inspection-script-from-report")) {
+						throw error
+					}
+					return narrateStoredInspection(scriptCallOptions)
+				}))
+		// Record the saved narration regardless of how it was written.
 		const recordChaptersOptions = { podcastEpisodeId, billedUserId, speechTier, chapterCount: chapterTitles.length }
 		const recordedChapters = await recordChapters(recordChaptersOptions)
 
@@ -153,7 +178,7 @@ export async function recordInspectionPodcastEpisodeWorkflow({
 
 	// the published podcast episode's own image, then its topic video
 	await drawPodcastEpisodeImageActivity(podcastEpisodeId).catch(() => undefined)
-	return { podcastEpisodeId, isTopicVideoStarted: await startTopicVideo(podcastEpisodeId) }
+	return { podcastEpisodeId, isTopicVideoStarted: await startTopicVideo(podcastEpisodeId, interim, replaceInterim) }
 }
 
 // write the outline, each chapter against it in parallel, and the saved script. a recording that already saved its
@@ -203,9 +228,12 @@ async function recordChapters({
 	)
 }
 
-// start the topic video as an abandoned child unless topic videos are off or paused, and return whether it started.
-// a topic video that an earlier run started counts as started, and any other failed start leaves none
-async function startTopicVideo(podcastEpisodeId: string): Promise<boolean> {
+// Wait for an interim topic video before replacing its source recording.
+async function startTopicVideo(
+	podcastEpisodeId: string,
+	interim?: boolean,
+	replaceInterim?: boolean,
+): Promise<boolean> {
 	try {
 		// topic videos that are off or paused start none
 		const renderVersion = await selectNewTopicVideoRenderVersion()
@@ -214,14 +242,44 @@ async function startTopicVideo(podcastEpisodeId: string): Promise<boolean> {
 		}
 
 		// the topic video's own workflow id rejects a second render of the same topic video
-		await startChild(TOPIC_VIDEO_WORKFLOW, {
-			workflowId: toTopicVideoWorkflowId(podcastEpisodeId),
-			taskQueue: TOPIC_VIDEO_TASK_QUEUE,
-			args: [{ podcastEpisodeId, renderVersion }],
-			parentClosePolicy: ParentClosePolicy.ABANDON,
+		const startTopicVideoWorkflow = (): Promise<{ result: () => Promise<unknown> }> =>
+			startChild(TOPIC_VIDEO_WORKFLOW, {
+				workflowId: toTopicVideoWorkflowId(podcastEpisodeId),
+				taskQueue: TOPIC_VIDEO_TASK_QUEUE,
+				args: [
+					{
+						podcastEpisodeId,
+						renderVersion,
+						...(!interim && patched("inspection-render-parent") && workflowInfo().parent
+							? {
+									inspectionWorkflowId: workflowInfo().parent?.workflowId,
+									inspectionRunId: workflowInfo().parent?.runId,
+								}
+							: {}),
+					},
+				],
+				parentClosePolicy:
+					interim && patched("stop-interim-inspection-film") ? ParentClosePolicy.TERMINATE : ParentClosePolicy.ABANDON,
+			})
+		// Allow an expired interim recording's child to close before starting the replacement.
+		const topicVideoWorkflow = await startTopicVideoWorkflow().catch(async (error) => {
+			if (
+				!replaceInterim ||
+				error?.name !== "WorkflowExecutionAlreadyStartedError" ||
+				!patched("retry-replacement-film")
+			) {
+				throw error
+			}
+			// Retry once after Temporal closes the timed-out child.
+			await sleep("5 seconds")
+			return startTopicVideoWorkflow()
 		})
+		// Finish the interim film before another recording can replace its inputs.
+		if (interim) {
+			await topicVideoWorkflow.result().catch(() => undefined)
+		}
 		return true
 	} catch (error) {
-		return error instanceof Error && error.name === "WorkflowExecutionAlreadyStartedError"
+		return !replaceInterim && error instanceof Error && error.name === "WorkflowExecutionAlreadyStartedError"
 	}
 }

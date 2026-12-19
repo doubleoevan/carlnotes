@@ -87,7 +87,8 @@ test("a preview returns the repository, its modules, and the estimate of what is
 			frequency: "monthly",
 			modules: shopModules,
 			inspectableBytes: 14_800_000,
-			estimateCents: 5905,
+			estimateCents: 75079,
+			overBudgetCents: 74879,
 			defaultInspectionModel: "anthropicPremium",
 		},
 	])
@@ -100,7 +101,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 
 	// Check the smaller quote against the selected workspace.
 	const [, apiPreview] = await postInspectionTopic("/inspection-topics/preview", { modulePaths: ["apps/api"] })
-	expect(apiPreview).toMatchObject({ inspectableBytes: 3_000_000, estimateCents: 2046 })
+	expect(apiPreview).toMatchObject({ inspectableBytes: 3_000_000, estimateCents: 16067 })
 
 	// the start gate saw that estimate as a creation's, and nothing was written, reserved, or started
 	expect(stubbedInspectionTopicCreate.startCheckSpy).toHaveBeenLastCalledWith({
@@ -108,7 +109,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 		inspectionPayer: "platform",
 		trigger: "creation",
 		inspectionKind: "performance",
-		estimateCents: 2046,
+		estimateCents: 16067,
 		isRepositoryPaused: false,
 	})
 	expect(hasWrittenInspectionTopic()).toBe(false)
@@ -119,18 +120,18 @@ test("the server prices the selected AI model and rejects a mismatched amount or
 	// Apply the long-context price beyond the model’s short-context limit.
 	const request = { modulePaths: ["apps/api"], inspectionModel: "openaiStandard" }
 	const [, preview] = await postInspectionTopic("/inspection-topics/preview", request)
-	expect(preview).toMatchObject({ estimateCents: 1343 })
-	expect((await postInspectionTopic("/inspection-topics", { ...request, expectedEstimateCents: 2046 }))[0]).toBe(503)
+	expect(preview).toMatchObject({ estimateCents: 6809 })
+	expect((await postInspectionTopic("/inspection-topics", { ...request, expectedEstimateCents: 16067 }))[0]).toBe(503)
 	expect((await postInspectionTopic("/inspection-topics", { inspectionModel: "unknown" }))[0]).toBe(400)
 	expect(hasWrittenInspectionTopic()).toBe(false)
 
 	// the repository keeps the model and the reservation uses the confirmed estimate
-	expect((await postInspectionTopic("/inspection-topics", { ...request, expectedEstimateCents: 1343 }))[0]).toBe(200)
+	expect((await postInspectionTopic("/inspection-topics", { ...request, expectedEstimateCents: 6809 }))[0]).toBe(200)
 	const repository = stubbedInspectionTopicCreate.sentQueries.find(({ text }) =>
 		text.startsWith('insert into "topic_repositories"'),
 	)
 	expect(repository?.values).toContain("openaiStandard")
-	expect(stubbedInspectionTopicCreate.reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ estimateCents: 1343 }))
+	expect(stubbedInspectionTopicCreate.reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ estimateCents: 6809 }))
 })
 
 test("a default of Claude Opus estimates and stores Opus for an omitted model, and an owner's pick of Fable stays Fable", async () => {
@@ -141,20 +142,20 @@ test("a default of Claude Opus estimates and stores Opus for an omitted model, a
 		// an omitted model reads and writes the script on Opus, and the preview names the default the picker shows
 		const opusRequest = { modulePaths: ["apps/api"] }
 		const [, opusPreview] = await postInspectionTopic("/inspection-topics/preview", opusRequest)
-		expect(opusPreview).toMatchObject({ estimateCents: 1033, defaultInspectionModel: "anthropicStandard" })
+		expect(opusPreview).toMatchObject({ estimateCents: 8044, defaultInspectionModel: "anthropicStandard" })
 
 		// a pick of Claude Fable reads on Fable while Opus still writes the script
 		const fableRequest = { modulePaths: ["apps/api"], inspectionModel: "anthropicPremium" }
 		const [, fablePreview] = await postInspectionTopic("/inspection-topics/preview", fableRequest)
-		expect(fablePreview).toMatchObject({ estimateCents: 1606 })
+		expect(fablePreview).toMatchObject({ estimateCents: 15810 })
 
 		// each created Topic keeps the model of its estimate
-		expect((await postInspectionTopic("/inspection-topics", { ...opusRequest, expectedEstimateCents: 1033 }))[0]).toBe(
+		expect((await postInspectionTopic("/inspection-topics", { ...opusRequest, expectedEstimateCents: 8044 }))[0]).toBe(
 			200,
 		)
-		expect((await postInspectionTopic("/inspection-topics", { ...fableRequest, expectedEstimateCents: 1606 }))[0]).toBe(
-			200,
-		)
+		expect(
+			(await postInspectionTopic("/inspection-topics", { ...fableRequest, expectedEstimateCents: 15810 }))[0],
+		).toBe(200)
 		const [opusRepositoryInsert, fableRepositoryInsert] = stubbedInspectionTopicCreate.sentQueries.filter(({ text }) =>
 			text.startsWith('insert into "topic_repositories"'),
 		)
@@ -170,7 +171,7 @@ test("a connected owner keeps their own model even when the first preview is ove
 	spyOn(inspectionExecution, "loadInspectionPayer").mockResolvedValue("customer")
 	const request = { modulePaths: ["apps/api"], inspectionModel: "openaiStandard" }
 	const [, preview] = await postInspectionTopic("/inspection-topics/preview", request)
-	expect(preview).toMatchObject({ isUsingCustomerModel: true, estimateCents: 2046 })
+	expect(preview).toMatchObject({ isUsingCustomerModel: true, estimateCents: 16067 })
 
 	// A first refusal has no successful preview to tell the picker which provider applies.
 	stubbedInspectionTopicCreate.startCheckSpy.mockResolvedValue({ status: "refused", refusal: "short", shortCents: 50 })
@@ -183,7 +184,7 @@ test("a connected owner keeps their own model even when the first preview is ove
 
 test("a different payer requires a new preview even when the estimate stays the same", async () => {
 	// A switch in another tab can change the payer before the server checks the quote.
-	const inspectionRequest = { expectedEstimateCents: 5905, expectedInspectionPayer: "customer" }
+	const inspectionRequest = { expectedEstimateCents: 75079, expectedInspectionPayer: "customer" }
 	expect((await postInspectionTopic("/inspection-topics", inspectionRequest))[0]).toBe(503)
 	expect(hasWrittenInspectionTopic()).toBe(false)
 
@@ -198,7 +199,7 @@ test("a different payer requires a new preview even when the estimate stays the 
 
 test("a changed commit or estimate requires a fresh preview before writes or reservations", async () => {
 	// Reject either change independently, including a cheaper estimate on the same commit.
-	for (const quoteFields of [{ expectedCommitSha: "abc9876" }, { expectedEstimateCents: 5906 }]) {
+	for (const quoteFields of [{ expectedCommitSha: "abc9876" }, { expectedEstimateCents: 75080 }]) {
 		expect((await postInspectionTopic("/inspection-topics", quoteFields))[0]).toBe(503)
 		expect(hasWrittenInspectionTopic()).toBe(false)
 		expect(stubbedInspectionTopicCreate.reserveSpy).not.toHaveBeenCalled()
@@ -367,7 +368,7 @@ test("a create writes the Topic, its Inspection Repository, and its first Inspec
 		topicId: (body as { topicId: string }).topicId,
 		ownerId: stubbedInspectionTopicCreate.userId,
 		inspectionKind: "performance",
-		estimateCents: 5905,
+		estimateCents: 75079,
 	})
 
 	// no Source and no Scan

@@ -8,7 +8,7 @@ import { type AppEnv, currentUser } from "../currentUser"
 import { PRIVATE_NO_STORE_CACHE_CONTROL } from "../edgeCache"
 import { loadViewableTopic } from "../topic/accessibleFindings"
 import { readInspectionPackageCoverage } from "./inspectionPackageChanges"
-import { readGradedInspection, readInspectionCoverage } from "./inspectionReportCardRead"
+import { readInspectionCoverage, readLatestInspectionReport } from "./inspectionReportCardRead"
 
 // the route. a Topic the caller may not view, or one that runs Scans, reads as not found, and the response holds the
 // reader's own access, so no cache shares it
@@ -29,19 +29,25 @@ export const inspectionReportCardRoute = new Hono<AppEnv>().get(
 		if (!Number.isSafeInteger(offset) || offset < 0) {
 			return context.json({ error: "Invalid offset" }, 400)
 		}
-		const [gradedInspection, canFixAll, latestReport] = await Promise.all([
-			readGradedInspection(topicId),
+		const [latestInspectionReport, canFixAll, latestReport] = await Promise.all([
+			readLatestInspectionReport(topicId),
 			userId ? isAllowed(userId, "fixPrompt:read", topic) : false,
 			readInspectionCoverage(topicId, offset),
 		])
-		// read package evidence from the current report even when its score comes from a prior read.
-		const reportId = latestReport?.inspectionId ?? gradedInspection?.inspectionId
+		// Read package evidence for the published report.
+		const reportId = latestReport?.inspectionId ?? latestInspectionReport?.inspectionId
 		const packageCoverage =
 			topic.inspectionKind === "upgrades" && reportId
 				? await readInspectionPackageCoverage(topicId, reportId)
 				: undefined
 		const reportCardResponse: InspectionReportCardResponse = {
-			reportCard: gradedInspection?.reportCard ?? null,
+			// Preserve the frozen numeric response only for clients predating area coverage.
+			reportCard:
+				latestInspectionReport?.reportCard.score === null &&
+				context.req.header("x-carlnotes-app-version") === "0.1.0" &&
+				context.req.query("areas") !== "1"
+					? null
+					: (latestInspectionReport?.reportCard ?? null),
 			canFixAll,
 			...packageCoverage,
 			...(latestReport?.coverage ? { coverage: latestReport.coverage } : {}),

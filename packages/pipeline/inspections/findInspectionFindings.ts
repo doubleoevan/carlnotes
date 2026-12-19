@@ -8,6 +8,7 @@ import { currentInspectionModel, withInspectionStep } from "@carlnotes/models/in
 import { toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import {
 	createMemoryCheckpointStore,
+	type InspectionCheckpoint,
 	type InspectionCheckpointStore,
 	type InspectionFindingPassCheckpoint,
 	type InspectionFindingPassEnding,
@@ -89,11 +90,18 @@ export async function findInspectionFindings({
 	...options
 }: FindInspectionFindingsOptions): Promise<InspectionFindingsResult> {
 	// the pass at its stored step, or fresh, run until it ends. a pass that ended is not made again
-	const { inspectionKind, reservedCents, snapshotFiles, treeEntries, context, litellmApiKey, fieldNotes } = options
+	const { inspectionKind, snapshotFiles } = options
 	const storedCheckpoint = await checkpointStore.read()
 	const preserved = storedCheckpoint ?? { architecture: null, rechecks: null }
-	let pass = startFindingPass(options, storedCheckpoint?.pass)
+	let pass = startFindingPass(
+		{ ...options, chargedDollars: Math.max(0, (options.chargedDollars ?? 0) - (preserved.architecture?.dollars ?? 0)) },
+		storedCheckpoint?.pass,
+	)
 	pass.applicableSubjects ??= toInspectionApplicableSubjects(options)
+	// Warm the architecture once on a new full scoped read. Legacy runs retain their original call order.
+	if (!preserved.architecture && shouldReadArchitectureFirst(options, pass) && !(await options.stopRequested?.())) {
+		preserved.architecture = await loadArchitecture(options, pass, checkpointStore, storedCheckpoint)
+	}
 	// the kind's finder over the selected files, saving each step
 	if (!pass.ending) {
 		const savePass = (savedPass: InspectionFindingPassCheckpoint, stepDollars: number): Promise<void> =>
@@ -106,6 +114,7 @@ export async function findInspectionFindings({
 			)
 		const { files: selectedFiles, dependencyFiles } = finderEvidence(options)
 		pass = await INSPECTION_FINDERS[inspectionKind]({
+			sharedArchitecture: preserved.architecture?.read,
 			...options,
 			stopRequested: pass.isIncrementalReadInterrupted ? async () => true : options.stopRequested,
 			dependencyFiles,
@@ -116,44 +125,9 @@ export async function findInspectionFindings({
 		})
 	}
 
-	// the architecture read once, under the limit it shares with the rechecks, after any pass, one at its Budget too
-	const ending = pass.ending ?? { status: "finished", riskPlaces: [] }
-	let architecture = storedCheckpoint?.architecture ?? null
-	const spentCents = Math.ceil(Math.max(pass.spentDollars + context.costDollars, options.chargedDollars ?? 0) * 100)
-	const limitCents = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents })
-	if (architecture && architecture.sharedLimitDollars > limitCents / 100) {
-		// A smaller reservation also limits the field notes that read this checkpoint later.
-		architecture = { ...architecture, sharedLimitDollars: limitCents / 100 }
-		await checkpointStore.write({ ...preserved, pass, architecture }, 0)
-	}
-	if (!architecture) {
-		const architectureOptions = { inspectionKind, litellmApiKey, treeEntries, snapshotFiles, fieldNotes, limitCents }
-		const {
-			architecture: read,
-			dollars,
-			isArchitectureIncomplete,
-		} = await withInspectionStep("architecture", () =>
-			readInspectionArchitecture({
-				...architectureOptions,
-				signal: options.signal,
-				findings: pass.findings,
-				riskPlaces: ending.riskPlaces,
-			}),
-		).catch((error) => {
-			options.signal?.throwIfAborted()
-			if (!checkpointStore.flush) {
-				throw error
-			}
-			// keep verified reports usable without an architecture read.
-			return { architecture: EMPTY_ARCHITECTURE, dollars: 0, isArchitectureIncomplete: true }
-		})
-		architecture = { read, dollars, isArchitectureIncomplete, sharedLimitDollars: limitCents / 100 }
-		await checkpointStore.write(
-			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
-			dollars,
-		)
-	}
-
+	// Reuse the saved read or finish the legacy and package path.
+	const ending = pass.ending ?? { status: "finished" as const }
+	const architecture = await loadArchitecture(options, pass, checkpointStore, { ...preserved, pass })
 	// the verified findings, the pass's ending and usage, and the architecture read with its cost
 	return {
 		inspectionFindings: pass.findings,
@@ -233,4 +207,79 @@ function toBudgetedFindingPass(
 	}
 
 	return findingPass
+}
+
+// Avoid changing in-flight and incremental prompt histories.
+function shouldReadArchitectureFirst(
+	options: FindInspectionFindingsOptions,
+	pass: InspectionFindingPassCheckpoint,
+): boolean {
+	return (
+		!!options.scopedReads &&
+		options.readMode === "full" &&
+		options.inspectionKind !== "upgrades" &&
+		// Skip the extra work on an exhausted pass.
+		!pass.step &&
+		!pass.ending &&
+		pass.budgetDollars > 0
+	)
+}
+
+// Reserve independent funds for verification even after a long pass.
+async function loadArchitecture(
+	options: FindInspectionFindingsOptions,
+	pass: InspectionFindingPassCheckpoint,
+	checkpointStore: InspectionCheckpointStore,
+	storedCheckpoint: InspectionCheckpoint | null,
+): Promise<NonNullable<InspectionCheckpoint["architecture"]>> {
+	const ending = pass.ending ?? { status: "finished", riskPlaces: [] }
+	let architecture = storedCheckpoint?.architecture ?? null
+	const { inspectionKind, reservedCents, context, litellmApiKey, treeEntries, snapshotFiles, fieldNotes } = options
+	const spentCents = Math.ceil(Math.max(pass.spentDollars + context.costDollars, options.chargedDollars ?? 0) * 100)
+	const limitCents = toArchitectureAndRecheckLimitCents({ inspectionKind, reservedCents, spentCents })
+	if (architecture && architecture.sharedLimitDollars > limitCents / 100) {
+		// A smaller reservation also limits the field notes that read this checkpoint later.
+		architecture = { ...architecture, sharedLimitDollars: limitCents / 100 }
+		await checkpointStore.write(
+			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
+			0,
+		)
+	}
+	if (!architecture) {
+		// Keep two thirds of the finishing allowance in reserve for checks and guidance.
+		const architectureOptions = {
+			inspectionKind,
+			litellmApiKey,
+			treeEntries: treeEntries.filter((entry) => snapshotFiles.has(entry.path)),
+			snapshotFiles,
+			fieldNotes,
+			limitCents: Math.floor(limitCents / 3),
+		}
+		const {
+			architecture: read,
+			dollars,
+			isArchitectureIncomplete,
+		} = await withInspectionStep("architecture", () =>
+			readInspectionArchitecture({
+				...architectureOptions,
+				signal: options.signal,
+				findings: pass.findings,
+				riskPlaces: ending.riskPlaces,
+			}),
+		).catch((error) => {
+			options.signal?.throwIfAborted()
+			if (!checkpointStore.flush) {
+				throw error
+			}
+			// Retain verified findings during a provider pause.
+			return { architecture: EMPTY_ARCHITECTURE, dollars: 0, isArchitectureIncomplete: true }
+		})
+		architecture = { read, dollars, isArchitectureIncomplete, sharedLimitDollars: limitCents / 100 }
+		await checkpointStore.write(
+			{ ...storedCheckpoint, pass, architecture, rechecks: storedCheckpoint?.rechecks ?? null },
+			dollars,
+		)
+	}
+
+	return architecture
 }

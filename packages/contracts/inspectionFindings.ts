@@ -180,6 +180,7 @@ const inspectionFinding = z.object({
 	// whether the latest Inspection left the finding's file outside what it read, and whether that Inspection first
 	// reported it
 	isNotInspected: z.boolean(),
+	isUnverified: z.boolean().optional(),
 	isNew: z.boolean(),
 	lastSeenCommitSha: z.string(),
 	// the first line of that commit's message, null if GitHub did not return it. absent from an api older than the field

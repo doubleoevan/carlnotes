@@ -16,30 +16,19 @@ import {
 	uploadPodcastEpisodeFile,
 } from "@carlnotes/db/store"
 import { type SpeechTier, speechCost } from "@carlnotes/models/budget"
-import { runFfmpeg } from "@carlnotes/models/ffmpeg"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
-import { recordSpeech, SPEECH_BYTES_PER_SECOND, WAV_HEADER_BYTES } from "@carlnotes/models/speech"
+import { recordSpeech } from "@carlnotes/models/speech"
 import { eq } from "drizzle-orm"
 import {
-	type InspectionChapterSpeech,
-	toInspectionEpisodeTimes,
-	toInspectionJoinArguments,
-	toInspectionJoinPaths,
-	writeChapterMetadataFile,
-	writeThemeCueFiles,
-} from "./inspectionPodcastEpisodeMix"
+	readInspectionRevision,
+	toRecordedStoragePrefix,
+	toResumedPodcastEpisodeStoragePrefix,
+} from "./inspectionRevision"
 import { claimInspectionSpeech, clearInspectionSpeech, settleInspectionSpeech } from "./inspectionSpeech"
+import { joinInspectionFiles, joinScanFiles, toChapterFiles } from "./joinPodcastEpisodeAudio"
 import { type ChapterClip, toChapterClips, toChapterTurns } from "./podcastEpisodeScript"
-import { loadThemeClips, type ThemeClips, toThemedEpisodeTimes, toThemeMix } from "./podcastEpisodeTheme"
 import { assertPodcastPersonalSourcesConverted } from "./podcastPersonalSourcesMigration"
 import { addPodcastEpisodeCost } from "./writePodcastEpisodeScript"
-
-// the podcast loudness. -16 LUFS with a true peak of -1.5 dB, measured as mono
-const LOUDNESS_FILTER = "loudnorm=I=-16:TP=-1.5:LRA=11:dual_mono=true"
-
-// the finished file. a 64 kbps mono MP3 at 44.1 kHz, about 14 MB for 30 minutes
-const MP3_BITRATE = "64k"
-const MP3_SAMPLE_RATE = "44100"
 
 // one chapter's recording. the Podcast Episode, the user that the call bills, the chapter's position, and the speech tier
 export type RecordPodcastEpisodeChapterOptions = {
@@ -98,13 +87,29 @@ export async function recordPodcastEpisodeChapter({
 	// read the row's status and the script saved on it. a row that failed or was removed while its workflow went on
 	// records nothing more
 	const [podcastEpisode] = await db
-		.select({ status: podcastEpisodes.status, script: podcastEpisodes.script })
+		.select({
+			status: podcastEpisodes.status,
+			inspectionId: podcastEpisodes.inspectionId,
+			script: podcastEpisodes.script,
+		})
 		.from(podcastEpisodes)
 		.where(eq(podcastEpisodes.id, podcastEpisodeId))
-	if (podcastEpisode?.status !== "recording") {
+	// A published interim edition remains available throughout the resumed recording.
+	const revision = await readInspectionRevision(podcastEpisode?.inspectionId, podcastEpisodeId)
+	if (
+		!podcastEpisode ||
+		(podcastEpisode.status !== "recording" && !(podcastEpisode.status === "published" && revision))
+	) {
 		throw new SpeechFailedError(`episode ${podcastEpisodeId} is no longer recording`, false)
 	}
 
+	// Resolve the script and storage namespace together.
+	const storagePrefix = revision
+		? toResumedPodcastEpisodeStoragePrefix(podcastEpisodeId, revision.recordingId)
+		: podcastEpisodeId
+	if (revision) {
+		podcastEpisode.script = revision.script
+	}
 	// the chapter's turns from the script
 	const turns = podcastEpisode.script ? toChapterTurns(podcastEpisode.script)[position] : undefined
 	if (!podcastEpisode.script || !turns) {
@@ -113,11 +118,12 @@ export async function recordPodcastEpisodeChapter({
 
 	// an inspection chapter records each of its clips as its own speech call, in order
 	const recordOptions = { podcastEpisodeId, billedUserId, speechTier }
-	const chapterKey = toPodcastEpisodeChapterKey(podcastEpisodeId, position)
+	const chapterKey = toPodcastEpisodeChapterKey(storagePrefix, position)
 	const scriptChapter = podcastEpisode.script.segments.flatMap((segment) => segment.chapters)[position]
 	if (scriptChapter?.parts) {
 		const clips = await recordChapterClips({
 			...recordOptions,
+			storagePrefix,
 			position,
 			clips: toChapterClips(podcastEpisode.script, position),
 		})
@@ -135,14 +141,17 @@ type SpeechRecordingOptions = Omit<RecordPodcastEpisodeChapterOptions, "position
 
 // record each clip in order under its own key, and return each one's key, size, and part
 async function recordChapterClips({
+	storagePrefix,
 	position,
 	clips,
 	...recordOptions
-}: SpeechRecordingOptions & { position: number; clips: ChapterClip[] }): Promise<RecordedClip[]> {
+}: SpeechRecordingOptions & { storagePrefix: string; position: number; clips: ChapterClip[] }): Promise<
+	RecordedClip[]
+> {
 	const recordedClips: RecordedClip[] = []
 	for (const [clipIndex, { partIndex, turns }] of clips.entries()) {
 		// each clip is stored under its own key, so a retry records only the clips still missing
-		const clipKey = toPodcastEpisodeChapterClipKey(recordOptions.podcastEpisodeId, position, clipIndex)
+		const clipKey = toPodcastEpisodeChapterClipKey(storagePrefix, position, clipIndex)
 		const byteSize = await recordStoredSpeech({ ...recordOptions, objectKey: clipKey, turns })
 		recordedClips.push({ clipKey, byteSize, partIndex })
 	}
@@ -232,6 +241,9 @@ export async function encodePodcastEpisode(
 	// that only this call uses
 	await assertPodcastPersonalSourcesConverted({ podcastEpisodeId })
 	const orderedChapters = recordedChapters.toSorted((first, second) => first.position - second.position)
+	// Keep a retry from replacing the public recording with chapters from two editions.
+	const storagePrefix = recordingStoragePrefix(podcastEpisodeId, orderedChapters)
+	// Isolate temporary files from concurrent recordings.
 	const temporaryDirectory = await mkdtemp(join(tmpdir(), "episode-"))
 	try {
 		const chapterFiles = orderedChapters.map((recordedChapter) => toChapterFiles(temporaryDirectory, recordedChapter))
@@ -248,8 +260,8 @@ export async function encodePodcastEpisode(
 			? await joinInspectionFiles({ ...joinOptions, inspectionMix })
 			: await joinScanFiles(joinOptions)
 
-		// store the finished file
-		const audioKey = toPodcastEpisodeAudioKey(podcastEpisodeId)
+		// Keep the interim audio playable through the upload.
+		const audioKey = toPodcastEpisodeAudioKey(storagePrefix)
 		await uploadPodcastEpisodeFile({ key: audioKey, filePath: audioPath, contentType: "audio/mpeg", signal })
 		return {
 			audioKey,
@@ -262,204 +274,18 @@ export async function encodePodcastEpisode(
 	}
 }
 
-// one downloaded file of a chapter: its stored key, its byte size, its part, and its path on disk
-type ChapterFile = RecordedClip & { path: string }
-
-// the files one join reads, in order, and what it writes
-type JoinRecordedFilesOptions = {
-	temporaryDirectory: string
-	chapterFiles: ChapterFile[][]
-	audioPath: string
-	signal?: AbortSignal
-}
-
-// the times an encode returns before its length is rounded
-type JoinedEpisodeTimes = Pick<EncodedPodcastEpisode, "chapterTimes" | "musicBounds" | "partTimes"> & {
-	durationSeconds: number
-}
-
-// a chapter's files on disk: a Scan chapter's audio, or each clip of an inspection chapter
-function toChapterFiles(temporaryDirectory: string, recordedChapter: RecordedChapter): ChapterFile[] {
-	const { position, chapterKey, byteSize, clips } = recordedChapter
-	if (!clips) {
-		return [{ clipKey: chapterKey, byteSize, partIndex: 0, path: join(temporaryDirectory, `${position}.wav`) }]
+// Match every recorded clip to its edition, including chapters composed entirely of clips.
+function recordingStoragePrefix(podcastEpisodeId: string, chapters: RecordedChapter[]): string {
+	const first = chapters[0]
+	const prefix = toRecordedStoragePrefix(podcastEpisodeId, first?.chapterKey || first?.clips?.[0]?.clipKey || "")
+	for (const { chapterKey, clips, position } of chapters) {
+		if (chapterKey && chapterKey !== toPodcastEpisodeChapterKey(prefix, position)) {
+			throw new Error("Cannot combine chapters from different recordings")
+		}
+		// A clip-only chapter has no standalone audio file to check.
+		if (clips?.some(({ clipKey }) => toRecordedStoragePrefix(podcastEpisodeId, clipKey) !== prefix)) {
+			throw new Error("Cannot combine clips from different recordings")
+		}
 	}
-	return clips.map((clip, clipIndex) => ({ ...clip, path: join(temporaryDirectory, `${position}-${clipIndex}.wav`) }))
-}
-
-// join a Scan's chapters with the theme mixed under the talk, and return the chapters' times shifted by the intro's
-// lead and the length with the outro's tail
-async function joinScanFiles({
-	temporaryDirectory,
-	chapterFiles,
-	audioPath,
-	signal,
-}: JoinRecordedFilesOptions): Promise<JoinedEpisodeTimes> {
-	// the talk's chapter times from the chapters' byte sizes, which place the outro, and the theme clips on disk
-	const chapterPaths = chapterFiles.flatMap((files) => files.map(({ path }) => path))
-	const speechChapterTimes = toChapterTimes(chapterFiles.map((files) => toTotalByteSize(files)))
-	const speechSeconds = speechChapterTimes.at(-1)?.endSeconds ?? 0
-	const themeClips = await loadThemeClips()
-
-	// join, mix in the theme, normalize, and encode in one ffmpeg pass that reads and writes files
-	await joinChapterFiles({ temporaryDirectory, chapterPaths, audioPath, themeClips, speechSeconds, signal })
-	return toThemedEpisodeTimes(speechChapterTimes, themeClips)
-}
-
-// join an inspection's chapters back to back between the opening and closing theme cues with the chapter markers, and
-// return each chapter's and part's times with the cues counted in
-async function joinInspectionFiles({
-	temporaryDirectory,
-	chapterFiles,
-	audioPath,
-	signal,
-	inspectionMix,
-}: JoinRecordedFilesOptions & { inspectionMix: InspectionMix }): Promise<JoinedEpisodeTimes> {
-	// the cues on disk, and the times from each part's clips
-	const cueFiles = await writeThemeCueFiles({ temporaryDirectory, themeClips: await loadThemeClips(), signal })
-	const chapterSpeeches = chapterFiles.map(toChapterSpeech)
-	const episodeTimes = toInspectionEpisodeTimes(chapterSpeeches, cueFiles)
-
-	// the concat list of the cues and clips, and the markers at the chapters' times
-	const chapterListPath = join(temporaryDirectory, "chapters.txt")
-	const joinPaths = toInspectionJoinPaths(
-		cueFiles,
-		chapterFiles.map((files) => files.map(({ path }) => path)),
-	)
-	await Bun.write(chapterListPath, joinPaths.map((joinPath) => `file '${joinPath}'`).join("\n"))
-	const { chapterTitles } = inspectionMix
-	const metadataPath = await writeChapterMetadataFile({
-		temporaryDirectory,
-		chapterTitles,
-		chapterTimes: episodeTimes.chapterTimes,
-	})
-
-	// join, normalize, and encode with the markers in one ffmpeg pass
-	const encodeArguments = toEncodeArguments(audioPath)
-	const joinArguments = toInspectionJoinArguments({
-		chapterListPath,
-		metadataPath,
-		loudnessFilter: LOUDNESS_FILTER,
-		encodeArguments,
-	})
-	await runFfmpeg({ ffmpegArguments: joinArguments, timeoutMs: AUDIO_JOIN_TIMEOUT_MS, signal })
-	return episodeTimes
-}
-
-/**
- * Returns a chapter's speech in seconds for each of its parts, from its clips' byte sizes.
- */
-export function toChapterSpeech(files: Pick<RecordedClip, "byteSize" | "partIndex">[]): InspectionChapterSpeech {
-	const partSeconds = Array.from({ length: Math.max(...files.map(({ partIndex }) => partIndex)) + 1 }, () => 0)
-	for (const { partIndex, byteSize } of files) {
-		partSeconds[partIndex] = (partSeconds[partIndex] ?? 0) + toWavSeconds(byteSize)
-	}
-	return { partSeconds }
-}
-
-// the files' bytes together, counting each file's header once so the total's length is the files' lengths together
-function toTotalByteSize(files: ChapterFile[]): number {
-	const audioByteSize = files.reduce((total, { byteSize }) => total + Math.max(0, byteSize - WAV_HEADER_BYTES), 0)
-	return audioByteSize + WAV_HEADER_BYTES
-}
-
-// a WAV file's length in seconds, from its audio bytes divided by the bytes that one second takes
-function toWavSeconds(wavByteSize: number): number {
-	return Math.max(0, wavByteSize - WAV_HEADER_BYTES) / SPEECH_BYTES_PER_SECOND
-}
-
-/**
- * Returns where each chapter starts and ends, from the byte sizes of the chapters' WAV files in order.
- */
-export function toChapterTimes(wavByteSizes: number[]): ChapterTime[] {
-	let startSeconds = 0
-	return wavByteSizes.map((wavByteSize) => {
-		// each chapter starts where the one before it ends
-		const chapterSeconds = toWavSeconds(wavByteSize)
-		const chapterTime = { startSeconds, endSeconds: startSeconds + chapterSeconds }
-		startSeconds = chapterTime.endSeconds
-		return chapterTime
-	})
-}
-
-// how long the join may run before it is killed. a full podcast episode's join took under two minutes on one core
-const AUDIO_JOIN_TIMEOUT_MS = 8 * 60 * 1000
-
-// one join. the temporary directory that the join works in, the chapter files in order, the file that the join writes,
-// the theme clips that exist, the talk's length that places the outro, whether the theme is mixed in, which a
-// Podcast Episode does and a Topic Post Discussion does not, and a signal that kills the join once it aborts
-export type JoinChapterFilesOptions = {
-	temporaryDirectory: string
-	chapterPaths: string[]
-	audioPath: string
-	// what the join mixes in, and what stops it
-	themeClips: ThemeClips
-	speechSeconds: number
-	hasThemeMix?: boolean
-	signal?: AbortSignal
-}
-
-/**
- * Runs ffmpeg's concat demuxer over the chapter files, mixing in the theme clips, normalizing the loudness,
- * and encoding the MP3. The join is killed after eight minutes or once the signal aborts.
- */
-export async function joinChapterFiles({
-	temporaryDirectory,
-	chapterPaths,
-	audioPath,
-	themeClips,
-	speechSeconds,
-	hasThemeMix,
-	signal,
-}: JoinChapterFilesOptions): Promise<void> {
-	// the concat demuxer reads its inputs from a list file
-	const chapterListPath = join(temporaryDirectory, "chapters.txt")
-	await Bun.write(chapterListPath, chapterPaths.map((chapterPath) => `file '${chapterPath}'`).join("\n"))
-
-	// run ffmpeg over the chapters and the theme clips, which writes the MP3 at the audio path
-	const joinArguments = toJoinArguments({ chapterListPath, audioPath, themeClips, speechSeconds, hasThemeMix })
-	await runFfmpeg({ ffmpegArguments: joinArguments, timeoutMs: AUDIO_JOIN_TIMEOUT_MS, signal })
-}
-
-// one join's arguments: the join's own options, with the chapters' list file in place of the chapter files
-type ToJoinArgumentsOptions = Omit<JoinChapterFilesOptions, "temporaryDirectory" | "chapterPaths"> & {
-	chapterListPath: string
-}
-
-/**
- * Returns ffmpeg's arguments for one join: the chapters through the concat demuxer, the theme clips if the theme is
- * mixed in and any exist, the loudness filter, and the encode of one channel at the MP3's bitrate and sample rate.
- */
-export function toJoinArguments({
-	chapterListPath,
-	audioPath,
-	themeClips,
-	speechSeconds,
-	hasThemeMix = true,
-}: ToJoinArgumentsOptions): string[] {
-	// read the chapters through the concat demuxer, and overwrite the output without a prompt
-	const chapterArguments = ["-y", "-f", "concat", "-safe", "0", "-i", chapterListPath]
-	const encodeArguments = toEncodeArguments(audioPath)
-
-	// with the theme mix off, or with no theme clip, normalize the talk alone
-	if (!hasThemeMix || (!themeClips.intro && !themeClips.outro)) {
-		return [...chapterArguments, "-af", LOUDNESS_FILTER, ...encodeArguments]
-	}
-
-	// otherwise mix the clips under the talk, normalize the mix, and encode the mix
-	const themeMix = toThemeMix({ themeClips, speechSeconds, loudnessFilter: LOUDNESS_FILTER })
-	return [
-		...chapterArguments,
-		...themeMix.inputArguments,
-		"-filter_complex",
-		themeMix.filterGraph,
-		"-map",
-		"[mixed]",
-		...encodeArguments,
-	]
-}
-
-// the encode of one channel at the MP3's bitrate and sample rate into the audio path
-function toEncodeArguments(audioPath: string): string[] {
-	return ["-ac", "1", "-ar", MP3_SAMPLE_RATE, "-c:a", "libmp3lame", "-b:a", MP3_BITRATE, audioPath]
+	return prefix
 }

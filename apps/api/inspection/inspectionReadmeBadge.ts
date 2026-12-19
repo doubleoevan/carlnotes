@@ -5,7 +5,7 @@ import { inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toInspectionRepositoryGrantFilter } from "@carlnotes/db/topicViewAccess"
 import { toInspectionReadmeBadgeSvg } from "@carlnotes/nightshift/inspectionReadmeBadge"
-import { and, eq, exists } from "drizzle-orm"
+import { and, eq, exists, isNotNull, or } from "drizzle-orm"
 import { readInspectionReportCard } from "./inspectionReportCardRead"
 
 /**
@@ -14,15 +14,23 @@ import { readInspectionReportCard } from "./inspectionReportCardRead"
 export async function readInspectionReadmeBadge(
 	topicId: string,
 ): Promise<{ svg: string; kind: string; isGraded: boolean } | null> {
-	// check for a completed inspection independently of a provisional score
-	const successfulInspectionQuery = db
+	// Include interim reports in the badge.
+	const publishedInspectionQuery = db
 		.select({ id: inspections.id })
 		.from(inspections)
-		.where(and(eq(inspections.topicId, topics.id), eq(inspections.status, "succeeded")))
+		.where(
+			and(
+				eq(inspections.topicId, topics.id),
+				or(
+					eq(inspections.status, "succeeded"),
+					and(eq(inspections.status, "running"), isNotNull(inspections.reportCard)),
+				),
+			),
+		)
 	const [topic] = await db
 		.select({
 			inspectionKind: topics.inspectionKind,
-			hasSuccessfulInspection: exists(successfulInspectionQuery),
+			hasPublishedInspection: exists(publishedInspectionQuery),
 		})
 		.from(topics)
 		.where(and(eq(topics.id, topicId), toInspectionRepositoryGrantFilter()))
@@ -31,11 +39,16 @@ export async function readInspectionReadmeBadge(
 		return null
 	}
 
-	// read the latest grade after the first successful inspection
-	const inspectionReportCard = topic.hasSuccessfulInspection ? await readInspectionReportCard(topicId) : null
+	// Read the latest published card even if no area has a grade.
+	const inspectionReportCard = topic.hasPublishedInspection ? await readInspectionReportCard(topicId) : null
 	const inspectionScore = inspectionReportCard?.score ?? null
 	return {
-		svg: toInspectionReadmeBadgeSvg(readmeBadgeLabel, inspectionScore, toInspectionScoreText),
+		svg: toInspectionReadmeBadgeSvg(
+			readmeBadgeLabel,
+			inspectionScore,
+			toInspectionScoreText,
+			inspectionReportCard?.isPartial ? inspectionReportCard.openCount : undefined,
+		),
 		kind: topic.inspectionKind,
 		isGraded: inspectionScore !== null,
 	}

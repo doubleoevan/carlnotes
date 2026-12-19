@@ -14,6 +14,7 @@ import type { InspectionCharge } from "./inspectionCost"
 import { prepareInspectionProgressCommit, readInspectionProgress } from "./inspectionProgress"
 import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { toModulePathsHash } from "./inspectionSnapshot"
+import type { InspectionSubjectSession } from "./inspectionSubjectPool"
 import { emptyInspectionTurnUsage } from "./inspectionSubjectUsage"
 import type { PackageFeatureAdoptionRanking } from "./rankPackageFeatureAdoptions"
 import type { InspectionArchitecture, RiskPlace } from "./readInspectionArchitecture"
@@ -35,6 +36,7 @@ export type InspectionFindingPassCheckpoint = {
 	upgradeRanking?: { digest: string; scores: PackageFeatureAdoptionRanking["scores"] }
 	// An absent subject index identifies a legacy, single-session checkpoint.
 	subjectIndex?: number
+	sessions?: Record<string, InspectionSubjectSession>
 	unfinishedSubjects?: string[]
 	// the subjects that a report card can grade over the whole selection. publishing then needs no source read
 	applicableSubjects?: InspectionApplicableSubjects
@@ -102,6 +104,7 @@ export type InspectionCheckpoint = {
 	// Keep rejected and superseded private rows out of the next recovery.
 	excludedFindingFingerprints?: string[]
 	isGuidanceIncomplete?: boolean
+	unverifiedFingerprints?: string[]
 	pass: InspectionFindingPassCheckpoint
 	// the architecture read, then the rechecks
 	architecture: {
@@ -111,6 +114,15 @@ export type InspectionCheckpoint = {
 		isArchitectureIncomplete?: boolean
 	} | null
 	rechecks: InspectionRechecks | null
+}
+
+// Identify a receipt the store will commit under its original dispatch token before accepting the next write.
+const deferredPasses = new WeakSet<InspectionFindingPassCheckpoint>()
+/**
+ * Checks whether the checkpoint store must settle this pass before its next write.
+ */
+export function hasDeferredInspectionWrite(pass: InspectionFindingPassCheckpoint): boolean {
+	return deferredPasses.has(pass)
 }
 
 // where a checkpoint is read and written. a write charges the dollars of the calls made since the last write
@@ -279,7 +291,9 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 				serializedFindings.get(inspectionFinding.fingerprint) !== JSON.stringify(inspectionFinding),
 		)
 		if (interruptedWrite) {
-			throw new Error("Unconfirmed Inspection progress")
+			// Confirm the previous revision under its original token before accepting this sibling's receipt.
+			await interruptedWrite()
+			interruptedWrite = undefined
 		}
 		// retain the token and deferred receipt through a failed connection.
 		const commit = prepareInspectionProgressCommit({
@@ -291,6 +305,7 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 		})
 		const persist = async (): Promise<void> => {
 			revision = await commit()
+			deferredPasses.delete(checkpoint.pass)
 			rememberInspectionFindings(changedInspectionFindings)
 
 			// Advance the cache only after Postgres confirms this revision.
@@ -309,6 +324,7 @@ function createDurableCheckpointStore(options: StoredCheckpointOptions): Inspect
 			// retry only transient uncertainty during the drain.
 			if (isTransientDependency(error, "postgres")) {
 				interruptedWrite = persist
+				deferredPasses.add(checkpoint.pass)
 			}
 			throw error
 		}

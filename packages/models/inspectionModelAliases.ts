@@ -3,7 +3,7 @@
 
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
-import { currentInspectionModel } from "./inspectionModelCalls"
+import { currentInspectionModel } from "./inspectionCallContext"
 import { readModelIdentity } from "./litellmProxy"
 
 // Full and incremental reads, verification and titles can use different reasoning effort.

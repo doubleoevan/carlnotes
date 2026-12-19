@@ -1,8 +1,6 @@
-// the rules that pick an Inspection's files from a tree listing. every rule reads a path or a blob size and never a
-// file's content, so a measure from the listing and a snapshot from the archive hold the same files
+// Use the same paths, blob sizes and Git attributes for measurement and snapshot selection.
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
 	INSPECTION_SIZE_LIMIT_BYTES,
@@ -13,14 +11,16 @@ import {
 	isExcludedByFolder,
 	isExcludedByName,
 	type SplitPath,
+	sharedExclusion,
 	toSplitPath,
 } from "./inspectionFileRules"
 import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
-import { findRootManifestPaths, isPackageManifestPath, toPackageManifestName } from "./packageManifestPaths"
+import { packageLockfileNames } from "./packageLockfiles"
+import { findRootManifestPaths, toPackageManifestName } from "./packageManifestPaths"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 4, security: 4, quality: 4, upgrades: 7 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 5, security: 5, quality: 5, upgrades: 8 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -36,6 +36,7 @@ type ToInspectableFilesOptions = { inspectionKind?: InspectionKind; measureOnly?
 
 // the inspectable files, the sum of their sizes, and the sum of every blob size in the tree
 type InspectableFiles = {
+	skipCounts?: Record<string, number>
 	omittedPaths?: string[]
 	files: RepositoryTreeEntry[]
 	inspectableBytes: number
@@ -54,25 +55,122 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 		options.inspectionKind === "upgrades" && modulePaths !== null && options.memberPaths.length === 0
 	const pickedPaths = inheritsRootManifest ? treeEntries.map(({ path }) => path).filter(isInPickedModule) : []
 	const rootManifestPaths = new Set<string>(findRootManifestPaths(pickedPaths, treeEntries))
+	// Record skips only for this selection.
+	const skipCounts: Record<string, number> = {}
+	const missingAttributePaths: string[] = []
 	const files = treeEntries.filter((treeEntry) => {
 		// read inherited rules without admitting source from an unselected sibling
 		const scope = isQualityInspection && isRulebookPath(treeEntry.path) ? rulebookScope(treeEntry.path) : null
 		const isInheritedGuide =
 			scope !== null && modulePaths?.some((path) => !scope || path === scope || path.startsWith(`${scope}/`))
-		// Charge an inherited manifest exactly once and apply the same file limits.
-		return (
-			(isInheritedGuide || rootManifestPaths.has(treeEntry.path) || isInPickedModule(treeEntry.path)) &&
-			isInspectableFile({ treeEntry, modulePaths }, options.inspectionKind)
-		)
+		// Count deliberate exclusions separately from omissions caused by size.
+		if (!(isInheritedGuide || rootManifestPaths.has(treeEntry.path) || isInPickedModule(treeEntry.path))) {
+			return false
+		}
+		// Keep missing directory rules separate from verified exclusions.
+		if (options.inspectionKind && treeEntry.isAttributeScopeMissing) {
+			missingAttributePaths.push(treeEntry.path)
+			return false
+		}
+		// Count only paths in the owner's selected modules.
+		const reason = skipReason(treeEntry, options.inspectionKind, modulePaths)
+		if (reason) {
+			skipCounts[reason] = (skipCounts[reason] ?? 0) + 1
+			return false
+		}
+		return isInspectableFile({ treeEntry, modulePaths }, options.inspectionKind)
 	})
 
 	// sum the kept files and every blob in the tree
+	const summary = Object.keys(skipCounts).length ? { skipCounts } : {}
 	const inspectableBytes = sumSizes(files)
 	const treeBytes = sumSizes(treeEntries)
 	if (options.measureOnly || inspectableBytes <= INSPECTION_SIZE_LIMIT_BYTES) {
-		return { files, inspectableBytes, treeBytes }
+		return {
+			files,
+			inspectableBytes,
+			treeBytes,
+			...summary,
+			...(missingAttributePaths.length ? { omittedPaths: missingAttributePaths } : {}),
+		}
 	}
-	return { ...selectInspectionFiles(files, INSPECTION_SIZE_LIMIT_BYTES), treeBytes }
+	const selection = selectInspectionFiles(files, INSPECTION_SIZE_LIMIT_BYTES)
+	return {
+		...selection,
+		treeBytes,
+		...summary,
+		omittedPaths: [...missingAttributePaths, ...(selection.omittedPaths ?? [])],
+	}
+}
+
+// Exclude non-evidence before the byte limit, file map and each area.
+function skipReason(
+	entry: RepositoryTreeEntry,
+	kind: InspectionKind | undefined,
+	modulePaths: string[] | null,
+): string | undefined {
+	if (!kind) {
+		return
+	}
+	// Match repository-wide groups before kind-specific exceptions.
+	const reason = sharedExclusion(entry)
+	if (reason) {
+		return reason
+	}
+	// Keep only governing Quality rules from agent directories.
+	const path = entry.path
+	if (/(^|\/)\.agents\//.test(path) && !(kind === "quality" && isRulebookPath(path))) {
+		return "editor"
+	}
+	// Read test-only dependencies from their manifest and tool configuration.
+	if (kind === "upgrades" && isInspectionSupportPath(path) && !isManifestEvidence(toSplitPath(path).fileName)) {
+		return "tests"
+	}
+	if (kind === "performance" && isInspectionSupportPath(path)) {
+		return "tests"
+	}
+	// Keep governing Quality documents and selected root guides.
+	if (
+		isGuideCandidate(path) &&
+		!(kind === "quality" && isRulebookPath(path)) &&
+		!isRootReadme({ splitPath: toSplitPath(path), modulePaths })
+	) {
+		return "docs"
+	}
+	// Exclude even the root guide for Security.
+	if (kind === "security" && isGuideCandidate(path)) {
+		return "docs"
+	}
+	return
+}
+
+function isManifestEvidence(name: string): boolean {
+	return (
+		isProjectManifest(name) ||
+		packageLockfileNames.includes(name) ||
+		/^(go\.sum|go\.work\.sum|\.nvmrc|\.bun-version|(?:vitest|jest|playwright|cypress)\.config\.[cm]?[jt]s)$/.test(name)
+	)
+}
+// Accept only tooling, manifests and production call sites.
+function isStackFile(split: SplitPath, path: string): boolean {
+	const metadata = isManifestEvidence(split.fileName)
+	if (isExcludedByFolder(split, metadata)) {
+		return false
+	}
+	// Retain dependency metadata even for test-only packages.
+	if (metadata) {
+		return true
+	}
+	// Keep executable call sites and project configuration only.
+	if (isExcludedByName(split, false)) {
+		return false
+	}
+	return (
+		!!toPackageManifestName(path) ||
+		/^(?:tsconfig(?:\..+)?\.json|biome\.jsonc?|\.?(?:eslint|prettier|babel)rc(?:\.json)?|bunfig\.toml)$/.test(
+			split.fileName,
+		)
+	)
 }
 
 // one file and the picked module paths
@@ -92,12 +190,7 @@ function isKindFile({ treeEntry, modulePaths }: IsInspectableFileOptions, inspec
 			return false
 		}
 		// Allow only documented templates and public evidence.
-		return (
-			isEnvironmentTemplate(splitPath.fileName) ||
-			isPerformanceFile(splitPath, modulePaths) ||
-			isGuideCandidate(treeEntry.path) ||
-			isRulebookPath(treeEntry.path)
-		)
+		return isEnvironmentTemplate(splitPath.fileName) || isPerformanceFile(splitPath, modulePaths)
 	}
 	// Admit inert Knip settings only for Quality.
 	if (isQualityInspection && /^knip\.jsonc?$/.test(splitPath.fileName)) {
@@ -108,9 +201,7 @@ function isKindFile({ treeEntry, modulePaths }: IsInspectableFileOptions, inspec
 	return (
 		(isQualityInspection &&
 			(isRulebookPath(treeEntry.path) ||
-				isGuideCandidate(splitPath.fileName) ||
-				// Check source and documentation eligibility.
-				isPotentialSource(splitPath.fileName))) ||
+				/^(?:Dockerfile|Makefile|Procfile|Jenkinsfile)(?:\.|$)/.test(splitPath.fileName))) ||
 		hasInspectableExtension(splitPath.fileName) ||
 		isRootReadme({ splitPath, modulePaths })
 	)
@@ -144,11 +235,6 @@ function isInspectableFile(
 	{ treeEntry, modulePaths }: IsInspectableFileOptions,
 	inspectionKind?: InspectionKind,
 ): boolean {
-	// synthetic repositories supply evaluation inputs, not installed dependencies
-	if (inspectionKind === "upgrades" && isPackageEvalFixturePath(treeEntry.path)) {
-		return false
-	}
-
 	// leave out a file over the size limit
 	if (treeEntry.size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES) {
 		return false
@@ -158,14 +244,10 @@ function isInspectableFile(
 	const splitPath = toSplitPath(treeEntry.path)
 	const isQualityInspection = inspectionKind === "quality"
 	// decide whether to include test files
-	if (inspectionKind === "performance" && isInspectionSupportPath(treeEntry.path)) {
-		return false
+	if (inspectionKind === "upgrades") {
+		return isStackFile(splitPath, treeEntry.path)
 	}
-	const shouldIncludeTests =
-		isQualityInspection ||
-		inspectionKind === "security" ||
-		(inspectionKind === "upgrades" &&
-			(isPackageManifestPath(treeEntry.path) || toPackageManifestName(treeEntry.path) !== undefined))
+	const shouldIncludeTests = isQualityInspection || inspectionKind === "security"
 	// apply folder exclusions
 	if (isExcludedByFolder(splitPath, shouldIncludeTests)) {
 		return false
@@ -244,20 +326,10 @@ function sumSizes(treeEntries: RepositoryTreeEntry[]): number {
 	return treeEntries.reduce((totalBytes, treeEntry) => totalBytes + treeEntry.size, 0)
 }
 
-// Count unfamiliar source candidates against the byte limits. The archive reader validates the text.
 // Count possible linked text conservatively before the archive supplies its contents.
 export function isGuideCandidate(path: string): boolean {
 	return /\.(?:md|mdx|txt|rst)$/i.test(path)
 }
-function isPotentialSource(fileName: string): boolean {
-	return (
-		!fileName.startsWith(".") &&
-		!/\.(?:md|mdx|txt|rst|pdf|zip|tar|gz|br|xz|7z|png|ico|gif|jpe?g|webp|avif|svg|mov|mp[34]|ogg|wav|webm|ttf|otf|woff2?|wasm|bin|exe|dll|o|so|a|class|jar|pyc|sqlite|db|map|pem|key|env)$/i.test(
-			fileName,
-		)
-	)
-}
-
 function isEnvironmentTemplate(fileName: string): boolean {
 	return /^\.env\.(example|sample|template|dist)$/i.test(fileName)
 }
@@ -283,14 +355,15 @@ function isPerformanceFile(splitPath: SplitPath, modulePaths: string[] | null): 
 	)
 }
 
-// keep governing files and production code ahead of supporting material
+// Keep the same manifest names for scope selection and priority.
+function isProjectManifest(path: string): boolean {
+	return /(^|\/)(package\.json|pnpm-workspace\.yaml|go\.work|go\.mod|pom\.xml|Cargo\.toml|pyproject\.toml|Gemfile|composer\.json|build\.gradle(\.kts)?|[^/]+\.csproj)$/.test(
+		path,
+	)
+}
+// Keep governing files and production code ahead of supporting material.
 function selectionPriority(path: string): number {
-	if (
-		isRulebookPath(path) ||
-		/(^|\/)(package\.json|pnpm-workspace\.yaml|go\.work|go\.mod|pom\.xml|Cargo\.toml|pyproject\.toml|Gemfile|composer\.json|build\.gradle(\.kts)?|[^/]+\.csproj)$/.test(
-			path,
-		)
-	) {
+	if (isRulebookPath(path) || isProjectManifest(path)) {
 		return 0
 	}
 	// Rank generated and documentation files last.
@@ -312,7 +385,7 @@ function supportGroup(filePath: string): number {
 		return 3
 	}
 	// Keep unit and integration tests behind production code.
-	if (/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec)\.|(^|\/)test_[^/]+\.py$/i.test(filePath)) {
+	if (/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\.|(^|\/)test_[^/]+\.py$/i.test(filePath)) {
 		return 2
 	}
 	return 1

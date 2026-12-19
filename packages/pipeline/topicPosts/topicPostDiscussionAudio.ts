@@ -23,7 +23,8 @@ import { speechCost } from "@carlnotes/models/budget"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { recordSpeech, SPEECH_BYTES_PER_SECOND, WAV_HEADER_BYTES } from "@carlnotes/models/speech"
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm"
-import { joinChapterFiles, SpeechFailedError } from "../podcast/podcastEpisodeAudio"
+import { joinChapterFiles } from "../podcast/joinPodcastEpisodeAudio"
+import { SpeechFailedError } from "../podcast/podcastEpisodeAudio"
 
 // a discussion is one speech call on the standard tier
 const DISCUSSION_SPEECH_TIER = "standard"

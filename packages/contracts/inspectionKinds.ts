@@ -298,11 +298,10 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		passStepLimit: null,
 		compactionTriggerTokens: 300000,
 		architectureAndRecheckCentLimit: 1500,
-		defaultEstimateFixedCents: 551,
-		// dependency resolution and call-site searches run locally. the model ranks a bounded shortlist
+		// Use stored December usage, with partial scopes projected by files and bytes.
+		defaultEstimateFixedCents: 154,
 		defaultEstimateCentsPerMegabyte: 0,
-		// three measured Tech Stack scripts of two calls each cost 21 to 35 cents
-		defaultEstimateScriptCents: 30,
+		defaultEstimateScriptCents: 2,
 		architectureMinutes: { min: 0.25, max: 1 },
 		fixPromptCases: { default: { shape: "adoptPackageFeature" } },
 	},
@@ -315,10 +314,10 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
 		architectureAndRecheckCentLimit: 1_500,
-		defaultEstimateFixedCents: 1065,
-		defaultEstimateCentsPerMegabyte: 327,
-		// a measured Performance script of an outline and 30 chapters cost 879 cents
-		defaultEstimateScriptCents: 880,
+		// Use stored December usage, with partial scopes projected by files and bytes.
+		defaultEstimateFixedCents: 1064,
+		defaultEstimateCentsPerMegabyte: 5001,
+		defaultEstimateScriptCents: 515,
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "measureFirst" } },
 	},
@@ -331,10 +330,10 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
 		architectureAndRecheckCentLimit: 1_500,
-		defaultEstimateFixedCents: 1305,
-		defaultEstimateCentsPerMegabyte: 676,
-		// a measured Performance script of an outline and 30 chapters cost 879 cents
-		defaultEstimateScriptCents: 880,
+		// Use stored December usage, with partial scopes projected by files and bytes.
+		defaultEstimateFixedCents: 955,
+		defaultEstimateCentsPerMegabyte: 1585,
+		defaultEstimateScriptCents: 70,
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "quality" } },
 	},
@@ -347,10 +346,10 @@ export const INSPECTION_KINDS: Record<InspectionKind, InspectionKindConstants> =
 		compactionTriggerTokens: 300_000,
 		// Keep an additional $5 for accuracy checks and stored fix guidance on top of the recheck allowance.
 		architectureAndRecheckCentLimit: 1_500,
-		defaultEstimateFixedCents: 1217,
-		defaultEstimateCentsPerMegabyte: 514,
-		// a measured Performance script of an outline and 30 chapters cost 879 cents
-		defaultEstimateScriptCents: 880,
+		// Use stored December usage, with partial scopes projected by files and bytes.
+		defaultEstimateFixedCents: 198,
+		defaultEstimateCentsPerMegabyte: 925,
+		defaultEstimateScriptCents: 9,
 		architectureMinutes: { min: 3, max: 5 },
 		fixPromptCases: { default: { shape: "testFirst" } },
 	},

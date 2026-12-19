@@ -123,17 +123,17 @@ test("a smaller reservation limits a saved architecture read without repeating i
 	expect(sentRequests).toHaveLength(priorCalls)
 })
 
-test("a risk place from an early final message is kept, and one whose path is not in the tree is dropped", async () => {
+test("keep risk places in the selected snapshot and drop other paths even if present in the tree", async () => {
 	// risk places named before the file is read, then a read and a final message with no risk places
 	const riskPlaces = [
-		{ path: "packages/db/customers.ts", description: "the query the loop calls" },
-		{ path: "packages/db/missing.ts", description: "a path the tree does not hold" },
+		{ path: "apps/api/orders.ts", description: "the query the loop calls" },
+		{ path: "packages/db/customers.ts", description: "an unselected path" },
 	]
 	scriptTurns([toStubTextTurn(JSON.stringify({ riskPlaces })), ...toReadAndFinishTurns()])
 	await findFixtureInspectionFindings()
 	const architecturePrompt = JSON.stringify(sentRequests.find((request) => !request.tools)?.messages)
-	expect(architecturePrompt).toContain("packages/db/customers.ts: the query the loop calls")
-	expect(architecturePrompt).not.toContain("packages/db/missing.ts")
+	expect(architecturePrompt).toContain("apps/api/orders.ts: the query the loop calls")
+	expect(architecturePrompt).not.toContain("packages/db/customers.ts")
 })
 
 test("a reservation of 12,000 cents gives a Budget of 9,000 and then a limit of 1,500 cents", () => {

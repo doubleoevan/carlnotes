@@ -1,4 +1,3 @@
-// what an Inspection's email says. the subject and the props that every recipient renders from, with the first five
 // Inspection Findings in chapter order and the podcast episode's page and cover, and one recipient's rendered message
 // with their own unsubscribe link and headers
 
@@ -8,6 +7,7 @@ import {
 	inspectionFindingImpacts,
 	toGitHubPermalink,
 } from "@carlnotes/contracts/inspectionFindings"
+import { PODCAST_ANCHOR_ID } from "@carlnotes/contracts/podcastEpisodes"
 import { toPodcastEpisodePath, toTopicPath } from "@carlnotes/contracts/seo"
 import type { EmailMessage } from "@carlnotes/emails/email"
 import {
@@ -21,15 +21,19 @@ import { toUnsubscribeHeaders, toUnsubscribeUrl } from "@carlnotes/emails/unsubs
 import { appBaseUrl } from "@carlnotes/server/appUrl"
 import { type Recipient, toEmailPodcastCoverUrl } from "../scanEmailContent"
 
-// how many Inspection Findings the email lists
-const LISTED_INSPECTION_FINDING_COUNT = 5
+// Link to the existing permission-checked, read-only Fix Prompt endpoint.
+function toFixPromptUrl(base: string | undefined, topicId: string, inspectionFindingId?: string): string | undefined {
+	return base && inspectionFindingId
+		? `${base}/api/topics/${encodeURIComponent(topicId)}/inspection-findings/${encodeURIComponent(inspectionFindingId)}/fix-prompt`
+		: undefined
+}
 
 // an Inspection Finding as the comparison and the ranking left it, with the fields that its chapter order, its GitHub
 // permalink and the email read
 export type EmailInspectionFindingRow = Pick<
 	InspectionFinding,
 	"impact" | "status" | "filePath" | "symbolName" | "mechanism" | "startLine" | "endLine" | "lastSeenCommitSha"
-> & { title: string | null; severityRank: number | null }
+> & { id?: string; title: string | null; severityRank: number | null }
 
 // the Topic, the repository and the pinned commit with its subject, the comparison's counts and Inspection Findings,
 // and the published podcast episode with what its cover is drawn from
@@ -41,6 +45,7 @@ export type ToInspectionEmailPropsOptions = {
 	commitSha: string
 	commitSubject: string | null
 	// the comparison's counts, and the Topic's Inspection Findings as it left them
+	coverage?: string[]
 	counts: InspectionFindingCounts | null
 	inspectionFindings: EmailInspectionFindingRow[]
 	podcastEpisode?: InspectionEmailPodcastEpisode
@@ -68,6 +73,7 @@ export function toInspectionEmailProps({
 	commitSha,
 	commitSubject,
 	counts,
+	coverage,
 	inspectionFindings,
 	podcastEpisode,
 }: ToInspectionEmailPropsOptions): { subject: string; sharedProps: InspectionEmailProps } {
@@ -75,16 +81,29 @@ export function toInspectionEmailProps({
 	const appUrl = appBaseUrl()
 	const topicUrl = appUrl ? `${appUrl}${toTopicPath(topic)}` : undefined
 	const podcastEpisodeUrl =
-		appUrl && podcastEpisode ? `${appUrl}${toPodcastEpisodePath(topic, podcastEpisode)}` : undefined
+		appUrl && podcastEpisode
+			? `${appUrl}${toPodcastEpisodePath(topic, podcastEpisode)}`
+			: topicUrl
+				? `${topicUrl}#${PODCAST_ANCHOR_ID}`
+				: undefined
 
 	// the first Inspection Findings in chapter order, with the fields that the email shows and each one's lines on GitHub
 	// at the commit that last saw it
-	const listedInspectionFindings = toChapterOrderedInspectionFindings(inspectionFindings).slice(
-		0,
-		LISTED_INSPECTION_FINDING_COUNT,
-	)
+	const listedInspectionFindings = toChapterOrderedInspectionFindings(inspectionFindings)
 	const emailInspectionFindings = listedInspectionFindings.map(
-		({ title, impact, filePath, symbolName, mechanism, startLine, endLine, lastSeenCommitSha }) => ({
+		({
+			id: inspectionFindingId,
+			title,
+			impact,
+			filePath,
+			symbolName,
+			mechanism,
+			startLine,
+			endLine,
+			lastSeenCommitSha,
+		}) => ({
+			id: inspectionFindingId,
+			fixPromptUrl: toFixPromptUrl(appUrl, topic.id, inspectionFindingId),
 			title,
 			impact,
 			filePath,
@@ -112,6 +131,7 @@ export function toInspectionEmailProps({
 			commitSha,
 			commitSubject: commitSubject ?? undefined,
 			counts,
+			coverage,
 			inspectionFindings: emailInspectionFindings,
 			podcastEpisodeTitle: podcastEpisode?.title,
 			podcastEpisodeDescription: podcastEpisode?.description ?? undefined,
@@ -127,25 +147,34 @@ export function toInspectionEmailProps({
  * Builds a restricted report from finding titles or the original selection on a retry.
  */
 export function toRestrictedInspectionEmailProps(
-	{ topic, podcastEpisode }: Pick<ToInspectionEmailPropsOptions, "topic" | "podcastEpisode">,
-	inspectionFindings: { title: string | null }[],
+	{ topic, podcastEpisode, coverage }: Pick<ToInspectionEmailPropsOptions, "topic" | "podcastEpisode" | "coverage">,
+	inspectionFindings: { id?: string; title: string | null }[],
 ): { subject: string; sharedProps: RestrictedInspectionEmailProps } {
 	// a repository name can occur in either slug, so only use the Topic id and a neutral episode slug
 	const appUrl = appBaseUrl()
 	const episodeLinkTopic = { id: topic.id, name: "inspection" }
-	const findingTitles = inspectionFindings
-		.slice(0, LISTED_INSPECTION_FINDING_COUNT)
-		.flatMap(({ title }) => (title?.trim() ? [title] : []))
+	const findingTitles = inspectionFindings.map(({ title }, index) =>
+		index < 5 && title?.trim() ? title : `Fix Prompt ${index + 1}`,
+	)
+	const fixPromptUrls = inspectionFindings.map(({ id: inspectionFindingId }) =>
+		toFixPromptUrl(appUrl, topic.id, inspectionFindingId),
+	)
 	return {
 		subject: "Health Code inspection",
 		sharedProps: {
 			findingTitles,
+			fixPromptUrls,
+			coverage,
 			appUrl,
 			topicUrl: appUrl ? `${appUrl}/topics/${topic.id}` : undefined,
 			podcastEpisodeTitle: podcastEpisode?.title,
 			podcastEpisodeCoverUrl: podcastEpisode ? toEmailPodcastCoverUrl(podcastEpisode, topic) : undefined,
 			podcastEpisodeUrl:
-				appUrl && podcastEpisode ? `${appUrl}${toPodcastEpisodePath(episodeLinkTopic, podcastEpisode)}` : undefined,
+				appUrl && podcastEpisode
+					? `${appUrl}${toPodcastEpisodePath(episodeLinkTopic, podcastEpisode)}`
+					: appUrl
+						? `${appUrl}/topics/${topic.id}#${PODCAST_ANCHOR_ID}`
+						: undefined,
 		},
 	}
 }

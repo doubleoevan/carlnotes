@@ -41,22 +41,30 @@ export function toInspectionFindingPassWithLimits(
 }
 
 /**
- * Returns the spend at which the session reaches its share: the Budget left at its start over the subjects left.
+ * Returns the session’s spending limit in dollars, weighted by the remaining subjects’ scope bytes.
  */
 export function toInspectionSessionShareDollars({
 	pass,
 	inspectionSubjects,
 	isCombinedSubjectRead,
 }: InspectionSessionSubjectsOptions): number {
-	// a combined or single session has the whole Budget, and a subject session an equal part of what is left
+	// Divide remaining funds in proportion to each active scope.
 	const subjectStartSpentDollars = pass.subjectStartSpentDollars ?? pass.spentDollars
 	const isWholePassSession = pass.subjectIndex === undefined || isCombinedSubjectRead
-	const subjectsLeftCount = isWholePassSession ? 1 : Math.max(1, inspectionSubjects.length - (pass.subjectIndex ?? 0))
-	return subjectStartSpentDollars + (pass.budgetDollars - subjectStartSpentDollars) / subjectsLeftCount
+	if (isWholePassSession) {
+		return pass.budgetDollars
+	}
+	// Preserve historical shares for checkpoints without scope measurements.
+	const scopeSizes = inspectionSubjects
+		.slice(pass.subjectIndex)
+		.map((subject) => Math.max(1, pass.usage.bySubject?.[subject]?.scopeBytes ?? 1))
+	const subjectShare =
+		(scopeSizes[0] ?? 1) / (scopeSizes.reduce((totalBytes, scopeBytes) => totalBytes + scopeBytes, 0) || 1)
+	return subjectStartSpentDollars + (pass.budgetDollars - subjectStartSpentDollars) * subjectShare
 }
 
 /**
- * Returns whether the session has reached its share of the Budget or the pass has run past its time limit.
+ * Returns whether the session has reached its spending limit or the pass has run past its time limit.
  */
 export function isInspectionSessionAtLimit(options: InspectionSessionSubjectsOptions): boolean {
 	return (

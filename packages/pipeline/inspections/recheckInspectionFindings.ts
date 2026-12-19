@@ -1,21 +1,14 @@
 // Recheck previously reported findings at the pinned commit. Local evidence can prove an absence.
 // Skip files outside the snapshot and keep unresolved findings open. Save each paid result with its cost.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import {
-	type InspectionFindingSeverity,
-	type InspectionFindingStatus,
-	inspectionFindingSeverities,
-} from "@carlnotes/contracts/inspectionFindings"
-import { isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
-import { INSPECTION_KIND_NAMES, type InspectionFindingType } from "@carlnotes/contracts/inspections"
+import type { InspectionFindingSeverity, InspectionFindingStatus } from "@carlnotes/contracts/inspectionFindings"
+import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
-import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
-import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
-import { writePrompt } from "@carlnotes/models/prompts/write"
-import { reportError } from "@carlnotes/server/monitoring"
+import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { and, eq, inArray } from "drizzle-orm"
-import { z } from "zod"
 import type {
 	InspectionCheckpoint,
 	InspectionCheckpointStore,
@@ -23,23 +16,17 @@ import type {
 	InspectionRechecks,
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents } from "./inspectionCost"
-import { matchStoredInspectionFindings, type SymbolLines } from "./inspectionFindingFingerprint"
-import { readSnapshotEvidence, type SnapshotEvidence } from "./inspectionGuidanceEvidence"
-import { toRecheckSymbolLines, verifyStoredEvidence } from "./inspectionRecheckEvidence"
+import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
+import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
+import { InspectionOutage } from "./inspectionPassEnding"
+import { verifyStoredEvidence } from "./inspectionRecheckEvidence"
+import { sendModelRecheck } from "./inspectionRecheckModel"
+import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { RepositoryTreeEntry } from "./repositoryReader"
-import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { redactInspectionModelFiles } from "./secretValues"
-import { limitedSeverity, type VerifiedInspectionFinding } from "./verifyInspectionFinding"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the stored statuses a recheck can change. a fixed or dismissed finding that is not reported stays as it is
 const RECHECKED_STATUSES = new Set<InspectionFindingStatus>(["fixedUnverified", "open", "reopened"])
-
-// a recheck's output
-const recheckOutput = z.strictObject({
-	mechanismStatus: z.enum(["present", "absent", "uncertain"]),
-	severity: z.enum(inspectionFindingSeverities),
-	isOnHotPath: z.boolean(),
-})
 
 // a stored finding as the recheck reads it
 export type RecheckableInspectionFinding = {
@@ -108,127 +95,77 @@ export async function recheckInspectionFindings({
 
 	// every finding is checked against one read of the snapshot
 	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal })
-	for (const inspectionFinding of recheckedFindings) {
-		// a result from local evidence needs no call, and a possibly moved finding keeps its status
-		signal?.throwIfAborted()
-		const fileText = snapshotFiles.get(inspectionFinding.filePath)
-		const verifyStoredEvidenceResult = verifyStoredEvidence(
-			inspectionFinding,
-			fileText,
-			treePaths,
-			snapshotEvidence,
-			unchangedFiles,
-		)
-		if (verifyStoredEvidenceResult === "possiblyMoved") {
-			continue
-		}
+	// Preserve the first provider exception so the workflow can resume it.
+	const queueCheckpointWrite = inspectionWriteQueue()
+	await withInspectionBatch(
+		() =>
+			runWithConcurrency(
+				recheckedFindings,
+				Math.max(1, Math.min(4, Math.floor(rechecks.limitDollars * 2))),
+				async (inspectionFinding) => {
+					// Resolve local evidence before spending on a recheck.
+					signal?.throwIfAborted()
+					const fileText = snapshotFiles.get(inspectionFinding.filePath)
+					const verifyStoredEvidenceResult = verifyStoredEvidence(
+						inspectionFinding,
+						fileText,
+						treePaths,
+						snapshotEvidence,
+						unchangedFiles,
+					)
+					if (verifyStoredEvidenceResult === "possiblyMoved") {
+						return
+					}
 
-		// a local result is saved with the next write
-		if (verifyStoredEvidenceResult) {
-			rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, verifyStoredEvidenceResult)
-			hasUnsavedResult = true
-			continue
-		}
-		// Only verified local evidence can prove that a project adopted a change.
-		if (fileText === undefined || skipModelRecheck(inspectionKind, rechecks)) {
-			continue
-		}
+					// Batch local judgments into the next checkpoint.
+					if (verifyStoredEvidenceResult) {
+						await queueCheckpointWrite(async () => {
+							rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, verifyStoredEvidenceResult)
+							hasUnsavedResult = true
+						})
+						return
+					}
+					// Only verified local evidence can prove that a project adopted a change.
+					if (fileText === undefined || skipModelRecheck(inspectionKind, rechecks)) {
+						return
+					}
 
-		// send the model recheck. a call that fails skips only this judgment
-		const modelRecheck = await sendModelRecheck({
-			inspectionKind,
-			inspectionFinding,
-			snapshotEvidence,
-			unchangedFiles,
-			litellmApiKey,
-			signal,
-		}).catch((error) => skipRecheck(error, checkpointStore, signal))
-		if (!modelRecheck) {
-			continue
-		}
+					// Isolate a failed recheck to one finding.
+					const modelRecheck = await sendModelRecheck({
+						checkpointStore,
+						inspectionKind,
+						inspectionFinding,
+						snapshotEvidence,
+						unchangedFiles,
+						litellmApiKey,
+						signal,
+					}).catch((error) => skipRecheck(error, checkpointStore, signal))
+					if (!modelRecheck) {
+						return
+					}
 
-		// a refused or unreadable recheck stores no result, so the finding keeps its status
-		rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + modelRecheck.dollars }
-		if (modelRecheck.result) {
-			rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheck.result)
-		}
-		// the call's cost is charged with the write, and the results before it are saved with it
-		await checkpointStore.write({ ...checkpoint, rechecks }, modelRecheck.dollars)
-		hasUnsavedResult = false
-	}
+					await queueCheckpointWrite(async () => {
+						// Retain the current status if the answer cannot be interpreted.
+						rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + modelRecheck.dollars }
+						if (modelRecheck.result) {
+							rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheck.result)
+						}
+						// Save the charge and all preceding judgments atomically.
+						await checkpointStore.write({ ...checkpoint, rechecks }, modelRecheck.dollars)
+						hasUnsavedResult = false
+					})
+				},
+			),
+		rechecks.limitDollars - rechecks.spentDollars,
+	).catch((error) => {
+		throw error instanceof AggregateError ? error.errors[0] : error
+	})
 
 	// the results made with no call since the last write
 	if (hasUnsavedResult) {
 		await checkpointStore.write({ ...checkpoint, rechecks }, 0)
 	}
 	return rechecks.results
-}
-
-type SendModelRecheckOptions = Pick<
-	RecheckInspectionFindingsOptions,
-	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal"
-> & { inspectionFinding: RecheckableInspectionFinding; snapshotEvidence: SnapshotEvidence }
-
-// one call over the symbol's current lines with the secret values masked, and the call's cost
-async function sendModelRecheck({
-	inspectionKind,
-	inspectionFinding,
-	snapshotEvidence,
-	unchangedFiles,
-	litellmApiKey,
-	signal,
-}: SendModelRecheckOptions): Promise<{ dollars: number; result?: InspectionRecheckResult }> {
-	// write the prompt from the masked files
-	const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotEvidence.snapshotFiles)
-	const symbolLines = toRecheckSymbolLines({
-		fileText: safeFiles.get(inspectionFinding.filePath) as string,
-		finding: inspectionFinding,
-		snapshotEvidence: { ...snapshotEvidence, snapshotFiles: safeFiles },
-		inspectionKind,
-		unchangedFiles,
-	})
-	const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding: inspectionFinding, symbolLines })
-	const { output, dollars, stopReason } = await sendSchemaLockedInspectionCall({
-		canSkipFailedInspectionRequest: true,
-		inspectionKind,
-		litellmApiKey,
-		prompt,
-		outputSchema: recheckOutput,
-		signal,
-	})
-
-	// report a call that returned no result
-	if (!output) {
-		reportError(new Error(`a recheck returned no result: ${stopReason}`), "inspection")
-		return { dollars }
-	}
-	return { dollars, result: toModelRecheckResult({ inspectionKind, finding: inspectionFinding, output, symbolLines }) }
-}
-
-// a model recheck's result: its severity within the kind's limit, and a Security hot path flag the recheck can clear
-// but never set
-function toModelRecheckResult({
-	inspectionKind,
-	finding: inspectionFinding,
-	output: modelRecheckOutput,
-	symbolLines,
-}: {
-	inspectionKind: InspectionKind
-	finding: RecheckableInspectionFinding
-	output: z.infer<typeof recheckOutput>
-	symbolLines: SymbolLines
-}): InspectionRecheckResult | undefined {
-	// leave uncertain findings unchanged and keep the last complete baseline
-	if (modelRecheckOutput.mechanismStatus === "uncertain") {
-		return undefined
-	}
-	const findingLines = { filePath: inspectionFinding.filePath, linesText: symbolLines.text }
-	return {
-		mechanismStatus: modelRecheckOutput.mechanismStatus,
-		severity: limitedSeverity(inspectionKind, inspectionFinding.findingType, modelRecheckOutput.severity, findingLines),
-		isOnHotPath: modelRecheckOutput.isOnHotPath && (inspectionKind !== "security" || inspectionFinding.isOnHotPath),
-		isCut: symbolLines.isCut,
-	}
 }
 
 /**
@@ -260,47 +197,8 @@ export async function loadRecheckableInspectionFindings(
 		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.status, [...RECHECKED_STATUSES])))
 		.orderBy(inspectionFindings.createdAt)
 	return inspectionKind === "upgrades"
-		? storedFindings.filter((row) => !isPackageEvalFixturePath(row.filePath))
+		? storedFindings.filter((row) => !inspectionPathExclusion(row.filePath))
 		: storedFindings
-}
-
-/**
- * Builds a recheck's prompt, with the stored finding and the symbol's current lines fenced.
- */
-export async function buildFindingRecheckPrompt({
-	inspectionKind,
-	finding: inspectionFinding,
-	symbolLines,
-}: {
-	inspectionKind: InspectionKind
-	finding: Pick<
-		RecheckableInspectionFinding,
-		"filePath" | "symbolName" | "findingType" | "mechanism" | "severity" | "isOnHotPath"
-	>
-	symbolLines: SymbolLines
-}): Promise<BuiltPrompt> {
-	// the finding's fields, one a line, and the current lines with their line numbers
-	const { filePath, symbolName, findingType, mechanism, severity, isOnHotPath } = inspectionFinding
-	const findingText = [
-		`file: ${filePath}`,
-		`symbol: ${symbolName}`,
-		`type: ${findingType}`,
-		`mechanism: ${mechanism}`,
-		`severity: ${severity}`,
-		`isOnHotPath: ${isOnHotPath}`,
-	]
-	const [{ template, name, registryPrompt }, inspectionHotPathBlock, performanceControlsBlock] = await Promise.all([
-		fetchPromptTemplate(inspectionKind === "security" ? "inspection-security-recheck" : "inspection-finding-recheck"),
-		loadPromptFragment("inspection-hot-path"),
-		loadPerformanceControlsBlock(inspectionKind),
-	])
-	const untrustedValues = { finding: findingText.join("\n"), symbolLines: symbolLines.text || "none" }
-	const prompt = writePrompt(template, untrustedValues, {
-		inspectionHotPathBlock,
-		performanceControlsBlock,
-		inspectionKindName: INSPECTION_KIND_NAMES[inspectionKind],
-	})
-	return { prompt, name, registryPrompt }
 }
 
 /**
@@ -317,15 +215,25 @@ export async function hasCompleteRechecks(options: RecheckInspectionFindingsOpti
 		return false
 	}
 
-	// every stored finding has a result, and no result read a cut symbol
+	return !hasUnverifiedEarlierFindings(options, checkpoint)
+}
+
+/**
+ * Checks for earlier findings that still need verification.
+ */
+export function hasUnverifiedEarlierFindings(
+	options: RecheckInspectionFindingsOptions,
+	checkpoint: InspectionCheckpoint,
+): boolean {
+	// Check each stored finding independently of today's subject completion.
 	const { storedFindings } = options
 	const reports = checkpoint.pass.findings
 	const results = checkpoint.rechecks?.results ?? {}
 	// Tech Stack uses local evidence and the saved package coverage flag, with no model recheck required.
 	if (options.inspectionKind !== "upgrades" && toRecheckedFindings({ storedFindings, reports, results }).length) {
-		return false
+		return true
 	}
-	return !Object.values(results).some((row) => row.isCut)
+	return Object.values(results).some((row) => row.isCut)
 }
 
 // the stored findings the pass did not report, in a status a recheck can change, that have no stored result, fixed
@@ -411,7 +319,7 @@ function toBudgetedInspectionRechecks(
 function skipRecheck(error: unknown, store: InspectionCheckpointStore, signal?: AbortSignal): null {
 	// preserve cancellation and the legacy retry path.
 	signal?.throwIfAborted()
-	if (!store.flush) {
+	if (!store.flush || error instanceof InspectionOutage) {
 		throw error
 	}
 	return null

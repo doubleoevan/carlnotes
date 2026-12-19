@@ -199,7 +199,7 @@ Keep host-cached wire values unchanged: existing `ui://carlnotes/…` URIs and v
 - Customer copy names the inspection feature "Health Code Inspection" where a page, a dialog's title, or an email's
   subject first names it, and "Health Code" where space is tight, as on a badge. A bare "inspection" or "inspect" is
   copy only in a control that follows that naming ("Inspect a repository", "Inspect now"), in the strings the change
-  gives, and on the spend meter, whose "Inspections" segment sits beside "Manual inspections pause".
+  gives, and on the spend meter, where “Inspections can still run” explains the monthly Budget reminder.
 - Invites are consent-based: the Invite row above holds the kinds and their lifecycle. A topic invite grants topic-page
   view and stands as a pending subscription offer; a team invite offers the join. On invite Topics a subscriber sees
   only Findings from Scans started after their activation; the owner always sees full history. One Scan serves every
@@ -385,13 +385,15 @@ a caller — and so does the visual noun, where a card sits on a sunken surface.
 
 ## Inspection reports
 
-- Never fail fast. Report every verified finding.
+- An Inspection reports what Carl found. Fix Prompts are the product. The episode and film show the evidence.
+- Performance, Quality, Security and Tech Stack share one publication rule. Never fail closed or fast. A gap lowers coverage and carries a reason. Keep every finding and Fix Prompt, the report card and partial score, the podcast episode, film and one report email.
+- Grade finished areas only. If no area finished, store the card with no numeric score or trend and show the issue count and coverage on the report and badge. Label the rest incomplete. Compare scores only across like coverage and keep the last complete read as the incremental baseline.
+- The quote is an estimate. Finish the read and report even when the cost exceeds it. Keep one Run action. Show any overage against the soft Budget in one line. Retain the runaway guard.
 - Use “Carl” in customer copy when naming who reads the repository or reports a finding. In code, name the role or operation, such as `reader`, `finder` or `inspection`. Keep the brand out of identifiers, variables, types, components, routes, copy keys and test names.
 - The only customer use of “audit” is “Audit log”, the name of an inspection Topic’s list of Inspections. Use it on web and mobile, in accessible labels, emails, docs and MCP descriptions. Code, tests and specs call the list the Inspection log. Keep “inspection note” in the Binder.
 - Never call an Inspection, a finding or a report an audit, a certification or a guarantee.
 - Once an Inspection spends model money, it ends with a report.
 - Reuse finished steps across retries, resumes and reruns. Charge each step exactly once.
-- Retry transient errors on every external call with backoff. Then skip what cannot finish, record why and continue independent work.
+- Retry errors with backoff, try a compatible fallback, then pause and resume automatically before recording a gap. Continue independent work. An optional cache or archive failure never blocks publication.
 - Persist each reported issue immediately with its step charge. Losing a checkpoint can cost conversation context, never a finding.
-- Pause spending through an outage. Resume safely or publish partial results.
-- Fail only when nothing was spent and there is nothing to show.
+- Keep the checkpoint through an outage. Notify the owner once, publish an interim report with media promptly and update it in place. Name fallback models and keep customer keys and code inside the chosen provider. Never send backfill mail.

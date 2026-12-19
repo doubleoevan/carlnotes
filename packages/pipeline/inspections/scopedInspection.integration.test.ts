@@ -76,7 +76,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			expect(publishedInspection?.status).toBe("succeeded")
 			expect(publishedInspection?.findingCounts?.newCount).toBe(1)
 			expect(publishedInspection?.inspectedLineCount).toBe(2)
-			expect(publishedInspection?.reportCard).toBeNull()
+			expect(publishedInspection?.reportCard).toMatchObject({ isPartial: true, coverageLabel: expect.any(String) })
 			// Read the published title from the public table.
 			const [inspectionFinding] = await db
 				.select()
@@ -162,7 +162,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 )
 
 test.skipIf(!isIsolatedInspectionDatabase)(
-	"a settled 1.5 times quote publishes the accepted issue and every unread subject",
+	"a settled two-times guard publishes the accepted issue and every unread subject",
 	async () => {
 		await withInspectionFixture("performance", async (checkpointOptions) => {
 			const inspectionId = checkpointOptions.charge.inspectionId
@@ -171,7 +171,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			// Bind the finder to the confirmed quote.
 			await db
 				.update(inspections)
-				.set({ stage: "finding", readEstimateCents: 500, findingBudgetCents: 750 })
+				.set({ stage: "finding", readEstimateCents: 500, findingBudgetCents: 1000 })
 				.where(inspectionFilter)
 			// Recover a finder with a settled last turn missing from its cursor.
 			const snapshotFiles = new Map([["src/work1.ts", "function load(){return db.query('select * from books')}"]])
@@ -196,8 +196,8 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 						inspectionKind: "performance",
 						readerVersion: 2,
 						scopedReads: true,
-						findingBudgetCents: 750,
-						chargedDollars: 7.5,
+						findingBudgetCents: 1000,
+						chargedDollars: 10,
 						reservedCents,
 						snapshotFiles: snapshotFiles,
 						sourceRead: readTestSource(snapshotFiles),
@@ -215,14 +215,14 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			expect(findInspectionFindingsResult.passEnding).toBe("stoppedAtBudget")
 			expect(checkpoint.pass.unfinishedSubjects).toEqual(["databaseQueries", "hotPathIo", "memoryAndAllocation"])
 			// Publish the private page and verify the funded ending did not consume recording money.
-			await commitInspectionProgress({ options: checkpointOptions, previous: 0, checkpoint, dollars: 7.5 })
+			await commitInspectionProgress({ options: checkpointOptions, previous: 0, checkpoint, dollars: 10 })
 			expect(await publishRecoveredInspection({ inspectionId: inspectionId })).toBe("published")
 			// Check the partial report under the production schema.
 			const [inspectionRow] = await db.select().from(inspections).where(inspectionFilter)
 			expect(inspectionRow?.findingCounts?.newCount).toBe(1)
 			expect(inspectionRow?.isPassStoppedAtBudget).toBe(true)
 			expect(inspectionRow?.reportGaps).toContainEqual({ reason: "budget" })
-			expect(inspectionRow?.reportCard).toBeNull()
+			expect(inspectionRow?.reportCard).toMatchObject({ isPartial: true, coverageLabel: expect.any(String) })
 			expect(reservedCents - 100 * Number(inspectionRow?.cost)).toBe(3000)
 		})
 	},
@@ -339,16 +339,17 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 				.update(inspections)
 				.set({ stage: "finding", findingBudgetCents: 750 })
 				.where(eq(inspections.id, inspectionId))
-			// Leave only one cent for another turn.
+			// Keep the original funded scope even when the monthly balance falls.
 			spyOn(reservations, "loadUnreservedBudgetCents").mockResolvedValue(3001)
 			spyOn(reservations, "reserveWholeUserSpend").mockResolvedValue("reserved")
 			spyOn(temporal, "startWorkflowOnce").mockResolvedValue(undefined)
 			expect(await restartInspection({ ...restartInput, findingBudgetCents: 750 })).toBe("restarted")
-			// Retain admission after a second hold has room for finishing work alone.
-			spyOn(reservations, "loadUnreservedBudgetCents").mockResolvedValue(3000)
-			expect(await restartInspection({ ...restartInput, findingBudgetCents: 1 })).toBe("restarted")
+			// Retain the authorized amount when nothing is left in the monthly Budget.
+			spyOn(reservations, "loadUnreservedBudgetCents").mockResolvedValue(0)
+			expect(await restartInspection({ ...restartInput, findingBudgetCents: 750 })).toBe("restarted")
 			const [renewedInspection] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
-			expect(renewedInspection?.findingBudgetCents).toBe(0)
+			expect(renewedInspection?.findingBudgetCents).toBe(750)
+			await db.update(inspections).set({ findingBudgetCents: 0 }).where(eq(inspections.id, inspectionId))
 			expect(await restartInspection({ ...restartInput, findingBudgetCents: 0 })).toBe("restarted")
 			await expect(
 				saveInspectionAttempt(pendingInspectionModelAttempt(inspectionId, "platform", 1), 50),

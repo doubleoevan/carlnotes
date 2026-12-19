@@ -9,11 +9,7 @@ import { toInspectionWorkflowId } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { inspectionGrant } from "@carlnotes/db/inspectionExecution"
 import { inspections } from "@carlnotes/db/schema/inspections"
-import {
-	loadUnreservedBudgetCents,
-	releaseUserSpendReservation,
-	reserveWholeUserSpend,
-} from "@carlnotes/models/spendReservations"
+import { releaseUserSpendReservation, reserveWholeUserSpend } from "@carlnotes/models/spendReservations"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { and, eq, inArray } from "drizzle-orm"
 import { isTemporalTransportFailure, readWorkflowStatus } from "../temporalClient"
@@ -32,10 +28,8 @@ type RestartedInspection = {
 
 /**
  * Starts a running Inspection's workflow again under its own id, so it resumes what its row, snapshot, and checkpoint
- * stored, and returns "rejected" without a start if its Budget has nothing left. Its reservation expired with its
- * workflow, so the restart holds the recording's reservation from that stage on, and before it what the Budget has
- * left: the lower of the kind's reservation and what it spent plus what the owner has left unreserved. A confirmed failed
- * start releases the reservation. An uncertain start keeps it for the next sweep.
+ * stored. Renew the existing read allowance even when the owner has crossed the soft Budget.
+ * Keep the provider grant and the previously admitted spending limit. A confirmed failure releases the hold.
  */
 export async function restartInspection({
 	inspectionId,
@@ -65,12 +59,12 @@ export async function restartInspection({
 		findingBudgetCents == null
 			? toInspectionReservationCents(inspectionKind)
 			: findingBudgetCents + toInspectionKeptCents(inspectionKind)
-	// Clamp a renewed hold to the balance still available.
+	// Restore the same approved read across worker restarts.
 	const reservedCents = customerHoldCents
 		? customerHoldCents + INSPECTION_RECORDING_RESERVATION_CENTS
 		: RECORDING_STAGES.has(stage)
 			? spentCents
-			: Math.min(restartCeilingCents, spentCents + (await loadUnreservedBudgetCents(ownerId)))
+			: restartCeilingCents
 
 	// Renew only the funds required for the current stage.
 	if (RECORDING_STAGES.has(stage)) {
@@ -84,6 +78,7 @@ export async function restartInspection({
 				reserveWholeUserSpend({
 					userId: ownerId,
 					kind: "inspection",
+					isSoftBudget: true,
 					reservationId,
 					maxDollars: customerHoldCents
 						? INSPECTION_RECORDING_RESERVATION_CENTS / 100

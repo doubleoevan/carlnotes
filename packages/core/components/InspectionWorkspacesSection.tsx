@@ -1,7 +1,7 @@
 import { ROOT_MODULE_PATH, toMegabyteText } from "@carlnotes/contracts/inspections"
 import type { InspectionWorkspaces } from "../hooks/useInspectionWorkspaces"
 import { REPOSITORY_ACTIONS_COPY } from "../lib/inspectionRepositoryActions"
-import { toCentsLabel } from "../lib/labels"
+import { toCentsLabel, toInspectionOverageLabel } from "../lib/labels"
 import { NEW_INSPECTION_COPY, toInspectionEstimateLabel, toModuleLabel } from "../lib/newInspection"
 import type { NewInspectionDialogElements } from "./NewInspectionDialog"
 
@@ -15,7 +15,7 @@ export type InspectionWorkspacesSectionElements = Pick<
 type InspectionWorkspacesSectionWorkspaces = Pick<
 	InspectionWorkspaces,
 	"modules" | "modulePaths" | "pickTotal" | "estimateCents" | "isPending" | "errorLine" | "togglePath"
->
+> & { overBudgetCents?: number }
 
 /**
  * A repository's workspaces: the read under way or its refusal, the table of workspaces with their sizes and switches,
@@ -23,7 +23,7 @@ type InspectionWorkspacesSectionWorkspaces = Pick<
  * at the right.
  */
 export function InspectionWorkspacesSection({
-	workspaces: { modules, modulePaths, pickTotal, estimateCents, isPending, errorLine, togglePath },
+	workspaces: { modules, modulePaths, pickTotal, estimateCents, overBudgetCents, isPending, errorLine, togglePath },
 	isDisabled,
 	elements: { Line, Estimate, Row, ModuleTable, ModuleRow },
 }: {
@@ -36,7 +36,12 @@ export function InspectionWorkspacesSection({
 		modules.length > 0 && modulePaths.length === 0 && REPOSITORY_ACTIONS_COPY.wholeRepositoryLine
 	const startLine =
 		estimateCents !== null ? (
-			<Estimate label={toInspectionEstimateLabel(estimateCents)} priceText={toCentsLabel(estimateCents)} />
+			<Estimate
+				label={toInspectionEstimateLabel(estimateCents)}
+				priceText={
+					toCentsLabel(estimateCents) + (overBudgetCents ? ` · ${toInspectionOverageLabel(overBudgetCents)}` : "")
+				}
+			/>
 		) : (
 			wholeRepositoryLine && <Line tone="muted" text={wholeRepositoryLine} />
 		)

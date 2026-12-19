@@ -3,12 +3,8 @@ import { toCountLabel } from "@carlnotes/contracts/text"
 import type { TopicDetails, TopicResponse } from "@carlnotes/contracts/topics"
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import { TOPIC_NOTE_UNAVAILABLE_TEXT, useTopicPopup } from "@carlnotes/core/hooks/useTopicNote"
-import {
-	isInspectionTopic,
-	toInspectionRepositoryLine,
-	toTopicInfoTitle,
-	toTopicOwnerLabel,
-} from "@carlnotes/core/lib/inspectionTopicPage"
+import { toInspectionRepositoryLine } from "@carlnotes/core/lib/inspectionRepositoryLine"
+import { isInspectionTopic, toTopicInfoTitle, toTopicOwnerLabel } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toDollarLabel } from "@carlnotes/core/lib/labels"
 import { toTopicFindingUrls } from "@carlnotes/core/lib/topicScanRecap"
 import { cn } from "@carlnotes/nightshift/classNames"

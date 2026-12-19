@@ -45,6 +45,7 @@ export type InspectionModelAttempt = {
 	step: number | null
 	// the logical call it is an attempt of, its attempt number, who pays, and the alias it called
 	logicalCallId: string
+	parallelGroup?: string
 	attempt: number
 	payer: "platform" | "customer"
 	alias: string

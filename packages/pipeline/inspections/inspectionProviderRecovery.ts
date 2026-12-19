@@ -14,11 +14,14 @@ import { retryOperation } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { readWorkflowStatus } from "../temporalClient"
+import { changeInspectionConnection } from "./inspectionConnection"
 import { sendInspectionRepositoryNotice } from "./inspectionRepositoryPause"
 import { restartInspection } from "./restartInspection"
 
-// An activity retry uses the same delivery id. Leave the snapshot, checkpoint and unresolved model holds intact.
-export async function preserveProviderCheckpoint(inspectionId: string): Promise<boolean> {
+/**
+ * Preserves the paused read and sends the owner a single provider notice.
+ */
+export async function preserveProviderCheckpoint(inspectionId: string, keepReservation = false): Promise<boolean> {
 	const [run] = await db
 		.select({
 			ownerId: inspections.ownerId,
@@ -36,25 +39,108 @@ export async function preserveProviderCheckpoint(inspectionId: string): Promise<
 			),
 		)
 	if (!run?.topicId || !run.reason || !run.pausedAt) {
+		if (keepReservation) {
+			await notifyPlatformOutage(inspectionId)
+		}
 		return false
 	}
-	await retryOperation({
-		boundary: "reservation",
-		operation: "release",
-		run: () =>
-			releaseUserSpendReservation({ userId: run.ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
-	})
+	// Release only a legacy hold that no active workflow will renew.
+	if (!keepReservation) {
+		await retryOperation({
+			boundary: "reservation",
+			operation: "release",
+			run: () =>
+				releaseUserSpendReservation({ userId: run.ownerId, reservationId: toInspectionWorkflowId(inspectionId) }),
+		})
+	}
 	await sendInspectionRepositoryNotice({
 		topicId: run.topicId,
 		githubOwner: "selected",
 		githubName: "repository",
-		deliveryId: `${inspectionId}/provider/${run.pausedAt.getTime()}`,
+		deliveryId: `${inspectionId}/provider`,
 		notice: { noticeKind: "providerPaused", reason: run.reason },
 	})
 	return true
 }
 
+// Send one notice during an outage on a platform route.
+async function notifyPlatformOutage(inspectionId: string): Promise<void> {
+	const [row] = await db
+		.select({ topicId: inspections.topicId })
+		.from(inspections)
+		.where(
+			and(
+				eq(inspections.id, inspectionId),
+				eq(inspections.status, "running"),
+				eq(inspections.inspectionPayer, "platform"),
+			),
+		)
+	if (row?.topicId) {
+		await sendInspectionRepositoryNotice({
+			topicId: row.topicId,
+			githubOwner: "selected",
+			githubName: "repository",
+			deliveryId: `${inspectionId}/provider`,
+			notice: { noticeKind: "providerPaused", reason: "rate", platform: true },
+		})
+	}
+}
+
+/**
+ * Verifies the original connection before clearing a provider pause.
+ */
+export async function retryPausedProvider(inspectionId: string, outageWaitMs?: number): Promise<void> {
+	if (!outageWaitMs) {
+		return
+	}
+	// Apply the repository and receipt checks before probing the provider.
+	const [pausedInspection] = await verifiedPauses(inspectionId)
+	if (!pausedInspection?.pausedAt || !pausedInspection.reason) {
+		return
+	}
+	// Renew expired evidence through the same version-checked connection as the scheduled refresh.
+	if (
+		pausedInspection.isConnectionStale ||
+		!pausedInspection.checkedAt ||
+		Date.now() - pausedInspection.checkedAt.getTime() >= 86400000
+	) {
+		const refreshed = await changeInspectionConnection(
+			pausedInspection.ownerId,
+			{ action: "refresh", version: pausedInspection.connectionVersion },
+			AbortSignal.timeout(30000),
+		).then(
+			() => true,
+			() => false,
+		)
+		if (!refreshed) {
+			return
+		}
+	}
+	// Require the same model, plan and available hold after verification.
+	const providerGrant = await verifiedProviderGrant(pausedInspection)
+	if (!providerGrant) {
+		return
+	}
+	// Require the hold to remain settled through the conditional update.
+	await db
+		.update(inspections)
+		.set({ providerPause: null, providerPausedAt: null, credentialVersion: providerGrant.version })
+		.where(
+			and(
+				eq(inspections.id, inspectionId),
+				eq(inspections.status, "running"),
+				eq(inspections.providerPausedAt, pausedInspection.pausedAt),
+				eq(inspections.providerPause, pausedInspection.reason),
+				noPendingCharges,
+			),
+		)
+}
+
+const noPendingCharges = sql`not exists(select 1 from ${calls} where ${calls.inspectionId}=${inspections.id} and ${calls.pendingCents}>0)`
 const pauseFields = {
+	checkedAt: connections.checkedAt,
+	isConnectionStale: connections.stale,
+	connectionVersion: connections.version,
 	inspectionId: inspections.id,
 	ownerId: inspections.ownerId,
 	stage: inspections.stage,
@@ -68,10 +154,10 @@ const pauseFields = {
 	reason: inspections.providerPause,
 	repositoryId: inspectionRepositories.githubRepositoryId,
 }
-async function verifiedPauses(): Promise<
-	{ [K in keyof typeof pauseFields]: import("drizzle-orm").GetColumnData<(typeof pauseFields)[K]> }[]
-> {
-	// leave durable pauses to the owning workflow and reaper.
+async function verifiedPauses(
+	inspectionId?: string,
+): Promise<{ [K in keyof typeof pauseFields]: import("drizzle-orm").GetColumnData<(typeof pauseFields)[K]> }[]> {
+	// Require a fresh connection check for a legacy restart. Active workflows probe the same provider.
 	return db
 		.select(pauseFields)
 		.from(inspections)
@@ -97,56 +183,73 @@ async function verifiedPauses(): Promise<
 				eq(inspections.status, "running"),
 				eq(inspections.inspectionPayer, "customer"),
 				isNotNull(inspections.providerPause),
-				isNull(inspections.progressRevision),
+				inspectionId ? eq(inspections.id, inspectionId) : isNull(inspections.progressRevision),
 				isNull(inspectionRepositories.pauseReason),
 				or(
 					and(isNull(inspectionRepositories.githubGrantId), eq(inspectionRepositories.repositoryVisibility, "public")),
 					isNotNull(grants.id),
 				),
-				eq(connections.stale, false),
-				// A verified receipt can clear an interruption without another billable credential probe.
-				or(
-					eq(inspections.providerPause, "unconfirmed"),
-					sql`${connections.checkedAt} > ${inspections.providerPausedAt}`,
-				),
-				sql`not exists(select 1 from ${calls} where ${calls.inspectionId}=${inspections.id} and ${calls.pendingCents}>0)`,
+				inspectionId ? eq(connections.provider, inspections.provider) : eq(connections.stale, false),
+				inspectionId
+					? undefined
+					: or(
+							eq(inspections.providerPause, "unconfirmed"),
+							sql`${connections.checkedAt} > ${inspections.providerPausedAt}`,
+						),
+				noPendingCharges,
 			),
 		)
 }
 
 type PausedRun = Awaited<ReturnType<typeof verifiedPauses>>[number]
-async function resumeVerifiedRun(run: PausedRun): Promise<void> {
-	const { inspectionId, ownerId, repositoryId, pausedAt, reason } = run
+async function verifiedProviderGrant(
+	pausedInspection: PausedRun,
+): Promise<Awaited<ReturnType<typeof customerInspectionGrant>> | undefined> {
+	const { ownerId, repositoryId, pausedAt, reason } = pausedInspection
 	// check whether the paused run can resume
 	if (
 		!pausedAt ||
 		!reason ||
-		!run.customerHoldCents ||
+		!pausedInspection.customerHoldCents ||
 		(await loadInspectionPayer(ownerId)) !== "customer" ||
-		!(await hasInspectionPlan(ownerId, "execution", repositoryId, run.inspectionKind))
+		!(await hasInspectionPlan(ownerId, "execution", repositoryId, pausedInspection.inspectionKind))
 	) {
 		// leave ineligible runs paused
 		return
 	}
 	// verify the current grant against the paused run
-	const grant = await customerInspectionGrant(ownerId, db, run.inspectionKind)
+	const grant = await customerInspectionGrant(ownerId, db, pausedInspection.inspectionKind)
 	if (
 		!grant ||
-		grant.modelId !== run.modelId ||
-		grant.credential.provider !== run.provider ||
-		grant.monthlyLimitCents < run.customerHoldCents
+		grant.modelId !== pausedInspection.modelId ||
+		grant.credential.provider !== pausedInspection.provider ||
+		grant.monthlyLimitCents < pausedInspection.customerHoldCents
 	) {
 		// skip a changed grant
 		return
 	}
-	// check the workflow before restarting
+	return grant
+}
+// Resume a legacy execution only after the connection was verified.
+async function resumeVerifiedRun(pausedInspection: PausedRun): Promise<void> {
+	const { inspectionId, pausedAt, reason } = pausedInspection
+	const providerGrant = await verifiedProviderGrant(pausedInspection)
+	if (!providerGrant || !pausedAt || !reason) {
+		return
+	}
+	// Avoid restarting an active workflow.
 	if ((await readWorkflowStatus(toInspectionWorkflowId(inspectionId))) === "RUNNING") {
 		return
 	}
 	// Claim only the verified interruption. Never restore an old key after rotation or release a new interruption.
 	const [claimed] = await db
 		.update(inspections)
-		.set({ credentialVersion: grant.version, providerPause: null, providerPausedAt: null, restartedAt: new Date() })
+		.set({
+			credentialVersion: providerGrant.version,
+			providerPause: null,
+			providerPausedAt: null,
+			restartedAt: new Date(),
+		})
 		.where(
 			and(
 				eq(inspections.id, inspectionId),
@@ -162,7 +265,7 @@ async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 	}
 	try {
 		// attempt the restart
-		if ((await restartInspection(run)) === "restarted") {
+		if ((await restartInspection(pausedInspection)) === "restarted") {
 			return
 		}
 	} catch (error) {
@@ -171,10 +274,10 @@ async function resumeVerifiedRun(run: PausedRun): Promise<void> {
 			return
 		}
 		// restore the pause before propagating failure
-		await restorePause(run)
+		await restorePause(pausedInspection)
 		throw error
 	}
-	await restorePause(run)
+	await restorePause(pausedInspection)
 }
 
 async function restorePause(run: PausedRun): Promise<void> {

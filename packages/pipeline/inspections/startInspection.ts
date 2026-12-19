@@ -1,18 +1,14 @@
 import { type InspectionKind, isInspectionEnabled } from "@carlnotes/contracts/enums"
-import {
-	INSPECTION_RECORDING_RESERVATION_CENTS,
-	type InspectionStartRefusal,
-	type InspectionTrigger,
-	toInspectionStartCents,
-} from "@carlnotes/contracts/inspections"
+import type { InspectionStartRefusal, InspectionTrigger } from "@carlnotes/contracts/inspections"
+import { toDefaultInspectionEstimateCents } from "@carlnotes/contracts/inspections"
 import type { InspectionPayer } from "@carlnotes/contracts/plans"
 import { type DbHandle, db } from "@carlnotes/db"
-import { hasInspectionPlan, loadMonthlyBudgetCutoffStatus } from "@carlnotes/db/authorization"
+import { hasInspectionPlan } from "@carlnotes/db/authorization"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { loadInspectionBillingPin, loadInspectionPayer } from "@carlnotes/db/inspectionExecution"
 import { authorizedRepositoryColumns, pinnedModulePaths, protectedModules } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { loadUnreservedBudgetCents } from "@carlnotes/models/spendReservations"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, desc, eq, sql } from "drizzle-orm"
 import { reserveAndStartInspection, UNADMITTED_FINDING_BUDGET_CENTS } from "./dispatchInspection"
 import type { InspectionReadQuote } from "./inspectionReadPreview"
@@ -105,12 +101,16 @@ export async function startInspection({
 		.select(authorizedRepositoryColumns)
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
-	const estimateCents = quote?.estimateCents ?? (await loadInspectionEstimateCents(topicId))
-	if (!inspectionRepository || estimateCents === null) {
+	if (!inspectionRepository) {
 		throw new Error(`not an inspection Topic: ${topicId}`)
 	}
 
-	// an Inspection under way is returned before the refusals, because its reservation would read as short of budget
+	// Keep scheduled reads available without comparable history.
+	const estimateCents =
+		quote?.estimateCents ??
+		(await loadInspectionEstimateCents(topicId).catch(() => null)) ??
+		toDefaultInspectionEstimateCents({ ...inspectionRepository, defaultInspectionModel: defaultInspectionModel() })
+	// Reuse the running Inspection before testing a new start.
 	const underWayInspectionId = await loadUnderWayInspectionId(topicId)
 	if (underWayInspectionId) {
 		return { status: "underWay", inspectionId: underWayInspectionId }
@@ -134,7 +134,7 @@ export async function startInspection({
 
 	// the running row, or the Inspection that another start put under way a moment before
 	const insertedInspection = await db.transaction(async (transaction) => {
-		// Serialize admission with a repository pause after the earlier network and budget checks.
+		// Serialize admission with a repository pause after the earlier network and eligibility checks.
 		const [current] = await transaction
 			.select(authorizedRepositoryColumns)
 			.from(inspectionRepositories)
@@ -197,19 +197,11 @@ export async function startInspection({
 	})
 }
 
-/**
- * Returns the refusal of a start, or null if it may start, in this order: the owner's plan, a paused Inspection Repository,
- * an admin's pause, an unchanged commit for a manual start, a spent budget and then the manual Inspections cutoff for a
- * manual or creation start, and last the start gate, the owner's remaining budget less their open reservations against
- * the estimate.
- */
 export async function checkInspectionStart({
-	inspectionPayer,
 	repositoryId,
 	ownerId,
 	trigger,
 	inspectionKind,
-	estimateCents,
 	isRepositoryPaused,
 	loadIsUnchanged,
 }: InspectionStartCheck): Promise<InspectionStartRefused | null> {
@@ -232,24 +224,7 @@ export async function checkInspectionStart({
 		return { status: "refused", refusal: "unchanged" }
 	}
 
-	// a spent budget, then the manual Inspections cutoff, for a start a user asked for
-	if (trigger !== "scheduled") {
-		const cutoffStatus = await loadMonthlyBudgetCutoffStatus(ownerId, "manualInspections")
-		if (cutoffStatus !== "allowed") {
-			return { status: "refused", refusal: cutoffStatus === "budget" ? "budgetSpent" : "paused" }
-		}
-	}
-
-	// the start gate, the estimate or the least that leaves the finding pass the minimum estimate
-	const startCents =
-		(inspectionPayer ?? (await loadInspectionPayer(ownerId))) === "customer"
-			? INSPECTION_RECORDING_RESERVATION_CENTS
-			: toInspectionStartCents(inspectionKind, estimateCents)
-	// compare the available funds with the opening cost
-	const unreservedCents = await loadUnreservedBudgetCents(ownerId)
-	if (unreservedCents < startCents) {
-		return { status: "refused", refusal: "short", shortCents: startCents - unreservedCents }
-	}
+	// Keep the monthly Budget advisory for every trigger. Repository and billing checks still apply.
 	return null
 }
 

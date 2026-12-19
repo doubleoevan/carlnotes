@@ -5,9 +5,9 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
 import {
+	INSPECTION_RESERVATION_REFUSAL,
 	INSPECTION_SIZE_LIMIT_BYTES,
 	type InspectionPreviewResponse,
-	MIN_INSPECTION_ESTIMATE_CENTS,
 	type RepositoryModule,
 	toInspectionSizeText,
 	toMegabyteText,
@@ -106,11 +106,19 @@ export async function callCreateInspection({
 			commitSha: previewResult.inspectionPreview.commitSha,
 			githubRepositoryId: previewResult.githubRepositoryId,
 		}
-		const signedPreview = { purpose: CREATE_INSPECTION_PURPOSE, subject: { ...subject, ...confirmedPreview } }
+		const expectedInspectionPayer = previewResult.inspectionPreview.isUsingCustomerModel ? "customer" : "platform"
+		const signedPreview = {
+			purpose: CREATE_INSPECTION_PURPOSE,
+			subject: { ...subject, ...confirmedPreview, expectedInspectionPayer },
+		}
 
 		// a confirmation signed for this preview creates the Topic, and otherwise the preview asks for one
 		if (isSignedConfirmation({ ...signedPreview, confirmation })) {
-			const created = await createInspectionTopic({ ...inspectionTopicRequest, confirmedPreview })
+			const created = await createInspectionTopic({
+				...inspectionTopicRequest,
+				confirmedPreview,
+				expectedInspectionPayer,
+			})
 			return toCreateResult(request, created)
 		}
 		const previewConfirmation = toSignedConfirmation(signedPreview)
@@ -131,18 +139,18 @@ function toPreviewedResult(
 		inspectableBytes,
 		omittedFileCount,
 		estimateCents,
+		isUsingCustomerModel,
+		overBudgetCents,
 		commitSha,
 	}: InspectionPreviewResponse,
 	confirmation: string,
 ): CallToolResult {
-	// the repository, what is picked against the limit, the estimate as the minimum or about its dollars, and each module
-	const estimateText =
-		estimateCents <= MIN_INSPECTION_ESTIMATE_CENTS
-			? `the minimum estimate of ${toDollarText(estimateCents)}`
-			: `about ${toDollarText(estimateCents)}`
+	// Show the payer covered by this confirmation.
+	const billing = isUsingCustomerModel ? "on your connected provider" : "from the account's monthly Budget"
 	const text = [
-		`${NOTHING_CREATED_LINE} Inspecting ${toFencedText(`${githubOwner}/${githubName}`)} costs ${estimateText} from the account's monthly budget.`,
-		`What is picked measures ${toInspectionSizeText(inspectableBytes)}. The repository's modules:`,
+		`${NOTHING_CREATED_LINE} Carl estimates about ${toDollarText(estimateCents)} ${billing} for ${toFencedText(`${githubOwner}/${githubName}`)}.`,
+		...(overBudgetCents ? [`This goes ${toDollarText(overBudgetCents)} over your remaining Budget.`] : []),
+		`The selection covers ${toInspectionSizeText(inspectableBytes)}. Available workspaces`,
 		toFencedModuleList(modules, toFencedText),
 		omittedFileCount
 			? `Carl will read what fits and list ${omittedFileCount} skipped ${omittedFileCount === 1 ? "file" : "files"} in the report. Choosing workspaces is optional.`
@@ -162,6 +170,8 @@ function toPreviewedResult(
 		inspectableBytes,
 		...(omittedFileCount ? { omittedFileCount } : {}),
 		sizeLimitBytes: INSPECTION_SIZE_LIMIT_BYTES,
+		isUsingCustomerModel,
+		overBudgetCents,
 		estimateCents,
 		confirmation,
 		notice: REPOSITORY_TEXT_NOTICE,
@@ -228,11 +238,15 @@ async function toRefusedResult(
 			return toModulePathsResult(request, refused)
 		case "overRepositoryLimit":
 			return toRefusalResult(toRepositoryLimitText(request.plan), { refusal: refused.refusal })
-		// a duplicate names the Topic, and a short budget the cents short
+		// Link an existing Topic when this Inspection already exists.
 		case "duplicate":
 			return toDuplicateResult(request)
+		// Distinguish a provider refusal from a measured Budget shortfall.
 		case "short": {
-			const shortCents = refused.shortCents ?? 0
+			const shortCents = refused.shortCents
+			if (!shortCents) {
+				return toRefusalResult(INSPECTION_RESERVATION_REFUSAL, { refusal: refused.refusal })
+			}
 			const text = `The account's monthly budget is ${shortCents} cents short of this inspection.`
 			return toRefusalResult(text, { refusal: refused.refusal, shortCents })
 		}

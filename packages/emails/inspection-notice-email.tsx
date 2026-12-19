@@ -20,7 +20,7 @@ export type InspectionNotice =
 	| { noticeKind: "oversized"; hasModulePaths: boolean; inspectableBytes: number }
 	| { noticeKind: "budgetSkipped" }
 	| { noticeKind: "fullRead" }
-	| { noticeKind: "providerPaused"; reason: InspectionProviderPause }
+	| { noticeKind: "providerPaused"; reason: InspectionProviderPause; platform?: boolean }
 
 // the repository as `owner/name`, the Topic's page, and the notice. the url is omitted if the app base url isn't
 // configured
@@ -97,7 +97,7 @@ export function toInspectionNoticeSubject(props: InspectionNoticeEmailProps): st
 // the heading over the body
 function toHeading(notice: InspectionNotice): string {
 	if (notice.noticeKind === "providerPaused") {
-		return "Check your model connection"
+		return notice.platform ? "Carl is waiting for the model provider" : "Check your model connection"
 	}
 	if (notice.noticeKind === "fullRead") {
 		return "Full inspection started"
@@ -111,6 +111,9 @@ function toNoticeText(props: InspectionNoticeEmailProps): string {
 	const { notice } = props
 	switch (notice.noticeKind) {
 		case "providerPaused":
+			if (notice.platform) {
+				return "Carl saved the report so far and will retry automatically. You don’t need to change anything."
+			}
 			return `${providerPauseText[notice.reason]} Carl saved your progress. Check your connection in Account to resume with your own model.`
 		case "archived":
 			return `${repositoryName} was archived on GitHub, so Carl paused its Health Code Inspections. Once the repository is unarchived, open the Health Code Inspection and choose Check again.`
@@ -119,9 +122,9 @@ function toNoticeText(props: InspectionNoticeEmailProps): string {
 		case "oversized":
 			return `${toOversizedText({ repositoryName, notice })} Choose Check again to read what fits. You can also select workspaces.`
 		case "fullRead":
-			return "The changes affect more code than an incremental inspection can cover. Carl started a full read within your plan’s budget."
+			return "The changes affect more code than an incremental inspection can cover. Carl started a full read."
 		case "budgetSkipped":
-			return `Carl skipped the scheduled Health Code Inspection of ${repositoryName} because your monthly budget can't pay for it. Carl checks again each day and starts it once your budget covers it.`
+			return `Carl couldn’t reserve the cost of the scheduled Health Code Inspection of ${repositoryName}. Check your connected model’s spending limit.`
 	}
 }
 

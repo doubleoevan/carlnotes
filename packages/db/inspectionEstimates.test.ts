@@ -98,12 +98,12 @@ test("a Topic with no succeeded Inspection is estimated from its measured size, 
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes,paused_at,scheduled_week_of_month) values ('topic-1', 'owner', 'performance', 2900000, null, 'first');
 		insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes) values ('failed', 'topic-1', 'creation', 'failed', '2026-11-01 00:00:00+00', 9, 2900000);
 	`)
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(2014)
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(15567)
 	expect(await loadInspectionEstimateCents("topic-2")).toBeNull()
 
-	// The same 2.9 MB selection starts at $13.27 with Sol, whose bytes past 1,088,000 cost twice as much.
+	// The same 2.9 MB selection starts at $65.59 with Sol, whose bytes past 1,088,000 cost twice as much.
 	fixtures.exec("update topic_repositories set inspection_model = 'openaiStandard' where topic_id = 'topic-1'")
-	expect(await loadInspectionEstimateCents("topic-1")).toBe(1327)
+	expect(await loadInspectionEstimateCents("topic-1")).toBe(6559)
 })
 
 test("Tech Stack averages full and incremental charges without scaling by source size", async () => {
@@ -112,7 +112,7 @@ test("Tech Stack averages full and incremental charges without scaling by source
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes)
 			values ('stack','owner','upgrades',24398890);
 	`)
-	expect(await loadInspectionEstimateCents("stack")).toBe(551)
+	expect(await loadInspectionEstimateCents("stack")).toBe(500)
 
 	// the most recent dependency checks cost $8 and $6, despite very different snapshot sizes
 	fixtures.exec(`
@@ -196,7 +196,7 @@ test("only complete, settled reads for this payer and route count toward the las
 	fixtures.exec("update inspections set resumed_from='first-attempt' where id='complete'")
 	expect(
 		await loadInspectionEstimateCents("t", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" }),
-	).toBe(551)
+	).toBe(500)
 })
 
 test("unquoted reads use the selected model even after switching back", async () => {
@@ -204,11 +204,11 @@ test("unquoted reads use the selected model even after switching back", async ()
  insert into inspections(id,topic_id,status,started_at,cost,inspectable_bytes,read_alias,finding_usage)
  values ('cheaper','switch','succeeded','2026-12-01',10,2900000,'reader','{"inspectionModel":"anthropicStandard"}');
  insert into inspection_model_calls(inspection_id,measurement) values ('cheaper','{"role":"finder","costDollars":9}')`)
-	expect(await loadInspectionEstimateCents("switch")).toBe(2014)
+	expect(await loadInspectionEstimateCents("switch")).toBe(15567)
 	fixtures.exec("update topic_repositories set inspection_model='anthropicStandard'")
-	expect(await loadInspectionEstimateCents("switch")).not.toBe(1007)
+	expect(await loadInspectionEstimateCents("switch")).toBe(8051)
 	fixtures.exec("update topic_repositories set inspection_model='anthropicPremium'")
-	expect(await loadInspectionEstimateCents("switch")).toBe(2014)
+	expect(await loadInspectionEstimateCents("switch")).toBe(15567)
 })
 
 test("a missing route cannot override an explicit historical model", async () => {
@@ -218,7 +218,7 @@ test("a missing route cannot override an explicit historical model", async () =>
 	values ('cheap','changed','upgrades','succeeded',12,500,'1','{"inspectionModel":"anthropicStandard"}')`)
 	const loadPlannedEstimateCents = (): Promise<number | null> =>
 		loadInspectionEstimateCents("changed", undefined, { bytes: 500, alias: "one", scopeBytes: {}, mode: "full" })
-	expect(await loadPlannedEstimateCents()).toBe(551)
+	expect(await loadPlannedEstimateCents()).toBe(500)
 	fixtures.exec("update inspections set finding_usage=null where id='cheap'")
 	expect(await loadPlannedEstimateCents()).toBe(1200)
 })

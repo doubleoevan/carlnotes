@@ -1,9 +1,6 @@
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
-import {
-	type InspectionWithoutReadEvidence,
-	inspectionColumnsWithoutReadEvidence,
-} from "@carlnotes/db/inspectionMetadata"
+import { inspectionColumnsWithoutReadEvidence } from "@carlnotes/db/inspectionMetadata"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import {
 	inspectionModelCalls,
@@ -23,18 +20,19 @@ import {
 } from "../stageTimeouts"
 import { compareInspectionFindings } from "./compareInspectionFindings"
 import { readInspectionCommitPages } from "./inspectionCommitPages"
-import { readInspectionStep } from "./inspectionCost"
 import { readInspectionProgress } from "./inspectionProgress"
+import { applyStoppedTitles, toInspectionGaps, unfinishedInspectionSubjects } from "./inspectionReportCoverage"
+import { recoverInspectionReportMedia, resumeInspectionReportMedia } from "./inspectionReportMedia"
 import { checkInspectionRepositoryPause } from "./inspectionRepositoryPause"
 import { endFailedInspection, pendingMediaCleanup, writeInspectionStage } from "./inspectionStages"
 import { countPartialReadLines } from "./inspectionSubjectUsage"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { loadPinnedInspection } from "./pinnedInspection"
 import { sendInspectionEmail } from "./sendInspectionEmail"
-import { stoppedInspectionTitle } from "./writeInspectionFindingTitles"
 
 type InspectionPublicationOptions = {
 	inspectionId: string
+	interim?: boolean
 	gaps?: InspectionGap[]
 	withoutComparison?: boolean
 	atDeadline?: boolean
@@ -47,6 +45,7 @@ type InspectionPublicationOptions = {
 export async function publishRecoveredInspection({
 	inspectionId,
 	gaps = [],
+	interim = false,
 	withoutComparison = false,
 	atDeadline = false,
 	interrupted = false,
@@ -95,18 +94,22 @@ export async function publishRecoveredInspection({
 			findingPass?.coveredPaths?.length ||
 			inspectionRow.inspectionPackageChanges?.rows.length,
 	)
-	if (!hasEvidence && !unsettledAttempt) {
+	const intentionalPause = gaps.some(
+		({ reason }) => reason === "provider" || reason === "outage" || reason === "stopped",
+	)
+	if (!interim && !intentionalPause && !hasEvidence && !unsettledAttempt) {
 		return "empty"
 	}
-	if ((!hasEvidence || inspectionRow.stopRequestedAt) && unsettledAttempt && !atDeadline) {
+	// Keep the pending receipt reserved throughout interim publication.
+	if (!interim && (!hasEvidence || inspectionRow.stopRequestedAt) && unsettledAttempt && !atDeadline) {
 		return "pending"
 	}
 
 	const reportGaps = toInspectionGaps(inspectionRow, progress, gaps, Boolean(unsettledAttempt))
 
-	// skip grading and every unsupported status change when evidence is incomplete
+	// Skip unsupported status changes when evidence is incomplete
 	const pinned = await loadPinnedInspection(inspectionId)
-	const commit = withoutComparison ? null : await readInspectionCommitPages(pinned)
+	const commit = withoutComparison ? null : await readInspectionCommitPages(pinned).catch(() => null)
 	const isPartialReport = Boolean(
 		!commit ||
 			reportGaps.length ||
@@ -118,13 +121,18 @@ export async function publishRecoveredInspection({
 	await compareInspectionFindings({
 		inspectionId,
 		isDurable: true,
+		interim,
 		revision: inspectionRow.progressRevision,
 		withoutComparison,
 		interrupted,
 		gaps: reportGaps,
 		preserveUnjudged: isPartialReport,
 		reports: findingReports,
-		unfinishedSubjects: findingPass?.unfinishedSubjects,
+		unfinishedSubjects: unfinishedInspectionSubjects(
+			inspectionRow.inspectionKind,
+			findingPass,
+			inspectionRow.findingUsage,
+		),
 		readLines: isPartialReport ? countPartialReadLines(inspectionRow, findingPass, commit?.snapshotFiles) : undefined,
 		scopedReads: findingPass?.usage.policyVersion != null,
 		applicableSubjects: findingPass?.applicableSubjects,
@@ -215,7 +223,7 @@ export async function releaseReportEmail(inspectionId: string): Promise<void> {
 }
 
 /**
- * Completes an interrupted Inspection without starting paid media.
+ * Completes an interrupted Inspection using only accepted findings for the script.
  */
 export async function recoverInterruptedInspection(
 	inspectionId: string,
@@ -232,7 +240,7 @@ export async function recoverInterruptedInspection(
 	if (publicationResult === "empty") {
 		return false
 	}
-	// release the hold and deliver a recovered report without new media.
+	// Release the report before scheduling independent media.
 	if (publicationResult === "published") {
 		// Respect a normal winner's recording and its pending episode link.
 		const [publishedInspection] = await db
@@ -245,7 +253,8 @@ export async function recoverInterruptedInspection(
 		// finish only a report whose winning transaction skipped recording.
 		await notifyInspectionEnding(inspectionId)
 		await writeInspectionStage({ inspectionId, stage: "done", reservedCents: 0, isDurable: true })
-		await releaseReportEmail(inspectionId)
+		// Keep the pending marker if submission fails, independently of email.
+		await Promise.all([releaseReportEmail(inspectionId), resumeInspectionReportMedia(inspectionId)])
 	}
 	return true
 }
@@ -268,6 +277,11 @@ export async function maintainInspectionReports(signal: AbortSignal): Promise<vo
 	}
 
 	// Prioritize missed delivery and abandoned media before checking repository sizes.
+	await recoverInspectionReportMedia(signal).catch((error) => {
+		signal.throwIfAborted()
+		reportError(error, "inspection", { step: "recording" })
+	})
+	// Preserve independent email delivery through a queue outage.
 	await recoverReportDeliveries(signal)
 	await settleBufferedInspectionSpeech(signal)
 	signal.throwIfAborted()
@@ -353,66 +367,5 @@ async function checkPreviousSizePauses(signal: AbortSignal): Promise<void> {
 		} catch (error) {
 			reportError(error, "inspection", { step: "pause" })
 		}
-	}
-}
-
-function toInspectionGaps(
-	inspectionRow: InspectionWithoutReadEvidence,
-	progress: Awaited<ReturnType<typeof readInspectionProgress>>,
-	gaps: InspectionGap[],
-	hasPendingAttempt: boolean,
-): InspectionGap[] {
-	const findingPass = progress?.pass
-	// include only unfinished work in the coverage list
-	const reportGaps: InspectionGap[] = [...gaps]
-	if (hasPendingAttempt || inspectionRow.providerPause) {
-		reportGaps.push({ reason: "provider" })
-	}
-	// distinguish Budget stops from interrupted subjects.
-	const isBudgetExhausted = findingPass?.ending?.status === "stoppedAtBudget"
-	if (isBudgetExhausted) {
-		reportGaps.push({ reason: "budget" })
-	} else if (inspectionRow.stopRequestedAt && !reportGaps.some((reportGap) => reportGap.reason === "stopped")) {
-		reportGaps.push({ reason: "stopped" })
-	}
-	// Preserve independent scanner gaps.
-	if (findingPass?.isStaticAnalysisIncomplete) {
-		reportGaps.push({ reason: "static" })
-	}
-	// include only work that remains incomplete.
-	if (findingPass?.unfinishedSubjects?.length) {
-		reportGaps.push({ reason: "subject", items: findingPass.unfinishedSubjects })
-	}
-	// Record an incomplete architecture read even when comparison can proceed.
-	if (progress?.architecture?.isArchitectureIncomplete && !isBudgetExhausted) {
-		reportGaps.push({ reason: "architecture" })
-	}
-	// retain guidance and package omissions independently.
-	if (progress?.isGuidanceIncomplete && !isBudgetExhausted) {
-		reportGaps.push({ reason: "guidance" })
-	}
-	if (inspectionRow.inspectionPackageChanges?.incomplete) {
-		reportGaps.push({ reason: "package" })
-	}
-
-	if (findingPass?.ending?.status !== "finished" && !reportGaps.length) {
-		reportGaps.push({ reason: "subject" })
-	}
-
-	return reportGaps
-}
-
-async function applyStoppedTitles(
-	inspectionId: string,
-	findingReports: (Parameters<typeof stoppedInspectionTitle>[0] & { fingerprint: string; title?: string })[],
-	isStopRequested: boolean,
-): Promise<void> {
-	if (!isStopRequested) {
-		return
-	}
-	// Prefer titles committed before publication.
-	const titleStep = await readInspectionStep<{ titles?: Record<string, string> }>(inspectionId, "findingTitles")
-	for (const findingReport of findingReports) {
-		findingReport.title = titleStep?.titles?.[findingReport.fingerprint] ?? stoppedInspectionTitle(findingReport)
 	}
 }

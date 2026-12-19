@@ -8,7 +8,7 @@ import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { buildInspectionFindingsPrompt } from "./inspectionFindingPrompts"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
-import { buildFindingRecheckPrompt } from "./recheckInspectionFindings"
+import { buildInspectionFindingRecheckPrompt } from "./inspectionRecheckModel"
 import { toRunMarkerConfig, toTestCheckpointStore, toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { toRedactedSecret } from "./secretValues"
 import { readSecurityInspectionFindingCandidates } from "./securityReader"
@@ -351,7 +351,7 @@ test("the Security kind writes its own finding and recheck prompts and fences th
 	// the recheck, with the finding and its lines fenced
 	const inspectionFinding = { ...KEY_REPORT, findingType: "hardcodedSecret" as const, severity: "low" as const }
 	const symbolLines = { ranges: [], text: "1: export const billingClient = createClient({", isCut: false }
-	const recheckPrompt = await buildFindingRecheckPrompt({
+	const recheckPrompt = await buildInspectionFindingRecheckPrompt({
 		inspectionKind: "security",
 		finding: inspectionFinding,
 		symbolLines,

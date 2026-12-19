@@ -76,15 +76,17 @@ export const CodeQuality: Story = {
 export const Partial: Story = {
 	args: INSPECTION_REPORT_CARD_STORY_READS.partial,
 	play: async () => {
-		// Reuse the normal rows without grades or actions.
+		// Show the partial grade without comparing different areas.
 		const dialog = within(await findVisibleByRole("dialog", { name: "Performance inspection report" }))
+		await expect(dialog.getByText("Partial: 5 of 6 areas")).toBeVisible()
+		await expect(dialog.getByText("Worker reliability: 86 of 161 files")).toBeVisible()
 		await expect(dialog.getByText("src/orders/repository.ts")).toBeVisible()
 		await expect(dialog.getByText("Static checks did not finish")).toBeVisible()
 		await expect(dialog.getByText("88.42%")).toBeVisible()
 		await expect(dialog.getByText("AI guardrails")).toBeVisible()
-		await expect(dialog.getByText("Worker reliability")).toBeVisible()
+		await expect(dialog.queryByText("Worker reliability")).toBeNull()
 		await expect(dialog.getByText("Not inspected")).toBeVisible()
-		await expect(dialog.getByText("Not inspected · Partial read")).toBeVisible()
+		await expect(dialog.queryByText("Not inspected · Partial read")).toBeNull()
 		await expect(dialog.getAllByRole("button", { name: "Fix" })).toHaveLength(2)
 	},
 }
@@ -93,8 +95,11 @@ export const Ungraded: Story = {
 	args: INSPECTION_REPORT_CARD_STORY_READS.ungraded,
 	play: async () => {
 		const dialog = within(await findVisibleByRole("dialog", { name: "Performance inspection report" }))
-		await expect(dialog.getByText("examples/large.ts")).toBeVisible()
-		await expect(dialog.queryByText("Overall")).toBeNull()
-		await expect(dialog.queryByRole("button", { name: "Fix all" })).toBeNull()
+		await expect(dialog.getByText("0 of 7 areas finished")).toBeVisible()
+		await expect(dialog.getByText("Areas Carl didn't finish")).toBeVisible()
+		await expect(dialog.getByText("Database queries: 56 of 532 files")).toBeVisible()
+		await expect(dialog.getByText("Hot-path I/O: 51 of 1,124 files")).toBeVisible()
+		await expect(dialog.queryByText(/\d%/)).toBeNull()
+		await expect(dialog.getByRole("button", { name: "Fix all" })).toBeVisible()
 	},
 }

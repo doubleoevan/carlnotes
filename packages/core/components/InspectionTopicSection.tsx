@@ -67,6 +67,7 @@ export function InspectionTopicSection({
 								elements={elements.readmeBadge}
 								score={isInspectionScoreProvisional ? undefined : score}
 								gradedAt={reportCard?.gradedAt}
+								partialOpenCount={reportCard?.isPartial ? reportCard.openCount : undefined}
 							/>
 						)
 					},

@@ -36,22 +36,16 @@ export function toInspectionSizeText(bytes: number): string {
 }
 
 /**
- * Reserves the lower of the kind limit, 1.5 times the quote and any incremental limit, plus finishing funds.
+ * Returns the capped finding pass allowance plus the funds reserved for finishing the Inspection.
  */
 export function toInspectionReservationCents(
 	inspectionKind: InspectionKind,
 	estimateCents?: number,
-	readMode?: "full" | "incremental",
+	_readMode?: "full" | "incremental",
 ): number {
-	// Keep finishing funds outside the quote multiplier. Legacy reservations have no pinned quote.
 	const { passCentLimit } = INSPECTION_KINDS[inspectionKind]
-	const finderCeilingCents =
-		estimateCents === undefined ? passCentLimit : Math.min(passCentLimit, Math.floor((3 * estimateCents) / 2))
-	const reservedCents = Math.max(0, finderCeilingCents) + toInspectionKeptCents(inspectionKind)
-	// Preserve the tighter incremental limit in both preview and admission.
-	return readMode === "incremental" && estimateCents !== undefined
-		? Math.min(reservedCents, toInspectionStartCents(inspectionKind, estimateCents) + estimateCents)
-		: reservedCents
+	const guard = estimateCents === undefined ? passCentLimit : Math.min(passCentLimit, Math.max(0, estimateCents) * 2)
+	return guard + toInspectionKeptCents(inspectionKind)
 }
 
 /**
@@ -127,10 +121,12 @@ export function toDefaultInspectionEstimateCents({
 	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind, defaultInspectionModel)
 	const scriptCents = defaultEstimateScriptCents * INSPECTION_MODEL_COST_RATIOS[scriptInspectionModel].shortContext
 
-	// Tech Stack scales by the chosen model only its allowance above the minimum, less the script
+	// Price the bounded ranking and reporting work within the same minimum as other kinds.
 	if (inspectionKind === "upgrades") {
-		const allowanceCents = defaultEstimateFixedCents - MIN_INSPECTION_ESTIMATE_CENTS - defaultEstimateScriptCents
-		return MIN_INSPECTION_ESTIMATE_CENTS + Math.ceil(allowanceCents * aiModelCostRatios.shortContext + scriptCents)
+		return Math.max(
+			MIN_INSPECTION_ESTIMATE_CENTS,
+			Math.ceil(defaultEstimateFixedCents - defaultEstimateScriptCents + scriptCents),
+		)
 	}
 
 	// Price the reference reader and the default script independently.

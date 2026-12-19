@@ -2,7 +2,7 @@ import type { InspectionIssueType, InspectionPackageChangePage } from "@carlnote
 import { type InspectionFindingStatus, toInspectionFilterCounts } from "@carlnotes/contracts/inspectionFindings"
 import {
 	type InspectionPackageChange,
-	isPackageEvalFixturePath,
+	inspectionPathExclusion,
 	type PackageCoverageGap,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import { db } from "@carlnotes/db"
@@ -117,11 +117,11 @@ export async function readPublishedPackageChangeData(
 	// Match published actions by fingerprint across inspections.
 	const publishedRows = latestInspection.inspectionPackageChanges.rows.flatMap((row) => {
 		// A historical recommendation can span both synthetic and application workspaces.
-		const declaringWorkspacePaths = row.declaringWorkspacePaths.filter((path) => !isPackageEvalFixturePath(path))
+		const declaringWorkspacePaths = row.declaringWorkspacePaths.filter((path) => !inspectionPathExclusion(path))
 		if (row.declaringWorkspacePaths.length && !declaringWorkspacePaths.length) {
 			return []
 		}
-		const packageCallSites = row.packageCallSites.filter((site) => !isPackageEvalFixturePath(site.filePath))
+		const packageCallSites = row.packageCallSites.filter((site) => !inspectionPathExclusion(site.filePath))
 		return [{ ...row, declaringWorkspacePaths, packageCallSites }]
 	})
 	// the published rows' finding fingerprints and the findings that match them
@@ -143,7 +143,7 @@ export async function readPublishedPackageChangeData(
 		: []
 	const findingIdsByFingerprint = new Map(
 		matchingFindings
-			.filter((row) => !isPackageEvalFixturePath(row.filePath))
+			.filter((row) => !inspectionPathExclusion(row.filePath))
 			.filter((row) => includeClosedFindings || row.status === "open" || row.status === "reopened")
 			.map((row) => [row.fingerprint, row.id]),
 	)

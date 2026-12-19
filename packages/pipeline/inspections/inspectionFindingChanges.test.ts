@@ -63,15 +63,19 @@ function toChanges({
 	recheckResults = {},
 	marks = {},
 	preserveUnjudged = false,
+	interim = false,
 }: {
 	storedFindings?: StoredInspectionFinding[]
 	reports?: VerifiedInspectionFinding[]
 	recheckResults?: Record<string, InspectionRecheckResult>
 	marks?: Record<string, InspectionFindingMarks>
 	preserveUnjudged?: boolean
+	interim?: boolean
 }): InspectionFindingChanges {
 	return toInspectionFindingChanges({
 		inspection: INSPECTION,
+		interim,
+		withoutComparison: interim,
 		preserveUnjudged,
 		storedFindings,
 		marksByFindingId: new Map(Object.entries(marks)),
@@ -105,6 +109,15 @@ describe("a report no stored row holds", () => {
 		])
 		expect(changes.events).toEqual([{ findingId: changes.inserts[0]?.id ?? "", kind: "reported", reason: null }])
 		expect(changes.counts).toEqual(toCounts({ newCount: 1 }))
+	})
+
+	test("an interim report keeps the same identity for an unambiguous shorter symbol", () => {
+		// A second row would take precedence over the original fingerprint in the final comparison.
+		const stored = toStored("open", { symbolName: "OrderService.listOrders" })
+		const interim = toChanges({ storedFindings: [stored], reports: [toReport()], interim: true })
+		expect(interim.inserts).toEqual([])
+		expect(interim.updates).toMatchObject([{ id: stored.id, fields: { symbolName: stored.symbolName } }])
+		expect(interim.events).toEqual([])
 	})
 
 	test("is the stored row if it names the stored symbol under a shorter name", () => {

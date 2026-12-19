@@ -173,8 +173,8 @@ export async function readInspectionFindings(
  * all. A failure throws an error with the api's reason.
  */
 export async function readInspectionReportCard(topicId: string, offset = 0): Promise<InspectionReportCardResponse> {
-	// keep older clients on the first page.
-	const request = { param: { id: topicId }, query: offset ? { offset: String(offset) } : {} }
+	// Request subject coverage and allow a report without a score.
+	const request = { param: { id: topicId }, query: { areas: "1", ...(offset ? { offset: String(offset) } : {}) } }
 	const response = await apiClient().api.topics[":id"]["inspection-report-card"].$get(request)
 	if (!response.ok) {
 		throw new Error((await readApiErrorMessage(response)) ?? `inspection report card read failed: ${response.status}`)

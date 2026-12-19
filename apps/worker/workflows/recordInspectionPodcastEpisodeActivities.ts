@@ -6,9 +6,9 @@ import type { InspectionPodcastEpisodeOutline } from "@carlnotes/pipeline/inspec
 import * as writeInspectionPodcastEpisodeScript from "@carlnotes/pipeline/inspections/writeInspectionPodcastEpisodeScript"
 import { withNonRetryableScriptFailures } from "../nonRetryableScriptFailures"
 
-// the plan and the publish are exported as they are. each throws only on an unexpected error
 export { planInspectionPodcastEpisode } from "@carlnotes/pipeline/inspections/planInspectionPodcastEpisode"
 export { publishInspectionPodcastEpisode } from "@carlnotes/pipeline/inspections/publishInspectionPodcastEpisode"
+export const narrateStoredInspection = writeInspectionPodcastEpisodeScript.narrateStoredInspection
 
 /**
  * Writes the outline and saves its title and description. Fails for good on a rejected script or a spent budget.

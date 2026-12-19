@@ -88,6 +88,7 @@ test("the email links pages and GitHub, shows the cover, and links no media file
 		new Set([
 			inspectionEmailProps.appUrl,
 			inspectionEmailProps.topicUrl,
+			`${inspectionEmailProps.topicUrl}#film`,
 			inspectionEmailProps.podcastEpisodeUrl,
 			inspectionEmailProps.unsubscribeUrl,
 		]),
@@ -150,4 +151,15 @@ test("the Inspection log keeps its customer name in public and restricted email"
 			expect(emailBody.replaceAll("Audit log", "")).not.toMatch(/\baudit\w*\b|certification|guarantee|inspection log/i)
 		}
 	}
+})
+
+test("use the file path for a module finding mailed before title generation", async () => {
+	const inspectionFindings = inspectionEmailProps.inspectionFindings.map((finding) => ({
+		...finding,
+		title: null,
+		symbolName: "<module>",
+	}))
+	const html = await renderInspectionEmail({ ...inspectionEmailProps, inspectionFindings })
+	expect(html).not.toContain("&lt;module&gt;")
+	expect(html).toContain("apps/api/podcast/podcastEpisodeRows.ts")
 })

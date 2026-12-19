@@ -285,6 +285,15 @@ export function retryInspectionModelCall(
 			checkInspectionDispatchDeadline(retryDeadlineMs, signal)
 			injectInspectionFailure("model")
 			const response = await run(retryDeadlineMs)
+			if (scope.durable && [401, 402, 403, 404, 429].includes(response.status)) {
+				const retryAfter = readRetryAfterHeaders((name) => response.headers.get(name))?.delayMs ?? 0
+				await response.body?.cancel()
+				throw Object.assign(new Error("Inspection route rejected"), {
+					freeRejection: true,
+					status: response.status,
+					retryAfter,
+				})
+			}
 			if (response.ok || !isTransientDependency({ status: response.status }, "model")) {
 				return response
 			}
@@ -302,7 +311,8 @@ export function retryInspectionModelCall(
 				retryAfter: retryAfterMs,
 			})
 		},
-		isRetryable: (error) => isTransientDependency(error, "model"),
+		isRetryable: (error) =>
+			Boolean((error as { freeRejection?: boolean })?.freeRejection) || isTransientDependency(error, "model"),
 		toDelayMs: (error, retryAttemptNumber) => {
 			// Never exceed the provider or activity deadline.
 			const backoffMs = toJitteredBackoffMs({

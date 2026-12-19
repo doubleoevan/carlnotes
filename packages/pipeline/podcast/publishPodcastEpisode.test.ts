@@ -49,7 +49,22 @@ const PUBLISH_OPTIONS = {
 }
 
 // the row as the publish reads it, at a status
-function toPodcastEpisodeRow(status: string): unknown[] {
+function toPodcastEpisodeRow(status: string, revision = false): unknown[] {
+	if (revision) {
+		return toTableRow(podcastEpisodes, {
+			id: "episode-1",
+			inspectionId: "inspection-1",
+			topicId: "topic-1",
+			status,
+			script: SCRIPT,
+			cost: "0.2",
+			createdAt: new Date(),
+			publishedAt: new Date("2025-05-09"),
+			season: 2025,
+			episodeNumber: 17,
+			audioKey: "episodes/episode-1/audio.mp3",
+		})
+	}
 	return toTableRow(podcastEpisodes, {
 		id: "episode-1",
 		topicId: "topic-1",
@@ -61,6 +76,11 @@ function toPodcastEpisodeRow(status: string): unknown[] {
 	})
 }
 
+const recordingId = crypto.randomUUID()
+
+function revisionStepRow(): unknown[] {
+	return [toStoredJson({ script: SCRIPT, recordingId })]
+}
 // stub the pool so the publish reads the row at a status, its publishing update changes a row or none, and a read of
 // the status after an update that changed none finds the status the row stopped at. the store, the feed cache, and the
 // trace are spied on, so nothing leaves the process
@@ -68,8 +88,13 @@ function stubPublish(
 	status: string,
 	isRowStillRecording: boolean,
 	stoppedStatus = "failed",
+	revision = false,
 ): { sentQueries: SentQuery[]; deletedKeys: string[] } {
 	const sentQueries = stubConnectionPool(({ text }) => {
+		// Return the staged draft only for a matching episode.
+		if (revision && text.includes('from "inspection_steps"')) {
+			return [revisionStepRow()]
+		}
 		// the publishing update returns its row only while the row is still recording
 		if (text.startsWith('update "episodes"')) {
 			return isRowStillRecording ? [["episode-1"]] : []
@@ -80,7 +105,7 @@ function stubPublish(
 			return [[stoppedStatus]]
 		}
 		if (text.includes('from "episodes"') && text.includes('"episodes"."id" = ')) {
-			return [toPodcastEpisodeRow(status)]
+			return [toPodcastEpisodeRow(status, revision)]
 		}
 		return text.includes('from "topics"') ? [toTableRow(topics, { id: "topic-1", visibility: "private" })] : []
 	})
@@ -96,7 +121,10 @@ function stubPublish(
 }
 
 // the audio that the recording stored: the finished file, and its one chapter
-const RECORDED_AUDIO_KEYS = ["episodes/episode-1/audio.mp3", store.toPodcastEpisodeChapterKey("episode-1", 0)]
+const RECORDED_AUDIO_KEYS: [string, string] = [
+	"episodes/episode-1/audio.mp3",
+	store.toPodcastEpisodeChapterKey("episode-1", 0),
+]
 
 test("a recording row publishes through an update that names the recording status", async () => {
 	// the publish clears the Topic's scan status copy and its visitor pages
@@ -122,6 +150,51 @@ test("a recording row publishes through an update that names the recording statu
 
 	// the published chapter's temporary audio goes, and the finished file stays
 	expect(deletedKeys).toEqual([store.toPodcastEpisodeChapterKey("episode-1", 0)])
+})
+
+test("refuse a late upload when a new draft has replaced its recording", async () => {
+	const { sentQueries } = stubPublish("published", true, "published", true)
+	const audioKey = `episodes/episode-1/resumed/${crypto.randomUUID()}/audio.mp3`
+	// Refuse before replacing the audio or removing a chapter.
+	await expect(
+		publishPodcastEpisode({
+			...PUBLISH_OPTIONS,
+			encodedPodcastEpisode: { ...PUBLISH_OPTIONS.encodedPodcastEpisode, audioKey },
+		}),
+	).rejects.toThrow("discarded Inspection script")
+	expect(sentQueries.some((query) => query.text.startsWith('update "episodes"'))).toBeFalse()
+})
+
+test("a resumed report replaces the interim audio and chapters under the same public episode", async () => {
+	// Keep delivery in process.
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	spyOn(visitorPageCaches, "clearVisitorPagesOfTopic").mockResolvedValue()
+	const { sentQueries, deletedKeys } = stubPublish("published", true, "published", true)
+	const audioKey = `episodes/episode-1/resumed/${recordingId}/audio.mp3`
+	expect(
+		await publishPodcastEpisode({
+			...PUBLISH_OPTIONS,
+			encodedPodcastEpisode: { ...PUBLISH_OPTIONS.encodedPodcastEpisode, audioKey },
+			inspectionChapterSources: { findingUrls: {} },
+		}),
+	).toBe("published")
+	// Keep the original URL and require the previously playing key for the swap.
+	const update = sentQueries.find((q) => q.text.startsWith('update "episodes"'))
+	expect(update?.values).toContain(17)
+	expect(update?.values).toContain(2025)
+	expect(update?.values).toContain(audioKey)
+	expect(update?.values).toContain(RECORDED_AUDIO_KEYS[0])
+	// Cancel deletion of the final audio left by a failed attempt at this same key.
+	expect(
+		sentQueries.some(
+			(query) => query.text.startsWith('delete from "pending_object_deletions"') && query.values.includes(audioKey),
+		),
+	).toBeTrue()
+	expect(sentQueries.some((query) => query.values.includes("report-film-pending"))).toBeTrue()
+	// Retire only the old publication once the new chapters have been stored.
+	expect(sentQueries.some((q) => q.text.startsWith('delete from "episode_chapters"'))).toBeTrue()
+	expect(deletedKeys).toContain(RECORDED_AUDIO_KEYS[0])
+	expect(deletedKeys).not.toContain(audioKey)
 })
 
 // an inspection's visuals go to their own column, which no route returns, and the script that a read returns holds

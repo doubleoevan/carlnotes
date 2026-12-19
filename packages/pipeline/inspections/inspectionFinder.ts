@@ -3,16 +3,26 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
 import { inspectModelCost } from "@carlnotes/models/budget"
-import { recordInspectionTools, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import {
+	completedInspectionCostDollars,
+	recordInspectionTools,
+	withInspectionStep,
+} from "@carlnotes/models/inspectionModelCalls"
 import { type Anthropic, readInspectionModelPrices } from "@carlnotes/models/models"
 import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { toToolResultFence } from "@carlnotes/models/prompts/write"
-import { reportErrorName } from "@carlnotes/server/monitoring"
 import { toAgentReadinessLayout } from "./inspectionAgentReadiness"
-import { collectInspectionFindingCandidates } from "./inspectionCandidates"
+import type { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { createEvidenceTools } from "./inspectionEvidenceTools"
+import {
+	buildSharedInspectionPromptPrefix,
+	buildUnscopedInspectionPrompts,
+	canPoolInspectionSubjects,
+	prepareInspectionFindingCandidates,
+	toInspectionFinderMap,
+} from "./inspectionFinderScope"
 import { toAnsweredPass, toReportTool } from "./inspectionFindingAnswers"
 import {
 	buildInspectionFindingPassPrompts,
@@ -27,9 +37,9 @@ import {
 	shouldRetryFindingTurn,
 	stopFindingPassAtBudget,
 } from "./inspectionPassEnding"
-import { limitInspectionMap } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { continueInspectionSession, toInspectionScopePaths } from "./inspectionSubjectContinuation"
+import { runInspectionSubjectPool } from "./inspectionSubjectPool"
 import {
 	advanceInspectionSubject,
 	isInspectionSessionAtLimit,
@@ -50,7 +60,13 @@ import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 
 // what a finder reads, and the step it starts from
 export type InspectionFinderOptions = {
+	sharedArchitecture?: import("./readInspectionArchitecture").InspectionArchitecture
 	scopedReads?: boolean
+	pooledSubject?: {
+		subjectIndex: number
+		inspectionFindingCandidatesBySubject: Awaited<ReturnType<typeof collectInspectionFindingCandidates>> | undefined
+		sharedPromptPrefix: InspectionSessionEvidence["prompts"]["system"]
+	}
 	modelFiles?: Map<string, string>
 	dependencyFiles?: Map<string, string>
 	excerpts?: ReadonlyMap<string, string>
@@ -81,27 +97,18 @@ export async function runInspectionFindingPass(
 	options: InspectionFinderOptions,
 ): Promise<InspectionFindingPassCheckpoint> {
 	// the prompts, and the pass, which a fresh pass starts with the task line
-	const { inspectionKind, snapshotFiles, sourceRead, litellmApiKey, savePass, signal } = options
-	const map = options.pass.subjectIndex === undefined ? undefined : limitInspectionMap(sourceRead.map, snapshotFiles)
+	const { inspectionKind, snapshotFiles, litellmApiKey, savePass, signal } = options
+	const map = toInspectionFinderMap(options)
+	// Select the saved roster before planning each subject.
 	const subjectRoster = remainingInspectionSubjects(inspectionKind, options.pass.resumedSubjects)
 	const findingPass = toFindingPass(inspectionKind)
-	const hasScopedReads = !!options.scopedReads && !!map
+	const hasScopedReads = options.scopedReads ? Boolean(map) : false
 
 	// the pass, with its session's share and its time limit
 	let pass = toInspectionFindingPassWithLimits(options.pass)
 
 	// the model can read the snapshot directly even if the preliminary checks failed
-	const inspectionFindingCandidatesBySubject = await collectInspectionFindingCandidates({
-		findingPass,
-		snapshotFiles,
-		sourceRead,
-		dependencyFiles: options.dependencyFiles,
-	}).catch((error) => {
-		signal?.throwIfAborted()
-		reportErrorName(error, "inspection", { read: "staticChecks" })
-		pass = { ...pass, isStaticAnalysisIncomplete: true }
-		return undefined
-	})
+	const inspectionFindingCandidatesBySubject = await prepareInspectionFindingCandidates(options, pass)
 
 	const {
 		scopes: scopePathsBySubject,
@@ -122,6 +129,26 @@ export async function runInspectionFindingPass(
 		await savePass(pass, 0)
 		return pass
 	}
+	// Preserve old single-cursor histories and the combined incremental path.
+	if (canPoolInspectionSubjects(options, pass, inspectionSubjects, isCombinedSubjectRead)) {
+		const sharedPromptPrefix = await buildSharedInspectionPromptPrefix(options)
+		return runInspectionSubjectPool(
+			pass,
+			inspectionSubjects,
+			(session, save, subjectIndex) =>
+				runInspectionFindingPass({
+					...options,
+					pooledSubject: {
+						subjectIndex,
+						inspectionFindingCandidatesBySubject: inspectionFindingCandidatesBySubject,
+						sharedPromptPrefix: sharedPromptPrefix,
+					},
+					pass: session,
+					savePass: save,
+				}),
+			savePass,
+		)
+	}
 	const [{ template: subjectTemplate }, sessionEndRule] = await Promise.all([
 		fetchPromptTemplate(findingPass.subjectPromptName),
 		loadPromptFragment("inspection-session-end"),
@@ -135,15 +162,10 @@ export async function runInspectionFindingPass(
 	}
 	const continueSession = (endedPass: InspectionFindingPassCheckpoint): Promise<InspectionFindingPassCheckpoint> =>
 		continueInspectionSession({ ...sessionScope, pass: endedPass })
+	// Mask secrets before constructing either prompt.
 	const maskedSnapshotFiles = resolveInspectionModelFiles(options)
 	const mapFilesByPath = new Map(map?.files.map((mapFile) => [mapFile.path, mapFile]))
-	const sharedPrompts = hasScopedReads
-		? undefined
-		: await buildInspectionFindingPassPrompts({
-				...options,
-				snapshotFiles: maskedSnapshotFiles,
-				map: limitSessionMapIfEnabled(map, maskedSnapshotFiles),
-			})
+	const sharedPrompts = await buildUnscopedInspectionPrompts(options, hasScopedReads, maskedSnapshotFiles, map)
 	let reportedInspectionFindings = pass.findings
 	let acceptedSubjects: InspectionSubject[] = []
 	let readPages: NonNullable<InspectionFindingPassCheckpoint["readRanges"]> = []
@@ -188,6 +210,11 @@ export async function runInspectionFindingPass(
 				pass,
 				...promptContext(inspectionSubject, hasScopedReads && rawScopeFiles.size !== snapshotFiles.size),
 			}))
+		// Keep area-specific evidence after the one stable cache breakpoint.
+		if (options.pooledSubject) {
+			const suffix = sessionPrompts.system.slice(1).map(({ type, text }) => ({ type, text }))
+			sessionPrompts.system = [...options.pooledSubject.sharedPromptPrefix, ...suffix]
+		}
 		const reportTool = toReportTool({
 			inspectionKind,
 			snapshotFiles: rawScopeFiles,
@@ -363,7 +390,7 @@ export async function runInspectionFindingPass(
 				}
 
 				// count each received turn even if its answer is refused or truncated
-				const stepDollars = inspectModelCost(message.usage, prices)
+				const stepDollars = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
 				pass = {
 					...pass,
 					step: pass.step + 1,
@@ -386,12 +413,14 @@ export async function runInspectionFindingPass(
 				}
 
 				recordTurn(inspectionSubject, previousUsage, stepDollars)
+				// Count only pages returned by the tool, including successful members of a batch.
+				pass.coveredPaths = [...new Set([...(pass.coveredPaths ?? []), ...readPages.map((page) => page.path)])]
 				const resultBytes = measurements.reduce((sum, result) => sum + result.resultBytes, 0)
 				pass = advanceInspectionSubject({ ...sessionScope, pass, message, resultBytes })
 				await recordInspectionTools(measurements)
 				await savePass(pass, stepDollars)
 			},
-			step,
+			options.pooledSubject ? step * 32 + options.pooledSubject.subjectIndex : step,
 			sessionScope.isCombinedSubjectRead ? "incremental" : inspectionSubject,
 		)
 	}

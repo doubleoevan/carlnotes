@@ -16,6 +16,7 @@ const SHORT_SHA_LENGTH = 7
 
 // a stored finding as the comparison reads it under the lock
 export type StoredInspectionFinding = {
+	firstInspectionId?: string | null
 	id: string
 	fingerprint: string
 	status: InspectionFindingStatus
@@ -34,6 +35,7 @@ export type InspectionFindingMarks = { markedFixedAt: Date | null; fixedCommitSh
 
 // what the table reads
 export type InspectionFindingChangesOptions = {
+	interim?: boolean
 	preserveUnjudged?: boolean
 	withoutComparison?: boolean
 	inspection: { id: string; commitSha: string; startedAt: Date }
@@ -87,7 +89,8 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 	const matchedReports = matchStoredInspectionFindings({
 		storedFindings,
 		reports,
-		onlyRollouts: options.withoutComparison,
+		// Resolve unambiguous symbol aliases before an interim insert can shadow the original issue.
+		onlyRollouts: options.withoutComparison && !options.interim,
 	})
 	const storedByFingerprint = new Map(storedFindings.map((storedFinding) => [storedFinding.fingerprint, storedFinding]))
 	const changes: InspectionFindingChanges = {
@@ -99,12 +102,14 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 
 	// each report inserted as new or applied to its stored row
 	const reportedIds = new Set<string>()
-	for (const report of matchedReports) {
-		const storedFinding = storedByFingerprint.get(report.fingerprint)
+	const uniqueReports = new Map(matchedReports.map((findingReport) => [findingReport.fingerprint, findingReport]))
+	for (const findingReport of uniqueReports.values()) {
+		const storedFinding = storedByFingerprint.get(findingReport.fingerprint)
 		if (storedFinding) {
 			reportedIds.add(storedFinding.id)
 		}
-		applyReport({ options, changes, report, storedFinding })
+		// Apply the final accepted revision once per fingerprint.
+		applyReport({ options, changes, report: findingReport, storedFinding })
 	}
 
 	// each stored finding that was not reported, changed by its recheck result or marked by its file
@@ -171,9 +176,15 @@ function applyReport({
 	// an open or reopened finding stays still open, and a fixed or fixed unverified one is reopened
 	if (storedFinding.status === "open" || storedFinding.status === "reopened") {
 		changes.updates.push({ id: storedFinding.id, fields: seenFields })
-		changes.counts.stillOpenCount += 1
+		// Keep interim inserts new until this Inspection finishes.
+		if (storedFinding.firstInspectionId === options.inspection.id) {
+			changes.counts.newCount += 1
+		} else {
+			changes.counts.stillOpenCount += 1
+		}
 		return
 	}
+	// Reopen only a previously fixed issue.
 	reopen({ options, changes, storedFinding, fields: seenFields })
 }
 

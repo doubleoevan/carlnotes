@@ -1,12 +1,9 @@
 import { DAILY_TOPICS_USED_LABEL } from "@carlnotes/contracts/scanFailure"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
+import { INSPECTION_CLIPBOARD_COPY, toClipboardWorkspaces } from "@carlnotes/core/lib/inspectionRepositoryLine"
 import { toInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
-import {
-	INSPECTION_CLIPBOARD_COPY,
-	isInspectionTopic,
-	toClipboardWorkspaces,
-} from "@carlnotes/core/lib/inspectionTopicPage"
+import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
 import { toAgeLabel, toDollarLabel, toDurationLabel, toScheduleLabel } from "@carlnotes/core/lib/labels"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import type { ReactNode } from "react"

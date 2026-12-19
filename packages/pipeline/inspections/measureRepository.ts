@@ -1,10 +1,7 @@
-// the measure of a repository at a commit, read from its tree listing and its workspace manifests with no file
-// download: its repository modules with their sizes, the measured size of the picked module paths or of the whole
-// repository, the sum of every blob in the tree, and the picked paths that name no detected repository module
-
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
+import { readInspectionTree } from "./inspectionFileRules"
 import { findPackageManifestPath, findRootManifestPaths, isPackageManifestPath } from "./packageManifestPaths"
 import {
 	detectRepositoryModules,
@@ -24,6 +21,7 @@ type MeasureRepositoryOptions = {
 
 // a repository's measure at a commit
 export type RepositoryMeasure = {
+	skipCounts?: Record<string, number>
 	supportsPackageChanges: boolean
 	unsupportedWorkspaces?: string[]
 	modules: RepositoryModule[]
@@ -34,7 +32,7 @@ export type RepositoryMeasure = {
 }
 
 /**
- * Measures a repository at a commit. The tree listing and the workspace manifests are its only reads.
+ * Measures the selected modules at a commit from the tree, Git attributes and workspace manifests.
  */
 export async function measureRepository({
 	reader,
@@ -45,7 +43,7 @@ export async function measureRepository({
 }: MeasureRepositoryOptions): Promise<RepositoryMeasure> {
 	// the tree and the manifests, then the repository modules they name
 	const [treeEntries, manifestTexts] = await Promise.all([
-		reader.listTree(repository, commitSha),
+		readInspectionTree(reader, repository, commitSha),
 		reader.readFiles(repository, commitSha, REPOSITORY_MODULE_MANIFEST_PATHS),
 	])
 	const modules = detectRepositoryModules({ treeEntries, manifestTexts, inspectionKind })
@@ -55,7 +53,7 @@ export async function measureRepository({
 	const unknownModulePaths = (modulePaths ?? []).filter((modulePath) => !detectedModulePaths.has(modulePath))
 	const memberPaths =
 		modulePaths || inspectionKind === "upgrades" ? findWorkspaceMemberPaths({ treeEntries, manifestTexts }) : []
-	const { files, inspectableBytes, treeBytes, omittedPaths } = toInspectableFiles({
+	const { files, inspectableBytes, treeBytes, omittedPaths, skipCounts } = toInspectableFiles({
 		treeEntries,
 		inspectionKind,
 		modulePaths,
@@ -66,6 +64,7 @@ export async function measureRepository({
 			modules,
 			inspectableBytes,
 			treeBytes,
+			...(skipCounts ? { skipCounts } : {}),
 			...(omittedPaths ? { omittedPaths } : {}),
 			unknownModulePaths,
 			supportsPackageChanges: false,
@@ -78,6 +77,7 @@ export async function measureRepository({
 		modules,
 		inspectableBytes,
 		treeBytes,
+		...(skipCounts ? { skipCounts } : {}),
 		...(omittedPaths ? { omittedPaths } : {}),
 		unknownModulePaths,
 		supportsPackageChanges,

@@ -584,18 +584,17 @@ For both new subjects, admission and recheck SHALL use the existing Performance 
 
 ### Requirement: Only complete reads change comparable scores
 
-The overall score, README badge and trend SHALL keep their last complete values through partial reads. Show the latest findings and gaps independently.
+All four kinds SHALL publish coverage and issue counts, grade only finished applicable areas and show a trend only for identical coverage. Preserve every reported issue.
 
 #### Scenario: An incomplete read appears better or worse
 
-- **WHEN** an incomplete read would change a score in either direction
-- **THEN** keep the prior complete score and badge and add no trend point
-- **AND** compare the next complete read with the previous complete read
+- **WHEN** the latest read finishes two of seven areas and the previous one finished seven
+- **THEN** show the partial score and coverage on the card and badge without a change value
 
 #### Scenario: No complete read exists
 
-- **WHEN** the first report is partial
-- **THEN** show no overall grade or trend and return an ungraded badge
+- **WHEN** only one partial report exists
+- **THEN** show its score without a trend if an area finished, otherwise show the issue count, coverage and no numeric score
 
 ### Requirement: Reports explain partial coverage inline
 
@@ -619,14 +618,14 @@ All four kinds SHALL show unresolved omissions in the existing coverage section 
 
 ### Requirement: A stopped read reports work without moving the score
 
-A stopped Inspection SHALL store the count of distinct eligible source lines actually returned to the finder. Exclude map entries, scanner-only observations, repeated ranges and Quality guides. Keep complete-read scoring on the existing full denominator. Every partial read SHALL preserve the last complete overall score, README badge and trend even if its comparison succeeds.
-
-#### Scenario: Repeated source reads before Stop
-
-- **WHEN** two sessions read lines 1–10 and 6–15 of the same source file, then a retry replays the second read and the owner stops
-- **THEN** store 15 inspected lines and publish current issues and gaps without moving the prior score, badge or trend
+A stopped read SHALL publish its own report without moving the previous complete baseline. Show the issue count and coverage. Grade only finished applicable areas. Count distinct lines, name unfinished areas once with file counts and distinguish missed current and earlier checks.
 
 #### Scenario: No prior score
 
-- **WHEN** the first read ends partial without any issue
-- **THEN** show the partial coverage and leave the overall score, badge value and trend unavailable
+- **WHEN** Carl stops before double-checking a new issue
+- **THEN** show that issue as unverified with its Fix Prompt and the report card. Show no score if no applicable area finished
+
+#### Scenario: Repeated source reads before Stop
+
+- **WHEN** read ranges overlap
+- **THEN** grade against their union once

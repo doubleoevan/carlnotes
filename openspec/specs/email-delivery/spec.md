@@ -424,49 +424,6 @@ Every report email SHALL link the Topic. Include episode cover, title and page l
 - **WHEN** the report publishes without an episode or comparison
 - **THEN** both formats link the report, omit unsupported counts and media, and retain unsubscribe and visibility protections
 
-### Requirement: The inspection email lists five Inspection Findings linked to GitHub
-
-The inspection email SHALL select the first five `open` or `reopened` Inspection Findings in chapter order if available, otherwise in report order.
-For public repositories each SHALL show its title or fallback symbol linked to its lines on GitHub at the last
-seen commit, with its file path, impact and mechanism. For all other repositories the list SHALL contain only
-the selected titles in order, with a link to the inspection Topic. Those reports SHALL omit missing or blank titles.
-
-#### Scenario: An Inspection with more than five Inspection Findings lists five
-
-- **GIVEN** a public repository's Inspection that left two `high`, three `medium`, and two `low` Inspection Findings open, none ranked
-- **WHEN** its email is built
-- **THEN** it lists the two `high` and the three `medium` Inspection Findings, and the counts say how many there are
-  in all
-
-#### Scenario: Carl's ranks are listed first
-
-- **GIVEN** an Inspection whose `low` Inspection Finding Carl ranked first, whose `high` one Carl ranked second, and
-  whose other `high` one Carl did not rank
-- **WHEN** its email is built
-- **THEN** it lists the ranked `low` one, then the ranked `high` one, then the unranked one
-
-#### Scenario: A fixed or dismissed Inspection Finding is not listed
-
-- **GIVEN** an Inspection whose comparison set one `high` Inspection Finding to `fixed`, left one `high` one
-  `dismissed`, left one `medium` one `open`, and set one `low` one to `reopened`
-- **WHEN** its email is built
-- **THEN** it lists the `medium` one and then the `low` one, and neither `high` one
-
-#### Scenario: A listed Inspection Finding links its lines on GitHub
-
-- **GIVEN** a public repository's open `high` Inspection Finding in `src/orders.ts` at lines 10 to 20, last seen at commit `older123` of
-  `acme/shop`
-- **WHEN** its email is built
-- **THEN** its title links `https://github.com/acme/shop/blob/older123/src/orders.ts#L10-L20`, and the line under it
-  reads "src/orders.ts · High impact"
-
-#### Scenario: A private report cannot substitute code for a missing title
-
-- **GIVEN** three selected Inspection Findings with one titled, one untitled and one with a blank title
-- **WHEN** the email is rendered for a private repository
-- **THEN** the list contains the single available title and no fallback text
-- **AND** the recipient can open the inspection Topic
-
 ### Requirement: Visibility limits every copy of the inspection report
 
 The service SHALL send a detailed report only if the repository is public at inspection and delivery. Otherwise the
@@ -537,3 +494,18 @@ Every succeeded Inspection SHALL queue one email per eligible recipient at publi
 
 - **WHEN** an Inspection fails or its scheduled start is skipped
 - **THEN** send no report email
+
+### Requirement: Report mail precedes recording
+
+The Inspection SHALL release one report email at final publication with links to the existing report, episode, film and permitted Fix Prompts. Keep public findings in report order and use their pinned source links when a Fix Prompt link is unavailable. Exclude fixed and dismissed findings. Private deliveries SHALL omit paths and source text. Recheck recipient access and deduplicate retries. The pause notice is separate. Historical recovery SHALL send no mail.
+
+#### Scenario: The episode has no page yet
+
+- **WHEN** a report has more than five active findings and recording has yet to finish
+- **THEN** include a Fix Prompt link for each issue and link the existing Topic players
+- **AND** deliver no further report email on recording or rendering
+
+#### Scenario: The repository is private
+
+- **WHEN** an authorized recipient receives a private report without finding titles
+- **THEN** use generic issue labels and permission-checked links without quoting code

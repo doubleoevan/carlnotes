@@ -162,7 +162,7 @@ export function prepareInspectionProgressCommit({
 		charge: { inspectionId, ownerId, reservedCents },
 	} = options
 	const receipt = pendingStepReceipt()
-	const debitDollars = receipt ? dollars : unsettledInspectionDollars(dollars)
+	const debitDollars = receipt ? (receipt.costDollars ?? dollars) : unsettledInspectionDollars(dollars)
 	const revision = previousRevision + 1
 	const stepKey = `step:${revision}`
 	// Keep the active turn in the encrypted cursor until the subject closes. A lost upload cannot replay paid work.
@@ -240,7 +240,7 @@ export function prepareInspectionProgressCommit({
 
 		progressCursor.committed()
 		// Reconcile the external hold from the committed amount.
-		if (dollars > 0 && reservedCents > 0) {
+		if (debitDollars > 0 && reservedCents > 0) {
 			await retryOperation({
 				boundary: "reservation",
 				operation: "replace",

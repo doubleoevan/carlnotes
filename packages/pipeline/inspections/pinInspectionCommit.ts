@@ -14,7 +14,7 @@ import {
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { releaseUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import { failInspection } from "./dispatchInspection"
 import { pauseInspectionRepository, readInspectionRepositoryPauseReason } from "./inspectionRepositoryPause"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -125,6 +125,7 @@ export async function pinInspectionCommit({
 		.update(inspections)
 		.set({
 			...repositoryFields,
+			...skippedFiles(measure.skipCounts),
 			commitSha,
 			commitSubject,
 			...(measure.omittedPaths?.length
@@ -165,4 +166,15 @@ async function loadPinnedCommit(
 		.from(inspections)
 		.where(and(eq(inspections.id, inspectionId), eq(inspections.status, "running")))
 	return pinnedRow ?? { commitSha: null, modulePaths: null }
+}
+
+// Persist only counts for intentional exclusions.
+function skippedFiles(counts?: Record<string, number>): { recoveryMetrics?: ReturnType<typeof sql> } {
+	if (!counts) {
+		return {}
+	}
+	const metrics = Object.fromEntries(Object.entries(counts).map(([group, count]) => [`skipped_${group}`, count]))
+	return {
+		recoveryMetrics: sql`coalesce(${inspections.recoveryMetrics},'{}'::jsonb) || ${JSON.stringify(metrics)}::jsonb`,
+	}
 }

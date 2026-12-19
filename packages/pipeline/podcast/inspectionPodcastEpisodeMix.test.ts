@@ -14,7 +14,8 @@ import {
 	toInspectionJoinArguments,
 	toInspectionJoinPaths,
 } from "./inspectionPodcastEpisodeMix"
-import { encodePodcastEpisode, type RecordedChapter, toChapterSpeech } from "./podcastEpisodeAudio"
+import { toChapterSpeech } from "./joinPodcastEpisodeAudio"
+import { encodePodcastEpisode, type RecordedChapter } from "./podcastEpisodeAudio"
 import * as podcastPersonalSourcesMigration from "./podcastPersonalSourcesMigration"
 
 // put back the module mocks after each test

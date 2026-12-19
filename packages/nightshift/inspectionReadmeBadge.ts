@@ -48,15 +48,21 @@ const coffeeMugSvg = `<g transform="translate(-.5 1) scale(.67)" stroke="${coffe
 <path d="${COFFEE_MUG_HANDLE_PATH}"/></g>`
 
 /**
- * Draws a flat README badge with the overall percentage or pending.
+ * Draws the score, the open issue count on an ungraded partial report, or pending.
  */
 export function toInspectionReadmeBadgeSvg(
 	readmeBadgeLabel: string,
 	score: number | null,
 	formatScore: (score: number) => string,
+	partialOpenCount?: number,
 ): string {
 	// reserve room for the mug and both decimal places of a fractional score
-	const scoreText = score === null ? "pending" : formatScore(score)
+	const isPartial = partialOpenCount !== undefined
+	const ungradedText = isPartial
+		? `${partialOpenCount} ${partialOpenCount === 1 ? "issue" : "issues"} · partial`
+		: "pending"
+	const scoreText = score === null ? ungradedText : formatScore(score) + (isPartial ? " · partial" : "")
+	// Measure both sections after formatting the partial marker.
 	const badgeLabelWidth = Math.ceil(readmeBadgeLabel.length * 6.5) + 28
 	const scoreSectionWidth = Math.ceil(scoreText.length * 7) + 12
 	const badgeWidth = badgeLabelWidth + scoreSectionWidth

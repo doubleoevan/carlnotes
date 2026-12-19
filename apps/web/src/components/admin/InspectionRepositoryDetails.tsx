@@ -1,6 +1,6 @@
 import { fetchAdminInspectionContext } from "@carlnotes/client/billingClient"
 import type { AdminInspectionContext } from "@carlnotes/contracts/admin"
-import { toRepositoryLineParts, toWorkspaceUrl } from "@carlnotes/core/lib/inspectionTopicPage"
+import { toRepositoryLineParts, toWorkspaceUrl } from "@carlnotes/core/lib/inspectionRepositoryLine"
 import { toModuleLabel } from "@carlnotes/core/lib/newInspection"
 import { Fragment, useEffect, useState } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
