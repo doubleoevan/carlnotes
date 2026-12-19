@@ -16,7 +16,7 @@ bun run check:components
 # check that every import, package.json, and tsconfig under apps/ and packages/ stays inside its workspace boundary
 bun scripts/check-package-boundaries.ts
 
-# check that .bun-version and rust-toolchain.toml name the versions in the Dockerfile's image tags.
+# check that .bun-version names the version in the Dockerfile's oven/bun tags.
 # check that the lockfile installs every package that the root package.json patches at the patched version
 bun scripts/check-dependency-pins.ts
 

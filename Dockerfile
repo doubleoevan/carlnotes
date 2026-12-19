@@ -1,18 +1,20 @@
 # syntax=docker/dockerfile:1
 
-# the app service image: the Hono api, the web app's built browser files and server build, and the source reader.
-# the app starts under Doppler. the LiteLLM proxy is a separate service that builds from infra/litellm/Dockerfile
+# the images the services run, each starting under Doppler. the web target serves the api and the pages for the app and
+# web services. the worker target runs the Temporal workers, the release jobs and the scheduled jobs, and builds neither
+# the web app nor the docs site. the default target, all-services, holds both. the LiteLLM proxy is a separate service
+# that builds from infra/litellm/Dockerfile
 
-# build the source reader on the Debian release of the runtime.
-# the tag is the toolchain that crates/source-reader/rust-toolchain.toml pins. rustup never installs another toolchain
-FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS source-reader
-ENV RUSTUP_TOOLCHAIN=1.100.1
-WORKDIR /app/crates/source-reader
-COPY crates/source-reader ./
-# keep only the binary. deleting cargo's output and downloads in the same step keeps them off the builder's disk
-RUN cargo build --release --locked \
-    && cp target/release/source-reader /usr/local/bin/source-reader \
-    && rm -rf target /usr/local/cargo/registry
+# the source reader's binary. CI publishes it to GHCR under a sha256 of the crate's files, and this stage pulls it by the
+# same sha256, checks its layer's digest, and runs it for its version. a missing image, an image with no build for this
+# architecture, or a failed check compiles the crate here instead
+FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS source-reader
+ARG SOURCE_READER_IMAGE=ghcr.io/doubleoevan/carlnotes/source-reader
+WORKDIR /app
+COPY scripts/sourceReaderImage.ts scripts/compile-source-reader.sh ./scripts/
+COPY crates/source-reader ./crates/source-reader
+RUN bun scripts/sourceReaderImage.ts pull "$SOURCE_READER_IMAGE" /usr/local/bin/source-reader \
+    || bash scripts/compile-source-reader.sh /usr/local/bin/source-reader
 
 # Bun is pinned to the version in .bun-version, which CI also reads, and to that tag's digest
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS build
@@ -82,8 +84,8 @@ RUN bun run build:docs
 # apps/web/dist/nightshift after build:ui, and Storybook is a dev dependency, so only the built output moves forward
 RUN VITE_SENTRY_DSN= bun run build:storybook
 
-# the runtime includes only what serving a request needs: production dependencies, the workspaces Bun executes, and the
-# built web app and docs. the toolchain and every dev dependency stay behind in the build stage
+# the base of every service's image: ffmpeg and the certificates. the toolchain and every dev dependency stay behind in
+# the build stage
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS media-tools
 WORKDIR /app
 ENV NODE_ENV=production
@@ -104,6 +106,8 @@ RUN bunx --bun playwright-core@1.64.1 install --with-deps --only-shell chromium 
     && chmod -R a+rX /opt/film-browsers \
     && rm -rf /var/lib/apt/lists/*
 
+# what every service runs: Doppler, the production dependencies, the packages and the api, the files they read, and
+# the source reader
 FROM media-tools AS runtime
 
 # Doppler injects the secrets at start. copy its binary from its published image, pinned by version and digest
@@ -128,15 +132,12 @@ COPY packages/pipeline/package.json ./packages/pipeline/
 COPY packages/server/package.json ./packages/server/
 RUN bun install --frozen-lockfile --production
 
-# the source reader's binary at the path that its default setting names
-COPY --from=source-reader /usr/local/bin/source-reader ./crates/source-reader/target/release/
-
-# Bun runs the TypeScript directly, so the source is the artifact: the packages, and the two apps the image runs as.
-# each workspace has its own tsconfig, and the root pair ties the project references together
+# Bun runs the TypeScript directly, so the source is the artifact: the packages, and the api, which the web services
+# serve and the edge purge job runs. each workspace has its own tsconfig, and the root pair ties the project references
+# together
 COPY tsconfig.base.json tsconfig.json ./
 COPY packages ./packages
 COPY apps/api ./apps/api
-COPY apps/worker ./apps/worker
 
 # the Dockerfile and its Bun version, which the inspection worker hash covers beside the source
 COPY Dockerfile .bun-version ./
@@ -147,6 +148,26 @@ COPY apps/docs/design/podcast/cover-base.png apps/docs/design/podcast/coffee-bre
 # the blog's markdown, which the api renders per request. the docs moved to the Starlight site above
 COPY content ./content
 
+# the docs markdown source, which the docs:embed deploy job chunks and embeds for chat and the llms files list
+COPY apps/docs/src/content/docs ./apps/docs/src/content/docs
+
+# the source reader's binary at the path that its default setting names, checked to run on this image. the api reads a
+# small Inspection selection itself to estimate it, and the inspections worker reads every selection
+COPY --from=source-reader /usr/local/bin/source-reader ./crates/source-reader/target/release/
+RUN ./crates/source-reader/target/release/source-reader --version
+
+# the port that bun serves the api on if PORT is unset
+EXPOSE 3000
+USER bun
+CMD ["doppler", "run", "--", "bun", "apps/api/index.ts"]
+
+# the worker image: the Temporal workers, the release jobs and the scheduled jobs
+FROM runtime AS worker
+COPY apps/worker ./apps/worker
+
+# the web image: the api with the built web app and docs site that the app and web services serve
+FROM runtime AS web
+
 # the built web app: the browser files the api serves, the server build the api renders pages through, and the
 # Nightshift component browser under nightshift/
 COPY --from=build /app/apps/web/dist ./apps/web/dist
@@ -154,10 +175,7 @@ COPY --from=build /app/apps/web/dist ./apps/web/dist
 # the built docs site, served under /docs
 COPY --from=build /app/apps/docs/dist ./apps/docs/dist
 
-# the docs markdown source, which the docs:embed deploy job chunks and embeds for chat
-COPY apps/docs/src/content/docs ./apps/docs/src/content/docs
-
-# the port that bun serves the api on if PORT is unset
-EXPOSE 3000
-USER bun
-CMD ["doppler", "run", "--", "bun", "apps/api/index.ts"]
+# the image that every service can run, for a build service with no target set and for a local build
+FROM worker AS all-services
+COPY --from=build /app/apps/web/dist ./apps/web/dist
+COPY --from=build /app/apps/docs/dist ./apps/docs/dist

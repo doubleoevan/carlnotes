@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# boot a built app image against an empty Postgres with only dummy settings. usage: bash scripts/image-smoke.sh <image>.
-# fail unless the image's source reader runs and the image migrates, starts and renders
+# boot a built web image against an empty Postgres with only dummy settings.
+# usage: bash scripts/image-smoke.sh <web image> [<worker image>]. the worker image defaults to the web image, as for
+# the all-services image. fail unless the source reader runs in both images and the web image migrates, starts and
+# renders
 set -euo pipefail
 
-# the image under test, and the names this run gives its network and containers
-image="${1:?usage: bash scripts/image-smoke.sh <image>}"
+# the images under test, and the names this run gives its network and containers
+web_image="${1:?usage: bash scripts/image-smoke.sh <web image> [<worker image>]}"
+worker_image="${2:-$web_image}"
 run_name="carl-smoke-$$"
 network="$run_name"
 postgres_container="$run_name-postgres"
@@ -54,18 +57,20 @@ for _ in $(seq 1 60); do
 done
 docker exec "$postgres_container" pg_isready -h 127.0.0.1 -U postgres -d carlnotes >/dev/null
 
-# run the source reader's binary in the image as the inspections worker does at the worker's start.
-# the check compares the source reader's rules version with the version that the code expects
-docker run --rm "$image" \
-  bun -e 'import { checkSourceReader } from "./packages/pipeline/inspections/sourceReader"; checkSourceReader()'
-echo "image smoke: the source reader runs"
+# run the source reader's binary in each image as the inspections worker does at the worker's start. the api runs it
+# too, to estimate a small Inspection read. the check compares its rules version with the version the code expects
+for reader_image in "$web_image" "$worker_image"; do
+  docker run --rm "$reader_image" \
+    bun -e 'import { checkSourceReader } from "./packages/pipeline/inspections/sourceReader"; checkSourceReader()'
+done
+echo "image smoke: the source reader runs in both images"
 
 # migrate the empty database from the image, which also proves the migrate job resolves its packages
-docker run --rm --network "$network" "${app_settings[@]}" "$image" bun packages/db/migrate.ts
+docker run --rm --network "$network" "${app_settings[@]}" "$web_image" bun packages/db/migrate.ts
 
 # start the api as the app service does, without doppler run, and time its boot
 docker run -d --name "$app_container" --network "$network" -p "$app_port:3000" "${app_settings[@]}" \
-  "$image" bun apps/api/index.ts >/dev/null
+  "$web_image" bun apps/api/index.ts >/dev/null
 boot_started_at=$(date +%s)
 
 # poll liveness for up to 90 seconds, failing early if the container exits

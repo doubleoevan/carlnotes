@@ -1,14 +1,38 @@
 // the release workflow's steps, in the order the deployment guide states
 import { expect, test } from "bun:test"
 
-// one step of the workflow's sequence: its name, the service a deploy step releases to, and the job a job step runs
-type ReleaseStep = { ref: string; spec: { target?: { id: string }; jobId?: string } }
+// one step of the workflow: its name and kind, the build service a build step builds or a deploy step deploys from, the
+// service a deploy step releases to, the job a job step runs, and the steps a nested workflow runs and how
+type ReleaseStep = {
+	ref: string
+	kind: string
+	spec: {
+		id?: string
+		origin?: { id: string }
+		target?: { id: string }
+		jobId?: string
+		type?: string
+		steps?: ReleaseStep[]
+	}
+}
+
+// the workflow's definition: its steps and its triggers
+type ReleaseWorkflow = { spec: { spec: { steps: ReleaseStep[] } }; triggers: unknown[] }
+function readReleaseWorkflow(): Promise<ReleaseWorkflow> {
+	return Bun.file("infra/northflank/release-main.json").json()
+}
+
+// the workflow's steps in order, with each nested workflow's steps in its place
+async function readReleaseSteps(): Promise<ReleaseStep[]> {
+	const releaseWorkflow = await readReleaseWorkflow()
+	return releaseWorkflow.spec.spec.steps.flatMap((releaseStep) => releaseStep.spec.steps ?? [releaseStep])
+}
 
 test("the release deploys web right after app and before the edge purge, and the films before the worker", async () => {
-	const releaseWorkflow = await Bun.file("infra/northflank/release-main.json").json()
-	const releaseSteps = releaseWorkflow.spec.spec.steps as ReleaseStep[]
+	const releaseSteps = await readReleaseSteps()
 	expect(releaseSteps.map(({ ref }) => ref)).toEqual([
-		"build-image",
+		"build-worker-image",
+		"build-web-image",
 		"run-migrate",
 		"deploy-app",
 		"deploy-web",
@@ -19,7 +43,7 @@ test("the release deploys web right after app and before the edge purge, and the
 		"run-docs-sync",
 	])
 
-	// each deploy step releases the one build to its own service
+	// check that each deploy step releases a build to its own service
 	const deployedServices = releaseSteps.flatMap(({ ref, spec }) => (spec.target ? [[ref, spec.target.id]] : []))
 	expect(deployedServices).toEqual([
 		["deploy-app", "app"],
@@ -29,10 +53,41 @@ test("the release deploys web right after app and before the edge purge, and the
 	])
 })
 
+// the web services run the web image and the workers run the worker image, and only CI starts the workflow
+test("app and web deploy the web build, the workers deploy the worker build, and no push starts a run", async () => {
+	// read the build service of each build step and of each deploy step's origin
+	const releaseSteps = await readReleaseSteps()
+	const buildServices = releaseSteps.flatMap(({ ref, spec }) => (spec.id ? [[ref, spec.id]] : []))
+	const deployOrigins = releaseSteps.flatMap(({ ref, spec }) => (spec.origin ? [[ref, spec.origin.id]] : []))
+	expect(buildServices).toEqual([
+		["build-worker-image", "build"],
+		["build-web-image", "build-web"],
+	])
+	expect(deployOrigins).toEqual([
+		["deploy-app", "build-web"],
+		["deploy-web", "build-web"],
+		["deploy-films", "build"],
+		["deploy-worker", "build"],
+	])
+
+	// check that no trigger starts a run, because CI's start-release job starts each one
+	const releaseWorkflow = await readReleaseWorkflow()
+	expect(releaseWorkflow.triggers).toEqual([])
+})
+
+// the two builds start in one parallel step, so both read the newest commit of main at the same moment
+test("the worker and web builds start together in one parallel step", async () => {
+	// read the first step and check that it runs the two builds in parallel
+	const releaseWorkflow = await readReleaseWorkflow()
+	const [buildStep] = releaseWorkflow.spec.spec.steps
+	expect(buildStep?.kind).toBe("Workflow")
+	expect(buildStep?.spec.type).toBe("parallel")
+	expect(buildStep?.spec.steps?.map(({ ref }) => ref)).toEqual(["build-worker-image", "build-web-image"])
+})
+
 // the inspection service deploys through its job before the films and the main worker
 test("the inspections release job runs after the migration and the edge purge and before the films and the worker", async () => {
-	const releaseWorkflow = await Bun.file("infra/northflank/release-main.json").json()
-	const releaseSteps = releaseWorkflow.spec.spec.steps as ReleaseStep[]
+	const releaseSteps = await readReleaseSteps()
 	const jobSteps = releaseSteps.flatMap(({ ref, spec }) => (spec.jobId ? [[ref, spec.jobId]] : []))
 	expect(jobSteps).toEqual([
 		["run-migrate", "migrate"],

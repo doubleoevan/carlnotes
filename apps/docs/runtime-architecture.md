@@ -260,8 +260,8 @@ A build that cannot render pages never takes the site down quietly. Each layer s
 |---|---|---|
 | Declared dependencies | A third-party import the workspace does not declare, or a dev dependency the image runs | `scripts/check-package-boundaries.ts` in preflight |
 | Built dependencies | A package the web server build leaves external that `apps/web` does not declare | `bun run check:built-dependencies` in the Docker build |
-| Image smoke | A built image that fails to migrate, boot, or render `/`, `/plans`, and both health routes | the `image-smoke` CI job, `scripts/image-smoke.sh` |
-| Release workflow | A rollout whose replicas never run, which fails the release before its next step. A push to `main` releases without waiting for CI | [infra/northflank/release-main.json](../../infra/northflank/release-main.json) |
+| Image smoke | A web image that fails to migrate, boot, or render `/`, `/plans`, and both health routes, or an image whose source reader does not run | the `image-smoke` CI job, `scripts/image-smoke.sh` |
+| Release workflow | A rollout whose replicas never run, which fails the release before its next step. CI's `start-release` job starts it after a push to `main`, once the source reader's image is ready, and waits for no other check | [infra/northflank/release-main.json](../../infra/northflank/release-main.json) |
 | Fail fast | A production boot whose web server build is missing or cannot import, reported in the `startup` stage | `apps/api/uiServer.ts` |
 | Readiness | A replica that cannot render the privacy page, which the platform sends no traffic | `/api/health/ready`, `infra/northflank/app-health-checks.json` |
 | Alerts | A site that is up but not rendering, a new error in a release, and an error spike | the [deploy alerts](deployment.md#deploy-alerts) |

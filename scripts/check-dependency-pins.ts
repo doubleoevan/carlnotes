@@ -1,14 +1,8 @@
-// fail if .bun-version or the source reader's rust-toolchain.toml differs from the tag of its Dockerfile stages, if a
-// patchedDependencies key in the root package.json names a package version the lockfile does not install, or if
-// docker-compose.yml runs another LiteLLM image than infra/litellm/Dockerfile starts from. the rules live in
-// dependencyPins.ts
+// fail if .bun-version differs from the tag of the Dockerfile's oven/bun stages, if a patchedDependencies key in the
+// root package.json names a package version the lockfile does not install, or if docker-compose.yml runs another
+// LiteLLM image than infra/litellm/Dockerfile starts from. the rules live in dependencyPins.ts
 import { readFileSync } from "node:fs"
-import {
-	toBunVersionViolations,
-	toLiteLLMImageViolations,
-	toPatchedDependencyViolations,
-	toRustToolchainViolations,
-} from "./dependencyPins"
+import { toBunVersionViolations, toLiteLLMImageViolations, toPatchedDependencyViolations } from "./dependencyPins"
 import { readLockfile, toInstalledPackageVersions } from "./lockfile"
 
 // the keys of the root package.json's patched packages, each a name and a version
@@ -21,10 +15,6 @@ const patchedDependencyKeys = Object.keys(rootPackageJson.patchedDependencies ??
 const violations = [
 	...toBunVersionViolations({
 		bunVersionText: readFileSync(".bun-version", "utf8"),
-		dockerfileText: readFileSync("Dockerfile", "utf8"),
-	}),
-	...toRustToolchainViolations({
-		toolchainText: readFileSync("crates/source-reader/rust-toolchain.toml", "utf8"),
 		dockerfileText: readFileSync("Dockerfile", "utf8"),
 	}),
 	...toPatchedDependencyViolations({
@@ -45,5 +35,5 @@ if (violations.length > 0) {
 
 // report a clean run
 console.log(
-	`dependency pins: .bun-version and rust-toolchain.toml name the Dockerfile's Bun and Rust, the lockfile installs all ${patchedDependencyKeys.length} patched package versions, and docker-compose.yml runs the LiteLLM image of infra/litellm/Dockerfile`,
+	`dependency pins: .bun-version names the Dockerfile's Bun, the lockfile installs all ${patchedDependencyKeys.length} patched package versions, and docker-compose.yml runs the LiteLLM image of infra/litellm/Dockerfile`,
 )

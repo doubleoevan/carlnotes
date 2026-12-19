@@ -47,39 +47,72 @@ update the film sentence on the docs page `account/add-to-ai.md` in the same cha
 
 ## Container image
 
-The app service is the Hono api plus the built web app it serves. It builds from the repo-root
-`Dockerfile`. The Dockerfile copies the root `package.json`, `bun.lock`, and every workspace's `package.json` before the
-install, so that layer caches until a dependency changes. Then it copies the packages and the two apps the image runs,
-`apps/api` and `apps/worker`, beside the built web app and docs. The image starts under `doppler run`. The LiteLLM proxy
-is a separate service with its own image in `infra/litellm/`. Build the app image with:
+Every service builds from the repo-root `Dockerfile`, which has one target for each kind of service. Each image starts
+under `doppler run`. The LiteLLM proxy is a separate service with its own image in `infra/litellm/`.
+
+| Target | Services | Holds | Builds |
+|---|---|---|---|
+| `web` | `app`, `web` | the api, the packages, the source reader's binary, the built web app and component browser, and the built docs site | the web app, Storybook, and the docs site |
+| `worker` | `temporal-worker`, `temporal-films`, `temporal-inspections`, every job and cron job | the api and the worker, the packages, and the source reader's binary | nothing: it compiles neither the web app nor the docs |
+| `all-services` | any service, for a build service with no target set and for a local build | both | both |
+
+Each target copies the root `package.json`, `bun.lock`, and every workspace's `package.json` before the install, so
+that layer caches until a dependency changes. The `worker` image keeps `apps/api`, because the edge purge job runs
+`apps/api/edgeCache.purge.ts`, and the docs markdown, which the docs embed job reads. Build the web image with:
 
 ```bash
-docker build --platform=linux/amd64 --build-arg VITE_TURNSTILE_SITE_KEY=<site-key> --build-arg VITE_POSTHOG_KEY=<project-key> --build-arg VITE_POSTHOG_HOST=<host> -t carlnotes-app .
+docker build --platform=linux/amd64 --target web --build-arg VITE_TURNSTILE_SITE_KEY=<site-key> --build-arg VITE_POSTHOG_KEY=<project-key> --build-arg VITE_POSTHOG_HOST=<host> -t carlnotes-web .
 ```
 
 Set `VITE_TURNSTILE_SITE_KEY`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` and the
-[browser monitoring settings](#checking-telemetry) at build time. Vite includes those public values in the
-browser bundle. Keep upload credentials in the deployment builder's secret mount.
-
-The first stage builds the source reader, the Rust binary that reads source files for an Inspection. It deletes cargo's
-output and downloaded crates in the step that builds the binary, because a build that fills the builder's ephemeral disk
-is evicted while it exports the image. The `build` service runs on `nf-compute-400-16` with 32 GB of ephemeral disk.
-The runtime stage copies only the binary, to
-`/app/crates/source-reader/target/release/source-reader`. That is the default path, so set `SOURCE_READER_PATH` only to
-run another build. The inspections worker runs the binary with `--version` at its start and stops if the binary is
-missing or its rules version differs from the code's.
+[browser monitoring settings](#checking-telemetry) at build time on the `build-web` service. Vite includes those
+public values in the browser bundle. Keep upload credentials in the deployment builder's secret mount. The `build`
+service builds the `worker` target, which reads none of them.
 
 `--platform=linux/amd64` matters on Apple Silicon. The Doppler CLI is copied from `dopplerhq/cli:3.77.0`, which
 publishes amd64 only.
 
+### The source reader's binary
+
+No Northflank build compiles Rust. The source reader, the Rust binary that reads source files for an Inspection, is
+built and published by CI:
+
+1. CI's `source-reader` job works out the crate's tag with `bun scripts/sourceReaderImage.ts tag`: a sha256 over the
+   path and bytes of every file in `crates/source-reader/`, which holds `Cargo.lock` and `rust-toolchain.toml`.
+2. On a push to `main`, the job asks GHCR for `ghcr.io/doubleoevan/carlnotes/source-reader:<tag>`. If the tag is
+   missing, the job runs the crate's tests, builds the release binary for linux/amd64 on Ubuntu 24.04, whose glibc is no
+   newer than the runtime's Debian 13, runs it with `--version` in the runtime's base image, and hands it to the
+   `publish-source-reader` job, which publishes an image that holds only the binary. That job runs none of the crate's
+   code and alone holds a token that writes packages. If the tag exists, it builds nothing and passes. On a pull request
+   the job builds and tests a change to the crate, its toolchain setup, the tag script, or the workflow, and publishes
+   nothing.
+3. The Dockerfile's `source-reader` stage works out the same tag from the same files and pulls that image with
+   `bun scripts/sourceReaderImage.ts pull`. It checks the layer's sha256 against the manifest and runs the binary for
+   the crate's version. A missing image, a private package, a failed check, or a pull that takes over a minute runs
+   [scripts/compile-source-reader.sh](../../scripts/compile-source-reader.sh) instead. The script installs a pinned
+   rustup and the toolchain that `rust-toolchain.toml` names, compiles the crate, and deletes the toolchain and cargo's
+   output in the same step, so a deploy never fails on the image. The script's log line
+   `compiling the source reader, because its image could not be pulled` shows that a build took this path.
+4. The `web` and `worker` targets copy the binary to `/app/crates/source-reader/target/release/source-reader` and run it
+   with `--version`. The api runs it to estimate a read of a selection up to 50 MB, and the inspections worker reads
+   every selection. That is the default path, so set `SOURCE_READER_PATH` only to run another build. The inspections
+   worker runs the binary with `--version` at its start and stops if the binary is missing or its rules version differs
+   from the code's.
+
+A reader change reaches production in one push: CI publishes the new tag before it starts the release, and the release
+builds the `worker` image that pulls it. Because the tag is a hash of the crate's files, a Dockerfile that builds a
+commit can only pull the binary of that commit's crate. A pull request that changes the crate passes CI's tests, but
+the image of that crate first exists after the push to `main`.
+
 The image smoke test boots a built image the way production does, with no secrets. CI's `image-smoke` job builds the
-image on every pull request and every push to `main`, then runs [scripts/image-smoke.sh](../../scripts/image-smoke.sh)
-against it. The script runs the source reader as the inspections worker does at its start. It starts Postgres with
-pgvector and Neon's WebSocket proxy on one Docker network, migrates the empty database from the image, and starts the
-api with `NODE_ENV=production` and dummy settings. It fails if the source reader does not run, if the api exits, never
-responds to `/api/health` within 90 seconds, or responds with anything but 200 for `/`, `/plans`, `/api/health`, or
-`/api/health/ready`, and it prints the containers' logs on failure. The same steps run locally against an image built
-with Cloudflare's public always-pass Turnstile key:
+`web` and `worker` targets on every pull request and every push to `main`, then runs
+[scripts/image-smoke.sh](../../scripts/image-smoke.sh) with both. The script runs the source reader in both
+images as the inspections worker does at its start. It starts Postgres with pgvector and Neon's WebSocket proxy on one
+Docker network, migrates the empty database from the web image, and starts the api with `NODE_ENV=production` and
+dummy settings. It fails if the source reader does not run, if the api exits, never responds to `/api/health` within
+90 seconds, or responds with anything but 200 for `/`, `/plans`, `/api/health`, or `/api/health/ready`, and it prints
+the containers' logs on failure. The same steps run locally against an `all-services` image built with Cloudflare's
+public always-pass Turnstile key:
 
 ```bash
 docker build --build-arg VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA -t carlnotes-smoke:local .
@@ -89,20 +122,47 @@ docker build --build-arg VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA -t car
 bun run smoke:image carlnotes-smoke:local
 ```
 
+### Build disk and time
+
+Each target measured on December 18, 2026 on a fresh BuildKit builder with no cache, on an Apple Silicon Mac, with the
+image exported inside the builder. The disk is the builder's peak use, sampled each second. Northflank's builders are
+slower and count more against their disk, so compare the rows with each other, not with Northflank's limit.
+
+| Build | Time | Disk peak |
+|---|---|---|
+| Before: one image for every service, with the Rust stage | 101 s | 9.33 GB |
+| `worker`, the binary pulled | 78 s | 4.46 GB |
+| `worker`, the crate compiled by the fallback | 100 s | 4.70 GB |
+| `web`, the binary pulled | 106 s | 8.35 GB |
+| `web`, the crate compiled by the fallback | 143 s | 8.53 GB |
+
+The `web` row with the pull was measured before the `web` target held the binary, which adds one 8 MB layer. On
+Northflank the one image filled the 16 GB disk once the Rust stage was added, and built in about seven minutes on
+32 GB. The `worker` image needs about half the old image's disk even when it compiles, so it would fit in 16 GB. The
+`web` image needs about nine tenths of it, the part that was already near 16 GB before Rust. Both build services keep
+32 GB as headroom.
+
 `DATABASE_WS_PROXY` points the database driver at the proxy. The image smoke test and the separate Smoke workflow
 each use an isolated database and proxy. Production connects directly to Neon.
 
 ## Release jobs
 
-Migrations are a deploy job, not a start-up step. A push to `main` starts Northflank's `release-main` workflow through
-its GitHub push trigger, without waiting for CI, so a failing or slow check never holds a release back. The workflow
-builds the newest commit on `main` once and runs the migration job against it. Only then does it deploy `app`, then
-`web`, purge the edge, run the `inspections-release` job, deploy `temporal-films` and `temporal-worker`, and finish with
-the docs embed. So new code never meets an old schema. Each deploy
-step waits up to ten minutes for its replicas to run, and a rollout that never runs fails the workflow before the next
-step. The workflow's definition is
-[infra/northflank/release-main.json](../../infra/northflank/release-main.json). To redeploy `main` by hand, run
-`release-main` from the Northflank console.
+Migrations are a deploy job, not a start-up step. CI starts each release: after a push to `main`, its `start-release`
+job waits for the `source-reader` and `publish-source-reader` jobs alone, then calls Northflank's
+`POST /v1/projects/carlnotes-prd/workflows/release-main/runs` with the `NORTHFLANK_API_TOKEN` secret of the `production`
+environment, which only `main` deploys to. So the release builds after the source reader's image is in GHCR, and no
+other check holds it back: it starts after a failed source reader job too, and that build compiles the crate.
+`release-main` has no push trigger, and neither build service builds on push. A newer push cancels the older run's CI,
+and its own `start-release` starts the release of the newer commit. Without the secret, `start-release` warns and
+passes, and no release starts.
+
+The workflow builds the newest commit on `main` twice at once, the `worker` target on `build` and the `web` target on
+`build-web`, so both read `main` at the same moment, and runs the migration job against the worker build. Only then does it
+deploy `app`, then `web`, from the web build, purge the edge, run the `inspections-release` job, deploy `temporal-films`
+and `temporal-worker` from the worker build, and finish with the docs embed. So new code never meets an old schema. Each
+deploy step waits up to ten minutes for its replicas to run, and a rollout that never runs fails the workflow before the
+next step. The workflow's definition is [infra/northflank/release-main.json](../../infra/northflank/release-main.json).
+To redeploy `main` by hand, run `release-main` from the Northflank console.
 
 No deploy step releases `temporal-inspections`. The `inspections-release` job (`bun run inspections:release`) runs on
 the release's build and computes its inspection worker hash: a sha256 over every file the inspection worker reaches from
@@ -126,10 +186,40 @@ Northflank files are applied by hand, with the Northflank CLI or console. Apply 
 create workflow`, which upserts (`update workflow` returns HTTP 500). A deploy step that names a service that does not
 exist fails every release, so create a service before applying a workflow that deploys it.
 
+The two build services:
+
+| Build service | Target | Plan | Build arguments and secrets | Builds on push |
+|---|---|---|---|---|
+| `build` | `worker` | `nf-compute-400-16`, 32 GB ephemeral disk | none | off |
+| `build-web` | `web` | `nf-compute-400-16`, 32 GB ephemeral disk | the `VITE_*` build arguments and the Sentry upload secret mount | off |
+
+**Owner:** move to the release that CI starts in this order. Each step leaves every service on an image that runs it:
+
+1. Push the change that adds the `web` and `worker` targets. The old push trigger still releases it. `build` has no
+   target set, so it builds `all-services`, which runs every service. `start-release` warns that it has no token.
+2. After CI's `source-reader` job publishes its first image, open the `source-reader` package on GitHub, link it to
+   this repository if it is not linked, and set its visibility to public, so the Dockerfile pulls it with no
+   credentials. Until then each build compiles the crate.
+3. Create `build-web` from this repository's `main` with the Dockerfile at the root, the target `web` ("Target build
+   stage" in its build settings), the `VITE_*` build arguments and Sentry secret mount that `build` has, and the plan
+   and disk above. Turn off CI, build on push, in its header, then build `main` once with its Build button.
+4. Create a Northflank API token at `https://app.northflank.com/s/account/api/tokens` with a role on `carlnotes-prd`
+   that allows Project > Workflows > Runs > Start and nothing else. In the repository's Settings > Environments, open
+   `production`, which the first push created, and allow only the `main` branch under Deployment branches. Add the
+   token to it with `gh secret set NORTHFLANK_API_TOKEN --env production`.
+5. Right after, apply `release-main.json` with `northflank create workflow`, then open `release-main` in the console
+   and check that it lists no Git trigger. A push between steps 4 and 5 releases twice, which is harmless.
+6. In `app` and in `web`, use Edit image source to set the build service to `build-web` on `main`, and keep CD off.
+7. Set `build`'s target to `worker`, remove its `VITE_*` build arguments and Sentry secret mount, and turn off CI,
+   build on push, in its header.
+8. Push to `main`, or rerun the last CI run, and check that `start-release` starts a `release-main` run that builds
+   both images.
+
 ### Services and path routes
 
-One image runs every service, each with its own command. `app` and `web` start the same entry, `apps/api/index.ts`,
-and either serves every path. The public domain's path routes decide which one answers.
+`app` and `web` run the web image, and every other service and job runs the worker image, each with its own command.
+`app` and `web` start the same entry, `apps/api/index.ts`, and either serves every path. The public domain's path routes
+decide which one serves a request.
 
 | Service | Command | Size and replicas | Public paths | Health checks |
 |---|---|---|---|---|
@@ -161,11 +251,11 @@ run off the process that holds the chat streams, and a render never meets anothe
 release. To try renders that read `app` instead, set `API_ORIGIN` in the `web` service's own Northflank variables,
 never in Doppler, where `app` would read it too and call itself over the network.
 
-**Owner:** create `web` by hand before applying `release-main.json`: from the build image, with the command
-`bun run web`, the health checks in `app-health-checks.json`, the plan `app` has, and 2 to 4 replicas autoscaled at
-70% CPU. Then raise `DATABASE_POOL_COUNT` as [How to add capacity](#how-to-add-capacity) says, restart every process,
-apply the workflow, and add the routes. To roll back, point the base path back at `app` and remove the other routes.
-No deploy is needed.
+**Owner:** create `web` by hand before applying `release-main.json`: from the `build-web` service's image, with the
+command `bun run web`, the health checks in `app-health-checks.json`, the plan `app` has, and 2 to 4 replicas autoscaled
+at 70% CPU. Then raise `DATABASE_POOL_COUNT` as [How to add capacity](#how-to-add-capacity) says, restart every process,
+apply the workflow, and add the routes. To roll back, point the base path back at `app` and remove the other routes. No
+deploy is needed.
 
 The migration job runs:
 
@@ -969,11 +1059,10 @@ To stop new podcast episodes, turn off **Allow new podcast episodes**.
 - **A migration adds in one release and removes in a later one.** That keeps the previous build running against the
   schema. A test in `packages/db/schema.test.ts` fails a migration that holds `DROP COLUMN`, `DROP TABLE`, or
   `RENAME` unless its first comment says the previous release no longer reads what it removes.
-- **Freeze deploys by taking the push trigger off `release-main`.** Every push to `main` releases, a docs commit
-  included. To freeze, apply [infra/northflank/release-main.json](../../infra/northflank/release-main.json) with an
-  empty `triggers` list, using `northflank create workflow`, or remove the trigger in the workflow's settings in the
-  console. To deploy again, apply the file as it is committed. During a freeze `release-main` still runs by hand
-  from the console.
+- **Freeze deploys with the `RELEASE_FREEZE` repository variable.** Every push to `main` releases, a docs commit
+  included. To freeze, run `gh variable set RELEASE_FREEZE --body true`, and CI skips `start-release`. To deploy
+  again, run `gh variable delete RELEASE_FREEZE`, then push or run `release-main` by hand. During a freeze
+  `release-main` still runs by hand from the console.
 - **Every deploy purges the edge.** After a deploy or a rollback of `app` every visitor page reaches the origin until
   the edge fills again, so a deploy during a wave adds load at the worst time.
 

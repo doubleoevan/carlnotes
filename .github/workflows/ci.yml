@@ -1,10 +1,10 @@
 name: CI
 
 # run the quality gate, the dependency advisory check, the image smoke test, the Inspection suites that need a database,
-# and the mobile export on pushes to main and on PRs into main. no release waits on a job here. Northflank's
-# release-main workflow builds every push to main from its own push trigger. the gate, the smoke test and the
-# Inspection suites are offline: no secrets, no hosted database, no LiteLLM. the advisory check asks the package
-# registry and GitHub for the advisories on the two lockfiles' packages
+# the source reader's publish, and the mobile export on pushes to main and on PRs into main. a push to main then starts
+# Northflank's release-main workflow once the source reader's image is in GHCR. no other job holds the release back.
+# the gate, the smoke test and the Inspection suites are offline: no secrets, no hosted database, no LiteLLM. the
+# advisory check asks the package registry and GitHub for the advisories on the two lockfiles' packages
 on:
   push:
     branches: [main]
@@ -67,11 +67,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # build the production image and boot it against an empty Postgres with dummy settings. it fails on a build step, a
-  # boot that exits, or any page or health route that does not respond 200
+  # build the web and worker images and boot the web image against an empty Postgres with dummy settings. it fails on a
+  # build step, a source reader that does not run in the worker image, a boot that exits, or any page or health route
+  # that does not respond 200
   image-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,18 +81,178 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=moby/buildkit@sha256:99368f3e46177c6405b9740e4461d91cee004128daeecca78d4ceac50ec1da5c # v0.34.1
-      # build with Cloudflare's public always-pass Turnstile key and the GitHub Actions layer cache, which only a push to
-      # main writes, so pull requests never evict it
+      # build with Cloudflare's public always-pass Turnstile key and the GitHub Actions layer cache, one scope for each
+      # target, which only a push to main writes, so pull requests never evict it
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          target: web
           load: true
-          tags: carlnotes-smoke:ci
+          tags: carlnotes-smoke:web
           build-args: VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA
-          cache-from: type=gha
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
+          cache-from: type=gha,scope=web
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=web,mode=max' || '' }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: worker
+          load: true
+          tags: carlnotes-smoke:worker
+          cache-from: type=gha,scope=worker
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=worker,mode=max' || '' }}
       # the same script bun run smoke:image runs locally. this job installs no Bun, so it calls the script directly
-      - run: bash scripts/image-smoke.sh carlnotes-smoke:ci
+      - run: bash scripts/image-smoke.sh carlnotes-smoke:web carlnotes-smoke:worker
+
+  # build the source reader on the production image's platform, linux/amd64 with a glibc no newer than Debian 13's, and
+  # hand the binary to publish-source-reader. its tag is the sha256 of the crate's files that the Dockerfile works out
+  # too, so a release pulls the binary of its own crate. a pull request builds and tests a Rust change. on a push the
+  # registry decides: a tag it lacks is built, tested and handed on, and a tag it holds skips the build, so a push after a
+  # cancelled run still publishes. the job reports success if it skips. its token reads packages and writes none
+  source-reader:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      publish: ${{ steps.plan.outputs.publish }}
+      image: ${{ steps.image-names.outputs.image }}
+      tag: ${{ steps.image-names.outputs.tag }}
+    steps:
+      # a pull request's paths filter diffs against its base, so only a pull request fetches the history
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          persist-credentials: false
+      # the Bun that .bun-version pins. the tag script needs no dependency, so nothing is installed
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      # the crate's tag, and the image name and runtime base that the Dockerfile names, so neither can differ from it
+      - id: image-names
+        run: |
+          echo "tag=$(bun scripts/sourceReaderImage.ts tag)" >> "$GITHUB_OUTPUT"
+          echo "image=$(sed -n 's/^ARG SOURCE_READER_IMAGE=//p' Dockerfile)" >> "$GITHUB_OUTPUT"
+          echo "runtime-base=$(grep -m1 -o 'oven/bun:[^ ]*' Dockerfile)" >> "$GITHUB_OUTPUT"
+      # the paths filter: whether this pull request changes the crate, its tag script, its toolchain setup or this
+      # workflow. a missing base counts as a change
+      - id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          rust_changed=true
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null \
+            && git diff --quiet "$BASE_SHA" HEAD -- crates/source-reader scripts/sourceReaderImage.ts \
+              scripts/compile-source-reader.sh .github/actions/setup-rust .github/workflows/ci.yml; then
+            rust_changed=false
+          fi
+          echo "rust-changed=$rust_changed" >> "$GITHUB_OUTPUT"
+      # on a push, whether the registry already holds the crate's tag. the login ends before any of the crate's code runs
+      - id: registry
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.image-names.outputs.image }}
+          TAG: ${{ steps.image-names.outputs.tag }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          published=false
+          if docker buildx imagetools inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+            published=true
+          fi
+          docker logout ghcr.io
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+      # build on a pull request that changes Rust, and on a push whose tag the registry lacks. a push's build publishes
+      - id: plan
+        env:
+          RUST_CHANGED: ${{ steps.changes.outputs.rust-changed }}
+          PUBLISHED: ${{ steps.registry.outputs.published }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            build=$([[ "$PUBLISHED" == true ]] && echo false || echo true)
+            publish=$build
+          else
+            build=$RUST_CHANGED
+            publish=false
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "source reader: Rust changed ${RUST_CHANGED:-not checked}, published ${PUBLISHED:-not checked}, build $build"
+      - if: steps.plan.outputs.build == 'true'
+        uses: ./.github/actions/setup-rust
+      # test the crate, then build the release binary. rustup reads the pinned toolchain in the crate's folder
+      - if: steps.plan.outputs.build == 'true'
+        working-directory: crates/source-reader
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+      # run the binary on the runtime image's Debian, as the Dockerfile does before it uses a pulled binary
+      - if: steps.plan.outputs.build == 'true'
+        env:
+          RUNTIME_BASE: ${{ steps.image-names.outputs.runtime-base }}
+        run: |
+          docker run --rm --platform linux/amd64 -v "$PWD/crates/source-reader/target/release:/binary:ro" \
+            --entrypoint /binary/source-reader "$RUNTIME_BASE" --version
+      - if: steps.plan.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-reader
+          path: crates/source-reader/target/release/source-reader
+          if-no-files-found: error
+          retention-days: 1
+
+  # publish the binary that the source-reader job built and tested as an image that holds only the binary, linked to
+  # this repository. this job runs none of the crate's code, so it alone holds the token that writes packages
+  publish-source-reader:
+    needs: source-reader
+    if: needs.source-reader.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: source-reader
+          path: ${{ runner.temp }}/source-reader-image
+      # make the binary executable again, because an artifact keeps no file mode, then push its image and log out
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          IMAGE: ${{ needs.source-reader.outputs.image }}
+          TAG: ${{ needs.source-reader.outputs.tag }}
+        run: |
+          image_folder="$RUNNER_TEMP/source-reader-image"
+          chmod 755 "$image_folder/source-reader"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          printf 'FROM scratch\nCOPY source-reader /source-reader\n' | docker buildx build --platform linux/amd64 \
+            --provenance=false --sbom=false --push \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --tag "$IMAGE:$TAG" --file - "$image_folder"
+          docker logout ghcr.io
+
+  # start Northflank's release-main workflow for a push to main, once the source reader's image is published or its build
+  # skipped. a failed source reader job still releases, and the Dockerfile compiles the crate. a newer push cancels this
+  # run, and its own run starts the release. the repository variable RELEASE_FREEZE set to true skips the release. the
+  # token is a secret of the production environment, which only main deploys to
+  start-release:
+    needs: [source-reader, publish-source-reader]
+    if: ${{ !cancelled() && github.event_name == 'push' && vars.RELEASE_FREEZE != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - env:
+          NORTHFLANK_API_TOKEN: ${{ secrets.NORTHFLANK_API_TOKEN }}
+        run: |
+          if [[ -z "$NORTHFLANK_API_TOKEN" ]]; then
+            echo "::warning::NORTHFLANK_API_TOKEN is not set, so CI started no release"
+            exit 0
+          fi
+          curl --fail-with-body -sS --retry 3 -X POST \
+            "https://api.northflank.com/v1/projects/carlnotes-prd/workflows/release-main/runs" \
+            -H "Authorization: Bearer $NORTHFLANK_API_TOKEN" -H "Content-Type: application/json" \
+            --data "{\"description\": \"GitHub Actions run $GITHUB_RUN_ID for $GITHUB_SHA\"}"
 
   # run the Inspection suites that write to a database of their own. the gate has no database and skips the suites.
   # every model call in the suites is a test double. the job needs no secret

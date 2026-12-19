@@ -3,12 +3,7 @@
 // stack on another LiteLLM image than production's fails naming both images
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import {
-	toBunVersionViolations,
-	toLiteLLMImageViolations,
-	toPatchedDependencyViolations,
-	toRustToolchainViolations,
-} from "./dependencyPins"
+import { toBunVersionViolations, toLiteLLMImageViolations, toPatchedDependencyViolations } from "./dependencyPins"
 import { toInstalledPackageVersions, toLockfile } from "./lockfile"
 
 // a Dockerfile whose build and runtime stages run Bun 1.4.4, each pinned by digest
@@ -59,45 +54,6 @@ const LITELLM_DOCKERFILE_TEXT = [
 function toComposeText(litellmImage: string): string {
 	return ["services:", "  litellm:", `    image: ${litellmImage}`, "  redis:", "    image: redis:7.4-alpine"].join("\n")
 }
-
-test("the source reader's toolchain is the version of every rust stage", () => {
-	const toolchainText = '[toolchain]\nchannel = "1.100.1"\ncomponents = ["clippy"]\n'
-	const toDockerfileText = (rustTag: string): string => `FROM rust:${rustTag}@sha256:${"0".repeat(64)} AS cargo-tools\n`
-	expect(toRustToolchainViolations({ toolchainText, dockerfileText: toDockerfileText("1.100.1-slim-trixie") })).toEqual(
-		[],
-	)
-
-	// a line names the pinned version and the Dockerfile's other version. a missing side leaves nothing to compare
-	expect(toRustToolchainViolations({ toolchainText, dockerfileText: toDockerfileText("1.101.0-slim-trixie") })).toEqual(
-		["rust-toolchain.toml pins Rust 1.100.1 and the Dockerfile names Rust 1.101.0. pin both to one version"],
-	)
-	const staleSettingText = `${toDockerfileText("1.100.1-slim-trixie")}ENV RUSTUP_TOOLCHAIN=1.99.0\n`
-	expect(toRustToolchainViolations({ toolchainText, dockerfileText: staleSettingText })).toEqual([
-		"rust-toolchain.toml pins Rust 1.100.1 and the Dockerfile names Rust 1.99.0. pin both to one version",
-	])
-	expect(toRustToolchainViolations({ toolchainText, dockerfileText: DOCKERFILE_TEXT })).toHaveLength(1)
-	expect(toRustToolchainViolations({ toolchainText: "", dockerfileText: toDockerfileText("1.100.1") })).toHaveLength(1)
-})
-
-test.each([
-	'ENV RUSTUP_TOOLCHAIN="1.99.0"',
-	"ENV RUSTUP_TOOLCHAIN 1.99.0",
-	"ENV CARGO_HOME=/x RUSTUP_TOOLCHAIN=1.99.0",
-	'ENV CARGO_HOME="/cargo home" \\\n    RUSTUP_TOOLCHAIN=1.99.0',
-])("a RUSTUP_TOOLCHAIN line in another ENV form is compared too: %s", (environmentLine) => {
-	// a rust stage at the pinned version and an ENV line that sets another version
-	const toolchainText = '[toolchain]\nchannel = "1.100.1"\n'
-	const dockerfileText = `FROM rust:1.100.1-slim-trixie@sha256:${"0".repeat(64)} AS cargo-tools\n${environmentLine}\n`
-	expect(toRustToolchainViolations({ toolchainText, dockerfileText })).toEqual([
-		"rust-toolchain.toml pins Rust 1.100.1 and the Dockerfile names Rust 1.99.0. pin both to one version",
-	])
-})
-
-test("a variable whose name only ends in RUSTUP_TOOLCHAIN is not the toolchain", () => {
-	const toolchainText = '[toolchain]\nchannel = "1.100.1"\n'
-	const dockerfileText = `FROM rust:1.100.1-slim-trixie AS cargo-tools\nENV OLD_RUSTUP_TOOLCHAIN=1.99.0\n`
-	expect(toRustToolchainViolations({ toolchainText, dockerfileText })).toEqual([])
-})
 
 test(".bun-version at the Dockerfile's tag passes", () => {
 	expect(toBunVersionViolations({ bunVersionText: "1.4.4\n", dockerfileText: DOCKERFILE_TEXT })).toEqual([])

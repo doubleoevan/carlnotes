@@ -169,7 +169,7 @@ is wanted. A fact only a dashboard knows SHALL be marked as the owner's and neve
 
 The Rollback part SHALL say that a request-serving service is rolled back by deploying the previous build to that
 service alone, that the worker is never rolled back past a `patched` workflow change, that a migration adds in one
-release and removes in a later one, that taking the push trigger off `release-main` freezes deploys,
+release and removes in a later one, that setting the `RELEASE_FREEZE` repository variable to `true` freezes deploys,
 that a docs commit also deploys, and that every deploy purges the edge.
 
 #### Scenario: An operator rolls one service back
@@ -186,7 +186,7 @@ that a docs commit also deploys, and that every deploy purges the edge.
 #### Scenario: A deploy freeze is one step
 
 - **WHEN** the owner wants no deploy during the wave
-- **THEN** the Rollback part names the push trigger to take off `release-main` and how to put it back
+- **THEN** the Rollback part names the `gh` command that sets `RELEASE_FREEZE` and the one that deletes it
 
 ### Requirement: The pre-wave checklist's quota step names Anthropic and GitHub
 

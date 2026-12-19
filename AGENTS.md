@@ -80,8 +80,17 @@ Beside them at the root:
 
 - `crates/source-reader/` — the source reader, the Rust binary that parses source files for an Inspection: the
   repository map, the static check candidates, and the package call sites.
-  `packages/pipeline/inspections/sourceReader.ts` runs it in the reader child, and
-  `packages/contracts/sourceReader.ts` defines its request and result.
+  `packages/pipeline/inspections/sourceReader.ts` runs it in the reader child, and `packages/contracts/sourceReader.ts`
+  defines its request and result. CI's `source-reader` job builds and tests it on linux/amd64, and its
+  `publish-source-reader` job publishes an image of the binary alone to `ghcr.io/doubleoevan/carlnotes/source-reader`,
+  tagged with the sha256 of the crate's files from `scripts/sourceReaderImage.ts`. The Dockerfile pulls the binary by
+  the same tag and compiles the crate with `scripts/compile-source-reader.sh` only if the pull fails. No Northflank
+  build compiles Rust.
+- `Dockerfile` — one target per kind of service: `web` for `app` and `web`, `worker` for the workers and jobs, and
+  `all-services` for both. A push to `main` releases through CI: once the source reader's jobs have published or
+  skipped, the `start-release` job starts Northflank's `release-main` workflow through its API, which builds both
+  images at once and deploys them. Neither Northflank build service builds on push. The
+  [deployment guide](apps/docs/deployment.md#release-jobs) has the order and the owner's setup.
 - `scripts/prepare-smoke-database.ts` — `bun run db:prepare:smoke` migrates the Smoke workflow's isolated database
   and seeds the Topic Findings and vectors used by chat and search checks. With `--migrate-only` it seeds nothing, which
   `bun run test:inspection-integration` starts with.
@@ -165,13 +174,12 @@ contract freeze check against `contracts/`, `tsc -b`, the Temporal workflow bund
 tests in Chrome. The gate needs `cargo`: rustup installs the toolchain that `crates/source-reader/rust-toolchain.toml`
 pins.
 
-The dependency pin check fails if `.bun-version` differs from the tag of the Dockerfile's `oven/bun` stages, if
-`rust-toolchain.toml` differs from the tag of its `rust` stage or that stage's `RUSTUP_TOOLCHAIN`, or if a root
-`patchedDependencies` key names a package version the lockfile does not install. It also fails if `docker-compose.yml`
-runs another LiteLLM image, by tag or digest, than `infra/litellm/Dockerfile` starts from. `bun run check:advisories`
-is not part of the gate: it asks the npm registry and GitHub about `bun.lock` and the source reader's `Cargo.lock`, so
-CI runs it in the `advisories` job. Its rules are in `scripts/dependencyAdvisories.ts`, the pin check's are in
-`scripts/dependencyPins.ts`, and both checks read the lockfile through `scripts/lockfile.ts`.
+The dependency pin check fails if `.bun-version` differs from the tag of the Dockerfile's `oven/bun` stages, or if a
+root `patchedDependencies` key names a package version the lockfile does not install. It also fails if
+`docker-compose.yml` runs another LiteLLM image, by tag or digest, than `infra/litellm/Dockerfile` starts from.
+`bun run check:advisories` is not part of the gate: it asks the npm registry and GitHub about `bun.lock` and the source
+reader's `Cargo.lock`, so CI runs it in the `advisories` job. Its rules are in `scripts/dependencyAdvisories.ts`, the
+pin check's are in `scripts/dependencyPins.ts`, and both checks read the lockfile through `scripts/lockfile.ts`.
 
 `scripts/check-component-conventions.ts` runs the focused convention in
 [jsx-conventions](.agents/skills/jsx-conventions/SKILL.md). `componentConventionFiles.ts` owns the feature roots,

@@ -1,23 +1,44 @@
 {
 	"apiVersion": "v1.2",
 	"name": "release-main",
-	"description": "Build main, run migrate, deploy app and web, purge the edge's pages, deploy the inspection service if its worker changed, deploy the film and main workers, then embed docs",
+	"description": "Started by CI once the source reader's image is ready: build the worker and web images together, run migrate, deploy app and web, purge the edge's pages, deploy the inspection service if its worker changed, deploy the film and main workers, then embed docs",
 	"spec": {
 		"kind": "Workflow",
 		"spec": {
 			"type": "sequential",
 			"steps": [
 				{
-					"kind": "Build",
-					"ref": "build-image",
+					"kind": "Workflow",
+					"ref": "build-worker-and-web-images",
 					"spec": {
-						"id": "build",
-						"type": "service",
-						"branch": "main",
-						"reuseExistingBuilds": true,
-						"buildRuleFallThroughHandling": "fail"
-					},
-					"condition": "success"
+						"type": "parallel",
+						"steps": [
+							{
+								"kind": "Build",
+								"ref": "build-worker-image",
+								"spec": {
+									"id": "build",
+									"type": "service",
+									"branch": "main",
+									"reuseExistingBuilds": true,
+									"buildRuleFallThroughHandling": "fail"
+								},
+								"condition": "success"
+							},
+							{
+								"kind": "Build",
+								"ref": "build-web-image",
+								"spec": {
+									"id": "build-web",
+									"type": "service",
+									"branch": "main",
+									"reuseExistingBuilds": true,
+									"buildRuleFallThroughHandling": "fail"
+								},
+								"condition": "success"
+							}
+						]
+					}
 				},
 				{
 					"kind": "JobRun",
@@ -26,9 +47,9 @@
 						"jobId": "migrate",
 						"deployment": {
 							"internal": {
-								"id": "${refs.build-image.nfObjectId}",
-								"branch": "${refs.build-image.branch}",
-								"buildId": "${refs.build-image.id}"
+								"id": "${refs.build-worker-image.nfObjectId}",
+								"branch": "${refs.build-worker-image.branch}",
+								"buildId": "${refs.build-worker-image.id}"
 							}
 						}
 					},
@@ -40,9 +61,9 @@
 					"spec": {
 						"type": "build",
 						"origin": {
-							"id": "build",
-							"branch": "${refs.build-image.branch}",
-							"build": "${refs.build-image.id}"
+							"id": "build-web",
+							"branch": "${refs.build-web-image.branch}",
+							"build": "${refs.build-web-image.id}"
 						},
 						"target": { "id": "app", "type": "service" }
 					},
@@ -55,9 +76,9 @@
 					"spec": {
 						"type": "build",
 						"origin": {
-							"id": "build",
-							"branch": "${refs.build-image.branch}",
-							"build": "${refs.build-image.id}"
+							"id": "build-web",
+							"branch": "${refs.build-web-image.branch}",
+							"build": "${refs.build-web-image.id}"
 						},
 						"target": { "id": "web", "type": "service" }
 					},
@@ -71,9 +92,9 @@
 						"jobId": "edge-purge",
 						"deployment": {
 							"internal": {
-								"id": "${refs.build-image.nfObjectId}",
-								"branch": "${refs.build-image.branch}",
-								"buildId": "${refs.build-image.id}"
+								"id": "${refs.build-worker-image.nfObjectId}",
+								"branch": "${refs.build-worker-image.branch}",
+								"buildId": "${refs.build-worker-image.id}"
 							}
 						}
 					},
@@ -86,9 +107,9 @@
 						"jobId": "inspections-release",
 						"deployment": {
 							"internal": {
-								"id": "${refs.build-image.nfObjectId}",
-								"branch": "${refs.build-image.branch}",
-								"buildId": "${refs.build-image.id}"
+								"id": "${refs.build-worker-image.nfObjectId}",
+								"branch": "${refs.build-worker-image.branch}",
+								"buildId": "${refs.build-worker-image.id}"
 							}
 						}
 					},
@@ -101,8 +122,8 @@
 						"type": "build",
 						"origin": {
 							"id": "build",
-							"branch": "${refs.build-image.branch}",
-							"build": "${refs.build-image.id}"
+							"branch": "${refs.build-worker-image.branch}",
+							"build": "${refs.build-worker-image.id}"
 						},
 						"target": { "id": "temporal-films", "type": "service" }
 					},
@@ -116,8 +137,8 @@
 						"type": "build",
 						"origin": {
 							"id": "build",
-							"branch": "${refs.build-image.branch}",
-							"build": "${refs.build-image.id}"
+							"branch": "${refs.build-worker-image.branch}",
+							"build": "${refs.build-worker-image.id}"
 						},
 						"target": { "id": "temporal-worker", "type": "service" }
 					},
@@ -131,9 +152,9 @@
 						"jobId": "docs-sync",
 						"deployment": {
 							"internal": {
-								"id": "${refs.build-image.nfObjectId}",
-								"branch": "${refs.build-image.branch}",
-								"buildId": "${refs.build-image.id}"
+								"id": "${refs.build-worker-image.nfObjectId}",
+								"branch": "${refs.build-worker-image.branch}",
+								"buildId": "${refs.build-worker-image.id}"
 							}
 						}
 					},
@@ -148,17 +169,5 @@
 		"autorun": false,
 		"concurrencyPolicy": "queue"
 	},
-	"triggers": [
-		{
-			"kind": "vcs-push",
-			"spec": {
-				"vcs": {
-					"vcsService": "github",
-					"accountLogin": "doubleoevan",
-					"repoUrl": "https://github.com/doubleoevan/carlnotes"
-				},
-				"branchNamePatterns": ["main"]
-			}
-		}
-	]
+	"triggers": []
 }

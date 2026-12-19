@@ -377,7 +377,7 @@ bun run smoke:profile      # the profile smoke test: the header's distinct peopl
 bun run smoke:social       # the reactions and comments smoke test: one row per user, the edit time, the reads, and the blocks
 bun run smoke:news         # the news smoke test: the windows, the three groups, ties, grouped reactions, the blocks, the person's own Topic Posts, a profile's public rows, and the pages
 bun run smoke:seo          # the seo smoke test: builds the ui, then checks every public page arrives whole to a browser without JavaScript on its first render, that only public topics are listed, that the edge can share a signed-out page and the feed but never a signed-in one, and that a card is immutable only at its version
-bun run smoke:image <image> # the image smoke test: boots a built image with dummy settings against an empty Postgres and checks the home page, /plans, and both health routes respond 200. needs Docker
+bun run smoke:image <web image> [<worker image>] # the image smoke test: runs the source reader in both images, then boots the web image with dummy settings against an empty Postgres and checks the home page, /plans, and both health routes respond 200. the worker image defaults to the web image, as for an all-services build. needs Docker
 bun run smoke:signup       # the signup smoke test: builds the ui under doppler, then opens the signup page in this machine's Chrome and checks that the Turnstile challenge issues a token the signup gate accepts, with no content security policy violation
 bun run smoke:chat         # the topic chat retrieval smoke test (question → ranked findings → assembled context)
 bun run smoke:eval         # the review pipeline eval's smoke test: one tiny labeled fixture through the real gate and scoring

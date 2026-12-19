@@ -982,8 +982,11 @@
   `packages/pipeline/attachExtraction.ts`), and `toSerializedWorkbook` in `packages/pipeline/attachTable.ts` (now
   `toWorkbookText` in `packages/pipeline/attachWorkbook.ts`)
 - the unapplied `split-web-from-api` OpenSpec change (now folded into `launch-hardening`)
-- CI's `release` job in `.github/workflows/ci.yml` (removed: a push to `main` releases through the push trigger of
-  Northflank's `release-main`, without waiting for CI)
+- CI's `release` job in `.github/workflows/ci.yml` (now the `start-release` job, which starts Northflank's
+  `release-main` once the source reader's jobs have published or skipped), and `release-main`'s `vcs-push` trigger
+  (removed)
+- the `build-image` step of `infra/northflank/release-main.json` and its `${refs.build-image.*}` references (now
+  `build-worker-image`, beside `build-web-image` in the parallel `build-worker-and-web-images` step)
 - the updates opener (now the updates recap): `apps/api/topic/updatesOpener.ts`, `packages/pipeline/updatesOpener.ts`,
   `packages/core/hooks/useUpdatesOpener.ts`, `packages/models/prompts/updates-opener.md`, `evals/updates-opener/`,
   and `bun run eval:updates-opener` (now `updatesRecap.ts`, `useUpdatesRecap.ts`, `updates-recap.md`,
@@ -1150,3 +1153,7 @@
   (now `incrementalClonePaths.ts`), and `hasRootManifest` in `measureRepository.ts` (now `findRootManifestPaths` in
   `packageManifestPaths.ts`)
 - `createEvaluationLedger` in `evals/inspection-findings/inspectionEvalSpend.ts` (now `createEvalSpendRecord`)
+- `toRustToolchainViolations` in `scripts/dependencyPins.ts` and the Dockerfile's `rust:` source-reader stage with its
+  `RUSTUP_TOOLCHAIN` (now the `oven/bun` source-reader stage, which pulls the binary that CI publishes to GHCR and
+  falls back to `scripts/compile-source-reader.sh`), and the Dockerfile's one `runtime` target for every service (now
+  the `web`, `worker` and `all-services` targets)

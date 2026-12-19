@@ -428,6 +428,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Scheduled CodeQL • `17 6 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
 | Scheduled evals • `0 10 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
 | Release jobs • migrate, docs-sync, edge-purge, inspections-release | +`release_job_finished` | Stage | elapsed ms, outcome |
+| CI • `source-reader`, `publish-source-reader` and `start-release` | none: the GitHub Actions run reports each job, `start-release` warns if it has no token, and a build log's `compile-source-reader` line marks a fallback compile | CI | none |
 
 ## Inspection coverage and spending
 

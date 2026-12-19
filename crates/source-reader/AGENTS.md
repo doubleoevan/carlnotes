@@ -51,6 +51,25 @@ opens sockets joins `Cargo.lock`.
 - `bun run build:source-reader` builds the release binary that the worker, the benchmark and the pipeline's tests run.
 - `cargo test --locked --manifest-path crates/source-reader/Cargo.toml` runs the tests. `cargo fmt` and
   `cargo clippy --all-targets --locked -- -D warnings` must pass. `scripts/preflight.sh` runs all three.
+- `bun scripts/sourceReaderImage.ts tag` prints the crate's image tag, a sha256 of every file in this folder but
+  `target/`.
+
+## How the binary reaches production
+
+No Northflank build compiles this crate.
+
+- CI's `source-reader` job builds it. On a push to `main` it asks GHCR for
+  `ghcr.io/doubleoevan/carlnotes/source-reader:<tag>`. A missing tag runs the tests, builds the release binary for
+  linux/amd64 on Ubuntu 24.04, runs it in the runtime's base image, and hands it to the `publish-source-reader` job, which publishes an
+  image that holds only `/source-reader`. Only that job, which runs none of this crate's code, can write a tag. A tag that exists skips the build. A pull request builds and tests a change to this folder and
+  publishes nothing.
+- The Dockerfile's `source-reader` stage works out the same tag, pulls the image with
+  `bun scripts/sourceReaderImage.ts pull`, checks the layer's sha256 and the binary's version, and copies the binary to
+  `target/release/source-reader` in the `web` and `worker` images. A missing or unreadable image runs
+  `scripts/compile-source-reader.sh`, which compiles this crate with the toolchain that `rust-toolchain.toml` pins.
+- A change here reaches production in its push to `main`: CI publishes the new tag, then its `start-release` job starts
+  Northflank's `release-main`, whose worker build pulls it. `rust-toolchain.toml` is the one Rust version pin. The
+  deployment guide's "The source reader's binary" section has the details.
 
 ## Rules
 

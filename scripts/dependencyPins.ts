@@ -1,13 +1,8 @@
-// the dependency pin rules: .bun-version and rust-toolchain.toml name the Dockerfile's Bun and Rust versions,
-// the lockfile installs every patched package version and docker-compose.yml runs infra/litellm/Dockerfile's base image
+// the dependency pin rules: .bun-version names the Dockerfile's Bun version, the lockfile installs every patched package
+// version and docker-compose.yml runs infra/litellm/Dockerfile's base image
 
 // the tag of an oven/bun image on a Dockerfile's FROM line, after any flag and up to the digest
 const BUN_IMAGE_TAG_PATTERN = /^FROM\s+(?:--\S+\s+)*oven\/bun:([^@\s]+)/gm
-
-// the version that a rust image's tag starts with or that an ENV line sets RUSTUP_TOOLCHAIN to.
-// the ENV line may use = or a space, quote the version and follow other variables or a line continuation
-const DOCKERFILE_RUST_VERSION_PATTERN =
-	/^(?:FROM\s+(?:--\S+\s+)*rust:|ENV[\s\\]+(?:\w+=(?:"[^"]*"|'[^']*'|\S+)[\s\\]+)*RUSTUP_TOOLCHAIN(?:=|[ \t]+)["']?)(\d+(?:\.\d+)*)/gm
 
 // a LiteLLM image with its tag and its digest, on a compose file's image line and on a Dockerfile's FROM line after
 // any flag
@@ -16,9 +11,6 @@ const DOCKERFILE_LITELLM_IMAGE_PATTERN = /^FROM\s+(?:--\S+\s+)*(\S*litellm\S*)/g
 
 // the text of .bun-version, and the text of the Dockerfile
 type ToBunVersionViolationsOptions = { bunVersionText: string; dockerfileText: string }
-
-// the text of the crate's rust-toolchain.toml and the text of the Dockerfile
-type ToRustToolchainViolationsOptions = { toolchainText: string; dockerfileText: string }
 
 // the keys of the root package.json's patchedDependencies, and every package version the lockfile installs
 type ToPatchedDependencyViolationsOptions = { patchedDependencyKeys: string[]; installedPackageVersions: Set<string> }
@@ -44,30 +36,6 @@ export function toBunVersionViolations({ bunVersionText, dockerfileText }: ToBun
 		.map(
 			(imageTag) =>
 				`.bun-version pins Bun ${bunVersion} and the Dockerfile's oven/bun tag is ${imageTag}. pin both to one version`,
-		)
-}
-
-/**
- * Returns a line for each Dockerfile Rust version that differs from the pinned toolchain or for a missing version.
- */
-export function toRustToolchainViolations({
-	toolchainText,
-	dockerfileText,
-}: ToRustToolchainViolationsOptions): string[] {
-	// the pinned toolchain and each version that the Dockerfile's rust stages name
-	const pinnedToolchainVersion = (Bun.TOML.parse(toolchainText) as { toolchain?: { channel?: string } }).toolchain
-		?.channel
-	const dockerfileRustVersions = toDistinctCaptures(dockerfileText, DOCKERFILE_RUST_VERSION_PATTERN)
-	if (!pinnedToolchainVersion || dockerfileRustVersions.length === 0) {
-		return ["rust-toolchain.toml has no channel, or the Dockerfile has no FROM rust line to compare it with"]
-	}
-
-	// name the pinned version and the Dockerfile's version for each Dockerfile version that differs
-	return dockerfileRustVersions
-		.filter((dockerfileRustVersion) => dockerfileRustVersion !== pinnedToolchainVersion)
-		.map(
-			(dockerfileRustVersion) =>
-				`rust-toolchain.toml pins Rust ${pinnedToolchainVersion} and the Dockerfile names Rust ${dockerfileRustVersion}. pin both to one version`,
 		)
 }
 
