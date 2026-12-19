@@ -4,7 +4,12 @@ import { shutdownAnalytics, trackBotEvent } from "@carlnotes/server/analytics"
 import { finishCronCheckIn, startCronCheckIn } from "@carlnotes/server/cronMonitoring"
 import { shutdownMonitoring, startMonitoring } from "@carlnotes/server/monitoring"
 
-const cronSchedules: Record<string, string> = { "ui-tests": "0 9 * * *", codeql: "17 6 * * 1", evals: "0 10 * * 1" }
+const cronSchedules: Record<string, string> = {
+	"dev-drift": "23 10 * * *",
+	"ui-tests": "0 9 * * *",
+	codeql: "17 6 * * 1",
+	evals: "0 10 * * 1",
+}
 const { GITHUB_EVENT_NAME, GITHUB_OUTPUT, CHECK_IN, START_TIME, RESULT } = Bun.env
 const [jobName = "", checkInPhase] = Bun.argv.slice(2)
 const cronExpression = cronSchedules[jobName]

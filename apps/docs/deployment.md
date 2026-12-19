@@ -145,13 +145,27 @@ Northflank the one image filled the 16 GB disk once the Rust stage was added, an
 `DATABASE_WS_PROXY` points the database driver at the proxy. The image smoke test and the separate Smoke workflow
 each use an isolated database and proxy. Production connects directly to Neon.
 
+## Shared dev database
+
+Doppler `carlnotes/dev` points to `carlnotes_dev` on Neon branch `dev-clean-2026-12-19`. The branch
+`dev-archive-2026-12-19` preserves the original `neondb`, including its old ledger, unclaimed tables, columns
+and values outside committed migrations. The two active feature databases branched from that archive.
+Before switching dev, wait for every copy process to exit and confirm that the final verification succeeded.
+For rollback, stop dev writers, point dev's `DATABASE_URL` at the archive's pooled `neondb` connection and
+restart the consumers. Writes after the switch are disposable. Leave both branches intact.
+
+Run `bun run db:worktree` in a feature checkout before running migrations. For shared dev, fetch main and run
+`bun run db:migrate` on main with Docker available. The migrator checks the database and Neon branch before writing.
+The read-only check after migration and the nightly Dev schema report compare the ledger prefix against an isolated
+replay. Lag alone is informational. A mismatched receipt or schema fails the check. Pull requests use only local
+Postgres with pgvector. They receive no hosted database credentials.
+
 ## Release jobs
 
-Migrations are a deploy job, not a start-up step. CI starts each release: after a push to `main`, its `start-release`
-job waits for the `source-reader` and `publish-source-reader` jobs alone, then calls Northflank's
+After a push to `main`, CI requires a successful `migration-replay` and waits for the `source-reader` and
+`publish-source-reader` jobs. Then `start-release` calls Northflank's
 `POST /v1/projects/carlnotes-prd/workflows/release-main/runs` with the `NORTHFLANK_API_TOKEN` secret of the `production`
-environment, which only `main` deploys to. So the release builds after the source reader's image is in GHCR, and no
-other check holds it back: it starts after a failed source reader job too, and that build compiles the crate.
+environment, which only `main` deploys to. A failed source reader job still permits a release. That build compiles the crate.
 `release-main` has no push trigger, and neither build service builds on push. A newer push cancels the older run's CI,
 and its own `start-release` starts the release of the newer commit. Without the secret, `start-release` warns and
 passes, and no release starts.
@@ -396,6 +410,9 @@ copies [litellm-config.yaml](../../litellm-config.yaml) into the image, and a No
 and redeploys the service on push. A model swap is the config edit and nothing else. The dev stack's
 `docker-compose.yml` names the same image and digest as that Dockerfile, so a change of the proxy's version moves
 both, and the smoke suite runs on the new version before production does.
+
+The Inspection recording workflow owns fallback timing. Keep both script aliases available and leave the
+automatic fallback for `code-inspection-model` off. Check the proxy and worker revisions together after release.
 
 Run `bun run litellm:restart` in development after a config edit. Confirm each proxy replica loaded the new config.
 Under `general_settings`, verify `store_prompts_in_spend_logs: false`, `disable_requester_ip_address_logging: true`

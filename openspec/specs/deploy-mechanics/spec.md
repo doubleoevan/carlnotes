@@ -1,7 +1,7 @@
 # deploy-mechanics Specification
 
 ## Purpose
-TBD - created by archiving change add-deploy-health-and-migrations. Update Purpose after archive.
+Define how CarlNotes verifies migrations, builds and deploys each service, and checks that a release is healthy.
 
 ## Requirements
 
@@ -1129,3 +1129,10 @@ worker build.
 
 - **WHEN** a release runs the migration and deploys `temporal-films` and `temporal-worker`
 - **THEN** each runs the build of `build`
+
+### Requirement: Migration replay gates production builds
+The start-release job SHALL require a successful isolated migration replay.
+
+#### Scenario: Failed or skipped replay
+- **WHEN** replay fails, is cancelled or is skipped
+- **THEN** no release is started

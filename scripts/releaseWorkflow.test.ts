@@ -28,6 +28,27 @@ async function readReleaseSteps(): Promise<ReleaseStep[]> {
 	return releaseWorkflow.spec.spec.steps.flatMap((releaseStep) => releaseStep.spec.steps ?? [releaseStep])
 }
 
+test("require isolated migration replay before starting a release", async () => {
+	// Confirm the migration job uses the event base and no hosted credentials.
+	const workflow = await Bun.file(".github/workflows/ci.yml").text()
+	const replay = workflow.match(/^ {2}migration-replay:\n[\s\S]*?(?=^ {2}[\w-]+:)/m)?.[0]
+	expect(replay).toContain("bun run db:replay")
+	expect(replay).toContain("github.event.pull_request.base.sha || github.event.before")
+	expect(replay).not.toMatch(/secrets\.|DOPPLER|DATABASE_URL/)
+	// Require a successful check even when the source reader jobs are skipped.
+	const release = workflow.match(/^ {2}start-release:\n[\s\S]*?(?=^ {2}[\w-]+:)/m)?.[0]
+	expect(release).toMatch(/needs: \[.*migration-replay/)
+	expect(release).toContain("needs.migration-replay.result == 'success'")
+})
+
+test("keep the read-only dev report off the pull request path", async () => {
+	// Restrict the live database comparison to trusted main runs.
+	const report = await Bun.file(".github/workflows/dev-drift.yml").text()
+	expect(report).not.toContain("pull_request")
+	expect(report).toContain("github.ref == 'refs/heads/main'")
+	expect(report).toContain("bun run db:drift")
+})
+
 test("the release deploys web right after app and before the edge purge, and the films before the worker", async () => {
 	const releaseSteps = await readReleaseSteps()
 	expect(releaseSteps.map(({ ref }) => ref)).toEqual([

@@ -424,6 +424,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Sweep • viewer and daily counts, expired reel recordings, object deletions, Unchecked Images | +`sweep_stage_finished` | Stage | rows, retries, failures |
 | Sweep • report reminders, notifications emails, Dashboard builds, daily spend check and Firecrawl credit check | +`sweep_stage_finished` | Stage | eligible, accepted, refused |
 | reset-monthly-budgets • `5 0 * * *` UTC | +`scheduled_job_finished` | Cron | users reset, failures |
+| Dev schema report • `23 10 * * *` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome, drift names and migration lag in Actions |
 | Scheduled UI tests • `0 9 * * *` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
 | Scheduled CodeQL • `17 6 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
 | Scheduled evals • `0 10 * * 1` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome |
@@ -448,6 +449,13 @@ The Inspection's finding usage holds versioned per-subject turns, input, output,
 Keep source paths, credentials, prompts, repository names, private evidence, excerpts and raw errors out of logs, PostHog, Sentry, spans and Temporal payloads. Keep exact line intervals, file membership and findings in private Postgres records. The existing report surfaces coverage gaps. This change adds no client action or dialog.
 
 ## Inspection recovery and coverage
+
+The recording workflow retains its existing completion event and trace. Temporal records each script activity attempt.
+The usage ledger distinguishes primary and fallback drafts by recording and chapter. The media sweep reports errors
+at the recording step. A pending script remains visible until the written audio commits, then the film has its own
+pending request. A retry reuses successful draft receipts for the same
+evidence and edition. Exhausted validation attempts keep their receipts. A later recording advances the draft numbers for that part only. New requests record their own provider, route, price and duration. The recovery sweep
+delays repeated starts by one to fifteen minutes. These changes add no client actions or events.
 
 The existing visit and Run events cover the shared web and mobile controls. The server records
 `inspection_succeeded` once at final publication. Interim reports keep the running status.

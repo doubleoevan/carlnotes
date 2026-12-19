@@ -87,13 +87,16 @@ Beside them at the root:
   the same tag and compiles the crate with `scripts/compile-source-reader.sh` only if the pull fails. No Northflank
   build compiles Rust.
 - `Dockerfile` — one target per kind of service: `web` for `app` and `web`, `worker` for the workers and jobs, and
-  `all-services` for both. A push to `main` releases through CI: once the source reader's jobs have published or
-  skipped, the `start-release` job starts Northflank's `release-main` workflow through its API, which builds both
+  `all-services` for both. A push to `main` releases through CI: once migration replay passes and the source reader jobs finish,
+  the `start-release` job starts Northflank's `release-main` workflow through its API, which builds both
   images at once and deploys them. Neither Northflank build service builds on push. The
   [deployment guide](apps/docs/deployment.md#release-jobs) has the order and the owner's setup.
 - `scripts/inspectionPublicationMatrix.test.ts` runs the 44 publication cases through a local workflow with recording and delivery stubs.
 - `bun run inspections:calibrate ID` reads finished Inspection usage and prints the quote, actual cost and complete-read projection. It never starts a read or changes the database.
 - `bun run inspection-reports:backfill` previews report recovery. The migration job applies it without sending email.
+- `bun run db:worktree` isolates schema work through Neon and a directory-scoped Doppler configuration.
+  `bun run db:replay BASE_SHA` compares local installs with the model from `scripts/drizzleModel.ts`.
+  `bun run db:drift` checks shared dev against its ledger. See `packages/db/AGENTS.md` for the migration guard.
 - `scripts/prepare-smoke-database.ts` — `bun run db:prepare:smoke` migrates the Smoke workflow's isolated database
   and seeds the Topic Findings and vectors used by chat and search checks. With `--migrate-only` it seeds nothing, which
   `bun run test:inspection-integration` starts with.

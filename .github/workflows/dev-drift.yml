@@ -1,0 +1,43 @@
+name: Dev schema report
+
+on:
+  schedule:
+    - cron: "23 10 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dev-drift:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-bun
+      - id: monitor
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: bun apps/worker/scheduledCheckIn.ts dev-drift start
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+      - uses: dopplerhq/cli-action@4819d808ab99e5cde19a0637a16536a4038fad73 # v4.0.1
+      - name: Compare the installed migration prefix with dev
+        env:
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        shell: bash
+        run: bun run db:drift 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Finish scheduled check-in
+        if: always() && github.event_name == 'schedule'
+        continue-on-error: true
+        run: bun apps/worker/scheduledCheckIn.ts dev-drift finish
+        env:
+          SENTRY_DSN: ${{ vars.SENTRY_DSN }}
+          POSTHOG_API_KEY: ${{ vars.POSTHOG_PROJECT_KEY }}
+          START_TIME: ${{ steps.monitor.outputs.start }}
+          CHECK_IN: ${{ steps.monitor.outputs.check }}
+          RESULT: ${{ job.status }}

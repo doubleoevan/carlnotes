@@ -2,7 +2,7 @@ name: CI
 
 # run the quality gate, the dependency advisory check, the image smoke test, the Inspection suites that need a database,
 # the source reader's publish, and the mobile export on pushes to main and on PRs into main. a push to main then starts
-# Northflank's release-main workflow once the source reader's image is in GHCR. no other job holds the release back.
+# Northflank's release-main workflow after migration replay passes and the source reader jobs finish.
 # the gate, the smoke test and the Inspection suites are offline: no secrets, no hosted database, no LiteLLM. the
 # advisory check asks the package registry and GitHub for the advisories on the two lockfiles' packages
 on:
@@ -231,13 +231,27 @@ jobs:
             --tag "$IMAGE:$TAG" --file - "$image_folder"
           docker logout ghcr.io
 
+  # Compare the released prefix, a clean install and the Drizzle model on local Postgres.
+  migration-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-bun
+      - run: bun run db:replay "$BASE_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+
   # start Northflank's release-main workflow for a push to main, once the source reader's image is published or its build
   # skipped. a failed source reader job still releases, and the Dockerfile compiles the crate. a newer push cancels this
   # run, and its own run starts the release. the repository variable RELEASE_FREEZE set to true skips the release. the
   # token is a secret of the production environment, which only main deploys to
   start-release:
-    needs: [source-reader, publish-source-reader]
-    if: ${{ !cancelled() && github.event_name == 'push' && vars.RELEASE_FREEZE != 'true' }}
+    needs: [source-reader, publish-source-reader, migration-replay]
+    if: ${{ !cancelled() && needs.migration-replay.result == 'success' && github.event_name == 'push' && vars.RELEASE_FREEZE != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: production
