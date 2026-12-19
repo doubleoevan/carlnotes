@@ -3,6 +3,7 @@
 // removed pages that changed, and the fourth reviews everything again after an edited prompt.
 // run it with: bun run smoke:review. each run resets its feed, so two REVIEW_CONCURRENCY values compare fairly
 
+import { maxTopicFindingsOptions } from "@carlnotes/contracts/enums"
 import { db } from "@carlnotes/db"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { sources, topics } from "@carlnotes/db/schema/topics"
@@ -62,10 +63,16 @@ async function seedTestData(): Promise<{ topicId: string; userId: string }> {
 		throw new Error("failed to seed user")
 	}
 
-	// a topic whose context matches the feed, so plenty of resources clear the relevance gate
+	// a topic whose context matches the feed, so plenty of resources clear the relevance gate. the smallest results
+	// limit leaves the three removed pages that the second check changes, even if only eight pages clear the gate
 	const [topic] = await db
 		.insert(topics)
-		.values({ ownerId: user.id, name: `review smoke c${REVIEW_CONCURRENCY}`, prompt: TOPIC_CONTEXT })
+		.values({
+			ownerId: user.id,
+			name: `review smoke c${REVIEW_CONCURRENCY}`,
+			prompt: TOPIC_CONTEXT,
+			maxTopicFindings: Math.min(...maxTopicFindingsOptions),
+		})
 		.returning()
 	if (!topic) {
 		throw new Error("failed to seed topic")
