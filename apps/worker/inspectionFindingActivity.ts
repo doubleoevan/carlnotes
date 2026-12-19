@@ -13,11 +13,14 @@ import { beginInspectionRead, saveInspectionReadMetrics } from "@carlnotes/pipel
 import { InspectionOutage } from "@carlnotes/pipeline/inspections/inspectionPassEnding"
 import { recordInspectionGap, toInspectionPassResult } from "@carlnotes/pipeline/inspections/inspectionProgress"
 import { retryPausedProvider } from "@carlnotes/pipeline/inspections/inspectionProviderRecovery"
+import {
+	loadFindingReadInputs,
+	pinInspectionRead,
+	pinInspectionReadSelection,
+} from "@carlnotes/pipeline/inspections/inspectionReadBinding"
 import { planInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	inspectionUpdate,
-	isIncrementalReadInterrupted,
-	pinInspectionRead,
 	priorInspectionNotes,
 	saveInspectionUpdate,
 	stageInspectionEvidence,
@@ -171,7 +174,12 @@ export async function findInspectionFindingsActivity({
 					await saveInspectionReadMetrics(inspectionId, readAttemptNumber, inspectionReadMetrics).catch(() => {})
 					// Bind unquoted starts before the first dispatch.
 					await pinInspectionRead(pinnedInspection, inspectionReadPlan)
-					const isReadInterrupted = isIncrementalReadInterrupted(pinnedInspection, inspectionReadPlan)
+					// pin an incremental selection before the first finding step. a read that lost its baseline reads the pinned one
+					await pinInspectionReadSelection(pinnedInspection, inspectionReadPlan)
+					const findingReadInputs = await loadFindingReadInputs(pinnedInspection, inspectionReadPlan)
+					if (findingReadInputs.isBaselineLost && !findingReadInputs.isIncrementalReadInterrupted) {
+						await recordInspectionGap(inspectionId, { reason: "baseline" })
+					}
 					// load the repository context for this read
 					const repositoryReadContextResult = await repositoryReadContext(
 						pinnedInspection.topicId,
@@ -214,11 +222,10 @@ export async function findInspectionFindingsActivity({
 									pinnedInspection.findingBudgetCents != null
 										? () => isInspectionStopRequested(inspectionId)
 										: undefined,
-								isIncrementalReadInterrupted: isReadInterrupted,
-								readMode: inspectionReadPlan.decision.mode,
-								excerpts: inspectionReadPlan.decision.excerpts,
-								selectedPaths:
-									inspectionReadPlan.decision.mode === "incremental" ? inspectionReadPlan.decision.paths : undefined,
+								isIncrementalReadInterrupted: findingReadInputs.isIncrementalReadInterrupted,
+								readMode: findingReadInputs.readMode,
+								excerpts: findingReadInputs.excerpts,
+								selectedPaths: findingReadInputs.selectedPaths,
 								inspectionKind: pinnedInspection.inspectionKind,
 								snapshotFiles,
 								sourceRead: inspectionReadPlan,
@@ -237,8 +244,8 @@ export async function findInspectionFindingsActivity({
 						}),
 					)
 
-					// stage the evidence only after a completed pass that no newer map version interrupted
-					if (findInspectionFindingsResult.passEnding === "finished" && !isReadInterrupted) {
+					// stage the evidence only after a completed pass that kept its baseline
+					if (findInspectionFindingsResult.passEnding === "finished" && !findingReadInputs.isBaselineLost) {
 						await saveInspectionUpdate(checkpointStore, inspectionUpdate(inspectionReadPlan))
 						await stageInspectionEvidence(pinnedInspection, inspectionReadPlan, findInspectionFindingsResult)
 					}

@@ -15,7 +15,7 @@ import { saveInspectionCommitPages } from "./inspectionCommitPages"
 import { chargeInspection } from "./inspectionCost"
 import { commitInspectionProgress, readInspectionProgress } from "./inspectionProgress"
 import { notifyInspectionEnding, publishRecoveredInspection } from "./inspectionPublication"
-import { pinInspectionRead } from "./inspectionReadHistory"
+import { pinInspectionRead } from "./inspectionReadBinding"
 import { isIsolatedInspectionDatabase, toInspectionCheckpointFixture } from "./inspectionRecoveryFixtures"
 import {
 	paidInspectionModelAttempt,

@@ -6,12 +6,17 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { SourceReaderResult } from "@carlnotes/contracts/sourceReader"
 import { createCloneFinder, type InspectionClones, toCloneSearchOrder } from "./inspectionClonePairs"
 import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
-import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { INSPECTION_READ_RULES, type InspectionReadEvidence } from "./inspectionReadHistory"
+import type { InspectionRepositoryMap, StoredInspectionMap } from "./inspectionRepositoryMap"
+import { inspectionPolicyKey } from "./inspectionScopes"
+import { toModulePathsHash } from "./inspectionSnapshot"
 import { type InspectionSourceRead, joinSourceReads } from "./inspectionSourceRead"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { readDependencies } from "./packageDependencies"
 import { collectPerformanceCandidates } from "./performanceCandidates"
+import type { PinnedInspectionRow } from "./pinnedInspection"
 import { runQualityStaticChecks, toQualityStaticChecksInput } from "./qualityStaticChecks"
+import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import { runSecurityStaticChecks } from "./securityStaticChecks"
 import { toSnapshotFrame } from "./snapshotStream"
 import {
@@ -63,6 +68,44 @@ export function readTestSource(
  */
 export function readTestMap(files: Map<string, string>): InspectionRepositoryMap {
 	return readTestSource(files).map
+}
+
+// the fields that a stored read shares with the read that plans against it
+export const TEST_READ_FIELDS = { selection: "all", rules: "1", alias: "one", lastFullAt: "2026-01-01T00:00:00Z" }
+
+// an Inspection pinned as an incremental read at a commit
+export const TEST_PINNED_READ = {
+	inspectionId: "inspection-1",
+	topicId: "topic-1",
+	commitSha: "b".repeat(40),
+	readAlias: "inspection-findings",
+	readMode: "incremental",
+} as PinnedInspectionRow
+
+// a read decision's input without its maps: a read of a later commit, 89 days after the last full read
+export const TEST_READ_INPUT = {
+	...TEST_READ_FIELDS,
+	first: false,
+	isAncestor: true,
+	now: new Date("2026-03-31T00:00:00Z"),
+}
+
+/**
+ * Returns a Performance read's evidence on a map at a commit, as the read stores it.
+ */
+export function toTestReadEvidence(map: StoredInspectionMap, commitSha: string): InspectionReadEvidence {
+	return {
+		selection: toModulePathsHash(null, "performance"),
+		map,
+		commitSha,
+		alias: "fixture",
+		lastFullAt: new Date().toISOString(),
+		policyKey: inspectionPolicyKey("performance"),
+		rules: `${INSPECTION_READ_RULES}:performance-v2`,
+		notes: [],
+		architecture: EMPTY_ARCHITECTURE,
+		commitCount: null,
+	}
 }
 
 /**

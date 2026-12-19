@@ -14,12 +14,16 @@ export type InspectionRepositoryMap = {
 	files: InspectionRepositoryMapFile[]
 }
 
+// a call that a read's evidence keeps: the called name and the file that the call's import names, without its line
+export type StoredInspectionCall = Pick<SourceReaderFile["calls"][number], "name" | "path">
+// a map file as a read's evidence keeps it. a map stored before the calls were kept may have none
+export type StoredInspectionMapFile = Omit<InspectionRepositoryMapFile, "calls"> & { calls?: StoredInspectionCall[] }
+// a map as a read's evidence keeps it. a live map is one too
+export type StoredInspectionMap = Omit<InspectionRepositoryMap, "files"> & { files: StoredInspectionMapFile[] }
+
 // An unchanged symbol alone is insufficient. Follow both versions of every edge, including deleted callers.
 // Invalidate the entire package on ambiguous local imports or file changes within its directory tree.
-export function unchangedInspectionFiles(
-	previous: InspectionRepositoryMap,
-	current: InspectionRepositoryMap,
-): Set<string> {
+export function unchangedInspectionFiles(previous: StoredInspectionMap, current: StoredInspectionMap): Set<string> {
 	// index both versions by path
 	const prior = new Map(previous.files.map((file) => [file.path, file]))
 	const next = new Map(current.files.map((file) => [file.path, file]))
@@ -267,13 +271,83 @@ export function inspectionMapPage(map: InspectionRepositoryMap, start = 0, maxBy
 /**
  * Returns each file's hash by the file's path. A pass keeps these hashes in place of the last read's map.
  */
-export function toMapFileHashes(map: InspectionRepositoryMap): Map<string, string> {
+export function toMapFileHashes(map: StoredInspectionMap): Map<string, string> {
 	return new Map(map.files.map((mapFile) => [mapFile.path, mapFile.hash]))
 }
 
+// the names that a map's files declare and export, by the file's path
+export type MapSymbolNames = {
+	// every symbol's name, a member's included
+	declaredNamesByPath: Map<string, Set<string>>
+	// the names that a call through re-exports can reach: the exported symbols and the methods of an exported symbol
+	exportedNamesByPath: Map<string, Set<string>>
+	// every name that some file exports
+	exportedNames: Set<string>
+}
+
 /**
- * Returns the map without its calls for a read's evidence to store. No later read compares the calls.
+ * Returns the names that a map's files declare and export. A private declaration that shares a called name is never
+ * a callee, because no import reaches it.
  */
-export function toStoredInspectionMap(map: InspectionRepositoryMap): InspectionRepositoryMap {
-	return { ...map, files: map.files.map((mapFile) => ({ ...mapFile, calls: [] })) }
+export function toMapSymbolNames(map: StoredInspectionMap): MapSymbolNames {
+	// index each file's declared and exported names by its path
+	const declaredNamesByPath = new Map<string, Set<string>>()
+	const exportedNamesByPath = new Map<string, Set<string>>()
+	for (const mapFile of map.files) {
+		// count a method as exported if its container is an exported symbol of the same file
+		const exportedSymbolNames = new Set(
+			mapFile.symbols.filter((sourceSymbol) => sourceSymbol.exported).map((sourceSymbol) => sourceSymbol.name),
+		)
+		const exportedMethodSymbols = mapFile.symbols.filter(
+			(sourceSymbol) =>
+				sourceSymbol.kind === "method" && !!sourceSymbol.container && exportedSymbolNames.has(sourceSymbol.container),
+		)
+		declaredNamesByPath.set(mapFile.path, new Set(mapFile.symbols.map((sourceSymbol) => sourceSymbol.name)))
+		exportedNamesByPath.set(
+			mapFile.path,
+			exportedSymbolNames.union(new Set(exportedMethodSymbols.map((sourceSymbol) => sourceSymbol.name))),
+		)
+	}
+	// collect every name that some file exports
+	const exportedNames = new Set(
+		[...exportedNamesByPath.values()].flatMap((fileExportedNames) => [...fileExportedNames]),
+	)
+	return { declaredNamesByPath, exportedNamesByPath, exportedNames }
+}
+
+/**
+ * Checks whether a call reaches its symbol through re-exports: the file that the call names declares no such name, and
+ * some file exports it.
+ */
+export function isCallThroughReexports(sourceCall: StoredInspectionCall, symbolNames: MapSymbolNames): boolean {
+	return (
+		symbolNames.exportedNames.has(sourceCall.name) &&
+		!symbolNames.declaredNamesByPath.get(sourceCall.path)?.has(sourceCall.name)
+	)
+}
+
+// the key of a call's name and the file that the call's import names
+export function toInspectionCallKey(sourceCall: StoredInspectionCall): string {
+	return `${sourceCall.path}\0${sourceCall.name}`
+}
+
+/**
+ * Returns the map for a read's evidence to store. Each file keeps its calls through re-exports once, without their
+ * lines, because the next read compares only those calls.
+ */
+export function toStoredInspectionMap(map: InspectionRepositoryMap): StoredInspectionMap {
+	// keep each file's entries with only its calls through re-exports
+	const symbolNames = toMapSymbolNames(map)
+	return {
+		...map,
+		files: map.files.map((mapFile) => {
+			// keep the first call through re-exports of each name and path, in the source reader's order
+			const storedCallsByKey = new Map(
+				mapFile.calls
+					.filter((sourceCall) => isCallThroughReexports(sourceCall, symbolNames))
+					.map(({ name, path }) => [toInspectionCallKey({ name, path }), { name, path }]),
+			)
+			return { ...mapFile, calls: [...storedCallsByKey.values()] }
+		}),
+	}
 }

@@ -11,8 +11,12 @@ import {
 	buildInspectionFindingPassPrompts,
 	toFindingPass,
 } from "@carlnotes/pipeline/inspections/inspectionFindingPrompts"
-import { toMapFileHashes, toStoredInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
-import type { InspectionSourceRead } from "@carlnotes/pipeline/inspections/inspectionSourceRead"
+import {
+	type InspectionRepositoryMap,
+	type StoredInspectionMap,
+	toMapFileHashes,
+	toStoredInspectionMap,
+} from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { readInspectionSource } from "@carlnotes/pipeline/inspections/inspectionSourceReader"
 import { limitSessionMapIfEnabled } from "@carlnotes/pipeline/inspections/inspectionSubjectSessions"
 import { readDependencies } from "@carlnotes/pipeline/inspections/packageDependencies"
@@ -34,9 +38,6 @@ export type InspectionReadSlotOptions = {
 	memoryLimitBytes: number
 	idleWorkerBytes: number
 }
-
-// the repository map of a read. the read evidence stores the repository map without each file's calls
-type StoredRepositoryMap = InspectionSourceRead["map"]
 
 // a slot's measurements and what the slot keeps in memory until every slot is done
 type RunSlotResult = { slotMetrics: ReaderMeasurements; keptValues: unknown[]; packedEvidence: string }
@@ -233,15 +234,15 @@ async function runSlot({
 
 // the last read's repository map as a later Inspection reads the map from the read evidence column.
 // the map is decrypted and unpacked. a selection's first run has no last read
-function loadPriorRepositoryMap(preparedFiles: SnapshotFiles): StoredRepositoryMap | undefined {
+function loadPriorRepositoryMap(preparedFiles: SnapshotFiles): StoredInspectionMap | undefined {
 	const packedEvidence = packedEvidenceBySnapshot.get(preparedFiles)
 	return packedEvidence
-		? (inspections.readEvidence.mapFromDriverValue(packedEvidence) as { map: StoredRepositoryMap }).map
+		? (inspections.readEvidence.mapFromDriverValue(packedEvidence) as { map: StoredInspectionMap }).map
 		: undefined
 }
 
-// pack and encrypt the read's map without its calls, as the read evidence column does for staged evidence
-function packEvidence(repositoryMap: StoredRepositoryMap): string {
+// pack and encrypt the read's stored map the way the read evidence column stores it
+function packEvidence(repositoryMap: InspectionRepositoryMap): string {
 	return inspections.readEvidence.mapToDriverValue({ map: toStoredInspectionMap(repositoryMap) }) as string
 }
 

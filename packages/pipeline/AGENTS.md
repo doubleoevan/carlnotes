@@ -674,7 +674,10 @@ redacts them in every text a Security finding, its guidance, its title and the f
 model invocations. The Worker reliability check starts at worker, queue and release definitions. The finder traces callers,
 helpers and config. Supporting sites use the same range and symbol checks as the primary and the existing encrypted
 sites field. The report recomputes candidates from the entire selection and reads `unfinishedSubjects` from the pass.
-`inspectionReadDecision.ts` chooses the mode. `inspectionReadDependencies.ts` follows old and new edges and settings. `inspectionReadHistory.ts` binds the model and stores coverage. An expansion over the allowance needs a full read.
+`inspectionReadDecision.ts` chooses the mode and adds the neighbors that `inspectionReadNeighbors.ts` finds in the
+previous and the current map. `inspectionReadDependencies.ts` follows old and new edges and settings.
+`inspectionReadBinding.ts` binds the model and pins an incremental read's selection. `inspectionReadHistory.ts` stores
+coverage and decodes the read baseline. An expansion over the allowance needs a full read.
 `inspectionCandidates.ts` groups leads for the quote and the finding pass. `inspectionRollout.ts` recognizes release operations. `inspections/inspectionRulebook.ts` scopes written conventions.
 
 `inspections/inspectionFileRules.ts` classifies paths. `inspections/inspectableFiles.ts` applies the kind's selection as a pure function over a tree listing and the

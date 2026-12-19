@@ -1,11 +1,16 @@
-import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
+import { toInspectionReadNeighbors } from "./inspectionReadNeighbors"
+import type {
+	InspectionRepositoryMap,
+	InspectionRepositoryMapFile,
+	StoredInspectionMap,
+} from "./inspectionRepositoryMap"
 
 type InspectionReadBaseline = {
 	selection: string
 	rules: string
 	alias: string
 	lastFullAt: string
-	map: InspectionRepositoryMap
+	map: StoredInspectionMap
 }
 type InspectionReadInput = {
 	// compare current and previous inputs
@@ -38,7 +43,7 @@ export type InspectionReadDecision = {
 }
 
 type ChangedPathsOptions = Pick<InspectionReadInput, "current" | "unreadPaths" | "policyAdditions"> & {
-	before: InspectionRepositoryMap
+	before: StoredInspectionMap
 }
 
 // pair exact renames once, even when several files have identical contents
@@ -107,7 +112,7 @@ function addedBytes({ addedFiles, removedCountsByHash, policyAdditions }: AddedB
 }
 
 type UncoveredPolicyPathsOptions = {
-	previousMap: InspectionRepositoryMap
+	previousMap: StoredInspectionMap
 	changed: Set<string>
 	policyAdditions?: ReadonlySet<string>
 }
@@ -125,7 +130,7 @@ function uncoveredPolicyPaths({ previousMap, changed, policyAdditions }: Uncover
 }
 
 type NeighborhoodOptions = {
-	previous: InspectionRepositoryMap
+	previous: StoredInspectionMap
 	current: InspectionRepositoryMap
 	changed: Set<string>
 	removed: string[]
@@ -146,9 +151,11 @@ function expandInspectionReadNeighborhood({
 	uncoveredNeighborPaths: string[]
 	remainingBytes: number
 } {
-	const files = new Map(current.files.map((file) => [file.path, file]))
-	const old = new Map(previous.files.map((file) => [file.path, file]))
-	const adjacent = adjacentPaths(files, old, [...changed, ...removed])
+	const neighborPaths = toInspectionReadNeighbors({
+		previousMap: previous,
+		currentMap: current,
+		seedPaths: [...changed, ...removed],
+	})
 	// Visit every path once, prioritizing entry points. A skipped edge requires an explicit full-read decision.
 	const paths = new Set([...changed, ...policyPaths])
 	const uncoveredNeighborPaths: string[] = []
@@ -156,7 +163,7 @@ function expandInspectionReadNeighborhood({
 		Number(Boolean(mapFile.routes.length || mapFile.jobs.length))
 	// order adjacent files by priority
 	const unchangedAdjacentFiles = current.files
-		.filter((file) => adjacent.has(file.path) && !paths.has(file.path))
+		.filter((mapFile) => neighborPaths.has(mapFile.path) && !paths.has(mapFile.path))
 		.sort((a, b) => priority(b) - priority(a))
 	let additionalNeighborBytes = 0
 	for (const file of unchangedAdjacentFiles) {
@@ -178,14 +185,14 @@ function expandInspectionReadNeighborhood({
 export function decideInspectionRead(readInput: InspectionReadInput): InspectionReadDecision {
 	// measure the current repository
 	const { previous, current } = readInput
-	const size = (map: InspectionRepositoryMap): number => map.files.reduce((sum, file) => sum + file.bytes, 0)
+	const size = (map: StoredInspectionMap): number => map.files.reduce((sum, file) => sum + file.bytes, 0)
 	const bytes = size(current)
 	// reject an empty snapshot
 	if (!bytes) {
 		throw new Error("Empty inspection selection")
 	}
 	// compare sizes and select the read scope
-	const prior = previous?.map ?? { ...current, files: [] }
+	const prior: StoredInspectionMap = previous?.map ?? { ...current, files: [] }
 	const totalBytes = Math.max(size(prior), bytes)
 	const change = changedPaths({
 		before: prior,
@@ -200,14 +207,17 @@ export function decideInspectionRead(readInput: InspectionReadInput): Inspection
 		changed: change.changed,
 		policyAdditions: readInput.policyAdditions,
 	})
-	const { paths, uncoveredNeighborPaths, remainingBytes } = expandInspectionReadNeighborhood({
-		previous: prior,
-		current,
-		changed: change.changed,
-		removed: change.removed,
-		policyPaths: addedPaths,
-		neighborByteLimit: Math.min(Math.floor(bytes / 10), 2 * 1024 * 1024),
-	})
+	// widen an incremental read to the neighbors of its changed and removed files. a full read reads every file
+	const { paths, uncoveredNeighborPaths, remainingBytes } = reasons.length
+		? { paths: [], uncoveredNeighborPaths: [], remainingBytes: 0 }
+		: expandInspectionReadNeighborhood({
+				previous: prior,
+				current,
+				changed: change.changed,
+				removed: change.removed,
+				policyPaths: addedPaths,
+				neighborByteLimit: Math.min(Math.floor(bytes / 10), 2 * 1024 * 1024),
+			})
 	if (!reasons.length && uncoveredNeighborPaths.length) {
 		reasons.push("coverage")
 	}
@@ -223,48 +233,9 @@ export function decideInspectionRead(readInput: InspectionReadInput): Inspection
 	}
 }
 
-function adjacentPaths(
-	currentFilesByPath: Map<string, InspectionRepositoryMapFile>,
-	previousFilesByPath: Map<string, InspectionRepositoryMapFile>,
-	seeds: string[],
-): Set<string> {
-	// collect neighbors from both snapshots
-	const adjacent = new Set<string>()
-	for (const path of seeds) {
-		addEdges(adjacent, currentFilesByPath, currentFilesByPath.get(path))
-		addEdges(adjacent, currentFilesByPath, previousFilesByPath.get(path))
-	}
-	return adjacent
-}
-// follow references from a known file
-function addEdges(
-	paths: Set<string>,
-	filesByPath: Map<string, InspectionRepositoryMapFile>,
-	mapFile?: InspectionRepositoryMapFile,
-): void {
-	if (!mapFile) {
-		return
-	}
-	// add direct references and callers
-	for (const ref of [...mapFile.references, ...mapFile.callers]) {
-		paths.add(ref)
-	}
-	// include callers of callers for files with queries or exports
-	if (mapFile.queries.length || mapFile.symbols.some((symbol) => symbol.exported)) {
-		for (const caller of mapFile.callers) {
-			addCallers(paths, filesByPath.get(caller))
-		}
-	}
-}
-// add the next level of callers
-function addCallers(paths: Set<string>, mapFile?: InspectionRepositoryMapFile): void {
-	for (const path of mapFile?.callers ?? []) {
-		paths.add(path)
-	}
-}
 function readReasons(
 	readInput: InspectionReadInput,
-	prior: InspectionRepositoryMap,
+	prior: StoredInspectionMap,
 	changedBytes: number,
 	totalBytes: number,
 ): InspectionReadReason[] {
@@ -300,7 +271,7 @@ function readReasons(
 	return reasons
 }
 // require a compatible ancestor snapshot
-function canUseBaseline(readInput: InspectionReadInput, previousMap: InspectionRepositoryMap): boolean {
+function canUseBaseline(readInput: InspectionReadInput, previousMap: StoredInspectionMap): boolean {
 	return (
 		!!readInput.previous &&
 		readInput.isAncestor &&

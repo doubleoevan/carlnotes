@@ -2794,7 +2794,9 @@ On Stop the Inspection SHALL use committed evidence to complete architecture, ve
 
 A finding pass that a worker stop leaves unfinished SHALL end with a report if the next worker runs another map or
 rules version. A full read SHALL continue from its checkpoint. An incremental read whose baseline has an earlier map
-version SHALL close as partial before any further finding step. No stored paid step SHALL be paid for again.
+version SHALL finish its finding pass on the selection it pinned, publish its report with a gap that says the earlier
+read could not be compared, and leave the Topic's next Inspection a full read. An incremental read that pinned no
+selection before the deploy SHALL close as partial before any finding step. No stored paid step SHALL be paid for again.
 
 #### Scenario: A full read crosses the deploy
 
@@ -2806,15 +2808,17 @@ version SHALL close as partial before any further finding step. No stored paid s
 
 #### Scenario: An incremental read crosses the deploy
 
-- **GIVEN** an incremental read with two verified findings, one finished subject and a version 1 baseline
+- **GIVEN** an incremental read with a verified finding, one finished subject, a pinned selection and a version 1
+  baseline
 - **WHEN** a worker with map version 2 takes it over
-- **THEN** it runs no further finding step and publishes one partial report with both findings
-- **AND** the report names each unfinished subject
-- **AND** the Topic keeps its last complete report card and baseline, and its next Inspection is a full read
+- **THEN** it finishes the other subjects on the pinned files and charges each stored step once
+- **AND** it publishes one report with that finding and every subject graded
+- **AND** the report records a gap that says the earlier read could not be compared
+- **AND** the Topic keeps its baseline, and its next Inspection is a full read
 
 #### Scenario: No paid step yet
 
-- **WHEN** the deploy interrupts an incremental read before its first paid step
+- **WHEN** the deploy interrupts an incremental read before any attempt pinned its selection
 - **THEN** the Inspection publishes a partial report that names every subject and does not fail
 - **AND** the finding pass charges nothing
 

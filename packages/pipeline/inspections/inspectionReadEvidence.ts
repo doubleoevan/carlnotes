@@ -6,17 +6,19 @@ import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/insp
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { readInspectionAliasIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { isAdditionalPolicyPath } from "./inspectableFiles"
 import { decideInspectionRead } from "./inspectionReadDecision"
 import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
 import {
+	type DecodedReadEvidence,
+	decodeReadEvidence,
 	INSPECTION_READ_RULES,
 	type InspectionPriorRead,
 	type InspectionReadEvidence,
 	type InspectionReadPlan,
 } from "./inspectionReadHistory"
-import { INSPECTION_MAP_VERSION, type InspectionRepositoryMap, toMapFileHashes } from "./inspectionRepositoryMap"
+import { type InspectionRepositoryMap, type StoredInspectionMap, toMapFileHashes } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
@@ -145,26 +147,13 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 
 	// load the repository's owner, last read and chosen model after the source read.
 	// the last read's map then stays out of memory while the source reader runs
-	const [repositoryRow] = await db
-		.select({
-			ownerId: inspectionRepositories.ownerId,
-			baseline: inspectionRepositories.readBaseline,
-			last: inspectionRepositories.inspectedCommitSha,
-			inspectionModel: inspectionRepositories.inspectionModel,
-		})
-		.from(inspectionRepositories)
-		.where(eq(inspectionRepositories.topicId, topicId))
-	if (!repositoryRow) {
-		throw new Error("Missing repository")
-	}
+	const repositoryRow = await loadRepositoryWithBaseline(topicId)
 
-	// the last read counts only if it read the last inspected commit on this map version
-	const storedReadEvidence = repositoryRow.baseline as InspectionReadEvidence | undefined
+	// use the last read only if it is usable on this map version and read the last inspected commit
+	const { decodedBaseline } = repositoryRow
 	const previousReadEvidence =
-		storedReadEvidence?.commitSha === repositoryRow.last && storedReadEvidence?.map?.version === INSPECTION_MAP_VERSION
-			? storedReadEvidence
-			: undefined
-	const isBaselineOutdated = (storedReadEvidence?.map?.version ?? INSPECTION_MAP_VERSION) < INSPECTION_MAP_VERSION
+		decodedBaseline.evidence?.commitSha === repositoryRow.inspectedCommitSha ? decodedBaseline.evidence : undefined
+	const isBaselineUnusable = decodedBaseline.state === "outdated" || decodedBaseline.state === "unreadable"
 
 	// the payer and the rules identity, which for Quality covers the repository's rulebook
 	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(repositoryRow.ownerId))
@@ -196,7 +185,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		policyAdditions,
 		current: sourceRead.map,
 		unreadPaths,
-		first: !repositoryRow.last,
+		first: !repositoryRow.inspectedCommitSha,
 		ownerFull,
 		selection: modulePathsHash,
 		alias: aiModelAlias,
@@ -220,12 +209,43 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		rules: readRulesIdentity,
 		decision: readDecision,
 		prior: previousReadEvidence && toPriorRead(previousReadEvidence),
-		isBaselineOutdated,
+		isBaselineUnusable,
 		aiModelAlias,
 		inspectionPayer,
 		selection: modulePathsHash,
 		commitCount: comparison?.commitCount ?? null,
 	}
+}
+
+// the repository's owner, last inspected commit and chosen model, with its stored baseline decoded
+type RepositoryWithBaseline = Pick<
+	typeof inspectionRepositories.$inferSelect,
+	"ownerId" | "inspectedCommitSha" | "inspectionModel"
+> & {
+	decodedBaseline: DecodedReadEvidence
+}
+
+/**
+ * Loads the repository with its stored baseline decoded. A value that fails to decode never fails the read, and the
+ * value as stored stays inside this function, so planning keeps only the decoded baseline in memory.
+ */
+async function loadRepositoryWithBaseline(topicId: string): Promise<RepositoryWithBaseline> {
+	// load the repository's row with its baseline as stored
+	const [repositoryRow] = await db
+		.select({
+			ownerId: inspectionRepositories.ownerId,
+			readBaseline: sql<unknown>`${inspectionRepositories.readBaseline}`,
+			inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
+			inspectionModel: inspectionRepositories.inspectionModel,
+		})
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	if (!repositoryRow) {
+		throw new Error("Missing repository")
+	}
+	// keep the decoded baseline in place of the value as stored
+	const { readBaseline, ...repositoryFields } = repositoryRow
+	return { ...repositoryFields, decodedBaseline: decodeReadEvidence(readBaseline, topicId) }
 }
 
 // keep every field of the last read but the map. keep each file's hash in place of the map
@@ -263,7 +283,7 @@ export async function expandIncrementalReadPaths({
 	policyAdditions,
 }: {
 	policyAdditions?: ReadonlySet<string>
-	previous?: InspectionRepositoryMap
+	previous?: StoredInspectionMap
 	decision: InspectionReadPlan["decision"]
 	inspectionKind: InspectionKind
 	snapshotFiles: Map<string, string>

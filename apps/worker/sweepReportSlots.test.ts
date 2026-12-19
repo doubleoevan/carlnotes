@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreRedisClient } from "@carlnotes/db/redisClientStub"
 import { type FakeRedisServer, startFakeRedisStore } from "@carlnotes/db/redisFakeServer"
-import { clearReportHistory, limitReportsBySlot, shutdownMonitoring } from "@carlnotes/server/monitoring"
+import { clearReportHistory, shutdownMonitoring } from "@carlnotes/server/monitoring"
+import { limitReportsBySlot } from "@carlnotes/server/monitoringReportLimits"
 import { reportDailySpend } from "./dailySpend"
 import { takeSweepReportSlot } from "./sweepReportSlots"
 

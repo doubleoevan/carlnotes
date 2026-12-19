@@ -27,6 +27,7 @@ import {
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import { requestInspectionFindingTitles } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
+import { recordEvalSpend } from "./inspectionEvalSpend"
 import { refuseRepositoryRequests } from "./inspectionFixtures"
 import { recordFinderToolCalls, toReadCoverage } from "./pairedReadCoverage"
 import { pairedSnapshots } from "./pairedSnapshots"
@@ -179,7 +180,9 @@ async function measureInspectionRead(
 			)
 			return result
 		},
-		async (modelAttempt) => {
+		async (modelAttempt, pendingCents) => {
+			// charge the attempt to the shared spend record, then keep its cost and latest row
+			recordEvalSpend(modelAttempt, pendingCents)
 			costDollarsByAttemptId.set(modelAttempt.id, modelAttempt.costDollars)
 			modelAttempts.set(modelAttempt.id, modelAttempt)
 			if (modelAttempt.durationMs !== null) {
@@ -232,7 +235,9 @@ async function measureTitles(storedFindings: StoredInspectionFinding[]): Promise
 					mechanism,
 				})),
 			}),
-		async (attemptRow) => {
+		async (attemptRow, pendingCents) => {
+			// charge the attempt to the shared spend record and keep its latest row
+			recordEvalSpend(attemptRow, pendingCents)
 			modelAttempts.set(attemptRow.id, attemptRow)
 		},
 		securityBinding,

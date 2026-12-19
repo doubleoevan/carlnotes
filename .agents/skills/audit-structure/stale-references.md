@@ -1157,3 +1157,11 @@
   `RUSTUP_TOOLCHAIN` (now the `oven/bun` source-reader stage, which pulls the binary that CI publishes to GHCR and
   falls back to `scripts/compile-source-reader.sh`), and the Dockerfile's one `runtime` target for every service (now
   the `web`, `worker` and `all-services` targets)
+- `isIncrementalReadInterrupted()` in `packages/pipeline/inspections/inspectionReadHistory.ts` (now
+  `hasPinnedReadLostBaseline` in `packages/pipeline/inspections/inspectionReadBinding.ts`, and
+  `isIncrementalReadInterrupted` a field of `InspectionFindingReadInputs`)
+- `pinInspectionRead` in `packages/pipeline/inspections/inspectionReadHistory.ts` (now in
+  `packages/pipeline/inspections/inspectionReadBinding.ts`)
+- `isBaselineOutdated` in `InspectionReadPlan` and `planInspectionRead` (now `isBaselineUnusable`)
+- `limitReportsBySlot` and `decideErrorReport` in `packages/server/monitoring.ts` (now in
+  `packages/server/monitoringReportLimits.ts`)

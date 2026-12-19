@@ -4,6 +4,8 @@ import {
 	type InspectionRepositoryMap,
 	type InspectionRepositoryMapFile,
 	queueIdentity,
+	type StoredInspectionMap,
+	type StoredInspectionMapFile,
 } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { isPerformanceControlPath } from "./inspectionStaticChecks"
@@ -127,7 +129,7 @@ function securityJobPaths(
 function findChangedQueueHashes(
 	changedPaths: Set<string>,
 	filesByPath: Map<string, InspectionRepositoryMapFile>,
-	previousFilesByPath: Map<string, InspectionRepositoryMapFile>,
+	previousFilesByPath: Map<string, StoredInspectionMapFile>,
 ): Set<string> | null {
 	const changedQueueHashes = new Set<string>()
 	for (const filePath of changedPaths) {
@@ -226,8 +228,8 @@ function consumerEvidence(
  */
 export function collectPerformanceCallPaths(
 	startingPaths: Iterable<string>,
-	filesByPath: ReadonlyMap<string, InspectionRepositoryMapFile>,
-	previousFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>,
+	filesByPath: ReadonlyMap<string, StoredInspectionMapFile>,
+	previousFilesByPath?: ReadonlyMap<string, StoredInspectionMapFile>,
 ): Set<string> {
 	const relatedPaths = new Set(startingPaths)
 	for (const direction of ["callers", "references"] as const) {
@@ -250,7 +252,7 @@ export function collectPerformanceCallPaths(
 export function expandPerformanceReadPaths(
 	snapshotFiles: Map<string, string>,
 	{ map: currentMap, candidates: sourceCandidates }: Pick<InspectionSourceRead, "map" | "candidates">,
-	previousMap: InspectionRepositoryMap | undefined,
+	previousMap: StoredInspectionMap | undefined,
 	readDecision: Pick<ReturnType<typeof decideInspectionRead>, "paths" | "removed" | "remainingBytes" | "excerpts">,
 ): string[] | null {
 	// Follow both revisions to find callers of a removed control.

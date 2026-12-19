@@ -1,12 +1,66 @@
 import { expect, test } from "bun:test"
+import { packReadEvidence, unpackReadEvidence } from "@carlnotes/db/schema/columns"
 import {
 	inspectionDirectory,
 	inspectionMapPage,
 	limitInspectionMap,
 	readModuleIndex,
+	toStoredInspectionMap,
 	unchangedInspectionFiles,
 } from "./inspectionRepositoryMap"
 import { readTestMap } from "./sourceReadTestFixtures"
+
+// a helper behind two re-export files, a class member behind them, and a file that calls its own import directly
+const REEXPORT_FILES = new Map([
+	["store/orders.ts", "export function findOrders() { return 1 }\nexport class Orders { static find() { return 2 } }"],
+	["store/index.ts", 'export * from "./orders"'],
+	["db.ts", 'export { findOrders, Orders } from "./store"'],
+	[
+		"service.ts",
+		[
+			'import { findOrders, Orders } from "./db"',
+			'import * as db from "./db"',
+			'import { findOrders as findStoredOrders } from "./store/orders"',
+			"export function list() { return findOrders() + db.findOrders() + Orders.find() + findStoredOrders() }",
+		].join("\n"),
+	],
+])
+
+test("the stored map keeps each call through re-exports once, without its line", () => {
+	const storedMap = toStoredInspectionMap(readTestMap(REEXPORT_FILES))
+	const serviceFile = storedMap.files.find((mapFile) => mapFile.path === "service.ts")
+
+	// the named and the namespace call are one call. the call to the declaring file is dropped
+	expect(serviceFile?.calls).toEqual([
+		{ name: "findOrders", path: "db.ts" },
+		{ name: "find", path: "db.ts" },
+	])
+	// every other entry stays as the source reader wrote it
+	expect(serviceFile?.references).toEqual(["db.ts", "store/orders.ts"])
+	expect(storedMap.files.every((mapFile) => mapFile.path === "service.ts" || mapFile.calls?.length === 0)).toBe(true)
+})
+
+test("a Go map stores no call, because each call names the file that declares it", () => {
+	const goMap = readTestMap(
+		new Map([
+			["go.mod", "module example.com/shop\n\ngo 1.22"],
+			["store/orders.go", "package store\n\nfunc FindOrders() int { return 1 }\n\nfunc helper() int { return 2 }"],
+			["store/cache.go", "package store\n\nfunc Cached() int { return helper() }"],
+			[
+				"api/handler.go",
+				'package api\n\nimport "example.com/shop/store"\n\nfunc Handle() int { return store.FindOrders() }',
+			],
+		]),
+	)
+	// the live map has both calls and the stored map has neither
+	expect(goMap.files.flatMap((mapFile) => mapFile.calls)).toHaveLength(2)
+	expect(toStoredInspectionMap(goMap).files.flatMap((mapFile) => mapFile.calls ?? [])).toEqual([])
+})
+
+test("the stored calls survive packing the read evidence", () => {
+	const readEvidence = { commitSha: "c", map: toStoredInspectionMap(readTestMap(REEXPORT_FILES)) }
+	expect(unpackReadEvidence(packReadEvidence(readEvidence))).toEqual(readEvidence)
+})
 
 test("rechecks invalidate changed modules, removed edges, transitive callers and root settings", () => {
 	const files = new Map([

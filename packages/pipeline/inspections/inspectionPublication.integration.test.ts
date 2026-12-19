@@ -38,6 +38,7 @@ const recoveryCases = {
 	recheck: true,
 	earlierRecheck: true,
 	comparison: true,
+	baseline: true,
 	outage: true,
 	provider: true,
 	stopped: false,

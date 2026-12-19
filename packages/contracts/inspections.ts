@@ -298,6 +298,7 @@ export type InspectionGap = {
 		| "recheck"
 		| "earlierRecheck"
 		| "comparison"
+		| "baseline"
 		| "outage"
 		| "provider"
 		| "stopped"
@@ -319,6 +320,7 @@ export const inspectionGapLabels: Record<InspectionGap["reason"], string> = {
 	recheck: "Some issues weren't double-checked",
 	earlierRecheck: "Earlier issues awaiting verification",
 	comparison: "Comparison unavailable",
+	baseline: "Earlier read could not be compared",
 	outage: "Model service unavailable",
 	provider: "Model access or usage could not be confirmed",
 	stopped: "Stopped by the owner",

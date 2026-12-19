@@ -1,22 +1,21 @@
-// monitoring tests for the zero-reporting default, the release tag, the error report windows, the slot a report
-// takes before it is sent, a report by an error's name alone, and the fatal exit
+// monitoring tests for the zero-reporting default, the release tag, the error-loop warning, the slot a report takes
+// before it is sent, the warnings, a report by an error's name alone, and the fatal exit
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
-import { HOUR_MS } from "@carlnotes/contracts/time"
 import * as Sentry from "@sentry/bun"
 import {
 	clearReportHistory,
-	decideErrorReport,
-	type ErrorReportWindow,
 	exitOnFatalError,
-	limitReportsBySlot,
 	reportError,
 	reportErrorName,
 	reportThresholdCrossing,
+	reportWarning,
 	shutdownMonitoring,
 	startMonitoring,
 	toLoggableError,
 	toSentryRelease,
+	warnCheckpointFailure,
 } from "./monitoring"
+import { limitReportsBySlot } from "./monitoringReportLimits"
 import { saveEnvSettings } from "./savedEnvSettings"
 
 // each test starts as a process that takes no slot and has reported nothing
@@ -71,29 +70,6 @@ test("monitoring is a no-op without its key", () => {
 	}
 })
 
-// one stage's one error is reported ten times an hour, the rest are skipped, and the next hour's first report says how
-// many were skipped. another error in the same stage has its own window
-test("decideErrorReport sends ten reports an hour, and the next hour's first report sends the skipped count", () => {
-	const errorReportWindows = new Map<string, ErrorReportWindow>()
-	const errorReportDecisions = Array.from({ length: 12 }, () =>
-		decideErrorReport({ errorReportWindowByKey: errorReportWindows, key: "fetch:timed out", nowMs: 1_000 }),
-	)
-	expect(errorReportDecisions.filter((errorReportDecision) => errorReportDecision.isSent)).toHaveLength(10)
-	expect(errorReportDecisions.slice(10).every((errorReportDecision) => !errorReportDecision.isSent)).toBe(true)
-
-	// the tenth report alone reaches the limit
-	const limitReachedPlaces = errorReportDecisions.flatMap((decision, place) => (decision.isLimitReached ? [place] : []))
-	expect(limitReachedPlaces).toEqual([9])
-
-	// another error has its own window, and the next hour reopens the first with the two it skipped
-	expect(
-		decideErrorReport({ errorReportWindowByKey: errorReportWindows, key: "fetch:connection reset", nowMs: 1_000 }),
-	).toEqual({ isSent: true, skippedCount: 0, isLimitReached: false })
-	expect(
-		decideErrorReport({ errorReportWindowByKey: errorReportWindows, key: "fetch:timed out", nowMs: 1_000 + HOUR_MS }),
-	).toEqual({ isSent: true, skippedCount: 2, isLimitReached: false })
-})
-
 // ten reports an hour stay under an error rate alert, so the tenth also warns through the alert on threshold warnings
 test("the tenth report of one stage's error in an hour sends one error-loop warning that names the stage", () => {
 	const captureMessageSpy = spyOn(Sentry, "captureMessage").mockImplementation(() => "")
@@ -131,20 +107,6 @@ test("the tenth report of one stage's error in an hour sends one error-loop warn
 	}
 	expect(captureMessageSpy).toHaveBeenCalledTimes(2)
 	expect(captureMessageSpy.mock.calls[1]?.[1]).toMatchObject({ tags: { stage: "fetch" } })
-})
-
-// the windows stop at the key limit, and the oldest error's window is dropped first
-test("decideErrorReport drops the oldest error's window past the key limit", () => {
-	const errorReportWindows = new Map<string, ErrorReportWindow>()
-	for (let i = 0; i < 1000; i++) {
-		decideErrorReport({ errorReportWindowByKey: errorReportWindows, key: `api-route:error ${i}`, nowMs: 1_000 })
-	}
-
-	// the thousand-and-first error drops the first
-	decideErrorReport({ errorReportWindowByKey: errorReportWindows, key: "api-route:one more", nowMs: 1_000 })
-	expect(errorReportWindows.size).toBe(1000)
-	expect(errorReportWindows.has("api-route:error 0")).toBe(false)
-	expect(errorReportWindows.has("api-route:one more")).toBe(true)
 })
 
 // the release is SENTRY_RELEASE if set, then the commit SHA Northflank deployed, then none
@@ -220,6 +182,26 @@ test("a process that takes no slot sends its report at once", () => {
 	const captureMessageSpy = spyOn(Sentry, "captureMessage").mockImplementation(() => "")
 	reportThresholdCrossing({ condition: "no-slot", message: "a warning with no slot", values: {} })
 	expect(captureMessageSpy).toHaveBeenCalledTimes(1)
+})
+
+// a warning is logged with its fields and sent as a warning, and the fields name ids and steps, never a path
+test("the checkpoint warning and a warning with fields are logged and reach Sentry as warnings", () => {
+	const captureMessageSpy = spyOn(Sentry, "captureMessage").mockImplementation(() => "")
+	const consoleWarnSpy = spyOn(console, "warn").mockImplementation(() => {})
+	spyOn(Sentry, "isInitialized").mockReturnValue(true)
+	const unreadableEvidenceWarningFields = { topicId: "topic-1", failedStep: "decode" }
+
+	// the checkpoint warning has no fields
+	warnCheckpointFailure()
+	reportWarning("Inspection read evidence unreadable", unreadableEvidenceWarningFields)
+	expect(consoleWarnSpy.mock.calls).toEqual([
+		["Inspection checkpoint save failed"],
+		["Inspection read evidence unreadable", unreadableEvidenceWarningFields],
+	])
+	expect(captureMessageSpy.mock.calls).toEqual([
+		["Inspection checkpoint save failed", { level: "warning", extra: undefined }],
+		["Inspection read evidence unreadable", { level: "warning", extra: unreadableEvidenceWarningFields }],
+	])
 })
 
 test("a loggable error keeps its name, message, and status, and never the request it sent", () => {

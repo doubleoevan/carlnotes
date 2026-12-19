@@ -18,6 +18,12 @@ The shared web and mobile estimate, Inspect, stop, Report and Inspection log con
 
 Inspection traces link physical activity attempts and omit repository paths, code, prompts and credentials. Sentry receives an error for each failed attempt, a warning when a checkpoint cannot be saved, and one terminal error per failed or error-partial Inspection with kind, reason and recorded dollars. Size, Budget and owner stops alone do not alert. Storage retries log a bounded operation, status, attempt and delay and add a breadcrumb. A failed speech recovery reports only the speech step. Retrying media cleanup preserves the original stage duration. Replays send nothing.
 
+A read never fails over its baseline. A stored read baseline that fails to decode or to pass the map check is treated as
+missing and logs and sends the Sentry warning `Inspection read evidence unreadable` with `topicId` and `failedStep`
+(`decode` or `check`), never a path. A read pinned as incremental whose baseline becomes unreadable or is on an earlier
+map version finishes on its pinned selection and records the `baseline` gap. The gap makes the report partial, sends the
+terminal ending error with reason `baseline`, and the admin weekly read counts it as `partial_baseline`.
+
 The admin weekly read combines stage durations with boundary retry counts, `outageWaitMs`, `checkpointBytes`, `checkpointMs`, `checkpointFailures`, latest `checkpointLag`, `checkpointPeakLag` and `partial_` counts by reason. Keep missing observations distinct from measured zero. Detailed omissions remain encrypted and require Topic access.
 
 ## Reading an Inspection week

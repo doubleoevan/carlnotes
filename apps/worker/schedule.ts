@@ -2,13 +2,13 @@ import { maintainInspectionReports } from "@carlnotes/pipeline/inspections/inspe
 import { deleteExpiredRecentUpdatesVideoRecordings } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 import { shutdownAnalytics, trackBotEvent } from "@carlnotes/server/analytics"
 import {
-	limitReportsBySlot,
 	type ReportedStage,
 	recordOperation,
 	reportError,
 	shutdownMonitoring,
 	startMonitoring,
 } from "@carlnotes/server/monitoring"
+import { limitReportsBySlot } from "@carlnotes/server/monitoringReportLimits"
 import { recoverWorkflowOutcomes } from "./workflowOutcomes"
 // scans every Topic scheduled by its frequency and emails its new Findings to subscribers
 

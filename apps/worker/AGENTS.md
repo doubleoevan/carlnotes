@@ -55,8 +55,8 @@ and the stages after it still run. A cron run with a failed stage exits with cod
 starts no scheduled Scan in that run, and a start that cannot reach Temporal is that run's last, for the scheduled
 Scans, the rows that were never dispatched, and the pending Source screens), `sweepReportSlots.ts` (the one-hour slot in
 Redis that each report and threshold warning of a cron run takes before it is sent, through `limitReportsBySlot` in
-`@carlnotes/server/monitoring`. Every cron run is a new process, so the hourly counts in its memory start from zero each
-time. One sweep in the hour sends a report, the others send none, and a Redis that cannot say sends it),
+`@carlnotes/server/monitoringReportLimits`. Every cron run is a new process, so the hourly counts in its memory start
+from zero each time. One sweep in the hour sends a report, the others send none, and a Redis that cannot say sends it),
 `taskQueueReads.ts` (a task queue read whose failure is logged and reported, shared by the minute line and the sweep),
 `scanQueue.ts` (the sweep's view of the scan queue: the start of the rows a dying caller never dispatched with the
 trigger it would have used, oldest first up to the sweep's dispatch count with the rest left for the next sweep, the
@@ -305,7 +305,14 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   to the Inspection, and a finding left untitled is tried again by the next Inspection. Each
   stage is written to `inspections.stage` with its reservation before its steps run, and each activity returns at once
   if its output is stored. The finding pass has 8 hours an attempt and 3 attempts, and an attempt that a worker's
-  shutdown cut short is scheduled again without counting through `runThroughShutdowns`. The finding pass reads the files as syntax through `crates/source-reader/`, which the worker image holds and `SOURCE_READER_PATH` can replace. Its `isIncrementalReadInterrupted` check closes an incremental read that a newer map version interrupts, so it ends with a partial report and no further finding call. `inspectionFindingActivity.integration.test.ts` runs that and an unreadable file on a disposable database. Recover selected files within the archive limits. Publish the report and its email intent together before recording.
+  shutdown cut short is scheduled again without counting through `runThroughShutdowns`. The finding pass reads the files
+  as syntax through `crates/source-reader/`, which the worker image holds and `SOURCE_READER_PATH` can replace. An
+  incremental read pins its selection before its first finding step. If its baseline is later outdated or unreadable, it
+  finishes every subject on that selection, records the `baseline` gap and stores no read evidence. With no pinned
+  selection it ends with a partial report and no further finding call. `inspectionFindingActivity.integration.test.ts`
+  runs both and an unreadable file on a disposable database, with the seeded Inspection in
+  `inspectionFindingActivityTestFixtures.ts`. Recover selected files within the archive limits. Publish the report and
+  its email intent together before recording.
   New workflows release report mail before enrichment. Older histories preserve the original mail order on replay.
   The paused recording can still resume within a day. No film delays delivery. The podcast episode records in the child workflow
   `recordInspectionPodcastEpisodeWorkflow` in `workflows/recordInspectionPodcastEpisode.ts`, which `runInspection.ts`

@@ -1,4 +1,5 @@
-// error monitoring through Sentry: its start, the error reports and their hourly limit, and the threshold warnings
+// error monitoring through Sentry: its start, the error reports under their hourly limit, the threshold warnings, and
+// the warnings
 
 import type { ClientTelemetry } from "@carlnotes/contracts/clientTelemetry"
 import { apiTraceTarget, safeReport } from "@carlnotes/contracts/telemetryPrivacy"
@@ -6,6 +7,14 @@ import { HOUR_MS } from "@carlnotes/contracts/time"
 import * as Sentry from "@sentry/bun"
 import { safeLogAttributes } from "./monitoringOperations"
 import { redactEvent, redactTransaction, withoutUrlSecrets } from "./monitoringRedaction"
+import {
+	clearErrorReportWindows,
+	decideErrorReport,
+	ERROR_REPORTS_PER_WINDOW,
+	finishWaitingReports,
+	sendReport,
+	toErrorReportKey,
+} from "./monitoringReportLimits"
 import { resolveTraceSampleRate } from "./monitoringTracing"
 
 export { recordOperation } from "./monitoringOperations"
@@ -37,38 +46,6 @@ const THRESHOLD_ALERT_QUIET_MS = HOUR_MS
 // when each condition last sent its alert from this process. each replica sends its own warning for a condition,
 // and the condition's fingerprint groups the replicas' warnings in one Sentry issue
 const thresholdAlertSentAt = new Map<string, number>()
-
-// how many reports of one stage's one error are sent in a window before the rest are skipped, how long the window is,
-// and how many errors are tracked
-const ERROR_REPORTS_PER_WINDOW = 10
-const ERROR_REPORT_WINDOW_MS = HOUR_MS
-const ERROR_REPORT_KEY_LIMIT = 1000
-
-// how many characters of an error's message name it, so one error with a long, varying message counts once
-const ERROR_REPORT_MESSAGE_CHARS = 200
-
-// what one stage's one error has done this hour: when its hour began, how many reports were sent, and how many were
-// skipped
-export type ErrorReportWindow = { startedAt: number; sentCount: number; skippedCount: number }
-
-// the error report windows to decide from, the key of the error to report, and the time of the report in milliseconds
-export type DecideErrorReportOptions = {
-	errorReportWindowByKey: Map<string, ErrorReportWindow>
-	key: string
-	nowMs: number
-}
-
-// the error report windows of this process, keyed by stage and message
-const errorReportWindows = new Map<string, ErrorReportWindow>()
-
-// takes a report's slot in a store that outlives the process, by the report's key, and returns whether to send the
-// report
-export type TakeReportSlot = (reportKey: string) => Promise<boolean>
-
-// the slot that each report of this process takes before it is sent, or null in a process that runs long enough for
-// its own hourly counts to hold, and the reports still waiting on their slot
-let takeReportSlot: TakeReportSlot | null = null
-const waitingReports = new Set<Promise<void>>()
 
 /**
  * Starts error monitoring in production when `SENTRY_DSN` is set, and no-ops everywhere else.
@@ -209,11 +186,7 @@ export function reportErrorName(error: unknown, stage: ReportedStage, extra?: Re
 export function reportError(error: unknown, stage: ReportedStage, extra?: Record<string, string>): void {
 	// decide from the error's window, and send the skipped count with the report that reopens a window
 	const errorReportKey = toErrorReportKey(stage, error)
-	const errorReportDecision = decideErrorReport({
-		errorReportWindowByKey: errorReportWindows,
-		key: errorReportKey,
-		nowMs: Date.now(),
-	})
+	const errorReportDecision = decideErrorReport({ key: errorReportKey })
 	if (!errorReportDecision.isSent) {
 		return
 	}
@@ -241,82 +214,11 @@ export function reportError(error: unknown, stage: ReportedStage, extra?: Record
 }
 
 /**
- * Makes each report and threshold warning of this process take a slot before it is sent, or stops that with null.
- * A process that is new on every run sets it, because the hourly counts in its memory start from zero each time.
- */
-export function limitReportsBySlot(nextTakeReportSlot: TakeReportSlot | null): void {
-	takeReportSlot = nextTakeReportSlot
-}
-
-/**
  * Forgets what this process has reported: each error's window and when each condition last sent its alert.
  */
 export function clearReportHistory(): void {
-	errorReportWindows.clear()
+	clearErrorReportWindows()
 	thresholdAlertSentAt.clear()
-}
-
-// a report's key, and the call that sends the report to Sentry
-type SendReportOptions = { reportKey: string; send: () => void }
-
-// send a report at once, or once it has taken its slot in a process that takes one. a report whose slot another report
-// holds is not sent, and a report whose slot could not be asked for is sent
-function sendReport({ reportKey, send }: SendReportOptions): void {
-	if (!takeReportSlot) {
-		send()
-		return
-	}
-
-	// ask for the slot, and keep the wait so a shutdown finishes it before it flushes
-	const waitingReport: Promise<void> = takeReportSlot(reportKey)
-		.catch(() => true)
-		.then((isSlotTaken) => {
-			// the report that took the slot, or that could not ask, is sent
-			if (isSlotTaken) {
-				send()
-			}
-		})
-		.finally(() => waitingReports.delete(waitingReport))
-	waitingReports.add(waitingReport)
-}
-
-/**
- * Decides whether one error report is sent, with how many reports its key's previous hour skipped, and whether it is
- * the report that reaches the hour's limit.
- */
-export function decideErrorReport({ errorReportWindowByKey, key, nowMs }: DecideErrorReportOptions): {
-	isSent: boolean
-	skippedCount: number
-	isLimitReached: boolean
-} {
-	// a report inside an open hour is sent up to the window's limit and skipped past it
-	const errorReportWindow = errorReportWindowByKey.get(key)
-	if (errorReportWindow && nowMs - errorReportWindow.startedAt < ERROR_REPORT_WINDOW_MS) {
-		if (errorReportWindow.sentCount < ERROR_REPORTS_PER_WINDOW) {
-			errorReportWindow.sentCount++
-			const isLimitReached = errorReportWindow.sentCount === ERROR_REPORTS_PER_WINDOW
-			return { isSent: true, skippedCount: 0, isLimitReached }
-		}
-
-		// past the limit, the report is skipped and counted
-		errorReportWindow.skippedCount++
-		return { isSent: false, skippedCount: 0, isLimitReached: false }
-	}
-
-	// a report that opens an hour is sent with what the hour before skipped. a new error drops the oldest window once the
-	// key limit is reached
-	if (!errorReportWindow && errorReportWindowByKey.size >= ERROR_REPORT_KEY_LIMIT) {
-		errorReportWindowByKey.delete(errorReportWindowByKey.keys().next().value as string)
-	}
-	errorReportWindowByKey.delete(key)
-	errorReportWindowByKey.set(key, { startedAt: nowMs, sentCount: 1, skippedCount: 0 })
-	return { isSent: true, skippedCount: errorReportWindow?.skippedCount ?? 0, isLimitReached: false }
-}
-
-// the key one stage's one error counts under: the stage and the start of the error's message
-function toErrorReportKey(stage: ReportedStage, error: unknown): string {
-	const message = error instanceof Error ? error.message : String(error)
-	return `${stage}:${message.slice(0, ERROR_REPORT_MESSAGE_CHARS)}`
 }
 
 // a gauge that crossed its threshold: the condition that names its issue, the message, the measured values, and, for
@@ -373,7 +275,7 @@ export function toThresholdCaptureContext({ condition, values, stage }: Threshol
  */
 export async function shutdownMonitoring(): Promise<void> {
 	// a report still waiting on its slot is sent or dropped first, so the flush includes it
-	await Promise.allSettled(waitingReports)
+	await finishWaitingReports()
 
 	// a flush failure must never flip the outcome the run earned
 	try {
@@ -423,12 +325,20 @@ export function captureActivityFailure(error: unknown, activity: string, attempt
 
 /** Reports a cache miss that leaves the durable result intact. */
 export function warnCheckpointFailure(): void {
-	console.warn("Inspection checkpoint save failed")
+	reportWarning("Inspection checkpoint save failed")
+}
+
+/**
+ * Logs a warning with its fields and sends it to Sentry as a warning. A field names an id or a step, never a path.
+ */
+export function reportWarning(warningMessage: string, warningFields?: Record<string, string>): void {
+	// log the warning, and send it to Sentry if monitoring started
+	console.warn(warningMessage, ...(warningFields ? [warningFields] : []))
 	if (isMonitoringStarted()) {
 		try {
-			Sentry.captureMessage("Inspection checkpoint save failed", "warning")
+			Sentry.captureMessage(warningMessage, { level: "warning", extra: warningFields })
 		} catch {
-			// leave the writer available for the next step.
+			// leave the caller running
 		}
 	}
 }

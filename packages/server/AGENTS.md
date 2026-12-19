@@ -38,11 +38,12 @@ name an avatar's tag. `purgeEdgeCacheTagsWithDeferredRetry` sends a rate-limited
 measurements, and the stage and query spans. The send-time redaction every outgoing event passes is `redactEvent` and
 `redactTransaction` in `monitoringRedaction.ts`.
 `reportError` sends one stage's one error ten times an hour and skips the rest, and the next hour's first report says
-how many were skipped. `limitReportsBySlot` makes each report and threshold warning of a process take a slot before it
-is sent, which the sweep's cron run sets because its hourly counts start from zero on every run, and
-`shutdownMonitoring` waits for a report still asking for its slot before it flushes. `clearReportHistory` forgets what a
-process has reported, for a test that runs as two processes. `exitOnFatalError` logs and reports an error that stops a
-process, waits for the report to send, and exits with code `1`. Every report is tagged with the release
+how many were skipped. `monitoringReportLimits.ts` holds that limit, and its `limitReportsBySlot` makes each report and
+threshold warning of a process take a slot before it is sent, which the sweep's cron run sets because its hourly counts
+start from zero on every run, and `shutdownMonitoring` waits for a report still asking for its slot before it flushes.
+`clearReportHistory` forgets what a process has reported, for a test that runs as two processes. `exitOnFatalError` logs
+and reports an error that stops a process, waits for the report to send, and exits with code `1`. Every report is tagged
+with the release
 `toSentryRelease` reads, the deployed commit. `cronMonitoring.ts` sends a
 scheduled job's check-ins to its Sentry cron monitor: `startCronCheckIn` when the job starts and `finishCronCheckIn`
 with its result and duration. `runtimeGauges.ts` logs a long-running process's connection pool and event loop delay once

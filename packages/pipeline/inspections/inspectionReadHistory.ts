@@ -1,12 +1,14 @@
 import { db } from "@carlnotes/db"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
-import { and, eq, isNull, or } from "drizzle-orm"
+import { reportWarning } from "@carlnotes/server/monitoring"
+import { and, eq, sql } from "drizzle-orm"
 import type { InspectionFindingsResult } from "./findInspectionFindings"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import type { decideInspectionRead } from "./inspectionReadDecision"
 import {
 	INSPECTION_MAP_VERSION,
-	type InspectionRepositoryMap,
+	type StoredInspectionMap,
+	type StoredInspectionMapFile,
 	toStoredInspectionMap,
 	unchangedInspectionFiles,
 } from "./inspectionRepositoryMap"
@@ -20,7 +22,7 @@ export type InspectionReadEvidence = {
 	policyKey?: string
 	scannerVersions?: Record<string, number>
 	commitSha: string
-	map: InspectionRepositoryMap
+	map: StoredInspectionMap
 	selection: string
 	rules: string
 	alias: string
@@ -51,69 +53,13 @@ export type InspectionReadPlan = InspectionSourceRead & {
 	inspectionPayer: "platform" | "customer"
 	decision: ReturnType<typeof decideInspectionRead>
 	prior?: InspectionPriorRead
-	// whether the Topic's last read is stored on a map of an earlier version
-	isBaselineOutdated?: boolean
+	// whether the Topic's last read is stored on a map of an earlier version or fails to decode or to pass the map check
+	isBaselineUnusable?: boolean
 	aiModelAlias: string
 	selection: string
 	commitCount: number | null
 }
 export const INSPECTION_READ_RULES = "snapshot-v1/notes-v1"
-
-/**
- * Checks whether a deploy changed the map version under an incremental read, which leaves no baseline to continue from.
- */
-export function isIncrementalReadInterrupted(
-	pinnedInspection: Pick<PinnedInspectionRow, "readAlias" | "readMode">,
-	readPlan: Pick<InspectionReadPlan, "isBaselineOutdated">,
-): boolean {
-	return Boolean(
-		pinnedInspection.readAlias && pinnedInspection.readMode === "incremental" && readPlan.isBaselineOutdated,
-	)
-}
-
-/**
- * Binds the model and the mode of a scheduled or creation read before its first charge and refuses a conflicting retry.
- */
-export async function pinInspectionRead(
-	pinnedInspection: PinnedInspectionRow,
-	readPlan: Pick<InspectionReadPlan, "aiModelAlias" | "isBaselineOutdated"> & {
-		decision: Pick<InspectionReadPlan["decision"], "mode">
-	},
-): Promise<void> {
-	const { aiModelAlias, decision: readDecision } = readPlan
-	if (pinnedInspection.readAlias) {
-		// an interrupted incremental read keeps its confirmed mode and closes without another finding step
-		const hasReadModeChanged =
-			readDecision.mode !== pinnedInspection.readMode && !isIncrementalReadInterrupted(pinnedInspection, readPlan)
-		if (aiModelAlias !== pinnedInspection.readAlias || hasReadModeChanged) {
-			throw new Error("Inspection estimate changed")
-		}
-		return
-	}
-	// Leave older workflows on their original binding.
-	if (pinnedInspection.findingBudgetCents == null) {
-		return
-	}
-	// Only accept the first binding or an identical retry.
-	const [updated] = await db
-		.update(inspections)
-		.set({ readAlias: aiModelAlias, readMode: readDecision.mode })
-		.where(
-			and(
-				eq(inspections.id, pinnedInspection.inspectionId),
-				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinnedInspection.commitSha),
-				or(
-					isNull(inspections.readAlias),
-					and(eq(inspections.readAlias, aiModelAlias), eq(inspections.readMode, readDecision.mode)),
-				),
-			),
-		)
-		.returning({ id: inspections.id })
-	if (!updated) {
-		throw new Error("Inspection estimate changed")
-	}
-}
 
 /**
  * Computes changed areas from both pinned trees. Never counts the wider follow-up search as a change.
@@ -243,7 +189,7 @@ export function priorInspectionNotes(readPlan: InspectionReadPlan): string[] {
 		)
 }
 
-// Both maps come from this Topic. A missing or superseded baseline always takes the model recheck.
+// Both maps come from this Topic. A missing, superseded or unreadable baseline always takes the model recheck.
 export async function unchangedInspectionEvidence(
 	pinnedInspection: PinnedInspectionRow,
 ): Promise<Set<string> | undefined> {
@@ -251,28 +197,25 @@ export async function unchangedInspectionEvidence(
 		return
 	}
 
-	// Read both pinned snapshots for comparison.
+	// Read both pinned snapshots for comparison, as stored, so a value that fails to decode never fails the recheck
 	const [historyRow] = await db
 		.select({
-			current: inspections.readEvidence,
-			previous: inspectionRepositories.readBaseline,
-			last: inspectionRepositories.inspectedCommitSha,
+			readEvidence: sql<unknown>`${inspections.readEvidence}`,
+			readBaseline: sql<unknown>`${inspectionRepositories.readBaseline}`,
+			inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
 		.where(and(eq(inspections.id, pinnedInspection.inspectionId), eq(inspections.topicId, pinnedInspection.topicId)))
 
 	// Verify that the baseline belongs to the same selection and model.
-	const previousEvidence = historyRow?.previous as InspectionReadEvidence | null
-	const currentEvidence = historyRow?.current as InspectionReadEvidence | null
+	const previousEvidence = decodeReadEvidence(historyRow?.readBaseline, pinnedInspection.topicId).evidence
+	const currentEvidence = decodeReadEvidence(historyRow?.readEvidence, pinnedInspection.topicId).evidence
 	if (
 		!previousEvidence ||
 		!currentEvidence ||
-		previousEvidence.commitSha !== historyRow?.last ||
+		previousEvidence.commitSha !== historyRow?.inspectedCommitSha ||
 		currentEvidence.commitSha !== pinnedInspection.commitSha ||
-		// a map of an earlier version lists other edges. unchanged files of an earlier map prove nothing
-		previousEvidence.map.version !== INSPECTION_MAP_VERSION ||
-		currentEvidence.map.version !== INSPECTION_MAP_VERSION ||
 		// Check module, rule and model compatibility.
 		previousEvidence.selection !== currentEvidence.selection ||
 		previousEvidence.rules !== currentEvidence.rules ||
@@ -281,6 +224,62 @@ export async function unchangedInspectionEvidence(
 		return
 	}
 	return unchangedInspectionFiles(previousEvidence.map, currentEvidence.map)
+}
+
+// a stored read evidence value once decoded, with its state: usable, missing, outdated or unreadable. an outdated value
+// has a map of an earlier version. an unreadable one fails to decode or its map fails the check
+export type DecodedReadEvidence =
+	| { state: "usable"; evidence: InspectionReadEvidence }
+	| { state: "missing" | "outdated" | "unreadable"; evidence?: undefined }
+
+/**
+ * Decodes a stored read evidence value as its column does and checks its map's file list. A value that fails to decode
+ * or to pass the check is unreadable and reports a warning with the Topic id and the step that failed, never a path.
+ */
+export function decodeReadEvidence(storedReadEvidence: unknown, topicId: string): DecodedReadEvidence {
+	if (storedReadEvidence == null) {
+		return { state: "missing" }
+	}
+	// decrypt, unzip and parse the stored value. both read evidence columns have one codec
+	let readEvidence: { map?: { version?: unknown; files?: unknown } } | null
+	try {
+		readEvidence = inspections.readEvidence.mapFromDriverValue(storedReadEvidence) as typeof readEvidence
+	} catch {
+		reportWarning("Inspection read evidence unreadable", { topicId, failedStep: "decode" })
+		return { state: "unreadable" }
+	}
+
+	// treat a map with no version or of a later version as no baseline. a map of an earlier version lists other edges
+	const mapVersion = readEvidence?.map?.version
+	if (typeof mapVersion !== "number" || mapVersion > INSPECTION_MAP_VERSION) {
+		return { state: "missing" }
+	}
+	if (mapVersion < INSPECTION_MAP_VERSION) {
+		return { state: "outdated" }
+	}
+	// check each file's entries that a read compares
+	const mapFiles = readEvidence?.map?.files
+	if (!Array.isArray(mapFiles) || !mapFiles.every(isStoredMapFile)) {
+		reportWarning("Inspection read evidence unreadable", { topicId, failedStep: "check" })
+		return { state: "unreadable" }
+	}
+	return { state: "usable", evidence: readEvidence as InspectionReadEvidence }
+}
+
+// a stored map file with its path, hash, size, imports, importers, unresolved imports, symbols and queries, and its
+// calls if it has any
+function isStoredMapFile(mapFile: unknown): boolean {
+	const storedFile = mapFile as Partial<Record<keyof StoredInspectionMapFile, unknown>> | null
+	// require each field that a read compares, and the calls only if the file has any
+	return (
+		typeof storedFile?.path === "string" &&
+		typeof storedFile.hash === "string" &&
+		typeof storedFile.bytes === "number" &&
+		[storedFile.references, storedFile.callers, storedFile.unresolved, storedFile.symbols, storedFile.queries].every(
+			Array.isArray,
+		) &&
+		(storedFile.calls === undefined || Array.isArray(storedFile.calls))
+	)
 }
 
 /**

@@ -20,13 +20,28 @@
 - `inspectionScopes.ts` owns the versioned subject paths. `inspectionAgentReadiness.ts` counts distinct manifest targets and repository roots for both scope selection and the layout. Use those paths for the prompt, tools, evidence verification, continuation and recovery. Empty scopes receive no grade or Budget share. Keep scanner inputs as inert text in the isolated reader. Never load repository configs, plugins or tools.
 - The source reader in `crates/source-reader/` is the only parser. Take syntax from its `InspectionSourceRead` and never parse a file or guess at a declaration in TypeScript. A map of fewer files is `limitInspectionMap` of the read's map, never a new read. Raise `INSPECTION_MAP_VERSION` if a map entry changes its meaning, which gives every Topic one full read.
 - A file that the source reader cannot read is split off, recorded as unread and named in the report. Retry a missing or unavailable reader and publish available evidence if it stays unavailable.
-- A pass that a deploy interrupts never fails and never pays twice. A full read continues from its checkpoint. An incremental read whose baseline has an earlier map version closes as Stop does, and the next read is full. `isIncrementalReadInterrupted` in `inspectionReadHistory.ts` decides it.
+- A pass that a deploy interrupts never fails and never pays twice. A full read continues from its checkpoint. An
+  incremental read pins its paths and excerpts in the `read-selection` step before its first finding step. If its
+  baseline is later on an earlier map version or unreadable, it finishes on that pinned selection, records the
+  `baseline` gap, stores no read evidence, and the next read is full. With no pinned selection it closes as Stop does.
+  `loadFindingReadInputs` in `inspectionReadBinding.ts` decides it, and `decodeReadEvidence` in `inspectionReadHistory.ts`
+  decodes and checks a stored baseline without throwing.
 - Bump `SOURCE_READER_RULES_VERSION` when changing a rule of the source reader. Bump the corresponding scanner version when changing credential recognition, reachability and dependencies, cycle and boundary rules, or clone matching. `qualityInspectionFindingCandidates.ts` uses the map, manifests, rulebook and literal Knip JSON or JSONC. `inspectionClonePairs.ts` verifies both spans. `incrementalClonePaths.ts` indexes changed files and searches the remaining selection in a time-limited child, `incrementalCloneReaderChild.ts`. A reader child takes the files from its standard input through `snapshotStream.ts`. Keep facts about a file, never its text, so the size limit can stay where `INSPECTION_SIZE_LIMIT_BYTES` sets it. The duplicate search reads every file in each round, so it holds them compressed. These leads come first in a whole Quality read. Only Agent readiness narrows. Restore the full eligible selection for an unguided module with at least two entry points and 25 source files or 5,000 lines. A missing or incomplete scanner never suppresses a subject.
 - `inspectionSubjectUsage.ts` keeps numeric counters by subject. Only the encrypted cursor holds paths, distinct reads and source intervals. Persist these with the findings and the step debit.
 - Allocate finding work by scope bytes, preserve verification funds and carry unspent shares forward. Subtract inherited work and pending charges once.
 - Stop closes finder dispatch. Settle the current turn, finish the report and continue into recording and single email delivery. Publish coverage and open issues. Grade only finished applicable areas on the card and badge. Keep the complete baseline.
 
-`inspectionCandidates.ts` supplies the scanner evidence for preview and execution. `inspectionFileRules.ts` classifies paths. `inspectionReadDependencies.ts` expands incremental dependencies and `inspectionReadHistory.ts` saves the model binding and baseline. `inspectionRollout.ts` recognizes rollout commands as text.
+`inspectionCandidates.ts` supplies the scanner evidence for preview and execution. `inspectionFileRules.ts` classifies
+paths. `inspectionReadDependencies.ts` adds an incremental read's Performance and Security dependencies.
+`inspectionReadBinding.ts` saves the model binding and an incremental read's pinned selection, and
+`inspectionReadHistory.ts` saves the baseline. `inspectionRollout.ts` recognizes rollout commands as text.
+
+`inspectionReadNeighbors.ts` widens an incremental read. Each changed or removed file adds its imports and its direct
+callers in the previous and the current map: its importers and the files whose calls reach one of its exported names
+through re-exports, within fixed limits per call and per map. A file that exports a symbol or has queries also adds the
+current callers of those callers. A neighbor is always a file of the current map, so a file that the selection policy
+leaves out is never selected. The read baseline keeps each file's calls through re-exports, once and without their
+lines, because the next read compares only those calls.
 
 `inspectionReadPreview.ts` estimates a read. It measures the selection from the tree first. A selection above 50,000,000
 bytes is estimated by `runInspectionReadPreviewWorkflow` on the inspections worker, because the api and the sweep have
