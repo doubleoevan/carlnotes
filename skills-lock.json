@@ -1,9 +1,17 @@
 {
   "skills": {
     "ai-sdk": {
-      "computedHash": "2a7c46dd396ba5c6a2989c4ca18e8ed9611f6871c4e22ee1445921aa7643bceb",
-      "skillPath": "skills/use-ai-sdk/SKILL.md",
+      "commit": "187b1b2b9cc07f4eee90acd186cad2ec6fe4bf04",
+      "computedHash": "788d7130a60b184879a4dd1d6407a2452ec35b85cbe731183a8557c7602a5635",
+      "skillPath": "skills/ai-sdk/SKILL.md",
       "source": "vercel/ai",
+      "sourceType": "github"
+    },
+    "ast-grep": {
+      "commit": "eeaf83b410a230308f611dccdb8c701c1c667e20",
+      "computedHash": "f6bea30f83c01f1108a435d113c6c5bcd56d0cc95b7175721942acdadeafda78",
+      "skillPath": "ast-grep/skills/ast-grep/SKILL.md",
+      "source": "ast-grep/agent-skill",
       "sourceType": "github"
     },
     "code-style": {
@@ -21,7 +29,8 @@
       "sourceType": "github"
     },
     "impeccable": {
-      "computedHash": "059f6d7e044e391bc5f21f0aba60c8dce75d4f825da4cbfa8194ec28e404b96a",
+      "commit": "c4e8ace6101d33025a047676096752e8d470cc74",
+      "computedHash": "b8aa2b17eacffd2d44122e1fe104c456d1998e3a8272a8ad33329980e9b2113a",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
       "source": "pbakaus/impeccable",
       "sourceType": "github"
@@ -33,20 +42,37 @@
       "source": "doubleoevan/skills",
       "sourceType": "github"
     },
+    "openai-codex-rust-patterns": {
+      "commit": "cf93c57cac89d6fc3e4194686000411567f5caf3",
+      "computedHash": "35a58e750b10f29d016961fc55f390c196f6214b6cc9337caf020443f1fbc3f9",
+      "skillPath": "skills/.experimental/openai-codex-rust-patterns/SKILL.md",
+      "source": "pproenca/dot-skills",
+      "sourceType": "github"
+    },
     "ponytail": {
-      "computedHash": "3af42a29c072819c06c2827b1de7b1f0b8537cb6307e4ae2669010fd17c489bb",
+      "commit": "c01848810e995f356b91dfcf5d1d24fa8c5dda67",
+      "computedHash": "56d72677aca02689ac89bd48734e8c19b40ab86716d1257eaf5f1238b43cda6b",
       "skillPath": "skills/ponytail/SKILL.md",
       "source": "DietrichGebert/ponytail",
       "sourceType": "github"
     },
+    "rust-best-practices": {
+      "commit": "7bb6475737811c4e20d6cee177d582b091ad44e0",
+      "computedHash": "7e12e68aa50152eb7ba9ea1f88ca5380c846ea0175f8ab6788bb79b7faf12ca0",
+      "skillPath": "skills/rust-best-practices/SKILL.md",
+      "source": "apollographql/skills",
+      "sourceType": "github"
+    },
     "vercel-react-best-practices": {
-      "computedHash": "",
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5b2570ca07db182833ba721f0f2c4482370a91a2d4b494050c3388fb8efe6a05",
       "skillPath": "skills/react-best-practices/SKILL.md",
       "source": "vercel-labs/agent-skills",
       "sourceType": "github"
     },
     "web-design-guidelines": {
-      "computedHash": "",
+      "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
       "skillPath": "skills/web-design-guidelines/SKILL.md",
       "source": "vercel-labs/agent-skills",
       "sourceType": "github"
