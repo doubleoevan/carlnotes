@@ -16,8 +16,8 @@ type ReleaseStep = {
 	}
 }
 
-// the workflow's definition: its steps and its triggers
-type ReleaseWorkflow = { spec: { spec: { steps: ReleaseStep[] } }; triggers: unknown[] }
+// the workflow's definition: its description, its steps and its triggers
+type ReleaseWorkflow = { description: string; spec: { spec: { steps: ReleaseStep[] } }; triggers: unknown[] }
 function readReleaseWorkflow(): Promise<ReleaseWorkflow> {
 	return Bun.file("infra/northflank/release-main.json").json()
 }
@@ -95,4 +95,10 @@ test("the inspections release job runs after the migration and the edge purge an
 		["run-inspections-release", "inspections-release"],
 		["run-docs-sync", "docs-sync"],
 	])
+})
+
+// Northflank rejects a workflow whose description is longer than 200 characters
+test("the workflow's description fits Northflank's 200 character limit", async () => {
+	const releaseWorkflow = await readReleaseWorkflow()
+	expect(releaseWorkflow.description.length).toBeLessThanOrEqual(200)
 })

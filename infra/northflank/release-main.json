@@ -1,7 +1,7 @@
 {
 	"apiVersion": "v1.2",
 	"name": "release-main",
-	"description": "Started by CI once the source reader's image is ready: build the worker and web images together, run migrate, deploy app and web, purge the edge's pages, deploy the inspection service if its worker changed, deploy the film and main workers, then embed docs",
+	"description": "Started by CI: build the worker and web images, run migrate, deploy app and web, purge the edge, deploy the inspection service if its worker changed, deploy the film and main workers, embed docs",
 	"spec": {
 		"kind": "Workflow",
 		"spec": {
