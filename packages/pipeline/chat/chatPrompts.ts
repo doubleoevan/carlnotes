@@ -6,7 +6,7 @@ import {
 	toVisibilitiesSentence,
 	toVisibilityOptionsSentence,
 } from "@carlnotes/contracts/enums"
-import { toSourceOptionsSentence } from "@carlnotes/contracts/sources"
+import { toSourceOptionsSentence, toSourceValueLines } from "@carlnotes/contracts/sources"
 import type { TopicDraft, TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPromptFragment } from "@carlnotes/models/prompts/fragment"
@@ -200,6 +200,7 @@ export async function buildNewTopicChatPrompt(
 		{
 			topicLimitBlock: toTopicLimitBlock(topicsRemaining),
 			visibilityOptions: toVisibilityOptionsSentence(),
+			sourceValueLines: toSourceValueLines(),
 			glossaryBlock,
 			docsGuideBlock,
 			spokenBlock,
