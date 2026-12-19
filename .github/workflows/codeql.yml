@@ -1,8 +1,7 @@
 name: CodeQL
 
-# static analysis of the TypeScript on every push to main, every pull request into main, and weekly so new queries run
-# over unchanged code. the findings appear under the repository's Security tab as code scanning alerts, and a pull
-# request shows its new findings as a check
+# static analysis of the TypeScript and the Rust on every push to main and every pull request into main.
+# the analysis also runs weekly so that new queries run over unchanged code. the alerts appear under the Security tab
 on:
   push:
     branches: [main]
@@ -57,3 +56,19 @@ jobs:
           START_TIME: ${{ steps.monitor.outputs.start }}
           CHECK_IN: ${{ steps.monitor.outputs.check }}
           RESULT: ${{ job.status }}
+
+  # the source reader's crate with no build step
+  analyze-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          languages: rust
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          category: "/language:rust"

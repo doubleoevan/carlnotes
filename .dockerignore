@@ -8,6 +8,9 @@ apps/web/dist
 apps/docs/dist
 apps/docs/.astro
 
+# cargo's output. the image builds the source reader in its own stage
+crates/source-reader/target
+
 # secrets and local environment. doppler injects the real values at start
 .env
 .env.*

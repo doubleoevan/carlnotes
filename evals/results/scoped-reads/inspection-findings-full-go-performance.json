@@ -1,0 +1,266 @@
+{
+	"name": "scoped-reads/inspection-findings-full-go-performance",
+	"passedRunCount": 10,
+	"runCount": 10,
+	"inspectionRead": {
+		"readMode": "full",
+		"model": "default",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 0,
+		"foundCount": 5,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "94a651d9",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 3.362735400000001,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "go-performance",
+			"found": 5,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 10,
+			"units": 10,
+			"costDollars": 3.362735400000001,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "full",
+			"setupDollars": 0,
+			"selectedFiles": 31,
+			"bytes": 35424,
+			"kind": "performance",
+			"models": [
+				"claude-fable-5-2/high",
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "databaseQueries",
+					"files": 25
+				},
+				{
+					"subject": "hotPathIo",
+					"files": 31
+				},
+				{
+					"subject": "memoryAndAllocation",
+					"files": 31
+				},
+				{
+					"subject": "frontendRenderingAndBundle",
+					"files": 2
+				},
+				{
+					"subject": "concurrencyAndJobs",
+					"files": 17
+				},
+				{
+					"subject": "capacityAndDeploys",
+					"files": 17
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "gateway/shipments/store.go",
+					"symbolName": "ListWithCarriers",
+					"mechanism": "After reading a page of up to 100 shipments, the loop runs one `select name from carriers where id = $1` per shipment, so each GET /shipments makes up to 101 sequential database round trips.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "gateway/tracking/events.go",
+					"symbolName": "ListEvents",
+					"mechanism": "GET /tracking/events selects every tracking_events row of the account with no limit and pgx.CollectRows holds them all in one slice before respond.JSON encodes it, so per-request memory grows with the account's whole scan history.",
+					"findingType": "unboundedQuery"
+				},
+				{
+					"filePath": "rates/lanes/surcharges.go",
+					"symbolName": "SumSurcharges",
+					"mechanism": "The hourly job loops over every lane and calls ReadSurcharge, which sends one /surcharges request holding a single lane, sequentially; the partner endpoint accepts up to 500 lanes per request, so the run makes N round trips where N/500 would do.",
+					"findingType": "nPlusOneQuery"
+				},
+				{
+					"filePath": "gateway/documents/label.go",
+					"symbolName": "RenderLabel",
+					"mechanism": "Every GET /labels request calls RenderLabel, which does a blocking os.ReadFile of the static label.html from disk and re-parses it as an html/template before executing, though the template never changes at runtime.",
+					"findingType": "synchronousIoOnHotPath"
+				},
+				{
+					"filePath": "rates/lanes/refresh.go",
+					"symbolName": "RefreshAll",
+					"mechanism": "RefreshAll starts one goroutine per lane, each issuing a partner HTTP GET at once with no limit; the lane list comes from ListLanes and grows weekly, so each hourly run opens as many simultaneous connections as there are lanes.",
+					"findingType": "unboundedFanOut"
+				}
+			],
+			"receiptCount": 23,
+			"receiptDollars": 3.362735400000001,
+			"maxGapMs": 31764,
+			"toolResultBytes": 266119,
+			"unknownReceipts": 0,
+			"fixtureName": "freight-gateway/performance",
+			"commitSha": "7cb751149c7a469bdff6132164adbbcfdb240e7418b19c96f7c77d63e225ebfe",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 3.362735400000001,
+			"durationSeconds": 301,
+			"usage": {
+				"turnCount": 22,
+				"compactionCount": 0,
+				"inputTokens": 56,
+				"outputTokens": 23816,
+				"cacheReadTokens": 313867,
+				"cacheWriteTokens": 186457,
+				"policyKey": "1.4.1",
+				"inspectionModel": "anthropicPremium",
+				"policyVersion": 1,
+				"bySubject": {
+					"databaseQueries": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 25,
+						"scopeBytes": 34197,
+						"filesRead": 25,
+						"dollars": 0.6432874,
+						"findings": 3,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 6027,
+						"cacheReadTokens": 66487,
+						"cacheWriteTokens": 38883
+					},
+					"hotPathIo": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 31,
+						"scopeBytes": 35424,
+						"filesRead": 31,
+						"dollars": 0.6078816,
+						"findings": 1,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 4928,
+						"cacheReadTokens": 75658,
+						"cacheWriteTokens": 39555
+					},
+					"memoryAndAllocation": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 31,
+						"scopeBytes": 35424,
+						"filesRead": 31,
+						"dollars": 0.6281288,
+						"findings": 0,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 5332,
+						"cacheReadTokens": 75644,
+						"cacheWriteTokens": 39964
+					},
+					"frontendRenderingAndBundle": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 2,
+						"scopeBytes": 126,
+						"filesRead": 2,
+						"dollars": 0.1043192,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 439,
+						"cacheReadTokens": 14776,
+						"cacheWriteTokens": 8374
+					},
+					"concurrencyAndJobs": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 17,
+						"scopeBytes": 27346,
+						"filesRead": 17,
+						"dollars": 0.52793,
+						"findings": 1,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 5000,
+						"cacheReadTokens": 56650,
+						"cacheWriteTokens": 31652
+					},
+					"aiCalls": {
+						"coverage": "noEvidence",
+						"sharedTurns": 0,
+						"scopeFiles": 0,
+						"scopeBytes": 0,
+						"filesRead": 0,
+						"dollars": 0,
+						"findings": 0,
+						"turnCount": 0,
+						"compactionCount": 0,
+						"inputTokens": 0,
+						"outputTokens": 0,
+						"cacheReadTokens": 0,
+						"cacheWriteTokens": 0
+					},
+					"capacityAndDeploys": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 17,
+						"scopeBytes": 27346,
+						"filesRead": 17,
+						"dollars": 0.3688844,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 2090,
+						"cacheReadTokens": 24652,
+						"cacheWriteTokens": 28029
+					}
+				},
+				"scanners": {}
+			},
+			"foundSymbols": [
+				"gateway/shipments/store.go ListWithCarriers",
+				"gateway/tracking/events.go ListEvents",
+				"gateway/documents/label.go RenderLabel",
+				"rates/lanes/refresh.go RefreshAll",
+				"rates/lanes/surcharges.go SumSurcharges"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [
+				"gateway/shipments/store.go ListWithCarriers nPlusOneQuery: labelled small, reported medium"
+			],
+			"passedUnitCount": 10,
+			"unitCount": 10
+		}
+	]
+}

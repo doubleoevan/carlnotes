@@ -1,0 +1,52 @@
+# finds code that runs text as code
+id: dynamicCode
+language: typescript
+message: $NAME with a value that is not constant
+metadata:
+  subject: injection
+  evaluator: changingValue
+utils:
+  calledEval:
+    kind: identifier
+    regex: ^eval$
+    pattern: $NAME
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - matches: calledEval
+          # the grammar puts the await of a call with type arguments inside the called function
+          - kind: await_expression
+            has:
+              matches: calledEval
+    - has:
+        field: arguments
+        kind: arguments
+        has:
+          nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+          pattern: $VALUE
+---
+# finds a function that `new Function` builds from text. any of the function's parameters and its body can be the text
+id: dynamicCode
+language: typescript
+message: new $NAME with a value that is not constant
+metadata:
+  subject: injection
+  evaluator: changingValue
+rule:
+  kind: new_expression
+  all:
+    - has:
+        field: constructor
+        kind: identifier
+        regex: ^Function$
+        pattern: $NAME
+    - has:
+        field: arguments
+        pattern: $VALUE

@@ -25,6 +25,8 @@ type RunChildProcessRequestOptions<Request, Reply, Result> = {
 	beforeStop?: (childProcess: Bun.Subprocess) => void
 	onProgress?: (childMessage: unknown) => boolean
 	afterSpawn?: (childProcess: Bun.Subprocess) => void
+	// takes the child process's standard output from its start. the output ends once the child process is stopped
+	readOutput?: (output: ReadableStream<Uint8Array>) => void
 }
 
 /**
@@ -79,7 +81,7 @@ export function runChildProcessRequest<Request, Reply, Result>(
 			detached: runOptions.separateProcessGroup ?? false,
 			stdio: [
 				runOptions.stdin ?? "ignore",
-				runOptions.silent ? "ignore" : "inherit",
+				runOptions.readOutput ? "pipe" : runOptions.silent ? "ignore" : "inherit",
 				runOptions.silent ? "ignore" : "inherit",
 			],
 			serialization: "advanced",
@@ -101,6 +103,9 @@ export function runChildProcessRequest<Request, Reply, Result>(
 		// a child process still running at its time limit is stopped
 		const timeLimitTimer = setTimeout(() => settle(() => reject(toTimeLimitError())), runOptions.timeLimitMs)
 		runOptions.afterSpawn?.(childProcess)
+		if (childProcess.stdout) {
+			runOptions.readOutput?.(childProcess.stdout)
+		}
 
 		// the exit is read from the child process's promise, which settles after the timer and the child process are
 		// set. an exit callback may run before the spawn returns

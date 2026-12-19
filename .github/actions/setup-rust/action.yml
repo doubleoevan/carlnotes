@@ -1,0 +1,21 @@
+name: Set up Rust
+description: Installs the toolchain that the source reader pins and restores cargo's caches
+
+runs:
+  using: composite
+  steps:
+    # the exact toolchain and components of rust-toolchain.toml. rustup reads the file in its working directory
+    - run: rustup toolchain install
+      working-directory: crates/source-reader
+      shell: bash
+    # cache the downloaded crates and the built dependencies. the key is the job, the lockfile and the toolchain
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          crates/source-reader/target
+        key: ${{ runner.os }}-cargo-${{ github.job }}-${{ hashFiles('crates/source-reader/Cargo.lock', 'crates/source-reader/rust-toolchain.toml') }}
+        restore-keys: |
+          ${{ runner.os }}-cargo-${{ github.job }}-
+          ${{ runner.os }}-cargo-

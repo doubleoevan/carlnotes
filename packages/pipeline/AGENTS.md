@@ -59,7 +59,7 @@ deleted content. Selection files atomically once and removes its choice metadata
 `RepositoryReadError` and its failures. `inspections/githubRepositoryReader.ts` implements it over GitHub's REST api
 through `fetchPublicUrl` with `GITHUB_PUBLIC_TOKEN`, a token granted no permission, so a private repository reads as
 not found, as a deleted one does. `createGitHubRepositoryReader()` returns the reader, and `parseGitHubRepositoryUrl`
-checks that a url names one owner and name on `github.com`. Every api url is built from a checked owner and name, a
+in `inspections/githubRepositoryUrl.ts` checks that a url names one owner and name on `github.com`. Every api url is built from a checked owner and name, a
 redirect is followed only to `api.github.com` or `codeload.github.com`, and the token goes to `api.github.com` alone.
 With no token the reader sends no request.
 
@@ -640,15 +640,35 @@ Both writers share the model call in `dashboardAiSummary.ts`. Only personal and 
 access withdraws both windows. `dashboardRebuild.ts` purges the cached copies and signals a coalesced rebuild.
 `dashboardWorkflowClient.ts` starts the nightly and signaled Dashboard workflows. `podcast/podcastEpisodeChapterRows.ts` builds the chapter rows for a published episode.
 
-`inspections/qualityReader.ts` sends pinned text over IPC to `inspections/qualityReaderChild.ts`.
-The child runs `runQualityStaticChecks` on JS and TS in `inspections/qualityStaticChecks.ts`.
-`inspections/securityReader.ts` sends pinned text the same way to `inspections/securityReaderChild.ts`. Both readers
-start their child through `inspections/staticChecksReaderProcess.ts`. The Security child's
-`runSecurityStaticChecks` in `inspections/securityStaticChecks.ts` reports JS and TS sinks called with a value that is
-not constant and every file's secret-shaped values, shown only redacted. `inspections/secretValues.ts` finds those
-values and redacts them in every text a Security finding, its guidance, its title and the field notes store.
-`inspections/inspectionStaticChecks.ts` supplies `runPerformanceStaticChecks`, the shared `InspectionFindingCandidate`
-type and the `parseSourceFile` that both readers use. Performance caps hints at 100 per subject. The AI guardrails check starts at
+The source reader in `crates/source-reader/` parses an Inspection's files once. `inspections/sourceReader.ts` writes its
+request and the files to the standard input of `inspections/inspectionMapChild.ts`, which starts the binary on its own
+input and output, so the child holds neither the files nor the result. `SOURCE_READER_PATH` names another binary.
+`inspections/inspectionSourceReader.ts` runs one batch under its limits and output budget, and
+`inspections/readerTreeMemory.ts` samples its process tree's memory. `inspections/readAvailableSource.ts` splits a batch
+that fails until each unreadable file is alone. `inspections/snapshotStream.ts` writes and reads the frames that hold
+files between processes, one file at a time.
+`inspections/inspectionSourceRead.ts` joins the batches into one `InspectionSourceRead`: the repository map, the static
+check candidates, the package call sites, the manifest facts and the unread paths. Every later step takes these from the
+read, and nothing else in this package parses source code. `readSnapshotSource` gives the rechecks, the guidance and the
+comparison one read of a snapshot in memory.
+
+`inspections/qualityReader.ts` sends the read over IPC to `inspections/qualityReaderChild.ts` and streams the pinned
+text to its standard input. The child runs `runQualityStaticChecks` in `inspections/qualityStaticChecks.ts`, which adds
+the clone, cleanup and file structure scanners to the read's candidates. `inspections/qualityFileFacts.ts` takes what
+those scanners need from each file as it arrives, so the child holds one file at a time.
+`inspections/qualityDependencyCandidates.ts` adds a Cleanup candidate for each declared dependency no file imports, in
+`package.json` and `go.mod`. An incremental Quality read
+first searches the whole selection for copies of the changed files, in `inspections/incrementalCloneReaderChild.ts`.
+Each round of that search reads every file again, so `inspections/incrementalClonePaths.ts` holds the files compressed
+and hashes only the windows that start a row of 50 tokens whose neighboring pairs the changed files also have.
+`inspections/securityReader.ts` sends the read's candidates and the text the same way to
+`inspections/securityReaderChild.ts`. Both readers start their child through `inspections/staticChecksReaderProcess.ts`,
+which fails a stream that ends before its last file. The Security child's `runSecurityStaticChecks` in
+`inspections/securityStaticChecks.ts` adds every file's secret-shaped values, shown only redacted, to the sinks that the
+source reader found called with a value that is not constant. `inspections/secretValues.ts` finds those values and
+redacts them in every text a Security finding, its guidance, its title and the field notes store.
+`inspections/performanceCandidates.ts` groups the read's Performance candidates by subject, 100 at most for each.
+`inspections/inspectionStaticChecks.ts` supplies the shared `InspectionFindingCandidate` type. The AI guardrails check starts at
 model invocations. The Worker reliability check starts at worker, queue and release definitions. The finder traces callers,
 helpers and config. Supporting sites use the same range and symbol checks as the primary and the existing encrypted
 sites field. The report recomputes candidates from the entire selection and reads `unfinishedSubjects` from the pass.
@@ -657,7 +677,7 @@ sites field. The report recomputes candidates from the entire selection and read
 
 `inspections/inspectionFileRules.ts` classifies paths. `inspections/inspectableFiles.ts` applies the kind's selection as a pure function over a tree listing and the
 picked module paths. It returns the inspectable files, their total size, the omitted paths and the tree size. Read whole files in order of manifests and rules, production source, tests, fixtures, examples, docs and generated files. Break ties by UTF-8 path order. Every rule reads a path or a blob size and never a file's content. A file selection change raises the affected kind’s entry in
-`INSPECTABLE_FILE_RULES_VERSION`. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the existing source and config selection. Include worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the same module, file and 50 MB limits. Mask config with the shared secret redaction before caching it. `inspections/repositoryModules.ts` detects a repository's modules from the members of
+`INSPECTABLE_FILE_RULES_VERSION`. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the existing source and config selection. Include worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the same module, file and inspection size limits. Mask config with the shared secret redaction before caching it. `inspections/repositoryModules.ts` detects a repository's modules from the members of
 `package.json`, `pnpm-workspace.yaml`, `go.work`, and `Cargo.toml`, the top-level folders outside them, and the root
 files as `.`. It measures each module by those rules. Each file belongs to one module, so the picked paths read
 only their own files, and a caller passes the workspace member paths with them. `inspections/measureRepository.ts`
@@ -673,8 +693,9 @@ stored before encryption reads as it is. `storeInspectionSnapshot` writes a miss
 streams the repository's archive into `inspections/inspectionSnapshotChild.ts`, a child process under the memory
 watchdog that gets none of this process's environment. There `inspections/inspectionArchive.ts` reads the tar through
 `tar-stream` (its types in `inspections/tarStream.d.ts`), keeps the listed regular files, skips links, devices, and
-paths that climb out, and stops past 200,000 entries or 1 GB unpacked. Send each validated entry to the parent in
-memory as soon as it is complete, so a watchdog exit preserves it. Try bounded individual pinned reads for missing
+paths that climb out, and stops past 200,000 entries or 1 GB unpacked. The child writes each validated entry to its
+standard output as soon as it is complete and waits until the pipe takes it, so it holds one file at a time and a
+watchdog exit loses none that it sent. Try bounded individual pinned reads for missing
 paths and keep incomplete snapshots out of the cache. Nothing from a
 repository is written to a disk, run, or imported. `inspections/fixtureRepositoryReader.ts` serves the evals and tests
 from a fixture folder with no request: `tree/`, `releases/`, the context pages, and a `manifest.json` that holds the
@@ -696,7 +717,8 @@ A Security report also cites its source, hops and sink, the controls it read, an
 cited source, and a committed credential whose lines hold no value. Its `toLimitedSecuritySeverity`, which
 `limitedSeverity` calls for Security, keeps Configuration and Cryptography high at most, `regexDenialOfService` medium,
 and a test or example credential low, at admission and at recheck. Only a public reach sets `isOnHotPath`, and
-`affectedSites` counts the distinct source, hop and sink lines.
+`affectedSites` counts the distinct source, hop and sink lines. `inspections/verifyQualityInspectionFinding.ts` checks a
+Quality report's subject, cited sites and naming group, and keeps each Quality subject's severity limit.
 
 `inspections/startInspection.ts` is the one start of an Inspection, for a manual start, the create, and the sweep.
 `startInspection` returns the Inspection under way if there is one, then asks `checkInspectionStart`'s refusals in
@@ -723,8 +745,15 @@ the architecture read's limit from the reserved cents.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
-`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases. `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageCoverage.ts` explains missing registry or release evidence.
-`inspections/packageChangeCandidates.ts` matches release evidence to workspace calls. `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
+`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases and changelog for both ecosystems. `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageCoverage.ts` explains missing registry or release evidence.
+For Go, `inspections/goDependencies.ts` reads the direct requires from the source reader's manifest facts and `go.sum`.
+`inspections/goModuleProxy.ts` requests the Go module proxy, `inspections/goModuleEvidence.ts` builds a module's release
+evidence from it and `inspections/goPackageChanges.ts` looks each module up once, with the rule that keeps a private
+repository's unproven module names from leaving it. `inspections/goModules.ts` reads Go file names and module paths.
+`inspections/packageVersions.ts` parses and orders the versions of both ecosystems, and
+`inspections/packageManifestPaths.ts` finds each package's `package.json` or `go.mod`, and the workspace folder of a file.
+`inspections/packageRegistryFetch.ts` fetches a document from npm or the Go module proxy.
+`inspections/packageChangeCandidates.ts` matches release evidence to workspace calls, and `inspections/packageReleaseNotes.ts` splits a release note into the clauses it matches. `inspections/npmPackageChanges.ts` looks each npm package up once, and `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
 `inspections/repositoryJournal.ts` publishes an inspection read's Takeaways and saves a reader's vote, each under the
 pool's lock. `inspections/repositoryJournalReads.ts` returns the Takeaways a read, a script and the Codebase checklist
@@ -835,8 +864,10 @@ the visuals of `topicVideo/inspectionVisuals.ts`, read once from the snapshot an
 
 ## Telemetry
 
-`inspections/prepareInspectionSnapshot.ts` prepares selected files in memory. `inspectionSourceReader.ts` measures `inspectionMapChild.ts` and its descendants through `processTree.ts` and procfs. A reader may attach `failedPaths` to a complete map reply. The parent validates the paths and records only their count. `inspectionMeasurements.ts` merges observations. `staticCheckCounts.ts` counts candidate batches. Run `bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree` without service settings.
+`inspections/prepareInspectionSnapshot.ts` prepares selected files in memory. `inspectionSourceReader.ts` measures `inspectionMapChild.ts` and its descendants through `readerTreeMemory.ts`, which reads `processTree.ts` and procfs. The source reader names a file it could not read in `unreadPaths`. The parent checks that each file has one entry or one unread path, and records only the count. `inspectionMeasurements.ts` merges observations. `staticCheckCounts.ts` counts candidate batches. Run `bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree` without service settings.
 
 Use `--runs 3` for medians or `--scaled` for the first tree limit. `scripts/inspectionReaderBenchmark.ts` counts prepared bytes and lines and builds the synthetic copies.
+
+`--static-checks` measures the static check child of the kind, `--snapshot-child` measures `inspectionSnapshotChild.ts` on a packed copy of the files and then lets go of the texts it packed, so each slot's files are the only copies, and `--slots 2` runs two reads at once. `scripts/inspectionReadSlots.ts` holds in each slot what a finding pass holds before its first model call. Each run after a size's first also loads the first run's read evidence through its column once the source is read, as a later Inspection loads the last read, and every run packs and encrypts its own evidence at the end. `priorMapFiles` counts the files of the map it loaded.
 
 `inspections/pinnedInspection.ts` loads the pinned repository row, snapshot and checkpoint for the Inspection activities. `inspectionStages.ts` owns transitions and reservations.

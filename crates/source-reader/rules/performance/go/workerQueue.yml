@@ -1,0 +1,19 @@
+# finds a worker or a queue that is registered. `isWorkerQueueLine` in inspectionStaticChecks.ts names the same calls
+id: workerQueue
+language: go
+metadata:
+  subject: capacityAndDeploys
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: selector_expression
+    any:
+      - regex: ^(?:asynq|machinery)\.NewServer$
+      - regex: ^worker\.New$
+      - regex: ^work\.NewWorkerPool$
+      - regex: ^river\.(?:NewClient|NewWorkers|AddWorker)$
+      - regex: ^(?:kafka|sarama)\.New(?:Reader|Consumer(?:Group)?)$
+      - has:
+          field: field
+          regex: ^Queue(?:Declare|Subscribe|SubscribeSync)$

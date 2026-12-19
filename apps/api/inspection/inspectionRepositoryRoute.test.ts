@@ -1,5 +1,6 @@
 // cover authorized edits, bounded file selections and recovery from a size pause
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import type { topics } from "@carlnotes/db/schema/topics"
@@ -116,10 +117,13 @@ test("the picker reads every module with its size and the module paths picked", 
 
 test("a saved whole repository distinguishes omitted files from an exact fit", async () => {
 	storedModulePaths = null
-	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 49_000_000)]
+	tree = [
+		...toFolderFiles("apps/api", 3_000_000),
+		...toFolderFiles("apps/web", INSPECTION_SIZE_LIMIT_BYTES - 1_000_000),
+	]
 	const [status, body] = await requestInspectionRepository(editorId, "/modules")
 	expect(status).toBe(200)
-	expect(body.inspectableBytes).toBe(50_000_000)
+	expect(body.inspectableBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
 	expect(body.omittedFileCount).toBeGreaterThan(0)
 })
 
@@ -136,11 +140,14 @@ test("a save of no module path stores null for a whole repository under the limi
 })
 
 test("a save over the limit stores the measured selection", async () => {
-	// a whole repository that grew to 52,000,000 bytes
-	tree = [...toFolderFiles("apps/api", 3_000_000), ...toFolderFiles("apps/web", 49_000_000)]
+	// a whole repository that grew to 2,000,000 bytes over the limit
+	tree = [
+		...toFolderFiles("apps/api", 3_000_000),
+		...toFolderFiles("apps/web", INSPECTION_SIZE_LIMIT_BYTES - 1_000_000),
+	]
 	const [status, body] = await saveModulePaths([])
 	expect(status).toBe(200)
-	expect(body).toMatchObject({ inspectableBytes: 50_000_000 })
+	expect(body).toMatchObject({ inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES })
 	expect(body.omittedFileCount).toBeGreaterThan(0)
 
 	// keep rejecting invalid paths

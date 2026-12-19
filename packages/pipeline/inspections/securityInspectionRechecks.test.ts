@@ -8,6 +8,7 @@ import {
 	toStoredInspectionFinding,
 } from "./inspectionRecheckTestFixtures"
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
+import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
 const { sentRequests, recheckModel } = setUpRecheckModel()
 test("a Security finding in an unchanged file keeps its local result, and a changed one keeps its limit", async () => {
@@ -16,7 +17,7 @@ test("a Security finding in an unchanged file keeps its local result, and a chan
 		findingType: "regexDenialOfService",
 		fixGuidance: "Bound the pattern",
 	})
-	const evidenceDigest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
+	const evidenceDigest = guidanceEvidence(toTestSnapshotEvidence(SNAPSHOT_FILES), inspectionFinding).digest
 	const recheckOptions = {
 		reservedCents: 53000,
 		inspectionKind: "security" as const,

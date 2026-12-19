@@ -2,13 +2,14 @@
 // and each refusal with a reason the model can correct
 import { describe, expect, test } from "bun:test"
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
-import { isRolloutInstruction } from "./inspectionRollout"
-import { runPerformanceStaticChecks } from "./inspectionStaticChecks"
+import { toReportTool } from "./inspectionFindingAnswers"
+import { runTestPerformanceChecks, toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 import {
 	toUniqueInspectionFindings,
 	type VerifiedInspectionFinding,
 	verifyInspectionFinding,
 } from "./verifyInspectionFinding"
+import { MAPPED_SNAPSHOT_FILES, REPORT } from "./verifyInspectionFindingTestFixtures"
 
 // a file of 300 lines with the method on line 45 and a top-level read on line 5
 const ORDERS_FILE_LINES = Array.from({ length: 300 }, (_, i) => `const value${i + 1} = ${i + 1}`)
@@ -17,23 +18,6 @@ ORDERS_FILE_LINES[44] = "async listOrders() {"
 
 // the snapshot of the tests
 const SNAPSHOT_FILES = new Map([["src/orders.ts", `${ORDERS_FILE_LINES.join("\n")}\n`]])
-
-// a report that passes every check
-const REPORT = {
-	filePath: "src/orders.ts",
-	symbolName: "OrderService.listOrders",
-	findingType: "nPlusOneQuery",
-	startLine: 40,
-	endLine: 62,
-	focusLine: 51,
-	mechanism: "Each order loads its customer with one query inside the loop.",
-	fix: "Load every customer of the page in one query before the loop.",
-	impact: "high",
-	severity: "critical",
-	isOnHotPath: true,
-	subject: "databaseQueries",
-	fixEffort: "small",
-}
 
 // a top-level report that passes every check
 const MODULE_REPORT = {
@@ -142,6 +126,118 @@ describe("a refused report", () => {
 	})
 })
 
+describe("a report in a file the source reader mapped", () => {
+	// the map entry of the file with two classes that each declare listOrders
+	const { mapFilesByPath } = toTestSnapshotEvidence(MAPPED_SNAPSHOT_FILES)
+
+	// verify a range of the mapped file
+	function verifyRange(
+		symbolName: string,
+		startLine: number,
+		endLine: number,
+		reportChanges: Record<string, unknown> = {},
+	): ReturnType<typeof verifyInspectionFinding> {
+		const report = { ...REPORT, symbolName, startLine, endLine, focusLine: startLine, ...reportChanges }
+		return verifyInspectionFinding({
+			inspectionKind: "performance",
+			report,
+			snapshotFiles: MAPPED_SNAPSHOT_FILES,
+			mapFilesByPath,
+		})
+	}
+
+	test("accepts lines inside the symbol, even if its name is on none of them", () => {
+		expect(verifyRange("OrderService.listOrders", 50, 60).status).toBe("verified")
+		expect(verifyRange("OrderService.listOrders", 38, 64).status).toBe("verified")
+		expect(verifyRange("(*OrderService).listOrders", 50, 60).status).toBe("verified")
+	})
+
+	test("refuses lines that leave the symbol with the symbol's own lines", () => {
+		const reason = "lines 60 to 70 are not inside OrderService.listOrders, which is lines 38 to 64 of src/orders.ts"
+		expect(verifyRange("OrderService.listOrders", 60, 70)).toEqual({ status: "refused", reason })
+	})
+
+	test("the container a report names picks one of two symbols that share a name", () => {
+		// a name with no known container may be either symbol
+		expect(verifyRange("OrderService.listOrders", 70, 73).status).toBe("refused")
+		expect(verifyRange("ArchiveService.listOrders", 70, 73).status).toBe("verified")
+		expect(verifyRange("listOrders", 70, 73).status).toBe("verified")
+		expect(verifyRange("listOrders", 1, 5)).toMatchObject({
+			reason: expect.stringContaining("which is lines 38 to 64 or lines 70 to 74 of src/orders.ts"),
+		})
+	})
+
+	test("a name the map does not hold has to be in the reported lines", () => {
+		expect(verifyRange("readPage", 48, 52).status).toBe("verified")
+		expect(verifyRange("readPage", 52, 56).status).toBe("refused")
+	})
+
+	test("top-level code and a file read as lines keep the earlier rule", () => {
+		// the module symbol skips the check. a Python function is checked by its text
+		expect(verifyRange(MODULE_SYMBOL_NAME, 1, 20).status).toBe("verified")
+		const pythonFiles = new Map([["app/orders.py", "def list_orders():\n    return query()\n\nlist_orders()\n"]])
+		const pythonReport = {
+			...REPORT,
+			filePath: "app/orders.py",
+			symbolName: "list_orders",
+			startLine: 4,
+			endLine: 4,
+			focusLine: 4,
+		}
+		const { mapFilesByPath: pythonMapFiles } = toTestSnapshotEvidence(pythonFiles)
+		expect(pythonMapFiles.get("app/orders.py")?.symbols).toHaveLength(1)
+		expect(
+			verifyInspectionFinding({
+				inspectionKind: "performance",
+				report: pythonReport,
+				snapshotFiles: pythonFiles,
+				mapFilesByPath: pythonMapFiles,
+			}).status,
+		).toBe("verified")
+	})
+
+	test("a supporting site is held to its own symbol's lines", () => {
+		// a model call with one supporting site in ArchiveService.listOrders
+		const controlFields = {
+			findingType: "unboundedModelSpend",
+			subject: "aiCalls",
+			controlCheckExplanation: "No limit on this path",
+		}
+		const toSupportingSite = (endLine: number): Record<string, unknown> => ({
+			filePath: "src/orders.ts",
+			symbolName: "ArchiveService.listOrders",
+			startLine: 70,
+			endLine,
+			focusLine: 70,
+		})
+		const verifySite = (endLine: number): ReturnType<typeof verifyInspectionFinding> =>
+			verifyRange("OrderService.listOrders", 50, 60, {
+				...controlFields,
+				supportingSites: [toSupportingSite(endLine)],
+			})
+
+		// the site passes inside its method and is refused past it
+		expect(verifySite(74).status).toBe("verified")
+		expect(verifySite(76)).toMatchObject({ reason: expect.stringContaining("lines 70 to 74 of src/orders.ts") })
+	})
+
+	test("the finder reads the refusal as the report tool's error and corrects it", () => {
+		const symbolNames: string[] = []
+		const reportTool = toReportTool({
+			inspectionKind: "performance",
+			snapshotFiles: MAPPED_SNAPSHOT_FILES,
+			mapFilesByPath,
+			addInspectionFinding: ({ symbolName }) => symbolNames.push(symbolName),
+		})
+
+		// the first report leaves the method. the second report stays inside the lines that the refusal named
+		const report = { ...REPORT, startLine: 60, endLine: 70, focusLine: 60 }
+		expect(reportTool.run(report)).toEqual({ text: expect.stringContaining("lines 38 to 64"), isError: true })
+		expect(reportTool.run({ ...report, endLine: 64 })).toEqual({ text: "Recorded.", isError: false })
+		expect(symbolNames).toEqual(["OrderService.listOrders"])
+	})
+})
+
 test("Performance checks supporting sites with the primary range and symbol rules", () => {
 	// One call and a proxy at module scope.
 	const files = new Map([
@@ -238,7 +334,7 @@ test("a disruptive release belongs to its restart instruction and preserves the 
 		"kubectl --context=prod --namespace 'jobs team' apply -f worker.yaml",
 	]) {
 		files.set(release.filePath, `steps:\n  - run: ${command}`)
-		const candidates = runPerformanceStaticChecks(files).get("capacityAndDeploys")
+		const candidates = runTestPerformanceChecks(files).get("capacityAndDeploys")
 		expect(candidates?.some((site) => site.path === release.filePath && site.checkName === "release")).toBe(true)
 		const verifiedReleaseFinding = toVerifiedInspectionFinding(
 			{ ...fields, ...worker, supportingSites: [grace, release] },
@@ -273,41 +369,4 @@ test("a disruptive release belongs to its restart instruction and preserves the 
 	expect(verify({ ...fields, ...worker, supportingSites: [{ ...release, focusLine: 10 }] }, files).status).toBe(
 		"refused",
 	)
-})
-
-test("Compose options can precede the forced rollout", () => {
-	expect(isRolloutInstruction("docker compose -f worker.yml up -d --force-recreate archive")).toBe(true)
-	expect(isRolloutInstruction("docker-compose --project-name=prod up --force-recreate")).toBe(true)
-})
-test("a release dry run cannot replace a worker", () => {
-	// Reject local and server simulations across the supported CLIs.
-	expect(isRolloutInstruction("kubectl apply --dry-run=client -f worker.yaml")).toBe(false)
-	expect(isRolloutInstruction("kubectl rollout restart deployment/archive --dry-run=server")).toBe(false)
-	expect(isRolloutInstruction("helm upgrade app ./chart --dry-run")).toBe(false)
-	expect(isRolloutInstruction("docker compose --dry-run up --force-recreate")).toBe(false)
-})
-
-test.each([
-	"sudo -n kubectl rollout restart deployment/worker",
-	"sudo -u deployer -n helm upgrade release chart",
-	"sudo --user=deployer aws --region us-east-1 ecs update-service",
-	"KUBECONFIG=x kubectl apply -f k8s/",
-	'if [ -n "$X" ]; then kubectl rollout restart deploy/w',
-	"aws --region us-east-1 ecs update-service",
-	"helm --kube-context prod upgrade release chart",
-	"flyctl --access-token value deploy",
-])("a rollout can follow a shell prefix or a global option in %s", (commandLine) => {
-	expect(isRolloutInstruction(commandLine)).toBe(true)
-	expect(isRolloutInstruction(`echo "${commandLine.replaceAll('"', "'")}"`)).toBe(false)
-	expect(isRolloutInstruction(`${commandLine} --dry-run`)).toBe(false)
-})
-
-test("quoted rollout flags keep their meaning without running printed examples", () => {
-	// preserve shell argument boundaries in workflow commands
-	expect(isRolloutInstruction('kubectl apply "--dry-run=client" -f worker.yaml')).toBe(false)
-	expect(isRolloutInstruction("helm upgrade app ./chart '--dry-run'")).toBe(false)
-	expect(isRolloutInstruction('kubectl apply --dry-run="server" -f worker.yaml')).toBe(false)
-	expect(isRolloutInstruction('kubectl apply --dry-run="false" -f worker.yaml')).toBe(true)
-	expect(isRolloutInstruction('docker compose up "--force-recreate"')).toBe(true)
-	expect(isRolloutInstruction('echo "kubectl apply -f job.yaml"')).toBe(false)
 })

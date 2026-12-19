@@ -1,4 +1,5 @@
 import { posix } from "node:path"
+import { toGitHubRepositoryUrl } from "@carlnotes/contracts/inspectionFindings"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
@@ -8,9 +9,10 @@ import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/pub
 import { and, eq, isNull } from "drizzle-orm"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
-import { hasRootManifest, oversizedPackageManifests } from "./measureRepository"
+import { oversizedPackageManifests } from "./measureRepository"
 import type { PackageChangeRead } from "./packageChangeFinder"
 import { packageLockfileNames } from "./packageLockfiles"
+import { findRootManifestPaths, isPackageManifestPath, toPackageManifestName } from "./packageManifestPaths"
 import { performanceSites } from "./repositoryJournalReads"
 import { type RepositoryName, RepositoryReadError, type RepositoryReader } from "./repositoryReader"
 
@@ -31,15 +33,19 @@ export async function pinnedPackageChangeRead({
 	const reader = await inspectionRepositoryReader(topicId)
 	const { treeEntries, snapshotFiles } = commit
 
-	// a read needs JavaScript or TypeScript source and a package manifest
+	// require source of a supported language and that language's manifest
 	const pathsInSnapshot = [...snapshotFiles.keys()]
-	const includeRootManifest = !snapshotFiles.has("package.json") && hasRootManifest(treeEntries)
-	const hasSelectedManifest = pathsInSnapshot.some((path) => /(^|\/)package\.json$/.test(path))
-	if (!pathsInSnapshot.some((path) => /\.[cm]?[jt]sx?$/.test(path)) || (!includeRootManifest && !hasSelectedManifest)) {
+	const rootManifestPaths = findRootManifestPaths(pathsInSnapshot, treeEntries)
+	const manifestNames = new Set(
+		[...rootManifestPaths, ...pathsInSnapshot].filter(isPackageManifestPath).map((path) => posix.basename(path)),
+	)
+	if (!pathsInSnapshot.some((path) => manifestNames.has(toPackageManifestName(path) ?? ""))) {
 		throw new Error("No supported workspace at the pinned commit")
 	}
+
 	// Keep metadata outside the source snapshot, with the same aggregate byte limit.
-	const { paths, packageMetadataGaps } = selectPackageMetadata(treeEntries, snapshotFiles, includeRootManifest)
+	const unselectedManifestPaths = rootManifestPaths.filter((path) => !snapshotFiles.has(path))
+	const { paths, packageMetadataGaps } = selectPackageMetadata(treeEntries, snapshotFiles, unselectedManifestPaths)
 	const metadata = await readPackageMetadata(reader, repository, commitSha, paths, packageMetadataGaps)
 	// Preserve unread package boundaries for the dependency parser without downloading the oversized file.
 	const oversized = oversizedPackageManifests(treeEntries)
@@ -73,7 +79,7 @@ export async function pinnedPackageChangeRead({
 		}
 	}
 	return {
-		repositoryUrl: `https://github.com/${repository.githubOwner}/${repository.githubName}/blob/${commitSha}`,
+		repositoryUrl: `${toGitHubRepositoryUrl(repository)}/blob/${commitSha}`,
 		performanceSites: () => performanceSites(topicId, pinned.ownerId, commitSha),
 		rankScope: rankHash?.digest("hex"),
 		asOf: pinned.startedAt,
@@ -182,27 +188,41 @@ function packageMetadataFailureReason(error: unknown): string {
 	throw error
 }
 
-// Reserve the root manifest before workspace locks. Missing inputs must be visible in report coverage.
+// the files beside each manifest that name the installed versions and the runtime
+const METADATA_FILE_NAMES: Record<string, string[]> = {
+	"package.json": [...packageLockfileNames, ".nvmrc", ".bun-version"],
+	"go.mod": ["go.sum", "go.work", "go.work.sum"],
+}
+
+// count the root manifests against the inspection size limit before the workspace locks
 export function selectPackageMetadata(
 	entries: { path: string; size: number }[],
 	snapshotFiles: ReadonlyMap<string, string>,
-	includeRootManifest: boolean,
+	rootManifestPaths: string[],
 ): { paths: string[]; packageMetadataGaps: PackageCoverageGap[] } {
-	// the metadata files to read, and the bytes left under the inspection size limit
-	const names = new Set([...packageLockfileNames, ".nvmrc", ".bun-version"])
-	const paths = includeRootManifest ? ["package.json"] : []
+	// start with the root manifests to read and the bytes left under the inspection size limit
+	const paths = [...rootManifestPaths]
+	const manifestPaths = new Set([...snapshotFiles.keys(), ...rootManifestPaths].filter(isPackageManifestPath))
+	const manifestNames = new Set([...manifestPaths].map((path) => posix.basename(path)))
 	let remaining =
 		INSPECTION_SIZE_LIMIT_BYTES -
-		entries.reduce((total, entry) => total + (snapshotFiles.has(entry.path) ? entry.size : 0), 0) -
-		(includeRootManifest ? (entries.find((entry) => entry.path === "package.json")?.size ?? 0) : 0)
+		entries.reduce(
+			(totalBytes, { path, size }) =>
+				totalBytes + (snapshotFiles.has(path) || rootManifestPaths.includes(path) ? size : 0),
+			0,
+		)
 	const packageMetadataGaps: PackageCoverageGap[] = []
 
 	// a metadata file beside a picked workspace's manifest, within the limits
 	for (const { path, size } of entries) {
 		const directory = posix.dirname(path)
+		const manifestName = [...manifestNames].find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(path)))
+
+		// skip a file already read and a file outside the picked workspaces
 		if (
-			!names.has(posix.basename(path)) ||
-			(directory !== "." && !snapshotFiles.has(posix.join(directory, "package.json")))
+			!manifestName ||
+			snapshotFiles.has(path) ||
+			(directory !== "." && !snapshotFiles.has(posix.join(directory, manifestName)))
 		) {
 			continue
 		}

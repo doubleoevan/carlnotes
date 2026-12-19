@@ -1,0 +1,383 @@
+{
+	"name": "scoped-reads/inspection-findings-full-go-quality",
+	"passedRunCount": 12,
+	"runCount": 12,
+	"inspectionRead": {
+		"readMode": "full",
+		"model": "default",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 0,
+		"foundCount": 6,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "94a651d9",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 5.422916800000002,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "go-quality",
+			"found": 6,
+			"flagged": 0,
+			"extras": 1,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 12,
+			"units": 12,
+			"costDollars": 5.422916800000002,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "full",
+			"setupDollars": 0,
+			"selectedFiles": 34,
+			"bytes": 37578,
+			"kind": "quality",
+			"models": [
+				"claude-fable-5-2/high",
+				"claude-fable-5-2/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "duplication",
+					"files": 34
+				},
+				{
+					"subject": "cleanup",
+					"files": 34
+				},
+				{
+					"subject": "structure",
+					"files": 34
+				},
+				{
+					"subject": "namingAndComments",
+					"files": 34
+				},
+				{
+					"subject": "consistency",
+					"files": 34
+				},
+				{
+					"subject": "conventions",
+					"files": 34
+				},
+				{
+					"subject": "agentReadiness",
+					"files": 9
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "gateway/shipments/weight.go",
+					"symbolName": "billableGrams",
+					"mechanism": "billableGrams re-implements quotes.BillableGrams (volume / 5000, max with actual grams, round up to 500 g). HandleList uses the copy and HandlePrice the rates one, so a tariff change must edit both or the list and the price disagree.",
+					"findingType": "duplicateLogic"
+				},
+				{
+					"filePath": "gateway/tracking/events.go",
+					"symbolName": "ListRecentEvents",
+					"mechanism": "ListRecentEvents copies ListEvents' query and positional collect, differing only by \"limit 50\". Event is scanned with RowToStructByPos, so adding a field or changing the account filter or order must edit both selects, or one route fails or drifts.",
+					"findingType": "duplicateLogic"
+				},
+				{
+					"filePath": "gateway/shipments/zones.go",
+					"symbolName": "zoneFromPostcode",
+					"mechanism": "Unexported zoneFromPostcode has no caller anywhere in the selection, and its own comment says it \"returned\" the zone \"before the address service named it\". Zone now comes from the shipments.zone column, so the file is a retired path.",
+					"findingType": "deadCode"
+				},
+				{
+					"filePath": "rates/go.mod",
+					"symbolName": "<module>",
+					"mechanism": "rates/go.mod requires github.com/google/uuid v1.6.0, but a search of the whole selection finds \"uuid\" only on this line: no import in rates or gateway, no test, script or tool uses it. Only golang.org/x/sync (errgroup in lanes/refresh.go) is imported.",
+					"findingType": "unusedDependency"
+				},
+				{
+					"filePath": "gateway/operations/operations.go",
+					"symbolName": "<module>",
+					"mechanism": "Package operations is grouped by owning team, not domain: it holds finance's invoice CSV export and API token rotation. Rotation writes api_tokens.token_hash, which accounts.RequireAccount reads, so a token storage change spans accounts and an invoice file.",
+					"findingType": "mixedResponsibilities"
+				},
+				{
+					"filePath": "gateway/carriers/ocean.go",
+					"symbolName": "ReadOceanStatus",
+					"mechanism": "ReadOceanStatus logs every error and returns \"unknown\" with nil, while ReadParcelStatus returns ErrUnknownReference or a wrapped error. HandleStatus treats both alike, so an ocean miss or database fault is a 200 \"unknown\" and a parcel one is a 404 or 500.",
+					"findingType": "inconsistentOperation"
+				},
+				{
+					"filePath": "gateway/shipments/handlers.go",
+					"symbolName": "HandleRead",
+					"mechanism": "HandleRead runs its own query by ID alone, while HandlePrice reads the same shipment through ReadAccountShipment, which also filters by account_id. The same ID gives a row on one route and \"no such shipment\" on the other, and a change to the store read misses HandleRead.",
+					"findingType": "inconsistentOperation"
+				},
+				{
+					"filePath": "rates/lanes/refresh.go",
+					"symbolName": "RefreshAll",
+					"mechanism": "RefreshAll and RefreshExpress do the same job of reading lane rates into the Book. One uses sync.WaitGroup, logs each failure and returns nothing. The other uses errgroup, cancels on the first failure and returns it. The job cannot tell whether RefreshAll failed.",
+					"findingType": "competingPatterns"
+				},
+				{
+					"filePath": "gateway/documents/files.go",
+					"symbolName": "HandleCustomsForm",
+					"mechanism": "Both handlers serve a blank document named by a query value from a subfolder. HandlePackingSlip opens it through os.OpenRoot, which refuses a name that leaves the folder. HandleCustomsForm joins the name into a path and calls os.Open, so the same kind of name resolves differently.",
+					"findingType": "inconsistentOperation"
+				},
+				{
+					"filePath": "gateway/documents/label.go",
+					"symbolName": "RenderLabel",
+					"mechanism": "RenderLabel reads and parses label.html from a path relative to the working directory on every request. The same file embeds return-notice.html with go:embed, and tracking/pages.go parses its templates once with template.Must. The label only renders when the process starts in the repository root.",
+					"findingType": "competingPatterns"
+				},
+				{
+					"filePath": "gateway/search/search.go",
+					"symbolName": "FindByReference",
+					"mechanism": "FindByReference builds its statement with fmt.Sprintf and pastes the account ID and search text into the SQL. Every other query in the gateway passes values as $n arguments. A reference containing a quote changes the statement here and nowhere else.",
+					"findingType": "competingPatterns"
+				},
+				{
+					"filePath": "gateway/tracking/pages.go",
+					"symbolName": "HandleNotePage",
+					"mechanism": "HandleNotePage casts the note to template.HTML, a type that declares the text to be trusted markup. readDeliveryNote returns it \"as the consignee typed it\" from a public form. The cast switches off the escaping that summaryPage relies on through the same writePage helper.",
+					"findingType": "unsafeType"
+				},
+				{
+					"filePath": "gateway/shipments/cancel.go",
+					"symbolName": "CancelShipment",
+					"mechanism": "AGENTS.md line 25 requires every shipment change to go through audit.Record and says a log line is no audit record. CancelShipment changes the status and only calls log.Printf, so cancellations leave no audit row, unlike HoldShipment.",
+					"findingType": "brokenWrittenRule"
+				}
+			],
+			"receiptCount": 28,
+			"receiptDollars": 5.422916800000002,
+			"maxGapMs": 84224,
+			"toolResultBytes": 397121,
+			"unknownReceipts": 0,
+			"fixtureName": "freight-gateway/quality",
+			"commitSha": "eddce6ae670f6c1e9adc7f928209694e241c3134db5fc4ef37233d1524106ff2",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-fable-5-2"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 5.422916800000002,
+			"durationSeconds": 571,
+			"usage": {
+				"turnCount": 27,
+				"compactionCount": 0,
+				"inputTokens": 68,
+				"outputTokens": 54526,
+				"cacheReadTokens": 499254,
+				"cacheWriteTokens": 268589,
+				"policyKey": "1.4.1.7.5.3",
+				"inspectionModel": "anthropicPremium",
+				"policyVersion": 1,
+				"bySubject": {
+					"duplication": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 34,
+						"scopeBytes": 37578,
+						"filesRead": 34,
+						"dollars": 0.7265348,
+						"findings": 2,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 7534,
+						"cacheReadTokens": 46704,
+						"cacheWriteTokens": 41577
+					},
+					"cleanup": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 34,
+						"scopeBytes": 37578,
+						"filesRead": 34,
+						"dollars": 0.6773168,
+						"findings": 2,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 6093,
+						"cacheReadTokens": 85884,
+						"cacheWriteTokens": 41634
+					},
+					"structure": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 34,
+						"scopeBytes": 37578,
+						"filesRead": 34,
+						"dollars": 0.8167578,
+						"findings": 1,
+						"turnCount": 6,
+						"compactionCount": 0,
+						"inputTokens": 14,
+						"outputTokens": 8699,
+						"cacheReadTokens": 156129,
+						"cacheWriteTokens": 43746
+					},
+					"namingAndComments": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 34,
+						"scopeBytes": 37578,
+						"filesRead": 34,
+						"dollars": 0.8039804,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 10549,
+						"cacheReadTokens": 34432,
+						"cacheWriteTokens": 37507
+					},
+					"consistency": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 34,
+						"scopeBytes": 37578,
+						"filesRead": 34,
+						"dollars": 0.97968,
+						"findings": 7,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 12404,
+						"cacheReadTokens": 71450,
+						"cacheWriteTokens": 46915
+					},
+					"conventions": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 34,
+						"scopeBytes": 37578,
+						"filesRead": 34,
+						"dollars": 0.6360814,
+						"findings": 1,
+						"turnCount": 4,
+						"compactionCount": 0,
+						"inputTokens": 10,
+						"outputTokens": 5404,
+						"cacheReadTokens": 85207,
+						"cacheWriteTokens": 40280
+					},
+					"agentReadiness": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 9,
+						"scopeBytes": 8133,
+						"filesRead": 9,
+						"dollars": 0.3269736,
+						"findings": 0,
+						"turnCount": 3,
+						"compactionCount": 0,
+						"inputTokens": 8,
+						"outputTokens": 3843,
+						"cacheReadTokens": 19448,
+						"cacheWriteTokens": 16930
+					}
+				},
+				"scanners": {
+					"duplication": {
+						"version": 3,
+						"files": 34,
+						"hits": 4,
+						"outcome": "hits"
+					},
+					"cleanup": {
+						"version": 7,
+						"files": 34,
+						"hits": 4,
+						"outcome": "hits"
+					},
+					"structure": {
+						"version": 5,
+						"files": 34,
+						"hits": 0,
+						"outcome": "empty"
+					}
+				}
+			},
+			"foundSymbols": [
+				"gateway/shipments/weight.go billableGrams",
+				"rates/go.mod <module>",
+				"gateway/shipments/zones.go zoneFromPostcode",
+				"gateway/operations/operations.go <module>",
+				"gateway/carriers/ocean.go ReadOceanStatus",
+				"gateway/shipments/cancel.go CancelShipment"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [
+				{
+					"filePath": "gateway/tracking/events.go",
+					"symbolName": "ListRecentEvents",
+					"findingType": "duplicateLogic",
+					"mechanism": "ListRecentEvents copies ListEvents' query and positional collect, differing only by \"limit 50\". Event is scanned with RowToStructByPos, so adding a field or changing the account filter or order must edit both selects, or one route fails or drifts."
+				}
+			],
+			"otherKindFindings": [
+				{
+					"filePath": "gateway/shipments/handlers.go",
+					"symbolName": "HandleRead",
+					"findingType": "inconsistentOperation",
+					"mechanism": "HandleRead runs its own query by ID alone, while HandlePrice reads the same shipment through ReadAccountShipment, which also filters by account_id. The same ID gives a row on one route and \"no such shipment\" on the other, and a change to the store read misses HandleRead."
+				},
+				{
+					"filePath": "rates/lanes/refresh.go",
+					"symbolName": "RefreshAll",
+					"findingType": "competingPatterns",
+					"mechanism": "RefreshAll and RefreshExpress do the same job of reading lane rates into the Book. One uses sync.WaitGroup, logs each failure and returns nothing. The other uses errgroup, cancels on the first failure and returns it. The job cannot tell whether RefreshAll failed."
+				},
+				{
+					"filePath": "gateway/documents/files.go",
+					"symbolName": "HandleCustomsForm",
+					"findingType": "inconsistentOperation",
+					"mechanism": "Both handlers serve a blank document named by a query value from a subfolder. HandlePackingSlip opens it through os.OpenRoot, which refuses a name that leaves the folder. HandleCustomsForm joins the name into a path and calls os.Open, so the same kind of name resolves differently."
+				},
+				{
+					"filePath": "gateway/documents/label.go",
+					"symbolName": "RenderLabel",
+					"findingType": "competingPatterns",
+					"mechanism": "RenderLabel reads and parses label.html from a path relative to the working directory on every request. The same file embeds return-notice.html with go:embed, and tracking/pages.go parses its templates once with template.Must. The label only renders when the process starts in the repository root."
+				},
+				{
+					"filePath": "gateway/search/search.go",
+					"symbolName": "FindByReference",
+					"findingType": "competingPatterns",
+					"mechanism": "FindByReference builds its statement with fmt.Sprintf and pastes the account ID and search text into the SQL. Every other query in the gateway passes values as $n arguments. A reference containing a quote changes the statement here and nowhere else."
+				},
+				{
+					"filePath": "gateway/tracking/pages.go",
+					"symbolName": "HandleNotePage",
+					"findingType": "unsafeType",
+					"mechanism": "HandleNotePage casts the note to template.HTML, a type that declares the text to be trusted markup. readDeliveryNote returns it \"as the consignee typed it\" from a public form. The cast switches off the escaping that summaryPage relies on through the same writePage helper."
+				}
+			],
+			"fixEffortMisses": [
+				"gateway/operations/operations.go <module> mixedResponsibilities: labelled medium, reported small"
+			],
+			"passedUnitCount": 12,
+			"unitCount": 12
+		}
+	]
+}

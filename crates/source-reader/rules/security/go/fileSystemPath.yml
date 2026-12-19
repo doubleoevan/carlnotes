@@ -1,0 +1,64 @@
+# finds a file system call on a path that is not constant
+id: fileSystemPath
+language: go
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: inputHandling
+utils:
+  # a value with a name in it can change
+  changingValue:
+    any:
+      - kind: identifier
+      - has:
+          kind: identifier
+          stopBy: end
+rule:
+  kind: call_expression
+  any:
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  regex: ^(?:os|ioutil)$
+                  pattern: $OBJECT
+              - has:
+                  field: field
+                  regex: ^(?:Open|OpenFile|ReadFile|WriteFile|ReadDir|Create|Remove|RemoveAll|Rename|Mkdir|MkdirAll)$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              all:
+                - nthChild:
+                    position: 1
+                    ofRule:
+                      not:
+                        kind: comment
+                - matches: changingValue
+    # the writer and the request come first
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  regex: ^http$
+                  pattern: $OBJECT
+              - has:
+                  field: field
+                  regex: ^ServeFile$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              all:
+                - nthChild:
+                    position: 3
+                    ofRule:
+                      not:
+                        kind: comment
+                - matches: changingValue

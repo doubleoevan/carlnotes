@@ -2,8 +2,10 @@
 // Inspection with nothing spent, a renamed repository stores its new owner and name, and a pin tried again keeps the
 // commit already on the row. the database is a stubbed pool over one Inspection and its Inspection Repository
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import type { InspectionPauseReason } from "@carlnotes/contracts/inspections"
+import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspectionEstimates"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, type InspectionPauseReason } from "@carlnotes/contracts/inspections"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { inspections } from "@carlnotes/db/schema/inspections"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as spendReservations from "@carlnotes/models/spendReservations"
 import * as inspectionRepositoryPause from "./inspectionRepositoryPause"
@@ -102,6 +104,34 @@ test("a pin stores the commit, the measured size, and the repository as read on 
 	expect(repositoryWrite?.values).toContain(14_800_000)
 	expect(toTableWrites("inspections")[0]?.values).toContain("def5678")
 	expect(pauseSpy).not.toHaveBeenCalled()
+})
+
+test("a repository at the size limit has no size gap, and one more file becomes the gap", async () => {
+	// files of the largest inspectable size fill the limit exactly. one more file is last in path order and does not fit
+	const fillingFileCount = INSPECTION_SIZE_LIMIT_BYTES / INSPECTABLE_FILE_SIZE_LIMIT_BYTES
+	const toSourceFiles = (fileCount: number): RepositoryTreeEntry[] =>
+		Array.from({ length: fileCount }, (_, fileIndex) => ({
+			path: `src/${String(fileIndex).padStart(5, "0")}.ts`,
+			size: INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
+		}))
+
+	// pin each tree and read the row's write
+	tree = toSourceFiles(fillingFileCount)
+	await pinInspectionCommit({ inspectionId: "inspection-1", reader: toFakeReader() })
+	tree = toSourceFiles(fillingFileCount + 1)
+	await pinInspectionCommit({ inspectionId: "inspection-1", reader: toFakeReader() })
+	const [exactWrite, largerWrite] = toTableWrites("inspections")
+
+	// both pins inspect the same bytes. the larger tree's report is partial
+	expect(exactWrite?.values).toContain(INSPECTION_SIZE_LIMIT_BYTES)
+	expect(exactWrite?.text).not.toContain('"report_gaps"')
+	expect(largerWrite?.values).toContain(INSPECTION_SIZE_LIMIT_BYTES)
+
+	// the stored gap is encrypted. the gap names the file that was left out
+	const storedGaps = largerWrite?.values.find((value) => String(value).includes("enc2:"))
+	expect(inspections.reportGaps.mapFromDriverValue(storedGaps)).toEqual([
+		{ reason: "size", items: [tree.at(-1)?.path ?? ""] },
+	])
 })
 
 test("each pause reason pauses the Inspection Repository, releases the reservation, and fails the Inspection", async () => {

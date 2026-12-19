@@ -4,18 +4,24 @@ import {
 	toDefaultInspectionEstimateCents,
 	toInspectionReservationCents,
 } from "@carlnotes/contracts/inspections"
+import type { InspectionReadPreviewInput } from "@carlnotes/contracts/inspectionWork"
 import { db } from "@carlnotes/db"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { eq } from "drizzle-orm"
+import { INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS, INSPECTION_READ_PREVIEW_TIMEOUT_MS } from "../stageTimeouts"
+import { runInspectionReadPreviewWorkflow } from "../temporalClient"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
 import { planInspectionRead } from "./inspectionReadEvidence"
-import { buildInspectionMap, type InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
+import { measureRepository } from "./measureRepository"
+import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
 
 export type InspectionReadQuote = {
 	policyKey?: string
@@ -39,7 +45,9 @@ export type InspectionReadQuote = {
 	baseline: string | null
 }
 
-/** Preview real evidence without buying model work. Do not trust browser-provided costs, paths or a webhook diff. */
+/**
+ * Previews real evidence without buying model work. Never trusts browser-provided costs, paths or a webhook diff.
+ */
 export async function previewInspectionRead(
 	topicId: string,
 	userId: string | null,
@@ -48,10 +56,26 @@ export async function previewInspectionRead(
 	return (await previewInspectionReadOptions(topicId, userId, { ownerFull }))?.quote ?? null
 }
 
-/** Price both choices against one repository snapshot. Only the owner can request a full scan on demand. */
+/**
+ * Describes a preview of the next read and a full read on one snapshot. Only the owner can request a full read.
+ */
 type InspectionReadOptions = { ownerFull: boolean; includeFullInspection?: boolean }
-type InspectionQuotes = { quote: InspectionReadQuote; fullInspection?: InspectionReadQuote }
+export type InspectionQuotes = { quote: InspectionReadQuote; fullInspection?: InspectionReadQuote }
 const pendingPreviews = new Map<string, Promise<InspectionQuotes | null>>()
+
+// the largest selection that the api and the sweep read themselves to estimate a read.
+// the inspections worker has the memory and the cores to read a larger selection and estimates that read
+const LOCAL_READ_PREVIEW_LIMIT_BYTES = 50_000_000
+
+/**
+ * Estimates a Topic's next read in this process no matter how large the selection is. The signal stops the source read.
+ */
+export function previewInspectionReadHere(
+	{ topicId, userId, ...readOptions }: InspectionReadPreviewInput,
+	signal?: AbortSignal,
+): Promise<InspectionQuotes | null> {
+	return calculateInspectionReadOptions(topicId, userId, readOptions, true, signal)
+}
 
 // Share only concurrent estimates for the same caller and options. Confirmations always recheck the commit.
 export async function previewInspectionReadOptions(
@@ -71,16 +95,54 @@ export async function previewInspectionReadOptions(
 	}
 
 	// Release the slot on success, failure or loss of repository access.
-	const preview = calculateInspectionReadOptions(topicId, userId, options).finally(() => pendingPreviews.delete(key))
+	const preview = calculateInspectionReadOptions(topicId, userId, options, false).finally(() =>
+		pendingPreviews.delete(key),
+	)
 	pendingPreviews.set(key, preview)
 	return preview
 }
 
+// estimate the read here, or on the inspections worker if the selection is too large for this process to read
 async function calculateInspectionReadOptions(
 	topicId: string,
 	userId: string | null,
 	{ ownerFull, includeFullInspection = false }: InspectionReadOptions,
+	isLargeSelectionReadHere: boolean,
+	signal?: AbortSignal,
 ): Promise<InspectionQuotes | null> {
+	// a Topic that cannot be inspected has no quote
+	const previewRepository = await loadPreviewRepository(topicId, userId, ownerFull)
+	if (!previewRepository) {
+		return null
+	}
+
+	// measure the selection from the tree listing and the workspace manifests. the measure reads no file of the selection
+	const isEstimatedOnWorker =
+		!isLargeSelectionReadHere &&
+		(await measureRepository(previewRepository)).inspectableBytes > LOCAL_READ_PREVIEW_LIMIT_BYTES
+	if (!isEstimatedOnWorker) {
+		return estimateInspectionRead(previewRepository, userId, { ownerFull, includeFullInspection }, signal)
+	}
+
+	// a person's request waits a short time for the worker. a scheduled preview waits for the whole preview
+	const waitMs = userId ? INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS : INSPECTION_READ_PREVIEW_TIMEOUT_MS
+	return runInspectionReadPreviewWorkflow({ topicId, userId, ownerFull, includeFullInspection }, waitMs)
+}
+
+// the repository of a Topic that can be inspected, at the commit of its default branch, with the repository row's
+// fields that an estimate reads
+type PreviewRepository = Pick<
+	typeof inspectionRepositories.$inferSelect,
+	"topicId" | "inspectionKind" | "inspectionModel" | "modulePaths" | "ownerId"
+> & { reader: RepositoryReader; repository: RepositoryMetadata; commitSha: string; baseline: string | null }
+
+// load the Topic's repository row, the reader, GitHub's metadata of the repository and its default branch's commit.
+// return null if the Topic cannot be inspected or the user may not ask for a full read
+async function loadPreviewRepository(
+	topicId: string,
+	userId: string | null,
+	ownerFull: boolean,
+): Promise<PreviewRepository | null> {
 	// read the authorized repository
 	const [row] = await db
 		.select(authorizedRepositoryColumns)
@@ -90,14 +152,7 @@ async function calculateInspectionReadOptions(
 	if (!row || row.pausedAt || (ownerFull && row.ownerId !== userId)) {
 		return null
 	}
-	const {
-		inspectionKind,
-		inspectionModel,
-		githubRepositoryId,
-		modulePaths,
-		ownerId,
-		inspectedCommitSha: baseline,
-	} = row
+	const { inspectionKind, inspectionModel, githubRepositoryId, modulePaths, ownerId, inspectedCommitSha } = row
 	// read current repository metadata
 	const reader = await inspectionRepositoryReader(topicId)
 	const repository = await reader.readRepositoryById(githubRepositoryId)
@@ -109,16 +164,26 @@ async function calculateInspectionReadOptions(
 	) {
 		return null
 	}
-	// resolve the commit and snapshot files
+
+	// resolve the commit of the default branch
 	const commitSha = await reader.readDefaultBranchCommit(repository)
-	const snapshotFiles = await readInspectionSnapshot({
-		reader,
-		inspectionKind,
-		topicId,
-		repository,
-		commitSha,
-		modulePaths,
-	})
+	const repositoryRowFields = { inspectionKind, inspectionModel, modulePaths, ownerId, baseline: inspectedCommitSha }
+	return { topicId, reader, repository, commitSha, ...repositoryRowFields }
+}
+
+// read the selection and estimate the next read. estimate a full read as well if asked
+async function estimateInspectionRead(
+	{ topicId, reader, repository, commitSha, ...repositoryRowFields }: PreviewRepository,
+	userId: string | null,
+	{ ownerFull, includeFullInspection }: Required<InspectionReadOptions>,
+	signal?: AbortSignal,
+): Promise<InspectionQuotes | null> {
+	// read the snapshot files
+	const { inspectionKind, inspectionModel, modulePaths, ownerId, baseline } = repositoryRowFields
+	const readSource = { reader, topicId, repository, commitSha, modulePaths, inspectionKind }
+	const snapshotFiles = await readInspectionSnapshot(readSource)
+
+	// plan the read that the finding pass would make
 	const plan = await planInspectionRead({
 		reader,
 		topicId,
@@ -128,16 +193,17 @@ async function calculateInspectionReadOptions(
 		inspectionKind,
 		ownerFull: false,
 		snapshotFiles,
+		signal,
 	})
 	const { mode, changedBytes, totalBytes, reasons, paths } = plan.decision
-	// Project the same evidence used by the finder. Missing scanner data prices the full fallback.
+	// Project the same evidence used by the finder. Without scanner data, the estimate covers the full fallback.
 	const estimateReadCostCents = async (
 		readMode: "full" | "incremental",
 		readBytes: number,
 		selectionFiles: Map<string, string>,
 	): Promise<number | null> => {
-		const repositoryMap = readMode === "full" ? plan.map : buildInspectionMap(selectionFiles)
-		const candidatesBySubject = await estimateCandidates(inspectionKind, selectionFiles, repositoryMap)
+		const repositoryMap = readMode === "full" ? plan.map : limitInspectionMap(plan.map, selectionFiles)
+		const candidatesBySubject = await estimateCandidates(inspectionKind, selectionFiles, plan)
 		const bytesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile.bytes]))
 		const scopeBytes: Record<string, number> = {}
 		// Rebuild applicability on the mode's evidence, including the fallback from an empty scan.
@@ -167,12 +233,12 @@ async function calculateInspectionReadOptions(
 			? ((await estimateReadCostCents("full", totalBytes, snapshotFiles)) ??
 				toDefaultInspectionEstimateCents(inspectionKind, totalBytes, inspectionModel))
 			: null
-	// Price the incremental selection with the same excerpts and rulebook as the finder.
+	// Estimate the incremental selection with the same excerpts and rulebook as the finder.
 	const includedFiles =
 		!ownerFull && mode === "incremental" && inspectionKind !== "upgrades"
 			? selectInspectionSnapshotFiles(snapshotFiles, paths, inspectionKind, plan.decision.excerpts)
 			: undefined
-	// Price only the source visible in this selection.
+	// Estimate only the source visible in this selection.
 	const includedBytes = includedFiles
 		? [...includedFiles.values()].reduce((byteCount, fileText) => byteCount + Buffer.byteLength(fileText), 0)
 		: totalBytes
@@ -216,11 +282,13 @@ async function calculateInspectionReadOptions(
 async function estimateCandidates(
 	inspectionKind: keyof typeof INSPECTION_KINDS,
 	selectionFiles: Map<string, string>,
-	repositoryMap: InspectionRepositoryMap,
-): ReturnType<typeof collectInspectionFindingCandidates> {
+	sourceRead: InspectionSourceRead,
+): Promise<Awaited<ReturnType<typeof collectInspectionFindingCandidates>> | undefined> {
 	if (inspectionKind === "performance" || inspectionKind === "security") {
-		return collectInspectionFindingCandidates(toFindingPass(inspectionKind), selectionFiles, repositoryMap).catch(
-			() => undefined,
-		)
+		return collectInspectionFindingCandidates({
+			findingPass: toFindingPass(inspectionKind),
+			snapshotFiles: selectionFiles,
+			sourceRead,
+		}).catch(() => undefined)
 	}
 }

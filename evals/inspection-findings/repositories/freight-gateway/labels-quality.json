@@ -1,0 +1,74 @@
+{
+	"inspectionKind": "quality",
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "gateway/shipments/weight.go",
+			"symbolName": "billableGrams",
+			"findingType": "duplicateLogic",
+			"fixEffort": "small",
+			"fingerprint": "f48c4a3286b4e65b51826f52808f4da7dc55b6e1cf2831a33e86939daea5021c"
+		},
+		{
+			"filePath": "rates/go.mod",
+			"symbolName": "<module>",
+			"findingType": "unusedDependency",
+			"fixEffort": "small",
+			"fingerprint": "1afbd99f1f84bd162b2cb8ebadee997a638cdb63ce788a8aa616e019e1f05b92"
+		},
+		{
+			"filePath": "gateway/shipments/zones.go",
+			"symbolName": "zoneFromPostcode",
+			"findingType": "deadCode",
+			"fixEffort": "small",
+			"fingerprint": "71f471241c3fcafa2096a0130aa40ff1f0db8c4f7fe5768c3739e6a94e3ae24e"
+		},
+		{
+			"filePath": "gateway/operations/operations.go",
+			"symbolName": "<module>",
+			"findingType": "mixedResponsibilities",
+			"fixEffort": "medium",
+			"fingerprint": "e7b2a9f77453eefbe9e58b924f9f333487250c7c9c6b73062db2edb1fb8a4aa6"
+		},
+		{
+			"filePath": "gateway/carriers/ocean.go",
+			"symbolName": "ReadOceanStatus",
+			"findingType": "inconsistentOperation",
+			"fixEffort": "small",
+			"fingerprint": "d86525ae85223bbb75cfba345f4b93839cd680772b063a01bd2b318b1e1b2204"
+		},
+		{
+			"filePath": "gateway/shipments/cancel.go",
+			"symbolName": "CancelShipment",
+			"findingType": "brokenWrittenRule",
+			"fixEffort": "small",
+			"fingerprint": "4988b9099f1c99dfeae5a98d4e94a06250399340fc6319205b4de1ceb2ead5e4"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "rates/quotes/quotes_test.go",
+			"symbolName": "TestBillableGrams"
+		},
+		{
+			"filePath": "gateway/go.mod",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "rates/quotes/zones.go",
+			"symbolName": "zoneFactor"
+		},
+		{
+			"filePath": "gateway/carriers/parcel.go",
+			"symbolName": "ReadParcelStatus"
+		},
+		{
+			"filePath": "gateway/shipments/hold.go",
+			"symbolName": "HoldShipment"
+		},
+		{
+			"filePath": "gateway/audit/audit.go",
+			"symbolName": "<module>"
+		}
+	]
+}

@@ -1,10 +1,10 @@
-// the inspection concurrency setting: how many of an Inspection's long steps one inspection replica runs at once
+// the inspection settings tests: how many long steps one replica runs at once and the source reader's path
 import { afterEach, expect, test } from "bun:test"
-import { inspectionConcurrency } from "./inspectionSettings"
+import { inspectionConcurrency, sourceReaderPath } from "./inspectionSettings"
 import { saveEnvSettings } from "./savedEnvSettings"
 
-// the setting, put back after each test
-const restoreEnvSettings = saveEnvSettings(["INSPECTION_CONCURRENCY"])
+// the settings, put back after each test
+const restoreEnvSettings = saveEnvSettings(["INSPECTION_CONCURRENCY", "SOURCE_READER_PATH"])
 afterEach(restoreEnvSettings)
 
 test("the inspection concurrency defaults to 2 and reads a whole number above zero", () => {
@@ -25,4 +25,13 @@ test("zero, a fraction, and text throw an error", () => {
 		Bun.env.INSPECTION_CONCURRENCY = settingValue
 		expect(() => inspectionConcurrency()).toThrow("INSPECTION_CONCURRENCY")
 	}
+})
+
+test("the source reader's path is the setting, or the built binary if it is unset or empty", () => {
+	delete Bun.env.SOURCE_READER_PATH
+	expect(sourceReaderPath()).toBeUndefined()
+	Bun.env.SOURCE_READER_PATH = ""
+	expect(sourceReaderPath()).toBeUndefined()
+	Bun.env.SOURCE_READER_PATH = "/opt/source-reader"
+	expect(sourceReaderPath()).toBe("/opt/source-reader")
 })

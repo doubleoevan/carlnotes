@@ -29,6 +29,7 @@ import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { InspectionOutage } from "./inspectionPassEnding"
 import * as qualityReader from "./qualityReader"
 import * as securityReader from "./securityReader"
+import { readTestSource } from "./sourceReadTestFixtures"
 
 // the stubbed model, which answers each loop request with the next scripted turn and the architecture read last
 beforeEach(stubInspectionFindingModel)
@@ -243,6 +244,7 @@ test("the AI guardrails and Worker reliability sessions receive their own pre-pa
 		readerVersion: 2,
 		inspectionKind: "performance",
 		snapshotFiles: new Map([["apps/api/orders.ts", source]]),
+		sourceRead: readTestSource(new Map([["apps/api/orders.ts", source]])),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
 		modulePaths: null,
@@ -348,6 +350,7 @@ test("only the active subject sees its tools, reminders and evidence, even after
 	const findInspectionFindingsResult = await findInspectionFindings({
 		inspectionKind: "performance",
 		snapshotFiles: snapshotFiles,
+		sourceRead: readTestSource(snapshotFiles),
 		readerVersion: 2,
 		scopedReads: true,
 		treeEntries: [...snapshotFiles].map(([filePath, fileText]) => ({ path: filePath, size: fileText.length })),

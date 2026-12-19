@@ -1,0 +1,104 @@
+# finds a query whose text is built from values in the call or in a format before the call
+id: rawQuery
+language: go
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: injection
+utils:
+  # a concatenation with a name in it or a format with values
+  builtText:
+    any:
+      - kind: binary_expression
+        all:
+          - has:
+              field: operator
+              regex: ^\+$
+          - has:
+              kind: identifier
+              stopBy: end
+          - has:
+              any:
+                - kind: interpreted_string_literal
+                - kind: raw_string_literal
+              stopBy: end
+      - kind: call_expression
+        has:
+          field: function
+          regex: ^fmt\.Sprintf?$
+  queriedObject:
+    any:
+      - kind: identifier
+        pattern: $OBJECT
+      - kind: selector_expression
+        has:
+          field: field
+          pattern: $OBJECT
+      - not:
+          kind: identifier
+  databaseObject:
+    regex: (?i)(?:db|\btx|conn|pool|repo|repository|database|stmt|store)\b
+  # a method that runs or prepares a query's text
+  queryName:
+    regex: ^(?:Query|QueryRow|Queryx|QueryRowx|Exec|MustExec|Prepare|Preparex|NamedExec|NamedQuery|Raw)(?:Context)?$
+  # the text of a query at the start of a format
+  queryText:
+    regex: (?is)^["`]\s*(?:select\s.*\sfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|with\s+\S+\s+as)\s
+rule:
+  kind: call_expression
+  any:
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            any:
+              - all:
+                  - has:
+                      field: field
+                      matches: queryName
+                      pattern: $NAME
+                  - has:
+                      field: operand
+                      matches: queriedObject
+              - all:
+                  - has:
+                      field: field
+                      regex: ^(?:(?:Select|Get)(?:Context)?|Where|Order|Having|Joins)$
+                      pattern: $NAME
+                  - has:
+                      field: operand
+                      all:
+                        - matches: databaseObject
+                        - matches: queriedObject
+        - has:
+            field: arguments
+            has:
+              matches: builtText
+    # a format that builds a query's text outside the call that runs the query
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  regex: ^fmt$
+                  pattern: $OBJECT
+              - has:
+                  field: field
+                  regex: ^Sprintf$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              matches: queryText
+        - not:
+            inside:
+              kind: argument_list
+              inside:
+                kind: call_expression
+                has:
+                  field: function
+                  kind: selector_expression
+                  has:
+                    field: field
+                    matches: queryName

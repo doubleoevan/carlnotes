@@ -7,6 +7,28 @@ export function isPackageEvalFixturePath(path: string): boolean {
 	return /(?:^|\/)evals\/(?:[^/]+\/)*(?:repositories|fixtures)(?:\/|$)/.test(path)
 }
 
+// where a package is published. the ecosystem decides the package's manifest, registry and commands
+export const packageEcosystems = ["npm", "go"] as const
+export type PackageEcosystem = (typeof packageEcosystems)[number]
+
+// the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site
+const ECOSYSTEM_MANIFEST_NAMES = { npm: "package.json", go: "go.mod" } as const
+export const PACKAGE_PAGE_URL_PREFIXES = { npm: "https://www.npmjs.com/package/", go: "https://pkg.go.dev/" } as const
+
+/**
+ * Returns the name of the manifest that declares a package of the ecosystem, or npm's if no ecosystem is named.
+ */
+export function toEcosystemManifestName(ecosystem: PackageEcosystem = "npm"): string {
+	return ECOSYSTEM_MANIFEST_NAMES[ecosystem]
+}
+
+/**
+ * Returns the url of a package's page on its registry's site.
+ */
+export function toPackagePageUrl(ecosystem: PackageEcosystem, packageName: string): string {
+	return `${PACKAGE_PAGE_URL_PREFIXES[ecosystem]}${packageName}`
+}
+
 // a failed check can identify a package, a file, or both
 export const packageCoverageGap = z.object({
 	packageName: z.string().optional(),
@@ -14,6 +36,9 @@ export const packageCoverageGap = z.object({
 	packageCoverageReason: z.string(),
 })
 export type PackageCoverageGap = z.infer<typeof packageCoverageGap>
+
+// the package coverage gap's reason for a manifest that cannot be parsed
+export const MANIFEST_PARSE_FAILURE_REASON = "Couldn’t parse the package manifest."
 
 export const packageChangeKinds = ["New features", "Breaking changes", "Replacements", "Deprecations"] as const
 export const packageChangeSortOptions = ["Most impact", "Most workspaces", "Newest release", "Alphabetical"] as const
@@ -26,6 +51,8 @@ const packageCallSite = z.object({
 	simpleFetch: z.boolean().optional(),
 })
 export const inspectionPackageChange = z.object({
+	// a change with no ecosystem is an npm package
+	ecosystem: z.enum(packageEcosystems).optional(),
 	packageName: z.string(),
 	installedPackageVersion: z.string(),
 	latestStablePackageVersion: z.string(),
@@ -52,7 +79,9 @@ export type InspectionPackageChange = z.infer<typeof inspectionPackageChange> & 
 	replacedReviewFingerprints?: string[]
 }
 
-/** Returns matching actions in deterministic order before pagination. */
+/**
+ * Returns the matching package changes in deterministic order before pagination.
+ */
 export function selectInspectionPackageChanges(
 	rows: InspectionPackageChange[],
 	query = "",
@@ -119,7 +148,9 @@ const previousPackageChangeKeys: Record<string, string> = {
 	upgradeActionId: "packageChangeActionId",
 }
 
-/** Read the previous encrypted shape without modifying the stored report. */
+/**
+ * Reads the previous encrypted shape without modifying the stored report.
+ */
 export function toStoredPackageChanges(value: unknown): unknown {
 	if (!value || typeof value !== "object" || !("rows" in value) || !Array.isArray(value.rows)) {
 		return value
@@ -162,7 +193,9 @@ export function toStoredPackageChanges(value: unknown): unknown {
 // Keep the checkpoint input stable so an already charged ranking survives a worker update.
 const checkpointKeys = new Map(Object.entries(previousPackageChangeKeys).map(([key, field]) => [field, key]))
 
-/** Return the ordered fields used by the original ranking digest. */
+/**
+ * Returns the ordered fields used by the original ranking digest.
+ */
 export function toPackageRankingInput(candidate: InspectionPackageChange): Record<string, unknown> {
 	return Object.fromEntries(
 		Object.entries(candidate)

@@ -204,6 +204,20 @@ test("both Tech Stack formats distinguish direct adoption from an approval-gated
 	}
 })
 
+test("a Go upgrade's prompt names the module's own commands and its cited line", () => {
+	// the fix guidance that the finder writes for a Go package change
+	const fixGuidance =
+		"Adopt streaming at gateway/main.go:7. In gateway, run `go get example.com/router@v1.5.0`, `go mod tidy`, `go build ./...` and `go test ./...`."
+
+	// the agent prompt and the GitHub issue keep the Go commands and name no npm step
+	for (const format of ["agentPrompt", "githubIssue"] as const) {
+		const text = toFormatText({ ...OPTIONS, shape: "adoptPackageFeature", fixGuidance }, format)
+		expect(text).toContain(fixGuidance)
+		expect(text).toContain("Refresh the lockfile or go.sum with the repository’s package manager")
+		expect(text).not.toContain("npm")
+	}
+})
+
 test("a Security agent prompt checks the weakness, writes the failing test, fixes, shows the test passes, and reports", () => {
 	// the steps in order after the quoted fields, with no rotation for an injection
 	const agentText = toFormatText(INJECTION_OPTIONS, "agentPrompt")

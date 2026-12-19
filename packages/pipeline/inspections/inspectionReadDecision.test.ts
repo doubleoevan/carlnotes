@@ -2,9 +2,9 @@ import { expect, test } from "bun:test"
 import { decideInspectionRead } from "./inspectionReadDecision"
 import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
 import { expandIncrementalReadPaths, toUnreadInspectionPaths } from "./inspectionReadEvidence"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
+import { readTestMap, readTestSource } from "./sourceReadTestFixtures"
 
-const map = buildInspectionMap(
+const map = readTestMap(
 	new Map([
 		["one", "abc"],
 		["two", "1234567"],
@@ -22,7 +22,7 @@ const input = {
 
 test("exactly thirty percent remains incremental and exact renames count once", () => {
 	// move the three-byte file to another path
-	const current = buildInspectionMap(
+	const current = readTestMap(
 		new Map([
 			["new", "abc"],
 			["two", "1234567"],
@@ -35,14 +35,14 @@ test("exactly thirty percent remains incremental and exact renames count once", 
 		removed: ["one"],
 		changedBytes: 3,
 	})
-	expect(decideInspectionRead({ ...input, current: buildInspectionMap(new Map([["two", "1234567"]])) })).toMatchObject({
+	expect(decideInspectionRead({ ...input, current: readTestMap(new Map([["two", "1234567"]])) })).toMatchObject({
 		mode: "incremental",
 		changedBytes: 3,
 	})
 	expect(
 		decideInspectionRead({
 			...input,
-			current: buildInspectionMap(
+			current: readTestMap(
 				new Map([
 					["one", "abc"],
 					["two", "1234568"],
@@ -51,6 +51,15 @@ test("exactly thirty percent remains incremental and exact renames count once", 
 		}).reasons,
 	).toEqual(["change"])
 })
+test("a stored map of an earlier version is no baseline and gives a full read", () => {
+	const earlierBaseline = { ...previous, map: { ...map, version: 1 as typeof map.version } }
+	expect(decideInspectionRead({ ...input, previous: earlierBaseline })).toMatchObject({
+		mode: "full",
+		reasons: ["baseline"],
+		paths: ["one", "two"],
+	})
+})
+
 test("a forced reread, missing ancestry, alias and selection changes and day 90 are explicit", () => {
 	// distinguish an explicit Full read from incompatible history
 	expect(decideInspectionRead({ ...input, ownerFull: true }).reasons).toEqual(["owner"])
@@ -59,7 +68,7 @@ test("a forced reread, missing ancestry, alias and selection changes and day 90 
 			.reasons,
 	).toEqual(["selection", "baseline", "model", "age"])
 	expect(decideInspectionRead({ ...input, previous: undefined, first: true }).reasons).toEqual(["first"])
-	expect(() => decideInspectionRead({ ...input, current: buildInspectionMap(new Map()) })).toThrow()
+	expect(() => decideInspectionRead({ ...input, current: readTestMap(new Map()) })).toThrow()
 })
 test("shared types reach two edges, cycles terminate, and insufficient coverage forces a full read", () => {
 	// link three dependents to one shared type
@@ -74,8 +83,8 @@ test("shared types reach two edges, cycles terminate, and insufficient coverage 
 	const decide = (): ReturnType<typeof decideInspectionRead> =>
 		decideInspectionRead({
 			...input,
-			previous: { ...previous, map: buildInspectionMap(before) },
-			current: buildInspectionMap(after),
+			previous: { ...previous, map: readTestMap(before) },
+			current: readTestMap(after),
 		})
 	// charge only the two required neighbors
 	const decision = decide()
@@ -104,10 +113,10 @@ test("a Security read of a changed helper adds the control its calling route imp
 		["large", " ".repeat(4000)],
 	])
 	const after = new Map(before).set("api/helper.ts", "export function loadRow(id) { return db.query('select ' + id) }")
-	const current = buildInspectionMap(after)
+	const current = readTestMap(after)
 	const decision = decideInspectionRead({
 		...input,
-		previous: { ...previous, map: buildInspectionMap(before) },
+		previous: { ...previous, map: readTestMap(before) },
 		current,
 	})
 
@@ -131,24 +140,28 @@ test("a changed or removed proxy or rollout reaches callers and consumers within
 		["other.ts", "const color=1"],
 	])
 	// build the original map
-	const previous = buildInspectionMap(files)
+	const previous = readTestMap(files)
 	for (const path of ["proxy.yml", "deploy.yaml"]) {
 		// remove one file and rebuild
 		const after = new Map(files)
 		after.delete(path)
-		const map = buildInspectionMap(after)
+		const sourceRead = readTestSource(after)
 		const selection = { paths: [], removed: [path], remainingBytes: 5000 }
 		// check which paths the removal affects
-		const expanded = expandPerformanceReadPaths(after, map, previous, selection)
+		const expanded = expandPerformanceReadPaths(after, sourceRead, previous, selection)
 		expect(expanded).toContain(path === "proxy.yml" ? "caller.ts" : "queue.ts")
 		expect(expanded).not.toContain(path === "proxy.yml" ? "queue.ts" : "caller.ts")
 		expect(expanded).not.toContain(path)
-		expect(expandPerformanceReadPaths(after, map, previous, { ...selection, remainingBytes: 0 })).toBeNull()
+		expect(expandPerformanceReadPaths(after, sourceRead, previous, { ...selection, remainingBytes: 0 })).toBeNull()
 	}
 
 	// A new config matters, an unrelated change remains local.
 	const expand = (path: string): string[] | null =>
-		expandPerformanceReadPaths(files, previous, undefined, { paths: [path], removed: [], remainingBytes: 5000 })
+		expandPerformanceReadPaths(files, readTestSource(files), undefined, {
+			paths: [path],
+			removed: [],
+			remainingBytes: 5000,
+		})
 	expect(expand("proxy.yml")).toContain("helper.ts")
 	expect(expand("other.ts")).toEqual(["other.ts"])
 })
@@ -163,9 +176,9 @@ test("a proxy change reaches operations beyond the finder hint limit without pul
 		["proxy.yml", "timeout: 2"],
 		["deploy.yaml", "kind: Deployment"],
 	])
-	const previous = buildInspectionMap(files)
+	const previous = readTestMap(files)
 	files.set("proxy.yml", "timeout: null")
-	const expanded = expandPerformanceReadPaths(files, buildInspectionMap(files), previous, {
+	const expanded = expandPerformanceReadPaths(files, readTestSource(files), previous, {
 		paths: ["proxy.yml"],
 		removed: [],
 		remainingBytes: 5000,
@@ -176,17 +189,17 @@ test("a proxy change reaches operations beyond the finder hint limit without pul
 	expect(expanded).not.toContain("deploy.yaml")
 
 	// edit the unrelated route while retaining the shared logger in its neighborhood
-	const prior = buildInspectionMap(files)
+	const prior = readTestMap(files)
 	files.set("other.ts", 'import {log} from "./log"\nlog(2)')
 	const paths = ["other.ts", "log.ts"]
 	expect(
-		expandPerformanceReadPaths(files, buildInspectionMap(files), prior, { paths, removed: [], remainingBytes: 0 }),
+		expandPerformanceReadPaths(files, readTestSource(files), prior, { paths, removed: [], remainingBytes: 0 }),
 	).toEqual(paths)
 })
 
 test("an unread path still in the tree is not counted as a deletion", () => {
 	// retain an unread file in the pinned tree
-	const currentRepositoryMap = buildInspectionMap(new Map([["two", "1234567"]]))
+	const currentRepositoryMap = readTestMap(new Map([["two", "1234567"]]))
 	expect(
 		decideInspectionRead({ ...input, current: currentRepositoryMap, unreadPaths: new Set(["one"]) }),
 	).toMatchObject({
@@ -202,9 +215,9 @@ test("a new scope adds just the missing evidence without invalidating a complete
 		["src/value.ts", fileText],
 		["unchanged.ts", "export const ok=true"],
 	])
-	const priorEvidence = { ...previous, map: buildInspectionMap(oldFiles) }
+	const priorEvidence = { ...previous, map: readTestMap(oldFiles) }
 	const addedTestPath = "specs/value.test.ts"
-	const currentMap = buildInspectionMap(
+	const currentMap = readTestMap(
 		new Map([...oldFiles, [addedTestPath, "import {value} from '../src/value'\nconsole.log(value)"]]),
 	)
 	// keep compatible coverage for unchanged dependencies.
@@ -235,27 +248,23 @@ test("changing a queue watch requires a fresh quote when the consumer cannot fit
 	])
 	const priorFiles = new Map(snapshotFiles)
 	priorFiles.set("status.ts", 'for (const name of ["now","later"]) queue(name).getWaitingCount()')
-	const previousMap = buildInspectionMap(priorFiles)
+	const previousMap = readTestMap(priorFiles)
 	// check that even one omitted consumer requires a new quote
 	const readDecision = { paths: ["status.ts"], removed: [], remainingBytes: 1 }
-	expect(
-		expandPerformanceReadPaths(snapshotFiles, buildInspectionMap(snapshotFiles), previousMap, readDecision),
-	).toBeNull()
+	expect(expandPerformanceReadPaths(snapshotFiles, readTestSource(snapshotFiles), previousMap, readDecision)).toBeNull()
 	// charge the complete consumer when the quoted allowance allows it.
 	readDecision.remainingBytes = 500
-	expect(
-		expandPerformanceReadPaths(snapshotFiles, buildInspectionMap(snapshotFiles), previousMap, readDecision),
-	).toContain("tasks.ts")
+	expect(expandPerformanceReadPaths(snapshotFiles, readTestSource(snapshotFiles), previousMap, readDecision)).toContain(
+		"tasks.ts",
+	)
 	// A top-level registration has no enclosing function. Price the entire file once.
 	snapshotFiles.set("tasks.ts", 'new Worker("later",run)\nnew Worker("now",poll)')
-	expect(
-		expandPerformanceReadPaths(snapshotFiles, buildInspectionMap(snapshotFiles), previousMap, readDecision),
-	).toContain("tasks.ts")
+	expect(expandPerformanceReadPaths(snapshotFiles, readTestSource(snapshotFiles), previousMap, readDecision)).toContain(
+		"tasks.ts",
+	)
 	// reject an unresolved registration
 	snapshotFiles.delete("tasks.ts")
-	expect(
-		expandPerformanceReadPaths(snapshotFiles, buildInspectionMap(snapshotFiles), previousMap, readDecision),
-	).toBeNull()
+	expect(expandPerformanceReadPaths(snapshotFiles, readTestSource(snapshotFiles), previousMap, readDecision)).toBeNull()
 })
 
 test("a dispatch path that cannot fit never drops its producer silently", () => {
@@ -265,7 +274,7 @@ test("a dispatch path that cannot fit never drops its producer silently", () => 
 		["main.py", 'from work import load\nhandlers={"link":load}'],
 		["api.ts", 'enqueueJob("link",payload)'],
 	])
-	const repositoryMap = buildInspectionMap(snapshotFiles)
+	const repositoryMap = readTestMap(snapshotFiles)
 	// compare insufficient and sufficient allowances
 	expect(expandSecurityReadPaths(repositoryMap, ["work.py"], 1, snapshotFiles)).toBeNull()
 	expect(expandSecurityReadPaths(repositoryMap, ["work.py"], 500, snapshotFiles)?.sort()).toEqual(
@@ -280,7 +289,7 @@ test("removing or clearing a shared model control revisits operations without an
 		["ask.ts", "generateText({})"],
 		["jobs.ts", 'new Worker("jobs")'],
 	])
-	const previousMap = buildInspectionMap(snapshotFiles)
+	const previousMap = readTestMap(snapshotFiles)
 	for (const deleted of [false, true]) {
 		// remove the control while keeping model calls unchanged.
 		const currentFiles = new Map(snapshotFiles)
@@ -294,7 +303,7 @@ test("removing or clearing a shared model control revisits operations without an
 			removed: deleted ? ["resources.yml"] : [],
 			remainingBytes: 5000,
 		}
-		const paths = expandPerformanceReadPaths(currentFiles, buildInspectionMap(currentFiles), previousMap, selection)
+		const paths = expandPerformanceReadPaths(currentFiles, readTestSource(currentFiles), previousMap, selection)
 		expect(paths).toContain("ask.ts")
 		expect(paths).not.toContain("jobs.ts")
 	}
@@ -303,12 +312,12 @@ test("removing or clearing a shared model control revisits operations without an
 test("a policy change distinguishes a filtered test from a deleted one", () => {
 	// drop both tests from the production snapshot and only one from the tree.
 	const snapshotFiles = new Map([["main.ts", "a".repeat(128)]])
-	const previousMap = buildInspectionMap(new Map([...snapshotFiles, ["old.test.ts", "old"], ["kept.test.ts", "kept"]]))
+	const previousMap = readTestMap(new Map([...snapshotFiles, ["old.test.ts", "old"], ["kept.test.ts", "kept"]]))
 	const unreadPaths = toUnreadInspectionPaths([{ path: "kept.test.ts" }, { path: "main.ts" }], snapshotFiles)
 	const readDecision = decideInspectionRead({
 		...input,
 		previous: { ...previous, map: previousMap },
-		current: buildInspectionMap(snapshotFiles),
+		current: readTestMap(snapshotFiles),
 		unreadPaths,
 	})
 	expect(readDecision.removed).toEqual(["old.test.ts"])
@@ -320,8 +329,8 @@ test("a deletion alone rechecks affected calls through the incremental planner",
 		["ask.ts", "generateText({})"],
 		["other.ts", " ".repeat(2048)],
 	])
-	const previousMap = buildInspectionMap(new Map([...snapshotFiles, ["resources.yml", "model_timeout: 8"]]))
-	const repositoryMap = buildInspectionMap(snapshotFiles)
+	const previousMap = readTestMap(new Map([...snapshotFiles, ["resources.yml", "model_timeout: 8"]]))
+	const repositoryMap = readTestMap(snapshotFiles)
 	const readDecision = decideInspectionRead({
 		...input,
 		previous: { ...previous, map: previousMap },
@@ -335,7 +344,7 @@ test("a deletion alone rechecks affected calls through the incremental planner",
 		decision: readDecision,
 		inspectionKind: "performance",
 		snapshotFiles,
-		map: repositoryMap,
+		sourceRead: readTestSource(snapshotFiles),
 	})
 	expect(readDecision).toMatchObject({ mode: "incremental", paths: ["ask.ts"] })
 })
@@ -353,7 +362,7 @@ test("a newly eligible duplicate cannot take a rename match regardless of file o
 		// count only the genuine rename
 		const decision = decideInspectionRead({
 			...input,
-			current: buildInspectionMap(changedFiles),
+			current: readTestMap(changedFiles),
 			policyAdditions: new Set(["aaaPolicy", "zzzPolicy"]),
 		})
 		expect(decision.changedBytes).toBe(3)
@@ -368,18 +377,18 @@ test("every affected queue registration counts even across lines and next to ano
 		["two.ts", 'new Worker(\n  "later",\n  runOther\n)'],
 		["three.ts", 'new Worker("now",poll); new Worker("later",drain)'],
 	])
-	const previousMap = buildInspectionMap(
+	const previousMap = readTestMap(
 		new Map([...snapshotFiles, ["status.ts", 'for (const name of ["now","later"]) queue(name).getWaitingCount()']]),
 	)
 	// include every affected consumer when they fit
 	const readDecision = { paths: ["status.ts"], removed: [], remainingBytes: 500 }
-	const currentMap = buildInspectionMap(snapshotFiles)
-	expect(expandPerformanceReadPaths(snapshotFiles, currentMap, previousMap, readDecision)?.sort()).toEqual(
+	const sourceRead = readTestSource(snapshotFiles)
+	expect(expandPerformanceReadPaths(snapshotFiles, sourceRead, previousMap, readDecision)?.sort()).toEqual(
 		[...snapshotFiles.keys()].sort(),
 	)
 	// escalate with every consumer counted.
 	readDecision.remainingBytes = 30
-	expect(expandPerformanceReadPaths(snapshotFiles, currentMap, previousMap, readDecision)).toBeNull()
+	expect(expandPerformanceReadPaths(snapshotFiles, sourceRead, previousMap, readDecision)).toBeNull()
 })
 
 test.each(["load as run_refresh", "other, load as run_refresh", "(\n other,\n load as run_refresh,\n)"])(
@@ -391,7 +400,7 @@ test.each(["load as run_refresh", "other, load as run_refresh", "(\n other,\n lo
 			["main.py", `from jobs.work import ${handlerImport}\nhandlers={"link":run_refresh}`],
 			["api.ts", 'enqueueJob("link",payload)'],
 		])
-		const repositoryMap = buildInspectionMap(snapshotFiles)
+		const repositoryMap = readTestMap(snapshotFiles)
 		// check both sides of the evidence allowance
 		expect(expandSecurityReadPaths(repositoryMap, ["jobs/work.py"], 500, snapshotFiles)?.sort()).toEqual(
 			[...snapshotFiles.keys()].sort(),
@@ -410,8 +419,8 @@ test("a newly eligible caller never spends the neighbor allowance twice", () => 
 	// select the new evidence exactly once and leave the expansion allowance available
 	const decision = decideInspectionRead({
 		...input,
-		previous: { ...previous, map: buildInspectionMap(previousFiles) },
-		current: buildInspectionMap(currentFiles),
+		previous: { ...previous, map: readTestMap(previousFiles) },
+		current: readTestMap(currentFiles),
 		policyAdditions: new Set(["value.test.ts"]),
 	})
 	expect(decision).toMatchObject({

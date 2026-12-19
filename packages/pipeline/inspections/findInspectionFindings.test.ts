@@ -31,6 +31,7 @@ import {
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { hasCompleteRechecks } from "./recheckInspectionFindings"
+import { readTestSource } from "./sourceReadTestFixtures"
 
 // the stubbed model, which answers each loop request with the next scripted turn and the architecture read last
 beforeEach(stubInspectionFindingModel)
@@ -86,6 +87,7 @@ test("a paid turn missing from storage still counts against the pass budget", as
 	const findInspectionFindingsResult = await findInspectionFindings({
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		sourceRead: readTestSource(SNAPSHOT_FILES),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0.25 },
 		modulePaths: ["apps/api"],

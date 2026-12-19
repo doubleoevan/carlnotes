@@ -1,45 +1,64 @@
+import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
 import { OversizedBodyError } from "@carlnotes/server/publicFetch"
+import { GoModuleProxyError } from "./goModuleProxy"
 import { NpmRegistryError } from "./npmRegistry"
-import { isPackageReleaseNoteAvailable } from "./packageChangeCandidates"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { isPackageReleaseNoteAvailable } from "./packageReleaseNotes"
+import { isLaterRelease } from "./packageReleaseSupport"
+import { isStableVersion } from "./packageVersions"
 
-/** Describe a failed npm lookup without publishing raw errors. */
-export function packageRegistryFailureReason(error: unknown): string {
+// how a report names each registry and the metadata that was read from the registry
+const REGISTRY_NAMES = {
+	npm: { registry: "npm", metadata: "npm metadata" },
+	go: { registry: "the Go module proxy", metadata: "Go module metadata" },
+} as const
+
+/**
+ * Describes a failed registry lookup without its raw error.
+ */
+export function packageRegistryFailureReason(error: unknown, ecosystem: PackageEcosystem = "npm"): string {
 	// describe registry response failures
+	const { registry: registryName, metadata: metadataName } = REGISTRY_NAMES[ecosystem]
 	if (error instanceof NpmRegistryError) {
 		return `npm returned HTTP ${error.status} for the package metadata.`
 	}
+	if (error instanceof GoModuleProxyError) {
+		return `The Go module proxy returned HTTP ${error.status} for the module.`
+	}
 	// distinguish oversized metadata
 	if (error instanceof OversizedBodyError) {
-		return "The npm metadata exceeded the size limit."
+		return `The ${metadataName} exceeded the size limit.`
 	}
 	if (error instanceof Error && error.name === "TimeoutError") {
-		return "The npm metadata request timed out."
+		return `The ${metadataName} request timed out.`
 	}
 	// describe parsing and read failures
 	if (error instanceof Error && (error.name === "ZodError" || error instanceof SyntaxError)) {
-		return "Couldn’t parse the npm metadata."
+		return `Couldn’t parse the ${metadataName}.`
 	}
-	return "Couldn’t read the package metadata from npm."
+	return `Couldn’t read the package metadata from ${registryName}.`
 }
 
-/** List missing evidence between the installed version and the latest stable release. */
+/**
+ * Lists missing evidence between the installed version and the latest stable release.
+ */
 export function packageReleaseCoverageReasons(
 	dependency: PackageDependency,
 	source: PackageReleaseEvidence,
 	asOf = new Date(),
 ): string[] {
 	// include incomplete coverage and missing metadata
+	const { registry: registryName } = REGISTRY_NAMES[dependency.ecosystem ?? "npm"]
 	const reasons = [...(source.packageCoverageReasons ?? [])]
 	if (source.incomplete && !reasons.length) {
 		reasons.push("Couldn’t verify the complete release history.")
 	}
 	if (!source.packageMetadataByVersion[dependency.installedPackageVersion]) {
-		reasons.push(`The installed version ${dependency.installedPackageVersion} is missing from npm.`)
+		reasons.push(`The installed version ${dependency.installedPackageVersion} is missing from ${registryName}.`)
 	}
 	// require a stable release version for comparison
-	if (!/^\d+\.\d+\.\d+$/.test(source.latestStablePackageVersion)) {
+	if (!isStableVersion(source.latestStablePackageVersion)) {
 		reasons.push("Couldn’t identify a stable release.")
 		return reasons
 	}
@@ -65,8 +84,8 @@ function packageVersionsMissingEvidence(
 	const missingPackageVersions: string[] = []
 	for (const version of Object.keys(source.packageMetadataByVersion)) {
 		if (
-			!/^\d+\.\d+\.\d+$/.test(version) ||
-			Bun.semver.order(version, dependency.installedPackageVersion) <= 0 ||
+			!isStableVersion(version) ||
+			!isLaterRelease(dependency, source, version) ||
 			Bun.semver.order(version, source.latestStablePackageVersion) > 0
 		) {
 			// skip versions outside the comparison

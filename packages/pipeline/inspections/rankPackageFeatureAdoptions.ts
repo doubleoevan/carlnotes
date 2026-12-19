@@ -3,6 +3,7 @@ import { fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
+import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 
@@ -63,21 +64,18 @@ export async function rankPackageFeatureAdoptions(
 			]),
 		)
 		.digest("hex")
-	// recover scores saved with the pass
-	const previous = options.pass.upgradeRanking
-	const saved =
-		options.pass.packageFeatureAdoptionRanking ??
-		(previous && { packageRankingInputDigest: previous.digest, scores: previous.scores })
+	// read the ranking that the pass paid for. leave the verified order if the shortlist changed since the pass paid
+	const savedRanking = readSavedRanking(options.pass)
+	if (savedRanking && savedRanking.packageRankingInputDigest !== packageRankingInputDigest) {
+		return { packageRankingCostDollars: 0, ranking: savedRanking }
+	}
 	// check whether the scope permits sharing
 	const canShare = !!scope && !options.litellmApiKey
-	const cached =
-		saved?.packageRankingInputDigest === packageRankingInputDigest
-			? saved.scores
-			: canShare && rankScores.get(packageRankingInputDigest)
+	const cachedRankScores = savedRanking?.scores ?? (canShare && rankScores.get(packageRankingInputDigest))
 	// apply matching scores
-	if (cached) {
-		applyScores(packageFeatureCandidates, cached)
-		return { packageRankingCostDollars: 0, ranking: { packageRankingInputDigest, scores: cached } }
+	if (cachedRankScores) {
+		applyScores(packageFeatureCandidates, cachedRankScores)
+		return { packageRankingCostDollars: 0, ranking: { packageRankingInputDigest, scores: cachedRankScores } }
 	}
 	// Only a complete answer for this exact ordered shortlist can be reused.
 	const prompt = writePrompt(template, {
@@ -113,7 +111,21 @@ export async function rankPackageFeatureAdoptions(
 			cachePackageRankingScores: canShare ? () => rememberScores(packageRankingInputDigest, featureScores) : undefined,
 		}
 	}
-	return { packageRankingCostDollars: call.dollars }
+	// record the paid ranking without scores. a retry keeps the verified order instead of asking again
+	return { packageRankingCostDollars: call.dollars, ranking: { packageRankingInputDigest, scores: [] } }
+}
+
+/**
+ * Returns the ranking that the pass already paid for, from a current or an earlier checkpoint.
+ */
+export function readSavedRanking({
+	packageFeatureAdoptionRanking,
+	upgradeRanking,
+}: InspectionFindingPassCheckpoint): PackageFeatureAdoptionRanking | undefined {
+	return (
+		packageFeatureAdoptionRanking ??
+		(upgradeRanking && { packageRankingInputDigest: upgradeRanking.digest, scores: upgradeRanking.scores })
+	)
 }
 
 function rememberScores(key: string, featureScores: z.infer<typeof scores>["scores"]): void {

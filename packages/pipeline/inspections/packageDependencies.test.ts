@@ -1,7 +1,7 @@
 import { expect, spyOn, test } from "bun:test"
 import { dependency, files, source } from "./packageChangeTestFixtures"
-import { readDependencies } from "./packageDependencies"
 import { supportsPackageRelease } from "./packageReleaseSupport"
+import { readTestDependencies } from "./sourceReadTestFixtures"
 
 test("npm, pnpm, Yarn and Bun pin the importing workspace without counting shadowed calls", () => {
 	const locks = [
@@ -22,11 +22,11 @@ test("npm, pnpm, Yarn and Bun pin the importing workspace without counting shado
 		["bun.lock", JSON.stringify({ packages: { pages: ["pages@1.0.0"] } })],
 	] as const
 	for (const [path, lock] of locks) {
-		const [found] = readDependencies(new Map(files).set(path, lock)).dependencies
+		const [found] = readTestDependencies(new Map(files).set(path, lock)).dependencies
 		expect(found?.packageCallSites).toEqual(dependency.packageCallSites)
 		expect(found?.installedPackageVersion).toBe("1.0.0")
 	}
-	expect(readDependencies(files).dependencies).toEqual([])
+	expect(readTestDependencies(files).dependencies).toEqual([])
 })
 
 test("a public mirror must identify the exact archive across all four workspace locks", () => {
@@ -49,7 +49,7 @@ test("a public mirror must identify the exact archive across all four workspace 
 			["bun.lock", JSON.stringify({ packages: { pages: ["pages@1.0.0", url] } })],
 		] as const
 		for (const [path, contents] of locks) {
-			const read = readDependencies(new Map(files).set(path, contents))
+			const read = readTestDependencies(new Map(files).set(path, contents))
 			expect(read.dependencies[0]?.hasPublicPackageArchive).toBe(url === archive)
 		}
 	}
@@ -73,7 +73,7 @@ test("two workspaces resolve their own versions, ignore local links and exclude 
 		],
 	])
 	expect(
-		readDependencies(project).dependencies.map((item) => [
+		readTestDependencies(project).dependencies.map((item) => [
 			item.workspace,
 			item.installedPackageVersion,
 			item.packageCallSites.length,
@@ -90,14 +90,14 @@ test("an unresolved range or conflicting runtime marks a mixed workspace read in
 		"package.json",
 		JSON.stringify({ engines: { node: ">=20" }, dependencies: { pages: "1.0.0", other: "^2" } }),
 	)
-	const read = readDependencies(project)
+	const read = readTestDependencies(project)
 	expect(read.incomplete).toBe(true)
 	expect(read.dependencies.map((item) => item.packageName)).toEqual(["pages"])
 	// No candidate may depend on an impossible runtime combination.
 	project.set("package.json", JSON.stringify({ engines: { node: ">=20" }, dependencies: { pages: "1.0.0" } }))
-	expect(readDependencies(project).incomplete).toBe(false)
+	expect(readTestDependencies(project).incomplete).toBe(false)
 	project.set(".nvmrc", "18.0.0")
-	expect(readDependencies(project).incomplete).toBe(true)
+	expect(readTestDependencies(project).incomplete).toBe(true)
 })
 
 test("a shared lock is read once across workspaces and declarations", () => {
@@ -109,7 +109,7 @@ test("a shared lock is read once across workspaces and declarations", () => {
 	// watch lockfile reads across workspaces
 	const get = spyOn(project, "get")
 	try {
-		const read = readDependencies(project)
+		const read = readTestDependencies(project)
 		// verify the installed versions and a single yarn lockfile read
 		expect(read.dependencies.map((item) => item.installedPackageVersion)).toEqual(["1.2.0", "2.1.0", "1.2.0", "2.1.0"])
 		expect(get.mock.calls.filter(([path]) => path === "yarn.lock")).toHaveLength(1)
@@ -126,7 +126,7 @@ test("a malformed nested manifest never attributes its calls to the parent packa
 	)
 	project.set("nested/package.json", "{broken")
 	project.set("nested/source.ts", 'import {page} from "pages"\npage()')
-	const read = readDependencies(project)
+	const read = readTestDependencies(project)
 	expect(read.incomplete).toBe(true)
 	expect(read.dependencies[0]?.packageCallSites).toEqual(dependency.packageCallSites)
 })
@@ -140,7 +140,7 @@ test("Bun workspace overrides follow the package name and a disjoint Node range 
 		],
 		["bun.lock", JSON.stringify({ packages: { pages: ["pages@1.0.0"], "storefront/pages": ["pages@1.1.0"] } })],
 	])
-	const read = readDependencies(project)
+	const read = readTestDependencies(project)
 	expect(read.dependencies[0]).toMatchObject({ installedPackageVersion: "1.1.0", node: null })
 	expect(read.incomplete).toBe(true)
 })
@@ -152,10 +152,10 @@ test("a local npm link overrides even an exact declaration and Yarn prereleases 
 		"package-lock.json",
 		JSON.stringify({ packages: { "node_modules/pages": { link: true, resolved: "packages/pages" } } }),
 	)
-	expect(readDependencies(local)).toEqual({ dependencies: [], incomplete: false, packageCoverageGaps: [] })
+	expect(readTestDependencies(local)).toEqual({ dependencies: [], incomplete: false, packageCoverageGaps: [] })
 	const yarn = new Map(files).set("package.json", JSON.stringify({ dependencies: { pages: "^1.2.0-rc.1" } }))
 	yarn.set("yarn.lock", 'pages@^1.2.0-rc.1:\n  version "1.2.0-rc.1"\n')
-	expect(readDependencies(yarn)).toMatchObject({
+	expect(readTestDependencies(yarn)).toMatchObject({
 		dependencies: [],
 		incomplete: true,
 		packageCoverageGaps: [{ packageName: "pages", filePath: "package.json" }],
@@ -170,7 +170,7 @@ test("the workspace Bun pin wins over a root Node engine and static imports are 
 		["app/package.json", JSON.stringify({ dependencies: { pages: "1.0.0" } })],
 		["app/index.ts", 'const show = list; import {page as list} from "pages"; show()'],
 	])
-	const [found] = readDependencies(project).dependencies
+	const [found] = readTestDependencies(project).dependencies
 	expect(found).toMatchObject({ node: null, bun: "1.3.0" })
 	expect(found?.packageCallSites[0]).toMatchObject({ symbolName: "show", api: "page" })
 })
@@ -193,14 +193,14 @@ test("the nearest npm ancestor wins and optional declarations override ordinary 
 			}),
 		],
 	])
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("2.1.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("2.1.0")
 })
 
 test("a pnpm workspace link cannot fall back to the exact manifest version", () => {
 	// The importer's local link overrides the apparent registry pin.
 	const project = new Map(files).set("package.json", JSON.stringify({ dependencies: { pages: "1.0.0" } }))
 	project.set("pnpm-lock.yaml", "importers:\n  .:\n    dependencies:\n      pages:\n        version: link:../pages\n")
-	expect(readDependencies(project)).toEqual({ dependencies: [], incomplete: false, packageCoverageGaps: [] })
+	expect(readTestDependencies(project)).toEqual({ dependencies: [], incomplete: false, packageCoverageGaps: [] })
 })
 
 test("a pnpm project can follow another YAML document", () => {
@@ -209,7 +209,7 @@ test("a pnpm project can follow another YAML document", () => {
 		"pnpm-lock.yaml",
 		"lockfileVersion: 9\n---\nimporters:\n  .:\n    dependencies:\n      pages:\n        version: 1.1.0\n",
 	)
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.1.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.1.0")
 })
 
 test("registry tags require a lock pin and a Node prerelease cannot establish stable support", () => {
@@ -217,11 +217,11 @@ test("registry tags require a lock pin and a Node prerelease cannot establish st
 	const project = new Map([
 		["package.json", JSON.stringify({ dependencies: { pages: "latest" }, engines: { node: ">=22" } })],
 	])
-	expect(readDependencies(project).incomplete).toBe(true)
+	expect(readTestDependencies(project).incomplete).toBe(true)
 	project.set("package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.2.0" } } }))
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
 	project.set(".nvmrc", "v22.0.0-rc.1")
-	expect(readDependencies(project).dependencies[0]?.node).toBeNull()
+	expect(readTestDependencies(project).dependencies[0]?.node).toBeNull()
 })
 
 test("a Bun workspace link overrides an exact registry declaration", () => {
@@ -229,7 +229,7 @@ test("a Bun workspace link overrides an exact registry declaration", () => {
 		["package.json", JSON.stringify({ dependencies: { pages: "1.0.0" } })],
 		["bun.lock", JSON.stringify({ packages: { pages: ["pages@workspace:packages/pages"] } })],
 	])
-	expect(readDependencies(project).dependencies).toEqual([])
+	expect(readTestDependencies(project).dependencies).toEqual([])
 })
 
 test("a workspace lock overrides the shared version and shrinkwrap takes precedence within the workspace", () => {
@@ -242,21 +242,21 @@ test("a workspace lock overrides the shared version and shrinkwrap takes precede
 		["web/package.json", JSON.stringify({ dependencies: { pages: "^1" } })],
 		["web/package-lock.json", npmLock("1.1.0")],
 	])
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.1.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.1.0")
 	project.set("web/npm-shrinkwrap.json", npmLock("1.2.0"))
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
 	project.delete("web/package-lock.json")
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
 
 	// A v-prefixed exact declaration still has to agree with the lock.
 	project.set("web/package.json", JSON.stringify({ dependencies: { pages: "v1.0.0" } }))
-	expect(readDependencies(project)).toMatchObject({
+	expect(readTestDependencies(project)).toMatchObject({
 		dependencies: [],
 		incomplete: true,
 		packageCoverageGaps: [{ packageName: "pages", filePath: "web/package.json" }],
 	})
 	project.delete("web/npm-shrinkwrap.json")
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.0.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.0.0")
 })
 
 test("Yarn workspace links never become registry pins", () => {
@@ -268,7 +268,7 @@ test("Yarn workspace links never become registry pins", () => {
 				`"pages@npm:1.0.0":\n  version: ${packageVersion}\n  resolution: "pages@workspace:packages/pages"\n`,
 			],
 		])
-		expect(readDependencies(project).dependencies).toEqual([])
+		expect(readTestDependencies(project).dependencies).toEqual([])
 	}
 })
 
@@ -284,7 +284,7 @@ test("an optional peer installed above a workspace must support the proposed rel
 			}),
 		],
 	])
-	const [found] = readDependencies(project).dependencies
+	const [found] = readTestDependencies(project).dependencies
 	if (!found) {
 		throw new Error("Expected a workspace dependency")
 	}
@@ -309,14 +309,14 @@ test("npm v1 pins and computed calls retain only verified sites and block a blan
 		JSON.stringify({ lockfileVersion: 1, dependencies: { pages: { version: "1.1.0" } } }),
 	)
 	project.set("src/export.ts", 'import * as pages from "pages"; pages.page(); pages[method]()')
-	const [found] = readDependencies(project).dependencies
+	const [found] = readTestDependencies(project).dependencies
 	expect(found?.installedPackageVersion).toBe("1.1.0")
 	expect(found?.packageCallSites.map((site) => site.api)).toEqual(["page"])
 	expect(found?.isPackageCallCoverageIncomplete).toBe(true)
 	// An exact declaration remains readable even when the lock does not.
 	project.set("package.json", JSON.stringify({ engines: { node: ">=20" }, dependencies: { pages: "1.1.0" } }))
 	project.set("package-lock.json", "{")
-	expect(readDependencies(project).incomplete).toBe(true)
+	expect(readTestDependencies(project).incomplete).toBe(true)
 })
 
 test("Yarn resolves an inherited peer by its root selector and distinguishes missing pins from absent peers", () => {
@@ -326,7 +326,7 @@ test("Yarn resolves an inherited peer by its root selector and distinguishes mis
 		["yarn.lock", 'react@^18:\n  version "18.2.0"\n'],
 	])
 	const readPeer = (): import("./packageDependencies").PackageDependency["readInstalledPeer"] =>
-		readDependencies(project).dependencies.find((item) => item.workspace === "web")?.readInstalledPeer
+		readTestDependencies(project).dependencies.find((item) => item.workspace === "web")?.readInstalledPeer
 	expect(readPeer()?.("react")).toBe("18.2.0")
 	expect(readPeer()?.("absent")).toBeUndefined()
 	project.set("yarn.lock", 'react@^19:\n  version "19.0.0"\n')
@@ -336,10 +336,10 @@ test("Yarn resolves an inherited peer by its root selector and distinguishes mis
 test("a dedicated pnpm lock reads root pins and local links", () => {
 	const project = new Map(files)
 	project.set("pnpm-lock.yaml", "lockfileVersion: '6.0'\ndependencies:\n  pages:\n    version: 1.2.0")
-	expect(readDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
+	expect(readTestDependencies(project).dependencies[0]?.installedPackageVersion).toBe("1.2.0")
 	project.set("package.json", JSON.stringify({ dependencies: { pages: "1.2.0" } }))
 	project.set("pnpm-lock.yaml", "dependencies:\n  pages: link:../pages")
-	expect(readDependencies(project)).toEqual({ dependencies: [], incomplete: false, packageCoverageGaps: [] })
+	expect(readTestDependencies(project)).toEqual({ dependencies: [], incomplete: false, packageCoverageGaps: [] })
 })
 
 test("pnpm checks a root peer when the child importer has no pin of its own", () => {
@@ -353,7 +353,7 @@ test("pnpm checks a root peer when the child importer has no pin of its own", ()
 	])
 	// resolve an installed peer
 	const readPeer = (): string | null | undefined =>
-		readDependencies(project)
+		readTestDependencies(project)
 			.dependencies.find((item) => item.workspace === "web")
 			?.readInstalledPeer?.("react")
 	// compare the result across lockfile updates
@@ -370,10 +370,10 @@ test("a Bun pin must satisfy root and workspace engines", () => {
 		["web/package.json", JSON.stringify({ engines: { bun: ">=1.4.0" }, dependencies: { pages: "1.0.0" } })],
 		[".bun-version", "1.3.0"],
 	])
-	expect(readDependencies(project).incomplete).toBe(true)
-	expect(readDependencies(project).dependencies[0]?.bun).toBeUndefined()
+	expect(readTestDependencies(project).incomplete).toBe(true)
+	expect(readTestDependencies(project).dependencies[0]?.bun).toBeUndefined()
 	project.set(".bun-version", "1.4.0")
-	expect(readDependencies(project).dependencies[0]?.bun).toBe("1.4.0")
+	expect(readTestDependencies(project).dependencies[0]?.bun).toBe("1.4.0")
 })
 
 test("a malformed shrinkwrap does not make the unused npm lockfile unreadable", () => {
@@ -383,7 +383,7 @@ test("a malformed shrinkwrap does not make the unused npm lockfile unreadable", 
 		["npm-shrinkwrap.json", "{"],
 		["package-lock.json", JSON.stringify({ packages: {} })],
 	])
-	const { packageCoverageGaps } = readDependencies(files)
+	const { packageCoverageGaps } = readTestDependencies(files)
 	expect(
 		packageCoverageGaps
 			.filter((gap) => gap.packageCoverageReason === "Couldn’t parse the lockfile.")

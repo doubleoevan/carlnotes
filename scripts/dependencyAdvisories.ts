@@ -1,6 +1,7 @@
-// the dependency advisory rules: the advisories `bun audit --json` lists, the reviewed allowlist, and one line for each
-// high or critical advisory the allowlist does not name, each allowlist entry that matches no advisory, and each
-// installed zod outside the development tools' own that an allowlisted advisory covers
+// the dependency advisory rules: the advisories that `bun audit --json` lists and that GitHub lists for the source
+// reader's crates, the reviewed allowlist, and one line for each high or critical advisory that the allowlist does not
+// name, each allowlist entry that matches no advisory, and each installed zod outside the development tools' own that
+// an allowlisted advisory covers
 import { readFileSync } from "node:fs"
 import { z } from "zod"
 import { type InstalledPackageCopy, type Lockfile, toInstalledPackageCopies, toParentPackageNames } from "./lockfile"
@@ -33,6 +34,27 @@ const auditAdvisorySchema = z.object({
 // the audit's output: each package's name over its advisories
 const auditOutputSchema = z.record(z.string(), z.array(auditAdvisorySchema))
 
+// the registry crates of Cargo.lock. the source reader itself has no source
+const cargoLockfileSchema = z.object({
+	package: z.array(z.object({ name: z.string(), version: z.string(), source: z.string().optional() })),
+})
+
+// one page of GitHub's global advisories with the packages that each advisory covers
+const crateAdvisoriesSchema = z.array(
+	z.object({
+		ghsa_id: z.string(),
+		html_url: z.string(),
+		summary: z.string(),
+		severity: z.enum(["low", "medium", "high", "critical", "unknown"]),
+		vulnerabilities: z.array(
+			z.object({
+				package: z.object({ ecosystem: z.string(), name: z.string() }).nullable(),
+				vulnerable_version_range: z.string().nullable(),
+			}),
+		),
+	}),
+)
+
 // the allowlist: for each reviewed advisory its GHSA id, its package, why it does not apply, and the day of the review
 const allowlistSchema = z.array(
 	z.strictObject({
@@ -47,7 +69,7 @@ const allowlistSchema = z.array(
 type DependencyAdvisory = {
 	advisoryId: string
 	packageName: string
-	severity: z.infer<typeof auditAdvisorySchema>["severity"]
+	severity: string
 	vulnerableVersions: string
 	title: string
 	url: string
@@ -105,6 +127,38 @@ export function toDependencyAdvisories(auditOutputText: string): DependencyAdvis
 			title: auditAdvisory.title,
 			url: auditAdvisory.url,
 		})),
+	)
+}
+
+/**
+ * Returns each registry crate in Cargo.lock's text as name@version.
+ */
+export function toCrateVersions(cargoLockfileText: string): string[] {
+	return cargoLockfileSchema
+		.parse(Bun.TOML.parse(cargoLockfileText))
+		.package.filter((crate) => crate.source)
+		.map(({ name, version }) => `${name}@${version}`)
+}
+
+/**
+ * Returns one advisory for each installed crate that GitHub's response covers. Throws an error for another shape.
+ */
+export function toCrateAdvisories(responseBody: unknown, crateVersions: string[]): DependencyAdvisory[] {
+	const crateNames = new Set(crateVersions.map((crateVersion) => crateVersion.slice(0, crateVersion.indexOf("@"))))
+	return crateAdvisoriesSchema.parse(responseBody).flatMap((advisory) =>
+		advisory.vulnerabilities.flatMap((vulnerability) =>
+			// an advisory can cover other packages too
+			vulnerability.package?.ecosystem === "rust" && crateNames.has(vulnerability.package.name)
+				? {
+						advisoryId: advisory.ghsa_id,
+						packageName: vulnerability.package.name,
+						severity: advisory.severity,
+						vulnerableVersions: vulnerability.vulnerable_version_range ?? "any version",
+						title: advisory.summary,
+						url: advisory.html_url,
+					}
+				: [],
+		),
 	)
 }
 

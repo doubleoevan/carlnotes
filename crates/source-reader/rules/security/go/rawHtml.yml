@@ -1,0 +1,79 @@
+# finds a value that html/template prints without escaping it
+id: rawHtml
+language: go
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: injection
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: selector_expression
+        all:
+          - has:
+              field: operand
+              regex: ^template$
+              pattern: $OBJECT
+          - has:
+              field: field
+              regex: ^(?:HTML|HTMLAttr|JS|JSStr|CSS|URL|Srcset)$
+              pattern: $NAME
+    - has:
+        field: arguments
+        has:
+          any:
+            - kind: identifier
+            - has:
+                kind: identifier
+                stopBy: end
+---
+# finds HTML text that fmt writes to a writer with a value in the text
+id: rawHtml
+language: go
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: injection
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: selector_expression
+        all:
+          - has:
+              field: operand
+              regex: ^fmt$
+              pattern: $OBJECT
+          - has:
+              field: field
+              regex: ^Fprint(?:f|ln)?$
+              pattern: $NAME
+    # the first argument is the writer
+    - has:
+        field: arguments
+        has:
+          all:
+            - nthChild:
+                position: 2
+                ofRule:
+                  not:
+                    kind: comment
+            - any:
+                - kind: interpreted_string_literal
+                - kind: raw_string_literal
+                - kind: binary_expression
+            - regex: ^["`]\s*<\s*[a-zA-Z!]
+    - any:
+        - has:
+            field: arguments
+            has:
+              nthChild:
+                position: n+3
+                ofRule:
+                  not:
+                    kind: comment
+        - has:
+            field: arguments
+            has:
+              kind: binary_expression

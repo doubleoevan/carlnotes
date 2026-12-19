@@ -25,6 +25,9 @@ type FakeInspectionRepository = {
 
 	// the first and latest pending pushes, and the last push Inspection's start
 	push?: { first: Date; latest: Date; lastStart: Date | null }
+
+	// whether the repository holds a last read, which a scheduled Inspection is estimated against before it starts
+	hasReadBaseline?: boolean
 }
 
 // one of a Topic's Inspections as the fake table holds it
@@ -153,9 +156,9 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 						inspectionRepository.push.latest.toISOString(),
 						inspectionRepository.push.lastStart?.toISOString() ?? null,
 						null,
-						false,
 					]
-				: ["enterprise", null, null, null, null, inspectionRepository.scheduledFrequency ?? null, false]),
+				: ["enterprise", null, null, null, null, inspectionRepository.scheduledFrequency ?? null]),
+			inspectionRepository.hasReadBaseline ?? false,
 		])
 	}
 	if (text.startsWith('select "topic_id", "trigger"')) {

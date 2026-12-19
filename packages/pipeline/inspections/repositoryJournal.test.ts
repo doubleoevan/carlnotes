@@ -17,10 +17,10 @@ import {
 } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { gatedTopicColumns } from "@carlnotes/db/topicPermissions"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
 import { publishRepositoryTakeaways } from "./repositoryJournal"
 import { readRepositoryJournal, repositoryReadContext } from "./repositoryJournalReads"
 import { repositoryPool, takeawayIdentity } from "./repositoryTakeaways"
+import { readTestMap } from "./sourceReadTestFixtures"
 
 afterEach(restoreConnectionPool)
 
@@ -39,7 +39,7 @@ type Tag = (typeof repositoryTakeaways.$inferSelect)["tag"]
 
 // the repository at the read's commit, with a route file whose exported function checks the session and runs a query
 const ROUTE_PATH = "src/routes/admin.ts"
-const MAP = buildInspectionMap(
+const MAP = readTestMap(
 	new Map([
 		[ROUTE_PATH, 'export function requireSession(){\n return db.select()\n}\napp.get("/admin", requireSession)'],
 	]),
@@ -297,7 +297,7 @@ test("the Codebase checklist of a Security Topic shows security facts beside the
 test("a security fact names the file and the credential loader and never the credential", async () => {
 	// the file loads a live-looking key from a literal
 	const credentialValue = ["sk", "live", "51Hc0ffee0000credentialvalue"].join("_")
-	const repositoryMap = buildInspectionMap(
+	const repositoryMap = readTestMap(
 		new Map([["src/env.ts", `export function loadSecrets() {\n return { stripe: "${credentialValue}" }\n}`]]),
 	)
 	const sentQueries = stubJournal([])

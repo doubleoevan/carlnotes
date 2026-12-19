@@ -1,45 +1,22 @@
 import { expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { isInspectionEnabled } from "@carlnotes/contracts/enums"
-import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import { toInspectableFiles } from "./inspectableFiles"
 import { currentGuidanceEvidence } from "./inspectionGuidanceEvidence"
 import { countInspectedLines, toInspectionReportCard, toInspectionScore } from "./inspectionReportCard"
 import { readInspectionRulebook } from "./inspectionRulebook"
+import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { expandQualityReadPaths, readQualityInspectionFindingCandidates } from "./qualityReader"
-import { toRunMarkerConfig, toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
-import { limitedSeverity, toUniqueInspectionFindings, type VerifiedInspectionFinding } from "./verifyInspectionFinding"
-
-const snapshotFiles = new Map([
-	["src/a.ts", "export const x=1\nexport const y=2\nexport const z=3"],
-	["src/b.ts", "export const copy=1"],
-	["other/c.ts", "export const copy=1"],
-])
-const base = {
-	filePath: "src/a.ts",
-	symbolName: MODULE_SYMBOL_NAME,
-	findingType: "moduleNamingAndComments",
-	subject: "namingAndComments",
-	namingEvidence: "ordinary",
-	startLine: 1,
-	endLine: 3,
-	focusLine: 1,
-	mechanism: "Callers use several names for receipts.",
-	fix: "Use receipt consistently.",
-	severity: "critical",
-	impact: "high",
-	isOnHotPath: false,
-	fixEffort: "small",
-}
-const others = [
-	{ path: "src/a.ts", line: 2 },
-	{ path: "src/a.ts", line: 3 },
-]
-function verified(fields: Record<string, unknown>): VerifiedInspectionFinding {
-	return toVerifiedTestFinding({ inspectionKind: "quality", report: { ...base, ...fields }, snapshotFiles })
-}
+import { toRunMarkerConfig } from "./repositoryReaderTestFixtures"
+import { readTestSource, runTestQualityChecks, toTestSnapshotEvidence } from "./sourceReadTestFixtures"
+import { limitedSeverity } from "./verifyInspectionFinding"
+import {
+	QUALITY_RELATED_SITES,
+	QUALITY_SNAPSHOT_FILES,
+	toVerifiedQualityFinding,
+} from "./verifyInspectionFindingTestFixtures"
 
 test("the 34 Quality checks use seven subjects and one shared type for checks 17 to 23", () => {
 	const { subjects, findingTypes } = INSPECTION_KINDS.quality
@@ -62,36 +39,8 @@ test("the 34 Quality checks use seven subjects and one shared type for checks 17
 	})
 	expect(limitedSeverity("quality", "missingModuleAgentGuidance", "high")).toBe("low")
 	expect(limitedSeverity("performance", "unboundedQuery", "critical")).toBe("critical")
-	expect(() => verified({ findingType: "unboundedQuery" })).toThrow()
-	expect(() => verified({ subject: "structure" })).toThrow()
-})
-
-test("module evidence is distinct, stable across anchors and limited to medium", () => {
-	// a repeated site and a site in another module are refused
-	expect(() => verified({ relatedSites: [others[0], others[0]] })).toThrow()
-	expect(() => verified({ relatedSites: [...others, { path: "other/c.ts", line: 1 }] })).toThrow()
-
-	// two anchors in one module are one finding, limited to medium
-	const first = verified({ relatedSites: others })
-	const next = verified({ filePath: "src/b.ts", endLine: 1, namingEvidence: "contradiction" })
-	expect(first.affectedSites).toBe(3)
-	expect(next.severity).toBe("medium")
-	expect(toUniqueInspectionFindings([first, next])).toHaveLength(1)
-	expect(verified({ namingEvidence: "brokenWrittenRule", relatedSites: [others[0]] }).affectedSites).toBe(2)
-	expect(() => verified({ namingEvidence: "brokenWrittenRule" })).toThrow()
-})
-
-test("a count cannot establish separate responsibilities, and a duplicate needs two real sites", () => {
-	const structure = { subject: "structure", findingType: "mixedResponsibilities" }
-	expect(() => verified(structure)).toThrow()
-	expect(() => verified({ ...structure, responsibilities: ["billing", "Billing"] })).toThrow()
-	expect(verified({ ...structure, responsibilities: ["billing", "shipping"] }).severity).toBe("high")
-
-	// a duplicate needs a second real site
-	const repeated = { subject: "duplication", findingType: "duplicateLogic" }
-	expect(() => verified(repeated)).toThrow()
-	expect(() => verified({ ...repeated, relatedSites: [{ path: "src/b.ts", line: 8 }] })).toThrow()
-	expect(verified({ ...repeated, relatedSites: [{ path: "other/c.ts", line: 1 }] }).affectedModules).toBe(2)
+	expect(() => toVerifiedQualityFinding({ findingType: "unboundedQuery" })).toThrow()
+	expect(() => toVerifiedQualityFinding({ subject: "structure" })).toThrow()
 })
 
 test("a Quality selection keeps scoped guidance and tests without siblings or generated code", () => {
@@ -140,7 +89,10 @@ test("the isolated pre-pass never loads a config and survives syntax outside its
 		["main.py", "pass"],
 	])
 	for (const selection of [files, new Map(files)]) {
-		const inspectionFindingCandidates = await readQualityInspectionFindingCandidates(selection)
+		const inspectionFindingCandidates = await readQualityInspectionFindingCandidates(
+			selection,
+			readTestSource(selection, "quality"),
+		)
 		expect(
 			inspectionFindingCandidates.some(
 				(inspectionFindingCandidate) => inspectionFindingCandidate.checkName === "possibleImportCycle",
@@ -155,7 +107,7 @@ test("the isolated pre-pass never loads a config and survives syntax outside its
 
 test("Quality retains the existing grading weights and uses the owner’s plan frequency", () => {
 	const inspectionFinding = {
-		...verified({ relatedSites: others }),
+		...toVerifiedQualityFinding({ relatedSites: QUALITY_RELATED_SITES }),
 		status: "reopened" as const,
 		isNotInspected: false,
 	}
@@ -183,7 +135,7 @@ test("Performance and Quality are enabled by default and Quality can be rolled b
 
 test("guide references stop after one local hop and digest changes beyond the preview invalidate guidance", () => {
 	const files = new Map([
-		...snapshotFiles,
+		...QUALITY_SNAPSHOT_FILES,
 		["AGENTS.md", "[policy](docs/style.md) [copy](docs/style.md) [external](https://example.com/a.md)"],
 		["docs/style.md", `# Terms\n[more](more.md)\n${"x".repeat(3000)}`],
 		["docs/more.md", "not applicable"],
@@ -194,15 +146,15 @@ test("guide references stop after one local hop and digest changes beyond the pr
 	expect(guides[1]?.sections).toEqual([{ heading: "Terms", firstLine: 1, lastLine: 3 }])
 
 	// a changed guide changes the guidance digest
-	const inspectionFinding = verified({ relatedSites: others })
-	const prior = currentGuidanceEvidence(files, inspectionFinding).digest
+	const inspectionFinding = toVerifiedQualityFinding({ relatedSites: QUALITY_RELATED_SITES })
+	const prior = currentGuidanceEvidence(toTestSnapshotEvidence(files), inspectionFinding).digest
 	const newer = new Map(files)
 	newer.set("docs/style.md", `${files.get("docs/style.md")} updated`)
-	expect(currentGuidanceEvidence(newer, inspectionFinding).digest).not.toBe(prior)
+	expect(currentGuidanceEvidence(toTestSnapshotEvidence(newer), inspectionFinding).digest).not.toBe(prior)
 })
 
 test("the dependency check runs even without a JS entry point", async () => {
-	const inspectionFindingCandidates = await readQualityInspectionFindingCandidates(
+	const inspectionFindingCandidates = await runTestQualityChecks(
 		new Map([["package.json", '{"dependencies":{"example":"1"}}']]),
 	)
 	expect(inspectionFindingCandidates).toContainEqual({
@@ -212,6 +164,78 @@ test("the dependency check runs even without a JS entry point", async () => {
 		checkName: "declaredDependency",
 		checkObservation: "example",
 	})
+})
+
+test("the Quality checks trace a Go program through its packages and its go.mod", async () => {
+	const files = new Map([
+		[
+			"go.mod",
+			"module example.com/freight\n\nrequire (\n\tgithub.com/go-chi/chi/v5 v5.1.0\n\tgithub.com/lib/pq v1.10.9\n\tgolang.org/x/net v0.30.0 // indirect\n)\n",
+		],
+		[
+			"cmd/api/serve.go",
+			'package main\n\nimport (\n\tm "github.com/go-chi/chi/v5/middleware"\n\t"example.com/freight/rates"\n)\n\nfunc main() {\n\tm.Logger(rates.List())\n}\n',
+		],
+		["rates/list.go", "package rates\n\nfunc List() int {\n\treturn toCents(1)\n}\n"],
+		[
+			"rates/cents.go",
+			"package rates\n\ntype Cents int\ntype Euros int\n\nfunc (c Cents) Round() int { return 0 }\n\nfunc toCents(amount int) int {\n\treturn amount\n}\n",
+		],
+		["legacy/rates.go", "package legacy\n\nfunc List() {}\n"],
+		["units/units.go", "package units\n\nfunc One() {}\n"],
+		["units/units_test.go", 'package units\n\nimport "testing"\n\nfunc TestOne(t *testing.T) { One() }\n'],
+	])
+
+	// the package that nothing reaches, the exported names that nothing uses and the module that nothing imports
+	const toLead = ({ checkName, path, line, checkObservation }: InspectionFindingCandidate<"quality">): string =>
+		`${checkName} ${path}:${line} ${checkObservation}`
+	expect((await runTestQualityChecks(files)).map(toLead)).toEqual([
+		"noStaticCallers legacy/rates.go:1 No static path from a known entry. Verify dynamic consumers.",
+		"unusedExport rates/cents.go:4 Euros",
+		"declaredDependency go.mod:5 github.com/lib/pq",
+	])
+
+	// a module with no program is a library. other repositories import the packages of a library
+	files.delete("cmd/api/serve.go")
+	expect((await runTestQualityChecks(files)).map(toLead)).toEqual([
+		"declaredDependency go.mod:4 github.com/go-chi/chi/v5",
+		"declaredDependency go.mod:5 github.com/lib/pq",
+	])
+})
+
+test("a long Go file and a nested Go function are Structure leads, and its public names are not", async () => {
+	const nestedFunction =
+		"func Find() {\n\tfor {\n\t\tif Open {\n\t\t\tswitch {\n\t\t\tdefault:\n\t\t\t\tif Open {\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+	const files = new Map([
+		["rates/find.go", `package rates\n\n${nestedFunction}`],
+		["rates/open.go", "package rates\n\nvar Open, Closed, Late bool\n\nfunc Read() {\n\tFind()\n}\n"],
+		["rates/table.go", `package rates\n${"\n".repeat(400)}\n`],
+	])
+	expect(
+		(await runTestQualityChecks(files)).map(({ checkName, path, line }) => `${checkName} ${path}:${line}`),
+	).toEqual(["functionStructure rates/find.go:8", "fileStructure rates/table.go:1"])
+})
+
+test("a long TypeScript function and a deeply nested statement are Structure leads", async () => {
+	// a function of 81 lines, a function of 80 lines and a statement at the fourth level of nesting.
+	// the bodies are blank lines. no copy check matches blank lines
+	const toFunction = (functionName: string, lineCount: number): string =>
+		`export function ${functionName}() {\n${"\n".repeat(lineCount - 2)}}\n`
+	const nestedFunction =
+		"export function findLate() {\n\tfor (const row of rows) {\n\t\tif (row) {\n\t\t\twhile (open) {\n\t\t\t\ttry {\n\t\t\t\t\trun()\n\t\t\t\t} catch {}\n\t\t\t}\n\t\t}\n\t}\n}\n"
+	const files = new Map([
+		[
+			"src/index.ts",
+			'import { findLate } from "./late"\nimport { build, sum } from "./reports"\nbuild()\nsum()\nfindLate()\n',
+		],
+		["src/late.ts", nestedFunction],
+		["src/reports.ts", `${toFunction("build", 81)}${toFunction("sum", 80)}`],
+	])
+	expect(
+		(await runTestQualityChecks(files)).map(
+			({ checkName, path, line, checkObservation }) => `${checkName} ${path}:${line} ${checkObservation}`,
+		),
+	).toEqual(["functionStructure src/late.ts:5 TryStatement", "functionStructure src/reports.ts:1 FunctionDeclaration"])
 })
 
 test("incremental reads include unchanged copies, linked guides and workspace context", async () => {
@@ -247,9 +271,22 @@ test("a saturated token index forces full coverage even with few matching window
 	expect(await expandQualityReadPaths(files, ["b.ts"], 2048)).toBeNull()
 })
 
+test("a large file that holds no copy leaves the read incremental, and a copy in a later round is found", async () => {
+	// the large file passes the token limit and shares no run of tokens with the change
+	const toSource = (constantName: string): string =>
+		Array.from({ length: 24 }, (_, index) => `export const ${constantName}${index} = ${index}`).join("\n")
+	const files = new Map([
+		["a.ts", toSource("rate")],
+		["b.ts", `${toSource("rate")}\n${toSource("route")}`],
+		["c.ts", toSource("route")],
+		["data.ts", Array.from({ length: 110_000 }, (_, index) => `row${index}`).join(" ")],
+	])
+	expect(await expandQualityReadPaths(files, ["a.ts"], 10_000)).toEqual(["a.ts", "b.ts", "c.ts"])
+})
+
 test("shared tokens carry the other path and line separately from the check observation", async () => {
 	const source = Array.from({ length: 18 }, (_, i) => `const value${i} = ${i}`).join("\n")
-	const inspectionFindingCandidates = await readQualityInspectionFindingCandidates(
+	const inspectionFindingCandidates = await runTestQualityChecks(
 		new Map([
 			["a:copy.ts", source],
 			["b.ts", source],

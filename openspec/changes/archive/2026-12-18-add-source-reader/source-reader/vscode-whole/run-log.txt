@@ -1,0 +1,5 @@
+image sha256:9634aa4fcc6d0e3bda4976471114245b387fa576ac02df60ea4e8ee89a112e2e runs=5 idle-worker-mb=450 not scaled
+vscode security exit=0
+vscode quality exit=0
+vscode performance exit=0
+vscode upgrades exit=0

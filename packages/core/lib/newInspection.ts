@@ -70,7 +70,9 @@ type InspectionKindOption = { value: InspectionKind; label: string; isDisabled: 
 
 export type InspectionShareRepository = Pick<InspectionRepositoryLineData, "isVisibilityLocked" | "isPrivateRepository">
 
-/** Returns the reason a share menu cannot offer to make an Inspection public. */
+/**
+ * Returns the reason a share menu cannot offer to make an Inspection public.
+ */
 export function toInspectionShareRestriction(
 	repository: InspectionShareRepository | null | undefined,
 ): string | undefined {
@@ -122,7 +124,9 @@ export function toCustomerModelLine(customerModelId: string): string {
 	return `Carl reads with ${customerModelId} on your account.`
 }
 
-/** Explain the active visibility restriction alongside the picker in both apps. */
+/**
+ * Explains the active visibility restriction alongside the picker on web and mobile.
+ */
 export function toInspectionVisibilityMessage(isPrivateRepository = false, isSecurityInspection = false): string {
 	if (isSecurityInspection) {
 		return NEW_INSPECTION_COPY.securityVisibilityNotice
@@ -141,7 +145,7 @@ const REFUSAL_LINES: Record<Exclude<InspectionCreateRefusalResponse["refusal"], 
 	duplicate: "You already have this kind of inspection for this repository.",
 	overTopicLimit: "You're at your topic limit. Delete a topic to make room.",
 	overSizeLimit: `Carl reads up to ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}. You can choose workspaces.`,
-	unsupportedStack: `Choose a JavaScript or TypeScript workspace with a package.json no larger than ${INSPECTABLE_FILE_SIZE_LIMIT_BYTES / 1000} KB.`,
+	unsupportedStack: `Choose a JavaScript, TypeScript or Go workspace with a package.json or go.mod no larger than ${INSPECTABLE_FILE_SIZE_LIMIT_BYTES / 1000} KB.`,
 	unknownModulePath: "A picked workspace is no longer in the repository. Get a new cost estimate.",
 	overTreeLimit: "Carl couldn’t read the repository. Try again or select workspaces.",
 	budgetSpent: "This month's budget is spent. Inspections come back on the 1st.",
@@ -321,7 +325,9 @@ export function withSecurityModelUnavailable(newInspectionState: NewInspectionSt
 	return { ...withInspectionKind(newInspectionState, "performance"), isSecurityModelUnavailable: true, refusal: null }
 }
 
-/** Check the confirmed selection and the fields the owner can edit. */
+/**
+ * Checks whether the state has a preview with no refusal and the new Topic has a name.
+ */
 export function canCreateInspection(
 	state: NewInspectionState,
 	settings: NewInspectionSettings = DEFAULT_NEW_INSPECTION_SETTINGS,

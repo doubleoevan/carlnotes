@@ -1,0 +1,5 @@
+quality candidate reports/build.go:4 functionStructure FuncDecl
+quality candidate reports/late.go:9 functionStructure SwitchStmt
+quality file go.mod 581aac735bec463ce613ce9022522f2bd6846d38536a256327719137e8c23dfb 4
+quality file reports/build.go 5342123da905b2b11f359765a91ee80b71bc2ec74af04d1821d3d81503c15e41 167
+quality file reports/late.go fcfebefa5debc2293f5f284abebbaa43aa7c1c2dcbd798c47aa83a61a90f48d8 18

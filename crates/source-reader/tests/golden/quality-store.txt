@@ -1,0 +1,378 @@
+performance file adapters/app.ts 7cd168282e41417b994cc16e31c52b688c3aefe97f75ff4b181cbc3ec2297636 2
+performance file adapters/web.ts abb8cd578e5dc0420cd771bb506e9197ae638139b7a2d1ae665d3b1bf12e1090 2
+performance file audit/returns.ts 0ab54963ba0905bb2008f995069c0050cf855a665a7312fe2f6cc8d9c2453258 2
+performance file audit/sink.ts c1f841e9f4a574c3fa10b60a58c84697216240202138870d1492708ad741b32c 3
+performance file badges/status.tsx 2b0c6ce865801adc6cba6918c848d6ea6136b75a32c724e94a30781676320a7a 4
+performance file card/price.tsx 13c2e445bdacfd19e63410a75785d0092bf859744cb7222eea15bd595c5515aa 3
+performance file catalog/detail.ts f8b8e80e43a3ca749ac0ae0c189dc84932822bb3ed368e6a1d2494a89ae891a5 2
+performance file catalog/format.lua d5884530ddf4b4945f0a3f9f53aff183d0e10b86e52b99422ed8ca79b9acb207 2
+performance file catalog/list.ts 7c1feda05db73519f41d1058e2e53d6958b65beee78f25c0d3091f6e979b5d2d 2
+performance file checkout/amount.ts 5bb1109a095b5698b5deac6ba9dc5e36becf954b45da2208e26a8139925b50b0 4
+performance file dispatch/hours.ts ffe965e4832c8fa6d915e7ab37a4a3ccbcb2b4545cdd9fd432b4a2546987f9d6 3
+performance file excluded/old.ts 0974917558a74e788c5c6e45d8d07c0224e01ab5b0c6d165dbbc47233605429e 3
+performance file invoice/amount.ts 9c3b17f7d4b58de0c9219ea9034c3d6ef4c3add78fb36b63f6c539bb292691db 4
+performance file library/a.ts b936bf838ef2a3a2530d7ea55139308d0d7cf5b3979be13cfcdf42cd601db2b7 2
+performance file library/b.ts f97671cd5031dcfdfb8f8df75dc2e11d5fe4d08e2513d1059f31dc49feb692f7 2
+performance file library/browse.ts 61d389c07f64d99742418fd3141c5845d29383da314c1a4cf39092d2c86134c2 14
+performance file library/c.ts 8a968f9e53d4bb344f0eb70b35167c2e151f0f6c4681c5daaae758f7c6802210 2
+performance file library/d.ts 69277101f98c375ee11eef21097707ae8b85742e957e7cfac66f1de17f72b836 2
+performance file library/e.ts e274f47819677a0ae0148b3b22629b5ee45f880b6149c7acced1422667c69e5e 2
+performance file library/f.ts 4071c4ebd87ab79836bd19df428741101828364d1b6baa69369c8170741359f7 2
+performance file library/g.ts 195b9c5c6200ee9bbd6f069f9a23efa536b805db0caf8f0b6cb86faa0a4d1402 2
+performance file library/h.ts 72c721cae7be427c4b0955becf1bd9b5df39a87c1d7d8e59fc28839e6101859c 2
+performance file library/i.ts 72d950e90ffe92df2f38f7e9ed2e5381cb431a219248ed803147d5fa8445ede3 2
+performance file library/j.ts f211f0a53a965c4676753dab04b28b8cb10dc1dfc4a604a1f771c8386a7e7ffb 2
+performance file library/k.ts ec8d637fbcaea6b2d9bf630e62765c3eef1cf7fd5c62dc92fd5136f45b841cc2 2
+performance file library/l.ts bcb5df08de4bc6c09681c5bf986a2fdc5d8ccae67a00cf4eb959dbbfc3f05780 2
+performance file library/m.ts 4ec2efd698aa05e56613e27b5566d9a5e5b72f84b41f5e8c9fae620e77090211 2
+performance file library/n.ts 4f838e0e6e39b101b60b2bd0b5ec917fbfd5a78fc3545dc87646eebcb26ba30e 2
+performance file library/o.ts fd9b2c95b1c4a59b951e5cf2d29a1a5b2338fad2e50c17909485d8b74087d4d9 2
+performance file library/p.ts 8caf2d5cb3b8e5c348c55132d91c766f844f6efb4918d84fef9d31042ef9bdcb 2
+performance file library/q.ts 02d307d0437d71831ac2c0f900e7b22fea502e792bf246dae71dad4ed45a43a6 2
+performance file library/r.ts dd6f86fa62359e9b04c4b4753544e4a8986a757e4c376c2e84358fe674e814ce 2
+performance file library/s.ts 930dc264ee0105b795a951e54a651682a099865f0301017e9df1d20e148b5c3d 2
+performance file library/search.ts f97697019bd38cd1af275c3ec64ea9cec7eb7a9da3e96934168be0ad62b79cce 15
+performance file library/t.ts f76b67a9ac91aaf2aa9918683e12d18e2e71a9083dc79d46cc8e84a8a5979220 2
+performance file library/u.ts 0cc6c37b70500d1cf52871126ca738853bc7e6cc8b8d9c8a55a7c3d9c37dc678 2
+performance file library/v.ts ac91969500938e94f4c4baeb197e1811f75cb1a7b6f64568977759e010c332aa 2
+performance file library/w.ts f78c193ade5260980427d3d2cdda453bc5013891a8282e8a7b00de0a52b5142e 2
+performance file orders/operations.ts a45a06a23df5363c37f3bedb710bd451fcb2888140664b9ca050302a9f3c46f1 7
+performance file package.json ad190fa80855d33b34f875a7b2399588c29d7916a18e654a8c6ac8a40bc6bb6e 1
+performance file reader/offset.ts ecb948b687d150efedb59255b44f775caa974484729ea940831006fcd65e8674 5
+performance file refund/refund.ts 8d30974747f2f1a0155439088770b3e4b2dad69af07de313270db03477837b3a 2
+performance file shop.ts 561e755e76299235d17fa8016836ff0fad6f051604e92daa0d821c09503ace34 28
+performance file stock/count.ts f9f0417939133f38983c4f60380b9819bf2dddaf4eca54f89022e64bbe97e545 3
+performance file tax/tax.ts cc4278159eaafe62f6396693b4ed554edcfdd5c5c5d5622218c583bff9a50785 2
+performance file tiny/index.ts 2e95bec223d68fb6029999b092ce1529683f81cc6fe88219dd7c7a8ca9077b77 2
+performance file totals/math.ts f1a884ca56525f36e42ef73838c14caa9028fb6c66d8b149b81a6bfc8bcf4e53 5
+performance file views/controls.tsx 89f8dc81f6f0f2bfe1372aab2d03fa52f1a944bf927dbcfdb8f57f652cb0b2bf 5
+performance file vocabulary/receipt.ts d304e23b3910fd672483793f42d75257a0a204740d2898dd902243b2bffdffc0 4
+performance reference library/browse.ts library/a.ts
+performance reference library/browse.ts library/b.ts
+performance reference library/browse.ts library/c.ts
+performance reference library/browse.ts library/d.ts
+performance reference library/browse.ts library/e.ts
+performance reference library/browse.ts library/f.ts
+performance reference library/browse.ts library/g.ts
+performance reference library/browse.ts library/h.ts
+performance reference library/browse.ts library/i.ts
+performance reference library/browse.ts library/j.ts
+performance reference library/browse.ts library/k.ts
+performance reference library/search.ts library/l.ts
+performance reference library/search.ts library/m.ts
+performance reference library/search.ts library/n.ts
+performance reference library/search.ts library/o.ts
+performance reference library/search.ts library/p.ts
+performance reference library/search.ts library/q.ts
+performance reference library/search.ts library/r.ts
+performance reference library/search.ts library/s.ts
+performance reference library/search.ts library/t.ts
+performance reference library/search.ts library/u.ts
+performance reference library/search.ts library/v.ts
+performance reference library/search.ts library/w.ts
+performance reference shop.ts adapters/app.ts
+performance reference shop.ts adapters/web.ts
+performance reference shop.ts audit/returns.ts
+performance reference shop.ts audit/sink.ts
+performance reference shop.ts badges/status.tsx
+performance reference shop.ts card/price.tsx
+performance reference shop.ts catalog/detail.ts
+performance reference shop.ts catalog/list.ts
+performance reference shop.ts checkout/amount.ts
+performance reference shop.ts dispatch/hours.ts
+performance reference shop.ts invoice/amount.ts
+performance reference shop.ts library/browse.ts
+performance reference shop.ts library/search.ts
+performance reference shop.ts orders/operations.ts
+performance reference shop.ts reader/offset.ts
+performance reference shop.ts refund/refund.ts
+performance reference shop.ts stock/count.ts
+performance reference shop.ts tax/tax.ts
+performance reference shop.ts tiny/index.ts
+performance reference shop.ts totals/math.ts
+performance reference shop.ts views/controls.tsx
+performance reference shop.ts vocabulary/receipt.ts
+quality file AGENTS.md 3bfc8880795f03357da66f1d15b756edd9309b3497a82ccfae391fc0297d82fb 8
+quality file adapters/app.ts 7cd168282e41417b994cc16e31c52b688c3aefe97f75ff4b181cbc3ec2297636 2
+quality file adapters/web.ts abb8cd578e5dc0420cd771bb506e9197ae638139b7a2d1ae665d3b1bf12e1090 2
+quality file audit/returns.ts 0ab54963ba0905bb2008f995069c0050cf855a665a7312fe2f6cc8d9c2453258 2
+quality file audit/sink.ts c1f841e9f4a574c3fa10b60a58c84697216240202138870d1492708ad741b32c 3
+quality file badges/status.tsx 2b0c6ce865801adc6cba6918c848d6ea6136b75a32c724e94a30781676320a7a 4
+quality file card/price.tsx 13c2e445bdacfd19e63410a75785d0092bf859744cb7222eea15bd595c5515aa 3
+quality file catalog/detail.ts f8b8e80e43a3ca749ac0ae0c189dc84932822bb3ed368e6a1d2494a89ae891a5 2
+quality file catalog/format.lua d5884530ddf4b4945f0a3f9f53aff183d0e10b86e52b99422ed8ca79b9acb207 2
+quality file catalog/list.ts 7c1feda05db73519f41d1058e2e53d6958b65beee78f25c0d3091f6e979b5d2d 2
+quality file checkout/amount.ts 5bb1109a095b5698b5deac6ba9dc5e36becf954b45da2208e26a8139925b50b0 4
+quality file dispatch/hours.ts ffe965e4832c8fa6d915e7ab37a4a3ccbcb2b4545cdd9fd432b4a2546987f9d6 3
+quality file excluded/old.ts 0974917558a74e788c5c6e45d8d07c0224e01ab5b0c6d165dbbc47233605429e 3
+quality file invoice/amount.ts 9c3b17f7d4b58de0c9219ea9034c3d6ef4c3add78fb36b63f6c539bb292691db 4
+quality file library/a.ts b936bf838ef2a3a2530d7ea55139308d0d7cf5b3979be13cfcdf42cd601db2b7 2
+quality file library/b.ts f97671cd5031dcfdfb8f8df75dc2e11d5fe4d08e2513d1059f31dc49feb692f7 2
+quality file library/browse.ts 61d389c07f64d99742418fd3141c5845d29383da314c1a4cf39092d2c86134c2 14
+quality file library/c.ts 8a968f9e53d4bb344f0eb70b35167c2e151f0f6c4681c5daaae758f7c6802210 2
+quality file library/d.ts 69277101f98c375ee11eef21097707ae8b85742e957e7cfac66f1de17f72b836 2
+quality file library/e.ts e274f47819677a0ae0148b3b22629b5ee45f880b6149c7acced1422667c69e5e 2
+quality file library/f.ts 4071c4ebd87ab79836bd19df428741101828364d1b6baa69369c8170741359f7 2
+quality file library/g.ts 195b9c5c6200ee9bbd6f069f9a23efa536b805db0caf8f0b6cb86faa0a4d1402 2
+quality file library/h.ts 72c721cae7be427c4b0955becf1bd9b5df39a87c1d7d8e59fc28839e6101859c 2
+quality file library/i.ts 72d950e90ffe92df2f38f7e9ed2e5381cb431a219248ed803147d5fa8445ede3 2
+quality file library/j.ts f211f0a53a965c4676753dab04b28b8cb10dc1dfc4a604a1f771c8386a7e7ffb 2
+quality file library/k.ts ec8d637fbcaea6b2d9bf630e62765c3eef1cf7fd5c62dc92fd5136f45b841cc2 2
+quality file library/l.ts bcb5df08de4bc6c09681c5bf986a2fdc5d8ccae67a00cf4eb959dbbfc3f05780 2
+quality file library/m.ts 4ec2efd698aa05e56613e27b5566d9a5e5b72f84b41f5e8c9fae620e77090211 2
+quality file library/n.ts 4f838e0e6e39b101b60b2bd0b5ec917fbfd5a78fc3545dc87646eebcb26ba30e 2
+quality file library/o.ts fd9b2c95b1c4a59b951e5cf2d29a1a5b2338fad2e50c17909485d8b74087d4d9 2
+quality file library/p.ts 8caf2d5cb3b8e5c348c55132d91c766f844f6efb4918d84fef9d31042ef9bdcb 2
+quality file library/q.ts 02d307d0437d71831ac2c0f900e7b22fea502e792bf246dae71dad4ed45a43a6 2
+quality file library/r.ts dd6f86fa62359e9b04c4b4753544e4a8986a757e4c376c2e84358fe674e814ce 2
+quality file library/s.ts 930dc264ee0105b795a951e54a651682a099865f0301017e9df1d20e148b5c3d 2
+quality file library/search.ts f97697019bd38cd1af275c3ec64ea9cec7eb7a9da3e96934168be0ad62b79cce 15
+quality file library/t.ts f76b67a9ac91aaf2aa9918683e12d18e2e71a9083dc79d46cc8e84a8a5979220 2
+quality file library/u.ts 0cc6c37b70500d1cf52871126ca738853bc7e6cc8b8d9c8a55a7c3d9c37dc678 2
+quality file library/v.ts ac91969500938e94f4c4baeb197e1811f75cb1a7b6f64568977759e010c332aa 2
+quality file library/w.ts f78c193ade5260980427d3d2cdda453bc5013891a8282e8a7b00de0a52b5142e 2
+quality file orders/operations.ts a45a06a23df5363c37f3bedb710bd451fcb2888140664b9ca050302a9f3c46f1 7
+quality file package.json ad190fa80855d33b34f875a7b2399588c29d7916a18e654a8c6ac8a40bc6bb6e 1
+quality file reader/offset.ts ecb948b687d150efedb59255b44f775caa974484729ea940831006fcd65e8674 5
+quality file refund/refund.ts 8d30974747f2f1a0155439088770b3e4b2dad69af07de313270db03477837b3a 2
+quality file shop.ts 561e755e76299235d17fa8016836ff0fad6f051604e92daa0d821c09503ace34 28
+quality file stock/count.ts f9f0417939133f38983c4f60380b9819bf2dddaf4eca54f89022e64bbe97e545 3
+quality file tax/tax.ts cc4278159eaafe62f6396693b4ed554edcfdd5c5c5d5622218c583bff9a50785 2
+quality file tiny/index.ts 2e95bec223d68fb6029999b092ce1529683f81cc6fe88219dd7c7a8ca9077b77 2
+quality file totals/math.ts f1a884ca56525f36e42ef73838c14caa9028fb6c66d8b149b81a6bfc8bcf4e53 5
+quality file views/controls.tsx 89f8dc81f6f0f2bfe1372aab2d03fa52f1a944bf927dbcfdb8f57f652cb0b2bf 5
+quality file vocabulary/receipt.ts d304e23b3910fd672483793f42d75257a0a204740d2898dd902243b2bffdffc0 4
+quality reference library/browse.ts library/a.ts
+quality reference library/browse.ts library/b.ts
+quality reference library/browse.ts library/c.ts
+quality reference library/browse.ts library/d.ts
+quality reference library/browse.ts library/e.ts
+quality reference library/browse.ts library/f.ts
+quality reference library/browse.ts library/g.ts
+quality reference library/browse.ts library/h.ts
+quality reference library/browse.ts library/i.ts
+quality reference library/browse.ts library/j.ts
+quality reference library/browse.ts library/k.ts
+quality reference library/search.ts library/l.ts
+quality reference library/search.ts library/m.ts
+quality reference library/search.ts library/n.ts
+quality reference library/search.ts library/o.ts
+quality reference library/search.ts library/p.ts
+quality reference library/search.ts library/q.ts
+quality reference library/search.ts library/r.ts
+quality reference library/search.ts library/s.ts
+quality reference library/search.ts library/t.ts
+quality reference library/search.ts library/u.ts
+quality reference library/search.ts library/v.ts
+quality reference library/search.ts library/w.ts
+quality reference shop.ts adapters/app.ts
+quality reference shop.ts adapters/web.ts
+quality reference shop.ts audit/returns.ts
+quality reference shop.ts audit/sink.ts
+quality reference shop.ts badges/status.tsx
+quality reference shop.ts card/price.tsx
+quality reference shop.ts catalog/detail.ts
+quality reference shop.ts catalog/list.ts
+quality reference shop.ts checkout/amount.ts
+quality reference shop.ts dispatch/hours.ts
+quality reference shop.ts invoice/amount.ts
+quality reference shop.ts library/browse.ts
+quality reference shop.ts library/search.ts
+quality reference shop.ts orders/operations.ts
+quality reference shop.ts reader/offset.ts
+quality reference shop.ts refund/refund.ts
+quality reference shop.ts stock/count.ts
+quality reference shop.ts tax/tax.ts
+quality reference shop.ts tiny/index.ts
+quality reference shop.ts totals/math.ts
+quality reference shop.ts views/controls.tsx
+quality reference shop.ts vocabulary/receipt.ts
+upgrades file adapters/app.ts 7cd168282e41417b994cc16e31c52b688c3aefe97f75ff4b181cbc3ec2297636 2
+upgrades file adapters/web.ts abb8cd578e5dc0420cd771bb506e9197ae638139b7a2d1ae665d3b1bf12e1090 2
+upgrades file audit/returns.ts 0ab54963ba0905bb2008f995069c0050cf855a665a7312fe2f6cc8d9c2453258 2
+upgrades file audit/sink.ts c1f841e9f4a574c3fa10b60a58c84697216240202138870d1492708ad741b32c 3
+upgrades file badges/status.tsx 2b0c6ce865801adc6cba6918c848d6ea6136b75a32c724e94a30781676320a7a 4
+upgrades file card/price.tsx 13c2e445bdacfd19e63410a75785d0092bf859744cb7222eea15bd595c5515aa 3
+upgrades file catalog/detail.ts f8b8e80e43a3ca749ac0ae0c189dc84932822bb3ed368e6a1d2494a89ae891a5 2
+upgrades file catalog/format.lua d5884530ddf4b4945f0a3f9f53aff183d0e10b86e52b99422ed8ca79b9acb207 2
+upgrades file catalog/list.ts 7c1feda05db73519f41d1058e2e53d6958b65beee78f25c0d3091f6e979b5d2d 2
+upgrades file checkout/amount.ts 5bb1109a095b5698b5deac6ba9dc5e36becf954b45da2208e26a8139925b50b0 4
+upgrades file dispatch/hours.ts ffe965e4832c8fa6d915e7ab37a4a3ccbcb2b4545cdd9fd432b4a2546987f9d6 3
+upgrades file excluded/old.ts 0974917558a74e788c5c6e45d8d07c0224e01ab5b0c6d165dbbc47233605429e 3
+upgrades file invoice/amount.ts 9c3b17f7d4b58de0c9219ea9034c3d6ef4c3add78fb36b63f6c539bb292691db 4
+upgrades file library/a.ts b936bf838ef2a3a2530d7ea55139308d0d7cf5b3979be13cfcdf42cd601db2b7 2
+upgrades file library/b.ts f97671cd5031dcfdfb8f8df75dc2e11d5fe4d08e2513d1059f31dc49feb692f7 2
+upgrades file library/browse.ts 61d389c07f64d99742418fd3141c5845d29383da314c1a4cf39092d2c86134c2 14
+upgrades file library/c.ts 8a968f9e53d4bb344f0eb70b35167c2e151f0f6c4681c5daaae758f7c6802210 2
+upgrades file library/d.ts 69277101f98c375ee11eef21097707ae8b85742e957e7cfac66f1de17f72b836 2
+upgrades file library/e.ts e274f47819677a0ae0148b3b22629b5ee45f880b6149c7acced1422667c69e5e 2
+upgrades file library/f.ts 4071c4ebd87ab79836bd19df428741101828364d1b6baa69369c8170741359f7 2
+upgrades file library/g.ts 195b9c5c6200ee9bbd6f069f9a23efa536b805db0caf8f0b6cb86faa0a4d1402 2
+upgrades file library/h.ts 72c721cae7be427c4b0955becf1bd9b5df39a87c1d7d8e59fc28839e6101859c 2
+upgrades file library/i.ts 72d950e90ffe92df2f38f7e9ed2e5381cb431a219248ed803147d5fa8445ede3 2
+upgrades file library/j.ts f211f0a53a965c4676753dab04b28b8cb10dc1dfc4a604a1f771c8386a7e7ffb 2
+upgrades file library/k.ts ec8d637fbcaea6b2d9bf630e62765c3eef1cf7fd5c62dc92fd5136f45b841cc2 2
+upgrades file library/l.ts bcb5df08de4bc6c09681c5bf986a2fdc5d8ccae67a00cf4eb959dbbfc3f05780 2
+upgrades file library/m.ts 4ec2efd698aa05e56613e27b5566d9a5e5b72f84b41f5e8c9fae620e77090211 2
+upgrades file library/n.ts 4f838e0e6e39b101b60b2bd0b5ec917fbfd5a78fc3545dc87646eebcb26ba30e 2
+upgrades file library/o.ts fd9b2c95b1c4a59b951e5cf2d29a1a5b2338fad2e50c17909485d8b74087d4d9 2
+upgrades file library/p.ts 8caf2d5cb3b8e5c348c55132d91c766f844f6efb4918d84fef9d31042ef9bdcb 2
+upgrades file library/q.ts 02d307d0437d71831ac2c0f900e7b22fea502e792bf246dae71dad4ed45a43a6 2
+upgrades file library/r.ts dd6f86fa62359e9b04c4b4753544e4a8986a757e4c376c2e84358fe674e814ce 2
+upgrades file library/s.ts 930dc264ee0105b795a951e54a651682a099865f0301017e9df1d20e148b5c3d 2
+upgrades file library/search.ts f97697019bd38cd1af275c3ec64ea9cec7eb7a9da3e96934168be0ad62b79cce 15
+upgrades file library/t.ts f76b67a9ac91aaf2aa9918683e12d18e2e71a9083dc79d46cc8e84a8a5979220 2
+upgrades file library/u.ts 0cc6c37b70500d1cf52871126ca738853bc7e6cc8b8d9c8a55a7c3d9c37dc678 2
+upgrades file library/v.ts ac91969500938e94f4c4baeb197e1811f75cb1a7b6f64568977759e010c332aa 2
+upgrades file library/w.ts f78c193ade5260980427d3d2cdda453bc5013891a8282e8a7b00de0a52b5142e 2
+upgrades file orders/operations.ts a45a06a23df5363c37f3bedb710bd451fcb2888140664b9ca050302a9f3c46f1 7
+upgrades file package.json ad190fa80855d33b34f875a7b2399588c29d7916a18e654a8c6ac8a40bc6bb6e 1
+upgrades file reader/offset.ts ecb948b687d150efedb59255b44f775caa974484729ea940831006fcd65e8674 5
+upgrades file refund/refund.ts 8d30974747f2f1a0155439088770b3e4b2dad69af07de313270db03477837b3a 2
+upgrades file shop.ts 561e755e76299235d17fa8016836ff0fad6f051604e92daa0d821c09503ace34 28
+upgrades file stock/count.ts f9f0417939133f38983c4f60380b9819bf2dddaf4eca54f89022e64bbe97e545 3
+upgrades file tax/tax.ts cc4278159eaafe62f6396693b4ed554edcfdd5c5c5d5622218c583bff9a50785 2
+upgrades file tiny/index.ts 2e95bec223d68fb6029999b092ce1529683f81cc6fe88219dd7c7a8ca9077b77 2
+upgrades file totals/math.ts f1a884ca56525f36e42ef73838c14caa9028fb6c66d8b149b81a6bfc8bcf4e53 5
+upgrades file views/controls.tsx 89f8dc81f6f0f2bfe1372aab2d03fa52f1a944bf927dbcfdb8f57f652cb0b2bf 5
+upgrades file vocabulary/receipt.ts d304e23b3910fd672483793f42d75257a0a204740d2898dd902243b2bffdffc0 4
+upgrades reference library/browse.ts library/a.ts
+upgrades reference library/browse.ts library/b.ts
+upgrades reference library/browse.ts library/c.ts
+upgrades reference library/browse.ts library/d.ts
+upgrades reference library/browse.ts library/e.ts
+upgrades reference library/browse.ts library/f.ts
+upgrades reference library/browse.ts library/g.ts
+upgrades reference library/browse.ts library/h.ts
+upgrades reference library/browse.ts library/i.ts
+upgrades reference library/browse.ts library/j.ts
+upgrades reference library/browse.ts library/k.ts
+upgrades reference library/search.ts library/l.ts
+upgrades reference library/search.ts library/m.ts
+upgrades reference library/search.ts library/n.ts
+upgrades reference library/search.ts library/o.ts
+upgrades reference library/search.ts library/p.ts
+upgrades reference library/search.ts library/q.ts
+upgrades reference library/search.ts library/r.ts
+upgrades reference library/search.ts library/s.ts
+upgrades reference library/search.ts library/t.ts
+upgrades reference library/search.ts library/u.ts
+upgrades reference library/search.ts library/v.ts
+upgrades reference library/search.ts library/w.ts
+upgrades reference shop.ts adapters/app.ts
+upgrades reference shop.ts adapters/web.ts
+upgrades reference shop.ts audit/returns.ts
+upgrades reference shop.ts audit/sink.ts
+upgrades reference shop.ts badges/status.tsx
+upgrades reference shop.ts card/price.tsx
+upgrades reference shop.ts catalog/detail.ts
+upgrades reference shop.ts catalog/list.ts
+upgrades reference shop.ts checkout/amount.ts
+upgrades reference shop.ts dispatch/hours.ts
+upgrades reference shop.ts invoice/amount.ts
+upgrades reference shop.ts library/browse.ts
+upgrades reference shop.ts library/search.ts
+upgrades reference shop.ts orders/operations.ts
+upgrades reference shop.ts reader/offset.ts
+upgrades reference shop.ts refund/refund.ts
+upgrades reference shop.ts stock/count.ts
+upgrades reference shop.ts tax/tax.ts
+upgrades reference shop.ts tiny/index.ts
+upgrades reference shop.ts totals/math.ts
+upgrades reference shop.ts views/controls.tsx
+upgrades reference shop.ts vocabulary/receipt.ts
+security file AGENTS.md 3bfc8880795f03357da66f1d15b756edd9309b3497a82ccfae391fc0297d82fb 8
+security file adapters/app.ts 7cd168282e41417b994cc16e31c52b688c3aefe97f75ff4b181cbc3ec2297636 2
+security file adapters/web.ts abb8cd578e5dc0420cd771bb506e9197ae638139b7a2d1ae665d3b1bf12e1090 2
+security file audit/returns.ts 0ab54963ba0905bb2008f995069c0050cf855a665a7312fe2f6cc8d9c2453258 2
+security file audit/sink.ts c1f841e9f4a574c3fa10b60a58c84697216240202138870d1492708ad741b32c 3
+security file badges/status.tsx 2b0c6ce865801adc6cba6918c848d6ea6136b75a32c724e94a30781676320a7a 4
+security file card/price.tsx 13c2e445bdacfd19e63410a75785d0092bf859744cb7222eea15bd595c5515aa 3
+security file catalog/detail.ts f8b8e80e43a3ca749ac0ae0c189dc84932822bb3ed368e6a1d2494a89ae891a5 2
+security file catalog/format.lua d5884530ddf4b4945f0a3f9f53aff183d0e10b86e52b99422ed8ca79b9acb207 2
+security file catalog/list.ts 7c1feda05db73519f41d1058e2e53d6958b65beee78f25c0d3091f6e979b5d2d 2
+security file checkout/amount.ts 5bb1109a095b5698b5deac6ba9dc5e36becf954b45da2208e26a8139925b50b0 4
+security file dispatch/hours.ts ffe965e4832c8fa6d915e7ab37a4a3ccbcb2b4545cdd9fd432b4a2546987f9d6 3
+security file excluded/old.ts 0974917558a74e788c5c6e45d8d07c0224e01ab5b0c6d165dbbc47233605429e 3
+security file invoice/amount.ts 9c3b17f7d4b58de0c9219ea9034c3d6ef4c3add78fb36b63f6c539bb292691db 4
+security file library/a.ts b936bf838ef2a3a2530d7ea55139308d0d7cf5b3979be13cfcdf42cd601db2b7 2
+security file library/b.ts f97671cd5031dcfdfb8f8df75dc2e11d5fe4d08e2513d1059f31dc49feb692f7 2
+security file library/browse.ts 61d389c07f64d99742418fd3141c5845d29383da314c1a4cf39092d2c86134c2 14
+security file library/c.ts 8a968f9e53d4bb344f0eb70b35167c2e151f0f6c4681c5daaae758f7c6802210 2
+security file library/d.ts 69277101f98c375ee11eef21097707ae8b85742e957e7cfac66f1de17f72b836 2
+security file library/e.ts e274f47819677a0ae0148b3b22629b5ee45f880b6149c7acced1422667c69e5e 2
+security file library/f.ts 4071c4ebd87ab79836bd19df428741101828364d1b6baa69369c8170741359f7 2
+security file library/g.ts 195b9c5c6200ee9bbd6f069f9a23efa536b805db0caf8f0b6cb86faa0a4d1402 2
+security file library/h.ts 72c721cae7be427c4b0955becf1bd9b5df39a87c1d7d8e59fc28839e6101859c 2
+security file library/i.ts 72d950e90ffe92df2f38f7e9ed2e5381cb431a219248ed803147d5fa8445ede3 2
+security file library/j.ts f211f0a53a965c4676753dab04b28b8cb10dc1dfc4a604a1f771c8386a7e7ffb 2
+security file library/k.ts ec8d637fbcaea6b2d9bf630e62765c3eef1cf7fd5c62dc92fd5136f45b841cc2 2
+security file library/l.ts bcb5df08de4bc6c09681c5bf986a2fdc5d8ccae67a00cf4eb959dbbfc3f05780 2
+security file library/m.ts 4ec2efd698aa05e56613e27b5566d9a5e5b72f84b41f5e8c9fae620e77090211 2
+security file library/n.ts 4f838e0e6e39b101b60b2bd0b5ec917fbfd5a78fc3545dc87646eebcb26ba30e 2
+security file library/o.ts fd9b2c95b1c4a59b951e5cf2d29a1a5b2338fad2e50c17909485d8b74087d4d9 2
+security file library/p.ts 8caf2d5cb3b8e5c348c55132d91c766f844f6efb4918d84fef9d31042ef9bdcb 2
+security file library/q.ts 02d307d0437d71831ac2c0f900e7b22fea502e792bf246dae71dad4ed45a43a6 2
+security file library/r.ts dd6f86fa62359e9b04c4b4753544e4a8986a757e4c376c2e84358fe674e814ce 2
+security file library/s.ts 930dc264ee0105b795a951e54a651682a099865f0301017e9df1d20e148b5c3d 2
+security file library/search.ts f97697019bd38cd1af275c3ec64ea9cec7eb7a9da3e96934168be0ad62b79cce 15
+security file library/t.ts f76b67a9ac91aaf2aa9918683e12d18e2e71a9083dc79d46cc8e84a8a5979220 2
+security file library/u.ts 0cc6c37b70500d1cf52871126ca738853bc7e6cc8b8d9c8a55a7c3d9c37dc678 2
+security file library/v.ts ac91969500938e94f4c4baeb197e1811f75cb1a7b6f64568977759e010c332aa 2
+security file library/w.ts f78c193ade5260980427d3d2cdda453bc5013891a8282e8a7b00de0a52b5142e 2
+security file orders/operations.ts a45a06a23df5363c37f3bedb710bd451fcb2888140664b9ca050302a9f3c46f1 7
+security file package.json ad190fa80855d33b34f875a7b2399588c29d7916a18e654a8c6ac8a40bc6bb6e 1
+security file reader/offset.ts ecb948b687d150efedb59255b44f775caa974484729ea940831006fcd65e8674 5
+security file refund/refund.ts 8d30974747f2f1a0155439088770b3e4b2dad69af07de313270db03477837b3a 2
+security file shop.ts 561e755e76299235d17fa8016836ff0fad6f051604e92daa0d821c09503ace34 28
+security file stock/count.ts f9f0417939133f38983c4f60380b9819bf2dddaf4eca54f89022e64bbe97e545 3
+security file tax/tax.ts cc4278159eaafe62f6396693b4ed554edcfdd5c5c5d5622218c583bff9a50785 2
+security file tiny/index.ts 2e95bec223d68fb6029999b092ce1529683f81cc6fe88219dd7c7a8ca9077b77 2
+security file totals/math.ts f1a884ca56525f36e42ef73838c14caa9028fb6c66d8b149b81a6bfc8bcf4e53 5
+security file views/controls.tsx 89f8dc81f6f0f2bfe1372aab2d03fa52f1a944bf927dbcfdb8f57f652cb0b2bf 5
+security file vocabulary/receipt.ts d304e23b3910fd672483793f42d75257a0a204740d2898dd902243b2bffdffc0 4
+security reference library/browse.ts library/a.ts
+security reference library/browse.ts library/b.ts
+security reference library/browse.ts library/c.ts
+security reference library/browse.ts library/d.ts
+security reference library/browse.ts library/e.ts
+security reference library/browse.ts library/f.ts
+security reference library/browse.ts library/g.ts
+security reference library/browse.ts library/h.ts
+security reference library/browse.ts library/i.ts
+security reference library/browse.ts library/j.ts
+security reference library/browse.ts library/k.ts
+security reference library/search.ts library/l.ts
+security reference library/search.ts library/m.ts
+security reference library/search.ts library/n.ts
+security reference library/search.ts library/o.ts
+security reference library/search.ts library/p.ts
+security reference library/search.ts library/q.ts
+security reference library/search.ts library/r.ts
+security reference library/search.ts library/s.ts
+security reference library/search.ts library/t.ts
+security reference library/search.ts library/u.ts
+security reference library/search.ts library/v.ts
+security reference library/search.ts library/w.ts
+security reference shop.ts adapters/app.ts
+security reference shop.ts adapters/web.ts
+security reference shop.ts audit/returns.ts
+security reference shop.ts audit/sink.ts
+security reference shop.ts badges/status.tsx
+security reference shop.ts card/price.tsx
+security reference shop.ts catalog/detail.ts
+security reference shop.ts catalog/list.ts
+security reference shop.ts checkout/amount.ts
+security reference shop.ts dispatch/hours.ts
+security reference shop.ts invoice/amount.ts
+security reference shop.ts library/browse.ts
+security reference shop.ts library/search.ts
+security reference shop.ts orders/operations.ts
+security reference shop.ts reader/offset.ts
+security reference shop.ts refund/refund.ts
+security reference shop.ts stock/count.ts
+security reference shop.ts tax/tax.ts
+security reference shop.ts tiny/index.ts
+security reference shop.ts totals/math.ts
+security reference shop.ts views/controls.tsx
+security reference shop.ts vocabulary/receipt.ts

@@ -1,10 +1,10 @@
-// the Fix Prompt routes over a stubbed pool and stubbed finding reads: a member reads each format assembled from the
-// finding with nothing written, the export of the list's statuses, the access check and the gate, a missing finding, a
-// status the list does not offer, and a visitor
+// the Fix Prompt route tests cover a member who reads each format with nothing written, a repository that is gone,
+// the export, the access check and the gate, a missing finding, a status that the list does not offer and a visitor
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { fixPromptExportResponse, fixPromptResponse } from "@carlnotes/contracts/fixPrompts"
 import * as fixPromptModelRecommendations from "@carlnotes/db/fixPromptModelRecommendations"
 import type { topics } from "@carlnotes/db/schema/topics"
+import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { Hono } from "hono"
 import type { AppEnv } from "../currentUser"
 import * as accessibleFindings from "../topic/accessibleFindings"
@@ -59,6 +59,20 @@ test("a member reads each format from the finding at its last seen commit with i
 	}
 
 	// the read sent selects alone
+	expect(stubbedFixPromptRead.sentQueries.every(({ text }) => text.startsWith("select"))).toBe(true)
+})
+
+test("a Fix Prompt of a repository that is gone shows from the database, and nothing pauses its repository", async () => {
+	// the repository was deleted after its last Inspection. every request to GitHub would fail
+	const fetchSpy = spyOn(globalThis, "fetch").mockRejectedValue(new Error("the repository is gone"))
+	const pauseSpy = spyOn(inspectionRepositoryPause, "pauseInspectionRepository")
+	const [status, body] = await requestFixPrompt("member-1")
+
+	// the Fix Prompt shows with no request sent, no pause and no write
+	expect(status).toBe(200)
+	expect(fixPromptResponse.parse(body).commitSha).toBe(LAST_SEEN_COMMIT_SHA)
+	expect(fetchSpy).not.toHaveBeenCalled()
+	expect(pauseSpy).not.toHaveBeenCalled()
 	expect(stubbedFixPromptRead.sentQueries.every(({ text }) => text.startsWith("select"))).toBe(true)
 })
 

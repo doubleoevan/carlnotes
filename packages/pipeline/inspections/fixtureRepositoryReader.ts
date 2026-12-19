@@ -3,7 +3,7 @@
 // the manifest holds the sha256 of the tree as the commit SHA, and a folder whose tree no longer matches is refused
 import { join, normalize, relative } from "node:path"
 import { z } from "zod"
-import { parseGitHubRepositoryUrl } from "./githubRepositoryReader"
+import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import type { ContextPage } from "./readInspectionContext"
 import {
 	type RepositoryMetadata,

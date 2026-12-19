@@ -5,7 +5,9 @@ import {
 	type InspectionRepositoryMapFile,
 	queueIdentity,
 } from "./inspectionRepositoryMap"
-import { isPerformanceControlPath, runPerformanceStaticChecks } from "./inspectionStaticChecks"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
+import { isPerformanceControlPath } from "./inspectionStaticChecks"
+import { collectPerformanceCandidates } from "./performanceCandidates"
 
 /**
  * Adds the files that each selected file imports, such as the middleware a calling route applies, so an incremental
@@ -224,8 +226,8 @@ function consumerEvidence(
  */
 export function collectPerformanceCallPaths(
 	startingPaths: Iterable<string>,
-	filesByPath: Map<string, InspectionRepositoryMapFile>,
-	previousFilesByPath?: Map<string, InspectionRepositoryMapFile>,
+	filesByPath: ReadonlyMap<string, InspectionRepositoryMapFile>,
+	previousFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>,
 ): Set<string> {
 	const relatedPaths = new Set(startingPaths)
 	for (const direction of ["callers", "references"] as const) {
@@ -247,7 +249,7 @@ export function collectPerformanceCallPaths(
  */
 export function expandPerformanceReadPaths(
 	snapshotFiles: Map<string, string>,
-	currentMap: InspectionRepositoryMap,
+	{ map: currentMap, candidates: sourceCandidates }: Pick<InspectionSourceRead, "map" | "candidates">,
 	previousMap: InspectionRepositoryMap | undefined,
 	readDecision: Pick<ReturnType<typeof decideInspectionRead>, "paths" | "removed" | "remainingBytes" | "excerpts">,
 ): string[] | null {
@@ -265,7 +267,11 @@ export function expandPerformanceReadPaths(
 	const inspectionFindingCandidatePathsBySubject = new Map<InspectionSubject, Set<string>>(
 		performanceControlSubjects.map((inspectionSubject) => [inspectionSubject, new Set<string>()]),
 	)
-	runPerformanceStaticChecks(snapshotFiles, currentMap, inspectionFindingCandidatePathsBySubject)
+	collectPerformanceCandidates({
+		sourceCandidates,
+		repositoryMap: currentMap,
+		candidatePathsBySubject: inspectionFindingCandidatePathsBySubject,
+	})
 
 	// Revisit all operations when a shared control changes.
 	const relatedPaths = new Set<string>()

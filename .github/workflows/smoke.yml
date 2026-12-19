@@ -51,6 +51,9 @@ jobs:
           persist-credentials: false
       # the exact Bun the Dockerfile pins, matching the CI gate, and the locked dependencies
       - uses: ./.github/actions/setup-bun
+      # build the source reader. the worker starts an Inspection's read with the source reader
+      - uses: ./.github/actions/setup-rust
+      - run: bun run build:source-reader
       # install ffmpeg as the Dockerfile does. the podcast suites encode episode audio and draw covers with it.
       # a stalled mirror download times out and retries instead of hanging the run
       - run: |

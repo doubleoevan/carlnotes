@@ -1,0 +1,96 @@
+performance candidate src/emails.ts:8 blockingRequest
+performance candidate src/receipts.ts:7 blockingRequest
+performance file README.md 222bd614a58e352112bc5611489b65f75f0ad3de2acbb40f8b580dc0aa877f5f 10
+performance file package.json de15324bc5a7d7cbde832d4c06b3d16a6d5e615649c54129809a0d77f54dae03 20
+performance file src/db.ts f1ed3a3fce263800a76149c43bf2e5546f54510e699761e87514cccbcf9a7adb 11
+performance file src/emails.ts df87693d37c224ce6dd6cb9416dcf92048fc26e2e119fed0c9718daee2c0f290 18
+performance file src/events.ts 4cc3827d1f1a0e4dee2e52c01a8d68c295013c810c266acd1d23fe65caace2c0 31
+performance file src/orders.ts 40ae1ac6848e34229b1e7ec17a96402010715b41f3918b290ec8f2ff0187f03e 42
+performance file src/receipts.ts 946ec332a5c974e87a610bfadeb38cd46b86660664fad8f41c759bb825c44ed1 16
+performance file src/server.ts ff303385b52a457f18dabd1894e49d75e91eacdebf9cf3b589f2501c3ec6ac55 43
+performance file src/templates/order.html 59f5ddad3793cc545814dda0f0b595d2144116c97082d014744ad67d556ef69f 3
+performance file src/templates/receipt.html 960c59c1c25a00a8ee28007e83f6f83f7d22c56e4367dd5bc5f93cb97626da0c 3
+performance file tsconfig.json 310a7baf12d131420da58dcbefdd27ff421d7398f3ddc7dc07f01d900b23cb12 11
+performance reference src/emails.ts src/orders.ts
+performance reference src/events.ts src/db.ts
+performance reference src/orders.ts src/db.ts
+performance reference src/receipts.ts src/emails.ts
+performance reference src/receipts.ts src/orders.ts
+performance reference src/server.ts src/emails.ts
+performance reference src/server.ts src/events.ts
+performance reference src/server.ts src/orders.ts
+performance reference src/server.ts src/receipts.ts
+quality call express src/server.ts:8 express express
+quality call node:fs src/emails.ts:8 readFileSync readFileSync
+quality call node:fs src/receipts.ts:7 readFileSync readFileSync
+quality call node:path src/emails.ts:8 join join
+quality call node:path src/receipts.ts:7 join join
+quality call pg src/db.ts:4 Pool Pool
+quality file README.md 222bd614a58e352112bc5611489b65f75f0ad3de2acbb40f8b580dc0aa877f5f 10
+quality file package.json de15324bc5a7d7cbde832d4c06b3d16a6d5e615649c54129809a0d77f54dae03 20
+quality file src/db.ts f1ed3a3fce263800a76149c43bf2e5546f54510e699761e87514cccbcf9a7adb 11
+quality file src/emails.ts df87693d37c224ce6dd6cb9416dcf92048fc26e2e119fed0c9718daee2c0f290 18
+quality file src/events.ts 4cc3827d1f1a0e4dee2e52c01a8d68c295013c810c266acd1d23fe65caace2c0 31
+quality file src/orders.ts 40ae1ac6848e34229b1e7ec17a96402010715b41f3918b290ec8f2ff0187f03e 42
+quality file src/receipts.ts 946ec332a5c974e87a610bfadeb38cd46b86660664fad8f41c759bb825c44ed1 16
+quality file src/server.ts ff303385b52a457f18dabd1894e49d75e91eacdebf9cf3b589f2501c3ec6ac55 43
+quality file src/templates/order.html 59f5ddad3793cc545814dda0f0b595d2144116c97082d014744ad67d556ef69f 3
+quality file src/templates/receipt.html 960c59c1c25a00a8ee28007e83f6f83f7d22c56e4367dd5bc5f93cb97626da0c 3
+quality file tsconfig.json 310a7baf12d131420da58dcbefdd27ff421d7398f3ddc7dc07f01d900b23cb12 11
+quality reference src/emails.ts src/orders.ts
+quality reference src/events.ts src/db.ts
+quality reference src/orders.ts src/db.ts
+quality reference src/receipts.ts src/emails.ts
+quality reference src/receipts.ts src/orders.ts
+quality reference src/server.ts src/emails.ts
+quality reference src/server.ts src/events.ts
+quality reference src/server.ts src/orders.ts
+quality reference src/server.ts src/receipts.ts
+upgrades call express src/server.ts:8 express express
+upgrades call node:fs src/emails.ts:8 readFileSync readFileSync
+upgrades call node:fs src/receipts.ts:7 readFileSync readFileSync
+upgrades call node:path src/emails.ts:8 join join
+upgrades call node:path src/receipts.ts:7 join join
+upgrades call pg src/db.ts:4 Pool Pool
+upgrades file README.md 222bd614a58e352112bc5611489b65f75f0ad3de2acbb40f8b580dc0aa877f5f 10
+upgrades file package.json de15324bc5a7d7cbde832d4c06b3d16a6d5e615649c54129809a0d77f54dae03 20
+upgrades file src/db.ts f1ed3a3fce263800a76149c43bf2e5546f54510e699761e87514cccbcf9a7adb 11
+upgrades file src/emails.ts df87693d37c224ce6dd6cb9416dcf92048fc26e2e119fed0c9718daee2c0f290 18
+upgrades file src/events.ts 4cc3827d1f1a0e4dee2e52c01a8d68c295013c810c266acd1d23fe65caace2c0 31
+upgrades file src/orders.ts 40ae1ac6848e34229b1e7ec17a96402010715b41f3918b290ec8f2ff0187f03e 42
+upgrades file src/receipts.ts 946ec332a5c974e87a610bfadeb38cd46b86660664fad8f41c759bb825c44ed1 16
+upgrades file src/server.ts ff303385b52a457f18dabd1894e49d75e91eacdebf9cf3b589f2501c3ec6ac55 43
+upgrades file src/templates/order.html 59f5ddad3793cc545814dda0f0b595d2144116c97082d014744ad67d556ef69f 3
+upgrades file src/templates/receipt.html 960c59c1c25a00a8ee28007e83f6f83f7d22c56e4367dd5bc5f93cb97626da0c 3
+upgrades file tsconfig.json 310a7baf12d131420da58dcbefdd27ff421d7398f3ddc7dc07f01d900b23cb12 11
+upgrades reference src/emails.ts src/orders.ts
+upgrades reference src/events.ts src/db.ts
+upgrades reference src/orders.ts src/db.ts
+upgrades reference src/receipts.ts src/emails.ts
+upgrades reference src/receipts.ts src/orders.ts
+upgrades reference src/server.ts src/emails.ts
+upgrades reference src/server.ts src/events.ts
+upgrades reference src/server.ts src/orders.ts
+upgrades reference src/server.ts src/receipts.ts
+security candidate src/emails.ts:8 fileSystemPath readFileSync with a value that is not constant
+security candidate src/receipts.ts:7 fileSystemPath readFileSync with a value that is not constant
+security file README.md 222bd614a58e352112bc5611489b65f75f0ad3de2acbb40f8b580dc0aa877f5f 10
+security file package.json de15324bc5a7d7cbde832d4c06b3d16a6d5e615649c54129809a0d77f54dae03 20
+security file src/db.ts f1ed3a3fce263800a76149c43bf2e5546f54510e699761e87514cccbcf9a7adb 11
+security file src/emails.ts df87693d37c224ce6dd6cb9416dcf92048fc26e2e119fed0c9718daee2c0f290 18
+security file src/events.ts 4cc3827d1f1a0e4dee2e52c01a8d68c295013c810c266acd1d23fe65caace2c0 31
+security file src/orders.ts 40ae1ac6848e34229b1e7ec17a96402010715b41f3918b290ec8f2ff0187f03e 42
+security file src/receipts.ts 946ec332a5c974e87a610bfadeb38cd46b86660664fad8f41c759bb825c44ed1 16
+security file src/server.ts ff303385b52a457f18dabd1894e49d75e91eacdebf9cf3b589f2501c3ec6ac55 43
+security file src/templates/order.html 59f5ddad3793cc545814dda0f0b595d2144116c97082d014744ad67d556ef69f 3
+security file src/templates/receipt.html 960c59c1c25a00a8ee28007e83f6f83f7d22c56e4367dd5bc5f93cb97626da0c 3
+security file tsconfig.json 310a7baf12d131420da58dcbefdd27ff421d7398f3ddc7dc07f01d900b23cb12 11
+security reference src/emails.ts src/orders.ts
+security reference src/events.ts src/db.ts
+security reference src/orders.ts src/db.ts
+security reference src/receipts.ts src/emails.ts
+security reference src/receipts.ts src/orders.ts
+security reference src/server.ts src/emails.ts
+security reference src/server.ts src/events.ts
+security reference src/server.ts src/orders.ts
+security reference src/server.ts src/receipts.ts

@@ -51,6 +51,7 @@ import {
 import {
 	encryptedJson,
 	encryptedPackageChanges,
+	encryptedReadEvidence,
 	encryptedText,
 	inspectionFixEffort,
 	inspectionKind,
@@ -215,7 +216,7 @@ export const inspectionRepositories = pgTable(
 		githubName: text("github_name").notNull(),
 		// Retained only for the previous release during a rolling deployment.
 		legacyPublicInspection: boolean("uses_free_public_inspection_allowance").notNull().default(false),
-		readBaseline: encryptedJson("read_baseline"),
+		readBaseline: encryptedReadEvidence("read_baseline"),
 		// An owner's ordered choices survive a canceled plan change. They only limit work above the actual plan capacity.
 		repositoryPriority: integer("repository_priority"),
 		firstPushAt: timestamp("first_push_at", { withTimezone: true }),
@@ -337,7 +338,7 @@ export const inspections = pgTable(
 			fixGuidanceByPackageChangeActionId?: Record<string, string>
 			incomplete: boolean
 		}>(),
-		readEvidence: encryptedJson("read_evidence"),
+		readEvidence: encryptedReadEvidence("read_evidence"),
 		readAlias: text("read_alias"),
 
 		inspectableBytes: bigint("inspectable_bytes", { mode: "number" }),

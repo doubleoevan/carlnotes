@@ -11,14 +11,18 @@ export type InspectionRulebook = {
 	isTextTruncated: boolean
 }[]
 
-/** Recognizes scoped guidance at any depth without loading repository configuration. */
+/**
+ * Checks whether a path names a rulebook document at any depth.
+ */
 export function isRulebookPath(path: string): boolean {
 	return /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|CONTRIBUTING(?:\.[\w-]+)?|(?:glossary|vocabulary|domain(?:-model)?)(?:\.[\w-]+)?|\.agents\/skills\/.+\.md|\.cursor\/rules\/.+\.(?:mdc?|txt)|(?:glossary|domain)\/.+\.md)$/i.test(
 		path,
 	)
 }
 
-/** Returns the directory governed by the rule source. */
+/**
+ * Returns the directory governed by the rule source.
+ */
 export function rulebookScope(path: string): string {
 	const parts = path.split("/")
 	const index = parts.findIndex((part) => part === ".agents" || part === ".cursor")
@@ -27,11 +31,13 @@ export function rulebookScope(path: string): string {
 
 // Pinned selections are immutable throughout one read. Never share this index across snapshots.
 const indexes = new WeakMap<Map<string, string>, InspectionRulebook>()
-/** Orders the closest guidance first and leaves long documents available through the file reader. */
-export function readInspectionRulebook(files: Map<string, string>, target?: string): InspectionRulebook {
+/**
+ * Returns the rulebook entries with the closest scope first. A long document keeps a preview of 2,000 characters.
+ */
+export function readInspectionRulebook(files: Map<string, string>, filePath?: string): InspectionRulebook {
 	const cached = indexes.get(files)
 	if (cached) {
-		return applicableRulebookEntries(cached, target)
+		return applicableRulebookEntries(cached, filePath)
 	}
 	// retain matching ancestor rules and hash the entire document
 	const rulebookEntries: InspectionRulebook = []
@@ -49,12 +55,18 @@ export function readInspectionRulebook(files: Map<string, string>, target?: stri
 			rightEntry.scope.length - leftEntry.scope.length || leftEntry.path.localeCompare(rightEntry.path),
 	)
 	indexes.set(files, rulebookEntries)
-	return applicableRulebookEntries(rulebookEntries, target)
+	return applicableRulebookEntries(rulebookEntries, filePath)
 }
 
-function applicableRulebookEntries(rulebookEntries: InspectionRulebook, target?: string): InspectionRulebook {
-	return target
-		? rulebookEntries.filter((rulebookEntry) => !rulebookEntry.scope || target.startsWith(`${rulebookEntry.scope}/`))
+/**
+ * Returns the entries that govern the file, or every entry if no file is given.
+ */
+export function applicableRulebookEntries<Entry extends { scope: string }>(
+	rulebookEntries: Entry[],
+	filePath?: string,
+): Entry[] {
+	return filePath
+		? rulebookEntries.filter((rulebookEntry) => !rulebookEntry.scope || filePath.startsWith(`${rulebookEntry.scope}/`))
 		: rulebookEntries
 }
 

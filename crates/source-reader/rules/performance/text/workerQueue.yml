@@ -1,0 +1,8 @@
+# finds a worker or a queue that is registered outside quoted text. a quoted key that names a queue counts too
+checkName: workerQueue
+subject: capacityAndDeploys
+any:
+  - text: bareCode
+    pattern: workerQueue
+  - text: wholeLine
+    pattern: quotedQueueKey

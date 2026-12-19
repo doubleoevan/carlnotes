@@ -27,7 +27,8 @@ import {
 	shouldRetryFindingTurn,
 	stopFindingPassAtBudget,
 } from "./inspectionPassEnding"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
+import { limitInspectionMap } from "./inspectionRepositoryMap"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { continueInspectionSession, toInspectionScopePaths } from "./inspectionSubjectContinuation"
 import {
 	advanceInspectionSubject,
@@ -36,8 +37,8 @@ import {
 } from "./inspectionSubjectProgress"
 import {
 	addInspectionMapTool,
-	buildSessionMapIfEnabled,
 	type InspectionSessionEvidence,
+	limitSessionMapIfEnabled,
 	planInspectionSubjectSessions,
 	remainingInspectionSubjects,
 	resolveInspectionModelFiles,
@@ -57,7 +58,9 @@ export type InspectionFinderOptions = {
 	packageChangeRead?: import("./packageChangeFinder").PackageChangeRead
 	readMode?: "full" | "incremental"
 	inspectionKind: InspectionKind
+	// the files that the pass may see and the source read of the whole snapshot that the files come from
 	snapshotFiles: Map<string, string>
+	sourceRead: InspectionSourceRead
 	context: InspectionContext
 	modulePaths: string[] | null
 	litellmApiKey?: string
@@ -78,8 +81,8 @@ export async function runInspectionFindingPass(
 	options: InspectionFinderOptions,
 ): Promise<InspectionFindingPassCheckpoint> {
 	// the prompts, and the pass, which a fresh pass starts with the task line
-	const { inspectionKind, snapshotFiles, litellmApiKey, savePass, signal } = options
-	const map = options.pass.subjectIndex === undefined ? undefined : buildInspectionMap(snapshotFiles)
+	const { inspectionKind, snapshotFiles, sourceRead, litellmApiKey, savePass, signal } = options
+	const map = options.pass.subjectIndex === undefined ? undefined : limitInspectionMap(sourceRead.map, snapshotFiles)
 	const subjectRoster = remainingInspectionSubjects(inspectionKind, options.pass.resumedSubjects)
 	const findingPass = toFindingPass(inspectionKind)
 	const hasScopedReads = !!options.scopedReads && !!map
@@ -88,12 +91,12 @@ export async function runInspectionFindingPass(
 	let pass = toInspectionFindingPassWithLimits(options.pass)
 
 	// the model can read the snapshot directly even if the preliminary checks failed
-	const inspectionFindingCandidatesBySubject = await collectInspectionFindingCandidates(
+	const inspectionFindingCandidatesBySubject = await collectInspectionFindingCandidates({
 		findingPass,
 		snapshotFiles,
-		map,
-		options.dependencyFiles,
-	).catch((error) => {
+		sourceRead,
+		dependencyFiles: options.dependencyFiles,
+	}).catch((error) => {
 		signal?.throwIfAborted()
 		reportErrorName(error, "inspection", { read: "staticChecks" })
 		pass = { ...pass, isStaticAnalysisIncomplete: true }
@@ -133,12 +136,13 @@ export async function runInspectionFindingPass(
 	const continueSession = (endedPass: InspectionFindingPassCheckpoint): Promise<InspectionFindingPassCheckpoint> =>
 		continueInspectionSession({ ...sessionScope, pass: endedPass })
 	const maskedSnapshotFiles = resolveInspectionModelFiles(options)
+	const mapFilesByPath = new Map(map?.files.map((mapFile) => [mapFile.path, mapFile]))
 	const sharedPrompts = hasScopedReads
 		? undefined
 		: await buildInspectionFindingPassPrompts({
 				...options,
 				snapshotFiles: maskedSnapshotFiles,
-				map: buildSessionMapIfEnabled(map, maskedSnapshotFiles),
+				map: limitSessionMapIfEnabled(map, maskedSnapshotFiles),
 			})
 	let reportedInspectionFindings = pass.findings
 	let acceptedSubjects: InspectionSubject[] = []
@@ -173,8 +177,8 @@ export async function runInspectionFindingPass(
 		const sessionFiles = hasScopedReads
 			? new Map([...maskedSnapshotFiles].filter(([filePath]) => allowedPaths.has(filePath)))
 			: maskedSnapshotFiles
-		// Rebuild the tool map from the same redacted files.
-		const sessionMap = buildSessionMapIfEnabled(map, sessionFiles)
+		// limit the tool map to the same redacted files
+		const sessionMap = limitSessionMapIfEnabled(map, sessionFiles)
 		const sessionPrompts =
 			sharedPrompts ??
 			(await buildInspectionFindingPassPrompts({
@@ -184,10 +188,11 @@ export async function runInspectionFindingPass(
 				pass,
 				...promptContext(inspectionSubject, hasScopedReads && rawScopeFiles.size !== snapshotFiles.size),
 			}))
-		const reportTool = toReportTool(
+		const reportTool = toReportTool({
 			inspectionKind,
-			rawScopeFiles,
-			(inspectionFinding) => {
+			snapshotFiles: rawScopeFiles,
+			mapFilesByPath,
+			addInspectionFinding: (inspectionFinding) => {
 				if (
 					!reportedInspectionFindings.some(
 						(priorInspectionFinding) => priorInspectionFinding.fingerprint === inspectionFinding.fingerprint,
@@ -197,8 +202,8 @@ export async function runInspectionFindingPass(
 				}
 				reportedInspectionFindings = toUniqueInspectionFindings([...reportedInspectionFindings, inspectionFinding])
 			},
-			hasScopedReads ? currentSubjects(inspectionSubject) : undefined,
-		)
+			permittedSubjects: hasScopedReads ? currentSubjects(inspectionSubject) : undefined,
+		})
 		// Replace range and search tools together. The directory and map also see only permitted files.
 		const sessionTools = [...createSnapshotReadTools(sessionFiles), reportTool]
 		if (sessionMap) {

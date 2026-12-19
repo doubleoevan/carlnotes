@@ -1,0 +1,364 @@
+performance candidate gateway/documents/files.go:15 blockingRequest
+performance candidate gateway/documents/label.go:34 blockingRequest
+performance candidate gateway/shipments/store.go:50 loopQuery
+performance candidate gateway/tracking/events.go:49 unboundedRead
+performance file README.md e46c36112aa7da00fdf728ac4e193adac976dbc37f36cadc91814959a1173718 15
+performance file gateway/accounts/accounts.go b0896765e10198af91c32745aaf93198cb9effc27b3c40de0828271988f7eef1 56
+performance file gateway/audit/audit.go 8fd5247f635c44041be990fdc7a922690c26a032a33ec05a1ddf83654b7a98d7 16
+performance file gateway/carriers/ocean.go 627147595a0fa329d37192323ede1eb39813d7342035c32bcfbe4eeb9e82b5ec 21
+performance file gateway/carriers/parcel.go b0e0c747fd7d794d9d11ac3fb664bc210d2cd91cc33a09f4090b2ba0780ab66f 25
+performance file gateway/carriers/status.go e156f717eae3122af99222b4483200d730595b3e3a8e5f800f7ef0a75d7998a6 37
+performance file gateway/documents/files.go 561dbba50242129d31c253632ea5094b3671d73696b7fba692ca53b237a22651 53
+performance file gateway/documents/label.go 97ddd800e3deaa710210a2758571866198c9341ed870131207836b7481810363 47
+performance file gateway/documents/templates/label.html 889818d316500bfd74e2d49ac10d998703f7789e3229ec3a98f241ed5d1a1b40 5
+performance file gateway/documents/templates/return-notice.html 07360d8a48168bcf5cea9d438ef40025d0f43ab9bd906aa0247e903d18a2d9a8 2
+performance file gateway/go.mod 834b27e46cf671cb6c336d73b8fd22ea6be325873bdb6b37b8eca9fa4fa5f7c3 20
+performance file gateway/main.go 7c2edaf79989b7a04363c8ab31a5f202769c229c3bdc12b2768147eb93cd0a1f 82
+performance file gateway/operations/operations.go 027b586690abaf3ced822aa821a6cbe006a907f5b74b038c7883a3e42c801bcc 82
+performance file gateway/respond/respond.go 359eec592e9b4db38a23fd704d62001a233ee7cceaaddaa897de4700eca376f0 23
+performance file gateway/search/search.go 0da71be9485036b913344ec884bea787c0396b3383a94b51053d58c992aa4298 45
+performance file gateway/shipments/cancel.go ef07d90176ab0745c76889a27eec07c19fe2ca2181747f06af22514cd781c148 18
+performance file gateway/shipments/handlers.go f6be49c2e870ab7dc22bce1db5bb0c67b8c68c8784c9eb3be2b34f22621c0935 82
+performance file gateway/shipments/hold.go 8de934e4d0e8ef003d60d7d4feea84ba67b71984ba3321709a48f0cc5ceca1af 18
+performance file gateway/shipments/store.go 7fffa0b3c259bcb8986f2a77a7d64c329e7c347a5f82a47dd9c08ee92e0b3265 78
+performance file gateway/shipments/weight.go c411edcd687a389b64ccf8fd90102d93274b8668cf8a1214ec0f721178e47ca8 14
+performance file gateway/shipments/zones.go 07ce81c9aeb6eea325c0f29519a78b344c8fa2b440de0f29e31cc46eac86473c 15
+performance file gateway/tracking/events.go ec121a55b6ff7d0f9f690e461f40225f52b998f81c7a734d8d3e835ce43115fa 66
+performance file gateway/tracking/pages.go 1aff5b910b7fe14a4fd6538b675046de02b4e4e9363189c121e9f48cd44accea 77
+performance file gateway/webhooks/webhooks.go ca6a18e05189bed656c52462d05dbd9be375de838589aa66ab74725ed15b6888 40
+performance file go.work e90bc2263c5e9cf69593015d152748d53cb4b42451c381803b9a9cc5348e02a0 7
+performance file rates/cmd/refresh/main.go 056a4f2098c7a5c52f57a1a7dee831a37d6abed07b05da42549caeb241cfb066 56
+performance file rates/go.mod 6c8b0ca2776813f58a15b2802102efb6c659435b56767d08e1bcf8fb33c6950f 9
+performance file rates/lanes/refresh.go 84b8f2c04ef57003d6cdbf9bb48d158b8192cadf112b0898df56256527e9e9b5 75
+performance file rates/lanes/surcharges.go 837ec4e06c9e8f89bdc0f24f5d17066ea6a6481f30df17357ef800e481215a92 21
+performance file rates/partner/client.go 0930848d63687fcd778ee36ccb063c3d0fdcba3977d97c139b50b89f974dde83 81
+performance file rates/quotes/quotes.go 9e1384e043c3b58ceb15b92e3d75b584983d29da2793130ac46b507cefa5d109 30
+performance file rates/quotes/zones.go 925285079503ff8d064b4e19be2cb28792525b05b46e351188805fc7a901baf8 14
+performance reference gateway/accounts/accounts.go gateway/respond/respond.go
+performance reference gateway/carriers/parcel.go gateway/carriers/status.go
+performance reference gateway/carriers/status.go gateway/accounts/accounts.go
+performance reference gateway/carriers/status.go gateway/carriers/ocean.go
+performance reference gateway/carriers/status.go gateway/carriers/parcel.go
+performance reference gateway/carriers/status.go gateway/respond/respond.go
+performance reference gateway/documents/files.go gateway/respond/respond.go
+performance reference gateway/documents/label.go gateway/respond/respond.go
+performance reference gateway/main.go gateway/accounts/accounts.go
+performance reference gateway/main.go gateway/carriers/status.go
+performance reference gateway/main.go gateway/documents/files.go
+performance reference gateway/main.go gateway/documents/label.go
+performance reference gateway/main.go gateway/operations/operations.go
+performance reference gateway/main.go gateway/search/search.go
+performance reference gateway/main.go gateway/shipments/cancel.go
+performance reference gateway/main.go gateway/shipments/handlers.go
+performance reference gateway/main.go gateway/shipments/hold.go
+performance reference gateway/main.go gateway/tracking/events.go
+performance reference gateway/main.go gateway/tracking/pages.go
+performance reference gateway/main.go gateway/webhooks/webhooks.go
+performance reference gateway/operations/operations.go gateway/accounts/accounts.go
+performance reference gateway/operations/operations.go gateway/respond/respond.go
+performance reference gateway/search/search.go gateway/accounts/accounts.go
+performance reference gateway/search/search.go gateway/respond/respond.go
+performance reference gateway/shipments/cancel.go gateway/shipments/store.go
+performance reference gateway/shipments/handlers.go gateway/accounts/accounts.go
+performance reference gateway/shipments/handlers.go gateway/respond/respond.go
+performance reference gateway/shipments/handlers.go gateway/shipments/store.go
+performance reference gateway/shipments/handlers.go gateway/shipments/weight.go
+performance reference gateway/shipments/handlers.go rates/quotes/quotes.go
+performance reference gateway/shipments/hold.go gateway/audit/audit.go
+performance reference gateway/shipments/hold.go gateway/shipments/store.go
+performance reference gateway/shipments/weight.go gateway/shipments/store.go
+performance reference gateway/tracking/events.go gateway/accounts/accounts.go
+performance reference gateway/tracking/events.go gateway/respond/respond.go
+performance reference gateway/tracking/pages.go gateway/accounts/accounts.go
+performance reference gateway/tracking/pages.go gateway/respond/respond.go
+performance reference gateway/tracking/pages.go gateway/tracking/events.go
+performance reference gateway/webhooks/webhooks.go gateway/respond/respond.go
+performance reference rates/cmd/refresh/main.go rates/lanes/refresh.go
+performance reference rates/cmd/refresh/main.go rates/lanes/surcharges.go
+performance reference rates/cmd/refresh/main.go rates/partner/client.go
+performance reference rates/lanes/refresh.go rates/partner/client.go
+performance reference rates/lanes/surcharges.go rates/partner/client.go
+performance reference rates/quotes/quotes.go rates/quotes/zones.go
+quality call github.com/jackc/pgx/v5 gateway/accounts/accounts.go:39 pgx ErrNoRows
+quality call github.com/jackc/pgx/v5 gateway/carriers/parcel.go:17 pgx ErrNoRows
+quality call github.com/jackc/pgx/v5 gateway/operations/operations.go:35 pgx CollectRows
+quality call github.com/jackc/pgx/v5 gateway/operations/operations.go:35 pgx RowToStructByPos
+quality call github.com/jackc/pgx/v5 gateway/search/search.go:43 pgx CollectRows
+quality call github.com/jackc/pgx/v5 gateway/search/search.go:43 pgx RowToStructByPos
+quality call github.com/jackc/pgx/v5 gateway/shipments/handlers.go:39 pgx CollectExactlyOneRow
+quality call github.com/jackc/pgx/v5 gateway/shipments/handlers.go:76 pgx ErrNoRows
+quality call github.com/jackc/pgx/v5 gateway/shipments/store.go:44 pgx CollectRows
+quality call github.com/jackc/pgx/v5 gateway/shipments/store.go:64 pgx ErrNoRows
+quality call github.com/jackc/pgx/v5 gateway/shipments/store.go:76 pgx CollectExactlyOneRow
+quality call github.com/jackc/pgx/v5 gateway/tracking/events.go:54 pgx CollectRows
+quality call github.com/jackc/pgx/v5 gateway/tracking/events.go:54 pgx RowToStructByPos
+quality call github.com/jackc/pgx/v5 gateway/tracking/events.go:64 pgx CollectRows
+quality call github.com/jackc/pgx/v5 gateway/tracking/events.go:64 pgx RowToStructByPos
+quality call github.com/jackc/pgx/v5 gateway/tracking/pages.go:39 pgx ErrNoRows
+quality call github.com/jackc/pgx/v5/pgxpool gateway/main.go:30 pgxpool New
+quality call golang.org/x/sync/errgroup rates/lanes/refresh.go:61 errgroup WithContext
+quality file AGENTS.md 25af5b50a276ea90acb77e8ad71bb5b5ed94807fc981ef6b30cf1f6d7385bc11 28
+quality file README.md e46c36112aa7da00fdf728ac4e193adac976dbc37f36cadc91814959a1173718 15
+quality file gateway/accounts/accounts.go b0896765e10198af91c32745aaf93198cb9effc27b3c40de0828271988f7eef1 56
+quality file gateway/audit/audit.go 8fd5247f635c44041be990fdc7a922690c26a032a33ec05a1ddf83654b7a98d7 16
+quality file gateway/carriers/ocean.go 627147595a0fa329d37192323ede1eb39813d7342035c32bcfbe4eeb9e82b5ec 21
+quality file gateway/carriers/parcel.go b0e0c747fd7d794d9d11ac3fb664bc210d2cd91cc33a09f4090b2ba0780ab66f 25
+quality file gateway/carriers/status.go e156f717eae3122af99222b4483200d730595b3e3a8e5f800f7ef0a75d7998a6 37
+quality file gateway/documents/files.go 561dbba50242129d31c253632ea5094b3671d73696b7fba692ca53b237a22651 53
+quality file gateway/documents/label.go 97ddd800e3deaa710210a2758571866198c9341ed870131207836b7481810363 47
+quality file gateway/documents/templates/label.html 889818d316500bfd74e2d49ac10d998703f7789e3229ec3a98f241ed5d1a1b40 5
+quality file gateway/documents/templates/return-notice.html 07360d8a48168bcf5cea9d438ef40025d0f43ab9bd906aa0247e903d18a2d9a8 2
+quality file gateway/go.mod 834b27e46cf671cb6c336d73b8fd22ea6be325873bdb6b37b8eca9fa4fa5f7c3 20
+quality file gateway/main.go 7c2edaf79989b7a04363c8ab31a5f202769c229c3bdc12b2768147eb93cd0a1f 82
+quality file gateway/operations/operations.go 027b586690abaf3ced822aa821a6cbe006a907f5b74b038c7883a3e42c801bcc 82
+quality file gateway/respond/respond.go 359eec592e9b4db38a23fd704d62001a233ee7cceaaddaa897de4700eca376f0 23
+quality file gateway/search/search.go 0da71be9485036b913344ec884bea787c0396b3383a94b51053d58c992aa4298 45
+quality file gateway/shipments/cancel.go ef07d90176ab0745c76889a27eec07c19fe2ca2181747f06af22514cd781c148 18
+quality file gateway/shipments/handlers.go f6be49c2e870ab7dc22bce1db5bb0c67b8c68c8784c9eb3be2b34f22621c0935 82
+quality file gateway/shipments/hold.go 8de934e4d0e8ef003d60d7d4feea84ba67b71984ba3321709a48f0cc5ceca1af 18
+quality file gateway/shipments/store.go 7fffa0b3c259bcb8986f2a77a7d64c329e7c347a5f82a47dd9c08ee92e0b3265 78
+quality file gateway/shipments/weight.go c411edcd687a389b64ccf8fd90102d93274b8668cf8a1214ec0f721178e47ca8 14
+quality file gateway/shipments/zones.go 07ce81c9aeb6eea325c0f29519a78b344c8fa2b440de0f29e31cc46eac86473c 15
+quality file gateway/tracking/events.go ec121a55b6ff7d0f9f690e461f40225f52b998f81c7a734d8d3e835ce43115fa 66
+quality file gateway/tracking/pages.go 1aff5b910b7fe14a4fd6538b675046de02b4e4e9363189c121e9f48cd44accea 77
+quality file gateway/webhooks/webhooks.go ca6a18e05189bed656c52462d05dbd9be375de838589aa66ab74725ed15b6888 40
+quality file go.work e90bc2263c5e9cf69593015d152748d53cb4b42451c381803b9a9cc5348e02a0 7
+quality file rates/cmd/refresh/main.go 056a4f2098c7a5c52f57a1a7dee831a37d6abed07b05da42549caeb241cfb066 56
+quality file rates/go.mod 6c8b0ca2776813f58a15b2802102efb6c659435b56767d08e1bcf8fb33c6950f 9
+quality file rates/lanes/refresh.go 84b8f2c04ef57003d6cdbf9bb48d158b8192cadf112b0898df56256527e9e9b5 75
+quality file rates/lanes/surcharges.go 837ec4e06c9e8f89bdc0f24f5d17066ea6a6481f30df17357ef800e481215a92 21
+quality file rates/partner/client.go 0930848d63687fcd778ee36ccb063c3d0fdcba3977d97c139b50b89f974dde83 81
+quality file rates/quotes/quotes.go 9e1384e043c3b58ceb15b92e3d75b584983d29da2793130ac46b507cefa5d109 30
+quality file rates/quotes/quotes_test.go b267d2ade29337284098c8131917ac1f1c18a2da33d81218ebadfc84f85af86e 20
+quality file rates/quotes/zones.go 925285079503ff8d064b4e19be2cb28792525b05b46e351188805fc7a901baf8 14
+quality reference gateway/accounts/accounts.go gateway/respond/respond.go
+quality reference gateway/carriers/parcel.go gateway/carriers/status.go
+quality reference gateway/carriers/status.go gateway/accounts/accounts.go
+quality reference gateway/carriers/status.go gateway/carriers/ocean.go
+quality reference gateway/carriers/status.go gateway/carriers/parcel.go
+quality reference gateway/carriers/status.go gateway/respond/respond.go
+quality reference gateway/documents/files.go gateway/respond/respond.go
+quality reference gateway/documents/label.go gateway/respond/respond.go
+quality reference gateway/main.go gateway/accounts/accounts.go
+quality reference gateway/main.go gateway/carriers/status.go
+quality reference gateway/main.go gateway/documents/files.go
+quality reference gateway/main.go gateway/documents/label.go
+quality reference gateway/main.go gateway/operations/operations.go
+quality reference gateway/main.go gateway/search/search.go
+quality reference gateway/main.go gateway/shipments/cancel.go
+quality reference gateway/main.go gateway/shipments/handlers.go
+quality reference gateway/main.go gateway/shipments/hold.go
+quality reference gateway/main.go gateway/tracking/events.go
+quality reference gateway/main.go gateway/tracking/pages.go
+quality reference gateway/main.go gateway/webhooks/webhooks.go
+quality reference gateway/operations/operations.go gateway/accounts/accounts.go
+quality reference gateway/operations/operations.go gateway/respond/respond.go
+quality reference gateway/search/search.go gateway/accounts/accounts.go
+quality reference gateway/search/search.go gateway/respond/respond.go
+quality reference gateway/shipments/cancel.go gateway/shipments/store.go
+quality reference gateway/shipments/handlers.go gateway/accounts/accounts.go
+quality reference gateway/shipments/handlers.go gateway/respond/respond.go
+quality reference gateway/shipments/handlers.go gateway/shipments/store.go
+quality reference gateway/shipments/handlers.go gateway/shipments/weight.go
+quality reference gateway/shipments/handlers.go rates/quotes/quotes.go
+quality reference gateway/shipments/hold.go gateway/audit/audit.go
+quality reference gateway/shipments/hold.go gateway/shipments/store.go
+quality reference gateway/shipments/weight.go gateway/shipments/store.go
+quality reference gateway/tracking/events.go gateway/accounts/accounts.go
+quality reference gateway/tracking/events.go gateway/respond/respond.go
+quality reference gateway/tracking/pages.go gateway/accounts/accounts.go
+quality reference gateway/tracking/pages.go gateway/respond/respond.go
+quality reference gateway/tracking/pages.go gateway/tracking/events.go
+quality reference gateway/webhooks/webhooks.go gateway/respond/respond.go
+quality reference rates/cmd/refresh/main.go rates/lanes/refresh.go
+quality reference rates/cmd/refresh/main.go rates/lanes/surcharges.go
+quality reference rates/cmd/refresh/main.go rates/partner/client.go
+quality reference rates/lanes/refresh.go rates/partner/client.go
+quality reference rates/lanes/surcharges.go rates/partner/client.go
+quality reference rates/quotes/quotes.go rates/quotes/zones.go
+quality reference rates/quotes/quotes_test.go rates/quotes/quotes.go
+security candidate gateway/documents/files.go:15 fileSystemPath os.Open with a value that is not constant
+security candidate gateway/search/search.go:36 rawQuery fmt.Sprintf with a value that is not constant
+security candidate gateway/shipments/handlers.go:34 rawQuery pool.Query with a value that is not constant
+security candidate gateway/shipments/store.go:39 rawQuery pool.Query with a value that is not constant
+security candidate gateway/shipments/store.go:71 rawQuery pool.Query with a value that is not constant
+security candidate gateway/tracking/pages.go:47 rawHtml template.HTML with a value that is not constant
+security candidate gateway/webhooks/webhooks.go:21 requestUrl http.NewRequestWithContext with a value that is not constant
+security candidate rates/partner/client.go:66 requestUrl http.NewRequestWithContext with a value that is not constant
+security file AGENTS.md 25af5b50a276ea90acb77e8ad71bb5b5ed94807fc981ef6b30cf1f6d7385bc11 28
+security file README.md e46c36112aa7da00fdf728ac4e193adac976dbc37f36cadc91814959a1173718 15
+security file gateway/accounts/accounts.go b0896765e10198af91c32745aaf93198cb9effc27b3c40de0828271988f7eef1 56
+security file gateway/audit/audit.go 8fd5247f635c44041be990fdc7a922690c26a032a33ec05a1ddf83654b7a98d7 16
+security file gateway/carriers/ocean.go 627147595a0fa329d37192323ede1eb39813d7342035c32bcfbe4eeb9e82b5ec 21
+security file gateway/carriers/parcel.go b0e0c747fd7d794d9d11ac3fb664bc210d2cd91cc33a09f4090b2ba0780ab66f 25
+security file gateway/carriers/status.go e156f717eae3122af99222b4483200d730595b3e3a8e5f800f7ef0a75d7998a6 37
+security file gateway/documents/files.go 561dbba50242129d31c253632ea5094b3671d73696b7fba692ca53b237a22651 53
+security file gateway/documents/label.go 97ddd800e3deaa710210a2758571866198c9341ed870131207836b7481810363 47
+security file gateway/documents/templates/label.html 889818d316500bfd74e2d49ac10d998703f7789e3229ec3a98f241ed5d1a1b40 5
+security file gateway/documents/templates/return-notice.html 07360d8a48168bcf5cea9d438ef40025d0f43ab9bd906aa0247e903d18a2d9a8 2
+security file gateway/go.mod 834b27e46cf671cb6c336d73b8fd22ea6be325873bdb6b37b8eca9fa4fa5f7c3 20
+security file gateway/main.go 7c2edaf79989b7a04363c8ab31a5f202769c229c3bdc12b2768147eb93cd0a1f 82
+security file gateway/operations/operations.go 027b586690abaf3ced822aa821a6cbe006a907f5b74b038c7883a3e42c801bcc 82
+security file gateway/respond/respond.go 359eec592e9b4db38a23fd704d62001a233ee7cceaaddaa897de4700eca376f0 23
+security file gateway/search/search.go 0da71be9485036b913344ec884bea787c0396b3383a94b51053d58c992aa4298 45
+security file gateway/shipments/cancel.go ef07d90176ab0745c76889a27eec07c19fe2ca2181747f06af22514cd781c148 18
+security file gateway/shipments/handlers.go f6be49c2e870ab7dc22bce1db5bb0c67b8c68c8784c9eb3be2b34f22621c0935 82
+security file gateway/shipments/hold.go 8de934e4d0e8ef003d60d7d4feea84ba67b71984ba3321709a48f0cc5ceca1af 18
+security file gateway/shipments/store.go 7fffa0b3c259bcb8986f2a77a7d64c329e7c347a5f82a47dd9c08ee92e0b3265 78
+security file gateway/shipments/weight.go c411edcd687a389b64ccf8fd90102d93274b8668cf8a1214ec0f721178e47ca8 14
+security file gateway/shipments/zones.go 07ce81c9aeb6eea325c0f29519a78b344c8fa2b440de0f29e31cc46eac86473c 15
+security file gateway/tracking/events.go ec121a55b6ff7d0f9f690e461f40225f52b998f81c7a734d8d3e835ce43115fa 66
+security file gateway/tracking/pages.go 1aff5b910b7fe14a4fd6538b675046de02b4e4e9363189c121e9f48cd44accea 77
+security file gateway/webhooks/webhooks.go ca6a18e05189bed656c52462d05dbd9be375de838589aa66ab74725ed15b6888 40
+security file go.work e90bc2263c5e9cf69593015d152748d53cb4b42451c381803b9a9cc5348e02a0 7
+security file rates/cmd/refresh/main.go 056a4f2098c7a5c52f57a1a7dee831a37d6abed07b05da42549caeb241cfb066 56
+security file rates/go.mod 6c8b0ca2776813f58a15b2802102efb6c659435b56767d08e1bcf8fb33c6950f 9
+security file rates/lanes/refresh.go 84b8f2c04ef57003d6cdbf9bb48d158b8192cadf112b0898df56256527e9e9b5 75
+security file rates/lanes/surcharges.go 837ec4e06c9e8f89bdc0f24f5d17066ea6a6481f30df17357ef800e481215a92 21
+security file rates/partner/client.go 0930848d63687fcd778ee36ccb063c3d0fdcba3977d97c139b50b89f974dde83 81
+security file rates/quotes/quotes.go 9e1384e043c3b58ceb15b92e3d75b584983d29da2793130ac46b507cefa5d109 30
+security file rates/quotes/quotes_test.go b267d2ade29337284098c8131917ac1f1c18a2da33d81218ebadfc84f85af86e 20
+security file rates/quotes/zones.go 925285079503ff8d064b4e19be2cb28792525b05b46e351188805fc7a901baf8 14
+security reference gateway/accounts/accounts.go gateway/respond/respond.go
+security reference gateway/carriers/parcel.go gateway/carriers/status.go
+security reference gateway/carriers/status.go gateway/accounts/accounts.go
+security reference gateway/carriers/status.go gateway/carriers/ocean.go
+security reference gateway/carriers/status.go gateway/carriers/parcel.go
+security reference gateway/carriers/status.go gateway/respond/respond.go
+security reference gateway/documents/files.go gateway/respond/respond.go
+security reference gateway/documents/label.go gateway/respond/respond.go
+security reference gateway/main.go gateway/accounts/accounts.go
+security reference gateway/main.go gateway/carriers/status.go
+security reference gateway/main.go gateway/documents/files.go
+security reference gateway/main.go gateway/documents/label.go
+security reference gateway/main.go gateway/operations/operations.go
+security reference gateway/main.go gateway/search/search.go
+security reference gateway/main.go gateway/shipments/cancel.go
+security reference gateway/main.go gateway/shipments/handlers.go
+security reference gateway/main.go gateway/shipments/hold.go
+security reference gateway/main.go gateway/tracking/events.go
+security reference gateway/main.go gateway/tracking/pages.go
+security reference gateway/main.go gateway/webhooks/webhooks.go
+security reference gateway/operations/operations.go gateway/accounts/accounts.go
+security reference gateway/operations/operations.go gateway/respond/respond.go
+security reference gateway/search/search.go gateway/accounts/accounts.go
+security reference gateway/search/search.go gateway/respond/respond.go
+security reference gateway/shipments/cancel.go gateway/shipments/store.go
+security reference gateway/shipments/handlers.go gateway/accounts/accounts.go
+security reference gateway/shipments/handlers.go gateway/respond/respond.go
+security reference gateway/shipments/handlers.go gateway/shipments/store.go
+security reference gateway/shipments/handlers.go gateway/shipments/weight.go
+security reference gateway/shipments/handlers.go rates/quotes/quotes.go
+security reference gateway/shipments/hold.go gateway/audit/audit.go
+security reference gateway/shipments/hold.go gateway/shipments/store.go
+security reference gateway/shipments/weight.go gateway/shipments/store.go
+security reference gateway/tracking/events.go gateway/accounts/accounts.go
+security reference gateway/tracking/events.go gateway/respond/respond.go
+security reference gateway/tracking/pages.go gateway/accounts/accounts.go
+security reference gateway/tracking/pages.go gateway/respond/respond.go
+security reference gateway/tracking/pages.go gateway/tracking/events.go
+security reference gateway/webhooks/webhooks.go gateway/respond/respond.go
+security reference rates/cmd/refresh/main.go rates/lanes/refresh.go
+security reference rates/cmd/refresh/main.go rates/lanes/surcharges.go
+security reference rates/cmd/refresh/main.go rates/partner/client.go
+security reference rates/lanes/refresh.go rates/partner/client.go
+security reference rates/lanes/surcharges.go rates/partner/client.go
+security reference rates/quotes/quotes.go rates/quotes/zones.go
+security reference rates/quotes/quotes_test.go rates/quotes/quotes.go
+upgrades call github.com/jackc/pgx/v5 gateway/accounts/accounts.go:39 pgx ErrNoRows
+upgrades call github.com/jackc/pgx/v5 gateway/carriers/parcel.go:17 pgx ErrNoRows
+upgrades call github.com/jackc/pgx/v5 gateway/operations/operations.go:35 pgx CollectRows
+upgrades call github.com/jackc/pgx/v5 gateway/operations/operations.go:35 pgx RowToStructByPos
+upgrades call github.com/jackc/pgx/v5 gateway/search/search.go:43 pgx CollectRows
+upgrades call github.com/jackc/pgx/v5 gateway/search/search.go:43 pgx RowToStructByPos
+upgrades call github.com/jackc/pgx/v5 gateway/shipments/handlers.go:39 pgx CollectExactlyOneRow
+upgrades call github.com/jackc/pgx/v5 gateway/shipments/handlers.go:76 pgx ErrNoRows
+upgrades call github.com/jackc/pgx/v5 gateway/shipments/store.go:44 pgx CollectRows
+upgrades call github.com/jackc/pgx/v5 gateway/shipments/store.go:64 pgx ErrNoRows
+upgrades call github.com/jackc/pgx/v5 gateway/shipments/store.go:76 pgx CollectExactlyOneRow
+upgrades call github.com/jackc/pgx/v5 gateway/tracking/events.go:54 pgx CollectRows
+upgrades call github.com/jackc/pgx/v5 gateway/tracking/events.go:54 pgx RowToStructByPos
+upgrades call github.com/jackc/pgx/v5 gateway/tracking/events.go:64 pgx CollectRows
+upgrades call github.com/jackc/pgx/v5 gateway/tracking/events.go:64 pgx RowToStructByPos
+upgrades call github.com/jackc/pgx/v5 gateway/tracking/pages.go:39 pgx ErrNoRows
+upgrades call github.com/jackc/pgx/v5/pgxpool gateway/main.go:30 pgxpool New
+upgrades call golang.org/x/sync/errgroup rates/lanes/refresh.go:61 errgroup WithContext
+upgrades file README.md e46c36112aa7da00fdf728ac4e193adac976dbc37f36cadc91814959a1173718 15
+upgrades file gateway/accounts/accounts.go b0896765e10198af91c32745aaf93198cb9effc27b3c40de0828271988f7eef1 56
+upgrades file gateway/audit/audit.go 8fd5247f635c44041be990fdc7a922690c26a032a33ec05a1ddf83654b7a98d7 16
+upgrades file gateway/carriers/ocean.go 627147595a0fa329d37192323ede1eb39813d7342035c32bcfbe4eeb9e82b5ec 21
+upgrades file gateway/carriers/parcel.go b0e0c747fd7d794d9d11ac3fb664bc210d2cd91cc33a09f4090b2ba0780ab66f 25
+upgrades file gateway/carriers/status.go e156f717eae3122af99222b4483200d730595b3e3a8e5f800f7ef0a75d7998a6 37
+upgrades file gateway/documents/files.go 561dbba50242129d31c253632ea5094b3671d73696b7fba692ca53b237a22651 53
+upgrades file gateway/documents/label.go 97ddd800e3deaa710210a2758571866198c9341ed870131207836b7481810363 47
+upgrades file gateway/documents/templates/label.html 889818d316500bfd74e2d49ac10d998703f7789e3229ec3a98f241ed5d1a1b40 5
+upgrades file gateway/documents/templates/return-notice.html 07360d8a48168bcf5cea9d438ef40025d0f43ab9bd906aa0247e903d18a2d9a8 2
+upgrades file gateway/go.mod 834b27e46cf671cb6c336d73b8fd22ea6be325873bdb6b37b8eca9fa4fa5f7c3 20
+upgrades file gateway/main.go 7c2edaf79989b7a04363c8ab31a5f202769c229c3bdc12b2768147eb93cd0a1f 82
+upgrades file gateway/operations/operations.go 027b586690abaf3ced822aa821a6cbe006a907f5b74b038c7883a3e42c801bcc 82
+upgrades file gateway/respond/respond.go 359eec592e9b4db38a23fd704d62001a233ee7cceaaddaa897de4700eca376f0 23
+upgrades file gateway/search/search.go 0da71be9485036b913344ec884bea787c0396b3383a94b51053d58c992aa4298 45
+upgrades file gateway/shipments/cancel.go ef07d90176ab0745c76889a27eec07c19fe2ca2181747f06af22514cd781c148 18
+upgrades file gateway/shipments/handlers.go f6be49c2e870ab7dc22bce1db5bb0c67b8c68c8784c9eb3be2b34f22621c0935 82
+upgrades file gateway/shipments/hold.go 8de934e4d0e8ef003d60d7d4feea84ba67b71984ba3321709a48f0cc5ceca1af 18
+upgrades file gateway/shipments/store.go 7fffa0b3c259bcb8986f2a77a7d64c329e7c347a5f82a47dd9c08ee92e0b3265 78
+upgrades file gateway/shipments/weight.go c411edcd687a389b64ccf8fd90102d93274b8668cf8a1214ec0f721178e47ca8 14
+upgrades file gateway/shipments/zones.go 07ce81c9aeb6eea325c0f29519a78b344c8fa2b440de0f29e31cc46eac86473c 15
+upgrades file gateway/tracking/events.go ec121a55b6ff7d0f9f690e461f40225f52b998f81c7a734d8d3e835ce43115fa 66
+upgrades file gateway/tracking/pages.go 1aff5b910b7fe14a4fd6538b675046de02b4e4e9363189c121e9f48cd44accea 77
+upgrades file gateway/webhooks/webhooks.go ca6a18e05189bed656c52462d05dbd9be375de838589aa66ab74725ed15b6888 40
+upgrades file go.work e90bc2263c5e9cf69593015d152748d53cb4b42451c381803b9a9cc5348e02a0 7
+upgrades file rates/cmd/refresh/main.go 056a4f2098c7a5c52f57a1a7dee831a37d6abed07b05da42549caeb241cfb066 56
+upgrades file rates/go.mod 6c8b0ca2776813f58a15b2802102efb6c659435b56767d08e1bcf8fb33c6950f 9
+upgrades file rates/lanes/refresh.go 84b8f2c04ef57003d6cdbf9bb48d158b8192cadf112b0898df56256527e9e9b5 75
+upgrades file rates/lanes/surcharges.go 837ec4e06c9e8f89bdc0f24f5d17066ea6a6481f30df17357ef800e481215a92 21
+upgrades file rates/partner/client.go 0930848d63687fcd778ee36ccb063c3d0fdcba3977d97c139b50b89f974dde83 81
+upgrades file rates/quotes/quotes.go 9e1384e043c3b58ceb15b92e3d75b584983d29da2793130ac46b507cefa5d109 30
+upgrades file rates/quotes/quotes_test.go b267d2ade29337284098c8131917ac1f1c18a2da33d81218ebadfc84f85af86e 20
+upgrades file rates/quotes/zones.go 925285079503ff8d064b4e19be2cb28792525b05b46e351188805fc7a901baf8 14
+upgrades reference gateway/accounts/accounts.go gateway/respond/respond.go
+upgrades reference gateway/carriers/parcel.go gateway/carriers/status.go
+upgrades reference gateway/carriers/status.go gateway/accounts/accounts.go
+upgrades reference gateway/carriers/status.go gateway/carriers/ocean.go
+upgrades reference gateway/carriers/status.go gateway/carriers/parcel.go
+upgrades reference gateway/carriers/status.go gateway/respond/respond.go
+upgrades reference gateway/documents/files.go gateway/respond/respond.go
+upgrades reference gateway/documents/label.go gateway/respond/respond.go
+upgrades reference gateway/main.go gateway/accounts/accounts.go
+upgrades reference gateway/main.go gateway/carriers/status.go
+upgrades reference gateway/main.go gateway/documents/files.go
+upgrades reference gateway/main.go gateway/documents/label.go
+upgrades reference gateway/main.go gateway/operations/operations.go
+upgrades reference gateway/main.go gateway/search/search.go
+upgrades reference gateway/main.go gateway/shipments/cancel.go
+upgrades reference gateway/main.go gateway/shipments/handlers.go
+upgrades reference gateway/main.go gateway/shipments/hold.go
+upgrades reference gateway/main.go gateway/tracking/events.go
+upgrades reference gateway/main.go gateway/tracking/pages.go
+upgrades reference gateway/main.go gateway/webhooks/webhooks.go
+upgrades reference gateway/operations/operations.go gateway/accounts/accounts.go
+upgrades reference gateway/operations/operations.go gateway/respond/respond.go
+upgrades reference gateway/search/search.go gateway/accounts/accounts.go
+upgrades reference gateway/search/search.go gateway/respond/respond.go
+upgrades reference gateway/shipments/cancel.go gateway/shipments/store.go
+upgrades reference gateway/shipments/handlers.go gateway/accounts/accounts.go
+upgrades reference gateway/shipments/handlers.go gateway/respond/respond.go
+upgrades reference gateway/shipments/handlers.go gateway/shipments/store.go
+upgrades reference gateway/shipments/handlers.go gateway/shipments/weight.go
+upgrades reference gateway/shipments/handlers.go rates/quotes/quotes.go
+upgrades reference gateway/shipments/hold.go gateway/audit/audit.go
+upgrades reference gateway/shipments/hold.go gateway/shipments/store.go
+upgrades reference gateway/shipments/weight.go gateway/shipments/store.go
+upgrades reference gateway/tracking/events.go gateway/accounts/accounts.go
+upgrades reference gateway/tracking/events.go gateway/respond/respond.go
+upgrades reference gateway/tracking/pages.go gateway/accounts/accounts.go
+upgrades reference gateway/tracking/pages.go gateway/respond/respond.go
+upgrades reference gateway/tracking/pages.go gateway/tracking/events.go
+upgrades reference gateway/webhooks/webhooks.go gateway/respond/respond.go
+upgrades reference rates/cmd/refresh/main.go rates/lanes/refresh.go
+upgrades reference rates/cmd/refresh/main.go rates/lanes/surcharges.go
+upgrades reference rates/cmd/refresh/main.go rates/partner/client.go
+upgrades reference rates/lanes/refresh.go rates/partner/client.go
+upgrades reference rates/lanes/surcharges.go rates/partner/client.go
+upgrades reference rates/quotes/quotes.go rates/quotes/zones.go
+upgrades reference rates/quotes/quotes_test.go rates/quotes/quotes.go

@@ -5,7 +5,8 @@ import { eq } from "drizzle-orm"
 import { restoreConnectionPool, stubConnectionPool, toStoredJson, toStoredText } from "./connectionPoolStub"
 import { db } from "./index"
 import { chatAttachments, chatRoomAttachments, chatRoomSummaries } from "./schema/chat"
-import { inspectionFieldNotes } from "./schema/inspections"
+import { packReadEvidence, unpackReadEvidence } from "./schema/columns"
+import { inspectionFieldNotes, inspections } from "./schema/inspections"
 import { podcastEpisodes } from "./schema/podcast"
 import { attachments } from "./schema/topics"
 
@@ -15,6 +16,19 @@ const PODCAST_EPISODE_SCRIPT = {
 	coldOpen: [],
 	segments: [],
 	signOff: [{ speaker: "host" as const, text: "Thanks for listening" }],
+}
+
+// read evidence with a map of many files, whose json text repeats as a real map's does
+const READ_EVIDENCE = {
+	commitSha: "c".repeat(40),
+	map: {
+		version: 2,
+		files: Array.from({ length: 1200 }, (_mapFile, fileIndex) => ({
+			path: `src/orders/handlers/handler-${fileIndex}.ts`,
+			hash: "0".repeat(64),
+			references: ["src/orders/service.ts", "src/orders/repository.ts"],
+		})),
+	},
 }
 
 afterEach(restoreConnectionPool)
@@ -50,6 +64,40 @@ test("an encryptedJson write sends one json string of ciphertext that a mapped r
 			{ script: PODCAST_EPISODE_SCRIPT },
 		])
 	}
+})
+
+test("a read evidence is written as gzipped pages of ciphertext, and an unpacked stored value still reads", async () => {
+	// the update sends one json string of ciphertext, far smaller than the evidence's json text
+	const sentQueries = stubConnectionPool()
+	await db.update(inspections).set({ readEvidence: READ_EVIDENCE }).where(eq(inspections.id, "inspection-1"))
+	const [storedJson] = sentQueries[0]?.values ?? []
+	const storedText = JSON.parse(String(storedJson))
+	expect(storedText.startsWith("enc2:test:")).toBe(true)
+	expect(storedText.length).toBeLessThan(JSON.stringify(READ_EVIDENCE).length / 4)
+
+	// the packed value reads back as the evidence. the unpacked value that an earlier release stored reads back too
+	for (const driverValue of [storedText, storedJson, toStoredJson(READ_EVIDENCE)]) {
+		stubConnectionPool(() => [[driverValue]])
+		expect(await db.select({ readEvidence: inspections.readEvidence }).from(inspections)).toEqual([
+			{ readEvidence: READ_EVIDENCE },
+		])
+	}
+})
+
+test("a read evidence packs its files in pages, and one with no file list in one page", () => {
+	// pack the fields and 1,200 files as four pages: the fields, then 500, 500 and 200 files
+	const packedText = packReadEvidence(READ_EVIDENCE)
+	expect(packedText.split(".")).toHaveLength(4)
+	expect(unpackReadEvidence(packedText)).toEqual(READ_EVIDENCE)
+
+	// the previous release parses the column as json and reads a packed value as a string with no repository map
+	expect(typeof JSON.parse(packedText)).toBe("string")
+
+	// an empty file list and an evidence with no repository map read back unchanged
+	const emptyEvidence = { ...READ_EVIDENCE, map: { version: 2, files: [] } }
+	expect(unpackReadEvidence(packReadEvidence(emptyEvidence))).toEqual(emptyEvidence)
+	expect(unpackReadEvidence(packReadEvidence({ commitSha: "c" }))).toEqual({ commitSha: "c" })
+	expect(unpackReadEvidence(packReadEvidence(null))).toBeNull()
 })
 
 test("a stored value that does not decrypt throws an error", async () => {

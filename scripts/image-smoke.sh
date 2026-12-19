@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# boot a built app image against an empty Postgres with only dummy settings, and fail unless it migrates, starts, and
-# renders. usage: bash scripts/image-smoke.sh <image>. CI's image-smoke job and a local run use the same steps
+# boot a built app image against an empty Postgres with only dummy settings. usage: bash scripts/image-smoke.sh <image>.
+# fail unless the image's source reader runs and the image migrates, starts and renders
 set -euo pipefail
 
 # the image under test, and the names this run gives its network and containers
@@ -53,6 +53,12 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 docker exec "$postgres_container" pg_isready -h 127.0.0.1 -U postgres -d carlnotes >/dev/null
+
+# run the source reader's binary in the image as the inspections worker does at the worker's start.
+# the check compares the source reader's rules version with the version that the code expects
+docker run --rm "$image" \
+  bun -e 'import { checkSourceReader } from "./packages/pipeline/inspections/sourceReader"; checkSourceReader()'
+echo "image smoke: the source reader runs"
 
 # migrate the empty database from the image, which also proves the migrate job resolves its packages
 docker run --rm --network "$network" "${app_settings[@]}" "$image" bun packages/db/migrate.ts

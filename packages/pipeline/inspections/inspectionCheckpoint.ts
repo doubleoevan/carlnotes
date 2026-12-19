@@ -8,6 +8,7 @@ import type { Anthropic } from "@carlnotes/models/models"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { decryptPrivateBytes, encryptPrivateBytes } from "@carlnotes/server/privateBytes"
 import { and, eq } from "drizzle-orm"
+import type { InspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import { createInspectionCheckpointWriter } from "./inspectionCheckpointWriter"
 import type { InspectionCharge } from "./inspectionCost"
 import { prepareInspectionProgressCommit, readInspectionProgress } from "./inspectionProgress"
@@ -35,6 +36,8 @@ export type InspectionFindingPassCheckpoint = {
 	// An absent subject index identifies a legacy, single-session checkpoint.
 	subjectIndex?: number
 	unfinishedSubjects?: string[]
+	// the subjects that a report card can grade over the whole selection. publishing then needs no source read
+	applicableSubjects?: InspectionApplicableSubjects
 	resumedSubjects?: string[]
 	// Keep private coverage with the encrypted step. Publish counters alone.
 	readRanges?: Array<{ path: string; start: number; end: number }>
@@ -45,6 +48,8 @@ export type InspectionFindingPassCheckpoint = {
 	outageSubject?: number
 	outagePausedAt?: number
 	isStaticAnalysisIncomplete?: boolean
+	// whether a deploy changed the map version under this incremental pass. the pass then closes with its findings so far
+	isIncrementalReadInterrupted?: boolean
 	completedRisks?: RiskPlace[]
 	coveredPaths?: string[]
 	indexLookups?: string[]

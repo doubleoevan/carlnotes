@@ -1,5 +1,5 @@
-// the inspection setting that reads the environment: how many of an Inspection's long steps one inspection replica runs
-// at once
+// the inspection settings that read the environment: how many of an Inspection's long steps run at once on a replica,
+// where the source reader's binary is and the faults that a test run injects
 
 // two finding passes at once on a replica by default. a pass holds its slot for up to eight hours
 const DEFAULT_INSPECTION_CONCURRENCY = 2
@@ -21,9 +21,18 @@ export function inspectionConcurrency(value = Bun.env.INSPECTION_CONCURRENCY): n
 	return concurrency
 }
 
+/**
+ * Returns the path in SOURCE_READER_PATH of another source reader binary, or undefined to run the built binary.
+ */
+export function sourceReaderPath(value = Bun.env.SOURCE_READER_PATH): string | undefined {
+	return value || undefined
+}
+
 export type InspectionFaultRates = Partial<Record<"storage" | "postgres" | "model", number>>
 
-/** Checks the fault setting before any worker polls. */
+/**
+ * Returns the INSPECTION_FAULT_RATES fault rates. Throws an error for an invalid rate or outside development and test.
+ */
 export function inspectionFaultRates(environment: Record<string, string | undefined> = Bun.env): InspectionFaultRates {
 	// keep fault injection off unless explicitly configured locally
 	const value = environment.INSPECTION_FAULT_RATES

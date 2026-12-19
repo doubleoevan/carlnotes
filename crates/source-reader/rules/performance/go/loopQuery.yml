@@ -1,0 +1,50 @@
+# finds a database call inside a loop's body
+id: loopQuery
+language: go
+metadata:
+  subject: databaseQueries
+utils:
+  # a name that only a database handle has. the rule asks for an argument because `url.Query()` takes no argument
+  queryMethod:
+    kind: selector_expression
+    has:
+      field: field
+      regex: ^(?:Query|QueryRow|Queryx|QueryRowx|Exec|MustExec|NamedExec|NamedQuery|SendBatch)(?:Context)?$
+  # a common name on a value that is named for a database
+  databaseMethod:
+    kind: selector_expression
+    all:
+      - has:
+          field: field
+          regex: ^(?:(?:Select|Get)(?:Context)?|Find|First|Take|Create|Save|Updates?|Delete|Count|Raw|Upsert|Insert)$
+      - has:
+          field: operand
+          regex: (?i)(?:db|\btx|conn|pool|repo|repository|database|stmt|store)\b
+  # generated code puts every query of a project on one value
+  generatedQuery:
+    kind: selector_expression
+    has:
+      field: operand
+      regex: ^(?:\w+\.)*[qQ]ueries$
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - matches: queryMethod
+          - matches: databaseMethod
+          - matches: generatedQuery
+    - has:
+        field: arguments
+        has:
+          nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+    - inside:
+        kind: block
+        stopBy: end
+        inside:
+          kind: for_statement

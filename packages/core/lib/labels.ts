@@ -95,12 +95,12 @@ export function toDurationLabel(milliseconds: number | null): string {
 }
 
 /**
- * A dollar label from an amount: $0.15, $1.20. Null, NaN, or a missing value all read as $0.00.
+ * Returns a dollar label from an amount: $0.15, $1.20, $1,155.15. Null, NaN, or a missing value all read as $0.00.
  */
 export function toDollarLabel(dollars: number | null): string {
 	// coerce null or a non-number (seed rows have no cost) to zero before formatting
 	const amount = Number.isFinite(dollars) ? (dollars as number) : 0
-	return `$${amount.toFixed(2)}`
+	return `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 /**

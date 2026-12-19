@@ -3,11 +3,15 @@ import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspectionEstimates"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { selectInspectionFiles, toInspectableFiles } from "./inspectableFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // the repository root, three folders above this file
 const REPOSITORY_ROOT = join(import.meta.dir, "..", "..", "..")
+
+// how many files of the largest inspectable size fill the size limit
+const FILLING_FILE_COUNT = INSPECTION_SIZE_LIMIT_BYTES / INSPECTABLE_FILE_SIZE_LIMIT_BYTES
 
 // the workspace members of the module path tests
 const MEMBER_PATHS = ["packages/api", "packages/api-client", "packages/web"]
@@ -173,7 +177,7 @@ describe("measured size", () => {
 		expect(toInspectableFiles({ treeEntries, modulePaths: null }).inspectableBytes).toBe(200)
 	})
 
-	test("measures 12 to 20 MB for a full Performance selection at HEAD and excludes evals", () => {
+	test("measures 12 to 25 MB for a full Performance selection at HEAD and excludes evals", () => {
 		// list every blob at HEAD with its size
 		const listTreeResult = Bun.spawnSync(["git", "ls-tree", "-r", "-l", "-z", "HEAD"], { cwd: REPOSITORY_ROOT })
 		const treeRecords = listTreeResult.stdout.toString().split("\0").filter(Boolean)
@@ -187,7 +191,7 @@ describe("measured size", () => {
 			measureOnly: true,
 		})
 		expect(performanceSelection.inspectableBytes).toBeGreaterThanOrEqual(12_000_000)
-		expect(performanceSelection.inspectableBytes).toBeLessThanOrEqual(20_000_000)
+		expect(performanceSelection.inspectableBytes).toBeLessThanOrEqual(25_000_000)
 
 		// verify the committed evals exist in the tree and stay outside the Performance selection
 		expect(treeEntries.some((treeEntry) => treeEntry.path.startsWith("evals/"))).toBe(true)
@@ -264,7 +268,10 @@ test("a partial selection prioritizes production and continues after a file that
 for (const inspectionKind of inspectionKinds) {
 	test(`${inspectionKind} selects the same production files in either tree order up to the exact byte limit`, () => {
 		// include supporting code in earlier paths and let the kind-specific eligibility rules apply.
-		const source = Array.from({ length: 251 }, (_, index) => `src/${String(index).padStart(3, "0")}.ts`)
+		const source = Array.from(
+			{ length: FILLING_FILE_COUNT + 1 },
+			(_, index) => `src/${String(index).padStart(5, "0")}.ts`,
+		)
 		const treeEntries = [
 			"package.json",
 			"AGENTS.md",
@@ -274,7 +281,7 @@ for (const inspectionKind of inspectionKinds) {
 			"fixtures/a.ts",
 			"generated/a.ts",
 			...source,
-		].map((path) => ({ path, size: 200_000 }))
+		].map((path) => ({ path, size: INSPECTABLE_FILE_SIZE_LIMIT_BYTES }))
 		const options = { inspectionKind, treeEntries, modulePaths: null }
 		const chosen = toInspectableFiles(options)
 		const paths = chosen.files.map((file) => file.path)
@@ -286,19 +293,21 @@ for (const inspectionKind of inspectionKinds) {
 		if (inspectionKind === "quality") {
 			expect(paths[0]).toBe("AGENTS.md")
 		}
-		expect(paths).toContain("src/000.ts")
+		expect(paths).toContain("src/00000.ts")
 		expect(paths.filter((path) => path.startsWith("src/"))).toEqual(
 			source.slice(0, paths.filter((path) => path.startsWith("src/")).length),
 		)
-		expect(chosen.omittedPaths).toContain("src/250.ts")
+		expect(chosen.omittedPaths).toContain(source.at(-1) ?? "")
 		expect(paths).not.toContain("fixtures/a.ts")
 		expect(paths).not.toContain("a.test.ts")
 	})
 }
 
 test("a selected Tech Stack source folder budgets its root manifest once before filling the remaining space", () => {
-	const source = Array.from({ length: 250 }, (_, i) => ({ path: `src/${i}.ts`, size: 200_000 }))
-	const treeEntries = [...source, { path: "package.json", size: 200_000 }, { path: "other/app.ts", size: 1 }]
+	// the manifest takes the place of one source file
+	const size = INSPECTABLE_FILE_SIZE_LIMIT_BYTES
+	const source = Array.from({ length: FILLING_FILE_COUNT }, (_, i) => ({ path: `src/${i}.ts`, size }))
+	const treeEntries = [...source, { path: "package.json", size }, { path: "other/app.ts", size: 1 }]
 	const selected = toInspectableFiles({
 		inspectionKind: "upgrades",
 		modulePaths: ["src"],
@@ -307,6 +316,6 @@ test("a selected Tech Stack source folder budgets its root manifest once before 
 	})
 	expect(selected.inspectableBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
 	expect(selected.files[0]?.path).toBe("package.json")
-	expect(selected.files.filter(({ path }) => path.startsWith("src/"))).toHaveLength(249)
+	expect(selected.files.filter(({ path }) => path.startsWith("src/"))).toHaveLength(FILLING_FILE_COUNT - 1)
 	expect(selected.omittedPaths).toHaveLength(1)
 })

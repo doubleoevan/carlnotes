@@ -15,6 +15,7 @@ import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import type { InspectionFindingPassPrompts } from "./inspectionFindingTurn"
 import { type InspectionRepositoryMap, inspectionDirectory } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import {
 	toInspectionSessionSubjectNames,
@@ -30,10 +31,13 @@ export type InspectionFindingPass = {
 	findingsPromptName: PromptName
 	taskPromptName: PromptName
 	subjectPromptName: PromptName
-	readInspectionFindingCandidates?: (snapshotFiles: Map<string, string>) => Promise<InspectionFindingCandidate[]>
+	readInspectionFindingCandidates?: (
+		snapshotFiles: Map<string, string>,
+		sourceRead: InspectionSourceRead,
+	) => Promise<InspectionFindingCandidate[]>
 }
 
-// Performance's pass, which reads its candidates from the repository map in process
+// Performance's pass. the candidates of this pass are the source reader's own candidates
 const PERFORMANCE_FINDING_PASS: InspectionFindingPass = {
 	findingsPromptName: "inspection-performance-findings",
 	taskPromptName: "inspection-performance-task",
@@ -47,13 +51,15 @@ const FINDING_PASSES: Partial<Record<InspectionKind, InspectionFindingPass>> = {
 		findingsPromptName: "inspection-quality-findings",
 		taskPromptName: "inspection-quality-task",
 		subjectPromptName: "read-quality-subject",
-		readInspectionFindingCandidates: (snapshotFiles) => readQualityInspectionFindingCandidates(snapshotFiles),
+		readInspectionFindingCandidates: (snapshotFiles, sourceRead) =>
+			readQualityInspectionFindingCandidates(snapshotFiles, sourceRead),
 	},
 	security: {
 		findingsPromptName: "inspection-security-findings",
 		taskPromptName: "inspection-security-task",
 		subjectPromptName: "read-security-subject",
-		readInspectionFindingCandidates: (snapshotFiles) => readSecurityInspectionFindingCandidates(snapshotFiles),
+		readInspectionFindingCandidates: (snapshotFiles, sourceRead) =>
+			readSecurityInspectionFindingCandidates(snapshotFiles, sourceRead),
 	},
 }
 

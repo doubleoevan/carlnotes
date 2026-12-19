@@ -1,6 +1,7 @@
 // A signed-in reader can estimate on any plan. An ineligible create makes no repository request. The
 // create writes the Topic, its Inspection Repository, and its first Inspection, then starts it
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import * as inspectionExecution from "@carlnotes/db/inspectionExecution"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -253,29 +254,29 @@ test("an eligible owner sees repository and budget refusals in the preview befor
 	expect(stubbedInspectionTopicCreate.reserveSpy).not.toHaveBeenCalled()
 })
 
-test("a whole repository at the 50 MB limit can be previewed without picking modules", async () => {
-	// Quality includes tests that can take a monorepo beyond the previous limit.
+test("a whole repository at the size limit can be previewed without picking modules", async () => {
+	// Quality includes tests. the tests can take a monorepo to the size limit
 	stubbedInspectionTopicCreate.tree = [
 		...toFolderFiles("apps/api", 30_000_000),
-		...toFolderFiles("apps/web", 20_000_000),
+		...toFolderFiles("apps/web", INSPECTION_SIZE_LIMIT_BYTES - 30_000_000),
 	]
 	const [previewStatus, preview] = await postInspectionTopic("/inspection-topics/preview", {
 		inspectionKind: "quality",
 	})
 	expect(previewStatus).toBe(200)
-	expect(preview).toMatchObject({ inspectableBytes: 50_000_000 })
+	expect(preview).toMatchObject({ inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES })
 })
 
 test("a repository over the limit quotes only the files that fit, with optional workspaces", async () => {
 	// include a large unrelated archive in the tree
 	stubbedInspectionTopicCreate.tree = [
 		...toFolderFiles("apps/api", 3_000_000),
-		...toFolderFiles("apps/web", 57_000_000),
+		...toFolderFiles("apps/web", INSPECTION_SIZE_LIMIT_BYTES + 7_000_000),
 		{ path: "data/file.bin", size: 1_100_000_000 },
 	]
 	const [status, body] = await postInspectionTopic("/inspection-topics/preview", {})
 	expect(status).toBe(200)
-	expect(body).toMatchObject({ inspectableBytes: 50_000_000 })
+	expect(body).toMatchObject({ inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES })
 
 	// a pick at or under the limit passes
 	expect((await postInspectionTopic("/inspection-topics/preview", { modulePaths: ["apps/api"] }))[0]).toBe(200)

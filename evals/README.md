@@ -25,7 +25,7 @@ part of `bun test` or the push gate. Run a prompt's eval before shipping a chang
 | `topic-post-discussion/` | the script of the two hosts' recorded talk about a Topic Post | `bun run eval:topic-post-discussion` |
 | `topic-post-chat/` | a question asked from a Topic Post's page, answered from the post and its shared Comments | `bun run eval:topic-post-chat` |
 | `topic-matching/` | how a sent item ranks a user's editable Topics, with no model writing anything | `bun run eval:topic-matching` |
-| `inspection-findings/` | Performance, Quality and Security finding passes on seven fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
+| `inspection-findings/` | Performance, Quality and Security finding passes on eight fixture repositories, scored against labelled symbols | `bun run eval:inspection-findings` |
 
 The promptfoo evals and the review pipeline eval call the local LiteLLM proxy (`bun run carl-up`), under Doppler.
 
@@ -397,7 +397,8 @@ private annotations, caps model spend per case, and removes its accounts and tem
 `inspection-findings/evaluateInspectionFixture.ts` prepares the predecessor and scores a single target. `inspectionFindingsEval.ts` schedules the fixtures and checks their combined cost and coverage.
 
 `inspection-findings/` runs the finding pass, verification and architecture read on five Performance fixtures, one
-Quality fixture and one Security fixture under `inspection-findings/repositories/`. Each fixture's `tree/` folder is the
+Quality fixture, one Security fixture and one Go fixture that all three kinds read, under
+`inspection-findings/repositories/`. Each fixture's `tree/` folder is the
 repository, `manifest.json` describes it as GitHub would with the sha256 of the tree as its commit SHA, and
 `labels.json` holds the module paths the run picks, each planted issue by its fingerprint with the fix effort its fix
 takes, and each clean symbol by its file and name.
@@ -428,21 +429,55 @@ saves one unit for each label, the cost, whether the bar was met, and each fixtu
 turns, tokens, and compactions. A run costs dollars, not cents, so it is started by hand and is in neither `bun test`
 nor the Evals workflow.
 
-The model calls suite requires all six planted issues. The worker deployments suite requires all three. Both check the results after verification and independent guidance. Match the exact subject, fingerprint and focus line. Fail on a protected site, a duplicate, an extra, an excluded file, incomplete coverage or an unresolved charge. The overall release gate requires all 39 source issues and all 97 labels, including ten verified package actions and ten clean package controls. A refusal, failed fixture, unresolved receipt, incomplete read or off-route model blocks the switch. Fix effort is reported separately.
+The model calls suite requires all six planted issues. The worker deployments suite requires all three. Both check the
+results after verification and independent guidance. Match the exact subject, fingerprint and focus line. Fail on a
+protected site, a duplicate, an extra, an excluded file, incomplete coverage or an unresolved charge. The overall
+release gate requires all 39 source issues and all 97 labels, including ten verified package actions and ten clean
+package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
+switch. Fix effort is reported separately.
 
 ### Compare Inspection models
 
-Use `--dry-run` to inspect the bound model and file counts without paying for a call. The unflagged command writes the badge result. Add `--inspection-model anthropicPremium` or `--inspection-model anthropicStandard` and `--read-mode full` or `--read-mode incremental` for a separate result under `evals/results/scoped-reads/`. Security always uses Opus. Add `--suite` with `performance`, `model-calls`, `worker-deploys`, `quality`, `security` or `upgrades` for a focused check.
+Use `--dry-run` to inspect the bound model and file counts without paying for a call. The unflagged command writes the
+badge result. Add `--inspection-model anthropicPremium` or `--inspection-model anthropicStandard` and `--read-mode full`
+or `--read-mode incremental` for a separate result under `evals/results/scoped-reads/`. Security always uses Opus. Add
+`--suite` with `performance`, `model-calls`, `worker-deploys`, `quality`, `security`, `upgrades`, `go-performance`,
+`go-quality`, `go-security` or `go-upgrades` for a focused check.
 
-Set `INSPECTION_EVAL_LEDGER` to the same local SQLite file for every run in a change. The harness holds the worst-case charge before dispatch, settles each receipt once and refuses a call that would reach $200. Keep the ledger across restarts. For the baseline, save a copy of the initial unflagged result as `scoped-reads/before.json`. A full suite costing more than 20% above its reference in `before.json` prints a warning when its models match. The results record predecessor setup costs separately from the target read.
+Set `INSPECTION_EVAL_LEDGER` to the same local SQLite file for every run in a change. The harness holds the worst-case
+charge before dispatch, settles each model attempt's cost once and refuses a call that would reach $200. Set
+`INSPECTION_EVAL_LIMIT_DOLLARS` to a lower limit, such as 60. The run refuses to start unless the value is a number
+above 0 and at most 200 and `INSPECTION_EVAL_LEDGER` is set. Keep the spend record across restarts. For the baseline,
+save a copy of the initial unflagged result as `scoped-reads/before.json`. A full suite costing more than 20% above its
+reference in `before.json` prints a warning when its models match. The results record predecessor setup costs
+separately from the target read.
 
-An incremental run establishes its own predecessor on the selected model and applies a pinned edit. It runs the production planner and rechecks, then grades the resulting open issues. Tech Stack refreshes a frozen package snapshot. The results record actual model IDs, setup dollars, target receipt dollars, scope usage, changed-path coverage, failures and scores. Sum setup and target costs for total spend. Only complete fixtures and comparable complete history inform estimates.
+An incremental run establishes its own predecessor on the selected model and applies a pinned edit. It runs the
+production planner and rechecks, then grades the resulting open issues. Tech Stack refreshes a frozen package snapshot.
+The results record actual model IDs, setup dollars, target receipt dollars, scope usage, changed-path coverage, failures
+and scores. Sum setup and target costs for total spend. Only complete fixtures and comparable complete history inform
+estimates.
 
-`inspection-findings/carlNotesFixture.ts` holds the pinned commit, its temporary export and the checks for the shared worker and guarded calls. It loads the export with `loadInspectionFixture`.
+`inspection-findings/carlNotesFixture.ts` holds the pinned commit, its temporary export and the checks for the shared
+worker and guarded calls. It loads the export with `loadInspectionFixture`. `carlNotesDogfoodEval.ts` runs the dogfood
+check that `--dogfood-carlnotes` starts.
 
-Run `bun evals/inspection-findings/inspectionFindingsEval.ts --plan` for an offline check of all seven locked trees. Add `--dogfood-carlnotes` to verify the historical input alone. The paid command is `bun run eval:inspection-findings --dogfood-carlnotes`. It exports `8cd417dd119cd248a5e4966e0bc768099d32e9af` with `git archive`, opens the temporary tree with the same fixture reader and removes it. The registration in `createMainWorkers` must yield one verified shared worker. Inspections and Scans used separate queues on the same replica. Require complete evidence for the guarded finding, schema, scoring and chat calls and zero flags against them. Save the result separately in `inspection-findings-carlnotes.json` with commits, models, effort, cost, duration, locations and coverage. No customer Topic is created. A plan makes no model calls and cannot establish a passing verdict.
+Run `bun evals/inspection-findings/inspectionFindingsEval.ts --plan` for an offline check of all eight locked trees. Add
+`--dogfood-carlnotes` to verify the historical input alone. The paid command is
+`bun run eval:inspection-findings --dogfood-carlnotes`. It exports `8cd417dd119cd248a5e4966e0bc768099d32e9af` with
+`git archive`, opens the temporary tree with the same fixture reader and removes it. The registration in
+`createMainWorkers` must yield one verified shared worker. Inspections and Scans used separate queues on the same
+replica. Require complete evidence for the guarded finding, schema, scoring and chat calls and zero flags against them.
+Save the result separately in `inspection-findings-carlnotes.json` with commits, models, effort, cost, duration,
+locations and coverage. No customer Topic is created. A plan makes no model calls and cannot establish a passing
+verdict.
 
-Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained issues. The proxy now enforces a budget and separate processes run the long and interactive jobs. The unchanged call and worker must be reconsidered and both fixes confirmed. Compare open fingerprints, report grades and completeness. For Performance, the incremental read must cost at most half the full read.
+Run `doppler run -- bun evals/inspection-findings/pairedReadsEval.ts` for the paid comparison. Use `--plan` to check the
+two synthetic commits without model calls. Performance uses the first commit as the baseline for both the full and
+incremental reads of the second commit. Check the changed query, its unchanged caller, the corrected export and retained
+issues. The proxy now enforces a budget and separate processes run the long and interactive jobs. The unchanged call and
+worker must be reconsidered and both fixes confirmed. Compare open fingerprints, report grades and completeness. For
+Performance, the incremental read must cost at most half the full read.
 After each read the script prints its coverage, which `pairedReadCoverage.ts` counts: the selected files and lines, the
 files and distinct lines its finder read, the selected files it never opened, and each subject's tool calls, attempts,
 tokens, tool bytes and cost.
@@ -488,6 +523,55 @@ binds the fixture's calls as a Security inspection on Claude Opus. A call that n
 read that holds the marker fails the suite. The offline test checks that the key is the tree's one secret-shaped value,
 that redaction removes the marker, that the planted weaknesses cover all six subjects, and that `legacy/` is out of the
 snapshot.
+
+### Go suites
+
+`freight-gateway` is a Go workspace of two modules: `gateway`, a shipment API over Postgres, and `rates`, the pricing
+library and its refresh job. Performance, Quality and Security each read the same tree against labels of their own, in
+`labels-performance.json`, `labels-quality.json` and `labels-security.json`. The suites are `go-performance`,
+`go-quality` and `go-security`. Tech Stack has a frozen fixture of its own, described below. A suite passes if its
+read finishes with every planted issue found, no clean symbol flagged and at most 2 findings outside the labels. The
+three kinds share the tree, so what one plants can be a true finding of another: an injectable query also differs from
+every other query. The run lists apart a finding on a symbol that another kind's labels plant and counts it neither for
+nor against the suite.
+
+| Kind | Planted: file, symbol, finding type | Look-alike: symbol, what keeps it clean |
+|---|---|---|
+| Performance | `gateway/shipments/store.go`, `ListWithCarriers`, `nPlusOneQuery` | `ReadAccountShipment`, one row by its ID |
+| Performance | `gateway/tracking/events.go`, `ListEvents`, `unboundedQuery` | `ListRecentEvents`, a limit of 50 |
+| Performance | `gateway/documents/label.go`, `RenderLabel`, `synchronousIoOnHotPath` | `returnNotice`, embedded by the build |
+| Performance | `rates/lanes/refresh.go`, `RefreshAll`, `unboundedFanOut` | `RefreshExpress`, a group with a limit |
+| Performance | `rates/lanes/surcharges.go`, `SumSurcharges`, `nPlusOneQuery` | `ReadSurcharges`, one request for many lanes |
+| Quality | `gateway/shipments/weight.go`, `billableGrams`, `duplicateLogic` | `TestBillableGrams`, the test of the shared rule |
+| Quality | `rates/go.mod`, `<module>`, `unusedDependency` | `gateway/go.mod`, whose direct requires are all imported |
+| Quality | `gateway/shipments/zones.go`, `zoneFromPostcode`, `deadCode` | `zoneFactor` in `rates/quotes/zones.go`, which `PriceCents` calls |
+| Quality | `gateway/operations/operations.go`, `<module>`, `mixedResponsibilities` | `gateway/audit/audit.go`, one job |
+| Quality | `gateway/carriers/ocean.go`, `ReadOceanStatus`, `inconsistentOperation` | `ReadParcelStatus`, which returns the shared error |
+| Quality | `gateway/shipments/cancel.go`, `CancelShipment`, `brokenWrittenRule` | `HoldShipment`, recorded through `audit.Record` |
+| Security | `gateway/search/search.go`, `FindByReference`, `queryInjection` | `ListEvents`, a bound parameter |
+| Security | `gateway/tracking/pages.go`, `HandleNotePage`, `crossSiteScripting` | `HandleSummaryPage`, escaped by the template |
+| Security | `gateway/shipments/handlers.go`, `HandleRead`, `insecureDirectObjectReference` | `HandlePrice`, filtered by the account |
+| Security | `gateway/documents/files.go`, `HandleCustomsForm`, `pathTraversal` | `HandlePackingSlip`, opened inside an `os.Root` |
+| Security | `gateway/webhooks/webhooks.go`, `HandleTest`, `serverSideRequestForgery` | `HashToken`, a hash of a random token |
+| Security | `rates/partner/client.go`, `NewClient`, `disabledCertificateVerification` | `rotateToken`, a token from `crypto/rand` |
+
+`tech-stack-go.json` is the Go twin of `tech-stack.json`: a Go workspace, its `go.sum` files and the release evidence
+of each module, frozen behind a digest. Its suite is `go-upgrades`. It passes if all 7 planted changes have the
+expected type and fix text, none of the 6 look-alikes is flagged and at most 2 rows fall outside the labels.
+
+| Planted module | Change | Look-alike module | What keeps it clean |
+|---|---|---|---|
+| `batchkit`, `queuekit`, `streamkit` | A new feature for the function each file calls | `calmkit` | Already on the latest version |
+| `router/v5` | A new major path, `router/v6` | `docskit` | The feature is for a function no file calls |
+| `authkit` | A breaking release | `futurekit` | Needs a newer Go than the repository's |
+| `oldkit` | A deprecated module that no file imports | `localkit`, `indirectkit` | Replaced with a local folder, and indirect |
+| `lintkit` | An installed version its author retracted | `laterkit` | Released after the inspection date |
+
+`techStackEval.test.ts` scores both Tech Stack fixtures in `bun test` with no network and no model call.
+
+The release gate leaves these suites out: it still counts 39 planted issues and 97 labels. A full run scores them in
+rows of their own, and their findings do not change whether the gate is met. They have no predecessor, so an incremental
+run leaves them out. The tree builds with Go 1.24.
 
 Start `bun run eval:inspection-findings` before any change to an inspection prompt, the finding pass, or the model an
 inspection kind calls, which is the model and effort `litellm-config.yaml` sets for the kind's

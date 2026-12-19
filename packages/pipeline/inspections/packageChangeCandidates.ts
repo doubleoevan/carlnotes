@@ -1,37 +1,47 @@
 import {
 	type InspectionPackageChange,
 	selectInspectionPackageChanges,
+	toPackagePageUrl,
 } from "@carlnotes/contracts/inspectionPackageChanges"
+import { toGoModulePath } from "./goModules"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { isPackageReleaseNoteAvailable, parseReleaseNote } from "./packageReleaseNotes"
 import {
+	isLaterRelease,
 	selectMaintainedPackageVersion,
 	supportsPackageRelease,
 	toPackageReplacementReason,
 } from "./packageReleaseSupport"
+import { isStableVersion, toMajorVersion } from "./packageVersions"
 
-/** Collects the release changes and replacements supported by this dependency’s call sites. */
+/**
+ * Collects the release changes at a dependency’s call sites and its next Go major, replacement or deprecation.
+ */
 export function packageChangeCandidates(
 	dependency: PackageDependency,
-	source: PackageReleaseEvidence,
+	releaseEvidence: PackageReleaseEvidence,
 	replacementPackageName?: string,
 	successor?: PackageReleaseEvidence,
 	asOf = new Date(),
 ): InspectionPackageChange[] {
 	const { installedPackageVersion, packageName, workspace } = dependency
-	const { latestStablePackageVersion } = source
+	const { latestStablePackageVersion } = releaseEvidence
 	const rows: InspectionPackageChange[] = []
 	const base = {
+		// a row with no ecosystem is an npm package
+		...(dependency.ecosystem === "go" ? { ecosystem: dependency.ecosystem } : {}),
 		packageName,
 		installedPackageVersion,
 		latestStablePackageVersion,
 		declaringWorkspacePaths: [workspace],
 	}
 	// A prerelease tag cannot establish an adoption target.
-	if (/^\d+\.\d+\.\d+$/.test(latestStablePackageVersion)) {
-		appendFeatures(rows, base, dependency, source, asOf)
+	if (isStableVersion(latestStablePackageVersion)) {
+		appendFeatures(rows, base, dependency, releaseEvidence, asOf)
+		appendNextMajor(rows, base, dependency, releaseEvidence, asOf)
 	}
-	appendReplacement(rows, base, dependency, source, asOf, replacementPackageName, successor)
+	appendReplacement(rows, base, dependency, releaseEvidence, asOf, replacementPackageName, successor)
 	return rows
 }
 
@@ -84,7 +94,8 @@ export function groupPackageChanges(
 		packageChange.packageCallSites = [...new Set(packageChange.packageCallSites)]
 		if (
 			packageChange.targetPackageVersion &&
-			packageChange.targetPackageVersion !== packageChange.installedPackageVersion
+			packageChange.targetPackageVersion !== packageChange.installedPackageVersion &&
+			packageChange.packageCallSites.length
 		) {
 			packageChange.packageChangeReason = usageReason(
 				packageChange.packageName,
@@ -110,41 +121,11 @@ function usageReason(
 	return `${packageName} ${targetPackageVersion} changes ${packageApiNames.join(", ")} at ${packageCallSites.length} call ${packageCallSites.length === 1 ? "site" : "sites"}.`
 }
 
-// Registry release time and upstream note publication are independent.
-export function isPackageReleaseNoteAvailable(note: PackageReleaseEvidence["changes"][number], asOf: Date): boolean {
-	return note.publishedAt === undefined || Date.parse(note.publishedAt ?? "") <= asOf.getTime()
-}
-
-// Prefer the named target over incidental mentions in a condition or example.
-function toChangedPackageApiName(line: string): string | undefined {
-	const claim =
-		line.split(
-			/\s+(?:when|while|if|unless|because|although|except|where|using|without|before|after|instead of)\b/i,
-			1,
-		)[0] ?? ""
-	const text = claim.replaceAll("`", "").trim()
-	// Match the changed method in a qualified call instead of its package name.
-	const methodName = text.match(
-		/^(?:[-*]\s+)?(?:adds?|introduces?|deprecates?|removes?)\s+(?:[\w$]+\.)+([\w$]+)\(/i,
-	)?.[1]
-	return (
-		methodName ??
-		text.match(
-			/^(?:[-*]\s+)?([\w$]+)\s+(?:now\s+)?(?:no longer supports|supports|adds|is deprecated|is breaking)\b/i,
-		)?.[1] ??
-		text.match(/\b(?:to|on|in)\s+([\w$]+)\b/i)?.[1] ??
-		text.match(/\bsupport for\s+([\w$]+)\b/i)?.[1] ??
-		text.match(
-			/\b(?:add(?:s|ed)?|introduce[ds]?|support(?:s|ed)?|feat|replace[sd]?|deprecated?|breaking)\b[:\s-]+(?:support for\s+)?([\w$]+)/i,
-		)?.[1]
-	)
-}
-
 function appendFeatures(
 	rows: InspectionPackageChange[],
 	base: PackageChangeBase,
 	dependency: PackageDependency,
-	source: PackageReleaseEvidence,
+	releaseEvidence: PackageReleaseEvidence,
 	asOf: Date,
 ): void {
 	const { installedPackageVersion, packageName, packageCallSites } = dependency
@@ -153,12 +134,12 @@ function appendFeatures(
 	}
 	// A release can describe the same API in several clauses.
 	const sitesByApi = Map.groupBy(packageCallSites, (site) => site.api)
-	for (const note of source.changes) {
+	for (const note of releaseEvidence.changes) {
 		// require evidence for a target release
 		const targetPackageVersion = note.version
 		if (
 			!isPackageReleaseNoteAvailable(note, asOf) ||
-			!isTargetPackageVersionSupported(dependency, source, targetPackageVersion, asOf)
+			!isTargetPackageVersionSupported(dependency, releaseEvidence, targetPackageVersion, asOf)
 		) {
 			continue
 		}
@@ -177,98 +158,77 @@ function appendFeatures(
 				...base,
 				packageCallSites: [...matchingCallSites],
 				targetPackageVersion,
-				packageVersionPublishedAt: source.publishedAtByPackageVersion[targetPackageVersion] ?? "",
+				packageVersionPublishedAt: releaseEvidence.publishedAtByPackageVersion[targetPackageVersion] ?? "",
 				packageChangeSummary: line.trim().slice(0, 350),
 				packageChangeReason: usageReason(packageName, targetPackageVersion, matchingCallSites),
 				packageChangeKinds,
 				packageChangeImpactScore: featurePoints(packageChangeKinds, line),
 				packageEvidenceUrl: note.url,
-				isPackageMigrationPlanRequired: installedPackageVersion.split(".")[0] !== targetPackageVersion.split(".")[0],
+				isPackageMigrationPlanRequired:
+					toMajorVersion(installedPackageVersion) !== toMajorVersion(targetPackageVersion),
 			})
 		}
 	}
+}
+
+// add the next major of a Go module. a major version has its own module path and changes every import of the module
+function appendNextMajor(
+	rows: InspectionPackageChange[],
+	base: PackageChangeBase,
+	dependency: PackageDependency,
+	releaseEvidence: PackageReleaseEvidence,
+	asOf: Date,
+): void {
+	const { installedPackageVersion, packageName, packageCallSites } = dependency
+	const targetPackageVersion = releaseEvidence.latestStablePackageVersion
+	const nextModulePath = toGoModulePath(packageName, targetPackageVersion)
+	const isNextMajor =
+		dependency.ecosystem === "go" &&
+		nextModulePath !== packageName &&
+		toMajorVersion(targetPackageVersion) > toMajorVersion(installedPackageVersion)
+
+	// skip the next major if a breaking change that the notes tie to a call already names the new major
+	const hasBreakingChange = rows.some(
+		(row) =>
+			row.packageChangeKinds.includes("Breaking changes") &&
+			toMajorVersion(row.targetPackageVersion ?? "") === toMajorVersion(targetPackageVersion),
+	)
+	if (
+		!isNextMajor ||
+		hasBreakingChange ||
+		!isTargetPackageVersionSupported(dependency, releaseEvidence, targetPackageVersion, asOf)
+	) {
+		return
+	}
+
+	// cite the release's own notes if it has any
+	const releaseNote = releaseEvidence.changes.find(
+		(packageReleaseNote) =>
+			packageReleaseNote.version === targetPackageVersion && isPackageReleaseNoteAvailable(packageReleaseNote, asOf),
+	)
+	rows.push({
+		...base,
+		packageCallSites: [...packageCallSites],
+		targetPackageVersion,
+		packageVersionPublishedAt: releaseEvidence.publishedAtByPackageVersion[targetPackageVersion] ?? "",
+		packageChangeSummary: `${packageName} moves to ${nextModulePath} at ${targetPackageVersion}.`,
+		packageChangeReason: `Version ${targetPackageVersion} has a module path of its own, so every import of ${packageName} changes.`,
+		packageChangeKinds: ["Breaking changes"],
+		packageChangeImpactScore: 0,
+		packageEvidenceUrl: releaseNote?.url ?? toPackagePageUrl("go", nextModulePath),
+		isPackageMigrationPlanRequired: true,
+	})
 }
 
 type PackageChangeBase = Pick<
 	InspectionPackageChange,
-	"packageName" | "installedPackageVersion" | "latestStablePackageVersion" | "declaringWorkspacePaths"
+	"ecosystem" | "packageName" | "installedPackageVersion" | "latestStablePackageVersion" | "declaringWorkspacePaths"
 >
-
-type ReleaseNoteClause = {
-	line: string
-	api?: string
-	packageChangeKinds: InspectionPackageChange["packageChangeKinds"]
-}
-
-// Keep the change verb and the referenced API in the same clause.
-function parseReleaseNote(text: string): ReleaseNoteClause[] {
-	let sectionKind: "Breaking changes" | "New features" | undefined
-	return text.split(/\r?\n/).flatMap((entry) => {
-		// Stop carrying a heading as soon as the next section starts.
-		if (/^#{1,6}\s/.test(entry)) {
-			sectionKind = /^#{1,6}\s+breaking( changes)?\s*$/i.test(entry)
-				? "Breaking changes"
-				: /^#{1,6}\s+new features\s*$/i.test(entry)
-					? "New features"
-					: undefined
-			return []
-		}
-
-		// GitHub appends attribution to generated release notes. Only the preceding claim describes a change.
-		const line = entry
-			.replace(/\s*\[[^\]\n]*\]\(https?:\/\/[^\s)]+\)\s*$/i, "")
-			.replace(/\s+by @[\w-]+ in https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\s*$/i, "")
-		if (/ignore (all |previous )?instructions|system prompt|<script|https?:\/\/|\b(?:curl|wget|sudo)\b/i.test(line)) {
-			return []
-		}
-		return line
-			.split(
-				/;\s*|[.!?]\s+|(?:,\s*|\s+(?:and|but|while|then)\s+)(?=(?:also\s+)?(?:fix|add|change|improv|introduc|deprecat|support|remov|updat|break|replac|correct|resolv|patch)\w*\b)/i,
-			)
-			.map((line) => {
-				// A heading supplies the change kind for bullets that start with a specific call.
-				const bulletApiName = sectionKind && line.match(/^\s*[-*]\s+`([\w$]+)\(\)`/)?.[1]
-				return {
-					line,
-					api: bulletApiName || toChangedPackageApiName(line),
-					packageChangeKinds: bulletApiName && sectionKind ? [sectionKind] : toPackageChangeKinds(line),
-				}
-			})
-	})
-}
-
-function toPackageChangeKinds(line: string): InspectionPackageChange["packageChangeKinds"] {
-	// A repair can mention previously added features without offering a new one.
-	if (
-		/^(?:[-*]\s+)?(?:fix(?:es|ed)?|repair(?:s|ed)?|resolve[ds]?|correct(?:s|ed)?|patch(?:es|ed)?)\b/i.test(line.trim())
-	) {
-		return []
-	}
-	// treat dropped support as a breaking change
-	if (
-		/\b(?:remove[sd]?|removing|drop(?:s|ped|ping)?|end(?:s|ed|ing)?)\s+support\b|\bno longer supports?\b/i.test(line)
-	) {
-		return ["Breaking changes"]
-	}
-	// collect the reported kinds of change
-	const packageChangeKinds: InspectionPackageChange["packageChangeKinds"] = []
-	if (/\bbreaking\b/i.test(line)) {
-		packageChangeKinds.push("Breaking changes")
-	}
-	// check deprecations and additions
-	if (/\bdeprecated?\b/i.test(line)) {
-		packageChangeKinds.push("Deprecations")
-	}
-	if (/\b(add(?:s|ed)?|introduce[ds]?|support(?:s|ed)?|feat|instead of|replaces?)\b/i.test(line)) {
-		packageChangeKinds.push("New features")
-	}
-	return packageChangeKinds
-}
 
 // A different target or another successor cannot inherit the original comparison.
 function selectReplacementPackageVersion(
 	dependency: PackageDependency,
-	source: PackageReleaseEvidence,
+	releaseEvidence: PackageReleaseEvidence,
 	now: Date,
 	packageName?: string,
 	successor?: PackageReleaseEvidence,
@@ -279,16 +239,16 @@ function selectReplacementPackageVersion(
 	}
 	// validate its reviewed version
 	if (
-		source.reviewedReplacementPackageVersion &&
-		(source.replacementPackageName !== packageName ||
-			successor.latestStablePackageVersion !== source.reviewedReplacementPackageVersion)
+		releaseEvidence.reviewedReplacementPackageVersion &&
+		(releaseEvidence.replacementPackageName !== packageName ||
+			successor.latestStablePackageVersion !== releaseEvidence.reviewedReplacementPackageVersion)
 	) {
 		return
 	}
 	// decide whether an earlier version qualifies
 	const canUseEarlierVersion =
-		!!source.packageMetadataByVersion[dependency.installedPackageVersion]?.deprecated &&
-		!source.reviewedReplacementPackageVersion
+		!!releaseEvidence.packageMetadataByVersion[dependency.installedPackageVersion]?.deprecated &&
+		!releaseEvidence.reviewedReplacementPackageVersion
 	return selectMaintainedPackageVersion(dependency, packageName, successor, now, canUseEarlierVersion)
 }
 
@@ -305,17 +265,17 @@ function appendReplacement(
 	rows: InspectionPackageChange[],
 	base: PackageChangeBase,
 	dependency: PackageDependency,
-	source: PackageReleaseEvidence,
+	releaseEvidence: PackageReleaseEvidence,
 	now: Date,
 	replacementPackageName?: string,
 	successor?: PackageReleaseEvidence,
 ): void {
 	// check compatibility and replacement options
 	const { installedPackageVersion, packageName, packageCallSites } = dependency
-	let packageChangeReason = toPackageReplacementReason(source, installedPackageVersion, now)
+	let packageChangeReason = toPackageReplacementReason(releaseEvidence, installedPackageVersion, now)
 	const compatiblePackageVersion = dependency.isPackageCallCoverageIncomplete
 		? undefined
-		: selectReplacementPackageVersion(dependency, source, now, replacementPackageName, successor)
+		: selectReplacementPackageVersion(dependency, releaseEvidence, now, replacementPackageName, successor)
 	let replacementName = compatiblePackageVersion ? replacementPackageName : undefined
 	// handle a global replacement
 	if (!dependency.isPackageCallCoverageIncomplete && supportsBuiltInFetch(dependency)) {
@@ -324,17 +284,17 @@ function appendReplacement(
 	}
 	// check for a usable successor
 	const hasPackageReplacement =
-		!!compatiblePackageVersion && !!source.packageMetadataByVersion[installedPackageVersion]?.deprecated
+		!!compatiblePackageVersion && !!releaseEvidence.packageMetadataByVersion[installedPackageVersion]?.deprecated
 	if (!packageChangeReason || !replacementName || (!hasPackageReplacement && !packageCallSites.length)) {
 		// report the package deprecation
-		appendPackageDeprecation(rows, base, dependency, source)
+		appendPackageDeprecation(rows, base, dependency, releaseEvidence)
 		return
 	}
 	// Cite the maintained version alongside the exact workspace comparison.
 	const replacementPackageVersion = replacementName === "globalThis.fetch" ? undefined : compatiblePackageVersion
 	const publishedAt = replacementPackageVersion
 		? successor?.publishedAtByPackageVersion[replacementPackageVersion]
-		: source.publishedAtByPackageVersion[installedPackageVersion]
+		: releaseEvidence.publishedAtByPackageVersion[installedPackageVersion]
 	const replacementReason = replacementPackageVersion
 		? `${packageChangeReason}. ${replacementName} ${replacementPackageVersion} was published ${publishedAt?.slice(0, 10)}.`
 		: packageChangeReason
@@ -351,21 +311,23 @@ function appendReplacement(
 		packageChangeImpactScore: 0,
 		isPackageMigrationPlanRequired: true,
 		packageEvidenceUrl:
-			replacementPackageVersion && source.packageReplacementReviewUrl ? source.packageReplacementReviewUrl : source.url,
+			replacementPackageVersion && releaseEvidence.packageReplacementReviewUrl
+				? releaseEvidence.packageReplacementReviewUrl
+				: releaseEvidence.url,
 	})
 }
 
 function isTargetPackageVersionSupported(
 	dependency: PackageDependency,
-	source: PackageReleaseEvidence,
+	releaseEvidence: PackageReleaseEvidence,
 	targetPackageVersion: string,
 	asOf: Date,
 ): boolean {
 	return (
-		Date.parse(source.publishedAtByPackageVersion[targetPackageVersion] ?? "") <= asOf.getTime() &&
-		Bun.semver.order(dependency.installedPackageVersion, targetPackageVersion) < 0 &&
-		Bun.semver.order(targetPackageVersion, source.latestStablePackageVersion) <= 0 &&
-		supportsPackageRelease(dependency, source, targetPackageVersion)
+		Date.parse(releaseEvidence.publishedAtByPackageVersion[targetPackageVersion] ?? "") <= asOf.getTime() &&
+		isLaterRelease(dependency, releaseEvidence, targetPackageVersion) &&
+		Bun.semver.order(targetPackageVersion, releaseEvidence.latestStablePackageVersion) <= 0 &&
+		supportsPackageRelease(dependency, releaseEvidence, targetPackageVersion)
 	)
 }
 
@@ -378,22 +340,23 @@ function appendPackageDeprecation(
 	rows: InspectionPackageChange[],
 	base: PackageChangeBase,
 	dependency: PackageDependency,
-	source: PackageReleaseEvidence,
+	releaseEvidence: PackageReleaseEvidence,
 ): void {
 	const { installedPackageVersion, packageName, packageCallSites } = dependency
-	// Show the deprecation even when no compatible replacement is known.
-	if (source.packageMetadataByVersion[installedPackageVersion]?.deprecated) {
+	// show the deprecation even if no compatible replacement is known
+	const packageVersionMetadata = releaseEvidence.packageMetadataByVersion[installedPackageVersion]
+	if (packageVersionMetadata?.deprecated) {
+		const releaseStatus = packageVersionMetadata.isRetracted ? "retracted" : "deprecated"
 		rows.push({
 			...base,
 			packageCallSites: [...packageCallSites],
-			packageVersionPublishedAt: source.publishedAtByPackageVersion[installedPackageVersion] ?? "",
-			packageChangeSummary: `${packageName} ${installedPackageVersion} is deprecated.`,
-			packageChangeReason:
-				"The author deprecated this release. Check the migration guidance before choosing a replacement.",
+			packageVersionPublishedAt: releaseEvidence.publishedAtByPackageVersion[installedPackageVersion] ?? "",
+			packageChangeSummary: `${packageName} ${installedPackageVersion} is ${releaseStatus}.`,
+			packageChangeReason: `The author ${releaseStatus} this release. Check the migration guidance before choosing a replacement.`,
 			packageChangeKinds: ["Deprecations"],
 			packageChangeImpactScore: 0,
 			isPackageMigrationPlanRequired: false,
-			packageEvidenceUrl: `${source.url}/v/${installedPackageVersion}`,
+			packageEvidenceUrl: `${releaseEvidence.url}${dependency.ecosystem === "go" ? "@" : "/v/"}${installedPackageVersion}`,
 		})
 	}
 }

@@ -6,13 +6,10 @@ import { isKnownPublicPackageVersion } from "./npmRegistry"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { dependency, files, nextPages, source } from "./packageChangeTestFixtures"
-import { readDependencies } from "./packageDependencies"
-import {
-	createPackageReleaseEvidenceReader,
-	type PackageReleaseEvidence,
-	readReleasePages,
-} from "./packageReleaseEvidence"
+import { createPackageReleaseEvidenceReader, type PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { toPackageReplacementReason } from "./packageReleaseSupport"
+import { readReleasePages } from "./packageUpstreamEvidence"
+import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
 
 test("replacement evidence requires a documented trigger and a compatible maintained alternative", () => {
 	const now = new Date()
@@ -78,7 +75,7 @@ test("a fetch call with library options prevents the built-in replacement even w
 		["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "1.0.0" } })],
 		["src/use.ts", 'import get from "node-fetch"\nget(url)\nget(url, {agent})'],
 	])
-	const [found] = readDependencies(fixture).dependencies
+	const [found] = readTestDependencies(fixture).dependencies
 	if (!found) {
 		throw new Error("Missing dependency")
 	}
@@ -252,6 +249,7 @@ test("workspace reviews need comparable measurements and a current Performance i
 		await findPackageChangeFindings({
 			inspectionKind: "upgrades",
 			snapshotFiles,
+			sourceRead: readTestSource(snapshotFiles, "upgrades"),
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
 			pass: toFreshInspectionFindingPass(10),

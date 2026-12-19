@@ -1,92 +1,51 @@
+// run the source reader once over a batch of files in the reader child and measure the read
 import { readFileSync } from "node:fs"
-import { readdir, readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { readerMetricKeys } from "@carlnotes/contracts/inspectionMeasurements"
-import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
-import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
-import { readProcessTree } from "../processTree"
 import {
-	type InspectionRepositoryMap,
-	type InspectionRepositoryMapFile,
-	joinInspectionMaps,
-} from "./inspectionRepositoryMap"
+	SOURCE_READER_RULES_VERSION,
+	type SourceReaderFile,
+	type SourceReaderResult,
+} from "@carlnotes/contracts/sourceReader"
+import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
+import type { InspectionMapChildRequest } from "./inspectionMapChild"
+import { type InspectionSourceRead, joinSourceReads } from "./inspectionSourceRead"
+import { type ReaderMetrics, recordPeakResidentMemory, sampleReaderTree, toPeakResidentBytes } from "./readerTreeMemory"
+import { toSnapshotStream } from "./snapshotStream"
+import {
+	READER_MEMORY_LIMIT_BYTES,
+	READER_TIME_LIMIT_MS,
+	ReaderLimitError,
+	type SourceReaderReply,
+	toRequestLine,
+	toSourceReaderPath,
+	toSourceReaderRequest,
+	toSourceReaderResult,
+	toStreamFiles,
+} from "./sourceReader"
 
-type ReaderMetrics = Record<string, number>
-type InspectionSourceReaderOptions = {
+// the minimum limit on a read's result text. a small selection's map entries can be longer than its files
+const MINIMUM_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024
+
+// the result text that the rest of a read may return across all its batches
+export type OutputBudget = { remainingBytes: number }
+
+export type InspectionSourceReaderOptions = {
 	onFailed?: (paths: string[]) => void
-	// supply the selected files and optional prior index
+	// the files to read, the inspection kind whose rules run and the whole selection if the files are only a batch
 	files: Map<string, string>
-	prior?: InspectionRepositoryMap
+	inspectionKind: InspectionKind
+	selectedFiles?: Map<string, string>
 	metrics: ReaderMetrics
+	outputBudget?: OutputBudget
 
 	// configure cancellation, reader selection and resource limits
 	signal?: AbortSignal
 	script?: URL
 	timeLimitMs?: number
 	memoryLimitBytes?: number
-}
-
-/** Converts raw Darwin rusage bytes or Linux VmHWM KiB to bytes. */
-export function toPeakResidentBytes(rawPeakResidentMemory: number, hostPlatform: NodeJS.Platform): number {
-	return hostPlatform === "darwin" ? rawPeakResidentMemory : rawPeakResidentMemory * 1024
-}
-
-/** Records the peak of simultaneous samples, including descendants in separate process groups. */
-async function sampleReaderTree(readerProcess: Bun.Subprocess, readerMetrics: ReaderMetrics): Promise<Set<number>> {
-	// read only the tree on Linux, including children started by any thread
-	if (process.platform === "linux") {
-		return sampleLinuxReaderTree(readerProcess, readerMetrics)
-	}
-	const { ids: readerProcessIds, rss: treeResidentKiB } = await readProcessTree(readerProcess.pid)
-	readerMetrics.peakResidentBytes = Math.max(readerMetrics.peakResidentBytes ?? 0, treeResidentKiB * 1024)
-	return readerProcessIds
-}
-
-async function sampleLinuxReaderTree(
-	readerProcess: Bun.Subprocess,
-	readerMetrics: ReaderMetrics,
-): Promise<Set<number>> {
-	// let the worker handle heartbeats between process and thread reads
-	const readerProcessIds = new Set([readerProcess.pid])
-	let treeResidentKiB = 0
-	for (const processId of readerProcessIds) {
-		// tolerate a child exiting between enumeration and sampling
-		try {
-			// add the current resident pages and retain the root high-water mark
-			const processStatus = await readFile(`/proc/${processId}/status`, "utf8")
-			treeResidentKiB += Number(/^VmRSS:\s+(\d+)/m.exec(processStatus)?.[1] ?? 0)
-			if (processId === readerProcess.pid) {
-				recordPeakResidentMemory(processStatus, readerMetrics)
-			}
-
-			// include descendants created by any thread
-			const threadIds = await readdir(`/proc/${processId}/task`)
-			for (const threadId of threadIds) {
-				await addChildProcessIds(readerProcessIds, `/proc/${processId}/task/${threadId}/children`)
-			}
-		} catch {}
-	}
-
-	// compare the simultaneous sum with earlier samples
-	if (treeResidentKiB) {
-		readerMetrics.peakResidentBytes = Math.max(
-			readerMetrics.peakResidentBytes ?? 0,
-			toPeakResidentBytes(treeResidentKiB, "linux"),
-		)
-	}
-	return readerProcessIds
-}
-
-async function addChildProcessIds(readerProcessIds: Set<number>, threadChildrenPath: string): Promise<void> {
-	try {
-		// collect positive process IDs while the thread still exists
-		const childProcessIdList = await readFile(threadChildrenPath, "utf8")
-		for (const childProcessIdText of childProcessIdList.trim().split(/\s+/)) {
-			if (Number(childProcessIdText) > 0) {
-				readerProcessIds.add(Number(childProcessIdText))
-			}
-		}
-	} catch {}
 }
 
 function recordReaderProgress(readerMessage: unknown, readerMetrics: ReaderMetrics): boolean {
@@ -113,23 +72,49 @@ function recordReaderProgress(readerMessage: unknown, readerMetrics: ReaderMetri
 	return true
 }
 
-/** Runs the planning map in its own process and retains observations on every exit. */
-export async function readInspectionSource({
+/**
+ * Reads the files as syntax in a child process and keeps the measurements no matter how the read ends.
+ */
+export async function readInspectionSource(options: InspectionSourceReaderOptions): Promise<InspectionSourceRead> {
+	const collectMemory = createMemoryCollection()
+	const readerResult = await readSourceBatch(options)
+	const sourceRead = joinSourceReads(
+		[readerResult],
+		readerResult.unreadPaths.map((unreadPath) => unreadPath.path),
+	)
+	countMappedFiles(sourceRead, options.metrics)
+
+	// name the files with no entry in the map
+	if (sourceRead.unreadPaths.length) {
+		options.onFailed?.(sourceRead.unreadPaths)
+	}
+
+	// let go of the result's bytes and text before the static checks start their own child
+	collectMemory()
+	return sourceRead
+}
+
+/**
+ * Runs the source reader once over a batch of files. The batch's imports resolve against every selected path.
+ */
+export async function readSourceBatch({
 	files: snapshotFiles,
-	onFailed,
-	prior: previousRepositoryMap,
+	inspectionKind,
+	selectedFiles = snapshotFiles,
 	metrics: readerMetrics,
 	signal: cancellationSignal,
 	script: readerScriptUrl,
-	timeLimitMs,
-	memoryLimitBytes = 768 * 1024 * 1024,
-}: InspectionSourceReaderOptions): Promise<InspectionRepositoryMap> {
+	timeLimitMs = READER_TIME_LIMIT_MS,
+	memoryLimitBytes = READER_MEMORY_LIMIT_BYTES,
+	outputBudget = toOutputBudget(selectedFiles),
+}: InspectionSourceReaderOptions): Promise<SourceReaderResult> {
 	// reset only the reader observations when a caller reuses its snapshot measurements
 	for (const readerMetricKey of readerMetricKeys) {
 		delete readerMetrics[readerMetricKey]
 	}
 
 	// keep the timer and the samples outside the reader
+	const collectMemory = createMemoryCollection()
 	const readStartedAtMs = performance.now()
 	let readerProcess: Bun.Subprocess | undefined
 	let memorySampleTimer: ReturnType<typeof setTimeout> | undefined
@@ -175,16 +160,33 @@ export async function readInspectionSource({
 	try {
 		// check for cancellation before spawning the reader
 		cancellationSignal?.throwIfAborted()
-		const { map: repositoryMap, failed: failedFilePaths } = await runChildProcessRequest({
+
+		// stream the batch with the manifests that its imports resolve against
+		const streamFiles = toStreamFiles(snapshotFiles, selectedFiles)
+		const readerRequest = toSourceReaderRequest({
+			inspectionKind,
+			paths: [...selectedFiles.keys()],
+			timeLimitMs,
+			memoryLimitBytes,
+		})
+		const childRequest: InspectionMapChildRequest = { binaryPath: toSourceReaderPath() }
+		let resultOutput: Promise<string> | undefined
+		const readerReply = await runChildProcessRequest({
 			scriptPath: Bun.fileURLToPath(readerScriptUrl ?? new URL("./inspectionMapChild.ts", import.meta.url)),
-			request: { files: snapshotFiles, prior: previousRepositoryMap },
+			request: childRequest,
+			stdin: toSnapshotStream(streamFiles, toRequestLine(readerRequest)),
 			env: toChildProcessEnvironment(tmpdir(), []),
-			timeLimitMs: timeLimitMs ?? 90000,
+			timeLimitMs,
 			killSignal: "SIGKILL",
 			silent: true,
 			separateProcessGroup: true,
 			beforeStop,
 			onProgress: (readerMessage) => recordReaderProgress(readerMessage, readerMetrics),
+			readOutput(readerOutput): void {
+				// a read that fails before its reply never awaits the output. handle the output's error here too
+				resultOutput = readLimitedOutput(readerOutput, outputBudget.remainingBytes)
+				resultOutput.catch(() => {})
+			},
 			afterSpawn(processHandle): void {
 				// stop immediately if cancellation coincides with listener registration
 				readerProcess = processHandle
@@ -221,37 +223,7 @@ export async function readInspectionSource({
 				}
 				sampleReaderMemory()
 			},
-			toResult: (readerReply: InspectionRepositoryMap & { failedPaths?: string[] }) => {
-				// reject malformed results before counting any entries
-				if (
-					readerReply?.version !== 1 ||
-					!isDigest(readerReply.digest) ||
-					!Array.isArray(readerReply.files) ||
-					readerReply.files.length !== snapshotFiles.size ||
-					// reject duplicate or unexpected paths before reusing the index
-					new Set(readerReply.files.map((mapEntry) => mapEntry.path)).size !== snapshotFiles.size ||
-					readerReply.files.some((mapEntry) => !snapshotFiles.has(mapEntry.path) || !isMapEntry(mapEntry))
-				) {
-					throw Error("Invalid reader response")
-				}
-
-				// validate explicit failures against the complete manifest and strip their paths
-				const { failedPaths = [], ...repositoryMap } = readerReply
-				if (
-					!Array.isArray(failedPaths) ||
-					failedPaths.length > snapshotFiles.size ||
-					failedPaths.some((failedFilePath) => !snapshotFiles.has(failedFilePath))
-				) {
-					throw Error("Invalid reader response")
-				}
-
-				// reject duplicate reports for the same file
-				const failedFilePaths = new Set(failedPaths)
-				if (failedFilePaths.size !== failedPaths.length) {
-					throw Error("Invalid reader response")
-				}
-				return { map: repositoryMap, failed: failedFilePaths }
-			},
+			toResult: (readerReply: SourceReaderReply) => readerReply,
 			toTimeLimitError: () => new ReaderLimitError("time"),
 			toExitError: ({ signalCode }) =>
 				hasExceededMemoryLimit
@@ -263,11 +235,20 @@ export async function readInspectionSource({
 
 		// reject a queued reply if the caller cancelled while the child was stopping
 		cancellationSignal?.throwIfAborted()
-		countMappedFiles(repositoryMap, snapshotFiles, previousRepositoryMap, failedFilePaths, readerMetrics)
-		if (failedFilePaths.size) {
-			onFailed?.([...failedFilePaths])
+
+		// take the text out of its promise. nothing holds the text after the parse
+		const takeOutputText = async (): Promise<string> => {
+			const outputText = (await resultOutput) ?? ""
+			resultOutput = undefined
+			return outputText
 		}
-		return repositoryMap
+
+		// collect garbage before this result is parsed. resident memory stays near the memory that the reads still use
+		const outputText = await takeOutputText()
+		collectMemory()
+		const readerResult = toBatchResult(toSourceReaderResult(readerReply, outputText), streamFiles, snapshotFiles)
+		outputBudget.remainingBytes -= outputText.length
+		return readerResult
 	} finally {
 		// keep the original error if a measurement is unavailable
 		isReaderFinished = true
@@ -295,162 +276,122 @@ export async function readInspectionSource({
 	}
 }
 
-export class ReaderLimitError extends Error {
-	constructor(readonly reason: "time" | "memory" | "killed") {
-		super(reason === "time" ? "Reader timed out" : "Reader stopped")
+// the result text that a read of the files may return. the text may be as long as the files themselves.
+// no file can fill the worker with output
+export function toOutputBudget(files: ReadonlyMap<string, string>): OutputBudget {
+	const fileBytes = files.values().reduce((byteCount, fileText) => byteCount + fileText.length, 0)
+	return { remainingBytes: Math.max(MINIMUM_OUTPUT_LIMIT_BYTES, fileBytes) }
+}
+
+// reads the source reader's whole output as text, up to the read's output budget
+async function readLimitedOutput(readerOutput: ReadableStream<Uint8Array>, outputLimitBytes: number): Promise<string> {
+	const textDecoder = new TextDecoder()
+	const textParts: string[] = []
+	let outputBytes = 0
+
+	// stop at the limit. no output can fill the worker
+	const collectMemory = createMemoryCollection()
+	for await (const outputChunk of readerOutput) {
+		outputBytes += outputChunk.byteLength
+		if (outputBytes > outputLimitBytes) {
+			throw new ReaderLimitError("memory")
+		}
+
+		// decode each chunk as the chunk arrives. the bytes are never held beside the text
+		textParts.push(textDecoder.decode(outputChunk, { stream: true }))
+		collectMemory()
+	}
+
+	// join the text once after the last chunk
+	textParts.push(textDecoder.decode())
+	return textParts.join("")
+}
+
+// checks that the reply accounts for every file of the stream, then keeps the batch's own files
+function toBatchResult(
+	readerResult: SourceReaderResult,
+	streamFiles: ReadonlyMap<string, string>,
+	batchFiles: ReadonlyMap<string, string>,
+): SourceReaderResult {
+	// check that each file has one entry or is listed once as unread
+	const { files, unreadPaths } = readerResult
+	if (
+		readerResult.version !== 1 ||
+		readerResult.rulesVersion !== SOURCE_READER_RULES_VERSION ||
+		// check the lists before their entries
+		!Array.isArray(files) ||
+		!Array.isArray(unreadPaths) ||
+		!hasExactPaths([...files, ...unreadPaths], streamFiles) ||
+		!files.every(isSourceFile)
+	) {
+		throw new Error("Invalid reader response")
+	}
+
+	// keep the batch's own files. a manifest of another batch was read only to resolve imports
+	if (streamFiles.size === batchFiles.size) {
+		return readerResult
+	}
+	const isBatchPath = ({ path }: { path: string }): boolean => batchFiles.has(path)
+	const isBatchFilePath = ({ filePath }: { filePath: string }): boolean => batchFiles.has(filePath)
+	return {
+		...readerResult,
+		files: files.filter(isBatchPath),
+		unreadPaths: unreadPaths.filter(isBatchPath),
+		candidates: readerResult.candidates.filter(isBatchPath),
+		packageCallSites: readerResult.packageCallSites.filter(isBatchFilePath),
+		incompletePackages: readerResult.incompletePackages.filter(isBatchFilePath),
+		packageManifests: readerResult.packageManifests.filter(isBatchPath),
 	}
 }
 
-function isDigest(fileOrMapDigest: string): boolean {
-	return typeof fileOrMapDigest === "string" && /^[a-f0-9]{64}$/.test(fileOrMapDigest)
+function hasExactPaths(entries: { path: string }[], expectedFiles: ReadonlyMap<string, string>): boolean {
+	const entryPaths = new Set(entries.map((entry) => entry.path))
+	return (
+		entries.length === expectedFiles.size &&
+		entryPaths.size === expectedFiles.size &&
+		entryPaths.values().every((path) => expectedFiles.has(path))
+	)
 }
 
-function isMapEntry(mapEntry: InspectionRepositoryMapFile): boolean {
-	// require all fields the next incremental read consumes
+// checks the fields of a file entry that the next incremental read compares
+function isSourceFile(sourceFile: SourceReaderFile): boolean {
 	return (
-		isDigest(mapEntry.hash) &&
-		(mapEntry.resolvedPackages === undefined ||
-			(Array.isArray(mapEntry.resolvedPackages) &&
-				mapEntry.resolvedPackages.every((specifier) => typeof specifier === "string"))) &&
-		// Validate prior control subjects before comparing revisions.
-		(mapEntry.performanceControls === undefined ||
-			(Array.isArray(mapEntry.performanceControls) &&
-				mapEntry.performanceControls.length <= performanceControlSubjects.length &&
-				mapEntry.performanceControls.every((controlSubject) => performanceControlSubjects.includes(controlSubject)))) &&
-		// Reject unbounded or invalid file measurements.
-		Number.isSafeInteger(mapEntry.bytes) &&
-		mapEntry.bytes >= 0 &&
-		Number.isSafeInteger(mapEntry.lines) &&
-		mapEntry.lines >= 0 &&
+		typeof sourceFile.hash === "string" &&
+		/^[a-f0-9]{64}$/.test(sourceFile.hash) &&
+		Number.isSafeInteger(sourceFile.bytes) &&
+		sourceFile.bytes >= 0 &&
+		Number.isSafeInteger(sourceFile.lines) &&
+		sourceFile.lines >= 1 &&
+		// the lists that the scopes and the scanners read
 		[
-			mapEntry.symbols,
-			mapEntry.references,
-			mapEntry.unresolved,
-			mapEntry.callers,
-			mapEntry.routes,
-			mapEntry.jobs,
-			mapEntry.queries,
+			sourceFile.symbols,
+			sourceFile.references,
+			sourceFile.unresolved,
+			sourceFile.calls,
+			sourceFile.routes,
+			sourceFile.jobs,
+			sourceFile.queries,
 		].every(Array.isArray)
 	)
 }
 
-function countMappedFiles(
-	repositoryMap: InspectionRepositoryMap,
-	snapshotFiles: Map<string, string>,
-	previousRepositoryMap: InspectionRepositoryMap | undefined,
-	failedFilePaths: ReadonlySet<string>,
+export function countMappedFiles(
+	{ map: repositoryMap, unreadPaths }: InspectionSourceRead,
 	readerMetrics: ReaderMetrics,
 ): void {
-	// invalidate all entries after a path change even if the content matches
-	const previousHashesByPath = new Map(previousRepositoryMap?.files.map((mapEntry) => [mapEntry.path, mapEntry.hash]))
-	const hasSamePaths =
-		previousHashesByPath.size === snapshotFiles.size &&
-		repositoryMap.files.every((mapEntry) => previousHashesByPath.has(mapEntry.path))
-	const reusedFileCount = hasSamePaths
-		? repositoryMap.files.filter(
-				(mapEntry) => !failedFilePaths.has(mapEntry.path) && previousHashesByPath.get(mapEntry.path) === mapEntry.hash,
-			).length
-		: 0
-
-	// separate explicit failures from reuse and successful parses with no symbols
+	// every read parses every file. no file is reused
 	Object.assign(readerMetrics, {
-		filesParsed: snapshotFiles.size - reusedFileCount - failedFilePaths.size,
-		filesFailedToParse: failedFilePaths.size,
-		filesReused: reusedFileCount,
-		symbolsMapped: 0,
-		importsResolved: 0,
-		importsUnresolved: 0,
+		filesParsed: repositoryMap.files.length,
+		filesFailedToParse: unreadPaths.length,
+		filesReused: 0,
+		symbolsMapped: repositoryMap.files.reduce((symbolCount, mapFile) => symbolCount + mapFile.symbols.length, 0),
+		importsResolved: repositoryMap.files.reduce(
+			(referenceCount, mapFile) => referenceCount + mapFile.references.length,
+			0,
+		),
+		importsUnresolved: repositoryMap.files.reduce(
+			(unresolvedCount, mapFile) => unresolvedCount + mapFile.unresolved.length,
+			0,
+		),
 	})
-
-	// count forward edges and symbols across the whole map
-	for (const mapEntry of repositoryMap.files) {
-		readerMetrics.symbolsMapped = (readerMetrics.symbolsMapped ?? 0) + mapEntry.symbols.length
-		readerMetrics.importsResolved = (readerMetrics.importsResolved ?? 0) + mapEntry.references.length
-		readerMetrics.importsUnresolved = (readerMetrics.importsUnresolved ?? 0) + mapEntry.unresolved.length
-	}
-}
-
-function recordPeakResidentMemory(processStatus: string, readerMetrics: ReaderMetrics): void {
-	const peakResidentKiB = Number(/^VmHWM:\s+(\d+)/m.exec(processStatus)?.[1] ?? 0)
-	if (peakResidentKiB) {
-		readerMetrics.peakResidentBytes = Math.max(
-			readerMetrics.peakResidentBytes ?? 0,
-			toPeakResidentBytes(peakResidentKiB, "linux"),
-		)
-	}
-}
-
-/** Isolate a crashing parser without trusting an incomplete map as a new baseline. */
-export async function readAvailableSource(
-	options: InspectionSourceReaderOptions,
-	readBatch = readInspectionSource,
-): Promise<InspectionRepositoryMap> {
-	const unreadPaths = new Set<string>()
-	const batches: InspectionRepositoryMap[] = []
-	const read = (files: Map<string, string>): Promise<InspectionRepositoryMap> =>
-		readBatch({
-			...options,
-			files,
-			onFailed: (paths) => {
-				for (const path of paths) {
-					unreadPaths.add(path)
-				}
-			},
-		})
-	try {
-		// avoid splitting healthy batches or repeating their work.
-		const map = await read(options.files)
-		if (!unreadPaths.size) {
-			return map
-		}
-		batches.push(map)
-	} catch (error) {
-		// keep cancellations separate from unreadable input.
-		options.signal?.throwIfAborted()
-		if (!options.onFailed) {
-			throw error
-		}
-		await isolateUnreadableFiles([...options.files], read, unreadPaths, batches, options.signal)
-	}
-	// Recompute dependencies across the remaining siblings once.
-	for (const path of unreadPaths) {
-		options.files.delete(path)
-	}
-	if (unreadPaths.size) {
-		options.onFailed?.([...unreadPaths])
-	}
-	// require usable files before producing a map.
-	if (!options.files.size) {
-		throw new Error("Inspection source unavailable")
-	}
-	options.signal?.throwIfAborted()
-	return joinInspectionMaps(options.files, batches)
-}
-
-async function isolateUnreadableFiles(
-	entries: [string, string][],
-	read: (files: Map<string, string>) => Promise<InspectionRepositoryMap>,
-	unreadPaths: Set<string>,
-	batches: InspectionRepositoryMap[],
-	signal?: AbortSignal,
-): Promise<void> {
-	// split only the failed batch until a failing file is alone.
-	if (entries.length <= 1) {
-		if (entries[0]) {
-			unreadPaths.add(entries[0][0])
-		}
-		return
-	}
-	// Divide the failed input into deterministic halves.
-	const middle = Math.floor(entries.length / 2)
-	for (const batch of [entries.slice(0, middle), entries.slice(middle)]) {
-		signal?.throwIfAborted()
-		try {
-			batches.push(await read(new Map(batch)))
-		} catch {
-			// preserve the working half and split only the other.
-			signal?.throwIfAborted()
-			await isolateUnreadableFiles(batch, read, unreadPaths, batches, signal)
-		}
-	}
 }

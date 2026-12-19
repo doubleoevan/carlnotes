@@ -39,7 +39,9 @@ type RenderVideoSceneOptions = {
 	signal?: AbortSignal
 }
 
-/** Writes the chapter's silent H.264 part. Its approved pictures and silent animation files belong to this attempt. */
+/**
+ * Writes the chapter's silent H.264 part. Its approved pictures and silent animation files belong to this attempt.
+ */
 export async function renderVideoScene({
 	podcastEpisodeId,
 	workDirectory,
@@ -225,7 +227,9 @@ async function prepareVideoSceneImages(
 	return { images, videoSceneImages }
 }
 
-/** Identifies the renderer whose saved animation plans this worker can replay. */
+/**
+ * Identifies the renderer whose saved animation plans this worker can replay.
+ */
 export async function videoSceneBuild(): Promise<string> {
 	const paths = [
 		"./videoEncode.ts",
@@ -244,7 +248,9 @@ export async function videoSceneBuild(): Promise<string> {
 	return toVideoSceneBuildHash(sha256Hash(rendererFileHashes.join("/")))
 }
 
-/** Preserves saved selections across source changes that produce identical frames. */
+/**
+ * Preserves saved selections across source changes that produce identical frames.
+ */
 export function toVideoSceneBuildHash(fileHash: string): string {
 	// the inspection film's chapter markers, the inspection renderers' dependencies, and the Temporal data converter's
 	// dependencies leave a Scan's frames the same
@@ -258,6 +264,7 @@ export function toVideoSceneBuildHash(fileHash: string): string {
 		fileHash === "d85c69fe1168db3e7e8fe39c0044957341594586d523a7bfe59b20c1e51883a8" ||
 		fileHash === "4254eacdebc174b98832bd1b65851c1e2174f51c775346e3cbdaa4ada9414820" ||
 		fileHash === "ff19c4160459795bd633e83484d4d4a25a6d5abd22d05170b737914848acbe2e" ||
+		fileHash === "fe21faa6823a159bd37a51fdc0f310b8af141d3e2f04feb7ec77163d53acdfd1" ||
 		// Passing the animation planner's key to the chat model as an option leaves the renderer unchanged.
 		fileHash === "a57da395bebf7fd15badeeaa50d98aea04924f502f5237a2b70446f09b282973"
 	) {

@@ -15,11 +15,12 @@ import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/ins
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
 import { countInspectedLines, toInspectionReportCard } from "@carlnotes/pipeline/inspections/inspectionReportCard"
-import { buildInspectionMap, unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
+import { unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { readInspectionRulebook } from "@carlnotes/pipeline/inspections/inspectionRulebook"
 import { selectInspectionSnapshotFiles } from "@carlnotes/pipeline/inspections/inspectionScopes"
-import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
+import { collectPerformanceCandidates } from "@carlnotes/pipeline/inspections/performanceCandidates"
 import { expandQualityReadPaths } from "@carlnotes/pipeline/inspections/qualityReader"
+import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import {
 	hasCompleteRechecks,
 	type RecheckableInspectionFinding,
@@ -68,7 +69,7 @@ async function measureInspectionRead(
 ): Promise<InspectionReadResult> {
 	// the read's start, each attempt's latest row, and the finder's tool calls recorded from each saved step
 	const started = Date.now()
-	const receipts = new Map<string, number | null>()
+	const costDollarsByAttemptId = new Map<string, number | null>()
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
 	const inspectionKind = isClientEvaluation ? clientInspectionKind : ("performance" as const)
 	const { checkpointStore, toolCalls } = recordFinderToolCalls(
@@ -76,18 +77,20 @@ async function measureInspectionRead(
 		INSPECTION_KINDS[inspectionKind].subjects,
 	)
 	const treeEntries = [...snapshotFiles].map(([path, text]) => ({ path, size: Buffer.byteLength(text) }))
+	const sourceRead = await readSnapshotSource({ snapshotFiles, inspectionKind })
 	const input = {
 		inspectionKind,
 		readMode: stage === "incremental" ? ("incremental" as const) : ("full" as const),
 		context: { releases: [], pages: [], costDollars: 0 },
 		modulePaths: isClientEvaluation ? ["packages/client"] : null,
 		snapshotFiles,
+		sourceRead,
 		treeEntries,
 		storedFindings,
 		checkpointStore,
 		reservedCents: isClientEvaluation ? 5000 : 53000,
 		selectedPaths,
-		unchangedFiles: selectedPaths ? unchangedInspectionFiles(map, current) : undefined,
+		unchangedFiles: selectedPaths ? unchangedInspectionFiles(beforeMap, afterMap) : undefined,
 	}
 	return withInspectionCalls(
 		`paired-${stage}`,
@@ -127,12 +130,12 @@ async function measureInspectionRead(
 			// whether every recheck finished, and the read's cost summed over its attempts
 			const complete =
 				(await hasCompleteRechecks(input)) && pass.passEnding === "finished" && !finalCheckpoint.isGuidanceIncomplete
-			// total the receipts and reject missing prices
-			const cost = [...receipts.values()].reduce<number>((sum, price) => {
-				if (price === null) {
-					throw new Error("Unresolved fixture receipt")
+			// total the recorded costs and reject an attempt without a cost
+			const cost = [...costDollarsByAttemptId.values()].reduce<number>((totalCostDollars, attemptCostDollars) => {
+				if (attemptCostDollars === null) {
+					throw new Error("Unpriced fixture model attempt")
 				}
-				return sum + price
+				return totalCostDollars + attemptCostDollars
 			}, 0)
 			// build the report card for the performance fixture
 			const card = isClientEvaluation
@@ -142,7 +145,9 @@ async function measureInspectionRead(
 						findings: open.map((inspectionFinding) => ({ ...inspectionFinding, isNotInspected: false })),
 						inspectedLineCount: countInspectedLines(snapshotFiles, inspectionKind),
 						fixedCount: fixed.length,
-						subjectsWithInspectionFindingCandidates: new Set(runPerformanceStaticChecks(snapshotFiles).keys()),
+						subjectsWithInspectionFindingCandidates: new Set(
+							collectPerformanceCandidates({ sourceCandidates: sourceRead.candidates }).keys(),
+						),
 						unfinishedSubjects: finalCheckpoint.pass.unfinishedSubjects,
 					})
 			const result = {
@@ -150,7 +155,7 @@ async function measureInspectionRead(
 				cost,
 				complete,
 				durationMs: Date.now() - started,
-				calls: receipts.size,
+				calls: costDollarsByAttemptId.size,
 				compactions: pass.usage.compactionCount,
 				fixed,
 				open,
@@ -174,24 +179,24 @@ async function measureInspectionRead(
 			)
 			return result
 		},
-		async (row) => {
-			receipts.set(row.id, row.costDollars)
-			modelAttempts.set(row.id, row)
-			if (row.durationMs !== null) {
+		async (modelAttempt) => {
+			costDollarsByAttemptId.set(modelAttempt.id, modelAttempt.costDollars)
+			modelAttempts.set(modelAttempt.id, modelAttempt)
+			if (modelAttempt.durationMs !== null) {
 				console.log(
 					JSON.stringify({
 						stage,
-						attempt: row.id,
-						role: row.role,
-						subject: row.subject,
-						alias: row.alias,
-						modelId: row.modelId,
-						costDollars: row.costDollars,
-						tokens: row.tokens,
-						effort: row.effort,
-						durationMs: row.durationMs,
-						tools: row.tools.reduce((sum, t) => sum + t.resultBytes, 0),
-						payer: row.payer,
+						attempt: modelAttempt.id,
+						role: modelAttempt.role,
+						subject: modelAttempt.subject,
+						alias: modelAttempt.alias,
+						modelId: modelAttempt.modelId,
+						costDollars: modelAttempt.costDollars,
+						tokens: modelAttempt.tokens,
+						effort: modelAttempt.effort,
+						durationMs: modelAttempt.durationMs,
+						tools: modelAttempt.tools.reduce((sum, toolCall) => sum + toolCall.resultBytes, 0),
+						payer: modelAttempt.payer,
 					}),
 				)
 			}
@@ -262,7 +267,7 @@ async function measureTitles(storedFindings: StoredInspectionFinding[]): Promise
 
 refuseRepositoryRequests()
 // Measure one complete CarlNotes workspace on two real commits. Read Git blobs without checking either out.
-function clientSnapshots(): Awaited<ReturnType<typeof pairedSnapshots>> {
+async function clientSnapshots(): ReturnType<typeof pairedSnapshots> {
 	const git = (...args: string[]): string => execFileSync("git", args, { encoding: "utf8" })
 	const load = (commit: string): Map<string, string> => {
 		const paths = git(
@@ -304,29 +309,39 @@ function clientSnapshots(): Awaited<ReturnType<typeof pairedSnapshots>> {
 	// the two commits' files and maps, and the read the second commit calls for
 	const beforeSnapshot = load(beforeCommit)
 	const afterSnapshot = load(afterCommit)
-	const map = buildInspectionMap(beforeSnapshot)
-	const current = buildInspectionMap(afterSnapshot, map)
+	const { map: beforeMap } = await readSnapshotSource({
+		snapshotFiles: beforeSnapshot,
+		inspectionKind: clientInspectionKind,
+	})
+	const { map: afterMap } = await readSnapshotSource({
+		snapshotFiles: afterSnapshot,
+		inspectionKind: clientInspectionKind,
+	})
 	const clientEvaluationIdentity = { alias: clientInspectionKind, selection: "packages/client" }
 	const previous = {
 		...clientEvaluationIdentity,
-		map,
+		map: beforeMap,
 		rules: toRules(beforeSnapshot),
 		lastFullAt: new Date().toISOString(),
 	}
 	const decision = decideInspectionRead({
 		...clientEvaluationIdentity,
-		current,
+		current: afterMap,
 		previous,
 		rules: toRules(afterSnapshot),
 		first: false,
 		isAncestor: true,
 		now: new Date(),
 	})
-	return { before: beforeSnapshot, after: afterSnapshot, decision, map, current }
+	return { before: beforeSnapshot, after: afterSnapshot, decision, beforeMap, afterMap }
 }
 
-// the snapshots and the read decision. Quality widens an incremental read's paths to cover their copies
-const { before, after, decision, map, current } = isClientEvaluation ? clientSnapshots() : await pairedSnapshots()
+// the snapshots and the read decision
+const { before, after, decision, beforeMap, afterMap } = await (isClientEvaluation
+	? clientSnapshots()
+	: pairedSnapshots())
+
+// widen an incremental Quality read's paths to cover their copies
 if (isQualityEvaluation && decision.mode === "incremental") {
 	const paths = await expandQualityReadPaths(after, decision.paths, decision.remainingBytes)
 	if (!paths) {
@@ -336,7 +351,7 @@ if (isQualityEvaluation && decision.mode === "incremental") {
 }
 
 // the decision, which must be an incremental read
-console.log(JSON.stringify({ before: map.digest, after: current.digest, decision }))
+console.log(JSON.stringify({ before: beforeMap.digest, after: afterMap.digest, decision }))
 if (decision.mode !== "incremental") {
 	throw new Error("Fixture exceeded the incremental allowance")
 }
@@ -383,7 +398,7 @@ if (!Bun.argv.includes("--plan")) {
 	const isEvaluationPassed =
 		isReadComplete &&
 		(isClientEvaluation ||
-			// check findings, fixes and the cost ceiling
+			// check findings, fixes and the cost limit
 			(hasBothNewInspectionFindings &&
 				hasRetainedPriorInspectionFindings &&
 				hasExpectedFixes &&

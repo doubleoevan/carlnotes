@@ -28,8 +28,14 @@ Deleted Topics still contribute. A failed read can contribute elapsed time witho
 Only admin reads expose these aggregates. The cost and finding shares use their existing populations.
 
 - Stage names measure elapsed milliseconds at the database transition. `offset` and `lastMerged` are bookkeeping and never appear in the table.
-- `snapshotMs` covers snapshot work. `parseWallMs` includes process start, IPC and map validation. `peakResidentBytes` is the largest sampled simultaneous sum of the map child and its descendants in bytes, floored by the child's observed high-water mark. Sampling can miss a brief peak.
-- `filesParsed`, `filesReused`, `filesFailedToParse` and `filesCompleted` count new parses, reused files, explicit failures and confirmed progress. `symbolsMapped`, `importsResolved` and `importsUnresolved` count the map’s symbol, reference and unresolved entries. `staticCheckCandidates` and `staticCheckMs` describe the kind’s candidate pass before model verification.
+- `snapshotMs` covers snapshot work. `parseWallMs` includes process start, the source reader's run, IPC and the checks
+  on its result. `peakResidentBytes` is the largest sampled simultaneous sum of the map child and its descendants, the
+  source reader among them, in bytes, floored by the child's observed high-water mark. Sampling can miss a brief peak.
+- `filesParsed`, `filesReused`, `filesFailedToParse` and `filesCompleted` count new parses, reused files, explicit
+  failures and confirmed progress. The source reader reads every file on each read, so `filesReused` is zero. A file it
+  names as unread counts in `filesFailedToParse` with no path. `symbolsMapped`, `importsResolved` and
+  `importsUnresolved` count the map’s symbol, reference and unresolved entries. `staticCheckCandidates` and
+  `staticCheckMs` describe the kind’s candidate pass before model verification.
 - `readAttemptCount`, `completedReadCount` and `failedReadCount` count reads. `totalParseWallMs` adds elapsed time across observed attempts. `maxPeakResidentBytes` takes their maximum. A later failure leaves the latest complete map intact and adds `partial_` fields for observed values.
 
 ## Comparing readers
@@ -40,6 +46,23 @@ Use one input and the same inspection kind and runtime on each comparison. An or
 Add `--runs 5` for per-field medians over five cold reads of one prepared snapshot. The report counts UTF-8 bytes, files and physical lines including a final unterminated line. Peak resident bytes per MB and parse milliseconds per MB use 1,000,000 bytes per MB. Rates on an empty input are unavailable.
 
 With `--scaled` the command copies whole files under numbered paths in 25 MB steps. It reports the actual sizes, peaks and parse times for the map alone. The first interruption ends the series with a successful process exit. `largestCompletedBytes` excludes any step where a run stopped. Use `--step-mb 1 --memory-limit-mb 125` for a short fixture run. The default limits are 805 MB and 90,000 ms. Lower the time limit with `--time-limit-ms`.
+
+Three options measure the other processes of a read:
+
+- `--static-checks` adds the peak memory and wall time of the kind's static check child.
+- `--snapshot-child` packs the files as an archive and reads them back through the snapshot child. It writes nothing to
+  storage. Once the archive is packed the benchmark lets go of the texts it packed, so each slot's files are the only
+  copies, as on a worker.
+- `--slots 2` runs two reads at once. Each slot keeps the files, the map, the candidates, the redacted copy and one
+  session's prompts until both are done. The report has a field for each slot, the benchmark's own peak and, inside a
+  Linux container, the container's peak. Add `--idle-worker-mb` to count the worker's idle memory toward the container.
+  Each run after a size's first loads the first run's read evidence, as a later Inspection loads the last read, and
+  `priorMapFiles` counts the files of that map.
+
+With one of these options, a field that starts with `highest` holds the highest run, and a scaled series also stops at
+the first size that uses half of a limit. It then closes in with steps a fifth as large. `limitingProcess` and
+`limitingShare` name what leaves the least headroom. A container's memory peak never falls, so use `--size-mb 200` in a
+container of its own to measure one size after a series has stopped. It takes the place of `--step-mb`.
 
 An ordinary run stops after the static candidates. It runs no eval, model call, enrichment or database write.
 
@@ -394,6 +417,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Temporal `buildPlatformDashboardWorkflow` | +`workflow_finished` +`platform_dashboard_finished` | Workflow • build, summarize, rebuild or continue | window, jobs, failures |
 | Temporal `closeAccountWorkflow` | +`workflow_finished` =`account_deleted` +`account_close_failed` | Workflow • Topic batches, purge, rebuild, delete, report | Topics, failures |
 | Temporal `runInspectionWorkflow` | +`workflow_finished` +`inspection_started` +`inspection_stopped` +`inspection_succeeded` +`inspection_failed` | Workflow • pin, snapshot, context, map, checks, finder, recheck, compare, field notes, titles, ranks, recording, publish, email, rendering | section 6 measurements |
+| Temporal `previewInspectionReadWorkflow` | +`workflow_finished` | Workflow • estimate a large selection's read in an inspections slot | activity queue wait and duration |
 | scan-sweep • `*/15 * * * *` UTC | +`scheduled_job_finished` | Cron | started, skipped, failed |
 | Sweep • leases, spend cutoffs, queue checks, undispatched Scans, Reaper, pending Sources, scheduled Scans, Personal sources recovery | +`sweep_stage_finished` | Stage | dispatched, reaped, recovered, skipped |
 | Sweep • grant revocations, inventory refresh, resume, schedule Inspections and expire stored objects | +`sweep_stage_finished` +`inspection_requested` | Stage | started, unchanged, paused, expired |
@@ -406,6 +430,10 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Release jobs • migrate, docs-sync, edge-purge, inspections-release | +`release_job_finished` | Stage | elapsed ms, outcome |
 
 ## Inspection coverage and spending
+
+Go adds no client action, so a Go inspection uses the existing events. A Tech Stack read counts a Go module that the
+proxy, GitHub or the privacy rule left out as a coverage gap, under the same reasons and retry counters as an npm
+package. Module names stay out of logs, events, spans and errors.
 
 Use the existing Inspection start, outcome and recording events for web, mobile and MCP. A Stop during finding closes only that pass. The terminal event follows report publication. Carry the same Inspection ID through retries and delivery. Preserve the existing partial and failure alert with kind, bounded reason and spend.
 

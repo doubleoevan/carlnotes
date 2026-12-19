@@ -1,0 +1,36 @@
+# finds a property that renders its value as HTML
+id: rawHtml
+language: typescript
+message: $NAME with a value that is not constant
+metadata:
+  subject: injection
+  evaluator: changingValue
+rule:
+  any:
+    - kind: assignment_expression
+    - kind: augmented_assignment_expression
+  all:
+    - has:
+        field: left
+        kind: member_expression
+        has:
+          field: property
+          kind: property_identifier
+          regex: ^(?:innerHTML|outerHTML)$
+          pattern: $NAME
+    - has:
+        field: right
+        pattern: $VALUE
+---
+# finds the JSX attribute that renders HTML. only a file with JSX can hold the attribute
+id: rawHtml
+language: tsx
+message: $NAME renders its value as HTML
+metadata:
+  subject: injection
+rule:
+  kind: jsx_attribute
+  has:
+    kind: property_identifier
+    regex: ^dangerouslySetInnerHTML$
+    pattern: $NAME

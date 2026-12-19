@@ -1,0 +1,33 @@
+# finds a request to an address that is not constant
+id: requestUrl
+language: typescript
+message: $NAME with a value that is not constant
+metadata:
+  subject: inputHandling
+  evaluator: changingValue
+utils:
+  calledFetch:
+    kind: identifier
+    regex: ^fetch$
+    pattern: $NAME
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - matches: calledFetch
+          # the grammar puts the await of a call with type arguments inside the called function
+          - kind: await_expression
+            has:
+              matches: calledFetch
+    - has:
+        field: arguments
+        kind: arguments
+        has:
+          nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+          pattern: $VALUE

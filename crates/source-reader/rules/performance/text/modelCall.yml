@@ -1,0 +1,9 @@
+# finds a call to a language model by its SDK function, its provider's address or a local name for an SDK function
+checkName: modelCall
+subject: aiCalls
+any:
+  - text: code
+    pattern: modelCall
+  - text: wholeLine
+    pattern: providerRoute
+  - evaluator: modelCallAlias

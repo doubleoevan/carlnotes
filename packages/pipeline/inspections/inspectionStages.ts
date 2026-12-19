@@ -333,7 +333,9 @@ async function failDetachedInspection(inspectionId: string): Promise<boolean> {
 	return true
 }
 
-/** Closes a report inside the transaction that publishes its findings. */
+/**
+ * Closes a report inside the transaction that publishes its findings.
+ */
 export async function publishInspectionStatus(
 	transaction: DbTransaction,
 	{
@@ -391,11 +393,16 @@ export async function publishInspectionStatus(
 			completedInspection.inspectionPackageChanges?.rows ?? null,
 		)
 	}
+	// copy the stored evidence into the baseline as stored. the transaction never packs the evidence again
 	await transaction
 		.update(inspectionRepositories)
 		.set({
 			inspectedCommitSha: commitSha,
-			...(completedInspection.readEvidence ? { readBaseline: completedInspection.readEvidence } : {}),
+			...(completedInspection.readEvidence
+				? {
+						readBaseline: sql`(select ${inspections.readEvidence} from ${inspections} where ${inspections.id} = ${inspectionId})`,
+					}
+				: {}),
 		})
 		.where(eq(inspectionRepositories.topicId, topicId))
 	return completedInspection

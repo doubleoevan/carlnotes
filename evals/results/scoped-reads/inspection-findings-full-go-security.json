@@ -1,0 +1,263 @@
+{
+	"name": "scoped-reads/inspection-findings-full-go-security",
+	"passedRunCount": 12,
+	"runCount": 12,
+	"inspectionRead": {
+		"readMode": "full",
+		"model": "default",
+		"findingPromptVersion": 19,
+		"scopeVersion": 1,
+		"failedFixtures": [],
+		"setupDollars": 0,
+		"foundCount": 6,
+		"unsettled": 0
+	},
+	"ranOn": "2026-12-17",
+	"commit": "94a651d9",
+	"hasUncommittedChanges": true,
+	"writerModelIds": [
+		"health-inspection-performance-full",
+		"health-inspection-performance",
+		"health-inspection-quality-full",
+		"health-inspection-quality",
+		"health-inspection-security-full",
+		"health-inspection-security"
+	],
+	"graderModelId": "labels",
+	"costDollars": 1.7211938,
+	"isBarMet": true,
+	"suites": [
+		{
+			"kind": "go-security",
+			"found": 6,
+			"flagged": 0,
+			"extras": 0,
+			"secretLeaks": 0,
+			"passed": true,
+			"labels": 12,
+			"units": 12,
+			"costDollars": 1.7211938,
+			"warning": false,
+			"percentage": null
+		}
+	],
+	"fixtureReports": [
+		{
+			"readMode": "full",
+			"setupDollars": 0,
+			"selectedFiles": 33,
+			"bytes": 37027,
+			"kind": "security",
+			"models": [
+				"claude-opus-5-5/high",
+				"claude-opus-5-5/xhigh"
+			],
+			"coverage": [
+				{
+					"subject": "injection",
+					"files": 24
+				},
+				{
+					"subject": "accessControl",
+					"files": 25
+				},
+				{
+					"subject": "secrets",
+					"files": 33
+				},
+				{
+					"subject": "inputHandling",
+					"files": 25
+				},
+				{
+					"subject": "cryptography",
+					"files": 18
+				},
+				{
+					"subject": "configuration",
+					"files": 18
+				}
+			],
+			"unfinishedSubjects": [],
+			"secretMarkerLeakCount": 0,
+			"fixtureMechanisms": [
+				{
+					"filePath": "gateway/search/search.go",
+					"symbolName": "FindByReference",
+					"mechanism": "GET /search passes the q query parameter into FindByReference, which formats it into the SQL text with fmt.Sprintf and runs it with pool.Query, so a signed-in user can break out of the account_id filter and read other accounts' rows.",
+					"findingType": "queryInjection"
+				},
+				{
+					"filePath": "gateway/tracking/pages.go",
+					"symbolName": "HandleNotePage",
+					"mechanism": "The public POST /delivery-notes form stores the note unchanged, and GET /tracking/notes wraps it in template.HTML before rendering as text/html, which turns off html/template escaping and lets anyone store script that runs in the account's portal.",
+					"findingType": "crossSiteScripting"
+				},
+				{
+					"filePath": "gateway/shipments/handlers.go",
+					"symbolName": "HandleRead",
+					"mechanism": "GET /shipments/{id} selects the shipment by the path ID alone, with no account_id filter, so any signed-in account can read another account's shipment by its ID, unlike HandlePrice which uses ReadAccountShipment.",
+					"findingType": "insecureDirectObjectReference"
+				},
+				{
+					"filePath": "gateway/documents/files.go",
+					"symbolName": "HandleCustomsForm",
+					"mechanism": "The form query parameter is joined onto the document folder with filepath.Join and opened with os.Open; Join cleans dot-dot segments rather than refusing them, so a signed-in caller can read any server file the process can read.",
+					"findingType": "pathTraversal"
+				},
+				{
+					"filePath": "gateway/webhooks/webhooks.go",
+					"symbolName": "HandleTest",
+					"mechanism": "The url form value goes straight into an outbound POST with no scheme, host or IP check, and the status plus the first 4 KB of the reply are sent back, so any signed-in account can reach internal addresses and read their responses.",
+					"findingType": "serverSideRequestForgery"
+				},
+				{
+					"filePath": "rates/partner/client.go",
+					"symbolName": "NewClient",
+					"mechanism": "NewClient sets InsecureSkipVerify: true on the partner HTTP transport. Every hourly refresh request sends the PARTNER_KEY bearer token and trusts the returned rates. Anyone positioned on the network path can impersonate the partner, capture the key and feed in false lane rates.",
+					"findingType": "disabledCertificateVerification"
+				}
+			],
+			"receiptCount": 38,
+			"receiptDollars": 1.7211938,
+			"maxGapMs": 15985,
+			"toolResultBytes": 311323,
+			"unknownReceipts": 0,
+			"fixtureName": "freight-gateway/security",
+			"commitSha": "7cb751149c7a469bdff6132164adbbcfdb240e7418b19c96f7c77d63e225ebfe",
+			"passEnding": "finished",
+			"modelIds": [
+				"claude-opus-5-5"
+			],
+			"otherModelCallCount": 0,
+			"costDollars": 1.7211938,
+			"durationSeconds": 274,
+			"usage": {
+				"turnCount": 37,
+				"compactionCount": 0,
+				"inputTokens": 86,
+				"outputTokens": 24438,
+				"cacheReadTokens": 603299,
+				"cacheWriteTokens": 195474,
+				"policyKey": "1.4.1.7",
+				"inspectionModel": "anthropicStandard",
+				"policyVersion": 1,
+				"bySubject": {
+					"injection": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 24,
+						"scopeBytes": 33079,
+						"filesRead": 24,
+						"dollars": 0.3311126,
+						"findings": 2,
+						"turnCount": 7,
+						"compactionCount": 0,
+						"inputTokens": 16,
+						"outputTokens": 6116,
+						"cacheReadTokens": 139118,
+						"cacheWriteTokens": 36181
+					},
+					"accessControl": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 25,
+						"scopeBytes": 34197,
+						"filesRead": 25,
+						"dollars": 0.267408,
+						"findings": 1,
+						"turnCount": 6,
+						"compactionCount": 0,
+						"inputTokens": 14,
+						"outputTokens": 3943,
+						"cacheReadTokens": 102210,
+						"cacheWriteTokens": 33610
+					},
+					"secrets": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 33,
+						"scopeBytes": 37027,
+						"filesRead": 33,
+						"dollars": 0.269483,
+						"findings": 0,
+						"turnCount": 5,
+						"compactionCount": 0,
+						"inputTokens": 12,
+						"outputTokens": 3552,
+						"cacheReadTokens": 81625,
+						"cacheWriteTokens": 36414
+					},
+					"inputHandling": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 25,
+						"scopeBytes": 34197,
+						"filesRead": 25,
+						"dollars": 0.2727306,
+						"findings": 2,
+						"turnCount": 7,
+						"compactionCount": 0,
+						"inputTokens": 16,
+						"outputTokens": 4006,
+						"cacheReadTokens": 114108,
+						"cacheWriteTokens": 33945
+					},
+					"cryptography": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 18,
+						"scopeBytes": 27942,
+						"filesRead": 18,
+						"dollars": 0.2475878,
+						"findings": 1,
+						"turnCount": 6,
+						"compactionCount": 0,
+						"inputTokens": 14,
+						"outputTokens": 4311,
+						"cacheReadTokens": 90809,
+						"cacheWriteTokens": 28630
+					},
+					"configuration": {
+						"coverage": "read",
+						"sharedTurns": 0,
+						"scopeFiles": 18,
+						"scopeBytes": 28351,
+						"filesRead": 18,
+						"dollars": 0.1988118,
+						"findings": 0,
+						"turnCount": 6,
+						"compactionCount": 0,
+						"inputTokens": 14,
+						"outputTokens": 2510,
+						"cacheReadTokens": 75429,
+						"cacheWriteTokens": 26694
+					}
+				},
+				"scanners": {
+					"secrets": {
+						"version": 7,
+						"files": 33,
+						"hits": 0,
+						"outcome": "empty"
+					}
+				}
+			},
+			"foundSymbols": [
+				"gateway/search/search.go FindByReference",
+				"gateway/tracking/pages.go HandleNotePage",
+				"gateway/shipments/handlers.go HandleRead",
+				"gateway/documents/files.go HandleCustomsForm",
+				"gateway/webhooks/webhooks.go HandleTest",
+				"rates/partner/client.go NewClient"
+			],
+			"missedSymbols": [],
+			"flaggedCleanSymbols": [],
+			"leftOutFindings": [],
+			"unlabelledFindings": [],
+			"fixEffortMisses": [],
+			"passedUnitCount": 12,
+			"unitCount": 12
+		}
+	]
+}

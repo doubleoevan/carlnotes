@@ -1,5 +1,4 @@
 // Performance, Code Quality and Security share a checkpointed pass over the selected snapshot.
-import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { Anthropic } from "@carlnotes/models/models"
 import { reportErrorName } from "@carlnotes/server/monitoring"
@@ -8,9 +7,19 @@ import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { toFindingReportSchema } from "./inspectionFindingReports"
 import { type RiskPlace, riskPlace } from "./readInspectionArchitecture"
 import { type InspectionTool, toInspectionTool } from "./snapshotReadTools"
-import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
+import {
+	type VerifiedInspectionFinding,
+	type VerifyInspectionFindingOptions,
+	verifyInspectionFinding,
+} from "./verifyInspectionFinding"
 
 const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional() })
+
+// what the verifier reads, what takes a verified finding and the session's subjects. absent subjects mean every subject
+type ReportToolOptions = Omit<VerifyInspectionFindingOptions, "report"> & {
+	addInspectionFinding: (inspectionFinding: VerifiedInspectionFinding) => void
+	permittedSubjects?: readonly InspectionSubject[]
+}
 
 export function toAnsweredPass({
 	pass: findingPass,
@@ -60,18 +69,24 @@ export function toAnsweredPass({
 }
 
 // Return a correction when the verifier rejects a report.
-export function toReportTool(
-	inspectionKind: InspectionKind,
-	snapshotFiles: Map<string, string>,
-	addInspectionFinding: (inspectionFinding: VerifiedInspectionFinding) => void,
-	permittedSubjects?: readonly InspectionSubject[],
-): InspectionTool {
+export function toReportTool({
+	inspectionKind,
+	snapshotFiles,
+	mapFilesByPath,
+	addInspectionFinding,
+	permittedSubjects,
+}: ReportToolOptions): InspectionTool {
 	return toInspectionTool({
 		name: "reportInspectionFinding",
 		description: "Records one finding. Code checks it against the snapshot and returns why it was refused, if it was.",
 		inputSchema: toFindingReportSchema(inspectionKind),
 		run: (findingReport) => {
-			const findingVerification = verifyInspectionFinding({ inspectionKind, report: findingReport, snapshotFiles })
+			const findingVerification = verifyInspectionFinding({
+				inspectionKind,
+				report: findingReport,
+				snapshotFiles,
+				mapFilesByPath,
+			})
 			if (findingVerification.status === "refused") {
 				return { text: findingVerification.reason, isError: true }
 			}

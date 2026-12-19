@@ -1,24 +1,38 @@
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { InspectionFindingPass } from "./inspectionFindingPrompts"
-import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
-import { type InspectionFindingCandidate, runPerformanceStaticChecks } from "./inspectionStaticChecks"
+import { type InspectionSourceRead, limitSourceRead } from "./inspectionSourceRead"
+import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import { collectPerformanceCandidates } from "./performanceCandidates"
+
+type CollectInspectionFindingCandidatesOptions = {
+	findingPass: InspectionFindingPass
+	// the files that the pass may see and the source read of the whole snapshot that the files come from
+	snapshotFiles: Map<string, string>
+	sourceRead: InspectionSourceRead
+	// the whole snapshot, if the pass sees a part of it that holds a package manifest
+	dependencyFiles?: Map<string, string>
+}
 
 // Group static evidence by subject for both the signed estimate and the actual read.
-export async function collectInspectionFindingCandidates(
-	{ readInspectionFindingCandidates }: InspectionFindingPass,
-	snapshotFiles: Map<string, string>,
-	repositoryMap?: InspectionRepositoryMap,
-	dependencyFiles?: Map<string, string>,
-): Promise<ReadonlyMap<InspectionSubject, readonly InspectionFindingCandidate[]> | undefined> {
+export async function collectInspectionFindingCandidates({
+	findingPass: { readInspectionFindingCandidates },
+	snapshotFiles,
+	sourceRead,
+	dependencyFiles,
+}: CollectInspectionFindingCandidatesOptions): Promise<
+	ReadonlyMap<InspectionSubject, readonly InspectionFindingCandidate[]>
+> {
+	// keep the matches that the visible files show
+	const visibleRead = limitSourceRead(sourceRead, snapshotFiles)
 	if (!readInspectionFindingCandidates) {
-		return repositoryMap ? runPerformanceStaticChecks(snapshotFiles, repositoryMap) : undefined
+		return collectPerformanceCandidates({ sourceCandidates: visibleRead.candidates, repositoryMap: visibleRead.map })
 	}
-	const inspectionFindingCandidates = await readInspectionFindingCandidates(snapshotFiles)
+	const inspectionFindingCandidates = await readInspectionFindingCandidates(snapshotFiles, visibleRead)
 	if (!dependencyFiles) {
 		return Map.groupBy(inspectionFindingCandidates, (inspectionFindingCandidate) => inspectionFindingCandidate.subject)
 	}
 	// Require a repository-wide scan before calling a changed dependency unused.
-	const repositoryCandidates = await readInspectionFindingCandidates(dependencyFiles)
+	const repositoryCandidates = await readInspectionFindingCandidates(dependencyFiles, sourceRead)
 	const dependencyCandidates = repositoryCandidates.flatMap((inspectionFindingCandidate) => {
 		if (
 			inspectionFindingCandidate.checkName !== "declaredDependency" ||

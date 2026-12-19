@@ -1,9 +1,10 @@
 name: CI
 
-# run the quality gate, the dependency advisory check, the image smoke test, and the mobile export on pushes to main and
-# on PRs into main. no release waits on a job here. Northflank's release-main workflow builds every push to main from
-# its own push trigger. the gate and the smoke test are offline: no secrets, no hosted database, no LiteLLM. the
-# advisory check asks the package registry for the advisories on the lockfile's packages
+# run the quality gate, the dependency advisory check, the image smoke test, the Inspection suites that need a database,
+# and the mobile export on pushes to main and on PRs into main. no release waits on a job here. Northflank's
+# release-main workflow builds every push to main from its own push trigger. the gate, the smoke test and the
+# Inspection suites are offline: no secrets, no hosted database, no LiteLLM. the advisory check asks the package
+# registry and GitHub for the advisories on the two lockfiles' packages
 on:
   push:
     branches: [main]
@@ -31,6 +32,8 @@ jobs:
           persist-credentials: false
       # install the exact Bun the Dockerfile pins and the locked dependencies
       - uses: ./.github/actions/setup-bun
+      # install the Rust toolchain that the source reader pins. preflight checks, tests and builds the source reader
+      - uses: ./.github/actions/setup-rust
       # The reel and episode tests encode audio and film with the same tools as the worker.
       - name: Install ffmpeg
         run: |
@@ -49,17 +52,20 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
 
-  # check the lockfile against the GitHub Advisory Database, in a job apart from the gate. the check fails on a high or
-  # critical advisory that dependency-advisories.json does not name, so a new advisory turns this job red and leaves
-  # the gate's result as it is. no job waits on this one
+  # check bun.lock and Cargo.lock against the GitHub Advisory Database in a separate job that no other job waits on.
+  # the check fails on a high or critical advisory that dependency-advisories.json does not name
   advisories:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
+      # the job's own token raises the limit on requests to GitHub's advisory database
       - run: bun run check:advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
   # build the production image and boot it against an empty Postgres with dummy settings. it fails on a build step, a
   # boot that exits, or any page or health route that does not respond 200
@@ -86,6 +92,42 @@ jobs:
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
       # the same script bun run smoke:image runs locally. this job installs no Bun, so it calls the script directly
       - run: bash scripts/image-smoke.sh carlnotes-smoke:ci
+
+  # run the Inspection suites that write to a database of their own. the gate has no database and skips the suites.
+  # every model call in the suites is a test double. the job needs no secret
+  inspection-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # only the proxy needs a host port. the proxy resolves postgres on the job's private service network
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/carlnotes_smoke?sslmode=disable
+      DATABASE_WS_PROXY: 127.0.0.1:15487/v1
+    services:
+      # the same pgvector and Neon proxy images as the Smoke workflow and scripts/image-smoke.sh
+      postgres:
+        image: pgvector/pgvector@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+        env:
+          POSTGRES_DB: carlnotes_smoke
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d carlnotes_smoke"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      wsproxy:
+        image: ghcr.io/neondatabase/wsproxy@sha256:7f2e2149aa6a57ba382a140102fba44f5053f3e44389ccc18adcecf896054efb
+        env:
+          ALLOW_ADDR_REGEX: "^postgres:5432$"
+        ports:
+          - 127.0.0.1:15487:80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      # build the source reader. the suites read their fixture repositories with the source reader
+      - uses: ./.github/actions/setup-rust
+      - run: bun run build:source-reader
+      # migrate the job's database and run every isolated suite but the chaos suite, which takes a quarter of an hour
+      - run: bun run test:inspection-integration
 
   # prove Metro bundles the mobile app through Bun's isolated install: export both platforms' JavaScript bundles,
   # with no simulator and no secret. it stays out of preflight because the bundle takes minutes per run

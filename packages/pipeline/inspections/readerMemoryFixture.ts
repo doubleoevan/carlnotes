@@ -1,40 +1,23 @@
-import { buildInspectionMap } from "./inspectionRepositoryMap"
+import type { SourceReaderRequest } from "@carlnotes/contracts/sourceReader"
 
 // hold the pages until the parent has sampled the whole process tree
-process.once("message", async ({ files: fixtureFiles }: { files: Map<string, string> }) => {
-	// return an invalid payload or wait for the parent to stop the fixture
-	if (fixtureFiles.has("invalid")) {
-		process.send?.({ version: 1, files: [] })
-		return
-	}
-	if (fixtureFiles.has("timeout")) {
+process.once("message", async () => {
+	// the request's first path names the scenario
+	const [requestLine = ""] = (await Bun.stdin.text()).split("\n")
+	const { paths }: SourceReaderRequest = JSON.parse(requestLine)
+	const [scenario, helperPidPath] = paths
+
+	// wait for the parent to stop the fixture
+	if (scenario === "timeout") {
 		setTimeout(() => process.exit(1), 10000)
 		return
 	}
 
 	// leave a long-running helper behind an unexpectedly exiting reader
-	const helperPidPath = fixtureFiles.get("orphan")
-	if (helperPidPath) {
+	if (scenario === "orphan" && helperPidPath) {
 		const orphanedHelper = Bun.spawn([process.execPath, "-e", "await Bun.sleep(10000)"])
 		await Bun.write(helperPidPath, String(orphanedHelper.pid))
 		process.exit(1)
-	}
-
-	// omit the hash from an otherwise complete map
-	if (fixtureFiles.has("incomplete")) {
-		const repositoryMap = buildInspectionMap(fixtureFiles)
-		process.send?.({
-			...repositoryMap,
-			files: repositoryMap.files.map(({ hash: fileHash, ...entryWithoutHash }) => entryWithoutHash),
-		})
-		return
-	}
-
-	// report a failed entry separately from the map without altering its structure
-	if (fixtureFiles.has("failed.ts")) {
-		const failedPaths = fixtureFiles.get("failed.ts")?.split(",")
-		process.send?.({ ...buildInspectionMap(fixtureFiles), failedPaths })
-		return
 	}
 
 	// touch every page and keep it alive

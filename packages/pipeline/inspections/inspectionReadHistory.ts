@@ -1,10 +1,17 @@
 import { db } from "@carlnotes/db"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { and, eq, isNull, or } from "drizzle-orm"
+import type { InspectionFindingsResult } from "./findInspectionFindings"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import type { decideInspectionRead } from "./inspectionReadDecision"
-import { type InspectionRepositoryMap, unchangedInspectionFiles } from "./inspectionRepositoryMap"
+import {
+	INSPECTION_MAP_VERSION,
+	type InspectionRepositoryMap,
+	toStoredInspectionMap,
+	unchangedInspectionFiles,
+} from "./inspectionRepositoryMap"
 import { INSPECTION_SCANNER_VERSIONS, INSPECTION_SCOPE_VERSION, inspectionPolicyKey } from "./inspectionScopes"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PinnedInspectionRow } from "./inspectionStages"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 
@@ -23,6 +30,9 @@ export type InspectionReadEvidence = {
 	commitCount: number | null
 }
 
+// what a pass keeps of the last read. every field but the map stays, and each file's hash takes the map's place
+export type InspectionPriorRead = Omit<InspectionReadEvidence, "map"> & { hashes: ReadonlyMap<string, string> }
+
 type InspectionModuleNote = {
 	path: string
 	role: string
@@ -34,33 +44,54 @@ type InspectionModuleNote = {
 	citations: number[]
 }
 
-export type InspectionReadPlan = {
+// the read of the pinned source and what the Inspection does with the read
+export type InspectionReadPlan = InspectionSourceRead & {
 	rules?: string
 	rejectedPaths?: ReadonlySet<string>
 	inspectionPayer: "platform" | "customer"
 	decision: ReturnType<typeof decideInspectionRead>
-	prior?: InspectionReadEvidence
+	prior?: InspectionPriorRead
+	// whether the Topic's last read is stored on a map of an earlier version
+	isBaselineOutdated?: boolean
 	aiModelAlias: string
-	map: InspectionRepositoryMap
 	selection: string
 	commitCount: number | null
 }
 export const INSPECTION_READ_RULES = "snapshot-v1/notes-v1"
 
-/** Bind a scheduled or creation read before its first receipt, fencing conflicting retries. */
+/**
+ * Checks whether a deploy changed the map version under an incremental read, which leaves no baseline to continue from.
+ */
+export function isIncrementalReadInterrupted(
+	pinnedInspection: Pick<PinnedInspectionRow, "readAlias" | "readMode">,
+	readPlan: Pick<InspectionReadPlan, "isBaselineOutdated">,
+): boolean {
+	return Boolean(
+		pinnedInspection.readAlias && pinnedInspection.readMode === "incremental" && readPlan.isBaselineOutdated,
+	)
+}
+
+/**
+ * Binds the model and the mode of a scheduled or creation read before its first charge and refuses a conflicting retry.
+ */
 export async function pinInspectionRead(
-	pinned: PinnedInspectionRow,
-	readPlan: { aiModelAlias: string; decision: Pick<InspectionReadPlan["decision"], "mode"> },
+	pinnedInspection: PinnedInspectionRow,
+	readPlan: Pick<InspectionReadPlan, "aiModelAlias" | "isBaselineOutdated"> & {
+		decision: Pick<InspectionReadPlan["decision"], "mode">
+	},
 ): Promise<void> {
 	const { aiModelAlias, decision: readDecision } = readPlan
-	if (pinned.readAlias) {
-		if (aiModelAlias !== pinned.readAlias || readDecision.mode !== pinned.readMode) {
+	if (pinnedInspection.readAlias) {
+		// an interrupted incremental read keeps its confirmed mode and closes without another finding step
+		const hasReadModeChanged =
+			readDecision.mode !== pinnedInspection.readMode && !isIncrementalReadInterrupted(pinnedInspection, readPlan)
+		if (aiModelAlias !== pinnedInspection.readAlias || hasReadModeChanged) {
 			throw new Error("Inspection estimate changed")
 		}
 		return
 	}
 	// Leave older workflows on their original binding.
-	if (pinned.findingBudgetCents == null) {
+	if (pinnedInspection.findingBudgetCents == null) {
 		return
 	}
 	// Only accept the first binding or an identical retry.
@@ -69,9 +100,9 @@ export async function pinInspectionRead(
 		.set({ readAlias: aiModelAlias, readMode: readDecision.mode })
 		.where(
 			and(
-				eq(inspections.id, pinned.inspectionId),
+				eq(inspections.id, pinnedInspection.inspectionId),
 				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinned.commitSha),
+				eq(inspections.commitSha, pinnedInspection.commitSha),
 				or(
 					isNull(inspections.readAlias),
 					and(eq(inspections.readAlias, aiModelAlias), eq(inspections.readMode, readDecision.mode)),
@@ -84,7 +115,9 @@ export async function pinInspectionRead(
 	}
 }
 
-/** Compute changed areas from both pinned trees. Never narrate the wider follow-up search as a change. */
+/**
+ * Computes changed areas from both pinned trees. Never counts the wider follow-up search as a change.
+ */
 export function inspectionUpdate(
 	readPlan: InspectionReadPlan,
 ): { commitCount: number | null; areas: string[] } | undefined {
@@ -93,7 +126,7 @@ export function inspectionUpdate(
 	}
 
 	// Group actual changes by their first two folders.
-	const previousHashes = new Map(readPlan.prior.map.files.map((mapFile) => [mapFile.path, mapFile.hash]))
+	const previousHashes = readPlan.prior.hashes
 	const changedPaths = readPlan.map.files
 		.filter((mapFile) => mapFile.hash !== previousHashes.get(mapFile.path))
 		.map((mapFile) => mapFile.path)
@@ -103,7 +136,9 @@ export function inspectionUpdate(
 	return { commitCount: readPlan.commitCount, areas: [...changedAreas].sort().slice(0, 20) }
 }
 
-/** Keep paths inside the encrypted checkpoint and outside workflow history. */
+/**
+ * Saves the update inside the encrypted checkpoint. The paths of the update stay outside workflow history.
+ */
 export async function saveInspectionUpdate(
 	checkpointStore: InspectionCheckpointStore,
 	update: ReturnType<typeof inspectionUpdate>,
@@ -156,23 +191,27 @@ function moduleNotes(readPlan: InspectionReadPlan, architecture: InspectionArchi
 	})
 }
 
-/** Keep the last complete baseline when accuracy or recheck evidence ran out. */
-export async function markPartialRead(pinned: PinnedInspectionRow): Promise<void> {
-	const readReasons = [...new Set([...(pinned.readReasons ?? []), "incomplete"])]
+/**
+ * Marks the read partial. The mark keeps the last complete baseline if accuracy or recheck evidence ran out.
+ */
+export async function markPartialRead(pinnedInspection: PinnedInspectionRow): Promise<void> {
+	const readReasons = [...new Set([...(pinnedInspection.readReasons ?? []), "incomplete"])]
 	await db
 		.update(inspections)
 		.set({ readEvidence: null, readReasons })
 		.where(
 			and(
-				eq(inspections.id, pinned.inspectionId),
-				eq(inspections.topicId, pinned.topicId),
+				eq(inspections.id, pinnedInspection.inspectionId),
+				eq(inspections.topicId, pinnedInspection.topicId),
 				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinned.commitSha),
+				eq(inspections.commitSha, pinnedInspection.commitSha),
 			),
 		)
 }
 
-/** Retain only notes still backed by identical files. Revalidate the Journal separately on every use. */
+/**
+ * Returns only the notes still backed by identical files. The Journal is revalidated separately on every use.
+ */
 export function priorInspectionNotes(readPlan: InspectionReadPlan): string[] {
 	if (readPlan.decision.mode !== "incremental" || !readPlan.prior) {
 		return []
@@ -205,8 +244,10 @@ export function priorInspectionNotes(readPlan: InspectionReadPlan): string[] {
 }
 
 // Both maps come from this Topic. A missing or superseded baseline always takes the model recheck.
-export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): Promise<Set<string> | undefined> {
-	if (pinned.readMode !== "incremental") {
+export async function unchangedInspectionEvidence(
+	pinnedInspection: PinnedInspectionRow,
+): Promise<Set<string> | undefined> {
+	if (pinnedInspection.readMode !== "incremental") {
 		return
 	}
 
@@ -219,7 +260,7 @@ export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): 
 		})
 		.from(inspections)
 		.innerJoin(inspectionRepositories, eq(inspectionRepositories.topicId, inspections.topicId))
-		.where(and(eq(inspections.id, pinned.inspectionId), eq(inspections.topicId, pinned.topicId)))
+		.where(and(eq(inspections.id, pinnedInspection.inspectionId), eq(inspections.topicId, pinnedInspection.topicId)))
 
 	// Verify that the baseline belongs to the same selection and model.
 	const previousEvidence = historyRow?.previous as InspectionReadEvidence | null
@@ -228,7 +269,10 @@ export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): 
 		!previousEvidence ||
 		!currentEvidence ||
 		previousEvidence.commitSha !== historyRow?.last ||
-		currentEvidence.commitSha !== pinned.commitSha ||
+		currentEvidence.commitSha !== pinnedInspection.commitSha ||
+		// a map of an earlier version lists other edges. unchanged files of an earlier map prove nothing
+		previousEvidence.map.version !== INSPECTION_MAP_VERSION ||
+		currentEvidence.map.version !== INSPECTION_MAP_VERSION ||
 		// Check module, rule and model compatibility.
 		previousEvidence.selection !== currentEvidence.selection ||
 		previousEvidence.rules !== currentEvidence.rules ||
@@ -239,11 +283,13 @@ export async function unchangedInspectionEvidence(pinned: PinnedInspectionRow): 
 	return unchangedInspectionFiles(previousEvidence.map, currentEvidence.map)
 }
 
-/** Stage complete evidence only. Publication takes place in the transaction that marks this inspection successful. */
+/**
+ * Stages complete evidence only, under the policy key that the pass started with.
+ */
 export async function stageInspectionEvidence(
-	pinned: PinnedInspectionRow,
+	pinnedInspection: PinnedInspectionRow,
 	readPlan: InspectionReadPlan,
-	architecture: InspectionArchitecture,
+	{ architecture, usage }: Pick<InspectionFindingsResult, "architecture"> & { usage?: { policyKey?: string } },
 ): Promise<void> {
 	const {
 		map: repositoryMap,
@@ -255,14 +301,16 @@ export async function stageInspectionEvidence(
 		rules: readRulesIdentity = INSPECTION_READ_RULES,
 	} = readPlan
 	const lastFullAt =
-		readDecision.mode === "incremental" && priorEvidence ? priorEvidence.lastFullAt : pinned.startedAt.toISOString()
+		readDecision.mode === "incremental" && priorEvidence
+			? priorEvidence.lastFullAt
+			: pinnedInspection.startedAt.toISOString()
 	const evidence: InspectionReadEvidence = {
-		commitSha: pinned.commitSha,
+		commitSha: pinnedInspection.commitSha,
 		scopeVersion: INSPECTION_SCOPE_VERSION,
-		policyKey: inspectionPolicyKey(pinned.inspectionKind),
+		policyKey: usage?.policyKey ?? inspectionPolicyKey(pinnedInspection.inspectionKind),
 		scannerVersions: INSPECTION_SCANNER_VERSIONS,
 		selection,
-		map: repositoryMap,
+		map: toStoredInspectionMap(repositoryMap),
 		alias: aiModelAlias,
 		rules: readRulesIdentity,
 		lastFullAt,
@@ -281,10 +329,10 @@ export async function stageInspectionEvidence(
 		})
 		.where(
 			and(
-				eq(inspections.id, pinned.inspectionId),
-				eq(inspections.topicId, pinned.topicId),
+				eq(inspections.id, pinnedInspection.inspectionId),
+				eq(inspections.topicId, pinnedInspection.topicId),
 				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinned.commitSha),
+				eq(inspections.commitSha, pinnedInspection.commitSha),
 			),
 		)
 }

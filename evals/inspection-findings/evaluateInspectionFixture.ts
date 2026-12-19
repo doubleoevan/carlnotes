@@ -6,12 +6,8 @@ import { SECURITY_INSPECTION_ALIASES, toInspectionModelAliases } from "@carlnote
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import type { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { recordEvalSpend } from "./inspectionEvalSpend"
-import {
-	type InspectionFixtureScore,
-	type loadInspectionFixture,
-	runFixtureInspectionFindingPass,
-	scoreInspectionFindings,
-} from "./inspectionFixtures"
+import { type InspectionFixtureScore, scoreInspectionFindings } from "./inspectionFixtureScores"
+import { type loadInspectionFixture, runFixtureInspectionFindingPass } from "./inspectionFixtures"
 import { toInspectionModelCallReport } from "./inspectionModelCallReport"
 
 export type FixtureReport = InspectionFixtureScore & {

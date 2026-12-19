@@ -1,7 +1,13 @@
 import { posix } from "node:path"
-import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
+import {
+	type InspectionPackageChange,
+	MANIFEST_PARSE_FAILURE_REASON,
+	type PackageCoverageGap,
+	type PackageEcosystem,
+} from "@carlnotes/contracts/inspectionPackageChanges"
 import { z } from "zod"
-import { bindPackageCallSites } from "./packageCallSites"
+import { readGoDependencies } from "./goDependencies"
+import { bindPackageCallSites, type PackageUsage } from "./packageCallSites"
 import { packageLockfileNames, parseExactVersion, readPackageLockfiles } from "./packageLockfiles"
 import { type PackageReplacementReview, packageReplacementReviews } from "./packageReplacementReviews"
 import { countCandidates } from "./staticCheckCounts"
@@ -24,7 +30,8 @@ export type PackageDependency = {
 	isPackageCallCoverageIncomplete?: boolean
 	isBenchmarkCallSiteAmbiguous?: boolean
 
-	// identify the installed package and its call sites
+	// the installed package and its call sites. a dependency with no ecosystem is an npm package
+	ecosystem?: PackageEcosystem
 	packageName: string
 	declaredPackageName?: string
 	installedPackageVersion: string
@@ -33,6 +40,7 @@ export type PackageDependency = {
 
 	// record workspace runtime and verification commands
 	bun?: string
+	goVersion?: string
 	node: string | null
 	packageManager: string
 	workspaceCheckCommands: string[]
@@ -101,8 +109,13 @@ function getMinimumNodeVersion(
 		: null
 }
 
-/** Reads direct declarations and binds each use to its nearest selected manifest. */
-export function readDependencies(files: Map<string, string>): {
+/**
+ * Reads direct declarations and binds each use that the source reader found to its nearest selected manifest.
+ */
+export function readDependencies(
+	files: Map<string, string>,
+	packageUsage: PackageUsage,
+): {
 	dependencies: PackageDependency[]
 	incomplete: boolean
 	packageCoverageGaps: PackageCoverageGap[]
@@ -123,7 +136,7 @@ export function readDependencies(files: Map<string, string>): {
 		if (parsed.success) {
 			manifests.set(posix.dirname(path), parsed.data)
 		} else {
-			packageCoverageGaps.push({ filePath: path, packageCoverageReason: "Couldn’t parse the package manifest." })
+			packageCoverageGaps.push({ filePath: path, packageCoverageReason: MANIFEST_PARSE_FAILURE_REASON })
 		}
 	}
 
@@ -137,10 +150,21 @@ export function readDependencies(files: Map<string, string>): {
 		const locks = resolveWorkspaceLocks(files, workspace, workspaceManifest, rootManifest, rootLocks)
 		resolveWorkspace(files, workspace, workspaceManifest, rootManifest, dependencies, locks, packageCoverageGaps)
 	}
+	// add the Go dependencies. a Go module is a workspace of its own
+	const goDependencies = readGoDependencies({ files, packageManifests: packageUsage.packageManifests })
+	packageCoverageGaps.push(...goDependencies.packageCoverageGaps)
+	for (const dependency of goDependencies.dependencies) {
+		dependencies.set(`${dependency.workspace}:${dependency.packageName}`, dependency)
+	}
+
 	// identify files whose calls could not be checked
-	const workspacesWithUnreadableFiles = bindPackageCallSites(files, dependencies, (filePath) =>
-		packageCoverageGaps.push({ filePath, packageCoverageReason: "Couldn’t parse this file to check package usage." }),
-	)
+	const workspacesWithUnreadableFiles = bindPackageCallSites({
+		files,
+		packageUsage,
+		dependencies,
+		onUnreadableFile: (filePath) =>
+			packageCoverageGaps.push({ filePath, packageCoverageReason: "Couldn’t parse this file to check package usage." }),
+	})
 
 	// mark coverage gaps on affected dependencies
 	for (const dependency of dependencies.values()) {
@@ -355,7 +379,9 @@ function managerName(files: Map<string, string>, declared?: string): string {
 	)
 }
 
-/** Identifies a package at one installed version across workspaces. */
+/**
+ * Identifies a package at one installed version across workspaces.
+ */
 export function toPackageVersionKey({
 	packageName,
 	installedPackageVersion,

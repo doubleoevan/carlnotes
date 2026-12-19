@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
-import { runPerformanceStaticChecks } from "./inspectionStaticChecks"
+import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
+import { isPerformanceControlPath, isWorkerQueueLine } from "./inspectionStaticChecks"
+import { runSourceReader, runTestPerformanceChecks } from "./sourceReadTestFixtures"
 
 test("routes reach blocking helpers and database checks exclude bounded and in-memory work", () => {
 	const files = new Map([
@@ -13,7 +14,7 @@ test("routes reach blocking helpers and database checks exclude bounded and in-m
 		["memory.ts", "items.map(x=>x.select())"],
 		["comments.ts", "// db.users.findMany()"],
 	])
-	const inspectionFindingCandidates = runPerformanceStaticChecks(files, buildInspectionMap(files))
+	const inspectionFindingCandidates = runTestPerformanceChecks(files)
 	expect(inspectionFindingCandidates.get("hotPathIo")).toEqual([
 		{ entry: "handler.ts", path: "helper.ts", line: 1, subject: "hotPathIo", checkName: "blockingRequest" },
 	])
@@ -37,7 +38,7 @@ test("only invocation, worker and release candidates count, with 100 per subject
 			'/*\nnew Queue("jobs")\n*/\nconst s = "generateText()"\n// ai.messages.create()\nrun() // worker.run()',
 		],
 	])
-	expect(runPerformanceStaticChecks(decoys).size).toBe(0)
+	expect(runTestPerformanceChecks(decoys).size).toBe(0)
 
 	// Wrappers, aliases, provider endpoints and configuration all point at real lines.
 	const files = new Map([
@@ -52,7 +53,7 @@ test("only invocation, worker and release candidates count, with 100 per subject
 		[".github/workflows/ship.yml", "run: flyctl deploy"],
 		["Dockerfile", "CMD bun run worker"],
 	])
-	const checks = runPerformanceStaticChecks(files, buildInspectionMap(files))
+	const checks = runTestPerformanceChecks(files)
 	expect(checks.get("aiCalls")?.map((site) => site.line)).toEqual([1, 2, 3, 4, 1])
 	expect(
 		checks
@@ -64,13 +65,55 @@ test("only invocation, worker and release candidates count, with 100 per subject
 	// Each list is capped independently.
 	files.set("many.js", "generateText(config)\nnew Worker(name)\n".repeat(200))
 	for (const subject of ["aiCalls", "capacityAndDeploys"] as const) {
-		expect(runPerformanceStaticChecks(files).get(subject)).toHaveLength(100)
+		expect(runTestPerformanceChecks(files).get(subject)).toHaveLength(100)
 	}
 })
 
 test("a worker can invoke a model and keep a database hint on the same line", () => {
-	const checks = runPerformanceStaticChecks(
+	const checks = runTestPerformanceChecks(
 		new Map([["jobs.ts", "new Worker(() => streamChatReply(db.users.findMany()))"]]),
 	)
 	expect([...checks.keys()].sort()).toEqual(["aiCalls", "capacityAndDeploys", "databaseQueries"])
+})
+
+test("the line and path checks agree with the source reader's rules", () => {
+	// worker registrations and lookalikes, one to a line
+	const queueLines = [
+		["jobs.ts", "new Worker(name)"],
+		["jobs.ts", 'const text = "new Worker()"'],
+		["jobs.py", 'celery.task("totals")'],
+		["jobs.rb", "reader.next()"],
+		["jobs.go", "var server = asynq.NewServer(redis, config)"],
+		["jobs.go", "var pool = work.NewWorkerPool(Context{}, 10, name, redis)"],
+		["jobs.go", "var client, err = river.NewClient(driver, config)"],
+		["jobs.go", "var reader = kafka.NewReader(config)"],
+		["jobs.go", "var queue, err = channel.QueueDeclare(name, true, false, false, false, nil)"],
+		["jobs.go", "var server = http.NewServeMux()"],
+		["jobs.go", "// asynq.NewServer(redis, config)"],
+	] as const
+	for (const [fileName, line] of queueLines) {
+		// a Go file needs its package clause to parse
+		const fileText = fileName === "jobs.go" ? `package jobs\n${line}` : line
+		const { candidates } = runSourceReader(new Map([[fileName, fileText]]), "performance")
+		const hasQueueCandidate = candidates.some((candidate) => candidate.checkName === "workerQueue")
+		expect({ line, isQueue: isWorkerQueueLine(line) }).toEqual({ line, isQueue: hasQueueCandidate })
+	}
+
+	// the map names the controls of a settings file and no controls for a code file
+	const settingsFiles = new Map([
+		["deploy/fly.toml", "replicas = 2"],
+		["config/limits.yaml", "model_timeout: 30"],
+		["config/worker.json", "{}"],
+		["config/site.json", '{"title":"Orders"}'],
+		["docs/worker.yaml", "queues: 2"],
+	])
+	for (const mapFile of runSourceReader(settingsFiles, "performance").files) {
+		const { path, performanceControls } = mapFile
+		const controlSubjects = performanceControlSubjects.filter((subject) =>
+			isPerformanceControlPath(path, subject, settingsFiles.get(path)),
+		)
+		expect({ path, controls: performanceControls }).toEqual({ path, controls: controlSubjects })
+	}
+	const [codeFile] = runSourceReader(new Map([["cmd/worker/main.go", "package main"]]), "performance").files
+	expect(codeFile?.performanceControls).toBeUndefined()
 })

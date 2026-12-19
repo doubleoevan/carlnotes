@@ -1,0 +1,7 @@
+image sha256:0e22088591915f912c955f7a17b891bfbb002cccbc9593b97ee407bc085046aa runs=5 idle-worker-mb=450 size-mb=380
+carlnotes performance exit=0 seconds=261
+carlnotes quality exit=0 seconds=323
+carlnotes security exit=0 seconds=230
+carlnotes upgrades exit=0 seconds=191
+temporal-sdk-typescript performance exit=0 seconds=199
+stopped by hand after five pairs, because the CarlNotes quality pair missed on the container

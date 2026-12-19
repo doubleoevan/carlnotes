@@ -92,6 +92,11 @@ Docker Compose also accepts `CODE_INSPECTION_API_KEY` during the Anthropic key m
 Doppler reference until you replace the reference with an independent value. The proxy isolates the moderation
 key from inspection calls. A Fix Prompt calls no model.
 
+An Inspection reads source files with the source reader, a Rust binary. Install [rustup](https://rustup.rs) once.
+`bun run dev`, `bun run dev:temporal` and `bun run check` then build the binary, and rustup installs the pinned
+toolchain on the first build. Run `bun run build:source-reader` after a change to `crates/source-reader/` while the
+worker runs. Set `SOURCE_READER_PATH` to use a binary at another path.
+
 The default is Claude Fable 5.2. A topic can also use Claude Opus 5.5, GPT-6.2 Astra or GPT-6.2 Sol. The podcast episode
 script of an inspection the platform pays for stays on the kind's default model, Claude Fable 5.2 or Claude Opus 5.5 for
 Security, whatever the topic chose. `litellm-config.yaml` maps the aliases to deployments and their prices. Change the

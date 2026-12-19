@@ -1,10 +1,6 @@
-import { parse } from "@babel/parser"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject, performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { isGuideCandidate, isReadmePath } from "./inspectableFiles"
-import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
-import { isRolloutInstruction } from "./inspectionRollout"
-import { countCandidates } from "./staticCheckCounts"
 
 // the Security pre-pass's checks: a sink called with a value that is not constant, or a secret-shaped value
 type SecurityCheckName =
@@ -24,7 +20,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 } & {
 	// Tech Stack checks installed packages separately from code structure.
 	upgrades: never
-	// a Performance check, and the request or job entry that reaches its line
+	// a Performance check, and the route file that reaches its line or else the line's own file
 	performance: {
 		checkName: "loopQuery" | "blockingRequest" | "unboundedRead" | "modelCall" | "workerQueue" | "release"
 		entry: string
@@ -49,7 +45,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 	security: { checkName: SecurityCheckName; checkObservation: string }
 }[Kind]
 
-// a JavaScript or TypeScript file, which the Quality and Security checks parse
+// a JavaScript or TypeScript file
 export const SCRIPT_PATH_PATTERN = /\.[cm]?[jt]sx?$/i
 
 // the most candidates the Quality and Security checks keep for one subject
@@ -97,50 +93,22 @@ export function validateInspectionFindingCandidates(
 	}
 }
 
-/**
- * Parses a JavaScript or TypeScript file's text directly, with no file resolver, config discovery or repository
- * plugins, keeping its token list if asked, and throws an error on syntax the parser cannot read.
- */
-export function parseSourceFile({
-	path: filePath,
-	text: fileText,
-	isTokenListKept = false,
-}: {
-	path: string
-	text: string
-	isTokenListKept?: boolean
-}): ReturnType<typeof parse> {
-	return parse(fileText, {
-		sourceType: "unambiguous",
-		tokens: isTokenListKept,
-		plugins: [
-			...(/\.[cm]?tsx?$/i.test(filePath) ? ["typescript" as const] : []),
-			...(/jsx?$|tsx$/i.test(filePath) ? ["jsx" as const] : []),
-		],
-	})
-}
-
-// the line patterns of the Performance checks
-const blocking =
-	/\b(?:readFileSync|writeFileSync|execSync|spawnSync|statSync|readdirSync|openSync|requests\.(?:get|post))\s*\(/
-const query = /\.(?:query|execute|select|findMany|findUnique|findAll|fetchall|all)\s*\(/
-const collection = /\.(?:select|findMany|findAll|fetchall|all)\s*\(/
-const bound = /\b(?:limit|take|cursor|count|sum|aggregate|first|paginate|findUnique|findFirst)\s*[:(]|LIMIT\s+\d/i
-const loop = /(?:\bfor\s*(?:\(|\w+\s+in\s)|\.(?:map|forEach|flatMap)\s*\()/
-const database = /\b(?:db|prisma|session|pool|repository|connection|transaction|client)\b/i
-
-// Hints only. The finder resolves aliases, effective controls, queues and release targets.
-const modelCall =
-	/\b(?:(?:completions|responses|messages|embeddings|predictions)\.(?:create|stream|parse)|(?:generate|stream)(?:Text|Object|Content|ContentStream)|(?:invoke|call|run|ask)(?:Model|Llm|Claude|OpenAI)|(?:model|llm|chatModel)\.(?:invoke|ainvoke|generate|chat|complete)|a?completion|converse|embed(?:Many)?|streamChatReply|runModelCall)\s*\(/i
 const providerRoute =
 	/(?:\/v\d+(?:beta)?\/(?:chat\/completions|responses|messages|embeddings)|:generateContent\b|["']?(?:litellm_params|model_list|model_endpoint|inference_endpoint)["']?\s*[:=])/i
 
 // detect worker queues and release instructions
 const workerQueue =
 	/\b(?:new\s+(?:\w+\.)?(?:Worker|Queue|WorkerPool|QueueEvents)|Worker\.(?:create|run)|(?:create|start|register|run|build)(?:Task)?(?:Workers?|Queues?|Consumer)|(?:worker|queue)\.(?:process|register|consume|add|listen)|(?:task[_-]?queue|queueName|queue_name|worker_concurrency)["']?\s*[:=]|(?:sqs|pubsub|celery)\.(?:send_message|subscribe|task))/i
-/** Identify an actual worker registration before transferring a rollout's history. */
+// the Go calls that the source reader's workerQueue rule finds
+const goWorkerRegistration =
+	/\b(?:asynq|machinery)\.NewServer\(|\bworker\.New\(|\bwork\.NewWorkerPool\(|\briver\.(?:NewClient|NewWorkers|AddWorker)\(|\b(?:kafka|sarama)\.New(?:Reader|Consumer(?:Group)?)\(|\.Queue(?:Declare|Subscribe|SubscribeSync)\(/
+
+/**
+ * Checks whether a line registers a worker or a queue outside quoted strings and comments.
+ */
 export function isWorkerQueueLine(line: string): boolean {
-	return workerQueue.test(line.replace(quotedStringsAndComments, " ").replace(/`[^`]*`/g, " "))
+	const codeLine = line.replace(quotedStringsAndComments, " ").replace(/`[^`]*`/g, " ")
+	return workerQueue.test(codeLine) || goWorkerRegistration.test(codeLine)
 }
 
 const releaseInstruction =
@@ -192,177 +160,6 @@ export function isPerformanceControlPath(
 const quotedStringsAndComments =
 	/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|<!--[\s\S]*?-->/g
 
-// Only paths in the filtered map participate. Trace request reachability through the map, without loading project code.
-function requestRoots(map: InspectionRepositoryMap): Map<string, string> {
-	// each file with a route is its own root
-	const roots = new Map<string, string>()
-	const entries = new Map(map.files.map((file) => [file.path, file]))
-	for (const file of map.files) {
-		if (file.routes.length) {
-			roots.set(file.path, file.path)
-		}
-	}
-
-	// a file a reached file references is reached from the same root
-	for (const [path, root] of roots) {
-		for (const ref of entries.get(path)?.references ?? []) {
-			if (!roots.has(ref)) {
-				roots.set(ref, root)
-			}
-		}
-	}
-
-	// each reached file with its root
-	return roots
-}
-
-// Static checks identify code to verify. The finder decides whether to report it and assigns severity.
-function findInspectionFindingCandidatesForLine(
-	lines: string[],
-	index: number,
-	path: string,
-	entry?: string,
-	modelCallAliases: Set<string> = new Set(),
-): InspectionFindingCandidate<"performance">[] {
-	// a comment line is skipped, and a blocking call on a request path is a candidate
-	const statement = lines[index] ?? ""
-	const location = { path, line: index + 1, entry: entry ?? path }
-	if (/^\s*(?:\/\/|#|\*)/.test(statement)) {
-		return []
-	}
-	const inspectionFindingCandidates = findInspectionFindingCandidatesForPerformanceControls(
-		statement,
-		location,
-		modelCallAliases,
-	)
-	if (entry && blocking.test(statement)) {
-		return [...inspectionFindingCandidates, { ...location, checkName: "blockingRequest", subject: "hotPathIo" }]
-	}
-
-	// a database query inside a loop is a candidate
-	if (!query.test(statement)) {
-		return inspectionFindingCandidates
-	}
-
-	// the five lines before it name a database, and a loop around it makes it a candidate
-	const before = [...lines.slice(Math.max(0, index - 5), index), statement.split(";")[0] ?? ""].join("\n")
-	if (!database.test(before)) {
-		return inspectionFindingCandidates
-	}
-	if (loop.test(before.split(";").at(-1) ?? "")) {
-		return [...inspectionFindingCandidates, { ...location, checkName: "loopQuery", subject: "databaseQueries" }]
-	}
-
-	// a collection read with no bound in its chain is a candidate
-	const chain =
-		lines
-			.slice(index, index + 6)
-			.join("\n")
-			.split(";")[0] ?? ""
-	if (collection.test(statement) && !bound.test(chain)) {
-		return [...inspectionFindingCandidates, { ...location, checkName: "unboundedRead", subject: "databaseQueries" }]
-	}
-
-	// keep independent model and worker hints on the same line
-	return inspectionFindingCandidates
-}
-
-/** Bound the possible findings for each Performance subject. The prompt must confirm each against the snapshot. */
-export function runPerformanceStaticChecks(
-	files: Map<string, string>,
-	map?: InspectionRepositoryMap,
-	inspectionFindingCandidatePathsBySubject?: ReadonlyMap<InspectionSubject, Set<string>>,
-): Map<InspectionSubject, InspectionFindingCandidate<"performance">[]> {
-	const staticChecksStartedAtMs = performance.now()
-	// each line of each mapped file, with the root that reaches the file
-	const roots = map ? requestRoots(map) : new Map<string, string>()
-	const bySubject = new Map<InspectionSubject, InspectionFindingCandidate<"performance">[]>()
-	const paths = map?.files.map((file) => file.path) ?? [...files.keys()].sort()
-	for (const path of paths.filter((path) => !isPerformanceDocumentation(path))) {
-		// Keep SDK aliases local to the file. Comments cannot establish coverage.
-		const source = (files.get(path) ?? "").replace(quotedStringsAndComments, (match) =>
-			/^["']/.test(match) ? match : match.replace(/[^\n]/g, " "),
-		)
-		const modelCallAliases = new Set(
-			[
-				...source.matchAll(
-					/\b(?:generateText|generateObject|streamText|generateContent|invokeModel|completion|embed(?:Many)?)\s+as\s+(\w+)|\b(\w+)\s*=\s*[\w.]*\b(?:messages\.create|responses\.create|generateText|streamText|embed(?:Many)?)\b/g,
-				),
-			].map((match) => match[1] ?? match[2] ?? ""),
-		)
-		const lines = source.split("\n")
-		for (let index = 0; index < lines.length; index++) {
-			for (const inspectionFindingCandidate of findInspectionFindingCandidatesForLine(
-				lines,
-				index,
-				path,
-				roots.get(path),
-				modelCallAliases,
-			)) {
-				// Incremental planning needs every distinct file even beyond the prompt's 100 hints.
-				inspectionFindingCandidatePathsBySubject?.get(inspectionFindingCandidate.subject)?.add(path)
-
-				// keep up to a hundred candidates per subject
-				const inspectionFindingCandidates = bySubject.get(inspectionFindingCandidate.subject) ?? []
-				if (inspectionFindingCandidates.length < 100) {
-					inspectionFindingCandidates.push(inspectionFindingCandidate)
-				}
-				bySubject.set(inspectionFindingCandidate.subject, inspectionFindingCandidates)
-			}
-		}
-	}
-
-	// the candidates by subject
-	countCandidates(
-		[...bySubject.values()].reduce((candidateCount, subjectCandidates) => candidateCount + subjectCandidates.length, 0),
-		staticChecksStartedAtMs,
-	)
-	return bySubject
-}
-
 function isPerformanceDocumentation(path: string): boolean {
 	return isGuideCandidate(path) || isReadmePath(path) || /(?:^|\/)(?:docs?|documentation)(?:\/|$)/i.test(path)
-}
-
-// Pattern matches are starting points. Validation stays with the finder and independent confirmation.
-function findInspectionFindingCandidatesForPerformanceControls(
-	statement: string,
-	location: { path: string; line: number; entry: string },
-	modelCallAliases: Set<string>,
-): InspectionFindingCandidate<"performance">[] {
-	// Only code or invocation configuration qualifies. A workflow that only lints supplies no release evidence.
-	const inspectionFindingCandidates: InspectionFindingCandidate<"performance">[] = []
-
-	// strip function declarations and quoted text before matching calls
-	const code = statement
-		.replace(/\b(?:function|def|func|fn)\s+\w+\s*\(/g, "(")
-		.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, "")
-
-	// recognize direct and aliased model calls
-	if (
-		modelCall.test(code) ||
-		providerRoute.test(statement) ||
-		(modelCallAliases.size && [...code.matchAll(/\b(\w+)\s*\(/g)].some((match) => modelCallAliases.has(match[1] ?? "")))
-	) {
-		inspectionFindingCandidates.push({ ...location, checkName: "modelCall", subject: "aiCalls" })
-	}
-
-	// classify worker queues before checking deployment instructions
-	if (isWorkerQueueLine(code) || /["'](?:taskQueue|queueName|queue_name)["']\s*:/.test(statement)) {
-		inspectionFindingCandidates.push({ ...location, checkName: "workerQueue", subject: "capacityAndDeploys" })
-	} else if (
-		isRolloutInstruction(statement) ||
-		(deploymentFile.test(location.path) &&
-			(releaseInstruction.test(statement) ||
-				/^\s*(?:CMD|ENTRYPOINT|(?:web|worker|release|services|processes)\s*:|\[processes\]|app\s*=)/i.test(
-					statement,
-				))) ||
-		/^\s*(?:kind\s*:\s*(?:Deployment|Job|StatefulSet|CronJob|HorizontalPodAutoscaler|ScaledObject)|(?:run:\s*)?(?:kubectl|flyctl|helm|northflank)\s+(?:apply|deploy|upgrade|rollout))/i.test(
-			statement,
-		)
-	) {
-		inspectionFindingCandidates.push({ ...location, checkName: "release", subject: "capacityAndDeploys" })
-	}
-
-	return inspectionFindingCandidates
 }

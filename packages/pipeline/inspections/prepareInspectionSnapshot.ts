@@ -4,12 +4,14 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, isGuideCandidate, toInspectableFiles } from "./inspectableFiles"
 import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS } from "./inspectionArchive"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 import { redactSecretValues } from "./secretValues"
+import { readSnapshotStream } from "./snapshotStream"
 
 // identify configuration files that may supply excerpts to prompts and films
 const PERFORMANCE_CONFIG_PATH =
@@ -60,6 +62,7 @@ export async function prepareInspectionSnapshot(
 	snapshotOptions: Omit<InspectionSnapshotOptions, "topicId"> & { selectedPaths?: string[] },
 ): Promise<Map<string, string>> {
 	// select the paths and read their text from the archive
+	const collectMemory = createMemoryCollection()
 	const filePaths = snapshotOptions.selectedPaths ?? (await listSnapshotFilePaths(snapshotOptions))
 	const { reader: repositoryReader, repository, commitSha } = snapshotOptions
 	let failure: unknown
@@ -91,7 +94,11 @@ export async function prepareInspectionSnapshot(
 	if (omittedFilePaths.length) {
 		snapshotOptions.onMissing?.(omittedFilePaths)
 	}
-	return prepareSourceFiles(archiveFiles, snapshotOptions.inspectionKind)
+	const snapshotFiles = prepareSourceFiles(archiveFiles, snapshotOptions.inspectionKind)
+
+	// let go of the stream's bytes before the read starts
+	collectMemory()
+	return snapshotFiles
 }
 export function prepareSourceFiles(
 	snapshotFiles: Map<string, string>,
@@ -159,8 +166,8 @@ async function readArchiveInChildProcess(
 ): Promise<Map<string, string>> {
 	// give the child a temporary directory for the duration of the read
 	const temporaryFolder = mkdtempSync(join(tmpdir(), "inspection-snapshot-"))
-	const selectedPaths = new Set(filePaths)
 	const files = new Map<string, string>()
+	let filesRead: Promise<void> | undefined
 	try {
 		await runChildProcessRequest({
 			scriptPath: CHILD_PROCESS_PATH,
@@ -169,36 +176,52 @@ async function readArchiveInChildProcess(
 			env: toChildProcessEnvironment(temporaryFolder, []),
 			timeLimitMs: SNAPSHOT_TIME_LIMIT_MS,
 			killSignal: "SIGKILL",
-			onProgress: (message) => {
-				// Retain only the first complete copy of a selected file, in memory in the parent.
-				const entry = message as { status?: unknown; path?: unknown; text?: unknown } | null
-				if (entry?.status !== "file") {
-					return false
-				}
-				// accept one complete message per selected path.
-				const { path, text } = entry
-				if (typeof path !== "string" || typeof text !== "string") {
-					return true
-				}
-				// Enforce the per-file limit before accepting a path from the child.
-				if (Buffer.byteLength(text) <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && selectedPaths.delete(path)) {
-					files.set(path, text)
-				}
-				return true
+			readOutput: (childOutput) => {
+				filesRead = keepSelectedFiles({ output: childOutput, filePaths, files })
 			},
 			toResult: checkArchiveReply,
 			toTimeLimitError: () => new Error("the repository's archive was not read before its time limit"),
 			toExitError,
 		})
+		await filesRead
 	} catch (error) {
-		// Keep verified entries on a watchdog exit and recover only missing paths at the pinned commit.
+		// keep the files that arrived before a watchdog exit. rethrow the error if no file arrived
+		await filesRead
 		if (!files.size) {
 			throw error
 		}
 	} finally {
+		// delete the child's own files no matter how the read ended
 		rmSync(temporaryFolder, { recursive: true, force: true })
 	}
 	return files
+}
+
+// keep the first complete copy of each selected file up to the end of the output or the point where the output was cut
+async function keepSelectedFiles({
+	output,
+	filePaths,
+	files,
+}: {
+	output: ReadableStream<Uint8Array>
+	filePaths: string[]
+	files: Map<string, string>
+}): Promise<void> {
+	const selectedPaths = new Set(filePaths)
+	const collectMemory = createMemoryCollection()
+	try {
+		for await (const [path, text] of readSnapshotStream(output)) {
+			// enforce the per-file limit before accepting a path from the child
+			if (Buffer.byteLength(text) <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && selectedPaths.delete(path)) {
+				files.set(path, text)
+			}
+
+			// let go of the stream's bytes and the memory that an earlier Inspection left as the files arrive
+			collectMemory()
+		}
+	} catch {
+		// a file that was cut short is recovered or recorded as missing with every other path that did not arrive
+	}
 }
 
 // Propagate a terminal error when the child could not finish the archive.

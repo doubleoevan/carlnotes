@@ -1,0 +1,63 @@
+{
+	"inspectionKind": "performance",
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "gateway/shipments/store.go",
+			"symbolName": "ListWithCarriers",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "8f71463125e7683dd5547fcae9f16c850d8a5188c6d42af7e46ea084fc629879"
+		},
+		{
+			"filePath": "gateway/tracking/events.go",
+			"symbolName": "ListEvents",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "2b609ee905305c60571f3c83dd6bbbda34e3b3cb06588b6fb89406fb59c3ac53"
+		},
+		{
+			"filePath": "gateway/documents/label.go",
+			"symbolName": "RenderLabel",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "3f11bf407ba7f401225be287805e7eca47631ce917f6e8f1b6b896f212614be2"
+		},
+		{
+			"filePath": "rates/lanes/refresh.go",
+			"symbolName": "RefreshAll",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "d4d5a5d62efd9479b2fa5b4dd49eabb3dbd588665ab781238bfa2020cb40624a"
+		},
+		{
+			"filePath": "rates/lanes/surcharges.go",
+			"symbolName": "SumSurcharges",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "5a4cd34487d6738cc161a326899cd434461c766601313d726c45fdd661b280f1"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "gateway/tracking/events.go",
+			"symbolName": "ListRecentEvents"
+		},
+		{
+			"filePath": "gateway/shipments/store.go",
+			"symbolName": "ReadAccountShipment"
+		},
+		{
+			"filePath": "gateway/documents/label.go",
+			"symbolName": "returnNotice"
+		},
+		{
+			"filePath": "rates/lanes/refresh.go",
+			"symbolName": "RefreshExpress"
+		},
+		{
+			"filePath": "rates/partner/client.go",
+			"symbolName": "ReadSurcharges"
+		}
+	]
+}

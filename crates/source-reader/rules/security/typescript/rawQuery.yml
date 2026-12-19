@@ -1,0 +1,103 @@
+# finds a raw query helper called with a value that is not constant
+id: rawQuery
+language: typescript
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: injection
+  evaluator: changingValue
+utils:
+  queriedObject:
+    any:
+      - kind: identifier
+        pattern: $OBJECT
+      - kind: member_expression
+        has:
+          field: property
+          kind: property_identifier
+          pattern: $OBJECT
+      - not:
+          kind: identifier
+  calledQuery:
+    kind: member_expression
+    all:
+      - has:
+          field: property
+          kind: property_identifier
+          regex: ^(?:\$queryRawUnsafe|\$executeRawUnsafe|raw|unsafe)$
+          pattern: $NAME
+      - has:
+          field: object
+          matches: queriedObject
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - matches: calledQuery
+          # the grammar puts the await of a call with type arguments inside the called function
+          - kind: await_expression
+            has:
+              matches: calledQuery
+    - has:
+        field: arguments
+        kind: arguments
+        has:
+          nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+          pattern: $VALUE
+---
+# finds a query whose text is built from values
+id: rawQuery
+language: typescript
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: injection
+  evaluator: builtText
+utils:
+  queriedObject:
+    any:
+      - kind: identifier
+        pattern: $OBJECT
+      - kind: member_expression
+        has:
+          field: property
+          kind: property_identifier
+          pattern: $OBJECT
+      - not:
+          kind: identifier
+  calledQuery:
+    kind: member_expression
+    all:
+      - has:
+          field: property
+          kind: property_identifier
+          regex: ^(?:query|execute)$
+          pattern: $NAME
+      - has:
+          field: object
+          matches: queriedObject
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - matches: calledQuery
+          # the grammar puts the await of a call with type arguments inside the called function
+          - kind: await_expression
+            has:
+              matches: calledQuery
+    - has:
+        field: arguments
+        kind: arguments
+        has:
+          nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+          pattern: $VALUE

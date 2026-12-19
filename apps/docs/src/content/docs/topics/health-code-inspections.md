@@ -39,7 +39,7 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
-Each package change has a row in **Issues**. Select the package name to open its GitHub repository. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json` even when no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
+Each package change has a row in **Issues**. Select the package name to open its GitHub repository. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json` or `go.mod` even when no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
 
 Open **Report** for Stack health. If Carl couldn’t verify every dependency or release, the report explains the limits of the inspection.
 
@@ -50,6 +50,20 @@ Suppose a library adds a page iterator. Your export and sync jobs both follow pa
 Carl can recommend a replacement when an author retires a package, maintenance stops or your runtime supports the same operation. Check the linked evidence before you switch. A version gap alone earns no recommendation. Open deprecations and replacements lower **Stack health**. Optional features leave the score alone. A replacement, a major upgrade or a change across ten or more calls asks your agent for an OpenSpec plan and waits for your approval.
 
 If a Tech Stack check fails, Carl continues with the other packages. Open **Report** and choose **Show incomplete checks** to see which packages or files Carl couldn’t verify and why. Older reports may only show a general warning.
+
+### Go modules
+
+Carl checks each module that your `go.mod` requires directly. He reads the installed version there and confirms it in
+`go.sum`. Then he looks up newer versions on the Go module proxy and reads the module's release notes on GitHub.
+
+A Go issue can name a new feature for a function you call, a breaking change, a deprecated module or a version its
+author retracted. A new major version has its own module path, such as `example.com/router/v6`, so the issue tells you
+to change each import. The fix gives your coding agent the commands to run: `go get`, `go mod tidy`, `go build ./...`
+and `go test ./...`.
+
+Carl skips modules marked `// indirect` and modules you replace with a local folder. In a private repository, he looks
+up a module only if its GitHub repository is public or its path starts with `golang.org/x/`. **Show incomplete checks**
+lists every module he skipped for that reason.
 
 ### How Carl checks a replacement
 
@@ -224,22 +238,30 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
 The minimum estimate is $5. For example, a first Tech Stack check starts at $5.51 on Claude Fable or GPT-6.2 Astra, $5.41 on Claude Opus and $5.36 on GPT-6.2 Sol. Carl uses up to three comparable complete reads of the topic and adjusts for what each subject needs to read. Tech Stack checks package usage locally, so its price doesn’t grow with the size of your source files.
 
-The estimate is for the whole inspection. Carl can spend up to 1.5 times that estimate on looking for issues, up to $500. The coffee fund keeps up to $30 more for finishing the report and recording. For example, a $102.46 estimate caps the search at $153.69 and holds up to $183.69 in all. A smaller available balance or an incremental read can lower the limit. Unused funds become available again when the work ends.
+The estimate is for the whole inspection. Carl can spend up to 1.5 times that estimate on looking for issues, up to $500. The coffee fund keeps up to $30 more for finishing the report and recording. For example, a $102.46 estimate limits the search to $153.69 and holds up to $183.69 in all. A smaller available balance or an incremental read can lower the limit. Unused funds become available again when the work ends.
 
 You can change the schedule and workspaces under **Edit inspection**. All inspection types default to **invite**. Only inspections of public repositories offer **public**.
 
 ## Pick workspaces
 
 The workspaces table lists the repo's workspaces, each with its size and a switch. Under it the running total against
-the size limit sits at the right of the estimate, as "12.4 MB of 50.0 MB", or at the right of **Whole repository** if
+the size limit sits at the right of the estimate, as "12.4 MB of 345.0 MB", or at the right of **Whole repository** if
 none is picked. A workspace is a folder that the repo's `package.json` workspaces, `pnpm-workspace.yaml`, `go.work`, or
 `Cargo.toml` workspace members name. **Everything else** holds every file outside them, the files at the
 root among them. A repo with none of those has its top-level folders as its workspaces. The size counts the source
-files Carl reads. Code Quality includes tests. Tech Stack includes JavaScript and TypeScript tests and their
-package manifests. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies and build output stay out too. Carl skips the `generated` and `__generated__` folders and file names containing `.gen.`, `.generated.`, `_pb2.` or `.pb.`.
+files Carl reads. Code Quality includes tests. Tech Stack includes JavaScript, TypeScript and Go tests and their
+`package.json` and `go.mod` files. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies and build output stay out too. Carl skips the `generated` and `__generated__` folders and file names containing `.gen.`, `.generated.`, `_pb2.` or `.pb.`.
 
-- A repo at or under 50.0 MB is inspected whole unless you switch on workspaces.
-- For a larger repo, you can still start right away. Carl reads whole files up to 50.0 MB. Manifests and rulebook files come first, then production code, tests, fixtures, examples, docs and remaining eligible files in folders such as `gen`. Carl sorts each group by path. A file too large for the remaining space leaves room for smaller ones. Open **Report** to see each skipped path.
+- A repo at or under 345.0 MB is inspected whole unless you switch on workspaces. If the workspaces you pick fit, Carl
+  reads every eligible file in them.
+- For a larger repo, you can still start right away, or switch on fewer workspaces. Carl reads whole files up to
+  345.0 MB, and the estimate covers only the files that fit. Manifests and rulebook files come first, then production
+  code, tests, fixtures, examples, docs and remaining eligible files in folders such as `gen`. Carl sorts each group by
+  path. A file too large for the remaining space leaves room for smaller ones. Open **Report** to see each skipped
+  path.
+- A large pick has a large estimate. If the estimate is more than your budget has left, the dialog says how far it is
+  short. Switch workspaces off until it fits. Carl spends up to $500 looking for issues in one inspection, so a pick
+  with a much higher estimate ends as a partial read. See [When a read stops early](#when-a-read-stops-early).
 
 The topic's owner and the members of its team can change the pick later in the workspaces table at the bottom of **Edit
 inspection**, in the action menu of the topic's page or of its podcast episodes. The estimate under the table follows
@@ -257,6 +279,24 @@ its commit message.
 
 The Topics page shows an inspection topic's issues under its header, with the **Filter** menu and the counts. Open an
 issue there for the same popup as on the topic's page, with its fix prompt and its status buttons if you may use them.
+
+## Languages
+
+Carl can inspect a repo in any of these languages. How much his local checks tell him before he starts reading depends
+on the language.
+
+| Support | Languages | What Carl's local checks do |
+| --- | --- | --- |
+| Full | TypeScript, JavaScript and Go, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages and Go modules. |
+| Read-only | Python, Java, Kotlin, Scala, C, C++, C#, F#, Objective-C, Swift, Rust, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
+
+Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
+checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
+belong to the function or type the issue names. Code Quality also reads source files in languages outside this table,
+such as Perl and R.
+
+If the local checks can't read a file, Carl inspects the rest. **Report** lists the file with **Files Carl could not
+read**.
 
 ## When an inspection starts
 

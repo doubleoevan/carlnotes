@@ -1,0 +1,74 @@
+{
+	"inspectionKind": "security",
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "gateway/search/search.go",
+			"symbolName": "FindByReference",
+			"findingType": "queryInjection",
+			"fixEffort": "small",
+			"fingerprint": "e5dd7d9a3abcc64879bb3916b7729fef597a09792710788e29c7e0a7d1a4aba4"
+		},
+		{
+			"filePath": "gateway/tracking/pages.go",
+			"symbolName": "HandleNotePage",
+			"findingType": "crossSiteScripting",
+			"fixEffort": "small",
+			"fingerprint": "1f88b95da37fdc4a07bd1d4bc4a4bd7937aa03809d19348d79307e83efb19710"
+		},
+		{
+			"filePath": "gateway/shipments/handlers.go",
+			"symbolName": "HandleRead",
+			"findingType": "insecureDirectObjectReference",
+			"fixEffort": "small",
+			"fingerprint": "a6d483e1cb4cd76e3e63631f20b15b68fb4b5c69a85ac5859a79bb2979a4c82d"
+		},
+		{
+			"filePath": "gateway/documents/files.go",
+			"symbolName": "HandleCustomsForm",
+			"findingType": "pathTraversal",
+			"fixEffort": "small",
+			"fingerprint": "a64a7ede8a92eacfabda2720aa197babac158b0063fdfa7aa23c5940c6abba9e"
+		},
+		{
+			"filePath": "gateway/webhooks/webhooks.go",
+			"symbolName": "HandleTest",
+			"findingType": "serverSideRequestForgery",
+			"fixEffort": "medium",
+			"fingerprint": "6a007e69249889d84d580595adca51545c55bccd79db9d3536d1775aff3ca4e2"
+		},
+		{
+			"filePath": "rates/partner/client.go",
+			"symbolName": "NewClient",
+			"findingType": "disabledCertificateVerification",
+			"fixEffort": "small",
+			"fingerprint": "1d3ada99076ab1617b5ac4b09b24cd6687652d9ffa65b96c9a5eca07adac9e77"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "gateway/tracking/events.go",
+			"symbolName": "ListEvents"
+		},
+		{
+			"filePath": "gateway/tracking/pages.go",
+			"symbolName": "HandleSummaryPage"
+		},
+		{
+			"filePath": "gateway/shipments/handlers.go",
+			"symbolName": "HandlePrice"
+		},
+		{
+			"filePath": "gateway/documents/files.go",
+			"symbolName": "HandlePackingSlip"
+		},
+		{
+			"filePath": "gateway/accounts/accounts.go",
+			"symbolName": "HashToken"
+		},
+		{
+			"filePath": "gateway/operations/operations.go",
+			"symbolName": "rotateToken"
+		}
+	]
+}

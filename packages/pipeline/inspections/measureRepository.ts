@@ -5,6 +5,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
+import { findPackageManifestPath, findRootManifestPaths, isPackageManifestPath } from "./packageManifestPaths"
 import {
 	detectRepositoryModules,
 	findWorkspaceMemberPaths,
@@ -72,12 +73,7 @@ export async function measureRepository({
 	}
 	// Require source and its own manifest in the selected tree.
 	const memberFolders = new Set(memberPaths)
-	const { supportsPackageChanges, unsupportedWorkspaces } = stackSelection(
-		files,
-		memberFolders,
-		hasRootManifest(treeEntries),
-		oversizedPackageManifests(treeEntries),
-	)
+	const { supportsPackageChanges, unsupportedWorkspaces } = stackSelection(files, memberFolders, treeEntries)
 	return {
 		modules,
 		inspectableBytes,
@@ -99,38 +95,44 @@ export function toStoredModulePaths(modulePaths: string[] | null | undefined): s
 	return [...new Set(modulePaths)].sort()
 }
 
-// A selected source folder can inherit its root manifest even when the folder excludes root files.
-export function hasRootManifest(entries: { path: string; size: number }[]): boolean {
-	return entries.some(({ path, size }) => path === "package.json" && size <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES)
-}
-
 // A manifest in a different workspace cannot establish an importer's package or runtime.
 function stackSelection(
 	files: { path: string }[],
 	memberFolders: Set<string>,
-	hasRoot: boolean,
-	oversized: Set<string>,
+	treeEntries: { path: string; size: number }[],
 ): { supportsPackageChanges: boolean; unsupportedWorkspaces: string[] } {
-	// collect root and workspace manifests
-	const manifests = new Set(files.filter(({ path }) => /(^|\/)package\.json$/.test(path)).map(({ path }) => path))
-	if (hasRoot && !memberFolders.size) {
-		manifests.add("package.json")
+	// collect the manifests of both ecosystems. a picked folder can inherit a root manifest that the selection excludes
+	const oversizedManifests = oversizedPackageManifests(treeEntries)
+	const selectedPaths = files.map(({ path }) => path)
+	const manifests = new Set<string>(selectedPaths.filter(isPackageManifestPath))
+	if (!memberFolders.size) {
+		for (const rootManifestPath of findRootManifestPaths(selectedPaths, treeEntries)) {
+			manifests.add(rootManifestPath)
+		}
 	}
-	// track supported and other modules
+
+	// classify each workspace by source language. an oversized manifest hides the packages of the files that it governs
+	const knownManifests = new Set([...manifests, ...oversizedManifests])
 	const supported = new Set<string>()
 	const other = new Set<string>()
-	for (const { path } of files) {
+
+	// a file under a readable manifest supports its workspace. any other source file leaves the workspace unsupported
+	for (const path of selectedPaths) {
 		const workspace = toFileModulePath({ path, memberFolders })
-		// classify each workspace by source language
-		if (/\.[cm]?[jt]sx?$/.test(path) && hasManifest(path, manifests, oversized)) {
+		const manifestPath = findPackageManifestPath(path, knownManifests)
+
+		// count the file for or against its workspace
+		if (manifestPath && !oversizedManifests.has(manifestPath)) {
 			supported.add(workspace)
 		} else if (/\.(?:go|rs|py|rb|java|kt|php|swift|cs|cpp|c|[cm]?[jt]sx?)$/.test(path)) {
 			other.add(workspace)
 		}
 	}
+
 	// Keep root metadata available when the supported code lives in top-level source folders.
+	const hasRootManifest = manifests.has("package.json") || manifests.has("go.mod")
 	const unsupportedWorkspaces = [...other]
-		.filter((path) => !supported.has(path) && !(path === "." && manifests.has("package.json") && !memberFolders.size))
+		.filter((path) => !supported.has(path) && !(path === "." && hasRootManifest && !memberFolders.size))
 		.sort()
 	return { supportsPackageChanges: supported.size > 0, unsupportedWorkspaces }
 }
@@ -139,23 +141,7 @@ function stackSelection(
 export function oversizedPackageManifests(entries: { path: string; size: number }[]): Set<string> {
 	return new Set(
 		entries
-			.filter(({ path, size }) => size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES && /(^|\/)package\.json$/.test(path))
+			.filter(({ path, size }) => size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES && isPackageManifestPath(path))
 			.map(({ path }) => path),
 	)
-}
-
-function hasManifest(path: string, manifests: Set<string>, oversized: Set<string>): boolean {
-	// walk parent folders for a package manifest
-	for (let end = path.lastIndexOf("/"); end > 0; end = path.lastIndexOf("/", end - 1)) {
-		const manifest = path.slice(0, end + 1).concat("package.json")
-		// reject an oversized manifest
-		if (oversized.has(manifest)) {
-			return false
-		}
-		// accept the nearest known manifest
-		if (manifests.has(manifest)) {
-			return true
-		}
-	}
-	return manifests.has("package.json")
 }

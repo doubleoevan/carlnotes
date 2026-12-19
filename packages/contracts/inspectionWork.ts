@@ -8,6 +8,7 @@ export const INSPECTION_TASK_QUEUE = "inspections"
 export const INSPECTION_WRITE_TASK_QUEUE = "inspection-writes"
 export const INSPECTION_WORKFLOW = "runInspectionWorkflow"
 export const INSPECTION_PODCAST_EPISODE_WORKFLOW = "recordInspectionPodcastEpisodeWorkflow"
+export const INSPECTION_READ_PREVIEW_WORKFLOW = "previewInspectionReadWorkflow"
 
 // an Inspection workflow's input: its row, and the cents its start reserved, which its Budget and its limits read
 export const STOP_INSPECTION_FINDING_PASS = "stopInspectionFindingPass"
@@ -22,6 +23,15 @@ export const ARCHIVE_TOO_LARGE_FAILURE_TYPE = "archiveTooLarge" satisfies Inspec
 export type InspectionPodcastEpisodeWorkflowInput = { inspectionId: string }
 export type InspectionPodcastEpisodeResult = { podcastEpisodeId: string; isTopicVideoStarted: boolean }
 
+// a read preview workflow's input: the inspection Topic, the user who asks or null for the sweep,
+// and which quotes the preview estimates
+export type InspectionReadPreviewInput = {
+	topicId: string
+	userId: string | null
+	ownerFull: boolean
+	includeFullInspection: boolean
+}
+
 /**
  * Returns the workflow id of an Inspection, which a restart of its row starts again under.
  */
@@ -34,4 +44,17 @@ export function toInspectionWorkflowId(inspectionId: string): string {
  */
 export function toInspectionPodcastEpisodeWorkflowId(inspectionId: string): string {
 	return `inspection-podcast-episode-${inspectionId}`
+}
+
+/**
+ * Returns a read preview's workflow id. A repeated request for a Topic, user and options joins the preview under way.
+ */
+export function toInspectionReadPreviewWorkflowId({
+	topicId,
+	userId,
+	ownerFull,
+	includeFullInspection,
+}: InspectionReadPreviewInput): string {
+	const quotedReads = `${ownerFull ? "full" : "next"}-${includeFullInspection ? "both" : "one"}`
+	return `inspection-read-preview-${topicId}-${userId ?? "scheduled"}-${quotedReads}`
 }

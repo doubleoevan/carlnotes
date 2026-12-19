@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910031,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "freight-gateway",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "The API that shippers track, label and cancel their shipments with, and its lane rates",
+	"commitSha": "eddce6ae670f6c1e9adc7f928209694e241c3134db5fc4ef37233d1524106ff2",
+	"releases": [],
+	"contextPages": []
+}

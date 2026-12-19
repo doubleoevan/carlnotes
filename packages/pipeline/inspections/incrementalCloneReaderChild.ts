@@ -1,4 +1,4 @@
-import { incrementalClonePaths } from "./inspectionClonePairs"
+import { incrementalClonePaths } from "./incrementalClonePaths"
 import { serveStaticChecksInChildProcess } from "./staticChecksReaderProcess"
 
 serveStaticChecksInChildProcess(incrementalClonePaths)

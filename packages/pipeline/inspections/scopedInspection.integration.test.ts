@@ -28,6 +28,7 @@ import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { loadPinnedInspection } from "./pinnedInspection"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import { restartInspection } from "./restartInspection"
+import { readTestSource } from "./sourceReadTestFixtures"
 import { stopTopicInspection } from "./stopInspection"
 
 setUpInspectionRecoveryTests()
@@ -199,6 +200,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 						chargedDollars: 7.5,
 						reservedCents,
 						snapshotFiles: snapshotFiles,
+						sourceRead: readTestSource(snapshotFiles),
 						treeEntries,
 						context: { releases: [], pages: [], costDollars: 0 },
 						modulePaths: null,

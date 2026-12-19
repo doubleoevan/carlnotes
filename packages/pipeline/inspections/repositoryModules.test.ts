@@ -102,7 +102,7 @@ describe("go.work", () => {
 			{ path: "services/cart", inspectableBytes: 200 },
 			{ path: "services/orders", inspectableBytes: 200 },
 			{ path: "tools", inspectableBytes: 200 },
-			{ path: ".", inspectableBytes: 200 },
+			{ path: ".", inspectableBytes: 300 },
 		])
 	})
 })

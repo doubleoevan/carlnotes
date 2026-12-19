@@ -1,7 +1,11 @@
+import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { compareGoVersions, isPseudoVersion, isStableVersion } from "./packageVersions"
 
-/** Checks support at the repository's minimum runtime and installed peer versions. */
+/**
+ * Checks whether a release supports the repository's minimum runtime and installed peer versions.
+ */
 export function supportsPackageRelease(
 	dependency: PackageDependency,
 	source: PackageReleaseEvidence,
@@ -25,6 +29,26 @@ export function supportsPackageRelease(
 	})
 }
 
+/**
+ * Checks whether a release came after the installed version. An installed commit also has a time to compare.
+ */
+export function isLaterRelease(
+	{ installedPackageVersion }: Pick<PackageDependency, "installedPackageVersion">,
+	{ publishedAtByPackageVersion }: Pick<PackageReleaseEvidence, "publishedAtByPackageVersion">,
+	packageVersion: string,
+): boolean {
+	if (Bun.semver.order(packageVersion, installedPackageVersion) <= 0) {
+		return false
+	}
+	if (!isPseudoVersion(installedPackageVersion)) {
+		return true
+	}
+
+	// compare publish times. a commit with no earlier tag sorts below every release, even a release that the commit holds
+	const installedTime = Date.parse(publishedAtByPackageVersion[installedPackageVersion] ?? "")
+	return Date.parse(publishedAtByPackageVersion[packageVersion] ?? "") > installedTime
+}
+
 // Clamp to the last day of the target month, including leap years.
 function monthsBefore(now: Date, months: number): number {
 	const date = new Date(now)
@@ -34,7 +58,9 @@ function monthsBefore(now: Date, months: number): number {
 	return date.setUTCDate(Math.min(day, last.getUTCDate()))
 }
 
-/** Requires the named npm package, a stable supported version and evidence of maintenance at the time of the read. */
+/**
+ * Returns a stable supported version of the named npm package if the package shows maintenance at the time of the read.
+ */
 export function selectMaintainedPackageVersion(
 	dependency: PackageDependency,
 	replacementPackageName: string,
@@ -44,7 +70,7 @@ export function selectMaintainedPackageVersion(
 ): string | undefined {
 	// verify the replacement identity and maintenance status
 	if (
-		replacementEvidence.url !== `https://www.npmjs.com/package/${replacementPackageName}` ||
+		replacementEvidence.url !== toPackagePageUrl("npm", replacementPackageName) ||
 		replacementPackageName === dependency.packageName ||
 		replacementEvidence.archived ||
 		replacementEvidence.incomplete
@@ -61,7 +87,7 @@ export function selectMaintainedPackageVersion(
 	const isSupportedVersion = (packageVersion: string): boolean => {
 		const releaseTime = Date.parse(replacementEvidence.publishedAtByPackageVersion[packageVersion] ?? "")
 		return (
-			/^\d+\.\d+\.\d+$/.test(packageVersion) &&
+			isStableVersion(packageVersion) &&
 			releaseTime <= now.getTime() &&
 			(releaseTime >= releaseCutoff || hasRecentCommit) &&
 			// check package support
@@ -73,7 +99,7 @@ export function selectMaintainedPackageVersion(
 		return latestStablePackageVersion
 	}
 	// search older versions when allowed
-	if (canUseEarlierVersion && /^\d+\.\d+\.\d+$/.test(latestStablePackageVersion)) {
+	if (canUseEarlierVersion && isStableVersion(latestStablePackageVersion)) {
 		return Object.keys(replacementEvidence.packageMetadataByVersion)
 			.filter(
 				(packageVersion) =>
@@ -84,7 +110,9 @@ export function selectMaintainedPackageVersion(
 	}
 }
 
-/** Requires a documented trigger even when an alternative is already known. */
+/**
+ * Returns the documented reason to replace a package, or null if the evidence gives no reason.
+ */
 export function toPackageReplacementReason(
 	source: PackageReleaseEvidence,
 	installedPackageVersion: string,
@@ -102,7 +130,7 @@ export function toPackageReplacementReason(
 	}
 	// collect stable release dates
 	const stablePackageReleaseTimes = Object.keys(source.packageMetadataByVersion)
-		.filter((packageVersion) => /^\d+\.\d+\.\d+$/.test(packageVersion))
+		.filter((packageVersion) => isStableVersion(packageVersion))
 		.map((packageVersion) => Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? ""))
 		.filter((date) => !(date > now.getTime()))
 	// require complete evidence of inactivity
@@ -132,7 +160,15 @@ export function toPackageReplacementReason(
 	return null
 }
 
-function supportsRuntime(dependency: PackageDependency, engines?: { node?: string; bun?: string }): boolean {
+function supportsRuntime(
+	dependency: PackageDependency,
+	engines?: { node?: string; bun?: string; go?: string },
+): boolean {
+	// a Go release names the earliest Go version that builds it
+	if (dependency.ecosystem === "go") {
+		const { goVersion } = dependency
+		return !!goVersion && (!engines?.go || compareGoVersions(goVersion, engines.go) >= 0)
+	}
 	// check compatibility with bun
 	if (dependency.bun) {
 		return (!engines?.node || !!engines.bun) && Bun.semver.satisfies(dependency.bun, engines?.bun ?? "*")

@@ -1,4 +1,6 @@
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, validateInspectionFindingCandidates } from "./inspectionStaticChecks"
+import type { SecurityStaticChecksRequest } from "./securityStaticChecks"
 import { countCandidates } from "./staticCheckCounts"
 import { readStaticChecksInChildProcess } from "./staticChecksReaderProcess"
 
@@ -8,10 +10,15 @@ import { readStaticChecksInChildProcess } from "./staticChecksReaderProcess"
  */
 export async function readSecurityInspectionFindingCandidates(
 	snapshotFiles: Map<string, string>,
+	{ candidates: sourceCandidates }: Pick<InspectionSourceRead, "candidates">,
 ): Promise<InspectionFindingCandidate<"security">[]> {
 	const staticChecksStartedAtMs = performance.now()
-	const inspectionFindingCandidates = await readStaticChecksInChildProcess<InspectionFindingCandidate<"security">[]>({
+	const inspectionFindingCandidates = await readStaticChecksInChildProcess<
+		InspectionFindingCandidate<"security">[],
+		SecurityStaticChecksRequest
+	>({
 		childScriptUrl: new URL("./securityReaderChild.ts", import.meta.url),
+		request: { sourceCandidates },
 		files: snapshotFiles,
 		readerName: "Security",
 	})

@@ -1,5 +1,6 @@
 import { fetchLeaderTeams } from "@carlnotes/client/teamClient"
 import { SECURITY_MODEL_UNAVAILABLE_LINE } from "@carlnotes/contracts/inspectionProviders"
+import { toInspectionSizeText } from "@carlnotes/contracts/inspections"
 import {
 	NEW_INSPECTION_SECURITY_STORY_REQUESTS,
 	NEW_INSPECTION_STORY_REQUESTS,
@@ -167,7 +168,7 @@ export const PickAndStart: Story = {
 		// the schedule, and the visibility above the table
 		await userEvent.click(dialog.getByRole("switch", { name: "apps/checkout-api" }))
 		await expect(await dialog.findByText("$157.80")).toBeVisible()
-		await expect(dialog.getByText("12.4 MB of 50.0 MB")).toBeVisible()
+		await expect(dialog.getByText(toInspectionSizeText(12_400_000))).toBeVisible()
 		await expect(dialog.getByRole("combobox", { name: "Frequency" })).toHaveTextContent("Monthly")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled week" })).toHaveTextContent("First")
 		await expect(dialog.getByRole("combobox", { name: "Scheduled day" })).toHaveTextContent("Monday")

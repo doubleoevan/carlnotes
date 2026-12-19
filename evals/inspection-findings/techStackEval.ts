@@ -6,12 +6,15 @@ import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import type { PackageReleaseEvidence } from "@carlnotes/pipeline/inspections/packageReleaseEvidence"
+import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { recordEvalSpend } from "./inspectionEvalSpend"
 import { toInspectionModelCallReport } from "./inspectionModelCallReport"
 
 type Fixture = {
 	files: Record<string, string>
+	// the files beside the manifests that an Inspection reads outside the snapshot
+	metadata?: Record<string, string>
 	sources: Record<
 		string,
 		Omit<
@@ -34,8 +37,24 @@ type Fixture = {
 const fixtureFindingTypes = new Map([
 	["adopt", "adoptPackageFeature"],
 	["replace", "replacePackage"],
+	["review", "reviewPackageChange"],
 ])
-const digest = "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386"
+
+// the frozen fixtures by name, with each fixture's digest and found-path bar
+const TECH_STACK_FIXTURES = {
+	"tech-stack": {
+		digest: "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
+		minimumFoundCount: 9,
+		toExpectedFix: (lines: string[], filePath: string): string =>
+			[...lines, "Refresh the lockfile with npm. npm run test.", filePath.concat(":2")].join("\n"),
+	},
+	"tech-stack-go": {
+		digest: "5df14f3bc481bb4f8b88681ae41f285a756efba61d9a069827023ce49e3349cb",
+		minimumFoundCount: 7,
+		toExpectedFix: (lines: string[]): string => lines.join("\n"),
+	},
+}
+export type TechStackFixtureName = keyof typeof TECH_STACK_FIXTURES
 
 /**
  * Exercises the real inspection alias against an immutable synthetic repository and frozen upstream evidence, on the
@@ -84,12 +103,12 @@ async function packageBaseline(
 		0,
 	)
 
-	const modelReceipts = [...modelAttempts.values()]
+	const recordedModelAttempts = [...modelAttempts.values()]
 	// Require a complete predecessor on the selected model.
 	if (
 		!priorRead.packages?.length ||
-		modelReceipts.some((modelAttempt) => modelAttempt.costDollars === null) ||
-		toInspectionModelCallReport({ attempts: modelReceipts, inspectionKind: "upgrades", inspectionModel })
+		recordedModelAttempts.some((modelAttempt) => modelAttempt.costDollars === null) ||
+		toInspectionModelCallReport({ attempts: recordedModelAttempts, inspectionKind: "upgrades", inspectionModel })
 			.otherModelCallCount
 	) {
 		throw new Error("Invalid package predecessor")
@@ -101,6 +120,7 @@ async function packageBaseline(
 export async function runTechStackEval(
 	inspectionModel?: InspectionModel,
 	readMode: "full" | "incremental" = "full",
+	fixtureName: TechStackFixtureName = "tech-stack",
 ): Promise<{
 	report: {
 		fixtureName: string
@@ -133,18 +153,21 @@ export async function runTechStackEval(
 	}
 	result: Awaited<ReturnType<typeof findInspectionFindings>>
 }> {
+	// read the named fixture
+	const { digest, minimumFoundCount, toExpectedFix } = TECH_STACK_FIXTURES[fixtureName]
+	const fixtureJsonText = await Bun.file(new URL(`./${fixtureName}.json`, import.meta.url)).text()
+
 	// Reject a changed repository or label before making a model call.
-	const text = await Bun.file(new URL("./tech-stack.json", import.meta.url)).text()
 	if (
 		createHash("sha256")
-			.update(`${JSON.stringify(JSON.parse(text), null, 2)}\n`)
+			.update(`${JSON.stringify(JSON.parse(fixtureJsonText), null, 2)}\n`)
 			.digest("hex") !== digest
 	) {
 		throw new Error("Tech Stack fixture changed")
 	}
 
 	// the fixture's snapshot, and a checkpoint store in memory
-	const fixture: Fixture = JSON.parse(text)
+	const fixture: Fixture = JSON.parse(fixtureJsonText)
 	const snapshotFiles = new Map(Object.entries(fixture.files))
 	const checkpointStore = createMemoryCheckpointStore()
 	// record each call, on the bound model if one is given
@@ -152,13 +175,13 @@ export async function runTechStackEval(
 	// Recreate the predecessor package list and refresh all packages against the new usage.
 	const pairedRead =
 		readMode === "incremental"
-			? await fixtureReadPlan("tech-stack", snapshotFiles, "upgrades", inspectionModel)
+			? await fixtureReadPlan(fixtureName, snapshotFiles, "upgrades", inspectionModel)
 			: undefined
 	const rankScope = JSON.stringify([inspectionModel, readMode, pairedRead?.target ?? digest])
 	const { setupDollars, packages: previousPackages } = await packageBaseline(fixture, pairedRead, inspectionModel)
 	const comparedPackages = new Set(previousPackages?.map((packageRow) => packageRow.packageName))
 	const findInspectionFindingsResult = await withInspectionCalls(
-		"tech-stack",
+		fixtureName,
 		"finder",
 		() =>
 			findTechStackFindings({
@@ -192,7 +215,7 @@ export async function runTechStackEval(
 
 		// a finding is supported if its action and fix text match the expected ones, once a path
 		const [kind, ...lines] = expected
-		const expectedFix = [...lines, "Refresh the lockfile with npm. npm run test.", row.filePath.concat(":2")].join("\n")
+		const expectedFix = toExpectedFix(lines, row.filePath)
 		const expectedFindingType = kind && fixtureFindingTypes.get(kind)
 		if (expectedFindingType !== row.findingType || row.fix !== expectedFix || verifiedPaths.has(row.filePath)) {
 			unsupportedCount++
@@ -218,7 +241,7 @@ export async function runTechStackEval(
 		inspectionModel,
 	})
 	const report = {
-		fixtureName: "tech-stack",
+		fixtureName,
 		readMode,
 		setupDollars,
 		previousDigest: pairedRead?.previous.map.digest,
@@ -236,9 +259,9 @@ export async function runTechStackEval(
 		found: foundCount,
 		flagged: flaggedCount,
 		extra: extraCount,
-		unitCount: 20,
-		passedUnitCount: foundCount + 10 - flaggedCount,
-		isBarMet: foundCount >= 9 && !unsupportedCount && !flaggedCount && extraCount <= 2,
+		unitCount: fixture.planted.length + fixture.clean.length,
+		passedUnitCount: foundCount + fixture.clean.length - flaggedCount,
+		isBarMet: foundCount >= minimumFoundCount && !unsupportedCount && !flaggedCount && extraCount <= 2,
 		rankingDollars,
 		architectureDollars: findInspectionFindingsResult.architectureDollars,
 		costDollars: rankingDollars + findInspectionFindingsResult.architectureDollars,
@@ -250,7 +273,7 @@ export async function runTechStackEval(
 }
 
 // the Tech Stack pass on the fixture's snapshot, with every upstream read served from the frozen evidence
-function findTechStackFindings({
+async function findTechStackFindings({
 	fixture,
 	snapshotFiles,
 	checkpointStore,
@@ -267,6 +290,26 @@ function findTechStackFindings({
 	snapshotFiles: Map<string, string>
 	checkpointStore: ReturnType<typeof createMemoryCheckpointStore>
 }): ReturnType<typeof findInspectionFindings> {
+	// keep the frozen repository and its digest independent of internal field names
+	const loadFrozenEvidence = async (packageName: string): Promise<PackageReleaseEvidence> => {
+		const frozenPackageSource = fixture.sources[packageName]
+		if (!frozenPackageSource) {
+			throw new Error("Unexpected fixture lookup")
+		}
+		const { latest, versions, dates, alternative, measurement, ...evidence } = frozenPackageSource
+		return {
+			...evidence,
+			latestStablePackageVersion: latest,
+			packageMetadataByVersion: versions,
+			publishedAtByPackageVersion: dates,
+			replacementPackageName: alternative,
+			measurement: measurement && {
+				installedPackageMeasurement: measurement.before,
+				replacementPackageMeasurement: measurement.after,
+				benchmarkMetric: measurement.metric,
+			},
+		}
+	}
 	return findInspectionFindings({
 		checkpointStore,
 		inspectionKind: "upgrades",
@@ -274,33 +317,16 @@ function findTechStackFindings({
 		readMode,
 		reservedCents: toInspectionReservationCents("upgrades"),
 		snapshotFiles,
+		sourceRead: await readSnapshotSource({ snapshotFiles, inspectionKind: "upgrades" }),
 		treeEntries: [...snapshotFiles].map(([path, body]) => ({ path, size: body.length })),
 		context: { releases: [], pages: [], costDollars: 0 },
 		packageChangeRead: {
 			rankScope,
 			asOf,
 			isPrivate: false,
-			metadata: new Map(),
-			loadPackageEvidence: async (name) => {
-				const source = fixture.sources[name]
-				if (!source) {
-					throw new Error("Unexpected fixture lookup")
-				}
-				// Keep the frozen repository and its digest independent of internal field names.
-				const { latest, versions, dates, alternative, measurement, ...evidence } = source
-				return {
-					...evidence,
-					latestStablePackageVersion: latest,
-					packageMetadataByVersion: versions,
-					publishedAtByPackageVersion: dates,
-					replacementPackageName: alternative,
-					measurement: measurement && {
-						installedPackageMeasurement: measurement.before,
-						replacementPackageMeasurement: measurement.after,
-						benchmarkMetric: measurement.metric,
-					},
-				}
-			},
+			metadata: new Map(Object.entries(fixture.metadata ?? {})),
+			loadPackageEvidence: loadFrozenEvidence,
+			loadGoModuleEvidence: loadFrozenEvidence,
 			save,
 		},
 	})

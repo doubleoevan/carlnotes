@@ -1,0 +1,57 @@
+# finds a shell command that is not constant. the function is called bare or on its module's object
+id: shellCommand
+language: typescript
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: injection
+  evaluator: changingValue
+utils:
+  shellName:
+    regex: ^(?:exec|execSync|execFile|execFileSync|spawn|spawnSync)$
+  shellObject:
+    regex: ^(?:child_process|childProcess|cp|Bun)$
+  calledShell:
+    any:
+      - kind: identifier
+        matches: shellName
+        pattern: $NAME
+      - kind: member_expression
+        all:
+          - has:
+              field: property
+              kind: property_identifier
+              matches: shellName
+              pattern: $NAME
+          - has:
+              field: object
+              any:
+                - kind: identifier
+                  matches: shellObject
+                  pattern: $OBJECT
+                - kind: member_expression
+                  has:
+                    field: property
+                    kind: property_identifier
+                    matches: shellObject
+                    pattern: $OBJECT
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - matches: calledShell
+          # the grammar puts the await of a call with type arguments inside the called function
+          - kind: await_expression
+            has:
+              matches: calledShell
+    - has:
+        field: arguments
+        kind: arguments
+        has:
+          nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+          pattern: $VALUE

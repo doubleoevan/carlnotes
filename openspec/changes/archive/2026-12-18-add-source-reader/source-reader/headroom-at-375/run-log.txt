@@ -1,0 +1,14 @@
+image sha256:0e22088591915f912c955f7a17b891bfbb002cccbc9593b97ee407bc085046aa runs=5 idle-worker-mb=450 size-mb=375
+carlnotes performance exit=0 seconds=219
+carlnotes quality exit=0 seconds=270
+carlnotes security exit=0 seconds=198
+carlnotes upgrades exit=0 seconds=161
+temporal-sdk-typescript performance exit=0 seconds=178
+temporal-sdk-typescript quality exit=0 seconds=240
+temporal-sdk-typescript security exit=0 seconds=220
+temporal-sdk-typescript upgrades exit=0 seconds=152
+vscode performance exit=0 seconds=210
+vscode quality exit=0 seconds=311
+vscode security exit=0 seconds=225
+vscode upgrades exit=0 seconds=136
+done

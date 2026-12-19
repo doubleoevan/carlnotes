@@ -1,0 +1,62 @@
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind performance --runs "5" --json
+carlnotes performance runs-5 exit=0 seconds=5
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind quality --runs "5" --json
+carlnotes quality runs-5 exit=0 seconds=29
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind security --runs "5" --json
+carlnotes security runs-5 exit=0 seconds=16
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind upgrades --runs "5" --json
+carlnotes upgrades runs-5 exit=0 seconds=16
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --scaled --json
+carlnotes performance scaled exit=0 seconds=9
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind performance --runs "5" --json
+temporal-sdk-typescript performance runs-5 exit=0 seconds=1
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind quality --runs "5" --json
+temporal-sdk-typescript quality runs-5 exit=0 seconds=6
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind security --runs "5" --json
+temporal-sdk-typescript security runs-5 exit=0 seconds=2
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind upgrades --runs "5" --json
+temporal-sdk-typescript upgrades runs-5 exit=0 seconds=3
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --scaled --json
+temporal-sdk-typescript performance scaled exit=0 seconds=26
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind performance --runs "5" --json
+vscode performance runs-5 exit=0 seconds=14
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind quality --runs "5" --json
+vscode quality runs-5 exit=0 seconds=33
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind security --runs "5" --json
+vscode security runs-5 exit=0 seconds=17
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind upgrades --runs "5" --json
+vscode upgrades runs-5 exit=0 seconds=25
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --scaled --json
+vscode performance scaled exit=0 seconds=8
+done
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind quality --runs "5" --json --static-checks
+carlnotes quality static-checks runs-5 exit=0 seconds=28
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind security --runs "5" --json --static-checks
+carlnotes security static-checks runs-5 exit=0 seconds=20
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind upgrades --runs "5" --json --static-checks
+carlnotes upgrades static-checks runs-5 exit=0 seconds=16
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind performance --runs "5" --json --snapshot-child
+carlnotes performance snapshot-child runs-5 exit=0 seconds=4
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/carlnotes" --kind performance --runs "5" --json --slots "2" --snapshot-child --static-checks
+carlnotes performance slots-2 runs-5 exit=0 seconds=12
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind quality --runs "5" --json --static-checks
+temporal-sdk-typescript quality static-checks runs-5 exit=0 seconds=6
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind security --runs "5" --json --static-checks
+temporal-sdk-typescript security static-checks runs-5 exit=0 seconds=3
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind upgrades --runs "5" --json --static-checks
+temporal-sdk-typescript upgrades static-checks runs-5 exit=0 seconds=4
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind performance --runs "5" --json --snapshot-child
+temporal-sdk-typescript performance snapshot-child runs-5 exit=0 seconds=1
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/temporal-sdk-typescript" --kind performance --runs "5" --json --slots "2" --snapshot-child --static-checks
+temporal-sdk-typescript performance slots-2 runs-5 exit=0 seconds=2
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind quality --runs "5" --json --static-checks
+vscode quality static-checks runs-5 exit=0 seconds=35
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind security --runs "5" --json --static-checks
+vscode security static-checks runs-5 exit=0 seconds=22
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind upgrades --runs "5" --json --static-checks
+vscode upgrades static-checks runs-5 exit=0 seconds=25
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind performance --runs "5" --json --snapshot-child
+vscode performance snapshot-child runs-5 exit=0 seconds=11
+$ bun scripts/benchmark-inspection-reader.ts --path "/private/tmp/claude-501/s/873132829781/scratchpad/baseline/vscode" --kind performance --runs "5" --json --slots "2" --snapshot-child --static-checks
+vscode performance slots-2 runs-5 exit=0 seconds=35
+children done

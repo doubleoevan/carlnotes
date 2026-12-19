@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test"
 import {
-	buildInspectionMap,
 	inspectionDirectory,
 	inspectionMapPage,
+	limitInspectionMap,
 	readModuleIndex,
 	unchangedInspectionFiles,
 } from "./inspectionRepositoryMap"
+import { readTestMap } from "./sourceReadTestFixtures"
 
 test("rechecks invalidate changed modules, removed edges, transitive callers and root settings", () => {
 	const files = new Map([
@@ -15,12 +16,12 @@ test("rechecks invalidate changed modules, removed edges, transitive callers and
 		["other/d.ts", "function d(){}"],
 	])
 	// remove a file from the original map
-	const before = buildInspectionMap(files)
+	const before = readTestMap(files)
 	files.delete("lib/a.ts")
-	expect([...unchangedInspectionFiles(before, buildInspectionMap(files))]).toEqual(["other/d.ts"])
+	expect([...unchangedInspectionFiles(before, readTestMap(files))]).toEqual(["other/d.ts"])
 	// change the package manifest
 	files.set("package.json", "{}")
-	expect(unchangedInspectionFiles(before, buildInspectionMap(files)).size).toBe(0)
+	expect(unchangedInspectionFiles(before, readTestMap(files)).size).toBe(0)
 })
 test("map entries cite lines and resolve reverse edges without executing source", () => {
 	const files = new Map([
@@ -30,8 +31,8 @@ test("map entries cite lines and resolve reverse edges without executing source"
 		["unknown.xyz", "unparsed"],
 	])
 	// build the map twice and compare entries
-	const map = buildInspectionMap(files)
-	expect(map).toEqual(buildInspectionMap(new Map([...files].reverse())))
+	const map = readTestMap(files)
+	expect(map).toEqual(readTestMap(new Map([...files].reverse())))
 	expect(map.files[1]).toMatchObject({ path: "db.ts", queries: [1], callers: ["api.ts"] })
 	// check references and indexed locations
 	expect(map.files[0]?.routes).toEqual([2])
@@ -39,7 +40,7 @@ test("map entries cite lines and resolve reverse edges without executing source"
 	expect(inspectionMapPage(map, 0, 270)).toContain('"next"')
 	// remove the database module and rebuild
 	files.delete("db.ts")
-	const next = buildInspectionMap(files, map)
+	const next = readTestMap(files)
 	expect(next.files[0]?.unresolved).toContain("./db")
 	expect(next.files[0]?.references).toEqual([])
 	// check the digest and callers
@@ -54,7 +55,7 @@ test("the shared prefix lists each module once and a lookup stays inside it", ()
 	}
 	// add a web module and inspect the directory
 	files.set("apps/web/secret.ts", "export const unrelated=1")
-	const map = buildInspectionMap(files)
+	const map = readTestMap(files)
 	expect(inspectionDirectory(map).split("\n")).toHaveLength(2)
 	// check the module page and byte limit
 	const page = readModuleIndex(map, "apps/api/", 0)
@@ -62,4 +63,65 @@ test("the shared prefix lists each module once and a lookup stays inside it", ()
 	expect(page).toContain('"next"')
 	expect(Buffer.byteLength(page)).toBeLessThanOrEqual(6000)
 	expect(readModuleIndex(map, "apps/api/route11.ts", 0)).toContain("handler")
+})
+
+test("a filtered map names nothing outside its visible files", () => {
+	// two visible files, each tied to the hidden file by an import and a call
+	const files = new Map([
+		["src/api.ts", 'import { readSecret } from "./hidden"\nexport function serve() {\n\treturn readSecret()\n}'],
+		["src/hidden.ts", 'import { open } from "./store"\nexport function readSecret() {\n\treturn open()\n}'],
+		["src/store.ts", "export function open() {\n\treturn 1\n}"],
+	])
+	const completeMap = readTestMap(files)
+	expect(completeMap.files[0]?.references).toEqual(["src/hidden.ts"])
+	expect(completeMap.files[2]?.callers).toEqual(["src/hidden.ts"])
+
+	// hide src/hidden.ts and limit the map to the visible files
+	const visibleFiles = new Map([...files].filter(([path]) => path !== "src/hidden.ts"))
+	const limitedMap = limitInspectionMap(completeMap, visibleFiles)
+	expect(limitedMap.files.map((mapFile) => mapFile.path)).toEqual(["src/api.ts", "src/store.ts"])
+	expect(limitedMap.files[0]).toMatchObject({ references: [], calls: [] })
+	expect(limitedMap.files[1]?.callers).toEqual([])
+	expect(JSON.stringify(limitedMap)).not.toContain("src/hidden.ts")
+	expect(JSON.stringify(limitedMap)).not.toContain("readSecret")
+
+	// the complete map is unchanged
+	expect(completeMap).toEqual(readTestMap(files))
+})
+
+test("a file seen in part keeps what its visible lines declare, and counts their bytes alone", () => {
+	// two functions. an excerpt shows the second function on its own lines
+	const fileText =
+		"export function first() {\n\treturn db.select()\n}\nexport function second() {\n\treturn db.select()\n}"
+	const fileExcerpt = `\n\n\n${fileText.split("\n").slice(3).join("\n")}`
+	const completeMap = readTestMap(new Map([["src/api.ts", fileText]]))
+	const [limitedFile] = limitInspectionMap(completeMap, new Map([["src/api.ts", fileExcerpt]])).files
+
+	// the limited file drops the first function and its query. the second function keeps its own lines
+	expect(completeMap.files[0]?.symbols.map((sourceSymbol) => sourceSymbol.name)).toEqual(["first", "second"])
+	expect(limitedFile?.symbols.map((sourceSymbol) => sourceSymbol.name)).toEqual(["second"])
+	expect(limitedFile?.symbols[0]?.line).toBe(4)
+	expect(limitedFile?.queries).toEqual([5])
+
+	// a quote counts the bytes of the excerpt. the hash of the limited file stays the hash of the whole file
+	expect(limitedFile?.bytes).toBe(Buffer.byteLength(fileExcerpt))
+	expect(limitedFile?.hash).toBe(completeMap.files[0]?.hash ?? "")
+})
+
+test("a map whose files are all seen whole is returned as it is, and a cut file gives a map of its own", () => {
+	// two files, one of which imports the other
+	const files = new Map([
+		["src/api.ts", 'import { open } from "./store"\nexport function serve() {\n\treturn open()\n}'],
+		["src/store.ts", "export function open() {\n\treturn 1\n}"],
+	])
+	const completeMap = readTestMap(files)
+	expect(limitInspectionMap(completeMap, files)).toBe(completeMap)
+
+	// an excerpt of one file changes that file alone. the other file keeps its lists
+	const excerptFiles = new Map(files).set("src/api.ts", "\nexport function serve() {\n\treturn open()\n}")
+	const limitedMap = limitInspectionMap(completeMap, excerptFiles)
+	expect(limitedMap).not.toBe(completeMap)
+	expect(limitedMap.digest).toBe(completeMap.digest)
+	expect(limitedMap.files[1]?.symbols).toBe(completeMap.files[1]?.symbols)
+	expect(limitedMap.files[1]?.callers).toEqual(["src/api.ts"])
 })

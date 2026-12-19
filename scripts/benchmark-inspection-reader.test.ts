@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
-import { ReaderLimitError } from "@carlnotes/pipeline/inspections/inspectionSourceReader"
+import { ReaderLimitError } from "@carlnotes/pipeline/inspections/sourceReader"
 import { measureReads, measureSnapshotSize, median, scaleReads, scaleSnapshot } from "./inspectionReaderBenchmark"
+import { findLeastHeadroom } from "./inspectionReadSlots"
 
 // isolate the benchmark from service settings
 const fixtureArguments = [
@@ -109,17 +110,26 @@ test("scaled fixture keeps the limit step and the last completed size", () => {
 	const { steps: scaledSteps, largestCompletedBytes } = JSON.parse(scaledResult.stdout.toString())
 	expect(scaledSteps.length).toBeGreaterThanOrEqual(2)
 
-	// retain the memory and duration of the interrupted step
-	expect(scaledSteps.at(-1)).toMatchObject({
+	// retain the memory and duration of the interrupted step and the rate of the step's own sampled peak.
+	// the source reader stops itself at 90% of the limit. a stop between samples leaves the sampled peak under the limit
+	const stoppedStep = scaledSteps.at(-1)
+	expect(stoppedStep).toMatchObject({
 		outcome: "stopped",
 		reason: "memory",
 		targetBytes: scaledSteps.length * 1_000_000,
+		completedRuns: 0,
 	})
-	expect(scaledSteps.at(-1).peakResidentBytes).toBeGreaterThanOrEqual(125_000_000)
-	expect(scaledSteps.at(-1).parseWallMs).toBeGreaterThan(0)
+	expect(stoppedStep.peakResidentBytes).toBeGreaterThan(0)
+	expect(stoppedStep.peakResidentBytesPerMB).toBe(
+		(stoppedStep.peakResidentBytes * 1_000_000) / stoppedStep.inspectableBytes,
+	)
+	expect(stoppedStep.parseWallMs).toBeGreaterThan(0)
 
-	// exclude that last step from the largest completed size
-	expect(scaledSteps.at(-2).outcome).toBe("succeeded")
+	// keep every completed step under the limit and exclude the last step from the largest completed size
+	for (const completedStep of scaledSteps.slice(0, -1)) {
+		expect(completedStep.outcome).toBe("succeeded")
+		expect(completedStep.peakResidentBytes).toBeLessThan(125_000_000)
+	}
 	expect(largestCompletedBytes).toBe(scaledSteps.at(-2).inspectableBytes)
 
 	// force a timeout on the first default step
@@ -179,7 +189,7 @@ test("a killed repetition preserves the last complete step and its own observati
 test("the synthetic path cap preserves the last completed size", async () => {
 	// reach the path cap before the third read starts
 	const sourceFiles = new Map([["small.ts", "x"]])
-	const scaledReport = await scaleReads(sourceFiles, 1, 1, async () => {}, 2)
+	const scaledReport = await scaleReads(sourceFiles, 1, 1, async () => {}, { maxPaths: 2 })
 	expect(scaledReport.largestCompletedBytes).toBe(2)
 	expect(scaledReport.steps).toHaveLength(3)
 
@@ -215,5 +225,161 @@ test("scaled steps preserve unavailable peaks and measured zeros in the same col
 		peakResidentBytesPerMB: null,
 		parseWallMs: null,
 		parseWallMsPerMB: null,
+	})
+})
+
+test("a run with no slot option keeps the recorded report's fields", () => {
+	// compare the field names and their order with the recorded report of a run with no slot option
+	const plainResult = Bun.spawnSync([...fixtureArguments, "--runs", "2", "--json"], { env: { PATH: process.env.PATH } })
+	const recordedReportFields = [
+		"version kind outcome runs inspectableBytes filesRead linesRead peakResidentBytesPerMB parseWallMsPerMB",
+		"completedRuns snapshotMs parseWallMs peakResidentBytes filesParsed filesCompleted filesFailedToParse filesReused",
+		"symbolsMapped importsResolved importsUnresolved staticCheckCandidates staticCheckMs",
+	]
+	// the source reader's own peak follows the recorded report's fields
+	const plainReport = JSON.parse(plainResult.stdout.toString())
+	expect(Object.keys(plainReport)).toEqual([
+		...recordedReportFields.join(" ").split(" "),
+		"sourceReaderPeakResidentBytes",
+	])
+	expect(plainReport.sourceReaderPeakResidentBytes).toBeGreaterThan(0)
+	expect(plainReport.sourceReaderPeakResidentBytes).toBeLessThanOrEqual(plainReport.peakResidentBytes)
+})
+
+test("slots report each slot, each measured child and the benchmark's own peak", () => {
+	// run two slots through the children that each inspection kind has. Tech Stack binds its call sites with no child
+	for (const inspectionKind of ["quality", "security", "upgrades"]) {
+		const slotResult = Bun.spawnSync(
+			[...fixtureArguments, "--kind", inspectionKind, "--slots", "2", "--static-checks", "--snapshot-child", "--json"],
+			{ env: { PATH: process.env.PATH } },
+		)
+		const slotReport = JSON.parse(slotResult.stdout.toString())
+		expect(slotReport).toMatchObject({ outcome: "succeeded", kind: inspectionKind, filesRead: 9, filesParsed: 9 })
+
+		// each measured process has a peak in slot 1 and in slot 2
+		const hasStaticCheckChild = inspectionKind !== "upgrades"
+		const measuredFieldSuffixes = ["PeakResidentBytes", "SnapshotChildPeakResidentBytes"]
+		for (const measuredFieldSuffix of hasStaticCheckChild
+			? [...measuredFieldSuffixes, "StaticCheckChildPeakResidentBytes"]
+			: measuredFieldSuffixes) {
+			expect(slotReport[`slot1${measuredFieldSuffix}`]).toBeGreaterThan(0)
+			expect(slotReport[`slot2${measuredFieldSuffix}`]).toBeGreaterThan(0)
+		}
+		// Tech Stack starts no static check child
+		expect((slotReport.staticCheckChildWallMs ?? 0) > 0).toBe(hasStaticCheckChild)
+		expect(slotReport.benchmarkPeakResidentBytes).toBeGreaterThan(0)
+	}
+
+	// refuse a slot count that is not a small positive integer
+	expect(Bun.spawnSync([...fixtureArguments, "--slots", "0", "--json"]).exitCode).toBe(1)
+	expect(Bun.spawnSync([...fixtureArguments, "--slots", "9", "--json"]).exitCode).toBe(1)
+}, 45000)
+
+test("a scaled series stops without headroom and closes in with smaller steps", async () => {
+	// use half of the limit at 40 bytes. the 50-byte step stops and the 10-byte steps close in on the stopped size
+	const sourceFiles = new Map([["small.ts", "12345"]])
+	const scaledReport = await scaleReads(
+		sourceFiles,
+		2,
+		50,
+		async (inputFiles, runMetrics) => {
+			runMetrics.peakResidentBytes = inputFiles.size * 5
+		},
+		{
+			refineStepBytes: 10,
+			toHeadroom: (stepMetrics) => findLeastHeadroom({ timeLimitMs: 1000, memoryLimitBytes: 80 }, stepMetrics),
+		},
+	)
+	expect(scaledReport.steps.map(({ targetBytes, outcome }) => [targetBytes, outcome])).toEqual([
+		[50, "stopped"],
+		[10, "succeeded"],
+		[20, "succeeded"],
+		[30, "succeeded"],
+		[40, "stopped"],
+	])
+	expect(scaledReport.largestCompletedBytes).toBe(30)
+
+	// each step names what leaves the least headroom
+	expect(scaledReport.steps[0]).toMatchObject({ reason: "headroom", limitingProcess: "reader", limitingShare: 0.625 })
+	expect(scaledReport.steps[3]).toMatchObject({ limitingShare: 0.375, highestPeakResidentBytes: 30 })
+})
+
+test("a scaled series with two slots reports its headroom at each step", () => {
+	// lower the memory limit. a fixture's copies reach half of the limit within a few steps
+	const seriesOptions = ["--slots", "2", "--static-checks", "--snapshot-child", "--scaled", "--step-mb", "5"]
+	const lowMemoryLimitOptions = ["--kind", "quality", "--memory-limit-mb", "220", "--json"]
+	const seriesResult = Bun.spawnSync([...fixtureArguments, ...seriesOptions, ...lowMemoryLimitOptions], {
+		env: { PATH: process.env.PATH },
+	})
+	const seriesReport = JSON.parse(seriesResult.stdout.toString())
+	expect(seriesReport).toMatchObject({ outcome: "succeeded", kind: "quality" })
+
+	// each completed step names its limiting process. the first stop ends the growth
+	const { steps } = seriesReport
+	const measuredSteps = steps.filter((step: { reason?: string }) => !step.reason || step.reason === "headroom")
+	expect(measuredSteps.length).toBeGreaterThan(0)
+	for (const step of measuredSteps) {
+		expect(step.limitingProcess).toBeString()
+		expect(step.limitingShare >= 0.5).toBe(step.outcome === "stopped")
+	}
+
+	// the lowered limit ends the series
+	expect(steps.some((step: { outcome: string }) => step.outcome === "stopped")).toBeTrue()
+}, 90000)
+
+test("each run after a size's first loads the last read's map, as a later Inspection does", () => {
+	// measure 5 MB three times from an archive whose packed texts were let go of. the median run holds a last read
+	const repeatOptions = ["--slots", "2", "--snapshot-child", "--scaled", "--size-mb", "5", "--runs", "3", "--json"]
+	const repeatResult = Bun.spawnSync([...fixtureArguments, ...repeatOptions], { env: { PATH: process.env.PATH } })
+	const [repeatStep] = JSON.parse(repeatResult.stdout.toString()).steps
+	expect(repeatStep.outcome).toBe("succeeded")
+	expect(repeatStep.priorMapFiles).toBe(repeatStep.filesRead)
+
+	// a size's only run has no last read
+	const singleRunOptions = ["--slots", "2", "--scaled", "--size-mb", "5", "--runs", "1", "--json"]
+	const singleRunResult = Bun.spawnSync([...fixtureArguments, ...singleRunOptions], { env: { PATH: process.env.PATH } })
+	expect(JSON.parse(singleRunResult.stdout.toString()).steps[0].priorMapFiles).toBe(0)
+}, 90000)
+
+test("a single size runs one step and needs scaled mode without a step size", () => {
+	// measure 5 MB alone
+	const sizeResult = Bun.spawnSync([...fixtureArguments, "--scaled", "--size-mb", "5", "--json"], {
+		env: { PATH: process.env.PATH },
+	})
+	const sizeReport = JSON.parse(sizeResult.stdout.toString())
+	expect(sizeReport.steps).toHaveLength(1)
+	expect(sizeReport.steps[0]).toMatchObject({ targetBytes: 5_000_000, outcome: "succeeded" })
+
+	// refuse the size outside scaled mode and beside a step size
+	expect(Bun.spawnSync([...fixtureArguments, "--size-mb", "5", "--json"]).exitCode).toBe(1)
+	const stepAndSizeOptions = ["--scaled", "--size-mb", "5", "--step-mb", "5", "--json"]
+	expect(Bun.spawnSync([...fixtureArguments, ...stepAndSizeOptions]).exitCode).toBe(1)
+}, 45000)
+
+test("an idle worker's memory needs slot measurement", () => {
+	// refuse the idle worker's memory alone and name the slot measurement that the option needs
+	const idleWorkerResult = Bun.spawnSync([...fixtureArguments, "--idle-worker-mb", "100", "--json"], {
+		env: { PATH: process.env.PATH },
+		stderr: "pipe",
+	})
+	expect(idleWorkerResult.exitCode).toBe(1)
+	expect(JSON.parse(idleWorkerResult.stdout.toString())).toMatchObject({ outcome: "failed", reason: "input" })
+	expect(idleWorkerResult.stderr.toString()).toContain("--idle-worker-mb needs slot measurement")
+
+	// accept the idle worker's memory beside a slot option
+	const slotResult = Bun.spawnSync([...fixtureArguments, "--slots", "1", "--idle-worker-mb", "100", "--json"], {
+		env: { PATH: process.env.PATH },
+	})
+	expect(slotResult.exitCode).toBe(0)
+}, 45000)
+
+test("the container counts only if it has a limit", () => {
+	// compare the same peaks with and without a container's limit
+	const slotLimits = { timeLimitMs: 1000, memoryLimitBytes: 100 }
+	const peakMetrics = { peakResidentBytes: 20, snapshotChildPeakResidentBytes: 30, containerPeakBytes: 90 }
+	expect(findLeastHeadroom(slotLimits, peakMetrics)).toEqual({ limitingProcess: "snapshotChild", limitingShare: 0.3 })
+	expect(findLeastHeadroom(slotLimits, { ...peakMetrics, containerLimitBytes: 200 })).toEqual({
+		limitingProcess: "container",
+		limitingShare: 0.45,
 	})
 })

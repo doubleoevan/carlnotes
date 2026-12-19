@@ -11,6 +11,9 @@ storybook-static/
 *.tsbuildinfo
 .tsbuild/
 
+# what cargo builds for the source reader
+crates/source-reader/target/
+
 # what a UI test run writes: the selection, the captures, the diffs, and the reports
 ui-tests/output/
 

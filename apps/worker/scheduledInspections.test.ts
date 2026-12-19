@@ -1,10 +1,9 @@
-// the sweep's scheduled Inspections: an unchanged commit starts nothing and asks no gate, a moved commit or changed
-// module paths start a scheduled Inspection, a rejection for budget sends one notice a UTC month, a failed scheduled
-// Inspection is started again once, an admin's pause reads nothing, a Topic that throws is reported and passed over,
-// and a lost lease starts nothing after it
+// the scheduled Inspection sweep tests cover which commits and module paths start a scheduled Inspection, the budget
+// notice, the retry of a failed Inspection, a paused or archived repository, a preview with no quote and a lost lease
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import * as inspectionReadPreview from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import * as inspectionRepositoryPause from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
 import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
@@ -146,6 +145,52 @@ test("a repository that turned private pauses its Inspection Repository and the 
 	})
 	expect(stageSummary).toMatchObject({ paused: 1, started: 1 })
 	expect(startedTopicIds).toEqual(["topic-2"])
+})
+
+test("a repository archived after its last Inspection pauses its Inspection Repository as archived", async () => {
+	// topic-1's repository reads as archived. topic-2's repository reads as before
+	addDueInspectionRepository("topic-1")
+	addDueInspectionRepository("topic-2")
+	const repositoryReader = toFakeRepositoryReader()
+	const readRepositoryById = repositoryReader.readRepositoryById.bind(repositoryReader)
+	repositoryReader.readRepositoryById = async (githubRepositoryId) => ({
+		...(await readRepositoryById(githubRepositoryId)),
+		isArchived: githubRepositoryId === 1,
+	})
+	const stageSummary = await startScheduledInspections({
+		now: NOW,
+		signal: new AbortController().signal,
+		reader: repositoryReader,
+	})
+
+	// the pause for topic-1 with its reason, and topic-2's start
+	expect(inspectionRepositoryPause.pauseInspectionRepository).toHaveBeenCalledWith({
+		topicId: "topic-1",
+		pauseReason: "archived",
+	})
+	expect(stageSummary).toMatchObject({ paused: 1, started: 1 })
+	expect(startedTopicIds).toEqual(["topic-2"])
+})
+
+test("a scheduled Inspection whose preview ends with no quote starts nothing and waits for a later sweep", async () => {
+	// topic-1 holds a last read. no slot estimates topic-1's large selection in time
+	addDueInspectionRepository("topic-1", { hasReadBaseline: true })
+	const previewSpy = spyOn(inspectionReadPreview, "previewInspectionRead").mockResolvedValue(null)
+	const stageSummary = await runScheduledInspectionsStage()
+
+	// the preview has no user waiting. nothing starts or is counted and no notice is sent
+	expect(previewSpy).toHaveBeenCalledWith("topic-1", null, false)
+	expect(startInspectionModule.startInspection).not.toHaveBeenCalled()
+	expect(stageSummary).toMatchObject({ scheduled: 1, started: 0, skippedForBudget: 0, failed: 0 })
+	expect(noticeDeliveryIds).toEqual([])
+
+	// the next day's sweep estimates the read and starts the read with the estimate's quote
+	const inspectionQuote = { topicId: "topic-1", mode: "incremental", reasons: [], estimateCents: 900 }
+	previewSpy.mockResolvedValue(inspectionQuote as unknown as inspectionReadPreview.InspectionReadQuote)
+	expect(await runScheduledInspectionsStage(new Date(NOW.getTime() + DAY_MS))).toMatchObject({ started: 1 })
+	expect(startInspectionModule.startInspection).toHaveBeenCalledWith(
+		expect.objectContaining({ quote: inspectionQuote }),
+	)
 })
 
 test("a Topic whose read throws is reported and the next Topic goes on", async () => {

@@ -1,0 +1,145 @@
+// run the source reader, the Rust binary in crates/source-reader that reads source code as syntax.
+// the module covers the snapshot stream that the binary reads, the binary's request and the meaning of its exit codes
+import type { InspectionKind } from "@carlnotes/contracts/enums"
+import {
+	SOURCE_READER_EXIT_CODES,
+	SOURCE_READER_RULES_VERSION,
+	type SourceReaderRequest,
+	type SourceReaderResult,
+} from "@carlnotes/contracts/sourceReader"
+import { sourceReaderPath } from "@carlnotes/server/inspectionSettings"
+
+// the binary that cargo builds, at the same path in the repository and in the image
+const BUILT_SOURCE_READER_URL = new URL("../../../crates/source-reader/target/release/source-reader", import.meta.url)
+
+// how many files the binary parses at once
+const SOURCE_READER_THREADS = 2
+
+// the snapshot path that names the rest of standard input
+const STANDARD_INPUT_PATH = "-"
+
+// the files that imports resolve against. these files lead every stream
+const RESOLVER_MANIFEST_PATTERN =
+	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work)$/
+
+// the share of each limit that the binary keeps, so that it stops on its own and the reader child reads its exit
+const BINARY_LIMIT_SHARE = 0.9
+
+// how long a reader child may run and how much memory its process tree may use before the child is stopped
+export const READER_TIME_LIMIT_MS = 90_000
+export const READER_MEMORY_LIMIT_BYTES = 768 * 1024 * 1024
+
+// a run has the inspection kind whose rules the run uses, every selected path and the run's limits
+type SourceReaderRun = {
+	inspectionKind: InspectionKind
+	paths: string[]
+	timeLimitMs: number
+	memoryLimitBytes: number
+}
+
+// what the reader child sends back once the binary ends
+export type SourceReaderReply = { exitCode: number; errorText: string }
+
+/**
+ * Describes a read that passed a limit or was killed. A smaller batch of files can still succeed.
+ */
+export class ReaderLimitError extends Error {
+	constructor(readonly reason: "time" | "memory" | "killed") {
+		super(reason === "time" ? "Reader timed out" : "Reader stopped")
+	}
+}
+
+/**
+ * Describes a binary that is missing or refuses its request. Every batch would fail the same way. Nothing is split.
+ */
+export class SourceReaderSetupError extends Error {}
+
+/**
+ * Returns the path of the source reader's binary.
+ */
+export function toSourceReaderPath(): string {
+	return sourceReaderPath() ?? Bun.fileURLToPath(BUILT_SOURCE_READER_URL)
+}
+
+/**
+ * Returns the request for one run. The run's imports resolve against every selected path.
+ */
+export function toSourceReaderRequest({
+	inspectionKind,
+	paths,
+	timeLimitMs,
+	memoryLimitBytes,
+}: SourceReaderRun): SourceReaderRequest {
+	// the caller's limits, and the versions and the stream that every run has
+	return {
+		version: 1,
+		rulesVersion: SOURCE_READER_RULES_VERSION,
+		inspectionKind,
+		snapshotPath: STANDARD_INPUT_PATH,
+		paths,
+		limits: {
+			timeMs: Math.floor(timeLimitMs * BINARY_LIMIT_SHARE),
+			memoryBytes: Math.floor(memoryLimitBytes * BINARY_LIMIT_SHARE),
+			threads: SOURCE_READER_THREADS,
+		},
+	}
+}
+
+/**
+ * Returns the files that one run reads. Every manifest of the selection leads and the batch's other files follow.
+ */
+export function toStreamFiles(
+	batchFiles: Map<string, string>,
+	selectedFiles: Map<string, string>,
+): Map<string, string> {
+	const manifestFiles = [...selectedFiles].filter(([filePath]) => isResolverManifestPath(filePath))
+	return new Map([...manifestFiles, ...batchFiles])
+}
+
+/**
+ * Checks whether imports resolve against the file. Every run streams such a file first.
+ */
+export function isResolverManifestPath(filePath: string): boolean {
+	return RESOLVER_MANIFEST_PATTERN.test(filePath)
+}
+
+/**
+ * Returns the request as the first line of the binary's standard input.
+ */
+export function toRequestLine(readerRequest: SourceReaderRequest): Uint8Array {
+	return Buffer.from(`${JSON.stringify(readerRequest)}\n`)
+}
+
+/**
+ * Returns the result of a finished run or throws the error that the run's exit code stands for.
+ */
+export function toSourceReaderResult(
+	{ exitCode, errorText }: SourceReaderReply,
+	outputText: string,
+): SourceReaderResult {
+	if (exitCode === SOURCE_READER_EXIT_CODES.invalidRequest) {
+		throw new SourceReaderSetupError(`Source reader cannot run: ${errorText}`)
+	}
+	if (exitCode === SOURCE_READER_EXIT_CODES.timeLimit) {
+		throw new ReaderLimitError("time")
+	}
+
+	// the memory limit's exit code is reported as memory. any other exit with no result is a crash
+	if (exitCode !== 0) {
+		throw new ReaderLimitError(exitCode === SOURCE_READER_EXIT_CODES.memoryLimit ? "memory" : "killed")
+	}
+	return JSON.parse(outputText)
+}
+
+/**
+ * Throws an error unless the binary starts and embeds the rules version that this code expects.
+ */
+export function checkSourceReader(): void {
+	const { stdout } = Bun.spawnSync([toSourceReaderPath(), "--version"], { env: {} })
+	const versionText = stdout.toString().trim()
+	if (!versionText.endsWith(` rules ${SOURCE_READER_RULES_VERSION}`)) {
+		throw new SourceReaderSetupError(
+			`Source reader has rules version "${versionText}", not ${SOURCE_READER_RULES_VERSION}`,
+		)
+	}
+}

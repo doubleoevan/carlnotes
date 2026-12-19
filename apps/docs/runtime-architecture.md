@@ -100,7 +100,21 @@ restart of the row starts the same workflow again. Its stages are written to the
 `snapshotting`, `reading`, `finding`, `comparing`, `recording`, `rendering`, and `done`. The pin, the snapshot, the
 context, the finding pass, and the rechecks run on the `inspections` queue with two slots on a replica, and the stage
 writes, the comparison, and the email on `inspection-writes`. The finding pass checkpoints after each step, so a retry
-or a worker's restart resumes it and pays for no call twice. The Inspection is `succeeded` once its podcast episode
+or a worker's restart resumes it and pays for no call twice.
+
+A repeat Inspection's estimate comes from a read of the repository. The api and the scheduled sweep measure the
+selection from the tree first. They read a selection of 50,000,000 bytes or less themselves. A larger one is estimated
+by `previewInspectionReadWorkflow` on the `inspections` queue, in a slot beside the finding passes. Its one attempt has
+5 minutes. A person's request waits up to 90 seconds for it and the sweep waits the 5 minutes. If the wait ends first,
+the estimate is unavailable and nothing is charged, the preview keeps running, and a repeated request joins it. A
+scheduled Inspection whose preview fails waits for a later sweep.
+
+The source reader, a Rust binary in `crates/source-reader/`, parses the files in a process of its own before the first
+model call. It returns the repository map, the static check candidates and the package call sites. It reads files as
+text, runs none of the repository's code and opens no network connection. A file that it cannot read is named in the
+report, and the rest of the files are still read.
+
+The Inspection is `succeeded` once its podcast episode
 publishes from the child workflow `recordInspectionPodcastEpisodeWorkflow`, and its email follows. The `rendering`
 stage waits for the topic video to be ready or failed. A failed Inspection keeps the last stage it reached, and every
 ending releases its reservation. An Inspection writes no `scans` row.

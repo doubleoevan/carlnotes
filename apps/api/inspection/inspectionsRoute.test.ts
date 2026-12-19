@@ -1,10 +1,10 @@
-// the manual start and stop routes' tests: a visitor, a missing Topic, a Topic that is not an inspection Topic, and an
-// editor the gate refuses, then each start result's and stop result's status and body. the start itself is tested in
-// startInspection.test.ts
+// the manual start and stop route tests cover a visitor, a missing Topic, a Topic that is not an inspection Topic, an
+// editor that the gate refuses, each start and stop result's status and body and a preview that ends with no quote
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
+import * as inspectionReadPreview from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import * as startInspectionModule from "@carlnotes/pipeline/inspections/startInspection"
 import * as stopInspectionModule from "@carlnotes/pipeline/inspections/stopInspection"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -112,6 +112,27 @@ test("each refusal returns its status and reason", async () => {
 	startSpy.mockResolvedValue({ status: "refused", refusal: "short", shortCents: 50 })
 	const shortResponse = await postStart()
 	expect([shortResponse.status, await shortResponse.json()]).toEqual([402, { refusal: "short", shortCents: 50 }])
+})
+
+test("an estimate whose preview ends with no quote is unavailable, and nothing starts", async () => {
+	// a large selection's preview outlasts the request's wait. the caller has a rate limit window of its own
+	const previewSpy = spyOn(inspectionReadPreview, "previewInspectionReadOptions").mockResolvedValue(null)
+	const estimateApp = toSignedInApp(inspectionsRoute, "estimate-editor")
+	const estimatePath = "/topics/topic-1/inspections/estimate"
+	const estimateResponse = await estimateApp.request(estimatePath, { method: "POST" })
+	expect([estimateResponse.status, await estimateResponse.json()]).toEqual([
+		409,
+		{ error: "Inspection estimate unavailable." },
+	])
+
+	// a preview that throws an error is unavailable too
+	previewSpy.mockRejectedValue(new Error("the preview workflow failed"))
+	expect((await estimateApp.request(estimatePath, { method: "POST" })).status).toBe(409)
+
+	// the preview was asked for the caller's next read and a full read. no Inspection started
+	const previewOptions = { ownerFull: false, includeFullInspection: true }
+	expect(previewSpy).toHaveBeenCalledWith("topic-1", "estimate-editor", previewOptions)
+	expect(startSpy).not.toHaveBeenCalled()
 })
 
 test("a workflow that cannot start asks to try again", async () => {

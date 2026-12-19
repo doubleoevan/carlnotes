@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test"
 import * as rollout from "@carlnotes/contracts/enums"
+import { INSPECTION_SIZE_LIMIT_BYTES, toInspectionSizeText } from "@carlnotes/contracts/inspections"
 import * as createInspectionTopic from "../inspection/createInspectionTopic"
 import {
 	CONFIRMATION_PATTERN,
@@ -49,7 +50,7 @@ test("create_inspection previews with a confirmation and fenced module paths, an
 
 	// the estimate, the picked size against the limit, and the fence that closes once around each fenced text
 	expect(previewText).toContain("about $25.00")
-	expect(previewText).toContain("3.0 MB of 50.0 MB")
+	expect(previewText).toContain(toInspectionSizeText(3_000_000))
 	expect(previewText).not.toContain("</untrusted-data-0000>")
 	expect(JSON.stringify(modules)).not.toContain("</untrusted-data-0000>")
 	expect(previewText.match(/<\/untrusted-data-[\w-]+>/g)?.length).toBe(2)
@@ -137,14 +138,66 @@ test("create_inspection names each refusal's reason, holds no confirmation, and 
 	expect(createSpy).not.toHaveBeenCalled()
 })
 
+test("create_inspection says what Tech Stack reads for an unsupported selection and lists the modules for an unknown path", async () => {
+	// a selection that holds only Python source
+	const createSpy = spyOn(createInspectionTopic, "createInspectionTopic")
+	const previewSpy = spyOn(createInspectionTopic, "previewInspectionTopic").mockResolvedValue({
+		status: "refused",
+		refusal: "unsupportedStack",
+	})
+	const techStackArguments = { repository_url: REPOSITORY_URL, inspection_kind: "upgrades" }
+	const unsupportedResult = await callTool("create_inspection", techStackArguments, ENTERPRISE_USER)
+	expect(unsupportedResult.isError).toBe(true)
+	expect(toResultText(unsupportedResult)).toContain(
+		"Select JavaScript or TypeScript code with a package.json, or Go code with a go.mod.",
+	)
+	expect(toStructured(unsupportedResult)).toMatchObject({ status: "refused", refusal: "unsupportedStack" })
+	expect(toStructured(unsupportedResult).confirmation).toBeUndefined()
+
+	// a module path that the repository does not have. the modules come from a preview of the whole repository
+	previewSpy.mockImplementation(async (request) =>
+		request.modulePaths
+			? { status: "refused", refusal: "unknownModulePath" }
+			: {
+					status: "previewed",
+					githubRepositoryId: 42,
+					inspectionPreview: {
+						githubOwner: "octo",
+						githubName: "shop",
+						topicName: "Shop Tech Stack inspection",
+						modules: [
+							{ path: "gateway", inspectableBytes: 2_000_000 },
+							{ path: "jobs", inspectableBytes: 500_000 },
+						],
+						inspectableBytes: 2_500_000,
+						estimateCents: 900,
+					},
+				},
+	)
+	const unknownPathArguments = { ...techStackArguments, module_paths: ["services/billing"] }
+	const unknownPathResult = await callTool("create_inspection", unknownPathArguments, ENTERPRISE_USER)
+
+	// the result lists the modules to pick from
+	const unknownPathText = toResultText(unknownPathResult)
+	expect(unknownPathResult.isError).toBe(true)
+	expect(unknownPathText).toContain("A picked module path is not one of the repository's modules.")
+	expect(unknownPathText).toContain("gateway: 2.0 MB")
+	expect(unknownPathText).toContain("jobs: 0.5 MB")
+
+	// the refusal names its reason, signs no confirmation and creates nothing
+	expect(toStructured(unknownPathResult)).toMatchObject({ status: "refused", refusal: "unknownModulePath" })
+	expect(toStructured(unknownPathResult).confirmation).toBeUndefined()
+	expect(createSpy).not.toHaveBeenCalled()
+})
+
 test("create_inspection quotes the selected bytes without requiring a workspace and signs changes at the same price", async () => {
 	// start with a whole repository that exceeds the read limit.
 	const inspectionPreview = {
 		githubOwner: "octo",
 		githubName: "shop",
 		topicName: "Shop Performance inspection",
-		modules: [{ path: "apps/api", inspectableBytes: 60_000_000 }],
-		inspectableBytes: 50_000_000,
+		modules: [{ path: "apps/api", inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES + 10_000_000 }],
+		inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES,
 		omittedFileCount: 8,
 		estimateCents: 60900,
 	}
@@ -159,7 +212,7 @@ test("create_inspection quotes the selected bytes without requiring a workspace 
 	const { confirmation } = toStructured(previewResult)
 	expect(confirmation).toMatch(CONFIRMATION_PATTERN)
 	expect(toStructured(previewResult)).toMatchObject({
-		inspectableBytes: 50_000_000,
+		inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES,
 		omittedFileCount: 8,
 		estimateCents: 60900,
 	})
@@ -175,20 +228,25 @@ test("create_inspection quotes the selected bytes without requiring a workspace 
 test("legacy size refusals list the modules and the total for picked paths", async () => {
 	// the whole repository over the limit returns its modules
 	const modules = [
-		{ path: "apps/api", inspectableBytes: 31_000_000 },
+		{ path: "apps/api", inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES - 19_000_000 },
 		{ path: "apps/web", inspectableBytes: 20_000_000 },
 		{ path: "docs", inspectableBytes: 9_000_000 },
 	]
 	const previewSpy = spyOn(createInspectionTopic, "previewInspectionTopic").mockImplementation(async (request) =>
 		request.modulePaths
 			? { status: "refused", refusal: "overSizeLimit" }
-			: { status: "refused", refusal: "overSizeLimit", modules, inspectableBytes: 60_000_000 },
+			: {
+					status: "refused",
+					refusal: "overSizeLimit",
+					modules,
+					inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES + 10_000_000,
+				},
 	)
 	const wholeResult = await callTool("create_inspection", {
 		repository_url: REPOSITORY_URL,
 		inspection_kind: "performance",
 	})
-	expect(toResultText(wholeResult)).toContain("60.0 MB of 50.0 MB")
+	expect(toResultText(wholeResult)).toContain(toInspectionSizeText(INSPECTION_SIZE_LIMIT_BYTES + 10_000_000))
 	expect(toResultText(wholeResult)).toContain("apps/web: 20.0 MB")
 	expect(toStructured(wholeResult).confirmation).toBeUndefined()
 
@@ -198,8 +256,11 @@ test("legacy size refusals list the modules and the total for picked paths", asy
 		inspection_kind: "performance",
 		module_paths: ["apps/api", "apps/web"],
 	})
-	expect(toResultText(pickedResult)).toContain("51.0 MB of 50.0 MB")
-	expect(toStructured(pickedResult)).toMatchObject({ refusal: "overSizeLimit", inspectableBytes: 51_000_000 })
+	expect(toResultText(pickedResult)).toContain(toInspectionSizeText(INSPECTION_SIZE_LIMIT_BYTES + 1_000_000))
+	expect(toStructured(pickedResult)).toMatchObject({
+		refusal: "overSizeLimit",
+		inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES + 1_000_000,
+	})
 	expect(previewSpy).toHaveBeenCalledTimes(3)
 })
 

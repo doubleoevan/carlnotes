@@ -6,19 +6,17 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { isInspectionSupportPath, toInspectableFiles } from "./inspectableFiles"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
-import { findInspectionClones } from "./inspectionClonePairs"
 import { toInspectionFindingPassBudgetCents } from "./inspectionCost"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
-import {
-	MAX_SUBJECT_CANDIDATES,
-	runPerformanceStaticChecks,
-	validateInspectionFindingCandidates,
-} from "./inspectionStaticChecks"
+import { MAX_SUBJECT_CANDIDATES, validateInspectionFindingCandidates } from "./inspectionStaticChecks"
 import { planInspectionSubjectSessions } from "./inspectionSubjectSessions"
-import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
-import { runQualityStaticChecks } from "./qualityStaticChecks"
-import { runSecurityStaticChecks } from "./securityStaticChecks"
+import {
+	findTestClones,
+	readTestMap,
+	runTestPerformanceChecks,
+	runTestQualityChecks,
+	runTestSecurityChecks,
+} from "./sourceReadTestFixtures"
 
 const snapshotFiles = new Map([
 	["src/client.ts", "export const db = getDatabase()"],
@@ -37,8 +35,8 @@ const snapshotFiles = new Map([
 	["fixture/test.ts", "client.messages.create({})"],
 	["evals/secret.ts", 'const apiKey="sk-fixturePrivateValue019883412"'],
 ])
-const repositoryMap = buildInspectionMap(snapshotFiles)
-const securityCandidates = runSecurityStaticChecks(snapshotFiles)
+const repositoryMap = readTestMap(snapshotFiles)
+const securityCandidates = await runTestSecurityChecks(snapshotFiles)
 const scopeForSubject = (inspectionSubject: InspectionSubject): Set<string> =>
 	inspectionSubjectPaths({
 		files: snapshotFiles,
@@ -94,26 +92,26 @@ test("an empty control scope skips work while an incomplete map conservatively w
 		["app.ts", "export const count=2"],
 	])
 	expect(
-		inspectionSubjectPaths({ files: snapshotFiles, subject: "aiCalls", map: buildInspectionMap(snapshotFiles) }).size,
+		inspectionSubjectPaths({ files: snapshotFiles, subject: "aiCalls", map: readTestMap(snapshotFiles) }).size,
 	).toBe(0)
 	expect(inspectionSubjectPaths({ files: snapshotFiles, subject: "aiCalls" }).size).toBe(2)
 	expect(
 		inspectionSubjectPaths({
 			files: snapshotFiles,
 			subject: "secrets",
-			map: buildInspectionMap(snapshotFiles),
+			map: readTestMap(snapshotFiles),
 			candidates: [],
 		}).size,
 	).toBe(2)
 })
 
-test("a browser request lead cannot widen the server-only input scope", () => {
+test("a browser request lead cannot widen the server-only input scope", async () => {
 	const snapshotFiles = new Map([
 		["web/feed.ts", "fetch(requestUrl)"],
 		["api/load.ts", "fetch(requestUrl)"],
 		["web/db.ts", "'use server'\nfetch(requestUrl)"],
 	])
-	const requestCandidates = runSecurityStaticChecks(snapshotFiles).filter(
+	const requestCandidates = (await runTestSecurityChecks(snapshotFiles)).filter(
 		(inspectionFindingCandidate) => inspectionFindingCandidate.subject === "inputHandling",
 	)
 	expect(
@@ -123,7 +121,7 @@ test("a browser request lead cannot widen the server-only input scope", () => {
 		inspectionSubjectPaths({
 			subject: "inputHandling",
 			files: snapshotFiles,
-			map: buildInspectionMap(snapshotFiles),
+			map: readTestMap(snapshotFiles),
 			candidates: requestCandidates,
 		}),
 	).toEqual(new Set(["api/load.ts", "web/db.ts"]))
@@ -139,7 +137,7 @@ test("admitted scripts, templates and build sources retain operation evidence", 
 		["tools/codec.hpp", "return hash(input)"],
 		["view.scss", ".menu { display: flex }"],
 	])
-	const repositoryMap = buildInspectionMap(snapshotFiles)
+	const repositoryMap = readTestMap(snapshotFiles)
 	// Retain every applicable operation even without a static-check candidate.
 	const selected = (inspectionSubject: InspectionSubject): Set<string> =>
 		inspectionSubjectPaths({ subject: inspectionSubject, files: snapshotFiles, map: repositoryMap })
@@ -172,7 +170,7 @@ test.each(["ts", "tsx", "jsx"])(
 			["views/clean.ts", "export function escape(ctx){return ctx}"],
 			["web/fixture/order.tsx", "export function getServerSideProps(ctx){return ctx}"],
 		])
-		const repositoryMap = buildInspectionMap(snapshotFiles)
+		const repositoryMap = readTestMap(snapshotFiles)
 		for (const inspectionSubject of ["accessControl", "inputHandling"] as const) {
 			expect(inspectionSubjectPaths({ subject: inspectionSubject, files: snapshotFiles, map: repositoryMap })).toEqual(
 				new Set(["web/pages/order.tsx", validator, "views/router.ts", "views/clean.ts"]),
@@ -284,7 +282,7 @@ test("support groups apply before priority and the secret scan admits only safe 
 	expect(selected("security")).toContain("Dockerfile")
 })
 
-test("only literal Knip data affects reachability and a forbidden edge cites both endpoints", () => {
+test("only literal Knip data affects reachability and a forbidden edge cites both endpoints", async () => {
 	const snapshotFiles = new Map([
 		["knip.jsonc", '{/* data */"entry":["web/start.ts"],"ignore":["src/ignore.ts"]}'],
 		["knip.ts", 'throw new Error("never load")'],
@@ -296,7 +294,7 @@ test("only literal Knip data affects reachability and a forbidden edge cites bot
 		["package.json", '{"dependencies":{"left-pad":"1.3.0"}}'],
 	])
 	// Verify the actual reader payload retains both ends and the governing rule.
-	const qualityCandidates = runQualityStaticChecks(snapshotFiles).inspectionFindingCandidates
+	const qualityCandidates = await runTestQualityChecks(snapshotFiles)
 	validateInspectionFindingCandidates(snapshotFiles, qualityCandidates)
 	expect(
 		qualityCandidates.find((inspectionFindingCandidate) => inspectionFindingCandidate.checkName === "moduleBoundary"),
@@ -307,52 +305,37 @@ test("only literal Knip data affects reachability and a forbidden edge cites bot
 		checkObservation: "AGENTS.md:1",
 	})
 	// Check the reachable files and unused declarations separately.
-	const qualityInspectionFindingCandidates = collectQualityInspectionFindingCandidates(
-		snapshotFiles,
-		buildInspectionMap(snapshotFiles),
+	expect(qualityCandidates.some((inspectionFindingCandidate) => inspectionFindingCandidate.path === "src/old.ts")).toBe(
+		true,
 	)
 	expect(
-		qualityInspectionFindingCandidates.some(
-			(inspectionFindingCandidate) => inspectionFindingCandidate.path === "src/old.ts",
-		),
-	).toBe(true)
-	expect(
-		qualityInspectionFindingCandidates.some(
-			(inspectionFindingCandidate) => inspectionFindingCandidate.path === "src/ignore.ts",
-		),
+		qualityCandidates.some((inspectionFindingCandidate) => inspectionFindingCandidate.path === "src/ignore.ts"),
 	).toBe(false)
 	expect(
-		qualityInspectionFindingCandidates.some(
+		qualityCandidates.some(
 			(inspectionFindingCandidate) =>
 				inspectionFindingCandidate.checkName === "unusedExport" &&
 				inspectionFindingCandidate.checkObservation === "unused",
 		),
 	).toBe(true)
 	expect(
-		qualityInspectionFindingCandidates.some(
+		qualityCandidates.some(
 			(inspectionFindingCandidate) => inspectionFindingCandidate.checkName === "declaredDependency",
-		),
-	).toBe(true)
-	expect(
-		qualityInspectionFindingCandidates.some(
-			(inspectionFindingCandidate) =>
-				inspectionFindingCandidate.checkName === "moduleBoundary" &&
-				inspectionFindingCandidate.matchingFilePath === "db/query.ts",
 		),
 	).toBe(true)
 })
 
 test("verified token spans cover other languages and same-file disjoint copies", () => {
 	const cloneText = Array.from({ length: 13 }, (_, i) => `result = input + ${i}`).join("\n")
-	const cloneResult = findInspectionClones(
+	const cloneResult = findTestClones(
 		new Map([
 			["a.py", cloneText],
 			["b.lua", cloneText],
 		]),
 	)
 	expect(cloneResult.pairs[0]).toMatchObject({ left: { path: "a.py", line: 1 }, right: { path: "b.lua", line: 1 } })
-	expect(findInspectionClones(new Map([["a.py", `${cloneText}\n${cloneText}`]])).pairs).toHaveLength(1)
-	expect(findInspectionClones(new Map([["a.py", cloneText]])).pairs).toHaveLength(0)
+	expect(findTestClones(new Map([["a.py", `${cloneText}\n${cloneText}`]])).pairs).toHaveLength(1)
+	expect(findTestClones(new Map([["a.py", cloneText]])).pairs).toHaveLength(0)
 })
 
 test("a quote caps finder spend separately from report and recording funds", () => {
@@ -382,7 +365,7 @@ test("a failed static pass keeps eligible paths without widening a saved scope",
 	const { scopes: scopePathsBySubject, inspectionSubjects } = planInspectionSubjectSessions({
 		pass: findingPass,
 		roster: ["databaseQueries", "aiCalls"],
-		map: buildInspectionMap(snapshotFiles),
+		map: readTestMap(snapshotFiles),
 		snapshotFiles,
 		scoped: true,
 		mode: "full",
@@ -392,7 +375,7 @@ test("a failed static pass keeps eligible paths without widening a saved scope",
 	expect(scopePathsBySubject.get("databaseQueries")).toEqual(["apps/api/orders.ts"])
 })
 
-test("Cleanup follows runner and framework entries and recognizes imported dependencies", () => {
+test("Cleanup follows runner and framework entries and recognizes imported dependencies", async () => {
 	// Include a package that resolves inside the workspace and one used only through its types.
 	const workspaceFiles = new Map([
 		[
@@ -408,10 +391,7 @@ test("Cleanup follows runner and framework entries and recognizes imported depen
 		["vite.config.ts", "export default {}"],
 	])
 	// Reject false positives on reachable code and the declarations above.
-	const cleanupCandidates = collectQualityInspectionFindingCandidates(
-		workspaceFiles,
-		buildInspectionMap(workspaceFiles),
-	)
+	const cleanupCandidates = await runTestQualityChecks(workspaceFiles)
 	expect(
 		cleanupCandidates.filter(
 			(inspectionFindingCandidate) => inspectionFindingCandidate.checkName === "noStaticCallers",
@@ -441,7 +421,7 @@ test("server handlers keep their Security subjects in folders also used for rend
 		["web/views/pay.ts", "export async function POST(request: Request) { return submit(await request.json()) }"],
 		["web/views/order.tsx", "'use client'\nexport function Order(){return null}"],
 	])
-	const repositoryMap = buildInspectionMap(snapshotFiles)
+	const repositoryMap = readTestMap(snapshotFiles)
 	for (const subject of ["accessControl", "inputHandling"] as const) {
 		expect(inspectionSubjectPaths({ subject, files: snapshotFiles, map: repositoryMap })).toEqual(
 			new Set(["web/views/orders.py", "web/views/checkout.php", "web/views/pay.ts"]),
@@ -451,27 +431,30 @@ test("server handlers keep their Security subjects in folders also used for rend
 
 test("a single embedding gives both the static checks and the AI subject evidence", () => {
 	const snapshotFiles = new Map([["vector.ts", "const result=await embed({ model, value })"]])
-	const repositoryMap = buildInspectionMap(snapshotFiles)
+	const repositoryMap = readTestMap(snapshotFiles)
 	expect(inspectionSubjectPaths({ subject: "aiCalls", files: snapshotFiles, map: repositoryMap })).toContain(
 		"vector.ts",
 	)
 	expect(
-		runPerformanceStaticChecks(snapshotFiles, repositoryMap)
+		runTestPerformanceChecks(snapshotFiles)
 			.get("aiCalls")
 			?.map((candidate) => candidate.path),
 	).toEqual(["vector.ts"])
 })
 
-test.each(["entry", "ignore"])("Cleanup with incomplete %s patterns makes no reachability claims", (patternName) => {
-	const patternPaths = Array.from({ length: 256 }, (_, index) => `app${index}.ts`)
-	const snapshotFiles = new Map([
-		["knip.json", JSON.stringify({ [patternName]: [...patternPaths, "worker.task.ts"] })],
-		["index.ts", "start()"],
-		["worker.task.ts", "run()"],
-	])
-	const cleanupLeads = collectQualityInspectionFindingCandidates(snapshotFiles, buildInspectionMap(snapshotFiles))
-	expect(cleanupLeads.filter((candidate) => candidate.checkName === "noStaticCallers")).toEqual([])
-})
+test.each(["entry", "ignore"])(
+	"Cleanup with incomplete %s patterns makes no reachability claims",
+	async (patternName) => {
+		const patternPaths = Array.from({ length: 256 }, (_, index) => `app${index}.ts`)
+		const snapshotFiles = new Map([
+			["knip.json", JSON.stringify({ [patternName]: [...patternPaths, "worker.task.ts"] })],
+			["index.ts", "start()"],
+			["worker.task.ts", "run()"],
+		])
+		const cleanupLeads = await runTestQualityChecks(snapshotFiles)
+		expect(cleanupLeads.filter((candidate) => candidate.checkName === "noStaticCallers")).toEqual([])
+	},
+)
 
 test("a combined turn cannot include different permissions even with the same number of files", () => {
 	// Reject the combination before the model or the subject counters see a page.
@@ -488,7 +471,7 @@ test("a combined turn cannot include different permissions even with the same nu
 		scoped: true,
 		mode: "incremental",
 		snapshotFiles,
-		map: buildInspectionMap(snapshotFiles),
+		map: readTestMap(snapshotFiles),
 		inspectionFindingCandidatesBySubject: undefined,
 	})
 	expect(sessionPlan.isCombinedSubjectRead).toBe(false)

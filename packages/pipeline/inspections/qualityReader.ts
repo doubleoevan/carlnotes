@@ -1,32 +1,47 @@
 import { reportErrorName } from "@carlnotes/server/monitoring"
+import type { IncrementalCloneRequest } from "./incrementalClonePaths"
 import { readInspectionRulebook } from "./inspectionRulebook"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, validateInspectionFindingCandidates } from "./inspectionStaticChecks"
-import type { runQualityStaticChecks } from "./qualityStaticChecks"
+import {
+	type QualityStaticChecksRequest,
+	type runQualityStaticChecks,
+	toQualityStaticChecksInput,
+} from "./qualityStaticChecks"
 import { REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import { countCandidates } from "./staticCheckCounts"
 import { readStaticChecksInChildProcess } from "./staticChecksReaderProcess"
 
-/** Analyzes pinned strings in a dedicated reader on both cached and fresh snapshots. */
+type QualityCheckResult = Awaited<ReturnType<typeof runQualityStaticChecks>>
+
+/**
+ * Runs the Quality static checks on the snapshot's files in their child process and returns the candidates.
+ */
 export async function readQualityInspectionFindingCandidates(
 	snapshotFiles: Map<string, string>,
+	sourceRead: InspectionSourceRead,
 ): Promise<InspectionFindingCandidate<"quality">[]> {
 	const staticChecksStartedAtMs = performance.now()
-	const inspectionFindingCandidates = (await readQualityCheckResult(snapshotFiles)).inspectionFindingCandidates
+	const inspectionFindingCandidates = (await readQualityCheckResult(snapshotFiles, sourceRead))
+		.inspectionFindingCandidates
 	countCandidates(inspectionFindingCandidates.length, staticChecksStartedAtMs)
 	return inspectionFindingCandidates
 }
 
 // Run the language-independent checks whenever the selection contains data.
-async function readQualityCheckResult(files: Map<string, string>): Promise<ReturnType<typeof runQualityStaticChecks>> {
+async function readQualityCheckResult(
+	files: Map<string, string>,
+	sourceRead: InspectionSourceRead,
+): Promise<QualityCheckResult> {
 	// files the checks can't read have no candidates
 	if (!files.size) {
 		return { inspectionFindingCandidates: [], hasCompleteDuplicatePairs: true }
 	}
 
 	// the checks in their child process
-	const qualityCheckResult = await readStaticChecksInChildProcess<ReturnType<typeof runQualityStaticChecks>>({
+	const qualityCheckResult = await readStaticChecksInChildProcess<QualityCheckResult, QualityStaticChecksRequest>({
 		childScriptUrl: new URL("./qualityReaderChild.ts", import.meta.url),
-		files,
+		...toQualityStaticChecksInput(files, sourceRead),
 		readerName: "Quality",
 	})
 	validateInspectionFindingCandidates(files, qualityCheckResult.inspectionFindingCandidates)
@@ -40,12 +55,10 @@ export async function expandQualityReadPaths(
 	remainingBytes: number,
 ): Promise<string[] | null> {
 	// Bound the changed-file index separately from the full selection's optional leads.
-	const expanded = await readStaticChecksInChildProcess<
-		string[] | null,
-		{ files: Map<string, string>; paths: string[]; remainingBytes: number }
-	>({
+	const expanded = await readStaticChecksInChildProcess<string[] | null, IncrementalCloneRequest>({
 		childScriptUrl: new URL("./incrementalCloneReaderChild.ts", import.meta.url),
-		files: { files, paths, remainingBytes },
+		request: { paths, remainingBytes },
+		files,
 		readerName: "Quality",
 	}).catch((error) => {
 		reportErrorName(error, "inspection", { read: "duplicatePairs" })

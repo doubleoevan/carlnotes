@@ -1,5 +1,9 @@
 import type { InspectionGap } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
+import {
+	type InspectionWithoutReadEvidence,
+	inspectionColumnsWithoutReadEvidence,
+} from "@carlnotes/db/inspectionMetadata"
 import { runWithJobLease } from "@carlnotes/db/jobLease"
 import {
 	inspectionModelCalls,
@@ -37,7 +41,9 @@ type InspectionPublicationOptions = {
 	interrupted?: boolean
 }
 
-/** Publishes verified work even when a worker lost its result or the comparison failed. */
+/**
+ * Publishes verified work even if a worker lost its result or the comparison failed.
+ */
 export async function publishRecoveredInspection({
 	inspectionId,
 	gaps = [],
@@ -46,7 +52,10 @@ export async function publishRecoveredInspection({
 	interrupted = false,
 }: InspectionPublicationOptions): Promise<"empty" | "pending" | "published"> {
 	// recover only the original Topic's progress
-	const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+	const [inspectionRow] = await db
+		.select(inspectionColumnsWithoutReadEvidence)
+		.from(inspections)
+		.where(eq(inspections.id, inspectionId))
 	if (inspectionRow?.status === "succeeded") {
 		return "published"
 	}
@@ -75,9 +84,10 @@ export async function publishRecoveredInspection({
 			),
 		)
 		.limit(1)
-	// Allow an explicit Stop to publish even before any spend.
+	// allow a publication before any spend after an explicit Stop or after a deploy interrupted the pass
 	const hasEvidence = Boolean(
 		inspectionRow.stopRequestedAt ||
+			findingPass?.isIncrementalReadInterrupted ||
 			findingPass?.ending?.status === "stoppedAtBudget" ||
 			spentDollars > 0 ||
 			findingPass?.findings.length ||
@@ -117,6 +127,7 @@ export async function publishRecoveredInspection({
 		unfinishedSubjects: findingPass?.unfinishedSubjects,
 		readLines: isPartialReport ? countPartialReadLines(inspectionRow, findingPass, commit?.snapshotFiles) : undefined,
 		scopedReads: findingPass?.usage.policyVersion != null,
+		applicableSubjects: findingPass?.applicableSubjects,
 		snapshotFiles: commit?.snapshotFiles ?? new Map(),
 		treePaths: new Set(commit?.treeEntries.map((file) => file.path)),
 		recheckResults: progress?.rechecks?.results ?? {},
@@ -124,10 +135,15 @@ export async function publishRecoveredInspection({
 	return "published"
 }
 
-/** Claims one terminal error event across retries, stops and sweep recovery. */
+/**
+ * Sends one error event for an ended Inspection across retries, Stops and sweep recovery.
+ */
 export async function notifyInspectionEnding(inspectionId: string): Promise<void> {
 	// read the actual charges from both payers
-	const [inspectionRow] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+	const [inspectionRow] = await db
+		.select(inspectionColumnsWithoutReadEvidence)
+		.from(inspections)
+		.where(eq(inspections.id, inspectionId))
 	if (!inspectionRow || inspectionRow.terminalEventSent || inspectionRow.status === "running") {
 		return
 	}
@@ -162,7 +178,9 @@ export async function notifyInspectionEnding(inspectionId: string): Promise<void
 	}
 }
 
-/** Freezes the first eligible delivery and reuses the existing accepted-recipient ledger. */
+/**
+ * Chooses the report email's link once at the first delivery and reuses the existing list of accepted recipients.
+ */
 export async function releaseReportEmail(inspectionId: string): Promise<void> {
 	// prefer an available episode only when delivery first becomes due
 	const [episode] = await db
@@ -196,7 +214,9 @@ export async function releaseReportEmail(inspectionId: string): Promise<void> {
 	})
 }
 
-/** Completes an interrupted run without starting paid media. */
+/**
+ * Completes an interrupted Inspection without starting paid media.
+ */
 export async function recoverInterruptedInspection(
 	inspectionId: string,
 	reason: InspectionGap["reason"],
@@ -230,7 +250,9 @@ export async function recoverInterruptedInspection(
 	return true
 }
 
-/** Retry durable delivery and clean up expired media independently of report status. */
+/**
+ * Retries durable delivery and cleans up expired media independently of report status.
+ */
 export async function maintainInspectionReports(signal: AbortSignal): Promise<void> {
 	// keep draft work until it can no longer resume.
 	for (const table of [inspectionSteps, inspectionReportedFindings]) {
@@ -335,7 +357,7 @@ async function checkPreviousSizePauses(signal: AbortSignal): Promise<void> {
 }
 
 function toInspectionGaps(
-	inspectionRow: typeof inspections.$inferSelect,
+	inspectionRow: InspectionWithoutReadEvidence,
 	progress: Awaited<ReturnType<typeof readInspectionProgress>>,
 	gaps: InspectionGap[],
 	hasPendingAttempt: boolean,

@@ -5,8 +5,8 @@ import { readNpmMetadata } from "./npmRegistry"
 import { groupPackageChanges, packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { dependency, source } from "./packageChangeTestFixtures"
-import { readDependencies } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
 
 // Two versions of the tracing library share one successor across four pnpm workspaces.
 const deprecatedPackageName = "@opentelemetry/sdk-trace-base"
@@ -60,7 +60,7 @@ function createTracingWorkspaceFiles(): Map<string, string> {
 test("a partial Node selector intersects the engines range and each installed version retains its workspaces", () => {
 	// Count constructors through real bindings only.
 	const workspaceFiles = createTracingWorkspaceFiles()
-	const dependencyRead = readDependencies(workspaceFiles)
+	const dependencyRead = readTestDependencies(workspaceFiles)
 	expect(dependencyRead.incomplete).toBe(false)
 	expect(dependencyRead.dependencies).toHaveLength(4)
 	expect(dependencyRead.dependencies.every((packageDependency) => packageDependency.node === "22.18.0")).toBe(true)
@@ -93,7 +93,7 @@ test("a partial Node selector intersects the engines range and each installed ve
 	// A conflicting minor or exact pin still rules out the upgrade.
 	for (const nodeSelector of ["22.17", "22.17.9", "21"]) {
 		workspaceFiles.set(".nvmrc", nodeSelector)
-		expect(readDependencies(workspaceFiles).incomplete).toBe(true)
+		expect(readTestDependencies(workspaceFiles).incomplete).toBe(true)
 	}
 })
 
@@ -115,6 +115,7 @@ test.each([true, false])(
 		const findingPass = await findPackageChangeFindings({
 			inspectionKind: "upgrades",
 			snapshotFiles,
+			sourceRead: readTestSource(snapshotFiles, "upgrades"),
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
 			pass: toFreshInspectionFindingPass(10),
@@ -196,7 +197,7 @@ test("a pnpm prerelease and a registry alias keep their exact installed versions
 		],
 		["index.ts", 'import {parse} from "typescript-compat"\nparse()'],
 	])
-	const dependencyRead = readDependencies(workspaceFiles)
+	const dependencyRead = readTestDependencies(workspaceFiles)
 	expect(dependencyRead.incomplete).toBe(false)
 	expect(
 		dependencyRead.dependencies.map((packageDependency) => [

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { fixPromptFormatDisplay } from "./fixPrompts"
 import {
 	INSPECTION_KINDS,
+	INSPECTION_SIZE_LIMIT_BYTES,
 	inspectionCreatePayload,
 	inspectionKindDisplay,
 	inspectionPauseReasonDisplay,
@@ -12,6 +13,7 @@ import {
 	toInspectionReservationCents,
 	toInspectionSizeText,
 	toInspectionStartCents,
+	toMegabyteText,
 } from "./inspections"
 import { toInspectionWorkflowId } from "./inspectionWork"
 import { toTolerantResponseSchema } from "./tolerantReads"
@@ -37,6 +39,21 @@ test("the calibrated source estimates round the final cents once", () => {
 	expect(toDefaultInspectionEstimateCents("security", 50000, "anthropicStandard")).toBe(632)
 })
 
+test("a selection at the size limit is estimated by the same formula as a smaller one", () => {
+	// each byte past the short context adds the same cents. two smaller estimates give the estimate at the limit
+	for (const inspectionKind of ["performance", "quality", "security"] as const) {
+		const smallerEstimateCents = toDefaultInspectionEstimateCents(inspectionKind, 10_000_000)
+		const centsPerMegabyte = (toDefaultInspectionEstimateCents(inspectionKind, 20_000_000) - smallerEstimateCents) / 10
+		const addedMegabytes = (INSPECTION_SIZE_LIMIT_BYTES - 10_000_000) / 1_000_000
+		const sizeLimitEstimateCents = toDefaultInspectionEstimateCents(inspectionKind, INSPECTION_SIZE_LIMIT_BYTES)
+
+		// each estimate rounds up to a cent. the product can be off by a cent for every ten megabytes
+		const roundingToleranceCents = addedMegabytes / 10 + 1
+		const formulaEstimateCents = smallerEstimateCents + centsPerMegabyte * addedMegabytes
+		expect(Math.abs(sizeLimitEstimateCents - formulaEstimateCents)).toBeLessThanOrEqual(roundingToleranceCents)
+	}
+})
+
 test("GPT reader prices double only on bytes above the 272K prompt threshold", () => {
 	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "openaiPremium")).toBe(2018)
 	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "anthropicPremium")).toBe(1719)
@@ -50,7 +67,7 @@ test("the reader choice leaves script rates, the Tech Stack minimum and zero byt
 	// Add the short script and the reader's share of the package allowance once.
 	expect(toDefaultInspectionEstimateCents("upgrades", 0, "openaiStandard")).toBe(536)
 	expect(toDefaultInspectionEstimateCents("upgrades", 0, "anthropicPremium")).toBe(551)
-	expect(toDefaultInspectionEstimateCents("upgrades", 50_000_000, "anthropicPremium")).toBe(551)
+	expect(toDefaultInspectionEstimateCents("upgrades", INSPECTION_SIZE_LIMIT_BYTES, "anthropicPremium")).toBe(551)
 	expect(toDefaultInspectionEstimateCents("upgrades", 0, "anthropicStandard")).toBe(541)
 })
 
@@ -65,8 +82,11 @@ test("a legacy start can reserve 53,000 cents and needs at least 3,500 cents", (
 })
 
 test("a measured size reads in megabytes against the limit", () => {
-	expect(toInspectionSizeText(12_400_000)).toBe("12.4 MB of 50.0 MB")
-	expect(toInspectionSizeText(50_000_000)).toBe("50.0 MB of 50.0 MB")
+	// read the limit from the constant. a new limit changes no test
+	const sizeLimitText = toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)
+	expect(toMegabyteText(12_400_000)).toBe("12.4 MB")
+	expect(toInspectionSizeText(12_400_000)).toBe(`12.4 MB of ${sizeLimitText}`)
+	expect(toInspectionSizeText(INSPECTION_SIZE_LIMIT_BYTES)).toBe(`${sizeLimitText} of ${sizeLimitText}`)
 })
 
 test("a response with an inspection value the app does not know parses it as a label", () => {

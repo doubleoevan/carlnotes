@@ -2,8 +2,9 @@ import { posix } from "node:path"
 import { z } from "zod"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { isStableVersion } from "./packageVersions"
 
-const release = z.string().regex(/^\d+\.\d+\.\d+$/)
+const release = z.string().refine(isStableVersion)
 const packageReplacementBenchmark = z.strictObject({
 	benchmarkCallSiteFilePath: z.string().min(1).max(512),
 	benchmarkCallSiteLineNumber: z.number().int().positive(),
@@ -29,7 +30,9 @@ const review = z.strictObject({
 export type PackageReplacementReview = z.infer<typeof review>
 export type PerformanceSite = { filePath: string; line: number }
 
-/** Reads valid replacement comparisons from a workspace manifest. */
+/**
+ * Reads valid replacement comparisons from a workspace manifest.
+ */
 export function packageReplacementReviews(value: unknown): Map<string, PackageReplacementReview> {
 	// start with an empty review map
 	const reviewsByPackage = new Map<string, PackageReplacementReview>()
@@ -82,7 +85,9 @@ function comparableMeasurement(
 	}
 }
 
-/** Adds this workspace’s reviewed evidence to a copy of the public registry response. */
+/**
+ * Adds this workspace’s reviewed evidence to a copy of the public registry response.
+ */
 export function reviewedSource(
 	dependency: PackageDependency,
 	source: PackageReleaseEvidence,

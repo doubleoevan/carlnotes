@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import { files, source } from "./packageChangeTestFixtures"
 import { readDependencies } from "./packageDependencies"
+import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
 
 test("the resolved binding survives aliases and literal CommonJS imports but never follows a local shadow", () => {
 	// the same spelling in a block, catch, destructuring or computed member cannot identify the imported API
@@ -27,24 +28,23 @@ test("the resolved binding survives aliases and literal CommonJS imports but nev
 			"Type()",
 		].join("\n"),
 	)
-	expect(readDependencies(project).dependencies[0]?.packageCallSites.map((s) => [s.symbolName, s.api, s.line])).toEqual(
-		[
-			["show", "page", 3],
-			["view", "page", 8],
-			["pages", "page", 10],
-		],
-	)
+	expect(
+		readTestDependencies(project).dependencies[0]?.packageCallSites.map((s) => [s.symbolName, s.api, s.line]),
+	).toEqual([
+		["show", "page", 3],
+		["view", "page", 8],
+		["pages", "page", 10],
+	])
 })
 
-test("one failed parse prevents a workspace-wide replacement without dropping verified calls", () => {
+test("one unread file prevents a workspace-wide replacement without dropping verified calls", () => {
 	// The unread file may rely on options a built-in cannot replace.
 	const project = new Map([
 		["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "1.0.0" } })],
 		["first.ts", 'import fetch from "node-fetch"\nfetch(url)'],
-		["other.ts", "const x = {"],
 	])
 	// read dependencies and inspect the detected call
-	const read = readDependencies(project)
+	const read = readDependencies(project, { ...readTestSource(project, "upgrades"), unreadPaths: ["other.ts"] })
 	const found = read.dependencies[0]
 	expect(read.incomplete).toBe(true)
 	expect(found?.packageCallSites).toHaveLength(1)
@@ -57,9 +57,26 @@ test("one failed parse prevents a workspace-wide replacement without dropping ve
 	)
 })
 
+test("a statement with a syntax error leaves only the packages it names incomplete", () => {
+	// the grammar reads the rest of the file past a syntax error
+	for (const [brokenStatement, isIncomplete] of [
+		["const x = {", false],
+		["request(url, {agent: ]", true],
+	] as const) {
+		const project = new Map([
+			["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "1.0.0" } })],
+			["first.ts", `import request from "node-fetch"\nrequest(url)\n${brokenStatement}`],
+		])
+		const read = readTestDependencies(project)
+		expect(read.incomplete).toBe(false)
+		expect(read.dependencies[0]?.packageCallSites.length).toBeGreaterThan(0)
+		expect(read.dependencies[0]?.isPackageCallCoverageIncomplete ?? false).toBe(isIncomplete)
+	}
+})
+
 test("bare and scoped subpaths resolve the declared package and preserve export evidence", () => {
 	// A renamed default import still refers to the package's subpath.
-	const read = readDependencies(
+	const read = readTestDependencies(
 		new Map([
 			[
 				"package.json",
@@ -96,7 +113,7 @@ test("a fetch response must stay within the standard API", () => {
 					"}",
 			],
 		])
-		const [found] = readDependencies(project).dependencies
+		const [found] = readTestDependencies(project).dependencies
 		expect(found?.packageCallSites).toHaveLength(1)
 		expect(!!found?.packageCallSites[0]?.simpleFetch).toBe(expected)
 	}
@@ -117,7 +134,7 @@ test("an untracked library load or escaping reference prevents a built-in replac
 			["other.ts", use],
 		])
 		// check the detected package and coverage
-		const [found] = readDependencies(project).dependencies
+		const [found] = readTestDependencies(project).dependencies
 		expect(found?.packageCallSites).toHaveLength(1)
 		expect(found?.isPackageCallCoverageIncomplete).toBe(true)
 		// check that untracked fetch use rules out package changes
@@ -132,7 +149,7 @@ test("a JavaScript view can use JSX and a dependency call in one expression", ()
 		["package.json", JSON.stringify({ dependencies: { pages: "1.0.0" }, engines: { node: ">=22" } })],
 		["src/view.js", 'import {page} from "pages"\nexport const View = () => <div>{page()}</div>'],
 	])
-	const result = readDependencies(project)
+	const result = readTestDependencies(project)
 	expect(result.incomplete).toBe(false)
 	expect(result.dependencies[0]?.packageCallSites[0]?.api).toBe("page")
 })
@@ -152,7 +169,7 @@ test("a child import or a re-export prevents an unverified built-in fetch replac
 			["child/package.json", "{}"],
 			["child/api.ts", text],
 		])
-		const root = readDependencies(project).dependencies[0]
+		const root = readTestDependencies(project).dependencies[0]
 		expect(root?.packageCallSites).toHaveLength(1)
 		expect(root?.isPackageCallCoverageIncomplete).toBe(true)
 	}
@@ -163,7 +180,7 @@ test("a library Request object cannot establish native fetch compatibility", () 
 		["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "2.7.0" } })],
 		["usage.js", 'import get,{Request} from "node-fetch"\nget(new Request(url,{agent}))'],
 	])
-	const [found] = readDependencies(project).dependencies
+	const [found] = readTestDependencies(project).dependencies
 	expect(found?.packageCallSites.map((site) => site.api)).toEqual(["get", "Request"])
 	expect(found?.packageCallSites.some((site) => site.simpleFetch)).toBe(false)
 })
@@ -172,7 +189,7 @@ test("aliases inside functions can refer to a later require declaration", () => 
 	const project = new Map(files)
 	project.set("package-lock.json", JSON.stringify({ packages: { "node_modules/pages": { version: "1.0.0" } } }))
 	project.set("src/export.ts", 'function run() { const local = pages; local.page() }\nconst pages = require("pages")')
-	expect(readDependencies(project).dependencies[0]?.packageCallSites[0]?.api).toBe("page")
+	expect(readTestDependencies(project).dependencies[0]?.packageCallSites[0]?.api).toBe("page")
 })
 
 test("a retry in a library-specific catch block needs a manual compatibility check", () => {
@@ -183,7 +200,7 @@ test("a retry in a library-specific catch block needs a manual compatibility che
 			'import get from "node-fetch"\ntry { await get(url) } catch (e) { if (e.code === "ENOTFOUND") await get(url) }',
 		],
 	])
-	const [found] = readDependencies(project).dependencies
+	const [found] = readTestDependencies(project).dependencies
 	expect(found?.packageCallSites).toHaveLength(2)
 	expect(found?.packageCallSites.some((site) => site.simpleFetch)).toBe(false)
 })
@@ -195,20 +212,21 @@ test("a write through a namespace alias hides only the replaced method", () => {
 		"src/export.ts",
 		'const pages = require("pages"); const alias = pages; alias.page = local; pages.page(); pages.read()',
 	)
-	expect(readDependencies(project).dependencies[0]?.packageCallSites.map((site) => site.api)).toEqual(["read"])
+	expect(readTestDependencies(project).dependencies[0]?.packageCallSites.map((site) => site.api)).toEqual(["read"])
 })
 
 test("a bad workspace and unreadable source name their paths without losing valid dependencies", () => {
-	const result = readDependencies(
-		new Map([
-			["broken/package.json", "{"],
-			[
-				"app/package.json",
-				JSON.stringify({ engines: { node: ">=20" }, dependencies: { pages: "1.0.0", unresolved: "^1.0.0" } }),
-			],
-			["app/invalid.ts", "const = ;"],
-		]),
-	)
+	const project = new Map([
+		["broken/package.json", "{"],
+		[
+			"app/package.json",
+			JSON.stringify({ engines: { node: ">=20" }, dependencies: { pages: "1.0.0", unresolved: "^1.0.0" } }),
+		],
+	])
+	const result = readDependencies(project, {
+		...readTestSource(project, "upgrades"),
+		unreadPaths: ["app/invalid.ts"],
+	})
 	expect(result.dependencies.map((row) => row.packageName)).toEqual(["pages"])
 	expect(result.packageCoverageGaps.map((row) => [row.filePath, row.packageName])).toEqual([
 		["broken/package.json", undefined],

@@ -6,6 +6,7 @@ import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import { inheritedFinderCents } from "./restoreInspectionCheckpoint"
+import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
 afterEach(() => mock.restore())
 
@@ -14,10 +15,12 @@ test("refresh guidance for changed implementations and reuse it for unrelated ed
 	const finding = { filePath: "entry.ts", symbolName: "list", startLine: 2, endLine: 2 }
 	const evidence = (source: string, helper: string): ReturnType<typeof guidanceEvidence> =>
 		guidanceEvidence(
-			new Map([
-				["entry.ts", source],
-				["load.ts", helper],
-			]),
+			toTestSnapshotEvidence(
+				new Map([
+					["entry.ts", source],
+					["load.ts", helper],
+				]),
+			),
 			finding,
 		)
 	const original = evidence(caller, "export function load(){return 2}")
@@ -51,20 +54,25 @@ test("a caller, proxy, retry policy or worker change invalidates an unchanged op
 		["job.ts", 'import {ask} from "./ask"\nask()'],
 		["proxy.yaml", "model: paid"],
 	])
-	const original = currentGuidanceEvidence(files, modelSpendInspectionFinding)
+	const original = currentGuidanceEvidence(toTestSnapshotEvidence(files), modelSpendInspectionFinding)
 	const unrelated = new Map([
 		...files,
 		["other.ts", 'import {log} from "./log"\nlog(2)'],
 		["deploy.yaml", "kind: Deployment"],
 	] as [string, string][])
-	expect(currentGuidanceEvidence(unrelated, modelSpendInspectionFinding).digest).toBe(original.digest)
+	expect(currentGuidanceEvidence(toTestSnapshotEvidence(unrelated), modelSpendInspectionFinding).digest).toBe(
+		original.digest,
+	)
 	for (const [path, source] of [
 		["proxy.yaml", "budget: 100"],
 		["job.ts", 'import {ask} from "./ask"\nreserveBudget()'],
 		["retry.ts", "if(nonRetryable) return"],
 		["worker.ts", "limit(1)"],
 	] as const) {
-		const updated = currentGuidanceEvidence(new Map([...files, [path, source]]), modelSpendInspectionFinding)
+		const updated = currentGuidanceEvidence(
+			toTestSnapshotEvidence(new Map([...files, [path, source]])),
+			modelSpendInspectionFinding,
+		)
 		expect(updated.digest).not.toBe(original.digest)
 		expect(JSON.stringify(updated.inspectionGuidanceEvidence)).toContain(source.split("\n").at(-1) ?? source)
 	}

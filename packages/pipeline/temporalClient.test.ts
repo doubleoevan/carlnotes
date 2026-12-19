@@ -13,6 +13,7 @@ import {
 	getClient,
 	isTemporalTransportFailure,
 	isWorkflowRunning,
+	runInspectionReadPreviewWorkflow,
 	startChatMentionPushWorkflow,
 	startPodcastEpisodeRecordingWorkflow,
 	startTopicPostSummaryWorkflow,
@@ -31,7 +32,8 @@ afterEach(() => {
 function toFakeConnection(): Connection {
 	const describeTaskQueue = async (): Promise<unknown> => ({ pollers: [{}], taskQueueStatus: { backlogCountHint: 0 } })
 	const withDeadline = <Result>(_deadline: number, runCall: () => Promise<Result>): Promise<Result> => runCall()
-	return { workflowService: { describeTaskQueue }, withDeadline } as unknown as Connection
+	const withAbortSignal = <Result>(_signal: AbortSignal, runCall: () => Promise<Result>): Promise<Result> => runCall()
+	return { workflowService: { describeTaskQueue }, withDeadline, withAbortSignal } as unknown as Connection
 }
 
 // the first connect fails, the next call connects, and the third call reuses the client
@@ -115,6 +117,39 @@ test("a film rebuild starts once per podcast episode", async () => {
 	})
 	await startTopicVideoRebuild("e1")
 	await expect(startTopicVideoRebuild("e1")).rejects.toThrow("temporal is down")
+})
+
+// a read preview starts on the inspections queue under one id for its Topic, user and options.
+// a second call joins the preview under way under that id. each call waits no longer than its caller can
+test("a read preview joins the preview under way and stops waiting when its caller must", async () => {
+	// a connected client whose start succeeds and then finds the preview running
+	spyOn(Connection, "connect").mockResolvedValue(toFakeConnection())
+	const startSpy = spyOn(WorkflowClient.prototype, "start")
+		.mockResolvedValueOnce({} as never)
+		.mockRejectedValue(new WorkflowExecutionAlreadyStartedError("running", "inspection-read-preview", "workflow"))
+	const inspectionQuotes = { quote: { topicId: "t1", mode: "full", estimateCents: 900 } }
+	const getHandleSpy = spyOn(WorkflowClient.prototype, "getHandle").mockReturnValue({
+		result: async () => inspectionQuotes,
+	} as never)
+
+	// the first start names the queue, the id and the preview's own time. the repeat returns the same quotes
+	const previewInput = { topicId: "t1", userId: "u1", ownerFull: false, includeFullInspection: true }
+	expect(await runInspectionReadPreviewWorkflow(previewInput, 1000)).toBe(inspectionQuotes as never)
+	expect(startSpy.mock.calls[0]?.[0]).toBe("previewInspectionReadWorkflow")
+	expect(startSpy.mock.calls[0]?.[1]).toMatchObject({
+		taskQueue: "inspections",
+		workflowId: "inspection-read-preview-t1-u1-next-both",
+		workflowExecutionTimeout: 300_000,
+		args: [previewInput],
+	})
+	expect(await runInspectionReadPreviewWorkflow(previewInput, 1000)).toBe(inspectionQuotes as never)
+	expect(getHandleSpy).toHaveBeenCalledWith("inspection-read-preview-t1-u1-next-both")
+
+	// a scheduled preview has an id of its own. a preview that outlasts the wait rejects
+	getHandleSpy.mockReturnValue({ result: () => new Promise(() => {}) } as never)
+	const scheduledInput = { topicId: "t1", userId: null, ownerFull: false, includeFullInspection: false }
+	await expect(runInspectionReadPreviewWorkflow(scheduledInput, 10)).rejects.toThrow("outlasted the wait")
+	expect(getHandleSpy).toHaveBeenLastCalledWith("inspection-read-preview-t1-scheduled-next-one")
 })
 
 // the reaper starts a film's render again under the id its recording gave it, so a render still running is left alone

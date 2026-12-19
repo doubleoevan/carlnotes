@@ -1,0 +1,4 @@
+# loop indexes get full names too
+allowed-idents-below-min-chars = []
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true

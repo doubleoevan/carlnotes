@@ -1,19 +1,26 @@
 // Compare inert text only. The source reader can replace this detector without changing the review scope.
 import { createHash } from "node:crypto"
+import type { SnapshotFile } from "./snapshotStream"
+
+// the limits and the token pattern that this clone search and the incremental clone search share
+export const CLONE_WINDOW_TOKENS = 25
+export const MAX_CLONE_WINDOWS = 100_000
+const MAX_CLONE_PAIRS = 1000
+export const CLONE_TOKEN = /[\p{L}_$][\p{L}\p{N}_$]*|\d+(?:\.\d+)?|[^\s]/gu
 
 type CloneSpan = { path: string; line: number; endLine: number }
 type ClonePair = { left: CloneSpan; right: CloneSpan }
-type CloneDetector = (snapshotFiles: ReadonlyMap<string, string>) => { pairs: ClonePair[]; complete: boolean }
+export type InspectionClones = { pairs: ClonePair[]; complete: boolean }
 type SourceToken = { text: string; line: number }
-type TokenOccurrence = { path: string; start: number; tokens: SourceToken[] }
-const CLONE_WINDOW_TOKENS = 25
-const MAX_CLONE_WINDOWS = 100_000
-const MAX_CLONE_PAIRS = 1000
+export type TokenOccurrence = { path: string; start: number; tokens: SourceToken[] }
 
-function lexicalTokens(fileText: string): SourceToken[] {
+/**
+ * Returns the tokens of a text with their lines and stops one token past the most that the search can index.
+ */
+export function lexicalTokens(fileText: string): SourceToken[] {
 	const tokens: SourceToken[] = []
 	for (const [lineIndex, sourceLine] of fileText.split("\n").entries()) {
-		for (const [tokenText] of sourceLine.matchAll(/[\p{L}_$][\p{L}\p{N}_$]*|\d+(?:\.\d+)?|[^\s]/gu)) {
+		for (const [tokenText] of sourceLine.matchAll(CLONE_TOKEN)) {
 			tokens.push({ text: tokenText, line: lineIndex + 1 })
 			// Stop tokenizing once the bounded index cannot consume more.
 			if (tokens.length > MAX_CLONE_WINDOWS + CLONE_WINDOW_TOKENS) {
@@ -24,6 +31,31 @@ function lexicalTokens(fileText: string): SourceToken[] {
 	return tokens
 }
 
+type ToVerifiedClonePairOptions = {
+	priorOccurrence: TokenOccurrence
+	currentOccurrence: TokenOccurrence
+	matchingTokenCount: number
+}
+
+/**
+ * Returns the pair of a match with enough equal tokens on at least five lines of each side, or undefined.
+ */
+export function toVerifiedClonePair({
+	priorOccurrence,
+	currentOccurrence,
+	matchingTokenCount,
+}: ToVerifiedClonePairOptions): ClonePair | undefined {
+	if (matchingTokenCount < 2 * CLONE_WINDOW_TOKENS) {
+		return
+	}
+
+	// check the lines of both sides
+	const leftSpan = matchingSpan(priorOccurrence, matchingTokenCount)
+	const rightSpan = matchingSpan(currentOccurrence, matchingTokenCount)
+	return leftSpan && rightSpan ? { left: leftSpan, right: rightSpan } : undefined
+}
+
+// the lines of a match, or undefined if the match covers fewer than five lines
 function matchingSpan(
 	{ tokens, path: filePath, start: startTokenIndex }: TokenOccurrence,
 	matchingTokenCount: number,
@@ -41,7 +73,10 @@ function matchingSpan(
 	}
 }
 
-function tokenWindowKey(tokens: SourceToken[], startTokenIndex: number): string {
+/**
+ * Returns the key of the window that starts at a token. Equal windows share one key.
+ */
+export function tokenWindowKey(tokens: SourceToken[], startTokenIndex: number): string {
 	return createHash("sha256")
 		.update(
 			tokens
@@ -52,17 +87,34 @@ function tokenWindowKey(tokens: SourceToken[], startTokenIndex: number): string 
 		.digest("hex")
 }
 
-export const findInspectionClones: CloneDetector = (snapshotFiles) => {
+/**
+ * Returns the files in the clone search's order. The search's limits then always keep the same pairs.
+ */
+export function toCloneSearchOrder(snapshotFiles: ReadonlyMap<string, string>): SnapshotFile[] {
+	return [...snapshotFiles].sort(([firstPath], [secondPath]) => firstPath.localeCompare(secondPath))
+}
+
+/**
+ * Finds the copies among files added one at a time in the search's order. The search keeps only its bounded index.
+ */
+export function createCloneFinder(): {
+	addFile: (filePath: string, fileText: string) => void
+	finish: () => InspectionClones
+} {
 	const cloneSearch: CloneSearch = { windows: new Map(), indexed: 0, compared: 0 }
 	const clonePairs: ClonePair[] = []
-	for (const [filePath, fileText] of [...snapshotFiles].sort(([firstPath], [secondPath]) =>
-		firstPath.localeCompare(secondPath),
-	)) {
-		if (!indexCloneFile({ filePath, fileText, cloneSearch, clonePairs })) {
-			return { pairs: clonePairs, complete: false }
-		}
+	let isComplete = true
+	return {
+		addFile(filePath, fileText): void {
+			isComplete = isComplete && indexCloneFile({ filePath, fileText, cloneSearch, clonePairs })
+
+			// clear the windows of a search that its limits stopped. a stopped search reads no window
+			if (!isComplete) {
+				cloneSearch.windows.clear()
+			}
+		},
+		finish: () => ({ pairs: clonePairs, complete: isComplete }),
 	}
-	return { pairs: clonePairs, complete: true }
 }
 
 type IndexCloneFileOptions = {
@@ -126,20 +178,18 @@ function matchCloneWindow({
 		if (cloneSearch.compared > MAX_CLONE_WINDOWS) {
 			return null
 		}
-		// reject short prefixes without discarding the next candidate
-		if (matchingTokenCount < 2 * CLONE_WINDOW_TOKENS) {
-			continue
-		}
-		// verify line coverage on both sides before accepting the lead
-		const leftSpan = matchingSpan(priorOccurrence, matchingTokenCount)
-		const rightSpan = matchingSpan(currentOccurrence, matchingTokenCount)
-		if (leftSpan && rightSpan) {
-			return { pair: { left: leftSpan, right: rightSpan }, length: matchingTokenCount }
+		// accept the first verified pair and go on past a short prefix
+		const clonePair = toVerifiedClonePair({ priorOccurrence, currentOccurrence, matchingTokenCount })
+		if (clonePair) {
+			return { pair: clonePair, length: matchingTokenCount }
 		}
 	}
 }
 
-function matchingTokens(
+/**
+ * Returns how many tokens in a row equal an earlier occurrence's, up to the limit.
+ */
+export function matchingTokens(
 	priorOccurrence: TokenOccurrence,
 	tokens: SourceToken[],
 	startTokenIndex: number,
@@ -167,111 +217,5 @@ function matchLimit(
 	return priorOccurrence.path === filePath ? startTokenIndex - priorOccurrence.start : tokenCount - startTokenIndex
 }
 
-type CloneSearch = { windows: Map<string, TokenOccurrence[]>; indexed: number; compared: number }
-function indexChangedFiles(
-	cloneSearch: CloneSearch,
-	snapshotFiles: Map<string, string>,
-	changedPaths: string[],
-): boolean {
-	cloneSearch.windows.clear()
-	for (const filePath of changedPaths) {
-		const tokens = lexicalTokens(snapshotFiles.get(filePath) ?? "")
-		if (tokens.length > MAX_CLONE_WINDOWS + CLONE_WINDOW_TOKENS) {
-			return false
-		}
-		// Only starts with enough tokens to verify a full clone can lead to a match.
-		for (let startTokenIndex = 0; startTokenIndex + 2 * CLONE_WINDOW_TOKENS <= tokens.length; startTokenIndex++) {
-			if (++cloneSearch.indexed > MAX_CLONE_WINDOWS) {
-				return false
-			}
-			// Index all possible matches until the memory limit.
-			const windowDigest = tokenWindowKey(tokens, startTokenIndex)
-			const occurrences = cloneSearch.windows.get(windowDigest) ?? []
-			occurrences.push({ path: filePath, start: startTokenIndex, tokens })
-			cloneSearch.windows.set(windowDigest, occurrences)
-		}
-	}
-	return true
-}
-
-function matchesChangedFile(cloneSearch: CloneSearch, filePath: string, fileText: string): boolean | null {
-	const tokens = lexicalTokens(fileText)
-	if (tokens.length > MAX_CLONE_WINDOWS + CLONE_WINDOW_TOKENS) {
-		return null
-	}
-	// Skip windows absent from changed files.
-	for (let startTokenIndex = 0; startTokenIndex + 2 * CLONE_WINDOW_TOKENS <= tokens.length; startTokenIndex++) {
-		const occurrences = cloneSearch.windows.get(tokenWindowKey(tokens, startTokenIndex))
-		if (!occurrences) {
-			continue
-		}
-		// Charge repeated matches to the same limit across all rounds.
-		for (const priorOccurrence of occurrences) {
-			const matchingTokenCount = matchingTokens(
-				priorOccurrence,
-				tokens,
-				startTokenIndex,
-				tokens.length - startTokenIndex,
-			)
-			cloneSearch.compared += matchingTokenCount + 1
-			if (cloneSearch.compared > MAX_CLONE_WINDOWS) {
-				return null
-			}
-			// Require five source lines on both sides.
-			if (
-				matchingTokenCount >= 2 * CLONE_WINDOW_TOKENS &&
-				matchingSpan(priorOccurrence, matchingTokenCount) &&
-				matchingSpan({ path: filePath, tokens, start: startTokenIndex }, matchingTokenCount)
-			) {
-				// Accept only verified spans.
-				return true
-			}
-		}
-	}
-	return false
-}
-
-/**
- * Returns changed paths and verified counterparts, or null when complete coverage needs a Full read.
- */
-export function incrementalClonePaths({
-	files: snapshotFiles,
-	paths: changedPaths,
-	remainingBytes,
-}: {
-	files: Map<string, string>
-	paths: string[]
-	remainingBytes: number
-}): string[] | null {
-	const includedPaths = new Set(changedPaths)
-	const cloneSearch: CloneSearch = { windows: new Map(), indexed: 0, compared: 0 }
-	let addedPaths = changedPaths
-	// Visit only files newly included in this round.
-	while (addedPaths.length) {
-		if (!indexChangedFiles(cloneSearch, snapshotFiles, addedPaths)) {
-			return null
-		}
-		if (!cloneSearch.windows.size) {
-			return [...includedPaths]
-		}
-		addedPaths = []
-		// Repeat only for new counterparts that might have their own copies.
-		for (const [counterpartPath, fileText] of snapshotFiles
-			.entries()
-			.filter(([filePath]) => !includedPaths.has(filePath))) {
-			const hasMatchingClone = matchesChangedFile(cloneSearch, counterpartPath, fileText)
-			if (hasMatchingClone === false) {
-				continue
-			}
-			// Charge each counterpart once against the expansion allowance.
-			remainingBytes -= Buffer.byteLength(fileText)
-			if (hasMatchingClone === null || remainingBytes < 0) {
-				return null
-			}
-			addedPaths.push(counterpartPath)
-			includedPaths.add(counterpartPath)
-		}
-	}
-	// Keep changes and verified counterparts in one selection.
-	return [...includedPaths]
-}
+// the indexed windows and the work done so far
+export type CloneSearch = { windows: Map<string, TokenOccurrence[]>; indexed: number; compared: number }

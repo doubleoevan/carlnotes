@@ -88,6 +88,10 @@ it names, for the attachment extraction and a film's offline capture.
 `dataUrl.ts` returns bytes as a base64 data url of their content type, which the image moderation, an attachment's
 image context, and the cards and covers read.
 
+`memoryCollection.ts` returns a check that collects what a long read or write let go of once resident memory has
+grown 32 MiB, which the inspection readers, the snapshot stream, the read evidence column, the secret value search and
+redaction, and the session map call inside their loops.
+
 `concurrency.ts` runs tasks a few at a time for the review's scoring, the sweep's reads of each owner's daily Topics,
 key budget, and daily scans cutoff, the stored object deletes, and the reset's replacements. Its `createWeightLimiter`
 limits the weight taken at once across every caller in a process, as the bytes of the chat bodies in progress, with

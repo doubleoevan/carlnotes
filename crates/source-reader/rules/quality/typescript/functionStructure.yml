@@ -1,0 +1,28 @@
+# finds a function over the line limit and a statement at the nesting limit. a candidate names the syntax that matched
+checkName: functionStructure
+subject: structure
+lineLimit: 80
+nestingLimit: 4
+functions:
+  - { kind: arrow_function, name: ArrowFunctionExpression }
+  - { kind: function_expression, name: FunctionExpression }
+  - { kind: generator_function, name: FunctionExpression }
+  - { kind: function_declaration, name: FunctionDeclaration }
+  - { kind: generator_function_declaration, name: FunctionDeclaration }
+  - { kind: function_signature, name: TSDeclareFunction }
+  - { kind: function_type, name: TSFunctionType }
+  - { kind: method_definition, parent: object, name: ObjectMethod }
+  - { kind: method_definition, nameKind: private_property_identifier, name: ClassPrivateMethod }
+  - { kind: method_definition, name: ClassMethod }
+  - { kind: method_signature, parent: class_body, name: TSDeclareMethod }
+  - { kind: method_signature, name: TSMethodSignature }
+  - { kind: abstract_method_signature, name: TSDeclareMethod }
+nestedStatements:
+  - { kind: if_statement, name: IfStatement }
+  - { kind: for_statement, name: ForStatement }
+  - { kind: for_in_statement, operator: of, name: ForOfStatement }
+  - { kind: for_in_statement, name: ForInStatement }
+  - { kind: while_statement, name: WhileStatement }
+  - { kind: do_statement, name: DoWhileStatement }
+  - { kind: switch_statement, name: SwitchStatement }
+  - { kind: try_statement, name: TryStatement }

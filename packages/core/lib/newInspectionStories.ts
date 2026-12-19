@@ -3,6 +3,7 @@
 // and on an own key, each refusal the dialog must show in place, and requests that answer at once, and the Inspect
 // button's start and stop
 import {
+	INSPECTION_SIZE_LIMIT_BYTES,
 	type InspectionPreviewResponse,
 	type RepositoryModule,
 	toDefaultInspectionEstimateCents,
@@ -20,9 +21,9 @@ import {
 } from "./newInspection"
 import { withToggledModule } from "./newInspectionModules"
 
-// a fictional repository's modules, its workspaces and everything else last, 52.0 MB in all, over the 50.0 MB limit
+// a fictional repository's workspaces and the rest of the repository last. the modules total 2.0 MB over the size limit
 const STORY_MODULES: RepositoryModule[] = [
-	{ path: "apps/storefront", inspectableBytes: 20_700_000 },
+	{ path: "apps/storefront", inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES - 29_300_000 },
 	{ path: "apps/checkout-api", inspectableBytes: 12_400_000 },
 	{ path: "packages/inventory", inspectableBytes: 9_800_000 },
 	{ path: "packages/pricing", inspectableBytes: 8_500_000 },
@@ -41,7 +42,7 @@ function toStoryInspectionPreview(newInspectionState: NewInspectionState): Inspe
 	const pickedModules = STORY_MODULES.filter((module) => modulePaths.includes(module.path))
 	const inspectableBytes = modulePaths.length
 		? pickedModules.reduce((sum, module) => sum + module.inspectableBytes, 0)
-		: 50_000_000
+		: INSPECTION_SIZE_LIMIT_BYTES
 	return {
 		githubOwner: "roastery-labs",
 		githubName: "bean-market",

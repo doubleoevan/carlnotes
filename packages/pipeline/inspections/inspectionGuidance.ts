@@ -8,7 +8,11 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
-import { currentGuidanceEvidence, type InspectionGuidanceInput } from "./inspectionGuidanceEvidence"
+import {
+	currentGuidanceEvidence,
+	type InspectionGuidanceInput,
+	readSnapshotEvidence,
+} from "./inspectionGuidanceEvidence"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { findFileSecretValues, redactInspectionModelFiles, redactInspectionSecretValues } from "./secretValues"
@@ -29,7 +33,8 @@ async function judge(
 	priorInspectionGuidanceInput?: InspectionGuidanceInput,
 ): Promise<Judgment> {
 	const { snapshotFiles, signal, inspectionKind, litellmApiKey } = options
-	const guidanceEvidence = currentGuidanceEvidence(snapshotFiles, inspectionGuidanceInput)
+	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal })
+	const guidanceEvidence = currentGuidanceEvidence(snapshotEvidence, inspectionGuidanceInput)
 	const { digest: evidenceDigest, quotedControlPaths } = guidanceEvidence
 	// A removed supporting file can invalidate both a decision and the proposed fix.
 	if (
@@ -60,7 +65,7 @@ async function judge(
 	const { lines, dependencies, inspectionGuidanceEvidence } =
 		maskedSnapshotFiles === snapshotFiles
 			? guidanceEvidence
-			: currentGuidanceEvidence(maskedSnapshotFiles, inspectionGuidanceInput)
+			: currentGuidanceEvidence({ ...snapshotEvidence, snapshotFiles: maskedSnapshotFiles }, inspectionGuidanceInput)
 	const prompt = writePrompt(
 		promptTemplate,
 		{
@@ -190,7 +195,9 @@ async function refreshRecheck(
 	await saveJudgment(options, checkpoint, judgment)
 }
 
-/** Confirm new reports at xhigh and refresh existing guidance only when the evidence changes. */
+/**
+ * Confirms new reports at xhigh effort and refreshes existing guidance only if the evidence changes.
+ */
 export async function prepareInspectionGuidance(options: RecheckInspectionFindingsOptions): Promise<void> {
 	// Tech Stack keeps the verified fix from its finder and skips model-generated guidance.
 	if (options.inspectionKind === "upgrades") {

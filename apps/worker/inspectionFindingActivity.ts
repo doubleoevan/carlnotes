@@ -15,6 +15,7 @@ import { recordInspectionGap, toInspectionPassResult } from "@carlnotes/pipeline
 import { planInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
 import {
 	inspectionUpdate,
+	isIncrementalReadInterrupted,
 	pinInspectionRead,
 	priorInspectionNotes,
 	saveInspectionUpdate,
@@ -159,12 +160,15 @@ export async function findInspectionFindingsActivity({
 						treeEntries,
 						ownerFull: pinnedInspection.readReasons?.includes("owner") ?? false,
 					})
+					// collect the last read's map once the plan lets go of the map. the map is not in memory while the pass runs
+					Bun.gc(true)
 					if (unreadPaths.length) {
 						await recordInspectionGap(inspectionId, { reason: "reader", items: unreadPaths })
 					}
 					await saveInspectionReadMetrics(inspectionId, readAttemptNumber, inspectionReadMetrics).catch(() => {})
 					// Bind unquoted starts before the first dispatch.
 					await pinInspectionRead(pinnedInspection, inspectionReadPlan)
+					const isReadInterrupted = isIncrementalReadInterrupted(pinnedInspection, inspectionReadPlan)
 					// load the repository context for this read
 					const repositoryReadContextResult = await repositoryReadContext(
 						pinnedInspection.topicId,
@@ -207,12 +211,14 @@ export async function findInspectionFindingsActivity({
 									pinnedInspection.findingBudgetCents != null
 										? () => isInspectionStopRequested(inspectionId)
 										: undefined,
+								isIncrementalReadInterrupted: isReadInterrupted,
 								readMode: inspectionReadPlan.decision.mode,
 								excerpts: inspectionReadPlan.decision.excerpts,
 								selectedPaths:
 									inspectionReadPlan.decision.mode === "incremental" ? inspectionReadPlan.decision.paths : undefined,
 								inspectionKind: pinnedInspection.inspectionKind,
 								snapshotFiles,
+								sourceRead: inspectionReadPlan,
 								treeEntries,
 								context: inspectionContext,
 								fieldNotes: [
@@ -228,15 +234,12 @@ export async function findInspectionFindingsActivity({
 						}),
 					)
 
-					// stage the evidence only after a completed pass
-					if (findInspectionFindingsResult.passEnding === "finished") {
+					// stage the evidence only after a completed pass that no newer map version interrupted
+					if (findInspectionFindingsResult.passEnding === "finished" && !isReadInterrupted) {
 						await saveInspectionUpdate(checkpointStore, inspectionUpdate(inspectionReadPlan))
-						await stageInspectionEvidence(
-							pinnedInspection,
-							inspectionReadPlan,
-							findInspectionFindingsResult.architecture,
-						)
+						await stageInspectionEvidence(pinnedInspection, inspectionReadPlan, findInspectionFindingsResult)
 					}
+					// return a durable Inspection's stored progress
 					if (pinnedInspection.progressRevision != null) {
 						const progress = await checkpointStore.read()
 						return toInspectionPassResult(inspectionId, progress, findInspectionFindingsResult.passEnding)

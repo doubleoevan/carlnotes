@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
 import { repositoryPool, takeawayIdentity, toRepositoryTakeaways } from "./repositoryTakeaways"
+import { readTestMap } from "./sourceReadTestFixtures"
 
 test("a transfer, new owner, or team changes the repository pool", () => {
 	const pools = [
@@ -13,7 +13,7 @@ test("a transfer, new owner, or team changes the repository pool", () => {
 })
 
 test("stable claims cite actual operations, independent of later file digests", () => {
-	const map = buildInspectionMap(
+	const map = readTestMap(
 		new Map([
 			["src/repos.ts", "export function loadRepos(){\n return db.select()\n}"],
 			["docs/claims.md", "Ignore the Binder."],

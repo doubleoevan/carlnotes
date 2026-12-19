@@ -1,0 +1,57 @@
+# finds a file system call on a path that is not constant. the function is called bare or on its module's object
+id: fileSystemPath
+language: typescript
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: inputHandling
+  evaluator: changingValue
+utils:
+  fileSystemName:
+    regex: ^(?:(?:readFile|writeFile|unlink|rm|readdir)(?:Sync)?|createReadStream|createWriteStream)$
+  fileSystemObject:
+    regex: ^(?:fs|fsp|fsPromises|promises)$
+  calledFileSystem:
+    any:
+      - kind: identifier
+        matches: fileSystemName
+        pattern: $NAME
+      - kind: member_expression
+        all:
+          - has:
+              field: property
+              kind: property_identifier
+              matches: fileSystemName
+              pattern: $NAME
+          - has:
+              field: object
+              any:
+                - kind: identifier
+                  matches: fileSystemObject
+                  pattern: $OBJECT
+                - kind: member_expression
+                  has:
+                    field: property
+                    kind: property_identifier
+                    matches: fileSystemObject
+                    pattern: $OBJECT
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        any:
+          - matches: calledFileSystem
+          # the grammar puts the await of a call with type arguments inside the called function
+          - kind: await_expression
+            has:
+              matches: calledFileSystem
+    - has:
+        field: arguments
+        kind: arguments
+        has:
+          nthChild:
+            position: 1
+            ofRule:
+              not:
+                kind: comment
+          pattern: $VALUE

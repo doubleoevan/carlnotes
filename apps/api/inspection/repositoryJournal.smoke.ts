@@ -20,7 +20,6 @@ import { users } from "@carlnotes/db/schema/users"
 import * as store from "@carlnotes/db/store"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
 import { markPartialRead, stageInspectionEvidence } from "@carlnotes/pipeline/inspections/inspectionReadHistory"
-import { buildInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { loadPinnedInspection, succeedInspection } from "@carlnotes/pipeline/inspections/inspectionStages"
 import { planInspectionPodcastEpisode } from "@carlnotes/pipeline/inspections/planInspectionPodcastEpisode"
 import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
@@ -32,6 +31,7 @@ import {
 	repositoryReadContext,
 	scriptJournalBackground,
 } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
+import { readTestMap, readTestSource } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
 import { eq } from "drizzle-orm"
 import { toAcceptedTermsFields } from "../testSession"
 import { readFixPrompt, readFixPromptExport } from "./fixPromptRead"
@@ -60,11 +60,11 @@ async function verifyBaselinePublication(topicId: string, ownerId: string): Prom
 			commitSha,
 		})
 		const pinned = await loadPinnedInspection(id)
-		const map = buildInspectionMap(new Map([[path, "const value = 42"]]))
+		const sourceRead = readTestSource(new Map([[path, "const value = 42"]]))
 		const aiModelAlias = "test-identity"
 		const selection = "all"
 		const decision = decideInspectionRead({
-			current: map,
+			current: sourceRead.map,
 			first: true,
 			selection,
 			alias: aiModelAlias,
@@ -74,8 +74,8 @@ async function verifyBaselinePublication(topicId: string, ownerId: string): Prom
 		})
 		await stageInspectionEvidence(
 			pinned,
-			{ inspectionPayer: "platform", decision, aiModelAlias, map, selection, commitCount: null },
-			EMPTY_ARCHITECTURE,
+			{ ...sourceRead, inspectionPayer: "platform", decision, aiModelAlias, selection, commitCount: null },
+			{ architecture: EMPTY_ARCHITECTURE },
 		)
 		return pinned
 	}
@@ -140,15 +140,15 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 					tx,
 					topicId,
 					sha,
-					buildInspectionMap(new Map([["src/load.ts", `export function load(){ return db.select() } //${sha}`]])),
+					readTestMap(new Map([["src/load.ts", `export function load(){ return db.select() } //${sha}`]])),
 				),
 			)
 		await publish("abc")
-		const map = buildInspectionMap(new Map([["src/load.ts", "export function load(){ return db.select() } //abc"]]))
-		expect((await repositoryBackground(topicId, ownerId, map, "script")).length).toBe(1)
-		expect(await repositoryBackground(topicId, "other-owner", map, "read")).toEqual([])
+		const repositoryMap = readTestMap(new Map([["src/load.ts", "export function load(){ return db.select() } //abc"]]))
+		expect((await repositoryBackground(topicId, ownerId, repositoryMap, "script")).length).toBe(1)
+		expect(await repositoryBackground(topicId, "other-owner", repositoryMap, "read")).toEqual([])
 		expect(
-			await repositoryBackground(topicId, ownerId, buildInspectionMap(new Map([["src/load.ts", "unrelated"]])), "read"),
+			await repositoryBackground(topicId, ownerId, readTestMap(new Map([["src/load.ts", "unrelated"]])), "read"),
 		).toEqual([])
 		expect(await readRepositoryJournal(topicId, null, 1)).toBeNull()
 		// read the journal and require a claim
@@ -168,11 +168,13 @@ test("private claims stay private and a concurrent vote or a fresh digest cannot
 			rateRepositoryTakeaway(topicId, ownerId, claim.id, { rating: "down", note: "incorrect" }),
 			rateRepositoryTakeaway(topicId, ownerId, claim.id, { rating: "up" }),
 		])
-		expect(await repositoryBackground(topicId, ownerId, map, "script")).toEqual([])
-		expect(await repositoryBackground(topicId, ownerId, map, "read")).toEqual([
+		expect(await repositoryBackground(topicId, ownerId, repositoryMap, "script")).toEqual([])
+		expect(await repositoryBackground(topicId, ownerId, repositoryMap, "read")).toEqual([
 			JSON.stringify({ correction: "incorrect" }),
 		])
-		expect([...(await repositoryReadContext(topicId, ownerId, map, "read")).rejectedPaths]).toEqual(["src/load.ts"])
+		expect([...(await repositoryReadContext(topicId, ownerId, repositoryMap, "read")).rejectedPaths]).toEqual([
+			"src/load.ts",
+		])
 		expect((await readRepositoryJournal(topicId, ownerId, 1, "security"))?.items).toEqual([])
 		await publish("def")
 		expect((await readRepositoryJournal(topicId, ownerId, 1))?.items).toEqual([])
@@ -268,7 +270,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 	const teamId = crypto.randomUUID()
 	const id = crypto.randomUUID()
 	const path = "src/orders.ts"
-	const map = buildInspectionMap(new Map([[path, 'import { page } from "page-kit"\npage()']]))
+	const repositoryMap = readTestMap(new Map([[path, 'import { page } from "page-kit"\npage()']]))
 	const row: InspectionPackageChange = {
 		packageName: "page-kit",
 		installedPackageVersion: "1.0.0",
@@ -325,7 +327,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			repositoryVisibility: "public" as const,
 			githubOwner: "example",
 			commitSha: "1111111",
-			readEvidence: { map },
+			readEvidence: { map: repositoryMap },
 			inspectionPackageChanges: { rows: [row], incomplete: false },
 		}
 		await db.insert(inspections).values({ ...snapshot, id, startedAt: new Date("2026-11-01") })
@@ -520,7 +522,7 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 			evidence: { ...fact.evidence, text: "restricted-marker" },
 		})
 		for (const purpose of ["read", "script"] as const) {
-			const background = await repositoryBackground(topicId, ownerId, map, purpose)
+			const background = await repositoryBackground(topicId, ownerId, repositoryMap, purpose)
 			expect(background).toHaveLength(1)
 			expect(background.join(" ")).not.toContain("restricted-marker")
 		}
@@ -580,13 +582,13 @@ test("Tech Stack keeps citations through retries and isolates corrections across
 
 		// Moving pools removes the original evidence. Corrections guide the next read but never the script.
 		await db.update(topics).set({ teamId }).where(eq(topics.id, topicId))
-		expect(await repositoryBackground(topicId, ownerId, map, "read")).toEqual([])
+		expect(await repositoryBackground(topicId, ownerId, repositoryMap, "read")).toEqual([])
 		await db.update(topics).set({ teamId: null }).where(eq(topics.id, topicId))
 		expect(await rateRepositoryTakeaway(topicId, ownerId, fact.id, { rating: "down", note: "Only in exports" })).toBe(
 			true,
 		)
-		expect(await repositoryBackground(topicId, ownerId, map, "script")).toEqual([])
-		expect(await repositoryBackground(topicId, ownerId, map, "read")).toEqual([
+		expect(await repositoryBackground(topicId, ownerId, repositoryMap, "script")).toEqual([])
+		expect(await repositoryBackground(topicId, ownerId, repositoryMap, "read")).toEqual([
 			JSON.stringify({ correction: "Only in exports" }),
 		])
 	} finally {

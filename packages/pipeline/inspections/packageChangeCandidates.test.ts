@@ -10,9 +10,9 @@ import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
-import { dependency, source } from "./packageChangeTestFixtures"
-import { readDependencies } from "./packageDependencies"
+import { dependency, files, source } from "./packageChangeTestFixtures"
 import { packageReplacementReviews } from "./packageReplacementReviews"
+import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
 import { verifyPackageChanges } from "./verifyPackageChanges"
 
 test("only cited compatible features survive", () => {
@@ -64,6 +64,7 @@ test("the tenth distinct call site changes adoption into a migration and a major
 			await findPackageChangeFindings({
 				inspectionKind: "upgrades",
 				snapshotFiles,
+				sourceRead: readTestSource(snapshotFiles, "upgrades"),
 				modulePaths: null,
 				context: { releases: [], pages: [], costDollars: 0 },
 				pass: toFreshInspectionFindingPass(10),
@@ -251,10 +252,35 @@ test("a successor names its own version and date without an upgrade target for t
 	expect(replacement?.targetPackageVersion).toBeUndefined()
 })
 
+test("a call site's report needs the imported name in its own lines, no matter which symbol of that name the map holds", () => {
+	// a method shares the imported name. the map lists the method's lines
+	const exportText = 'import { page } from "pages"\npage()\nexport class Reports {\n\tpage() {\n\t\treturn 1\n\t}\n}'
+	const callFiles = new Map([...files, ["src/export.ts", exportText]])
+	const mapFile = readTestSource(callFiles).map.files.find((sourceFile) => sourceFile.path === "src/export.ts")
+	expect(mapFile?.symbols).toContainEqual(expect.objectContaining({ name: "page", line: 4, endLine: 6 }))
+
+	// the call on line 2 is outside the method. the report of the call is verified with no symbol range
+	const toVerifiedFindings = (callLine: number): ReturnType<typeof verifyPackageChanges>["inspectionFindings"] => {
+		const callSite = { filePath: "src/export.ts", symbolName: "page", api: "page", line: callLine }
+		const calledDependency = { ...dependency, packageCallSites: [callSite] }
+		return verifyPackageChanges({
+			orderedPackageChanges: packageChangeCandidates(calledDependency, source),
+			dependencies: [calledDependency],
+			packageManifests: [],
+			snapshotFiles: callFiles,
+		}).inspectionFindings
+	}
+	expect(toVerifiedFindings(2)).toMatchObject([{ filePath: "src/export.ts", symbolName: "page", startLine: 2 }])
+
+	// a line that does not hold the name is refused
+	expect(toVerifiedFindings(3)).toEqual([])
+})
+
 test("a deprecated direct dependency without imports gets a review at the declaration, never a guessed upgrade", () => {
 	// Resolve the installed version and cite its actual key, even when it is a development tool.
 	const manifest = new Map([["package.json", '{\n "devDependencies": {\n  "pages": "1.0.0"\n }\n}']])
-	const { dependencies } = readDependencies(manifest)
+	const { dependencies } = readTestDependencies(manifest)
+	const { packageManifests } = readTestSource(manifest, "upgrades")
 	const [declared] = dependencies
 	if (!declared) {
 		throw new Error("missing declaration")
@@ -264,7 +290,8 @@ test("a deprecated direct dependency without imports gets a review at the declar
 		packageMetadataByVersion: { "1.0.0": { deprecated: "No longer maintained" } },
 		changes: [],
 	})
-	const { inspectionFindings } = verifyPackageChanges(rows, dependencies, manifest)
+	const verifyInput = { orderedPackageChanges: rows, dependencies, packageManifests }
+	const { inspectionFindings } = verifyPackageChanges({ ...verifyInput, snapshotFiles: manifest })
 	expect(inspectionFindings).toHaveLength(1)
 	expect(inspectionFindings[0]).toMatchObject({
 		filePath: "package.json",
@@ -276,5 +303,5 @@ test("a deprecated direct dependency without imports gets a review at the declar
 	expect(inspectionFindings[0]?.fix).toContain("leave the dependency unchanged")
 	expect(rows[0]?.inspectionFindingFingerprint).toBe(inspectionFindings[0]?.fingerprint)
 	expect(rows[0]?.packageCallSites).toEqual([])
-	expect(verifyPackageChanges(rows, dependencies, new Map()).inspectionFindings).toEqual([])
+	expect(verifyPackageChanges({ ...verifyInput, snapshotFiles: new Map() }).inspectionFindings).toEqual([])
 })

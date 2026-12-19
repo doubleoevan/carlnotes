@@ -1,4 +1,10 @@
 import {
+	INSPECTION_READ_PREVIEW_WORKFLOW,
+	INSPECTION_TASK_QUEUE,
+	type InspectionReadPreviewInput,
+	toInspectionReadPreviewWorkflowId,
+} from "@carlnotes/contracts/inspectionWork"
+import {
 	PERSONAL_SOURCES_CONTEXT_SIGNAL,
 	PERSONAL_SOURCES_EMAIL_TASK_QUEUE,
 	PERSONAL_SOURCES_TASK_QUEUE,
@@ -8,6 +14,7 @@ import {
 	PODCAST_EPISODE_WORKFLOW,
 	toPodcastEpisodeWorkflowId,
 } from "@carlnotes/contracts/podcastEpisodeWork"
+import { withTimeLimit } from "@carlnotes/contracts/time"
 import {
 	Client,
 	Connection,
@@ -16,8 +23,10 @@ import {
 	WorkflowExecutionAlreadyStartedError,
 	WorkflowNotFoundError,
 } from "@temporalio/client"
+import type { InspectionQuotes } from "./inspections/inspectionReadPreview"
 import { CHAT_MENTION_PUSH_WORKFLOW, PUSH_TASK_QUEUE } from "./pushWorkflows"
 import type { ScanTrigger } from "./scanWorkflowClient"
+import { INSPECTION_READ_PREVIEW_TIMEOUT_MS } from "./stageTimeouts"
 import { TEMPORAL_DATA_CONVERTER } from "./temporalDataConverter"
 
 // the task queue the attachment worker polls, and the workflow it runs started by name
@@ -290,7 +299,9 @@ export async function isWorkflowRunning(workflowId: string): Promise<boolean> {
 	return (await readWorkflowStatus(workflowId)) === "RUNNING"
 }
 
-/** Returns the latest run's status, or null only when Temporal confirms the id is missing. */
+/**
+ * Returns the latest run's status, or null only if Temporal confirms that the id is missing.
+ */
 export async function readWorkflowStatus(workflowId: string): Promise<string | null> {
 	const client = await getClient()
 	try {
@@ -320,6 +331,37 @@ export async function terminateWorkflow(workflowId: string, reason: string): Pro
 			throw error
 		}
 	}
+}
+
+/**
+ * Runs or joins a read preview on the inspections queue. Returns its quotes, or null if the Topic cannot be inspected.
+ */
+export async function runInspectionReadPreviewWorkflow(
+	previewInput: InspectionReadPreviewInput,
+	waitMs: number,
+): Promise<InspectionQuotes | null> {
+	// start the preview unless a preview is under way. the preview's own timeout ends a preview that no worker takes
+	const workflowId = toInspectionReadPreviewWorkflowId(previewInput)
+	await startWorkflowOnce({
+		workflow: INSPECTION_READ_PREVIEW_WORKFLOW,
+		taskQueue: INSPECTION_TASK_QUEUE,
+		workflowId,
+		workflowExecutionTimeout: INSPECTION_READ_PREVIEW_TIMEOUT_MS,
+		args: [previewInput],
+	})
+
+	// wait for the quotes of the latest preview under that id, for no longer than the caller can wait, then stop polling
+	// reject if the preview fails or outlasts the wait. the preview keeps running after the wait
+	const client = await getClient()
+	const waitController = new AbortController()
+	const previewQuotes: Promise<InspectionQuotes | null> = client.connection.withAbortSignal(waitController.signal, () =>
+		client.workflow.getHandle(workflowId).result(),
+	)
+	return withTimeLimit({
+		work: previewQuotes,
+		timeLimitMs: waitMs,
+		toError: () => new Error("the read preview outlasted the wait"),
+	}).finally(() => waitController.abort())
 }
 
 // run one client call under the call deadline, so a server that never answers fails the call instead of the request

@@ -48,7 +48,9 @@ const sourceExtensions = new Set([
 	"less",
 ])
 
-/** Keep operation checks in sync with the sources admitted by the archive reader. */
+/**
+ * Checks whether a path names a source file by its extension.
+ */
 export function isInspectableSource(filePath: string): boolean {
 	const fileExtension = filePath.slice(filePath.lastIndexOf(".") + 1).toLowerCase()
 	return (fileExtension !== filePath && sourceExtensions.has(fileExtension)) || /\.(?:sql|pl|r)$/i.test(filePath)
@@ -69,6 +71,7 @@ export const INSPECTABLE_EXTENSIONS = new Set([
 	"properties",
 	"gradle",
 	"mod",
+	"work",
 	// Schema
 	"sql",
 	"graphql",

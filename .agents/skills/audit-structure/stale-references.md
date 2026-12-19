@@ -37,10 +37,9 @@
   `index.css`, `styles/globals.css`, `build.ts`
 - `bun-plugin-tailwind`, `Bun.serve` HTML imports (removed Bun full-stack
   scaffold)
-- `use-ai-sdk` as a local skill name (we vendor it as `ai-sdk`). upstream still publishes it at
-  `skills/use-ai-sdk/`, so the `skillPath` in `skills-lock.json` keeps the old name on purpose.
-  `react-best-practices` is the same case: upstream publishes it there, we vendor it as
-  `vercel-react-best-practices`, and the lock keeps the upstream path
+- `use-ai-sdk` as a local skill name and as the `skillPath` in `skills-lock.json` (upstream now publishes the
+  skill at `skills/ai-sdk/`, the name we vendor it under). `react-best-practices` is still published under its
+  upstream name: we vendor it as `vercel-react-best-practices`, and the lock keeps the upstream path
 - `"recommended": true` in Biome config (deprecated in Biome 2.5+; the current form is
   `"preset": "recommended"`)
 - `bunx tsc --noEmit` (now `bunx tsc -b`; the old form silently checks nothing
@@ -1133,3 +1132,21 @@
   `packages/pipeline/inspections/inspectionStages.ts` (now `pinnedInspection.ts`)
 - The definition of `findInspectionFindingsActivity` in `apps/worker/workflows/runInspectionActivities.ts`
   (now `apps/worker/inspectionFindingActivity.ts`, still exported by `runInspectionActivities.ts`)
+- `@babel/parser` and `@babel/traverse` in `packages/pipeline`, with `parseSourceFile` and
+  `runPerformanceStaticChecks` in `packages/pipeline/inspections/inspectionStaticChecks.ts` (removed: the source
+  reader in `crates/source-reader/` parses each file and returns the static check candidates). The root dev
+  dependency on `@babel/parser` stays for `scripts/componentSyntax.ts` and `scripts/commentGroups.ts`
+- `buildInspectionMap` and `joinInspectionMaps` in `packages/pipeline/inspections/inspectionRepositoryMap.ts` (now
+  `toInspectionMap` there over the source reader's files, and `joinSourceReads` in `inspectionSourceRead.ts`),
+  `buildSessionMapIfEnabled` in `inspectionSubjectSessions.ts` (now `limitSessionMapIfEnabled`),
+  `readSnapshotMapFiles` in `inspectionGuidanceEvidence.ts` (now `readSnapshotEvidence`), and
+  `findInspectionClones` in `inspectionClonePairs.ts` (now `createCloneFinder` and `toCloneSearchOrder`)
+- `readAvailableSource`, `toPeakResidentBytes` and `ReaderLimitError` in
+  `packages/pipeline/inspections/inspectionSourceReader.ts` (now `readAvailableSource.ts`, `readerTreeMemory.ts` and
+  `sourceReader.ts`), and `workspaceForFile` in `packageCallSites.ts` (now `packageManifestPaths.ts`)
+- `parseGitHubRepositoryUrl` in `packages/pipeline/inspections/githubRepositoryReader.ts` (now `githubRepositoryUrl.ts`),
+  `isPackageReleaseNoteAvailable` in `packageChangeCandidates.ts` (now `packageReleaseNotes.ts`), `readReleasePages` in
+  `packageReleaseEvidence.ts` (now `packageUpstreamEvidence.ts`), `incrementalClonePaths` in `inspectionClonePairs.ts`
+  (now `incrementalClonePaths.ts`), and `hasRootManifest` in `measureRepository.ts` (now `findRootManifestPaths` in
+  `packageManifestPaths.ts`)
+- `createEvaluationLedger` in `evals/inspection-findings/inspectionEvalSpend.ts` (now `createEvalSpendRecord`)

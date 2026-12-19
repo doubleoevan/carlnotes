@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 // exercise the same command for all hook inputs and preflight
 const editCheckCommand = ["bash", "scripts/check-edits.sh"]
 const uncommentedStatements = "record()\n".repeat(9)
+const uncommentedRustStatements = "record();\n".repeat(9)
 const commentedStatements = `// record the initial sample\nrecord()\n\n// record the remaining samples\n${"record()\n".repeat(8)}`
 type CommandResult = { exitCode: number; stdout: string; stderr: string }
 let fixtureRoot: string
@@ -29,8 +30,11 @@ test("check Git changes independently of Claude Code, Codex or empty input", () 
 	// leave a violation on main and change a different file without a final newline
 	writeFixture("legacy.ts", uncommentedStatements)
 	writeFixture("changed.ts", "record()\n")
-	createFixtureCommit(["legacy.ts", "changed.ts"])
+	writeFixture("legacy.rs", uncommentedRustStatements)
+	writeFixture("changed.rs", "record();\n")
+	createFixtureCommit(["legacy.ts", "changed.ts", "legacy.rs", "changed.rs"])
 	writeFixture("changed.ts", uncommentedStatements.trimEnd())
+	writeFixture("changed.rs", uncommentedRustStatements)
 
 	// point both payloads at the untouched file to catch any reliance on their contents
 	const hookInputs = [
@@ -46,12 +50,14 @@ test("check Git changes independently of Claude Code, Codex or empty input", () 
 		const editCheckResult = runCommand(editCheckCommand, { stdin: hookInput })
 		expect(editCheckResult.exitCode).toBe(2)
 		expect(editCheckResult.stdout).toBe("")
-		expect(editCheckResult.stderr).toContain("changed.ts has 9 consecutive uncommented lines")
-		expect(editCheckResult.stderr).not.toContain("legacy.ts")
+		expect(editCheckResult.stderr).toContain("changed.ts has 9 consecutive uncommented lines from line 1")
+		expect(editCheckResult.stderr).toContain("changed.rs has 9 consecutive uncommented lines from line 1")
+		expect(editCheckResult.stderr).not.toContain("legacy.")
 	}
 
 	// accept the same statements in groups of one and eight
 	writeFixture("changed.ts", commentedStatements)
+	writeFixture("changed.rs", `// record every sample\n${"record();\n".repeat(8)}`)
 	for (const hookInput of hookInputs) {
 		expect(runCommand(editCheckCommand, { stdin: hookInput })).toEqual({ exitCode: 0, stdout: "", stderr: "" })
 	}

@@ -1,8 +1,7 @@
-// the inspection evaluations' fixture repositories: each one loaded through the fixture reader with no request, as the
-// finding pass reads it, the finding pass run on one, and a pass's findings scored against the fixture's labels. only
-// the finding pass calls the model
+// the inspection evaluations' fixture repositories. the fixture reader loads each fixture with no request.
+// the finding pass runs on a loaded fixture. only the finding pass calls the model
 import { join } from "node:path"
-import { inspectionFixEfforts, MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
+import { inspectionFixEfforts } from "@carlnotes/contracts/inspectionFindings"
 import {
 	INSPECTION_KINDS,
 	inspectionFindingTypes,
@@ -17,12 +16,12 @@ import {
 } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { createFixtureRepositoryReader } from "@carlnotes/pipeline/inspections/fixtureRepositoryReader"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
-import { holdsSymbolName } from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
 import {
 	listSnapshotFilePaths,
 	redactPerformanceConfigSecrets,
 } from "@carlnotes/pipeline/inspections/inspectionSnapshot"
+import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import {
 	hasCompleteRechecks,
@@ -36,11 +35,21 @@ import { z } from "zod"
 export const PERFORMANCE_CONTROL_FIXTURE_NAMES = ["model-calls", "worker-deploys"]
 export const BASELINE_PERFORMANCE_FIXTURE_NAMES = ["orders-api", "inventory-service", "shop-monorepo"] as const
 
+// the Go repository. the Performance, Quality and Security kinds each read the repository against labels of their own
+export const GO_FIXTURE_NAMES = ["freight-gateway/performance", "freight-gateway/quality", "freight-gateway/security"]
+
 // the folder that holds every fixture
 export const FIXTURE_REPOSITORIES_PATH = join(import.meta.dir, "repositories")
 
 // the hosts a fixture's reads replace, which a request to fails the run
-const REFUSED_HOSTS = ["registry.npmjs.org", "github.com", "api.github.com", "codeload.github.com", "api.exa.ai"]
+const REFUSED_HOSTS = [
+	"registry.npmjs.org",
+	"proxy.golang.org",
+	"github.com",
+	"api.github.com",
+	"codeload.github.com",
+	"api.exa.ai",
+]
 
 // a fixture's labels.json: the module paths the evaluation picks, each planted issue by its fingerprint with the fix
 // effort its fix takes, and each clean symbol by its file and name. a clean symbol has no finding type, so a finding of
@@ -62,7 +71,11 @@ const inspectionFixtureLabels = z.object({
 	),
 	cleanSymbols: z.array(z.object({ filePath: z.string(), symbolName: z.string() })),
 })
-export type InspectionFixtureLabels = z.infer<typeof inspectionFixtureLabels>
+export type InspectionFixtureLabels = z.infer<typeof inspectionFixtureLabels> & {
+	// the symbols that the labels of the fixture's other kinds plant
+	otherKindSymbols?: LabelledSymbol[]
+}
+export type LabelledSymbol = { filePath: string; symbolName: string }
 
 // what the finding pass reads of a fixture, with its labels and the repository its manifest names
 export type InspectionFixture = {
@@ -81,33 +94,28 @@ export type FixtureInspectionFindingPass = InspectionFindingsResult & {
 	unfinishedSubjects: string[]
 }
 
-// a finding as the report names it
-type FindingLine = Pick<VerifiedInspectionFinding, "filePath" | "symbolName" | "findingType" | "mechanism">
-
-// one fixture's score: each label found, missed, or flagged, the findings in a module left out, and the findings that
-// no label names, which a person reads and labels before the score is recorded
-export type InspectionFixtureScore = {
-	// each label by its file and symbol
-	foundSymbols: string[]
-	missedSymbols: string[]
-	flaggedCleanSymbols: string[]
-	// the findings no clean label names, outside the picked modules and inside them
-	leftOutFindings: FindingLine[]
-	unlabelledFindings: FindingLine[]
-	// each found planted issue whose fix effort differs from its label's, with both efforts
-	fixEffortMisses: string[]
-	// one unit for each labelled symbol
-	passedUnitCount: number
-	unitCount: number
+/**
+ * Loads a fixture by its name. The name is the folder plus a slash and the kind if each kind has labels of its own.
+ */
+export async function loadNamedFixture(fixtureName: string): Promise<InspectionFixture> {
+	const [folderName = "", inspectionKind] = fixtureName.split("/")
+	const labelsFileName = inspectionKind ? `labels-${inspectionKind}.json` : "labels.json"
+	return await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, folderName), labelsFileName)
 }
 
 /**
  * Loads a fixture as the finding pass reads it: the commit, the tree, the snapshot at the labels' module paths, and the
  * context from the fixture's releases and pages. Rejects if the tree no longer matches the manifest.
  */
-export async function loadInspectionFixture(folderPath: string): Promise<InspectionFixture> {
+export async function loadInspectionFixture(
+	folderPath: string,
+	labelsFileName = "labels.json",
+): Promise<InspectionFixture> {
 	// the labels, and the reader, which refuses a changed tree
-	const labels = inspectionFixtureLabels.parse(await Bun.file(join(folderPath, "labels.json")).json())
+	const labels: InspectionFixtureLabels = {
+		...(await readLabels(folderPath, labelsFileName)),
+		otherKindSymbols: await readOtherKindSymbols(folderPath, labelsFileName),
+	}
 	const reader = await createFixtureRepositoryReader(folderPath)
 
 	// the repository by the id its manifest names, which the reader has checked, its one commit, and the tree at it
@@ -147,9 +155,24 @@ export async function loadInspectionFixture(folderPath: string): Promise<Inspect
 	return { labels, repository, commitSha, treeEntries, snapshotFiles, context }
 }
 
+async function readLabels(
+	folderPath: string,
+	labelsFileName: string,
+): Promise<z.infer<typeof inspectionFixtureLabels>> {
+	return inspectionFixtureLabels.parse(await Bun.file(join(folderPath, labelsFileName)).json())
+}
+
+// the symbols that the fixture's other label files plant. a fixture with one label file has no such symbols
+async function readOtherKindSymbols(folderPath: string, labelsFileName: string): Promise<LabelledSymbol[]> {
+	const otherLabelsFileNames = [...new Bun.Glob("labels*.json").scanSync(folderPath)].filter(
+		(fileName) => fileName !== labelsFileName,
+	)
+	const otherKindLabels = await Promise.all(otherLabelsFileNames.map((fileName) => readLabels(folderPath, fileName)))
+	return otherKindLabels.flatMap(({ plantedFindings }) => plantedFindings)
+}
+
 /**
- * Replaces fetch with one that throws an error for any request to GitHub or Exa, so every repository and context read
- * comes from the fixture.
+ * Replaces fetch with a function that throws an error for any request to GitHub, Exa or a package registry.
  */
 export function refuseRepositoryRequests(): void {
 	// every other request goes to the fetch this one replaces
@@ -234,6 +257,7 @@ export async function runFixtureInspectionFindingPass(
 		unchangedFiles: previousRead?.unchangedFiles,
 		inspectionKind,
 		snapshotFiles: fixture.snapshotFiles,
+		sourceRead: await readSnapshotSource({ snapshotFiles: fixture.snapshotFiles, inspectionKind }),
 		treeEntries: fixture.treeEntries,
 		context: fixture.context,
 		modulePaths: fixture.labels.modulePaths,
@@ -276,114 +300,4 @@ export async function runFixtureInspectionFindingPass(
 			isReadIncomplete || finalCheckpoint.isGuidanceIncomplete ? "partial" : findInspectionFindingsResult.passEnding,
 		costDollars: passDollars + findInspectionFindingsResult.architectureDollars + fixture.context.costDollars,
 	}
-}
-
-/**
- * Scores a pass's findings against a fixture's labels. A planted issue is found only by its fingerprint, a clean symbol
- * is flagged by a finding of any type in its file under its name, or anywhere in its file if the symbol is the module.
- */
-export function scoreInspectionFindings(
-	labels: InspectionFixtureLabels,
-	inspectionFindings: VerifiedInspectionFinding[],
-): InspectionFixtureScore {
-	// the planted issues found by fingerprint, and the findings they account for
-	const matchedInspectionFindings = new Set<VerifiedInspectionFinding>()
-	const foundPlantedFindings = labels.plantedFindings.filter((planted) => {
-		// look for the matching planted fingerprint
-		const matchingInspectionFinding = inspectionFindings.find(
-			(inspectionFinding) =>
-				inspectionFinding.fingerprint === planted.fingerprint &&
-				(!planted.subject ||
-					// verify the finding identity when a subject is specified
-					(inspectionFinding.findingType === planted.findingType &&
-						inspectionFinding.subject === planted.subject &&
-						inspectionFinding.filePath === planted.filePath &&
-						inspectionFinding.symbolName === planted.symbolName)) &&
-				(!planted.focusLine || inspectionFinding.focusLine === planted.focusLine),
-		)
-		if (matchingInspectionFinding) {
-			matchedInspectionFindings.add(matchingInspectionFinding)
-		}
-		return !!matchingInspectionFinding
-	})
-	const missedPlantedFindings = labels.plantedFindings.filter((planted) => !foundPlantedFindings.includes(planted))
-	const otherInspectionFindings = inspectionFindings.filter(
-		(inspectionFinding) => !matchedInspectionFindings.delete(inspectionFinding),
-	)
-
-	// the clean symbols that a finding flags, and the findings in a module the labels left out
-	const flaggedClean = labels.cleanSymbols.filter((clean) =>
-		otherInspectionFindings.some((inspectionFinding) => isCleanSymbolFlagged(clean, inspectionFinding)),
-	)
-	const leftOutFindings = otherInspectionFindings.filter((inspectionFinding) =>
-		isLeftOut(labels.modulePaths, inspectionFinding.filePath),
-	)
-
-	// the findings no label names and that sit in a picked module
-	const unlabelledFindings = otherInspectionFindings.filter(
-		(inspectionFinding) =>
-			!isLeftOut(labels.modulePaths, inspectionFinding.filePath) &&
-			!labels.cleanSymbols.some((clean) => isCleanSymbolFlagged(clean, inspectionFinding)),
-	)
-
-	// the found planted issues whose finding names another fix effort than the label's
-	const fixEffortByFingerprint = new Map(
-		inspectionFindings.map((inspectionFinding) => [inspectionFinding.fingerprint, inspectionFinding.fixEffort]),
-	)
-	const fixEffortMisses = foundPlantedFindings.flatMap((planted) => {
-		const reportedFixEffort = fixEffortByFingerprint.get(planted.fingerprint)
-		return reportedFixEffort === planted.fixEffort
-			? []
-			: [
-					`${toSymbolLabel(planted)} ${planted.findingType}: labelled ${planted.fixEffort}, reported ${reportedFixEffort}`,
-				]
-	})
-
-	// one unit for each labelled symbol: a planted one passes if found, a clean one if not flagged
-	return {
-		foundSymbols: foundPlantedFindings.map(toSymbolLabel),
-		missedSymbols: missedPlantedFindings.map(toSymbolLabel),
-		flaggedCleanSymbols: flaggedClean.map(toSymbolLabel),
-		leftOutFindings: leftOutFindings.map(toFindingLine),
-		unlabelledFindings: unlabelledFindings.map(toFindingLine),
-		fixEffortMisses,
-		passedUnitCount: foundPlantedFindings.length + labels.cleanSymbols.length - flaggedClean.length,
-		unitCount: labels.plantedFindings.length + labels.cleanSymbols.length,
-	}
-}
-
-// a clean symbol is flagged by a finding in its file under its name, or by any finding in its file if it is the module
-function isCleanSymbolFlagged(
-	clean: InspectionFixtureLabels["cleanSymbols"][number],
-	inspectionFinding: VerifiedInspectionFinding,
-): boolean {
-	if (inspectionFinding.filePath !== clean.filePath) {
-		return false
-	}
-
-	// the module's label flags its whole file, and a named symbol only a finding under its name
-	return (
-		clean.symbolName === MODULE_SYMBOL_NAME ||
-		holdsSymbolName({ text: inspectionFinding.symbolName, symbolName: clean.symbolName })
-	)
-}
-
-// a file outside every picked module path. with no module paths picked, nothing is left out
-function isLeftOut(modulePaths: string[] | null, filePath: string): boolean {
-	return (
-		modulePaths !== null &&
-		!modulePaths.some((modulePath) =>
-			modulePath === "." ? !filePath.includes("/") : filePath.startsWith(`${modulePath}/`),
-		)
-	)
-}
-
-// a label as its file and symbol
-function toSymbolLabel({ filePath, symbolName }: { filePath: string; symbolName: string }): string {
-	return `${filePath} ${symbolName}`
-}
-
-// the fields of a finding that the report shows
-function toFindingLine({ filePath, symbolName, findingType, mechanism }: VerifiedInspectionFinding): FindingLine {
-	return { filePath, symbolName, findingType, mechanism }
 }

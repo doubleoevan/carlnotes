@@ -1,6 +1,7 @@
 // The shared inspection secret text pass: values in source text that look like a credential, and their redacted
 // form.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 
 // provider key prefixes whose values are credentials wherever they appear, and a JSON web token's three parts. a token
 // starts only where a run of token characters starts, so a long run is read once
@@ -52,7 +53,14 @@ const REDACTION_MARK = "••••"
  * Returns each distinct secret-shaped value in the named files of a snapshot.
  */
 export function findFileSecretValues(snapshotFiles: Map<string, string>, filePaths: Iterable<string>): string[] {
-	return [...new Set(filePaths)].flatMap((filePath) => findSecretValues(snapshotFiles.get(filePath) ?? "", filePath))
+	// search one file at a time and collect garbage after each file's search
+	const collectMemory = createMemoryCollection()
+	const secretValues: string[] = []
+	for (const filePath of new Set(filePaths)) {
+		secretValues.push(...findSecretValues(snapshotFiles.get(filePath) ?? "", filePath))
+		collectMemory()
+	}
+	return secretValues
 }
 
 /**
@@ -265,19 +273,21 @@ function findPrivateKeyBlocks(searchedText: string): string[] {
 }
 
 function maskKnownValues(maskedFiles: Map<string, string>, secretValues: string[]): void {
+	const collectMemory = createMemoryCollection()
 	let escapedPatterns: string[] = []
 	let patternLength = 0
 	function applyPatterns(): void {
 		if (!escapedPatterns.length) {
 			return
 		}
-		// Match only escaped literal credentials.
+		// match only escaped literal credentials and collect garbage after each file's replacement
 		const secretPattern = new RegExp(escapedPatterns.join("|"), "g")
 		for (const [filePath, fileText] of maskedFiles) {
 			const maskedText = fileText.replace(secretPattern, (matchedValue) => maskSourceSecret(matchedValue))
 			if (fileText !== maskedText) {
 				maskedFiles.set(filePath, maskedText)
 			}
+			collectMemory()
 		}
 		// Release the compiled batch before collecting more literals.
 		escapedPatterns = []

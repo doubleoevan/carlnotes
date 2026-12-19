@@ -1,0 +1,10 @@
+# finds a database call inside a loop
+checkName: loopQuery
+subject: databaseQueries
+all:
+  - text: wholeLine
+    pattern: databaseCall
+  - text: linesBefore
+    pattern: databaseName
+  - text: expressionBefore
+    pattern: loopStart

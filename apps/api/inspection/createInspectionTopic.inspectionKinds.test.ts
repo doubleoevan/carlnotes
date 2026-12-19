@@ -143,6 +143,46 @@ test("a manifest alone never enables an unsupported selection", async () => {
 	expect(hasWrittenInspectionTopic()).toBe(false)
 })
 
+test("a Go module with its go.mod previews and starts, and one without it is refused", async () => {
+	// a Go module with no package.json anywhere in the repository
+	const request = { inspectionKind: "upgrades" }
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "go.mod", size: 100 },
+		{ path: "cmd/gateway/main.go", size: 200 },
+	]
+	expect((await postInspectionTopic("/inspection-topics/preview", request))[0]).toBe(200)
+	expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(200)
+
+	// a picked folder keeps the root go.mod that its files belong to
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", {
+		...request,
+		modulePaths: ["cmd"],
+	})
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({ inspectableBytes: 300 })
+
+	// Go source with no go.mod declares no packages
+	stubbedInspectionTopicCreate.tree = [{ path: "cmd/gateway/main.go", size: 200 }]
+	const [, refusal] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(refusal).toMatchObject({ refusal: "unsupportedStack" })
+})
+
+test("a repository with npm workspaces and a Go module starts one Inspection of both", async () => {
+	// the Go module is outside every npm workspace. the module belongs to the rest of the repository
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "package.json", size: 31 },
+		{ path: "apps/shop/package.json", size: 100 },
+		{ path: "apps/shop/index.ts", size: 50 },
+		{ path: "gateway/go.mod", size: 20 },
+		{ path: "gateway/main.go", size: 300 },
+	]
+	const request = { inspectionKind: "upgrades" }
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({ inspectableBytes: 501 })
+	expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(200)
+})
+
 test("Tech Stack defaults to monthly and an Enterprise owner can choose weekly", async () => {
 	stubbedInspectionTopicCreate.tree = [
 		{ path: "package.json", size: 100 },

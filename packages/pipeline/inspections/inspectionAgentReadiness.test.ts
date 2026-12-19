@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { toAgentReadinessLayout } from "./inspectionAgentReadiness"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionSubjectPaths } from "./inspectionScopes"
+import { readTestMap } from "./sourceReadTestFixtures"
 
 test.each(["", "books/"])(
 	"a large module with two entry points and no local instructions restores full Agent readiness coverage at %s",
@@ -18,9 +18,9 @@ test.each(["", "books/"])(
 		moduleFiles.set(`${moduleFolder}read.ts`, "export {value} from './part0'")
 		moduleFiles.set(`${moduleFolder}buy.ts`, "export {value} from './part1'")
 		const readAgentReadinessPaths = (): Set<string> =>
-			inspectionSubjectPaths({ files: moduleFiles, map: buildInspectionMap(moduleFiles), subject: "agentReadiness" })
+			inspectionSubjectPaths({ files: moduleFiles, map: readTestMap(moduleFiles), subject: "agentReadiness" })
 		expect(readAgentReadinessPaths()).toEqual(new Set(moduleFiles.keys()))
-		const agentReadinessLayout = toAgentReadinessLayout(buildInspectionMap(moduleFiles), moduleFiles)
+		const agentReadinessLayout = toAgentReadinessLayout(readTestMap(moduleFiles), moduleFiles)
 		expect(JSON.parse(agentReadinessLayout.split("\n")[0] ?? "{}")).toMatchObject({
 			folder: moduleFolder,
 			entryPointCount: 2,
@@ -33,6 +33,18 @@ test.each(["", "books/"])(
 		expect(readAgentReadinessPaths()).toContain(`${moduleFolder}AGENTS.md`)
 	},
 )
+
+test("a Go workspace's guide is read beside its go.work and its modules", () => {
+	const workspaceFiles = new Map([
+		["AGENTS.md", "Run `go build ./gateway/...`"],
+		["go.work", "go 1.24.0\n\nuse ./gateway"],
+		["gateway/go.mod", "module example.com/gateway"],
+		["gateway/price.go", "package gateway"],
+	])
+	expect(
+		inspectionSubjectPaths({ files: workspaceFiles, map: readTestMap(workspaceFiles), subject: "agentReadiness" }),
+	).toEqual(new Set(["AGENTS.md", "go.work", "gateway/go.mod"]))
+})
 
 test("standalone manifest commands count toward the same Agent readiness threshold as imports", () => {
 	// List the same script twice and declare a second independent entry point.
@@ -48,12 +60,12 @@ test("standalone manifest commands count toward the same Agent readiness thresho
 		moduleFiles.set(`pkg/code${i}.ts`, "export const price=1")
 	}
 	const readScope = (): Set<string> =>
-		inspectionSubjectPaths({ files: moduleFiles, map: buildInspectionMap(moduleFiles), subject: "agentReadiness" })
+		inspectionSubjectPaths({ files: moduleFiles, map: readTestMap(moduleFiles), subject: "agentReadiness" })
 	expect(readScope()).toEqual(new Set(["pkg/package.json", "pkg/make.ts", "pkg/start.ts"]))
 	// Cross the threshold without changing either entry.
 	moduleFiles.set("pkg/extra.ts", "export const price=2")
 	expect(readScope()).toEqual(new Set(moduleFiles.keys()))
-	const layoutText = toAgentReadinessLayout(buildInspectionMap(moduleFiles), moduleFiles)
+	const layoutText = toAgentReadinessLayout(readTestMap(moduleFiles), moduleFiles)
 	expect(JSON.parse(layoutText)).toMatchObject({
 		entryPointCount: 2,
 		entryPoints: ["pkg/make.ts", "pkg/start.ts"],
@@ -74,7 +86,7 @@ test("Agent readiness counts executable entries without promoting filenames from
 	for (let fileIndex = 0; fileIndex < 23; fileIndex++) {
 		snapshotFiles.set(`part${fileIndex}.ts`, "void 0")
 	}
-	const repositoryMap = buildInspectionMap(snapshotFiles)
+	const repositoryMap = readTestMap(snapshotFiles)
 	expect(inspectionSubjectPaths({ subject: "agentReadiness", files: snapshotFiles, map: repositoryMap })).toEqual(
 		new Set(["package.json", "main.ts"]),
 	)
@@ -95,9 +107,9 @@ test.each(["src", "packages/orders"])("Agent readiness counts the whole %s modul
 	}
 	// Verify that both readers use the same module totals.
 	const readScope = (): Set<string> =>
-		inspectionSubjectPaths({ subject: "agentReadiness", files: snapshotFiles, map: buildInspectionMap(snapshotFiles) })
+		inspectionSubjectPaths({ subject: "agentReadiness", files: snapshotFiles, map: readTestMap(snapshotFiles) })
 	expect(readScope()).toEqual(new Set(snapshotFiles.keys()))
-	const layoutText = toAgentReadinessLayout(buildInspectionMap(snapshotFiles), snapshotFiles)
+	const layoutText = toAgentReadinessLayout(readTestMap(snapshotFiles), snapshotFiles)
 	expect(JSON.parse(layoutText.split("\n")[0] ?? "{}")).toMatchObject({
 		folder: `${modulePath}/`,
 		entryPointCount: 2,

@@ -20,7 +20,7 @@ import { db } from "@carlnotes/db"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { toUntrustedFence } from "@carlnotes/models/prompts/write"
-import { parseGitHubRepositoryUrl } from "@carlnotes/pipeline/inspections/githubRepositoryReader"
+import { parseGitHubRepositoryUrl } from "@carlnotes/pipeline/inspections/githubRepositoryUrl"
 import { toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
 import type { CallToolResult } from "@modelcontextprotocol/server"
 import { and, eq, sql } from "drizzle-orm"
@@ -68,7 +68,7 @@ const CREATE_REFUSAL_TEXTS: Record<
 	>,
 	string
 > = {
-	unsupportedStack: "Select JavaScript or TypeScript code with a package.json.",
+	unsupportedStack: "Select JavaScript or TypeScript code with a package.json, or Go code with a go.mod.",
 	planWithoutInspections: `Inspections require an Enterprise plan or admin access. The plans are at ${SITE_URL}${PLANS_PATH}.`,
 	notGitHubRepositoryUrl: "That url is not a GitHub repository. Use one like https://github.com/owner/name.",
 	notFound: "GitHub shows no public repository at that URL.",

@@ -1,0 +1,89 @@
+# finds a request to an address that is not constant
+id: requestUrl
+language: go
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: inputHandling
+utils:
+  # a value with a name in it can change
+  changingValue:
+    any:
+      - kind: identifier
+      - has:
+          kind: identifier
+          stopBy: end
+  httpPackage:
+    kind: identifier
+    regex: ^http$
+    pattern: $OBJECT
+rule:
+  kind: call_expression
+  any:
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  matches: httpPackage
+              - has:
+                  field: field
+                  regex: ^(?:Get|Head|Post|PostForm)$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              all:
+                - nthChild:
+                    position: 1
+                    ofRule:
+                      not:
+                        kind: comment
+                - matches: changingValue
+    # the method comes first
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  matches: httpPackage
+              - has:
+                  field: field
+                  regex: ^NewRequest$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              all:
+                - nthChild:
+                    position: 2
+                    ofRule:
+                      not:
+                        kind: comment
+                - matches: changingValue
+    # the context and the method come first
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  matches: httpPackage
+              - has:
+                  field: field
+                  regex: ^NewRequestWithContext$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              all:
+                - nthChild:
+                    position: 3
+                    ofRule:
+                      not:
+                        kind: comment
+                - matches: changingValue

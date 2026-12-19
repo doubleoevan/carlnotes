@@ -12,13 +12,15 @@ const REPOSITORY_ROOT = join(import.meta.dir, "..", "..")
 test("the closure holds the inspection workflow, its child scripts, and its prompts, and no scan or film activity", () => {
 	const closure = findInspectionWorkerClosure()
 
-	// an Inspection's workflows, the three child process scripts that a literal url loads, and a finder prompt
+	// an Inspection's workflows, the child process scripts, the source reader's binary and a finder prompt.
+	// a literal url loads each child process script and the source reader's binary
 	for (const inspectionPath of [
 		"apps/worker/workflows/runInspection.ts",
 		"apps/worker/workflows/recordInspectionPodcastEpisode.ts",
 		"packages/pipeline/inspections/inspectionSnapshotChild.ts",
 		"packages/pipeline/inspections/qualityReaderChild.ts",
 		"packages/pipeline/inspections/securityReaderChild.ts",
+		"crates/source-reader/target/release/source-reader",
 		"packages/models/prompts/continue-inspection-subject.md",
 	]) {
 		expect(closure).toContain(inspectionPath)
@@ -47,6 +49,7 @@ test("the hash changes with a closure file, the lockfile, or the migrations jour
 	// each file the inspection worker runs or installs from changes the hash
 	for (const changedPath of [
 		"packages/pipeline/inspections/inspectionFinder.ts",
+		"crates/source-reader/target/release/source-reader",
 		"bun.lock",
 		"packages/db/migrations/meta/_journal.json",
 	]) {

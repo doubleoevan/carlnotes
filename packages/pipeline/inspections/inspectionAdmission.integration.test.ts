@@ -9,18 +9,19 @@ import { eq } from "drizzle-orm"
 import * as temporal from "../temporalClient"
 import { planInspectionRead } from "./inspectionReadEvidence"
 import { INSPECTION_READ_RULES } from "./inspectionReadHistory"
-import { previewInspectionRead } from "./inspectionReadPreview"
+import { type InspectionQuotes, previewInspectionRead, previewInspectionReadHere } from "./inspectionReadPreview"
 import { isIsolatedInspectionDatabase } from "./inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests, withInspectionFixture } from "./inspectionRecoveryTestFixtures"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import * as inspectionSnapshot from "./inspectionSnapshot"
 import * as installedReader from "./installedRepositoryReader"
+import * as repositoryMeasure from "./measureRepository"
 import { pinInspectionCommit } from "./pinInspectionCommit"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import type { RepositoryReader } from "./repositoryReader"
 import { SHOP_REPOSITORY } from "./repositoryReaderTestFixtures"
 import { restartInspection } from "./restartInspection"
+import { readTestMap } from "./sourceReadTestFixtures"
 import { stopTopicInspection } from "./stopInspection"
 
 setUpInspectionRecoveryTests()
@@ -128,7 +129,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			])
 			const readBaseline = {
 				selection: inspectionSnapshot.toModulePathsHash(null, "performance"),
-				map: buildInspectionMap(previousFiles),
+				map: readTestMap(previousFiles),
 				commitSha,
 				alias: "fixture",
 				lastFullAt: new Date().toISOString(),
@@ -151,27 +152,78 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			currentFiles.delete("skipped.ts")
 			const readSnapshot = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(currentFiles)
 			// capture the planned work without using historical prices
-			const priceRead = spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(500)
+			const loadInspectionEstimateCentsSpy = spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(500)
 			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toMatchObject({
 				mode: "incremental",
 				changedBytes: 0,
 			})
 			// A Full quote must succeed even when an unused incremental lookup would fail.
 			readSnapshot.mockResolvedValue(previousFiles)
-			priceRead.mockClear()
-			priceRead.mockResolvedValueOnce(500).mockRejectedValueOnce(new Error("unexpected second estimate"))
+			loadInspectionEstimateCentsSpy.mockClear()
+			loadInspectionEstimateCentsSpy
+				.mockResolvedValueOnce(500)
+				.mockRejectedValueOnce(new Error("unexpected second estimate"))
 			expect(await previewInspectionRead(topicId, charge.ownerId, true)).toMatchObject({
 				mode: "full",
 				estimateCents: 500,
 			})
-			expect(priceRead).toHaveBeenCalledTimes(1)
+			expect(loadInspectionEstimateCentsSpy).toHaveBeenCalledTimes(1)
 			// verify the one estimate includes every file in the broad Performance subjects
 			const fullBytes = [...previousFiles.values()].reduce((sum, fileText) => sum + Buffer.byteLength(fileText), 0)
-			expect(priceRead.mock.calls[0]?.[2]).toMatchObject({
+			expect(loadInspectionEstimateCentsSpy.mock.calls[0]?.[2]).toMatchObject({
 				mode: "full",
 				bytes: fullBytes,
 				scopeBytes: { hotPathIo: fullBytes, memoryAndAllocation: fullBytes },
 			})
+
+			// an incremental quote counts only the bytes of the files that the read selects
+			const changedText = "export const value=2\nexport const name='é'"
+			readSnapshot.mockResolvedValue(new Map([...previousFiles, ["main.ts", changedText]]))
+			loadInspectionEstimateCentsSpy.mockReset()
+			loadInspectionEstimateCentsSpy.mockResolvedValue(500)
+			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toMatchObject({ mode: "incremental" })
+			const changedBytes = Buffer.byteLength(changedText)
+			expect(loadInspectionEstimateCentsSpy.mock.calls.at(-1)?.[2]).toMatchObject({
+				mode: "incremental",
+				bytes: changedBytes,
+				scopeBytes: { hotPathIo: changedBytes, memoryAndAllocation: changedBytes },
+			})
+		})
+	},
+)
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a selection past the local preview limit is estimated on the inspections worker",
+	async () => {
+		await withInspectionFixture("performance", async ({ topicId, charge, commitSha }) => {
+			// measure a selection of 60 MB from the tree
+			const repositoryFiles = new Map([["main.ts", "export const value=1"]])
+			spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(baselineReader(repositoryFiles, commitSha))
+			const largeMeasure = { inspectableBytes: 60_000_000 } as repositoryMeasure.RepositoryMeasure
+			const measureSelection = spyOn(repositoryMeasure, "measureRepository").mockResolvedValue(largeMeasure)
+			const readSnapshot = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(repositoryFiles)
+
+			// the preview returns the worker's quote. this process reads no file
+			const workerQuotes = { quote: { topicId, mode: "full", estimateCents: 900 } } as InspectionQuotes
+			const runOnWorker = spyOn(temporal, "runInspectionReadPreviewWorkflow").mockResolvedValue(workerQuotes)
+			const previewInput = { topicId, userId: charge.ownerId, ownerFull: false, includeFullInspection: false }
+			expect(await previewInspectionRead(topicId, charge.ownerId, false)).toBe(workerQuotes.quote)
+			expect(runOnWorker).toHaveBeenCalledWith(previewInput, 90_000)
+			expect(readSnapshot).not.toHaveBeenCalled()
+
+			// a scheduled preview has no request waiting and waits for the whole preview
+			await previewInspectionRead(topicId, null, false)
+			expect(runOnWorker).toHaveBeenLastCalledWith({ ...previewInput, userId: null }, 300_000)
+
+			// the worker reads the selection itself without measuring the selection or starting another worker preview
+			spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
+			spyOn(estimates, "loadInspectionEstimateCents").mockResolvedValue(500)
+			expect(await previewInspectionReadHere(previewInput)).toMatchObject({
+				quote: { mode: "full", estimateCents: 500 },
+			})
+			expect(readSnapshot).toHaveBeenCalledTimes(1)
+			expect(measureSelection).toHaveBeenCalledTimes(2)
+			expect(runOnWorker).toHaveBeenCalledTimes(2)
 		})
 	},
 )
@@ -184,7 +236,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			const previousFiles = new Map([["main.ts", "export const value=1"]])
 			const readBaseline = {
 				selection: inspectionSnapshot.toModulePathsHash(null, "security"),
-				map: buildInspectionMap(previousFiles),
+				map: readTestMap(previousFiles),
 				commitSha,
 				alias: "fixture",
 				lastFullAt: new Date().toISOString(),

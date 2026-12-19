@@ -1,11 +1,11 @@
 // Publish findings, events, counts and coverage under the same Topic lock as manual status changes.
 // The publication timestamp lets retries return the stored counts without publishing twice.
 
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingCounts } from "@carlnotes/contracts/inspectionFindings"
 import { type InspectionPackageChange, isPackageEvalFixturePath } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { StoredInspectionReportCard } from "@carlnotes/contracts/inspectionReportCards"
-import type { InspectionGap } from "@carlnotes/contracts/inspections"
-import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
+import type { InspectionGap, InspectionSubject } from "@carlnotes/contracts/inspections"
 import { type DbTransaction, db } from "@carlnotes/db"
 import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -14,13 +14,12 @@ import { clearVisitorPagesOfTopic } from "@carlnotes/db/visitorPageCaches"
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, inArray, isNotNull } from "drizzle-orm"
+import { type InspectionApplicableSubjects, toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { type InspectionFindingMarks, toInspectionFindingChanges } from "./inspectionFindingChanges"
 import { mergeInspectionGaps } from "./inspectionProgress"
 import { countInspectedLines, toInspectionReportCard, toWrittenInspectionFindings } from "./inspectionReportCard"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
-import { inspectionSubjectPaths } from "./inspectionScopes"
-import { runPerformanceStaticChecks } from "./inspectionStaticChecks"
+import { readSnapshotSource } from "./readAvailableSource"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 import {
 	applyFindingChanges,
@@ -41,6 +40,8 @@ export type CompareInspectionFindingsOptions = {
 	unfinishedSubjects?: string[]
 	readLines?: number
 	scopedReads?: boolean
+	// the subjects that the finding pass found applicable. absent if the pass was saved without these subjects
+	applicableSubjects?: InspectionApplicableSubjects
 	inspectionId: string
 	reports: VerifiedInspectionFinding[]
 	recheckResults: Record<string, InspectionRecheckResult>
@@ -74,21 +75,10 @@ export async function compareInspectionFindings(
 	}
 
 	// Recompute applicability over the whole selection, including unchanged files outside an incremental session.
-	const subjectsWithInspectionFindingCandidates =
-		!options.preserveUnjudged && inspectionKind === "performance"
-			? new Set(runPerformanceStaticChecks(options.snapshotFiles).keys())
-			: undefined
-
-	// Determine applicable subjects from the complete pinned selection.
-	const fullRepositoryMap =
-		options.scopedReads && !options.preserveUnjudged ? buildInspectionMap(options.snapshotFiles) : undefined
-	const emptySubjects = fullRepositoryMap
-		? INSPECTION_KINDS[inspectionKind].subjects.filter(
-				(inspectionSubject) =>
-					!inspectionSubjectPaths({ subject: inspectionSubject, files: options.snapshotFiles, map: fullRepositoryMap })
-						.size,
-			)
-		: undefined
+	const { subjectsWithInspectionFindingCandidates, emptySubjects } = await readApplicableSubjects(
+		options,
+		inspectionKind,
+	)
 	// read durable coverage and the writer generation under the publication lock.
 	const progressFields = {
 		...(options.isDurable
@@ -220,6 +210,33 @@ export async function compareInspectionFindings(
 		await clearVisitorPagesOfTopic(topicId)
 	}
 	return counts
+}
+
+// the Performance subjects that have a candidate and the subjects of a scoped read that have no file
+async function readApplicableSubjects(
+	{ preserveUnjudged, scopedReads, snapshotFiles, applicableSubjects }: CompareInspectionFindingsOptions,
+	inspectionKind: InspectionKind,
+): Promise<{
+	subjectsWithInspectionFindingCandidates?: Set<InspectionSubject>
+	emptySubjects?: InspectionSubject[]
+}> {
+	// skip the read if the comparison uses neither list
+	if (preserveUnjudged || (inspectionKind !== "performance" && !scopedReads)) {
+		return {}
+	}
+	// use the subjects that the finding pass kept. a pass saved without kept subjects reads the source again
+	const { subjectsWithInspectionFindingCandidates, emptySubjects } =
+		applicableSubjects ??
+		toInspectionApplicableSubjects({
+			inspectionKind,
+			snapshotFiles,
+			sourceRead: await readSnapshotSource({ snapshotFiles, inspectionKind }),
+		})
+	return {
+		subjectsWithInspectionFindingCandidates:
+			inspectionKind === "performance" ? new Set(subjectsWithInspectionFindingCandidates) : undefined,
+		emptySubjects: scopedReads ? emptySubjects : undefined,
+	}
 }
 
 /**

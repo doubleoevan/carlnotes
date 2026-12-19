@@ -1,6 +1,7 @@
 // Derive scope exclusively from pinned repository data.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type InspectionSubject, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
+import { SOURCE_READER_RULES_VERSION } from "@carlnotes/contracts/sourceReader"
 import { INSPECTABLE_FILE_RULES_VERSION, isInspectionSupportPath } from "./inspectableFiles"
 import { agentReadinessPaths } from "./inspectionAgentReadiness"
 import { isInspectableSource } from "./inspectionFileRules"
@@ -13,14 +14,19 @@ import {
 } from "./inspectionStaticChecks"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 6, structure: 4, duplication: 3, secrets: 7 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 7, structure: 5, duplication: 3, secrets: 7 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
 	const { cleanup, structure, duplication, secrets } = INSPECTION_SCANNER_VERSIONS
 	const scannerVersions =
 		inspectionKind === "quality" ? [cleanup, structure, duplication] : inspectionKind === "security" ? [secrets] : []
-	return [INSPECTION_SCOPE_VERSION, INSPECTABLE_FILE_RULES_VERSION[inspectionKind], ...scannerVersions].join(".")
+	return [
+		INSPECTION_SCOPE_VERSION,
+		INSPECTABLE_FILE_RULES_VERSION[inspectionKind],
+		SOURCE_READER_RULES_VERSION,
+		...scannerVersions,
+	].join(".")
 }
 
 const qualitySubjects = new Set<InspectionSubject>([
@@ -225,7 +231,9 @@ function expandScope(
 	return scopePaths
 }
 
-/** Return exactly the approved evidence for planning, pricing and reading this revision. */
+/**
+ * Returns the snapshot files that the scope paths select, for planning, estimating and reading the pinned commit.
+ */
 export function selectInspectionSnapshotFiles(
 	snapshotFiles: Map<string, string>,
 	scopePaths: string[] | undefined,
@@ -271,7 +279,9 @@ function serverScope(
 	return scopePaths
 }
 
-/** Select direct evidence first, then one hop of imports and the callers needed to judge cross-file issues. */
+/**
+ * Selects the files with a subject's evidence, their direct imports and their direct callers.
+ */
 export function inspectionSubjectPaths({
 	subject: inspectionSubject,
 	files: snapshotFiles,

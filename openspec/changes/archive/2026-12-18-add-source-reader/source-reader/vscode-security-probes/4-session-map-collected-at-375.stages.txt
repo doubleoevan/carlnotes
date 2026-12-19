@@ -1,0 +1,40 @@
+STAGE snapshot rss 1787 heap 1411 external 1377
+STAGE snapshot rss 1801 heap 1417 external 1380
+STAGE source read rss 2121 heap 1654 external 1507
+STAGE prior loaded rss 2121 heap 1654 external 1507
+STAGE prior collected rss 2121 heap 1654 external 1507
+STAGE source read rss 2130 heap 1705 external 1459
+STAGE prior loaded rss 2130 heap 1705 external 1459
+STAGE prior collected rss 2130 heap 1705 external 1459
+STAGE candidates rss 2137 heap 1699 external 1460
+STAGE secrets found 963 rss 2184
+STAGE masked files 18591 of 30582 chars 323 rss 2807
+STAGE redacted rss 2807 heap 2316 external 2074
+STAGE prompts rss 2963 heap 2368 external 2109
+STAGE packed rss 3040 heap 2405 external 2157
+STAGE candidates rss 2871 heap 2405 external 2127
+STAGE secrets found 963 rss 2973
+STAGE masked files 18591 of 30582 chars 323 rss 3551
+STAGE redacted rss 3551 heap 3048 external 2767
+STAGE prompts rss 3688 heap 3078 external 2775
+STAGE packed rss 3821 heap 3106 external 2844
+STAGE snapshot rss 1848 heap 1420 external 1394
+STAGE snapshot rss 1878 heap 1420 external 1397
+STAGE source read rss 2212 heap 1708 external 1561
+STAGE prior loaded rss 2349 heap 1827 external 1613
+STAGE prior collected rss 2335 heap 1818 external 1595
+STAGE source read rss 2202 heap 1735 external 1485
+STAGE prior loaded rss 2325 heap 1856 external 1535
+STAGE prior collected rss 2314 heap 1846 external 1519
+STAGE candidates rss 2264 heap 1749 external 1502
+STAGE secrets found 963 rss 2245
+STAGE masked files 18591 of 30582 chars 323 rss 2880
+STAGE redacted rss 2880 heap 2380 external 2128
+STAGE prompts rss 3014 heap 2411 external 2139
+STAGE packed rss 3123 heap 2442 external 2191
+STAGE candidates rss 2989 heap 2465 external 2172
+STAGE secrets found 963 rss 2958
+STAGE masked files 18591 of 30582 chars 323 rss 3626
+STAGE redacted rss 3626 heap 3087 external 2797
+STAGE prompts rss 3759 heap 3117 external 2806
+STAGE packed rss 3891 heap 3146 external 2871

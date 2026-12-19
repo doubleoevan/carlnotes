@@ -8,6 +8,7 @@ import * as monitoring from "@carlnotes/server/monitoring"
 import { findInspectionFindings } from "./findInspectionFindings"
 import { createMemoryCheckpointStore } from "./inspectionCheckpoint"
 import { stubInspectModel, toStubTextTurn, toStubUsage } from "./inspectionModelTestStub"
+import { readTestSource } from "./sourceReadTestFixtures"
 
 // a scripted turn of the stubbed model
 type ScriptedTurn = Partial<models.Anthropic.Beta.BetaMessage>
@@ -132,6 +133,7 @@ export function findFixtureInspectionFindings(
 		readerVersion: 1,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		sourceRead: readTestSource(SNAPSHOT_FILES),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
 		modulePaths: ["apps/api"],
@@ -151,6 +153,7 @@ export function readInspectionSubjects(
 	return findInspectionFindings({
 		inspectionKind,
 		snapshotFiles: SNAPSHOT_FILES,
+		sourceRead: readTestSource(SNAPSHOT_FILES, inspectionKind),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
 		modulePaths: null,

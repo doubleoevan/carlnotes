@@ -1,0 +1,70 @@
+performance candidate excluded/preview.js:1 workerQueue
+performance candidate src/isolated.js:3 workerQueue
+performance candidate src/isolated.js:6 workerQueue
+performance candidate src/jobs.js:3 workerQueue
+performance candidate src/jobs.js:6 workerQueue
+performance candidate src/release.yaml:5 release
+performance candidate src/release.yaml:8 release
+performance candidate src/render.js:3 workerQueue
+performance candidate src/services.yaml:1 release
+performance file excluded/preview.js 48e98551b1657ab6a6d338826f2786cee322de07cc1cbaf1a974f680cb3d200e 2
+performance file src/Procfile 1346bccfbaa6f1389c990c8e4c8c3f3596532a112fb58100552111ba7d68199b 5
+performance file src/isolated.js 5d5a6e4bdd4b33ac45277128d1cb4f364c021d6704267129a6d2189d78f4ab9f 8
+performance file src/jobs.js ad447fa9e4a312440b5c3631de66415daa75c4642c7b4faf83b20efc5385cc71 8
+performance file src/monitor.js 8fab207ea186659799cfd7a2e222a5eed20de6411cd9974e782816129a761661 7
+performance file src/release.yaml 65db03575f54ca9e66bee4db069bdf3a86d77c9f04994df92be8b205f2fe8d85 9
+performance file src/render.js 059159d18b9bed324e69de5052de981692183b5edc71d3c0484668f2175b1df6 9
+performance file src/run.js d2dd1018f0be500b2c88fac4313649e7680f8513b2dbbfaad7bc19bbe01575c6 7
+performance file src/scaling.yaml e15b07cf92215cc7d28771045a2c6c559990357962501b5de18bb228ca7c0e43 7
+performance file src/services.yaml ed38b87ffeb11d063cc9b780618482095efe2857c9f4e75457899b4bdef4b815 12
+performance reference src/run.js src/isolated.js
+performance reference src/run.js src/jobs.js
+performance reference src/run.js src/render.js
+quality call bullmq src/isolated.js:3 Worker Worker
+quality call bullmq src/isolated.js:6 Worker Worker
+quality call bullmq src/jobs.js:3 Worker Worker
+quality call bullmq src/jobs.js:6 Worker Worker
+quality call bullmq src/render.js:3 Worker Worker
+quality file excluded/preview.js 48e98551b1657ab6a6d338826f2786cee322de07cc1cbaf1a974f680cb3d200e 2
+quality file src/Procfile 1346bccfbaa6f1389c990c8e4c8c3f3596532a112fb58100552111ba7d68199b 5
+quality file src/isolated.js 5d5a6e4bdd4b33ac45277128d1cb4f364c021d6704267129a6d2189d78f4ab9f 8
+quality file src/jobs.js ad447fa9e4a312440b5c3631de66415daa75c4642c7b4faf83b20efc5385cc71 8
+quality file src/monitor.js 8fab207ea186659799cfd7a2e222a5eed20de6411cd9974e782816129a761661 7
+quality file src/release.yaml 65db03575f54ca9e66bee4db069bdf3a86d77c9f04994df92be8b205f2fe8d85 9
+quality file src/render.js 059159d18b9bed324e69de5052de981692183b5edc71d3c0484668f2175b1df6 9
+quality file src/run.js d2dd1018f0be500b2c88fac4313649e7680f8513b2dbbfaad7bc19bbe01575c6 7
+quality file src/scaling.yaml e15b07cf92215cc7d28771045a2c6c559990357962501b5de18bb228ca7c0e43 7
+quality file src/services.yaml ed38b87ffeb11d063cc9b780618482095efe2857c9f4e75457899b4bdef4b815 12
+quality reference src/run.js src/isolated.js
+quality reference src/run.js src/jobs.js
+quality reference src/run.js src/render.js
+upgrades call bullmq src/isolated.js:3 Worker Worker
+upgrades call bullmq src/isolated.js:6 Worker Worker
+upgrades call bullmq src/jobs.js:3 Worker Worker
+upgrades call bullmq src/jobs.js:6 Worker Worker
+upgrades call bullmq src/render.js:3 Worker Worker
+upgrades file excluded/preview.js 48e98551b1657ab6a6d338826f2786cee322de07cc1cbaf1a974f680cb3d200e 2
+upgrades file src/isolated.js 5d5a6e4bdd4b33ac45277128d1cb4f364c021d6704267129a6d2189d78f4ab9f 8
+upgrades file src/jobs.js ad447fa9e4a312440b5c3631de66415daa75c4642c7b4faf83b20efc5385cc71 8
+upgrades file src/monitor.js 8fab207ea186659799cfd7a2e222a5eed20de6411cd9974e782816129a761661 7
+upgrades file src/release.yaml 65db03575f54ca9e66bee4db069bdf3a86d77c9f04994df92be8b205f2fe8d85 9
+upgrades file src/render.js 059159d18b9bed324e69de5052de981692183b5edc71d3c0484668f2175b1df6 9
+upgrades file src/run.js d2dd1018f0be500b2c88fac4313649e7680f8513b2dbbfaad7bc19bbe01575c6 7
+upgrades file src/scaling.yaml e15b07cf92215cc7d28771045a2c6c559990357962501b5de18bb228ca7c0e43 7
+upgrades file src/services.yaml ed38b87ffeb11d063cc9b780618482095efe2857c9f4e75457899b4bdef4b815 12
+upgrades reference src/run.js src/isolated.js
+upgrades reference src/run.js src/jobs.js
+upgrades reference src/run.js src/render.js
+security file excluded/preview.js 48e98551b1657ab6a6d338826f2786cee322de07cc1cbaf1a974f680cb3d200e 2
+security file src/Procfile 1346bccfbaa6f1389c990c8e4c8c3f3596532a112fb58100552111ba7d68199b 5
+security file src/isolated.js 5d5a6e4bdd4b33ac45277128d1cb4f364c021d6704267129a6d2189d78f4ab9f 8
+security file src/jobs.js ad447fa9e4a312440b5c3631de66415daa75c4642c7b4faf83b20efc5385cc71 8
+security file src/monitor.js 8fab207ea186659799cfd7a2e222a5eed20de6411cd9974e782816129a761661 7
+security file src/release.yaml 65db03575f54ca9e66bee4db069bdf3a86d77c9f04994df92be8b205f2fe8d85 9
+security file src/render.js 059159d18b9bed324e69de5052de981692183b5edc71d3c0484668f2175b1df6 9
+security file src/run.js d2dd1018f0be500b2c88fac4313649e7680f8513b2dbbfaad7bc19bbe01575c6 7
+security file src/scaling.yaml e15b07cf92215cc7d28771045a2c6c559990357962501b5de18bb228ca7c0e43 7
+security file src/services.yaml ed38b87ffeb11d063cc9b780618482095efe2857c9f4e75457899b4bdef4b815 12
+security reference src/run.js src/isolated.js
+security reference src/run.js src/jobs.js
+security reference src/run.js src/render.js

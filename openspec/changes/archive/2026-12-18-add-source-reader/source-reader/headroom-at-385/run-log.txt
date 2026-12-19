@@ -1,0 +1,6 @@
+image sha256:0e22088591915f912c955f7a17b891bfbb002cccbc9593b97ee407bc085046aa runs=5 idle-worker-mb=450 size-mb=385
+carlnotes performance exit=0 seconds=252
+carlnotes quality exit=0 seconds=318
+carlnotes security exit=0 seconds=228
+carlnotes upgrades exit=0 seconds=186
+stopped by hand after CarlNotes, because its quality pair missed

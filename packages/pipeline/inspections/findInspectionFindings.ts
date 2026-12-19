@@ -5,6 +5,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { currentInspectionModel, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import { toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import {
 	createMemoryCheckpointStore,
 	type InspectionCheckpointStore,
@@ -15,6 +16,7 @@ import {
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
 import { inspectionPolicyKey, selectInspectionSnapshotFiles } from "./inspectionScopes"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
 import {
 	EMPTY_ARCHITECTURE,
@@ -37,7 +39,7 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 	security: runInspectionFindingPass,
 }
 
-// what the finding work reads: the snapshot, the commit's tree, the context, the cents reserved, and the store
+// the snapshot, its source read, the commit's tree, the context, the reserved cents and the store of the finding work
 export type FindInspectionFindingsOptions = {
 	packageChangeRead?: PackageChangeRead
 	inspectionKind: InspectionKind
@@ -46,10 +48,13 @@ export type FindInspectionFindingsOptions = {
 	stopRequested?: () => Promise<boolean>
 	findingBudgetCents?: number | null
 	readMode?: "full" | "incremental"
+	// whether a deploy changed the map version under this incremental read. the read closes before the next step
+	isIncrementalReadInterrupted?: boolean
 	// the selected files, the commit's tree, the context and the module paths
 	selectedPaths?: string[]
 	excerpts?: ReadonlyMap<string, string>
 	snapshotFiles: Map<string, string>
+	sourceRead: InspectionSourceRead
 	treeEntries: RepositoryTreeEntry[]
 	context: InspectionContext
 	modulePaths: string[] | null
@@ -87,24 +92,8 @@ export async function findInspectionFindings({
 	const { inspectionKind, reservedCents, snapshotFiles, treeEntries, context, litellmApiKey, fieldNotes } = options
 	const storedCheckpoint = await checkpointStore.read()
 	const preserved = storedCheckpoint ?? { architecture: null, rechecks: null }
-	const budgetDollars =
-		Math.min(
-			options.findingBudgetCents ?? Infinity,
-			toInspectionFindingPassBudgetCents(inspectionKind, reservedCents),
-		) / 100
-	let pass: InspectionFindingPassCheckpoint = storedCheckpoint?.pass ?? {
-		...toFreshInspectionFindingPass(budgetDollars),
-		subjectIndex: options.readerVersion === 1 ? undefined : 0,
-	}
-	// The database charge precedes the object upload. Recover missing spend without charging those turns again.
-	const chargedPassDollars = (options.chargedDollars ?? 0) - context.costDollars
-	// Let the scoped finder list its applicable unread subjects before closing a recovered Budget.
-	if (options.scopedReads) {
-		pass.usage.policyKey ??= inspectionPolicyKey(inspectionKind)
-		pass.usage.inspectionModel ??= currentInspectionModel(inspectionKind)
-	}
-	const closeBeforePlanning = !options.scopedReads || inspectionKind === "upgrades"
-	pass = toBudgetedFindingPass(pass, budgetDollars, chargedPassDollars, closeBeforePlanning)
+	let pass = startFindingPass(options, storedCheckpoint?.pass)
+	pass.applicableSubjects ??= toInspectionApplicableSubjects(options)
 	// the kind's finder over the selected files, saving each step
 	if (!pass.ending) {
 		const savePass = (savedPass: InspectionFindingPassCheckpoint, stepDollars: number): Promise<void> =>
@@ -118,6 +107,7 @@ export async function findInspectionFindings({
 		const { files: selectedFiles, dependencyFiles } = finderEvidence(options)
 		pass = await INSPECTION_FINDERS[inspectionKind]({
 			...options,
+			stopRequested: pass.isIncrementalReadInterrupted ? async () => true : options.stopRequested,
 			dependencyFiles,
 			modelFiles: redactInspectionModelFiles(inspectionKind, selectedFiles, snapshotFiles),
 			snapshotFiles: selectedFiles,
@@ -172,6 +162,37 @@ export async function findInspectionFindings({
 		architecture: architecture.read,
 		architectureDollars: architecture.dollars,
 	}
+}
+
+// the stored pass or a fresh pass, under the Budget that the reservation allows
+function startFindingPass(
+	options: Omit<FindInspectionFindingsOptions, "checkpointStore">,
+	storedPass: InspectionFindingPassCheckpoint | undefined,
+): InspectionFindingPassCheckpoint {
+	const { inspectionKind, reservedCents, context } = options
+	const budgetDollars =
+		Math.min(
+			options.findingBudgetCents ?? Infinity,
+			toInspectionFindingPassBudgetCents(inspectionKind, reservedCents),
+		) / 100
+	const pass: InspectionFindingPassCheckpoint = storedPass ?? {
+		...toFreshInspectionFindingPass(budgetDollars),
+		subjectIndex: options.readerVersion === 1 ? undefined : 0,
+	}
+	// keep the policy key and the model that the pass started with
+	if (options.scopedReads) {
+		pass.usage.policyKey ??= inspectionPolicyKey(inspectionKind)
+		pass.usage.inspectionModel ??= currentInspectionModel(inspectionKind)
+	}
+	if (options.isIncrementalReadInterrupted && !pass.ending) {
+		pass.isIncrementalReadInterrupted = true
+	}
+
+	// the database charges a turn before the checkpoint uploads. recover the missing spend without a second charge
+	const chargedPassDollars = (options.chargedDollars ?? 0) - context.costDollars
+	// let the scoped finder list its applicable unread subjects before the recovered spend closes the pass at its Budget
+	const closeBeforePlanning = !options.scopedReads || inspectionKind === "upgrades"
+	return toBudgetedFindingPass(pass, budgetDollars, chargedPassDollars, closeBeforePlanning)
 }
 
 function finderEvidence(findingOptions: FindInspectionFindingsOptions): {

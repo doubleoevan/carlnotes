@@ -341,6 +341,26 @@ Web references are `inspection/InspectionReportCard.tsx`, `InspectionLog.tsx` an
 
 Compared the stories in Chrome at phone width and on the iPhone 17 simulator. Checked access to the partial and ungraded reports, the zero-note log without an episode, and the oversized pick with an enabled Start inspection and matching size and price. Android and live provider delivery were outside this rendered comparison.
 
+## Go package changes and the inspection size limit
+
+Web references are `inspection/InspectionTopicSection.tsx` with its `TechStack` story and
+`inspection/NewInspectionDialog.tsx` with its `OverSizeLimit` and `ModulesPicked` stories. Both apps render core's
+`InspectionFindingsList` and `InspectionFindingInfo` through their `inspectionFindingElements` adapters, and both read
+the stories' states from `packages/core/lib/inspectionTopicPageStories.ts` and `newInspectionStories.ts`. No component
+was added for either app.
+
+Compared the stories in the web Storybook at 375 px and on the iPhone 17 simulator on 2026-12-17. The Go package
+change shows the same row in both: the summary, the module path as the source link, and **Open · New**. Its popup
+shows the same heading, texts, **The issue**, versions, workspace, **Evidence**, call site, **The dependency** and
+**The fix** with its `go` commands. The web's source link opens the repository's `go.mod` at the inspected commit, and
+native passes the same `href` from core to its `AnchorLink`. The oversized pick shows **About $1,138.80** and
+**345.0 MB of 345.0 MB** in both, with the same five workspaces and sizes and an enabled **Start inspection**.
+
+Existing adaptations, unchanged: the row's source link is in the link color on native and underlines on hover on the
+web, and native shows the picker in a sheet with switches. Not verified: Android, the largest text size, a tap on the
+native source link through to the browser, and a signed-in Topic page of a real Go Inspection on either client. The
+native story reads Teams from the api, which was not running, so its Teams field showed its load error.
+
 ## Rendered comparisons to run
 
 The new states to compare with carlnotes.com at 375 pixels, in light and dark, with the result or the gap. Each state

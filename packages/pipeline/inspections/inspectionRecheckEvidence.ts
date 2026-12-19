@@ -4,7 +4,7 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { holdsSymbolName, readSymbolLines, type SymbolLines } from "./inspectionFindingFingerprint"
-import { currentGuidanceEvidence, readSnapshotMapFiles } from "./inspectionGuidanceEvidence"
+import { currentGuidanceEvidence, type SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 
 // Limit how much neighboring code a Security recheck can request.
@@ -15,13 +15,13 @@ const MAX_RECHECK_NEIGHBOR_LINES = 200
 export function toRecheckSymbolLines({
 	fileText,
 	finding: inspectionFinding,
-	snapshotFiles,
+	snapshotEvidence,
 	inspectionKind,
 	unchangedFiles,
 }: {
 	fileText: string
 	finding: RecheckableInspectionFinding
-	snapshotFiles: Map<string, string>
+	snapshotEvidence: SnapshotEvidence
 	inspectionKind: InspectionKind
 	unchangedFiles?: ReadonlySet<string>
 }): SymbolLines {
@@ -29,7 +29,7 @@ export function toRecheckSymbolLines({
 	const symbolLines = readSymbolLines({ fileText, ...inspectionFinding })
 	if (inspectionFinding.qualityEvidence) {
 		const { inspectionGuidanceEvidence, dependencies: dependencySources } = currentGuidanceEvidence(
-			snapshotFiles,
+			snapshotEvidence,
 			inspectionFinding,
 		)
 		if (inspectionKind === "performance") {
@@ -43,19 +43,19 @@ export function toRecheckSymbolLines({
 		(inspectionKind === "security" || (inspectionKind === "performance" && inspectionFinding.qualityEvidence)) &&
 		unchangedFiles
 	) {
-		symbolLines.text += toChangedNeighborLines(snapshotFiles, inspectionFinding.filePath, unchangedFiles)
+		symbolLines.text += toChangedNeighborLines(snapshotEvidence, inspectionFinding.filePath, unchangedFiles)
 	}
 	return symbolLines
 }
 
 // Bound each changed file while preserving line numbers.
 function toChangedNeighborLines(
-	snapshotFiles: Map<string, string>,
+	{ snapshotFiles, mapFilesByPath }: SnapshotEvidence,
 	findingFilePath: string,
 	unchangedFiles: ReadonlySet<string>,
 ): string {
 	// Check changed callers before the files they import.
-	const findingMapFile = readSnapshotMapFiles(snapshotFiles).get(findingFilePath)
+	const findingMapFile = mapFilesByPath.get(findingFilePath)
 	const neighborPaths = [...(findingMapFile?.callers ?? []), ...(findingMapFile?.references ?? [])]
 	const changedNeighborPaths = [...new Set(neighborPaths)]
 		.filter((neighborPath) => neighborPath !== findingFilePath && !unchangedFiles.has(neighborPath))
@@ -80,9 +80,10 @@ export function verifyStoredEvidence(
 	inspectionFinding: RecheckableInspectionFinding,
 	fileText: string | undefined,
 	treePaths: Set<string>,
-	snapshotFiles: Map<string, string>,
+	snapshotEvidence: SnapshotEvidence,
 	unchangedFiles?: ReadonlySet<string>,
 ): InspectionRecheckResult | "possiblyMoved" | undefined {
+	const { snapshotFiles } = snapshotEvidence
 	// An unselected site can still contain the original problem.
 	if (
 		inspectionFinding.qualityEvidence?.sites.some(
@@ -111,7 +112,7 @@ export function verifyStoredEvidence(
 		return { mechanismStatus: "absent", isCut: false }
 	}
 	// Compare every retained issue with the pinned implementation. Manual fix claims always get a fresh judgment.
-	if (fileText !== undefined && hasUnchangedEvidence(inspectionFinding, snapshotFiles, unchangedFiles)) {
+	if (fileText !== undefined && hasUnchangedEvidence(inspectionFinding, snapshotEvidence, unchangedFiles)) {
 		return {
 			mechanismStatus: "present",
 			isCut: false,
@@ -122,14 +123,14 @@ export function verifyStoredEvidence(
 }
 function hasUnchangedEvidence(
 	inspectionFinding: RecheckableInspectionFinding,
-	snapshotFiles: Map<string, string>,
+	snapshotEvidence: SnapshotEvidence,
 	unchangedFiles?: ReadonlySet<string>,
 ): boolean {
 	return Boolean(
 		unchangedFiles?.has(inspectionFinding.filePath) &&
 			inspectionFinding.status !== "fixedUnverified" &&
 			inspectionFinding.fixGuidance &&
-			inspectionFinding.evidenceDigest === currentGuidanceEvidence(snapshotFiles, inspectionFinding).digest,
+			inspectionFinding.evidenceDigest === currentGuidanceEvidence(snapshotEvidence, inspectionFinding).digest,
 	)
 }
 

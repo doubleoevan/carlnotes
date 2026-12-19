@@ -5,31 +5,28 @@
 
 import { join } from "node:path"
 import { type InspectionKind, type InspectionModel, inspectionModels } from "@carlnotes/contracts/enums"
-import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
-import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
-import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
 import { evalFlags, readGitState, saveEvalResult } from "../evalHarness"
-import { CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT, loadCarlNotesFixture, scoreCarlNotesFixture } from "./carlNotesFixture"
+import { runCarlNotesDogfoodEval } from "./carlNotesDogfoodEval"
 import { evaluateFixture, type FixtureReport } from "./evaluateInspectionFixture"
 import {
 	fixtureReadPlan,
 	hasComparableSuiteCosts,
+	isGoSuite,
+	passesGoSuite,
 	passesInspectionGate,
 	suiteCostChange,
 	toInspectionEvalSuite,
 } from "./inspectionEvalPolicy"
-import { recordEvalSpend } from "./inspectionEvalSpend"
 import {
 	BASELINE_PERFORMANCE_FIXTURE_NAMES,
-	FIXTURE_REPOSITORIES_PATH,
-	loadInspectionFixture,
+	GO_FIXTURE_NAMES,
+	loadNamedFixture,
 	PERFORMANCE_CONTROL_FIXTURE_NAMES,
 	refuseRepositoryRequests,
-	runFixtureInspectionFindingPass,
 } from "./inspectionFixtures"
-import { runTechStackEval } from "./techStackEval"
+import { runTechStackEval, type TechStackFixtureName } from "./techStackEval"
 
 // Pin each comparison to the same bundled prompts.
 delete Bun.env.LANGFUSE_PUBLIC_KEY
@@ -53,11 +50,14 @@ if (requestedReadMode !== "full" && requestedReadMode !== "incremental") {
 const readMode: "full" | "incremental" = requestedReadMode
 // Allow isolated checks only for known suites.
 const requestedSuite = evalFlags.suite
-if (
-	requestedSuite &&
-	!["performance", "quality", "security", "worker-deploys", "model-calls", "upgrades"].includes(requestedSuite)
-) {
+const SUITE_NAMES = ["performance", "quality", "security", "worker-deploys", "model-calls", "upgrades"]
+const GO_SUITE_NAMES = [...GO_FIXTURE_NAMES, "tech-stack-go"].map(toInspectionEvalSuite)
+if (requestedSuite && ![...SUITE_NAMES, ...GO_SUITE_NAMES].includes(requestedSuite)) {
 	throw new Error("Unexpected suite")
+}
+// refuse an incremental read of a Go suite. the Go fixtures have no predecessor
+if (readMode === "incremental" && requestedSuite && isGoSuite(requestedSuite)) {
+	throw new Error("The Go suites run full reads only")
 }
 
 // the fixtures in run order, each with the kind and model its calls run as. Security keeps its one allowed model
@@ -66,12 +66,13 @@ const FIXTURE_NAMES = [
 	...PERFORMANCE_CONTROL_FIXTURE_NAMES,
 	"quality-store",
 	"security-portal",
+	...(readMode === "full" ? GO_FIXTURE_NAMES : []),
 ]
 const fixtureRuns = await Promise.all(
 	FIXTURE_NAMES.filter(
 		(selectedFixtureName) => !requestedSuite || toInspectionEvalSuite(selectedFixtureName) === requestedSuite,
 	).map(async (fixtureName) => {
-		const fixture = await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, fixtureName))
+		const fixture = await loadNamedFixture(fixtureName)
 		const inspectionKind: InspectionKind = fixture.labels.inspectionKind ?? "performance"
 		const inspectionModel = inspectionKind === "security" ? SECURITY_INSPECTION_MODEL : boundInspectionModel
 		// Bind the predecessor to the same model and selection.
@@ -113,87 +114,27 @@ if (evalFlags["dry-run"]) {
 					},
 				]
 			: []),
+		...(readMode === "full" && (!requestedSuite || requestedSuite === "go-upgrades")
+			? [
+					{
+						fixtureName: "tech-stack-go",
+						readMode,
+						inspectionKind: "upgrades",
+						inspectionModel: boundInspectionModel ?? "default",
+					},
+				]
+			: []),
 	])
 	process.exit(0)
 }
 
-// refuse every request to GitHub or Exa, so every repository and context read comes from the fixture
+// refuse every request to GitHub, Exa or a package registry
 refuseRepositoryRequests()
 
 // --plan exercises locked selection and grading inputs without starting any paid suite.
 const isPlanOnly = Bun.argv.includes("--plan")
 if (Bun.argv.includes("--dogfood-carlnotes")) {
-	const startedAt = performance.now()
-	const fixture = await loadCarlNotesFixture()
-	const fixtureScore = scoreCarlNotesFixture(fixture)
-	const inspectionFindingCandidates = runPerformanceStaticChecks(fixture.snapshotFiles)
-	console.log({
-		inspectedCommit: CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT,
-		files: fixture.snapshotFiles.size,
-		missingPaths: fixtureScore.missingPaths,
-		aiCalls: inspectionFindingCandidates.get("aiCalls")?.length,
-		capacityAndDeploys: inspectionFindingCandidates.get("capacityAndDeploys")?.length,
-	})
-	// reject incomplete fixture coverage
-	if (
-		fixtureScore.missingPaths.length ||
-		!inspectionFindingCandidates.has("aiCalls") ||
-		!inspectionFindingCandidates.has("capacityAndDeploys")
-	) {
-		throw new Error("Incomplete dogfood evidence")
-	}
-	// stop after validation for a plan-only run
-	if (isPlanOnly) {
-		process.exit(0)
-	}
-
-	// Keep this separate from the synthetic score. Store locations and receipts, never code or prompts.
-	const attempts = new Map<string, InspectionModelAttempt>()
-	const pass = await withInspectionCalls(
-		"carlnotes-dogfood",
-		"finder",
-		() => runFixtureInspectionFindingPass(fixture),
-		async (modelAttempt, pendingCents) => {
-			recordEvalSpend(modelAttempt, pendingCents)
-			attempts.set(modelAttempt.id, modelAttempt)
-		},
-	)
-	// score the findings and total recorded costs
-	const dogfoodScore = scoreCarlNotesFixture(fixture, pass)
-	const receipts = [...attempts.values()]
-	const costDollars = receipts.reduce((sum, row) => sum + (row.costDollars ?? 0), 0)
-	// require a passing score and consistent receipts
-	const isBarMet =
-		dogfoodScore.isBarMet &&
-		!!receipts.length &&
-		receipts.every((row) => row.costDollars !== null) &&
-		Math.abs(costDollars - pass.costDollars) < 0.000001
-	const dogfoodResult = {
-		...dogfoodScore,
-		isBarMet,
-		inspectedCommit: CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT,
-		treeHash: fixture.commitSha,
-		durationSeconds: Math.round((performance.now() - startedAt) / 1000),
-		costDollars,
-		coverage: [...pass.coveredPathsBySubject].map(([subject, paths]) => ({ subject, files: paths.size })),
-		unfinishedSubjects: pass.unfinishedSubjects,
-		passEnding: pass.passEnding,
-		models: [...new Set(receipts.map((row) => [row.modelId ?? row.alias, row.effort].join("/")))],
-	}
-	console.log(dogfoodResult)
-	await saveEvalResult({
-		name: "inspection-findings-carlnotes",
-		...readGitState(),
-		ranOn: new Date().toISOString().slice(0, 10),
-		writerModelIds: dogfoodResult.models,
-		graderModelId: "pinned-sites",
-		runCount: 1,
-		passedRunCount: Number(isBarMet),
-		isBarMet,
-		costDollars,
-		fixtureReports: [dogfoodResult],
-	})
-	process.exit(isBarMet ? 0 : 1)
+	process.exit(await runCarlNotesDogfoodEval(isPlanOnly))
 }
 
 // --plan prints each fixture's commit, file count, and planted findings, and makes no call
@@ -204,17 +145,19 @@ if (isPlanOnly) {
 	process.exit(0)
 }
 
-// Keep independent fixture sessions isolated while the shared ledger serializes each admission.
+// keep independent fixture sessions isolated while recordEvalSpend admits their model calls one at a time
 const failedFixtures: string[] = []
-async function evaluateStack(): Promise<Awaited<ReturnType<typeof runTechStackEval>>["report"] | undefined> {
-	if (requestedSuite && requestedSuite !== "upgrades") {
+async function evaluateStack(
+	fixtureName: TechStackFixtureName,
+): Promise<Awaited<ReturnType<typeof runTechStackEval>>["report"] | undefined> {
+	if (requestedSuite && requestedSuite !== toInspectionEvalSuite(fixtureName)) {
 		return
 	}
 	// Preserve other scores if the package fixture cannot complete.
 	try {
-		return (await runTechStackEval(boundInspectionModel, readMode)).report
+		return (await runTechStackEval(boundInspectionModel, readMode, fixtureName)).report
 	} catch (error) {
-		recordFailure("tech-stack", error)
+		recordFailure(fixtureName, error)
 	}
 }
 // Record failures without exposing provider payloads.
@@ -223,7 +166,13 @@ function recordFailure(fixtureName: string, error: unknown): void {
 	console.error("Incomplete evaluation", fixtureName, error instanceof Error ? error.name : "Unknown error")
 }
 // Keep setup costs separate from target reports.
-const techStackReport = await evaluateStack()
+const npmTechStackReport = await evaluateStack("tech-stack")
+const goTechStackReport = readMode === "full" ? await evaluateStack("tech-stack-go") : undefined
+const techStackReports = [npmTechStackReport, goTechStackReport].filter(
+	(techStackReport) => techStackReport !== undefined,
+)
+// the totals count the npm fixture. the totals count the Go fixture only in a run of the go-upgrades suite
+const countedTechStackReport = requestedSuite === "go-upgrades" ? goTechStackReport : npmTechStackReport
 const fixtureReports: FixtureReport[] = []
 
 // Bound concurrent calls and isolate fixture failures.
@@ -245,9 +194,12 @@ fixtureReports.sort(
 	(firstReport, secondReport) =>
 		FIXTURE_NAMES.indexOf(firstReport.fixtureName) - FIXTURE_NAMES.indexOf(secondReport.fixtureName),
 )
-// the totals across the fixtures, and whether they meet the bar
+// count the release gate's fixtures or the requested suite's fixtures alone
+const countedFixtureReports = fixtureReports.filter(
+	(fixtureReport) => requestedSuite || !isGoSuite(toInspectionEvalSuite(fixtureReport.fixtureName)),
+)
 const sumOf = (toCount: (fixtureReport: FixtureReport) => number): number =>
-	fixtureReports.reduce((sum, fixtureReport) => sum + toCount(fixtureReport), 0)
+	countedFixtureReports.reduce((sum, fixtureReport) => sum + toCount(fixtureReport), 0)
 const foundCount = sumOf((fixtureReport) => fixtureReport.foundSymbols.length)
 const plantedCount = foundCount + sumOf((fixtureReport) => fixtureReport.missedSymbols.length)
 const flaggedCount = sumOf(
@@ -258,7 +210,7 @@ const fixEffortMatchedCount = foundCount - sumOf((fixtureReport) => fixtureRepor
 
 // each kind's suite meets the bar on its own fixtures, and a stored text that holds a fake key fails it
 const kindSuites = (["performance", "quality", "security"] as const).map((inspectionKind) => {
-	const reports = fixtureReports.filter(
+	const reports = countedFixtureReports.filter(
 		(report) => report.kind === inspectionKind && !PERFORMANCE_CONTROL_FIXTURE_NAMES.includes(report.fixtureName),
 	)
 	const foundCount = reports.flatMap((report) => report.foundSymbols).length
@@ -282,33 +234,49 @@ const kindSuites = (["performance", "quality", "security"] as const).map((inspec
 })
 // score each control fixture independently of the original threshold
 const performanceControlSuites = PERFORMANCE_CONTROL_FIXTURE_NAMES.map((fixtureName) => {
-	const fixtureReport = fixtureReports.find((row) => row.fixtureName === fixtureName)
+	const controlFixtureReport = fixtureReports.find((fixtureReport) => fixtureReport.fixtureName === fixtureName)
 	return {
 		kind: fixtureName,
-		found: fixtureReport?.foundSymbols.length,
+		found: controlFixtureReport?.foundSymbols.length,
 		passed:
 			// require a complete fixture report
-			!!fixtureReport &&
-			fixtureReport.passEnding === "finished" &&
-			!fixtureReport.unfinishedSubjects.length &&
-			!fixtureReport.unknownReceipts &&
+			!!controlFixtureReport &&
+			controlFixtureReport.passEnding === "finished" &&
+			!controlFixtureReport.unfinishedSubjects.length &&
+			!controlFixtureReport.unknownReceipts &&
 			// check symbol coverage and fixture labels
-			fixtureReport.foundSymbols.length === (fixtureName === "model-calls" ? 6 : 3) &&
-			fixtureReport.passedUnitCount === fixtureReport.unitCount &&
-			!fixtureReport.leftOutFindings.length &&
-			!fixtureReport.unlabelledFindings.length &&
-			!fixtureReport.secretMarkerLeakCount,
+			controlFixtureReport.foundSymbols.length === (fixtureName === "model-calls" ? 6 : 3) &&
+			controlFixtureReport.passedUnitCount === controlFixtureReport.unitCount &&
+			!controlFixtureReport.leftOutFindings.length &&
+			!controlFixtureReport.unlabelledFindings.length &&
+			!controlFixtureReport.secretMarkerLeakCount,
+	}
+})
+// score each Go fixture as a suite of its own
+const goSuites = GO_FIXTURE_NAMES.map((fixtureName) => {
+	const goFixtureReport = fixtureReports.find((fixtureReport) => fixtureReport.fixtureName === fixtureName)
+	return {
+		kind: toInspectionEvalSuite(fixtureName),
+		found: goFixtureReport?.foundSymbols.length,
+		flagged: goFixtureReport?.flaggedCleanSymbols.length,
+		extras: goFixtureReport?.unlabelledFindings.length,
+		secretLeaks: goFixtureReport?.secretMarkerLeakCount,
+		passed: !!goFixtureReport && passesGoSuite(goFixtureReport, MAX_UNLABELLED_COUNT),
 	}
 })
 const suiteChecks = [
 	...kindSuites,
 	...performanceControlSuites,
-	...(techStackReport ? [{ kind: "upgrades", passed: techStackReport.isBarMet }] : []),
+	...(readMode === "full" ? goSuites : []),
+	...techStackReports.map(({ fixtureName, isBarMet }) => ({
+		kind: toInspectionEvalSuite(fixtureName),
+		passed: isBarMet,
+	})),
 ].filter((suiteCheck) => !requestedSuite || suiteCheck.kind === requestedSuite)
 const referenceFile = Bun.file(join(import.meta.dir, "../results/scoped-reads/before.json"))
 const referenceReport = readMode === "full" && (await referenceFile.exists()) ? await referenceFile.json() : null
 const suiteResults = suiteChecks.map((suiteCheck) => {
-	const suiteReports = [...fixtureReports, ...(techStackReport ? [techStackReport] : [])].filter(
+	const suiteReports = [...fixtureReports, ...techStackReports].filter(
 		(fixtureReport) => toInspectionEvalSuite(fixtureReport.fixtureName) === suiteCheck.kind,
 	)
 	const suiteCostDollars = suiteReports.reduce(
@@ -346,43 +314,44 @@ console.table(suiteResults)
 
 // Check for refusals, unexpected aliases and responses served by a different model.
 const findingPassEndings = [
-	...(techStackReport ? [techStackReport.passEnding] : []),
-	...fixtureReports.map((fixtureReport) => fixtureReport.passEnding),
+	...(countedTechStackReport ? [countedTechStackReport.passEnding] : []),
+	...countedFixtureReports.map((fixtureReport) => fixtureReport.passEnding),
 ]
 const otherModelCallCount =
-	(techStackReport?.otherModelCallCount ?? 0) + sumOf((fixtureReport) => fixtureReport.otherModelCallCount)
+	(countedTechStackReport?.otherModelCallCount ?? 0) + sumOf((fixtureReport) => fixtureReport.otherModelCallCount)
 const hasCompletedOnBoundModel = !findingPassEndings.includes("refused") && otherModelCallCount === 0
 console.log(
 	`pass endings: ${findingPassEndings.join(", ")}; ${otherModelCallCount} calls outside the expected aliases or models`,
 )
-const passedRunCount = (techStackReport?.passedUnitCount ?? 0) + sumOf((fixtureReport) => fixtureReport.passedUnitCount)
-const runCount = (techStackReport?.unitCount ?? 0) + sumOf((fixtureReport) => fixtureReport.unitCount)
-const unsettledReceiptCount =
-	(techStackReport?.unknownReceipts ?? 0) + sumOf((fixtureReport) => fixtureReport.unknownReceipts)
+const passedRunCount =
+	(countedTechStackReport?.passedUnitCount ?? 0) + sumOf((fixtureReport) => fixtureReport.passedUnitCount)
+const runCount = (countedTechStackReport?.unitCount ?? 0) + sumOf((fixtureReport) => fixtureReport.unitCount)
+const unpricedModelAttemptCount =
+	(countedTechStackReport?.unknownReceipts ?? 0) + sumOf((fixtureReport) => fixtureReport.unknownReceipts)
 // Check coverage independently of the grade.
 const isReadComplete =
-	failedFixtures.length === 0 &&
+	failedFixtures.every((fixtureName) => !requestedSuite && isGoSuite(toInspectionEvalSuite(fixtureName))) &&
 	findingPassEndings.every((passEnding) => passEnding === "finished") &&
-	fixtureReports.every(
+	countedFixtureReports.every(
 		(fixtureReport) => !fixtureReport.unfinishedSubjects.length && fixtureReport.changedPathRead !== false,
 	)
 // Reconcile ranking costs and effective routes.
 const isSuiteValid =
-	suiteResults.every((suiteResult) => suiteResult.passed) &&
+	suiteResults.every((suiteResult) => suiteResult.passed || (!requestedSuite && isGoSuite(suiteResult.kind))) &&
 	hasCompletedOnBoundModel &&
-	(!techStackReport ||
-		(techStackReport.rankingDollars > 0 &&
-			Math.abs(techStackReport.receiptDollars - techStackReport.costDollars) < 0.000001))
+	(!countedTechStackReport ||
+		(countedTechStackReport.rankingDollars > 0 &&
+			Math.abs(countedTechStackReport.receiptDollars - countedTechStackReport.costDollars) < 0.000001))
 // Apply the full release bar only when all suites ran.
 const isBarMet = requestedSuite
-	? isSuiteValid && isReadComplete && !unsettledReceiptCount && passedRunCount === runCount
+	? isSuiteValid && isReadComplete && !unpricedModelAttemptCount && runCount > 0 && passedRunCount === runCount
 	: passesInspectionGate({
 			found: foundCount,
 			passed: passedRunCount,
 			units: runCount,
 			checks: isSuiteValid,
 			complete: isReadComplete,
-			unsettled: unsettledReceiptCount,
+			unsettled: unpricedModelAttemptCount,
 			offRoute: otherModelCallCount,
 		})
 
@@ -400,6 +369,9 @@ for (const fixtureReport of fixtureReports) {
 			({ filePath, symbolName, findingType, mechanism }) =>
 				`unlabelled ${filePath} ${symbolName} ${findingType}: ${mechanism}`,
 		),
+		...fixtureReport.otherKindFindings.map(
+			({ filePath, symbolName, findingType }) => `planted for another kind ${filePath} ${symbolName} ${findingType}`,
+		),
 	]
 	for (const reportLine of reportLines) {
 		console.log(`  ${reportLine}`)
@@ -407,7 +379,10 @@ for (const fixtureReport of fixtureReports) {
 }
 
 // the summary line, then the saved result, which the badge counts
-const costDollars = (techStackReport?.costDollars ?? 0) + sumOf((fixtureReport) => fixtureReport.costDollars)
+const costDollars = fixtureReports.reduce(
+	(totalDollars, fixtureReport) => totalDollars + fixtureReport.costDollars,
+	techStackReports.reduce((totalDollars, techStackReport) => totalDollars + techStackReport.costDollars, 0),
+)
 const barText = isBarMet ? "meets the bar" : "below the bar"
 console.log(
 	`found ${foundCount}/${plantedCount}, ${flaggedCount} flagged, ${unlabelledCount} unlabelled, fix effort matched ${fixEffortMatchedCount}/${foundCount}: ${barText}`,
@@ -429,9 +404,9 @@ await saveEvalResult({
 		findingPromptVersion: 19,
 		scopeVersion: 1,
 		failedFixtures,
-		setupDollars: (techStackReport?.setupDollars ?? 0) + sumOf((fixtureReport) => fixtureReport.setupDollars),
+		setupDollars: (countedTechStackReport?.setupDollars ?? 0) + sumOf((fixtureReport) => fixtureReport.setupDollars),
 		foundCount,
-		unsettled: unsettledReceiptCount,
+		unsettled: unpricedModelAttemptCount,
 	},
 	ranOn: new Date().toISOString().slice(0, 10),
 	...readGitState(),
@@ -447,5 +422,5 @@ await saveEvalResult({
 	costDollars,
 	isBarMet,
 	suites: suiteResults,
-	fixtureReports: [...fixtureReports, ...(techStackReport ? [techStackReport] : [])],
+	fixtureReports: [...fixtureReports, ...techStackReports],
 })

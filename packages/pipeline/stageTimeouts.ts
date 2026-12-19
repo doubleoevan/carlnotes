@@ -222,6 +222,11 @@ export const INSPECTION_SNAPSHOT_TIMEOUT_MS = 10 * MINUTE_MS
 export const INSPECTION_CONTEXT_TIMEOUT_MS = 5 * MINUTE_MS
 export const INSPECTION_SHORT_ATTEMPTS = 3
 
+// the time for one read preview attempt to wait for a slot, store a snapshot, read the selection and estimate the cost.
+// a request waits a shorter time that ends before a proxy's 100 seconds. the next request joins the running preview
+export const INSPECTION_READ_PREVIEW_TIMEOUT_MS = 5 * MINUTE_MS
+export const INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS = 90_000
+
 // the finding work gets eight hours an attempt and three attempts. it heartbeats and resumes from its checkpoint, and an
 // attempt that a worker's shutdown cut short is scheduled again without counting
 export const INSPECTION_FINDING_TIMEOUT_MS = 8 * HOUR_MS

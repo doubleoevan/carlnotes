@@ -35,19 +35,40 @@ Use the OpenSpec CLI to generate agent-specific workflows. Leave the generated `
 The command syntax varies by agent. Propose, apply and verify each feature. Archive only through the project
 ship workflow after review.
 
+### Vendored skills
+
+[skills-lock.json](../../skills-lock.json) pins every vendored skill. Never edit a copy under `.agents/skills/`, because
+the next update overwrites it. Run the skills CLI through `bunx`:
+
+```bash
+bunx skills update -y
+```
+
+```bash
+bunx skills add <owner>/<repository> --skill <name> --agent claude-code codex opencode gemini-cli cursor --project --audit -y
+```
+
+Read the audit results that either command prints and the diff before you keep a version. An update gets its own
+`chore(skills)` commit. Then run `bun scripts/check-agent-parity.ts`.
+
+Three vendored skills guide the Rust source reader: `ast-grep` for its YAML rules, `openai-codex-rust-patterns` for
+the binary and `rust-best-practices`. Where one disagrees with the code-style skill on comments or naming,
+code-style wins.
+
 ### Edit checks for coding agents
 
 The hook runs [check-edits.sh](../../scripts/check-edits.sh) after a write, edit or patch. Git selects changes
 since the merge base with `origin/main`, falling back to local `main`. It includes staged, unstaged and non-ignored
 untracked files. The command ignores the hook payload. It checks workspace structure for changed `package.json`
-files and comments for changed `.ts` files. Failures go to standard error and return status 2.
+files and comments for changed `.ts` and `.rs` files. Failures go to standard error and return status 2.
 
 Put one short imperative `//` comment above each logical group. Skim the comments to check the sequence and
 verify each description against the code. More than eight consecutive uncommented statement lines fail the
 counter. Multiline text and type members are continuations. Statements inside template expressions still count.
+In Rust, `//`, `///` and `//!` lines are comments, and `use` blocks and `#[...]` lines are skipped like imports.
 
-Preflight and CI run `bash scripts/check-edits.sh --all`. They check every `.ts` file, including tests,
-fixtures and declarations. The `.tsx` exemption applies in both modes. The CI comparison base only affects
+Preflight and CI run `bash scripts/check-edits.sh --all`. They check every `.ts` and `.rs` file, including
+tests, fixtures and declarations. The `.tsx` exemption applies in both modes. The CI comparison base only affects
 manifest selection. Run `bash scripts/check-comment-groups.sh --all` for the full comment check alone.
 
 ## Add an agent
@@ -83,9 +104,10 @@ root=$(git rev-parse --show-toplevel) || exit 2; bash "$root/scripts/check-edits
 ## Preflight and review
 
 `git push` runs [preflight.sh](../../scripts/preflight.sh) through a
-repo-routed [pre-push hook](../../.githooks/pre-push). It checks agent parity, all TypeScript comment groups and changed manifests before Biome, the package boundary
-check, the Knip dead-code check, the component parity, client parity, purchase
-path, and contract freeze checks, tsc, the workflow bundle check, and the tests.
+repo-routed [pre-push hook](../../.githooks/pre-push). It checks agent parity, all TypeScript and Rust comment groups
+and changed manifests before Biome, the package boundary check, the Knip dead-code check, the component parity, client
+parity, purchase path, and contract freeze checks, tsc, the workflow bundle check, the source reader's cargo checks and
+release build, and the tests.
 Knip fails on a file, export, type, or dependency nothing uses, and a file that
 only a script or a `new URL(...)` loads is declared as an entry in
 [knip.jsonc](../../knip.jsonc), beside the name of its loader. The component

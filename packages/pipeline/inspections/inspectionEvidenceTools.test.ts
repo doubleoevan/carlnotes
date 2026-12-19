@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test"
 import { createEvidenceTools } from "./inspectionEvidenceTools"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
+import { readTestMap } from "./sourceReadTestFixtures"
 
 test("bounded ranges, repeat pointers and new partitions", () => {
 	const files = new Map([
 		["a.ts", ["export function run(){", ...Array.from({ length: 300 }, () => "match"), "}"].join("\n")],
 	])
 	// build the evidence tools
-	const map = buildInspectionMap(files)
+	const map = readTestMap(files)
 	let turn = 1
 	const [read, search] = createEvidenceTools(files, map, () => turn)
 	const range = { path: "a.ts", symbol: "run" }
@@ -27,7 +27,7 @@ test("one long multibyte line can resume without loss", () => {
 	// prepare a single multibyte line
 	const source = "🌊".repeat(10000)
 	const files = new Map([["a", source]])
-	const [read] = createEvidenceTools(files, buildInspectionMap(files), () => 1)
+	const [read] = createEvidenceTools(files, readTestMap(files), () => 1)
 	let next: { startLine: number; offset: number } | null = { startLine: 1, offset: 0 }
 	let full = ""
 	// follow the continuation while enforcing the byte limit

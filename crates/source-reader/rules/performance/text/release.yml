@@ -1,0 +1,14 @@
+# finds a line that deploys a service or sets the process that the service runs
+checkName: release
+subject: capacityAndDeploys
+unless: workerQueue
+any:
+  - evaluator: rolloutCommand
+  - path: deploymentPath
+    text: wholeLine
+    pattern: releaseInstruction
+  - path: deploymentPath
+    text: wholeLine
+    pattern: processEntry
+  - text: wholeLine
+    pattern: deploymentCommand

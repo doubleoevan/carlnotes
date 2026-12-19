@@ -142,8 +142,8 @@ async function admitScheduledInspection(
 	now: Date,
 ): Promise<ScheduledInspectionOutcome> {
 	const { topicId } = inspectionRepository
-	// Price a complete manifest before reserving. No partial incremental hold can strand a scheduled run.
-	const quote = inspectionRepository.hasBaseline ? await previewInspectionRead(topicId, null, false) : undefined
+	// estimate the whole next read before reserving. no partial incremental reservation can strand a scheduled Inspection
+	const quote = inspectionRepository.hasReadBaseline ? await previewInspectionRead(topicId, null, false) : undefined
 	if (quote === null) {
 		return "notStarted"
 	}

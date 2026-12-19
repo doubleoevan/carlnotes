@@ -1,0 +1,6 @@
+# finds a call that blocks the thread
+checkName: blockingRequest
+subject: hotPathIo
+any:
+  - text: wholeLine
+    pattern: blockingCall

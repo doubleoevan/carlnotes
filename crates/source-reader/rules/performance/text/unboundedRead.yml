@@ -1,0 +1,12 @@
+# finds a collection read with no limit in its call chain
+checkName: unboundedRead
+subject: databaseQueries
+unless: loopQuery
+all:
+  - text: wholeLine
+    pattern: collectionCall
+  - text: linesBefore
+    pattern: databaseName
+none:
+  - text: callChain
+    pattern: readLimit

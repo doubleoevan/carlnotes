@@ -25,6 +25,9 @@ import type { RepositoryReader } from "./repositoryReader"
 // api reports as paused with its own status
 export type InspectionStartRefusalKind = InspectionStartRefusal | "switchedOff"
 
+// an Inspection Repository's row without its read baseline. a start never loads the read baseline
+type InspectionRepositoryRow = Omit<typeof inspectionRepositories.$inferSelect, "readBaseline">
+
 // a refused start, with the cents short if the start gate refused it
 export type InspectionStartRefused = {
 	status: "refused"
@@ -138,7 +141,7 @@ export async function startInspection({
 			.where(eq(inspectionRepositories.topicId, topicId))
 			.for("no key update")
 		// A caller without a preview cannot turn a possible incremental read into a full charge.
-		if (trigger === "manual" && !quote && current?.readBaseline != null) {
+		if (trigger === "manual" && !quote && current?.hasReadBaseline) {
 			return "previewRequired" as const
 		}
 		// recheck the locked repository and owner
@@ -300,7 +303,7 @@ async function isUnchangedCommit({
 	inspectionRepository,
 	reader,
 }: {
-	inspectionRepository: typeof inspectionRepositories.$inferSelect
+	inspectionRepository: InspectionRepositoryRow
 	reader: RepositoryReader
 }): Promise<boolean> {
 	// the last succeeded Inspection
@@ -349,11 +352,7 @@ export function isSameModulePaths(inspectedPaths: string[] | null, currentPaths:
 	return toKey(inspectedPaths) === toKey(currentPaths)
 }
 
-function matchesReadQuote(
-	row: typeof inspectionRepositories.$inferSelect,
-	quote: InspectionReadQuote,
-	userId: string | null,
-): boolean {
+function matchesReadQuote(row: InspectionRepositoryRow, quote: InspectionReadQuote, userId: string | null): boolean {
 	return (
 		// verify the quoted topic and owner
 		quote.policyKey === inspectionPolicyKey(row.inspectionKind) &&

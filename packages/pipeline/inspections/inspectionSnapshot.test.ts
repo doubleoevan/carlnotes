@@ -22,6 +22,7 @@ import {
 	toModulePathsHash,
 } from "./inspectionSnapshot"
 import { prepareInspectionSnapshot } from "./prepareInspectionSnapshot"
+import { toSnapshotFrame } from "./snapshotStream"
 
 // the fixture repository, its GitHub id, and the child process's script that reads its archive
 const REPOSITORY = { githubOwner: "carlnotes-fixtures", githubName: "orders-api", githubRepositoryId: 1001 }
@@ -94,10 +95,15 @@ afterEach(() => {
 test("a hard archive reader exit preserves only complete selected files already delivered", async () => {
 	// Simulate losing the reader after one valid entry and before the final reply.
 	const options = await toSnapshotOptions(null)
-	spyOn(childRequests, "runChildProcessRequest").mockImplementation(async ({ onProgress }) => {
-		onProgress?.({ status: "file", path: "src/keep.ts", text: "export const kept = true" })
-		onProgress?.({ status: "file", path: "src/other.ts", text: "unselected" })
-		onProgress?.({ status: "file", path: "src/keep.ts", text: "duplicate" })
+	const snapshotFrames = [
+		toSnapshotFrame("src/keep.ts", "export const kept = true"),
+		toSnapshotFrame("src/other.ts", "unselected"),
+		toSnapshotFrame("src/keep.ts", "duplicate"),
+		// the exit cuts the last file short
+		toSnapshotFrame("src/missing.ts", "export const missing = true").subarray(0, 24),
+	]
+	spyOn(childRequests, "runChildProcessRequest").mockImplementation(async ({ readOutput }) => {
+		readOutput?.(new Blob(snapshotFrames as BlobPart[]).stream())
 		throw new Error("killed")
 	})
 	// Leave pinned recovery unavailable so a missing final reply cannot hide a lost file.

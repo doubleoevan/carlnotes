@@ -24,6 +24,7 @@ import type {
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents } from "./inspectionCost"
 import { matchStoredInspectionFindings, type SymbolLines } from "./inspectionFindingFingerprint"
+import { readSnapshotEvidence, type SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { toRecheckSymbolLines, verifyStoredEvidence } from "./inspectionRecheckEvidence"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
@@ -101,7 +102,12 @@ export async function recheckInspectionFindings({
 	const recheckedFindings = toRecheckedFindings({ storedFindings, reports, results: rechecks.results, unchangedFiles })
 	const treePaths = new Set(treeEntries.map((treeEntry) => treeEntry.path))
 	let hasUnsavedResult = false
+	if (!recheckedFindings.length) {
+		return rechecks.results
+	}
 
+	// every finding is checked against one read of the snapshot
+	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal })
 	for (const inspectionFinding of recheckedFindings) {
 		// a result from local evidence needs no call, and a possibly moved finding keeps its status
 		signal?.throwIfAborted()
@@ -110,7 +116,7 @@ export async function recheckInspectionFindings({
 			inspectionFinding,
 			fileText,
 			treePaths,
-			snapshotFiles,
+			snapshotEvidence,
 			unchangedFiles,
 		)
 		if (verifyStoredEvidenceResult === "possiblyMoved") {
@@ -128,44 +134,26 @@ export async function recheckInspectionFindings({
 			continue
 		}
 
-		// one call over the symbol's current lines
-		const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles)
-		const symbolLines = toRecheckSymbolLines({
-			fileText: safeFiles.get(inspectionFinding.filePath) as string,
-			finding: inspectionFinding,
-			snapshotFiles: safeFiles,
+		// send the model recheck. a call that fails skips only this judgment
+		const modelRecheck = await sendModelRecheck({
 			inspectionKind,
+			inspectionFinding,
+			snapshotEvidence,
 			unchangedFiles,
-		})
-		const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding: inspectionFinding, symbolLines })
-		const call = await sendSchemaLockedInspectionCall({
-			canSkipFailedInspectionRequest: true,
-			inspectionKind,
 			litellmApiKey,
-			prompt,
-			outputSchema: recheckOutput,
 			signal,
 		}).catch((error) => skipRecheck(error, checkpointStore, signal))
-		// skip only this unanswered judgment.
-		if (!call) {
+		if (!modelRecheck) {
 			continue
 		}
-		rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + call.dollars }
 
 		// a refused or unreadable recheck stores no result, so the finding keeps its status
-		if (call.output) {
-			const modelRecheckResult = toModelRecheckResult({
-				inspectionKind,
-				finding: inspectionFinding,
-				output: call.output,
-				symbolLines,
-			})
-			rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheckResult)
-		} else {
-			reportError(new Error(`a recheck returned no result: ${call.stopReason}`), "inspection")
+		rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + modelRecheck.dollars }
+		if (modelRecheck.result) {
+			rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheck.result)
 		}
 		// the call's cost is charged with the write, and the results before it are saved with it
-		await checkpointStore.write({ ...checkpoint, rechecks }, call.dollars)
+		await checkpointStore.write({ ...checkpoint, rechecks }, modelRecheck.dollars)
 		hasUnsavedResult = false
 	}
 
@@ -174,6 +162,47 @@ export async function recheckInspectionFindings({
 		await checkpointStore.write({ ...checkpoint, rechecks }, 0)
 	}
 	return rechecks.results
+}
+
+type SendModelRecheckOptions = Pick<
+	RecheckInspectionFindingsOptions,
+	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal"
+> & { inspectionFinding: RecheckableInspectionFinding; snapshotEvidence: SnapshotEvidence }
+
+// one call over the symbol's current lines with the secret values masked, and the call's cost
+async function sendModelRecheck({
+	inspectionKind,
+	inspectionFinding,
+	snapshotEvidence,
+	unchangedFiles,
+	litellmApiKey,
+	signal,
+}: SendModelRecheckOptions): Promise<{ dollars: number; result?: InspectionRecheckResult }> {
+	// write the prompt from the masked files
+	const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotEvidence.snapshotFiles)
+	const symbolLines = toRecheckSymbolLines({
+		fileText: safeFiles.get(inspectionFinding.filePath) as string,
+		finding: inspectionFinding,
+		snapshotEvidence: { ...snapshotEvidence, snapshotFiles: safeFiles },
+		inspectionKind,
+		unchangedFiles,
+	})
+	const { prompt } = await buildFindingRecheckPrompt({ inspectionKind, finding: inspectionFinding, symbolLines })
+	const { output, dollars, stopReason } = await sendSchemaLockedInspectionCall({
+		canSkipFailedInspectionRequest: true,
+		inspectionKind,
+		litellmApiKey,
+		prompt,
+		outputSchema: recheckOutput,
+		signal,
+	})
+
+	// report a call that returned no result
+	if (!output) {
+		reportError(new Error(`a recheck returned no result: ${stopReason}`), "inspection")
+		return { dollars }
+	}
+	return { dollars, result: toModelRecheckResult({ inspectionKind, finding: inspectionFinding, output, symbolLines }) }
 }
 
 // a model recheck's result: its severity within the kind's limit, and a Security hot path flag the recheck can clear
@@ -274,7 +303,9 @@ export async function buildFindingRecheckPrompt({
 	return { prompt, name, registryPrompt }
 }
 
-/** A skipped judgment, even on unchanged code, cannot advance a successful read baseline. */
+/**
+ * Checks whether every recheck finished. A skipped judgment cannot advance the read baseline even on unchanged code.
+ */
 export async function hasCompleteRechecks(options: RecheckInspectionFindingsOptions): Promise<boolean> {
 	// a pass, an architecture read and guidance that all finished
 	const checkpoint = await options.checkpointStore.read()

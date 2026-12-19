@@ -13,7 +13,7 @@ import { inspections } from "@carlnotes/db/schema/inspections"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { canSeeTopic } from "@carlnotes/db/topicPermissions"
 import { toInspectionReportCard } from "@carlnotes/pipeline/inspections/inspectionReportCard"
-import { runPerformanceStaticChecks } from "@carlnotes/pipeline/inspections/inspectionStaticChecks"
+import { runTestPerformanceChecks } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { toToolHandler, VISITOR } from "../mcp/toolTestFixtures"
 import { toSignedInApp } from "../testSession"
@@ -209,7 +209,7 @@ test("the route and MCP read the same stored five rows, seven grades and config-
 	])
 	const options = {
 		inspectionKind: "performance" as const,
-		subjectsWithInspectionFindingCandidates: new Set(runPerformanceStaticChecks(files).keys()),
+		subjectsWithInspectionFindingCandidates: new Set(runTestPerformanceChecks(files).keys()),
 		inspectedLineCount: 10000,
 		fixedCount: 0,
 	}
@@ -240,7 +240,7 @@ test("the route and MCP read the same stored five rows, seven grades and config-
 	files.set("proxy.yml", "budget: 10")
 	const incrementalReportCard = toInspectionReportCard({
 		...options,
-		subjectsWithInspectionFindingCandidates: new Set(runPerformanceStaticChecks(files).keys()),
+		subjectsWithInspectionFindingCandidates: new Set(runTestPerformanceChecks(files).keys()),
 		findings: [{ ...modelSpendInspectionFinding, status: "fixed" }, sharedWorkerInspectionFinding],
 		fixedCount: 1,
 	})

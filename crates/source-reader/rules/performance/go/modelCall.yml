@@ -1,0 +1,24 @@
+# finds a call to a language model by the name of its SDK function
+id: modelCall
+language: go
+metadata:
+  subject: aiCalls
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: selector_expression
+    any:
+      - has:
+          field: field
+          regex: ^(?:Create(?:ChatCompletion|Completion|Message)s?(?:Stream)?|CreateEmbeddings?|CreateResponse|(?:Generate|Embed)Content(?:Stream)?|GenerateFromSinglePrompt|InvokeModel(?:WithResponseStream)?|Converse(?:Stream)?)$
+      - all:
+          - has:
+              field: field
+              regex: ^New(?:Streaming)?$
+          - has:
+              field: operand
+              kind: selector_expression
+              has:
+                field: field
+                regex: ^(?:Completions|Messages|Responses|Embeddings)$

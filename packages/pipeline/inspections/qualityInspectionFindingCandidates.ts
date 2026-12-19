@@ -1,11 +1,13 @@
 // Parse manifest and Knip data in memory. No package resolution, config loader or repository tool participates.
 import { posix } from "node:path"
+import { isGoPath, isGoTestPath } from "./goModules"
 import { inspectionManifestTargets } from "./inspectionAgentReadiness"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
-import { readInspectionRulebook } from "./inspectionRulebook"
+import { applicableRulebookEntries, type InspectionRulebook } from "./inspectionRulebook"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
-import { workspaceForFile } from "./packageCallSites"
-import { readDependencies } from "./packageDependencies"
+import { addDependencyCandidates } from "./qualityDependencyCandidates"
+import type { QualityFileFacts } from "./qualityFileFacts"
 
 type QualityInspectionFindingCandidate = InspectionFindingCandidate<"quality">
 type EntryPatterns = { entries: Bun.Glob[]; ignores: Bun.Glob[] }
@@ -77,10 +79,10 @@ function workspaceEntries(
 	}
 }
 
-function readPatterns(snapshotFiles: Map<string, string>): EntryPatterns | undefined {
+function readPatterns(packageFiles: Map<string, string>): EntryPatterns | undefined {
 	const entries: Bun.Glob[] = []
 	const ignores: Bun.Glob[] = []
-	for (const [filePath, fileText] of snapshotFiles) {
+	for (const [filePath, fileText] of packageFiles) {
 		if (!/(?:^|\/)(?:package\.json|knip\.jsonc?)$/.test(filePath)) {
 			continue
 		}
@@ -107,17 +109,18 @@ function readPatterns(snapshotFiles: Map<string, string>): EntryPatterns | undef
 
 function addUnusedExports(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
-	snapshotFiles: Map<string, string>,
+	{ unusedExportNames, wholeImportPaths }: QualityFileFacts,
 	mapFile: InspectionRepositoryMapFile,
 ): void {
-	// Look for exported names absent from every mapped consumer. Re-exports can hide callers.
-	const callerSources = mapFile.callers.map((filePath) => snapshotFiles.get(filePath) ?? "")
-	if (!callerSources.length || callerSources.some((fileText) => /\b(?:export|import)\s*\*/.test(fileText))) {
+	// a script that nothing imports is an entry or unreachable. a Go file belongs to its package without any import.
+	// an importer that takes the whole file can hide callers
+	if ((!mapFile.callers.length && !isGoPath(mapFile.path)) || wholeImportPaths.has(mapFile.path)) {
 		return
 	}
-	// Verify every exported name against its callers.
+	// report every exported name that no importer holds
+	const unusedNames = unusedExportNames.get(mapFile.path)
 	for (const exportedSymbol of mapFile.symbols) {
-		if (!exportedSymbol.exported || callerSources.some((fileText) => fileText.includes(exportedSymbol.name))) {
+		if (!unusedNames?.has(exportedSymbol.name)) {
 			continue
 		}
 		qualityInspectionFindingCandidates.push({
@@ -134,10 +137,10 @@ function addUnusedExports(
 }
 // Trace reachability from known application roots.
 function findUnreferencedCode(
-	snapshotFiles: Map<string, string>,
+	fileFacts: QualityFileFacts,
 	repositoryMap: InspectionRepositoryMap,
 ): QualityInspectionFindingCandidate[] {
-	const entryPatterns = readPatterns(snapshotFiles)
+	const entryPatterns = readPatterns(fileFacts.packageFiles)
 	if (!entryPatterns) {
 		return []
 	}
@@ -147,42 +150,23 @@ function findUnreferencedCode(
 		(mapFile) => !ignores.some((pathPattern) => pathPattern.match(mapFile.path)),
 	)
 	// follow ignored roots and transit modules while excluding them from candidate emission
-	const filesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
-	const entryPaths = new Set(
-		repositoryMap.files
-			.filter(
-				(mapFile) => entryPath.test(mapFile.path) || entries.some((pathPattern) => pathPattern.match(mapFile.path)),
-			)
-			.map((mapFile) => mapFile.path),
-	)
-	// Unknown dynamic loaders cannot establish dead code. Continue reviewing the ordinary whole selection.
-	if (
-		repositoryMap.files.some((mapFile) =>
-			/\b(?:import|require)\s*\(\s*[^'"\s]/.test(snapshotFiles.get(mapFile.path) ?? ""),
-		)
-	) {
-		return []
-	}
-	// Follow each mapped edge at most once.
-	const reachablePaths = new Set(entryPaths)
-	for (const filePath of reachablePaths) {
-		for (const dependency of filesByPath.get(filePath)?.references ?? []) {
-			reachablePaths.add(dependency)
-		}
-	}
+	const entryPaths = listEntryPaths(fileFacts, repositoryMap, entries)
+	const reachablePaths = listReachablePaths(repositoryMap, entryPaths)
+	const isTraceable = createTraceCheck(fileFacts)
+	const hasScriptEntry = [...entryPaths].some((entryFilePath) => !isGoPath(entryFilePath))
 	// Bound Cleanup candidates across the entire selection.
 	const qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[] = []
 	for (const mapFile of includedFiles) {
 		// Limit reachability candidates to source files with a static import graph.
 		if (
-			!SCRIPT_PATH_PATTERN.test(mapFile.path) ||
+			!isTraceable(mapFile.path) ||
 			entryPaths.has(mapFile.path) ||
 			qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES
 		) {
 			continue
 		}
 		// Require a known root before reporting unreachable code.
-		if (entryPaths.size && !reachablePaths.has(mapFile.path)) {
+		if ((hasScriptEntry || isGoPath(mapFile.path)) && !reachablePaths.has(mapFile.path)) {
 			qualityInspectionFindingCandidates.push({
 				subject: "cleanup",
 				path: mapFile.path,
@@ -192,131 +176,138 @@ function findUnreferencedCode(
 			})
 			continue
 		}
-		addUnusedExports(qualityInspectionFindingCandidates, snapshotFiles, mapFile)
+		addUnusedExports(qualityInspectionFindingCandidates, fileFacts, mapFile)
 	}
 	return qualityInspectionFindingCandidates
 }
 
-function manifestLeads(
-	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
-	filePath: string,
-	fileText: string,
-	importedPackageNames: Set<string>,
-): void {
-	try {
-		const manifest = JSON.parse(fileText)
-		const declarationLines = manifestDeclarationLines(fileText)
-		// Apply the remaining allowance inside each declaration group.
-		for (const dependencyGroup of [manifest.dependencies, manifest.devDependencies, manifest.optionalDependencies]) {
-			for (const packageName of Object.keys(dependencyGroup ?? {}).slice(0, 250)) {
-				if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
-					return
-				}
-				if (importedPackageNames.has(packageName) || packageName.length > 214) {
-					continue
-				}
-				// Point the reviewer at the declared dependency.
-				const lineNumber = declarationLines.get(packageName) ?? 1
-				qualityInspectionFindingCandidates.push({
-					subject: "cleanup",
-					path: filePath,
-					line: lineNumber,
-					checkName: "declaredDependency",
-					checkObservation: packageName,
-				})
-			}
-		}
-	} catch {}
-}
-// Spend only the remaining Cleanup slots.
-function addDependencyLeads(
-	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
-	snapshotFiles: Map<string, string>,
+// list the files that a runtime, a tool or a manifest starts from
+function listEntryPaths(
+	{ goProgramPaths }: QualityFileFacts,
 	repositoryMap: InspectionRepositoryMap,
-): void {
-	if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
-		return
-	}
-	// Use Tech Stack's workspace and call-site information where a pinned version is available.
-	const { dependencies } = readDependencies(snapshotFiles)
-	const importsByWorkspace = importedPackages(snapshotFiles, repositoryMap, dependencies)
-	// Compare declarations against observed imports.
-	for (const [filePath, fileText] of snapshotFiles) {
-		if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
-			return
+	entries: Bun.Glob[],
+): Set<string> {
+	const entryFiles = repositoryMap.files.filter(({ path }) =>
+		// a Go program or test starts itself no matter what its file is called
+		isGoPath(path)
+			? isGoTestPath(path) || goProgramPaths.has(path)
+			: entryPath.test(path) || entries.some((pathPattern) => pathPattern.match(path)),
+	)
+	return new Set(entryFiles.map((mapFile) => mapFile.path))
+}
+
+// follow each mapped edge from the entries at most once
+function listReachablePaths(repositoryMap: InspectionRepositoryMap, entryPaths: Set<string>): Set<string> {
+	const filesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
+	const goPathsByFolder = Map.groupBy([...filesByPath.keys()].filter(isGoPath), (filePath) => posix.dirname(filePath))
+	const reachablePaths = new Set(entryPaths)
+	for (const filePath of reachablePaths) {
+		for (const dependency of filesByPath.get(filePath)?.references ?? []) {
+			reachablePaths.add(dependency)
 		}
-		if (!/(^|\/)package\.json$/.test(filePath)) {
-			continue
+		// Go builds a package as a whole. one reached file reaches its folder
+		for (const packagePath of isGoPath(filePath) ? (goPathsByFolder.get(posix.dirname(filePath)) ?? []) : []) {
+			reachablePaths.add(packagePath)
 		}
-		// Emit only declarations missing from the usage index.
-		manifestLeads(
-			qualityInspectionFindingCandidates,
-			filePath,
-			fileText,
-			importsByWorkspace.get(posix.dirname(filePath)) ?? new Set(),
-		)
 	}
+	return reachablePaths
+}
+
+// whether the map can show that a file is unused
+function createTraceCheck({ goProgramPaths, hasUnknownLoader }: QualityFileFacts): (filePath: string) => boolean {
+	// a Go module with no program is a library. other repositories import the packages of a library.
+	// an unknown dynamic loader can use any script. no script is reported with an unknown loader
+	const hasGoProgram = [...goProgramPaths].some((filePath) => !isGoTestPath(filePath))
+	return (filePath) => (isGoPath(filePath) ? hasGoProgram : SCRIPT_PATH_PATTERN.test(filePath) && !hasUnknownLoader)
 }
 
 function pathWithin(filePath: string, folderPath: string): boolean {
 	return folderPath === "." || filePath === folderPath || filePath.startsWith(`${folderPath}/`)
 }
 
+// a rule line that names an importing module and an imported module and says whether the import is allowed
+type ModuleBoundaryRule = {
+	rulePath: string
+	ruleLine: number
+	scope: string
+	importerFolder: string
+	importedFolder: string
+	isAllowList: boolean
+}
+
+// read the boundary rules once. a large repository checks each of its files against the rules
+function readModuleBoundaryRules(rulebook: InspectionRulebook): ModuleBoundaryRule[] {
+	return rulebook.flatMap(({ path: rulePath, scope, text }) =>
+		text.split("\n").flatMap((lineText, lineIndex) => {
+			// require two named modules and an explicit direction. leave other prose to the reviewer
+			const boundaryMatch =
+				/^\s*[-*]?\s*`?([\w./-]+)`?\s+(must not|cannot|may not|may only)\s+import(?: from)?\s+`?([\w./-]+?)`?\.?\s*$/i.exec(
+					lineText,
+				)
+			if (!boundaryMatch) {
+				return []
+			}
+
+			// check the direction of the explicit constraint
+			const [, importerFolder = "", constraintDirection = "", importedFolder = ""] = boundaryMatch
+			const isAllowList = constraintDirection.toLowerCase() === "may only"
+			return [{ rulePath, ruleLine: lineIndex + 1, scope, importerFolder, importedFolder, isAllowList }]
+		}),
+	)
+}
+
 function addModuleBoundaryCandidates(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
 	mapFile: InspectionRepositoryMapFile,
-	boundaryRule: { path: string; text: string },
+	{ rulePath, ruleLine, importerFolder, importedFolder, isAllowList }: ModuleBoundaryRule,
 ): void {
-	for (const [lineIndex, ruleLine] of boundaryRule.text.split("\n").entries()) {
-		// Require two named modules and an explicit direction. Leave other prose to the reviewer.
-		const boundaryMatch =
-			/^\s*[-*]?\s*`?([\w./-]+)`?\s+(must not|cannot|may not|may only)\s+import(?: from)?\s+`?([\w./-]+?)`?\.?\s*$/i.exec(
-				ruleLine,
-			)
-		if (!boundaryMatch || !pathWithin(mapFile.path, boundaryMatch[1] ?? "")) {
+	if (!pathWithin(mapFile.path, importerFolder)) {
+		return
+	}
+	for (const filePath of mapFile.references) {
+		if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+			return
+		}
+		// honor an explicit deny even if the denied folder sits inside the importer's folder
+		if (
+			pathWithin(filePath, importedFolder) === isAllowList ||
+			(isAllowList && importerFolder !== "." && pathWithin(filePath, importerFolder))
+		) {
 			continue
 		}
-		// Check the direction of the explicit constraint.
-		const isAllowList = boundaryMatch[2]?.toLowerCase() === "may only"
-		const importerFolder = String(boundaryMatch[1])
-		const targetFolder = String(boundaryMatch[3])
-		for (const filePath of mapFile.references) {
-			if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
-				return
-			}
-			// Honor an explicit deny even when its target is nested under the importer.
-			if (
-				pathWithin(filePath, targetFolder) === isAllowList ||
-				(isAllowList && importerFolder !== "." && pathWithin(filePath, importerFolder))
-			) {
-				continue
-			}
-			qualityInspectionFindingCandidates.push({
-				subject: "structure",
-				path: mapFile.path,
-				line: 1,
-				checkName: "moduleBoundary",
-				checkObservation: `${boundaryRule.path}:${String(lineIndex + 1)}`,
-				matchingFilePath: filePath,
-				matchingStartLine: 1,
-			})
-		}
+		qualityInspectionFindingCandidates.push({
+			subject: "structure",
+			path: mapFile.path,
+			line: 1,
+			checkName: "moduleBoundary",
+			checkObservation: `${rulePath}:${String(ruleLine)}`,
+			matchingFilePath: filePath,
+			matchingStartLine: 1,
+		})
 	}
 }
 
-export function collectQualityInspectionFindingCandidates(
-	snapshotFiles: Map<string, string>,
-	repositoryMap: InspectionRepositoryMap,
-): QualityInspectionFindingCandidate[] {
-	const cleanupCandidates = findUnreferencedCode(snapshotFiles, repositoryMap)
-	addDependencyLeads(cleanupCandidates, snapshotFiles, repositoryMap)
+export function collectQualityInspectionFindingCandidates({
+	fileFacts,
+	sourceRead,
+	rulebook,
+}: {
+	fileFacts: QualityFileFacts
+	sourceRead: InspectionSourceRead
+	rulebook: InspectionRulebook
+}): QualityInspectionFindingCandidate[] {
+	const repositoryMap = sourceRead.map
+	const cleanupCandidates = findUnreferencedCode(fileFacts, repositoryMap)
+	addDependencyCandidates(cleanupCandidates, fileFacts.packageFiles, sourceRead)
+	// check each importing file against the boundary rules. skip the files that import nothing
+	const boundaryRules = readModuleBoundaryRules(rulebook)
 	const structureCandidates: QualityInspectionFindingCandidate[] = []
 	for (const mapFile of repositoryMap.files) {
 		if (!mapFile.references.length) {
 			continue
 		}
 		// Reserve separate capacity for Structure leads.
-		for (const boundaryRule of readInspectionRulebook(snapshotFiles, mapFile.path)) {
+		for (const boundaryRule of applicableRulebookEntries(boundaryRules, mapFile.path)) {
 			if (structureCandidates.length >= MAX_SUBJECT_CANDIDATES) {
 				return [...cleanupCandidates, ...structureCandidates]
 			}
@@ -325,50 +316,4 @@ export function collectQualityInspectionFindingCandidates(
 		}
 	}
 	return [...cleanupCandidates, ...structureCandidates]
-}
-
-function manifestDeclarationLines(fileText: string): Map<string, number> {
-	const declarationLines = new Map<string, number>()
-	for (const [lineIndex, manifestLine] of fileText.split("\n").entries()) {
-		// Keep the first declaration for each package.
-		for (const [, packageName] of manifestLine.matchAll(/"([^"\\]{1,214})"\s*:/g)) {
-			if (packageName && !declarationLines.has(packageName)) {
-				declarationLines.set(packageName, lineIndex + 1)
-			}
-		}
-	}
-
-	return declarationLines
-}
-function importedPackages(
-	snapshotFiles: Map<string, string>,
-	repositoryMap: InspectionRepositoryMap,
-	dependencies: ReturnType<typeof readDependencies>["dependencies"],
-): Map<string, Set<string>> {
-	const importsByWorkspace = new Map<string, Set<string>>()
-	function workspaceImports(workspacePath: string): Set<string> {
-		const packageNames = importsByWorkspace.get(workspacePath) ?? new Set<string>()
-		importsByWorkspace.set(workspacePath, packageNames)
-		return packageNames
-	}
-	// Credit a static import only to the package containing its source file.
-	for (const mapFile of repositoryMap.files) {
-		const importedPackageNames = workspaceImports(workspaceForFile(snapshotFiles, mapFile.path))
-		for (const importSpecifier of [...mapFile.unresolved, ...(mapFile.resolvedPackages ?? [])]) {
-			if (importSpecifier === "node" || importSpecifier.startsWith("node:")) {
-				importedPackageNames.add("@types/node")
-			}
-			// Treat a subpath import as a use of its package.
-			const specifierParts = importSpecifier.split("/")
-			importedPackageNames.add(specifierParts.slice(0, importSpecifier.startsWith("@") ? 2 : 1).join("/"))
-		}
-	}
-	// Add confirmed package call sites.
-	for (const dependency of dependencies) {
-		if (dependency.packageCallSites.length) {
-			workspaceImports(dependency.workspace).add(dependency.declaredPackageName ?? dependency.packageName)
-		}
-	}
-
-	return importsByWorkspace
 }

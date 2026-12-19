@@ -61,17 +61,24 @@ Set `VITE_TURNSTILE_SITE_KEY`, `VITE_POSTHOG_KEY`, `VITE_POSTHOG_HOST` and the
 [browser monitoring settings](#checking-telemetry) at build time. Vite includes those public values in the
 browser bundle. Keep upload credentials in the deployment builder's secret mount.
 
+The first stages build the source reader, the Rust binary that reads source files for an Inspection. `cargo chef`
+builds the crate's locked dependencies on a layer of their own, so a change to a rule or to the crate's source rebuilds
+the binary alone. The runtime stage copies only the binary, to
+`/app/crates/source-reader/target/release/source-reader`. That is the default path, so set `SOURCE_READER_PATH` only to
+run another build. The inspections worker runs the binary with `--version` at its start and stops if the binary is
+missing or its rules version differs from the code's.
+
 `--platform=linux/amd64` matters on Apple Silicon. The Doppler CLI is copied from `dopplerhq/cli:3.77.0`, which
 publishes amd64 only.
 
 The image smoke test boots a built image the way production does, with no secrets. CI's `image-smoke` job builds the
-image on every pull request and every push to `main`, then runs
-[scripts/image-smoke.sh](../../scripts/image-smoke.sh) against it. The script starts Postgres with pgvector and Neon's
-WebSocket proxy on one Docker network, migrates the empty database from the image, and starts the api with
-`NODE_ENV=production` and dummy settings. It fails if the api exits, never responds to `/api/health` within 90 seconds,
-or responds with anything but 200 for `/`, `/plans`, `/api/health`, or `/api/health/ready`, and it prints the
-containers' logs on failure. The same steps run locally against an image built with Cloudflare's public always-pass
-Turnstile key:
+image on every pull request and every push to `main`, then runs [scripts/image-smoke.sh](../../scripts/image-smoke.sh)
+against it. The script runs the source reader as the inspections worker does at its start. It starts Postgres with
+pgvector and Neon's WebSocket proxy on one Docker network, migrates the empty database from the image, and starts the
+api with `NODE_ENV=production` and dummy settings. It fails if the source reader does not run, if the api exits, never
+responds to `/api/health` within 90 seconds, or responds with anything but 200 for `/`, `/plans`, `/api/health`, or
+`/api/health/ready`, and it prints the containers' logs on failure. The same steps run locally against an image built
+with Cloudflare's public always-pass Turnstile key:
 
 ```bash
 docker build --build-arg VITE_TURNSTILE_SITE_KEY=1x00000000000000000000AA -t carlnotes-smoke:local .
@@ -129,7 +136,7 @@ and either serves every path. The public domain's path routes decide which one a
 | `web` | `bun run web` | the same plan and autoscaling as `app` | the base path, and the higher-priority routes below | `app-health-checks.json` |
 | `temporal-worker` | `bun run temporal:main` | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16 | none | none |
 | `temporal-films` | `bun run temporal:films` | 4 vCPU and 8 GB, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2`, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2 | none | none |
-| `temporal-inspections` | `bun run temporal:inspections` | 4 vCPU and 8 GB, 4 GB disk, private port 9464, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2 | none | none |
+| `temporal-inspections` | `bun run temporal:inspections` | 4 vCPU and 8 GB, 5 GB disk, private port 9464, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2 | none | none |
 | `inspections-release` job | `bun run inspections:release` | 1 vCPU and 1,024 MB, run by `release-main` alone, `NORTHFLANK_API_TOKEN` in its own runtime variables | none | a failed run reported under `job` |
 | `scan-sweep` cron job | `bun run schedule` | 1 vCPU and 1,024 MB | none | the `scan-sweep` cron monitor |
 | `reset-monthly-budgets` cron job | `bun run reset:monthly-budgets` | **Owner** | none | the `reset-monthly-budgets` cron monitor |
@@ -640,11 +647,13 @@ filled in by hand.
    `SCAN_CONCURRENCY=8`, remove it to take the new default.
 9. **Create the inspection service and its release job before the push that adds them.** **Owner:** in Northflank:
    - `temporal-inspections`: a deployment service from the `build` service on `main` with the command
-     `bun run temporal:inspections`, 4 vCPU and 8 GB, 4 GB of ephemeral storage, a private HTTP port 9464, a
+     `bun run temporal:inspections`, 4 vCPU and 8 GB, 5 GB of ephemeral storage, a private HTTP port 9464, a
      termination grace of 150 seconds, and the Doppler token the other workers have. Turn on autoscaling from 1 to 4
      replicas on the custom metric `carlnotes_inspection_demand` at a target of 2, read from `/metrics` on port 9464,
      or on cpu at 70% if the plan has no custom metric autoscaling. Northflank has no scale-in delay to set: it lowers
      the replica count only once every check in its fixed five-minute window allows the lower count.
+   - A service created with 4 GB of ephemeral storage gets 5 GB before the release that raises the inspection size
+     limit to 345 MB. How to add capacity has the disk formula. Its memory stays at 8 GB.
    - `inspections-release`: a manual job from the `build` service with the command `bun run inspections:release`, 1
      vCPU and 1,024 MB, the Doppler token, and the runtime variable `NORTHFLANK_API_TOKEN`: a Northflank API token
      with access to this project's services alone. Keep the token out of Doppler, so no other process can read it.
@@ -791,7 +800,7 @@ Every process holds a database pool, so the pool count comes first.
 | `web` | every page render, document, and public image, once its routes are added | the same as `app` | 150 seconds | the same as `app` | raise the autoscaler's maximum, then the plan |
 | `temporal-worker` | every Temporal queue but the three that render films and `inspections`, with the films' and an Inspection's short writes | 2 vCPU and 4,096 MB, 2 to 4 replicas autoscaled on `carlnotes_scan_demand` at 16, 2 GB disk | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
 | `temporal-films` | the film queue, the rebuild queue, and the backfill's queue | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_film_demand` at 2, 5 GB disk, `TOPIC_VIDEO_CONCURRENCY=2` | 180 seconds | none | raise the autoscaler's maximum, or add replicas by hand |
-| `temporal-inspections` | an Inspection's workflow, its long steps, and its podcast episode's child workflow on `inspections` | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2, 4 GB disk, `INSPECTION_CONCURRENCY` 2 by default | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand. A new `INSPECTION_CONCURRENCY` changes the autoscaling target and the disk with it |
+| `temporal-inspections` | an Inspection's workflow, its long steps, a large selection's read preview, and its podcast episode's child workflow on `inspections` | 4 vCPU and 8 GB, 1 to 4 replicas autoscaled on `carlnotes_inspection_demand` at 2, 5 GB disk, `INSPECTION_CONCURRENCY` 2 by default | 150 seconds | none | raise the autoscaler's maximum, or add replicas by hand. A new `INSPECTION_CONCURRENCY` changes the autoscaling target and the disk with it |
 | `temporal` | the Temporal server | 1 vCPU and 1,024 MB, 1 replica | **Owner** | TCP liveness on 7233 | raise the plan |
 | `litellm` | the proxy in front of every model call | 1 vCPU and 4,096 MB, 2 replicas | **Owner** | liveness on `/health/liveliness` | add replicas |
 | `redis` addon | Redis 8.10.1, eviction `allkeys-lru` | 0.2 vCPU and 512 MB, 1 replica, 6 GB NVMe disk | not applicable | the platform's | raise the plan |
@@ -880,15 +889,41 @@ fixed five-minute window allows the lower count, and a replica it stops mid-pass
 on another replica. If `INSPECTION_CONCURRENCY` changes, set the autoscaling target to the new slot count and the disk
 from the formula below.
 
-The disk is `slots × (50 MB + 1 GiB + measured peak) × 1.5`, rounded up to the next whole GB: the inspection size limit
-(`INSPECTION_SIZE_LIMIT_BYTES`), the unpacked tree's limit, and the child processes' own files for each slot. On
-2026-12-14, two snapshot children read an archive built to the limits at once (2,000 files, 1,000 MiB unpacked, 78 MB
-gzipped), and the quality and security reader children read the largest eval fixture (`security-portal`, 38 KB) at once.
-Each wrote 0 bytes under its `TMPDIR`, because the archive streams over standard input and the tree stays in memory. So
-the measured peak is 0, two slots give 3.4 GB, and the service gets 4 GB. An Inspection's podcast episode records as a
-child workflow on `inspections`, and its activities run on the podcast episode queues: its script and publish on
-`episode-recordings`, a scheduled Inspection's chapters on `episode-scheduled-chapters`, and its encode of up to 50
-minutes on `episode-encodes`.
+A read preview of a selection above 50,000,000 bytes takes one of those slots for one read, because `app` and
+`scan-sweep` have neither the memory nor the cores to read it. The preview has 5 minutes. The api waits up to 90
+seconds for it and the sweep waits the 5 minutes. If every slot holds a finding pass for longer than that, or a first
+preview of a new commit near the size limit takes longer than the api waits, "Inspect again" shows that the estimate
+is unavailable. The preview keeps running, and asking again joins it. A scheduled Inspection whose preview fails
+waits for a later sweep. A waiting preview counts in `carlnotes_inspection_demand`. List the previews with
+`temporal workflow list --query 'WorkflowType="previewInspectionReadWorkflow"'`.
+
+The disk is `slots × (345 MB + 1 GiB + measured peak) × 1.5`, rounded up to the next whole GB: the inspection size
+limit (`INSPECTION_SIZE_LIMIT_BYTES`), the unpacked tree's limit, and the child processes' own files for each slot. On
+2026-12-17, two slots at once read CarlNotes and VS Code repeated to 345 MB in the production image: the snapshot
+child, the reader child with the source reader, the static check children and the duplicate search. The files under
+the container's `/tmp`, sampled five times a second, peaked at 12 KB, because the archive and the snapshot stream move
+over pipes and the tree stays in memory. So the measured peak is 0, two slots give 4.3 GB, and the service gets 5 GB.
+
+The memory stays at 8 GB. With two slots at the limit, the container peaked at 4,231 MB of its 8,590 MB in the
+highest of 60 runs, 49.3%, counting 450 MB for the idle worker, and each process of a read stayed under half of its
+768 MiB limit. The size limit is the largest size that keeps every one of those under half, so a higher
+`INSPECTION_CONCURRENCY` needs a new measurement with `bun run benchmark:inspection-reader --scaled --slots <count>`
+and not only more memory. Less memory needs a lower limit for the same reason.
+
+A large Inspection also costs memory on `temporal-worker` and storage in the database. The comparison and the fallback
+publication on `inspection-writes` read the stored selection back and hold it while they compare: up to about 0.35 GB
+each at the size limit. The inspections replicas end a few passes at once and two to four main workers share the queue,
+so two or three publications on one main worker is the expected most. A main worker runs at most 3 comparisons and,
+apart from them, 1 fallback publication at once, so a fallback never waits behind a slow comparison. That is about
+1.4 GB of its 4 GB at most, and the rest wait. If `temporal-worker` is killed for memory while large Inspections finish,
+lower `COMPARISON_CONCURRENCY` in `apps/worker/workflows/runInspectionActivities.ts` or give the service more
+memory. Each Inspection stores its selection as encrypted pages in `inspection_steps`, about 1.33 times its size, so
+about 460 MB at the limit. Its read evidence is under 30 MB at the limit, in the Inspection's row and again in the
+repository's.
+
+An Inspection's podcast episode records as a child workflow on `inspections`, and its activities run on the podcast
+episode queues: its script and publish on `episode-recordings`, a scheduled Inspection's chapters on
+`episode-scheduled-chapters`, and its encode of up to 50 minutes on `episode-encodes`.
 
 ### Switches, as a last resort
 

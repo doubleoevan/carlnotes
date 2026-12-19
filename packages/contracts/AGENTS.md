@@ -285,6 +285,9 @@ response schemas.
 
 `telemetryPrivacy.ts` shapes reports and event properties. `publicHostname.ts` validates public hostnames. Update the visit and event contracts together.
 
+`sourceReader.ts` defines the request, the result and the exit codes of the source reader, the Rust binary in
+`crates/source-reader/`, and `SOURCE_READER_RULES_VERSION`, which both sides must share.
+
 `inspectionMeasurements.ts` names the reader observations and timed Inspection steps used by storage, the benchmark and the admin console.
 
 ## Inspection reports

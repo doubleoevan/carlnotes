@@ -30,9 +30,7 @@ export function toToggledModulePaths(
 }
 
 /**
- * Returns the measured size of a pick against the limit, as "12.4 MB of 50.0 MB", and whether it is over: the picked
- * modules' sum, or the whole repository's measured size if none is picked. A pick of none whose whole size is not
- * known has no total, and its save measures it.
+ * Returns a pick's measured size against the limit, as "12.4 MB of 345.0 MB", and whether the size is over the limit.
  */
 export function toModulePickTotal({
 	modules: repositoryModules,
@@ -98,8 +96,7 @@ export function toPickerModules({
 }
 
 /**
- * Returns the measured size of what is picked against the limit, as "12.4 MB of 50.0 MB", and whether it is over: the
- * picked modules' sum, or the whole repository's measured size if none is picked.
+ * Returns the picked size against the limit, as "12.4 MB of 345.0 MB", and whether the size is over the limit.
  */
 export function toPickerTotal(
 	newInspectionState: NewInspectionState,

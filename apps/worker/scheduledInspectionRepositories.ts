@@ -42,14 +42,14 @@ type ScheduledInspectionRepositoryColumns = Pick<
 export type ScheduledInspectionRepository = ScheduledInspectionRepositoryColumns &
 	InspectionSchedule & {
 		isPush: boolean
-		hasBaseline: boolean
+		hasReadBaseline: boolean
 		inspectionHistory: (ScheduledInspectionHistoryRow & { modulePaths: string[] | null })[]
 	}
 
 // an Inspection Repository as one page of the read returns it, with its owner's plan, before its Inspections are read
 type InspectionRepositoryPageRow = ScheduledInspectionRepositoryColumns &
 	InspectionSchedule &
-	Pick<typeof users.$inferSelect, "plan"> & { hasBaseline: boolean }
+	Pick<typeof users.$inferSelect, "plan"> & { hasReadBaseline: boolean }
 
 // read the Inspection Repositories that are not paused and whose scheduled Inspection is due, with their Inspections, a
 // page of Topics at a time so no read names more Topics than one page
@@ -91,7 +91,7 @@ function loadInspectionRepositoryPage(afterTopicId: string | undefined): Promise
 			latestPushAt: inspectionRepositories.latestPushAt,
 			lastPushInspectionAt: inspectionRepositories.lastPushInspectionAt,
 			scheduledFrequency: inspectionRepositories.scheduledFrequency,
-			hasBaseline: sql<boolean>`${inspectionRepositories.readBaseline} is not null`,
+			hasReadBaseline: sql<boolean>`${inspectionRepositories.readBaseline} is not null`,
 		})
 		.from(inspectionRepositories)
 		.innerJoin(users, eq(users.id, inspectionRepositories.ownerId))

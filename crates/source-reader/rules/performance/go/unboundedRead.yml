@@ -1,0 +1,62 @@
+# finds a query for many rows with no limit in its text
+id: unboundedRead
+language: go
+metadata:
+  subject: databaseQueries
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: selector_expression
+        has:
+          field: field
+          regex: ^(?:Query|Queryx|NamedQuery|Select)(?:Context)?$
+    - has:
+        field: arguments
+        has:
+          any:
+            - kind: interpreted_string_literal
+            - kind: raw_string_literal
+          regex: (?is)^.\s*(?:with\b.*\b)?select\b
+          not:
+            regex: (?i)\blimit\b|\bfetch\s+(?:first|next)\b|\b(?:count|sum|avg|min|max|exists)\s*\(
+    # leave a query in a loop to loopQuery
+    - not:
+        inside:
+          kind: block
+          stopBy: end
+          inside:
+            kind: for_statement
+---
+# finds a query builder that reads every row into a slice
+id: unboundedRead
+language: go
+metadata:
+  subject: databaseQueries
+rule:
+  kind: call_expression
+  all:
+    - has:
+        field: function
+        kind: selector_expression
+        all:
+          - has:
+              field: field
+              regex: ^Find$
+          - has:
+              field: operand
+              regex: (?i)(?:db|\btx|conn|repo|repository|database)\b
+              not:
+                regex: \.(?:Limit|Scopes|Count)\s*\(
+    - has:
+        field: arguments
+        has:
+          kind: unary_expression
+          regex: ^&
+    - not:
+        inside:
+          kind: block
+          stopBy: end
+          inside:
+            kind: for_statement

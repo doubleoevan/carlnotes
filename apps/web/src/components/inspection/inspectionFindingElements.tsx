@@ -140,7 +140,7 @@ export const INSPECTION_FINDING_INFO_ELEMENTS: InspectionFindingInfoElements = {
 	Section: ({ label, children }) => <TopicInfoSection label={label}>{children}</TopicInfoSection>,
 	Text: ({ text, tone }) => <p className={TEXT_TONE_CLASSES[tone]}>{text}</p>,
 	Link: ({ label, href }) => (
-		<AnchorLink href={href} className={cn(STANDALONE_LINK_CLASS, "w-fit text-sm break-all")}>
+		<AnchorLink href={href} className={cn(STANDALONE_LINK_CLASS, "block w-fit text-sm break-all")}>
 			{label}
 		</AnchorLink>
 	),

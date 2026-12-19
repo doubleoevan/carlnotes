@@ -1,8 +1,11 @@
 import { type InspectionPackageChangePage, toGitHubPermalink } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
+import { PACKAGE_PAGE_URL_PREFIXES } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionFindingInfoElements } from "./InspectionFindingInfo"
 
-/** The versions and source evidence for one Tech Stack issue, inside its normal issue popup. */
+/**
+ * Shows the versions and source evidence for one Tech Stack issue inside the issue's normal popup.
+ */
 export function InspectionPackageChangeInfo({
 	packageChange,
 	repository,
@@ -24,6 +27,8 @@ export function InspectionPackageChangeInfo({
 		`Latest at inspection ${packageChange.latestStablePackageVersion}`,
 		replacement && `Replacement ${replacement}`,
 	].filter(Boolean)
+	// a Go release with no notes cites its package page
+	const hasReleaseNotes = !packageChange.packageEvidenceUrl.startsWith(PACKAGE_PAGE_URL_PREFIXES.go)
 	return (
 		<>
 			<Text tone="muted" text={versions.join(" · ")} />
@@ -38,7 +43,9 @@ export function InspectionPackageChangeInfo({
 			<Link
 				href={packageChange.packageEvidenceUrl}
 				label={
-					packageChange.targetPackageVersion ? `Release notes for ${packageChange.targetPackageVersion}` : "Evidence"
+					hasReleaseNotes && packageChange.targetPackageVersion
+						? `Release notes for ${packageChange.targetPackageVersion}`
+						: "Evidence"
 				}
 			/>
 			{repository &&

@@ -1,10 +1,11 @@
-// Evaluate the same pinned targets with independent model receipts and a real predecessor for incremental reads.
+// evaluate the same pinned fixtures with independent model attempts and a real predecessor for incremental reads
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
 import { decideInspectionRead } from "@carlnotes/pipeline/inspections/inspectionReadDecision"
 import { expandIncrementalReadPaths } from "@carlnotes/pipeline/inspections/inspectionReadEvidence"
-import { buildInspectionMap, unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
+import { unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { INSPECTION_SCOPE_VERSION } from "@carlnotes/pipeline/inspections/inspectionScopes"
+import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 
 // Apply edits to the locked target without reading its labels. These are older implementations.
 const predecessorEdits: Record<string, [string, string, string]> = {
@@ -34,7 +35,9 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 	"tech-stack": ["src/page-kit.ts", "return page(input)", "return page(input.trim())"],
 }
 
-/** Reject an escalated, empty or incompatible comparison before either tree costs money. */
+/**
+ * Rejects an escalated, empty or incompatible comparison before the fixture or its predecessor costs money.
+ */
 export async function fixtureReadPlan(
 	fixtureName: string,
 	snapshotFiles: Map<string, string>,
@@ -61,8 +64,9 @@ export async function fixtureReadPlan(
 	// Build the two actual trees and keep predecessor work outside the target score.
 	const predecessorFiles = new Map(snapshotFiles)
 	predecessorFiles.set(changedPath, fileText.replace(targetText, priorText))
-	const targetMap = buildInspectionMap(snapshotFiles)
-	const predecessorMap = buildInspectionMap(predecessorFiles)
+	const targetSourceRead = await readSnapshotSource({ snapshotFiles, inspectionKind })
+	const targetMap = targetSourceRead.map
+	const { map: predecessorMap } = await readSnapshotSource({ snapshotFiles: predecessorFiles, inspectionKind })
 	const readIdentity = {
 		selection: fixtureName,
 		alias: toInspectionModelAliases(inspectionKind, inspectionModel).fullRead,
@@ -80,7 +84,7 @@ export async function fixtureReadPlan(
 	await expandIncrementalReadPaths({
 		decision: readDecision,
 		previous: predecessorMap,
-		map: targetMap,
+		sourceRead: targetSourceRead,
 		snapshotFiles: snapshotFiles,
 		inspectionKind: inspectionKind,
 	})
@@ -116,7 +120,7 @@ export function passesInspectionGate(evalScore: InspectionEvalScore): boolean {
 		evalScore.found === 39 &&
 		evalScore.passed === 97 &&
 		evalScore.units === 97 &&
-		// Require settled receipts and complete coverage on the intended model.
+		// require a known cost for every model attempt and complete coverage on the intended model
 		evalScore.complete &&
 		evalScore.offRoute === 0 &&
 		evalScore.unsettled === 0 &&
@@ -124,7 +128,9 @@ export function passesInspectionGate(evalScore: InspectionEvalScore): boolean {
 	)
 }
 
-/** Decide all three eligible defaults together, only after both supported modes clear the same bar. */
+/**
+ * Returns the standard model if the full and incremental scores pass the gate and the premium model otherwise.
+ */
 export function evaluatedInspectionModel(
 	fullScore: InspectionEvalScore,
 	incrementalScore: InspectionEvalScore,
@@ -162,7 +168,7 @@ export function suiteCostChange(
 	currentCostDollars: number,
 	referenceCostDollars?: number,
 ): { warning: boolean; percentage: number | null } {
-	// Compare at receipt precision. A missing price is distinct from a genuine free run.
+	// compare at the precision of a recorded cost. a missing cost is distinct from a genuine free run
 	if (referenceCostDollars === undefined) {
 		return { warning: false, percentage: null }
 	}
@@ -174,8 +180,16 @@ export function suiteCostChange(
 	}
 }
 
+/**
+ * Returns the suite that scores a fixture. A Go suite has its inspection kind after `go-`.
+ */
 export function toInspectionEvalSuite(fixtureName: string): string {
 	switch (fixtureName) {
+		case "freight-gateway/performance":
+		case "freight-gateway/quality":
+		case "freight-gateway/security":
+			return fixtureName.replace("freight-gateway/", "go-")
+		// each control fixture is a suite of its own
 		case "model-calls":
 		case "worker-deploys":
 			return fixtureName
@@ -186,7 +200,49 @@ export function toInspectionEvalSuite(fixtureName: string): string {
 			return "security"
 		case "tech-stack":
 			return "upgrades"
+		// score the Go module fixture apart from the npm fixture
+		case "tech-stack-go":
+			return "go-upgrades"
 		default:
 			return "performance"
 	}
+}
+
+/**
+ * Returns whether a suite reads a Go fixture.
+ */
+export function isGoSuite(suiteName: string): boolean {
+	return suiteName.startsWith("go-")
+}
+
+// the report fields that a Go suite's bar checks
+type GoFixtureResult = {
+	missedSymbols: unknown[]
+	flaggedCleanSymbols: unknown[]
+	unlabelledFindings: unknown[]
+	secretMarkerLeakCount: number
+	passEnding: string
+	unfinishedSubjects: unknown[]
+	unknownReceipts: number
+	otherModelCallCount: number
+}
+
+/**
+ * Returns whether a Go fixture's report shows a finished read and meets the Go suite's bar.
+ */
+export function passesGoSuite(fixtureResult: GoFixtureResult, maximumUnlabelledFindingCount: number): boolean {
+	const isReadComplete =
+		fixtureResult.passEnding === "finished" &&
+		fixtureResult.unfinishedSubjects.length === 0 &&
+		fixtureResult.unknownReceipts === 0 &&
+		fixtureResult.otherModelCallCount === 0
+
+	// fail the suite on a missed issue, a flagged clean symbol, too many unlabelled findings or a secret leak
+	return (
+		isReadComplete &&
+		fixtureResult.missedSymbols.length === 0 &&
+		fixtureResult.flaggedCleanSymbols.length === 0 &&
+		fixtureResult.unlabelledFindings.length <= maximumUnlabelledFindingCount &&
+		fixtureResult.secretMarkerLeakCount === 0
+	)
 }

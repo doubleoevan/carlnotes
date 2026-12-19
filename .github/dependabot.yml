@@ -1,8 +1,9 @@
-# Dependabot version updates for the Bun lockfile, the workflow actions, and the image bases, each weekly. the Bun
-# minor and patch updates are grouped in one pull request, and a major update comes in a pull request of its own. a
-# security update for an advisory on a package that a workspace declares comes on its own as soon as GitHub publishes
-# the advisory. Dependabot's security updates do not see the lockfile's transitive packages, which CI's advisories job
-# checks. no update of either kind moves the four packages that the root package.json patches
+# Dependabot version updates for the Bun lockfile, the source reader's crates, the workflow actions, and the image
+# bases, each weekly. the Bun and cargo minor and patch updates are each grouped in one pull request, and a major
+# update comes in a pull request of its own. a security update for an advisory on a package that a workspace declares
+# comes on its own as soon as GitHub publishes the advisory. Dependabot's security updates do not see the lockfile's
+# transitive packages, which CI's advisories job checks. no update of either kind moves a package that the root
+# package.json patches
 version: 2
 updates:
   - package-ecosystem: bun
@@ -19,6 +20,18 @@ updates:
       - dependency-name: markdown-to-jsx
       - dependency-name: react-native-enriched-html
       - dependency-name: react-native-sse
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  # the source reader's crates. a version waits three days, as bunfig.toml makes an npm package wait
+  - package-ecosystem: cargo
+    directory: /crates/source-reader
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 3
     groups:
       minor-and-patch:
         patterns: ["*"]

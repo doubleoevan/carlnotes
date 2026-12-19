@@ -1,0 +1,169 @@
+//! Names each file's language and says how the source reader supports the language.
+
+use ast_grep_language::SupportLang;
+
+use crate::repository_path::to_file_name;
+
+/// Says how the source reader reads a language.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LanguageSupport {
+    /// Reads syntax with a grammar for symbols, imports, calls and syntax rules.
+    Syntax(SyntaxLanguage),
+    /// Reads lines with text rules.
+    Lines,
+}
+
+/// Names a language that the source reader has a grammar for.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum SyntaxLanguage {
+    /// Reads `.ts`, `.mts` and `.cts`.
+    TypeScript,
+    /// Reads `.tsx`.
+    Tsx,
+    /// Reads `.js`, `.jsx`, `.mjs` and `.cjs`.
+    JavaScript,
+    /// Reads `.go`.
+    Go,
+}
+
+impl SyntaxLanguage {
+    /// Returns the grammar.
+    pub fn to_grammar(self) -> SupportLang {
+        match self {
+            Self::TypeScript => SupportLang::TypeScript,
+            Self::Tsx => SupportLang::Tsx,
+            Self::JavaScript => SupportLang::JavaScript,
+            Self::Go => SupportLang::Go,
+        }
+    }
+}
+
+/// Holds a file's language name and how the source reader supports the language.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FileLanguage {
+    /// Holds the name that the map entry shows.
+    pub name: &'static str,
+    /// Says how the language is read.
+    pub support: LanguageSupport,
+}
+
+/// Picks a file's language from its name.
+pub fn to_file_language(path: &str) -> FileLanguage {
+    // pick a language with a grammar by the file's extension
+    let file_name = to_file_name(path).to_ascii_lowercase();
+    let extension = file_name.rsplit_once('.').map_or("", |(_, extension)| extension);
+    let syntax_language = match extension {
+        "ts" | "mts" | "cts" => Some(("typescript", SyntaxLanguage::TypeScript)),
+        "tsx" => Some(("tsx", SyntaxLanguage::Tsx)),
+        "js" | "jsx" | "mjs" | "cjs" => Some(("javascript", SyntaxLanguage::JavaScript)),
+        "go" => Some(("go", SyntaxLanguage::Go)),
+        _ => None,
+    };
+    if let Some((language_name, language)) = syntax_language {
+        return FileLanguage {
+            name: language_name,
+            support: LanguageSupport::Syntax(language),
+        };
+    }
+
+    // read every other language as lines
+    FileLanguage {
+        name: to_line_language_name(&file_name, extension),
+        support: LanguageSupport::Lines,
+    }
+}
+
+/// Names a language that the source reader has no grammar for.
+fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
+    match extension {
+        // programming languages
+        "py" => "python",
+        "rs" => "rust",
+        "rb" => "ruby",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "scala" => "scala",
+        "swift" => "swift",
+        "m" | "mm" => "objective-c",
+        "c" | "h" => "c",
+        "cc" | "cpp" | "cxx" | "hpp" => "cpp",
+        "cs" => "csharp",
+        "fs" => "fsharp",
+        "php" => "php",
+        "ex" | "exs" => "elixir",
+        "erl" => "erlang",
+        "clj" => "clojure",
+        "dart" => "dart",
+        "lua" => "lua",
+        "zig" => "zig",
+        "sh" | "bash" | "zsh" => "shell",
+        "pl" => "perl",
+        "r" => "r",
+        // pages and styles
+        "vue" => "vue",
+        "svelte" => "svelte",
+        "astro" => "astro",
+        "html" => "html",
+        "css" => "css",
+        "scss" => "scss",
+        "sass" => "sass",
+        "less" => "less",
+        // settings and schemas
+        "json" | "jsonc" => "json",
+        "yaml" | "yml" => "yaml",
+        "toml" => "toml",
+        "ini" | "cfg" | "conf" | "properties" => "ini",
+        "xml" => "xml",
+        "gradle" => "gradle",
+        "mod" => "go-module",
+        "sql" => "sql",
+        "graphql" | "gql" => "graphql",
+        "proto" => "protobuf",
+        "prisma" => "prisma",
+        "thrift" => "thrift",
+        "avsc" => "avro",
+        // documents, and files named for their tool
+        "md" | "mdx" => "markdown",
+        _ if file_name.starts_with("dockerfile") || extension == "dockerfile" => "dockerfile",
+        _ if file_name.starts_with("procfile") => "procfile",
+        _ => "text",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picks_the_grammar_by_extension() {
+        for (path, language) in [
+            ("src/index.ts", SyntaxLanguage::TypeScript),
+            ("src/index.MTS", SyntaxLanguage::TypeScript),
+            ("src/App.tsx", SyntaxLanguage::Tsx),
+            ("src/App.jsx", SyntaxLanguage::JavaScript),
+            ("cmd/main.go", SyntaxLanguage::Go),
+        ] {
+            assert_eq!(
+                to_file_language(path).support,
+                LanguageSupport::Syntax(language),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn names_a_file_with_no_grammar() {
+        for (path, name) in [
+            ("jobs/worker.py", "python"),
+            ("deploy/Dockerfile", "dockerfile"),
+            ("api.Dockerfile", "dockerfile"),
+            ("Procfile", "procfile"),
+            ("go.mod", "go-module"),
+            ("LICENSE", "text"),
+        ] {
+            let file_language = to_file_language(path);
+            assert_eq!(file_language.name, name, "{path}");
+            assert_eq!(file_language.support, LanguageSupport::Lines);
+        }
+    }
+}

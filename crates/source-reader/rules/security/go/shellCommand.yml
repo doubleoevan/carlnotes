@@ -1,0 +1,60 @@
+# finds a command with a part that is not constant
+id: shellCommand
+language: go
+message: $OBJECT.$NAME with a value that is not constant
+metadata:
+  subject: injection
+utils:
+  # a value with a name in it can change
+  changingValue:
+    any:
+      - kind: identifier
+      - has:
+          kind: identifier
+          stopBy: end
+rule:
+  kind: call_expression
+  any:
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  any:
+                    - regex: ^exec$
+                    - regex: ^syscall$
+                  pattern: $OBJECT
+              - has:
+                  field: field
+                  regex: ^(?:Command|Exec|ForkExec)$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              matches: changingValue
+    # the first argument is the context
+    - all:
+        - has:
+            field: function
+            kind: selector_expression
+            all:
+              - has:
+                  field: operand
+                  regex: ^exec$
+                  pattern: $OBJECT
+              - has:
+                  field: field
+                  regex: ^CommandContext$
+                  pattern: $NAME
+        - has:
+            field: arguments
+            has:
+              all:
+                - nthChild:
+                    position: n+2
+                    ofRule:
+                      not:
+                        kind: comment
+                - matches: changingValue

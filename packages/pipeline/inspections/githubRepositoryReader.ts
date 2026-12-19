@@ -1,9 +1,11 @@
 // the repository reader over GitHub's REST api. it reads with GITHUB_PUBLIC_TOKEN, a token granted no permission, so a
 // private repository reads as not found, as a deleted one does. every api url is built from a checked owner and name,
 // and the token is sent to api.github.com alone
+import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { readGitHubPublicToken } from "@carlnotes/server/githubPublicSettings"
 import { retryRemoteRead } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody, readLimitedBody } from "@carlnotes/server/publicFetch"
+import { isGitHubRepositoryName, parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import {
 	type RepositoryMetadata,
 	type RepositoryName,
@@ -107,52 +109,6 @@ export function createGitHubRepositoryReader({
 			return readReleasePage(fetchUrl, path, isInstalled)
 		},
 	}
-}
-
-// GitHub's rules for an owner: letters, digits, and single hyphens between them, up to 39 characters
-const GITHUB_OWNER_PATTERN = /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/
-const MAX_GITHUB_OWNER_LENGTH = 39
-
-// GitHub's rules for a repository name: letters, digits, dots, hyphens, and underscores, up to 100 characters
-const GITHUB_NAME_PATTERN = /^[A-Za-z0-9._-]{1,100}$/
-
-/**
- * Parses a url on github.com into the repository's owner and name, throwing notGitHubRepositoryUrl for any other url.
- */
-export function parseGitHubRepositoryUrl(url: string): RepositoryName {
-	// a url that does not parse names no repository
-	let parsedUrl: URL
-	try {
-		parsedUrl = new URL(url.trim())
-	} catch {
-		throw toNotGitHubRepositoryUrlError(url)
-	}
-
-	// accept https on github.com alone, with no port and no credentials
-	const isGitHubUrl = parsedUrl.protocol === "https:" && parsedUrl.host === "github.com"
-	if (!isGitHubUrl || parsedUrl.username || parsedUrl.password) {
-		throw toNotGitHubRepositoryUrlError(url)
-	}
-
-	// the first two path segments are the owner and the name. a .git ending and any later segments are dropped
-	const [githubOwner = "", githubNameSegment = ""] = parsedUrl.pathname.split("/").filter(Boolean)
-	const repositoryName = { githubOwner, githubName: githubNameSegment.replace(/\.git$/, "") }
-	if (!isGitHubRepositoryName(repositoryName)) {
-		throw toNotGitHubRepositoryUrlError(url)
-	}
-	return repositoryName
-}
-
-// the error for a url that names no repository on github.com
-function toNotGitHubRepositoryUrlError(url: string): RepositoryReadError {
-	return new RepositoryReadError("notGitHubRepositoryUrl", `not a GitHub repository url: ${url}`)
-}
-
-// whether an owner and a name both follow GitHub's naming rules
-function isGitHubRepositoryName({ githubOwner, githubName }: RepositoryName): boolean {
-	const isGitHubOwner = GITHUB_OWNER_PATTERN.test(githubOwner) && githubOwner.length <= MAX_GITHUB_OWNER_LENGTH
-	const isGitHubName = GITHUB_NAME_PATTERN.test(githubName) && githubName !== "." && githubName !== ".."
-	return isGitHubOwner && isGitHubName
 }
 
 // the api path of a repository, from an owner and a name checked before they enter it
@@ -302,25 +258,34 @@ async function readFiles({
 	commitSha: string
 	paths: string[]
 }): Promise<Map<string, string>> {
-	// check the repository and the commit once, before any request, and collect each file found
+	// check the repository and the commit once before any request
 	const contentsPath = `${toRepositoryPath(repository)}/contents`
 	const ref = toCommitSha(commitSha)
-	const files = new Map<string, string>()
-	for (const path of paths) {
+	const filePaths = paths.map((path) => ({ path, filePath: `${contentsPath}/${toEncodedFilePath(path)}?ref=${ref}` }))
+	const fileTexts = await runWithConcurrency(filePaths, MAX_CONCURRENT_FILE_READS, async ({ filePath }) => {
 		// read the file, skipping one that is missing at this commit
-		const filePath = `${contentsPath}/${toEncodedFilePath(path)}?ref=${ref}`
 		const response = await requestGitHub({ fetchUrl, path: filePath, accept: "application/vnd.github.raw" })
 		if (response.status === 404) {
 			await response.body?.cancel()
-			continue
+			return undefined
 		}
 
 		// any other failure stops the read, and a found file is read up to the byte limit
 		await checkGitHubStatus(response, filePath)
-		files.set(path, await readLimitedBody(response, filePath))
-	}
-	return files
+		return readLimitedBody(response, filePath)
+	})
+
+	// collect each file found, in the order asked for
+	return new Map(
+		filePaths.flatMap(({ path }, index) => {
+			const fileText = fileTexts[index]
+			return fileText === undefined ? [] : [[path, fileText]]
+		}),
+	)
 }
+
+// how many of the requested files are read from GitHub at once
+const MAX_CONCURRENT_FILE_READS = 4
 
 // a repository file path with each segment encoded
 function toEncodedFilePath(path: string): string {

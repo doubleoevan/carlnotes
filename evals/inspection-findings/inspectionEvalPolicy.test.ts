@@ -1,18 +1,20 @@
 import { expect, test } from "bun:test"
 import { join } from "node:path"
 import { toAgentReadinessLayout } from "@carlnotes/pipeline/inspections/inspectionAgentReadiness"
-import { buildInspectionMap } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { toInspectionScopePaths } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
+import { readTestMap } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
 import {
 	evaluatedInspectionModel,
 	fixtureReadPlan,
 	hasComparableSuiteCosts,
+	isGoSuite,
+	passesGoSuite,
 	passesInspectionGate,
 	suiteCostChange,
 	toInspectionEvalSuite,
 } from "./inspectionEvalPolicy"
-import { createEvaluationLedger } from "./inspectionEvalSpend"
-import { FIXTURE_REPOSITORIES_PATH, loadInspectionFixture } from "./inspectionFixtures"
+import { createEvalSpendRecord, readEvalLimitDollars } from "./inspectionEvalSpend"
+import { FIXTURE_REPOSITORIES_PATH, GO_FIXTURE_NAMES, loadInspectionFixture } from "./inspectionFixtures"
 
 test("a missed worker, a clean label, an incomplete read, an unknown charge or a different model blocks switching", () => {
 	const passingScore = { found: 39, passed: 97, units: 97, complete: true, offRoute: 0, unsettled: 0, checks: true }
@@ -143,13 +145,49 @@ async function comparisonScore(
 	return evalScore
 }
 
-test("the four saved comparisons reconcile disjoint target and setup receipts and retain every miss", async () => {
+test("the four saved comparisons reconcile disjoint target and setup model attempts and retain every miss", async () => {
 	const fullOpusScore = await comparisonScore("standard", "full")
 	const incrementalOpusScore = await comparisonScore("standard", "incremental")
 	expect(evaluatedInspectionModel(fullOpusScore, incrementalOpusScore)).toBe("anthropicPremium")
-	// Validate Fable's independent receipts under both reads as well.
+	// validate Fable's own model attempts under the full and incremental reads as well
 	await comparisonScore("premium", "full")
 	await comparisonScore("premium", "incremental")
+})
+
+test("a Go suite fails on one missed issue and never counts toward the release gate", () => {
+	const fixtureResult = {
+		// a score with nothing wrong
+		missedSymbols: [],
+		flaggedCleanSymbols: [],
+		unlabelledFindings: [],
+		secretMarkerLeakCount: 0,
+		// a read that finished on the expected models
+		passEnding: "finished",
+		unfinishedSubjects: [],
+		unknownReceipts: 0,
+		otherModelCallCount: 0,
+	}
+	expect(passesGoSuite(fixtureResult, 2)).toBe(true)
+
+	// each shortfall fails the suite on its own
+	for (const shortfall of [
+		{ missedSymbols: ["gateway/search/search.go FindByReference"] },
+		{ flaggedCleanSymbols: ["gateway/shipments/hold.go HoldShipment"] },
+		{ unlabelledFindings: [1, 2, 3] },
+		{ passEnding: "partial" },
+		{ unfinishedSubjects: ["injection"] },
+		{ unknownReceipts: 1 },
+	]) {
+		expect(passesGoSuite({ ...fixtureResult, ...shortfall }, 2)).toBe(false)
+	}
+
+	// the release gate's suites name no Go fixture
+	const goSuiteNames = [...GO_FIXTURE_NAMES, "tech-stack-go"].map(toInspectionEvalSuite)
+	expect(goSuiteNames).toEqual(["go-performance", "go-quality", "go-security", "go-upgrades"])
+	expect(goSuiteNames.every(isGoSuite)).toBe(true)
+	expect(
+		["orders-api", "quality-store", "security-portal", "tech-stack"].map(toInspectionEvalSuite).some(isGoSuite),
+	).toBe(false)
 })
 
 test("suite cost warnings distinguish an exact 20 percent increase, zero and an unknown price", () => {
@@ -160,21 +198,43 @@ test("suite cost warnings distinguish an exact 20 percent increase, zero and an 
 	expect(suiteCostChange(9)).toEqual({ warning: false, percentage: null })
 })
 
-test("the ledger reserves before dispatch, settles once and retains unknown costs against the limit", () => {
-	const evaluationLedger = createEvaluationLedger(":memory:")
+test("the spend record reserves before dispatch, settles once and retains unknown costs against the limit", () => {
+	const evalSpendRecord = createEvalSpendRecord(":memory:")
 	try {
 		const pendingAttempt = { id: "entry", status: "pending" as const, costDollars: null }
-		evaluationLedger.record(pendingAttempt, 19000)
-		expect(() => evaluationLedger.record({ ...pendingAttempt, id: "other" }, 1000)).toThrow()
-		evaluationLedger.record({ ...pendingAttempt, status: "failed" })
-		expect(evaluationLedger.totalMicrodollars()).toBe(190000000)
-		// Check that repeated receipts settle once.
+		evalSpendRecord.record(pendingAttempt, 19000)
+		expect(() => evalSpendRecord.record({ ...pendingAttempt, id: "other" }, 1000)).toThrow()
+		evalSpendRecord.record({ ...pendingAttempt, status: "failed" })
+		expect(evalSpendRecord.totalMicrodollars()).toBe(190000000)
+		// check that a repeated model attempt settles once
 		const settledAttempt = { ...pendingAttempt, status: "succeeded" as const, costDollars: 0.1234567 }
-		evaluationLedger.record(settledAttempt)
-		evaluationLedger.record(settledAttempt)
-		expect(evaluationLedger.totalMicrodollars()).toBe(123457)
+		evalSpendRecord.record(settledAttempt)
+		evalSpendRecord.record(settledAttempt)
+		expect(evalSpendRecord.totalMicrodollars()).toBe(123457)
 	} finally {
-		evaluationLedger.close()
+		evalSpendRecord.close()
+	}
+})
+
+test("a lower spend limit refuses the charge that would reach it, and a bad limit fails the start", () => {
+	// hold $59 of a $60 limit and then ask for one dollar more
+	const evalSpendRecord = createEvalSpendRecord(":memory:", readEvalLimitDollars("60"))
+	try {
+		const pendingAttempt = { id: "first", status: "pending" as const, costDollars: null }
+		evalSpendRecord.record(pendingAttempt, 5900)
+
+		// refuse the charge that reaches the limit and accept one cent less
+		expect(() => evalSpendRecord.record({ ...pendingAttempt, id: "second" }, 100)).toThrow("spend limit reached")
+		evalSpendRecord.record({ ...pendingAttempt, id: "third" }, 99)
+		expect(evalSpendRecord.totalMicrodollars()).toBe(59_990_000)
+	} finally {
+		evalSpendRecord.close()
+	}
+
+	// read no value as the default and refuse every other value that is not a lower limit
+	expect(readEvalLimitDollars(undefined)).toBe(200)
+	for (const badLimit of ["", " ", "sixty", "0", "-5", "250"]) {
+		expect(() => readEvalLimitDollars(badLimit)).toThrow("INSPECTION_EVAL_LIMIT_DOLLARS")
 	}
 })
 
@@ -196,7 +256,7 @@ test("incremental evidence includes the worker registration and the real source 
 		const inspectionSubject = fixtureName === "security-portal" ? "inputHandling" : "capacityAndDeploys"
 		const scopePaths = toInspectionScopePaths({
 			snapshotFiles: selectedFiles,
-			repositoryMap: buildInspectionMap(selectedFiles),
+			repositoryMap: readTestMap(selectedFiles),
 			inspectionSubject,
 		})
 		expect(new Set(scopePaths)).toEqual(new Set(readDecision.paths))
@@ -255,7 +315,7 @@ test("Agent readiness confirms an unchanged script target outside the incrementa
 	expect(selectedFiles.has("shop.ts")).toBe(false)
 	expect(fixture.snapshotFiles.has("shop.ts")).toBe(true)
 	// Assert existence using the pinned tree without sending the implementation.
-	const layoutText = toAgentReadinessLayout(buildInspectionMap(selectedFiles), selectedFiles, fixture.snapshotFiles)
+	const layoutText = toAgentReadinessLayout(readTestMap(selectedFiles), selectedFiles, fixture.snapshotFiles)
 	expect(layoutText).toContain('"confirmedEntryOutsideRead":"shop.ts"')
 	expect(layoutText).not.toContain(fixture.snapshotFiles.get("shop.ts") ?? "")
 })

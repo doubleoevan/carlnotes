@@ -1,14 +1,20 @@
 import { db } from "@carlnotes/db"
-import { pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
+import {
+	type InspectionWithoutReadEvidence,
+	inspectionColumnsWithoutReadEvidence,
+	pinnedModulePaths,
+} from "@carlnotes/db/inspectionMetadata"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { and, desc, eq, lt } from "drizzle-orm"
 import type { StoredCheckpointOptions } from "./inspectionCheckpoint"
 import { INSPECTION_SCOPE_VERSION, inspectionPolicyKey } from "./inspectionScopes"
 
-/** Finds the immediate eligible predecessor, including pre-change failed reads. */
+/**
+ * Finds the previous Inspection that a retry can resume from, including a failed read that recorded no policy key.
+ */
 export async function findInspectionResumeSource(
 	checkpointOptions: StoredCheckpointOptions,
-): Promise<typeof inspections.$inferSelect | null> {
+): Promise<InspectionWithoutReadEvidence | null> {
 	const {
 		topicId,
 		commitSha,
@@ -20,7 +26,10 @@ export async function findInspectionResumeSource(
 		return null
 	}
 	// Check the current selection before looking for a predecessor.
-	const [currentInspection] = await db.select().from(inspections).where(eq(inspections.id, inspectionId))
+	const [currentInspection] = await db
+		.select(inspectionColumnsWithoutReadEvidence)
+		.from(inspections)
+		.where(eq(inspections.id, inspectionId))
 	// Match every immutable input.
 	if (currentInspection?.trigger !== "manual" || currentInspection.readMode !== "full") {
 		return null
@@ -39,7 +48,7 @@ export async function findInspectionResumeSource(
 
 	// Respect an intervening completion, Budget limit or explicit Stop.
 	const [priorSelection] = await db
-		.select({ inspection: inspections, paths: pinnedModulePaths })
+		.select({ inspection: inspectionColumnsWithoutReadEvidence, paths: pinnedModulePaths })
 		.from(inspections)
 		.where(
 			and(

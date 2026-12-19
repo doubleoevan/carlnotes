@@ -1,0 +1,62 @@
+# every named line pattern that the source reader uses. a pattern reads ASCII words and has no lookaround
+# because a pattern runs in linear time. the Performance checks and the repository map's signals share the patterns
+
+# the repository map's signals. a signal is a line that registers a route, starts a job or runs a query
+route: '(?i)\.(?:get|post|put|patch|delete|route)\s*\(\s*["''`]'
+job: '(?i)\b(?:cron|schedule|setInterval|workflow|startChild)\b'
+queryCall: '\.(?:select|findMany|query|execute|fetchall)\s*\('
+
+# the same signals in Go. a route's path starts with a slash. net/http allows a method before the path.
+# `goQueryCall` asks for an argument because `url.Query()` takes no argument
+goRoute: '\.(?:GET|POST|PUT|PATCH|DELETE|Get|Post|Put|Patch|Delete|Any|Route|Handle|HandleFunc)\s*\(\s*["`](?:[A-Z]+ )?/'
+goJob: '(?i:\b(?:cron|schedule)\b)|\b(?:NewTicker|AddFunc|AddJob|Enqueue(?:Context)?|Execute(?:Child)?Workflow)\s*\('
+goQueryCall: '\.(?:Query|QueryRow|Queryx|QueryRowx|Exec|MustExec|NamedExec|NamedQuery|Select|SendBatch)(?:Context)?\s*\(\s*(?:[^)\s]|$)|\.Find\(&|\b[qQ]ueries\.\w+\('
+
+# a declaration and a quoted import in a language without a grammar
+declaration: '^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(class|type|interface|enum|const|let|var|function|def|func|struct|fn|trait)\s+([A-Za-z_$][\w$]*)'
+exportedDeclaration: '^\s*(?:export |pub |def |class )'
+quotedImport: '(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["'']([^"'']+)["'']'
+
+# code that reads a queue's depth, the list of queues that the code watches and the literal names in that list
+queueDepth: '\b(?:getWaitingCount|getJobCounts|getQueueLength|queueDepth|queue\.waiting)\b'
+watchedQueueList: '(?i)(?:\bof\s*|(?:watch|monitoredQueues|queuesToWatch)\s*[:=]\s*)\[([^\]]+)\]'
+quotedQueueName: '["'']([\w.-]{1,128})["'']'
+
+# documentation paths, comment lines and settings files
+documentationPath: '(?i)(?:\.(?:md|mdx|txt|rst)$|(?:^|/)readme(?:\.[^./]+)?$|(?:^|/)(?:docs?|documentation)(?:/|$))'
+commentLine: '^\s*(?://|#|\*)'
+settingsPath: '(?i)\.(?:jsonc?|ya?ml|toml)$'
+
+# files and settings that control a model call or a worker without a source import
+modelControlPath: '(?i)(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|[cm]?[jt]sx?|py|rb|go|sh)$'
+modelSetting: '(?i)\b(?:budget|token_limit|model_timeout|retry_policy)["'']?\s*[:=]'
+workerControlPath: '(?i)(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|[cm]?[jt]sx?|py|rb|go|sh)$'
+workerSetting: '(?i)\b(?:workers?|queues?|replicas|autoscaling)["'']?\s*[:=]'
+
+# a call that blocks the thread, and a database call with what surrounds it
+blockingCall: '\b(?:readFileSync|writeFileSync|execSync|spawnSync|statSync|readdirSync|openSync|requests\.(?:get|post))\s*\('
+databaseCall: '\.(?:query|execute|select|findMany|findUnique|findAll|fetchall|all)\s*\('
+collectionCall: '\.(?:select|findMany|findAll|fetchall|all)\s*\('
+databaseName: '(?i)\b(?:db|prisma|session|pool|repository|connection|transaction|client)\b'
+loopStart: '(?:\bfor\s*(?:\(|\w+\s+in\s)|\.(?:map|forEach|flatMap)\s*\()'
+readLimit: '(?i)\b(?:limit|take|cursor|count|sum|aggregate|first|paginate|findUnique|findFirst)\s*[:(]|LIMIT\s+\d'
+
+# a model call, a provider's address and a local name for an SDK function
+modelCall: '(?i)\b(?:(?:completions|responses|messages|embeddings|predictions)\.(?:create|stream|parse)|(?:generate|stream)(?:Text|Object|Content|ContentStream)|(?:invoke|call|run|ask)(?:Model|Llm|Claude|OpenAI)|(?:model|llm|chatModel)\.(?:invoke|ainvoke|generate|chat|complete)|a?completion|converse|embed(?:Many)?|streamChatReply|runModelCall)\s*\('
+providerRoute: '(?i)(?:/v\d+(?:beta)?/(?:chat/completions|responses|messages|embeddings)|:generateContent\b|["'']?(?:litellm_params|model_list|model_endpoint|inference_endpoint)["'']?\s*[:=])'
+modelCallAlias: '\b(?:generateText|generateObject|streamText|generateContent|invokeModel|completion|embed(?:Many)?)\s+as\s+(\w+)|\b(\w+)\s*=\s*[\w.]*\b(?:messages\.create|responses\.create|generateText|streamText|embed(?:Many)?)\b'
+namedCall: '\b(\w+)\s*\('
+
+# a line's code leaves out a declared function's name and a template string
+functionDeclaration: '\b(?:function|def|func|fn)\s+\w+\s*\('
+templateString: "`[^`]*`"
+
+# a worker's queue registration
+workerQueue: '(?i)\b(?:new\s+(?:\w+\.)?(?:Worker|Queue|WorkerPool|QueueEvents)|Worker\.(?:create|run)|(?:create|start|register|run|build)(?:Task)?(?:Workers?|Queues?|Consumer)|(?:worker|queue)\.(?:process|register|consume|add|listen)|(?:task[_-]?queue|queueName|queue_name|worker_concurrency)["'']?\s*[:=]|(?:sqs|pubsub|celery)\.(?:send_message|subscribe|task))'
+quotedQueueKey: '["''](?:taskQueue|queueName|queue_name)["'']\s*:'
+
+# a file that deploys a service, and the lines that replace a running service
+deploymentPath: '(?i)(?:^|/)(?:[\w.-]+\.Dockerfile|(?:Dockerfile|Jenkinsfile|Procfile)(?:\.[\w.-]+)?|(?:docker-)?compose[\w.-]*\.ya?ml|fly\.toml|render\.ya?ml|\.gitlab-ci\.ya?ml|.*\.tf(?:\.json)?|.*(?:deploy|release|northflank|k8s|kubernetes|workflows)/?.*)$'
+releaseInstruction: '(?i)\b(?:deploy(?:ment|Service|ments)?|rollout|release[-_ ]?(?:service|job|worker)|kubectl\s+(?:apply|set)|helm\s+upgrade|flyctl\s+deploy|kubernetes_(?:deployment|job|stateful_set)|aws_(?:ecs_service|sqs_queue)|northflank_service|statefulset|horizontalpodautoscaler|scaledobject|cronjob)\b'
+processEntry: '(?i)^\s*(?:CMD|ENTRYPOINT|(?:web|worker|release|services|processes)\s*:|\[processes\]|app\s*=)'
+deploymentCommand: '(?i)^\s*(?:kind\s*:\s*(?:Deployment|Job|StatefulSet|CronJob|HorizontalPodAutoscaler|ScaledObject)|(?:run:\s*)?(?:kubectl|flyctl|helm|northflank)\s+(?:apply|deploy|upgrade|rollout))'

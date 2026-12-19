@@ -78,18 +78,25 @@ Packages, private `@carlnotes/<name>` workspaces that export source, in dependen
 
 Beside them at the root:
 
+- `crates/source-reader/` — the source reader, the Rust binary that parses source files for an Inspection: the
+  repository map, the static check candidates, and the package call sites.
+  `packages/pipeline/inspections/sourceReader.ts` runs it in the reader child, and
+  `packages/contracts/sourceReader.ts` defines its request and result.
 - `scripts/prepare-smoke-database.ts` — `bun run db:prepare:smoke` migrates the Smoke workflow's isolated database
-  and seeds the Topic Findings and vectors used by chat and search checks.
+  and seeds the Topic Findings and vectors used by chat and search checks. With `--migrate-only` it seeds nothing, which
+  `bun run test:inspection-integration` starts with.
 - `server.json` — the remote MCP Registry manifest for `com.carlnotes/carlnotes` at `https://carlnotes.com/mcp`.
   Validate it with the official `mcp-publisher validate server.json`. Namespace proof and publication stay manual.
 - `infra/` — the service configs the app runs beside: litellm, the Northflank pipelines, and the cloudflared
   dev tunnel for Sign in with Apple's callback and Resend's inbound webhook.
 - `content/blog/` — the blog posts `apps/api/content.ts` serves.
 - `dependency-advisories.json` — the reviewed allowlist of high and critical advisories that do not apply, each with
-  its GHSA id, package, reason, and review date. `bun run check:advisories` reads it in CI's `advisories` job.
+  its GHSA id, package or crate, reason, and review date. `bun run check:advisories` reads it in CI's `advisories` job.
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
-  the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls` and `worker-deploys`, its pinned `--dogfood-carlnotes` check, the model and read-mode comparisons in `evals/results/scoped-reads/`,
+  the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
+  `worker-deploys` and the Go `freight-gateway`, its pinned `--dogfood-carlnotes` check, the model and read-mode
+  comparisons in `evals/results/scoped-reads/`,
   and `evalHarness.ts`, which the promptfoo evals share. They make real model calls, so no eval runs in `bun test`.
   The Evals workflow runs the promptfoo evals in CI, report-only.
 - `contracts/` — the frozen api contracts: `<app-version>.json`, every route the mobile app reaches at that version as
@@ -128,6 +135,7 @@ Generated or archived paths that burn context:
 - `openspec/changes/archive/` — archived OpenSpec changes
 - `.agents/skills/{ai-sdk,vercel-react-best-practices,web-design-guidelines,impeccable,ponytail}/` — vendored skills,
   loaded on demand
+- `.agents/skills/{ast-grep,openai-codex-rust-patterns,rust-best-practices}/` — vendored Rust skills, loaded on demand
 - `bun.lock`, `skills-lock.json` — lockfiles
 - `node_modules/`
 
@@ -144,19 +152,26 @@ The parity check uses `scripts/agentParity.ts` to check agent settings, skill di
 `scripts/check-comment-groups.sh` calls `scripts/check-comment-groups.ts` for the counter in `scripts/commentGroups.ts`.
 `scripts/verify-comment-sweep.ts` checks the original sweep's source and compilation against its recorded baseline.
 
+CI's `inspection-integration` job runs `bun run test:inspection-integration`. The script migrates the job's own
+Postgres and runs every `*.integration.test.ts` suite but the chaos suite. The gate skips those suites because it has
+no database.
+
 `bun run check` also runs Biome, adopted component conventions, the package boundary check, the dependency pin
 check (`scripts/check-dependency-pins.ts`), the dead-code check (`bunx knip`), the component parity check against the
 contracts and `apps/mobile/parity.md`, the client parity check against `apps/mobile/parity.md`, the purchase path
 check (`scripts/check-purchase-paths.ts`) that keeps checkout and the portal out of the mobile app's reach, the
-contract freeze check against `contracts/`, `tsc -b`, the Temporal workflow bundle check, the test suite, the MCP
-view tests and the browser telemetry tests in Chrome.
+contract freeze check against `contracts/`, `tsc -b`, the Temporal workflow bundle check, the source reader's
+`cargo fmt --check`, clippy, tests and release build, the test suite, the MCP view tests and the browser telemetry
+tests in Chrome. The gate needs `cargo`: rustup installs the toolchain that `crates/source-reader/rust-toolchain.toml`
+pins.
 
-The dependency pin check fails if `.bun-version` differs from the tag of the Dockerfile's `oven/bun` stages, or if a
-root `patchedDependencies` key names a package version the lockfile does not install. It also fails if
-`docker-compose.yml` runs another LiteLLM image, by tag or digest, than `infra/litellm/Dockerfile` starts from.
-`bun run check:advisories` is not part of the gate: it asks the registry, so CI runs it in the `advisories` job. Its
-rules are in `scripts/dependencyAdvisories.ts`, the pin check's are in `scripts/dependencyPins.ts`, and both checks
-read the lockfile through `scripts/lockfile.ts`.
+The dependency pin check fails if `.bun-version` differs from the tag of the Dockerfile's `oven/bun` stages, if
+`rust-toolchain.toml` differs from the tag of its `rust` stage or that stage's `RUSTUP_TOOLCHAIN`, or if a root
+`patchedDependencies` key names a package version the lockfile does not install. It also fails if `docker-compose.yml`
+runs another LiteLLM image, by tag or digest, than `infra/litellm/Dockerfile` starts from. `bun run check:advisories`
+is not part of the gate: it asks the npm registry and GitHub about `bun.lock` and the source reader's `Cargo.lock`, so
+CI runs it in the `advisories` job. Its rules are in `scripts/dependencyAdvisories.ts`, the pin check's are in
+`scripts/dependencyPins.ts`, and both checks read the lockfile through `scripts/lockfile.ts`.
 
 `scripts/check-component-conventions.ts` runs the focused convention in
 [jsx-conventions](.agents/skills/jsx-conventions/SKILL.md). `componentConventionFiles.ts` owns the feature roots,
@@ -205,8 +220,9 @@ package that the web server build leaves external but `apps/web` does not declar
   cannot. Record the web references, necessary adaptations, and unverified gaps. Follow `apps/mobile/AGENTS.md`.
 - Put a single-line `//` comment in imperative voice above each logical group of two or more statements.
   Review the comments in order for accuracy. Keep uncommented runs to eight statement lines or fewer.
-  Edit hooks run `bash scripts/check-edits.sh` on changed files. Preflight and CI check every `.ts` file,
-  including declarations and tests. The counter exempts `.tsx`. Run `bash scripts/check-comment-groups.sh --all` locally.
+  Edit hooks run `bash scripts/check-edits.sh` on changed files. Preflight and CI check every `.ts` and `.rs` file,
+  including declarations and tests. In Rust, `//`, `///` and `//!` lines are comments, and `use` blocks and `#[...]`
+  lines are skipped like imports. The counter exempts `.tsx`. Run `bash scripts/check-comment-groups.sh --all` locally.
 - A `package.json` lives at the root, in `apps/<name>/`, or in `packages/<name>/`, and in the inspection eval's fixture
   trees under `evals/inspection-findings/repositories/`, which no workspace reads. The module map above has the import
   order. A universal package (`contracts`, `client`, `core`, `nightshift`) depends only on universal packages and holds
@@ -259,6 +275,8 @@ Rules agents and reviewers must honor, source copies at `.agents/skills/`:
 - code-style, jsx-conventions, git-discipline: shared readability and git rules
 - write-docs: clear, persuasive prose for READMEs, design docs, proposals, PR descriptions, and release notes
 - vendored guidance: vercel-react-best-practices, web-design-guidelines, ai-sdk, impeccable, ponytail
+- vendored Rust guidance: ast-grep for the source reader's YAML rules, openai-codex-rust-patterns and
+  rust-best-practices for the crate. Where one disagrees with code-style on comments or naming, code-style wins.
 - generated OpenSpec planning: openspec-new-change, openspec-propose, openspec-ff-change,
   openspec-continue-change, openspec-update-change, openspec-explore, openspec-onboard
 - generated OpenSpec delivery: openspec-apply-change, openspec-verify-change, openspec-sync-specs,

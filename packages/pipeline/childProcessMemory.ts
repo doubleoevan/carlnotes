@@ -1,9 +1,9 @@
-// the memory limit of a child process that reads untrusted bytes: a thread that ends the process past its limit, and
-// collection of what the read let go of, so the memory the thread reads stays near what the read holds
+// the memory limit of a child process that reads untrusted bytes. a thread ends the process past its limit.
+// garbage collection on a timer keeps resident memory near the memory that the read still uses
 
-// how far resident memory may grow past the last collection before what the read let go of is collected, and how
-// often its growth is read, in milliseconds
-const COLLECTION_STEP_BYTES = 32 * 1024 * 1024
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
+
+// how often the growth of resident memory is read, in milliseconds
 const COLLECTION_CHECK_INTERVAL_MS = 50
 
 /**
@@ -20,15 +20,8 @@ export function startMemoryWatchdog(memoryLimitBytes: number): Promise<void> {
 }
 
 /**
- * Collects what the read let go of each time resident memory has grown a step.
+ * Checks resident memory on a timer and collects garbage each time the memory has grown a step.
  */
 export function startMemoryCollection(): void {
-	// the resident memory the next collection starts at
-	let collectionBytes = process.memoryUsage.rss() + COLLECTION_STEP_BYTES
-	setInterval(() => {
-		if (process.memoryUsage.rss() > collectionBytes) {
-			Bun.gc(true)
-			collectionBytes = process.memoryUsage.rss() + COLLECTION_STEP_BYTES
-		}
-	}, COLLECTION_CHECK_INTERVAL_MS)
+	setInterval(createMemoryCollection(), COLLECTION_CHECK_INTERVAL_MS)
 }

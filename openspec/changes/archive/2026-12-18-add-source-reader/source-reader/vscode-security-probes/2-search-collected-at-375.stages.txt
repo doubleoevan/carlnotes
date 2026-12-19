@@ -1,0 +1,32 @@
+STAGE snapshot rss 1881 heap 1403 external 1369
+STAGE snapshot rss 1903 heap 1417 external 1380
+STAGE source read rss 2248 heap 1687 external 1540
+STAGE prior loaded rss 2248 heap 1687 external 1540
+STAGE prior collected rss 2244 heap 1687 external 1540
+STAGE source read rss 2236 heap 1705 external 1459
+STAGE prior loaded rss 2236 heap 1705 external 1459
+STAGE prior collected rss 2230 heap 1705 external 1459
+STAGE candidates rss 2242 heap 1698 external 1460
+STAGE redacted rss 3258 heap 1700 external 1459
+STAGE prompts rss 3672 heap 1700 external 1464
+STAGE packed rss 3401 heap 2370 external 2208
+STAGE candidates rss 3078 heap 2405 external 2128
+STAGE redacted rss 3966 heap 2405 external 2125
+STAGE prompts rss 4375 heap 2405 external 2129
+STAGE packed rss 4155 heap 3075 external 2871
+STAGE snapshot rss 1953 heap 1394 external 1385
+STAGE snapshot rss 1985 heap 1434 external 1399
+STAGE source read rss 2283 heap 1677 external 1530
+STAGE prior loaded rss 2425 heap 1795 external 1584
+STAGE prior collected rss 2407 heap 1788 external 1565
+STAGE source read rss 2304 heap 1735 external 1484
+STAGE prior loaded rss 2428 heap 1856 external 1535
+STAGE prior collected rss 2417 heap 1846 external 1519
+STAGE candidates rss 2326 heap 1737 external 1490
+STAGE redacted rss 3308 heap 1739 external 1489
+STAGE prompts rss 3724 heap 1739 external 1493
+STAGE packed rss 3464 heap 2409 external 2235
+STAGE candidates rss 3129 heap 2444 external 2158
+STAGE redacted rss 4122 heap 2445 external 2155
+STAGE prompts rss 4531 heap 2445 external 2160
+STAGE packed rss 4118 heap 3144 external 2881

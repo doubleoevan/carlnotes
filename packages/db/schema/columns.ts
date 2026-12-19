@@ -1,5 +1,6 @@
 // the pgEnums and the column helpers that every schema file shares
 
+import { toChunks } from "@carlnotes/contracts/arrays"
 import { MOBILE_PLATFORMS } from "@carlnotes/contracts/clientTelemetry"
 import { dashboardAccessLevels, dashboardKinds, viewItemKinds } from "@carlnotes/contracts/dashboards"
 import {
@@ -44,6 +45,7 @@ import {
 import { inspectionFixEfforts } from "@carlnotes/contracts/inspectionFindings"
 import { toStoredPackageChanges } from "@carlnotes/contracts/inspectionPackageChanges"
 import { podcastEpisodeFormats } from "@carlnotes/contracts/podcast"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { decryptPrivateText, encryptPrivateText } from "@carlnotes/server/privateText"
 import { type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { customType, pgEnum, text, timestamp } from "drizzle-orm/pg-core"
@@ -179,16 +181,99 @@ const encryptedJsonCodec = {
 	dataType(): string {
 		return "jsonb"
 	},
-	// the driver parses jsonb, so the value is the ciphertext string. a driver that does not returns its json text
 	fromDriver(value: unknown): unknown {
-		const storedText = typeof value === "string" && value.startsWith('"') ? JSON.parse(value) : value
-		return JSON.parse(decryptStoredText(String(storedText)))
+		return JSON.parse(decryptStoredJsonText(value))
 	},
 	toDriver(value: unknown): string {
 		return JSON.stringify(encryptPrivateText(JSON.stringify(value)))
 	},
 }
 export const encryptedJson = customType<{ data: unknown; driverData: string }>(encryptedJsonCodec)
+
+// the marker before a read evidence's gzipped pages and how many of the repository map's files one page holds.
+// no json text starts with the marker
+const READ_EVIDENCE_MARKER = "gz1:"
+const READ_EVIDENCE_PAGE_FILE_COUNT = 500
+
+// a read evidence with its repository map's file list
+type ReadEvidenceWithMap = { map?: { files?: unknown[] } } | null
+
+/**
+ * Returns a read evidence as a json string of gzipped pages. The whole json text is never in memory.
+ */
+export function packReadEvidence(readEvidence: unknown): string {
+	// an evidence with no file list is one page
+	const mapFiles = (readEvidence as ReadEvidenceWithMap)?.map?.files
+	if (!Array.isArray(mapFiles)) {
+		return JSON.stringify(READ_EVIDENCE_MARKER + toGzippedJson(readEvidence))
+	}
+
+	// the evidence's other fields first, then each page of files
+	const evidenceFields = {
+		...(readEvidence as object),
+		map: { ...(readEvidence as ReadEvidenceWithMap)?.map, files: [] },
+	}
+	const filePages = toChunks(mapFiles, READ_EVIDENCE_PAGE_FILE_COUNT)
+
+	// pack one page at a time and collect each page's json text as the next page is made
+	const collectMemory = createMemoryCollection()
+	const packedPages = [evidenceFields, ...filePages].map((evidencePage) => {
+		collectMemory()
+		return toGzippedJson(evidencePage)
+	})
+	return JSON.stringify(READ_EVIDENCE_MARKER + packedPages.join("."))
+}
+
+/**
+ * Returns the read evidence of a stored text, parsed page by page. A text with no marker is the evidence's json text.
+ */
+export function unpackReadEvidence(storedText: string): unknown {
+	// a packed text is a json string that starts with the marker
+	const storedValue = JSON.parse(storedText)
+	if (typeof storedValue !== "string" || !storedValue.startsWith(READ_EVIDENCE_MARKER)) {
+		return storedValue
+	}
+
+	// the evidence's other fields, then its files from every page in order
+	const [fieldsText = "", ...pageTexts] = storedValue.slice(READ_EVIDENCE_MARKER.length).split(".")
+	const readEvidence = fromGzippedJson(fieldsText)
+
+	// parse one page at a time and collect each page's json text as the next page is parsed
+	const collectMemory = createMemoryCollection()
+	const mapFiles: unknown[] = []
+	for (const pageText of pageTexts) {
+		mapFiles.push(...(fromGzippedJson(pageText) as unknown[]))
+		collectMemory()
+	}
+
+	// an evidence that was packed in one page keeps the file list that the evidence was packed with
+	if (pageTexts.length) {
+		;(readEvidence as { map: { files: unknown[] } }).map.files = mapFiles
+	}
+	return readEvidence
+}
+
+// a value's json text, gzipped and in base64
+function toGzippedJson(value: unknown): string {
+	return Buffer.from(Bun.gzipSync(Buffer.from(JSON.stringify(value)))).toString("base64")
+}
+
+// the value of a gzipped json text in base64
+function fromGzippedJson(gzippedText: string): unknown {
+	return JSON.parse(new TextDecoder().decode(Bun.gunzipSync(Buffer.from(gzippedText, "base64"))))
+}
+
+// an encrypted jsonb column for an Inspection's read evidence. the evidence is packed and then encrypted.
+// a stored value with no marker reads as the evidence's json text
+export const encryptedReadEvidence = customType<{ data: unknown; driverData: string }>({
+	...encryptedJsonCodec,
+	fromDriver(value: unknown): unknown {
+		return unpackReadEvidence(decryptStoredJsonText(value))
+	},
+	toDriver(value: unknown): string {
+		return JSON.stringify(encryptPrivateText(packReadEvidence(value)))
+	},
+})
 
 // Decode old Tech Stack reports at the same boundary as their encrypted content.
 export const encryptedPackageChanges = customType<{ data: unknown; driverData: string }>({
@@ -197,6 +282,13 @@ export const encryptedPackageChanges = customType<{ data: unknown; driverData: s
 		return toStoredPackageChanges(encryptedJsonCodec.fromDriver(value))
 	},
 })
+
+// the plaintext of a jsonb value that holds one ciphertext string. a driver that parses jsonb returns the string.
+// a driver that does not parse jsonb returns the string's json text
+function decryptStoredJsonText(value: unknown): string {
+	const storedText = typeof value === "string" && value.startsWith('"') ? JSON.parse(value) : value
+	return decryptStoredText(String(storedText))
+}
 
 // one stored value's plaintext. a value that fails to decrypt is never returned, and nothing of it is in the error
 function decryptStoredText(storedText: string): string {

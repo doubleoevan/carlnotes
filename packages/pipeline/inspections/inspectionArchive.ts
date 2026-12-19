@@ -3,14 +3,20 @@
 // skipped, and the read stops past its limits of entries and unpacked bytes
 import { pipeline, type Readable } from "node:stream"
 import { createGunzip } from "node:zlib"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { extract } from "tar-stream"
+import type { SnapshotFile } from "./snapshotStream"
 
-// what a snapshot keeps of an archive: the paths to keep, and the limits the read stops past
-export type ArchiveReadLimits = { maxEntryCount: number; maxUnpackedBytes: number }
+// the paths that a snapshot keeps of an archive, the largest kept file and the limits that stop the read
+export type ArchiveReadLimits = { maxEntryCount: number; maxUnpackedBytes: number; maxFileBytes: number }
 export type ReadArchiveFilesOptions = ArchiveReadLimits & { filePaths: string[] }
 
 // bound decompression independently of the selected source size
-export const INSPECTION_ARCHIVE_LIMITS: ArchiveReadLimits = { maxEntryCount: 200_000, maxUnpackedBytes: 1024 ** 3 }
+export const INSPECTION_ARCHIVE_LIMITS: ArchiveReadLimits = {
+	maxEntryCount: 200_000,
+	maxUnpackedBytes: 1024 ** 3,
+	maxFileBytes: INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
+}
 
 // signal a limit before consuming the next entry
 export class ArchiveTooLargeError extends Error {
@@ -21,29 +27,28 @@ export class ArchiveTooLargeError extends Error {
 }
 
 /**
- * Returns the text of each listed file the archive holds, by its repository path. GitHub's tarball puts every path
- * under one top folder, which is dropped. Keeps complete entries after an interruption and throws if none survived.
+ * Reads the listed files of the archive one at a time and keeps no file. An interrupted archive ends the read early.
  */
-export async function readArchiveFiles(
+export async function* readArchiveFiles(
 	archive: Readable,
-	{ filePaths, maxEntryCount, maxUnpackedBytes }: ReadArchiveFilesOptions,
-	onFile?: (path: string, text: string) => void,
-): Promise<Map<string, string>> {
+	{ filePaths, maxEntryCount, maxUnpackedBytes, maxFileBytes }: ReadArchiveFilesOptions,
+): AsyncGenerator<SnapshotFile> {
 	// gunzip the archive into the extractor, whose iteration rejects with any error of the pipeline
 	const tarExtract = extract()
 	pipeline(archive, createGunzip(), tarExtract, () => {})
 
-	// the paths to keep, the kept files, and the entries and unpacked bytes read so far
+	// the paths to keep and the counts of files, entries and unpacked bytes read so far
 	const keptPaths = new Set(filePaths)
-	const decodedArchiveFiles = new Map<string, string>()
+	let fileCount = 0
 	let entryCount = 0
 	let unpackedBytes = 0
 
 	// read each entry's header, and stop past either limit before its content is read
 	try {
 		for await (const archiveEntry of tarExtract) {
+			const { name: archivePath, type: entryType, size: entryBytes = 0 } = archiveEntry.header
 			entryCount += 1
-			unpackedBytes += archiveEntry.header.size ?? 0
+			unpackedBytes += entryBytes
 			if (entryCount > maxEntryCount) {
 				throw new ArchiveTooLargeError(`the archive holds more than ${maxEntryCount} entries`)
 			}
@@ -54,8 +59,9 @@ export async function readArchiveFiles(
 			}
 
 			// keep a regular file at a listed path, and drain every other entry unread
-			const repositoryPath = toRepositoryPath(archiveEntry.header.name)
-			if (archiveEntry.header.type !== "file" || repositoryPath === null || !keptPaths.has(repositoryPath)) {
+			const repositoryPath = toRepositoryPath(archivePath)
+			const isKeptFile = entryType === "file" && entryBytes <= maxFileBytes
+			if (!isKeptFile || repositoryPath === null || !keptPaths.has(repositoryPath)) {
 				archiveEntry.resume()
 				continue
 			}
@@ -63,19 +69,18 @@ export async function readArchiveFiles(
 			// read a kept file's text
 			const archiveEntryText = await readEntryText(archiveEntry)
 			if (archiveEntryText !== undefined) {
-				// Deliver each complete entry once, before the reader can reach a later limit.
+				// return each complete file once before the read can reach a later limit
 				keptPaths.delete(repositoryPath)
-				decodedArchiveFiles.set(repositoryPath, archiveEntryText)
-				onFile?.(repositoryPath, archiveEntryText)
+				fileCount += 1
+				yield [repositoryPath, archiveEntryText]
 			}
 		}
 	} catch (error) {
-		// return only entries whose entire body decoded before the stream stopped.
-		if (!decodedArchiveFiles.size) {
+		// the files before an interruption are whole and still count. throw the error only if no file was read
+		if (!fileCount) {
 			throw error
 		}
 	}
-	return decodedArchiveFiles
 }
 
 // the path below the archive's top folder, or null for a path that climbs out, starts at the root, or has no file

@@ -6,7 +6,7 @@ exec </dev/null
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 
-# let preflight check every TypeScript file while keeping manifest selection unchanged
+# let preflight check every TypeScript and Rust file while keeping manifest selection unchanged
 comment_check_scope=${1:-}
 if [[ -n "$comment_check_scope" && "$comment_check_scope" != --all ]]; then
   echo "edit checks: expected --all or no arguments" >&2
@@ -37,18 +37,18 @@ fi
 } | (
   # collect all violations and preserve spaces and newlines in filenames
   status=0
-  changed_typescript_paths=()
+  changed_source_paths=()
   while IFS= read -r -d '' file; do
     case "$file" in
-      *.ts) changed_typescript_paths+=("$file") ;;
+      *.ts|*.rs) changed_source_paths+=("$file") ;;
       *package.json) bash scripts/check-structure.sh "$file" || status=2 ;;
     esac
   done
   # send all paths together without imposing a command-line length limit
   if [[ "$comment_check_scope" == --all ]]; then
     bash scripts/check-comment-groups.sh --all || status=2
-  elif (( ${#changed_typescript_paths[@]} )); then
-    printf '%s\0' "${changed_typescript_paths[@]}" | bash scripts/check-comment-groups.sh --stdin || status=2
+  elif (( ${#changed_source_paths[@]} )); then
+    printf '%s\0' "${changed_source_paths[@]}" | bash scripts/check-comment-groups.sh --stdin || status=2
   fi
   exit "$status"
 ) || exit 2

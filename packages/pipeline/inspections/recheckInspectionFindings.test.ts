@@ -12,12 +12,13 @@ import {
 	toStoredInspectionFinding,
 } from "./inspectionRecheckTestFixtures"
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
+import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
 const { sentRequests, recheckModel } = setUpRecheckModel()
 test("at the spending limit a recheck reuses saved guidance but never starts a paid refresh", async () => {
 	// The previous accuracy pass spent the entire allowance.
 	const inspectionFinding = toStoredInspectionFinding("retained", { fixGuidance: "Add a page limit" })
-	const evidenceDigest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
+	const evidenceDigest = guidanceEvidence(toTestSnapshotEvidence(SNAPSHOT_FILES), inspectionFinding).digest
 	const options = {
 		reservedCents: 53000,
 		inspectionKind: "performance" as const,
@@ -54,7 +55,7 @@ test("at the spending limit a recheck reuses saved guidance but never starts a p
 test("an identical signed-off issue is checked locally, while stale evidence and fix claims get fresh reviews", async () => {
 	recheckModel.mechanismStatus = "absent"
 	const inspectionFinding = toStoredInspectionFinding("retained", { fixGuidance: "Add a page limit" })
-	const digest = guidanceEvidence(SNAPSHOT_FILES, inspectionFinding).digest
+	const digest = guidanceEvidence(toTestSnapshotEvidence(SNAPSHOT_FILES), inspectionFinding).digest
 	const results = await recheckInspectionFindings({
 		reservedCents: 53000,
 		inspectionKind: "performance",

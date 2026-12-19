@@ -1,0 +1,3 @@
+image sha256:96c3fabfdafd43c0933eb624862e8c8dec08c88ce16eda23d68dc26ae5c37adb runs=5 idle-worker-mb=450 size-mb=375
+carlnotes performance exit=0 seconds=232
+stopped by hand during the second pair, because the CarlNotes performance pair missed on the container

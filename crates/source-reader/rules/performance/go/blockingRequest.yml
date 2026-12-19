@@ -1,0 +1,27 @@
+# finds a call that waits for a file, a sleep, a network request or a command
+id: blockingRequest
+language: go
+metadata:
+  subject: hotPathIo
+rule:
+  kind: call_expression
+  has:
+    field: function
+    kind: selector_expression
+    any:
+      - regex: ^(?:os|ioutil)\.(?:ReadFile|WriteFile|ReadDir|Open|OpenFile|Create)$
+      - regex: ^time\.Sleep$
+      # the default client has no time limit
+      - regex: ^http\.(?:Get|Head|Post|PostForm)$
+      # a command that runs to its end
+      - has:
+          field: field
+          regex: ^(?:Output|CombinedOutput)$
+      - all:
+          - has:
+              field: field
+              regex: ^Run$
+          - has:
+              field: operand
+              kind: call_expression
+              regex: ^exec\.Command

@@ -1,0 +1,74 @@
+performance candidate excluded/demo.js:1 modelCall
+performance candidate src/batch.js:5 modelCall
+performance candidate src/billing.js:3 modelCall
+performance candidate src/deadline.js:5 modelCall
+performance candidate src/history.js:5 modelCall
+performance candidate src/prefix.js:6 modelCall
+performance candidate src/record.js:6 modelCall
+performance candidate src/safe.js:4 modelCall
+performance file excluded/demo.js 5f41996751a03c479950d64d937b4b10ef63168b55097c858d942f9c96865337 2
+performance file src/batch.js e0dced7257c064d797e801de4f4e3ed93790941b542b8d66952fe1ff47029bee 8
+performance file src/billing.js 919382300199eb52c0837f04079f5736ec1721368633b2f4ba907bc83b721b74 5
+performance file src/deadline.js dc56bea1238468a7a7a1b87f704d5d3217983317e6e06402886feb9cf957767a 9
+performance file src/history.js 3336ec17edbfe073e22571782f89736fdb267f9912520656e849511c9a8430d1 9
+performance file src/prefix.js 6da6d7f3eff5988f3a6166152a554ab16bb4f540e501bb9a73d45c8ca6680f13 22
+performance file src/provider.js 6c7748bd14913b58c85a5e6de2f63a6e2a4474dbbc0034a800627d831b788b21 7
+performance file src/record.js b49dff443b94191a4a57f32cd07653a1f958b9d7d65544a0fd8ab0c64039f529 10
+performance file src/safe.js 5a81f5a922c3de8770cc44f3c27f4021549dd218aaa85e79ea8228d790108116 26
+performance reference src/batch.js src/provider.js
+performance reference src/billing.js src/provider.js
+performance reference src/deadline.js src/provider.js
+performance reference src/history.js src/provider.js
+performance reference src/prefix.js src/provider.js
+performance reference src/record.js src/provider.js
+performance reference src/safe.js src/provider.js
+quality call openai src/provider.js:2 OpenAI OpenAI
+quality file excluded/demo.js 5f41996751a03c479950d64d937b4b10ef63168b55097c858d942f9c96865337 2
+quality file src/batch.js e0dced7257c064d797e801de4f4e3ed93790941b542b8d66952fe1ff47029bee 8
+quality file src/billing.js 919382300199eb52c0837f04079f5736ec1721368633b2f4ba907bc83b721b74 5
+quality file src/deadline.js dc56bea1238468a7a7a1b87f704d5d3217983317e6e06402886feb9cf957767a 9
+quality file src/history.js 3336ec17edbfe073e22571782f89736fdb267f9912520656e849511c9a8430d1 9
+quality file src/prefix.js 6da6d7f3eff5988f3a6166152a554ab16bb4f540e501bb9a73d45c8ca6680f13 22
+quality file src/provider.js 6c7748bd14913b58c85a5e6de2f63a6e2a4474dbbc0034a800627d831b788b21 7
+quality file src/record.js b49dff443b94191a4a57f32cd07653a1f958b9d7d65544a0fd8ab0c64039f529 10
+quality file src/safe.js 5a81f5a922c3de8770cc44f3c27f4021549dd218aaa85e79ea8228d790108116 26
+quality reference src/batch.js src/provider.js
+quality reference src/billing.js src/provider.js
+quality reference src/deadline.js src/provider.js
+quality reference src/history.js src/provider.js
+quality reference src/prefix.js src/provider.js
+quality reference src/record.js src/provider.js
+quality reference src/safe.js src/provider.js
+upgrades call openai src/provider.js:2 OpenAI OpenAI
+upgrades file excluded/demo.js 5f41996751a03c479950d64d937b4b10ef63168b55097c858d942f9c96865337 2
+upgrades file src/batch.js e0dced7257c064d797e801de4f4e3ed93790941b542b8d66952fe1ff47029bee 8
+upgrades file src/billing.js 919382300199eb52c0837f04079f5736ec1721368633b2f4ba907bc83b721b74 5
+upgrades file src/deadline.js dc56bea1238468a7a7a1b87f704d5d3217983317e6e06402886feb9cf957767a 9
+upgrades file src/history.js 3336ec17edbfe073e22571782f89736fdb267f9912520656e849511c9a8430d1 9
+upgrades file src/prefix.js 6da6d7f3eff5988f3a6166152a554ab16bb4f540e501bb9a73d45c8ca6680f13 22
+upgrades file src/provider.js 6c7748bd14913b58c85a5e6de2f63a6e2a4474dbbc0034a800627d831b788b21 7
+upgrades file src/record.js b49dff443b94191a4a57f32cd07653a1f958b9d7d65544a0fd8ab0c64039f529 10
+upgrades file src/safe.js 5a81f5a922c3de8770cc44f3c27f4021549dd218aaa85e79ea8228d790108116 26
+upgrades reference src/batch.js src/provider.js
+upgrades reference src/billing.js src/provider.js
+upgrades reference src/deadline.js src/provider.js
+upgrades reference src/history.js src/provider.js
+upgrades reference src/prefix.js src/provider.js
+upgrades reference src/record.js src/provider.js
+upgrades reference src/safe.js src/provider.js
+security file excluded/demo.js 5f41996751a03c479950d64d937b4b10ef63168b55097c858d942f9c96865337 2
+security file src/batch.js e0dced7257c064d797e801de4f4e3ed93790941b542b8d66952fe1ff47029bee 8
+security file src/billing.js 919382300199eb52c0837f04079f5736ec1721368633b2f4ba907bc83b721b74 5
+security file src/deadline.js dc56bea1238468a7a7a1b87f704d5d3217983317e6e06402886feb9cf957767a 9
+security file src/history.js 3336ec17edbfe073e22571782f89736fdb267f9912520656e849511c9a8430d1 9
+security file src/prefix.js 6da6d7f3eff5988f3a6166152a554ab16bb4f540e501bb9a73d45c8ca6680f13 22
+security file src/provider.js 6c7748bd14913b58c85a5e6de2f63a6e2a4474dbbc0034a800627d831b788b21 7
+security file src/record.js b49dff443b94191a4a57f32cd07653a1f958b9d7d65544a0fd8ab0c64039f529 10
+security file src/safe.js 5a81f5a922c3de8770cc44f3c27f4021549dd218aaa85e79ea8228d790108116 26
+security reference src/batch.js src/provider.js
+security reference src/billing.js src/provider.js
+security reference src/deadline.js src/provider.js
+security reference src/history.js src/provider.js
+security reference src/prefix.js src/provider.js
+security reference src/record.js src/provider.js
+security reference src/safe.js src/provider.js

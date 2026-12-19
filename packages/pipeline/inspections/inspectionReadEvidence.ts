@@ -10,13 +10,20 @@ import { eq } from "drizzle-orm"
 import { isAdditionalPolicyPath } from "./inspectableFiles"
 import { decideInspectionRead } from "./inspectionReadDecision"
 import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
-import { INSPECTION_READ_RULES, type InspectionReadEvidence, type InspectionReadPlan } from "./inspectionReadHistory"
-import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
+import {
+	INSPECTION_READ_RULES,
+	type InspectionPriorRead,
+	type InspectionReadEvidence,
+	type InspectionReadPlan,
+} from "./inspectionReadHistory"
+import { INSPECTION_MAP_VERSION, type InspectionRepositoryMap, toMapFileHashes } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
-import { readAvailableSource, readInspectionSource } from "./inspectionSourceReader"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
+import { readInspectionSource } from "./inspectionSourceReader"
 import { expandQualityReadPaths } from "./qualityReader"
+import { readAvailableSource } from "./readAvailableSource"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 
 // what planning a read takes
@@ -110,7 +117,7 @@ function readRules(inspectionKind: InspectionKind, snapshotFiles: Map<string, st
 }
 
 /**
- * Returns the plan for the pinned selection and its compatible baseline.
+ * Returns the plan for the pinned selection and its compatible baseline from a source read and the Topic's last read.
  */
 export async function planInspectionRead(readPlanInput: InspectionReadPlanInput): Promise<InspectionReadPlan> {
 	const {
@@ -124,7 +131,18 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		ownerFull,
 	} = readPlanInput
 
-	// the repository's owner, its last read, and its chosen model
+	// hash the module paths and read the source. a read with onUnread skips the files that cannot be read
+	const modulePathsHash = toModulePathsHash(modulePaths, inspectionKind)
+	const sourceRead = await (readPlanInput.onUnread ? readAvailableSource : readInspectionSource)({
+		onFailed: readPlanInput.onUnread,
+		files: snapshotFiles,
+		inspectionKind,
+		metrics: readPlanInput.metrics ?? {},
+		signal: readPlanInput.signal,
+	})
+
+	// load the repository's owner, last read and chosen model after the source read.
+	// the last read's map then stays out of memory while the source reader runs
 	const [repositoryRow] = await db
 		.select({
 			ownerId: inspectionRepositories.ownerId,
@@ -134,25 +152,17 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		})
 		.from(inspectionRepositories)
 		.where(eq(inspectionRepositories.topicId, topicId))
-
-	// the last read counts only if it read the last inspected commit on this map version
-	const storedReadEvidence = repositoryRow?.baseline as InspectionReadEvidence | undefined
-	const previousReadEvidence =
-		storedReadEvidence?.commitSha === repositoryRow?.last && storedReadEvidence?.map?.version === 1
-			? storedReadEvidence
-			: undefined
-	const modulePathsHash = toModulePathsHash(modulePaths, inspectionKind)
-	// Map the readable files and keep track of the pinned tree for incomplete reads.
-	const repositoryMap = await (readPlanInput.onUnread ? readAvailableSource : readInspectionSource)({
-		onFailed: readPlanInput.onUnread,
-		files: snapshotFiles,
-		prior: previousReadEvidence?.map,
-		metrics: readPlanInput.metrics ?? {},
-		signal: readPlanInput.signal,
-	})
 	if (!repositoryRow) {
 		throw new Error("Missing repository")
 	}
+
+	// the last read counts only if it read the last inspected commit on this map version
+	const storedReadEvidence = repositoryRow.baseline as InspectionReadEvidence | undefined
+	const previousReadEvidence =
+		storedReadEvidence?.commitSha === repositoryRow.last && storedReadEvidence?.map?.version === INSPECTION_MAP_VERSION
+			? storedReadEvidence
+			: undefined
+	const isBaselineOutdated = (storedReadEvidence?.map?.version ?? INSPECTION_MAP_VERSION) < INSPECTION_MAP_VERSION
 
 	// the payer and the rules identity, which for Quality covers the repository's rulebook
 	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(repositoryRow.ownerId))
@@ -175,16 +185,16 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	const unreadPaths = toUnreadInspectionPaths(treeEntries, snapshotFiles)
 	const policyAdditions = await loadNewlyEligiblePaths({
 		previousEvidence: previousReadEvidence,
-		currentMap: repositoryMap,
+		currentMap: sourceRead.map,
 		readPlanInput,
 	})
 	// a full or incremental read, with the incremental read's paths widened
 	const readDecision = decideInspectionRead({
 		previous: previousReadEvidence,
 		policyAdditions,
-		current: repositoryMap,
+		current: sourceRead.map,
 		unreadPaths,
-		first: !repositoryRow?.last,
+		first: !repositoryRow.last,
 		ownerFull,
 		selection: modulePathsHash,
 		alias: aiModelAlias,
@@ -198,21 +208,27 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		decision: readDecision,
 		inspectionKind,
 		snapshotFiles,
-		map: repositoryMap,
+		sourceRead,
 		policyAdditions,
 		previous: previousReadEvidence?.map,
 	})
 	readDecision.paths = [...new Set([...readDecision.paths, ...policyAdditions])]
 	return {
+		...sourceRead,
 		rules: readRulesIdentity,
 		decision: readDecision,
-		prior: previousReadEvidence,
+		prior: previousReadEvidence && toPriorRead(previousReadEvidence),
+		isBaselineOutdated,
 		aiModelAlias,
 		inspectionPayer,
-		map: repositoryMap,
 		selection: modulePathsHash,
 		commitCount: comparison?.commitCount ?? null,
 	}
+}
+
+// keep every field of the last read but the map. keep each file's hash in place of the map
+function toPriorRead({ map: priorMap, ...priorFields }: InspectionReadEvidence): InspectionPriorRead {
+	return { ...priorFields, hashes: toMapFileHashes(priorMap) }
 }
 
 /**
@@ -241,7 +257,7 @@ export async function expandIncrementalReadPaths({
 	decision,
 	inspectionKind,
 	snapshotFiles,
-	map,
+	sourceRead,
 	policyAdditions,
 }: {
 	policyAdditions?: ReadonlySet<string>
@@ -249,7 +265,7 @@ export async function expandIncrementalReadPaths({
 	decision: InspectionReadPlan["decision"]
 	inspectionKind: InspectionKind
 	snapshotFiles: Map<string, string>
-	map: InspectionRepositoryMap
+	sourceRead: Pick<InspectionSourceRead, "map" | "candidates">
 }): Promise<void> {
 	// A deleted control can affect an unchanged operation without any surviving import edge.
 	const hasRemovedControlCandidate = inspectionKind === "performance" && decision.removed.length > 0
@@ -260,7 +276,7 @@ export async function expandIncrementalReadPaths({
 	// expand actual edits without charging already selected policy paths as new evidence
 	let expandedPaths: string[] | null | undefined
 	if (inspectionKind === "performance") {
-		expandedPaths = expandPerformanceReadPaths(snapshotFiles, map, previous, decision)
+		expandedPaths = expandPerformanceReadPaths(snapshotFiles, sourceRead, previous, decision)
 	} else if (inspectionKind === "quality") {
 		// search for clone counterparts only outside the policy selection
 		const qualityFiles = policyAdditions?.size
@@ -269,9 +285,10 @@ export async function expandIncrementalReadPaths({
 		expandedPaths = await expandQualityReadPaths(qualityFiles, decision.paths, decision.remainingBytes)
 	} else if (inspectionKind === "security") {
 		// retain the original source for resolving cross-language producers
+		const { map: repositoryMap } = sourceRead
 		const securityMap = policyAdditions?.size
-			? { ...map, files: map.files.filter((mapFile) => !policyAdditions.has(mapFile.path)) }
-			: map
+			? { ...repositoryMap, files: repositoryMap.files.filter((mapFile) => !policyAdditions.has(mapFile.path)) }
+			: repositoryMap
 		expandedPaths = expandSecurityReadPaths(securityMap, decision.paths, decision.remainingBytes, snapshotFiles)
 	}
 

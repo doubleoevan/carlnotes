@@ -1,5 +1,14 @@
-import { type InspectionFinding, type InspectionIssueType, toFileName } from "@carlnotes/contracts/inspectionFindings"
-import { type InspectionPackageChange, packageChangeKinds } from "@carlnotes/contracts/inspectionPackageChanges"
+import {
+	type InspectionFinding,
+	type InspectionIssueType,
+	toFileName,
+	toGitHubRepositoryUrl,
+} from "@carlnotes/contracts/inspectionFindings"
+import {
+	type InspectionPackageChange,
+	packageChangeKinds,
+	toEcosystemManifestName,
+} from "@carlnotes/contracts/inspectionPackageChanges"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import type { PodcastEpisode, PodcastEpisodeChapter } from "@carlnotes/contracts/podcast"
 import { toHostWithoutWww } from "@carlnotes/contracts/seo"
@@ -376,7 +385,8 @@ function toPackageSource(packageChange: InspectionPackageChange, state: Inspecti
 	if (snapshot?.repository && snapshot.commitSha && workspace) {
 		const { githubOwner, githubName } = snapshot.repository
 		const directory = workspace === "." ? "" : `${workspace.split("/").map(encodeURIComponent).join("/")}/`
-		return `https://github.com/${githubOwner}/${githubName}/blob/${snapshot.commitSha}/${directory}package.json`
+		const manifestName = toEcosystemManifestName(packageChange.ecosystem)
+		return `${toGitHubRepositoryUrl({ githubOwner, githubName })}/blob/${snapshot.commitSha}/${directory}${manifestName}`
 	}
 	return packageChange.packageEvidenceUrl
 }

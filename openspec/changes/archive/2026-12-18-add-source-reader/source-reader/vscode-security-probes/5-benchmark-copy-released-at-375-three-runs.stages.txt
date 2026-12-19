@@ -1,0 +1,48 @@
+STAGE snapshot rss 1657 heap 1095 external 1065
+STAGE snapshot rss 1665 heap 1101 external 1068
+STAGE source read rss 1989 heap 1337 external 1197
+STAGE prior loaded rss 1989 heap 1337 external 1197
+STAGE prior collected rss 1989 heap 1332 external 1197
+STAGE source read rss 1990 heap 1390 external 1148
+STAGE prior loaded rss 1990 heap 1390 external 1148
+STAGE prior collected rss 1990 heap 1390 external 1148
+STAGE candidates rss 1992 heap 1383 external 1149
+STAGE redacted rss 2665 heap 2022 external 1783
+STAGE prompts rss 2825 heap 2053 external 1798
+STAGE packed rss 2899 heap 2089 external 1845
+STAGE candidates rss 2726 heap 2090 external 1816
+STAGE redacted rss 3413 heap 2705 external 2427
+STAGE prompts rss 3545 heap 2763 external 2464
+STAGE packed rss 3679 heap 2791 external 2530
+STAGE snapshot rss 1701 heap 1094 external 1080
+STAGE snapshot rss 1729 heap 1094 external 1082
+STAGE source read rss 2067 heap 1392 external 1249
+STAGE prior loaded rss 2206 heap 1512 external 1302
+STAGE prior collected rss 2192 heap 1503 external 1284
+STAGE source read rss 2053 heap 1420 external 1173
+STAGE prior loaded rss 2177 heap 1541 external 1224
+STAGE prior collected rss 2166 heap 1530 external 1208
+STAGE candidates rss 2141 heap 1436 external 1193
+STAGE redacted rss 2730 heap 2059 external 1812
+STAGE prompts rss 2865 heap 2094 external 1827
+STAGE packed rss 2970 heap 2127 external 1880
+STAGE candidates rss 2790 heap 2128 external 1846
+STAGE redacted rss 3478 heap 2750 external 2464
+STAGE prompts rss 3623 heap 2799 external 2494
+STAGE packed rss 3743 heap 2831 external 2558
+STAGE snapshot rss 1707 heap 1110 external 1084
+STAGE snapshot rss 1731 heap 1110 external 1087
+STAGE source read rss 2060 heap 1384 external 1241
+STAGE prior loaded rss 2211 heap 1498 external 1298
+STAGE prior collected rss 2186 heap 1494 external 1275
+STAGE source read rss 2049 heap 1420 external 1173
+STAGE prior loaded rss 2176 heap 1541 external 1224
+STAGE prior collected rss 2165 heap 1530 external 1208
+STAGE candidates rss 2110 heap 1423 external 1180
+STAGE redacted rss 2737 heap 2057 external 1809
+STAGE prompts rss 2864 heap 2094 external 1827
+STAGE packed rss 3030 heap 2122 external 1907
+STAGE candidates rss 2794 heap 2128 external 1846
+STAGE redacted rss 3475 heap 2766 external 2480
+STAGE prompts rss 3604 heap 2800 external 2494
+STAGE packed rss 3746 heap 2830 external 2561

@@ -1,8 +1,9 @@
-// the child process that reads one repository archive. it takes the archive on its standard input and one request
-// from the process that started it, reads the archive under a memory watchdog, and sends each complete file as it is read
+// the child process that reads the repository archive of one request from its standard input under a memory watchdog.
+// the child writes each complete file to its standard output as the file is read and holds one file at a time
 import { startMemoryCollection, startMemoryWatchdog } from "../childProcessMemory"
 import { ArchiveTooLargeError, readArchiveFiles } from "./inspectionArchive"
 import type { SnapshotArchiveReply, SnapshotArchiveRequest } from "./prepareInspectionSnapshot"
+import { toSnapshotFrame } from "./snapshotStream"
 
 // read the archive this process is sent, and reply
 process.on("message", async (request: SnapshotArchiveRequest) => {
@@ -25,7 +26,13 @@ async function toSnapshotArchiveReply(request: SnapshotArchiveRequest): Promise<
 	try {
 		await startMemoryWatchdog(request.memoryLimitBytes)
 		startMemoryCollection()
-		await readArchiveFiles(process.stdin, request, (path, text) => process.send?.({ status: "file", path, text }))
+
+		// wait for the pipe after each file. a slow reader slows the archive down
+		const snapshotWriter = Bun.stdout.writer()
+		for await (const snapshotFile of readArchiveFiles(process.stdin, request)) {
+			snapshotWriter.write(toSnapshotFrame(...snapshotFile))
+			await snapshotWriter.flush()
+		}
 		return { status: "read" }
 	} catch (error) {
 		// an archive past its limits crosses back apart from any other failure

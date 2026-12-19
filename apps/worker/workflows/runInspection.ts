@@ -54,7 +54,9 @@ import type * as activities from "./runInspectionActivities"
 import type { findInspectionFindingsActivity as findActivity, InspectionActivityInput } from "./runInspectionActivities"
 import { runThroughShutdowns } from "./shutdownReschedule"
 
-// the podcast episode's recording runs as a child on this same queue, and one bundle holds both workflows
+// the podcast episode's recording runs as a child on this queue and a read preview takes a slot of the queue.
+// one bundle holds the Inspection, recording and read preview workflows
+export { previewInspectionReadWorkflow } from "./previewInspectionRead"
 export { recordInspectionPodcastEpisodeWorkflow } from "./recordInspectionPodcastEpisode"
 
 // the patches that add the field notes, the finding titles, and the finding ranks after the comparison

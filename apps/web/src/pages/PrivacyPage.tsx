@@ -86,10 +86,10 @@ We use third-party providers to run the service. Each one receives only what its
 | Fireworks AI | Scoring, summaries, embeddings, podcast scripts and chat on inspections other than Security when you use our key | Your context documents, fetched page content, and bounded personal sources text for summarization and private relevance scoring. For inspection chat, your questions and relevant findings |
 | Google (Gemini) | Podcast audio, spoken questions, replies read aloud and image generation | Google Gemini receives image prompts and the script of each podcast episode, including Health Code Inspection episodes. The recording of each spoken question, which Google transcribes with storage turned off and we never keep. The text of Carl's replies that are read aloud: replies to spoken questions, and any reply you tap play on. Google does not use any of this to train or improve its models. It may log it for a limited time, which its abuse monitoring policy sets at 55 days, only to detect abuse and make legally required disclosures |
 | Anthropic | Every kind of Health Code Inspection and, with our key, Security inspection chat on Claude Opus | Relevant code, file names, repository context and chat questions. Anthropic keeps API data for up to 30 days and never uses it for training |
-| GitHub | Repository access for Health Code Inspections | Requests for the selected repository's files, metadata, releases and commits through the GitHub App or CarlNotes' own token |
+| GitHub | Repository access for Health Code Inspections | Requests for the selected repository's files, metadata, releases and commits through the GitHub App or CarlNotes' own token. For its dependencies, requests for their public release notes and whether their GitHub repositories are public |
 | OpenAI | Health Code Inspections when you choose a GPT model, and moderation of images other people see | Relevant code, file names and repository context for GPT. Each avatar you upload and each image you share to a team room. OpenAI does not train its models on data sent through its API |
 | Exa and Firecrawl | Web search and page fetching | Search queries derived from ordinary Topic context, and public links selected for fetching. For public repositories, Exa receives the homepage URL and selected public links from the README. Web searches in public inspection chat can send Exa package names. Private personal sources text is excluded from search queries |
-| Source APIs and the npm registry | Reading sources and checking package versions | Requests for source content and public package names for version checks |
+| Source APIs, the npm registry and the Go module proxy | Reading sources and checking package versions | Requests for source content, and public package and module names for version checks |
 | Resend | Email delivery and receiving | Email addresses and outbound email contents, plus messages delivered to the address Carl sends brew reports from. Inspection emails for private repositories include only finding titles, a link to the Topic, and the podcast episode's cover, title and link |
 | Expo, with Apple Push Notification service and Firebase Cloud Messaging | Mobile push notifications you turn on | Your device's push token, and each notification's title, text, and link. A notification names a topic or chat room, a finding's title, or who mentioned you, and never includes a chat message's text |
 | Langfuse | Pipeline tracing | Prompts and responses for ordinary scans and chat. We disable content tracing for inspection model calls, chat with inspection context and private Personal sources calls |
@@ -219,7 +219,9 @@ We will post any change here and update the date above. If the change is materia
 
 [support@carlnotes.com](mailto:support@carlnotes.com)`
 
-/** Displays the hosted Privacy Policy and its effective and revision dates. */
+/**
+ * Displays the hosted Privacy Policy and its effective and revision dates.
+ */
 export function PrivacyPage() {
 	// Keep the policy dates with its heading.
 	usePageTitle("Privacy")
@@ -227,7 +229,7 @@ export function PrivacyPage() {
 		<main className={LEGAL_PAGE_CLASS}>
 			<h1 className={PAGE_TITLE_CLASS}>Privacy Policy</h1>
 			<p className="text-muted-foreground mt-2 text-sm">
-				Effective date: July 24, 2026 · Last updated: December 14, 2026
+				Effective date: July 24, 2026 · Last updated: December 18, 2026
 			</p>
 			<Markdown options={LEGAL_TABLE_MARKDOWN_OPTIONS}>{PRIVACY_BODY}</Markdown>
 		</main>

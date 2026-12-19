@@ -231,12 +231,13 @@ bun run temporal     # Temporal worker for topic scans and attachment processing
 bun run temporal:main # start the scan and recording worker, including dispatch of new films. it polls `topic-scans` for a person's Scans, `topic-scans-scheduled` for the sweep's (`SCHEDULED_SCAN_CONCURRENCY`), and `episode-encodes` for a podcast episode's audio join (`PODCAST_ENCODE_CONCURRENCY`, the worker's cores)
 bun run temporal:films # poll only the film, film rebuild, and film backfill queues on a separately resourced worker
 bun run temporal:inspections # poll only the `inspections` queue: an Inspection's workflow, its long steps, and its podcast episode's child workflow, on `INSPECTION_CONCURRENCY` slots (2 by default). its replica serves `carlnotes_inspection_demand` and its inspection worker hash on `WORKER_METRICS_PORT`
-bun run dev:temporal # the same worker, kept as the dev name beside dev:api and dev:ui
-bun run dev:temporal:watch # the same worker, restarted on save; what `bun run dev` uses. a restart mid-review starts that scan's review again, at once if the worker shut down cleanly and after the two-minute heartbeat timeout if it was killed. the new attempt skips the pages already scored, and a review gets three attempts
+bun run dev:temporal # build the source reader, then run the same worker, under the dev name beside dev:api and dev:ui
+bun run dev:temporal:watch # build the source reader, then run the same worker, restarted on save; what `bun run dev` uses. a restart mid-review starts that scan's review again, at once if the worker shut down cleanly and after the two-minute heartbeat timeout if it was killed. the new attempt skips the pages already scored, and a review gets three attempts
 bun run dev:email    # React Email preview at localhost:3011; Bun renders templates and approval states to temporary HTML; no Doppler needed
 bun run dev:docs     # Starlight dev server on localhost:4321/docs, reachable on the LAN, with hot reload; also shows draft pages that the production build leaves out
                      # run by an agent, it starts in the background: `bun run --cwd apps/docs astro dev stop` ends it, `bun run --cwd apps/docs astro dev logs` tails it
 bun run test:coverage # the test suite with bun's built-in line and function coverage table
+bun run test:inspection-integration # migrate a disposable Postgres and run the Inspection suites that write to it, all but the chaos suite; CI's inspection-integration job runs it. it needs DATABASE_URL on host postgres with database carlnotes_smoke and DATABASE_WS_PROXY on 127.0.0.1, and refuses any other database
 bun run smoke:coverage # run every smoke test script, one process each, writing coverage/smoke/<name>/lcov.info; the Smoke workflow runs this on each push to main and uploads them under the smoke flag. the list is read from the smoke script, and the seo and mcp smoke tests need the web app built first (`bun run build:ui`)
                      # with SMOKE_SKIP_DEVELOPER_ONLY=1 it skips the ones that need litellm or temporal. the Smoke workflow starts both as containers instead, and runs a temporal worker beside them, and builds the web app first, so it runs every one
 bun run docs:embed   # chunk the docs markdown by section and embed the changed sections into docs_chunks, which chat quotes; run it after editing docs
@@ -260,10 +261,15 @@ bun run sync:releases:prd # the same sync against the production database; run i
 bun run releases:preview <tag> "<title>" # store release-notes/<tag>.local.md in the dev releases table with the repo's screenshots inlined, so /releases and /releases/<tag> read as they will before the release exists on GitHub
 bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --kind performance --runs 5
 bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --scaled --json
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --scaled --size-mb 200 --json # measure one scaled size in place of a series
 bun run benchmark:inspection-reader --github https://github.com/OWNER/NAME --commit SHA --kind quality --json
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --kind quality --static-checks --json # add the peak memory and time of the kind's static check child
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --snapshot-child --json # read the files back from an archive through the snapshot child first, and measure it
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --slots 2 --json # run that many reads at once, each holding what a finding pass holds before its first model call
 bun run films:benchmark <frozen-fixture-dir> <new-output-dir> # compare the two film renderers locally with the same approved media
 bun run films:verify-renderer # verify offline software graphics, deterministic seeks, encoded frames and capture cancellation
 bun run build:film-scenes # bundle the offline Chromium scene preview for authoring and verification
+bun run build:source-reader # build the Rust binary that reads source code for Inspections to crates/source-reader/target/release/source-reader. it needs cargo through rustup, which installs the toolchain the crate pins
 bun run build:ui     # build the web app and MCP views, then verify private browser source maps
 bun run smoke:browser-telemetry # capture errors, visits and trace headers in local Chrome with requests intercepted
 bun run build:docs   # build static docs to apps/docs/dist, which the api serves at /docs
@@ -285,7 +291,7 @@ bun run reviewer:seed -- --environment prd # create or refresh the store reviewe
 
 The homepage needs `dev:ui` and `dev:api` running, or `bun run dev` for the whole stack, plus a seeded dev database
 (below). Every dev, db, and smoke script except `dev:email`, `dev:docs`, `dev:storybook`, `db:generate`, and `db:prepare:smoke` wraps itself
-in `doppler run`, so those scripts need a Doppler-configured machine.
+in `doppler run`, so those scripts need a Doppler-configured machine. `test:inspection-integration` needs no Doppler.
 
 Each GitHub Actions Smoke run creates a fresh PostgreSQL database with pgvector. It runs `bun run db:prepare:smoke`
 with the job's database settings and Doppler's encryption keys to apply migrations and seed the Topics, Topic
@@ -307,16 +313,16 @@ bun run check       # run the repository checks, tests and browser smoke tests
 Run individual checks to diagnose a failure.
 
 ```bash
-bash scripts/check-edits.sh             # check changed TypeScript files and workspace manifests
-bash scripts/check-edits.sh --all       # check every .ts file and changed manifests, as in preflight
-bash scripts/check-comment-groups.sh --all # check every .ts file, excluding .tsx
+bash scripts/check-edits.sh             # check changed TypeScript and Rust files and workspace manifests
+bash scripts/check-edits.sh --all       # check every .ts and .rs file and changed manifests, as in preflight
+bash scripts/check-comment-groups.sh --all # check every .ts and .rs file, excluding .tsx
 bun scripts/check-agent-parity.ts      # verify each agent's rules, skills, workflows and hooks
 bunx biome check .
 bun run check:components               # enforce only the six adopted component files
 bun run report:components              # report the wider feature-component inventory without failing on findings
 bun run report:components -- --json    # deterministic classifications, locations, and counts
 bun scripts/check-package-boundaries.ts # every import stays inside the dependencies its workspace declares
-bun scripts/check-dependency-pins.ts    # .bun-version names the Dockerfile's Bun, the lockfile installs every patched package at its patched version, and docker-compose.yml runs the LiteLLM image infra/litellm/Dockerfile starts from
+bun scripts/check-dependency-pins.ts    # .bun-version and rust-toolchain.toml name the Dockerfile's Bun and Rust, the lockfile installs every patched package at its patched version, and docker-compose.yml runs the LiteLLM image infra/litellm/Dockerfile starts from
 bunx knip                               # no file, export, type, or declared dependency is left unused
 bun scripts/check-component-parity.ts   # every Nightshift component contract is implemented in each app it names, and a component both apps define shares its core component or is listed in apps/mobile/parity.md
 bun scripts/check-client-parity.ts      # every api capability the web reaches is reachable from the app, or listed in apps/mobile/parity.md
@@ -326,7 +332,7 @@ bunx tsc -b             # add --force after a dependency change. bun run check d
 bun test
 bun run check:workflows # every Temporal workflow file still bundles
 bun run check:built-dependencies # after build:ui, apps/web declares every package its server build leaves external
-bun run check:advisories # no high or critical advisory on the lockfile outside dependency-advisories.json. it asks the registry, so CI runs it in its own job and bun run check does not
+bun run check:advisories # no high or critical advisory on either lockfile outside dependency-advisories.json. it asks the npm registry and GitHub, so CI runs it in its own job and bun run check does not
 bun run check:edge       # after a release, read-only: every path the origin marks shared is stored at the edge, a public card too with a session cookie. takes an origin, https://carlnotes.com by default, then any extra shared paths
 ```
 
@@ -478,7 +484,8 @@ the reviewed allowlist in `dependency-advisories.json` does not name. It runs ap
 waits on it. Dependabot's security updates do not see transitive packages, so this check is the one that reports an
 advisory on one. Dependency changes run through the pinned Bun, `bunx bun@1.4.4 add ...`, so the lockfile keeps the
 format CI's Bun reads. CI reads that version from `.bun-version` through the shared `.github/actions/setup-bun` step.
-The Dockerfile pins the same version in its image tag, and `bun run check` fails if the two differ.
+The Dockerfile pins the same version in its image tag. It also pins the Rust version that the source reader's
+`rust-toolchain.toml` names, and `bun run check` fails if either pair differs.
 
 ## License
 

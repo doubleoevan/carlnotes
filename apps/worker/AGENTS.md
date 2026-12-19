@@ -24,11 +24,12 @@ person's first or manual Scan never waits behind them, the concurrency of each o
 Workers by `SCREEN_CONCURRENCY`, and a Worker of its own for the `scan-closing` queue that records a scan's outcome
 apart from the scan slots. The main queue group starts 19 Workers, the film group three, and the inspections group one,
 on `INSPECTION_CONCURRENCY` slots (2 by default, read through `@carlnotes/server/inspectionSettings`, which throws on
-anything but a whole number above zero). An inspection replica computes its inspection worker hash through
-`inspectionWorkerHash.ts` before it polls and logs it in its startup line. A failure that stops it is reported in the
-`startup` stage before its Workers poll and in `worker` after, and the process exits once the report sends. It starts
-only as the process's entry, so a test imports it without starting a worker), `schedule.ts` (the sweep, `bun run
-schedule`, or `bun run dev:worker` on a minute's interval: it reads the daily spend cutoffs once through
+anything but a whole number above zero). `inspectionWorkers.ts` checks the source reader's binary and its rules version
+first, so a replica that could read no file never polls. An inspection replica computes its inspection worker hash
+through `inspectionWorkerHash.ts` before it polls and logs it in its startup line. A failure that stops it is reported
+in the `startup` stage before its Workers poll and in `worker` after, and the process exits once the report sends. It
+starts only as the process's entry, so a test imports it without starting a worker), `schedule.ts` (the sweep,
+`bun run schedule`, or `bun run dev:worker` on a minute's interval: it reads the daily spend cutoffs once through
 `@carlnotes/db/dailySpendCutoffs`, starts as many scheduled scans as the backlog allows through
 `scheduledTopicScans.ts`, a daily topic past its owner's daily scans cutoff once a week, and no scheduled scan of a free
 owner past the scheduled scans cutoff or of a Topic whose first scan still waits, then copies the viewer
@@ -286,6 +287,13 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   seven subjects and the existing Budget, heartbeat and resume behavior. The pin, the snapshot, the context, the finding
   pass, and the rechecks run on the `inspections` queue, which only the inspections queue group polls,
   `INSPECTION_CONCURRENCY` slots on a replica.
+  A read preview of a selection above 50,000,000 bytes runs there too, as `previewInspectionReadWorkflow` in
+  `workflows/previewInspectionRead.ts`, which `runInspection.ts` exports, with its one activity in
+  `workflows/previewInspectionReadActivities.ts`. It takes a slot beside the finding passes, so a replica never reads
+  more selections at once than it has slots. The api and the sweep start it through
+  `runInspectionReadPreviewWorkflow`, under one workflow id for its Topic, user and options, so a repeated request
+  joins the preview under way. Its one attempt has `INSPECTION_READ_PREVIEW_TIMEOUT_MS`. A person's request waits
+  `INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS` for it, and the sweep waits the whole time.
   The stage writes, the comparison, the field notes, the finding titles and ranks, the recording pause's asks, the
   success, the email, the topic video's status, and the failure run on `inspection-writes`, a Worker with no workflow
   bundle, so none waits behind a finding pass. For a stopped read, prepare finding titles privately before comparison and reuse them. Otherwise the field notes and finding titles follow comparison behind the patches
@@ -295,7 +303,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   to the Inspection, and a finding left untitled is tried again by the next Inspection. Each
   stage is written to `inspections.stage` with its reservation before its steps run, and each activity returns at once
   if its output is stored. The finding pass has 8 hours an attempt and 3 attempts, and an attempt that a worker's
-  shutdown cut short is scheduled again without counting through `runThroughShutdowns`. Recover selected files within the archive limits. Publish the report and its email intent together before recording.
+  shutdown cut short is scheduled again without counting through `runThroughShutdowns`. The finding pass reads the files as syntax through `crates/source-reader/`, which the worker image holds and `SOURCE_READER_PATH` can replace. Its `isIncrementalReadInterrupted` check closes an incremental read that a newer map version interrupts, so it ends with a partial report and no further finding call. `inspectionFindingActivity.integration.test.ts` runs that and an unreadable file on a disposable database. Recover selected files within the archive limits. Publish the report and its email intent together before recording.
   Release the email with the episode on publication, or immediately on a skip, pause, failure or recording deadline.
   The paused recording can still resume within a day. No film delays delivery. The podcast episode records in the child workflow
   `recordInspectionPodcastEpisodeWorkflow` in `workflows/recordInspectionPodcastEpisode.ts`, which `runInspection.ts`
@@ -464,4 +472,4 @@ The activity interceptor scopes database and remote retries. Set `INSPECTION_FAU
 
 The finder commits each charge and reported issue together. A 30-second writer coalesces encrypted checkpoints and drains at pass exit or within `SHUTDOWN_GRACE_MS`. Recover from Postgres first. Three exhausted steps suspend model work on workflow timers for at most an hour. Retry the pending real step when a free route check is unavailable. Owner cancellation publishes paid work without starting media. The stale-work sweep publishes unresolved usage at its deadline and retains the hold for reconciliation. `maintainInspectionReports` retries pending deliveries, releases stale media and expires temporary records after 90 days.
 
-Use `workflows/inspectionChaos.integration.test.ts` with `INSPECTION_TEST_DATABASE=isolated` and a loopback WebSocket proxy for a disposable Postgres database. Its `inspectionChaosTestFixtures.ts` runs the Inspection workflow on the local Temporal test server, with an offline provider, deterministic fault streams and separate workers that the test kills before acknowledgement. The parent owns those subprocesses. Recheck and finding recovery take up to the heartbeat timeout. Comparison and publication each take up to their five-minute activity timeout.
+Use `workflows/inspectionChaos.integration.test.ts` with `INSPECTION_TEST_DATABASE=isolated` and a loopback WebSocket proxy for a disposable Postgres database. Its `inspectionChaosTestFixtures.ts` runs the Inspection workflow on the local Temporal test server, with an offline provider, deterministic fault streams and separate workers that the test kills before acknowledgement. The parent owns those subprocesses. Recheck and finding recovery take up to the heartbeat timeout. Comparison and publication each take up to their five-minute activity timeout. The chaos suite takes a quarter of an hour, so it runs by hand. `bun run test:inspection-integration` runs the other isolated suites, `inspectionFindingActivity.integration.test.ts` among them, and CI's `inspection-integration` job runs that script.

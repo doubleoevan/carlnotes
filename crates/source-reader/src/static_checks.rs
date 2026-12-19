@@ -1,0 +1,77 @@
+//! Runs the static checks of one inspection kind on a file.
+
+pub mod changing_value;
+pub mod function_structure;
+pub mod syntax_rules;
+
+use std::collections::HashSet;
+
+use ast_grep_core::AstGrep;
+
+use crate::language::SyntaxLanguage;
+use crate::read_request::InspectionKind;
+use crate::read_result::SourceCandidate;
+use crate::rules::RuleError;
+use crate::static_checks::function_structure::FunctionStructure;
+use crate::static_checks::syntax_rules::SyntaxRules;
+use crate::syntax_tree::SyntaxDocument;
+use crate::text_rules::TextRules;
+use crate::text_rules::text_patterns::TextPatterns;
+
+/// Holds every rule of one inspection kind.
+pub struct StaticChecks {
+    /// Holds the rules that read lines.
+    text_rules: TextRules,
+    /// Holds the rules that read syntax.
+    syntax_rules: SyntaxRules,
+    /// Holds the function size and nesting check.
+    function_structure: FunctionStructure,
+}
+
+/// Holds a parsed file and its language.
+#[derive(Clone, Copy)]
+pub struct ParsedFile<'file> {
+    /// Names the language.
+    pub language: SyntaxLanguage,
+    /// Holds the tree with the file's text.
+    pub syntax_root: &'file AstGrep<SyntaxDocument>,
+}
+
+impl StaticChecks {
+    /// Loads the rules of an inspection kind.
+    pub fn load(inspection_kind: InspectionKind, text_patterns: &TextPatterns) -> Result<Self, RuleError> {
+        let rules_folder = match inspection_kind {
+            InspectionKind::Performance => "performance",
+            InspectionKind::Quality => "quality",
+            InspectionKind::Security => "security",
+            InspectionKind::Upgrades => "upgrades",
+        };
+        Ok(Self {
+            text_rules: TextRules::load(&format!("{rules_folder}/text"), text_patterns)?,
+            syntax_rules: SyntaxRules::load(rules_folder)?,
+            function_structure: FunctionStructure::load(rules_folder)?,
+        })
+    }
+
+    /// Lists a file's candidates in line order, each distinct candidate once.
+    pub fn list_candidates(
+        &self,
+        path: &str,
+        source_text: &str,
+        parsed_file: Option<ParsedFile<'_>>,
+    ) -> Vec<SourceCandidate> {
+        let mut candidates = self.text_rules.list_candidates(path, source_text);
+        if let Some(parsed_file) = parsed_file {
+            candidates.extend(self.syntax_rules.list_candidates(path, parsed_file));
+            candidates.extend(self.function_structure.list_candidates(path, parsed_file));
+        }
+
+        // sort the candidates by line. the sort keeps the rule order of one line
+        candidates.sort_by_key(|candidate| candidate.line);
+
+        // keep the first of equal candidates. a rule and its twin for another grammar can both match
+        let mut listed_candidates = HashSet::with_capacity(candidates.len());
+        candidates.retain(|candidate| listed_candidates.insert(candidate.clone()));
+        candidates
+    }
+}

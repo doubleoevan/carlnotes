@@ -1,32 +1,44 @@
-import { parseExpression } from "@babel/parser"
+import { posix } from "node:path"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { InspectionFinderOptions } from "./inspectionFinder"
+import { toEcosystemManifestName } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import { toGoModulePath } from "./goModules"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
-/** Links each action to its workspace checks and a stable Inspection Finding fingerprint. */
-export function verifyPackageChanges(
-	orderedPackageChanges: InspectionPackageChange[],
-	dependencies: PackageDependency[],
-	snapshotFiles: InspectionFinderOptions["snapshotFiles"],
-): { inspectionFindings: VerifiedInspectionFinding[]; fixGuidanceByPackageChangeActionId: Record<string, string> } {
+type VerifyPackageChangesOptions = {
+	orderedPackageChanges: InspectionPackageChange[]
+	dependencies: PackageDependency[]
+	// the files that a finding may cite and the lines on which the manifests declare each package
+	snapshotFiles: Map<string, string>
+	packageManifests: SourceReaderPackageManifest[]
+}
+
+/**
+ * Links each action to its workspace checks and a stable Inspection Finding fingerprint.
+ */
+export function verifyPackageChanges({
+	orderedPackageChanges,
+	dependencies,
+	snapshotFiles,
+	packageManifests,
+}: VerifyPackageChangesOptions): {
+	inspectionFindings: VerifiedInspectionFinding[]
+	fixGuidanceByPackageChangeActionId: Record<string, string>
+} {
 	// Group only dependencies that can supply the same installed release.
 	const dependenciesByPackageVersion = Map.groupBy(dependencies, toPackageVersionKey)
 	// The first action in impact order represents the issue. All actions retain their own verified fix.
 	const inspectionFindingsByFingerprint = new Map<string, VerifiedInspectionFinding>()
 	const fixGuidanceByPackageChangeActionId: Record<string, string> = {}
 	for (const row of orderedPackageChanges) {
-		// An installed release can be deprecated even when no application code imports it (for example, a linter).
-		const isManifestInspectionFinding =
-			!row.targetPackageVersion &&
-			(row.packageChangeKinds.includes("Deprecations") ||
-				(!!row.replacementPackageName && !row.packageCallSites.length))
-		// find the dependency for the cited declaration or call site
 		const packageCallSite = row.packageCallSites[0]
+		const isDeclarationChange = isPackageDeclarationChange(row)
+		// find the dependency for the cited declaration or call site
 		const dependency = dependenciesByPackageVersion
 			.get(toPackageVersionKey(row))
 			?.find((candidate) =>
-				isManifestInspectionFinding
+				isDeclarationChange
 					? row.declaringWorkspacePaths.includes(candidate.workspace)
 					: packageCallSite && candidate.packageCallSites.includes(packageCallSite),
 			)
@@ -35,23 +47,24 @@ export function verifyPackageChanges(
 			continue
 		}
 		// build the appropriate report
-		const report = isManifestInspectionFinding
-			? toPackageDeclarationReport(row, dependency, snapshotFiles)
+		const report = isDeclarationChange
+			? toPackageDeclarationReport({ row, dependency, snapshotFiles, packageManifests })
 			: toPackageChangeReport(row, dependency)
 		// verify the resulting finding
 		const verifyInspectionFindingResult = verifyInspectionFinding({ inspectionKind: "upgrades", report, snapshotFiles })
 		if (verifyInspectionFindingResult.status !== "verified") {
 			continue
 		}
-		// Two adoptions at the same symbol share status and history, even when the release text changes.
+		// two adoptions at the same symbol share status and history, even if the release text changes
 		const inspectionFinding = verifyInspectionFindingResult.inspectionFinding
 		const { fingerprint } = inspectionFinding
 		if (!inspectionFindingsByFingerprint.has(fingerprint)) {
 			inspectionFindingsByFingerprint.set(fingerprint, inspectionFinding)
 		}
-		// A declaration has one review per package in the manifest. Its stored fix is already specific to that review.
+		// a declaration with no version to move to has one review per package in the manifest.
+		// the declaration's stored fix is already specific to that review
 		row.inspectionFindingFingerprint = fingerprint
-		if (isManifestInspectionFinding) {
+		if (isDeclarationChange && !row.targetPackageVersion) {
 			continue
 		}
 		// Keep the workspace checks in the encrypted inspection, outside the public package list.
@@ -72,67 +85,56 @@ export function verifyPackageChanges(
 	return { inspectionFindings: [...inspectionFindingsByFingerprint.values()], fixGuidanceByPackageChangeActionId }
 }
 
-// A package can also appear under overrides or resolutions. Only direct declarations count.
-function findDependencyLine(text: string, declaredPackageName: string): number | undefined {
-	try {
-		// parse the manifest as an object
-		const manifest = parseExpression(text)
-		if (manifest.type !== "ObjectExpression") {
-			return
-		}
-		// collect matching dependency lines
-		const lines: number[] = []
-		for (const group of manifest.properties) {
-			if (
-				group.type !== "ObjectProperty" ||
-				group.key.type !== "StringLiteral" ||
-				!["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"].includes(group.key.value) ||
-				group.value.type !== "ObjectExpression"
-			) {
-				// skip unsupported manifest groups
-				continue
-			}
-			for (const entry of group.value.properties) {
-				// check the package key and source position
-				if (
-					entry.type === "ObjectProperty" &&
-					entry.key.type === "StringLiteral" &&
-					entry.key.value === declaredPackageName &&
-					entry.loc
-				) {
-					// save its declaration line
-					lines.push(entry.loc.start.line)
-				}
-			}
-		}
-		// require a unique location
-		return lines.length === 1 ? lines[0] : undefined
-	} catch {
-		return
+// an installed release can be deprecated even if no application code imports the release. a linter is an example.
+// a Go module with no call is cited where go.mod requires the module
+function isPackageDeclarationChange(row: InspectionPackageChange): boolean {
+	const hasCallSites = row.packageCallSites.length > 0
+	if (row.ecosystem === "go" && !hasCallSites) {
+		return true
 	}
+	const isReplacementWithoutCalls = !!row.replacementPackageName && !hasCallSites
+	return !row.targetPackageVersion && (row.packageChangeKinds.includes("Deprecations") || isReplacementWithoutCalls)
+}
+
+// a package can appear under overrides or resolutions too. the source reader leaves overrides and resolutions out.
+// a package that two groups declare has no single line to cite
+function findDependencyLine(
+	packageManifests: SourceReaderPackageManifest[],
+	filePath: string,
+	declaredPackageName: string,
+): number | undefined {
+	const packageManifest = packageManifests.find(({ path }) => path === filePath)
+	const manifestRequires = packageManifest && packageManifest.manifestKind !== "goWork" ? packageManifest.requires : []
+	const dependencyDeclarations = manifestRequires.filter(({ packageName }) => packageName === declaredPackageName)
+	return dependencyDeclarations.length === 1 ? dependencyDeclarations[0]?.line : undefined
 }
 
 // Cite the exact dependency key in the selected manifest, never a guessed line or a made-up call site.
-function toPackageDeclarationReport(
-	row: InspectionPackageChange,
-	dependency: PackageDependency,
-	files: Map<string, string>,
-): Record<string, unknown> | null {
-	const filePath = dependency.workspace === "." ? "package.json" : `${dependency.workspace}/package.json`
-	const text = files.get(filePath)
-	if (!text) {
+function toPackageDeclarationReport({
+	row,
+	dependency,
+	snapshotFiles,
+	packageManifests,
+}: Pick<VerifyPackageChangesOptions, "snapshotFiles" | "packageManifests"> & {
+	row: InspectionPackageChange
+	dependency: PackageDependency
+}): Record<string, unknown> | null {
+	const isGoModule = row.ecosystem === "go"
+	const filePath = posix.join(dependency.workspace, toEcosystemManifestName(row.ecosystem))
+	const manifestText = snapshotFiles.get(filePath)
+	if (!manifestText) {
 		return null
 	}
 	// The dependency reader already resolved this direct declaration. Skip ambiguous duplicate keys.
 	const declaredPackageName = dependency.declaredPackageName ?? row.packageName
 	const declarationPattern = new RegExp(`"${RegExp.escape(declaredPackageName)}"\\s*:`, "g")
-	const declarationMatches = [...text.matchAll(declarationPattern)]
+	const declarationMatches = isGoModule ? [] : [...manifestText.matchAll(declarationPattern)]
 	const declarationMatch = declarationMatches[0]
-	// resolve the declaration line from text or syntax
+	// take the declaration line from the manifest text if the name appears once. otherwise take the source reader's line
 	const line =
 		declarationMatch && declarationMatches.length === 1
-			? text.slice(0, declarationMatch.index).split("\n").length
-			: findDependencyLine(text, declaredPackageName)
+			? manifestText.slice(0, declarationMatch.index).split("\n").length
+			: findDependencyLine(packageManifests, filePath, declaredPackageName)
 	// skip an unresolved declaration
 	if (!line) {
 		return null
@@ -144,9 +146,7 @@ function toPackageDeclarationReport(
 		endLine: line,
 		focusLine: line,
 		mechanism: row.packageChangeReason.slice(0, 300),
-		fix: row.replacementPackageName
-			? `${row.packageChangeSummary}${row.replacementPackageVersion ? ` ${row.replacementPackageVersion}` : ""}. Check the migration guide and verify the workspace checks.`
-			: `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a supported version that fits the repository’s runtime and peer dependencies. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.`,
+		fix: toDeclarationFix(row, dependency),
 		findingType: row.replacementPackageName ? "replacePackage" : "reviewPackageChange",
 		subject: "stackHealth",
 		impact: "low",
@@ -154,6 +154,37 @@ function toPackageDeclarationReport(
 		isOnHotPath: false,
 		fixEffort: "medium",
 	}
+}
+
+function toDeclarationFix(row: InspectionPackageChange, dependency: PackageDependency): string {
+	if (row.replacementPackageName) {
+		const replacementVersion = row.replacementPackageVersion ? ` ${row.replacementPackageVersion}` : ""
+		return `${row.packageChangeSummary}${replacementVersion}. Check the migration guide and verify the workspace checks.`
+	}
+	if (row.ecosystem === "go" && row.targetPackageVersion) {
+		return `${row.packageChangeSummary} Plan the migration before you upgrade. ${toGoUpgradeSteps(row, dependency)}`
+	}
+
+	// a deprecation names no version to move to
+	const runtimeLabel = row.ecosystem === "go" ? "Go version" : "runtime and peer dependencies"
+	const workspaceChecks = row.ecosystem === "go" ? ` Run ${GO_TIDY_COMMAND}, ${toCheckCommands(dependency)}.` : ""
+	return `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a supported version that fits the repository’s ${runtimeLabel}. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.${workspaceChecks}`
+}
+
+const GO_TIDY_COMMAND = "`go mod tidy`"
+
+// name the module path of the version. a new major version changes the module path and every import of the module
+function toGoUpgradeSteps(row: InspectionPackageChange, dependency: PackageDependency): string {
+	const modulePath = toGoModulePath(row.packageName, row.targetPackageVersion ?? "")
+	const importStep = modulePath === row.packageName ? "" : `Change each import of ${row.packageName} to ${modulePath}. `
+	const moduleFolder =
+		dependency.workspace === "." ? "the repository root" : `\`${dependency.workspace.replaceAll("`", "")}\``
+	const upgradeCommands = `\`go get ${modulePath}@${row.targetPackageVersion}\`, ${GO_TIDY_COMMAND}, ${toCheckCommands(dependency)}`
+	return `${importStep}In ${moduleFolder}, run ${upgradeCommands}.`
+}
+
+function toCheckCommands({ workspaceCheckCommands }: PackageDependency): string {
+	return workspaceCheckCommands.map((command) => `\`${command}\``).join(" and ")
 }
 
 function toPackageChangeReport(
@@ -175,10 +206,11 @@ function toPackageChangeReport(
 			: `Move ${row.packageName} to ${row.targetPackageVersion}\n${row.packageChangeSummary}`
 	// tailor verification to the workspace command
 	const workspaceCheckCommands = dependency.workspaceCheckCommands.join(", ") || "Confirm the repository checks in CI"
-	const workspaceCheckGuidance =
+	const npmCheckGuidance =
 		(row.replacedReviewFingerprints?.length ?? 0) > 1
 			? "Refresh the lockfile and run the checks in each affected workspace."
 			: `Refresh the lockfile with ${dependency.packageManager}. ${workspaceCheckCommands}.`
+	const workspaceCheckGuidance = row.ecosystem === "go" ? toGoUpgradeSteps(row, dependency) : npmCheckGuidance
 	// assemble the fix instructions
 	const fix = [
 		action,

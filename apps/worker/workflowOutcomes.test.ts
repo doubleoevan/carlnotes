@@ -162,7 +162,7 @@ test("each workflow emits its own terminal status on a live run and suppresses d
 					domain: domainEvents,
 				}))
 			})
-		expect(workflowRows).toHaveLength(26)
+		expect(workflowRows).toHaveLength(27)
 
 		// exercise every workflow with all six outcomes
 		for (const { workflow: workflowType, domain: domainEvents } of workflowRows) {

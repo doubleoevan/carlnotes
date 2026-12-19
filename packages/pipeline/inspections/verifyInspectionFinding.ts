@@ -10,28 +10,34 @@ import {
 	type InspectionSubject,
 	isPerformanceControlSubject,
 } from "@carlnotes/contracts/inspections"
-import { toFileModulePath } from "./inspectableFiles"
 import { holdsSymbolName, toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import {
 	type CitedSite,
 	type InspectionFindingReport,
 	type PerformanceFindingReport,
-	type QualityFindingReport,
 	toCitedSites,
 	toFindingReportSchema,
 } from "./inspectionFindingReports"
+import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRolloutInstruction } from "./inspectionRollout"
 import { isWorkerQueueLine } from "./inspectionStaticChecks"
-import { findWorkspaceMemberPaths } from "./repositoryModules"
+import { readSymbolRanges } from "./inspectionSymbolRanges"
 import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
+import {
+	isFileFindingType,
+	toLimitedQualitySeverity,
+	verifyQualityInspectionFinding,
+} from "./verifyQualityInspectionFinding"
 import { toLimitedSecuritySeverity, verifySecurityInspectionFinding } from "./verifySecurityInspectionFinding"
 
 // the most lines a finding's line range may hold
 const MAX_FINDING_RANGE_LINES = 200
 
+// the most declarations of one name that a refusal lists
+const MAX_REFUSAL_RANGES = 5
+
 // The model supplies additional sites. Stored evidence includes the primary citation once and all distinct additional sites.
 type QualityEvidence = { sites: CitedSite[]; responsibilities?: string[]; namingEvidence?: string }
-const modulePathsBySnapshot = new WeakMap<Map<string, string>, Set<string>>()
 
 /**
  * Returns a severity within its kind's limit, the same at admission and at recheck. A Security credential's lines say
@@ -47,21 +53,7 @@ export function limitedSeverity(
 	if (inspectionKind === "security") {
 		return toLimitedSecuritySeverity(findingType, severity, findingLines)
 	}
-	if (inspectionKind !== "quality") {
-		return severity
-	}
-
-	// Agent readiness is low at most and Naming and comments medium
-	const subject = FINDING_TYPE_SUBJECTS[findingType]
-	if (subject === "agentReadiness") {
-		return "low"
-	}
-	if (subject === "namingAndComments" && severity !== "low") {
-		return "medium"
-	}
-
-	// every other Quality subject is high at most
-	return severity === "critical" ? "high" : severity
+	return inspectionKind === "quality" ? toLimitedQualitySeverity(findingType, severity) : severity
 }
 
 // a verified finding: the report's fields with one of its kind's finding types and subjects, a missing sketch as null,
@@ -85,11 +77,27 @@ export type InspectionFindingVerification =
 	| { status: "verified"; inspectionFinding: VerifiedInspectionFinding }
 	| { status: "refused"; reason: string }
 
-// the inspection kind, the report as the model sent it, and the snapshot's files as text by path
+// the inspection kind, the report as the model sent it, the snapshot's files as text by path and their map entries.
+// a package change has no entries. a package change names an import and never a declaration
 export type VerifyInspectionFindingOptions = {
 	inspectionKind: InspectionKind
 	report: unknown
 	snapshotFiles: Map<string, string>
+	mapFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>
+}
+
+// a parsed Performance or Tech Stack report with its checked finding type and subject
+type VerifyPerformanceOptions = Omit<VerifyInspectionFindingOptions, "report"> & {
+	report: PerformanceFindingReport
+	findingType: InspectionFindingType
+	subject: InspectionSubject
+}
+
+// a report's place, its file's text, and its file's map entry
+type LocationOptions = {
+	fileText: string
+	mapFile: InspectionRepositoryMapFile | undefined
+	report: Pick<InspectionFindingReport, "filePath" | "symbolName" | "startLine" | "endLine" | "focusLine">
 }
 
 /**
@@ -99,6 +107,7 @@ export function verifyInspectionFinding({
 	inspectionKind,
 	report,
 	snapshotFiles,
+	mapFilesByPath,
 }: VerifyInspectionFindingOptions): InspectionFindingVerification {
 	// refuse a missing field or a field past its limit
 	const parsedReport = toFindingReportSchema(inspectionKind).safeParse(report)
@@ -127,41 +136,46 @@ export function verifyInspectionFinding({
 	}
 
 	// refuse a range, a focus line, or a symbol that the file does not bear out
-	const locationRefusal = toLocationRefusal({ fileText, report: parsedReport.data })
+	const mapFile = isFileFindingType(findingType) ? undefined : mapFilesByPath?.get(filePath)
+	const locationRefusal = toLocationRefusal({ fileText, mapFile, report: parsedReport.data })
 	if (locationRefusal !== null) {
 		return { status: "refused", reason: locationRefusal }
 	}
 
 	// Quality and Security check their own evidence
 	if (inspectionKind === "quality") {
-		return verifyQuality(parsedReport.data, findingType, subject, snapshotFiles)
+		return verifyQualityInspectionFinding(parsedReport.data, findingType, subject, snapshotFiles)
 	}
 	if (inspectionKind === "security") {
 		return verifySecurityInspectionFinding(parsedReport.data, findingType, subject, snapshotFiles)
 	}
 
-	if (findingType === "deployInterruptsLongWork") {
-		return verifyReleaseLocation(parsedReport.data, subject, snapshotFiles, inspectionKind)
+	// Performance and Tech Stack check their supporting sites. a release finding also checks its rollout
+	const performanceOptions = {
+		report: parsedReport.data,
+		findingType,
+		subject,
+		snapshotFiles,
+		mapFilesByPath,
+		inspectionKind,
 	}
-	return verifyPerformance(parsedReport.data, findingType, subject, snapshotFiles, fileText, inspectionKind)
+	return findingType === "deployInterruptsLongWork"
+		? verifyReleaseLocation(performanceOptions)
+		: verifyPerformance(performanceOptions)
 }
 
 // Only promote an explicit rollout in the submitted evidence. A deployment definition alone need not replace a worker.
-function verifyReleaseLocation(
-	report: PerformanceFindingReport,
-	subject: InspectionSubject,
-	files: Map<string, string>,
-	kind: InspectionKind,
-): InspectionFindingVerification {
+function verifyReleaseLocation(performanceOptions: VerifyPerformanceOptions): InspectionFindingVerification {
+	const { report, snapshotFiles, mapFilesByPath } = performanceOptions
 	const { supportingSites = [], filePath, symbolName, startLine, endLine, focusLine } = report
-	const invalid = toSupportingSiteRefusal(supportingSites, files)
-	if (invalid) {
-		return invalid
+	const supportingSiteRefusal = toSupportingSiteRefusal(supportingSites, snapshotFiles, mapFilesByPath)
+	if (supportingSiteRefusal) {
+		return supportingSiteRefusal
 	}
 	// use only lines explicitly submitted as evidence.
 	const primary = { filePath, symbolName, startLine, endLine, focusLine }
 	const line = (site: typeof primary): string =>
-		(toFileLines(files.get(site.filePath) ?? "")[site.focusLine - 1] ?? "").trim()
+		(toFileLines(snapshotFiles.get(site.filePath) ?? "")[site.focusLine - 1] ?? "").trim()
 
 	// Prefer an explicitly cited replacement over a registration, duration, or grace period.
 	const isRollout = (site: typeof primary): boolean => isRolloutInstruction(line(site))
@@ -188,32 +202,25 @@ function verifyReleaseLocation(
 		site === primary
 			? report
 			: { ...report, ...site, supportingSites: [primary, ...supportingSites.filter((other) => other !== site)] }
-	const verified = verifyPerformance(
-		located,
-		"deployInterruptsLongWork",
-		subject,
-		files,
-		files.get(site.filePath) ?? "",
-		kind,
-	)
+	const performanceVerification = verifyPerformance({ ...performanceOptions, report: located })
 	// Transfer history only from supporting lines that actually register a worker.
-	if (target && verified.status === "verified") {
-		verified.inspectionFinding.rolloutWorkerSites = (located.supportingSites ?? [])
+	if (target && performanceVerification.status === "verified") {
+		performanceVerification.inspectionFinding.rolloutWorkerSites = (located.supportingSites ?? [])
 			.filter((support) => isWorkerQueueLine(line(support)) && !isRollout(support))
 			.map((support) => ({ path: support.filePath, line: support.focusLine, symbolName: support.symbolName }))
 	}
-	return verified
+	return performanceVerification
 }
 
 // Reuse the primary verifier for every cited location. The model traces controls, not the static patterns.
-function verifyPerformance(
-	report: PerformanceFindingReport,
-	findingType: InspectionFindingType,
-	subject: InspectionSubject,
-	snapshotFiles: Map<string, string>,
-	fileText: string,
-	inspectionKind: InspectionKind,
-): InspectionFindingVerification {
+function verifyPerformance({
+	report,
+	findingType,
+	subject,
+	snapshotFiles,
+	mapFilesByPath,
+	inspectionKind,
+}: VerifyPerformanceOptions): InspectionFindingVerification {
 	const { filePath, symbolName, fixSketch } = report
 	// A new subject and its types must match in both directions. Legacy types keep their original flexibility.
 	const expectedSubject = FINDING_TYPE_SUBJECTS[findingType]
@@ -227,7 +234,7 @@ function verifyPerformance(
 	if (requiresPerformanceControlEvidence && !controlCheckExplanation) {
 		return { status: "refused", reason: "Explain the applicable controls checked and why they fail on this path" }
 	}
-	const supportingSiteRefusal = toSupportingSiteRefusal(supportingSites, snapshotFiles)
+	const supportingSiteRefusal = toSupportingSiteRefusal(supportingSites, snapshotFiles, mapFilesByPath)
 	if (supportingSiteRefusal) {
 		return supportingSiteRefusal
 	}
@@ -238,7 +245,7 @@ function verifyPerformance(
 		snapshotFiles,
 	)
 	// inspect the cited source line
-	const focusLineText = (toFileLines(fileText)[fields.focusLine - 1] ?? "").trim()
+	const focusLineText = (toFileLines(snapshotFiles.get(filePath) ?? "")[fields.focusLine - 1] ?? "").trim()
 	const functionDeclarationPattern =
 		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/
 	// require an actionable performance location
@@ -304,13 +311,7 @@ function isInspectionSubject(subject: string, kindSubjects: readonly string[]): 
 }
 
 // the reason a report's range, focus line, or symbol fails its file, or null if they pass
-function toLocationRefusal({
-	fileText,
-	report,
-}: {
-	fileText: string
-	report: Pick<InspectionFindingReport, "filePath" | "symbolName" | "startLine" | "endLine" | "focusLine">
-}): string | null {
+function toLocationRefusal({ fileText, mapFile, report }: LocationOptions): string | null {
 	// the report's place, and the file's lines
 	const { filePath, symbolName, startLine, endLine, focusLine } = report
 	const lines = `lines ${startLine} to ${endLine}`
@@ -332,122 +333,37 @@ function toLocationRefusal({
 		return `focusLine ${focusLine} is outside ${lines}`
 	}
 
-	// a named symbol's last segment is in the range as a whole word, and top-level code names none
+	// top-level code names no symbol. a symbol in the map has to enclose the range
+	if (symbolName === MODULE_SYMBOL_NAME) {
+		return null
+	}
+	const symbolRanges = readSymbolRanges({ mapFile, symbolName })
+	if (symbolRanges.some((symbolRange) => symbolRange.startLine <= startLine && endLine <= symbolRange.endLine)) {
+		return null
+	}
+
+	// name the symbol's own lines. the next report can stay inside those lines
+	if (symbolRanges.length) {
+		const symbolLines = symbolRanges
+			.slice(0, MAX_REFUSAL_RANGES)
+			.map((symbolRange) => `lines ${symbolRange.startLine} to ${symbolRange.endLine}`)
+			.join(" or ")
+		return `${lines} are not inside ${symbolName}, which is ${symbolLines} of ${filePath}`
+	}
+
+	// any other symbol's last segment is in the range as a whole word
 	const rangeText = fileLines.slice(startLine - 1, endLine).join("\n")
-	if (symbolName !== MODULE_SYMBOL_NAME && !holdsSymbolName({ text: rangeText, symbolName })) {
+	if (!holdsSymbolName({ text: rangeText, symbolName })) {
 		return `the last segment of ${symbolName} appears nowhere in ${lines} of ${filePath}`
 	}
 	return null
-}
-
-// Resolve durable groups independently of the first surviving source location.
-function readModuleMemberPaths(snapshotFiles: Map<string, string>): Set<string> {
-	let members = modulePathsBySnapshot.get(snapshotFiles)
-	if (!members) {
-		members = new Set(
-			findWorkspaceMemberPaths({
-				treeEntries: [...snapshotFiles.keys()].map((path) => ({ path, size: 0 })),
-				manifestTexts: snapshotFiles,
-			}),
-		)
-		modulePathsBySnapshot.set(snapshotFiles, members)
-	}
-	return members
-}
-
-function qualifiesForGroup(
-	namingEvidenceKind: QualityFindingReport["namingEvidence"],
-	moduleCount: number,
-	siteCount: number,
-	symbol: string,
-): boolean {
-	if (!namingEvidenceKind || moduleCount !== 1 || symbol !== MODULE_SYMBOL_NAME) {
-		return false
-	}
-	return siteCount >= { ordinary: 3, brokenWrittenRule: 2, contradiction: 1, unexplained: 1 }[namingEvidenceKind]
-}
-
-function verifyQuality(
-	qualityFindingReport: QualityFindingReport,
-	findingType: InspectionFindingType,
-	subject: InspectionSubject,
-	snapshotFiles: Map<string, string>,
-): InspectionFindingVerification {
-	const inspectionKind = "quality"
-	const {
-		relatedSites: additionalSites,
-		responsibilities,
-		namingEvidence: namingEvidenceKind,
-		...fields
-	} = qualityFindingReport
-	// A file split and a dependency cleanup belong to the file, even when an export first drew attention.
-	const { filePath, fixSketch } = fields
-	const symbolName =
-		findingType === "mixedResponsibilities" || findingType === "unusedDependency"
-			? MODULE_SYMBOL_NAME
-			: fields.symbolName
-	// Validate every cited location before counting distinct sites or modules.
-	if (FINDING_TYPE_SUBJECTS[findingType] !== subject) {
-		return { status: "refused", reason: "Wrong Quality subject for type" }
-	}
-	const allCitedSites = toCitedSites(
-		[{ path: filePath, line: fields.focusLine }, ...(additionalSites ?? [])],
-		snapshotFiles,
-	)
-	if (!allCitedSites) {
-		return { status: "refused", reason: "Cite nonempty lines in the snapshot" }
-	}
-
-	// a duplicate needs both copies, and a structure issue its separate responsibilities
-	if (subject === "duplication" && allCitedSites.length < 2) {
-		return { status: "refused", reason: "Cite both copies" }
-	}
-	if (subject === "structure" && new Set(responsibilities?.map((role) => role.toLowerCase())).size < 2) {
-		return { status: "refused", reason: "Name the separate responsibilities and how they impede a change" }
-	}
-	// Use the same module boundaries as repository selection, independent of the physical anchor.
-	const memberFolders = readModuleMemberPaths(snapshotFiles)
-	const affectedModulePaths = new Set(allCitedSites.map(({ path }) => toFileModulePath({ path, memberFolders })))
-	const affectedSiteCount = allCitedSites.length
-	const affectedModuleCount = affectedModulePaths.size
-
-	// a naming group holds enough evidence in one module
-	const isNamingAndCommentsGroup = subject === "namingAndComments"
-	if (
-		isNamingAndCommentsGroup &&
-		!qualifiesForGroup(namingEvidenceKind, affectedModuleCount, affectedSiteCount, symbolName)
-	) {
-		return { status: "refused", reason: "Group qualifying evidence in one module and use <module>" }
-	}
-
-	// a naming group's fingerprint names its module, so a later anchor in the module matches it
-	const fingerprint = toInspectionFindingFingerprint({
-		inspectionKind,
-		filePath: isNamingAndCommentsGroup ? toFileModulePath({ path: filePath, memberFolders }) : filePath,
-		symbolName,
-		findingType,
-	})
-	return {
-		status: "verified",
-		inspectionFinding: {
-			...fields,
-			symbolName,
-			findingType,
-			subject,
-			fixSketch: fixSketch ?? null,
-			fingerprint,
-			severity: limitedSeverity(inspectionKind, findingType, fields.severity),
-			affectedSites: affectedSiteCount,
-			affectedModules: affectedModuleCount,
-			qualityEvidence: { sites: allCitedSites, responsibilities, namingEvidence: namingEvidenceKind },
-		},
-	}
 }
 
 // Check each caller or config location against the pinned snapshot.
 function toSupportingSiteRefusal(
 	supportingSites: NonNullable<PerformanceFindingReport["supportingSites"]>,
 	snapshotFiles: Map<string, string>,
+	mapFilesByPath: VerifyInspectionFindingOptions["mapFilesByPath"],
 ): InspectionFindingVerification | undefined {
 	for (const site of supportingSites) {
 		// load the supporting file
@@ -456,7 +372,8 @@ function toSupportingSiteRefusal(
 			return { status: "refused", reason: `the snapshot holds no file at ${site.filePath}` }
 		}
 		// validate the cited location
-		const refusal = toLocationRefusal({ fileText: supportingText, report: site })
+		const mapFile = mapFilesByPath?.get(site.filePath)
+		const refusal = toLocationRefusal({ fileText: supportingText, mapFile, report: site })
 		if (refusal) {
 			return { status: "refused", reason: refusal }
 		}

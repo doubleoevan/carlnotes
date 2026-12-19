@@ -144,7 +144,20 @@ export function toGitHubPermalink({
 }: LineRange & { githubOwner: string; githubName: string; commitSha: string; filePath: string }): string {
 	// each path segment is encoded, and the slashes between them are kept
 	const encodedPath = filePath.split("/").map(encodeURIComponent).join("/")
-	return `https://github.com/${githubOwner}/${githubName}/blob/${commitSha}/${encodedPath}#L${startLine}-L${endLine}`
+	return `${toGitHubRepositoryUrl({ githubOwner, githubName })}/blob/${commitSha}/${encodedPath}#L${startLine}-L${endLine}`
+}
+
+/**
+ * Returns the url of a GitHub repository.
+ */
+export function toGitHubRepositoryUrl({
+	githubOwner,
+	githubName,
+}: {
+	githubOwner: string
+	githubName: string
+}): string {
+	return `https://github.com/${githubOwner}/${githubName}`
 }
 
 // an Inspection Finding as every read returns it, with its shown lines' permalink and without its fix sketch
@@ -190,7 +203,9 @@ export const inspectionFindingCounts = z.object({
 })
 export type InspectionFindingCounts = z.infer<typeof inspectionFindingCounts>
 
-/** Formats the nonzero counts shared by the inspection summary and its email. */
+/**
+ * Formats the nonzero counts shared by the inspection summary and its email.
+ */
 export function toInspectionFindingCountsText(
 	{ newCount, fixedCount, stillOpenCount, reopenedCount }: Partial<InspectionFindingCounts>,
 	separator: string,
@@ -292,7 +307,9 @@ export const inspectionFindingUpdateRefusalResponse = z.object({
 })
 export type InspectionFindingUpdateRefusalResponse = z.infer<typeof inspectionFindingUpdateRefusalResponse>
 
-/** Count each option across pages, applying only the other group of filters. Reopened issues count as Open. */
+/**
+ * Counts each status under the checked types and each type under the checked statuses. Reopened issues count as Open.
+ */
 export function toInspectionFilterCounts(
 	groups: { status: InspectionFindingStatus; types: InspectionIssueType[]; count: number }[],
 	statuses?: InspectionFindingStatus[],

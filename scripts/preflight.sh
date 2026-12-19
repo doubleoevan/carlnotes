@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# check all TypeScript files and the changed workspace manifests
+# check all TypeScript and Rust files and the changed workspace manifests
 bash scripts/check-edits.sh --all
 
 # require working hooks, skills and workflows for each supported agent
@@ -16,8 +16,8 @@ bun run check:components
 # check that every import, package.json, and tsconfig under apps/ and packages/ stays inside its workspace boundary
 bun scripts/check-package-boundaries.ts
 
-# check that .bun-version names the Bun in the Dockerfile's image tag, and that the lockfile installs every package the
-# root package.json patches at its patched version
+# check that .bun-version and rust-toolchain.toml name the versions in the Dockerfile's image tags.
+# check that the lockfile installs every package that the root package.json patches at the patched version
 bun scripts/check-dependency-pins.ts
 
 # check that no file, export, type, or declared dependency is left unused. knip.jsonc names each entry point that no
@@ -54,6 +54,20 @@ fi
 # bundle the temporal workflows the way the worker does. tsc resolves imports webpack cannot. this is
 # the only check that a workflow file the worker has to load actually loads
 bun scripts/check-workflow-bundles.ts
+
+# check and test the source reader and then build the binary that the test suite runs.
+# cargo runs from the crate's folder because rustup reads the pinned toolchain from that folder
+if ! command -v cargo >/dev/null; then
+  echo "preflight: cargo is missing. install rustup from https://rustup.rs, which then installs the pinned toolchain" >&2
+  exit 1
+fi
+(
+  cd crates/source-reader
+  cargo fmt --check
+  cargo clippy --all-targets --locked -- -D warnings
+  cargo test --locked
+)
+bun run build:source-reader
 
 # run the test suite
 bun test --coverage

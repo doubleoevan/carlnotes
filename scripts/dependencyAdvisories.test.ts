@@ -6,6 +6,8 @@ import { readFileSync } from "node:fs"
 import {
 	readAllowlist,
 	toAllowlist,
+	toCrateAdvisories,
+	toCrateVersions,
 	toDependencyAdvisories,
 	toDependencyAdvisoryViolations,
 	ZOD_DEVELOPMENT_TOOL_NAMES,
@@ -290,4 +292,53 @@ test("CI runs the advisory check in a job of its own, apart from the gate", () =
 		expect({ jobName, neededJobNames }).toEqual({ jobName, neededJobNames: expect.not.arrayContaining(["advisories"]) })
 		expect({ jobName, stepCommands }).toEqual({ jobName, stepCommands: expect.not.stringContaining("bun audit") })
 	}
+})
+
+test("a high advisory on an installed crate fails until the allowlist names it", () => {
+	// the registry's crates without the source reader itself
+	const registrySourceLine = 'source = "registry+https://github.com/rust-lang/crates.io-index"'
+	const crateVersions = toCrateVersions(
+		`version = 4\n[[package]]\nname = "regex"\nversion = "1.13.2"\n${registrySourceLine}\n[[package]]\nname = "source-reader"\nversion = "0.1.0"\n`,
+	)
+	expect(crateVersions).toEqual(["regex@1.13.2"])
+
+	// an advisory that also covers a crate that this repository does not install
+	const toVulnerability = (
+		name: string,
+	): { package: { ecosystem: string; name: string }; vulnerable_version_range: string } => ({
+		package: { ecosystem: "rust", name },
+		vulnerable_version_range: "< 1.14.0",
+	})
+	const advisoryUrl = "https://github.com/advisories/GHSA-aaaa-bbbb-cccc"
+	const crateAdvisories = toCrateAdvisories(
+		[
+			{
+				ghsa_id: "GHSA-aaaa-bbbb-cccc",
+				html_url: advisoryUrl,
+				summary: "Slow patterns",
+				severity: "high",
+				vulnerabilities: [toVulnerability("regex"), toVulnerability("regex-lite")],
+			},
+		],
+		crateVersions,
+	)
+	expect(crateAdvisories.map((advisory) => advisory.packageName)).toEqual(["regex"])
+
+	// a crate advisory fails under the same rules as an npm package's advisory
+	const lockfile = toLockfile('{ "packages": {} }')
+	const toViolations = (allowlist: ReturnType<typeof toAllowlist>): string[] =>
+		toDependencyAdvisoryViolations({ advisories: crateAdvisories, allowlist, lockfile })
+	expect(toViolations([])).toEqual([
+		`regex < 1.14.0 has a high advisory that is not on the allowlist: GHSA-aaaa-bbbb-cccc, Slow patterns. ${advisoryUrl}`,
+	])
+	expect(
+		toViolations([
+			{
+				advisoryId: "GHSA-aaaa-bbbb-cccc",
+				packageName: "regex",
+				reason: "No pattern here is slow.",
+				reviewedAt: "2026-12-17",
+			},
+		]),
+	).toEqual([])
 })

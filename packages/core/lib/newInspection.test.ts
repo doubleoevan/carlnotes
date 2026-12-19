@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import type { InspectionPreviewResponse } from "@carlnotes/contracts/inspections"
+import {
+	INSPECTION_SIZE_LIMIT_BYTES,
+	type InspectionPreviewResponse,
+	toInspectionSizeText,
+	toMegabyteText,
+} from "@carlnotes/contracts/inspections"
 import {
 	canChooseInspectionModel,
 	toInspectionModelField,
@@ -242,7 +247,7 @@ describe("refusal lines", () => {
 			"You already inspect as many repositories as your plan allows.",
 		)
 		expect(toInspectionRefusalLine({ refusal: "overSizeLimit" })).toBe(
-			"Carl reads up to 50.0 MB. You can choose workspaces.",
+			`Carl reads up to ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}. You can choose workspaces.`,
 		)
 		expect(toInspectionRefusalLine({ refusal: "short", shortCents: 1250 })).toBe(
 			"This month's budget is short by $12.50 for this inspection.",
@@ -264,13 +269,13 @@ describe("the estimate and the picker", () => {
 
 	test("the total is the whole repository until a module is picked, then the picked modules' sum", () => {
 		expect(toPickerTotal(PREVIEWED_STATE)).toEqual({
-			totalText: "18.0 MB of 50.0 MB",
+			totalText: toInspectionSizeText(18_000_000),
 			isOverLimit: false,
 			inspectableBytes: 18_000_000,
 		})
 		const pickedState = withToggledModule(PREVIEWED_STATE, "apps/api")
 		expect(pickedState.modulePaths).toEqual(["apps/api"])
-		expect(toPickerTotal(pickedState).totalText).toBe("12.4 MB of 50.0 MB")
+		expect(toPickerTotal(pickedState).totalText).toBe(toInspectionSizeText(12_400_000))
 
 		// a second pick keeps the modules' order, and a second toggle unpicks
 		const bothPickedState = withToggledModule(withToggledModule(PREVIEWED_STATE, "packages/db"), "apps/api")
@@ -282,13 +287,13 @@ describe("the estimate and the picker", () => {
 		const refusedState = withInspectionPreviewResult(withRepositoryUrl("https://github.com/acme/huge"), {
 			refusal: "overSizeLimit",
 			modules: MODULES,
-			inspectableBytes: 52_000_000,
+			inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES + 2_000_000,
 		})
 		expect(toPickerModules(refusedState)).toEqual(MODULES)
 		expect(toPickerTotal(refusedState)).toEqual({
-			totalText: "52.0 MB of 50.0 MB",
+			totalText: toInspectionSizeText(INSPECTION_SIZE_LIMIT_BYTES + 2_000_000),
 			isOverLimit: true,
-			inspectableBytes: 52_000_000,
+			inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES + 2_000_000,
 		})
 		expect(canCreateInspection(refusedState)).toBe(false)
 	})
@@ -381,7 +386,9 @@ test("the picker offers Security with its flag on and shows Security (soon) that
 test("Tech Stack previews preserve the selected type and identify unsupported workspaces", () => {
 	const state = { ...EMPTY_NEW_INSPECTION, inspectionKind: "upgrades" as const }
 	expect(toInspectionPreviewPayload(state)).toEqual({ repositoryUrl: "", inspectionKind: "upgrades" })
-	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toContain("200 KB")
+	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toContain(
+		"a package.json or go.mod no larger than 200 KB",
+	)
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })).toContain(
 		"apps/legacy",
 	)

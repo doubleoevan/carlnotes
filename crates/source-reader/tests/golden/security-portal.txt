@@ -1,0 +1,377 @@
+performance candidate worker/fetch_feed.py:14 blockingRequest
+performance candidate worker/fetch_preview.py:9 blockingRequest
+performance file README.md 88b3d82a80cc4327760ffc0b62aebcba75d6b3688e2b17cbb9b9d3c7850913e9 17
+performance file admin/exportRoute.ts e7828d6df52c64160e40528747575f61813c49ae6a69556f19fe99882fb90699 27
+performance file admin/statsRoute.ts f7fad130c1edf985b614c10af9153e635b7ddb56fd074b806bb3a3391e0c52c5 29
+performance file auth/authRoutes.ts 3c065cf9d712c2bffc43974fcf11d6ad3af7026fee90c75e980930aa4828cc82 87
+performance file auth/passwords.ts 1d41ac655479cf0143573fe00b845c15e9e3e254957b942205d326a239288a4f 15
+performance file auth/resetTokens.ts 490d1d3b4b923a3c1ada46e540fbbb36d592a3a9d3bddedbc51bf030520b9a0e 32
+performance file billing/paymentClient.ts a857961c02bb65f46698844e173a860bd5c866ebccf9d935288efd82826fff74 36
+performance file cache/cacheKey.ts 5fe2f1182f586f345edd6b57a715a7b1bb314702b20655d70ca59be01c02a5fd 23
+performance file config/keys.ts 5def9f83636dfbbca53b48e46bf044b940611b16511c11c110beed233a051801 21
+performance file files/avatar.ts be74912be40022cc126543b4c90e8ad479efc824e2072e74f14e275a76ce1350 29
+performance file files/download.ts 43422690834dfbac9ca6b6e62bd16b0edf9f16d7c10bdf89771778f70eae2a33 25
+performance file invoices/getInvoice.ts ee9012331a6c60fa16f33f32b3c42c82a7fbd4bb28d59f97034011c3b23f26bf 31
+performance file invoices/listInvoices.ts c86efbe8773e923f775d2666745f283a18578d3b37e8341b7cd89ec7546b8695 20
+performance file legacy/package.json 132837e3eeda78f6b76421e167f36b5b1080d208248b1d8e453efc98b67a310b 14
+performance file legacy/reports.ts 5df858be441910f98aba707c1bf8588f838f216e63b6fd3d552b1f4b2536ae7c 20
+performance file links/linkRoutes.ts dcab123e86f4384f4920096318dfaf9505a978646f577842780f6925e2fbc79e 26
+performance file orders/list.ts 5b254e9defca6f3016b6f8b395c8f4afd3ee33f474ecf3ff1fee17f254f01ea2 26
+performance file orders/search.ts dbebcb8c64ee19274e374bd8a7fb1c26b11e6d016389c1e11d9fe938bd14d01c 23
+performance file package.json bc7ecb68721efac3caa063dcd1a7b5c3bb76acd9c1f43e4226dcf51f8516d78d 28
+performance file server/app.ts 1bad6e37e48387f2ed8e34b446fee762ca6c4e7cdafddebe78e25810b7d94413 81
+performance file server/cors.ts 0b586603b1ad0bd0c99c593b5ac0b6c862ffc34d7999d6c1e063847d8a8fc21d 9
+performance file server/csrf.ts 35763607cef29d1ea2c0676199d6ce50e97765e09100949bd76eb0f9b33a3c32 33
+performance file server/db.ts 68546da1f345d87ff3b5c8c7e7582ac8721842b8a95f7056e027b8e18d722141 11
+performance file server/jobs.ts 6ea12a51f664ac6a233f8f7140e660d2c7ac82168eef83c465c45c3aef00021c 15
+performance file server/publicCors.ts 6fcfde2995b61c68ea5a114aaff4e2540f6c443d2a79dd4fe15fcc585c187e52 9
+performance file server/session.ts 832783794e10535d55e91ecc3504ff47f84485c3fd3f5feba0161038210e8d48 33
+performance file tsconfig.json 726d61ce43c3c5796b649918a48ca17d619e4dde2eaee6c8056c1e38cd57f960 11
+performance file ui/tips.ts 0218af9fb34e67e5b7fb1cb785254858987b3b5348c6700257e6cd890a765203 18
+performance file views/comment.ts 6a79363401e899817f52103f5477e2adf5c74c232e859befef6cd868d2d5e08d 44
+performance file views/escapeHtml.ts d5c311c2431b43d871c8e7c339fdf9895a41253ddcc0ae6ba0f7d80c668e5b19 14
+performance file views/profile.ts bba712025fa69de3c46d5db412813683052dd1a81880c4b079973f9a84adcfb1 49
+performance file worker/fetch_feed.py 7f687a85619f769f66c52d6d4c2b694fc06daea4edce0048ea9920f46946c948 18
+performance file worker/fetch_preview.py 4443c02c63a3a7d755c1499c81ac907425bc345141f23bff53a13ca44305a1a9 22
+performance file worker/main.py cc325a8821690420213a9bb6c825d6b24d07bd0837a98d8a1370e04626f33b25 52
+performance reference admin/exportRoute.ts server/db.ts
+performance reference admin/statsRoute.ts cache/cacheKey.ts
+performance reference admin/statsRoute.ts server/db.ts
+performance reference admin/statsRoute.ts server/session.ts
+performance reference auth/authRoutes.ts auth/passwords.ts
+performance reference auth/authRoutes.ts auth/resetTokens.ts
+performance reference auth/authRoutes.ts server/db.ts
+performance reference auth/authRoutes.ts server/jobs.ts
+performance reference auth/resetTokens.ts server/db.ts
+performance reference billing/paymentClient.ts config/keys.ts
+performance reference invoices/getInvoice.ts server/db.ts
+performance reference invoices/listInvoices.ts server/db.ts
+performance reference links/linkRoutes.ts server/jobs.ts
+performance reference orders/list.ts server/db.ts
+performance reference orders/search.ts server/db.ts
+performance reference server/app.ts admin/exportRoute.ts
+performance reference server/app.ts admin/statsRoute.ts
+performance reference server/app.ts auth/authRoutes.ts
+performance reference server/app.ts config/keys.ts
+performance reference server/app.ts files/avatar.ts
+performance reference server/app.ts files/download.ts
+performance reference server/app.ts invoices/getInvoice.ts
+performance reference server/app.ts invoices/listInvoices.ts
+performance reference server/app.ts links/linkRoutes.ts
+performance reference server/app.ts orders/list.ts
+performance reference server/app.ts orders/search.ts
+performance reference server/app.ts server/cors.ts
+performance reference server/app.ts server/csrf.ts
+performance reference server/app.ts server/db.ts
+performance reference server/app.ts server/publicCors.ts
+performance reference server/app.ts server/session.ts
+performance reference server/app.ts views/comment.ts
+performance reference server/app.ts views/profile.ts
+performance reference server/jobs.ts server/db.ts
+performance reference server/session.ts server/db.ts
+performance reference views/comment.ts server/db.ts
+performance reference views/comment.ts server/session.ts
+performance reference views/comment.ts views/escapeHtml.ts
+performance reference views/profile.ts server/db.ts
+performance reference views/profile.ts server/session.ts
+performance reference views/profile.ts views/escapeHtml.ts
+quality call connect-pg-simple server/app.ts:26 connectPgSimple connectPgSimple
+quality call cors server/app.ts:47 cors cors
+quality call cors server/app.ts:53 cors cors
+quality call express admin/exportRoute.ts:8 Router Router
+quality call express admin/statsRoute.ts:12 Router Router
+quality call express auth/authRoutes.ts:12 Router Router
+quality call express files/avatar.ts:9 Router Router
+quality call express files/download.ts:8 Router Router
+quality call express invoices/getInvoice.ts:9 Router Router
+quality call express invoices/listInvoices.ts:8 Router Router
+quality call express legacy/reports.ts:6 express express
+quality call express links/linkRoutes.ts:5 Router Router
+quality call express orders/list.ts:10 Router Router
+quality call express orders/search.ts:8 Router Router
+quality call express server/app.ts:29 express express
+quality call express server/app.ts:32 express json
+quality call express views/comment.ts:12 Router Router
+quality call express views/profile.ts:12 Router Router
+quality call express-rate-limit auth/authRoutes.ts:13 rateLimit rateLimit
+quality call express-session server/app.ts:36 session session
+quality call node:crypto auth/passwords.ts:13 timingSafeEqual timingSafeEqual
+quality call node:crypto auth/passwords.ts:6 createHash createHash
+quality call node:crypto auth/resetTokens.ts:30 createHash createHash
+quality call node:crypto cache/cacheKey.ts:8 createHash createHash
+quality call node:crypto server/csrf.ts:24 timingSafeEqual timingSafeEqual
+quality call node:crypto server/csrf.ts:9 randomBytes randomBytes
+quality call node:fs files/avatar.ts:20 readFile readFile
+quality call node:fs files/download.ts:16 readFile readFile
+quality call node:path files/avatar.ts:13 basename basename
+quality call node:path files/avatar.ts:20 join join
+quality call node:path files/avatar.ts:25 extname extname
+quality call node:path files/download.ts:13 join join
+quality call pg legacy/reports.ts:5 Pool Pool
+quality call pg server/db.ts:4 Pool Pool
+quality file README.md 88b3d82a80cc4327760ffc0b62aebcba75d6b3688e2b17cbb9b9d3c7850913e9 17
+quality file admin/exportRoute.ts e7828d6df52c64160e40528747575f61813c49ae6a69556f19fe99882fb90699 27
+quality file admin/statsRoute.ts f7fad130c1edf985b614c10af9153e635b7ddb56fd074b806bb3a3391e0c52c5 29
+quality file auth/authRoutes.ts 3c065cf9d712c2bffc43974fcf11d6ad3af7026fee90c75e980930aa4828cc82 87
+quality file auth/passwords.ts 1d41ac655479cf0143573fe00b845c15e9e3e254957b942205d326a239288a4f 15
+quality file auth/resetTokens.ts 490d1d3b4b923a3c1ada46e540fbbb36d592a3a9d3bddedbc51bf030520b9a0e 32
+quality file billing/paymentClient.ts a857961c02bb65f46698844e173a860bd5c866ebccf9d935288efd82826fff74 36
+quality file cache/cacheKey.ts 5fe2f1182f586f345edd6b57a715a7b1bb314702b20655d70ca59be01c02a5fd 23
+quality file config/keys.ts 5def9f83636dfbbca53b48e46bf044b940611b16511c11c110beed233a051801 21
+quality file files/avatar.ts be74912be40022cc126543b4c90e8ad479efc824e2072e74f14e275a76ce1350 29
+quality file files/download.ts 43422690834dfbac9ca6b6e62bd16b0edf9f16d7c10bdf89771778f70eae2a33 25
+quality file invoices/getInvoice.ts ee9012331a6c60fa16f33f32b3c42c82a7fbd4bb28d59f97034011c3b23f26bf 31
+quality file invoices/listInvoices.ts c86efbe8773e923f775d2666745f283a18578d3b37e8341b7cd89ec7546b8695 20
+quality file legacy/package.json 132837e3eeda78f6b76421e167f36b5b1080d208248b1d8e453efc98b67a310b 14
+quality file legacy/reports.ts 5df858be441910f98aba707c1bf8588f838f216e63b6fd3d552b1f4b2536ae7c 20
+quality file links/linkRoutes.ts dcab123e86f4384f4920096318dfaf9505a978646f577842780f6925e2fbc79e 26
+quality file orders/list.ts 5b254e9defca6f3016b6f8b395c8f4afd3ee33f474ecf3ff1fee17f254f01ea2 26
+quality file orders/search.ts dbebcb8c64ee19274e374bd8a7fb1c26b11e6d016389c1e11d9fe938bd14d01c 23
+quality file package.json bc7ecb68721efac3caa063dcd1a7b5c3bb76acd9c1f43e4226dcf51f8516d78d 28
+quality file server/app.ts 1bad6e37e48387f2ed8e34b446fee762ca6c4e7cdafddebe78e25810b7d94413 81
+quality file server/cors.ts 0b586603b1ad0bd0c99c593b5ac0b6c862ffc34d7999d6c1e063847d8a8fc21d 9
+quality file server/csrf.ts 35763607cef29d1ea2c0676199d6ce50e97765e09100949bd76eb0f9b33a3c32 33
+quality file server/db.ts 68546da1f345d87ff3b5c8c7e7582ac8721842b8a95f7056e027b8e18d722141 11
+quality file server/jobs.ts 6ea12a51f664ac6a233f8f7140e660d2c7ac82168eef83c465c45c3aef00021c 15
+quality file server/publicCors.ts 6fcfde2995b61c68ea5a114aaff4e2540f6c443d2a79dd4fe15fcc585c187e52 9
+quality file server/session.ts 832783794e10535d55e91ecc3504ff47f84485c3fd3f5feba0161038210e8d48 33
+quality file tsconfig.json 726d61ce43c3c5796b649918a48ca17d619e4dde2eaee6c8056c1e38cd57f960 11
+quality file ui/tips.ts 0218af9fb34e67e5b7fb1cb785254858987b3b5348c6700257e6cd890a765203 18
+quality file views/comment.ts 6a79363401e899817f52103f5477e2adf5c74c232e859befef6cd868d2d5e08d 44
+quality file views/escapeHtml.ts d5c311c2431b43d871c8e7c339fdf9895a41253ddcc0ae6ba0f7d80c668e5b19 14
+quality file views/profile.ts bba712025fa69de3c46d5db412813683052dd1a81880c4b079973f9a84adcfb1 49
+quality file worker/fetch_feed.py 7f687a85619f769f66c52d6d4c2b694fc06daea4edce0048ea9920f46946c948 18
+quality file worker/fetch_preview.py 4443c02c63a3a7d755c1499c81ac907425bc345141f23bff53a13ca44305a1a9 22
+quality file worker/main.py cc325a8821690420213a9bb6c825d6b24d07bd0837a98d8a1370e04626f33b25 52
+quality file worker/requirements.txt 65e0953adfc4d0966e66805d3f9f8e299570029a307cc2ea44b90d769b63053b 3
+quality reference admin/exportRoute.ts server/db.ts
+quality reference admin/statsRoute.ts cache/cacheKey.ts
+quality reference admin/statsRoute.ts server/db.ts
+quality reference admin/statsRoute.ts server/session.ts
+quality reference auth/authRoutes.ts auth/passwords.ts
+quality reference auth/authRoutes.ts auth/resetTokens.ts
+quality reference auth/authRoutes.ts server/db.ts
+quality reference auth/authRoutes.ts server/jobs.ts
+quality reference auth/resetTokens.ts server/db.ts
+quality reference billing/paymentClient.ts config/keys.ts
+quality reference invoices/getInvoice.ts server/db.ts
+quality reference invoices/listInvoices.ts server/db.ts
+quality reference links/linkRoutes.ts server/jobs.ts
+quality reference orders/list.ts server/db.ts
+quality reference orders/search.ts server/db.ts
+quality reference server/app.ts admin/exportRoute.ts
+quality reference server/app.ts admin/statsRoute.ts
+quality reference server/app.ts auth/authRoutes.ts
+quality reference server/app.ts config/keys.ts
+quality reference server/app.ts files/avatar.ts
+quality reference server/app.ts files/download.ts
+quality reference server/app.ts invoices/getInvoice.ts
+quality reference server/app.ts invoices/listInvoices.ts
+quality reference server/app.ts links/linkRoutes.ts
+quality reference server/app.ts orders/list.ts
+quality reference server/app.ts orders/search.ts
+quality reference server/app.ts server/cors.ts
+quality reference server/app.ts server/csrf.ts
+quality reference server/app.ts server/db.ts
+quality reference server/app.ts server/publicCors.ts
+quality reference server/app.ts server/session.ts
+quality reference server/app.ts views/comment.ts
+quality reference server/app.ts views/profile.ts
+quality reference server/jobs.ts server/db.ts
+quality reference server/session.ts server/db.ts
+quality reference views/comment.ts server/db.ts
+quality reference views/comment.ts server/session.ts
+quality reference views/comment.ts views/escapeHtml.ts
+quality reference views/profile.ts server/db.ts
+quality reference views/profile.ts server/session.ts
+quality reference views/profile.ts views/escapeHtml.ts
+upgrades call connect-pg-simple server/app.ts:26 connectPgSimple connectPgSimple
+upgrades call cors server/app.ts:47 cors cors
+upgrades call cors server/app.ts:53 cors cors
+upgrades call express admin/exportRoute.ts:8 Router Router
+upgrades call express admin/statsRoute.ts:12 Router Router
+upgrades call express auth/authRoutes.ts:12 Router Router
+upgrades call express files/avatar.ts:9 Router Router
+upgrades call express files/download.ts:8 Router Router
+upgrades call express invoices/getInvoice.ts:9 Router Router
+upgrades call express invoices/listInvoices.ts:8 Router Router
+upgrades call express legacy/reports.ts:6 express express
+upgrades call express links/linkRoutes.ts:5 Router Router
+upgrades call express orders/list.ts:10 Router Router
+upgrades call express orders/search.ts:8 Router Router
+upgrades call express server/app.ts:29 express express
+upgrades call express server/app.ts:32 express json
+upgrades call express views/comment.ts:12 Router Router
+upgrades call express views/profile.ts:12 Router Router
+upgrades call express-rate-limit auth/authRoutes.ts:13 rateLimit rateLimit
+upgrades call express-session server/app.ts:36 session session
+upgrades call node:crypto auth/passwords.ts:13 timingSafeEqual timingSafeEqual
+upgrades call node:crypto auth/passwords.ts:6 createHash createHash
+upgrades call node:crypto auth/resetTokens.ts:30 createHash createHash
+upgrades call node:crypto cache/cacheKey.ts:8 createHash createHash
+upgrades call node:crypto server/csrf.ts:24 timingSafeEqual timingSafeEqual
+upgrades call node:crypto server/csrf.ts:9 randomBytes randomBytes
+upgrades call node:fs files/avatar.ts:20 readFile readFile
+upgrades call node:fs files/download.ts:16 readFile readFile
+upgrades call node:path files/avatar.ts:13 basename basename
+upgrades call node:path files/avatar.ts:20 join join
+upgrades call node:path files/avatar.ts:25 extname extname
+upgrades call node:path files/download.ts:13 join join
+upgrades call pg legacy/reports.ts:5 Pool Pool
+upgrades call pg server/db.ts:4 Pool Pool
+upgrades file README.md 88b3d82a80cc4327760ffc0b62aebcba75d6b3688e2b17cbb9b9d3c7850913e9 17
+upgrades file admin/exportRoute.ts e7828d6df52c64160e40528747575f61813c49ae6a69556f19fe99882fb90699 27
+upgrades file admin/statsRoute.ts f7fad130c1edf985b614c10af9153e635b7ddb56fd074b806bb3a3391e0c52c5 29
+upgrades file auth/authRoutes.ts 3c065cf9d712c2bffc43974fcf11d6ad3af7026fee90c75e980930aa4828cc82 87
+upgrades file auth/passwords.ts 1d41ac655479cf0143573fe00b845c15e9e3e254957b942205d326a239288a4f 15
+upgrades file auth/resetTokens.ts 490d1d3b4b923a3c1ada46e540fbbb36d592a3a9d3bddedbc51bf030520b9a0e 32
+upgrades file billing/paymentClient.ts a857961c02bb65f46698844e173a860bd5c866ebccf9d935288efd82826fff74 36
+upgrades file cache/cacheKey.ts 5fe2f1182f586f345edd6b57a715a7b1bb314702b20655d70ca59be01c02a5fd 23
+upgrades file config/keys.ts 5def9f83636dfbbca53b48e46bf044b940611b16511c11c110beed233a051801 21
+upgrades file files/avatar.ts be74912be40022cc126543b4c90e8ad479efc824e2072e74f14e275a76ce1350 29
+upgrades file files/download.ts 43422690834dfbac9ca6b6e62bd16b0edf9f16d7c10bdf89771778f70eae2a33 25
+upgrades file invoices/getInvoice.ts ee9012331a6c60fa16f33f32b3c42c82a7fbd4bb28d59f97034011c3b23f26bf 31
+upgrades file invoices/listInvoices.ts c86efbe8773e923f775d2666745f283a18578d3b37e8341b7cd89ec7546b8695 20
+upgrades file legacy/package.json 132837e3eeda78f6b76421e167f36b5b1080d208248b1d8e453efc98b67a310b 14
+upgrades file legacy/reports.ts 5df858be441910f98aba707c1bf8588f838f216e63b6fd3d552b1f4b2536ae7c 20
+upgrades file links/linkRoutes.ts dcab123e86f4384f4920096318dfaf9505a978646f577842780f6925e2fbc79e 26
+upgrades file orders/list.ts 5b254e9defca6f3016b6f8b395c8f4afd3ee33f474ecf3ff1fee17f254f01ea2 26
+upgrades file orders/search.ts dbebcb8c64ee19274e374bd8a7fb1c26b11e6d016389c1e11d9fe938bd14d01c 23
+upgrades file package.json bc7ecb68721efac3caa063dcd1a7b5c3bb76acd9c1f43e4226dcf51f8516d78d 28
+upgrades file server/app.ts 1bad6e37e48387f2ed8e34b446fee762ca6c4e7cdafddebe78e25810b7d94413 81
+upgrades file server/cors.ts 0b586603b1ad0bd0c99c593b5ac0b6c862ffc34d7999d6c1e063847d8a8fc21d 9
+upgrades file server/csrf.ts 35763607cef29d1ea2c0676199d6ce50e97765e09100949bd76eb0f9b33a3c32 33
+upgrades file server/db.ts 68546da1f345d87ff3b5c8c7e7582ac8721842b8a95f7056e027b8e18d722141 11
+upgrades file server/jobs.ts 6ea12a51f664ac6a233f8f7140e660d2c7ac82168eef83c465c45c3aef00021c 15
+upgrades file server/publicCors.ts 6fcfde2995b61c68ea5a114aaff4e2540f6c443d2a79dd4fe15fcc585c187e52 9
+upgrades file server/session.ts 832783794e10535d55e91ecc3504ff47f84485c3fd3f5feba0161038210e8d48 33
+upgrades file tsconfig.json 726d61ce43c3c5796b649918a48ca17d619e4dde2eaee6c8056c1e38cd57f960 11
+upgrades file ui/tips.ts 0218af9fb34e67e5b7fb1cb785254858987b3b5348c6700257e6cd890a765203 18
+upgrades file views/comment.ts 6a79363401e899817f52103f5477e2adf5c74c232e859befef6cd868d2d5e08d 44
+upgrades file views/escapeHtml.ts d5c311c2431b43d871c8e7c339fdf9895a41253ddcc0ae6ba0f7d80c668e5b19 14
+upgrades file views/profile.ts bba712025fa69de3c46d5db412813683052dd1a81880c4b079973f9a84adcfb1 49
+upgrades file worker/fetch_feed.py 7f687a85619f769f66c52d6d4c2b694fc06daea4edce0048ea9920f46946c948 18
+upgrades file worker/fetch_preview.py 4443c02c63a3a7d755c1499c81ac907425bc345141f23bff53a13ca44305a1a9 22
+upgrades file worker/main.py cc325a8821690420213a9bb6c825d6b24d07bd0837a98d8a1370e04626f33b25 52
+upgrades reference admin/exportRoute.ts server/db.ts
+upgrades reference admin/statsRoute.ts cache/cacheKey.ts
+upgrades reference admin/statsRoute.ts server/db.ts
+upgrades reference admin/statsRoute.ts server/session.ts
+upgrades reference auth/authRoutes.ts auth/passwords.ts
+upgrades reference auth/authRoutes.ts auth/resetTokens.ts
+upgrades reference auth/authRoutes.ts server/db.ts
+upgrades reference auth/authRoutes.ts server/jobs.ts
+upgrades reference auth/resetTokens.ts server/db.ts
+upgrades reference billing/paymentClient.ts config/keys.ts
+upgrades reference invoices/getInvoice.ts server/db.ts
+upgrades reference invoices/listInvoices.ts server/db.ts
+upgrades reference links/linkRoutes.ts server/jobs.ts
+upgrades reference orders/list.ts server/db.ts
+upgrades reference orders/search.ts server/db.ts
+upgrades reference server/app.ts admin/exportRoute.ts
+upgrades reference server/app.ts admin/statsRoute.ts
+upgrades reference server/app.ts auth/authRoutes.ts
+upgrades reference server/app.ts config/keys.ts
+upgrades reference server/app.ts files/avatar.ts
+upgrades reference server/app.ts files/download.ts
+upgrades reference server/app.ts invoices/getInvoice.ts
+upgrades reference server/app.ts invoices/listInvoices.ts
+upgrades reference server/app.ts links/linkRoutes.ts
+upgrades reference server/app.ts orders/list.ts
+upgrades reference server/app.ts orders/search.ts
+upgrades reference server/app.ts server/cors.ts
+upgrades reference server/app.ts server/csrf.ts
+upgrades reference server/app.ts server/db.ts
+upgrades reference server/app.ts server/publicCors.ts
+upgrades reference server/app.ts server/session.ts
+upgrades reference server/app.ts views/comment.ts
+upgrades reference server/app.ts views/profile.ts
+upgrades reference server/jobs.ts server/db.ts
+upgrades reference server/session.ts server/db.ts
+upgrades reference views/comment.ts server/db.ts
+upgrades reference views/comment.ts server/session.ts
+upgrades reference views/comment.ts views/escapeHtml.ts
+upgrades reference views/profile.ts server/db.ts
+upgrades reference views/profile.ts server/session.ts
+upgrades reference views/profile.ts views/escapeHtml.ts
+security candidate billing/paymentClient.ts:26 requestUrl fetch with a value that is not constant
+security candidate files/avatar.ts:20 fileSystemPath readFile with a value that is not constant
+security candidate files/download.ts:16 fileSystemPath readFile with a value that is not constant
+security candidate legacy/reports.ts:10 rawQuery pool.query with a value that is not constant
+security file .env.example 187f7ac15a137ffb5c2784e345cb7973956877c33d12f75db9268769f4f7b0f0 6
+security file README.md 88b3d82a80cc4327760ffc0b62aebcba75d6b3688e2b17cbb9b9d3c7850913e9 17
+security file admin/exportRoute.ts e7828d6df52c64160e40528747575f61813c49ae6a69556f19fe99882fb90699 27
+security file admin/statsRoute.ts f7fad130c1edf985b614c10af9153e635b7ddb56fd074b806bb3a3391e0c52c5 29
+security file auth/authRoutes.ts 3c065cf9d712c2bffc43974fcf11d6ad3af7026fee90c75e980930aa4828cc82 87
+security file auth/passwords.ts 1d41ac655479cf0143573fe00b845c15e9e3e254957b942205d326a239288a4f 15
+security file auth/resetTokens.ts 490d1d3b4b923a3c1ada46e540fbbb36d592a3a9d3bddedbc51bf030520b9a0e 32
+security file billing/paymentClient.ts a857961c02bb65f46698844e173a860bd5c866ebccf9d935288efd82826fff74 36
+security file cache/cacheKey.ts 5fe2f1182f586f345edd6b57a715a7b1bb314702b20655d70ca59be01c02a5fd 23
+security file config/keys.ts 5def9f83636dfbbca53b48e46bf044b940611b16511c11c110beed233a051801 21
+security file files/avatar.ts be74912be40022cc126543b4c90e8ad479efc824e2072e74f14e275a76ce1350 29
+security file files/download.ts 43422690834dfbac9ca6b6e62bd16b0edf9f16d7c10bdf89771778f70eae2a33 25
+security file invoices/getInvoice.ts ee9012331a6c60fa16f33f32b3c42c82a7fbd4bb28d59f97034011c3b23f26bf 31
+security file invoices/listInvoices.ts c86efbe8773e923f775d2666745f283a18578d3b37e8341b7cd89ec7546b8695 20
+security file legacy/package.json 132837e3eeda78f6b76421e167f36b5b1080d208248b1d8e453efc98b67a310b 14
+security file legacy/reports.ts 5df858be441910f98aba707c1bf8588f838f216e63b6fd3d552b1f4b2536ae7c 20
+security file links/linkRoutes.ts dcab123e86f4384f4920096318dfaf9505a978646f577842780f6925e2fbc79e 26
+security file orders/list.ts 5b254e9defca6f3016b6f8b395c8f4afd3ee33f474ecf3ff1fee17f254f01ea2 26
+security file orders/search.ts dbebcb8c64ee19274e374bd8a7fb1c26b11e6d016389c1e11d9fe938bd14d01c 23
+security file package.json bc7ecb68721efac3caa063dcd1a7b5c3bb76acd9c1f43e4226dcf51f8516d78d 28
+security file server/app.ts 1bad6e37e48387f2ed8e34b446fee762ca6c4e7cdafddebe78e25810b7d94413 81
+security file server/cors.ts 0b586603b1ad0bd0c99c593b5ac0b6c862ffc34d7999d6c1e063847d8a8fc21d 9
+security file server/csrf.ts 35763607cef29d1ea2c0676199d6ce50e97765e09100949bd76eb0f9b33a3c32 33
+security file server/db.ts 68546da1f345d87ff3b5c8c7e7582ac8721842b8a95f7056e027b8e18d722141 11
+security file server/jobs.ts 6ea12a51f664ac6a233f8f7140e660d2c7ac82168eef83c465c45c3aef00021c 15
+security file server/publicCors.ts 6fcfde2995b61c68ea5a114aaff4e2540f6c443d2a79dd4fe15fcc585c187e52 9
+security file server/session.ts 832783794e10535d55e91ecc3504ff47f84485c3fd3f5feba0161038210e8d48 33
+security file tsconfig.json 726d61ce43c3c5796b649918a48ca17d619e4dde2eaee6c8056c1e38cd57f960 11
+security file ui/tips.ts 0218af9fb34e67e5b7fb1cb785254858987b3b5348c6700257e6cd890a765203 18
+security file views/comment.ts 6a79363401e899817f52103f5477e2adf5c74c232e859befef6cd868d2d5e08d 44
+security file views/escapeHtml.ts d5c311c2431b43d871c8e7c339fdf9895a41253ddcc0ae6ba0f7d80c668e5b19 14
+security file views/profile.ts bba712025fa69de3c46d5db412813683052dd1a81880c4b079973f9a84adcfb1 49
+security file worker/fetch_feed.py 7f687a85619f769f66c52d6d4c2b694fc06daea4edce0048ea9920f46946c948 18
+security file worker/fetch_preview.py 4443c02c63a3a7d755c1499c81ac907425bc345141f23bff53a13ca44305a1a9 22
+security file worker/main.py cc325a8821690420213a9bb6c825d6b24d07bd0837a98d8a1370e04626f33b25 52
+security file worker/requirements.txt 65e0953adfc4d0966e66805d3f9f8e299570029a307cc2ea44b90d769b63053b 3
+security reference admin/exportRoute.ts server/db.ts
+security reference admin/statsRoute.ts cache/cacheKey.ts
+security reference admin/statsRoute.ts server/db.ts
+security reference admin/statsRoute.ts server/session.ts
+security reference auth/authRoutes.ts auth/passwords.ts
+security reference auth/authRoutes.ts auth/resetTokens.ts
+security reference auth/authRoutes.ts server/db.ts
+security reference auth/authRoutes.ts server/jobs.ts
+security reference auth/resetTokens.ts server/db.ts
+security reference billing/paymentClient.ts config/keys.ts
+security reference invoices/getInvoice.ts server/db.ts
+security reference invoices/listInvoices.ts server/db.ts
+security reference links/linkRoutes.ts server/jobs.ts
+security reference orders/list.ts server/db.ts
+security reference orders/search.ts server/db.ts
+security reference server/app.ts admin/exportRoute.ts
+security reference server/app.ts admin/statsRoute.ts
+security reference server/app.ts auth/authRoutes.ts
+security reference server/app.ts config/keys.ts
+security reference server/app.ts files/avatar.ts
+security reference server/app.ts files/download.ts
+security reference server/app.ts invoices/getInvoice.ts
+security reference server/app.ts invoices/listInvoices.ts
+security reference server/app.ts links/linkRoutes.ts
+security reference server/app.ts orders/list.ts
+security reference server/app.ts orders/search.ts
+security reference server/app.ts server/cors.ts
+security reference server/app.ts server/csrf.ts
+security reference server/app.ts server/db.ts
+security reference server/app.ts server/publicCors.ts
+security reference server/app.ts server/session.ts
+security reference server/app.ts views/comment.ts
+security reference server/app.ts views/profile.ts
+security reference server/jobs.ts server/db.ts
+security reference server/session.ts server/db.ts
+security reference views/comment.ts server/db.ts
+security reference views/comment.ts server/session.ts
+security reference views/comment.ts views/escapeHtml.ts
+security reference views/profile.ts server/db.ts
+security reference views/profile.ts server/session.ts
+security reference views/profile.ts views/escapeHtml.ts

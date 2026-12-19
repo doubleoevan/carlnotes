@@ -16,10 +16,11 @@ import {
 	toSplitPath,
 } from "./inspectionFileRules"
 import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
+import { findRootManifestPaths, isPackageManifestPath, toPackageManifestName } from "./packageManifestPaths"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 3, security: 3, quality: 4, upgrades: 6 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 4, security: 4, quality: 4, upgrades: 7 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -49,8 +50,10 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 	const { treeEntries, modulePaths } = options
 	const isInPickedModule = toPickedModuleCheck(options)
 	const isQualityInspection = options.inspectionKind === "quality"
-	const needsRootManifest =
+	const inheritsRootManifest =
 		options.inspectionKind === "upgrades" && modulePaths !== null && options.memberPaths.length === 0
+	const pickedPaths = inheritsRootManifest ? treeEntries.map(({ path }) => path).filter(isInPickedModule) : []
+	const rootManifestPaths = new Set<string>(findRootManifestPaths(pickedPaths, treeEntries))
 	const files = treeEntries.filter((treeEntry) => {
 		// read inherited rules without admitting source from an unselected sibling
 		const scope = isQualityInspection && isRulebookPath(treeEntry.path) ? rulebookScope(treeEntry.path) : null
@@ -58,9 +61,7 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 			scope !== null && modulePaths?.some((path) => !scope || path === scope || path.startsWith(`${scope}/`))
 		// Charge an inherited manifest exactly once and apply the same file limits.
 		return (
-			(isInheritedGuide ||
-				(needsRootManifest && treeEntry.path === "package.json") ||
-				isInPickedModule(treeEntry.path)) &&
+			(isInheritedGuide || rootManifestPaths.has(treeEntry.path) || isInPickedModule(treeEntry.path)) &&
 			isInspectableFile({ treeEntry, modulePaths }, options.inspectionKind)
 		)
 	})
@@ -115,7 +116,9 @@ function isKindFile({ treeEntry, modulePaths }: IsInspectableFileOptions, inspec
 	)
 }
 
-/** Recognize newly admitted evidence without expanding a compatible complete baseline. */
+/**
+ * Checks whether the earlier selection rules left out an admitted file.
+ */
 export function isAdditionalPolicyPath(
 	filePath: string,
 	inspectionKind: InspectionKind,
@@ -162,7 +165,7 @@ function isInspectableFile(
 		isQualityInspection ||
 		inspectionKind === "security" ||
 		(inspectionKind === "upgrades" &&
-			(splitPath.fileName === "package.json" || /\.[cm]?[jt]sx?$/.test(splitPath.fileName)))
+			(isPackageManifestPath(treeEntry.path) || toPackageManifestName(treeEntry.path) !== undefined))
 	// apply folder exclusions
 	if (isExcludedByFolder(splitPath, shouldIncludeTests)) {
 		return false
@@ -319,7 +322,9 @@ export function isInspectionSupportPath(filePath: string): boolean {
 	return supportGroup(filePath) !== 1
 }
 
-/** Fits whole files under the same limit for quotes, reservations and snapshots. */
+/**
+ * Fits whole files under the same limit for quotes, reservations and snapshots.
+ */
 export function selectInspectionFiles(
 	candidates: RepositoryTreeEntry[],
 	limit: number,

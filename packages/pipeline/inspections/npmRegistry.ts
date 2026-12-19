@@ -1,6 +1,6 @@
-import { retryRemoteRead } from "@carlnotes/server/inspectionRetry"
-import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
+import { readBoundedBody } from "@carlnotes/server/publicFetch"
 import { z } from "zod"
+import { fetchRegistryResponse } from "./packageRegistryFetch"
 
 const npmMetadataSchema = z.object({
 	"dist-tags": z.object({ latest: z.string() }),
@@ -47,17 +47,16 @@ export class NpmRegistryError extends Error {
 	}
 }
 
-/** Reads the public package history from npm at most once per entity tag. */
+/**
+ * Reads the public package history from npm at most once per entity tag.
+ */
 export async function readNpmMetadata(packageName: string): Promise<NpmPackageMetadata> {
 	// Revalidate the cached document with the registry.
 	const packageUrl = toNpmPackageUrl(packageName)
 	const cachedMetadata = npmMetadataCache.get(packageUrl)
-	const response = await retryRemoteRead("registry", (requestSignal) =>
-		fetchPublicUrl(packageUrl, {
-			signal: AbortSignal.any([requestSignal, AbortSignal.timeout(12000)]),
-			redirect: "error",
-			headers: cachedMetadata ? { "If-None-Match": cachedMetadata.entityTag } : {},
-		}),
+	const response = await fetchRegistryResponse(
+		packageUrl,
+		cachedMetadata ? { "If-None-Match": cachedMetadata.entityTag } : {},
 	)
 	if (response.status === 304 && cachedMetadata) {
 		return cachedMetadata.packageMetadata

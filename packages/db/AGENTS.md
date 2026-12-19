@@ -91,7 +91,9 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   each table kept apart from the row it ranks so a read of a whole row never includes a vector, and each table's public
   and shown flag with its partial HNSW index), and `columns.ts` (the pgEnums, the column helpers they share, and the
   `encryptedText` and `encryptedJson` types, which encrypt on write, decrypt on a mapped read, and throw on a value that
-  does not decrypt, with the checks that keep plaintext out of them). The
+  does not decrypt, with the checks that keep plaintext out of them, and `encryptedReadEvidence`, which also packs an
+  Inspection's read evidence as gzipped pages of 500 files so that neither a write nor a read holds its whole json
+  text, and still reads a value stored unpacked). The
   five kinds of row that the sweep's reaper starts again each hold a nullable `restarted_at`: a podcast episode in
   `episodes`, a film in `topic_videos`, a Topic Post Discussion in `topic_post_discussions`, a topic image render in
   `topic_image_renders`, and an attachment in `attachments`. A table references another file's table through a lazy
@@ -120,6 +122,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `scans_running_started_idx` and `sources_pending_topic_idx` under a prepared statement's generic plan too.
 - `attachmentKeys.ts` names files attached to Topics, private chats, and chat rooms. `storedObjectKeys.ts` names media, Resource and Dashboard objects. `store.ts` exports both sets of keys.
 - `inspectionMetadata.ts` stores encrypted repository names, replaces the owner’s authorized repository selection for one installation in a transaction and reconnects matching paused private repositories.
+  Its `authorizedRepositoryColumns` leave out the read baseline and add `hasReadBaseline`, and its
+  `inspectionColumnsWithoutReadEvidence` are every Inspection column but the read evidence.
 - `inspectionObjectKeys.ts` names a repository's snapshot, which every Topic that inspects a public repository shares
   and which belongs to one Topic for any other repository, and a finding pass's checkpoint, which belongs to one Topic.
   The Topic delete lists the Topic's checkpoint prefix and its own snapshots' prefix.

@@ -12,7 +12,7 @@ import { buildFindingRecheckPrompt } from "./recheckInspectionFindings"
 import { toRunMarkerConfig, toTestCheckpointStore, toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { toRedactedSecret } from "./secretValues"
 import { readSecurityInspectionFindingCandidates } from "./securityReader"
-import { runSecurityStaticChecks } from "./securityStaticChecks"
+import { readTestSource, runTestSecurityChecks } from "./sourceReadTestFixtures"
 import { limitedSeverity, type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
 // a unique live key and a test-mode key, joined at run time so the source holds no key-shaped literal
@@ -237,7 +237,7 @@ test("the guidance prompt names one default fix and a local measurement", async 
 	expect(requestTexts.join("\n")).toContain("ten times the page or batch size")
 })
 
-test("the pre-pass reports each sink with a value that is not constant, and nothing for fixed values", () => {
+test("the pre-pass reports each sink with a value that is not constant, and nothing for fixed values", async () => {
 	// each sink once, at its line
 	const sinkLines = [
 		"export function run(request) {",
@@ -264,7 +264,7 @@ test("the pre-pass reports each sink with a value that is not constant, and noth
 		'fs.readFileSync("config.json")',
 		'element.innerHTML = "<b>ready</b>"',
 	]
-	const inspectionFindingCandidates = runSecurityStaticChecks(
+	const inspectionFindingCandidates = await runTestSecurityChecks(
 		new Map([
 			["src/sinks.ts", sinkLines.join("\n")],
 			["src/view.tsx", "export const View = ({ html }) => <div dangerouslySetInnerHTML={{ __html: html }} />"],
@@ -291,7 +291,7 @@ test("the pre-pass reports each sink with a value that is not constant, and noth
 	])
 })
 
-test("the secret text pass reports keys by prefix and by entropy, shown redacted, and nothing for placeholders", () => {
+test("the secret text pass reports keys by prefix and by entropy, shown redacted, and nothing for placeholders", async () => {
 	// a key by its prefix, a random value under a secret's name, and a password
 	const randomValue = ["Zq8Lw3Vt", "6Np1Rx4Ks"].join("")
 	const configLines = [
@@ -303,7 +303,7 @@ test("the secret text pass reports keys by prefix and by entropy, shown redacted
 		'const accessKey = "ACCESS_KEY_PLACEHOLDER"',
 		'const password = "hunter22"',
 	]
-	const inspectionFindingCandidates = runSecurityStaticChecks(new Map([["src/config.ts", configLines.join("\n")]]))
+	const inspectionFindingCandidates = await runTestSecurityChecks(new Map([["src/config.ts", configLines.join("\n")]]))
 
 	// each value at its line under Secrets, with only its redacted form in the observation
 	expect(inspectionFindingCandidates.map(({ line, subject, checkName }) => [line, subject, checkName])).toEqual([
@@ -329,7 +329,10 @@ test("the isolated Security pre-pass never loads a config and survives syntax ou
 	])
 
 	// the child process reads the sink and runs nothing
-	const inspectionFindingCandidates = await readSecurityInspectionFindingCandidates(snapshotFiles)
+	const inspectionFindingCandidates = await readSecurityInspectionFindingCandidates(
+		snapshotFiles,
+		readTestSource(snapshotFiles, "security"),
+	)
 	expect(inspectionFindingCandidates.map(({ path, checkName }) => [path, checkName])).toEqual([
 		["src/run.ts", "shellCommand"],
 	])
@@ -359,9 +362,9 @@ test("the Security kind writes its own finding and recheck prompts and fences th
 	expect(new Set(untrustedFences.map(({ nonce }) => nonce)).size).toBe(1)
 })
 
-test("the isolated scanner reports repeated secrets in support files without copying a value", () => {
+test("the isolated scanner reports repeated secrets in support files without copying a value", async () => {
 	const fixtureText = JSON.stringify({ example: KEY_MARKER })
-	const securityCandidates = runSecurityStaticChecks(
+	const securityCandidates = await runTestSecurityChecks(
 		new Map([["evals/test.json", [fixtureText, fixtureText].join("\n")]]),
 	)
 	expect(securityCandidates.map((securityCandidate) => securityCandidate.line)).toEqual([1, 2])

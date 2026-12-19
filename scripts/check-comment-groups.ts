@@ -1,14 +1,14 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
 import { sep } from "node:path"
-import { COMMENT_GROUP_LIMIT, commentViolations } from "./commentGroups"
+import { COMMENT_GROUP_LIMIT, fileCommentViolations } from "./commentGroups"
 
 // accept explicit paths or a NUL-delimited list from Git
 const commandArguments = Bun.argv.slice(2)
 const inputFilePaths = commandArguments[0] === "--stdin" ? readFileSync(0, "utf8").split("\0") : commandArguments
 const checkoutPathPrefix = realpathSync(".") + sep
-let checkedFileCount = 0
+const checkedFileCounts = { typescript: 0, rust: 0 }
 for (const sourceFilePath of new Set(inputFilePaths)) {
-	if (!sourceFilePath.endsWith(".ts")) {
+	if (!/\.(?:ts|rs)$/.test(sourceFilePath)) {
 		continue
 	}
 
@@ -23,15 +23,17 @@ for (const sourceFilePath of new Set(inputFilePaths)) {
 		}
 
 		// count every file that the check reads
-		checkedFileCount++
-		const commentGroupViolations = commentViolations(readFileSync(sourceFilePath, "utf8"))
+		checkedFileCounts[sourceFilePath.endsWith(".rs") ? "rust" : "typescript"]++
+		const commentGroupViolations = fileCommentViolations(sourceFilePath, readFileSync(sourceFilePath, "utf8"))
 		if (!commentGroupViolations.length) {
 			continue
 		}
-		// print the file once even if several groups exceed the limit
-		const longestRunLineCount = Math.max(...commentGroupViolations.map((groupViolation) => groupViolation.lineCount))
+		// print the file once even if several groups exceed the limit, with the longest group and its first line
+		const longestGroupViolation = commentGroupViolations.reduce((longestViolation, groupViolation) =>
+			groupViolation.lineCount > longestViolation.lineCount ? groupViolation : longestViolation,
+		)
 		console.error(
-			`comment-groups: ${sourceFilePath} has ${longestRunLineCount} consecutive uncommented lines (limit ${COMMENT_GROUP_LIMIT}). Add a single-line // comment above each logical group.`,
+			`comment-groups: ${sourceFilePath} has ${longestGroupViolation.lineCount} consecutive uncommented lines from line ${longestGroupViolation.startLineIndex + 1} (limit ${COMMENT_GROUP_LIMIT}). Add a single-line // comment above each logical group.`,
 		)
 		process.exitCode = 2
 	} catch (checkError) {
@@ -43,8 +45,10 @@ for (const sourceFilePath of new Set(inputFilePaths)) {
 
 // reject empty full scans and report their coverage
 if (commandArguments[1] === "--report") {
-	if (checkedFileCount === 0) {
+	if (!checkedFileCounts.typescript || !checkedFileCounts.rust) {
 		throw new Error("comment-groups: empty repository scan")
 	}
-	console.log(`comment-groups: checked ${checkedFileCount} TypeScript files`)
+	console.log(
+		`comment-groups: checked ${checkedFileCounts.typescript} TypeScript files and ${checkedFileCounts.rust} Rust files`,
+	)
 }

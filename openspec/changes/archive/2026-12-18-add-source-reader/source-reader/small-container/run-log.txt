@@ -1,0 +1,4 @@
+image sha256:9634aa4fcc6d0e3bda4976471114245b387fa576ac02df60ea4e8ee89a112e2e cpus=1 slots=1 runs=2 kind=upgrades repository=carlnotes
+memory=1g size-mb=50 exit=0
+memory=1g size-mb=345 exit=137
+memory=2g size-mb=345 exit=0

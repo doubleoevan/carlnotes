@@ -1,0 +1,32 @@
+CGROUP snapshot current 1929 peak 2022 anon 1479 file 433 inactive_file 283 active_file 0 kernel 14 shmem 151
+STAGE snapshot rss 1421 heap 1090 external 1060
+CGROUP snapshot current 1810 peak 2022 anon 1435 file 358 inactive_file 283 active_file 0 kernel 15 shmem 75
+STAGE snapshot rss 1438 heap 1102 external 1069
+CGROUP source read current 2070 peak 2353 anon 1770 file 283 inactive_file 283 active_file 0 kernel 15 shmem 0
+STAGE source read rss 1800 heap 1371 external 1229
+CGROUP prior loaded current 2070 peak 2353 anon 1770 file 283 inactive_file 283 active_file 0 kernel 15 shmem 0
+STAGE prior loaded rss 1800 heap 1371 external 1229
+CGROUP prior collected current 2070 peak 2353 anon 1770 file 283 inactive_file 283 active_file 0 kernel 14 shmem 0
+STAGE prior collected rss 1800 heap 1371 external 1229
+CGROUP source read current 2034 peak 2353 anon 1733 file 283 inactive_file 283 active_file 0 kernel 15 shmem 0
+STAGE source read rss 1760 heap 1390 external 1148
+CGROUP prior loaded current 2034 peak 2353 anon 1733 file 283 inactive_file 283 active_file 0 kernel 15 shmem 0
+STAGE prior loaded rss 1760 heap 1390 external 1148
+CGROUP prior collected current 2034 peak 2353 anon 1733 file 283 inactive_file 283 active_file 0 kernel 15 shmem 0
+STAGE prior collected rss 1760 heap 1390 external 1148
+CGROUP candidates current 2181 peak 2353 anon 1874 file 283 inactive_file 283 active_file 0 kernel 15 shmem 0
+STAGE candidates rss 1768 heap 1383 external 1149
+CGROUP redacted current 2730 peak 2730 anon 2429 file 283 inactive_file 283 active_file 0 kernel 16 shmem 0
+STAGE redacted rss 2432 heap 2016 external 1777
+CGROUP prompts current 2842 peak 2842 anon 2541 file 283 inactive_file 283 active_file 0 kernel 16 shmem 0
+STAGE prompts rss 2544 heap 2046 external 1798
+CGROUP packed current 2945 peak 2945 anon 2643 file 283 inactive_file 283 active_file 0 kernel 16 shmem 0
+STAGE packed rss 2647 heap 2077 external 1842
+CGROUP candidates current 2784 peak 2947 anon 2468 file 283 inactive_file 283 active_file 0 kernel 16 shmem 0
+STAGE candidates rss 2478 heap 2076 external 1815
+CGROUP redacted current 3430 peak 3430 anon 3128 file 283 inactive_file 283 active_file 0 kernel 16 shmem 0
+STAGE redacted rss 3170 heap 2691 external 2427
+CGROUP prompts current 3577 peak 3577 anon 3275 file 283 inactive_file 283 active_file 0 kernel 17 shmem 0
+STAGE prompts rss 3317 heap 2735 external 2464
+CGROUP packed current 3704 peak 3704 anon 3401 file 283 inactive_file 283 active_file 0 kernel 17 shmem 0
+STAGE packed rss 3443 heap 2762 external 2539

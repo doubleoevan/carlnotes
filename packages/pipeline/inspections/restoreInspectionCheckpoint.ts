@@ -141,6 +141,7 @@ export function prepareResume(previousCheckpoint: InspectionCheckpoint, inherite
 		findingPass.stalledContinuationCount = undefined
 		findingPass.lastContinuationUnreadFileCount = undefined
 		findingPass.isStaticAnalysisIncomplete = false
+		findingPass.isIncrementalReadInterrupted = undefined
 	}
 	// Import saved work without repeating its charges.
 	if (previousCheckpoint.architecture?.isArchitectureIncomplete) {

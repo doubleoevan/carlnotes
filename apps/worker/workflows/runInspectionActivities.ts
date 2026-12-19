@@ -56,11 +56,19 @@ import {
 	writeInspectionFindingTitles,
 } from "@carlnotes/pipeline/inspections/writeInspectionFindingTitles"
 import { INSPECTION_SHORT_ATTEMPTS } from "@carlnotes/pipeline/stageTimeouts"
+import { createConcurrencyLimiter } from "@carlnotes/server/concurrency"
 import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { Context } from "@temporalio/activity"
 import { runWithHeartbeat } from "../activityHeartbeat"
 import { storeSnapshotWithHeartbeat } from "../inspectionSnapshotStep"
+
+// how many comparisons run at once on this replica. fallback publications have a limit of their own.
+// each activity holds a stored selection of up to about 0.35 GB. a fallback publication never waits behind a comparison
+const COMPARISON_CONCURRENCY = 3
+const FALLBACK_PUBLICATION_CONCURRENCY = 1
+const limitComparisons = createConcurrencyLimiter(COMPARISON_CONCURRENCY)
+const limitFallbackPublications = createConcurrencyLimiter(FALLBACK_PUBLICATION_CONCURRENCY)
 
 // an activity's Inspection, and the cents its start reserved
 export type InspectionActivityInput = {
@@ -249,7 +257,14 @@ export async function recheckInspectionFindingsActivity({
 /**
  * Writes the Inspection's findings by the comparison's table once, and returns the four counts.
  */
-export async function compareInspectionFindingsActivity({
+export async function compareInspectionFindingsActivity(
+	input: InspectionActivityInput,
+): Promise<InspectionFindingCounts | "published" | null> {
+	return limitComparisons(() => compareInspectionFindingsOnce(input))
+}
+
+// the comparison holds the stored selection while the comparison runs
+async function compareInspectionFindingsOnce({
 	isDurable,
 	gaps,
 	inspectionId,
@@ -468,11 +483,12 @@ export async function failInspectionActivity({
 
 /** Publishes private reports without comparing the prior read. */
 export async function publishInspectionFallbackActivity(input: InspectionActivityInput): Promise<boolean> {
-	return (
-		(await publishRecoveredInspection({
+	const publicationOutcome = await limitFallbackPublications(() =>
+		publishRecoveredInspection({
 			...input,
 			gaps: [...(input.gaps ?? []), { reason: "comparison" }],
 			withoutComparison: true,
-		})) === "published"
+		}),
 	)
+	return publicationOutcome === "published"
 }

@@ -9,8 +9,16 @@ import {
 import { topics } from "./schema/topics"
 import { users } from "./schema/users"
 
+// every Inspection column but the read evidence, which holds megabytes, and the row type of those columns
+const { readEvidence: _readEvidence, ...inspectionColumnsWithoutReadEvidence } = getTableColumns(inspections)
+
+export { inspectionColumnsWithoutReadEvidence }
+export type InspectionWithoutReadEvidence = Omit<typeof inspections.$inferSelect, "readEvidence">
+
 type RepositoryName = { githubOwner: string; githubName: string; defaultBranch: string }
-/** Keep the names for an installed private repository in one encrypted field. */
+/**
+ * Keeps the names for an installed private repository in one encrypted field.
+ */
 export function protectedRepository(
 	name: RepositoryName,
 	visibility: string,
@@ -45,8 +53,13 @@ function pathColumn(table: typeof inspectionRepositories | typeof inspections): 
 			typeof value === "string" ? (table.privateModulePaths.mapFromDriverValue(value) as string[]) : value,
 	)
 }
+
+// every repository column but the read baseline, which holds megabytes, and whether the repository has one
+const { readBaseline: _readBaseline, ...inspectionRepositoryColumnsWithoutReadBaseline } =
+	getTableColumns(inspectionRepositories)
 export const authorizedRepositoryColumns = {
-	...getTableColumns(inspectionRepositories),
+	...inspectionRepositoryColumnsWithoutReadBaseline,
+	hasReadBaseline: sql<boolean>`${inspectionRepositories.readBaseline} is not null`,
 	githubOwner: nameColumn("githubOwner"),
 	githubName: nameColumn("githubName"),
 	defaultBranch: nameColumn("defaultBranch"),
@@ -54,7 +67,9 @@ export const authorizedRepositoryColumns = {
 }
 export const pinnedModulePaths = pathColumn(inspections)
 
-/** Reconcile one installation after GitHub verifies the signed-in user's repository access. */
+/**
+ * Replaces one installation's repository grants after GitHub verifies the signed-in user's repository access.
+ */
 export async function replaceGitHubRepositoryGrants(
 	ownerId: string,
 	installationId: number,
@@ -110,7 +125,9 @@ export async function replaceGitHubRepositoryGrants(
 	})
 }
 
-/** An explicit connection can recover a URL that went private. Never convert a live or shared Topic. */
+/**
+ * Recovers a repository URL that went private through an explicit connection. Never converts a live or shared Topic.
+ */
 export async function reconnectPrivateRepositories(
 	handle: DbHandle,
 	ownerId: string,

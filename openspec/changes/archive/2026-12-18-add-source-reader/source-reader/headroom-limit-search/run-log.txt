@@ -1,0 +1,9 @@
+image sha256:0e22088591915f912c955f7a17b891bfbb002cccbc9593b97ee407bc085046aa runs=5 idle-worker-mb=450, CarlNotes alone, one container for each size, from the largest size down until both kinds pass
+carlnotes upgrades 380 seconds=162 succeeded reader 0.49
+carlnotes quality 380 seconds=286 succeeded staticCheckChild 0.489
+done
+carlnotes upgrades 385 seconds=178 succeeded reader 0.466
+carlnotes quality 385 seconds=297 succeeded staticCheckChild 0.499
+carlnotes upgrades 390 seconds=187 stopped reader 0.5
+carlnotes quality 390 seconds=312 succeeded staticCheckChild 0.497
+done, upward

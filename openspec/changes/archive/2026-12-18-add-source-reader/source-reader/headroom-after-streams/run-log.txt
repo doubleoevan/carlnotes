@@ -1,0 +1,6 @@
+image sha256:a9d94b6c363d12bc113eeba1db0817a6ae60fe0620ad32ae4a8b1fb45d3d46d6 runs=1 idle-worker-mb=0
+carlnotes performance exit=0 seconds=322
+carlnotes quality exit=0 seconds=188
+carlnotes security exit=0 seconds=330
+carlnotes upgrades exit=0 seconds=277
+stopped after the CarlNotes series: the duplicate search child and the worker's collection were fixed next. the Quality series has the old duplicate search child's peak as cloneSearchChild

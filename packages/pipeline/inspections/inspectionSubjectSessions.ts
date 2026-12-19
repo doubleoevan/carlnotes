@@ -7,7 +7,7 @@ import type { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import type { buildInspectionFindingPassPrompts } from "./inspectionFindingPrompts"
-import { buildInspectionMap, type InspectionRepositoryMap, readModuleIndex } from "./inspectionRepositoryMap"
+import { type InspectionRepositoryMap, limitInspectionMap, readModuleIndex } from "./inspectionRepositoryMap"
 import { toInspectionScopePaths } from "./inspectionSubjectContinuation"
 import { initializeSubjectUsage } from "./inspectionSubjectUsage"
 import { redactInspectionModelFiles } from "./secretValues"
@@ -69,7 +69,8 @@ type SessionPlanOptions = {
 	scoped: boolean
 	snapshotFiles: Map<string, string>
 	mode: InspectionFinderOptions["readMode"]
-	inspectionFindingCandidatesBySubject: Awaited<ReturnType<typeof collectInspectionFindingCandidates>>
+	// the candidates of each subject, or none if the preliminary checks failed
+	inspectionFindingCandidatesBySubject: Awaited<ReturnType<typeof collectInspectionFindingCandidates>> | undefined
 }
 
 /**
@@ -141,13 +142,13 @@ export function resolveInspectionModelFiles(finderOptions: InspectionFinderOptio
 }
 
 /**
- * Rebuilds the enabled map from the files the session may read.
+ * Limits the enabled map to the files that the session may read.
  */
-export function buildSessionMapIfEnabled(
+export function limitSessionMapIfEnabled(
 	repositoryMap: InspectionRepositoryMap | undefined,
 	sessionFiles: Map<string, string>,
 ): InspectionRepositoryMap | undefined {
-	return repositoryMap ? buildInspectionMap(sessionFiles) : undefined
+	return repositoryMap ? limitInspectionMap(repositoryMap, sessionFiles) : undefined
 }
 
 // Small incremental reads share an evidence window across subjects. Full reads isolate each subject.

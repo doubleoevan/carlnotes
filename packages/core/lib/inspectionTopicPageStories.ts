@@ -203,7 +203,9 @@ const FILTER_STORY_FINDINGS = {
 	security: SECURITY_FILTER_FINDINGS,
 }
 
-/** Exercise both issue filters and the shared issue sort without making an API request. */
+/**
+ * Exercises the status and issue type filters and the shared issue sort without making an API request.
+ */
 export function useInspectionIssueFiltersStory(
 	filterStoryKind: keyof typeof FILTER_STORY_FINDINGS,
 ): InspectionFindingsState {
@@ -302,9 +304,32 @@ const INSPECTION_STORY_PACKAGE_CHANGES: InspectionPackageChange[] = [
 		packageEvidenceUrl: "https://www.npmjs.com/package/date-kit",
 		packageRepositoryUrl: "https://github.com/example/date-kit",
 	},
+	// a Go module outside GitHub. the module's name links to the go.mod of the workspace that declares the module
+	{
+		...packageFeature,
+		ecosystem: "go",
+		packageName: "example.com/freight/router/v5",
+		declaringWorkspacePaths: ["services/gateway"],
+		installedPackageVersion: "v5.1.0",
+		targetPackageVersion: "v6.0.0",
+		latestStablePackageVersion: "v6.0.0",
+		packageVersionPublishedAt: "2026-11-15",
+		packageChangeKinds: ["Breaking changes"],
+		isPackageMigrationPlanRequired: true,
+		inspectionFindingId: "goNextMajor",
+		packageCallSites: [
+			{ filePath: "services/gateway/cmd/server/main.go", symbolName: "main", line: 18, api: "NewRouter" },
+		],
+		packageChangeSummary: "example.com/freight/router/v5 moves to example.com/freight/router/v6 at v6.0.0.",
+		packageChangeReason:
+			"Version v6.0.0 has a module path of its own, so every import of example.com/freight/router/v5 changes.",
+		packageEvidenceUrl: "https://pkg.go.dev/example.com/freight/router/v6",
+	},
 ]
 
-/** Exercise package actions and a deprecation verified at its declaration in the same Issues table. */
+/**
+ * Exercises package actions and a deprecation verified at the package's declaration in the same Issues table.
+ */
 export function useTechStackStoryState(state: InspectionFindingsState): InspectionFindingsState {
 	const controls = useInspectionIssueFiltersStory("performance")
 	const types = controls.issueTypes ?? []
@@ -336,9 +361,7 @@ export function useTechStackStoryState(state: InspectionFindingsState): Inspecti
 						id: change.inspectionFindingId,
 						title: change.packageChangeSummary,
 						mechanism: change.packageChangeReason,
-						fix: change.targetPackageVersion
-							? `Update ${change.packageName} to ${change.targetPackageVersion} and run the workspace tests.`
-							: "Check the migration guide and verify runtime compatibility before changing this dependency.",
+						fix: toStoryFix(change),
 						findingType: change.packageChangeKinds.includes("Deprecations")
 							? ("reviewPackageChange" as const)
 							: change.replacementPackageName
@@ -366,6 +389,19 @@ export function useTechStackStoryState(state: InspectionFindingsState): Inspecti
 		counts: null,
 		pageCount: 1,
 	}
+}
+
+// the story's fix for a change with no version to move to, a Go module with a new path or a package with a new version
+function toStoryFix(packageChange: InspectionPackageChange): string {
+	if (!packageChange.targetPackageVersion) {
+		return "Check the migration guide and verify runtime compatibility before changing this dependency."
+	}
+
+	// a new major version of a Go module has a path of its own
+	if (packageChange.ecosystem === "go") {
+		return "Change each import of example.com/freight/router/v5 to example.com/freight/router/v6. In services/gateway, run `go get example.com/freight/router/v6@v6.0.0`, `go mod tidy`, `go build ./...` and `go test ./...`."
+	}
+	return `Update ${packageChange.packageName} to ${packageChange.targetPackageVersion} and run the workspace tests.`
 }
 
 /** The same published report before any episode exists on either client. */

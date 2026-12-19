@@ -1,6 +1,7 @@
 // inspection notice tests: each notice's subject and copy, one link to the Topic's page and no unsubscribe link, and a
 // send that takes the shared slot with no unsubscribe header
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { INSPECTION_SIZE_LIMIT_BYTES, toMegabyteText } from "@carlnotes/contracts/inspections"
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import {
@@ -20,12 +21,15 @@ function toNoticeProps(notice: InspectionNotice): InspectionNoticeEmailProps {
 	return { githubOwner: "acme", githubName: "shop", topicUrl: TOPIC_URL, notice }
 }
 
+// the size limit as the email shows it
+const SIZE_LIMIT_TEXT = toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)
+
 // every notice the template sends
 const NOTICES: InspectionNotice[] = [
 	{ noticeKind: "archived" },
 	{ noticeKind: "unavailable" },
-	{ noticeKind: "oversized", hasModulePaths: true, inspectableBytes: 51_200_000 },
-	{ noticeKind: "oversized", hasModulePaths: false, inspectableBytes: 52_000_000 },
+	{ noticeKind: "oversized", hasModulePaths: true, inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES + 1_200_000 },
+	{ noticeKind: "oversized", hasModulePaths: false, inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES + 2_000_000 },
 	{ noticeKind: "budgetSkipped" },
 ]
 
@@ -96,13 +100,15 @@ test("an oversized notice gives the size and explains optional workspaces", asyn
 	// picked modules over the limit
 	const pickedModulesText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[2] as InspectionNotice))
 	expect(pickedModulesText).toContain(
-		"The workspaces picked in acme/shop are now 51.2 MB, over the 50.0 MB size limit.",
+		`The workspaces picked in acme/shop are now ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES + 1_200_000)}, over the ${SIZE_LIMIT_TEXT} size limit.`,
 	)
 	expect(pickedModulesText).toContain("read what fits")
 
 	// the whole repository over the limit
 	const wholeRepositoryText = await renderInspectionNoticeEmailText(toNoticeProps(NOTICES[3] as InspectionNotice))
-	expect(wholeRepositoryText).toContain("acme/shop is now 52.0 MB, over the 50.0 MB size limit.")
+	expect(wholeRepositoryText).toContain(
+		`acme/shop is now ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES + 2_000_000)}, over the ${SIZE_LIMIT_TEXT} size limit.`,
+	)
 })
 
 test("a budget notice says the scheduled Health Code Inspection was skipped", async () => {

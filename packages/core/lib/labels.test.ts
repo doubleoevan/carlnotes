@@ -2,7 +2,9 @@
 // label, and the short date label
 import { expect, test } from "bun:test"
 import {
+	toCentsLabel,
 	toDateLabel,
+	toDollarLabel,
 	toExactDollarLabel,
 	toExactDurationLabel,
 	toMonthDayLabel,
@@ -16,6 +18,15 @@ test("toExactDurationLabel reads to one decimal under ten seconds", () => {
 	expect(toExactDurationLabel(3_240)).toBe("3.2s")
 	expect(toExactDurationLabel(41_000)).toBe("41s")
 	expect(toExactDurationLabel(75_000)).toBe("1.3 min")
+})
+
+// a dollar label keeps two decimals and groups its thousands
+test("a dollar label reads to the cent and groups its thousands", () => {
+	expect(toDollarLabel(0.15)).toBe("$0.15")
+	expect(toDollarLabel(1.2)).toBe("$1.20")
+	expect(toDollarLabel(null)).toBe("$0.00")
+	expect(toDollarLabel(1155.15)).toBe("$1,155.15")
+	expect(toCentsLabel(258_200)).toBe("$2,582.00")
 })
 
 // zero reads as a bare $0, a sub-dollar cost keeps three decimals, and a dollar or more keeps two

@@ -5,8 +5,9 @@ import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import * as visitorPageCaches from "@carlnotes/db/visitorPageCaches"
-import { compareInspectionFindings } from "./compareInspectionFindings"
+import { type CompareInspectionFindingsOptions, compareInspectionFindings } from "./compareInspectionFindings"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
+import * as readAvailableSource from "./readAvailableSource"
 
 // one report over a one-file snapshot
 const REPORT_FIELDS = {
@@ -41,6 +42,7 @@ async function compare(
 	writtenRow: unknown[],
 	inspectionKind = "performance",
 	report = REPORT,
+	passOptions: Partial<CompareInspectionFindingsOptions> = {},
 ): Promise<{ sentQueries: SentQuery[]; clearSpy: unknown }> {
 	// the Inspection's row, the Topic's lock, and the written time, with no stored finding
 	const sentQueries = stubConnectionPool(({ text }) => {
@@ -62,6 +64,7 @@ async function compare(
 	const options = { inspectionId: "inspection-1", reports: [report], recheckResults: {} }
 	await compareInspectionFindings({
 		...options,
+		...passOptions,
 		snapshotFiles: new Map([["api/orders.ts", "x"]]),
 		treePaths: new Set(),
 	})
@@ -95,6 +98,14 @@ test("a second call finds the written time and writes nothing", async () => {
 	const { sentQueries, clearSpy } = await compare(["2026-12-02 13:00:00+00", counts])
 	expect(sentQueries.some(({ text }) => text.startsWith("insert") || text.startsWith("update"))).toBe(false)
 	expect(clearSpy).not.toHaveBeenCalled()
+})
+
+test("the subjects that the finding pass saved spare the comparison a source read of its own", async () => {
+	const readSpy = spyOn(readAvailableSource, "readSnapshotSource")
+	await compare([null, null], "performance", REPORT, {
+		applicableSubjects: { subjectsWithInspectionFindingCandidates: ["concurrencyAndJobs"], emptySubjects: [] },
+	})
+	expect(readSpy).not.toHaveBeenCalled()
 })
 
 test("a resumed Tech Stack checkpoint cannot insert a historical fixture finding", async () => {

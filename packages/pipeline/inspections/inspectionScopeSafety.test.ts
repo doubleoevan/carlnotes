@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test"
+import { inspectionKinds } from "@carlnotes/contracts/enums"
+import { SOURCE_READER_RULES_VERSION } from "@carlnotes/contracts/sourceReader"
 import { toInspectableFiles } from "./inspectableFiles"
-import { findInspectionClones } from "./inspectionClonePairs"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
 import { INSPECTION_SCANNER_VERSIONS, inspectionPolicyKey, inspectionSubjectPaths } from "./inspectionScopes"
 import { MAX_SUBJECT_CANDIDATES } from "./inspectionStaticChecks"
-import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
 import { expandQualityReadPaths } from "./qualityReader"
 import { findSecretValues, redactInspectionModelFiles } from "./secretValues"
-import { runSecurityStaticChecks } from "./securityStaticChecks"
+import { findTestClones, readTestMap, runTestQualityChecks, runTestSecurityChecks } from "./sourceReadTestFixtures"
 
 test("Security guide exceptions keep local settings, Terraform state and caches private", () => {
 	// mix private local settings with an eligible configuration template
@@ -50,7 +49,7 @@ test("unmatched SQL verbs stay out of the scope and actual operations remain vis
 		["b.ts", "SELECT field\nFROM records"],
 		["c.ts", "UPDATE records SET a=1"],
 	])
-	const repositoryMap = buildInspectionMap(snapshotFiles)
+	const repositoryMap = readTestMap(snapshotFiles)
 	// check both consumers of SQL operation evidence.
 	for (const inspectionSubject of ["databaseQueries", "injection"] as const) {
 		const scopePaths = inspectionSubjectPaths({ files: snapshotFiles, map: repositoryMap, subject: inspectionSubject })
@@ -60,7 +59,7 @@ test("unmatched SQL verbs stay out of the scope and actual operations remain vis
 	}
 })
 
-test("bound dependency leads without crowding out boundary evidence", () => {
+test("bound dependency leads without crowding out boundary evidence", async () => {
 	// include a prohibited import before filling the Cleanup limit
 	const snapshotFiles = new Map([
 		["AGENTS.md", "app must not import lib"],
@@ -74,10 +73,7 @@ test("bound dependency leads without crowding out boundary evidence", () => {
 		snapshotFiles.set(`w${i}/package.json`, JSON.stringify({ dependencies }))
 	}
 	// keep separate limits for unrelated subjects.
-	const qualityInspectionFindingCandidates = collectQualityInspectionFindingCandidates(
-		snapshotFiles,
-		buildInspectionMap(snapshotFiles),
-	)
+	const qualityInspectionFindingCandidates = await runTestQualityChecks(snapshotFiles)
 	expect(
 		qualityInspectionFindingCandidates.filter(
 			(inspectionFindingCandidate) => inspectionFindingCandidate.subject === "cleanup",
@@ -108,6 +104,12 @@ test("a late clone beyond the full scanner index stays incremental", async () =>
 	expect(await expandQualityReadPaths(snapshotFiles, ["changed.py"], 10000)).toEqual(["changed.py", "z.py"])
 })
 
+test("every kind's policy key holds the source reader's rules version", () => {
+	for (const inspectionKind of inspectionKinds) {
+		expect(inspectionPolicyKey(inspectionKind).split(".")[2]).toBe(String(SOURCE_READER_RULES_VERSION))
+	}
+})
+
 test("a Cleanup rules change invalidates only Quality confirmations", () => {
 	// capture both policy identities before updating Cleanup
 	const performancePolicy = inspectionPolicyKey("performance")
@@ -124,9 +126,9 @@ test("a Cleanup rules change invalidates only Quality confirmations", () => {
 	}
 })
 
-test("a source identifier cannot create a credential lead when masking preserves the reference", () => {
+test("a source identifier cannot create a credential lead when masking preserves the reference", async () => {
 	// compare the same bare word in source and settings
-	const candidates = runSecurityStaticChecks(
+	const candidates = await runTestSecurityChecks(
 		new Map([
 			["settings.py", "password = defaultPassword"],
 			["settings.yaml", "password: defaultPassword"],
@@ -137,7 +139,7 @@ test("a source identifier cannot create a credential lead when masking preserves
 	).toEqual(["settings.yaml"])
 })
 
-test("Cleanup counts imported packages per workspace and Structure respects nested prohibitions", () => {
+test("Cleanup counts imported packages per workspace and Structure respects nested prohibitions", async () => {
 	// declare the same dependency in two workspaces and use it in one
 	const manifestText = JSON.stringify({ dependencies: { "left-pad": "1.3.0" } })
 	const snapshotFiles = new Map([
@@ -149,7 +151,7 @@ test("Cleanup counts imported packages per workspace and Structure respects nest
 		["b/index.ts", "import pad from 'left-pad'\npad('a',3)"],
 	])
 	// verify both the dependency owner and the prohibited edge
-	const leads = collectQualityInspectionFindingCandidates(snapshotFiles, buildInspectionMap(snapshotFiles))
+	const leads = await runTestQualityChecks(snapshotFiles)
 	expect(leads.filter((lead) => lead.checkName === "declaredDependency").map((lead) => lead.path)).toEqual([
 		"a/package.json",
 	])
@@ -169,7 +171,7 @@ test("a short or compressed earlier match leaves both full clone spans available
 		["c.ts", cloneText],
 		["d.ts", cloneText],
 	])
-	const cloneResult = findInspectionClones(snapshotFiles)
+	const cloneResult = findTestClones(snapshotFiles)
 	// require the qualifying pair even when both earlier matches fail
 	expect(cloneResult.complete).toBe(true)
 	expect(cloneResult.pairs).toEqual([
@@ -180,10 +182,10 @@ test("a short or compressed earlier match leaves both full clone spans available
 test("repeated single-line tokens exhaust bounded comparisons without reporting a clone", () => {
 	// force the comparison limit well before the window limit
 	const snapshotFiles = new Map([["dense.ts", "x ".repeat(2000)]])
-	expect(findInspectionClones(snapshotFiles)).toEqual({ pairs: [], complete: false })
+	expect(findTestClones(snapshotFiles)).toEqual({ pairs: [], complete: false })
 })
 
-test("ignored roots and transit files still lead Cleanup to reachable dependencies", () => {
+test("ignored roots and transit files still lead Cleanup to reachable dependencies", async () => {
 	// keep the generated import edge but suppress leads on the ignored file
 	const snapshotFiles = new Map([
 		["knip.json", JSON.stringify({ ignore: ["src/generated.ts"] })],
@@ -193,7 +195,7 @@ test("ignored roots and transit files still lead Cleanup to reachable dependenci
 		["src/unused.ts", "unused()"],
 	])
 	// report only the genuinely unreachable module
-	const leads = collectQualityInspectionFindingCandidates(snapshotFiles, buildInspectionMap(snapshotFiles))
+	const leads = await runTestQualityChecks(snapshotFiles)
 	expect(leads.filter((lead) => lead.checkName === "noStaticCallers").map((lead) => lead.path)).toEqual([
 		"src/unused.ts",
 	])
@@ -205,7 +207,7 @@ test.each([
 	["config.go", "var config = `", "`"],
 	["config.rb", "config = <<CONFIG", "CONFIG"],
 	["config.java", 'String config = """', '""";'],
-])("embedded settings in %s cannot expose a credential to the finder", (filePath, openingLine, closingLine) => {
+])("embedded settings in %s cannot expose a credential to the finder", async (filePath, openingLine, closingLine) => {
 	// keep the literal synthetic and verify the scanner and model view together
 	const credential = ["Mint42", "Cedar"].join("")
 	const sourceText = [openingLine, `DATABASE_PASSWORD=${credential}`, closingLine].join("\n")
@@ -214,7 +216,7 @@ test.each([
 		["copy.txt", credential],
 	])
 	// require a lead at the original setting
-	const hits = runSecurityStaticChecks(snapshotFiles)
+	const hits = await runTestSecurityChecks(snapshotFiles)
 	expect(hits.some((hit) => hit.checkName === "secretShapedValue" && hit.path === filePath)).toBe(true)
 	// require every copy to be masked before the model sees the files
 	const maskedFiles = redactInspectionModelFiles("security", snapshotFiles)
@@ -241,7 +243,7 @@ test("a comment apostrophe leaves later source references readable", () => {
 
 test.each([". must not import private", "client must not import .", ". may only import public"])(
 	"Structure applies the repository root in %s",
-	(rule) => {
+	async (rule) => {
 		// cross from a nested module to a disallowed dependency
 		const snapshotFiles = new Map([
 			["AGENTS.md", rule],
@@ -249,7 +251,7 @@ test.each([". must not import private", "client must not import .", ". may only 
 			["private/keys.ts", "export const key = 0"],
 		])
 		// verify the exact import edge named by the lead
-		const leads = collectQualityInspectionFindingCandidates(snapshotFiles, buildInspectionMap(snapshotFiles))
+		const leads = await runTestQualityChecks(snapshotFiles)
 		expect(leads.find((lead) => lead.checkName === "moduleBoundary")).toMatchObject({
 			path: "client/main.ts",
 			matchingFilePath: "private/keys.ts",

@@ -2,7 +2,8 @@
 // network: each read goes through a stand-in fetch that returns the recorded response for its url
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
-import { createGitHubRepositoryReader, parseGitHubRepositoryUrl } from "./githubRepositoryReader"
+import { createGitHubRepositoryReader } from "./githubRepositoryReader"
+import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import { RepositoryReadError, type RepositoryReadFailure } from "./repositoryReader"
 
 // the token every test reads with, unless it removes it

@@ -2,10 +2,17 @@
 // its limits, and nothing is written to a disk
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import fs from "node:fs"
-import type { Readable } from "node:stream"
+import { Readable } from "node:stream"
 import { createGzip } from "node:zlib"
+import { runChildProcessRequest } from "@carlnotes/server/childProcessRequest"
 import { type Headers, pack } from "tar-stream"
-import { ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS, readArchiveFiles } from "./inspectionArchive"
+import {
+	ArchiveTooLargeError,
+	INSPECTION_ARCHIVE_LIMITS,
+	type ReadArchiveFilesOptions,
+	readArchiveFiles,
+} from "./inspectionArchive"
+import { readSnapshotStream, type SnapshotFile } from "./snapshotStream"
 
 // GitHub's tarball puts every path under one top folder
 const TOP_FOLDER = "carlnotes-fixtures-orders-api-0a1b2c3"
@@ -22,18 +29,8 @@ test("the archive preserves a literal replacement character and omits invalid UT
 		{ header: { name: `${TOP_FOLDER}/valid.ts` }, content: Buffer.from(validSourceText) },
 		{ header: { name: `${TOP_FOLDER}/invalid.ts` }, content: Buffer.from([0xff]) },
 	])
-	const onFile = mock()
-	const decodedArchiveFiles = await readArchiveFiles(
-		sourceArchive,
-		{
-			...INSPECTION_ARCHIVE_LIMITS,
-			filePaths: ["valid.ts", "invalid.ts"],
-		},
-		onFile,
-	)
-	expect(onFile).toHaveBeenCalledTimes(1)
-	expect(onFile).toHaveBeenCalledWith("valid.ts", validSourceText)
-	expect([...decodedArchiveFiles]).toEqual([["valid.ts", validSourceText]])
+	const decodedArchiveFiles = await readFiles(sourceArchive, { filePaths: ["valid.ts", "invalid.ts"] })
+	expect(decodedArchiveFiles).toEqual([["valid.ts", validSourceText]])
 })
 
 test("keeps the listed regular files, and skips a link, a device, a folder, and a path that climbs out", async () => {
@@ -50,11 +47,10 @@ test("keeps the listed regular files, and skips a link, a device, a folder, and 
 	])
 
 	// list each crafted path, so that only the entry's type or path keeps it out
-	const files = await readArchiveFiles(archive, {
-		...INSPECTION_ARCHIVE_LIMITS,
+	const files = await readFiles(archive, {
 		filePaths: ["src/orders.ts", "src/link.ts", "src/hard.ts", "src/device.ts", "src/folder.ts", "../escape.ts"],
 	})
-	expect([...files]).toEqual([["src/orders.ts", "export function listOrders() {}\n"]])
+	expect(files).toEqual([["src/orders.ts", "export function listOrders() {}\n"]])
 })
 
 test("stops one entry past the entry limit, which is 200,000", async () => {
@@ -63,11 +59,7 @@ test("stops one entry past the entry limit, which is 200,000", async () => {
 		header: { name: `${TOP_FOLDER}/empty/${i}.ts` },
 		content: "",
 	}))
-	const readError = await readArchiveFiles(toGzippedTar(entries), {
-		...INSPECTION_ARCHIVE_LIMITS,
-		maxEntryCount: 10,
-		filePaths: [],
-	}).catch((error) => error)
+	const readError = await readFiles(toGzippedTar(entries), { maxEntryCount: 10 }).catch((error) => error)
 	expect(readError).toBeInstanceOf(ArchiveTooLargeError)
 	expect((readError as Error).message).toContain("10 entries")
 
@@ -81,11 +73,7 @@ test("stops past the unpacked bytes limit, counting a skipped entry's size", asy
 		{ header: { name: `${TOP_FOLDER}/a.txt` }, content: "a".repeat(600) },
 		{ header: { name: `${TOP_FOLDER}/b.txt` }, content: "b".repeat(600) },
 	])
-	const readError = await readArchiveFiles(archive, {
-		maxEntryCount: 10,
-		maxUnpackedBytes: 1000,
-		filePaths: [],
-	}).catch((error) => error)
+	const readError = await readFiles(archive, { maxUnpackedBytes: 1000 }).catch((error) => error)
 	expect(readError).toBeInstanceOf(ArchiveTooLargeError)
 })
 
@@ -105,12 +93,64 @@ test("writes no file to a disk", async () => {
 		{ header: { name: `${TOP_FOLDER}/src/`, type: "directory" } },
 		{ header: { name: `${TOP_FOLDER}/src/orders.ts` }, content: "export function listOrders() {}\n" },
 	])
-	const files = await readArchiveFiles(archive, { ...INSPECTION_ARCHIVE_LIMITS, filePaths: ["src/orders.ts"] })
-	expect(files.size).toBe(1)
+	const files = await readFiles(archive, { filePaths: ["src/orders.ts"] })
+	expect(files).toHaveLength(1)
 	for (const writeSpy of writeSpies) {
 		expect(writeSpy).not.toHaveBeenCalled()
 	}
 })
+
+test("skips a listed file over the size limit and reads the one after it", async () => {
+	// a file can grow between the tree that measured it and the archive, such as by a checkout filter
+	const archive = toGzippedTar([
+		{ header: { name: `${TOP_FOLDER}/large.ts` }, content: "a".repeat(INSPECTION_ARCHIVE_LIMITS.maxFileBytes + 1) },
+		{ header: { name: `${TOP_FOLDER}/small.ts` }, content: "ok" },
+	])
+	expect(await readFiles(archive, { filePaths: ["large.ts", "small.ts"] })).toEqual([["small.ts", "ok"]])
+})
+
+test("the child's memory does not grow with the selection", async () => {
+	// 400 MB of files in a child that stops at 192 MB
+	const fileText = "a".repeat(INSPECTION_ARCHIVE_LIMITS.maxFileBytes)
+	const filePaths = Array.from({ length: 2000 }, (_, i) => `src/${i}.ts`)
+	const archive = toGzippedTar(
+		filePaths.map((filePath) => ({ header: { name: `${TOP_FOLDER}/${filePath}` }, content: fileText })),
+	)
+
+	// count the files as they arrive
+	let filesRead: Promise<number> | undefined
+	const archiveReply = await runChildProcessRequest({
+		scriptPath: Bun.fileURLToPath(new URL("./inspectionSnapshotChild.ts", import.meta.url)),
+		request: { ...INSPECTION_ARCHIVE_LIMITS, filePaths, memoryLimitBytes: 192 * 1024 * 1024 },
+		stdin: Readable.toWeb(archive) as unknown as ReadableStream<Uint8Array>,
+		env: {},
+		timeLimitMs: 60_000,
+		readOutput: (childOutput) => {
+			filesRead = countFiles(childOutput)
+		},
+		toResult: (childReply: { status: string }) => childReply.status,
+		toTimeLimitError: () => new Error("the child ran out of time"),
+		toExitError: () => new Error("the child stopped"),
+	})
+	expect(archiveReply).toBe("read")
+	expect(await filesRead).toBe(filePaths.length)
+}, 60_000)
+
+// the number of files in a snapshot stream
+async function countFiles(childOutput: ReadableStream<Uint8Array>): Promise<number> {
+	let fileCount = 0
+	for await (const _snapshotFile of readSnapshotStream(childOutput)) {
+		fileCount += 1
+	}
+	return fileCount
+}
+
+// the files of one archive, read under the production limits unless the test changes a limit
+function readFiles(archiveStream: Readable, readOptions: Partial<ReadArchiveFilesOptions>): Promise<SnapshotFile[]> {
+	return Array.fromAsync(
+		readArchiveFiles(archiveStream, { ...INSPECTION_ARCHIVE_LIMITS, filePaths: [], ...readOptions }),
+	)
+}
 
 // a gzipped tar of the entries, packed as it is read
 function toGzippedTar(archiveEntries: { header: Headers; content?: string | Buffer }[]): Readable {
@@ -137,10 +177,6 @@ test("an unrelated asset past the byte limit preserves only the fully decoded ea
 		{ header: { name: `${TOP_FOLDER}/asset` }, content: "a".repeat(1024) },
 		{ header: { name: `${TOP_FOLDER}/last.ts` }, content: "unread" },
 	])
-	const files = await readArchiveFiles(archive, {
-		maxEntryCount: 10,
-		maxUnpackedBytes: 1000,
-		filePaths: ["first.ts", "last.ts"],
-	})
-	expect([...files]).toEqual([["first.ts", "ok"]])
+	const files = await readFiles(archive, { maxUnpackedBytes: 1000, filePaths: ["first.ts", "last.ts"] })
+	expect(files).toEqual([["first.ts", "ok"]])
 })

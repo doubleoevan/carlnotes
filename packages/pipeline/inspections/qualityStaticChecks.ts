@@ -1,13 +1,14 @@
+import { posix } from "node:path"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
-import { findInspectionClones } from "./inspectionClonePairs"
-import { buildInspectionMap } from "./inspectionRepositoryMap"
-import {
-	type InspectionFindingCandidate,
-	MAX_SUBJECT_CANDIDATES,
-	parseSourceFile,
-	SCRIPT_PATH_PATTERN,
-} from "./inspectionStaticChecks"
+import { isGoPath } from "./goModules"
+import { toCloneSearchOrder } from "./inspectionClonePairs"
+import { limitInspectionMap } from "./inspectionRepositoryMap"
+import { type InspectionRulebook, readInspectionRulebook } from "./inspectionRulebook"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
+import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
+import { readQualityFileFacts } from "./qualityFileFacts"
 import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
+import type { SnapshotFile, SnapshotFileSource } from "./snapshotStream"
 
 type ReportInspectionFindingCandidate = (
 	subject: InspectionSubject,
@@ -18,11 +19,72 @@ type ReportInspectionFindingCandidate = (
 	matchingLocation?: { path: string; line: number },
 ) => void
 
-/** Reads fixed syntax only, with no file resolver, config discovery, or repository plugins. */
-export function runQualityStaticChecks(files: Map<string, string>): {
+// the Quality checks take every path, what the source reader found and the repository's guides beside the files
+export type QualityStaticChecksRequest = {
+	paths: string[]
+	sourceRead: InspectionSourceRead
+	rulebook: InspectionRulebook
+}
+
+/**
+ * Returns the Quality checks' request with only what the checks use. Returns the files in the checks' reading order.
+ */
+export function toQualityStaticChecksInput(
+	files: Map<string, string>,
+	sourceRead: InspectionSourceRead,
+): { request: QualityStaticChecksRequest; files: SnapshotFile[] } {
+	// keep the map entries of the script and Go files alone. the checks trace imports between these files
+	const traceableFiles = new Map(
+		[...files].filter(([filePath]) => SCRIPT_PATH_PATTERN.test(filePath) || isGoPath(filePath)),
+	)
+	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, traceableFiles)
+
+	// keep the names that another file can import and one importing file. drop the file's calls, signals and hash.
+	// a method is called through its value. the name of a method alone proves nothing
+	const checkedFiles = mapFiles.map((mapFile) => ({
+		...mapFile,
+		hash: "",
+		symbols: mapFile.symbols.filter((symbol) => symbol.exported && symbol.kind !== "method"),
+		callers: mapFile.callers.slice(0, 1),
+		calls: [],
+		routes: [],
+		jobs: [],
+		queries: [],
+	}))
+
+	// keep one call site for each package and folder. one call site proves that the folder's workspace uses the package
+	const importedPackageKeys = new Set<string>()
+	const packageCallSites = sourceRead.packageCallSites.filter(({ ecosystem, packageName, filePath }) => {
+		const importedPackageKey = JSON.stringify([ecosystem, packageName, posix.dirname(filePath)])
+		const isFirstCall = !importedPackageKeys.has(importedPackageKey)
+		importedPackageKeys.add(importedPackageKey)
+		return isFirstCall
+	})
+
+	// the paths and the facts of the read beside the files in the clone search's order
+	return {
+		request: {
+			paths: [...files.keys()],
+			sourceRead: { ...sourceRead, map: { ...mapFields, files: checkedFiles }, packageCallSites },
+			rulebook: readInspectionRulebook(files),
+		},
+		files: toCloneSearchOrder(files),
+	}
+}
+
+/**
+ * Checks the files and their source read with no file resolver, config discovery or repository plugins.
+ */
+export async function runQualityStaticChecks(
+	{ paths, sourceRead, rulebook }: QualityStaticChecksRequest,
+	files: SnapshotFileSource,
+): Promise<{
 	inspectionFindingCandidates: InspectionFindingCandidate<"quality">[]
 	hasCompleteDuplicatePairs: boolean
-} {
+}> {
+	const repositoryMap = sourceRead.map
+	const fileFacts = await readQualityFileFacts({ files, paths, repositoryMap })
+
 	// Bound the possible findings for each Quality subject.
 	const inspectionFindingCandidates: InspectionFindingCandidate<"quality">[] = []
 	const counts = new Map<InspectionSubject, number>()
@@ -57,15 +119,12 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 				: {}),
 		})
 	}
-	// compare token windows across source files and trace static imports only
-	const sources = new Map(
-		[...files]
-			.filter(([filePath]) => SCRIPT_PATH_PATTERN.test(filePath))
-			.sort(([leftPath], [rightPath]) => leftPath.localeCompare(rightPath)),
-	)
 	// Rank likely unused symbols, paths, dependencies and misplaced imports ahead of the rest.
-	const repositoryMap = buildInspectionMap(sources)
-	for (const inspectionFindingCandidate of collectQualityInspectionFindingCandidates(files, repositoryMap)) {
+	for (const inspectionFindingCandidate of collectQualityInspectionFindingCandidates({
+		fileFacts,
+		sourceRead,
+		rulebook,
+	})) {
 		reportInspectionFindingCandidate(
 			inspectionFindingCandidate.subject,
 			inspectionFindingCandidate.path,
@@ -79,7 +138,7 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 	}
 
 	// Supply both sites for verification across languages.
-	const inspectionClones = findInspectionClones(files)
+	const { inspectionClones } = fileFacts
 	for (const { left: leftSpan, right: rightSpan } of inspectionClones.pairs) {
 		reportInspectionFindingCandidate(
 			"duplication",
@@ -91,25 +150,34 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 		)
 	}
 	// Include declarations and functions as additional leads.
+	const sourceCandidatesByPath = Map.groupBy(sourceRead.candidates, (sourceCandidate) => sourceCandidate.path)
 	for (const mapFile of repositoryMap.files) {
-		// surface counts and possible unused declarations for verification
+		// count the file's own public declarations without the members of its classes
 		const path = mapFile.path
-		const declared = mapFile.symbols.filter((symbol) => symbol.exported && /^(?:[A-Z]|use[A-Z])/.test(symbol.name))
-		if (mapFile.lines > 400 || declared.length >= 3) {
+		const declaredSymbols = mapFile.symbols.filter(
+			(symbol) => symbol.exported && !symbol.container && /^(?:[A-Z]|use[A-Z])/.test(symbol.name),
+		)
+		// a Go file exports as many names as its package needs
+		if (mapFile.lines > 400 || (declaredSymbols.length >= 3 && !isGoPath(path))) {
 			reportInspectionFindingCandidate(
 				"structure",
 				path,
 				1,
 				"fileStructure",
-				`${mapFile.lines} lines, ${declared.length} public declarations`,
+				`${mapFile.lines} lines, ${declaredSymbols.length} public declarations`,
 			)
 		}
 
-		// Inspect syntax without following a name into the repository.
-		inspectSource(path, sources.get(path) ?? "", reportInspectionFindingCandidate)
+		// include the long and deeply nested functions that the source reader found
+		for (const { line, checkObservation = "" } of sourceCandidatesByPath.get(path) ?? []) {
+			reportInspectionFindingCandidate("structure", path, line, "functionStructure", checkObservation)
+		}
 	}
-	// visit each edge once and identify back edges on the active path
-	const edges = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile.references]))
+	// visit each edge once and identify back edges on the active path. leave Go files out.
+	// Go refuses a cycle between packages. the files of one Go package use each other freely
+	const importEdges = new Map(
+		repositoryMap.files.filter(({ path }) => !isGoPath(path)).map((mapFile) => [mapFile.path, mapFile.references]),
+	)
 	const seen = new Set<string>()
 	const active = new Set<string>()
 	function visit(path: string): void {
@@ -120,7 +188,7 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 		// an edge back into the active path is a possible cycle
 		seen.add(path)
 		active.add(path)
-		for (const next of edges.get(path) ?? []) {
+		for (const next of importEdges.get(path) ?? []) {
 			if (active.has(next)) {
 				reportInspectionFindingCandidate(
 					"structure",
@@ -138,65 +206,12 @@ export function runQualityStaticChecks(files: Map<string, string>): {
 	}
 
 	// every file starts a visit
-	for (const path of edges.keys()) {
+	for (const path of importEdges.keys()) {
 		visit(path)
 	}
 	// A bounded index can miss later copies even when it produced very few matches.
 	return {
 		inspectionFindingCandidates,
 		hasCompleteDuplicatePairs: hasCompleteDuplicatePairs && inspectionClones.complete,
-	}
-}
-
-// report a long function or deep nesting, and walk into each child
-function inspectFunctions(
-	value: unknown,
-	path: string,
-	reportInspectionFindingCandidate: ReportInspectionFindingCandidate,
-	depth: number,
-): void {
-	// a value that is not an object holds no syntax
-	if (!value || typeof value !== "object") {
-		return
-	}
-
-	// a list's items are walked in turn
-	if (Array.isArray(value)) {
-		for (const child of value) {
-			inspectFunctions(child, path, reportInspectionFindingCandidate, depth)
-		}
-		return
-	}
-	// only syntax nodes have a type and a source range
-	const node = value as { type?: string; loc?: { start: { line: number }; end: { line: number } } }
-	if (!node.type || !node.loc) {
-		return
-	}
-
-	// a long function or a fourth nesting level is a candidate
-	const { start, end } = node.loc
-	const nested = depth + Number(/^(If|For|While|Switch|Try|DoWhile).*Statement$/.test(node.type))
-	if ((/Function|Method/.test(node.type) && end.line - start.line + 1 > 80) || (nested === 4 && depth === 3)) {
-		reportInspectionFindingCandidate("structure", path, start.line, "functionStructure", node.type)
-	}
-
-	// each child one nesting level deeper if this node nests
-	for (const child of Object.values(node)) {
-		inspectFunctions(child, path, reportInspectionFindingCandidate, nested)
-	}
-}
-
-// Invalid or unsupported syntax leaves the map and the manual read available.
-function inspectSource(
-	path: string,
-	text: string,
-	reportInspectionFindingCandidate: ReportInspectionFindingCandidate,
-): void {
-	try {
-		// Check the size and nesting of each parsed function.
-		const syntaxTree = parseSourceFile({ path, text })
-		inspectFunctions(syntaxTree.program, path, reportInspectionFindingCandidate, 0)
-	} catch {
-		return
 	}
 }

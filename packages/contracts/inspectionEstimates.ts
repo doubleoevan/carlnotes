@@ -12,9 +12,10 @@ export const MIN_INSPECTION_ESTIMATE_CENTS = 500
 // chapters and its topic video
 export const INSPECTION_RECORDING_RESERVATION_CENTS = 1_500
 
-// the inspection size limit, against abuse alone, and the sum of every blob in a tree that a create refuses and a pin
-// pauses at
-export const INSPECTION_SIZE_LIMIT_BYTES = 50_000_000
+// the inspection size limit. two slots read a selection this large inside half of every memory and time limit
+export const INSPECTION_SIZE_LIMIT_BYTES = 345_000_000
+
+// the tree size that a create refuses and a pin pauses at
 export const INSPECTION_TREE_LIMIT_BYTES = 1_000_000_000
 
 // a megabyte as the picker shows it
@@ -28,7 +29,7 @@ export function toMegabyteText(bytes: number): string {
 }
 
 /**
- * Returns a measured size against the inspection size limit, as "12.4 MB of 50.0 MB".
+ * Returns a measured size against the inspection size limit, as "12.4 MB of 345.0 MB".
  */
 export function toInspectionSizeText(bytes: number): string {
 	return `${toMegabyteText(bytes)} of ${toMegabyteText(INSPECTION_SIZE_LIMIT_BYTES)}`

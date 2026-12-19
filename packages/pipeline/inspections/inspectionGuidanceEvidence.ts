@@ -6,33 +6,41 @@ import {
 } from "@carlnotes/contracts/inspections"
 import { readSymbolLines } from "./inspectionFindingFingerprint"
 import { collectPerformanceCallPaths } from "./inspectionReadDependencies"
-import { buildInspectionMap, type InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
+import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { isPerformanceControlPath } from "./inspectionStaticChecks"
+import { readSnapshotSource } from "./readAvailableSource"
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 import { redactInspectionSecretValues } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
-// Cache the map for the lifetime of this snapshot.
-const guidanceIndexes = new WeakMap<Map<string, string>, Map<string, InspectionRepositoryMapFile>>()
+// the snapshot that a finding is checked against. a file may be a masked copy that keeps the lines of the map's file
+export type SnapshotEvidence = {
+	snapshotFiles: Map<string, string>
+	mapFilesByPath: ReadonlyMap<string, InspectionRepositoryMapFile>
+}
+
+// the files of each repository map by path. every finding of a snapshot shares one index
+const mapFilesByPathOfMap = new WeakMap<InspectionRepositoryMap, ReadonlyMap<string, InspectionRepositoryMapFile>>()
 
 /**
- * Returns a snapshot's map files by path, parsed once per snapshot.
+ * Returns a snapshot with the files of its repository map by path. The map is read and indexed once for each snapshot.
  */
-export function readSnapshotMapFiles(snapshotFiles: Map<string, string>): Map<string, InspectionRepositoryMapFile> {
-	// reuse the index while this snapshot remains in memory
-	const snapshotMapFiles =
-		guidanceIndexes.get(snapshotFiles) ??
-		new Map(buildInspectionMap(snapshotFiles).files.map((mapFile) => [mapFile.path, mapFile]))
-	guidanceIndexes.set(snapshotFiles, snapshotMapFiles)
-	return snapshotMapFiles
+export async function readSnapshotEvidence(
+	snapshotOptions: Parameters<typeof readSnapshotSource>[0],
+): Promise<SnapshotEvidence> {
+	const { map: repositoryMap } = await readSnapshotSource(snapshotOptions)
+	const mapFilesByPath =
+		mapFilesByPathOfMap.get(repositoryMap) ?? new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
+	mapFilesByPathOfMap.set(repositoryMap, mapFilesByPath)
+	return { snapshotFiles: snapshotOptions.snapshotFiles, mapFilesByPath }
 }
 
 /**
  * Returns the cited source, bounded dependency excerpts and their evidence digest.
  */
 export function guidanceEvidence(
-	snapshotFiles: Map<string, string>,
+	{ snapshotFiles, mapFilesByPath }: SnapshotEvidence,
 	inspectionGuidanceInput: Pick<InspectionGuidanceInput, "filePath" | "symbolName" | "startLine" | "endLine">,
 ): {
 	digest: string
@@ -44,14 +52,11 @@ export function guidanceEvidence(
 		throw new Error("Missing evidence for inspection guidance")
 	}
 
-	// Reuse the map built for this exact snapshot.
-	const filesByPath = readSnapshotMapFiles(snapshotFiles)
-
 	// Read the cited lines at their original coordinates.
 	const symbolLines = readSymbolLines({ fileText, ...inspectionGuidanceInput })
 
 	// Expand to the enclosing declaration when available.
-	const mapFile = filesByPath.get(inspectionGuidanceInput.filePath)
+	const mapFile = mapFilesByPath.get(inspectionGuidanceInput.filePath)
 	const symbolDeclaration = mapFile?.symbols.find(
 		(declaration) => declaration.name === inspectionGuidanceInput.symbolName,
 	)
@@ -65,14 +70,14 @@ export function guidanceEvidence(
 	// Include called implementations. A changed helper can alter an unchanged caller's diagnosis.
 	const dependencySources: { path: string; line: number; source: string }[] = []
 	for (const filePath of mapFile?.references ?? []) {
-		const dependency = filesByPath.get(filePath)
+		const dependencyMapFile = mapFilesByPath.get(filePath)
 		const fileText = snapshotFiles.get(filePath)
-		if (!fileText || !dependency) {
+		if (!fileText || !dependencyMapFile) {
 			continue
 		}
 
 		// Include up to six exported dependencies.
-		for (const declaration of dependency.symbols) {
+		for (const declaration of dependencyMapFile.symbols) {
 			if (!declaration.exported || !evidenceSource.includes(`${declaration.name}(`) || dependencySources.length >= 6) {
 				continue
 			}
@@ -106,14 +111,15 @@ export type InspectionGuidanceInput = VerifiedInspectionFinding | RecheckableIns
  * Builds the evidence shared by guidance reuse, rechecks and independent confirmation.
  */
 export function currentGuidanceEvidence(
-	snapshotFiles: Map<string, string>,
+	snapshotEvidence: SnapshotEvidence,
 	inspectionGuidanceInput: InspectionGuidanceInput,
 ): ReturnType<typeof guidanceEvidence> & { inspectionGuidanceEvidence?: unknown; quotedControlPaths: string[] } {
+	const { snapshotFiles } = snapshotEvidence
 	const {
 		lines: symbolLines,
 		digest: primaryDigest,
 		dependencies: dependencyEvidence,
-	} = guidanceEvidence(snapshotFiles, inspectionGuidanceInput)
+	} = guidanceEvidence(snapshotEvidence, inspectionGuidanceInput)
 	// Bind prepared advice to every cited site and applicable policy, including unchanged callers.
 	const storedInspectionFindingEvidence = inspectionGuidanceInput.qualityEvidence
 	const allCitedSites = storedInspectionFindingEvidence?.sites.map(({ path: filePath, line: lineNumber }) => ({
@@ -131,7 +137,7 @@ export function currentGuidanceEvidence(
 	const inspectionSubject = FINDING_TYPE_SUBJECTS[inspectionGuidanceInput.findingType]
 	const shouldCollectPerformanceControlEvidence = isPerformanceControlSubject(inspectionSubject)
 	const performanceControlEvidence = shouldCollectPerformanceControlEvidence
-		? collectPerformanceControlEvidence(snapshotFiles, inspectionGuidanceInput, inspectionSubject)
+		? collectPerformanceControlEvidence(snapshotEvidence, inspectionGuidanceInput, inspectionSubject)
 		: []
 	// Include rules that govern a cited site.
 	const applicableRulebookEntries =
@@ -180,23 +186,21 @@ export function currentGuidanceEvidence(
 	}
 }
 
-// Use the already parsed map and keep control excerpts bounded independently of the surrounding symbol.
+// use the snapshot's own map. limit the control excerpts by a character allowance of their own
 function collectPerformanceControlEvidence(
-	snapshotFiles: Map<string, string>,
+	{ snapshotFiles, mapFilesByPath }: SnapshotEvidence,
 	inspectionGuidanceInput: InspectionGuidanceInput,
 	inspectionSubject: (typeof performanceControlSubjects)[number],
 ): { path: string; hash?: string; source?: string }[] {
 	const performanceControlEvidence: { path: string; hash?: string; source?: string }[] = []
-
-	const filesByPath = readSnapshotMapFiles(snapshotFiles)
 	const controlPaths = collectPerformanceCallPaths(
 		[
 			inspectionGuidanceInput.filePath,
 			...(inspectionGuidanceInput.qualityEvidence?.sites ?? []).map((evidenceSite) => evidenceSite.path),
 		],
-		filesByPath,
+		mapFilesByPath,
 	)
-	for (const filePath of filesByPath.keys()) {
+	for (const filePath of mapFilesByPath.keys()) {
 		if (isPerformanceControlPath(filePath, inspectionSubject, snapshotFiles.get(filePath))) {
 			controlPaths.add(filePath)
 		}
@@ -227,7 +231,7 @@ function collectPerformanceControlEvidence(
 		// Record the evidence for this file.
 		performanceControlEvidence.push({
 			path: controlPath,
-			hash: filesByPath.get(controlPath)?.hash,
+			hash: mapFilesByPath.get(controlPath)?.hash,
 			source: controlExcerpt || undefined,
 		})
 	}
