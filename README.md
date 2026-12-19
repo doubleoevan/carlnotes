@@ -292,13 +292,20 @@ bun run reviewer:seed -- --environment prd # create or refresh the store reviewe
 ```
 
 The homepage needs `dev:ui` and `dev:api` running, or `bun run dev` for the whole stack, plus a seeded dev database
-(below). Every dev, db, and smoke script except `dev:email`, `dev:docs`, `dev:storybook`, `db:generate`, and `db:prepare:smoke` wraps itself
+(below). Every dev, db, and smoke script except `dev:email`, `dev:docs`, `dev:storybook`, `db:generate`, `db:worktree`, `db:copy-dev`, `db:replay`, and `db:prepare:smoke` wraps itself
 in `doppler run`, so those scripts need a Doppler-configured machine. `test:inspection-integration` needs no Doppler.
 
 Each GitHub Actions Smoke run creates a fresh PostgreSQL database with pgvector. It runs `bun run db:prepare:smoke`
 with the job's database settings and Doppler's encryption keys to apply migrations and seed the Topics, Topic
 Findings and podcast episode vectors that chat and search need. The worker and tests use that same database.
-Local development still uses `bun run db:migrate`.
+Before changing the schema in a feature worktree, run `bun run db:worktree` there. The Neon and Doppler CLIs
+create a branch of shared dev and select a directory-specific Doppler config. Run `bun run db:migrate` from that
+worktree. Shared dev accepts only the fetched main tip with committed schema and migrations.
+
+With Docker running, `bun run db:replay BASE_SHA` checks released files, a fresh install, a base upgrade and the
+Drizzle model on local Postgres. On main, `bun run db:drift` compares dev with the committed migrations it has
+applied. It also runs after a shared dev migration. The one-time `bun run db:copy-dev verify` checks the
+[dev cutover](apps/docs/deployment.md#shared-dev-database) using explicit direct connections.
 
 For database migration and seeding, Apple sign-in, Resend receiving, push notifications, podcast and billing settings, use the [development services guide](apps/docs/development-services.md).
 

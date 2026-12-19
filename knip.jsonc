@@ -20,6 +20,8 @@
 			// knip does not read past `doppler run --`, so each file a doppler script, a shell script, or the README runs is
 			// named here with its loader
 			"entry": [
+				// packages/db/checkSchemaDrift.ts generates the model in a separate process
+				"scripts/drizzleModel.ts",
 				// scripts/preflight.sh
 				"scripts/check-package-boundaries.ts",
 				"scripts/check-dependency-pins.ts",

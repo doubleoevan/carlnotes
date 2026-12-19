@@ -39,7 +39,7 @@ export const invites = pgTable(
 	},
 	(table) => [
 		// exactly one target, enforced where a race cannot slip past it
-		check("invites_target_xor", sql`(${table.topicId} is not null) <> (${table.teamId} is not null)`),
+		check("invites_target_xor", sql`(${table.teamId} is not null) <> (${table.topicId} is not null)`),
 		// an invite url has the token alone, so it has to be unique across every target
 		unique("invites_token_unique").on(table.token),
 		// one invite per target and address, so re-inviting is a no-op

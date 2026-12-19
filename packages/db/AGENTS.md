@@ -414,6 +414,11 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   the value that was read. `encryptedObjects.ts` has `rotateInspectionObjects`, which does the same for the inspection
   snapshots and checkpoints, those stored before they were encrypted included, and uses the original ETag to prevent overwrites during rotation. It skips a running Inspection's
   checkpoints. `scripts/rotate-encryption-keys.ts` runs these steps behind `bun run encryption:rotate`.
+- `databaseTarget.ts` checks the live database, Neon branch and checkout before `migrate.ts` writes.
+  `setupWorktreeDatabase.ts` creates a branch and configures Doppler outside Git with `bun run db:worktree`.
+  `checkSchemaDrift.ts` uses `migrationHistory.ts`, `replayDatabase.ts` and `schemaReport.ts` for local replay and the
+  live read-only report. `copyDevelopmentDatabase.ts` and `developmentTables.ts` copy and verify the allowlisted archive
+  and clean development databases using `ARCHIVE_DATABASE_URL` and `DATABASE_URL`.
 - `migrate.ts` verifies converted text, encrypts older columns, applies pending migrations, then sets the role's
   `statement_timeout` to 30 seconds, which the connection pooler's server connections take as the role's default, so a
   runaway query is cancelled instead of holding a pooled connection. A migration that needs longer puts
@@ -526,6 +531,10 @@ Dashboard snapshot generations live in Postgres. The source-table withdrawal tri
 The two nullable numeric documents in `schema/inspections.ts` hold stage milliseconds and source read observations. Keep internal offsets out of aggregates. Generate changes through Drizzle.
 
 ## Inspection reports
+
+`inspectionMedia.ts` checks Topic ownership, repository access and payer for recordings. A queued script
+also rechecks the owner's current plan before each dispatch. `inspectionDispatchLimits.ts` allows sibling
+chapters from one edition and blocks unresolved attempts for the same position across model routes.
 
 `inspections.findingBudgetCents` pins the finder ceiling before dispatch. Null keeps legacy execution compatible. `stopRequestedAt` and `findingEndedAt` fence new finder calls without canceling finishing work. `inspectionDispatchLimits.ts` checks pending and settled finder commitments under the same lock. `inspectionModelCalls.ts` replaces each pending hold with the settled receipt once. `finderCommittedCents` keeps the exact sum and starts null so older rows can rebuild it. A new row starts at −1 until admission. Zero means the finder has no allowance left and the report can still finish. `inspectionEstimates.ts` separates the finder from report and media costs and filters comparable complete reads. Keep subject counters in finding usage and source locations in encrypted steps.
 

@@ -2,6 +2,7 @@
 import { join } from "node:path"
 import { type SQL, sql } from "drizzle-orm"
 import { migrate } from "drizzle-orm/neon-serverless/migrator"
+import { assertMigrationTarget } from "./databaseTarget"
 import { encryptPlaintextColumns } from "./encryptedColumns"
 import { connectionPool, db } from "./index"
 import { clearOrphanedInspectionContent } from "./inspectionRetention"
@@ -12,6 +13,9 @@ const STATEMENT_TIMEOUT_SECONDS = 30
 
 // resolve the folder against this file, so the job does not depend on the working directory it was started from
 const migrationsFolder = join(import.meta.dir, "migrations")
+
+// Reject an unexpected target before the first change to the database.
+const target = await assertMigrationTarget(db)
 
 // require authenticated chat room summaries and attachment text before converting older Inspection and podcast columns
 const encryptedCount = await encryptPlaintextColumns()
@@ -62,6 +66,14 @@ try {
 
 // close the pool so the process exits on its own
 await connectionPool.end()
+
+// Compare the live ledger immediately after each shared migration.
+if (target === "dev") {
+	const report = Bun.spawn(["bun", "packages/db/checkSchemaDrift.ts", "dev"], { stdout: "inherit", stderr: "inherit" })
+	if (await report.exited) {
+		throw Error("Dev drift check failed")
+	}
+}
 
 // run a seed once: only while its migration's marker table exists, dropping the marker in the same transaction
 async function seedOnce(markerTable: string, insertSeed: SQL): Promise<void> {
