@@ -100,22 +100,31 @@ export function toPriceWeightedInspectionBytes(inspectableBytes: number, inspect
 	)
 }
 
+// a default estimate's kind and inspectable bytes, the model that reads them, and the environment's default model,
+// which writes the podcast episode script
+type ToDefaultInspectionEstimateCentsOptions = {
+	inspectionKind: InspectionKind
+	inspectableBytes: number
+	inspectionModel: InspectionModel
+	defaultInspectionModel: InspectionModel
+}
+
 /**
- * Returns the estimate in cents of a Topic with no succeeded Inspection, from its kind and its inspectable bytes,
- * rounded up to a cent and never under the minimum.
+ * Returns the estimate in cents of a Topic with no succeeded Inspection, rounded up to a cent and at least the minimum.
  */
-export function toDefaultInspectionEstimateCents(
-	inspectionKind: InspectionKind,
-	inspectableBytes: number,
-	inspectionModel: InspectionModel = toDefaultInspectionModel(inspectionKind),
-): number {
+export function toDefaultInspectionEstimateCents({
+	inspectionKind,
+	inspectableBytes,
+	inspectionModel,
+	defaultInspectionModel,
+}: ToDefaultInspectionEstimateCentsOptions): number {
 	// Keep the package minimum and non-reader charges independent of the selected model.
 	const { defaultEstimateFixedCents, defaultEstimateCentsPerMegabyte, defaultEstimateScriptCents } =
 		INSPECTION_KINDS[inspectionKind]
 	const aiModelCostRatios = INSPECTION_MODEL_COST_RATIOS[inspectionModel]
 
 	// the podcast episode script at the price of the kind's default model
-	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind)
+	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind, defaultInspectionModel)
 	const scriptCents = defaultEstimateScriptCents * INSPECTION_MODEL_COST_RATIOS[scriptInspectionModel].shortContext
 
 	// Tech Stack scales by the chosen model only its allowance above the minimum, less the script

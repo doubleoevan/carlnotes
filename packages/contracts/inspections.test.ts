@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import { z } from "zod"
+import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel } from "./enums"
 import { fixPromptFormatDisplay } from "./fixPrompts"
+import { toDefaultInspectionModel } from "./inspectionProviders"
 import {
 	INSPECTION_KINDS,
 	INSPECTION_SIZE_LIMIT_BYTES,
@@ -29,23 +31,81 @@ test("the Performance kind holds the constants of its design", () => {
 	expect(performance.fixPromptCases.default).toEqual({ shape: "measureFirst" })
 })
 
+// a default estimate where DEFAULT_INSPECTION_MODEL is unset, so Claude Fable 5.2 writes every script but Security's
+// and reads for a Topic that chose no model
+function toFableDefaultEstimateCents({
+	inspectionKind,
+	inspectableBytes,
+	inspectionModel = toDefaultInspectionModel(inspectionKind, DEFAULT_INSPECTION_MODEL),
+}: {
+	inspectionKind: InspectionKind
+	inspectableBytes: number
+	inspectionModel?: InspectionModel
+}): number {
+	return toDefaultInspectionEstimateCents({
+		inspectionKind,
+		inspectableBytes,
+		inspectionModel,
+		defaultInspectionModel: DEFAULT_INSPECTION_MODEL,
+	})
+}
+
 test("the calibrated source estimates round the final cents once", () => {
-	expect(toDefaultInspectionEstimateCents("performance", 14_800_000, "anthropicPremium")).toBe(5905)
-	expect(toDefaultInspectionEstimateCents("performance", 2_900_000, "anthropicPremium")).toBe(2014)
-	expect(toDefaultInspectionEstimateCents("performance", 1_234_567, "anthropicPremium")).toBe(1469)
-	expect(toDefaultInspectionEstimateCents("quality", 1_000_000, "anthropicPremium")).toBe(1981)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 14_800_000,
+			inspectionModel: "anthropicPremium",
+		}),
+	).toBe(5905)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 2_900_000,
+			inspectionModel: "anthropicPremium",
+		}),
+	).toBe(2014)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 1_234_567,
+			inspectionModel: "anthropicPremium",
+		}),
+	).toBe(1469)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "quality",
+			inspectableBytes: 1_000_000,
+			inspectionModel: "anthropicPremium",
+		}),
+	).toBe(1981)
 	// Include the server handlers and shared helpers reached in frontend folders.
-	expect(toDefaultInspectionEstimateCents("security", 1_000_000)).toBe(876)
-	expect(toDefaultInspectionEstimateCents("security", 50000, "anthropicStandard")).toBe(632)
+	expect(toFableDefaultEstimateCents({ inspectionKind: "security", inspectableBytes: 1_000_000 })).toBe(876)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "security",
+			inspectableBytes: 50000,
+			inspectionModel: "anthropicStandard",
+		}),
+	).toBe(632)
 })
 
 test("a selection at the size limit is estimated by the same formula as a smaller one", () => {
 	// each byte past the short context adds the same cents. two smaller estimates give the estimate at the limit
 	for (const inspectionKind of ["performance", "quality", "security"] as const) {
-		const smallerEstimateCents = toDefaultInspectionEstimateCents(inspectionKind, 10_000_000)
-		const centsPerMegabyte = (toDefaultInspectionEstimateCents(inspectionKind, 20_000_000) - smallerEstimateCents) / 10
+		const smallerEstimateCents = toFableDefaultEstimateCents({
+			inspectionKind: inspectionKind,
+			inspectableBytes: 10_000_000,
+		})
+		const centsPerMegabyte =
+			(toFableDefaultEstimateCents({ inspectionKind: inspectionKind, inspectableBytes: 20_000_000 }) -
+				smallerEstimateCents) /
+			10
 		const addedMegabytes = (INSPECTION_SIZE_LIMIT_BYTES - 10_000_000) / 1_000_000
-		const sizeLimitEstimateCents = toDefaultInspectionEstimateCents(inspectionKind, INSPECTION_SIZE_LIMIT_BYTES)
+		const sizeLimitEstimateCents = toFableDefaultEstimateCents({
+			inspectionKind: inspectionKind,
+			inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES,
+		})
 
 		// each estimate rounds up to a cent. the product can be off by a cent for every ten megabytes
 		const roundingToleranceCents = addedMegabytes / 10 + 1
@@ -55,20 +115,114 @@ test("a selection at the size limit is estimated by the same formula as a smalle
 })
 
 test("GPT reader prices double only on bytes above the 272K prompt threshold", () => {
-	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "openaiPremium")).toBe(2018)
-	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "anthropicPremium")).toBe(1719)
-	expect(toDefaultInspectionEstimateCents("performance", 2_000_000, "openaiStandard")).toBe(1180)
-	expect(toDefaultInspectionEstimateCents("performance", 1_000_000, "openaiPremium")).toBe(1392)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 2_000_000,
+			inspectionModel: "openaiPremium",
+		}),
+	).toBe(2018)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 2_000_000,
+			inspectionModel: "anthropicPremium",
+		}),
+	).toBe(1719)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 2_000_000,
+			inspectionModel: "openaiStandard",
+		}),
+	).toBe(1180)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 1_000_000,
+			inspectionModel: "openaiPremium",
+		}),
+	).toBe(1392)
 })
 
 test("the reader choice leaves script rates, the Tech Stack minimum and zero byte slope intact", () => {
-	expect(toDefaultInspectionEstimateCents("performance", 1_000_000, "openaiStandard")).toBe(1023)
-	expect(toDefaultInspectionEstimateCents("performance", 1_000_000, "anthropicStandard")).toBe(1146)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 1_000_000,
+			inspectionModel: "openaiStandard",
+		}),
+	).toBe(1023)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "performance",
+			inspectableBytes: 1_000_000,
+			inspectionModel: "anthropicStandard",
+		}),
+	).toBe(1146)
 	// Add the short script and the reader's share of the package allowance once.
-	expect(toDefaultInspectionEstimateCents("upgrades", 0, "openaiStandard")).toBe(536)
-	expect(toDefaultInspectionEstimateCents("upgrades", 0, "anthropicPremium")).toBe(551)
-	expect(toDefaultInspectionEstimateCents("upgrades", INSPECTION_SIZE_LIMIT_BYTES, "anthropicPremium")).toBe(551)
-	expect(toDefaultInspectionEstimateCents("upgrades", 0, "anthropicStandard")).toBe(541)
+	expect(
+		toFableDefaultEstimateCents({ inspectionKind: "upgrades", inspectableBytes: 0, inspectionModel: "openaiStandard" }),
+	).toBe(536)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "upgrades",
+			inspectableBytes: 0,
+			inspectionModel: "anthropicPremium",
+		}),
+	).toBe(551)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "upgrades",
+			inspectableBytes: INSPECTION_SIZE_LIMIT_BYTES,
+			inspectionModel: "anthropicPremium",
+		}),
+	).toBe(551)
+	expect(
+		toFableDefaultEstimateCents({
+			inspectionKind: "upgrades",
+			inspectableBytes: 0,
+			inspectionModel: "anthropicStandard",
+		}),
+	).toBe(541)
+})
+
+test("an environment whose default is Claude Opus estimates the script on Opus and keeps an explicit Fable read", () => {
+	// a Tech Stack estimate on the Opus default and an explicit Fable read beside it
+	const techStackOnOpusDefault = {
+		inspectionKind: "upgrades" as const,
+		inspectableBytes: 0,
+		defaultInspectionModel: "anthropicStandard" as const,
+	}
+	expect(toDefaultInspectionEstimateCents({ ...techStackOnOpusDefault, inspectionModel: "anthropicStandard" })).toBe(
+		526,
+	)
+	expect(toDefaultInspectionEstimateCents({ ...techStackOnOpusDefault, inspectionModel: "anthropicPremium" })).toBe(536)
+
+	// the Opus default takes half the script's 880 reference cents off a Fable read of a Performance Topic
+	const performanceFableRead = {
+		inspectionKind: "performance" as const,
+		inspectableBytes: 1_000_000,
+		inspectionModel: "anthropicPremium" as const,
+	}
+	const fableDefaultEstimateCents = toDefaultInspectionEstimateCents({
+		...performanceFableRead,
+		defaultInspectionModel: "anthropicPremium",
+	})
+	const opusDefaultEstimateCents = toDefaultInspectionEstimateCents({
+		...performanceFableRead,
+		defaultInspectionModel: "anthropicStandard",
+	})
+	expect(fableDefaultEstimateCents - opusDefaultEstimateCents).toBe(440)
+
+	// Security writes its script on Claude Opus whatever the environment's default
+	const securityRead = {
+		inspectionKind: "security" as const,
+		inspectableBytes: 1_000_000,
+		inspectionModel: "anthropicStandard" as const,
+	}
+	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicPremium" })).toBe(876)
+	expect(toDefaultInspectionEstimateCents({ ...securityRead, defaultInspectionModel: "anthropicStandard" })).toBe(876)
 })
 
 test("a legacy start can reserve 53,000 cents and needs at least 3,500 cents", () => {

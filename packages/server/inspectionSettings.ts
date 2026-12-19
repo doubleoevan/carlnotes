@@ -1,5 +1,23 @@
-// the inspection settings that read the environment: how many of an Inspection's long steps run at once on a replica,
-// where the source reader's binary is and the faults that a test run injects
+// the inspection settings that read the environment: the default model, how many of an Inspection's long steps run at
+// once on a replica, where the source reader's binary is and the faults that a test run injects
+
+import { DEFAULT_INSPECTION_MODEL, type InspectionModel, inspectionModels } from "@carlnotes/contracts/enums"
+
+/**
+ * Returns the model that DEFAULT_INSPECTION_MODEL names, or Claude Fable 5.2 if unset. An unknown name throws an error.
+ */
+export function defaultInspectionModel(value = Bun.env.DEFAULT_INSPECTION_MODEL): InspectionModel {
+	if (value === undefined || value === "") {
+		return DEFAULT_INSPECTION_MODEL
+	}
+
+	// a set value must name an inspection model
+	const inspectionModel = inspectionModels.find((candidateInspectionModel) => candidateInspectionModel === value)
+	if (!inspectionModel) {
+		throw new Error(`DEFAULT_INSPECTION_MODEL must be one of ${inspectionModels.join(", ")}, not "${value}"`)
+	}
+	return inspectionModel
+}
 
 // two finding passes at once on a replica by default. a pass holds its slot for up to eight hours
 const DEFAULT_INSPECTION_CONCURRENCY = 2

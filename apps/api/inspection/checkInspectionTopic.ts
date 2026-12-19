@@ -1,10 +1,5 @@
 // Every preview checks repository access and size. The dialog can estimate before a plan upgrade.
-import {
-	DEFAULT_INSPECTION_MODEL,
-	type InspectionKind,
-	type InspectionModel,
-	isInspectionEnabled,
-} from "@carlnotes/contracts/enums"
+import { type InspectionKind, type InspectionModel, isInspectionEnabled } from "@carlnotes/contracts/enums"
 import { isInspectionModelAllowed, SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import {
 	type InspectionCreateRefusal,
@@ -17,6 +12,7 @@ import { customerInspectionGrant, loadInspectionPayer } from "@carlnotes/db/insp
 import { measureRepository, toStoredModulePaths } from "@carlnotes/pipeline/inspections/measureRepository"
 import type { RepositoryMetadata, RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { checkInspectionStart, type InspectionStartRefused } from "@carlnotes/pipeline/inspections/startInspection"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { isAllowed, topicsRemaining } from "../authorization"
 import {
@@ -134,7 +130,12 @@ export async function checkInspectionTopic(
 	}
 
 	// the estimate, and the start check against the budget
-	const estimateCents = toDefaultInspectionEstimateCents(inspectionKind, measured.inspectableBytes, inspectionModel)
+	const estimateCents = toDefaultInspectionEstimateCents({
+		inspectionKind,
+		inspectableBytes: measured.inspectableBytes,
+		inspectionModel,
+		defaultInspectionModel: defaultInspectionModel(),
+	})
 	const startRefusal =
 		canCreate &&
 		(await checkInspectionStart({
@@ -232,12 +233,15 @@ async function loadInspectionModel(
 		: { ...securityModelRefusal, isUsingCustomerModel: true }
 }
 
-// A customer’s connected model takes precedence over any platform selection.
+// A customer’s connected model takes precedence over any platform selection, and a request that names no model runs
+// the environment's default
 function toPlatformInspectionModel(
 	inspectionPayer: InspectionPayer,
-	requestedInspectionModel = DEFAULT_INSPECTION_MODEL,
+	requestedInspectionModel?: InspectionModel,
 ): InspectionModel {
-	return inspectionPayer === "customer" ? DEFAULT_INSPECTION_MODEL : requestedInspectionModel
+	return inspectionPayer === "customer"
+		? defaultInspectionModel()
+		: (requestedInspectionModel ?? defaultInspectionModel())
 }
 
 // the repository at its default branch, the reader, and the module paths the request picks

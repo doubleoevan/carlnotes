@@ -112,6 +112,7 @@ test("the picker reads every module with its size and the module paths picked", 
 		modulePaths: ["apps/web"],
 		inspectableBytes: 11_800_000,
 		succeededInspectionCosts: [],
+		defaultInspectionModel: "anthropicPremium",
 	})
 })
 

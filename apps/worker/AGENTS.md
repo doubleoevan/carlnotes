@@ -315,7 +315,7 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   `episode-encodes`. Its own activities are in `workflows/recordInspectionPodcastEpisodeActivities.ts`, which
   `recordPodcastEpisodeActivities.ts` exports, and its script failures go through `nonRetryableScriptFailures.ts`
   beside the Scan's, which ends a rejected script, a spent budget, and a request the provider rejects with a 400 with
-  no retry. It starts the topic video unless topic videos are off or paused, and a final recording failure affects only the episode. The report stays available. The `rendering` stage asks for the topic video's status every two minutes until it is ready or failed,
+  no retry. It starts the topic video unless topic videos are off or paused, and a final recording failure affects only the episode. The report stays available. The `rendering` stage asks for the topic video's status every two minutes until it is ready or failed or its podcast episode is deleted,
   and then the stage is `done`, which releases the reservation. Stops and stale work share the guarded publication path. `runInspection.test.ts` runs it on the stub
   recording in `workflows/inspectionWorkflowTestFixtures.ts`. `inspectionSnapshotStep.ts` stores a commit's snapshot
   inside an Inspection's activity.

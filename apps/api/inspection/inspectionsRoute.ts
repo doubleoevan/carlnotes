@@ -21,6 +21,7 @@ import {
 } from "@carlnotes/pipeline/inspections/inspectionReadPreview"
 import { type InspectionStartRefusalKind, startInspection } from "@carlnotes/pipeline/inspections/startInspection"
 import { stopTopicInspection } from "@carlnotes/pipeline/inspections/stopInspection"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
@@ -298,6 +299,10 @@ function toCreateRefusalResponse(context: Context<AppEnv>, refused: InspectionCr
 		shortCents,
 		modules,
 		inspectableBytes,
+		// the model the picker shows beside a short refusal on the platform's models
+		...(refusal === "short" && !refused.isUsingCustomerModel
+			? { defaultInspectionModel: defaultInspectionModel() }
+			: {}),
 	}
 	return context.json(refusalResponse, CREATE_REFUSAL_STATUSES[refusal])
 }

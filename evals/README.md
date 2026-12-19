@@ -438,8 +438,16 @@ switch. Fix effort is reported separately.
 
 ### Compare Inspection models
 
-Use `--dry-run` to inspect the bound model and file counts without paying for a call. The unflagged command writes the
-badge result. Add `--inspection-model anthropicPremium` or `--inspection-model anthropicStandard` and `--read-mode full`
+Use `--dry-run` to inspect the bound model and file counts without paying for a call. The unflagged command runs the
+model that `DEFAULT_INSPECTION_MODEL` names and writes the badge result if that model is production's default, Claude
+Fable 5.2. Development names Claude Opus, so an unflagged run there saves as `inspection-findings-anthropic-standard`.
+Name Fable for the run to write the badge result from development:
+
+```bash
+DEFAULT_INSPECTION_MODEL=anthropicPremium doppler run --preserve-env=DEFAULT_INSPECTION_MODEL -- bun evals/inspection-findings/inspectionFindingsEval.ts
+```
+
+Add `--inspection-model anthropicPremium` or `--inspection-model anthropicStandard` and `--read-mode full`
 or `--read-mode incremental` for a separate result under `evals/results/scoped-reads/`. Security always uses Opus. Add
 `--suite` with `performance`, `model-calls`, `worker-deploys`, `quality`, `security`, `upgrades`, `go-performance`,
 `go-quality`, `go-security` or `go-upgrades` for a focused check.
@@ -582,7 +590,7 @@ model, one of `anthropicPremium`, `anthropicStandard`, `openaiPremium`, and `ope
 keeps Claude Opus. Each fixture's report records how its pass ended, the models that served its calls, and the calls
 on an alias the bound model does not run. The bar also needs every pass to end without a refusal and no call off the
 bound model's aliases. The result saves as `inspection-findings-<model>`, such as
-`evals/results/inspection-findings-openai-premium.json`, so the default model's result stays as it is. Runs kept to
+`evals/results/inspection-findings-openai-premium.json`, so the badge result stays as it is. Runs kept to
 compare two models behind one alias go in a folder under `results/`, such as `results/gpt-6-3-astra/`, which the badge
 does not count. Add `--dry-run` to list each fixture and the model it binds without a model call:
 

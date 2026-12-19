@@ -227,7 +227,7 @@ async function runLegacyInspection({ inspectionId, reservedCents }: InspectionWo
 		await succeedInspectionActivity(inspectionId)
 		await sendInspectionEmailActivity(inspectionId).catch(() => undefined)
 
-		// the rendering stage lasts until the topic video is ready or failed, and a paused one never started
+		// the rendering stage lasts until waitForTopicVideo returns, and a paused topic video never started
 		await enterStage("rendering")
 		if (recording.isTopicVideoStarted) {
 			await waitForTopicVideo(inspectionId)
@@ -257,12 +257,13 @@ async function waitOutRecordingPause(inspectionId: string): Promise<boolean> {
 	return true
 }
 
-// ask for the topic video's status every two minutes until it is ready or failed, for up to the longest a render runs
+// ask for the topic video's status every two minutes until it is ready or failed or its podcast episode is deleted,
+// for up to the longest a render runs
 async function waitForTopicVideo(inspectionId: string): Promise<void> {
 	for (let waitedMs = 0; waitedMs < MAX_TOPIC_VIDEO_RENDER_MS; waitedMs += INSPECTION_RENDERING_POLL_MS) {
-		// a ready or failed topic video ends the stage
+		// a ready or failed topic video, or a deleted podcast episode, ends the stage
 		const topicVideoStatus = await readInspectionTopicVideoStatusActivity(inspectionId)
-		if (topicVideoStatus === "ready" || topicVideoStatus === "failed") {
+		if (topicVideoStatus === "ready" || topicVideoStatus === "failed" || topicVideoStatus === "podcastEpisodeDeleted") {
 			return
 		}
 		await sleep(INSPECTION_RENDERING_POLL_MS)

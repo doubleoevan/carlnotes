@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type InspectionModel, inspectionKinds } from "./enums"
+import { type InspectionKind, type InspectionModel, inspectionKinds } from "./enums"
 export const inspectionProviders = ["anthropic", "openai", "bedrock", "vertex"] as const
 export type InspectionProvider = (typeof inspectionProviders)[number]
 
@@ -19,10 +19,13 @@ export function isSecurityInspectionModelId(modelId: string): boolean {
 }
 
 /**
- * Returns the platform model a kind runs if none was chosen: Claude Opus for Security, the default model for the rest.
+ * Returns the platform model a kind runs if none was chosen, Claude Opus for Security and the given default otherwise.
  */
-export function toDefaultInspectionModel(inspectionKind?: InspectionKind): InspectionModel {
-	return inspectionKind === "security" ? SECURITY_INSPECTION_MODEL : DEFAULT_INSPECTION_MODEL
+export function toDefaultInspectionModel(
+	inspectionKind: InspectionKind | undefined,
+	defaultInspectionModel: InspectionModel,
+): InspectionModel {
+	return inspectionKind === "security" ? SECURITY_INSPECTION_MODEL : defaultInspectionModel
 }
 
 /**

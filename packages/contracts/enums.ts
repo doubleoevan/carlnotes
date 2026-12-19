@@ -194,6 +194,7 @@ export type ScheduledInspectionFrequency = (typeof scheduledInspectionFrequencie
 // the platform model selected when an inspection Topic is created
 export const inspectionModels = ["anthropicPremium", "anthropicStandard", "openaiPremium", "openaiStandard"] as const
 export type InspectionModel = (typeof inspectionModels)[number]
+// Claude Fable 5.2, the default model of every kind but Security if the server's DEFAULT_INSPECTION_MODEL names none
 export const DEFAULT_INSPECTION_MODEL: InspectionModel = "anthropicPremium"
 
 // what a Health Code Inspection reads a repository for. each kind names its own model, finding types, and frequency

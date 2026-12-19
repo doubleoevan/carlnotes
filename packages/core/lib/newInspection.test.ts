@@ -72,6 +72,28 @@ test.each(["performance", "quality", "upgrades"] as const)(
 	},
 )
 
+test("a server whose default is Claude Opus starts the picker on Opus and estimates a Fable pick as the server does", () => {
+	// a preview of 3.0 MB that the server estimated on its default, Claude Opus
+	const opusPreview = {
+		...PREVIEW,
+		inspectableBytes: 3_000_000,
+		estimateCents: 1033,
+		defaultInspectionModel: "anthropicStandard",
+	} as const
+	const opusState = withInspectionPreviewResult(PREVIEWED_STATE, opusPreview)
+	expect(toInspectionModelField(opusState).value).toBe("anthropicStandard")
+
+	// a pick of Claude Fable reads on Fable at the server's estimate, with Opus still writing the script
+	const fableState = withInspectionModel(opusState, "anthropicPremium")
+	expect(fableState.inspectionPreview?.estimateCents).toBe(1606)
+	expect(toInspectionPreviewPayload(fableState)?.inspectionModel).toBe("anthropicPremium")
+
+	// a first short refusal names the default that the picker shows
+	const shortRefusal = { refusal: "short", shortCents: 10, defaultInspectionModel: "anthropicStandard" } as const
+	const shortRefusalState = withInspectionPreviewResult(EMPTY_NEW_INSPECTION, shortRefusal)
+	expect(toInspectionModelField(shortRefusalState).value).toBe("anthropicStandard")
+})
+
 test("the AI model reprices a measured selection and sends that price on Start", () => {
 	// the same measured snapshot and title survive each switch
 	const preview = { ...PREVIEW, commitSha: "abc1234" }
@@ -199,16 +221,16 @@ test("an own key without Claude Opus turns Security off under its own name and p
 
 test("only platform owners can switch models after a budget refusal", () => {
 	// A short budget can be the first response to the dialog.
-	const short = { refusal: "short", shortCents: 10 } as const
+	const shortRefusal = { refusal: "short", shortCents: 10 } as const
 	expect(
 		canChooseInspectionModel(
-			withInspectionPreviewResult(EMPTY_NEW_INSPECTION, { ...short, isUsingCustomerModel: true }),
+			withInspectionPreviewResult(EMPTY_NEW_INSPECTION, { ...shortRefusal, isUsingCustomerModel: true }),
 		),
 	).toBe(false)
 	expect(
 		canChooseInspectionModel(withInspectionPreviewResult(PREVIEWED_STATE, { ...PREVIEW, isUsingCustomerModel: true })),
 	).toBe(false)
-	expect(canChooseInspectionModel(withInspectionPreviewResult(EMPTY_NEW_INSPECTION, short))).toBe(true)
+	expect(canChooseInspectionModel(withInspectionPreviewResult(EMPTY_NEW_INSPECTION, shortRefusal))).toBe(true)
 })
 
 test("a private repository accepts an owner’s title but never publishes the inspection", () => {

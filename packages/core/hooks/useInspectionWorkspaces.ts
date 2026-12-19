@@ -2,7 +2,7 @@ import {
 	readInspectionRepositoryModules,
 	sendInspectionRepositoryModulePaths,
 } from "@carlnotes/client/inspectionClient"
-import type { InspectionKind, UnknownCase } from "@carlnotes/contracts/enums"
+import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type UnknownCase } from "@carlnotes/contracts/enums"
 import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_SIZE_LIMIT_BYTES, type RepositoryModule } from "@carlnotes/contracts/inspections"
 import { useQuery } from "@tanstack/react-query"
@@ -63,6 +63,7 @@ export function useInspectionWorkspaces({
 			? toInspectionEstimateCents({
 					inspectionKind,
 					inspectionModel: measured.inspectionModel,
+					defaultInspectionModel: measured.defaultInspectionModel ?? DEFAULT_INSPECTION_MODEL,
 					succeededInspectionCosts: measured.succeededInspectionCosts,
 					inspectableBytes:
 						pickedPaths === null

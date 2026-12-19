@@ -11,6 +11,7 @@ import {
 } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_RECORDING_RESERVATION_CENTS } from "@carlnotes/contracts/inspections"
 import { PLANS } from "@carlnotes/contracts/plans"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
@@ -184,6 +185,7 @@ async function toEstimateCents(
 	return toInspectionEstimateCents({
 		inspectionKind: estimatedTopic.inspectionKind,
 		inspectionModel: estimatedTopic.inspectionModel,
+		defaultInspectionModel: defaultInspectionModel(),
 		succeededInspectionCosts: await loadSucceededInspectionCosts(
 			estimatedTopic.topicId,
 			handle,

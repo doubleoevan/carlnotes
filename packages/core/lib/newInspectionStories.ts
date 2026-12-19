@@ -2,6 +2,7 @@
 // preview, a repository over the limit with its workspaces table, a pick, a Security inspection on the platform's model
 // and on an own key, each refusal the dialog must show in place, and requests that answer at once, and the Inspect
 // button's start and stop
+import { DEFAULT_INSPECTION_MODEL } from "@carlnotes/contracts/enums"
 import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	type InspectionPreviewResponse,
@@ -52,7 +53,13 @@ function toStoryInspectionPreview(newInspectionState: NewInspectionState): Inspe
 		modules: STORY_MODULES,
 		...(!modulePaths.length ? { omittedFileCount: 10 } : {}),
 		inspectableBytes,
-		estimateCents: toDefaultInspectionEstimateCents(inspectionKind, inspectableBytes, inspectionModel),
+		estimateCents: toDefaultInspectionEstimateCents({
+			inspectionKind,
+			inspectableBytes,
+			inspectionModel: inspectionModel ?? DEFAULT_INSPECTION_MODEL,
+			defaultInspectionModel: DEFAULT_INSPECTION_MODEL,
+		}),
+		defaultInspectionModel: DEFAULT_INSPECTION_MODEL,
 	}
 }
 

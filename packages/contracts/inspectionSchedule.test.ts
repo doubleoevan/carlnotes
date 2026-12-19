@@ -152,6 +152,7 @@ test("the estimate scales the size default by the last succeeded totals, held at
 	const toEstimate = (succeededTotalCostDollars: number[], readBytes: number, inspectableBytes: number): number =>
 		toInspectionEstimateCents({
 			inspectionKind: "performance",
+			defaultInspectionModel: "anthropicPremium",
 			scopeBytes: succeededTotalCostDollars.length ? { hotPathIo: inspectableBytes } : undefined,
 			succeededInspectionCosts: succeededTotalCostDollars.map((totalCostDollars) => ({
 				totalCostDollars,
@@ -283,6 +284,7 @@ test("a five-subject baseline scales only paid reading as subjects narrow and ne
 	const estimateOptions = {
 		inspectionKind: "performance" as const,
 		inspectionModel: "anthropicPremium" as const,
+		defaultInspectionModel: "anthropicPremium" as const,
 		inspectableBytes: 1000000,
 		succeededInspectionCosts: [completedInspectionCost],
 	}

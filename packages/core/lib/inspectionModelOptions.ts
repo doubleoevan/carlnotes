@@ -16,14 +16,17 @@ const INSPECTION_MODEL_NAMES: Record<InspectionModel, string> = {
 }
 
 /** Keep the owner's model selection when they switch back from Security's restricted model. */
-export function toInspectionModelField({ inspectionKind = "performance", inspectionModel }: NewInspectionState): {
+export function toInspectionModelField(state: NewInspectionState): {
 	value: InspectionModel
 	description?: string
 	options: ReturnType<typeof toInspectionModelOptions>
 } {
+	const { inspectionKind = "performance", inspectionModel } = state
 	const isSecurityInspection = inspectionKind === "security"
 	return {
-		value: isSecurityInspection ? SECURITY_INSPECTION_MODEL : (inspectionModel ?? DEFAULT_INSPECTION_MODEL),
+		value: isSecurityInspection
+			? SECURITY_INSPECTION_MODEL
+			: (inspectionModel ?? toServerDefaultInspectionModel(state)),
 		description: isSecurityInspection ? NEW_INSPECTION_COPY.securityAiModelNotice : undefined,
 		options: toInspectionModelOptions(inspectionKind),
 	}
@@ -62,10 +65,18 @@ export function withInspectionModel(state: NewInspectionState, inspectionModel: 
 	}
 
 	// use the same price for the estimate and the amount confirmed at creation
-	const estimateCents = toDefaultInspectionEstimateCents(
+	const estimateCents = toDefaultInspectionEstimateCents({
 		inspectionKind,
-		inspectionPreview.inspectableBytes,
+		inspectableBytes: inspectionPreview.inspectableBytes,
 		inspectionModel,
-	)
+		defaultInspectionModel: toServerDefaultInspectionModel(state),
+	})
 	return { ...state, inspectionModel, inspectionPreview: { ...inspectionPreview, estimateCents } }
+}
+
+/**
+ * Returns the server's default model from its latest preview or refusal, or Claude Fable 5.2 from an older api.
+ */
+function toServerDefaultInspectionModel({ inspectionPreview, refusal }: NewInspectionState): InspectionModel {
+	return inspectionPreview?.defaultInspectionModel ?? refusal?.defaultInspectionModel ?? DEFAULT_INSPECTION_MODEL
 }

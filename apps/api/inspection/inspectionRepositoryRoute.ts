@@ -14,6 +14,7 @@ import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { checkInspectionRepositoryPause } from "@carlnotes/pipeline/inspections/inspectionRepositoryPause"
 import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/installedRepositoryReader"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportError } from "@carlnotes/server/monitoring"
 import { zValidator } from "@hono/zod-validator"
 import { eq } from "drizzle-orm"
@@ -56,6 +57,7 @@ export const inspectionRepositoryRoute = new Hono<AppEnv>()
 		const { modules, modulePaths, inspectableBytes, omittedFileCount, succeededInspectionCosts } = modulesResult
 		const modulesResponse: InspectionRepositoryModulesResponse = {
 			inspectionModel: editable.inspectionModel,
+			defaultInspectionModel: defaultInspectionModel(),
 			modules,
 			modulePaths,
 			inspectableBytes,

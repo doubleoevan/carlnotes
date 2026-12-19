@@ -225,17 +225,19 @@ export async function succeedInspection({ inspectionId, topicId, commitSha }: Pi
 }
 
 /**
- * Returns the status of the topic video of an Inspection's podcast episode, or null while it has none.
+ * Returns the status of the topic video of an Inspection's podcast episode, null while the podcast episode has none,
+ * or podcastEpisodeDeleted once the podcast episode is gone.
  */
 export async function readInspectionTopicVideoStatus(
 	inspectionId: string,
-): Promise<(typeof topicVideoStatuses)[number] | null> {
-	const [videoRow] = await db
-		.select({ status: topicVideos.status })
+): Promise<(typeof topicVideoStatuses)[number] | "podcastEpisodeDeleted" | null> {
+	// the Inspection's podcast episode and its topic video, if it has one
+	const [podcastEpisodeRow] = await db
+		.select({ topicVideoStatus: topicVideos.status })
 		.from(podcastEpisodes)
-		.innerJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
+		.leftJoin(topicVideos, eq(topicVideos.podcastEpisodeId, podcastEpisodes.id))
 		.where(eq(podcastEpisodes.inspectionId, inspectionId))
-	return videoRow?.status ?? null
+	return podcastEpisodeRow ? (podcastEpisodeRow.topicVideoStatus ?? null) : "podcastEpisodeDeleted"
 }
 
 /**

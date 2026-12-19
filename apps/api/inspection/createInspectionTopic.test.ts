@@ -6,6 +6,7 @@ import * as inspectionExecution from "@carlnotes/db/inspectionExecution"
 import * as githubRepositoryReader from "@carlnotes/pipeline/inspections/githubRepositoryReader"
 import { RepositoryReadError } from "@carlnotes/pipeline/inspections/repositoryReader"
 import { SHOP_REPOSITORY, toFolderFiles } from "@carlnotes/pipeline/inspections/repositoryReaderTestFixtures"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import {
 	hasWrittenInspectionTopic,
 	postInspectionTopic,
@@ -87,6 +88,7 @@ test("a preview returns the repository, its modules, and the estimate of what is
 			modules: shopModules,
 			inspectableBytes: 14_800_000,
 			estimateCents: 5905,
+			defaultInspectionModel: "anthropicPremium",
 		},
 	])
 
@@ -129,6 +131,38 @@ test("the server prices the selected AI model and rejects a mismatched amount or
 	)
 	expect(repository?.values).toContain("openaiStandard")
 	expect(stubbedInspectionTopicCreate.reserveSpy).toHaveBeenCalledWith(expect.objectContaining({ estimateCents: 1343 }))
+})
+
+test("a default of Claude Opus estimates and stores Opus for an omitted model, and an owner's pick of Fable stays Fable", async () => {
+	// development's default, Claude Opus
+	const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL"])
+	Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicStandard"
+	try {
+		// an omitted model reads and writes the script on Opus, and the preview names the default the picker shows
+		const opusRequest = { modulePaths: ["apps/api"] }
+		const [, opusPreview] = await postInspectionTopic("/inspection-topics/preview", opusRequest)
+		expect(opusPreview).toMatchObject({ estimateCents: 1033, defaultInspectionModel: "anthropicStandard" })
+
+		// a pick of Claude Fable reads on Fable while Opus still writes the script
+		const fableRequest = { modulePaths: ["apps/api"], inspectionModel: "anthropicPremium" }
+		const [, fablePreview] = await postInspectionTopic("/inspection-topics/preview", fableRequest)
+		expect(fablePreview).toMatchObject({ estimateCents: 1606 })
+
+		// each created Topic keeps the model of its estimate
+		expect((await postInspectionTopic("/inspection-topics", { ...opusRequest, expectedEstimateCents: 1033 }))[0]).toBe(
+			200,
+		)
+		expect((await postInspectionTopic("/inspection-topics", { ...fableRequest, expectedEstimateCents: 1606 }))[0]).toBe(
+			200,
+		)
+		const [opusRepositoryInsert, fableRepositoryInsert] = stubbedInspectionTopicCreate.sentQueries.filter(({ text }) =>
+			text.startsWith('insert into "topic_repositories"'),
+		)
+		expect(opusRepositoryInsert?.values).toContain("anthropicStandard")
+		expect(fableRepositoryInsert?.values).toContain("anthropicPremium")
+	} finally {
+		restoreEnvSettings()
+	}
 })
 
 test("a connected owner keeps their own model even when the first preview is over budget", async () => {
@@ -220,7 +254,11 @@ test("an eligible owner sees repository and budget refusals in the preview befor
 		...(
 			[
 				[{ status: "refused", refusal: "budgetSpent" }, 402, { refusal: "budgetSpent" }],
-				[{ status: "refused", refusal: "short", shortCents: 50 }, 402, { refusal: "short", shortCents: 50 }],
+				[
+					{ status: "refused", refusal: "short", shortCents: 50 },
+					402,
+					{ refusal: "short", shortCents: 50, defaultInspectionModel: "anthropicPremium" },
+				],
 				[{ status: "refused", refusal: "switchedOff" }, 503, { refusal: "paused" }],
 			] as const
 		).map(([startRefusal, status, body]) => ({

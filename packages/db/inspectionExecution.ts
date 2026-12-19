@@ -11,6 +11,7 @@ import {
 } from "@carlnotes/contracts/inspectionProviders"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, eq, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
 import { billingSubscriptions } from "./schema/billing"
@@ -218,7 +219,7 @@ export async function loadInspectionExecution(
 	if (pin.inspectionPayer === "platform") {
 		return {
 			grant: null,
-			inspectionModel: pin.inspectionModel ?? toDefaultInspectionModel(inspectionKind),
+			inspectionModel: pin.inspectionModel ?? toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
 			inspectionKind,
 		}
 	}
@@ -242,7 +243,11 @@ export async function loadInspectionExecution(
 	}
 
 	// Security runs Claude Opus, and every other kind runs the default model
-	return { grant: ownerInspectionGrant, inspectionModel: toDefaultInspectionModel(inspectionKind), inspectionKind }
+	return {
+		grant: ownerInspectionGrant,
+		inspectionModel: toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
+		inspectionKind,
+	}
 }
 
 // Stop further dispatches atomically. A late error cannot invalidate a newly connected account.

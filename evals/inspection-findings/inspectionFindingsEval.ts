@@ -4,9 +4,15 @@
 // --inspection-model runs the Performance, Quality, and Tech Stack passes on another platform model
 
 import { join } from "node:path"
-import { type InspectionKind, type InspectionModel, inspectionModels } from "@carlnotes/contracts/enums"
+import {
+	DEFAULT_INSPECTION_MODEL,
+	type InspectionKind,
+	type InspectionModel,
+	inspectionModels,
+} from "@carlnotes/contracts/enums"
 import { SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProviders"
 import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAliases"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { evalFlags, readGitState, saveEvalResult } from "../evalHarness"
 import { runCarlNotesDogfoodEval } from "./carlNotesDogfoodEval"
 import { evaluateFixture, type FixtureReport } from "./evaluateInspectionFixture"
@@ -36,12 +42,13 @@ const MIN_FOUND_COUNT = 9
 const MAX_UNLABELLED_COUNT = 2
 
 // the platform model that --inspection-model names, which the Performance, Quality, and Tech Stack passes run on. with
-// no flag each kind runs on its default model
+// no flag each kind runs on the default model that DEFAULT_INSPECTION_MODEL names
 const inspectionModelFlag = evalFlags["inspection-model"]
 if (inspectionModelFlag !== undefined && !inspectionModels.includes(inspectionModelFlag as InspectionModel)) {
 	throw new Error(`--inspection-model must be one of ${inspectionModels.join(", ")}, not ${inspectionModelFlag}`)
 }
 const boundInspectionModel = inspectionModelFlag as InspectionModel | undefined
+const measuredInspectionModel = boundInspectionModel ?? defaultInspectionModel()
 // Validate the requested read before starting any paid work.
 const requestedReadMode = evalFlags["read-mode"] ?? "full"
 if (requestedReadMode !== "full" && requestedReadMode !== "incremental") {
@@ -101,7 +108,7 @@ if (evalFlags["dry-run"]) {
 			readMode,
 			selected: pairedRead?.decision.paths.length ?? fixture.snapshotFiles.size,
 			inspectionKind,
-			inspectionModel: inspectionModel ?? "default",
+			inspectionModel: inspectionModel ?? measuredInspectionModel,
 		})),
 		...(!requestedSuite || requestedSuite === "upgrades"
 			? [
@@ -110,7 +117,7 @@ if (evalFlags["dry-run"]) {
 						selected: packagePlan?.decision.paths.length,
 						readMode,
 						inspectionKind: "upgrades",
-						inspectionModel: boundInspectionModel ?? "default",
+						inspectionModel: measuredInspectionModel,
 					},
 				]
 			: []),
@@ -120,7 +127,7 @@ if (evalFlags["dry-run"]) {
 						fixtureName: "tech-stack-go",
 						readMode,
 						inspectionKind: "upgrades",
-						inspectionModel: boundInspectionModel ?? "default",
+						inspectionModel: measuredInspectionModel,
 					},
 				]
 			: []),
@@ -387,10 +394,12 @@ const barText = isBarMet ? "meets the bar" : "below the bar"
 console.log(
 	`found ${foundCount}/${plantedCount}, ${flaggedCount} flagged, ${unlabelledCount} unlabelled, fix effort matched ${fixEffortMatchedCount}/${foundCount}: ${barText}`,
 )
-// a run on a model other than the default saves under that model's name, such as inspection-findings-openai-premium
-const evalResultName = boundInspectionModel
-	? `inspection-findings-${boundInspectionModel.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`
-	: "inspection-findings"
+// a named model, or an environment default other than production's, saves under the model's name, such as
+// inspection-findings-openai-premium, so that the badge result stays production's
+const evalResultName =
+	boundInspectionModel || measuredInspectionModel !== DEFAULT_INSPECTION_MODEL
+		? `inspection-findings-${measuredInspectionModel.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`
+		: "inspection-findings"
 await saveEvalResult({
 	name:
 		requestedSuite || evalFlags["read-mode"]
@@ -400,7 +409,7 @@ await saveEvalResult({
 	runCount,
 	inspectionRead: {
 		readMode,
-		model: boundInspectionModel ?? "default",
+		model: measuredInspectionModel,
 		findingPromptVersion: 19,
 		scopeVersion: 1,
 		failedFixtures,

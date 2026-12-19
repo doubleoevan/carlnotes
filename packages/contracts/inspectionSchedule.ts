@@ -207,6 +207,7 @@ export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOp
 export function toInspectionEstimateCents({
 	inspectionKind,
 	inspectionModel,
+	defaultInspectionModel,
 	succeededInspectionCosts,
 	inspectableBytes,
 	scopeBytes,
@@ -214,16 +215,18 @@ export function toInspectionEstimateCents({
 	scopeBytes?: Record<string, number>
 	inspectionKind: InspectionKind
 	inspectionModel?: InspectionModel
+	defaultInspectionModel: InspectionModel
 	succeededInspectionCosts: SucceededInspectionCost[]
 	inspectableBytes: number
 }): number {
 	// Price script and film work independently of source volume.
-	const selectedInspectionModel = inspectionModel ?? toDefaultInspectionModel(inspectionKind)
-	const defaultEstimateCents = toDefaultInspectionEstimateCents(
+	const selectedInspectionModel = inspectionModel ?? toDefaultInspectionModel(inspectionKind, defaultInspectionModel)
+	const defaultEstimateCents = toDefaultInspectionEstimateCents({
 		inspectionKind,
 		inspectableBytes,
-		selectedInspectionModel,
-	)
+		inspectionModel: selectedInspectionModel,
+		defaultInspectionModel,
+	})
 	// Use complete package totals for Tech Stack.
 	if (inspectionKind === "upgrades") {
 		const completedCostsCents = succeededInspectionCosts
@@ -236,7 +239,12 @@ export function toInspectionEstimateCents({
 	// Price only the planned subjects at their expected sizes.
 	const projectedSubjectBytes = projectInspectionBytes(inspectionKind, inspectableBytes)
 	const selectedSubjectBytes = scopeBytes ?? projectedSubjectBytes
-	const fixedEstimateCents = toDefaultInspectionEstimateCents(inspectionKind, 0, selectedInspectionModel)
+	const fixedEstimateCents = toDefaultInspectionEstimateCents({
+		inspectionKind,
+		inspectableBytes: 0,
+		inspectionModel: selectedInspectionModel,
+		defaultInspectionModel,
+	})
 	const priceSubjectBytes = (subjectBytes: number): number =>
 		toPriceWeightedInspectionBytes(subjectBytes, selectedInspectionModel)
 	// Compare work with completed reads on the same route.

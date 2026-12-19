@@ -435,6 +435,11 @@ Go adds no client action, so a Go inspection uses the existing events. A Tech St
 proxy, GitHub or the privacy rule left out as a coverage gap, under the same reasons and retry counters as an npm
 package. Module names stay out of logs, events, spans and errors.
 
+`DEFAULT_INSPECTION_MODEL` adds no event. Each model call row saves the alias it called, and LiteLLM's spend log names
+the deployment that served the call, so a development Inspection on Claude Opus 5.5 shows `health-inspection-standard`
+aliases served by `anthropic/claude-opus-5-5`. A value that names no inspection model throws an error that names the
+setting, on the api's preview and create and in the worker's activity.
+
 Use the existing Inspection start, outcome and recording events for web, mobile and MCP. A Stop during finding closes only that pass. The terminal event follows report publication. Carry the same Inspection ID through retries and delivery. Preserve the existing partial and failure alert with kind, bounded reason and spend.
 
 The Inspection's finding usage holds versioned per-subject turns, input, output, cache reads and writes, compacted turns, dollars, file counts, bytes and accepted findings. Scanner records include rules version, file count, hit count and outcome. Separate inherited work from new spend. Keep prior retry and outage wait counters. Use the committed receipts to reconcile costs.

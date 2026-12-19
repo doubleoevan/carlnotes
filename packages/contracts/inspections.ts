@@ -201,6 +201,8 @@ export const inspectionPreviewResponse = z.object({
 	inspectableBytes: z.number().int().nonnegative(),
 	omittedFileCount: z.number().int().nonnegative().optional(),
 	estimateCents: z.number().int().positive(),
+	// the model of every kind but Security if the owner chooses none. absent from an api older than the field
+	defaultInspectionModel: z.enum(inspectionModels).optional(),
 })
 export type InspectionPreviewResponse = z.infer<typeof inspectionPreviewResponse>
 
@@ -240,6 +242,8 @@ export const inspectionCreateRefusalResponse = z.object({
 	shortCents: z.number().int().positive().optional(),
 	modules: z.array(repositoryModule).optional(),
 	inspectableBytes: z.number().int().nonnegative().optional(),
+	// the model of every kind but Security if the owner chooses none, beside a short refusal on the platform's models
+	defaultInspectionModel: z.enum(inspectionModels).optional(),
 })
 export type InspectionCreateRefusalResponse = z.infer<typeof inspectionCreateRefusalResponse>
 

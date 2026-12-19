@@ -176,6 +176,18 @@ test("a topic video that fails for good ends the rendering stage and leaves the 
 	expect(failureReasons).toEqual([])
 }, 60_000)
 
+test("a podcast episode deleted while its topic video renders ends the rendering stage at the next read", async () => {
+	const { steps, stages, failureReasons, recordStep, activities } = toInspectionStubs()
+	activities.readInspectionTopicVideoStatusActivity = async () => recordStep("video", "podcastEpisodeDeleted")
+	const workflowResult = await runInspection(activities)
+
+	// one read, the done stage, and no failure written
+	expect(workflowResult).toBeUndefined()
+	expect(steps.filter((step) => step === "video")).toHaveLength(1)
+	expect(stages).toEqual(ALL_STAGES)
+	expect(failureReasons).toEqual([])
+}, 60_000)
+
 test("an email that fails every attempt leaves the Inspection succeeded and goes on to the topic video", async () => {
 	const { steps, stages, failureReasons, activities } = toInspectionStubs()
 	activities.sendInspectionEmailActivity = async () => {

@@ -9,6 +9,7 @@ import { db } from "@carlnotes/db"
 import { loadInspectionEstimateCents } from "@carlnotes/db/inspectionEstimates"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { eq } from "drizzle-orm"
 import { INSPECTION_READ_PREVIEW_REQUEST_WAIT_MS, INSPECTION_READ_PREVIEW_TIMEOUT_MS } from "../stageTimeouts"
 import { runInspectionReadPreviewWorkflow } from "../temporalClient"
@@ -226,12 +227,19 @@ async function estimateInspectionRead(
 			scopeBytes,
 		})
 	}
+	// the default estimate of a byte count on the Topic's model, for a Topic with no comparable read
+	const toTopicDefaultEstimateCents = (inspectableBytes: number): number =>
+		toDefaultInspectionEstimateCents({
+			inspectionKind,
+			inspectableBytes,
+			inspectionModel,
+			defaultInspectionModel: defaultInspectionModel(),
+		})
 	// The estimate covers every included file. Rechecks keep their own reservation even when the changed set is empty.
 	const offerFullInspection = includeFullInspection && !ownerFull && userId === ownerId
 	const fullEstimate =
 		inspectionKind === "upgrades" || mode === "full" || ownerFull || offerFullInspection
-			? ((await estimateReadCostCents("full", totalBytes, snapshotFiles)) ??
-				toDefaultInspectionEstimateCents(inspectionKind, totalBytes, inspectionModel))
+			? ((await estimateReadCostCents("full", totalBytes, snapshotFiles)) ?? toTopicDefaultEstimateCents(totalBytes))
 			: null
 	// Estimate the incremental selection with the same excerpts and rulebook as the finder.
 	const includedFiles =
@@ -252,7 +260,7 @@ async function estimateInspectionRead(
 		const estimateCents =
 			(inspectionKind === "upgrades" || readMode === "full") && fullEstimate !== null
 				? fullEstimate
-				: (incrementalEstimateCents ?? toDefaultInspectionEstimateCents(inspectionKind, includedBytes, inspectionModel))
+				: (incrementalEstimateCents ?? toTopicDefaultEstimateCents(includedBytes))
 		const reservedCents = toInspectionReservationCents(inspectionKind, estimateCents, readMode)
 		const platformHoldCents =
 			plan.inspectionPayer === "customer" ? INSPECTION_RECORDING_RESERVATION_CENTS : reservedCents

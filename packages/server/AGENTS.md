@@ -72,8 +72,10 @@ image setting, `TOPIC_VIDEO_GENERATED_CHAPTER_IMAGE_LIMIT`, is the default of th
 generated images one film draws at most, where 0 turns them off. `scanSettings.ts` reads `SCAN_DISPATCH_LIMIT`, the 100
 Scans one sweep may hand to Temporal, where 0 starts none. `topicMemorySettings.ts` reads `TOPIC_MEMORY_CONCURRENCY`,
 the 2 topic memory updates one worker replica runs at once, where 0 reads as 2. `inspectionSettings.ts` reads
-`INSPECTION_CONCURRENCY`, the 2 long Inspection steps one inspection replica runs at once, and throws an error on
-anything but a whole number above zero. `podcastCoverPaths.ts` signs a cover's key through `hmac.ts` with
+`DEFAULT_INSPECTION_MODEL`, the model of every kind but Security if a Topic chose none. Unset, it is Claude Fable 5.2,
+and a value that names no inspection model throws an error. It reads `INSPECTION_CONCURRENCY`, the 2 long Inspection
+steps one inspection replica runs at once, and throws an error on anything but a whole number above zero.
+`podcastCoverPaths.ts` signs a cover's key through `hmac.ts` with
 `toPodcastCoverKey` and builds its path with `toPodcastCoverPath`, over the sizes and the
 `PodcastCover` shape in `@carlnotes/contracts/podcastEpisodes`. `toLatestPodcastCoverPath` signs the kind and id alone,
 so the summary email's cover keeps loading after the podcast episode publishes. `docsContent.ts` names the docs markdown

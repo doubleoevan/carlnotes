@@ -1,8 +1,9 @@
 // the own-key grant a Security inspection runs on: the selected Opus model, or the account's recommended Opus model,
 // and never an OpenAI connection or another model family. A running Security inspection that loses it takes the
-// provider pause
+// provider pause. A platform run with no pinned model runs the environment's default model
 
 import { afterEach, expect, test } from "bun:test"
+import type { InspectionModel } from "@carlnotes/contracts/enums"
 import {
 	evaluationVersion,
 	type InspectionProvider,
@@ -10,6 +11,7 @@ import {
 	type ProviderCredential,
 } from "@carlnotes/contracts/inspectionProviders"
 import { providerContext } from "@carlnotes/server/inspectionInventory"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import type { DbHandle } from "."
 import { restoreConnectionPool, stubConnectionPool, toTableUpdates } from "./connectionPoolStub"
 import { loadCustomerChat, reserveInspectionChatAttempt } from "./inspectionChat"
@@ -217,6 +219,29 @@ test("another kind's run that loses its grant fails as before, with no provider 
 	])
 	await expect(loadInspectionExecution("inspection-1", movedHandle)).rejects.toThrow("Inspection provider unavailable")
 	expect(toTableUpdates(sentQueries, "inspections")).toEqual([])
+})
+
+test("a platform run with no pinned model runs the environment's default model, and a pinned Fable stays on Fable", async () => {
+	// development's default, Claude Opus
+	stubConnectionPool()
+	const restoreEnvSettings = saveEnvSettings(["DEFAULT_INSPECTION_MODEL"])
+	Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicStandard"
+	try {
+		// a platform-paid Performance run pinned to the given model or to none
+		const toPlatformRunHandle = (inspectionModel: InspectionModel | null): DbHandle =>
+			toHandle([
+				[{ ...toPinnedRun("performance"), inspectionPayer: "platform", inspectionModel }],
+				[{ inspectionPayer: "platform" }],
+			])
+
+		// the unpinned run takes the default, and the run pinned to Claude Fable keeps Fable
+		const unpinnedExecution = await loadInspectionExecution("inspection-1", toPlatformRunHandle(null))
+		expect(unpinnedExecution.inspectionModel).toBe("anthropicStandard")
+		const fableExecution = await loadInspectionExecution("inspection-1", toPlatformRunHandle("anthropicPremium"))
+		expect(fableExecution.inspectionModel).toBe("anthropicPremium")
+	} finally {
+		restoreEnvSettings()
+	}
 })
 
 test("another kind's grant keeps the selected model, Fable included", async () => {

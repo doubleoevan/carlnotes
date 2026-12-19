@@ -101,6 +101,37 @@ test("a Security call with no bound model, as a smoke or an eval makes, runs on 
 	expect(toInspectionModelAliases("security")).toEqual(toInspectionModelAliases("security", "anthropicStandard"))
 })
 
+test("an unbound call runs the environment's default model, which writes every script, and a bound Fable reads on Fable", async () => {
+	// development's default, Claude Opus
+	const restoreEnv = saveEnvSettings(["DEFAULT_INSPECTION_MODEL", "LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
+	Bun.env.DEFAULT_INSPECTION_MODEL = "anthropicStandard"
+	Bun.env.LITELLM_BASE_URL = "http://litellm.test"
+	Bun.env.LITELLM_MASTER_KEY = "master"
+	try {
+		// a call that no Inspection bound reads on Claude Opus's aliases
+		expect(currentInspectionModel("performance")).toBe("anthropicStandard")
+		expect(toInspectionModelAliases("quality")).toEqual(toInspectionModelAliases("quality", "anthropicStandard"))
+
+		// a Topic that chose Claude Fable reads on Fable, while the default model writes its script without a fallback
+		await withInspectionCalls(
+			"fixture",
+			"finder",
+			async () => {
+				expect(inspectModel("performance", undefined, "fullRead").aiModelAlias).toBe(
+					"health-inspection-performance-full",
+				)
+				const scriptModel = inspectionScriptModel()
+				expect(scriptModel.aiModelAlias).toBe("health-inspection-standard-full")
+				expect(scriptModel.fallbackAiModelAlias).toBeUndefined()
+			},
+			async () => {},
+			{ inspectionKind: "performance", inspectionModel: "anthropicPremium" },
+		)
+	} finally {
+		restoreEnv()
+	}
+})
+
 test("a Security inspection bound to any model but Claude Opus throws before a call", async () => {
 	// each other platform model, on reads and on the script
 	const restoreEnv = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])

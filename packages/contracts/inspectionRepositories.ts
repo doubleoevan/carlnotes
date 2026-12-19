@@ -74,6 +74,8 @@ export type SucceededInspectionCost = z.infer<typeof succeededInspectionCost>
 // Inspections, which scale its estimate. absent from an api older than the field
 export const inspectionRepositoryModulesResponse = z.object({
 	inspectionModel: z.enum(inspectionModels).optional(),
+	// the model of every kind but Security if the owner chooses none, which writes the podcast episode script
+	defaultInspectionModel: z.enum(inspectionModels).optional(),
 	modules: z.array(repositoryModule),
 	modulePaths: z.array(z.string()).nullable(),
 	inspectableBytes: z.number().int().nonnegative(),

@@ -92,9 +92,11 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   their own routes in `litellm-config.yaml`. The provider keys are `INSPECTION_ANTHROPIC_API_KEY` and
   `INSPECTION_OPENAI_API_KEY`. Customer connections use their verified model. The Messages client calls `/v1/messages`
   with `INSPECT_MODEL_TIMEOUT_MS` and `INSPECTION_OUTPUT_TOKENS`. Only the Claude routes request Anthropic compaction.
-  The full read and podcast script use high effort. `inspectionScriptModel` returns the kind's default model for every
+  The full read and podcast script use high effort. A call that no Inspection bound runs the kind's default model,
+  which `DEFAULT_INSPECTION_MODEL` names. `inspectionScriptModel` returns the kind's default model for every
   platform-paid script, whatever model the Topic chose: Claude Fable 5.2 on `code-inspection-model`, which falls back to
-  Opus, or Claude Opus 5.5 for Security. A customer's key writes the script on the customer's model.
+  Opus, another default on its full-read alias, or Claude Opus 5.5 for Security. A customer's key writes the script on
+  the customer's model.
   `readInspectionModelPrices` and `litellmProxy.ts` `readLiteLLMModelPrices` read an alias's four per-token prices from
   the proxy's `/model/info`, kept for 5 minutes, so a model swap in the config swaps its prices too. `budget.ts`
   `inspectModelCost` prices a call at those prices, pass by pass when a call compacted, and `aliasModelCost` prices a

@@ -116,8 +116,8 @@ report, and the rest of the files are still read.
 
 The Inspection is `succeeded` once its podcast episode
 publishes from the child workflow `recordInspectionPodcastEpisodeWorkflow`, and its email follows. The `rendering`
-stage waits for the topic video to be ready or failed. A failed Inspection keeps the last stage it reached, and every
-ending releases its reservation. An Inspection writes no `scans` row.
+stage waits until the topic video is ready or failed or its podcast episode is deleted. A failed Inspection keeps the
+last stage it reached, and every ending releases its reservation. An Inspection writes no `scans` row.
 
 A Fix Prompt runs no workflow. The api builds it on each read from the Inspection Finding's stored fields, with no
 model call and no read of GitHub, so it shows at once and costs nothing.

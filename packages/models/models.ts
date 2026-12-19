@@ -11,6 +11,7 @@ import type { CustomerChat, CustomerChatRole } from "@carlnotes/db/inspectionCha
 import { EMBED_DIMENSIONS } from "@carlnotes/db/schema/scans"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { type EmbeddingModel, embed, embedMany, type LanguageModel } from "ai"
 import { customerChatFetch } from "./inspectionChat"
 import {
@@ -168,8 +169,9 @@ export function inspectionScriptModel(litellmApiKey?: string): {
 		assertSecurityInspectionModel(currentInspectionModel())
 	}
 
-	// the premium model writes on the script alias with its fallback, and Security's Claude Opus on its full-read alias
-	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind)
+	// the kind's default model writes the script, Claude Fable 5.2 on the script alias with its fallback and any other
+	// model on its full-read alias
+	const scriptInspectionModel = toDefaultInspectionModel(inspectionKind, defaultInspectionModel())
 	const aiModelAlias =
 		scriptInspectionModel === "anthropicPremium"
 			? INSPECTION_SCRIPT_ALIAS

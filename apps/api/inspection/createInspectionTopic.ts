@@ -37,6 +37,7 @@ import type { RepositoryMetadata } from "@carlnotes/pipeline/inspections/reposit
 import { insertRunningInspection } from "@carlnotes/pipeline/inspections/startInspection"
 import { startTopicImageRender } from "@carlnotes/pipeline/topicImages/topicImageRenders"
 import { trackEvent } from "@carlnotes/server/analytics"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { reportError } from "@carlnotes/server/monitoring"
 import { toUserViewerElement } from "@carlnotes/server/viewerElements"
 import { eq } from "drizzle-orm"
@@ -120,6 +121,7 @@ export async function previewInspectionTopic(
 			...(checked.omittedFileCount ? { omittedFileCount: checked.omittedFileCount } : {}),
 			inspectableBytes,
 			estimateCents,
+			defaultInspectionModel: defaultInspectionModel(),
 		},
 	}
 }

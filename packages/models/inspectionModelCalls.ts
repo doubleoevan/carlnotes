@@ -21,6 +21,7 @@ import {
 } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError } from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
+import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { applyInspectionReceipt } from "./inspectionModelCallUsage"
 import {
 	handleInspectionDispatchFailure,
@@ -62,8 +63,12 @@ export async function withInspectionCalls<T>(
 	// Fixtures supply their own recorder and have no database row.
 	const execution = save === saveInspectionAttempt ? await loadInspectionExecution(inspectionId) : null
 	const inspectionKind = execution?.inspectionKind ?? inspectionFixture?.inspectionKind
+
+	// the Inspection's model, the fixture's, or else the environment's default for the kind
 	const inspectionModel =
-		execution?.inspectionModel ?? inspectionFixture?.inspectionModel ?? toDefaultInspectionModel(inspectionKind)
+		execution?.inspectionModel ??
+		inspectionFixture?.inspectionModel ??
+		toDefaultInspectionModel(inspectionKind, defaultInspectionModel())
 	const customerProvider = execution?.grant?.credential.provider
 	return inspectionCallContext.run(
 		{
@@ -86,7 +91,7 @@ export function currentInspectionModel(inspectionKind?: InspectionKind): Inspect
 	const inspectionCallScope = inspectionCallContext.getStore()
 	return (
 		inspectionCallScope?.inspectionModel ??
-		toDefaultInspectionModel(inspectionKind ?? inspectionCallScope?.inspectionKind)
+		toDefaultInspectionModel(inspectionKind ?? inspectionCallScope?.inspectionKind, defaultInspectionModel())
 	)
 }
 
