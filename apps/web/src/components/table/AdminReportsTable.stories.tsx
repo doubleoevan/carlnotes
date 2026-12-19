@@ -5,10 +5,11 @@ import type { AdminReport } from "@carlnotes/contracts/reports"
 import { toProfilePath, toTeamPath } from "@carlnotes/contracts/seo"
 import { SAVE_FAILED_TEXT } from "@carlnotes/core/lib/sessionCopy"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, mocked, screen, waitFor, within } from "storybook/test"
+import { expect, fn, mocked, waitFor, within } from "storybook/test"
 import { FIXTURE_DATE, STORY_PEOPLE } from "../../../.storybook/fixtures"
 import { STORY_TEAMS } from "../../../.storybook/fixtures/teams"
 import { SAMPLE_TOPIC_IMAGE } from "../../../.storybook/fixtures/topics"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { AdminReportsTable } from "./AdminReportsTable"
 
 // what a report shows of a subject with no image, no avatar, and no film poster
@@ -194,7 +195,7 @@ export const Focused: Story = { args: { focusedReportId: "report-topic" } }
 export const ClearReportedContent: Story = {
 	play: async ({ canvas, userEvent, args }) => {
 		await userEvent.click(canvas.getAllByRole("button", { name: "Clear" })[0] as HTMLElement)
-		await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Clear" }))
+		await userEvent.click(within(await findLoadedDialog()).getByRole("button", { name: "Clear" }))
 		await waitFor(() => expect(mocked(sendReportResolution)).toHaveBeenCalledWith("report-message", "cleared"))
 		await waitFor(() => expect(args.onResolved).toHaveBeenCalled())
 	},
@@ -204,7 +205,7 @@ export const ClearReportedContent: Story = {
 export const Blocked: Story = {
 	play: async ({ canvas, userEvent, args }) => {
 		await userEvent.click(canvas.getAllByRole("button", { name: "Block" })[0] as HTMLElement)
-		await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Block" }))
+		await userEvent.click(within(await findLoadedDialog()).getByRole("button", { name: "Block" }))
 		await waitFor(() => expect(mocked(sendReportResolution)).toHaveBeenCalledWith("report-message", "blocked"))
 		await waitFor(() => expect(args.onResolved).toHaveBeenCalled())
 	},
@@ -217,7 +218,7 @@ export const SaveFailed: Story = {
 	},
 	play: async ({ canvas, canvasElement, userEvent }) => {
 		await userEvent.click(canvas.getAllByRole("button", { name: "Remove" })[0] as HTMLElement)
-		await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove" }))
+		await userEvent.click(within(await findLoadedDialog()).getByRole("button", { name: "Remove" }))
 		const page = canvasElement.ownerDocument.body
 		await waitFor(() => expect(page.textContent).toContain(SAVE_FAILED_TEXT))
 	},
@@ -238,7 +239,7 @@ export const ResetAvatar: Story = {
 
 		// confirm the profile's reset
 		await userEvent.click(resetAvatarButtons[0] as HTMLElement)
-		await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Reset avatar" }))
+		await userEvent.click(within(await findLoadedDialog()).getByRole("button", { name: "Reset avatar" }))
 		await waitFor(() => expect(mocked(sendReportResolution)).toHaveBeenCalledWith("report-profile-avatar", "removed"))
 		await waitFor(() => expect(args.onResolved).toHaveBeenCalled())
 	},
@@ -254,7 +255,7 @@ export const RegeneratePodcastEpisodeImage: Story = {
 	play: async ({ canvas, userEvent, args }) => {
 		// the one podcast episode that still stands offers Regenerate, and its confirmation names the film's image
 		await userEvent.click(canvas.getByRole("button", { name: "Regenerate" }))
-		const confirmDialog = within(await screen.findByRole("dialog"))
+		const confirmDialog = within(await findLoadedDialog())
 		const topicVideoSentence = confirmDialog.getByText(/The film's image is drawn again too if it was uploaded\./)
 		await waitFor(() => expect(topicVideoSentence).toBeVisible())
 

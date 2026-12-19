@@ -65,6 +65,13 @@ for smoke_file in "${SMOKE_FILES[@]}"; do
 		skipped=$((skipped + 1))
 		continue
 	fi
+	# twitterapi.io, the provider the X ingester reads, shut down on 2026-12-19. the live X check runs again once the
+	# ingester reads from another provider
+	if [ "$smoke_file" = "packages/pipeline/x.smoke.ts" ]; then
+		echo "=== smoke coverage: $smoke_file skipped, its provider twitterapi.io has shut down ==="
+		skipped=$((skipped + 1))
+		continue
+	fi
 	echo "=== smoke coverage: $smoke_file ==="
 	if ! bun test --coverage --coverage-reporter=lcov "./$smoke_file"; then
 		failures=$((failures + 1))

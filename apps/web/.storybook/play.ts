@@ -1,5 +1,5 @@
-// what the stories' play functions share: the finds that wait for an element to fade in, the focus a mouse click
-// leaves in a dialog, and the play context's type
+// what the stories' play functions share: the finds that wait for an element to fade in or a lazy dialog to load, the
+// focus a mouse click leaves in a dialog, and the play context's type
 import { expect, screen, waitFor } from "storybook/test"
 
 /**
@@ -24,6 +24,24 @@ export async function findVisibleByRole(...findArgs: Parameters<typeof screen.fi
 export async function findVisibleByText(...findArgs: Parameters<typeof screen.findByText>): Promise<HTMLElement> {
 	return toVisibleElement(await screen.findByText(...findArgs))
 }
+
+/**
+ * Returns the open dialog once its content has loaded. A lazy dialog opens as a busy frame, which the dialog replaces
+ * once its code loads.
+ */
+export async function findLoadedDialog(): Promise<HTMLElement> {
+	return waitFor(
+		() => {
+			const dialog = screen.getByRole("dialog")
+			expect(dialog).not.toHaveAttribute("aria-busy", "true")
+			return dialog
+		},
+		{ timeout: LAZY_DIALOG_LOAD_TIMEOUT_MS },
+	)
+}
+
+// how long a lazy dialog's code may take to load in the slower capture container
+const LAZY_DIALOG_LOAD_TIMEOUT_MS = 5000
 
 // waits for a found element's fade to end, then returns it
 async function toVisibleElement(element: HTMLElement): Promise<HTMLElement> {

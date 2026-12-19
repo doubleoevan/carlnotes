@@ -16,7 +16,7 @@ const LAZY_DIALOG_FAILED_DESCRIPTION = "Carl couldn't load this. Try again."
 export function LazyDialogFrame({ isFailed, onClose, onRetry }: LazyDialogFrameProps) {
 	return (
 		<Dialog open onOpenChange={(isOpen) => !isOpen && onClose?.()}>
-			<DialogContent className="sm:max-w-sm" hideCloseButton={!onClose}>
+			<DialogContent className="sm:max-w-sm" hideCloseButton={!onClose} aria-busy={!isFailed}>
 				{isFailed ? (
 					<>
 						<DialogTitle>{LAZY_DIALOG_FAILED_TITLE}</DialogTitle>

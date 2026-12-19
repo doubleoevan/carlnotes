@@ -40,9 +40,7 @@ export const OpensOnExport: Story = {
 			statuses: ["open", "reopened"],
 		})
 		const exportText = within(dialog.getByLabelText("Export prompt text"))
-		await expect(
-			exportText.getByRole("heading", { name: "Issue 2: The cart total recomputes on every render" }),
-		).toBeVisible()
+		await expect(exportText.getByRole("heading", { name: "Issue 2: One price query per cart item" })).toBeVisible()
 	},
 }
 

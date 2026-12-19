@@ -2,6 +2,7 @@
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, userEvent, waitFor, within } from "storybook/test"
 import { STORY_NOTE_COMMENTS } from "../../../.storybook/fixtures/notes"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { NoteComments } from "./NoteComments"
 
 const meta = {
@@ -46,11 +47,11 @@ export const Thread: Story = {}
 // a signed-in user's Report on another person's comment, which opens the report dialog with that author's user block
 export const ReportAnotherPersonsComment: Story = {
 	parameters: { session: "user" },
-	play: async ({ canvas, canvasElement }) => {
+	play: async ({ canvas }) => {
 		await userEvent.click(canvas.getAllByRole("button", { name: "Report comment" })[0] as HTMLElement)
-		const page = within(canvasElement.ownerDocument.body)
-		await waitFor(() => expect(page.getByRole("dialog")).toBeVisible())
-		await expect(page.getByRole("switch", { name: "Block @carlos" })).toBeInTheDocument()
+		const reportDialog = await findLoadedDialog()
+		await waitFor(() => expect(reportDialog).toBeVisible())
+		await expect(within(reportDialog).getByRole("switch", { name: "Block @carlos" })).toBeInTheDocument()
 	},
 }
 
