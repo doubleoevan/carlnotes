@@ -14,6 +14,7 @@ import { EMPTY_COMMENT_THREAD, EMPTY_REACTION_SUMMARY } from "@carlnotes/contrac
 // docs page takes the toolbar's theme on the app's page fill, and a story in its own frame there takes the page's theme
 import { darkRoast, latte, type Palette } from "@carlnotes/nightshift/colors"
 import { toRadiusPixels } from "@carlnotes/nightshift/radius"
+import { fontFamilies } from "@carlnotes/nightshift/typography"
 import { DocsContainer, type DocsContainerProps } from "@storybook/addon-docs/blocks"
 import { DecoratorHelpers } from "@storybook/addon-themes"
 import type { Preview } from "@storybook/tanstack-react"
@@ -102,6 +103,12 @@ DecoratorHelpers.initializeThemeState(["light", "dark"], "light")
 // page and the stories on it sit on the app's page color
 const DOCS_THEMES = { light: toDocsTheme("light", latte), dark: toDocsTheme("dark", darkRoast) }
 
+// each web font face the app draws text in, as the font shorthand that loads it
+const WEB_FONT_FACES = [
+	...[400, 500, 600, 700].map((fontWeight) => `${fontWeight} 1em "${fontFamilies.sans.name}"`),
+	`1em "${fontFamilies.display.name}"`,
+]
+
 // the html element of the docs page that this story's own frame sits on, or null for any other frame. a frame on
 // another origin has no frame element, and the canvas's frame sits on the manager page, not in a docs page's root
 const DOCS_PAGE_ROOT = window.frameElement?.closest("#storybook-docs") ? window.parent.document.documentElement : null
@@ -118,6 +125,9 @@ const preview: Preview = {
 		tanstack: { router: { context: { queryClient } } },
 		viewport: { options: VIEWPORT_OPTIONS },
 	},
+	// the web fonts load before a story renders, so a play function's clicks and scrolls measure the same text in every
+	// run. a font that fails to load leaves the fallback font in its place
+	loaders: [() => Promise.allSettled(WEB_FONT_FACES.map((webFontFace) => document.fonts.load(webFontFace)))],
 	// before each story: an empty cache, the guarded fetch, and the scripted class unless the story shows the page
 	// without JavaScript. fetch and the class are put back after the story
 	beforeEach: ({ parameters }) => {
