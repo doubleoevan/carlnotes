@@ -1,32 +1,40 @@
 // X test cases over the pure functions
 import { expect, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
-import { X_COST_MINIMUM_PER_REQUEST, X_COST_PER_READ } from "@carlnotes/models/budget"
-import { mergeSearchResponses, toBoundedQuery, toRequestCost, toResources, toSnippet, toSourceHandle } from "./x"
+import { X_COST_PER_READ } from "@carlnotes/models/budget"
+import {
+	mergeSearchResponses,
+	toBoundedQuery,
+	toRequestCost,
+	toResources,
+	toRetryPauseMs,
+	toSnippet,
+	toSourceHandle,
+} from "./x"
 
 // a response of the given size, each tweet distinct, so nothing dedupes away
 function toResponse(
 	tweetCount: number,
 	idPrefix: string,
-): { tweets: { id: string; text: string; author: { userName: string } }[] } {
+): { data: { id: string; text: string; author: { handle: string } }[] } {
 	const tweets = Array.from({ length: tweetCount }, (_unused, index) => ({
 		id: `${idPrefix}${index}`,
 		text: "tweet",
-		author: { userName: "someone" },
+		author: { handle: "someone" },
 	}))
-	return { tweets }
+	return { data: tweets }
 }
 
 // two distinct tweets plus a third repeating the first id, to exercise in-response dedupe
 const TWEETS = [
-	{ id: "1", text: "first tweet", author: { userName: "Sama" } },
-	{ id: "2", text: "  ", author: { userName: "karpathy" } },
-	{ id: "1", text: "dupe", author: { userName: "Sama" } },
+	{ id: "1", text: "first tweet", author: { handle: "Sama" } },
+	{ id: "2", text: "  ", author: { handle: "karpathy" } },
+	{ id: "1", text: "dupe", author: { handle: "Sama" } },
 ]
 
 // each tweet becomes one "read" Resource keyed by a url built from the handle and the id, deduped within the response
 test(`toResources maps tweets to deduped "read" Resources`, () => {
-	const resources = toResources({ tweets: TWEETS })
+	const resources = toResources({ data: TWEETS })
 	expect(resources.map((resource) => resource.url)).toEqual([
 		"https://x.com/Sama/status/1",
 		"https://x.com/karpathy/status/2",
@@ -44,8 +52,8 @@ test(`toResources maps tweets to deduped "read" Resources`, () => {
 // a tweet with no id or no author handle has no url to key on, so it is skipped instead of stored under a broken url
 test("toResources skips a tweet missing its id or its author handle", () => {
 	const resources = toResources({
-		tweets: [
-			{ text: "no id", author: { userName: "sama" } },
+		data: [
+			{ text: "no id", author: { handle: "sama" } },
 			{ id: "3", text: "no author" },
 		],
 	})
@@ -55,9 +63,9 @@ test("toResources skips a tweet missing its id or its author handle", () => {
 // a tweet by an account X marks possibly sensitive never becomes a Resource, and an unmarked account's tweet does
 test("toResources skips a tweet by a possibly sensitive account", () => {
 	const resources = toResources({
-		tweets: [
-			{ id: "4", text: "marked", author: { userName: "marked", possiblySensitive: true } },
-			{ id: "5", text: "unmarked", author: { userName: "unmarked", possiblySensitive: false } },
+		data: [
+			{ id: "4", text: "marked", author: { handle: "marked", possibly_sensitive: true } },
+			{ id: "5", text: "unmarked", author: { handle: "unmarked", possibly_sensitive: false } },
 		],
 	})
 	expect(resources.map((resource) => resource.url)).toEqual(["https://x.com/unmarked/status/5"])
@@ -104,13 +112,23 @@ test("toBoundedQuery appends the retweet and recency filters", () => {
 
 // the cost is the per-tweet rate on what came back, so a scan reports what it really spent
 test("toRequestCost bills the reads a response returned", () => {
-	const tweets = Array.from({ length: 20 }, (_unused, index) => ({ id: String(index), author: { userName: "a" } }))
-	expect(toRequestCost({ tweets })).toBeCloseTo(20 * X_COST_PER_READ, 10)
+	const tweets = Array.from({ length: 20 }, (_unused, index) => ({ id: String(index), author: { handle: "a" } }))
+	expect(toRequestCost({ data: tweets })).toBeCloseTo(20 * X_COST_PER_READ, 10)
 })
 
-// an empty response still cost a request, so it reports the provider's minimum instead of zero
-test("toRequestCost floors an empty response at the per-request minimum", () => {
-	expect(toRequestCost({ tweets: [] })).toBe(X_COST_MINIMUM_PER_REQUEST)
+// the provider charges nothing for an empty response, so it reports zero
+test("toRequestCost reports zero for an empty response", () => {
+	expect(toRequestCost({ data: [] })).toBe(0)
+})
+
+// a 429 names its own wait, which the one retry honors up to a limit
+test("toRetryPauseMs waits the retry-after interval and limits the wait", () => {
+	// retry-after counts seconds from now, and a response naming none waits the default
+	expect(toRetryPauseMs(new Headers({ "retry-after": "3" }))).toBe(3_000)
+	expect(toRetryPauseMs(new Headers())).toBe(5_500)
+
+	// a search limit can name an hour, which is limited, so it cannot pause a Scan
+	expect(toRetryPauseMs(new Headers({ "retry-after": "3600" }))).toBe(30_000)
 })
 
 // a tweet two queries both matched is one Resource, and each response still bills its own reads

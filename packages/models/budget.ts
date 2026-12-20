@@ -48,9 +48,9 @@ export function chargeScoringFailure(budget: Budget, stage: "scoringCheap" | "sc
 	throw error
 }
 
-// what one tweet costs to read through TwitterAPI.io, from its $0.15 per 1,000 basis
-export const X_COST_PER_READ = 0.00015
-export const X_COST_MINIMUM_PER_REQUEST = 0.00015
+// what one tweet costs to read through xdataapi.io: one credit per tweet, from its $10 starter pack of 80,000 credits.
+// an empty or failed request costs nothing
+export const X_COST_PER_READ = 0.000125
 
 // a chat turn's rates, one for the reply's tokens and one for each live web search the turn runs
 export const CHAT_COST_PER_MILLION_TOKENS = 4.0

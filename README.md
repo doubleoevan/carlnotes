@@ -27,7 +27,7 @@ Carl stays up. You stay informed.
 
 Bun + TypeScript · React (TanStack Start + Vite + Tailwind + shadcn) · TanStack Query · Hono · Better Auth · Drizzle +
 Neon Postgres (pgvector) · Temporal · LiteLLM → Fireworks + Gemini speech + Anthropic Claude · Vercel AI SDK + Zod · Exa + Firecrawl +
-TwitterAPI.io · Langfuse · OpenAI moderation · Sentry + PostHog
+xdataapi.io · Langfuse · OpenAI moderation · Sentry + PostHog
 
 ## Architecture
 
