@@ -337,7 +337,7 @@ such action.
 
 The web `share/ShareTopic.tsx` and Expo share sheet both use `TopicWidgetDialog` from core. The share action reads **Add Widget**. Verified **Topic Widget** and **Inspection Widget** in Chrome and the iPhone 17 simulator with the Storybook preview fixture. The DOM iframe and native WebView keep their existing behavior. Android was not exercised.
 
-Web references are `inspection/InspectionReportCard.tsx`, `InspectionLog.tsx` and `NewInspectionDialog.tsx`. Both apps use core's report, log and workspace components and the same status and media refresh hooks. Web uses a dialog and native uses a sheet and switches. Both open Report with the read's coverage, skipped paths and previous grade, or show an ungraded read without a prior score. The shared `InspectionLog` shows **Audit log** and keeps the Binder note count and omits the episode link until it exists.
+Web references are `inspection/InspectionReportCard.tsx`, `InspectionLog.tsx` and `NewInspectionDialog.tsx`. Both apps use core's report, log and workspace components and the same status and media refresh hooks. Web uses a dialog and native uses a sheet and switches. Both open Report with the read's coverage, skipped paths and previous grade, or show an ungraded read without a prior score. The shared `InspectionLog` shows **Inspection log** and keeps the Binder note count and omits the episode link until it exists.
 
 Compared the stories in Chrome at phone width and on the iPhone 17 simulator. Checked access to the partial and ungraded reports, the zero-note log without an episode, and the oversized pick with an enabled Start inspection and matching size and price. Android and live provider delivery were outside this rendered comparison.
 

@@ -465,7 +465,7 @@ delays repeated starts by one to fifteen minutes. These changes add no client ac
 
 The existing visit and Run events cover the shared web and mobile controls. The server records
 `inspection_succeeded` once at final publication. Interim reports keep the running status.
-The Audit log uses `partial_*` counts, area usage and stage durations. Model receipts keep the served
+The Inspection log uses `partial_*` counts, area usage and stage durations. Model receipts keep the served
 model, cost and retry counts. Keep repository paths, prompts and credentials out of analytics.
 The backfill logs the Inspection ID, recovery source, issue count, coverage, grade and media status.
 A repeated delivery uses the same workflow ID. Recovery does not resend report mail.

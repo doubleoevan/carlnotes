@@ -215,7 +215,7 @@ async function recoverInspectionReport(
 		const inspectedLineCount =
 			inspectionRow.lines || countRecoveredInspectionLines(inspectionKind, findingPass, snapshotFiles)
 
-		// Reuse coverage across the grade, Audit log and report.
+		// Reuse coverage across the grade, Inspection log and report.
 		const { unfinishedSubjects, gaps } = recoverInspectionCoverage(
 			inspectionRow,
 			findingPass,

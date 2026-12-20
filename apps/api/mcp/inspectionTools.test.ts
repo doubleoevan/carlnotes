@@ -111,10 +111,10 @@ test("the eight inspection tools follow the 45 tools before them, with their tit
 test("the Inspection log name in tool descriptions refers only to the Topic’s list of Inspections", () => {
 	// keep the customer name out of tool identifiers and assurance claims
 	const inspectionTools = toRegisteredTools(USER)
-	expect(inspectionTools.get("read_inspection_report_card")?.config.description).toContain("Audit log")
+	expect(inspectionTools.get("read_inspection_report_card")?.config.description).toContain("Inspection log")
 	for (const inspectionToolName of INSPECTION_TOOL_NAMES) {
 		const description = inspectionTools.get(inspectionToolName)?.config.description ?? ""
-		expect(description.replaceAll("Audit log", "")).not.toMatch(/\baudit\w*\b|certification|guarantee|inspection log/i)
+		expect(description).not.toMatch(/\baudit\w*\b|certification|guarantee/i)
 	}
 })
 

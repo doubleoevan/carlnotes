@@ -237,7 +237,10 @@ popover SHALL read its recap from the Scan's own read.
 
 ### Requirement: The Inspection log shows coverage and available media
 
-Web and mobile SHALL show “Audit log” in place of the Brew diary, with “Audit log pages” as the accessible pagination label and the Binder beside the title. List five Inspections per page, newest first. Show start time, linked commit after a muted “at”, status and available film then audio pills. Keep change counts out of rows. Components, types, copy keys, routes, tests and specs SHALL retain their Inspection log names.
+Web and mobile SHALL show “Inspection log” in place of the Brew diary, with “Inspection log pages” as the accessible
+pagination label and the Binder beside the title. List five Inspections per page, newest first. Show start time, linked
+commit after a muted “at”, status and available film then audio pills. Keep change counts out of rows. Components,
+types, copy keys, routes, tests and specs SHALL retain their Inspection log names.
 
 #### Scenario: A finished Inspection's row
 

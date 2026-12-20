@@ -46,7 +46,7 @@ export const WithoutEpisode: Story = {
 		}),
 	},
 	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Audit log")).toBeVisible()
+		await expect(canvas.getByText("Inspection log")).toBeVisible()
 		await expect(canvas.getByText("Static checks did not finish")).toBeVisible()
 	},
 }
@@ -60,6 +60,6 @@ export const Paged: Story = {
 		}),
 	},
 	play: async ({ canvas }) => {
-		await expect(canvas.getByRole("navigation", { name: "Audit log pages" })).toBeVisible()
+		await expect(canvas.getByRole("navigation", { name: "Inspection log pages" })).toBeVisible()
 	},
 }

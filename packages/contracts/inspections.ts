@@ -49,7 +49,7 @@ import { scheduledTimePayload } from "./time"
 import { displayEnum } from "./tolerantReads"
 
 // the most Inspections a topic page read lists in the Inspection log, newest first, and the rows the log shows a page
-export const INSPECTION_LOG_TITLE = "Audit log"
+export const INSPECTION_LOG_TITLE = "Inspection log"
 export const INSPECTION_LOG_LIMIT = 20
 export const INSPECTION_LOG_PAGE_SIZE = 5
 

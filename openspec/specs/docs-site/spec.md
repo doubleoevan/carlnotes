@@ -691,7 +691,10 @@ The docs SHALL publish the complete “Security FAQ (customer copy)” callout f
 
 ### Requirement: Customer language describes verified findings
 
-Customer copy, docs, emails and MCP descriptions SHALL present Health Code Inspections as reports of issues Carl verified within the stated scope. The only permitted customer use of “audit” SHALL be “Audit log” for the list of Inspections on an inspection Topic. An Inspection, a finding and a report SHALL never be called an audit, a certification or a guarantee. The Binder SHALL keep “inspection note”.
+Customer copy, docs, emails and MCP descriptions SHALL present Health Code Inspections as reports of issues Carl
+verified within the stated scope. Health Code customer copy SHALL never use “audit”, and the list of Inspections on an
+inspection Topic SHALL be called the “Inspection log”. An Inspection, a finding and a report SHALL never be called an
+audit, a certification or a guarantee. The Binder SHALL keep “inspection note”.
 
 #### Scenario: Branding stays in customer copy
 
@@ -702,7 +705,7 @@ Customer copy, docs, emails and MCP descriptions SHALL present Health Code Inspe
 #### Scenario: The Inspection log has one customer name
 
 - **WHEN** web, mobile, an accessible label, an email, the guide or an MCP description names that list
-- **THEN** the reader sees or hears “Audit log” and the pagination label says “Audit log pages”
+- **THEN** the reader sees or hears “Inspection log” and the pagination label says “Inspection log pages”
 - **AND** code, tests and spec names use Inspection log
 
 #### Scenario: A reader checks incomplete work

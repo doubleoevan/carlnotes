@@ -147,8 +147,8 @@ test("the Inspection log keeps its customer name in public and restricted email"
 			await renderInspectionEmail(inspectionEmail),
 			await renderInspectionEmailText(inspectionEmail),
 		]) {
-			expect(emailBody).toContain("Audit log")
-			expect(emailBody.replaceAll("Audit log", "")).not.toMatch(/\baudit\w*\b|certification|guarantee|inspection log/i)
+			expect(emailBody).toContain("Inspection log")
+			expect(emailBody).not.toMatch(/\baudit\w*\b|certification|guarantee/i)
 		}
 	}
 })

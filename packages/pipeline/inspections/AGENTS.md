@@ -5,7 +5,7 @@
 - Grade finished areas only. If no area finished, store the card with no numeric score or trend and show the issue count and coverage on the report and badge. Label the rest incomplete. Compare scores only across like coverage and keep the last complete read as the incremental baseline.
 - The quote is an estimate. Finish the read and report even when the cost exceeds it. Keep one Run action. Show any overage against the soft Budget in one line. Retain the runaway guard.
 - Use “Carl” in customer copy when naming who reads the repository or reports a finding. In code, name the role or operation, such as `reader`, `finder` or `inspection`. Keep the brand out of identifiers, variables, types, components, routes, copy keys and test names.
-- The only customer use of “audit” is “Audit log”, the name of an inspection Topic’s list of Inspections. Use it on web and mobile, in accessible labels, emails, docs and MCP descriptions. Code, tests and specs call the list the Inspection log. Keep “inspection note” in the Binder.
+- Health Code customer copy never says “audit”. An inspection Topic’s list of Inspections is the “Inspection log” on web and mobile, in accessible labels, emails, docs and MCP descriptions, and in code, tests and specs. Keep “inspection note” in the Binder.
 - Never call an Inspection, a finding or a report an audit, a certification or a guarantee.
 - Once an Inspection spends model money, it ends with a report.
 - Reuse finished steps across retries, resumes and reruns. Charge each step exactly once.

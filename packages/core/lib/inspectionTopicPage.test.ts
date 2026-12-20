@@ -233,7 +233,7 @@ test("the popup places the issue type after impact for older and current inspect
 })
 
 test("the Inspection log title, incomplete checks and Binder entries have distinct copy", () => {
-	expect(INSPECTION_LOG_TITLE).toBe("Audit log")
+	expect(INSPECTION_LOG_TITLE).toBe("Inspection log")
 	expect(inspectionGapLabels.reader).toBe("Files Carl could not read")
 	expect(inspectionGapLabels.subject).toBe("Areas Carl didn't finish")
 	expect(inspectionGapLabels.static).toBe("Static checks did not finish")

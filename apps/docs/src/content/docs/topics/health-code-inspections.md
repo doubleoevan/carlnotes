@@ -272,7 +272,7 @@ If you picked workspaces, the topic's repo line over its byline counts them, as 
 list them, each linked to its folder on GitHub at the inspected commit. Each podcast episode's card, its film's card,
 and the film's dialog count the workspaces that its inspection read at their top right.
 
-Hover a commit's short hash, on the repo line, an issue, the Audit log, or a fix prompt, to read the first line of
+Hover a commit's short hash, on the repo line, an issue, the Inspection log, or a fix prompt, to read the first line of
 its commit message.
 
 The Topics page shows an inspection topic's issues under its header, with the **Filter** menu and the counts. Open an
@@ -384,7 +384,7 @@ You can read the report while Carl records the episode. If you follow the topic 
 
 ## Binder
 
-Choose **Binder** beside the **Audit log** to see what Carl has learned.
+Choose **Binder** beside the **Inspection log** to see what Carl has learned.
 
 - The **Inspection checklist** guides the next inspection of this topic. The count beside **Binder** shows how many
   notes are in this tab. Your corrections stay with this topic.

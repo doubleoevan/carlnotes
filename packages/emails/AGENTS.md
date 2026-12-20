@@ -17,7 +17,7 @@ Inspection's email; it imports
   Inspection templates their subject line.
 - The Health Code Inspection templates. Both templates use the shared sending limit.
   - `inspection-email.tsx` sends one report to Topic subscribers. Both versions include coverage and links to
-    the Audit log, episode and film. The recording can still be in progress. A repository with missing or
+    the Inspection log, episode and film. The recording can still be in progress. A repository with missing or
     non-public visibility uses `RestrictedInspectionEmailProps` with a generic subject and heading. It omits source
     paths and code. The public email shows the counts and up to five findings. Each finding links to its Fix
     Prompt when available, with a permalink as the fallback. Both versions include an unsubscribe link.
