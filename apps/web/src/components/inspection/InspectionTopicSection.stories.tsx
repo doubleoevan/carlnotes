@@ -16,8 +16,10 @@ import {
 	useInspectionIssueFiltersStory,
 	useTechStackStoryState,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
+import { TOPICS_PAGE_SECTION_TITLES } from "@carlnotes/core/lib/topicFeedLabels"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, screen, userEvent, waitFor, within } from "storybook/test"
+import { Pagination } from "@/components/common/Pagination"
 import { findVisibleByRole, findVisibleByText } from "../../../.storybook/play"
 import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionReportButton } from "./InspectionReportCard"
@@ -26,6 +28,7 @@ import {
 	INSPECTION_FINDINGS_LIST_ELEMENTS,
 	INSPECTION_README_BADGE_ELEMENTS,
 	INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
+	INSPECTION_TOPIC_FINDINGS_ELEMENTS,
 } from "./InspectionTopicSection"
 
 // the repository line the header shows, the pause and failure lines, and the findings list as an
@@ -314,4 +317,31 @@ export const TechStackPartial: Story = {
 export const TechStackEmpty: Story = {
 	...TechStack,
 	args: { findingsState: { ...toStoryFindingsState(), inspectionPackageChanges: [] } },
+}
+
+// the accessible name of the Your topics section's page numbers
+const YOUR_TOPICS_PAGES_LABEL = `${TOPICS_PAGE_SECTION_TITLES.yours} pages`
+
+// an inspection Topic's row on the Topics page keeps its issue pages inside the issue card, apart from the section's
+// pages under the last row
+export const TopicsFeedRow: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement)
+		const issueCard = canvas.getByRole("navigation", { name: "Issue pages" }).closest(".shadow-raised")
+		await expect(issueCard).toContainElement(canvas.getByRole("button", { name: "Filter: All" }))
+		await expect(issueCard).not.toContainElement(canvas.getByRole("navigation", { name: YOUR_TOPICS_PAGES_LABEL }))
+	},
+	render: ({ findingsState, canRate, canReadFixPrompts, canUpdateInspectionFindings }) => (
+		<div className="max-w-2xl">
+			<InspectionFindingsList
+				findingsState={findingsState}
+				inspectionKind="performance"
+				canRate={canRate}
+				canReadFixPrompts={canReadFixPrompts}
+				canUpdateInspectionFindings={canUpdateInspectionFindings}
+				elements={INSPECTION_TOPIC_FINDINGS_ELEMENTS}
+			/>
+			<Pagination ariaLabel={YOUR_TOPICS_PAGES_LABEL} pageNumber={1} pageCount={6} onOpenPage={() => undefined} />
+		</div>
+	),
 }

@@ -95,14 +95,15 @@ export const INSPECTION_FINDINGS_LIST_ELEMENTS: InspectionFindingsListElements =
 
 /**
  * The findings list elements in an inspection Topic's row on the Topics screen: the card alone, inset like a Topic's
- * findings card, with its page numbers under it and no collapsible section around it.
+ * findings card, with no collapsible section around it. The issue page numbers sit inside the card, so the section's
+ * page numbers under its last row never stack with them.
  */
-const INSPECTION_TOPIC_FINDINGS_ELEMENTS: InspectionFindingsListElements = {
+export const INSPECTION_TOPIC_FINDINGS_ELEMENTS: InspectionFindingsListElements = {
 	...INSPECTION_FINDINGS_LIST_ELEMENTS,
 	Section: ({ children, after }) => (
-		<View>
-			<View className={cn(FINDINGS_CARD_CLASS, "mx-4")}>{children}</View>
-			{after}
+		<View className={cn(FINDINGS_CARD_CLASS, "mx-4")}>
+			{children}
+			{after ? <View className="pb-2">{after}</View> : null}
 		</View>
 	),
 }

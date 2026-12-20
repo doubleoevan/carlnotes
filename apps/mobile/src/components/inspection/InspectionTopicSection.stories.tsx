@@ -18,6 +18,7 @@ import {
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
 import { ScrollView } from "react-native"
+import { Pagination } from "@/components/common/Pagination"
 import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionReportButton } from "./InspectionReportCard"
 import { INSPECTION_REPOSITORY_LINE_ELEMENTS } from "./InspectionRepositoryLine"
@@ -25,6 +26,7 @@ import {
 	INSPECTION_FINDINGS_LIST_ELEMENTS,
 	INSPECTION_README_BADGE_ELEMENTS,
 	INSPECTION_REPOSITORY_ACTIONS_ELEMENTS,
+	INSPECTION_TOPIC_FINDINGS_ELEMENTS,
 } from "./InspectionTopicSection"
 
 // the repository line the header shows, the pause and failure lines, and the findings list as an
@@ -169,4 +171,22 @@ export const TechStackPartial: Story = {
 export const TechStackEmpty: Story = {
 	...TechStack,
 	args: { findingsState: { ...toStoryFindingsState(), inspectionPackageChanges: [] } },
+}
+
+// an inspection Topic's row on the Topics screen keeps its issue pages inside the issue card, apart from the section's
+// pages under the last row
+export const TopicsFeedRow: Story = {
+	render: ({ findingsState, canRate, canReadFixPrompts, canUpdateInspectionFindings }) => (
+		<ScrollView contentContainerClassName="py-4">
+			<InspectionFindingsList
+				findingsState={findingsState}
+				inspectionKind="performance"
+				canRate={canRate}
+				canReadFixPrompts={canReadFixPrompts}
+				canUpdateInspectionFindings={canUpdateInspectionFindings}
+				elements={INSPECTION_TOPIC_FINDINGS_ELEMENTS}
+			/>
+			<Pagination label="Topic feed pages" pageNumber={1} pageCount={6} onOpenPage={() => undefined} />
+		</ScrollView>
+	),
 }

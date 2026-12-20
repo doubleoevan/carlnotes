@@ -96,16 +96,17 @@ export const INSPECTION_FINDINGS_LIST_ELEMENTS: InspectionFindingsListElements =
 }
 
 /**
- * The findings list elements in an inspection Topic's row on the Topics page: the card alone with its page numbers under
- * it, where a Topic's findings card sits, with no collapsible section around it.
+ * The findings list elements in an inspection Topic's row on the Topics page: the card alone, where a Topic's findings
+ * card sits, with no collapsible section around it. The issue page numbers sit inside the card, so the section's page
+ * numbers under its last row never stack with them.
  */
-const INSPECTION_TOPIC_FINDINGS_ELEMENTS: InspectionFindingsListElements = {
+export const INSPECTION_TOPIC_FINDINGS_ELEMENTS: InspectionFindingsListElements = {
 	...INSPECTION_FINDINGS_LIST_ELEMENTS,
 	Section: ({ children, after }) => (
-		<>
-			<div className={FINDINGS_CARD_CLASS}>{children}</div>
-			{after}
-		</>
+		<div className={FINDINGS_CARD_CLASS}>
+			{children}
+			{after && <div className="pb-2">{after}</div>}
+		</div>
 	),
 }
 
