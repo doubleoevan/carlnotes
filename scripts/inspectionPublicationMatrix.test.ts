@@ -32,11 +32,21 @@ const gapReasons = [
 	"package",
 	"guidance",
 	"provider",
+	"reader",
 ] as const satisfies InspectionGap["reason"][]
+// each gap alone, and the gaps of a source reader that cannot run: every selected file unread and no static checks
+const publicationCases: { caseName: string; gapReason: InspectionGap["reason"]; gaps: InspectionGap[] }[] = [
+	...gapReasons.map((gapReason) => ({ caseName: gapReason, gapReason, gaps: [{ reason: gapReason }] })),
+	{
+		caseName: "a source reader that cannot run",
+		gapReason: "reader",
+		gaps: [{ reason: "reader", items: ["src/orders.ts", "src/users.ts"] }, { reason: "static" }],
+	},
+]
 // Drive the real workflow with fixture evidence and local delivery adapters.
 for (const inspectionKind of inspectionKinds) {
-	for (const gapReason of gapReasons) {
-		test(`${inspectionKind} retains all deliverables through ${gapReason}`, async () => {
+	for (const { caseName, gapReason, gaps } of publicationCases) {
+		test(`${inspectionKind} retains all deliverables through ${caseName}`, async () => {
 			const { activities, steps } = toInspectionStubs()
 			const policy = INSPECTION_KINDS[inspectionKind]
 			// Use an accepted issue for the selected kind.
@@ -57,7 +67,6 @@ for (const inspectionKind of inspectionKinds) {
 				preserveUnjudged: true,
 			})
 			const findings = toWrittenInspectionFindings({ storedFindings: [], changes: findingChanges })
-			const gaps: InspectionGap[] = [{ reason: gapReason }]
 			const finding = {
 				...OPTIONS.finding,
 				...issue,

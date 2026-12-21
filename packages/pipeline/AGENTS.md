@@ -646,12 +646,18 @@ The source reader in `crates/source-reader/` parses an Inspection's files once. 
 request and the files to the standard input of `inspections/inspectionMapChild.ts`, which starts the binary on its own
 input and output, so the child holds neither the files nor the result. `SOURCE_READER_PATH` names another binary.
 `inspections/inspectionSourceReader.ts` runs one batch under its limits and output budget, and
-`inspections/readerTreeMemory.ts` samples its process tree's memory. `inspections/readAvailableSource.ts` splits a batch
-that fails until each unreadable file is alone.
+`inspections/readerTreeMemory.ts` samples its process tree's memory. `inspections/readAvailableSource.ts` reads every
+selection that has an `onUnread` callback: it reads a whole selection past a time limit or with a killed child once
+more, reads a one-line check file before a split, splits a batch that fails until each unreadable file is alone, and
+tries a reader that cannot run three times before it returns a degraded read. An estimate and an Inspection on the
+older workflow make one read.
 `inspections/inspectionSourceRead.ts` joins the batches into one `InspectionSourceRead`: the repository map, the static
-check candidates, the package call sites, the manifest facts and the unread paths. Every later step takes these from the
-read, and nothing else in this package parses source code. `readSnapshotSource` gives the rechecks, the guidance and the
-comparison one read of a snapshot in memory.
+check candidates, the package call sites, the manifest facts and the unread paths. `toDegradedSourceRead` builds the
+read of a reader that cannot run, with each file's path, hash and size and its `readerFailure`.
+`inspections/sourceReaderGap.ts` records the files the reader could not read as a reader gap, writes a degraded
+read's step and reports the failure once per Inspection. Every later step takes these from the read, and nothing else
+in this package parses source code. `readSnapshotSource` gives the rechecks, the guidance and the comparison one read
+of a snapshot in memory, and records a degraded read on the Inspection they pass.
 
 `inspections/qualityReader.ts` sends the read over IPC to `inspections/qualityReaderChild.ts` and streams the pinned
 text to its standard input. The child runs `runQualityStaticChecks` in `inspections/qualityStaticChecks.ts`, which adds

@@ -67,6 +67,11 @@ export async function prepareInspectionFindingCandidates(
 	if (options.pooledSubject) {
 		return options.pooledSubject.inspectionFindingCandidatesBySubject
 	}
+	// skip the checks of a read without a map as if they failed. no check can read a missing call as evidence
+	if (options.sourceRead.readerFailure) {
+		pass.isStaticAnalysisIncomplete = true
+		return undefined
+	}
 	// Degrade a failed scanner independently of the model read.
 	try {
 		return await collectInspectionFindingCandidates({ ...options, findingPass: toFindingPass(options.inspectionKind) })

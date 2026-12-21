@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { guidanceEvidence } from "./inspectionGuidanceEvidence"
@@ -12,6 +12,7 @@ import {
 	toCheckpointStore,
 	toStoredInspectionFinding,
 } from "./inspectionRecheckTestFixtures"
+import * as readAvailableSource from "./readAvailableSource"
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
 import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
@@ -301,4 +302,32 @@ test("Tech Stack does not require a model decision for a previously verified pac
 	expect(await recheckInspectionFindings(options)).toEqual({})
 	expect(await hasCompleteRechecks(options)).toBe(true)
 	expect(sentRequests).toHaveLength(0)
+})
+
+test("the rechecks and the guidance read the snapshot for their Inspection", async () => {
+	const readSnapshotSourceSpy = spyOn(readAvailableSource, "readSnapshotSource")
+	try {
+		// a stale finding that the rechecks and the guidance both check
+		const pinnedInspection = { inspectionId: "inspection-1", topicId: "topic-1" }
+		const inspectionFinding = toStoredInspectionFinding("stale", { fixGuidance: "Add a page limit" })
+		const options = {
+			pinnedInspection,
+			reservedCents: 53000,
+			inspectionKind: "performance" as const,
+			snapshotFiles: SNAPSHOT_FILES,
+			treeEntries: TREE_ENTRIES,
+			storedFindings: [{ ...inspectionFinding, evidenceDigest: "stale" }],
+			checkpointStore: await toCheckpointStore(),
+		}
+		await recheckInspectionFindings(options)
+		await prepareInspectionGuidance(options)
+
+		// every read of the snapshot names the Inspection that a degraded read is recorded on
+		expect(readSnapshotSourceSpy.mock.calls.length).toBeGreaterThanOrEqual(2)
+		expect(readSnapshotSourceSpy.mock.calls.map(([snapshotOptions]) => snapshotOptions.pinnedInspection)).toEqual(
+			readSnapshotSourceSpy.mock.calls.map(() => pinnedInspection),
+		)
+	} finally {
+		readSnapshotSourceSpy.mockRestore()
+	}
 })

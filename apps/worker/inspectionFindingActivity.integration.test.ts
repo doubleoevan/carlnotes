@@ -1,6 +1,6 @@
 // the finding activity integration tests on a disposable database cover a file that the source reader cannot read,
-// a pass that a deploy interrupts and a replica with a newer source reader takes over, and an incremental read that
-// loses its baseline after it pinned its selection
+// a source reader that cannot run, a pass that a deploy interrupts and a replica with a newer source reader takes over,
+// and an incremental read that loses its baseline after it pinned its selection
 import { expect, spyOn, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -13,7 +13,13 @@ import { readInspectionProgress } from "@carlnotes/pipeline/inspections/inspecti
 import * as readHistory from "@carlnotes/pipeline/inspections/inspectionReadHistory"
 import { isIsolatedInspectionDatabase } from "@carlnotes/pipeline/inspections/inspectionRecoveryFixtures"
 import { setUpInspectionRecoveryTests } from "@carlnotes/pipeline/inspections/inspectionRecoveryTestFixtures"
-import { writeFixtureBinary } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
+import { recordSourceReaderGap } from "@carlnotes/pipeline/inspections/sourceReaderGap"
+import {
+	readTestMap,
+	toTestReadEvidence,
+	writeFixtureBinary,
+} from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
+import * as monitoring from "@carlnotes/server/monitoring"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { eq } from "drizzle-orm"
 import {
@@ -21,6 +27,7 @@ import {
 	EARLIER_COMMIT_SHA,
 	EARLIER_POLICY_KEY,
 	EARLIER_SNAPSHOT_FILES,
+	loadInspectionRepositoryBaseline,
 	loadInspectionRow,
 	planNextRead,
 	SNAPSHOT_FILES,
@@ -224,6 +231,9 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 					expect(inspectionRow.reportGaps).toContainEqual({ reason: "reader", items: ["crash.ts"] })
 					expect(inspectionRow.reportCard).toMatchObject({ isPartial: true, score: expect.any(Number) })
 
+					// a partial read keeps the Topic's inspected commit
+					expect((await loadInspectionRepositoryBaseline(topicId)).inspectedCommitSha).toBe(EARLIER_COMMIT_SHA)
+
 					// no subject is left open
 					expect(inspectionProgress?.pass.activeSubjects).toEqual([
 						"databaseQueries",
@@ -235,6 +245,120 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 			)
 		} finally {
 			restoreReaderSetting()
+			rmSync(temporaryFolder, { recursive: true, force: true })
+		}
+	},
+)
+
+for (const [readerFailureName, readerFailureFiles] of [
+	["a missing binary", []],
+	["a refused request", [["refused.ts", "export const refused = 1"]]],
+] as const) {
+	test.skipIf(!isIsolatedInspectionDatabase)(
+		`${readerFailureName} finishes the pass on a degraded read, reports once and keeps the last complete baseline`,
+		async () => {
+			// run the read on a binary that is not there, or on the fixture binary, which rejects any read of refused.ts
+			const temporaryFolder = mkdtempSync(join(tmpdir(), "finding-activity-"))
+			const restoreReaderSetting = saveEnvSettings(["SOURCE_READER_PATH"])
+			const snapshotFiles = new Map([...SNAPSHOT_FILES, ...readerFailureFiles])
+			const reportErrorNameSpy = spyOn(monitoring, "reportErrorName").mockImplementation(() => {})
+			try {
+				await withSeededInspection(
+					{ readMode: "full", snapshotFiles },
+					async ({ inspectionId, topicId, finishInspection, sentRequests }) => {
+						// store a complete baseline of the earlier commit, then read on a source reader that cannot run
+						const earlierReadEvidence = toTestReadEvidence(readTestMap(SNAPSHOT_FILES), EARLIER_COMMIT_SHA)
+						await db
+							.update(inspectionRepositories)
+							.set({
+								readBaseline: { ...earlierReadEvidence, policyKey: EARLIER_POLICY_KEY },
+								inspectedCommitSha: EARLIER_COMMIT_SHA,
+							})
+							.where(eq(inspectionRepositories.topicId, topicId))
+						Bun.env.SOURCE_READER_PATH = readerFailureFiles.length
+							? writeFixtureBinary(temporaryFolder)
+							: join(temporaryFolder, "source-reader")
+						expect(await finishInspection()).toBe("partial")
+
+						// Carl read the file through the finding tools. the pass is partial because the static checks did not run
+						const inspectionRow = await loadInspectionRow(inspectionId)
+						expect(inspectionRow.status).toBe("succeeded")
+						expect(JSON.stringify(sentRequests.filter((modelRequest) => modelRequest.tools))).toContain("src/work1.ts")
+						expect(inspectionRow.reportGaps).toContainEqual({
+							reason: "reader",
+							items: [...snapshotFiles.keys()].sort(),
+						})
+						expect(inspectionRow.reportGaps).toContainEqual({ reason: "static" })
+						expect(inspectionRow.reportCard).toMatchObject({ isPartial: true })
+
+						// Sentry receives the failure once, even if a later attempt degrades again
+						const isSourceReaderReport = ([, , reportContext]: unknown[]): boolean =>
+							JSON.stringify(reportContext) === JSON.stringify({ read: "sourceReader" })
+						await recordSourceReaderGap({ inspectionId, topicId }, [], new Error("Source reader cannot run"))
+						expect(reportErrorNameSpy.mock.calls.filter(isSourceReaderReport)).toHaveLength(1)
+
+						// the read stores no read evidence and keeps the Topic's baseline and its inspected commit
+						expect(inspectionRow.readEvidence).toBeNull()
+						expect(await loadInspectionRepositoryBaseline(topicId)).toMatchObject({
+							inspectedCommitSha: EARLIER_COMMIT_SHA,
+							readBaseline: { commitSha: EARLIER_COMMIT_SHA },
+						})
+
+						// the next read plans against that baseline: incremental if the change fits the allowance
+						restoreReaderSetting()
+						const snapshotFilesWithNote = new Map([...SNAPSHOT_FILES, ["src/note.ts", "export const note = 1"]])
+						expect((await planNextRead(topicId, snapshotFilesWithNote)).decision).toMatchObject({
+							mode: "incremental",
+							reasons: [],
+						})
+
+						// and full with reason coverage if a neighbor of the change does not fit
+						const shelfFileText = 'import { app } from "./work1"\nexport { app }'
+						const snapshotFilesWithShelf = new Map([...SNAPSHOT_FILES, ["src/shelf.ts", shelfFileText]])
+						expect((await planNextRead(topicId, snapshotFilesWithShelf)).decision).toMatchObject({
+							mode: "full",
+							reasons: ["coverage"],
+						})
+					},
+				)
+			} finally {
+				restoreReaderSetting()
+				reportErrorNameSpy.mockRestore()
+				rmSync(temporaryFolder, { recursive: true, force: true })
+			}
+		},
+	)
+}
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a degraded first read stores no baseline, and the next read is full with reason first",
+	async () => {
+		const temporaryFolder = mkdtempSync(join(tmpdir(), "finding-activity-"))
+		const restoreReaderSetting = saveEnvSettings(["SOURCE_READER_PATH"])
+		const reportErrorNameSpy = spyOn(monitoring, "reportErrorName").mockImplementation(() => {})
+		try {
+			await withSeededInspection({ readMode: "full" }, async ({ topicId, finishInspection }) => {
+				// the Topic has never been inspected, and the source reader's binary is missing
+				await db
+					.update(inspectionRepositories)
+					.set({ readBaseline: null, inspectedCommitSha: null })
+					.where(eq(inspectionRepositories.topicId, topicId))
+				Bun.env.SOURCE_READER_PATH = join(temporaryFolder, "source-reader")
+				expect(await finishInspection()).toBe("partial")
+
+				// the publication stores no baseline and no inspected commit
+				expect(await loadInspectionRepositoryBaseline(topicId)).toEqual({
+					inspectedCommitSha: null,
+					readBaseline: null,
+				})
+
+				// so the next read is full with reason first
+				restoreReaderSetting()
+				expect((await planNextRead(topicId)).decision).toMatchObject({ mode: "full", reasons: ["first"] })
+			})
+		} finally {
+			restoreReaderSetting()
+			reportErrorNameSpy.mockRestore()
 			rmSync(temporaryFolder, { recursive: true, force: true })
 		}
 	},

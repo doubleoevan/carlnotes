@@ -84,6 +84,7 @@ export async function compareInspectionFindings(
 	const { subjectsWithInspectionFindingCandidates, emptySubjects } = await readApplicableSubjects(
 		options,
 		inspectionKind,
+		topicId,
 	)
 	// read durable coverage and the writer generation under the publication lock.
 	const progressFields = {
@@ -233,8 +234,9 @@ function publicationFields(
 
 // the Performance subjects that have a candidate and the subjects of a scoped read that have no file
 async function readApplicableSubjects(
-	{ preserveUnjudged, scopedReads, snapshotFiles, applicableSubjects }: CompareInspectionFindingsOptions,
+	{ preserveUnjudged, scopedReads, snapshotFiles, applicableSubjects, inspectionId }: CompareInspectionFindingsOptions,
 	inspectionKind: InspectionKind,
+	topicId: string,
 ): Promise<{
 	subjectsWithInspectionFindingCandidates?: Set<InspectionSubject>
 	emptySubjects?: InspectionSubject[]
@@ -249,7 +251,11 @@ async function readApplicableSubjects(
 		toInspectionApplicableSubjects({
 			inspectionKind,
 			snapshotFiles,
-			sourceRead: await readSnapshotSource({ snapshotFiles, inspectionKind }),
+			sourceRead: await readSnapshotSource({
+				snapshotFiles,
+				inspectionKind,
+				pinnedInspection: { inspectionId, topicId },
+			}),
 		})
 	return {
 		subjectsWithInspectionFindingCandidates:

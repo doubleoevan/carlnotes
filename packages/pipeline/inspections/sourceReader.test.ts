@@ -155,7 +155,7 @@ test("an exit code names what stopped the binary", () => {
 	// a limit or a crash is a reader limit error. a read with a reader limit error can be split
 	expect(toError(3)).toEqual(new ReaderLimitError("time"))
 	expect(toError(4)).toEqual(new ReaderLimitError("memory"))
-	expect(toError(134)).toEqual(new ReaderLimitError("killed"))
+	expect(toError(134)).toEqual(new ReaderLimitError("crash"))
 })
 
 test("the built binary embeds the rules version of the contract", () => {

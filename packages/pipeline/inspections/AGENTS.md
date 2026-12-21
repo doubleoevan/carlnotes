@@ -2,7 +2,7 @@
 
 - An Inspection reports what Carl found. Fix Prompts are the product. The episode and film show the evidence.
 - Performance, Quality, Security and Tech Stack share one publication rule. Never fail closed or fast. A gap lowers coverage and carries a reason. Keep every finding and Fix Prompt, the report card and partial score, the podcast episode, film and one report email.
-- Grade finished areas only. If no area finished, store the card with no numeric score or trend and show the issue count and coverage on the report and badge. Label the rest incomplete. Compare scores only across like coverage and keep the last complete read as the incremental baseline.
+- Grade finished areas only. If no area finished, store the card with no numeric score or trend and show the issue count and coverage on the report. The badge shows the score, or the issue count with no grade, and never says partial. Label the rest incomplete. Compare scores only across like coverage and keep the last complete read as the incremental baseline.
 - The quote is an estimate. Finish the read and report even when the cost exceeds it. Keep one Run action. Show any overage against the soft Budget in one line. Retain the runaway guard.
 - Use “Carl” in customer copy when naming who reads the repository or reports a finding. In code, name the role or operation, such as `reader`, `finder` or `inspection`. Keep the brand out of identifiers, variables, types, components, routes, copy keys and test names.
 - Health Code customer copy never says “audit”. An inspection Topic’s list of Inspections is the “Inspection log” on web and mobile, in accessible labels, emails, docs and MCP descriptions, and in code, tests and specs. Keep “inspection note” in the Binder.
@@ -19,7 +19,17 @@
 - Share the groups in `inspectableFiles.ts`. Apply shared exclusions and Git attributes before measurement and snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
 - `inspectionScopes.ts` owns the versioned subject paths. `inspectionAgentReadiness.ts` counts distinct manifest targets and repository roots for both scope selection and the layout. Use those paths for the prompt, tools, evidence verification, continuation and recovery. Empty scopes receive no grade or Budget share. Keep scanner inputs as inert text in the isolated reader. Never load repository configs, plugins or tools.
 - The source reader in `crates/source-reader/` is the only parser. Take syntax from its `InspectionSourceRead` and never parse a file or guess at a declaration in TypeScript. A map of fewer files is `limitInspectionMap` of the read's map, never a new read. Raise `INSPECTION_MAP_VERSION` if a map entry changes its meaning, which gives every Topic one full read.
-- A file that the source reader cannot read is split off, recorded as unread and named in the report. Retry a missing or unavailable reader and publish available evidence if it stays unavailable.
+- A file that the source reader cannot read is split off on every attempt of a durable Inspection, recorded as unread
+  and named in the report. An estimate and an Inspection on the older workflow make one read. A time limit or a killed
+  child on the whole selection reads it once more before the split, and a reader that fails on a one-line check file is
+  not split. A reader that is missing, rejects its request, fails the check file or reads no file is tried three times,
+  then gives a degraded read: a map of paths, hashes and sizes with no symbols, imports or calls, one reader gap for the
+  whole selection, and no static checks. `readerFailure` marks it. Carl still reads the files and the report publishes
+  as partial, so the Topic keeps its last complete baseline and inspected commit, and the next read plans against them.
+  `recordSourceReaderGap` records the gap of a degraded plan read or snapshot read and reports it to Sentry once per
+  Inspection. `recordInspectionGap` writes a gap only until the comparison writes the findings. A degraded attempt keeps
+  its Inspection's pinned read mode and the selection that an earlier attempt pinned. A file the reader reads as lines
+  is mapped and never unread.
 - A pass that a deploy interrupts never fails and never pays twice. A full read continues from its checkpoint. An
   incremental read pins its paths and excerpts in the `read-selection` step before its first finding step. If its
   baseline is later on an earlier map version or unreadable, it finishes on that pinned selection, records the
@@ -107,7 +117,8 @@ Against a $30 Budget a predecessor that spent $23 leaves $7. If the new read spe
 total and $3 remaining.
 
 `inspectionPublication.ts` reconciles interruptions and report delivery. Post-pass activities read Postgres. A partial
-read shows completion on the card and badge. A grade appears once at least one applicable area finishes. The report is available while the podcast episode records.
+read shows completion on the card, and the badge shows the score or the issue count alone. A grade appears once at least
+one applicable area finishes. The report is available while the podcast episode records.
 `inspectionApplicableSubjects.ts` finds the subjects a report card can grade while the finding pass holds its source
 read, and the checkpoint keeps them, so that the comparison reads no source.
 

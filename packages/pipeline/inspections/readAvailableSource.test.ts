@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from "bun:test"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { readSourceBatch } from "./inspectionSourceReader"
 import { readAvailableSource, readSnapshotSource } from "./readAvailableSource"
@@ -77,31 +75,53 @@ test("one file that stops the binary is isolated and every other file is read", 
 		expect(readerMetrics).toMatchObject({ filesParsed: 4, filesFailedToParse: 1 })
 	}
 
-	// a selection with no readable file is a failure, never an empty read
-	const onlyFailing = { files: new Map([["crash.ts", ""]]), inspectionKind: "performance" as const, metrics: {} }
-	await expect(readAvailableSource({ ...onlyFailing, onFailed: () => {} })).rejects.toThrow("unavailable")
+	// a selection with no readable file gives a degraded read, never an empty one
+	const unreadablePaths: string[] = []
+	const unreadableFiles = new Map([["crash.ts", ""]])
+	const degradedRead = await readAvailableSource({
+		files: unreadableFiles,
+		inspectionKind: "performance",
+		metrics: {},
+		onFailed: (paths) => unreadablePaths.push(...paths),
+	})
+	expect(degradedRead.readerFailure?.message).toBe("Inspection source unavailable")
+	expect(degradedRead.map.files.map((mapFile) => mapFile.path)).toEqual(["crash.ts"])
+	expect(unreadablePaths).toEqual(["crash.ts"])
+	expect(unreadableFiles.has("crash.ts")).toBe(true)
 })
 
-test("a binary that refuses its request fails once, with no split", async () => {
-	useFixtureBinary()
+test("a Rust file beside TypeScript and Go is read as lines, is never unread and gets text rule candidates", async () => {
 	const files = new Map([
-		["a.ts", "a"],
-		["refused.ts", ""],
+		["src/a.ts", 'import { b } from "./b"\nexport const a = b'],
+		["src/b.ts", "export const b = 1"],
+		["go.mod", "module example.com/shop\n\ngo 1.23\n"],
+		["rates/cents.go", "package rates\n\nfunc Cents() int {\n\treturn 1\n}\n"],
+		[
+			"crates/rates/src/lib.rs",
+			'pub fn totals(pool: &Pool, ids: &[u32]) {\n    for id in ids {\n        pool.query("select 1", id);\n    }\n}\n',
+		],
 	])
 	const unreadPaths: string[] = []
-	const readerOptions = {
-		files,
-		inspectionKind: "performance" as const,
+	const sourceRead = await readAvailableSource({
+		files: new Map(files),
+		inspectionKind: "performance",
 		metrics: {},
-		onFailed: (paths: string[]) => unreadPaths.push(...paths),
-	}
-	await expect(readAvailableSource(readerOptions)).rejects.toThrow('cannot run: {"error":"refused.ts"}')
+		onFailed: (paths) => unreadPaths.push(...paths),
+	})
 
-	// a binary that is not there fails the same way
-	Bun.env.SOURCE_READER_PATH = join(tmpdir(), "no-source-reader")
-	await expect(readAvailableSource({ ...readerOptions, files: new Map([["a.ts", "a"]]) })).rejects.toThrow("cannot run")
+	// every file has an entry, the Rust file with its language and line count
 	expect(unreadPaths).toEqual([])
-	expect(files.size).toBe(2)
+	expect(sourceRead.unreadPaths).toEqual([])
+	expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual([...files.keys()].sort())
+	expect(sourceRead.map.files.find((mapFile) => mapFile.path === "crates/rates/src/lib.rs")).toMatchObject({
+		language: "rust",
+		lines: 6,
+	})
+
+	// a text rule that reads every language finds the query in the Rust loop
+	expect(sourceRead.candidates).toContainEqual(
+		expect.objectContaining({ path: "crates/rates/src/lib.rs", line: 3, checkName: "loopQuery" }),
+	)
 })
 
 test("a batch resolves its imports against the whole selection", async () => {
@@ -256,10 +276,10 @@ test("the steps with no read plan share one read of a snapshot", async () => {
 	expect((await snapshotRead).unreadPaths).toEqual(["crash.ts"])
 	expect([...snapshotFiles.keys()]).toEqual(["a.ts", "crash.ts"])
 
-	// a failed read is read again
+	// a snapshot with no readable file gives a degraded read that keeps the file
 	const unreadableFiles = new Map([["crash.ts", ""]])
-	await expect(readSnapshotSource({ snapshotFiles: unreadableFiles, inspectionKind: "performance" })).rejects.toThrow()
-	unreadableFiles.set("a.ts", "a")
-	const secondRead = await readSnapshotSource({ snapshotFiles: unreadableFiles, inspectionKind: "performance" })
-	expect(secondRead.map.files).toHaveLength(1)
+	const degradedRead = await readSnapshotSource({ snapshotFiles: unreadableFiles, inspectionKind: "performance" })
+	expect(degradedRead.readerFailure).toBeDefined()
+	expect(degradedRead.map.files.map((mapFile) => mapFile.path)).toEqual(["crash.ts"])
+	expect([...unreadableFiles.keys()]).toEqual(["crash.ts"])
 })

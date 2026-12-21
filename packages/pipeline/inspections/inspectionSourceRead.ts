@@ -1,4 +1,5 @@
 // what one snapshot read found. the read has the repository map, the static check candidates and the package call sites
+import { createHash } from "node:crypto"
 import type { SourceReaderResult } from "@carlnotes/contracts/sourceReader"
 import {
 	type InspectionRepositoryMap,
@@ -12,8 +13,10 @@ export type InspectionSourceRead = Pick<
 	"candidates" | "packageCallSites" | "incompletePackages" | "packageManifests" | "peakResidentBytes"
 > & {
 	map: InspectionRepositoryMap
-	// the selected files with no entry in the map
+	// the selected files with no entry in the map, or every selected file of a degraded read
 	unreadPaths: string[]
+	// the failure that left a degraded read without the source reader. a degraded read maps paths, hashes and sizes alone
+	readerFailure?: Error
 }
 
 /**
@@ -37,6 +40,45 @@ export function joinSourceReads(
 		packageManifests: readerResults.flatMap((readerResult) => readerResult.packageManifests).sort(orderByPath("path")),
 		unreadPaths: [...unreadPaths].sort(),
 		peakResidentBytes: Math.max(...readerResults.map((readerResult) => readerResult.peakResidentBytes)),
+	}
+}
+
+/**
+ * Returns a degraded read of the files: each file's path, hash, size and line count, and no symbols, imports, calls,
+ * candidates or package call sites. Every file stays unread by the source reader and stays in the snapshot.
+ */
+export function toDegradedSourceRead(files: ReadonlyMap<string, string>, readerFailure: Error): InspectionSourceRead {
+	// encode every file into one buffer. a string of n UTF-16 code units takes at most 3n bytes in UTF-8
+	let longestFileTextLength = 0
+	for (const fileText of files.values()) {
+		longestFileTextLength = Math.max(longestFileTextLength, fileText.length)
+	}
+	const textEncoder = new TextEncoder()
+	const encodedFileBuffer = new Uint8Array(longestFileTextLength * 3)
+
+	// hash and count each file as the source reader does, so the read decision compares the same values
+	const sourceFiles = [...files].map(([path, fileText]) => {
+		const { written: encodedByteCount } = textEncoder.encodeInto(fileText, encodedFileBuffer)
+		return {
+			path,
+			hash: createHash("sha256").update(encodedFileBuffer.subarray(0, encodedByteCount)).digest("hex"),
+			bytes: encodedByteCount,
+			lines: fileText.split("\n").length,
+			language: "text",
+			symbols: [],
+			references: [],
+			unresolved: [],
+			calls: [],
+			routes: [],
+			jobs: [],
+			queries: [],
+		}
+	})
+	return {
+		...joinSourceReads([], [...files.keys()]),
+		map: toInspectionMap(sourceFiles),
+		peakResidentBytes: 0,
+		readerFailure,
 	}
 }
 

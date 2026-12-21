@@ -126,3 +126,84 @@ test("the pinned selection is written once and comes back unchanged, and with no
 	})
 	expect(sentQueries).toHaveLength(sentQueryCountBeforeKeptRead)
 })
+
+// a degraded attempt's own plan, whose map with no imports selected fewer neighbors
+const DEGRADED_READ_PLAN = {
+	aiModelAlias: "inspection-findings",
+	decision: { mode: "incremental" as const, paths: ["src/orders.ts"], excerpts: undefined },
+	isBaselineUnusable: false,
+	readerFailure: new Error("Source reader cannot run"),
+} as unknown as InspectionReadPlan
+
+test("a degraded read keeps its baseline, its Inspection's pinned mode and the selection that an earlier attempt pinned", async () => {
+	// a read pinned as full accepts the degraded plan's other mode and reads every file
+	const pinnedFullRead = { ...TEST_PINNED_READ, readMode: "full" } as PinnedInspectionRow
+	await expect(pinInspectionRead(pinnedFullRead, DEGRADED_READ_PLAN)).resolves.toBeUndefined()
+	await expect(pinInspectionRead(pinnedFullRead, { ...DEGRADED_READ_PLAN, readerFailure: undefined })).rejects.toThrow(
+		"Inspection estimate changed",
+	)
+	expect(await loadFindingReadInputs(pinnedFullRead, DEGRADED_READ_PLAN)).toEqual({
+		readMode: "full",
+		selectedPaths: undefined,
+		excerpts: undefined,
+		isBaselineLost: false,
+		isIncrementalReadInterrupted: false,
+	})
+
+	// a first attempt with nothing pinned reads its own plan
+	let storedSelection: unknown
+	stubConnectionPool(({ text }: SentQuery) =>
+		text.startsWith("select") && text.includes('from "inspection_steps"') && storedSelection
+			? [toSelectionRow({ payload: inspectionSteps.payload }, { payload: storedSelection })]
+			: [],
+	)
+	expect(await loadFindingReadInputs(TEST_PINNED_READ, DEGRADED_READ_PLAN)).toEqual({
+		readMode: "incremental",
+		selectedPaths: ["src/orders.ts"],
+		excerpts: undefined,
+		isBaselineLost: false,
+		isIncrementalReadInterrupted: false,
+	})
+
+	// a later attempt reads the selection that the healthy attempt pinned, with no baseline gap
+	storedSelection = { paths: INCREMENTAL_READ_DECISION.paths, excerpts: [...INCREMENTAL_READ_DECISION.excerpts] }
+	expect(await loadFindingReadInputs(TEST_PINNED_READ, DEGRADED_READ_PLAN)).toEqual({
+		readMode: "incremental",
+		selectedPaths: INCREMENTAL_READ_DECISION.paths,
+		excerpts: INCREMENTAL_READ_DECISION.excerpts,
+		isBaselineLost: false,
+		isIncrementalReadInterrupted: false,
+	})
+
+	// a healthy attempt after a degraded one reads its own plan against the same baseline
+	const healthyReadPlan = {
+		...DEGRADED_READ_PLAN,
+		decision: INCREMENTAL_READ_DECISION,
+		readerFailure: undefined,
+	} as unknown as InspectionReadPlan
+	await expect(pinInspectionRead(TEST_PINNED_READ, healthyReadPlan)).resolves.toBeUndefined()
+	expect(await loadFindingReadInputs(TEST_PINNED_READ, healthyReadPlan)).toEqual({
+		readMode: "incremental",
+		selectedPaths: INCREMENTAL_READ_DECISION.paths,
+		excerpts: INCREMENTAL_READ_DECISION.excerpts,
+		isBaselineLost: false,
+		isIncrementalReadInterrupted: false,
+	})
+
+	// a degraded read that also lost its baseline reads the pinned selection with a baseline gap
+	const degradedReadPlanWithoutBaseline = { ...DEGRADED_READ_PLAN, isBaselineUnusable: true }
+	expect(await loadFindingReadInputs(TEST_PINNED_READ, degradedReadPlanWithoutBaseline)).toEqual({
+		readMode: "incremental",
+		selectedPaths: INCREMENTAL_READ_DECISION.paths,
+		excerpts: INCREMENTAL_READ_DECISION.excerpts,
+		isBaselineLost: true,
+		isIncrementalReadInterrupted: false,
+	})
+
+	// and with nothing pinned it is interrupted as a lost baseline is
+	storedSelection = undefined
+	expect(await loadFindingReadInputs(TEST_PINNED_READ, degradedReadPlanWithoutBaseline)).toMatchObject({
+		isBaselineLost: true,
+		isIncrementalReadInterrupted: true,
+	})
+})

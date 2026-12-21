@@ -208,6 +208,23 @@ export async function loadInspectionRow(inspectionId: string): Promise<typeof in
 	return inspectionRow
 }
 
+// the Topic's read baseline and its inspected commit
+export async function loadInspectionRepositoryBaseline(
+	topicId: string,
+): Promise<{ inspectedCommitSha: string | null; readBaseline: unknown }> {
+	const [repositoryRow] = await db
+		.select({
+			inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
+			readBaseline: inspectionRepositories.readBaseline,
+		})
+		.from(inspectionRepositories)
+		.where(eq(inspectionRepositories.topicId, topicId))
+	if (!repositoryRow) {
+		throw new Error("Missing inspection repository")
+	}
+	return repositoryRow
+}
+
 // the read that the Topic's next Inspection would make at a later commit
 export async function planNextRead(
 	topicId: string,
@@ -223,5 +240,6 @@ export async function planNextRead(
 		reader: await installedReader.inspectionRepositoryReader(topicId),
 		snapshotFiles,
 		ownerFull: false,
+		onUnread: () => {},
 	})
 }

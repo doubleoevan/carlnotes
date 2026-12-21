@@ -12,6 +12,7 @@ import {
 } from "./compareInspectionFindings"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import * as readAvailableSource from "./readAvailableSource"
+import { restoreReaderTestSettings, useMissingReaderBinary } from "./sourceReadTestFixtures"
 
 // one report over a one-file snapshot
 const REPORT_FIELDS = {
@@ -147,6 +148,24 @@ test("the subjects that the finding pass saved spare the comparison a source rea
 		applicableSubjects: { subjectsWithInspectionFindingCandidates: ["concurrencyAndJobs"], emptySubjects: [] },
 	})
 	expect(readSpy).not.toHaveBeenCalled()
+})
+
+test("a comparison with a missing binary reads its subjects from a degraded map and writes the counts", async () => {
+	// the comparison reads the snapshot again because the pass saved no subjects
+	useMissingReaderBinary()
+	try {
+		const { sentQueries } = await compare([null, null])
+		expect(sentQueries.some(({ text }) => text.startsWith('update "inspections" set'))).toBe(true)
+
+		// the degraded read is recorded on the Inspection
+		const degradedSourceReadStepInsert = sentQueries.find(
+			({ text, values }) =>
+				text.startsWith('insert into "inspection_steps"') && values.includes("source-reader-degraded"),
+		)
+		expect(degradedSourceReadStepInsert?.values).toEqual(expect.arrayContaining(["inspection-1", "topic-1"]))
+	} finally {
+		restoreReaderTestSettings()
+	}
 })
 
 test("a resumed Tech Stack checkpoint cannot insert a historical fixture finding", async () => {

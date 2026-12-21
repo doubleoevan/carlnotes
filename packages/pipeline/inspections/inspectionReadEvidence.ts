@@ -135,7 +135,8 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 		ownerFull,
 	} = readPlanInput
 
-	// hash the module paths and read the source. a read with onUnread skips the files that cannot be read
+	// hash the module paths and read the source. a read with onUnread skips the files that cannot be read and degrades if
+	// the source reader cannot run. an estimate and an older Inspection make one read
 	const modulePathsHash = toModulePathsHash(modulePaths, inspectionKind)
 	const sourceRead = await (readPlanInput.onUnread ? readAvailableSource : readInspectionSource)({
 		onFailed: readPlanInput.onUnread,

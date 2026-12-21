@@ -41,16 +41,17 @@ type SourceReaderRun = {
 export type SourceReaderReply = { exitCode: number; errorText: string }
 
 /**
- * Describes a read that passed a limit or was killed. A smaller batch of files can still succeed.
+ * Describes a read that passed a limit, was killed or crashed. A smaller batch of files can still succeed.
  */
 export class ReaderLimitError extends Error {
-	constructor(readonly reason: "time" | "memory" | "killed") {
+	constructor(readonly reason: "time" | "memory" | "killed" | "crash") {
 		super(reason === "time" ? "Reader timed out" : "Reader stopped")
 	}
 }
 
 /**
- * Describes a binary that is missing or refuses its request. Every batch would fail the same way. Nothing is split.
+ * Describes a binary that is missing, rejects its request or cannot read a one-line file. Every batch would fail the
+ * same way. Nothing is split.
  */
 export class SourceReaderSetupError extends Error {}
 
@@ -126,7 +127,7 @@ export function toSourceReaderResult(
 
 	// the memory limit's exit code is reported as memory. any other exit with no result is a crash
 	if (exitCode !== 0) {
-		throw new ReaderLimitError(exitCode === SOURCE_READER_EXIT_CODES.memoryLimit ? "memory" : "killed")
+		throw new ReaderLimitError(exitCode === SOURCE_READER_EXIT_CODES.memoryLimit ? "memory" : "crash")
 	}
 	return JSON.parse(outputText)
 }

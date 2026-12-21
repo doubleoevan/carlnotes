@@ -1,14 +1,37 @@
 import { afterEach, expect, mock, test } from "bun:test"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
-import { currentGuidanceEvidence, guidanceEvidence } from "./inspectionGuidanceEvidence"
+import { currentGuidanceEvidence, guidanceEvidence, readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import { inheritedFinderCents } from "./restoreInspectionCheckpoint"
-import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
+import { restoreReaderTestSettings, toTestSnapshotEvidence, useMissingReaderBinary } from "./sourceReadTestFixtures"
 
-afterEach(() => mock.restore())
+// put the spies and the reader settings back
+afterEach(() => {
+	mock.restore()
+	restoreReaderTestSettings()
+})
+
+test("guidance evidence with a missing binary reads the cited lines on a degraded map", async () => {
+	useMissingReaderBinary()
+	const fileText = "export function listOrders() {\n\treturn db.select()\n}\n"
+	const snapshotEvidence = await readSnapshotEvidence({
+		snapshotFiles: new Map([["api/orders.ts", fileText]]),
+		inspectionKind: "performance",
+	})
+
+	// the cited lines are read from the file, with no dependency that a map would name
+	const degradedGuidanceEvidence = guidanceEvidence(snapshotEvidence, {
+		filePath: "api/orders.ts",
+		symbolName: "listOrders",
+		startLine: 1,
+		endLine: 3,
+	})
+	expect(degradedGuidanceEvidence.lines.text).toContain("return db.select()")
+	expect(degradedGuidanceEvidence.dependencies).toEqual([])
+})
 
 test("refresh guidance for changed implementations and reuse it for unrelated edits", () => {
 	const caller = 'import {load} from "./load"\nexport function list(){return load()}\nexport function other(){return 1}'

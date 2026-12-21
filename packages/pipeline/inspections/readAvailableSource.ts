@@ -1,30 +1,41 @@
-// read a selection through the source reader. split a failed run until each file that cannot be read is alone
+// read a selection through the source reader. split a failed run until each file that cannot be read is alone, and
+// degrade the read if the source reader cannot run
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { SourceReaderResult } from "@carlnotes/contracts/sourceReader"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
-import { type InspectionSourceRead, joinSourceReads } from "./inspectionSourceRead"
+import { runWithRetries } from "@carlnotes/server/retry"
+import { type InspectionSourceRead, joinSourceReads, toDegradedSourceRead } from "./inspectionSourceRead"
 import {
 	countMappedFiles,
 	type InspectionSourceReaderOptions,
 	readSourceBatch,
 	toOutputBudget,
 } from "./inspectionSourceReader"
-import { isResolverManifestPath, SourceReaderSetupError } from "./sourceReader"
+import type { PinnedInspectionRow } from "./pinnedInspection"
+import { isResolverManifestPath, ReaderLimitError, SourceReaderSetupError } from "./sourceReader"
+import { recordSourceReaderGap } from "./sourceReaderGap"
 
 // the reads of the snapshots in memory
 const snapshotReads = new WeakMap<Map<string, string>, Promise<InspectionSourceRead>>()
 
+// the tries of a source reader that cannot run, and the wait before each try after the first
+const READER_SETUP_ATTEMPTS = 3
+const READER_SETUP_RETRY_MS = 250
+
 /**
- * Reads a whole snapshot once for the steps that have no read plan. The snapshot keeps the files that cannot be read.
+ * Reads a whole snapshot once for the steps that have no read plan. The snapshot keeps the files that cannot be read,
+ * and a source reader that cannot run gives a degraded read, which is recorded on the Inspection as a reader gap.
  */
 export function readSnapshotSource({
 	snapshotFiles,
 	inspectionKind,
 	signal,
+	pinnedInspection,
 }: {
 	snapshotFiles: Map<string, string>
 	inspectionKind: InspectionKind
 	signal?: AbortSignal
+	pinnedInspection?: Pick<PinnedInspectionRow, "inspectionId" | "topicId">
 }): Promise<InspectionSourceRead> {
 	// a read under way or finished is shared
 	const snapshotRead = snapshotReads.get(snapshotFiles)
@@ -32,22 +43,48 @@ export function readSnapshotSource({
 		return snapshotRead
 	}
 
-	// a failed read is not kept. a retry reads again
+	// read the snapshot and record a degraded read on its Inspection once for each snapshot
 	const readerOptions = { files: new Map(snapshotFiles), inspectionKind, metrics: {}, signal, onFailed: () => {} }
-	const startedRead = readAvailableSource(readerOptions).catch((error) => {
-		snapshotReads.delete(snapshotFiles)
-		throw error
-	})
+	const startedRead = readAvailableSource(readerOptions)
+		.then(async (sourceRead) => {
+			if (pinnedInspection && sourceRead.readerFailure) {
+				await recordSourceReaderGap(pinnedInspection, sourceRead.unreadPaths, sourceRead.readerFailure)
+			}
+			return sourceRead
+		})
+		// a failed read is not kept, and a retry reads again
+		.catch((error) => {
+			snapshotReads.delete(snapshotFiles)
+			throw error
+		})
 	snapshotReads.set(snapshotFiles, startedRead)
 	return startedRead
 }
 
 /**
- * Reads the files. Splits a failed run until each file that cannot be read is alone.
+ * Reads the files. Splits a failed run until each file that cannot be read is alone. A source reader that cannot run,
+ * or that reads no file of the selection, gives a degraded read of every file.
  */
 export async function readAvailableSource(
 	options: InspectionSourceReaderOptions,
 	readBatch = readSourceBatch,
+): Promise<InspectionSourceRead> {
+	try {
+		return await readSplitSource(options, readBatch)
+	} catch (error) {
+		// a Stop ends the read. any failure other than a source reader that cannot run is thrown
+		options.signal?.throwIfAborted()
+		if (!(error instanceof SourceReaderSetupError)) {
+			throw error
+		}
+		return readDegradedSource(options, error)
+	}
+}
+
+// read the files, splitting a failed run. a source reader that cannot run throws an error after its tries
+async function readSplitSource(
+	options: InspectionSourceReaderOptions,
+	readBatch: typeof readSourceBatch,
 ): Promise<InspectionSourceRead> {
 	// every batch resolves its imports against the whole selection. the batches share one output budget
 	const unreadPaths = new Set<string>()
@@ -65,15 +102,17 @@ export async function readAvailableSource(
 		}
 	}
 
-	// a healthy read is never split
+	// a healthy read is never split. a reader that cannot run, a time limit and a killed child are tried again
 	try {
-		await readBatchFiles(options.files)
+		await runWithRetries({
+			attempts: READER_SETUP_ATTEMPTS,
+			toDelayMs: toSelectionRetryDelayMs,
+			runAttempt: () => readBatchFiles(options.files),
+			signal: options.signal,
+		})
 	} catch (error) {
-		// a read that has no callback for its unread files is not split
 		throwUnlessBatchFailed(error, options.signal)
-		if (!options.onFailed) {
-			throw error
-		}
+		await checkReaderReadsFile(options, readBatch)
 
 		// every batch streams the manifests. read the manifests alone first.
 		// no split could isolate a file if the manifests fail together. the manifests stay unread and out of every stream
@@ -98,23 +137,77 @@ export async function readAvailableSource(
 	}
 	options.signal?.throwIfAborted()
 
-	// take the unread files out of the selection. only the files that have an entry stay
+	// a selection with no file that the source reader can read is degraded, never empty
+	if (unreadPaths.size >= options.files.size) {
+		return readDegradedSource(options, new Error("Inspection source unavailable"))
+	}
+
+	// take the unread files out of the selection and name them. only the files that have an entry stay
 	for (const path of unreadPaths) {
 		options.files.delete(path)
 	}
-
-	// name the unread files and throw an error if no file is left to read
 	if (unreadPaths.size) {
 		options.onFailed?.([...unreadPaths])
-	}
-	if (!options.files.size) {
-		throw new Error("Inspection source unavailable")
 	}
 
 	// join the batches into one read
 	const sourceRead = joinSourceReads(readerResults, unreadPaths)
 	countMappedFiles(sourceRead, options.metrics)
 	collectMemory()
+	return sourceRead
+}
+
+// the wait before the whole selection is read again: a source reader that cannot run waits longer before each try,
+// a time limit or a killed child is read once more at once, and any other failure is split at once
+function toSelectionRetryDelayMs(error: unknown, attempt: number): number | null {
+	if (error instanceof SourceReaderSetupError) {
+		return READER_SETUP_RETRY_MS * attempt
+	}
+	const isTransientLimit = error instanceof ReaderLimitError && (error.reason === "time" || error.reason === "killed")
+	return isTransientLimit && attempt === 1 ? 0 : null
+}
+
+// read a one-line file alone before a split, three times at most. a source reader that fails on it or leaves it unread
+// fails on every batch and cannot run
+async function checkReaderReadsFile(
+	options: InspectionSourceReaderOptions,
+	readBatch: typeof readSourceBatch,
+): Promise<void> {
+	const readerCheckFiles = new Map([["source-reader-check.ts", "export const check = 1\n"]])
+	try {
+		await runWithRetries({
+			attempts: READER_SETUP_ATTEMPTS,
+			toDelayMs: (_error, attempt) => READER_SETUP_RETRY_MS * attempt,
+			signal: options.signal,
+			runAttempt: async () => {
+				// read the check file with its own budget and metrics. an unread check file fails the try
+				const readerCheckResult = await readBatch({
+					...options,
+					files: readerCheckFiles,
+					selectedFiles: readerCheckFiles,
+					metrics: {},
+					outputBudget: toOutputBudget(readerCheckFiles),
+				})
+				if (readerCheckResult.unreadPaths.length) {
+					throw new Error("Source reader left the check file unread")
+				}
+			},
+		})
+	} catch (error) {
+		// a Stop ends the read. any other failure ends it as a source reader that cannot run
+		throwUnlessBatchFailed(error, options.signal)
+		throw new SourceReaderSetupError("Source reader cannot read a one-line file", { cause: error })
+	}
+}
+
+// map every file without the source reader and name every file as unread. the files stay in the snapshot
+function readDegradedSource(options: InspectionSourceReaderOptions, readerFailure: Error): InspectionSourceRead {
+	const sourceRead = toDegradedSourceRead(options.files, readerFailure)
+	options.onFailed?.(sourceRead.unreadPaths)
+
+	// count every file as unread and none as parsed
+	countMappedFiles(sourceRead, options.metrics)
+	options.metrics.filesParsed = 0
 	return sourceRead
 }
 

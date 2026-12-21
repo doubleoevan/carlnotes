@@ -34,6 +34,7 @@ import { inspectionRepositoryReader } from "@carlnotes/pipeline/inspections/inst
 import { pinnedPackageChangeRead } from "@carlnotes/pipeline/inspections/pinnedPackageChangeRead"
 import type { InspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import { repositoryReadContext } from "@carlnotes/pipeline/inspections/repositoryJournalReads"
+import { recordSourceReaderGap } from "@carlnotes/pipeline/inspections/sourceReaderGap"
 import { staticCheckCounts } from "@carlnotes/pipeline/inspections/staticCheckCounts"
 import { isInspectionStopRequested } from "@carlnotes/pipeline/inspections/stopInspection"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
@@ -154,7 +155,8 @@ export async function findInspectionFindingsActivity({
 						}),
 					])
 
-					// capture the plan before starting the finding pass
+					// capture the plan before starting the finding pass. an older Inspection records no gap, so its read stops on
+					// a source reader failure
 					const unreadPaths: string[] = []
 					const inspectionReadPlan = await planInspectionRead({
 						onUnread: pinnedInspection.progressRevision != null ? (paths) => unreadPaths.push(...paths) : undefined,
@@ -168,9 +170,7 @@ export async function findInspectionFindingsActivity({
 					})
 					// collect the last read's map once the plan lets go of the map. the map is not in memory while the pass runs
 					Bun.gc(true)
-					if (unreadPaths.length) {
-						await recordInspectionGap(inspectionId, { reason: "reader", items: unreadPaths })
-					}
+					await recordSourceReaderGap(pinnedInspection, unreadPaths, inspectionReadPlan.readerFailure)
 					await saveInspectionReadMetrics(inspectionId, readAttemptNumber, inspectionReadMetrics).catch(() => {})
 					// Bind unquoted starts before the first dispatch.
 					await pinInspectionRead(pinnedInspection, inspectionReadPlan)
@@ -244,8 +244,12 @@ export async function findInspectionFindingsActivity({
 						}),
 					)
 
-					// stage the evidence only after a completed pass that kept its baseline
-					if (findInspectionFindingsResult.passEnding === "finished" && !findingReadInputs.isBaselineLost) {
+					// stage the evidence only after a completed pass that kept its baseline and read a map
+					if (
+						findInspectionFindingsResult.passEnding === "finished" &&
+						!findingReadInputs.isBaselineLost &&
+						!inspectionReadPlan.readerFailure
+					) {
 						await saveInspectionUpdate(checkpointStore, inspectionUpdate(inspectionReadPlan))
 						await stageInspectionEvidence(pinnedInspection, inspectionReadPlan, findInspectionFindingsResult)
 					}

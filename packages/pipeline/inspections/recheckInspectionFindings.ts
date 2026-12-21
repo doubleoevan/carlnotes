@@ -22,6 +22,7 @@ import { InspectionOutage } from "./inspectionPassEnding"
 import { verifyStoredEvidence } from "./inspectionRecheckEvidence"
 import { sendModelRecheck } from "./inspectionRecheckModel"
 import { inspectionWriteQueue } from "./inspectionSubjectPool"
+import type { PinnedInspectionRow } from "./pinnedInspection"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
@@ -52,6 +53,8 @@ export type RecheckableInspectionFinding = {
 export type RecheckInspectionFindingsOptions = {
 	unchangedFiles?: ReadonlySet<string>
 	signal?: AbortSignal
+	// the Inspection that a degraded read of the snapshot is recorded on
+	pinnedInspection?: Pick<PinnedInspectionRow, "inspectionId" | "topicId">
 	reservedCents: number
 	inspectionKind: InspectionKind
 	litellmApiKey?: string
@@ -76,6 +79,7 @@ export async function recheckInspectionFindings({
 	checkpointStore,
 	signal,
 	reservedCents,
+	pinnedInspection,
 }: RecheckInspectionFindingsOptions): Promise<Record<string, InspectionRecheckResult>> {
 	// the checkpoint holds the pass's reports and the limit that the architecture read shares with the rechecks
 	const checkpoint = await checkpointStore.read()
@@ -94,7 +98,7 @@ export async function recheckInspectionFindings({
 	}
 
 	// every finding is checked against one read of the snapshot
-	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal })
+	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal, pinnedInspection })
 	// Preserve the first provider exception so the workflow can resume it.
 	const queueCheckpointWrite = inspectionWriteQueue()
 	await withInspectionBatch(

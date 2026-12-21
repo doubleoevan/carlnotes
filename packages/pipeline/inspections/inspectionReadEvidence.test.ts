@@ -1,6 +1,7 @@
 // the read evidence tests. the read plan loads the last read after the source read and keeps hashes without the map
 // an incremental read parses every selected file. a publication, a resume and a manual start select no read evidence.
-// a baseline that the plan cannot use plans a full read and never throws, and a resumed read plans the same selection
+// a baseline that the plan cannot use plans a full read and never throws, and a resumed read plans the same selection.
+// a first attempt reads past the files that the reader cannot read, and a missing binary plans a full degraded read
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspectionKinds"
 import { restoreConnectionPool, stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
@@ -16,7 +17,13 @@ import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readSnapshotSource } from "./readAvailableSource"
 import type { RepositoryReader } from "./repositoryReader"
-import { readTestMap, toTestReadEvidence } from "./sourceReadTestFixtures"
+import {
+	readTestMap,
+	restoreReaderTestSettings,
+	toTestReadEvidence,
+	useFixtureBinary,
+	useMissingReaderBinary,
+} from "./sourceReadTestFixtures"
 import { startInspection } from "./startInspection"
 
 // the commit of the last read and the next commit of the default branch
@@ -31,10 +38,11 @@ const REPOSITORY_SELECTION = {
 	inspectionModel: inspectionRepositories.inspectionModel,
 }
 
-// put the connection pool and the spies back
+// put the connection pool, the spies and the reader settings back
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
+	restoreReaderTestSettings()
 })
 
 test("an incremental read parses every selected file, and its plan keeps the last read's hashes without its map", async () => {
@@ -294,4 +302,64 @@ test("a resumed read plans the same selection, in the same order and with the sa
 		])
 	}
 	expect(toSubjectScopes(resumedPlan)).toEqual(toSubjectScopes(firstPlan))
+})
+
+// plan a first read of the files and collect the unread paths, as every worker attempt does
+async function planFirstRead(
+	snapshotFiles: Map<string, string>,
+	reportedUnreadPaths: string[] = [],
+): Promise<InspectionReadPlan> {
+	// a repository that has never been inspected
+	stubConnectionPool(({ text }) =>
+		text.includes('from "topic_repositories"')
+			? [toSelectionRow(REPOSITORY_SELECTION, { ownerId: "owner-1", readBaseline: null, inspectedCommitSha: null })]
+			: [],
+	)
+	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
+	return planInspectionRead({
+		topicId: "topic-1",
+		inspectionKind: "performance",
+		commitSha: NEXT_COMMIT_SHA,
+		modulePaths: null,
+		repository: { githubOwner: "acme", githubName: "shop" },
+		reader: {} as RepositoryReader,
+		snapshotFiles,
+		ownerFull: false,
+		inspectionPayer: "platform",
+		onUnread: (paths) => reportedUnreadPaths.push(...paths),
+	})
+}
+
+test("a first attempt reads past a file that crashes the reader and a file past the memory limit", async () => {
+	useFixtureBinary()
+	const snapshotFiles = new Map([
+		["a.ts", "a"],
+		["crash.ts", ""],
+		["b.ts", "b"],
+		["memory.ts", ""],
+	])
+
+	// every other file is mapped, and the plan and the worker get the two files as unread
+	const reportedUnreadPaths: string[] = []
+	const inspectionReadPlan = await planFirstRead(snapshotFiles, reportedUnreadPaths)
+	expect(inspectionReadPlan.map.files.map((mapFile) => mapFile.path)).toEqual(["a.ts", "b.ts"])
+	expect(inspectionReadPlan.unreadPaths).toEqual(["crash.ts", "memory.ts"])
+	expect(reportedUnreadPaths.toSorted()).toEqual(["crash.ts", "memory.ts"])
+	expect(inspectionReadPlan.readerFailure).toBeUndefined()
+	expect(inspectionReadPlan.decision).toMatchObject({ mode: "full", reasons: ["first"] })
+})
+
+test("a first attempt with a missing binary plans the same full read of a degraded map", async () => {
+	useMissingReaderBinary()
+	const snapshotFiles = new Map([
+		["src/a.ts", "export const a = 1\n"],
+		["src/b.ts", "export const b = 2\n"],
+	])
+
+	// the plan keeps every file and reads all of them in full
+	const inspectionReadPlan = await planFirstRead(snapshotFiles)
+	expect(inspectionReadPlan.readerFailure?.message).toContain("cannot run")
+	expect(inspectionReadPlan.unreadPaths).toEqual(["src/a.ts", "src/b.ts"])
+	expect(inspectionReadPlan.decision).toMatchObject({ mode: "full", paths: ["src/a.ts", "src/b.ts"] })
+	expect([...snapshotFiles.keys()]).toEqual(["src/a.ts", "src/b.ts"])
 })

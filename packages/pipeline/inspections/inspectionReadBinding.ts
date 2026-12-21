@@ -68,11 +68,12 @@ export async function pinInspectionReadSelection(
 
 /**
  * Returns what the finding pass reads. A read pinned as incremental that lost its baseline reads its pinned selection
- * in incremental mode. If no attempt pinned one, the read is interrupted and reads what its plan selected.
+ * in incremental mode. If no attempt pinned one, the read is interrupted and reads what its plan selected. A degraded
+ * read that kept its baseline keeps its Inspection's pinned mode and selection.
  */
 export async function loadFindingReadInputs(
 	pinnedInspection: Pick<PinnedInspectionRow, "inspectionId" | "readAlias" | "readMode">,
-	readPlan: Pick<InspectionReadPlan, "decision" | "isBaselineUnusable">,
+	readPlan: Pick<InspectionReadPlan, "decision" | "isBaselineUnusable" | "readerFailure">,
 ): Promise<InspectionFindingReadInputs> {
 	// read the plan's own selection
 	const { decision: readDecision } = readPlan
@@ -81,7 +82,12 @@ export async function loadFindingReadInputs(
 		selectedPaths: readDecision.mode === "incremental" ? readDecision.paths : undefined,
 		excerpts: readDecision.excerpts,
 	}
-	if (!hasPinnedReadLostBaseline(pinnedInspection, readPlan)) {
+	// a read that lost its baseline closes as a lost baseline does, whether or not its read is degraded
+	const isBaselineLost = hasPinnedReadLostBaseline(pinnedInspection, readPlan)
+	if (readPlan.readerFailure && pinnedInspection.readAlias && !isBaselineLost) {
+		return loadDegradedReadInputs(pinnedInspection, plannedReadInputs)
+	}
+	if (!isBaselineLost) {
 		return { ...plannedReadInputs, isBaselineLost: false, isIncrementalReadInterrupted: false }
 	}
 
@@ -102,21 +108,51 @@ export async function loadFindingReadInputs(
 	}
 }
 
+// keep the pinned mode of a degraded read, and the selection that an incremental read pinned. a map with no imports
+// selects other neighbors
+async function loadDegradedReadInputs(
+	pinnedInspection: Pick<PinnedInspectionRow, "inspectionId" | "readMode">,
+	plannedReadInputs: Pick<InspectionFindingReadInputs, "readMode" | "selectedPaths" | "excerpts">,
+): Promise<InspectionFindingReadInputs> {
+	// read every file of a read pinned as full
+	const keptBaselineInputs = { isBaselineLost: false, isIncrementalReadInterrupted: false }
+	if (pinnedInspection.readMode === "full") {
+		return { readMode: "full", selectedPaths: undefined, excerpts: undefined, ...keptBaselineInputs }
+	}
+	// read the selection that an earlier attempt pinned, or the plan's own on the first attempt
+	const pinnedSelection = await readInspectionStep<PinnedReadSelection>(
+		pinnedInspection.inspectionId,
+		READ_SELECTION_STEP_KEY,
+	)
+	if (!pinnedSelection) {
+		return { ...plannedReadInputs, ...keptBaselineInputs }
+	}
+	return {
+		readMode: "incremental",
+		selectedPaths: pinnedSelection.paths,
+		excerpts: new Map(pinnedSelection.excerpts),
+		...keptBaselineInputs,
+	}
+}
+
 /**
  * Binds the model and the mode of a scheduled or creation read before its first charge and rejects a conflicting retry.
  */
 export async function pinInspectionRead(
 	pinnedInspection: PinnedInspectionRow,
-	readPlan: Pick<InspectionReadPlan, "aiModelAlias" | "isBaselineUnusable"> & {
+	readPlan: Pick<InspectionReadPlan, "aiModelAlias" | "isBaselineUnusable" | "readerFailure"> & {
 		decision: Pick<InspectionReadPlan["decision"], "mode">
 	},
 ): Promise<void> {
 	// reject a retry that changes the bound model or mode
 	const { aiModelAlias, decision: readDecision } = readPlan
 	if (pinnedInspection.readAlias) {
-		// keep the confirmed mode of an incremental read that lost its baseline
+		// keep the confirmed mode of an incremental read that lost its baseline, and of a degraded read
 		const hasReadModeChanged =
-			readDecision.mode !== pinnedInspection.readMode && !hasPinnedReadLostBaseline(pinnedInspection, readPlan)
+			readDecision.mode !== pinnedInspection.readMode &&
+			!hasPinnedReadLostBaseline(pinnedInspection, readPlan) &&
+			!readPlan.readerFailure
+		// reject another model or another mode
 		if (aiModelAlias !== pinnedInspection.readAlias || hasReadModeChanged) {
 			throw new Error("Inspection estimate changed")
 		}

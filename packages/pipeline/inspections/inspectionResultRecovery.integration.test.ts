@@ -9,7 +9,7 @@ import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 import { chargeInspection, readInspectionStep } from "./inspectionCost"
-import { commitInspectionProgress, toInspectionPassResult } from "./inspectionProgress"
+import { commitInspectionProgress, recordInspectionGap, toInspectionPassResult } from "./inspectionProgress"
 import { publishRecoveredInspection } from "./inspectionPublication"
 import { isIsolatedInspectionDatabase, toInspectionCheckpointFixture } from "./inspectionRecoveryFixtures"
 import {
@@ -240,3 +240,28 @@ test.skipIf(!isIsolatedInspectionDatabase)("a rerun uses the closest saved resul
 		expect(await readInspectionResult(firstId, stepKey)).toEqual({ inspectionId: firstId })
 	})
 })
+
+test.skipIf(!isIsolatedInspectionDatabase)(
+	"a gap recorded after the comparison wrote the findings leaves the report's coverage alone",
+	async () => {
+		await withInspectionFixture("performance", async ({ charge: { inspectionId } }) => {
+			// read the Inspection's stored gaps
+			const readReportGaps = async (): Promise<unknown> => {
+				const [inspectionRow] = await db
+					.select({ reportGaps: inspections.reportGaps })
+					.from(inspections)
+					.where(eq(inspections.id, inspectionId))
+				return inspectionRow?.reportGaps
+			}
+
+			// a running Inspection records a gap until the comparison writes its findings
+			await recordInspectionGap(inspectionId, { reason: "context" })
+			expect(await readReportGaps()).toEqual([{ reason: "context" }])
+
+			// a comparison retry whose snapshot read degrades after the write changes nothing
+			await db.update(inspections).set({ findingsWrittenAt: new Date() }).where(eq(inspections.id, inspectionId))
+			await recordInspectionGap(inspectionId, { reason: "reader", items: ["src/work1.ts"] })
+			expect(await readReportGaps()).toEqual([{ reason: "context" }])
+		})
+	},
+)

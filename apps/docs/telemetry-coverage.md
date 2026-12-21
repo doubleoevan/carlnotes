@@ -24,6 +24,16 @@ missing and logs and sends the Sentry warning `Inspection read evidence unreadab
 map version finishes on its pinned selection and records the `baseline` gap. The gap makes the report partial, sends the
 terminal ending error with reason `baseline`, and the admin weekly read counts it as `partial_baseline`.
 
+A source reader that cannot run never fails a read. After three tries the read degrades, records one `reader` gap for
+the whole selection and the `static` gap, and publishes as a partial report with the terminal ending error for those
+reasons. Sentry receives the reader's error once per Inspection, by name and with `read: "sourceReader"`, never its
+message or a path, through `recordSourceReaderGap`, which an `inspection_steps` row guards. The comparison, the rechecks
+and the guidance record the same `reader` gap if their snapshot read degrades, and the first degraded read of an
+Inspection, the plan read or a snapshot read, sends the one report. An Inspection on the older workflow records no gap,
+so its read stops on a source reader failure and fails the Inspection. No new Inspection starts on the older workflow. A
+degraded read counts every selected file in `filesFailedToParse` and none in `filesParsed`. The admin weekly read counts
+it as `partial_reader`.
+
 The admin weekly read combines stage durations with boundary retry counts, `outageWaitMs`, `checkpointBytes`, `checkpointMs`, `checkpointFailures`, latest `checkpointLag`, `checkpointPeakLag` and `partial_` counts by reason. Keep missing observations distinct from measured zero. Detailed omissions remain encrypted and require Topic access.
 
 ## Reading an Inspection week

@@ -209,3 +209,10 @@ export function makeTemporaryFolder(): string {
 export function useFixtureBinary(): void {
 	Bun.env.SOURCE_READER_PATH = writeFixtureBinary(makeTemporaryFolder())
 }
+
+/**
+ * Runs the reads of one test on a binary path that holds no file, inside a new folder that only this user can write.
+ */
+export function useMissingReaderBinary(): void {
+	Bun.env.SOURCE_READER_PATH = join(makeTemporaryFolder(), "source-reader")
+}

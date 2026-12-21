@@ -34,8 +34,8 @@ async function judge(
 	inspectionGuidanceInput: InspectionGuidanceInput,
 	priorInspectionGuidanceInput?: InspectionGuidanceInput,
 ): Promise<Judgment> {
-	const { snapshotFiles, signal, inspectionKind, litellmApiKey } = options
-	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal })
+	const { snapshotFiles, signal, inspectionKind, litellmApiKey, pinnedInspection } = options
+	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal, pinnedInspection })
 	const guidanceEvidence = currentGuidanceEvidence(snapshotEvidence, inspectionGuidanceInput)
 	const { digest: evidenceDigest, quotedControlPaths } = guidanceEvidence
 	// A removed supporting file can invalidate both a decision and the proposed fix.

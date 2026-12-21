@@ -6,7 +6,7 @@ import { inspectionReportedFindings, inspectionSteps, inspections } from "@carln
 import { pendingStepReceipt, unsettledInspectionDollars } from "@carlnotes/models/inspectionModelCalls"
 import { replaceUserSpendReservation } from "@carlnotes/models/spendReservations"
 import { retryOperation } from "@carlnotes/server/inspectionRetry"
-import { and, eq, sql } from "drizzle-orm"
+import { and, eq, isNull, sql } from "drizzle-orm"
 import type { InspectionCheckpoint, StoredCheckpointOptions } from "./inspectionCheckpoint"
 import { prepareInspectionCursor, restoreInspectionCursor } from "./inspectionCursor"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
@@ -55,11 +55,13 @@ export async function saveInspectionRecoveryMetrics(
 /** Records the missing part once without altering the last complete baseline. */
 export async function recordInspectionGap(inspectionId: string, gap: InspectionGap): Promise<void> {
 	await db.transaction(async (transaction) => {
-		// serialize independent failures and leave already published results intact
+		// serialize independent failures and leave a report whose findings are written intact
 		const [inspectionRow] = await transaction
 			.select({ gaps: inspections.reportGaps })
 			.from(inspections)
-			.where(and(eq(inspections.id, inspectionId), eq(inspections.status, "running")))
+			.where(
+				and(eq(inspections.id, inspectionId), eq(inspections.status, "running"), isNull(inspections.findingsWrittenAt)),
+			)
 			.for("update")
 		if (!inspectionRow) {
 			return
