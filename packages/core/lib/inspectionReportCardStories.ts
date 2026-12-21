@@ -149,6 +149,18 @@ export function toInspectionStoryReport(inspectionKind: keyof typeof STORY_REPOR
 	}
 }
 
+/** The README badge of a complete, a partial and an ungraded report, with the text each badge shows. */
+export const INSPECTION_README_BADGE_STORY_REPORTS: {
+	reportState: "complete" | "partial" | "ungraded"
+	score: number | null
+	partialOpenCount?: number
+	badgeText: string
+}[] = [
+	{ reportState: "complete", score: 91.5, badgeText: "91.50%" },
+	{ reportState: "partial", score: 87.25, partialOpenCount: 7, badgeText: "87.25%" },
+	{ reportState: "ungraded", score: null, partialOpenCount: 20, badgeText: "20 issues" },
+]
+
 /**
  * Pairs each story Topic with its overall score. A Security Topic is invite only, because it is never public, and every
  * other kind's is public.

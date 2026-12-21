@@ -5,7 +5,11 @@ import { InspectionRepositoryActions } from "@carlnotes/core/components/Inspecti
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import type { InspectionFindingsState } from "@carlnotes/core/hooks/useInspectionFindings"
 import { FIX_PROMPT_STORY_REQUESTS } from "@carlnotes/core/lib/fixPromptDialogStories"
-import { toInspectionReadmeBadgeStory, toInspectionStoryReport } from "@carlnotes/core/lib/inspectionReportCardStories"
+import {
+	INSPECTION_README_BADGE_STORY_REPORTS,
+	toInspectionReadmeBadgeStory,
+	toInspectionStoryReport,
+} from "@carlnotes/core/lib/inspectionReportCardStories"
 import {
 	INSPECTION_STORY_FAILED_REPOSITORY,
 	INSPECTION_STORY_PAUSED_REPOSITORY,
@@ -317,6 +321,34 @@ export const TechStackPartial: Story = {
 export const TechStackEmpty: Story = {
 	...TechStack,
 	args: { findingsState: { ...toStoryFindingsState(), inspectionPackageChanges: [] } },
+}
+
+// a complete, a partial and an ungraded report's README badges show the score or the issue count and never say partial
+export const ReadmeBadges: Story = {
+	play: async ({ canvasElement }) => {
+		// each badge draws its own text and no partial marker
+		const badgeImageSources = [...canvasElement.querySelectorAll("img")].map((badgeImage) =>
+			decodeURIComponent(badgeImage.src),
+		)
+		await expect(badgeImageSources).toHaveLength(INSPECTION_README_BADGE_STORY_REPORTS.length)
+		for (const [index, { badgeText }] of INSPECTION_README_BADGE_STORY_REPORTS.entries()) {
+			await expect(badgeImageSources[index]).toContain(`>${badgeText}</text>`)
+			await expect(badgeImageSources[index]).not.toContain("partial")
+		}
+	},
+	render: () => (
+		<div className="flex flex-wrap gap-3">
+			{INSPECTION_README_BADGE_STORY_REPORTS.map(({ reportState, score, partialOpenCount }) => (
+				<InspectionReadmeBadge
+					key={reportState}
+					{...toInspectionReadmeBadgeStory("performance")}
+					score={score}
+					partialOpenCount={partialOpenCount}
+					elements={INSPECTION_README_BADGE_ELEMENTS}
+				/>
+			))}
+		</div>
+	),
 }
 
 // the accessible name of the Your topics section's page numbers

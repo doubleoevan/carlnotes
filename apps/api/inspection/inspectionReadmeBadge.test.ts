@@ -16,11 +16,12 @@ import { documentsRoute } from "../documents"
 
 afterEach(restoreConnectionPool)
 
-// stub the inspection kind and completion status independently of the report rows
+// stub the inspection kind and completion status independently of the report rows. a report with no score is partial
 function stubInspectionReadmeBadgeRead(
 	inspectionKind: string | null,
 	scores: (number | null)[],
 	hasPublishedInspection = true,
+	isPartial = false,
 ): SentQuery[] {
 	return stubConnectionPool(({ text }) => {
 		if (text.includes('from "topics"')) {
@@ -29,7 +30,7 @@ function stubInspectionReadmeBadgeRead(
 		return scores.map((score) => [
 			{
 				score,
-				...(score === null ? { issueCount: 20, isPartial: true } : {}),
+				...(score === null || isPartial ? { issueCount: 20, isPartial: true } : {}),
 				subjects: [],
 				severityCounts: { critical: 0, high: 0, medium: 0, low: 0 },
 			},
@@ -42,8 +43,16 @@ function stubInspectionReadmeBadgeRead(
 test("a published report with no finished areas shows the issue count and no numeric grade", async () => {
 	stubInspectionReadmeBadgeRead("performance", [null])
 	const svg = await (await documentsRoute.request("/badge/topic-1.svg")).text()
-	expect(svg).toContain("20 issues · partial")
-	expect(svg).not.toMatch(/pending|[0-9]+%/)
+	expect(svg).toContain(">20 issues</text>")
+	expect(svg).not.toMatch(/pending|partial|[0-9]+%/)
+})
+
+test("a partial report with a score shows the score alone", async () => {
+	stubInspectionReadmeBadgeRead("performance", [91], true, true)
+	const svg = await (await documentsRoute.request("/badge/topic-1.svg")).text()
+	expect(svg).toContain(">91%</text>")
+	expect(svg).toContain('aria-label="performance: 91%"')
+	expect(svg).not.toContain("partial")
 })
 
 for (const [inspectionKind, readmeBadgeLabel, scores, scoreText, color] of [

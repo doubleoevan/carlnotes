@@ -56,13 +56,12 @@ export function toInspectionReadmeBadgeSvg(
 	formatScore: (score: number) => string,
 	partialOpenCount?: number,
 ): string {
+	// show the score alone. a partial report with no grade shows its open issue count
+	const ungradedText =
+		partialOpenCount === undefined ? "pending" : `${partialOpenCount} ${partialOpenCount === 1 ? "issue" : "issues"}`
+	const scoreText = score === null ? ungradedText : formatScore(score)
+
 	// reserve room for the mug and both decimal places of a fractional score
-	const isPartial = partialOpenCount !== undefined
-	const ungradedText = isPartial
-		? `${partialOpenCount} ${partialOpenCount === 1 ? "issue" : "issues"} · partial`
-		: "pending"
-	const scoreText = score === null ? ungradedText : formatScore(score) + (isPartial ? " · partial" : "")
-	// Measure both sections after formatting the partial marker.
 	const badgeLabelWidth = Math.ceil(readmeBadgeLabel.length * 6.5) + 28
 	const scoreSectionWidth = Math.ceil(scoreText.length * 7) + 12
 	const badgeWidth = badgeLabelWidth + scoreSectionWidth

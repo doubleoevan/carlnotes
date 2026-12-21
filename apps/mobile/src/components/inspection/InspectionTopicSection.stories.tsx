@@ -5,7 +5,11 @@ import { InspectionRepositoryActions } from "@carlnotes/core/components/Inspecti
 import { InspectionRepositoryLine } from "@carlnotes/core/components/InspectionRepositoryLine"
 import type { InspectionFindingsState } from "@carlnotes/core/hooks/useInspectionFindings"
 import { FIX_PROMPT_STORY_REQUESTS } from "@carlnotes/core/lib/fixPromptDialogStories"
-import { toInspectionReadmeBadgeStory, toInspectionStoryReport } from "@carlnotes/core/lib/inspectionReportCardStories"
+import {
+	INSPECTION_README_BADGE_STORY_REPORTS,
+	toInspectionReadmeBadgeStory,
+	toInspectionStoryReport,
+} from "@carlnotes/core/lib/inspectionReportCardStories"
 import {
 	INSPECTION_STORY_FAILED_REPOSITORY,
 	INSPECTION_STORY_PAUSED_REPOSITORY,
@@ -17,7 +21,7 @@ import {
 	useTechStackStoryState,
 } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
-import { ScrollView } from "react-native"
+import { ScrollView, View } from "react-native"
 import { Pagination } from "@/components/common/Pagination"
 import { FixPromptPanel } from "./FixPromptDialog"
 import { InspectionReportButton } from "./InspectionReportCard"
@@ -171,6 +175,23 @@ export const TechStackPartial: Story = {
 export const TechStackEmpty: Story = {
 	...TechStack,
 	args: { findingsState: { ...toStoryFindingsState(), inspectionPackageChanges: [] } },
+}
+
+// a complete, a partial and an ungraded report's README badges show the score or the issue count and never say partial
+export const ReadmeBadges: Story = {
+	render: () => (
+		<View className="flex-row flex-wrap gap-3 p-4">
+			{INSPECTION_README_BADGE_STORY_REPORTS.map(({ reportState, score, partialOpenCount }) => (
+				<InspectionReadmeBadge
+					key={reportState}
+					{...toInspectionReadmeBadgeStory("performance")}
+					score={score}
+					partialOpenCount={partialOpenCount}
+					elements={INSPECTION_README_BADGE_ELEMENTS}
+				/>
+			))}
+		</View>
+	),
 }
 
 // an inspection Topic's row on the Topics screen keeps its issue pages inside the issue card, apart from the section's
