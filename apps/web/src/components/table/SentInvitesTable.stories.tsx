@@ -9,7 +9,7 @@ import { TeamLink } from "@/components/team/TeamLink"
 import { STANDALONE_LINK_CLASS } from "@/lib/styleClasses"
 import { FIXTURE_DATE, LLM_TOOLING_TOPIC_FIXTURE, STORY_PEOPLE, toStoryProfile } from "../../../.storybook/fixtures"
 import { STORY_TEAMS } from "../../../.storybook/fixtures/teams"
-import { findVisibleByRole } from "../../../.storybook/play"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { type SentInviteRow, SentInvitesTable } from "./SentInvitesTable"
 import { TEAM_INVITES_TABLE_LABELS } from "./TeamInvitesTable"
 
@@ -121,6 +121,6 @@ export const ConfirmWithdraw: Story = {
 	play: async ({ canvas, userEvent }) => {
 		// the confirmation fades and zooms in, so it is visible once the animation ends
 		await userEvent.click(canvas.getByRole("switch", { name: "Withdraw the invite to pat@example.com" }))
-		await findVisibleByRole("dialog")
+		await findLoadedDialog()
 	},
 }

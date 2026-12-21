@@ -6,8 +6,9 @@ import {
 } from "@carlnotes/client/billingClient"
 import type { FixPromptModelRecommendationRow } from "@carlnotes/contracts/fixPrompts"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, mocked, screen, waitFor, within } from "storybook/test"
+import { expect, fn, mocked, waitFor, within } from "storybook/test"
 import { FIXTURE_DATE, STORY_PEOPLE } from "../../../.storybook/fixtures"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { FixPromptModelRecommendationsCard } from "./FixPromptModelRecommendationsCard"
 
 // the recommended line for large fixes saved by a person, and the line for small fixes saved by an account since closed
@@ -76,7 +77,7 @@ export const Saved: Story = {
 	play: async ({ canvas, canvasElement, userEvent, args }) => {
 		// a new model name on the recommended line
 		await userEvent.click(canvas.getByRole("button", { name: "Edit Fable 5.2 for large fixes" }))
-		const dialog = within(await screen.findByRole("dialog"))
+		const dialog = within(await findLoadedDialog())
 		const modelInput = dialog.getByLabelText("Model")
 		await userEvent.clear(modelInput)
 		await userEvent.type(modelInput, "Fable 5.3")
@@ -99,7 +100,7 @@ export const Deleted: Story = {
 	play: async ({ canvas, canvasElement, userEvent, args }) => {
 		// the dialog names the line, its fix effort, and its position
 		await userEvent.click(canvas.getByRole("button", { name: "Delete Fable 5.2 for large fixes" }))
-		const dialog = within(await screen.findByRole("dialog"))
+		const dialog = within(await findLoadedDialog())
 		await expect(dialog.getByText("Delete the Claude Code line for large fixes at position 0?")).toBeInTheDocument()
 		await userEvent.click(dialog.getByRole("button", { name: "Delete line" }))
 
@@ -121,7 +122,7 @@ export const Refused: Story = {
 	},
 	play: async ({ canvas, canvasElement, userEvent, args }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Edit GPT-6 Luna for small fixes" }))
-		const dialog = within(await screen.findByRole("dialog"))
+		const dialog = within(await findLoadedDialog())
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }))
 		const documentBody = canvasElement.ownerDocument.body
 		await waitFor(() =>
@@ -138,7 +139,7 @@ export const KeptBack: Story = {
 	args: { rows: [] },
 	play: async ({ canvas, canvasElement, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Add" }))
-		const dialog = within(await screen.findByRole("dialog"))
+		const dialog = within(await findLoadedDialog())
 		await userEvent.click(dialog.getByRole("button", { name: "Add" }))
 		const documentBody = canvasElement.ownerDocument.body
 		await waitFor(() =>

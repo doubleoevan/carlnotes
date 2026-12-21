@@ -4,7 +4,7 @@
 import { toHomeRankDialogLabels, toProfileRankDialogLabels } from "@carlnotes/core/lib/rankDialog"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fireEvent, fn, screen, waitFor, within } from "storybook/test"
-import { findVisibleByRole } from "../../../.storybook/play"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { RankDialog } from "./RankDialog"
 
 // three home topics, and the page's topic, not among them
@@ -36,7 +36,7 @@ type Story = StoryObj<typeof meta>
 // the page's topic appended at the end, with the check on its row, and Save sends the order as it stands
 export const Default: Story = {
 	play: async ({ userEvent, args }) => {
-		const dialog = within(await screen.findByRole("dialog"))
+		const dialog = within(await findLoadedDialog())
 		await expect(dialog.getByRole("button", { name: "4 Sourdough" })).toHaveAttribute("aria-pressed", "true")
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }))
 		await expect(args.onSave).toHaveBeenCalledWith([
@@ -51,9 +51,8 @@ export const Default: Story = {
 // a touch on the grip moves the row without selecting the page topic or saving early
 export const TouchOrder: Story = {
 	play: async ({ userEvent, args }) => {
-		// wait for the opening zoom before measuring the drop target
-		const dialog = await findVisibleByRole("dialog")
-		await Promise.allSettled(dialog.getAnimations().map(({ finished }) => finished))
+		// the dialog's opening zoom has ended before the drop target is measured
+		const dialog = await findLoadedDialog()
 		const rows = within(dialog)
 		const grip = rows.getByRole("button", { name: "Move City cycling" })
 		const destination = rows.getByRole("button", { name: "Move LLM tooling" }).getBoundingClientRect()
@@ -105,7 +104,7 @@ export const First: Story = {
 		featuredItems: [],
 	},
 	play: async ({ userEvent, args }) => {
-		const dialog = within(await screen.findByRole("dialog"))
+		const dialog = within(await findLoadedDialog())
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }))
 		await expect(args.onSave).toHaveBeenCalledWith([{ id: "episode-1", position: 1 }])
 	},
@@ -124,7 +123,7 @@ export const Episodes: Story = {
 // the X on a featured row asks for confirmation, then clears that row alone and keeps the dialog open
 export const Dropped: Story = {
 	play: async ({ userEvent, args }) => {
-		const dialog = within(await screen.findByRole("dialog"))
+		const dialog = within(await findLoadedDialog())
 		await userEvent.click(dialog.getByRole("button", { name: "Remove City cycling from the home topics" }))
 		// the removal asks for confirmation before the save goes out
 		const confirmDialog = within(await screen.findByRole("dialog", { name: "Remove from home topics?" }))

@@ -3,7 +3,8 @@ import { fetchUserBlocks, sendUserUnblock } from "@carlnotes/client/userBlockCli
 import { UserBlocksCard, UserBlocksSection } from "@carlnotes/core/components/UserBlocksSection"
 import { BLOCKED_USER_FIXTURES, BLOCKED_USER_ID, toLoadedUserBlocksList } from "@carlnotes/core/lib/userBlocksStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, mocked, screen, waitFor, within } from "storybook/test"
+import { expect, fn, mocked, waitFor, within } from "storybook/test"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { USER_BLOCKS_ELEMENTS } from "./AccountFields"
 
 // a loaded list, which each state story changes
@@ -55,7 +56,7 @@ export const FromClient: Story = {
 	play: async ({ canvas, userEvent }) => {
 		await expect(await canvas.findByRole("link", { name: "carlos" })).toBeVisible()
 		await userEvent.click(canvas.getAllByRole("button", { name: "Unblock" })[0] as HTMLElement)
-		await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Unblock" }))
+		await userEvent.click(within(await findLoadedDialog()).getByRole("button", { name: "Unblock" }))
 		await waitFor(() => expect(canvas.queryByRole("link", { name: "carlos" })).not.toBeInTheDocument())
 	},
 }

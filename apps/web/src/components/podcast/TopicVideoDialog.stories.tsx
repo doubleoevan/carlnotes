@@ -4,7 +4,7 @@ import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core
 import { toRecentUpdatesVideoStoryRequest } from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, waitFor, within } from "storybook/test"
-import { findVisibleByRole } from "../../../.storybook/play"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { TopicVideoDialog } from "./TopicVideoDialog"
 
 // The ordinary episode stories share these args. Reel variants supply their video request in render.
@@ -102,7 +102,7 @@ export const ColdReel: Story = {
 
 export const ReelPreparing: Story = {
 	play: async () => {
-		const dialog = await findVisibleByRole("dialog")
+		const dialog = await findLoadedDialog()
 		await expect(within(dialog).getByText("Steeping…")).toBeVisible()
 		await expect(dialog.scrollWidth).toBe(dialog.clientWidth)
 	},

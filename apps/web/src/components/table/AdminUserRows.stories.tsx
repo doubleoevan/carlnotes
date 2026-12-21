@@ -15,7 +15,7 @@ import {
 } from "../../../.storybook/fixtures/adminUsers"
 import { STORY_TEAMS } from "../../../.storybook/fixtures/teams"
 import { OWNER_TOPIC_FIXTURES } from "../../../.storybook/fixtures/topics"
-import { findVisibleByRole } from "../../../.storybook/play"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { StoryTable } from "../../../.storybook/tableDecorators"
 import { UserRow } from "./AdminUserRows"
 import { AdminUsersTableHead } from "./AdminUsersTable"
@@ -126,6 +126,6 @@ export const ConfirmClose: Story = {
 	play: async ({ canvas, userEvent }) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Close vienna's account" }))
 		// the dialog fades in, so wait for it to show
-		await findVisibleByRole("dialog")
+		await findLoadedDialog()
 	},
 }

@@ -7,6 +7,7 @@ import {
 } from "@carlnotes/core/lib/topicMemoryStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, screen, waitFor } from "storybook/test"
+import { waitForOpenAnimation } from "../../../.storybook/play"
 import { PHONE_VIEWPORT_GLOBALS } from "../../../.storybook/viewports"
 import { TopicJournalButton as TopicMemoriesDialog } from "./TopicJournalButton"
 import { TopicScanHistory } from "./TopicScanHistory"
@@ -135,6 +136,6 @@ export const Empty: Story = {
 // visibility assertions run after the dialog's open animation in every story
 async function waitForTopicMemoriesDialog(title: string): Promise<void> {
 	const dialog = await screen.findByRole("dialog", { name: title })
-	await Promise.allSettled(dialog.getAnimations().map(({ finished }) => finished))
+	await waitForOpenAnimation(dialog)
 	await expect(dialog).toBeVisible()
 }

@@ -26,18 +26,29 @@ export async function findVisibleByText(...findArgs: Parameters<typeof screen.fi
 }
 
 /**
- * Returns the open dialog once its content has loaded. A lazy dialog opens as a busy frame, which the dialog replaces
- * once its code loads.
+ * Returns the open dialog once its content has loaded and its fade has ended. A lazy dialog opens as a busy frame,
+ * which the dialog replaces once its code loads.
  */
 export async function findLoadedDialog(): Promise<HTMLElement> {
-	return waitFor(
+	// wait for the loaded dialog, then for its opening fade
+	const dialog = await waitFor(
 		() => {
-			const dialog = screen.getByRole("dialog")
-			expect(dialog).not.toHaveAttribute("aria-busy", "true")
-			return dialog
+			const loadedDialog = screen.getByRole("dialog")
+			expect(loadedDialog).not.toHaveAttribute("aria-busy", "true")
+			expect(loadedDialog).toBeVisible()
+			return loadedDialog
 		},
 		{ timeout: LAZY_DIALOG_LOAD_TIMEOUT_MS },
 	)
+	await waitForOpenAnimation(dialog)
+	return dialog
+}
+
+/**
+ * Waits for the element's own animations to end, such as a dialog's opening fade and zoom.
+ */
+export async function waitForOpenAnimation(element: Element): Promise<void> {
+	await Promise.allSettled(element.getAnimations().map(({ finished }) => finished))
 }
 
 // how long a lazy dialog's code may take to load in the slower capture container

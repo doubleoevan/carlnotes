@@ -4,7 +4,7 @@ import {
 } from "@carlnotes/core/lib/fixPromptDialogStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, userEvent, within } from "storybook/test"
-import { findVisibleByRole } from "../../../.storybook/play"
+import { findVisibleByRole, waitForOpenAnimation } from "../../../.storybook/play"
 import { FixPromptExportButton } from "./FixPromptButton"
 
 // the "Export prompt" button of the issues list, which opens the export dialog. its requests answer at once and reach
@@ -24,7 +24,7 @@ export const Opened: Story = {
 		const page = within(canvasElement.ownerDocument.body)
 		await userEvent.click(page.getByRole("button", { name: "Export prompt" }))
 		const dialog = await findVisibleByRole("dialog", { name: "Export prompt" })
-		await Promise.allSettled(dialog.getAnimations().map(({ finished }) => finished))
+		await waitForOpenAnimation(dialog)
 		await expect(await page.findByText("2 issues")).toBeVisible()
 	},
 }
