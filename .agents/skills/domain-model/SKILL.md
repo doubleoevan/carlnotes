@@ -221,12 +221,14 @@ Keep host-cached wire values unchanged: existing `ui://carlnotes/…` URIs and v
   this Scan, which review re-scored. Found counts sum to `found_count`, and kept counts plus the earlier count sum to
   `kept_count`. A stopped Scan, a failed workflow, and a Scan from before the column hold `null`.
 - A Scan has **one Budget**, created before ingestion. Every stage charges into it — `ingestion` (the Sources' own
-  spend: Exa for `search` and TwitterAPI.io for `x`), `embedding`, `fetch`, `scoringCheap`, `scoringPremium` — so
+  spend: Exa for `search` and the X API for `x`), `embedding`, `fetch`, `scoringCheap`, `scoringPremium` — so
   `Scan.cost` is that Budget's total and `stage_costs` is its breakdown, and the one spend limit sees everything the
-  Scan charges. Never sum a separately tracked ingestion number alongside it.
+  Scan charges except the X reads. Never sum a separately tracked ingestion number alongside it.
 - A paid ingester reports the dollars it really spent, never zero, and bounds one Scan's spend with its own read limit.
   The Budget is charged once after every Source returns, so a Source cannot consult it mid-run and the limit has to hold
-  without one.
+  without one. The X reads are the Budget's **limit-exempt** spend (`limitExemptDollars`): `Scan.cost` includes them,
+  and the spend limit that gates embedding, fetch, and scoring leaves them out, so a busy account cannot stop a Scan from
+  scoring.
 
 ## Auth infrastructure is not domain vocabulary
 Better Auth manages `users`, `sessions`, `accounts`, `verifications` — identity/access plumbing, the same tier as

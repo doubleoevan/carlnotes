@@ -4,16 +4,7 @@
 import { db } from "@carlnotes/db"
 import type { PersonalSourcesReviewContext } from "@carlnotes/db/personalSourcesContext"
 import { resources } from "@carlnotes/db/schema/scans"
-import {
-	type Budget,
-	CHEAP_COST_PER_MILLION_TOKENS,
-	canSpend,
-	charge,
-	chargeScoringFailure,
-	newBudget,
-	premiumModelCost,
-	tokenCost,
-} from "@carlnotes/models/budget"
+import { CHEAP_COST_PER_MILLION_TOKENS, premiumModelCost, tokenCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { cheapModel, LOW_REASONING_PROVIDER_OPTIONS, SCORE_OUTPUT_TOKENS, scoreModel } from "@carlnotes/models/models"
 import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
@@ -23,6 +14,7 @@ import { loadCurrentDayContext } from "@carlnotes/models/prompts/currentDayConte
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { toTopicMemoryPromptTemplate } from "@carlnotes/models/prompts/topicMemoryBackground"
 import { filterPremiumPrompt, writePrompt } from "@carlnotes/models/prompts/write"
+import { type Budget, canSpend, charge, chargeScoringFailure, newBudget } from "@carlnotes/models/scanBudget"
 import { generateText, type LanguageModel, Output } from "ai"
 import { and, eq, ne } from "drizzle-orm"
 import { z } from "zod"

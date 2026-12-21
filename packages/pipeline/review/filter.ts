@@ -5,16 +5,10 @@ import type { PersonalSourceScoreBonus } from "@carlnotes/contracts/sourceScorin
 import { db } from "@carlnotes/db"
 import { EMBED_MODEL_NAME, filteredFindings, findings, resources } from "@carlnotes/db/schema/scans"
 import { sources } from "@carlnotes/db/schema/topics"
-import {
-	type Budget,
-	canSpend,
-	charge,
-	EMBED_COST_PER_MILLION_TOKENS,
-	toEstimatedTokens,
-	tokenCost,
-} from "@carlnotes/models/budget"
+import { EMBED_COST_PER_MILLION_TOKENS, toEstimatedTokens, tokenCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { embedVectors } from "@carlnotes/models/models"
+import { type Budget, canSpend, charge } from "@carlnotes/models/scanBudget"
 import { reportError } from "@carlnotes/server/monitoring"
 import { cosineSimilarity } from "ai"
 import { and, eq, inArray, notInArray, or, sql } from "drizzle-orm"

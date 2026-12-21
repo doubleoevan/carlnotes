@@ -1,6 +1,6 @@
 // each sender's scoring call writes a page-only explanation and their private annotation
 import type { PersonalSourcesReviewContext } from "@carlnotes/db/personalSourcesContext"
-import { type Budget, charge, chargeScoringFailure, premiumModelCost } from "@carlnotes/models/budget"
+import { premiumModelCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { LOW_REASONING_PROVIDER_OPTIONS, SCORE_OUTPUT_TOKENS, scoreModel } from "@carlnotes/models/models"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
@@ -8,6 +8,7 @@ import { loadCurrentDayContext } from "@carlnotes/models/prompts/currentDayConte
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { toTopicMemoryPromptTemplate } from "@carlnotes/models/prompts/topicMemoryBackground"
 import { toUntrustedPromptText, writePrompt } from "@carlnotes/models/prompts/write"
+import { type Budget, charge, chargeScoringFailure } from "@carlnotes/models/scanBudget"
 import { generateText, Output } from "ai"
 import { z } from "zod"
 import { assertPersonalSourcesReviewCurrent, PersonalSourcesReviewError } from "./reviewContext"

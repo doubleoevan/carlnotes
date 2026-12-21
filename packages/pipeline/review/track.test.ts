@@ -1,7 +1,8 @@
 // track tests for the review's finding count, and for the spend accounting and the limits every stage of a Scan
 // reads off it
 import { expect, test } from "bun:test"
-import { canScoreResource, canSpend, charge, newBudget, tokenCost } from "@carlnotes/models/budget"
+import { tokenCost } from "@carlnotes/models/budget"
+import { canScoreResource, canSpend, charge, newBudget } from "@carlnotes/models/scanBudget"
 import { countAddedOrFilteredFindings } from "./track"
 
 // a finding this scan added and the filter kept counts once

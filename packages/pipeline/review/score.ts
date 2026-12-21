@@ -2,18 +2,20 @@
 
 import type { scans } from "@carlnotes/db/schema/scans"
 import {
-	type Budget,
 	CHEAP_COST_PER_MILLION_TOKENS,
-	canScoreResource,
 	FIRECRAWL_COST_PER_FETCH,
 	premiumModelCost,
-	releaseScanSpend,
-	reserveScanSpend,
 	toEstimatedTokens,
-	toFetchCountField,
 	tokenCost,
 } from "@carlnotes/models/budget"
 import { isBudgetRejection, SCORE_OUTPUT_TOKENS } from "@carlnotes/models/models"
+import {
+	type Budget,
+	canScoreResource,
+	releaseScanSpend,
+	reserveScanSpend,
+	toFetchCountField,
+} from "@carlnotes/models/scanBudget"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { toPositiveInteger } from "@carlnotes/server/envSettings"
 import { reportError } from "@carlnotes/server/monitoring"

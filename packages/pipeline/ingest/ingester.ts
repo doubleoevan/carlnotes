@@ -39,8 +39,9 @@ export function toResourceDiscovery(discoveredResource: DiscoveredResource): Res
 	}
 }
 
-// what the Scan gives an ingester beside the Source. the Scan owner's LiteLLM key bills an ingester's model calls
-export type IngestContext = { litellmApiKey?: string; scanId?: string }
+// what the Scan gives an ingester beside the Source. the Scan owner's LiteLLM key bills an ingester's model calls, and
+// the stop signal aborts when the user stops the Scan
+export type IngestContext = { litellmApiKey?: string; scanId?: string; stopSignal?: AbortSignal }
 
 // the ingester for one source kind. it takes a Source and the Scan's ingest context.
 // it returns the Resources it fetched plus the cost it incurred

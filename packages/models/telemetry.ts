@@ -6,7 +6,7 @@ import { setLangfuseTracerProvider, startActiveObservation } from "@langfuse/tra
 import { LangfuseVercelAiSdkIntegration } from "@langfuse/vercel-ai-sdk"
 import { AlwaysOnSampler, NodeTracerProvider } from "@opentelemetry/sdk-trace-node"
 import { registerTelemetry } from "ai"
-import type { Budget } from "./budget"
+import type { Budget } from "./scanBudget"
 
 // Langfuse's own tracer provider, kept so shutdown can flush it. null means telemetry never started
 let langfuseTracerProvider: NodeTracerProvider | null = null

@@ -12,7 +12,8 @@ import { loadRecentScanCostDollars } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { scans } from "@carlnotes/db/schema/scans"
 import { sources, topics } from "@carlnotes/db/schema/topics"
 import { clearVisitorTopicCaches } from "@carlnotes/db/topicFeedCaches"
-import { EXA_COST_PER_SEARCH, X_COST_PER_READ } from "@carlnotes/models/budget"
+import { EXA_COST_PER_SEARCH, X_COST_PER_POST_READ, X_COST_PER_USER_READ } from "@carlnotes/models/budget"
+import { MAX_TWEETS_PER_SOURCE } from "@carlnotes/pipeline/ingest/x"
 import { trackEvent } from "@carlnotes/server/analytics"
 import { and, count, eq, isNull } from "drizzle-orm"
 import type { AnalyticsProperties } from "../currentUser"
@@ -36,13 +37,13 @@ const FALLBACK_SOURCE_COUNT = 5
 // how many scans a month each frequency starts
 const SCANS_PER_MONTH: Record<(typeof frequencies)[number], number> = { daily: 30, weekdays: 22, weekly: 4 }
 
-// what a paid kind's ingester spends per scan, in dollars: five search queries, or a hundred x post reads
-// ponytail: flat estimates. read the ingesters' own limits if these drift from what the ingestion stage saves
+// what a paid kind's ingester spends per scan at most, in dollars: five search queries, or the x ingester's read limit
+// and its one author
+// ponytail: flat estimates. read the search ingester's own limit if it drifts from what the ingestion stage saves
 const SEARCH_QUERY_COUNT_PER_SCAN = 5
-const X_READ_COUNT_PER_SCAN = 100
 const INGESTION_COST_DOLLARS: Partial<Record<string, number>> = {
 	search: SEARCH_QUERY_COUNT_PER_SCAN * EXA_COST_PER_SEARCH,
-	x: X_READ_COUNT_PER_SCAN * X_COST_PER_READ,
+	x: MAX_TWEETS_PER_SOURCE * X_COST_PER_POST_READ + X_COST_PER_USER_READ,
 }
 
 // what one more source is projected to cost, in cents per scan and per month at the topic's frequency

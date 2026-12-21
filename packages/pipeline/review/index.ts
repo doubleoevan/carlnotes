@@ -3,7 +3,7 @@
 import { db } from "@carlnotes/db"
 import { findings, type scans } from "@carlnotes/db/schema/scans"
 import { loadSharedCommentTexts } from "@carlnotes/db/sharedComments"
-import type { Budget } from "@carlnotes/models/budget"
+import type { Budget } from "@carlnotes/models/scanBudget"
 import { traceStage } from "@carlnotes/models/telemetry"
 import { eq } from "drizzle-orm"
 import { buildTopicScanContext } from "../attach"

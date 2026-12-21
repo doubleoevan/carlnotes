@@ -1,6 +1,7 @@
 // suggested source check tests: the advertised feed link, the show name match, and the temporary failure
 import { expect, test } from "bun:test"
 import { FetchStatusError } from "@carlnotes/server/publicFetch"
+import { XCreditsDepletedError } from "./ingest/x"
 import { isSameShowName, isTemporaryFailure, toAdvertisedFeedHref } from "./suggestedSourceChecks"
 
 test("a page's link tags advertise its rss or atom feed in either attribute order", () => {
@@ -33,6 +34,11 @@ test("a podcast suggestion matches a show if either name holds the other", () =>
 test("a reddit suggestion survives a blocked host but not a missing subreddit", () => {
 	expect(isTemporaryFailure(new FetchStatusError("https://www.reddit.com/r/mcp/.rss", 403), "reddit")).toBe(true)
 	expect(isTemporaryFailure(new FetchStatusError("https://www.reddit.com/r/nope/.rss", 404), "reddit")).toBe(false)
+})
+
+// spent X credits refuse every request, so they say nothing about whether the handle exists
+test("an x suggestion survives spent credits", () => {
+	expect(isTemporaryFailure(new XCreditsDepletedError(), "x")).toBe(true)
 })
 
 // every other source kind reads 403 as the host to show that the source is not readable

@@ -205,7 +205,7 @@ inside the fence, as data.
 **Content safety runs in four layers**, each at the point where it costs least:
 
 -  **Source flags.** Exa search filters out unsafe content (`moderation: true`). The Reddit ingester skips posts marked
-  `over_18`. The X ingester skips tweets from accounts marked possibly sensitive. The Bluesky ingester skips posts, or
+  `over_18`. The X ingester skips tweets X marks possibly sensitive. The Bluesky ingester skips posts, or
   accounts, labeled `porn`, `sexual`, `nudity`, or `graphic-media`. Reddit's RSS fallback has no flag, so the next layer
   covers it.
 -  **The scorer.** The relevance score returns `isUnsafe` in the same call, at no extra cost. Content that is itself

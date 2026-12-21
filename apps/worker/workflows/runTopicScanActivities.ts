@@ -9,8 +9,8 @@ import { findings, resources, scanSearchResults, scans } from "@carlnotes/db/sch
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
-import { type Budget, newBudget, toCheckpointBudget, toResumedBudget } from "@carlnotes/models/budget"
 import { loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
+import { type Budget, newBudget, toCheckpointBudget, toResumedBudget } from "@carlnotes/models/scanBudget"
 import { notifyIndexNow } from "@carlnotes/pipeline/indexNow"
 import { ingestFromTopicSources, toScannedSource } from "@carlnotes/pipeline/ingest/index"
 import { type ResourceDiscovery, toResourceDiscovery } from "@carlnotes/pipeline/ingest/ingester"
@@ -80,7 +80,13 @@ export async function ingestForScan(scanId: string, topicId: string): Promise<In
 	return traceScanStage("scan-ingest", scanId, topicId, () =>
 		withHeartbeat(budget, async () => {
 			// every later stage charges into the budget this returns ingestion runs every Source at once
-			const { sourceOutcomes, summary } = await ingestFromTopicSources({ topicId, budget, litellmApiKey, scanId })
+			const { sourceOutcomes, summary } = await ingestFromTopicSources({
+				topicId,
+				budget,
+				litellmApiKey,
+				scanId,
+				stopSignal: stopSignal(),
+			})
 			await recordScanProgress(scanId, budget, {
 				sources: summary.sourceResults,
 				earlierKeptCount: 0,

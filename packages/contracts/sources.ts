@@ -365,14 +365,16 @@ function toYouTubeConfig(value: string): Record<string, unknown> {
 	return value.startsWith("PL") ? { playlistId: value } : { channelId: value }
 }
 
-// the fallback modes an ingester reports when it reads through a keyless path
+// the fallback modes an ingester reports when it reads through a keyless path, or reads only part of what it asked for
 export const REDDIT_RSS_FALLBACK_MODE = "reddit-rss"
 export const YOUTUBE_ATOM_FALLBACK_MODE = "youtube-atom"
+export const X_PARTIAL_READ_FALLBACK_MODE = "x-partial-read"
 
 // how each fallback mode reads to a person
 const FALLBACK_MODE_LABELS: Record<string, string> = {
 	[REDDIT_RSS_FALLBACK_MODE]: "Reddit's public RSS feed",
 	[YOUTUBE_ATOM_FALLBACK_MODE]: "YouTube's public feed",
+	[X_PARTIAL_READ_FALLBACK_MODE]: "the X pages read before a later page failed",
 }
 
 /**

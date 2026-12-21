@@ -65,10 +65,9 @@ for smoke_file in "${SMOKE_FILES[@]}"; do
 		skipped=$((skipped + 1))
 		continue
 	fi
-	# twitterapi.io, the provider the X ingester reads, shut down on 2026-12-19. the live X check runs again once the
-	# ingester reads from another provider
-	if [ "$smoke_file" = "packages/pipeline/x.smoke.ts" ]; then
-		echo "=== smoke coverage: $smoke_file skipped, its provider twitterapi.io has shut down ==="
+	# the live X check needs the operator's X API token
+	if [ "$smoke_file" = "packages/pipeline/x.smoke.ts" ] && [ -z "${X_API_BEARER_TOKEN:-}" ]; then
+		echo "=== smoke coverage: $smoke_file skipped, X_API_BEARER_TOKEN is absent ==="
 		skipped=$((skipped + 1))
 		continue
 	fi

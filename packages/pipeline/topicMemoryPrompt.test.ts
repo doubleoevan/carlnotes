@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { newBudget } from "@carlnotes/models/budget"
+import { newBudget } from "@carlnotes/models/scanBudget"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { loadTopicContext } from "./review/topicContext"
 import { buildTopicMemoryDraftPrompt } from "./topicMemoryDrafts"

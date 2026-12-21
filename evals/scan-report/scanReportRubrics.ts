@@ -1,6 +1,7 @@
 // the scan report eval's grader and rubrics, and the scan data that the grader reads after each rubric
-import { newBudget } from "@carlnotes/models/budget"
+
 import { chatModel } from "@carlnotes/models/models"
+import { newBudget } from "@carlnotes/models/scanBudget"
 import { toCostLine } from "@carlnotes/pipeline/review/summarize"
 import { emptyReviewOutcome, type FilterReason } from "@carlnotes/pipeline/review/track"
 import type { ScanReportVariables } from "./scanReportProviders"

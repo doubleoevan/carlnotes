@@ -1,13 +1,14 @@
 import { personalSourceKinds } from "@carlnotes/contracts/enums"
 // the scan report: a short write-up of what one Scan found, filtered, and spent
 
-import { type Budget, CHEAP_COST_PER_MILLION_TOKENS, charge, tokenCost } from "@carlnotes/models/budget"
+import { CHEAP_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { cheapModel } from "@carlnotes/models/models"
 import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
 import { PRIVATE_MODEL_OPTIONS } from "@carlnotes/models/privateModelOptions"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { writePrompt } from "@carlnotes/models/prompts/write"
+import { type Budget, charge } from "@carlnotes/models/scanBudget"
 import { reportError } from "@carlnotes/server/monitoring"
 import { generateText } from "ai"
 import type { TopicContext } from "./topicContext"

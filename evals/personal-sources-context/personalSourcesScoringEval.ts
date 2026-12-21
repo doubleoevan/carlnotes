@@ -5,9 +5,10 @@ import { topicPersonalSourceContexts } from "@carlnotes/db/schema/personalSource
 import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { newBudget, premiumModelCost, releaseScanSpend, reserveScanSpend } from "@carlnotes/models/budget"
+import { premiumModelCost } from "@carlnotes/models/budget"
 import { deleteUserLiteLLMKey, loadOrProvisionUserLiteLLMKey } from "@carlnotes/models/litellm"
 import { SCORE_OUTPUT_TOKENS, scoreModel } from "@carlnotes/models/models"
+import { newBudget, releaseScanSpend, reserveScanSpend } from "@carlnotes/models/scanBudget"
 import {
 	type PersonalSourceScore,
 	scorePersonalSourceResource,

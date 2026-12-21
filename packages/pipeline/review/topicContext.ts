@@ -3,16 +3,11 @@ import { toHostWithoutWww } from "@carlnotes/contracts/seo"
 import { toSharedCommentLine } from "@carlnotes/contracts/socialText"
 import type { PersonalSourcesContextVersion, PersonalSourcesReviewContext } from "@carlnotes/db/personalSourcesContext"
 import type { SharedCommentText } from "@carlnotes/db/sharedComments"
-import {
-	type Budget,
-	charge,
-	EMBED_COST_PER_MILLION_TOKENS,
-	toEstimatedTokens,
-	tokenCost,
-} from "@carlnotes/models/budget"
+import { EMBED_COST_PER_MILLION_TOKENS, toEstimatedTokens, tokenCost } from "@carlnotes/models/budget"
 import { runModelCall } from "@carlnotes/models/modelCallRetry"
 import { embedPrivateVectors, embedVector } from "@carlnotes/models/models"
 import { throwPrivateModelError } from "@carlnotes/models/privateModelErrors"
+import { type Budget, charge } from "@carlnotes/models/scanBudget"
 import { type TopicScanContext, toTopicContextHash } from "../attach"
 import { assertPersonalSourcesReviewCurrent, toPrivateReviewError } from "../personalSources/reviewContext"
 

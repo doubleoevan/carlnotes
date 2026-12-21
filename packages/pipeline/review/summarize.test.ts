@@ -1,6 +1,6 @@
 // summarize tests for the report's failure isolation and the prompt it grounds in the scan's own totals
 import { afterEach, expect, mock, test } from "bun:test"
-import { newBudget } from "@carlnotes/models/budget"
+import { newBudget } from "@carlnotes/models/scanBudget"
 import { quietErrorReports } from "@carlnotes/server/monitoringTestFixtures"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 // the scan report prompt input reuses the source outcome shape the scan hands over

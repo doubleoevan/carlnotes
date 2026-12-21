@@ -11,7 +11,7 @@ import { fetchAuthorFeed } from "./ingest/bluesky"
 import { fetchFeed } from "./ingest/feed"
 import { searchPodcasts } from "./ingest/podcast"
 import { fetchSubredditFeed, toSubredditName } from "./ingest/reddit"
-import { readHandle } from "./ingest/x"
+import { readHandle, XCreditsDepletedError } from "./ingest/x"
 import { toAtomUrl, toYoutubeSourceId, YoutubeUnavailableError } from "./ingest/youtubeSourceIds"
 import type { SuggestedSource } from "./suggest"
 
@@ -184,9 +184,10 @@ export async function isSuggestedSourceReadable(suggestedSource: SuggestedSource
  * Whether the host would not answer instead of answering that the source is not there.
  */
 export function isTemporaryFailure(error: unknown, sourceOption: SuggestedSource["sourceOption"]): boolean {
-	// reddit returns 403 to every request from an IP range it blocks
+	// reddit returns 403 to every request from an IP range it blocks, and X refuses every request once its credits are spent
 	const isRedditBlock = sourceOption === "reddit" && error instanceof FetchStatusError && error.status === 403
-	return isRedditBlock || isRetryableFetchFailure(error)
+	const isXCreditsDepleted = sourceOption === "x" && error instanceof XCreditsDepletedError
+	return isRedditBlock || isXCreditsDepleted || isRetryableFetchFailure(error)
 }
 
 // read the suggested source through the same helper its ingester uses

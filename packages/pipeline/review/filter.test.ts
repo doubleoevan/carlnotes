@@ -1,8 +1,8 @@
 // filter tests for the threshold, ranking, and gate decisions the free stages make, and the topic context limits
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
-import { newBudget } from "@carlnotes/models/budget"
 import * as models from "@carlnotes/models/models"
+import { newBudget } from "@carlnotes/models/scanBudget"
 import { APICallError } from "ai"
 import { toTopicContextHash } from "../attach"
 import { isNearDuplicate } from "./dedupe"

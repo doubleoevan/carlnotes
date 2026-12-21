@@ -1,6 +1,6 @@
 // the scan report eval's promptfoo provider, which runs the report writer under test
 
-import { newBudget } from "@carlnotes/models/budget"
+import { newBudget } from "@carlnotes/models/scanBudget"
 import { summarizeTopicScan } from "@carlnotes/pipeline/review/summarize"
 import { emptyReviewOutcome } from "@carlnotes/pipeline/review/track"
 import type { ApiProvider, CallApiContextParams, ProviderResponse } from "promptfoo"

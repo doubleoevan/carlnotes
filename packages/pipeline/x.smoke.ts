@@ -1,5 +1,5 @@
 // a live smoke test the owner runs by hand for X
-// so both halves stay proven. run it with: bun run smoke:x. it needs TWITTERAPI_IO_API_KEY set
+// so both halves stay proven. run it with: bun run smoke:x. it needs X_API_BEARER_TOKEN set
 
 import { db } from "@carlnotes/db"
 import { sources, topics } from "@carlnotes/db/schema/topics"
@@ -7,7 +7,7 @@ import { users } from "@carlnotes/db/schema/users"
 import { shutdownTelemetry, startTelemetry } from "@carlnotes/models/telemetry"
 import { eq } from "drizzle-orm"
 import type { Source } from "./ingest/ingester"
-import { readHandle, xIngester } from "./ingest/x"
+import { MAX_TWEETS_PER_SOURCE, readHandle, xIngester } from "./ingest/x"
 
 // a coherent topic context so that query generation has a real seed and X returns on-topic conversation
 const TOPIC_CONTEXT =
@@ -18,9 +18,6 @@ const X_HANDLE = "OpenAI"
 
 // a real account that has never posted, which a model can invent its way onto
 const DORMANT_HANDLE = "notarealacct99"
-
-// one request per Source at the provider's twenty per response. the report fails if the ingester read past it
-const MAX_READS_PER_SOURCE = 20
 
 // one id per run, so the seeded owner's email and username cannot collide with an earlier run's
 const runId = Date.now()
@@ -82,7 +79,7 @@ async function check(source: Source): Promise<boolean> {
 	// print the smoke test report
 	console.log("\n=== x smoke report ===")
 	console.log(`handle          : @${X_HANDLE}`)
-	console.log(`resources       : ${resources.length} (limit ${MAX_READS_PER_SOURCE})`)
+	console.log(`resources       : ${resources.length} (limit ${MAX_TWEETS_PER_SOURCE})`)
 	console.log(`with snippet    : ${resourcesWithSnippet.length}`)
 	console.log(`cost (reads $)  : ${costDollars}`)
 	console.log(`fallback mode   : ${fallbackMode ?? "none"}`)
@@ -99,7 +96,7 @@ async function check(source: Source): Promise<boolean> {
 		["read the handle's tweets", resources.length > 0],
 		["every resource is a tweet url", resourcesAreTweetUrls],
 		["every resource is a read kind", resourcesAreReadKind],
-		["held the per-source read limit", resources.length <= MAX_READS_PER_SOURCE],
+		["held the per-source read limit", resources.length <= MAX_TWEETS_PER_SOURCE],
 		["cost is positive", costDollars > 0],
 		["no fallback mode", fallbackMode === undefined],
 		["a real posting handle is confirmed", isRealHandleKept],

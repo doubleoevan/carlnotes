@@ -2,7 +2,7 @@
 // the snippet that a failed fetch leaves to score
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { DAY_MS } from "@carlnotes/contracts/time"
-import { newBudget } from "@carlnotes/models/budget"
+import { newBudget } from "@carlnotes/models/scanBudget"
 import * as firecrawlCredit from "../firecrawlCredit"
 import * as scrape from "../scrape"
 import { FirecrawlFaultError, isContentStale, UnreadablePageError } from "../scrape"

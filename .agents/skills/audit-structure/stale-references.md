@@ -1165,3 +1165,9 @@
 - `isBaselineOutdated` in `InspectionReadPlan` and `planInspectionRead` (now `isBaselineUnusable`)
 - `limitReportsBySlot` and `decideErrorReport` in `packages/server/monitoring.ts` (now in
   `packages/server/monitoringReportLimits.ts`)
+- `TWITTERAPI_IO_API_KEY`, the twitterapi.io endpoints, `X_COST_PER_READ`, `X_COST_MINIMUM_PER_REQUEST`, and
+  `toBoundedQuery` in the X ingester (now `X_API_BEARER_TOKEN`, the X API v2 recent search and user lookup,
+  `X_COST_PER_POST_READ`, `X_COST_PER_USER_READ`, and `toSearchParameters`)
+- the Scan Budget's `Budget`, `newBudget`, `charge`, `canSpend`, `canScoreResource`, `reserveScanSpend`,
+  `releaseScanSpend`, `toResumedBudget`, `toCheckpointBudget`, `chargeScoringFailure`, and `toFetchCountField` imported
+  from `@carlnotes/models/budget` (now `@carlnotes/models/scanBudget`)

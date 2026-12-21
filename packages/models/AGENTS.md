@@ -35,16 +35,18 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
 - `modelCallFailure.ts` — `toModelCallFailure` sorts a failed call into a spent key budget, a failure that another
   attempt can fix, or a rejection, and `toRetryableModelCallFailure` sorts a thrown fetch error. The runner, the speech,
   the transcription, and the topic image calls share it.
-- `budget.ts` — a Scan's one Budget, which every scan stage charges; nothing spends outside it. A Resource reserves
+- `budget.ts` — the best-effort dollar rates for paid calls, and what calls cost. `premiumModelCost` prices scoring's
+  input and output usage before validation. It also prices the calls the api meters itself: `speechCost` by its speech
+  tier and `transcriptionCost`, and `toEstimatedTokens` turns a text length into the tokens a cost estimate prices.
+- `scanBudget.ts` — a Scan's one Budget, which every scan stage charges; nothing spends outside it. A Resource reserves
   its largest cost in the Budget's `reservedDollars` with `reserveScanSpend` before its paid section and releases it
   with `releaseScanSpend` after. A Resource starts while the spent and reserved dollars are below the Scan's limit, so
   parallel review passes it by at most one Resource's largest cost. The heartbeat checkpoints
   `toCheckpointBudget`, the settled spend without the reservations or the wait deadline, and `toResumedBudget` starts
   a retried attempt with neither. `modelCallWaitDeadlineAt` is the moment after which no model call in the review
-  attempt waits to try again, and `canScoreResource` starts no new Resource. The shared `SCORE_OUTPUT_TOKENS` bounds
-  ordinary and private scoring, and `premiumModelCost` prices their input/output usage before validation. It also
-  prices the calls the api meters itself: `speechCost` by its speech tier and `transcriptionCost`, and
-  `toEstimatedTokens` turns a text length into the tokens a cost estimate prices.
+  attempt waits to try again, and `canScoreResource` starts no new Resource. `chargeLimitExempt` charges the X reads,
+  which `Scan.cost` includes and the spend limit leaves out. The shared `SCORE_OUTPUT_TOKENS` bounds ordinary and
+  private scoring.
 - `spendReservations.ts` — `reserveUserSpend` reserves a chat turn's, its suggested reply's, a transcription's, or a
   spoken part's largest cost
   against the user's monthly budget, a soft limit: the call starts while the app's own monthly spend sums and the open

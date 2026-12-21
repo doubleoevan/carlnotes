@@ -471,7 +471,7 @@ it, with its own read of the owner's budget: if the key budget of the row's owne
 `failed` with the budget reason and SHALL start no workflow for it. A row that a user started by hand SHALL still be
 started, since the manual scan route checked the budget when it opened the row. The scheduled Topics of an owner with no
 key yet, or of an owner whose budget read fails or times out, SHALL be scanned as before. The ingest spend on Exa,
-TwitterAPI.io, and Firecrawl SHALL stay on the operator's account and SHALL NOT count toward the user's budget.
+the X API, and Firecrawl SHALL stay on the operator's account and SHALL NOT count toward the user's budget.
 
 #### Scenario: An owner over budget gets no Scan
 - **WHEN** a sweep runs and an owner's key has spent its whole budget

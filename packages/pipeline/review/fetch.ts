@@ -10,7 +10,7 @@ import {
 	toResourceContentKey,
 	uploadResourceContent,
 } from "@carlnotes/db/store"
-import { type Budget, charge, type FetchOutcome } from "@carlnotes/models/budget"
+import { type Budget, charge, type FetchOutcome } from "@carlnotes/models/scanBudget"
 import { reportError } from "@carlnotes/server/monitoring"
 import { eq } from "drizzle-orm"
 import { fetchAndStoreHostFavicon } from "../favicons"

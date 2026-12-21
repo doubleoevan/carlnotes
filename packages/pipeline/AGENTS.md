@@ -188,7 +188,7 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   for the chapter a podcast question was asked during, with its lines and its Finding). The prompts the builders fill
   live in `@carlnotes/models/prompts/`, and every model call goes through `@carlnotes/models/models` on a key from
   `@carlnotes/models/litellm`. `favicons.ts` — a host's favicon, fetched once when review reads a page on it.
-- Every scan stage charges the Scan's one Budget, `@carlnotes/models/budget`.
+- Every scan stage charges the Scan's one Budget, `@carlnotes/models/scanBudget`.
 - `notify.ts` plans a topic scan email's batches and sends one batch or one report, recording the accepted sends with
   the Scan's id, so a retry never mails anyone twice; the worker's `sendScanEmail` workflow runs it.
   `scanEmailContent.ts` holds what a Scan's email says: the props the topic scan email and the report render from, and

@@ -167,6 +167,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   on `users.closing_at`, `toOpenAccountFilter`, the filter of the users whose account is not closing,
   `deleteAccountCredentials`, which deletes the account's sessions, API keys, OAuth tokens, and
   podcast feed tokens, and `clearAccountPages`, which clears its profile and Dashboard copies.
+- `sourceLastRead.ts` — `loadSourceLastReadAt`, the start of the newest succeeded Scan in which a Source read without
+  failing, which the X ingester's search window starts from.
 - `topicFeedCaches.ts` — the Redis keys that the Topic feeds are cached under: the home and popular Topic id lists, the
   home's card ids, the visitors' feeds, a Topic page's poll reload, and a public Topic's RSS feed.
   `clearVisitorTopicCaches` deletes the copies of every page that shows a Topic and its RSS feed, the shared feeds and

@@ -6,7 +6,7 @@ import { toDefaultSource, toSourceResultLabel } from "@carlnotes/contracts/sourc
 import { db } from "@carlnotes/db"
 import type { scans } from "@carlnotes/db/schema/scans"
 import { sources } from "@carlnotes/db/schema/topics"
-import { type Budget, charge } from "@carlnotes/models/budget"
+import { type Budget, charge, chargeLimitExempt } from "@carlnotes/models/scanBudget"
 import { traceStage } from "@carlnotes/models/telemetry"
 import { reportError } from "@carlnotes/server/monitoring"
 import { isHostRejection } from "@carlnotes/server/publicFetch"
@@ -82,7 +82,13 @@ export type ScanSummary = {
 export type IngestOutcome = { sourceOutcomes: SourceOutcome[]; summary: ScanSummary }
 
 // the topic whose Sources run, the Scan's Budget, and the Scan owner's LiteLLM key that bills an ingester's model calls
-type IngestFromTopicSourcesOptions = { topicId: string; budget: Budget; litellmApiKey?: string; scanId?: string }
+type IngestFromTopicSourcesOptions = {
+	topicId: string
+	budget: Budget
+	litellmApiKey?: string
+	scanId?: string
+	stopSignal?: AbortSignal
+}
 
 /**
  * Ingests every Source on the topic and stores the deduped Resources, charging what the Sources cost to the Budget.
@@ -92,6 +98,7 @@ export async function ingestFromTopicSources({
 	budget,
 	litellmApiKey,
 	scanId,
+	stopSignal,
 }: IngestFromTopicSourcesOptions): Promise<IngestOutcome> {
 	// read the topic's Sources oldest first, so the merge credits a Resource that two Sources found to the older one
 	const topicSources = await db
@@ -109,7 +116,7 @@ export async function ingestFromTopicSources({
 		budget,
 		async () => {
 			const ranSourceOutcomes = await Promise.all(
-				topicSources.map((source) => ingestFromSource(source, { litellmApiKey, scanId }, searchSourceId)),
+				topicSources.map((source) => ingestFromSource(source, { litellmApiKey, scanId, stopSignal }, searchSourceId)),
 			)
 			const sourceOutcomes = await relabelSourceOutcomes(topicId, ranSourceOutcomes)
 			const summary = toScanSummary(sourceOutcomes)
@@ -118,7 +125,13 @@ export async function ingestFromTopicSources({
 				(outcome) => outcome.sourceKind === "search" && outcome.status !== "skipped",
 			)
 			const searchSpend = searchOutcome ? toSourceCost(searchOutcome) : 0
-			charge(budget, "ingestion", summary.costDollars - Math.min(budget.stageCosts.ingestion, searchSpend))
+
+			// the X reads count toward the Scan's cost but not its spend limit, which their own read limit bounds
+			const xSpend = sourceOutcomes
+				.filter((outcome) => outcome.sourceKind === "x")
+				.reduce((spend, outcome) => spend + toSourceCost(outcome), 0)
+			charge(budget, "ingestion", summary.costDollars - xSpend - Math.min(budget.stageCosts.ingestion, searchSpend))
+			chargeLimitExempt(budget, "ingestion", xSpend)
 			return { sourceOutcomes, summary }
 		},
 		(result) => ({ sourceCount: topicSources.length, foundCount: result.summary.foundCount }),

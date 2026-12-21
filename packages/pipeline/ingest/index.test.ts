@@ -3,7 +3,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { sources } from "@carlnotes/db/schema/topics"
-import { newBudget } from "@carlnotes/models/budget"
+import { newBudget } from "@carlnotes/models/scanBudget"
 import { ingestFromTopicSources, type SourceOutcome, toScannedSource, toScanSummary } from "./index"
 import { toResourceDiscovery } from "./ingester"
 import { MAX_SNIPPET_CHARS } from "./normalize"
