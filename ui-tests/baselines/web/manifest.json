@@ -8449,6 +8449,30 @@
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
 			"sha256": "cf31be3debbed0188f7986b2f22a0365175193e031d4b8a19ea175e62e0929a7"
 		},
+		"inspection-inspectiontopicsection--readme-badges/dark-roast-desktop.png": {
+			"workflowRunId": "50894388202",
+			"commit": "01ccf00b2efd851a32cd29634f35e735ef903dcc",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "4af38eb471c7c4a93c3ffafcda1feb2ef9b6be855be155df23ecefec27c5cbf4"
+		},
+		"inspection-inspectiontopicsection--readme-badges/dark-roast-phone.png": {
+			"workflowRunId": "50894388202",
+			"commit": "01ccf00b2efd851a32cd29634f35e735ef903dcc",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "dc8d8e1f4993125831cd83b3afdd12793fa8bfa2e9b4dd610e091bfdc2649f6d"
+		},
+		"inspection-inspectiontopicsection--readme-badges/latte-desktop.png": {
+			"workflowRunId": "50894388202",
+			"commit": "01ccf00b2efd851a32cd29634f35e735ef903dcc",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "fe8f3ab4391d5ae7491763835ae48f3f2f70404f353c6b2edefc4c439b6709c8"
+		},
+		"inspection-inspectiontopicsection--readme-badges/latte-phone.png": {
+			"workflowRunId": "50894388202",
+			"commit": "01ccf00b2efd851a32cd29634f35e735ef903dcc",
+			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
+			"sha256": "ceec92dd90bfc662b810f6d53713cbb50d2aca95f3dfab0803acbf1459942447"
+		},
 		"inspection-inspectiontopicsection--running/dark-roast-desktop.png": {
 			"workflowRunId": "50580831550",
 			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",

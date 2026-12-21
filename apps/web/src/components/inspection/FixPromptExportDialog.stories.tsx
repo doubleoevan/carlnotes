@@ -5,6 +5,7 @@ import {
 } from "@carlnotes/core/lib/fixPromptDialogStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test"
+import { COPIED_FEEDBACK_MS } from "@/components/common/CopyMarkdownButton"
 import { toOwnFrameDocs } from "../../../.storybook/parameters"
 import { FixPromptExportDialog } from "./FixPromptDialog"
 
@@ -75,6 +76,9 @@ export const Ready: Story = {
 		await expect(await dialog.findByRole("button", { name: "Copied" })).toBeVisible()
 		await userEvent.click(dialog.getByRole("button", { name: "Download" }))
 		await expect(downloadedFileNames).toEqual(["bean-market-performance-fix-prompt.md"])
+
+		// end on the Copy label, which returns after the copied feedback, so every image shows the same button
+		await dialog.findByRole("button", { name: "Copy" }, { timeout: COPIED_FEEDBACK_MS * 2 })
 	},
 }
 

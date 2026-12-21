@@ -92,7 +92,9 @@ export const FilmCardWithoutOwnImage: Story = {
 export const VideoDialog: Story = {
 	args: { podcastEpisodeCard: FILM_PODCAST_EPISODE_CARD, variant: "video" },
 	beforeEach: () => {
-		mocked(fetchPodcastEpisode).mockResolvedValue(PODCAST_STORY_FILM_EPISODE)
+		// the card's own podcast episode with the stories' film, so the dialog keeps the card's title as the film plays
+		const { id, title } = FILM_PODCAST_EPISODE_CARD.podcastEpisode
+		mocked(fetchPodcastEpisode).mockResolvedValue({ ...PODCAST_STORY_FILM_EPISODE, id, title })
 	},
 	play: async ({ canvas, userEvent }) => {
 		// wait for the player in the visible dialog, including the lazy import and opening transition
