@@ -1,5 +1,5 @@
 // a live smoke test the owner runs by hand for X
-// so both halves stay proven. run it with: bun run smoke:x. it needs TWITTERAPI_IO_API_KEY set
+// so both halves stay proven. run it with: bun run smoke:x. it needs XDATAAPI_API_KEY set
 
 import { db } from "@carlnotes/db"
 import { sources, topics } from "@carlnotes/db/schema/topics"

@@ -221,7 +221,7 @@ Keep host-cached wire values unchanged: existing `ui://carlnotes/…` URIs and v
   this Scan, which review re-scored. Found counts sum to `found_count`, and kept counts plus the earlier count sum to
   `kept_count`. A stopped Scan, a failed workflow, and a Scan from before the column hold `null`.
 - A Scan has **one Budget**, created before ingestion. Every stage charges into it — `ingestion` (the Sources' own
-  spend: Exa for `search` and TwitterAPI.io for `x`), `embedding`, `fetch`, `scoringCheap`, `scoringPremium` — so
+  spend: Exa for `search` and xdataapi.io for `x`), `embedding`, `fetch`, `scoringCheap`, `scoringPremium` — so
   `Scan.cost` is that Budget's total and `stage_costs` is its breakdown, and the one spend limit sees everything the
   Scan charges. Never sum a separately tracked ingestion number alongside it.
 - A paid ingester reports the dollars it really spent, never zero, and bounds one Scan's spend with its own read limit.
