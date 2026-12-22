@@ -20366,10 +20366,10 @@
 			"sha256": "492945c6ba7b555408d406d19922550502e8ad80bf63fe3551c5ca1feb239551"
 		},
 		"table-sentinvitestable--confirm-withdraw/latte-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "50941383361",
+			"commit": "441ffb0cb08b5f787d0b62cca1846669ce6b8781",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "e6282e4ef51a07530bfe36cd817b8a3841483a6cb56c8a1b871c00c9aac2d900"
+			"sha256": "95dfe5934535af424ef65c55014b2cc22e3d1eb4e82f55e9fcac2f4aad2cd407"
 		},
 		"table-sentinvitestable--read-only/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -22538,10 +22538,10 @@
 			"sha256": "aeb470f055bc9ec72f9c988cd47913d92e11f2fd3a3de9df6e618c2c33bac9a9"
 		},
 		"table-userrow--confirm-close/dark-roast-phone.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "50941383361",
+			"commit": "441ffb0cb08b5f787d0b62cca1846669ce6b8781",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "4377182ce98d114d0a143c444074660b31f19f2d0fcdc30ce8eb5ea2f897b818"
+			"sha256": "8e95a407e24aec813d7f5de587cac793ec62157d9de7af98abe0f16c01d58c06"
 		},
 		"table-userrow--confirm-close/latte-desktop.png": {
 			"workflowRunId": "50580831550",
