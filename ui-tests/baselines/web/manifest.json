@@ -7562,10 +7562,10 @@
 			"sha256": "0e3aa242555bb761d25f0602ed9c5615b9f72ad96b90c0879922b613009f5910"
 		},
 		"dashboard-weekly-and-daily-specials--day/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51128046796",
+			"commit": "451e53ef74a7cd7586a7a7dea3ad0dbda9f345e4",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "4f6a58fd5c502644dedd8808efcdf34f4da109adf5306e09fe6792175fca4950"
+			"sha256": "a60a205a7d3dcf7e5d3cc61c158e7b438ad8baa20ee0009204caa4c8dae4b3ad"
 		},
 		"dashboard-weekly-and-daily-specials--day/dark-roast-phone.png": {
 			"workflowRunId": "49013115984",
@@ -7574,10 +7574,10 @@
 			"sha256": "31a83a717c71a64654b2b8831a7fe0990488fbae21c5551c8dafabbf8a120d99"
 		},
 		"dashboard-weekly-and-daily-specials--day/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51128046796",
+			"commit": "451e53ef74a7cd7586a7a7dea3ad0dbda9f345e4",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "c175692323f0c8fbc1aa480c9d42c9dba814c55ed2444f0a1e268246b8f5566d"
+			"sha256": "7bce88f1eb6e066e991ab526bf17ae50349a479feb2c1c633784844ff2c6a096"
 		},
 		"dashboard-weekly-and-daily-specials--day/latte-phone.png": {
 			"workflowRunId": "49013115984",
@@ -7586,10 +7586,10 @@
 			"sha256": "6de820366b1f9b9ac15a2e3ebc1703a7c1eed9a2884c174cee2950a87dc1b189"
 		},
 		"dashboard-weekly-and-daily-specials--week/dark-roast-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51128046796",
+			"commit": "451e53ef74a7cd7586a7a7dea3ad0dbda9f345e4",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "67ccde8fa5f03b2b02ffcfadc9b510f5ed39bd3167bb5f6eaf3e8f7d7bce7c03"
+			"sha256": "710f1342f87848b2d771a296cf19a0332099631be00efb6800ea1bfc3725d615"
 		},
 		"dashboard-weekly-and-daily-specials--week/dark-roast-phone.png": {
 			"workflowRunId": "49013115984",
@@ -7598,10 +7598,10 @@
 			"sha256": "01c55e8d28e6d212656ad1d3f65a61b2ab0598a4d81dfbca7eb80e932cff284c"
 		},
 		"dashboard-weekly-and-daily-specials--week/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "51128046796",
+			"commit": "451e53ef74a7cd7586a7a7dea3ad0dbda9f345e4",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "7769c85c99f7551cb3fbfa12d4d51e60a1eab7ea526398ce86193d67eb81d91e"
+			"sha256": "c73dbf590043cc2f7a8c9a8094dde444b26363429ddb9ee148d99f837c0648de"
 		},
 		"dashboard-weekly-and-daily-specials--week/latte-phone.png": {
 			"workflowRunId": "49013115984",
