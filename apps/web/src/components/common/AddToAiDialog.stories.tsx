@@ -5,7 +5,7 @@ import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, screen } from "storybook/test"
 import { LAST_AI_PROVIDER_KEY, storeAiProvider } from "@/lib/installDeeplinks"
 import { toOwnFrameDocs } from "../../../.storybook/parameters"
-import { showMouseFocus } from "../../../.storybook/play"
+import { findLoadedDialog, showMouseFocus } from "../../../.storybook/play"
 import { AddToAiDialog } from "./AddToAiDialog"
 
 const meta = {
@@ -43,6 +43,7 @@ export const LastProviderFirst: Story = {
 // the Claude option open, with its paste steps, the server URL, and the Claude Code command
 export const PasteStepsOpen: Story = {
 	play: async ({ userEvent }) => {
+		await findLoadedDialog()
 		await showMouseFocus()
 		await userEvent.click(await screen.findByRole("button", { name: "Claude" }))
 		await expect(screen.getByRole("button", { name: "Copy Claude Code command" })).toBeVisible()

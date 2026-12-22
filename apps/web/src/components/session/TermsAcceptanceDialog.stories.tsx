@@ -6,6 +6,7 @@ import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, mocked, screen, waitFor } from "storybook/test"
 import { FIXTURE_DATE } from "../../../.storybook/fixtures"
 import { toOwnFrameDocs } from "../../../.storybook/parameters"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { TermsAcceptanceDialog } from "./TermsAcceptanceDialog"
 
 const meta = {
@@ -53,6 +54,7 @@ export const AcceptFailed: Story = {
 		mocked(sendTermsAcceptance).mockRejectedValue(new Error("offline"))
 	},
 	play: async ({ userEvent }) => {
+		await findLoadedDialog()
 		await userEvent.click(await screen.findByRole("button", { name: "Accept the Terms" }))
 		await expect(await screen.findByText(/try again/i)).toBeVisible()
 		await expect(screen.getByRole("button", { name: "Not now" })).toBeEnabled()

@@ -6,6 +6,7 @@ import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, screen, waitFor } from "storybook/test"
 import { TopicFeedProvider } from "@/providers/TopicFeedProvider"
 import { mockUserTopicFeed } from "../../../.storybook/fixtures/topicFeed"
+import { findLoadedDialog } from "../../../.storybook/play"
 import { EditTopicModal } from "./EditTopicModal"
 
 // a saved topic with its podcast, and an inspection Topic, whose form holds its name, tags, visibility, Team, and image
@@ -77,6 +78,7 @@ export const PrivateInspection: Story = {
 		isMakingTopicPublic: true,
 	},
 	play: async () => {
+		await findLoadedDialog()
 		const title = await screen.findByDisplayValue("Mapstore Performance")
 		await expect(title).toBeEnabled()
 		await expect(screen.getByRole("combobox", { name: "Visibility" })).toHaveTextContent("private")

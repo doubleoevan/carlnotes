@@ -12,7 +12,7 @@ import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { expect, fn, mocked, userEvent, waitFor, within } from "storybook/test"
 import { TopicFeedProvider } from "@/providers/TopicFeedProvider"
 import { mockUserTopicFeed } from "../../../.storybook/fixtures/topicFeed"
-import { showMouseFocus } from "../../../.storybook/play"
+import { findLoadedDialog, showMouseFocus } from "../../../.storybook/play"
 import { NewInspectionDialog } from "./NewInspectionDialog"
 
 // the dialog empty, over the limit with its workspaces table, with workspaces picked and their estimate, the schedule,
@@ -69,6 +69,7 @@ export const PrivateRepository: Story = {
 	args: { initialState: NEW_INSPECTION_STORY_STATES.privateRepository },
 	play: async ({ canvasElement }) => {
 		// Keep the default visible for manual review.
+		await findLoadedDialog()
 		const page = within(canvasElement.ownerDocument.body)
 		const visibility = await page.findByRole("combobox", { name: "Visibility" })
 		await expect(visibility).toHaveTextContent("invite")
@@ -82,6 +83,7 @@ export const Security: Story = {
 	args: { initialState: NEW_INSPECTION_STORY_STATES.security, requests: NEW_INSPECTION_SECURITY_STORY_REQUESTS },
 	play: async ({ canvasElement }) => {
 		// Leave the restriction notes and selected model in view for review.
+		await findLoadedDialog()
 		const dialog = within(canvasElement.ownerDocument.body)
 		await expect(await dialog.findByRole("combobox", { name: "Inspection kind" })).toHaveTextContent("Security")
 		await expect(dialog.getByRole("combobox", { name: "Visibility" })).toHaveTextContent("invite")
@@ -100,6 +102,7 @@ export const SecurityOwnKey: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		// the model line in place of the model choice
+		await findLoadedDialog()
 		const dialog = within(canvasElement.ownerDocument.body)
 		await expect(
 			await dialog.findByText("Carl reads with anthropic.claude-opus-5-5-v1:0 on your account."),
@@ -154,6 +157,7 @@ export const RightArrowFill: Story = {
 export const PickAndStart: Story = {
 	play: async ({ canvasElement, args }) => {
 		// Preview a bounded read and allow an immediate start.
+		await findLoadedDialog()
 		const dialog = within(canvasElement.ownerDocument.body)
 		await userEvent.type(
 			dialog.getByLabelText("Enter a GitHub repository"),
