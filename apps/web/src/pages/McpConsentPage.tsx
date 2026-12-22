@@ -69,7 +69,7 @@ export function McpConsentPage() {
 					hideCloseButton
 					onEscapeKeyDown={(event) => event.preventDefault()}
 					onInteractOutside={(event) => event.preventDefault()}
-					className="top-44 translate-y-0 sm:max-w-md"
+					className="top-44 mt-0 sm:max-w-md"
 				>
 					<DialogTitle>{`Share CarlNotes with ${clientDisplayName}?`}</DialogTitle>
 					<DialogDescription>

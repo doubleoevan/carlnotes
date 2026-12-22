@@ -48,7 +48,8 @@ function DialogContent({
 					openerRef.current?.focus()
 				}}
 				className={cn(
-					"bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-1/2 left-1/2 z-50 grid max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-xl border p-6 shadow-raised",
+					// center with margins, not a -50% translate, which blurs an odd-sized dialog across half a pixel
+					"bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed inset-0 z-50 m-auto grid h-fit max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg gap-4 overflow-y-auto rounded-xl border p-6 shadow-raised",
 					HIGHLIGHT_SCROLLBAR_CLASS,
 					// a title that wraps stops short of the close button
 					!hideCloseButton && "[&_[data-slot=dialog-title]]:pr-8",

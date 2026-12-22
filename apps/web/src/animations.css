@@ -327,10 +327,10 @@
 /* honor a user's reduced-motion preference: no hydrate animation, no rings, no shimmer, and the coffee mug's steam kept still */
 @media (prefers-reduced-motion: reduce) {
 	/* a placeholder and a changed count stay still, and a card, a message, or a dialog appears and leaves without its
-	   entrance */
+	   entrance. the entrance classes match by substring because a dialog's have a data-[state=open]: prefix */
 	.animate-pulse,
-	.animate-in,
-	.animate-out,
+	[class*="animate-in"],
+	[class*="animate-out"],
 	.animate-count-flash {
 		animation: none;
 	}
