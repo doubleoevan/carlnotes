@@ -13604,28 +13604,28 @@
 			"sha256": "c9911050d885c9f2de4af590e1215e506603f855d20e6e44ed4ba6d8c7da5399"
 		},
 		"pages-trustpage--desktop-dark/dark-roast-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51150978240",
+			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "a961c7cd14f27589c935feb9b1c3248a2e8b4e24ea3b2c1511df7a13f291532d"
+			"sha256": "149101a0421a7945917fcc949e0bfc09b73f8154159e16b8a5c6224bfcffa341"
 		},
 		"pages-trustpage--desktop-light/latte-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51150978240",
+			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "96f6e4cb5d1c02fa93fa20637a9d8d06548180003f1a86835f5727ca8e44d3b9"
+			"sha256": "6e7ffc94a665cf4fc403d2ad4133e626c9589f90894564833596e97b0a24e42b"
 		},
 		"pages-trustpage--phone-dark/dark-roast-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51150978240",
+			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "61bc8345006c0c8042031b3c68bcd755a6cdbc764c9e2b357af167d4cbead1b6"
+			"sha256": "bdf31d2bbfcb8f5fe92095416196eb20a1338396230dee742e5dcc8d0895fbd1"
 		},
 		"pages-trustpage--phone-light/latte-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "51150978240",
+			"commit": "2df430d59c313d2dacdbfe67db31c9df82e7b8cc",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "f9e37df7ce67a1f2df0649a0892085903ac819929d46ce8e6dedd7a9cc2cfcb8"
+			"sha256": "2e0fbced91fc2c9b1cf2d221b0c7671dddd6a6828fe9e303629bb350c32592a4"
 		},
 		"patterns-button--all-button-classes-disabled/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
