@@ -22,7 +22,15 @@ const BAR_LABEL_WIDTH = 160
 // the widest chart, in pixels, that counts its axis in about three steps instead of five, so a phone's labels never
 // touch
 const NARROW_CHART_WIDTH = 480
-const NARROW_CHART_OPTION = { xAxis: { splitNumber: 3 } }
+
+/**
+ * The axis steps by chart width. The entry with no query resets a chart that widens, because ECharts keeps the narrow
+ * steps without one.
+ */
+export const BAR_CHART_MEDIA = [
+	{ query: { maxWidth: NARROW_CHART_WIDTH }, option: { xAxis: { splitNumber: 3 } } },
+	{ option: { xAxis: { splitNumber: 5 } } },
+]
 
 /**
  * Draws the top ten as horizontal bars, largest on top, each with its count at its end, with the podcast and film plays
@@ -109,7 +117,7 @@ export function DashboardBarChart({
 			},
 			series,
 		}
-		return { baseOption, media: [{ query: { maxWidth: NARROW_CHART_WIDTH }, option: NARROW_CHART_OPTION }] }
+		return { baseOption, media: BAR_CHART_MEDIA }
 	}, [colorMode, data, playFormat, seriesColors])
 
 	// a click on a bar or its label opens its item, and a hover on a cut-off label shows its full title
