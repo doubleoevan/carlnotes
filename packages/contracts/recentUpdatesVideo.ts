@@ -1,4 +1,4 @@
-// the playlist of a Brews News reel, in playback order
+// the playlist of a recent updates video, in playback order
 import { z } from "zod"
 
 import { podcastEpisodeAudio, topicVideoFile } from "./podcast"
@@ -61,7 +61,7 @@ export function toRecentUpdatesVideoChapters(chapters: RecentUpdatesVideoChapter
 		.flat()
 }
 
-/** Names up to three Topics by distinct playable Findings, retaining reel order for ties. */
+/** Names up to three Topics by distinct playable Findings, retaining recent updates video order for ties. */
 export function toRecentUpdatesVideoTopicNames(chapters: RecentUpdatesVideoChapter[]): string[] {
 	// count chapters for each topic
 	const counts = new Map<string, { name: string; count: number }>()

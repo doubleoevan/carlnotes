@@ -249,6 +249,8 @@ Gmail) — never conflate the two, and never resolve Source/delivery credentials
 - "Item" for a Resource or Finding. Personal sources copy uses **item** for a sender’s Personal Source Entry.
 - A bare "update" for a Scan or Finding. A Note’s body is **saved** at a version. **Topic updates** names the Brews News list.
   **Updates** names the reading-budgeted list of unread Findings built by `read_updates`, its page, and its MCP view.
+- "Reel" in a name, a comment or a doc (use `recentUpdatesVideo` or recent updates video). Only customer copy says
+  **Brews News reel**.
 - "Brief" for the updates list (use Updates or updates list)
 - "Catch me up" (use Updates. The `read_updates` tool description lists it as a phrase a user may say to an AI)
 - "Run" (Temporal's word, infra layer only; use Scan)

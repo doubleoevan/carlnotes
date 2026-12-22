@@ -136,7 +136,7 @@ export {
 	selectNewTopicVideoRenderVersion,
 } from "@carlnotes/pipeline/podcast/podcastMediaSettings"
 
-/** Heartbeats while the worker records and encodes one reel bookend. */
+/** Heartbeats while the worker records and encodes one recent updates video bookend. */
 export function recordRecentUpdatesVideoBookendActivity(
 	input: RecentUpdatesVideoRecordingInput,
 ): ReturnType<typeof recordRecentUpdatesVideoBookend> {

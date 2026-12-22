@@ -1,4 +1,4 @@
-// The film clocks remain absolute while the reel seek control is relative to its current range.
+// The film clocks remain absolute while the recent updates video seek control is relative to its current range.
 import {
 	type RecentUpdatesVideoBookend,
 	type RecentUpdatesVideoChapter,
@@ -20,8 +20,8 @@ export type ChapterPlaylistItem = {
 	chapter: RecentUpdatesVideoChapter | null
 }
 
-/** Closes the reel after the selected whole chapters and the sign-off. */
-export function toChapterPlaylist(query: RecentUpdatesVideoQuery, reel: RecentUpdatesVideoResponse) {
+/** Closes the recent updates video after the selected whole chapters and the sign-off. */
+export function toChapterPlaylist(query: RecentUpdatesVideoQuery, recentUpdatesVideo: RecentUpdatesVideoResponse) {
 	const items: ChapterPlaylistItem[] = []
 	const addBookend = (kind: "intro" | "outro", bookend: RecentUpdatesVideoBookend | null) => {
 		if (bookend) {
@@ -38,7 +38,7 @@ export function toChapterPlaylist(query: RecentUpdatesVideoQuery, reel: RecentUp
 		}
 	}
 	const queryString = new URLSearchParams(query).toString()
-	const chapters = reel.chapters.map((chapter): ChapterPlaylistItem => {
+	const chapters = recentUpdatesVideo.chapters.map((chapter): ChapterPlaylistItem => {
 		const path = `/api/recent-updates-video/media/${encodeURIComponent(chapter.chapterId)}`
 		return {
 			id: chapter.chapterId,
@@ -54,12 +54,12 @@ export function toChapterPlaylist(query: RecentUpdatesVideoQuery, reel: RecentUp
 
 	// Include both bookends in the ten-minute chapter budget.
 	const chapterCount = toRecentUpdatesVideoChapterCount(
-		reel.chapters,
-		(reel.intro?.durationSeconds ?? 0) + (reel.outro?.durationSeconds ?? 0),
+		recentUpdatesVideo.chapters,
+		(recentUpdatesVideo.intro?.durationSeconds ?? 0) + (recentUpdatesVideo.outro?.durationSeconds ?? 0),
 	)
-	addBookend("intro", reel.intro)
+	addBookend("intro", recentUpdatesVideo.intro)
 	items.push(...chapters.slice(0, chapterCount))
-	addBookend("outro", reel.outro)
+	addBookend("outro", recentUpdatesVideo.outro)
 	return items
 }
 
@@ -68,7 +68,7 @@ export function toChapterSourceTime(item: ChapterPlaylistItem, seconds: number) 
 	return Math.max(item.startSeconds, Math.min(item.endSeconds, item.startSeconds + seconds))
 }
 
-/** Places source chapters on the reel clock, retaining the original position for their previews. */
+/** Places source chapters on the recent updates video clock, retaining the original position for their previews. */
 export function toChapterPlaylistSegments(items: ChapterPlaylistItem[]): PlaybackSegment[] {
 	let start = 0
 	return items.map(({ chapter, startSeconds, endSeconds }) => {

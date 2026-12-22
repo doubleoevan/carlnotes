@@ -59,7 +59,7 @@ const row = {
 	startSeconds: 40,
 	endSeconds: 65,
 }
-function stubReel() {
+function stubRecentUpdatesVideo() {
 	// Every paid action is replaced. The recording rows are written by the simulated worker.
 	const rows = new Map<string, string>()
 	stubConnectionPool(({ text, values }) =>
@@ -97,8 +97,8 @@ function press(userId: string | null, window: RecentUpdatesVideoQuery) {
 	})
 }
 
-test("the reel delivers the episode title and the recording credit visible to this reader", async () => {
-	const fixture = stubReel()
+test("the recent updates video delivers the episode title and the recording credit visible to this reader", async () => {
+	const fixture = stubRecentUpdatesVideo()
 	fixture.allowed.mockResolvedValue(false)
 	const owner = { userId: "owner", username: "Roaster", avatarVersion: null, avatarSource: null }
 	const team = { teamId: "crew", name: "Coffee Crew", avatarVersion: null }
@@ -117,7 +117,7 @@ test("the reel delivers the episode title and the recording credit visible to th
 })
 
 test("a pending response skips chapters and credits, and ready and clips-only responses hydrate only their cut", async () => {
-	const fixture = stubReel()
+	const fixture = stubRecentUpdatesVideo()
 	const owners = spyOn(topicOwners, "loadTopicOwners").mockResolvedValue(new Map())
 	const window = teamWindow("owner")
 	const later = { ...row, topicId: "tea", chapterId: "later", findingId: "later", publishedAt: new Date(0) }
@@ -150,7 +150,7 @@ test("a pending response skips chapters and credits, and ready and clips-only re
 })
 
 test("chapter media rechecks the Finding's newest eligible narration within the signed window", async () => {
-	const fixture = stubReel()
+	const fixture = stubRecentUpdatesVideo()
 	const window = teamWindow("owner")
 	const older = { ...row, chapterId: "earlier", publishedAt: new Date(0) }
 	fixture.chapters.mockResolvedValue([older, row])
@@ -164,7 +164,7 @@ test("chapter media rechecks the Finding's newest eligible narration within the 
 })
 
 test("two devices reuse a paid pair even at cutoff; a revised range or Topic name gets its own key", async () => {
-	const fixture = stubReel()
+	const fixture = stubRecentUpdatesVideo()
 	const window = teamWindow("owner")
 	expect(await (await press("owner", window)).json()).toMatchObject({ status: "pending" })
 	fixture.allowed.mockResolvedValue(false)
@@ -186,7 +186,7 @@ test("two devices reuse a paid pair even at cutoff; a revised range or Topic nam
 })
 test("visitor, reader, and public page have separate recordings; revoked and expired windows cannot return media", async () => {
 	// prepare a team window for the access checks
-	const fixture = stubReel()
+	const fixture = stubRecentUpdatesVideo()
 	const window = teamWindow(null)
 	await press(null, window)
 	// both audience selections for a signed-out visitor reuse the same public pair

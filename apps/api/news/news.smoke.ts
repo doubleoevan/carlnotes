@@ -7,7 +7,12 @@
 
 import { type NewsEvent, TOPIC_UPDATES_PAGE_SIZE, type TopicUpdatesWindow } from "@carlnotes/contracts/topicUpdates"
 
-import { checkReelBoundaries, checkReelPlans, checkTeamReel, checkTeamVisibility } from "./recentUpdatesVideoSmoke"
+import {
+	checkRecentUpdatesVideoBoundaries,
+	checkRecentUpdatesVideoPlans,
+	checkTeamRecentUpdatesVideo,
+	checkTeamVisibility,
+} from "./recentUpdatesVideoSmoke"
 
 // the run's connection pool
 const { connectionPool } = await import("@carlnotes/db")
@@ -341,11 +346,11 @@ try {
 	await checkProfileNews()
 	await checkProfileTeamTopics()
 	await checkAdminProfileAudiences()
-	// exercise team reels and their access boundaries
-	await checkTeamReel(check)
-	await checkReelPlans(check)
+	// exercise a Team's recent updates video and its access boundaries
+	await checkTeamRecentUpdatesVideo(check)
+	await checkRecentUpdatesVideoPlans(check)
 	await checkTeamVisibility(check)
-	await checkReelBoundaries(check)
+	await checkRecentUpdatesVideoBoundaries(check)
 } finally {
 	// undo the run's rows whether a check threw or not
 	await cleanUp()

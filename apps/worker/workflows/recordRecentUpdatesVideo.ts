@@ -1,4 +1,4 @@
-// the intro and outro share one durable workflow for a reader's ordered reel
+// the intro and outro share one durable workflow for a reader's ordered recent updates video
 import type { RecentUpdatesVideoRecordingInput } from "@carlnotes/pipeline/podcast/recentUpdatesVideoRecording"
 import { proxyActivities } from "@temporalio/workflow"
 import type * as activities from "./recordPodcastEpisodeActivities"

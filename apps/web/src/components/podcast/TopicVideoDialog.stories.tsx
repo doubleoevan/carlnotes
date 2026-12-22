@@ -7,7 +7,7 @@ import { expect, fn, mocked, spyOn, waitFor, within } from "storybook/test"
 import { findLoadedDialog } from "../../../.storybook/play"
 import { TopicVideoDialog } from "./TopicVideoDialog"
 
-// The ordinary episode stories share these args. Reel variants supply their video request in render.
+// The ordinary episode stories share these args. Recent updates video stories supply their video request in render.
 function EpisodeDialog(props: { podcastEpisodeId: string; title: string; onClose: () => void }) {
 	return <TopicVideoDialog {...props} />
 }
@@ -74,21 +74,17 @@ export const Failed: Story = {
 }
 
 // Redirect fixture media to the files delivered with Nightshift, including when it runs under /nightshift/.
-function mapReelMedia() {
+// In a UI test capture, also refuse autoplay as a browser can. The recent updates video stays paused on its first frame,
+// and the seek bar stays at the start, so every image matches.
+function mapRecentUpdatesVideoMedia() {
 	mocked(toApiUrl).mockImplementation((path) => path)
-}
-
-// In a UI test capture, refuse the reel's autoplay as a browser can. The reel stays paused on its first frame, and the
-// seek bar stays at the start, so every image matches.
-function mapStillReelMedia() {
-	mapReelMedia()
 	if ("__uiTestsCaptureMode" in window) {
 		spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new DOMException("Autoplay refused", "NotAllowedError"))
 	}
 }
 
-export const ReelReady: Story = {
-	beforeEach: mapReelMedia,
+export const RecentUpdatesVideoReady: Story = {
+	beforeEach: mapRecentUpdatesVideoMedia,
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -98,8 +94,8 @@ export const ReelReady: Story = {
 	),
 }
 
-export const ColdReel: Story = {
-	beforeEach: mapReelMedia,
+export const RecentUpdatesVideoCold: Story = {
+	beforeEach: mapRecentUpdatesVideoMedia,
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -109,13 +105,13 @@ export const ColdReel: Story = {
 	),
 }
 
-export const ReelPreparing: Story = {
+export const RecentUpdatesVideoPreparing: Story = {
 	play: async () => {
 		const dialog = await findLoadedDialog()
 		await expect(within(dialog).getByText("Steeping…")).toBeVisible()
 		await expect(dialog.scrollWidth).toBe(dialog.clientWidth)
 	},
-	beforeEach: mapReelMedia,
+	beforeEach: mapRecentUpdatesVideoMedia,
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -125,8 +121,8 @@ export const ReelPreparing: Story = {
 	),
 }
 
-export const ReelClipsOnly: Story = {
-	beforeEach: mapStillReelMedia,
+export const RecentUpdatesVideoClipsOnly: Story = {
+	beforeEach: mapRecentUpdatesVideoMedia,
 	play: async () => {
 		// The fixture's [0, 4] cue intersects this [1, 3] chapter. Its later cue falls outside the cut.
 		const dialog = await within(document.body).findByRole("dialog")
@@ -147,8 +143,8 @@ export const ReelClipsOnly: Story = {
 	),
 }
 
-export const ReelEmpty: Story = {
-	beforeEach: mapReelMedia,
+export const RecentUpdatesVideoEmpty: Story = {
+	beforeEach: mapRecentUpdatesVideoMedia,
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -158,8 +154,8 @@ export const ReelEmpty: Story = {
 	),
 }
 
-export const ReelFailed: Story = {
-	beforeEach: mapReelMedia,
+export const RecentUpdatesVideoFailed: Story = {
+	beforeEach: mapRecentUpdatesVideoMedia,
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -169,8 +165,8 @@ export const ReelFailed: Story = {
 	),
 }
 
-export const DurationLimit: Story = {
-	beforeEach: mapStillReelMedia,
+export const RecentUpdatesVideoDurationLimit: Story = {
+	beforeEach: mapRecentUpdatesVideoMedia,
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"

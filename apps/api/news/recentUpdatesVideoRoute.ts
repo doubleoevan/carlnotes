@@ -93,8 +93,8 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 
 		// bookends are bound to the current complete playlist and to the requesting payer
 		if (part === "audio") {
-			const reel = await loadRecentUpdatesVideoWithBookends(context, query)
-			if (!reel?.bookends.some((bookend) => bookend.id === id)) {
+			const recentUpdatesVideo = await loadRecentUpdatesVideoWithBookends(context, query)
+			if (!recentUpdatesVideo?.bookends.some((bookend) => bookend.id === id)) {
 				return context.notFound()
 			}
 			// verify readiness before serving the audio
@@ -145,11 +145,11 @@ export const recentUpdatesVideoRoute = new Hono<AppEnv>()
 // Resolve the bookend keys from the playlist this reader can currently open.
 async function loadRecentUpdatesVideoWithBookends(context: AppContext, query: RecentUpdatesVideoQuery) {
 	const payerUserId = currentUser(context)
-	const reel = await loadRecentUpdatesVideo(payerUserId, query)
-	if (!reel) {
+	const recentUpdatesVideo = await loadRecentUpdatesVideo(payerUserId, query)
+	if (!recentUpdatesVideo) {
 		return null
 	}
-	const { key, names, chapters, readerUserId } = reel
+	const { key, names, chapters, readerUserId } = recentUpdatesVideo
 	const bookends = RECENT_UPDATES_VIDEO_RECORDING_KINDS.map((kind) => ({
 		kind,
 		id: `${key}-${kind}`,
@@ -163,14 +163,14 @@ async function readRecentUpdatesVideo(
 	query: RecentUpdatesVideoQuery,
 	prepare: boolean,
 ): Promise<RecentUpdatesVideoResponse | null> {
-	// disable caching and load the reel
+	// disable caching and load the recent updates video
 	context.header("Cache-Control", PRIVATE_NO_STORE_CACHE_CONTROL)
-	const reel = await loadRecentUpdatesVideoWithBookends(context, query)
-	if (!reel) {
+	const recentUpdatesVideo = await loadRecentUpdatesVideoWithBookends(context, query)
+	if (!recentUpdatesVideo) {
 		return null
 	}
 	// prepare the response for a window without chapters
-	const { bookends, key, payerUserId, readerUserId, chapters } = reel
+	const { bookends, key, payerUserId, readerUserId, chapters } = recentUpdatesVideo
 	const base = { chapters: [], intro: null, outro: null }
 	if (!chapters.length) {
 		return { ...base, status: "empty" }

@@ -575,9 +575,9 @@ The signed-in foreground layout calls `GET /api/badges` once on mount and every 
 mention count refreshes rooms. Reading a note or opening a new path can refresh the affected badge independently.
 The Feed keeps its mobile startup behavior. The Topic image adapter maps first-paint priority to Expo Image.
 
-`components/podcast/ChapterPlaylistSlot.tsx` adapts the shared reel player to two Expo video views with embedded captions. A development Nightshift link may select a story by its catalog ID, for example `carlnotes://storybook?story=podcast-topicvideodialog--reel-clips-only`.
+`components/podcast/ChapterPlaylistSlot.tsx` adapts the shared recent updates video player to two Expo video views with embedded captions. A development Nightshift link may select a story by its catalog ID, for example `carlnotes://storybook?story=podcast-topicvideodialog--recent-updates-video-clips-only`.
 
-Direct Nightshift links for the reel, chapter button, user menu, Team updates, the link preview card, and the Topic Post
+Direct Nightshift links for the recent updates video, chapter button, user menu, Team updates, the link preview card, and the Topic Post
 card, editor, info, and page use `.rnstorybook/focusedStorybook.ts`. The selected story and theme travel in the
 `/storybook` query.
 

@@ -230,7 +230,7 @@ function TopicVideoChapterStatusBadge({
 	)
 }
 
-// One film frame, seek bar and control row for both an episode and an ordered reel.
+// One film frame, seek bar and control row for both an episode and an ordered recent updates video.
 type TopicVideoPlaybackProps = {
 	elements: Pick<TopicVideoPlayerElements, "Group" | "PlayButton" | "Controls" | "ControlButton">
 	surface: ReactNode

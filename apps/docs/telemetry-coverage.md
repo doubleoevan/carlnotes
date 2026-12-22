@@ -190,7 +190,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Notes • list, detail, sharing, comment thread and sync conflict | +`visit_note_opened` +`visit_note_action` | Both | visibility, action, reason |
 | Comments, Reactions, mentions and reports | =`social_{target}_hot_takes_view` =`social_mention_badge_open` +`visit_social_action` | Both | target, action, count |
 | News • open list, window and page | =`social_news_window_change` =`social_news_page_open` | Both | window, page, result count |
-| Brews News reel • open player, first playback, final ended | +`visit_recent_updates_video_opened` +`visit_recent_updates_video_played` +`visit_recent_updates_video_completed` | Both | window, clip count, startup and played ms |
+| Recent updates video • open player, first playback, final ended | +`visit_recent_updates_video_opened` +`visit_recent_updates_video_played` +`visit_recent_updates_video_completed` | Both | window, clip count, startup and played ms |
 | Subject Dashboards • selections and sharing | ~`social_dashboard_item_kind_change` ~`social_dashboard_format_change` ~`social_dashboard_range_change` ~`social_dashboard_share` | Both | Dashboard kind, selection |
 | Site-wide Specials (Platform Dashboard) • day or week, change chart and open ranked entry | +`visit_platform_dashboard_selection_changed` +`visit_platform_dashboard_result_opened` | Both | window, chart kind, rank |
 | Share menus • Topic, Team, profile, Podcast Episode, Topic Video, Dashboard, Topic Post, invite and widget | ~`visit_share_clicked` +`visit_share_row_selected` | Both | kind, row, outcome |
@@ -464,7 +464,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | scan-sweep • `*/15 * * * *` UTC | +`scheduled_job_finished` | Cron | started, skipped, failed |
 | Sweep • leases, spend cutoffs, queue checks, undispatched Scans, Reaper, pending Sources, scheduled Scans, Personal sources recovery | +`sweep_stage_finished` | Stage | dispatched, reaped, recovered, skipped |
 | Sweep • grant revocations, inventory refresh, resume, schedule Inspections and expire stored objects | +`sweep_stage_finished` +`inspection_requested` | Stage | started, unchanged, paused, expired |
-| Sweep • viewer and daily counts, expired reel recordings, object deletions, Unchecked Images | +`sweep_stage_finished` | Stage | rows, retries, failures |
+| Sweep • viewer and daily counts, expired recent updates video recordings, object deletions, Unchecked Images | +`sweep_stage_finished` | Stage | rows, retries, failures |
 | Sweep • report reminders, notifications emails, Dashboard builds, daily spend check and Firecrawl credit check | +`sweep_stage_finished` | Stage | eligible, accepted, refused |
 | reset-monthly-budgets • `5 0 * * *` UTC | +`scheduled_job_finished` | Cron | users reset, failures |
 | Dev schema report • `23 10 * * *` UTC | +`scheduled_job_finished` | New cron | elapsed ms, outcome, drift names and migration lag in Actions |

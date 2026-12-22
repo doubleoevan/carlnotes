@@ -152,7 +152,7 @@ const SWEEP_STAGES: SweepStage[] = [
 	{ name: "scheduled scans", reportedStage: "scheduled-scan", run: () => runScheduledTopicScans() },
 	{ name: "viewer counts", reportedStage: "database", run: () => syncViewerCounts() },
 	{
-		name: "expired reel recordings",
+		name: "expired recent updates video recordings",
 		reportedStage: "object-storage",
 		run: () => deleteExpiredRecentUpdatesVideoRecordings(),
 	},

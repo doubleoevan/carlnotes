@@ -7,7 +7,7 @@ afterEach(() => {
 	globalThis.fetch = realFetch
 })
 
-test("released and current clients read their own wire paths and accept rows cached before reel availability", async () => {
+test("released and current clients read their own wire paths and accept rows cached before recent updates video availability", async () => {
 	// record the paths that return an empty page
 	const paths: string[] = []
 	const page = { newsEvents: [], podcastEpisodes: [], cursor: "cursor", total: 0 }

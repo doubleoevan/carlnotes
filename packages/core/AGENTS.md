@@ -769,11 +769,11 @@ viewer-specific page at a time and keeps correction drafts through failed saves.
 
 `lib/chapterPlaylistPlayer.ts` selects the ordered film ranges up to the closing bookend. Inside the existing film dialog, `components/RecentUpdatesVideoPlayer.tsx` coordinates two media slots and maps the shared segmented seek bar to each source clock and counts actual chapter starts.
 
-`TopicUpdatesListSkeleton` uses the loaded list heading, Carl’s note placeholder and the list rows. `TopicVideoDialogProvider` holds the current film or reel above page navigation and releases it on close or account change.
+`TopicUpdatesListSkeleton` uses the loaded list heading, Carl’s note placeholder and the list rows. `TopicVideoDialogProvider` holds the current film or recent updates video above page navigation and releases it on close or account change.
 
 `components/WordByWordText.tsx` reveals the words in a Topic updates recap or Dashboard AI summary. The web and mobile text adapters reserve the rest of the line and respect reduced motion.
 
-`components/PodcastEpisodeByline.tsx` supplies the episode recording credit for the episode header and the active chapter in a reel.
+`components/PodcastEpisodeByline.tsx` supplies the episode recording credit for the episode header and the active chapter in a recent updates video.
 
 `stores/podcastEpisodePlaybackSource.ts` starts, switches and seeks the episode’s audio or film. Both formats report progress through `podcastEpisodeListenStore.ts`. Their player tests use `podcastEpisodePlayerTestFixtures.ts`.
 

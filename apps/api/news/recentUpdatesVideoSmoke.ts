@@ -1,9 +1,9 @@
 import { connectionPool } from "@carlnotes/db"
 import {
-	makeReelTeamPrivate,
-	revokeTeamReelShare,
-	seedReel,
-	seedReelBoundaries,
+	makeTeamPrivate,
+	revokeTeamTopicShare,
+	seedRecentUpdatesVideo,
+	seedRecentUpdatesVideoBoundaries,
 	seedTeamUpdates,
 	toMinutesAgo,
 	topicIds,
@@ -15,12 +15,12 @@ import { readTopicUpdates } from "./readTopicUpdates"
 type SmokeCheck = (label: string, passed: boolean, detail?: unknown) => void
 
 // A Team reads every event kind from its held Topics. A film is selected by publication time.
-export async function checkTeamReel(check: SmokeCheck): Promise<void> {
+export async function checkTeamRecentUpdatesVideo(check: SmokeCheck): Promise<void> {
 	const target = { teamId: toRunId("team-shown"), userId: userIds.person }
 	const before = await readTopicUpdates({ ...target, window: "week", page: 1 })
-	check("team without a ready film has no reel", before?.hasRecentUpdatesVideo === false)
+	check("team without a ready film has no recent updates video", before?.hasRecentUpdatesVideo === false)
 	// seed playable clips for the team
-	await seedReel()
+	await seedRecentUpdatesVideo()
 	const { loadRecentUpdatesVideoChapters } = await import("@carlnotes/db/recentUpdatesVideoChapters")
 	// check each supported window
 	for (const window of ["week", "day", "hour"] as const) {
@@ -62,10 +62,10 @@ export async function checkTeamVisibility(check: SmokeCheck): Promise<void> {
 			.length === 1,
 	)
 	const reaction = member?.newsEvents.find(
-		(event) => event.kind === "reaction" && event.path.includes(toRunId("reel-comment")),
+		(event) => event.kind === "reaction" && event.path.includes(toRunId("held-topic-comment")),
 	)
 	const visitorReaction = visitor?.newsEvents.find(
-		(event) => event.kind === "reaction" && event.path.includes(toRunId("reel-comment")),
+		(event) => event.kind === "reaction" && event.path.includes(toRunId("held-topic-comment")),
 	)
 	check(
 		"blocked reactions are excluded from the grouped Comment count and time",
@@ -77,7 +77,7 @@ export async function checkTeamVisibility(check: SmokeCheck): Promise<void> {
 		(event) => event.kind === "reaction" && event.findingId === toRunId("tied-finding"),
 	)
 	check("both reactions directly on the Finding survive", findingReactions?.length === 2)
-	await revokeTeamReelShare()
+	await revokeTeamTopicShare()
 	const lost = await readTopicUpdates({ ...target, userId: userIds.person })
 	const oldWindow = await readTopicUpdates({ ...target, userId: userIds.person, page: 2, cursor: member?.cursor })
 	check(
@@ -88,7 +88,7 @@ export async function checkTeamVisibility(check: SmokeCheck): Promise<void> {
 		"revoking a Team share removes its film and events",
 		lost?.hasRecentUpdatesVideo === false && !lost?.newsEvents.some((event) => event.topicId === topicIds.ownPublic),
 	)
-	await makeReelTeamPrivate()
+	await makeTeamPrivate()
 	check(
 		"a pending or unrelated reader cannot open private Team updates",
 		(await readTopicUpdates({ ...target, userId: userIds.firstReactor })) === null,
@@ -101,14 +101,14 @@ export async function checkTeamVisibility(check: SmokeCheck): Promise<void> {
 }
 
 // Publication determines eligibility even when an older Finding is narrated again.
-export async function checkReelBoundaries(check: SmokeCheck): Promise<void> {
+export async function checkRecentUpdatesVideoBoundaries(check: SmokeCheck): Promise<void> {
 	const { loadRecentUpdatesVideoChapters, hasRecentUpdatesVideo } = await import(
 		"@carlnotes/db/recentUpdatesVideoChapters"
 	)
 	// seed clips around a fixed hour
 	const until = toMinutesAgo(1)
 	const since = toMinutesAgo(61)
-	await seedReelBoundaries(until, since)
+	await seedRecentUpdatesVideoBoundaries(until, since)
 	const window = { since, until, topicIds: [topicIds.team], userId: userIds.person }
 	// compare in-window and out-of-window reads
 	const chapters = await loadRecentUpdatesVideoChapters(window)
@@ -135,7 +135,7 @@ export async function checkReelBoundaries(check: SmokeCheck): Promise<void> {
 }
 
 // Record actual plans and counts for the same existence query that runs on an uncached first page.
-export async function checkReelPlans(check: SmokeCheck): Promise<void> {
+export async function checkRecentUpdatesVideoPlans(check: SmokeCheck): Promise<void> {
 	const { recentUpdatesVideoExistenceQuery } = await import("@carlnotes/db/recentUpdatesVideoChapters")
 	const { runWithQueryCount, readRequestCounts } = await import("@carlnotes/db/queryTracing")
 	for (const [label, ids] of [
@@ -155,7 +155,7 @@ export async function checkReelPlans(check: SmokeCheck): Promise<void> {
 		)
 		const plan = result.rows[0]["QUERY PLAN"][0]
 		console.log(
-			"Reel plan",
+			"Recent updates video plan",
 			label,
 			JSON.stringify({
 				node: plan.Plan["Node Type"],

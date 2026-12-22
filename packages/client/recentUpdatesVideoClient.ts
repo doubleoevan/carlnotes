@@ -1,4 +1,4 @@
-// A Play press prepares the reel. Polls and media reads only observe its authorized window.
+// A Play press prepares the recent updates video. Polls and media reads only observe its authorized window.
 import {
 	type RecentUpdatesVideoQuery,
 	recentUpdatesVideoMediaResponse,

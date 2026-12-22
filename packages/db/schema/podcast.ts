@@ -336,7 +336,7 @@ export const topicVideoAnimationUses = pgTable(
 // the two recordings in playback order, each billed under its own spend kind
 export const RECENT_UPDATES_VIDEO_RECORDING_KINDS = ["recentUpdatesVideoIntro", "recentUpdatesVideoOutro"] as const
 
-// a reel bookend's paid call and its private mixed audio, reusable across devices
+// a recent updates video bookend's paid call and its private mixed audio, reusable across devices
 export const recentUpdatesVideoRecordings = pgTable(
 	"recent_updates_video_recordings",
 	{

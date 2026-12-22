@@ -82,7 +82,7 @@ test("the Video dialog and its film player reach the layout through a dynamic im
 	expect(moduleSource).toContain('import("./TopicVideoDialog")')
 })
 
-test("reel preloads, seeks, stale clips and skips only report the active chapter’s actual playback", async () => {
+test("recent updates video preloads, seeks, stale clips and skips only report the active chapter’s actual playback", async () => {
 	const { RecentUpdatesVideoPlayer } = await import("@carlnotes/core/components/RecentUpdatesVideoPlayer")
 	const { toRecentUpdatesVideoStoryRequest } = await import("@carlnotes/core/lib/topicUpdatesStories")
 	const { renderTestHook } = await import("@/lib/hookTestHarness")
@@ -91,11 +91,11 @@ test("reel preloads, seeks, stale clips and skips only report the active chapter
 		...story,
 		fixtureMediaPath: undefined,
 		userId: "reader",
-		read: story.read.then((reel) => ({
-			...reel,
-			intro: { ...reel.intro!, durationSeconds: 20 },
-			chapters: reel.chapters.map((chapter) => ({ ...chapter, endSeconds: chapter.startSeconds + 40 })),
-			outro: { ...reel.outro!, durationSeconds: 20 },
+		read: story.read.then((recentUpdatesVideo) => ({
+			...recentUpdatesVideo,
+			intro: { ...recentUpdatesVideo.intro!, durationSeconds: 20 },
+			chapters: recentUpdatesVideo.chapters.map((chapter) => ({ ...chapter, endSeconds: chapter.startSeconds + 40 })),
+			outro: { ...recentUpdatesVideo.outro!, durationSeconds: 20 },
 		})),
 	}
 	const slots = new Map<string, ChapterPlaylistSlotProps>()
@@ -188,7 +188,7 @@ test("reel preloads, seeks, stale clips and skips only report the active chapter
 		expect(consumed).toHaveBeenCalledTimes(1)
 		expect(consumed).toHaveBeenCalledWith({ findingId: "story-finding", isConsumed: true, cause: "playback" })
 		expect(plays).toHaveBeenCalledTimes(1)
-		// The outro stops the reel and leaves replay to the ordinary player control.
+		// The outro stops the recent updates video and leaves replay to the ordinary player control.
 		await act(async () => slots.get("outro")!.onEnded())
 		expect(slots.get("outro")?.playing).toBe(false)
 		expect(harness.container.textContent).not.toContain("Keep watching")
@@ -198,7 +198,7 @@ test("reel preloads, seeks, stale clips and skips only report the active chapter
 		expect(harness.container.querySelector('[data-chapter="intro"][data-active="false"]')).not.toBeNull()
 		expect(slots.get("outro")!.playing).toBe(false)
 
-		// A skip past the finished reel still leaves Play ready to replay the intro.
+		// A skip past the finished recent updates video still leaves Play ready to replay the intro.
 		await act(async () => skip?.(30))
 		await act(async () => harness.container.querySelector<HTMLButtonElement>('[aria-label="Play"]')?.click())
 		expect(slots.get("intro")?.playing).toBe(true)

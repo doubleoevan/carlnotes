@@ -634,7 +634,7 @@ Web search reserves a Scan in `ingest/scanSearchResult.ts` before contacting pai
 regeneration and upload use the same writer. `bun run films:backfill-image-sizes` fills missing copies, skips
 complete sets and preserves the film's render version.
 
-`podcast/recentUpdatesVideoRecording.ts` claims and records the Carl and Vienna intro and outro for a Brews News reel. It saves the paid result and its spend together before mixing the short theme and uploading the private recording.
+`podcast/recentUpdatesVideoRecording.ts` claims and records the Carl and Vienna intro and outro for a recent updates video. It saves the paid result and its spend together before mixing the short theme and uploading the private recording.
 
 `platformDashboardAiSummary.ts` selects counts, gains, ranked titles and audience places for the platform Dashboard.
 `dashboardAiSummaryFacts.ts` keeps each selection's ranked titles and places together. The snapshot stores the AI summaries by selection. The API returns only the requested AI summary. A plain-text AI summary belongs to the default selection. The worker can reuse an earlier AI summary at the same access level while its ranking and places match. It retries a transient failure once and checks the daily allowance again for a subject Dashboard.

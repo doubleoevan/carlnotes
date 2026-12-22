@@ -247,7 +247,7 @@ the `read_dashboard` tool's `dashboardKind` value for each Dashboard kind.
 `topicMemories.ts` defines the paginated Journal and feedback contracts. `topicMemoryWork.ts` holds the worker queue
 and deterministic similarity, cleanup, pin, and recency policy.
 
-`topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the reel’s
+`topicUpdates.ts` defines read-only home, profile and Team updates. `recentUpdatesVideo.ts` defines the recent updates video’s
 authorized window, ordered chapters and host bookends.
 
 `platformDashboard.ts` defines the public Week and Day paths, UTC windows, chart choices, counts and page and series

@@ -4,7 +4,7 @@ import type { ComponentType } from "react"
 
 export type PodcastEpisodeBylineTopic = Pick<TopicDetails, "id" | "name" | "owner" | "teamLink">
 
-/** The recording credit used in the episode header and the reel. */
+/** The recording credit used in the episode header and the recent updates video. */
 export function PodcastEpisodeByline({
 	topic,
 	TopicOwnerCredit,

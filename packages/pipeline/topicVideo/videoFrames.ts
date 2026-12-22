@@ -113,7 +113,7 @@ export function loadPodcastCardStillPng(): Promise<Uint8Array> {
 	return loadPodcastCardPng("filmRender")
 }
 
-/** Returns the display-sized poster for the reel's opening and closing shots. */
+/** Returns the display-sized poster for the recent updates video's opening and closing shots. */
 export function loadPodcastCardPosterPng(): Promise<Uint8Array> {
 	return loadPodcastCardPng("player")
 }

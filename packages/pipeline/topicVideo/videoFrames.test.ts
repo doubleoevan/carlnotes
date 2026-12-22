@@ -66,7 +66,7 @@ test("two loads of the podcast card return the same still, composed once", async
 	const { width, height } = await sharp(firstStill).metadata()
 	expect({ width, height }).toEqual({ width: 5120, height: 2880 })
 
-	// The reel downloads the display-sized crop and shares it across requests.
+	// The recent updates video downloads the display-sized crop and shares it across requests.
 	const playerStill = await loadPodcastCardPosterPng()
 	expect(await loadPodcastCardPosterPng()).toBe(playerStill)
 	expect(await sharp(playerStill).metadata()).toMatchObject({ width: 1280, height: 720, format: "png" })

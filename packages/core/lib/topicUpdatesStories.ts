@@ -128,7 +128,7 @@ export const EMPTY_TOPIC_UPDATES_STORY_PAGE: TopicUpdatesResponse = {
 	cursor: "story-cursor",
 }
 
-// the selected week qualifies for the same reel on a profile and a Team page
+// the selected week qualifies for the same recent updates video on a profile and a Team page
 export const TOPIC_UPDATES_STORY_PAGE_WITH_VIDEO: TopicUpdatesResponse = {
 	...toTopicUpdatesStoryPage(1, PODCAST_STORY_FILM_EPISODE),
 	hasRecentUpdatesVideo: true,

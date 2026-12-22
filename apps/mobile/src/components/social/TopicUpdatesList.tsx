@@ -64,7 +64,9 @@ import { PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS, PodcastEpisodePlayControl } from 
 // numbered row, and the page buttons are the search results' own
 import { TopicVideoDialog } from "../podcast/TopicVideoDialog"
 
-const ReelTriggerContext = createContext<RefObject<ComponentRef<typeof View> | null> | undefined>(undefined)
+const RecentUpdatesVideoTriggerContext = createContext<RefObject<ComponentRef<typeof View> | null> | undefined>(
+	undefined,
+)
 
 export const TOPIC_UPDATES_SKELETON_ELEMENTS: TopicUpdatesSkeletonElements = {
 	Block: (props) => <View {...props} />,
@@ -76,8 +78,8 @@ export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {
 	RecentUpdatesVideoDialog: TopicVideoDialog,
 	playButton: {
 		...PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS,
-		Button: function ReelPlayButton(props) {
-			const ref = useContext(ReelTriggerContext)
+		Button: function RecentUpdatesVideoPlayButton(props) {
+			const ref = useContext(RecentUpdatesVideoTriggerContext)
 			return <PodcastEpisodePlayControl {...props} ref={ref} />
 		},
 	},
@@ -171,9 +173,9 @@ export function TopicUpdatesList(
 		[],
 	)
 	return (
-		<ReelTriggerContext.Provider value={triggerRef}>
+		<RecentUpdatesVideoTriggerContext.Provider value={triggerRef}>
 			<SharedTopicUpdatesList {...props} captureVisitEvent={captureVisitEvent} elements={elements} />
-		</ReelTriggerContext.Provider>
+		</RecentUpdatesVideoTriggerContext.Provider>
 	)
 }
 

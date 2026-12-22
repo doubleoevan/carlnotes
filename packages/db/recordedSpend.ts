@@ -90,7 +90,7 @@ export async function loadSpendSince(
 	const billedUsers = { userId, billedPlan }
 	const costSumScope = { since, billedUsers, handle }
 
-	// count film and reel charges by kind, including charges whose episode has been deleted
+	// count film and recent updates video charges by kind, including charges whose episode has been deleted
 	const isPodcastEpisodeSpend = inArray(spends.kind, [
 		...TOPIC_VIDEO_SPEND_KINDS,
 		...RECENT_UPDATES_VIDEO_RECORDING_KINDS,

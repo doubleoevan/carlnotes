@@ -70,7 +70,7 @@ export type VisitAnalyticsEvent =
 	| "visit_push_enabled"
 	| "visit_push_opened"
 
-	// distinguish opening the reel from playing and completing it
+	// distinguish opening the recent updates video from playing and completing it
 	| "visit_recent_updates_video_completed"
 	| "visit_recent_updates_video_opened"
 	| "visit_recent_updates_video_played"

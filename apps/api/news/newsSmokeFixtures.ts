@@ -283,8 +283,8 @@ export async function seedTeamAndSubscribedEvents(): Promise<void> {
 	await seedFinding("late-invite-finding", topicIds.invite, 55, { scanMinutesAgo: 60 })
 }
 
-// delete the run's Topics, Teams, resources, and users, which takes every other row with them
-export async function seedReel(): Promise<void> {
+// the tied podcast episode's chapters and its ready film, which make the window playable
+export async function seedRecentUpdatesVideo(): Promise<void> {
 	const podcastEpisodeId = toRunId("tied-episode")
 	// The opening theme swallows the short first chapter. The final word survives deletion of its Finding.
 	await db.insert(podcastEpisodeChapters).values(
@@ -315,7 +315,7 @@ export async function seedTeamUpdates(): Promise<void> {
 		topicId: topicIds.ownPublic,
 		publishedAt: toMinutesAgo(10),
 	})
-	const commentId = await seedComment("reel-comment", userIds.teammate, topicIds.ownPublic, 12)
+	const commentId = await seedComment("held-topic-comment", userIds.teammate, topicIds.ownPublic, 12)
 	await seedReaction(userIds.firstReactor, topicIds.ownPublic, 8, { commentId })
 	await seedReaction(userIds.secondReactor, topicIds.ownPublic, 7, { commentId })
 	await seedReaction(userIds.blocked, topicIds.ownPublic, 6, { commentId })
@@ -323,16 +323,17 @@ export async function seedTeamUpdates(): Promise<void> {
 	await seedReaction(userIds.secondReactor, topicIds.ownPublic, 4, { findingId: toRunId("tied-finding") })
 }
 
-export async function revokeTeamReelShare(): Promise<void> {
+export async function revokeTeamTopicShare(): Promise<void> {
 	await db
 		.delete(teamTopics)
 		.where(and(eq(teamTopics.teamId, teamIds.shown), eq(teamTopics.topicId, topicIds.ownPublic)))
 }
 
-export async function makeReelTeamPrivate(): Promise<void> {
+export async function makeTeamPrivate(): Promise<void> {
 	await db.update(teams).set({ isPublic: false }).where(eq(teams.id, teamIds.shown))
 }
 
+// delete the run's Topics, Teams, resources, and users, which takes every other row with them
 export async function cleanUp(): Promise<void> {
 	await db.delete(topics).where(inArray(topics.id, Object.values(topicIds)))
 	await db.delete(teams).where(inArray(teams.id, Object.values(teamIds)))
@@ -341,7 +342,7 @@ export async function cleanUp(): Promise<void> {
 }
 
 // Seed positive and excluded ranges after the paginated news assertions. Every row belongs to this run.
-export async function seedReelBoundaries(until: Date, since: Date): Promise<void> {
+export async function seedRecentUpdatesVideoBoundaries(until: Date, since: Date): Promise<void> {
 	const cases = [
 		{ name: "upper", publishedAt: until },
 		{ name: "lower", publishedAt: since },

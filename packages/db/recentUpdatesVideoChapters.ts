@@ -1,4 +1,4 @@
-// the eligible chapters shared by the window's Play button and its reel
+// the eligible chapters shared by the window's Play button and its recent updates video
 
 import { and, desc, eq, gt, inArray, isNotNull, lte, or, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"

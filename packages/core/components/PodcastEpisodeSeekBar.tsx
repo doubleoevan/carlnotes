@@ -88,7 +88,7 @@ export function toPlaybackTimeline(props: PodcastEpisodeSeekBarProps): PlaybackT
 	}
 }
 
-/** The same elapsed time, weighted chapter track and duration for an episode or a reel. */
+/** The same elapsed time, weighted chapter track and duration for an episode or a recent updates video. */
 export function PodcastEpisodeSeekBar({
 	elements: { Group, Text, Track, Segment },
 	...props

@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-native"
 import { TopicVideoDialog } from "./TopicVideoDialog"
 
 // the sheet reads the podcast episode from the configured api, so a fixture id shows the failure line
-// The ordinary episode stories share these args. Reel variants supply their video request in render.
+// The ordinary episode stories share these args. Recent updates video stories supply their video request in render.
 function EpisodeDialog(props: { podcastEpisodeId: string; title: string; onClose: () => void }) {
 	return <TopicVideoDialog {...props} />
 }
@@ -31,7 +31,7 @@ type Story = StoryObj<typeof meta>
 
 export const Open: Story = {}
 
-export const ReelReady: Story = {
+export const RecentUpdatesVideoReady: Story = {
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -41,7 +41,7 @@ export const ReelReady: Story = {
 	),
 }
 
-export const ColdReel: Story = {
+export const RecentUpdatesVideoCold: Story = {
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -51,7 +51,7 @@ export const ColdReel: Story = {
 	),
 }
 
-export const ReelPreparing: Story = {
+export const RecentUpdatesVideoPreparing: Story = {
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -61,7 +61,7 @@ export const ReelPreparing: Story = {
 	),
 }
 
-export const ReelClipsOnly: Story = {
+export const RecentUpdatesVideoClipsOnly: Story = {
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -71,7 +71,7 @@ export const ReelClipsOnly: Story = {
 	),
 }
 
-export const ReelEmpty: Story = {
+export const RecentUpdatesVideoEmpty: Story = {
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -81,7 +81,7 @@ export const ReelEmpty: Story = {
 	),
 }
 
-export const ReelFailed: Story = {
+export const RecentUpdatesVideoFailed: Story = {
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"
@@ -91,7 +91,7 @@ export const ReelFailed: Story = {
 	),
 }
 
-export const DurationLimit: Story = {
+export const RecentUpdatesVideoDurationLimit: Story = {
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"

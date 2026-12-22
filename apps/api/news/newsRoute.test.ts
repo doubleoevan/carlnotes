@@ -200,7 +200,7 @@ test("the 121st read inside a minute is rejected as rate limited", async () => {
 	expect(readSpy).toHaveBeenCalledTimes(1)
 })
 
-test("a Team, home and profile expose the same window-wide reel fields through their typed reads", async () => {
+test("a Team, home and profile expose the same window-wide recent updates video fields through their typed reads", async () => {
 	// stub a successful news read
 	stubConnectionPool(() => [["person"]])
 	const result = { ...NEWS_RESULT, hasRecentUpdatesVideo: true, recentUpdatesVideoAnchor: "signed-window" }

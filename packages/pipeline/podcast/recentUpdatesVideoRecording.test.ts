@@ -37,7 +37,7 @@ afterEach(() => {
 })
 
 test("a visitor with no public speech key gets clips even when the worker has a master key", async () => {
-	// authorize the public reel below its cutoff and leave only the worker credential configured
+	// authorize the public recent updates video below its cutoff and leave only the worker credential configured
 	Bun.env.LITELLM_MASTER_KEY = "test-worker-key"
 	delete Bun.env.LITELLM_PUBLIC_KEY
 	spyOn(daily, "loadDailySpendCutoffState").mockResolvedValue({
@@ -67,7 +67,7 @@ test("a visitor with no public speech key gets clips even when the worker has a 
 	expect(toTableUpdates(queries, "recent_updates_video_recordings").map(({ values }) => values[0])).toEqual(["cutoff"])
 })
 
-test("an initially live reel that expires during authorization cannot claim a paid speech call", async () => {
+test("an initially live recent updates video that expires during authorization cannot claim a paid speech call", async () => {
 	const now = Date.now()
 	const expiresAt = new Date(now + MINUTE_MS)
 	setSystemTime(now)
@@ -110,8 +110,8 @@ test("an initially live reel that expires during authorization cannot claim a pa
 	expect(record).not.toHaveBeenCalled()
 })
 
-test("the two reel bookends use the window and named Topics, and finish on the speech clock", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "reel-audio-test-"))
+test("the two recent updates video bookends use the window and named Topics, and finish on the speech clock", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "recent-updates-video-audio-test-"))
 	try {
 		const speechPath = join(directory, "speech.wav")
 		const themePath = join(directory, "theme.wav")

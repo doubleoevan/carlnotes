@@ -114,7 +114,7 @@ export function RecentUpdatesVideoPlayer({
 	if (!result.chapters.length) {
 		return <Text className="text-sm text-muted-foreground">No film chapters for this period.</Text>
 	}
-	return <ChapterPlaylistPlayer videoRequest={videoRequest} reel={result} elements={elements} />
+	return <ChapterPlaylistPlayer videoRequest={videoRequest} recentUpdatesVideo={result} elements={elements} />
 }
 
 /** Preload the next chapter, or the intro for replay, once the outgoing frame is free. */
@@ -125,14 +125,17 @@ function toPlaylistSlots(index: number, count: number, heldIndex: number | null,
 
 function ChapterPlaylistPlayer({
 	videoRequest,
-	reel,
+	recentUpdatesVideo,
 	elements,
 }: {
 	videoRequest: RecentUpdatesVideoRequest
-	reel: RecentUpdatesVideoResponse
+	recentUpdatesVideo: RecentUpdatesVideoResponse
 	elements: RecentUpdatesVideoPlayerElements
 }) {
-	const playlistItems = useMemo(() => toChapterPlaylist(videoRequest.query, reel), [videoRequest.query, reel])
+	const playlistItems = useMemo(
+		() => toChapterPlaylist(videoRequest.query, recentUpdatesVideo),
+		[videoRequest.query, recentUpdatesVideo],
+	)
 	const { Group, Text, Feedback, Slot, SeekBar, EpisodeLink, Byline } = elements
 	const [playlistIndex, setPlaylistIndex] = useState(0)
 	// Fullscreen and picture-in-picture belong to the presented view until the reader returns.
@@ -214,7 +217,7 @@ function ChapterPlaylistPlayer({
 			setPlaylistEnded(true)
 		}
 	}
-	// Seeking and skipping both use the whole reel clock, including the host recordings.
+	// Seeking and skipping both use the whole recent updates video clock, including the host recordings.
 	const playlistDurationSeconds = playlistSegments.at(-1)?.endSeconds ?? 0
 	const playlistPositionSeconds =
 		(playlistSegments[playlistIndex]?.startSeconds ?? 0) + Math.min(itemPositionSeconds, itemDurationSeconds)
@@ -392,7 +395,7 @@ function requirePlaylistItem<PlaylistItem>(
 ): PlaylistItem {
 	const playlistItem = playlistItems[playlistIndex]
 	if (!playlistItem) {
-		throw new Error("Missing reel item")
+		throw new Error("Missing recent updates video item")
 	}
 	return playlistItem
 }

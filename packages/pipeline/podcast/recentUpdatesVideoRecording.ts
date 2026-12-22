@@ -105,12 +105,12 @@ async function recordQueuedSpeech(
 ): Promise<Uint8Array | BookendCharge | null> {
 	const { id } = row
 	// Recompute membership, held Topics, chapter access and names when the worker is ready to speak.
-	const reel = await loadRecentUpdatesVideo(row.userId, query)
-	if (!reel || id !== `${reel.key}-${row.kind}`) {
+	const recentUpdatesVideo = await loadRecentUpdatesVideo(row.userId, query)
+	if (!recentUpdatesVideo || id !== `${recentUpdatesVideo.key}-${row.kind}`) {
 		return null
 	}
 	// build the dialogue and check spending cutoffs
-	const turns = toRecentUpdatesVideoTurns(query.window, reel.names, row.kind)
+	const turns = toRecentUpdatesVideoTurns(query.window, recentUpdatesVideo.names, row.kind)
 	if (!(await isRecentUpdatesVideoSpeechAllowed(row.userId))) {
 		await setQueuedRecordingCutoff(id)
 		return null
@@ -196,7 +196,8 @@ export async function settleInterruptedBookend(recordingId: string, charge?: Boo
 			return
 		}
 
-		// Deleted accounts have their spend removed by cascade. An expired reel still owes its original charge.
+		// Deleted accounts have their spend removed by cascade. An expired recent updates video still owes its original
+		// charge.
 		if (charge.userId) {
 			// verify the payer still exists
 			const [payer] = await transaction.select({ id: users.id }).from(users).where(eq(users.id, charge.userId))
