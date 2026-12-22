@@ -15,7 +15,8 @@ function ScrollableTable({ children }: { children?: React.ReactNode }) {
 	)
 }
 
-// Extend the shared legal typography with bold labels and scrollable tables.
+// Extend the shared legal typography with bold labels and scrollable tables. A cell's lines are a whole number of pixels
+// tall, because a fractional row lets the fixed first column cover the rule above it.
 export const LEGAL_TABLE_MARKDOWN_OPTIONS = {
 	...LEGAL_MARKDOWN_OPTIONS,
 	overrides: {
@@ -23,6 +24,6 @@ export const LEGAL_TABLE_MARKDOWN_OPTIONS = {
 		strong: { props: { className: "font-semibold" } },
 		table: { component: ScrollableTable },
 		th: { props: { className: "border-separator border-b px-3 py-2 align-top font-semibold" } },
-		td: { props: { className: "border-separator border-b px-3 py-2 align-top leading-relaxed" } },
+		td: { props: { className: "border-separator border-b px-3 py-2 align-top leading-6" } },
 	},
 } as const
