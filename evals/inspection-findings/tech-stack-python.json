@@ -1,0 +1,143 @@
+{
+	"files": {
+		"pyproject.toml": "[project]\nname = \"parcel-tools\"\nrequires-python = \">=3.11\"\ndependencies = [\n    \"parcel-reader==1.0.0\",\n    \"parcel-legacy==1.0.0\",\n    \"parcel-check==1.0.0\",\n    \"parcel-safe==1.0.0\",\n]\n[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+		"src/inventory.py": "from parcel_reader import fetch as load\n\ndef read_parcel(key):\n    return load(key)\n",
+		"src/archive.py": "import parcel_legacy as legacy\n\ndef archive_parcel(parcel):\n    return legacy.write(parcel)\n",
+		"src/stable.py": "from parcel_safe import fetch\n\ndef stable_parcel(key):\n    return fetch(key)\n",
+		"src/local.py": "import parcel_reader as reader\n\ndef read_local(reader):\n    return reader.fetch()\n"
+	},
+	"sources": {
+		"parcel-reader": {
+			"url": "https://pypi.org/project/parcel-reader",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"python": ">=3.9"
+					}
+				},
+				"1.1.0": {
+					"engines": {
+						"python": ">=3.11"
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z",
+				"1.1.0": "2026-11-05T00:00:00Z"
+			},
+			"latest": "1.1.0",
+			"changes": [
+				{
+					"version": "1.1.0",
+					"text": "## New features\n- `fetch()` now supports conditional requests.",
+					"url": "https://pypi.org/project/parcel-reader/1.1.0/"
+				}
+			],
+			"archived": false
+		},
+		"parcel-legacy": {
+			"url": "https://pypi.org/project/parcel-legacy",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"python": ">=3.9"
+					},
+					"deprecated": "Moved to parcel-next"
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z"
+			},
+			"latest": "1.0.0",
+			"changes": [],
+			"archived": false,
+			"alternative": "parcel-next"
+		},
+		"parcel-check": {
+			"url": "https://pypi.org/project/parcel-check",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"python": ">=3.9"
+					},
+					"deprecated": "Use the new manifest format"
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z"
+			},
+			"latest": "1.0.0",
+			"changes": [],
+			"archived": false
+		},
+		"parcel-safe": {
+			"url": "https://pypi.org/project/parcel-safe",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"python": ">=3.9"
+					}
+				},
+				"1.1.0": {
+					"engines": {
+						"python": ">=3.13"
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z",
+				"1.1.0": "2026-11-05T00:00:00Z"
+			},
+			"latest": "1.1.0",
+			"changes": [
+				{
+					"version": "1.1.0",
+					"text": "## New features\n- `fetch()` now supports conditional requests.",
+					"url": "https://pypi.org/project/parcel-safe/1.1.0/"
+				}
+			],
+			"archived": false
+		},
+		"parcel-next": {
+			"url": "https://pypi.org/project/parcel-next",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"python": ">=3.9"
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z"
+			},
+			"latest": "1.0.0",
+			"changes": [],
+			"archived": false
+		}
+	},
+	"planted": ["src/inventory.py", "src/archive.py", "pyproject.toml"],
+	"clean": ["src/stable.py", "src/local.py"],
+	"expected": {
+		"src/inventory.py": [
+			"adopt",
+			"Move parcel-reader to 1.1.0",
+			"- `fetch()` now supports conditional requests.",
+			"https://pypi.org/project/parcel-reader/1.1.0/",
+			"Use the project’s pip requirements workflow. Run pytest.",
+			"src/inventory.py:4"
+		],
+		"src/archive.py": [
+			"replace",
+			"Replace parcel-legacy with parcel-next",
+			"https://pypi.org/project/parcel-legacy",
+			"Use the project’s pip requirements workflow. Run pytest.",
+			"src/archive.py:4"
+		],
+		"pyproject.toml": [
+			"review",
+			"parcel-check 1.0.0 is deprecated.",
+			"https://pypi.org/project/parcel-check/1.0.0",
+			"Use the project’s pip requirements workflow. Run pytest."
+		]
+	}
+}

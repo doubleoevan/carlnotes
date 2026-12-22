@@ -3,10 +3,12 @@ import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPac
 import { toEcosystemManifestName } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
 import { toGoModulePath } from "./goModules"
+import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
 type VerifyPackageChangesOptions = {
+	onRefusal?: (decision: InspectionDecision) => void
 	orderedPackageChanges: InspectionPackageChange[]
 	dependencies: PackageDependency[]
 	// the files that a finding may cite and the lines on which the manifests declare each package
@@ -18,6 +20,7 @@ type VerifyPackageChangesOptions = {
  * Links each action to its workspace checks and a stable Inspection Finding fingerprint.
  */
 export function verifyPackageChanges({
+	onRefusal,
 	orderedPackageChanges,
 	dependencies,
 	snapshotFiles,
@@ -44,6 +47,7 @@ export function verifyPackageChanges({
 			)
 		// skip missing dependencies
 		if (!dependency) {
+			onRefusal?.(packageRefusal(row))
 			continue
 		}
 		// build the appropriate report
@@ -53,6 +57,7 @@ export function verifyPackageChanges({
 		// verify the resulting finding
 		const verifyInspectionFindingResult = verifyInspectionFinding({ inspectionKind: "upgrades", report, snapshotFiles })
 		if (verifyInspectionFindingResult.status !== "verified") {
+			onRefusal?.(packageRefusal(row, dependency, report, verifyInspectionFindingResult.reason))
 			continue
 		}
 		// two adoptions at the same symbol share status and history, even if the release text changes
@@ -85,11 +90,34 @@ export function verifyPackageChanges({
 	return { inspectionFindings: [...inspectionFindingsByFingerprint.values()], fixGuidanceByPackageChangeActionId }
 }
 
+// Keep the most specific location available when a package action loses its supporting evidence.
+function packageRefusal(
+	row: InspectionPackageChange,
+	dependency?: PackageDependency,
+	report?: unknown,
+	reason?: string,
+): InspectionDecision {
+	const call = row.packageCallSites[0]
+	const workspace = dependency?.workspace ?? row.declaringWorkspacePaths[0] ?? ""
+	const filePath =
+		dependency?.declarationPath ?? call?.filePath ?? posix.join(workspace, toEcosystemManifestName(row.ecosystem))
+	const site = report ?? {
+		filePath,
+		focusLine: dependency?.declarationLine ?? call?.line,
+		findingType: "packageChange",
+	}
+	// Distinguish a missing dependency from a declaration that cannot be pinned.
+	const missing = dependency
+		? "The pinned dependency declaration has no unique source location."
+		: "No matching installed dependency for this package action."
+	return verificationRejection(site, report && reason ? reason : missing)
+}
+
 // an installed release can be deprecated even if no application code imports the release. a linter is an example.
 // a Go module with no call is cited where go.mod requires the module
 function isPackageDeclarationChange(row: InspectionPackageChange): boolean {
 	const hasCallSites = row.packageCallSites.length > 0
-	if (row.ecosystem === "go" && !hasCallSites) {
+	if ((row.ecosystem === "go" || row.ecosystem === "pypi") && !hasCallSites) {
 		return true
 	}
 	const isReplacementWithoutCalls = !!row.replacementPackageName && !hasCallSites
@@ -120,7 +148,8 @@ function toPackageDeclarationReport({
 	dependency: PackageDependency
 }): Record<string, unknown> | null {
 	const isGoModule = row.ecosystem === "go"
-	const filePath = posix.join(dependency.workspace, toEcosystemManifestName(row.ecosystem))
+	const filePath =
+		dependency.declarationPath ?? posix.join(dependency.workspace, toEcosystemManifestName(row.ecosystem))
 	const manifestText = snapshotFiles.get(filePath)
 	if (!manifestText) {
 		return null
@@ -132,9 +161,10 @@ function toPackageDeclarationReport({
 	const declarationMatch = declarationMatches[0]
 	// take the declaration line from the manifest text if the name appears once. otherwise take the source reader's line
 	const line =
-		declarationMatch && declarationMatches.length === 1
+		dependency.declarationLine ??
+		(declarationMatch && declarationMatches.length === 1
 			? manifestText.slice(0, declarationMatch.index).split("\n").length
-			: findDependencyLine(packageManifests, filePath, declaredPackageName)
+			: findDependencyLine(packageManifests, filePath, declaredPackageName))
 	// skip an unresolved declaration
 	if (!line) {
 		return null
@@ -156,7 +186,23 @@ function toPackageDeclarationReport({
 	}
 }
 
+function pythonChecks(dependency: PackageDependency): string {
+	const checks = dependency.workspaceCheckCommands.join(", ") || "the checks declared by the project"
+	// Request a lock refresh only when the repository supplied one.
+	const workflow =
+		dependency.packageManager === "pip"
+			? "Use the project’s pip requirements workflow."
+			: dependency.hasPythonLock
+				? `Refresh the existing lock with ${dependency.packageManager}.`
+				: `Use the project’s ${dependency.packageManager} workflow.`
+	return `${workflow} Run ${checks}.`
+}
+
 function toDeclarationFix(row: InspectionPackageChange, dependency: PackageDependency): string {
+	if (row.ecosystem === "pypi") {
+		return [row.packageChangeSummary, row.packageEvidenceUrl, pythonChecks(dependency)].join("\n")
+	}
+	// Keep the replacement and its release in the migration guidance.
 	if (row.replacementPackageName) {
 		const replacementVersion = row.replacementPackageVersion ? ` ${row.replacementPackageVersion}` : ""
 		return `${row.packageChangeSummary}${replacementVersion}. Check the migration guide and verify the workspace checks.`
@@ -187,6 +233,19 @@ function toCheckCommands({ workspaceCheckCommands }: PackageDependency): string 
 	return workspaceCheckCommands.map((command) => `\`${command}\``).join(" and ")
 }
 
+function checkGuidance(row: InspectionPackageChange, dependency: PackageDependency): string {
+	if (row.ecosystem === "pypi") {
+		return pythonChecks(dependency)
+	}
+	if (row.ecosystem === "go") {
+		return toGoUpgradeSteps(row, dependency)
+	}
+	// Keep workspace-specific instructions for npm changes.
+	const workspaceCheckCommands = dependency.workspaceCheckCommands.join(", ") || "Confirm the repository checks in CI"
+	return (row.replacedReviewFingerprints?.length ?? 0) > 1
+		? "Refresh the lockfile and run the checks in each affected workspace."
+		: `Refresh the lockfile with ${dependency.packageManager}. ${workspaceCheckCommands}.`
+}
 function toPackageChangeReport(
 	row: InspectionPackageChange,
 	dependency: PackageDependency,
@@ -205,12 +264,7 @@ function toPackageChangeReport(
 			? row.packageChangeSummary
 			: `Move ${row.packageName} to ${row.targetPackageVersion}\n${row.packageChangeSummary}`
 	// tailor verification to the workspace command
-	const workspaceCheckCommands = dependency.workspaceCheckCommands.join(", ") || "Confirm the repository checks in CI"
-	const npmCheckGuidance =
-		(row.replacedReviewFingerprints?.length ?? 0) > 1
-			? "Refresh the lockfile and run the checks in each affected workspace."
-			: `Refresh the lockfile with ${dependency.packageManager}. ${workspaceCheckCommands}.`
-	const workspaceCheckGuidance = row.ecosystem === "go" ? toGoUpgradeSteps(row, dependency) : npmCheckGuidance
+	const workspaceCheckGuidance = checkGuidance(row, dependency)
 	// assemble the fix instructions
 	const fix = [
 		action,

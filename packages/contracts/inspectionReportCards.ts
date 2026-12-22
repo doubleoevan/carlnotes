@@ -207,6 +207,10 @@ export function inspectionSkipNote(metrics?: Record<string, number> | null): str
  * Names the alternate models that served requests, omitting private deployment names.
  */
 export function inspectionModelNote(metrics?: Record<string, number> | null): string | undefined {
+	// explain the inspection-wide change without identifying the account
+	if (metrics?.opusRetentionFallback) {
+		return "Carl switched to Claude Opus 5.5 because the connected key’s data retention settings ruled out Opus 5.6."
+	}
 	const alternateModels = Object.entries(metrics ?? {}).flatMap(([key, count]) => {
 		if (!(count > 0)) {
 			return []

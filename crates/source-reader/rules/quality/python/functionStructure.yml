@@ -1,0 +1,14 @@
+checkName: functionStructure
+subject: structure
+lineLimit: 80
+nestingLimit: 4
+functions:
+  - { kind: function_definition, name: FunctionDef }
+  - { kind: lambda, name: Lambda }
+nestedStatements:
+  - { kind: if_statement, name: If }
+  - { kind: for_statement, name: For }
+  - { kind: while_statement, name: While }
+  - { kind: try_statement, name: Try }
+  - { kind: match_statement, name: Match }
+  - { kind: with_statement, name: With }

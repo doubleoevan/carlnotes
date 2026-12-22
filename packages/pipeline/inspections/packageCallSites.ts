@@ -5,7 +5,13 @@ import type { SourceReaderPackageCallSite, SourceReaderPackageManifest } from "@
 import { findGoModule, isGoPath } from "./goModules"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PackageDependency } from "./packageDependencies"
-import { workspaceForFile } from "./packageManifestPaths"
+import {
+	findPythonManifestPaths,
+	pythonManifestPathsByProject,
+	pythonProjectDirectory,
+	workspaceForFile,
+} from "./packageManifestPaths"
+import { distributionForImport } from "./pythonProjects"
 
 // the parts of a read that show which packages a file uses and which packages the file's manifest declares
 export type PackageUsage = Pick<
@@ -31,39 +37,34 @@ export function bindPackageCallSites({
 	onUnreadableFile,
 }: BindPackageCallSitesOptions): Set<string> {
 	// attach each call to its dependency if the file's own workspace declares the package
+	const workspace = workspaceResolver(files)
 	const requiredModulePaths = toRequiredModulePaths(packageUsage.packageManifests)
+	// Bind verified uses to the declaring project.
 	for (const packageCallSite of packageUsage.packageCallSites) {
 		const { ecosystem, packageName: importedName, filePath } = packageCallSite
 		if (!files.has(filePath)) {
 			continue
 		}
 		// look the package up where the file's workspace declares it
-		const workspaceDirectory = workspaceForFile(files, filePath)
+		const workspaceDirectory = workspace(filePath)
 		const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
-		const dependency = dependencies.get(`${workspaceDirectory}:${packageName}`)
+		const dependency = dependencies.get(`${ecosystem === "pypi" ? "pypi:" : ""}${workspaceDirectory}:${packageName}`)
+		// Attach the call only to the dependency in this workspace.
 		if (dependency) {
-			const subpath = packageCallSite.subpath ?? (importedName.slice(packageName.length + 1) || undefined)
-			addCall(dependency, { ...packageCallSite, subpath })
+			attachCall(dependency, packageCallSite, packageName)
 		} else if (packageName === "node-fetch") {
-			// flag an unresolved fetch dependency
 			markPackageIncomplete(dependencies, workspaceDirectory, "node-fetch")
 		}
 	}
 
 	// mark the packages that a file loads in a way that no call site can show
-	for (const { ecosystem, packageName: importedName, filePath } of packageUsage.incompletePackages) {
-		if (files.has(filePath)) {
-			const workspaceDirectory = workspaceForFile(files, filePath)
-			const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
-			markPackageIncomplete(dependencies, workspaceDirectory, packageName)
-		}
-	}
+	recordIncompleteCalls({ files, packageUsage, dependencies }, workspace, requiredModulePaths)
 
 	// an unread file may use any package of its workspace or a fetch installation hoisted from a parent
 	const workspacesWithUnreadableFiles = new Set<string>()
 	// collect the workspace of each unread file and mark a hoisted fetch installation as incomplete
 	for (const unreadPath of packageUsage.unreadPaths.filter(canContainPackageCalls)) {
-		const workspaceDirectory = workspaceForFile(files, unreadPath)
+		const workspaceDirectory = workspace(unreadPath)
 		if (!isGoPath(unreadPath)) {
 			markPackageIncomplete(dependencies, workspaceDirectory, "node-fetch")
 		}
@@ -73,6 +74,44 @@ export function bindPackageCallSites({
 		onUnreadableFile?.(unreadPath)
 	}
 	return workspacesWithUnreadableFiles
+}
+// Resolve Python roots independently of npm and Go folders.
+function workspaceResolver(files: Map<string, string>): (path: string) => string {
+	const projects = pythonManifestPathsByProject(files.keys())
+	const roots = new Map<string, string>()
+	return (path) => {
+		if (!path.endsWith(".py")) {
+			return workspaceForFile(files, path)
+		}
+		// Resolve sibling calls once for the same directory.
+		return roots.getOrInsertComputed(posix.dirname(path), () => {
+			const declaration = findPythonManifestPaths(path, projects)[0]
+			return declaration ? pythonProjectDirectory(declaration) : workspaceForFile(files, path)
+		})
+	}
+}
+
+function recordIncompleteCalls(
+	{ files, packageUsage, dependencies }: BindPackageCallSitesOptions,
+	workspace: (path: string) => string,
+	requiredModulePaths: Map<string, string[]>,
+): void {
+	for (const { ecosystem, packageName: importedName, filePath } of packageUsage.incompletePackages) {
+		if (files.has(filePath)) {
+			const workspaceDirectory = workspace(filePath)
+			const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
+			// Mark only the matching ecosystem's evidence as incomplete.
+			if (ecosystem === "pypi") {
+				const dependency = dependencies.get(`pypi:${workspaceDirectory}:${packageName}`)
+				if (dependency) {
+					dependency.isPackageCallCoverageIncomplete = true
+				}
+			} else {
+				// Retain the existing parent lookup for hoisted dependencies.
+				markPackageIncomplete(dependencies, workspaceDirectory, packageName)
+			}
+		}
+	}
 }
 
 // the module paths that each go.mod requires, indirect requirements included.
@@ -91,11 +130,14 @@ function toRequiredModulePaths(packageManifests: SourceReaderPackageManifest[]):
 
 // a Go file imports a package by its whole path. go.mod declares the module that holds the package
 function toDeclaredName(ecosystem: PackageEcosystem, importedName: string, modulePaths: string[] = []): string {
+	if (ecosystem === "pypi") {
+		return distributionForImport(importedName)
+	}
 	return ecosystem === "go" ? (findGoModule(importedName, modulePaths) ?? importedName) : importedName
 }
 
 function canContainPackageCalls(path: string): boolean {
-	return isGoPath(path) || (/\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path))
+	return /\.py$/i.test(path) || isGoPath(path) || (/\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path))
 }
 
 // An undeclared import might resolve to a hoisted package. Keep the call out of the parent's evidence.
@@ -113,6 +155,15 @@ function markPackageIncomplete(dependencies: Map<string, PackageDependency>, wor
 			return
 		}
 	}
+}
+
+function attachCall(dependency: PackageDependency, site: SourceReaderPackageCallSite, packageName: string): void {
+	if (site.ecosystem === "pypi") {
+		addCall(dependency, site)
+		return
+	}
+	const subpath = site.subpath ?? (site.packageName.slice(packageName.length + 1) || undefined)
+	addCall(dependency, { ...site, subpath })
 }
 
 function addCall(

@@ -4,6 +4,7 @@ import { type InspectionRole, inspectionProviderPause } from "@carlnotes/contrac
 import { pauseInspectionProvider } from "@carlnotes/db/inspectionExecution"
 import { countInspectionMetric } from "@carlnotes/server/inspectionRetry"
 import { type InspectionCallContext, inspectionCallContext } from "./inspectionCallContext"
+import { isFindingDecision } from "./inspectionDecisionModel"
 
 /**
  * Holds the priced maximum for one verification call and returns its settlement function.
@@ -104,25 +105,16 @@ export async function retryAlternateInspectionRoute(
 	if (!callContext?.inspectionKind || !(error as { freeRejection?: boolean })?.freeRejection) {
 		throw error
 	}
-	// Keep the same provider even on the last attempt.
+	// Persist a customer access failure even when the judgment cannot switch models.
+	const isDecisionCall = isFindingDecision(callContext.role)
 	if (callContext.inspectionPayer === "customer") {
-		try {
-			return await attempt("customer-alternate")
-		} catch (failure) {
-			// Preserve pending receipts across pauses.
-			if ((failure as { freeRejection?: boolean })?.freeRejection || String(failure).includes("provider unavailable")) {
-				await pauseInspectionProvider(
-					callContext.inspectionId,
-					inspectionProviderPause((error as { status: number }).status),
-					{ isConnectionKept: true },
-				)
-				throw new Error("Inspection provider paused")
-			}
-			throw failure
+		if (isDecisionCall) {
+			return pauseRejectedProvider(callContext.inspectionId, error)
 		}
+		return retryCustomerModel(callContext.inspectionId, error, attempt)
 	}
 	// Keep the in-activity fallback for recordings whose history predates explicit route selection.
-	if (role === "script" && !legacyScriptRoute) {
+	if (isDecisionCall || (role === "script" && !legacyScriptRoute)) {
 		throw error
 	}
 	// Retry a different deployment or tier within the chosen provider.
@@ -133,6 +125,31 @@ export async function retryAlternateInspectionRoute(
 		throw error
 	}
 	return attempt(alternateAiModelAlias)
+}
+
+// Try only a verified model on the original customer provider.
+async function retryCustomerModel(
+	inspectionId: string,
+	error: unknown,
+	attempt: (alias: string) => Promise<Response>,
+): Promise<Response> {
+	try {
+		return await attempt("customer-alternate")
+	} catch (failure) {
+		// Preserve pending receipts across pauses.
+		if ((failure as { freeRejection?: boolean })?.freeRejection || String(failure).includes("provider unavailable")) {
+			return pauseRejectedProvider(inspectionId, error)
+		}
+		throw failure
+	}
+}
+
+// Keep the customer connection available for recovery on the same provider.
+async function pauseRejectedProvider(inspectionId: string, error: unknown): Promise<never> {
+	await pauseInspectionProvider(inspectionId, inspectionProviderPause((error as { status: number }).status), {
+		isConnectionKept: true,
+	})
+	throw new Error("Inspection provider paused")
 }
 
 // Keep tier changes within the original provider.

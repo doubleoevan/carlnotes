@@ -229,6 +229,9 @@ test("the popup places the issue type after impact for older and current inspect
 		"Frontend rendering and bundle",
 	)
 	expect(toInspectionPopupMetadata({ ...issue, findingType: "duplicateLogic" }).at(-1)).toBe("Duplication")
+	expect(toInspectionPopupMetadata({ ...issue, relatedSubjects: ["memoryAndAllocation"] }).at(-1)).toBe(
+		"Related to Memory and allocation",
+	)
 	expect(toInspectionPopupMetadata({ ...issue, findingType: "unknown" })).toEqual(["Open", "New", "Medium"])
 })
 

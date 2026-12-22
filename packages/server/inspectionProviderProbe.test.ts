@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { createCipheriv, createHmac, randomBytes } from "node:crypto"
-import { invokeInspectionChat, probeInspectionRole } from "./inspectionProviderProbe"
+import { invokeInspectionAdapter, invokeInspectionChat, probeInspectionRole } from "./inspectionProviderProbe"
 import { saveEnvSettings } from "./savedEnvSettings"
 
 const restore = saveEnvSettings(["LITELLM_BASE_URL", "LITELLM_MASTER_KEY"])
@@ -121,4 +121,16 @@ test("an authenticated queue expiry is an unbilled refusal for both forms of cha
 		const request = { ...invocation, body: { stream } }
 		await expect(Array.fromAsync(invokeInspectionChat(request))).rejects.toMatchObject({ reason: "rate" })
 	}
+})
+
+test.each([
+	[400, "schema_enforcement_failed", "schema_enforcement_failed"],
+	[400, "data_retention", "data_retention"],
+	[403, "data_retention", "data_retention"],
+	[502, "data_retention", undefined],
+	[400, "private-fixture-message", undefined],
+] as const)("keep only an authenticated recovery reason for status %i", async (status, rejection, expected) => {
+	stubInvocation((nonce) => new Response(new Uint8Array(seal({ status, rejection }, nonce))))
+	const response = invokeInspectionAdapter({ ...invocation, role: "inspection", body: {} })
+	await expect(response).rejects.toMatchObject({ status, rejection: expected })
 })

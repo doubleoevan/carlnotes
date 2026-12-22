@@ -2,6 +2,7 @@
 // form.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
+import { isPythonPackageFile } from "./packageManifestPaths"
 
 // provider key prefixes whose values are credentials wherever they appear, and a JSON web token's three parts. a token
 // starts only where a run of token characters starts, so a long run is read once
@@ -200,6 +201,38 @@ export function redactSecretValues(unredactedText: string, knownSecretValues: re
 	}, unredactedText)
 }
 
+// hide a continued registry URL even if the line breaks split its scheme or user information
+function maskRegistryText(text: string): string {
+	const maskUrls = (source: string): string =>
+		source.replace(/https?:\/\/[^\s"'<>]+/gi, (url) => (/[@?#]/.test(url) ? "[redacted URL]" : url))
+	// keep each original newline so that later evidence still points to its physical line
+	const masked = text.replace(/^(?:[^\r\n]*\\[ \t]*\r?\n)+[^\r\n]*/gm, (entry) => {
+		const joined = entry.replace(/\\[ \t]*\r?\n[ \t]*/g, "")
+		return maskUrls(joined) === joined ? entry : entry.replace(/[^\r\n]+/g, "[redacted URL]")
+	})
+	return maskUrls(masked)
+}
+
+// keep private index credentials out of tools while preserving local verification
+function maskPythonRegistryUrls(selectionFiles: Map<string, string>): Map<string, string> {
+	let modelFiles = selectionFiles
+	// Limit the URL pass to dependency inputs.
+	for (const [path, text] of selectionFiles) {
+		if (!isPythonPackageFile(path)) {
+			continue
+		}
+		const masked = maskRegistryText(text)
+		if (masked !== text) {
+			// Copy the selection only when a value needs masking.
+			if (modelFiles === selectionFiles) {
+				modelFiles = new Map(selectionFiles)
+			}
+			modelFiles.set(path, masked)
+		}
+	}
+	return modelFiles
+}
+
 // Share one masked view per pinned snapshot across prompts and discard it with the input.
 const maskedSnapshotCache = new WeakMap<Map<string, string>, Map<string, string>>()
 
@@ -209,7 +242,7 @@ export function redactInspectionModelFiles(
 	snapshotFiles = selectionFiles,
 ): Map<string, string> {
 	if (inspectionKind !== "security" && inspectionKind !== "performance") {
-		return selectionFiles
+		return maskPythonRegistryUrls(selectionFiles)
 	}
 	const cachedFiles = snapshotFiles === selectionFiles ? maskedSnapshotCache.get(selectionFiles) : undefined
 	if (cachedFiles) {
@@ -219,7 +252,7 @@ export function redactInspectionModelFiles(
 	const secretValues = [...new Set(findFileSecretValues(snapshotFiles, snapshotFiles.keys()))].sort(
 		(firstSecret, secondSecret) => secondSecret.length - firstSecret.length,
 	)
-	const maskedFiles = new Map(selectionFiles)
+	const maskedFiles = new Map(maskPythonRegistryUrls(selectionFiles))
 	maskKnownValues(maskedFiles, secretValues)
 	if (snapshotFiles === selectionFiles) {
 		maskedSnapshotCache.set(selectionFiles, maskedFiles)

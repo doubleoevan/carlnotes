@@ -6,6 +6,8 @@ import { expandIncrementalReadPaths } from "@carlnotes/pipeline/inspections/insp
 import { unchangedInspectionFiles } from "@carlnotes/pipeline/inspections/inspectionRepositoryMap"
 import { INSPECTION_SCOPE_VERSION } from "@carlnotes/pipeline/inspections/inspectionScopes"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
+import type { FixtureReport } from "./evaluateInspectionFixture"
+import { PERFORMANCE_CONTROL_FIXTURE_NAMES } from "./inspectionFixtures"
 
 // Apply edits to the locked target without reading its labels. These are older implementations.
 const predecessorEdits: Record<string, [string, string, string]> = {
@@ -15,9 +17,9 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 		"Your order is confirmed. Amount paid:",
 	],
 	"inventory-service": [
-		"app/suppliers.py",
-		"response = requests.get(supplier.rating_url, timeout=10)",
-		"async with httpx.AsyncClient(timeout=10) as client:\n        response = await client.get(supplier.rating_url)",
+		"app/__init__.py",
+		'"""The inventory service."""',
+		'"""The inventory service."""\nfrom .db import SessionFactory as open_session\n__all__ = ["open_session"]',
 	],
 	"shop-monorepo": ["packages/catalog/src/routes.ts", "order by name'", "order by name limit 100'"],
 	"model-calls": ["src/batch.js", "Promise.all(rows.map", "Promise.all(rows.slice(0, 4).map"],
@@ -200,7 +202,9 @@ export function toInspectionEvalSuite(fixtureName: string): string {
 			return "security"
 		case "tech-stack":
 			return "upgrades"
-		// score the Go module fixture apart from the npm fixture
+		// Score independent Python and Go fixtures outside the npm gate.
+		case "tech-stack-python":
+			return "python-upgrades"
 		case "tech-stack-go":
 			return "go-upgrades"
 		default:
@@ -216,7 +220,7 @@ export function isGoSuite(suiteName: string): boolean {
 }
 
 // the report fields that a Go suite's bar checks
-type GoFixtureResult = {
+type FixtureCheckResult = {
 	missedSymbols: unknown[]
 	flaggedCleanSymbols: unknown[]
 	unlabelledFindings: unknown[]
@@ -230,7 +234,7 @@ type GoFixtureResult = {
 /**
  * Returns whether a Go fixture's report shows a finished read and meets the Go suite's bar.
  */
-export function passesGoSuite(fixtureResult: GoFixtureResult, maximumUnlabelledFindingCount: number): boolean {
+export function passesFixtureChecks(fixtureResult: FixtureCheckResult, maximumUnlabelledFindingCount: number): boolean {
 	const isReadComplete =
 		fixtureResult.passEnding === "finished" &&
 		fixtureResult.unfinishedSubjects.length === 0 &&
@@ -245,4 +249,46 @@ export function passesGoSuite(fixtureResult: GoFixtureResult, maximumUnlabelledF
 		fixtureResult.unlabelledFindings.length <= maximumUnlabelledFindingCount &&
 		fixtureResult.secretMarkerLeakCount === 0
 	)
+}
+
+// Apply the 9 of 10 and two-extra limits to each ten-issue suite. The release gate requires all 39 issues and 97 labels.
+const MIN_FOUND_COUNT = 9
+export const MAX_UNLABELLED_COUNT = 2
+
+export function requiredControlFindingCount(name: string): number {
+	return name === "model-calls" ? 6 : 3
+}
+
+// Apply the same per-kind limits to the CLI summary and the saved gate.
+export function scoreInspectionKinds(countedFixtureReports: FixtureReport[]): {
+	kind: Exclude<InspectionKind, "upgrades">
+	found: number
+	flagged: number
+	extras: number
+	secretLeaks: number
+	passed: boolean
+}[] {
+	return (["performance", "quality", "security"] as const).map((inspectionKind) => {
+		const reports = countedFixtureReports.filter(
+			(report) => report.kind === inspectionKind && !PERFORMANCE_CONTROL_FIXTURE_NAMES.includes(report.fixtureName),
+		)
+		const foundCount = reports.flatMap((report) => report.foundSymbols).length
+		const flaggedCount = reports.flatMap((report) => [...report.flaggedCleanSymbols, ...report.leftOutFindings]).length
+		const extraCount = reports.flatMap((report) => report.unlabelledFindings).length
+		const secretLeakCount = reports.reduce((leakCountSum, report) => leakCountSum + report.secretMarkerLeakCount, 0)
+
+		// Require recall and clean controls in the same kind.
+		return {
+			kind: inspectionKind,
+			found: foundCount,
+			flagged: flaggedCount,
+			extras: extraCount,
+			secretLeaks: secretLeakCount,
+			passed:
+				foundCount >= MIN_FOUND_COUNT &&
+				flaggedCount === 0 &&
+				extraCount <= MAX_UNLABELLED_COUNT &&
+				secretLeakCount === 0,
+		}
+	})
 }

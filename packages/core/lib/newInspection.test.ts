@@ -69,7 +69,7 @@ test("the AI model reprices a measured selection and sends that price on Start",
 	const options = toInspectionModelOptions("performance")
 	expect(options.map(({ label }) => label)).toEqual([
 		"Claude Fable 5.2",
-		"Claude Opus 5.5",
+		"Claude Opus 5.6",
 		"GPT-6.2 Astra",
 		"GPT-6.2 Sol",
 	])
@@ -233,7 +233,7 @@ test("Tech Stack previews preserve the selected type and identify unsupported wo
 	const state = { ...EMPTY_NEW_INSPECTION, inspectionKind: "upgrades" as const }
 	expect(toInspectionPreviewPayload(state)).toEqual({ repositoryUrl: "", inspectionKind: "upgrades" })
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toContain(
-		"a package.json or go.mod no larger than 200 KB",
+		"a package.json, go.mod, pyproject.toml, Pipfile or requirements file no larger than 200 KB",
 	)
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })).toContain(
 		"apps/legacy",

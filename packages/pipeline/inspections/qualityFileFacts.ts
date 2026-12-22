@@ -5,6 +5,7 @@ import { isGoPath, isGoProgramFile } from "./goModules"
 import { createCloneFinder, type InspectionClones } from "./inspectionClonePairs"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { packageLockfileNames } from "./packageLockfiles"
+import { isPythonPackageFile } from "./packageManifestPaths"
 import type { SnapshotFileSource } from "./snapshotStream"
 
 export type QualityFileFacts = {
@@ -12,6 +13,8 @@ export type QualityFileFacts = {
 	packageFiles: Map<string, string>
 	// the Go files that start a program and whether a script loads a module by a name that no import shows
 	goProgramPaths: Set<string>
+	pythonEntryPaths?: Set<string>
+	hasUnknownPythonLoader?: boolean
 	hasUnknownLoader: boolean
 	// each file's exported names that no importer's text holds and the files that an importer takes as a whole
 	unusedExportNames: Map<string, Set<string>>
@@ -55,6 +58,7 @@ export async function readQualityFileFacts({
 	const fileFacts: Omit<QualityFileFacts, "inspectionClones"> = {
 		packageFiles: new Map(paths.map((path) => [path, ""])),
 		goProgramPaths: new Set(),
+		pythonEntryPaths: new Set(),
 		hasUnknownLoader: false,
 		unusedExportNames: new Map(
 			repositoryMap.files.map((mapFile) => [mapFile.path, new Set(mapFile.symbols.map((symbol) => symbol.name))]),
@@ -65,7 +69,11 @@ export async function readQualityFileFacts({
 	// take each check's facts from a file before the next file arrives
 	for await (const [filePath, fileText] of files) {
 		cloneFinder.addFile(filePath, fileText)
-		if (PACKAGE_FILE_NAMES.has(posix.basename(filePath))) {
+		if (
+			// Include constraints when checking direct Python declarations.
+			isPythonPackageFile(filePath) ||
+			PACKAGE_FILE_NAMES.has(posix.basename(filePath))
+		) {
 			fileFacts.packageFiles.set(filePath, fileText)
 		}
 
@@ -79,6 +87,24 @@ export async function readQualityFileFacts({
 }
 
 // what one source file shows about itself and about the files that it imports
+function addPythonFacts(
+	fileFacts: Omit<QualityFileFacts, "inspectionClones">,
+	mapFile: InspectionRepositoryMapFile,
+	fileText: string,
+): void {
+	// Keep library exports, scripts, framework entry points and dynamically loaded modules reachable.
+	const hasDynamicPythonLoader = /(?:\b(?:import_module|__import__)|(?<![\w.])(?:builtins\.)?exec)\s*\(/.test(fileText)
+	fileFacts.hasUnknownPythonLoader ||= hasDynamicPythonLoader || mapFile.unresolved.length > 0
+	// Retain conventional and decorated entry points.
+	if (
+		/(?:^|\/)(?:__main__|main|manage|asgi|wsgi|conftest|test_[^/]+|[^/]+_test)\.py$/.test(mapFile.path) ||
+		/__name__\s*==\s*["']__main__/.test(fileText) ||
+		/@\w+\.(?:get|post|route|task)\b/.test(fileText)
+	) {
+		fileFacts.pythonEntryPaths?.add(mapFile.path)
+	}
+}
+
 function addSourceFacts({
 	fileFacts,
 	mapFile,
@@ -88,14 +114,16 @@ function addSourceFacts({
 	mapFile: InspectionRepositoryMapFile
 	fileText: string
 }): void {
-	if (!isGoPath(mapFile.path)) {
+	if (mapFile.path.endsWith(".py")) {
+		addPythonFacts(fileFacts, mapFile, fileText)
+	} else if (!isGoPath(mapFile.path)) {
 		fileFacts.hasUnknownLoader ||= UNKNOWN_LOADER_PATTERN.test(fileText)
 	} else if (isGoProgramFile(fileText)) {
 		fileFacts.goProgramPaths.add(mapFile.path)
 	}
 
 	// cross off the names that this file uses of each file that it imports
-	const importsWholeFiles = WHOLE_IMPORT_PATTERN.test(fileText)
+	const importsWholeFiles = mapFile.path.endsWith("__init__.py") || WHOLE_IMPORT_PATTERN.test(fileText)
 	for (const importedPath of mapFile.references) {
 		if (importsWholeFiles) {
 			fileFacts.wholeImportPaths.add(importedPath)

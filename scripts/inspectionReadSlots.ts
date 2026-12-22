@@ -103,8 +103,30 @@ export async function measureReadSlots(
 		// read the peaks while the slots still hold everything
 		addSlotMetrics(slotMetricsList, runMetrics)
 		addHostMetrics(slotOptions.idleWorkerBytes, runMetrics)
+		// Count this run once if any required measurement is unavailable.
+		runMetrics.missingMeasurements = Number(
+			!runMetrics.containerLimitBytes ||
+				!runMetrics.containerPeakBytes ||
+				slotMetricsList.some((metrics) => !hasSlotMeasurements(metrics, slotOptions)),
+		)
 		runSlotResults.length = 0
 	}
+}
+
+// Require a peak and time for every measured child of each slot.
+function hasSlotMeasurements(metrics: ReaderMeasurements, options: InspectionReadSlotOptions): boolean {
+	const requiredMetricNames = ["peakResidentBytes", "sourceReaderPeakResidentBytes", "parseWallMs"]
+	if (options.isSnapshotChildMeasured) {
+		requiredMetricNames.push("snapshotChildPeakResidentBytes", "snapshotChildWallMs")
+	}
+	// Include each check child launched by this kind.
+	if (options.isStaticCheckChildMeasured && ["security", "quality"].includes(options.inspectionKind)) {
+		requiredMetricNames.push("staticCheckChildPeakResidentBytes", "staticCheckChildWallMs")
+	}
+	if (options.isStaticCheckChildMeasured && options.inspectionKind === "quality") {
+		requiredMetricNames.push("cloneSearchChildPeakResidentBytes", "cloneSearchChildWallMs")
+	}
+	return requiredMetricNames.every((name) => (metrics[name] ?? 0) > 0)
 }
 
 /**
@@ -119,6 +141,8 @@ export function findLeastHeadroom(
 		readMetrics[toHighestRunMetricName(metricName) ?? metricName] ?? readMetrics[metricName] ?? 0
 	const limitShares: Record<string, number> = {
 		reader: readHighest("peakResidentBytes") / memoryLimitBytes,
+		sourceReader: readHighest("sourceReaderPeakResidentBytes") / memoryLimitBytes,
+		snapshotChildTime: readHighest("snapshotChildWallMs") / timeLimitMs,
 		readerTime: readHighest("parseWallMs") / timeLimitMs,
 		snapshotChild: readHighest("snapshotChildPeakResidentBytes") / memoryLimitBytes,
 		staticCheckChild: readHighest("staticCheckChildPeakResidentBytes") / memoryLimitBytes,
@@ -141,7 +165,19 @@ export function findLeastHeadroom(
 	return { limitingProcess, limitingShare: Math.round(limitingShare * 1000) / 1000 }
 }
 
-// do what a finding pass does before its first model call and return everything that the pass would still hold
+// Reject measurements with missing or unreadable files.
+function verifyMappedFiles(
+	sourceRead: Awaited<ReturnType<typeof readInspectionSource>>,
+	expectedFileCount: number,
+): void {
+	if (sourceRead.unreadPaths.length || sourceRead.map.files.length !== expectedFileCount) {
+		throw new Error(
+			`Incomplete benchmark snapshot. Expected ${expectedFileCount} files, mapped ${sourceRead.map.files.length}`,
+		)
+	}
+}
+
+// Retain the same evidence as a finding pass just before its first model call.
 async function runSlot({
 	snapshotFiles: preparedFiles,
 	slotOptions,
@@ -169,6 +205,12 @@ async function runSlot({
 				memoryLimitBytes,
 			})
 			slotMetrics.sourceReaderPeakResidentBytes = sourceRead.peakResidentBytes
+			// Reject silently truncated tarballs and count syntax facts before the session limits its map.
+			slotMetrics.mappedFiles = sourceRead.map.files.length
+			slotMetrics.sourceCalls = sourceRead.map.files.reduce((total, file) => total + file.calls.length, 0)
+			slotMetrics.packageCalls = sourceRead.packageCallSites.length
+			slotMetrics.sourceCandidates = sourceRead.candidates.length
+			verifyMappedFiles(sourceRead, preparedFiles.size)
 
 			// a later Inspection of the Topic loads the last read's repository map once the source is read
 			let priorRepositoryMap = loadPriorRepositoryMap(preparedFiles)

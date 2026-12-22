@@ -4,6 +4,7 @@
 // finding titles' call names its own role's alias
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { inspectModelCost } from "@carlnotes/models/budget"
+import { DECISION_MODEL_UNAVAILABLE, isUnexpectedDecisionModel } from "@carlnotes/models/inspectionDecisionModel"
 import type { InspectionModelRole } from "@carlnotes/models/inspectionModelAliases"
 import { completedInspectionCostDollars, withInspectionResult } from "@carlnotes/models/inspectionModelCalls"
 import {
@@ -40,6 +41,7 @@ export type SchemaLockedInspectionCallResult<Output> = {
 	output: Output | null
 	outputIssues: { path: PropertyKey[]; message: string }[]
 	stopReason: Anthropic.Beta.BetaMessage["stop_reason"]
+	unavailableReason?: string
 	dollars: number
 }
 
@@ -133,10 +135,21 @@ async function requestStructuredOutput<Output>(
 		{ signal },
 	)
 	// only a failed model request can leave an optional check without a response
+	let unavailableReason: string | undefined
 	const message = await (canSkipFailedInspectionRequest
 		? request.catch((error) => {
 				// Give cancellation precedence over any provider pause.
 				signal?.throwIfAborted()
+				// Keep all findings if the pinned provider cannot serve the required judgment model.
+				if (
+					error instanceof Error &&
+					[error, error.cause].some((cause) => cause instanceof Error && cause.message === DECISION_MODEL_UNAVAILABLE)
+				) {
+					unavailableReason =
+						"The connected model cannot make this judgment. The required finding model is unavailable."
+					return null
+				}
+				// Pause a durable read only for an actual provider outage.
 				if (pauseOnOutage && isUnavailableProvider(error)) {
 					throw new InspectionOutage()
 				}
@@ -145,9 +158,19 @@ async function requestStructuredOutput<Output>(
 		: request)
 	// Charge only a request that returned a provider response.
 	if (!message) {
-		return { output: null, outputIssues: [], stopReason: null, dollars: 0 }
+		return { output: null, outputIssues: [], stopReason: null, dollars: 0, unavailableReason }
 	}
 	const dollars = completedInspectionCostDollars(inspectModelCost(message.usage, prices))
+	// Account for a misrouted call without consuming its judgment.
+	if (isUnexpectedDecisionModel()) {
+		return {
+			output: null,
+			outputIssues: [{ path: ["model"], message: "Unexpected judgment model" }],
+			unavailableReason: "The responding model cannot make this judgment. The required finding model did not respond.",
+			stopReason: message.stop_reason,
+			dollars,
+		}
+	}
 
 	// the text's JSON parsed by the schema, or null for a refusal or a result that does not parse, with the schema's issues
 	const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")

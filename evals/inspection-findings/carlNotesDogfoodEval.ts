@@ -6,7 +6,7 @@ import { collectPerformanceCandidates } from "@carlnotes/pipeline/inspections/pe
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { readGitState, saveEvalResult } from "../evalHarness"
 import { CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT, loadCarlNotesFixture, scoreCarlNotesFixture } from "./carlNotesFixture"
-import { recordEvalSpend } from "./inspectionEvalSpend"
+import { evaluationSpend, recordEvalSpend } from "./inspectionEvalSpend"
 import { runFixtureInspectionFindingPass } from "./inspectionFixtures"
 
 /**
@@ -48,7 +48,7 @@ export async function runCarlNotesDogfoodEval(isPlanOnly: boolean): Promise<numb
 		"finder",
 		() => runFixtureInspectionFindingPass(carlNotesFixture),
 		async (modelAttempt, pendingCents) => {
-			recordEvalSpend(modelAttempt, pendingCents)
+			await recordEvalSpend(modelAttempt, pendingCents)
 			modelAttemptsById.set(modelAttempt.id, modelAttempt)
 		},
 	)
@@ -60,7 +60,9 @@ export async function runCarlNotesDogfoodEval(isPlanOnly: boolean): Promise<numb
 		0,
 	)
 	// require a passing score and model attempts that each have a cost and add up to the pass's cost
+	const { refused, refusals } = evaluationSpend()
 	const isBarMet =
+		!refused &&
 		dogfoodScore.isBarMet &&
 		!!modelAttempts.length &&
 		modelAttempts.every((modelAttempt) => modelAttempt.costDollars !== null) &&
@@ -68,6 +70,7 @@ export async function runCarlNotesDogfoodEval(isPlanOnly: boolean): Promise<numb
 	const dogfoodResult = {
 		...dogfoodScore,
 		isBarMet,
+		refusals,
 		inspectedCommit: CARLNOTES_COMMIT_BEFORE_WORKER_SPLIT,
 		treeHash: carlNotesFixture.commitSha,
 		durationSeconds: Math.round((performance.now() - startedAt) / 1000),

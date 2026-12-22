@@ -196,6 +196,19 @@ const modelByPriceSnapshot = new WeakMap<ModelTokenPrices, string>()
 export function configuredModelId(prices: ModelTokenPrices): string | undefined {
 	return modelByPriceSnapshot.get(prices)
 }
+// Match the opaque proxy response to the exact price snapshot without saving deployment IDs in receipts.
+const deploymentByPriceSnapshot = new WeakMap<ModelTokenPrices, string>()
+export function matchesProxyDeployment(prices: ModelTokenPrices, response: Response): boolean {
+	const deployment = response.headers.get("x-litellm-model-id")
+	return !!deployment && deploymentByPriceSnapshot.get(prices) === deployment
+}
+
+function rememberDeployment(prices: ModelTokenPrices, modelInfo: unknown): void {
+	const id = (modelInfo as { id?: unknown }).id
+	if (typeof id === "string") {
+		deploymentByPriceSnapshot.set(prices, id)
+	}
+}
 const modelIdentities = new Map<string, string>()
 /** Identify a resolved deployment without retaining provider credentials or configuration. */
 export async function readModelIdentity(alias: string): Promise<string> {
@@ -242,10 +255,11 @@ async function fetchModelPrices(): Promise<Map<string, ModelTokenPrices>> {
 				// Multiple deployment targets make a configured alias ambiguous.
 				if (!hasMultipleTargets) {
 					modelByPriceSnapshot.set(prices, params.model)
+					rememberDeployment(prices, modelInfo)
 				}
 				modelIdentities.set(
 					alias,
-					new Bun.CryptoHasher("sha256")
+					createHash("sha256")
 						.update(JSON.stringify([alias, params.model, params.reasoning_effort]))
 						.digest("hex"),
 				)

@@ -128,76 +128,36 @@ for (const baselineLoss of ["earlierMapVersion", "undecodable"] as const) {
 	)
 }
 
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"an incremental read under way before selections were pinned publishes what it found with no further finding call",
-	async () => {
-		await withSeededInspection(
-			{ readMode: "incremental", checkpoint: toEarlierCheckpoint() },
-			async ({ inspectionId, topicId, finishInspection, sentRequests }) => {
-				expect(await finishInspection()).toBe("partial")
-				expect(sentRequests.filter((modelRequest) => modelRequest.tools)).toEqual([])
-
-				// one partial report holds the finding and names each subject left unread
-				const inspectionRow = await loadInspectionRow(inspectionId)
-				const inspectionProgress = await readInspectionProgress(inspectionId, topicId)
-				const [, ...unfinishedSubjects] = inspectionProgress?.pass.activeSubjects ?? []
-				expect(inspectionRow.status).toBe("succeeded")
-				expect(inspectionRow.findingCounts?.newCount).toBe(1)
-				expect(inspectionRow.reportGaps).toContainEqual({ reason: "subject", items: unfinishedSubjects })
-				expect(unfinishedSubjects.length).toBeGreaterThan(0)
-
-				// the finding pass costs what the earlier replica charged
-				const architectureAndGuidanceDollars =
-					(inspectionProgress?.architecture?.dollars ?? 0) + (inspectionProgress?.guidanceDollars ?? 0)
-				expect(inspectionProgress?.pass.spentDollars).toBe(1)
-				expect(Number(inspectionRow.cost)).toBeCloseTo(1 + architectureAndGuidanceDollars, 4)
-
-				// Publish this grade without changing the earlier baseline.
-				expect(inspectionRow.reportCard).toMatchObject({
-					isPartial: true,
-					score: null,
-					issueCount: 1,
-					coverageLabel: "0 of 3 areas finished",
-				})
-				expect(inspectionRow.readEvidence).toBeNull()
-				const [repositoryRow] = await db
-					.select()
-					.from(inspectionRepositories)
-					.where(eq(inspectionRepositories.topicId, topicId))
-				expect(repositoryRow?.inspectedCommitSha).toBe(EARLIER_COMMIT_SHA)
-				expect((await planNextRead(topicId)).decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
-			},
-		)
-	},
-)
-
-test.skipIf(!isIsolatedInspectionDatabase)(
-	"an incremental read with no paid step names every subject and pays for no finding step",
-	async () => {
-		await withSeededInspection(
-			{ readMode: "incremental" },
-			async ({ inspectionId, topicId, finishInspection, sentRequests }) => {
-				expect(await finishInspection()).toBe("partial")
-				expect(sentRequests.filter((modelRequest) => modelRequest.tools)).toEqual([])
-
-				// every applicable subject is named. only the architecture read was charged
-				const inspectionRow = await loadInspectionRow(inspectionId)
-				const inspectionProgress = await readInspectionProgress(inspectionId, topicId)
-				expect(inspectionRow.status).toBe("succeeded")
-				expect(inspectionRow.findingCounts?.newCount).toBe(0)
-				expect(inspectionProgress?.pass.activeSubjects).toEqual(["databaseQueries", "hotPathIo", "memoryAndAllocation"])
-				expect(inspectionRow.reportGaps).toContainEqual({
-					reason: "subject",
-					items: inspectionProgress?.pass.activeSubjects,
-				})
-
-				// no finding step was paid for
-				expect(inspectionProgress?.pass.spentDollars).toBe(0)
-				expect(Number(inspectionRow.cost)).toBeCloseTo(inspectionProgress?.architecture?.dollars ?? 0, 5)
-			},
-		)
-	},
-)
+for (const hasCheckpoint of [false, true]) {
+	test.skipIf(!isIsolatedInspectionDatabase)(
+		`an older incremental pass resumes as full without a pinned selection (checkpoint ${hasCheckpoint})`,
+		async () => {
+			await withSeededInspection(
+				{ readMode: "incremental", checkpoint: hasCheckpoint ? toEarlierCheckpoint() : undefined },
+				async ({ inspectionId, topicId, finishInspection, sentRequests }) => {
+					// Finish all outstanding subjects without a premature partial report.
+					expect(await finishInspection()).toBe("finished")
+					const inspectionRow = await loadInspectionRow(inspectionId)
+					expect(inspectionRow.status).toBe("succeeded")
+					expect(inspectionRow.readMode).toBe("full")
+					expect(inspectionRow.readReasons).toContain("baseline")
+					expect(inspectionRow.reportGaps ?? []).toEqual([])
+					expect(inspectionRow.reportCard).not.toBeNull()
+					expect(inspectionRow.readEvidence).not.toBeNull()
+					// Reopen the first subject over its full selection and keep the original charge once.
+					const expectedTurnCount = 6
+					expect(sentRequests.filter((request) => request.tools)).toHaveLength(expectedTurnCount)
+					const inspectionProgress = await readInspectionProgress(inspectionId, topicId)
+					expect(inspectionProgress?.pass.spentDollars).toBeCloseTo(
+						(hasCheckpoint ? 1 : 0) + expectedTurnCount * STUB_TURN_DOLLARS,
+						6,
+					)
+					expect(inspectionRow.findingCounts?.newCount).toBe(hasCheckpoint ? 1 : 0)
+				},
+			)
+		},
+	)
+}
 
 test.skipIf(!isIsolatedInspectionDatabase)(
 	"a read whose model changed under it still throws before any step",

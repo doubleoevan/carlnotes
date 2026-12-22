@@ -9,6 +9,7 @@ import { runWithRetries } from "@carlnotes/server/retry"
 import { and, desc, eq, like, or } from "drizzle-orm"
 import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { readInspectionProgress } from "./inspectionProgress"
+import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 type InspectionEvidenceSource = { inspectionId: string; topicId: string; commitSha: string }
@@ -111,7 +112,7 @@ function collectVerifiedReports(
 			reports.set(verifiedFinding.fingerprint, verifiedFinding)
 		}
 	}
-	return [...reports.values()]
+	return mergeInspectionEvidence([...reports.values()])
 }
 
 // Recognize earlier cache keys by their pinned commit.

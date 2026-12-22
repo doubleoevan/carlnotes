@@ -10,17 +10,25 @@ import {
 	hasInspectableExtension,
 	isExcludedByFolder,
 	isExcludedByName,
+	isPythonTest,
 	type SplitPath,
 	sharedExclusion,
 	toSplitPath,
 } from "./inspectionFileRules"
 import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
 import { packageLockfileNames } from "./packageLockfiles"
-import { findRootManifestPaths, toPackageManifestName } from "./packageManifestPaths"
+import {
+	findRootManifestPaths,
+	isPythonConstraints,
+	isPythonDeclarationFile,
+	isPythonManifest,
+	isPythonPackageFile,
+	toPackageManifestName,
+} from "./packageManifestPaths"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 5, security: 5, quality: 5, upgrades: 8 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 6, security: 6, quality: 6, upgrades: 9 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -51,10 +59,7 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 	const { treeEntries, modulePaths } = options
 	const isInPickedModule = toPickedModuleCheck(options)
 	const isQualityInspection = options.inspectionKind === "quality"
-	const inheritsRootManifest =
-		options.inspectionKind === "upgrades" && modulePaths !== null && options.memberPaths.length === 0
-	const pickedPaths = inheritsRootManifest ? treeEntries.map(({ path }) => path).filter(isInPickedModule) : []
-	const rootManifestPaths = new Set<string>(findRootManifestPaths(pickedPaths, treeEntries))
+	const rootManifestPaths = inheritedDeclarations(options, isInPickedModule)
 	// Record skips only for this selection.
 	const skipCounts: Record<string, number> = {}
 	const missingAttributePaths: string[] = []
@@ -103,7 +108,40 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 	}
 }
 
+// Inherit declarations only for source that would pass the kind’s selection rules.
+function inheritedDeclarations(options: ToInspectableFilesOptions, isPicked: (path: string) => boolean): Set<string> {
+	if (options.inspectionKind !== "upgrades" || !options.modulePaths) {
+		return new Set()
+	}
+	// Select eligible source before checking inherited declarations.
+	const paths = options.treeEntries
+		.filter(
+			(entry) =>
+				isPicked(entry.path) &&
+				!skipReason(entry, "upgrades", options.modulePaths) &&
+				isInspectableFile({ treeEntry: entry, modulePaths: options.modulePaths }, "upgrades"),
+		)
+		.map((entry) => entry.path)
+	// Preserve existing npm and Go member boundaries.
+	const manifests = findRootManifestPaths(paths, options.treeEntries).filter(
+		(path) => !options.memberPaths.length || isPythonManifest(path),
+	)
+	// Count a project's root constraints against the same selected byte allowance.
+	if (manifests.some(isPythonManifest)) {
+		for (const { path } of options.treeEntries) {
+			if (!path.includes("/") && isPythonConstraints(path)) {
+				manifests.push(path)
+			}
+		}
+	}
+	// Count declarations and constraints once.
+	return new Set(manifests)
+}
+
 // Exclude non-evidence before the byte limit, file map and each area.
+function shouldSkipTestCode(kind: InspectionKind, path: string): boolean {
+	return (kind === "performance" || (kind === "upgrades" && !isManifestEvidence(path))) && isInspectionSupportPath(path)
+}
 function skipReason(
 	entry: RepositoryTreeEntry,
 	kind: InspectionKind | undefined,
@@ -123,11 +161,12 @@ function skipReason(
 		return "editor"
 	}
 	// Read test-only dependencies from their manifest and tool configuration.
-	if (kind === "upgrades" && isInspectionSupportPath(path) && !isManifestEvidence(toSplitPath(path).fileName)) {
+	if (shouldSkipTestCode(kind, path)) {
 		return "tests"
 	}
-	if (kind === "performance" && isInspectionSupportPath(path)) {
-		return "tests"
+	// Admit dependency declarations before treating requirements as documentation.
+	if ((kind === "upgrades" || kind === "quality") && isPythonDeclarationFile(path)) {
+		return
 	}
 	// Keep governing Quality documents and selected root guides.
 	if (
@@ -144,7 +183,12 @@ function skipReason(
 	return
 }
 
-function isManifestEvidence(name: string): boolean {
+function isManifestEvidence(path: string): boolean {
+	const name = toSplitPath(path).fileName
+	if (isPythonPackageFile(path)) {
+		return true
+	}
+	// Keep existing package and test configuration evidence.
 	return (
 		isProjectManifest(name) ||
 		packageLockfileNames.includes(name) ||
@@ -153,7 +197,7 @@ function isManifestEvidence(name: string): boolean {
 }
 // Accept only tooling, manifests and production call sites.
 function isStackFile(split: SplitPath, path: string): boolean {
-	const metadata = isManifestEvidence(split.fileName)
+	const metadata = isManifestEvidence(path)
 	if (isExcludedByFolder(split, metadata)) {
 		return false
 	}
@@ -200,7 +244,9 @@ function isKindFile({ treeEntry, modulePaths }: IsInspectableFileOptions, inspec
 	// Include README files at repository and selected module roots.
 	return (
 		(isQualityInspection &&
-			(isRulebookPath(treeEntry.path) ||
+			(isPythonDeclarationFile(treeEntry.path) ||
+				// Retain rulebooks and recognized configuration files.
+				isRulebookPath(treeEntry.path) ||
 				/^(?:Dockerfile|Makefile|Procfile|Jenkinsfile)(?:\.|$)/.test(splitPath.fileName))) ||
 		hasInspectableExtension(splitPath.fileName) ||
 		isRootReadme({ splitPath, modulePaths })
@@ -385,7 +431,7 @@ function supportGroup(filePath: string): number {
 		return 3
 	}
 	// Keep unit and integration tests behind production code.
-	if (/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\.|(^|\/)test_[^/]+\.py$/i.test(filePath)) {
+	if (/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\./i.test(filePath) || isPythonTest(filePath)) {
 		return 2
 	}
 	return 1

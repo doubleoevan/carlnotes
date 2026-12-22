@@ -176,8 +176,12 @@ export async function findInspectionFindingsActivity({
 					await pinInspectionRead(pinnedInspection, inspectionReadPlan)
 					// pin an incremental selection before the first finding step. a read that lost its baseline reads the pinned one
 					await pinInspectionReadSelection(pinnedInspection, inspectionReadPlan)
-					const findingReadInputs = await loadFindingReadInputs(pinnedInspection, inspectionReadPlan)
-					if (findingReadInputs.isBaselineLost && !findingReadInputs.isIncrementalReadInterrupted) {
+					const findingReadInputs = await loadFindingReadInputs(
+						pinnedInspection,
+						inspectionReadPlan,
+						storedCheckpoint?.pass.step,
+					)
+					if (findingReadInputs.isBaselineLost) {
 						await recordInspectionGap(inspectionId, { reason: "baseline" })
 					}
 					// load the repository context for this read
@@ -222,8 +226,9 @@ export async function findInspectionFindingsActivity({
 									pinnedInspection.findingBudgetCents != null
 										? () => isInspectionStopRequested(inspectionId)
 										: undefined,
-								isIncrementalReadInterrupted: findingReadInputs.isIncrementalReadInterrupted,
+
 								readMode: findingReadInputs.readMode,
+								shouldRestartFullRead: findingReadInputs.shouldRestartFullRead,
 								excerpts: findingReadInputs.excerpts,
 								selectedPaths: findingReadInputs.selectedPaths,
 								inspectionKind: pinnedInspection.inspectionKind,

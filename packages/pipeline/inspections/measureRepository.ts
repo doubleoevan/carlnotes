@@ -2,13 +2,20 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
 import { readInspectionTree } from "./inspectionFileRules"
-import { findPackageManifestPath, findRootManifestPaths, isPackageManifestPath } from "./packageManifestPaths"
+import {
+	findPackageManifestPath,
+	findPythonManifestPaths,
+	findRootManifestPaths,
+	isPackageManifestPath,
+	isPythonManifest,
+	pythonManifestPathsByProject,
+} from "./packageManifestPaths"
 import {
 	detectRepositoryModules,
 	findWorkspaceMemberPaths,
 	REPOSITORY_MODULE_MANIFEST_PATHS,
 } from "./repositoryModules"
-import type { RepositoryName, RepositoryReader } from "./repositoryReader"
+import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
 
 // a repository at a commit, the reader that reads it, and the picked module paths, or null for the whole repository
 type MeasureRepositoryOptions = {
@@ -99,27 +106,30 @@ export function toStoredModulePaths(modulePaths: string[] | null | undefined): s
 function stackSelection(
 	files: { path: string }[],
 	memberFolders: Set<string>,
-	treeEntries: { path: string; size: number }[],
+	treeEntries: RepositoryTreeEntry[],
 ): { supportsPackageChanges: boolean; unsupportedWorkspaces: string[] } {
-	// collect the manifests of both ecosystems. a picked folder can inherit a root manifest that the selection excludes
+	// Include governing declarations outside the selected folder.
 	const oversizedManifests = oversizedPackageManifests(treeEntries)
 	const selectedPaths = files.map(({ path }) => path)
 	const manifests = new Set<string>(selectedPaths.filter(isPackageManifestPath))
-	if (!memberFolders.size) {
-		for (const rootManifestPath of findRootManifestPaths(selectedPaths, treeEntries)) {
+	for (const rootManifestPath of findRootManifestPaths(selectedPaths, treeEntries)) {
+		if (!memberFolders.size || isPythonManifest(rootManifestPath)) {
 			manifests.add(rootManifestPath)
 		}
 	}
 
 	// classify each workspace by source language. an oversized manifest hides the packages of the files that it governs
 	const knownManifests = new Set([...manifests, ...oversizedManifests])
+	const projects = pythonManifestPathsByProject(treeEntries.map((entry) => entry.path))
 	const supported = new Set<string>()
 	const other = new Set<string>()
 
 	// a file under a readable manifest supports its workspace. any other source file leaves the workspace unsupported
 	for (const path of selectedPaths) {
 		const workspace = toFileModulePath({ path, memberFolders })
-		const manifestPath = findPackageManifestPath(path, knownManifests)
+		const manifestPath = /\.py$/i.test(path)
+			? findPythonManifestPaths(path, projects).find((name) => manifests.has(name))
+			: findPackageManifestPath(path, knownManifests, projects)
 
 		// count the file for or against its workspace
 		if (manifestPath && !oversizedManifests.has(manifestPath)) {
@@ -130,7 +140,8 @@ function stackSelection(
 	}
 
 	// Keep root metadata available when the supported code lives in top-level source folders.
-	const hasRootManifest = manifests.has("package.json") || manifests.has("go.mod")
+	const hasRootManifest =
+		manifests.has("package.json") || manifests.has("go.mod") || projects.get(".")?.some((name) => manifests.has(name))
 	const unsupportedWorkspaces = [...other]
 		.filter((path) => !supported.has(path) && !(path === "." && hasRootManifest && !memberFolders.size))
 		.sort()

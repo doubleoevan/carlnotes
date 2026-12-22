@@ -68,7 +68,8 @@ const CREATE_REFUSAL_TEXTS: Record<
 	>,
 	string
 > = {
-	unsupportedStack: "Select JavaScript or TypeScript code with a package.json, or Go code with a go.mod.",
+	unsupportedStack:
+		"Select JavaScript or TypeScript with a package.json, Go with a go.mod, or Python with a pyproject.toml, Pipfile or requirements file.",
 	planWithoutInspections: `Inspections require an Enterprise plan or admin access. The plans are at ${SITE_URL}${PLANS_PATH}.`,
 	notGitHubRepositoryUrl: "That url is not a GitHub repository. Use one like https://github.com/owner/name.",
 	notFound: "GitHub shows no public repository at that URL.",

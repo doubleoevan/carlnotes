@@ -2,21 +2,24 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspections"
+import { withFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
 import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts/fetch"
 import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
+import { findingDecision, type InspectionDecision, judgeContradiction, rejectionEvidence } from "./inspectionDecisions"
 import type { SymbolLines } from "./inspectionFindingFingerprint"
 import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { toRecheckSymbolLines } from "./inspectionRecheckEvidence"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { redactInspectionModelFiles } from "./secretValues"
+import { findFileSecretValues, redactInspectionModelFiles, redactSecretValues } from "./secretValues"
 import { limitedSeverity } from "./verifyInspectionFinding"
 
 const recheckOutput = z.strictObject({
+	...rejectionEvidence,
 	mechanismStatus: z.enum(["present", "absent", "uncertain"]),
 	severity: z.enum(inspectionFindingSeverities),
 	isOnHotPath: z.boolean(),
@@ -38,10 +41,16 @@ export async function sendModelRecheck({
 	unchangedFiles,
 	litellmApiKey,
 	signal,
-}: SendModelRecheckOptions): Promise<{ dollars: number; result?: InspectionRecheckResult }> {
+}: SendModelRecheckOptions): Promise<{
+	dollars: number
+	result?: InspectionRecheckResult
+	decision?: InspectionDecision
+}> {
 	// Fence the cited symbol and its dependencies.
 	const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotEvidence.snapshotFiles)
+	const excerpts: { path: string; source?: string; fromLine?: number }[] = []
 	const symbolLines = toRecheckSymbolLines({
+		excerpts,
 		fileText: safeFiles.get(inspectionFinding.filePath) as string,
 		finding: inspectionFinding,
 		snapshotEvidence: { ...snapshotEvidence, snapshotFiles: safeFiles },
@@ -57,23 +66,67 @@ export async function sendModelRecheck({
 		output: recheckOutputFields,
 		dollars,
 		stopReason,
-	} = await sendSchemaLockedInspectionCall({
-		canSkipFailedInspectionRequest: true,
-		pauseOnOutage: !!checkpointStore.flush,
-		inspectionKind,
-		litellmApiKey,
-		prompt,
-		outputSchema: recheckOutput,
-		signal,
-	})
+		unavailableReason,
+	} = await withFindingDecision(inspectionKind, "recheck", () =>
+		sendSchemaLockedInspectionCall({
+			canSkipFailedInspectionRequest: true,
+			pauseOnOutage: !!checkpointStore.flush,
+			inspectionKind,
+			litellmApiKey,
+			prompt,
+			outputSchema: recheckOutput,
+			signal,
+		}),
+	)
 
 	// Account for a paid call even if its judgment is unusable.
 	if (!recheckOutputFields) {
 		reportError(new Error(`a recheck returned no result: ${stopReason}`), "inspection")
-		return { dollars }
+		return {
+			dollars,
+			decision: findingDecision(
+				inspectionFinding,
+				"recheck",
+				"unresolved",
+				unavailableReason ?? "The model returned no usable recheck result.",
+			),
+		}
+	}
+	// Keep unsupported absence and uncertainty separate from verified removals.
+	if (recheckOutputFields.mechanismStatus === "uncertain") {
+		return {
+			dollars,
+			decision: findingDecision(
+				inspectionFinding,
+				"recheck",
+				"unresolved",
+				redactSecretValues(
+					recheckOutputFields.reason?.trim() || "The recheck could not establish whether the mechanism remains.",
+					findFileSecretValues(snapshotEvidence.snapshotFiles, [
+						inspectionFinding.filePath,
+						...excerpts.map((row) => row.path),
+					]),
+				),
+			),
+		}
+	}
+	const decision =
+		recheckOutputFields.mechanismStatus === "absent"
+			? judgeContradiction({
+					finding: inspectionFinding,
+					stage: "recheck",
+					output: recheckOutputFields,
+					snapshotFiles: safeFiles,
+					lines: symbolLines,
+					excerpts,
+				})
+			: undefined
+	if (decision && !decision.contradiction) {
+		return { dollars, decision }
 	}
 	return {
 		dollars,
+		decision,
 		result: toModelRecheckResult({
 			inspectionKind,
 			finding: inspectionFinding,

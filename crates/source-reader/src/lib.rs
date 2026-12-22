@@ -17,9 +17,13 @@ pub mod content_hash;
 pub mod file_reader;
 pub mod go_syntax;
 pub mod language;
+pub mod python_syntax;
 pub mod repository_path;
 pub mod script_syntax;
 pub mod syntax_tree;
+
+// Follow dispatch keys between files.
+mod job_dispatch;
 
 // what the map and the package checks need
 pub mod import_resolver;

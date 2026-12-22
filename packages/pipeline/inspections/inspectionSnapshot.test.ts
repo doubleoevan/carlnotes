@@ -23,6 +23,7 @@ import {
 	toModulePathsHash,
 } from "./inspectionSnapshot"
 import { prepareInspectionSnapshot } from "./prepareInspectionSnapshot"
+import { redactInspectionModelFiles } from "./secretValues"
 import { toSnapshotFrame } from "./snapshotStream"
 
 // the fixture repository, its GitHub id, and the child process's script that reads its archive
@@ -144,6 +145,44 @@ test("a missing Git attribute scope is retried on the next snapshot read", async
 	expect(storedObjects.size).toBe(0)
 	expect((await readInspectionSnapshot(options)).has(omittedPath)).toBe(true)
 	expect(storedObjects.size).toBe(1)
+})
+
+test("Quality retains Python requirements and constraints while hiding private index credentials from tools", async () => {
+	const options = await toSnapshotOptions(null)
+	const declarations = new Map([
+		["requirements.txt", "-c constraints.txt\nrequests"],
+		["constraints.txt", "requests==2.31.0"],
+		["requirements-dev.in", "--index-url https://user:hidden@local.invalid/simple/"],
+		["Pipfile", '[[source]]\nurl = "https://private-token@local.invalid/simple/"'],
+	])
+	// Recover each file at the original pin and run the real guide filter.
+	spyOn(reader, "readFiles").mockResolvedValue(declarations)
+	const files = await prepareInspectionSnapshot({
+		...options,
+		inspectionKind: "quality",
+		selectedPaths: [...declarations.keys()],
+	})
+	const visible = redactInspectionModelFiles("quality", files)
+	expect(files).toEqual(declarations)
+	expect(visible.get("requirements.txt")).toContain("requests")
+	expect(visible.get("constraints.txt")).toBe("requests==2.31.0")
+	expect(visible.get("Pipfile")).not.toContain("private-token")
+	expect(visible.get("requirements-dev.in")).not.toContain("hidden")
+})
+
+test("redact credentials and queries across requirements continuations without moving the next declaration", () => {
+	// split the scheme, the password and a query across CRLF and LF boundaries
+	const source =
+		"ht\\\r\n  tps://name:secret\\\n   value@local.invalid/simple\nhttps://local.invalid/simple\\\n?token=hidden\n--extra-index-url\\\nhttps://account\\\n@local.invalid/simple\nrequests==2.31.0"
+	const files = new Map([["requirements.txt", source]])
+	for (const kind of ["quality", "security", "upgrades", "performance"] as const) {
+		const masked = redactInspectionModelFiles(kind, files).get("requirements.txt")
+		// preserve the pinned original and the physical source coordinates
+		expect(masked).not.toMatch(/name|secret|value|local\.invalid|hidden|account/)
+		expect(masked?.match(/\r?\n/g)).toEqual(source.match(/\r?\n/g))
+		expect(masked?.split("\n")[8]).toBe("requests==2.31.0")
+		expect(files.get("requirements.txt")).toBe(source)
+	}
 })
 
 test("a hard archive reader exit preserves only complete selected files already delivered", async () => {

@@ -1,5 +1,9 @@
-performance candidate app/suppliers.py:20 blockingRequest
-performance candidate app/sync.py:23 unboundedRead
+performance candidate app/reports.py:12 unboundedRead Python execute
+performance candidate app/reports.py:14 unboundedRead Python scalars
+performance candidate app/reports.py:15 loopQuery Python awaitable_attrs
+performance candidate app/suppliers.py:20 blockingRequest Python get
+performance candidate app/sync.py:23 unboundedRead Python all
+performance candidate app/sync.py:24 unboundedRead Python gather
 performance file README.md 124c0361d234c82d8da5dfe8fac3c807a3f5fc1dd44c4773b1fa38cd7053b93a 10
 performance file app/__init__.py fd66d25077e52d8a9e22dd07ad025229543cf2d08f16ce4802516f5478b16b04 2
 performance file app/db.py 772b42c23769a377ac41a6c04477b1ae2137e58a6cfa5fcc1ae47dca8e372936 8
@@ -9,6 +13,38 @@ performance file app/reports.py 73d3dac9608c278a038754a60927120300367a448216608d
 performance file app/suppliers.py e6e02f2b55eb75423eaf423938df198bdf13719e4cb5508a49f368b544e9e5b7 32
 performance file app/sync.py 2126c67f6ea9da2dc092ef37dbbb668c3c1cebce9fd56e0750ffe1e6b3fc5871 51
 performance file pyproject.toml adb91e89d224263924ed5375e9be84e19a4853b30cf6923c3df9f254abf0b38b 13
+performance reference app/main.py app/reports.py
+performance reference app/main.py app/suppliers.py
+performance reference app/main.py app/sync.py
+performance reference app/reports.py app/db.py
+performance reference app/reports.py app/models.py
+performance reference app/suppliers.py app/db.py
+performance reference app/suppliers.py app/models.py
+performance reference app/sync.py app/db.py
+performance reference app/sync.py app/models.py
+quality call asyncio app/sync.py:24 asyncio gather
+quality call asyncio app/sync.py:29 asyncio Semaphore
+quality call fastapi app/main.py:12 app FastAPI.get
+quality call fastapi app/main.py:21 HTTPException HTTPException
+quality call fastapi app/main.py:25 app FastAPI.post
+quality call fastapi app/main.py:8 FastAPI FastAPI
+quality call fastapi app/main.py:9 app FastAPI.include_router
+quality call fastapi app/suppliers.py:10 APIRouter APIRouter
+quality call fastapi app/suppliers.py:13 router APIRouter.get
+quality call fastapi app/suppliers.py:19 HTTPException HTTPException
+quality call httpx app/suppliers.py:27 httpx AsyncClient
+quality call httpx app/sync.py:16 httpx AsyncClient
+quality call requests app/suppliers.py:20 requests get
+quality call sqlalchemy app/db.py:6 create_async_engine ext.asyncio.create_async_engine
+quality call sqlalchemy app/db.py:7 async_sessionmaker ext.asyncio.async_sessionmaker
+quality call sqlalchemy app/models.py:13 mapped_column orm.mapped_column
+quality call sqlalchemy app/models.py:14 String String
+quality call sqlalchemy app/models.py:23 ForeignKey ForeignKey
+quality call sqlalchemy app/models.py:32 relationship orm.relationship
+quality call sqlalchemy app/reports.py:12 select select
+quality call sqlalchemy app/reports.py:24 selectinload orm.selectinload
+quality call sqlalchemy app/suppliers.py:17 select select
+quality call sqlalchemy app/sync.py:23 select select
 quality file README.md 124c0361d234c82d8da5dfe8fac3c807a3f5fc1dd44c4773b1fa38cd7053b93a 10
 quality file app/__init__.py fd66d25077e52d8a9e22dd07ad025229543cf2d08f16ce4802516f5478b16b04 2
 quality file app/db.py 772b42c23769a377ac41a6c04477b1ae2137e58a6cfa5fcc1ae47dca8e372936 8
@@ -18,15 +54,17 @@ quality file app/reports.py 73d3dac9608c278a038754a60927120300367a448216608df8f2
 quality file app/suppliers.py e6e02f2b55eb75423eaf423938df198bdf13719e4cb5508a49f368b544e9e5b7 32
 quality file app/sync.py 2126c67f6ea9da2dc092ef37dbbb668c3c1cebce9fd56e0750ffe1e6b3fc5871 51
 quality file pyproject.toml adb91e89d224263924ed5375e9be84e19a4853b30cf6923c3df9f254abf0b38b 13
-upgrades file README.md 124c0361d234c82d8da5dfe8fac3c807a3f5fc1dd44c4773b1fa38cd7053b93a 10
-upgrades file app/__init__.py fd66d25077e52d8a9e22dd07ad025229543cf2d08f16ce4802516f5478b16b04 2
-upgrades file app/db.py 772b42c23769a377ac41a6c04477b1ae2137e58a6cfa5fcc1ae47dca8e372936 8
-upgrades file app/main.py 1a92255d06d80e2b743a9744dfb47ec47172b728039a02f103281d9f4d8498e4 30
-upgrades file app/models.py bb212981bc4e2a89f561c848102864463a23538a217f1e268bce70777f8be8e1 56
-upgrades file app/reports.py 73d3dac9608c278a038754a60927120300367a448216608df8f2236a592526a6 31
-upgrades file app/suppliers.py e6e02f2b55eb75423eaf423938df198bdf13719e4cb5508a49f368b544e9e5b7 32
-upgrades file app/sync.py 2126c67f6ea9da2dc092ef37dbbb668c3c1cebce9fd56e0750ffe1e6b3fc5871 51
-upgrades file pyproject.toml adb91e89d224263924ed5375e9be84e19a4853b30cf6923c3df9f254abf0b38b 13
+quality reference app/main.py app/reports.py
+quality reference app/main.py app/suppliers.py
+quality reference app/main.py app/sync.py
+quality reference app/reports.py app/db.py
+quality reference app/reports.py app/models.py
+quality reference app/suppliers.py app/db.py
+quality reference app/suppliers.py app/models.py
+quality reference app/sync.py app/db.py
+quality reference app/sync.py app/models.py
+security candidate app/suppliers.py:20 requestUrl Python get
+security candidate app/sync.py:45 rawQuery Python execute
 security file README.md 124c0361d234c82d8da5dfe8fac3c807a3f5fc1dd44c4773b1fa38cd7053b93a 10
 security file app/__init__.py fd66d25077e52d8a9e22dd07ad025229543cf2d08f16ce4802516f5478b16b04 2
 security file app/db.py 772b42c23769a377ac41a6c04477b1ae2137e58a6cfa5fcc1ae47dca8e372936 8
@@ -36,3 +74,89 @@ security file app/reports.py 73d3dac9608c278a038754a60927120300367a448216608df8f
 security file app/suppliers.py e6e02f2b55eb75423eaf423938df198bdf13719e4cb5508a49f368b544e9e5b7 32
 security file app/sync.py 2126c67f6ea9da2dc092ef37dbbb668c3c1cebce9fd56e0750ffe1e6b3fc5871 51
 security file pyproject.toml adb91e89d224263924ed5375e9be84e19a4853b30cf6923c3df9f254abf0b38b 13
+security reference app/main.py app/reports.py
+security reference app/main.py app/suppliers.py
+security reference app/main.py app/sync.py
+security reference app/reports.py app/db.py
+security reference app/reports.py app/models.py
+security reference app/suppliers.py app/db.py
+security reference app/suppliers.py app/models.py
+security reference app/sync.py app/db.py
+security reference app/sync.py app/models.py
+upgrades call asyncio app/sync.py:24 asyncio gather
+upgrades call asyncio app/sync.py:29 asyncio Semaphore
+upgrades call asyncio app/sync.py:48 asyncio gather
+upgrades call fastapi app/main.py:12 app FastAPI.get
+upgrades call fastapi app/main.py:17 app FastAPI.get
+upgrades call fastapi app/main.py:21 HTTPException HTTPException
+upgrades call fastapi app/main.py:25 app FastAPI.post
+upgrades call fastapi app/main.py:8 FastAPI FastAPI
+upgrades call fastapi app/main.py:9 app FastAPI.include_router
+upgrades call fastapi app/suppliers.py:10 APIRouter APIRouter
+upgrades call fastapi app/suppliers.py:13 router APIRouter.get
+upgrades call fastapi app/suppliers.py:19 HTTPException HTTPException
+upgrades call fastapi app/suppliers.py:24 router APIRouter.get
+upgrades call httpx app/suppliers.py:27 httpx AsyncClient
+upgrades call httpx app/sync.py:16 httpx AsyncClient
+upgrades call httpx app/sync.py:39 httpx AsyncClient
+upgrades call requests app/suppliers.py:20 requests get
+upgrades call sqlalchemy app/db.py:6 create_async_engine ext.asyncio.create_async_engine
+upgrades call sqlalchemy app/db.py:7 async_sessionmaker ext.asyncio.async_sessionmaker
+upgrades call sqlalchemy app/models.py:13 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:14 String String
+upgrades call sqlalchemy app/models.py:14 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:15 String String
+upgrades call sqlalchemy app/models.py:15 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:20 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:21 String String
+upgrades call sqlalchemy app/models.py:21 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:22 String String
+upgrades call sqlalchemy app/models.py:22 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:23 ForeignKey ForeignKey
+upgrades call sqlalchemy app/models.py:23 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:28 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:29 ForeignKey ForeignKey
+upgrades call sqlalchemy app/models.py:29 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:30 ForeignKey ForeignKey
+upgrades call sqlalchemy app/models.py:30 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:32 relationship orm.relationship
+upgrades call sqlalchemy app/models.py:37 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:38 ForeignKey ForeignKey
+upgrades call sqlalchemy app/models.py:38 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:39 relationship orm.relationship
+upgrades call sqlalchemy app/models.py:44 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:45 ForeignKey ForeignKey
+upgrades call sqlalchemy app/models.py:45 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:46 ForeignKey ForeignKey
+upgrades call sqlalchemy app/models.py:46 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:52 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:53 String String
+upgrades call sqlalchemy app/models.py:53 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:54 String String
+upgrades call sqlalchemy app/models.py:54 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/models.py:55 String String
+upgrades call sqlalchemy app/models.py:55 mapped_column orm.mapped_column
+upgrades call sqlalchemy app/reports.py:12 select select
+upgrades call sqlalchemy app/reports.py:24 select select
+upgrades call sqlalchemy app/reports.py:24 selectinload orm.selectinload
+upgrades call sqlalchemy app/suppliers.py:17 select select
+upgrades call sqlalchemy app/sync.py:23 select select
+upgrades call sqlalchemy app/sync.py:41 select select
+upgrades file README.md 124c0361d234c82d8da5dfe8fac3c807a3f5fc1dd44c4773b1fa38cd7053b93a 10
+upgrades file app/__init__.py fd66d25077e52d8a9e22dd07ad025229543cf2d08f16ce4802516f5478b16b04 2
+upgrades file app/db.py 772b42c23769a377ac41a6c04477b1ae2137e58a6cfa5fcc1ae47dca8e372936 8
+upgrades file app/main.py 1a92255d06d80e2b743a9744dfb47ec47172b728039a02f103281d9f4d8498e4 30
+upgrades file app/models.py bb212981bc4e2a89f561c848102864463a23538a217f1e268bce70777f8be8e1 56
+upgrades file app/reports.py 73d3dac9608c278a038754a60927120300367a448216608df8f2236a592526a6 31
+upgrades file app/suppliers.py e6e02f2b55eb75423eaf423938df198bdf13719e4cb5508a49f368b544e9e5b7 32
+upgrades file app/sync.py 2126c67f6ea9da2dc092ef37dbbb668c3c1cebce9fd56e0750ffe1e6b3fc5871 51
+upgrades file pyproject.toml adb91e89d224263924ed5375e9be84e19a4853b30cf6923c3df9f254abf0b38b 13
+upgrades reference app/main.py app/reports.py
+upgrades reference app/main.py app/suppliers.py
+upgrades reference app/main.py app/sync.py
+upgrades reference app/reports.py app/db.py
+upgrades reference app/reports.py app/models.py
+upgrades reference app/suppliers.py app/db.py
+upgrades reference app/suppliers.py app/models.py
+upgrades reference app/sync.py app/db.py
+upgrades reference app/sync.py app/models.py

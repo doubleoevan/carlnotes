@@ -14,6 +14,7 @@ use crate::import_resolver::node_builtins::is_platform_module;
 use crate::import_resolver::path_aliases::PathAliases;
 use crate::import_resolver::selected_paths::SelectedPaths;
 use crate::import_resolver::workspaces::Workspaces;
+use crate::python_syntax::projects::PythonProjects;
 use crate::repository_path::{join_path, to_file_name, to_folder};
 
 /// Says what an import stands for in a script or in a file that is read as lines.
@@ -38,6 +39,8 @@ pub struct ImportResolver {
     path_aliases: PathAliases,
     /// Holds the Go modules.
     go_modules: GoModules,
+    /// Index only the layouts and export aliases needed by Python.
+    pub python: PythonProjects,
 }
 
 impl ImportResolver {
@@ -47,6 +50,7 @@ impl ImportResolver {
         let workspaces = Workspaces::read(manifest_texts);
         Self {
             path_aliases: PathAliases::read(manifest_texts, &workspaces, &selected_paths),
+            python: PythonProjects::read(manifest_texts),
             go_modules: GoModules::read(manifest_texts, paths),
             selected_paths,
             workspaces,
@@ -79,7 +83,17 @@ impl ImportResolver {
         }
     }
 
-    /// Resolves one file's Go import.
+    /// Resolve the original Python member behind a re-export.
+    pub fn original_python_member_name(&self, path: &str, name: &str) -> String {
+        self.python.original_member_name(&self.selected_paths, path, name)
+    }
+
+    /// Resolve one static Python import.
+    pub fn resolve_python(&self, importer: &str, module: &str) -> Option<String> {
+        self.python.resolve(&self.selected_paths, importer, module)
+    }
+
+    /// Resolve a Go package.
     pub fn resolve_go(&self, importer_path: &str, import_path: &str) -> GoImport {
         self.go_modules.resolve(to_folder(importer_path), import_path)
     }
@@ -90,7 +104,13 @@ pub fn is_resolver_manifest(path: &str) -> bool {
     let file_name = to_file_name(path);
     matches!(
         file_name,
-        "package.json" | "pnpm-workspace.yaml" | "jsconfig.json" | "go.mod" | "go.work"
+        "package.json"
+            | "pnpm-workspace.yaml"
+            | "jsconfig.json"
+            | "go.mod"
+            | "go.work"
+            | "pyproject.toml"
+            | "__init__.py"
     ) || is_typescript_settings(file_name)
 }
 

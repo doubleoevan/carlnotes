@@ -9,7 +9,8 @@ import {
 } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { isPerformanceControlPath } from "./inspectionStaticChecks"
-import { collectPerformanceCandidates } from "./performanceCandidates"
+import { collectPerformanceCandidates, isWorkerDispatch } from "./performanceCandidates"
+import { findHandlerPathsToSkip, securityJobPaths } from "./pythonJobDispatch"
 
 /**
  * Adds the files that each selected file imports, such as the middleware a calling route applies, so an incremental
@@ -19,7 +20,7 @@ export function expandSecurityReadPaths(
 	repositoryMap: InspectionRepositoryMap,
 	selectedPaths: string[],
 	remainingBytes: number,
-	snapshotFiles?: Map<string, string>,
+	previous?: StoredInspectionMap,
 ): string[] | null {
 	// Resolve imports against the pinned map.
 	const filesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
@@ -27,11 +28,17 @@ export function expandSecurityReadPaths(
 	let remainingSelectionBytes = remainingBytes
 
 	// Include the sender of a queued payload even when it uses a different language.
-	const requiredPaths = snapshotFiles
-		? securityJobPaths(snapshotFiles, repositoryMap, selectedPaths)
-		: new Set<string>()
+	const requiredPaths = securityJobPaths(repositoryMap, expandedPaths)
+	// Follow controls in the dispatcher, excluding sibling handlers only used by another job.
+	const previousHashes = new Map(previous?.files.map((file) => [file.path, file.hash]))
 	for (const filePath of selectedPaths) {
-		for (const referencedPath of filesByPath.get(filePath)?.references ?? []) {
+		const file = filesByPath.get(filePath)
+		const handlerPathsToSkip = findHandlerPathsToSkip(file, previousHashes.get(filePath), expandedPaths)
+		// Keep imports unless the unchanged dispatcher proves they belong to a different job.
+		for (const referencedPath of file?.references ?? []) {
+			if (handlerPathsToSkip?.has(referencedPath)) {
+				continue
+			}
 			requiredPaths.add(referencedPath)
 		}
 	}
@@ -49,80 +56,6 @@ export function expandSecurityReadPaths(
 		expandedPaths.add(requiredPath)
 	}
 	return [...expandedPaths]
-}
-
-function dispatchKeys(fileText: string, handlerModules: Set<string | undefined>): string[] {
-	const handlerNames = new Set<string>()
-	const handlerImports = fileText.matchAll(
-		/^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\s#;()][^\n#;()]*))/gm,
-	)
-	for (const [, moduleName, parenthesizedImports, inlineImports] of handlerImports) {
-		if (!moduleName || !handlerModules.has(moduleName.split(".").at(-1))) {
-			continue
-		}
-		// Resolve each local name in a grouped or aliased import.
-		const importedNames = (parenthesizedImports ?? inlineImports ?? "").replace(/#[^\n]*/g, "")
-		for (const importedName of importedNames.split(",")) {
-			const handlerImport = /^\s*(\w+)(?:\s+as\s+(\w+))?\s*$/.exec(importedName)
-			const localName = handlerImport?.[2] ?? handlerImport?.[1]
-			// Use the name that the dispatcher can actually call.
-			if (localName) {
-				handlerNames.add(localName)
-			}
-		}
-	}
-	// Resolve only literal dispatch keys and named imports.
-	const jobKeys: string[] = []
-	for (const [, jobKey, registeredHandler] of fileText.matchAll(/["']([\w.-]+)["']\s*:\s*(\w+)/g)) {
-		if (jobKey && registeredHandler && handlerNames.has(registeredHandler)) {
-			jobKeys.push(jobKey)
-		}
-	}
-	return jobKeys
-}
-
-function securityJobPaths(
-	snapshotFiles: Map<string, string>,
-	repositoryMap: InspectionRepositoryMap,
-	selectedPaths: string[],
-): Set<string> {
-	const requiredPaths = new Set<string>()
-	const handlerModules = new Set(
-		selectedPaths
-			.filter((filePath) => filePath.endsWith(".py"))
-			.map((filePath) => filePath.split("/").at(-1)?.slice(0, -3)),
-	)
-	if (!handlerModules.size) {
-		return requiredPaths
-	}
-	// Trace a Python callback to its dispatcher without loading a module.
-	const jobKeys = new Set<string>()
-	for (const [filePath, fileText] of snapshotFiles) {
-		if (!filePath.endsWith(".py")) {
-			continue
-		}
-		// Record only dispatchers that use the changed handler.
-		for (const jobKey of dispatchKeys(fileText, handlerModules)) {
-			requiredPaths.add(filePath)
-			jobKeys.add(jobKey)
-		}
-	}
-	// Include producer code and its direct database or queue adapter.
-	for (const mapFile of repositoryMap.files) {
-		const producerText = snapshotFiles.get(mapFile.path) ?? ""
-		const dispatchCalls = producerText.matchAll(
-			/\b(?:enqueue\w*|addJob|publish|dispatch|sendTask)\s*\(\s*["']([\w.-]+)["']/gi,
-		)
-		if (!Array.from(dispatchCalls).some(([, jobKey]) => jobKey && jobKeys.has(jobKey))) {
-			continue
-		}
-		// Include the matched producer and adapter.
-		requiredPaths.add(mapFile.path)
-		for (const filePath of mapFile.references) {
-			requiredPaths.add(filePath)
-		}
-	}
-	return requiredPaths
 }
 
 // Follow a changed queue watch to the consumer that owns it even if no import joins them.
@@ -152,11 +85,33 @@ function findChangedQueueHashes(
 	return changedQueueHashes
 }
 
+// Preserve the declarations and queue names of statically proven dispatches in this consumer's file.
+// Keep the original line numbers. The workerQueue observation holds the handler, duration and slot evidence.
+function dispatchExcerpts(
+	mapFile: InspectionRepositoryMapFile,
+	lines: string[],
+	dispatchLines?: Set<number>,
+): Map<number, string> {
+	const excerpts = new Map<number, string>()
+	for (const line of dispatchLines ?? []) {
+		const declaration = mapFile.symbols.find((symbol) => symbol.line < line && line <= symbol.endLine)
+		const source = lines[line - 1] ?? ""
+		// Include only a literal registration inside the exact mapped declaration.
+		const registration = source.match(/^.*?\bnew\s+(?:\w+\.)?Worker\s*\(\s*["'][\w.-]+["']/)
+		if (declaration && registration) {
+			excerpts.set(declaration.line, lines[declaration.line - 1] ?? "")
+			excerpts.set(line, registration[0])
+		}
+	}
+	return excerpts
+}
+
 function consumerExcerpt(
 	mapFile: InspectionRepositoryMapFile,
 	fileText: string,
 	queueHashes: Set<string>,
 	resolvedQueueHashes: Set<string>,
+	dispatchLines?: Set<number>,
 ): string | undefined {
 	const fileLines = fileText.split("\n")
 	const visibleLines = new Set<number>()
@@ -188,16 +143,21 @@ function consumerExcerpt(
 			visibleLines.add(i)
 		}
 	}
-	// Retain the worker import and original line numbers.
+	// Require a changed consumer in this same file before including any other dispatch.
 	if (needsWholeFile) {
 		return fileText
 	}
 	if (!visibleLines.size) {
 		return
 	}
-	// Preserve source line numbers around the selected excerpt.
+	const registrations = dispatchExcerpts(mapFile, fileLines, dispatchLines)
+	// Keep the affected consumer intact. Use the adjacent declaration instead of the generic worker import when present.
 	return fileLines
-		.map((sourceLine, i) => (visibleLines.has(i + 1) || /^import\s+.*\bWorker\b/.test(sourceLine) ? sourceLine : ""))
+		.map((sourceLine, i) =>
+			visibleLines.has(i + 1) || (!registrations.size && /^import\s+.*\bWorker\b/.test(sourceLine))
+				? sourceLine
+				: (registrations.get(i + 1) ?? ""),
+		)
 		.join("\n")
 }
 
@@ -205,16 +165,30 @@ function consumerEvidence(
 	snapshotFiles: Map<string, string>,
 	filesByPath: Map<string, InspectionRepositoryMapFile>,
 	queueHashes: Set<string>,
+	sourceCandidates: InspectionSourceRead["candidates"],
 ): Map<string, string> | null {
 	const resolvedQueueHashes = new Set<string>()
 	const consumerExcerpts = new Map<string, string>()
 	if (!queueHashes.size) {
 		return consumerExcerpts
 	}
+	// Use only dispatches the source reader resolved to two handlers, a duration and a shared slot limit.
+	const dispatches = new Map<string, Set<number>>()
+	for (const candidate of sourceCandidates) {
+		if (isWorkerDispatch(candidate)) {
+			dispatches.getOrInsertComputed(candidate.path, () => new Set()).add(candidate.line)
+		}
+	}
 	// Keep every matching consumer within the existing incremental byte allowance.
 	for (const mapFile of filesByPath.values()) {
 		const fileText = snapshotFiles.get(mapFile.path) ?? ""
-		const consumerSource = consumerExcerpt(mapFile, fileText, queueHashes, resolvedQueueHashes)
+		const consumerSource = consumerExcerpt(
+			mapFile,
+			fileText,
+			queueHashes,
+			resolvedQueueHashes,
+			dispatches.get(mapFile.path),
+		)
 		if (consumerSource) {
 			consumerExcerpts.set(mapFile.path, consumerSource)
 		}
@@ -319,7 +293,7 @@ export function expandPerformanceReadPaths(
 		return null
 	}
 	// Resolve the affected queue registrations.
-	const consumerExcerpts = consumerEvidence(snapshotFiles, filesByPath, queueHashes)
+	const consumerExcerpts = consumerEvidence(snapshotFiles, filesByPath, queueHashes, sourceCandidates)
 	if (!consumerExcerpts) {
 		return null
 	}

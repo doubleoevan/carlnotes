@@ -24,6 +24,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 	performance: {
 		checkName: "loopQuery" | "blockingRequest" | "unboundedRead" | "modelCall" | "workerQueue" | "release"
 		entry: string
+		checkObservation?: string
 	}
 	// a Quality check
 	quality: {
@@ -40,6 +41,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 		checkObservation: string
 		matchingFilePath?: string
 		matchingStartLine?: number
+		hasDynamicLoader?: boolean
 	}
 	// a Security sink's call or a secret-shaped value, whose observation shows a secret only redacted
 	security: { checkName: SecurityCheckName; checkObservation: string }

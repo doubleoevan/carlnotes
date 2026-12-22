@@ -82,6 +82,32 @@ def emit(response_pipe, provider_message):
     response_pipe.flush()
 
 
+def is_retention_rejection(message):
+    # Match an explicit retention code or a policy denial.
+    policy = r"(?:zero[ _-]data[ _-]retention|data[ _-]retention|zdr|zero[ _-]retention|30[ -]day retention|data sharing)"
+    denial = r"(?:requires?|must (?:enable|disable)|enable|disable|not (?:available|allowed|supported|compatible)|unsupported|incompatible|cannot be used|unavailable)"
+    return bool(
+        re.search(rf"\b{denial}\b[^.;\n]{{0,80}}\b{policy}\b", message)
+        or re.search(rf"\b{policy}\b[^.;\n]{{0,50}}\b(?:is |are )?(?:required|not supported|incompatible|not permitted|must be (?:enabled|disabled))\b", message)
+        or message.strip() in ("zero data retention", "data_retention", "data_retention_error")
+    )
+
+
+def classify_provider_error(provider_error):
+    # Return only bounded failure codes. Provider messages can contain account details.
+    status = getattr(provider_error, "status_code", 502)
+    if type(status) is not int or not 400 <= status < 600:
+        return {"status": 502}
+    if status in (400, 403):
+        message = str(provider_error).lower()
+        if status == 400 and ("schema_enforcement_failed" in message or
+                              "could not be completed to match the schema" in message):
+            return {"status": 400, "rejection": "schema_enforcement_failed"}
+        if is_retention_rejection(message):
+            return {"status": status, "rejection": "data_retention"}
+    return {"status": status}
+
+
 def child():
     # Redirect incidental SDK output before deserializing secrets. Return a sanitized status on any failure.
     response_descriptor = os.dup(1)
@@ -92,8 +118,7 @@ def child():
         try:
             emit(response_pipe, asyncio.run(invoke(json.load(sys.stdin), response_pipe)))
         except BaseException as provider_error:
-            provider_status = getattr(provider_error, "status_code", 502)
-            emit(response_pipe, {"status": provider_status if provider_status in (401, 402, 403, 404, 429) else 502})
+            emit(response_pipe, classify_provider_error(provider_error))
 
 
 async def execute(decrypted_request, is_streaming):

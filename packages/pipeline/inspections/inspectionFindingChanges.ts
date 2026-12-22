@@ -9,6 +9,7 @@ import type {
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings, readSymbolLines, toSymbolLinesHash } from "./inspectionFindingFingerprint"
+import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the characters of a commit SHA that a note shows
@@ -54,7 +55,7 @@ type InsertedInspectionFinding = VerifiedInspectionFinding & { id: string; symbo
 // a stored row's changed fields
 export type InspectionFindingUpdate = {
 	id: string
-	fields: Partial<Omit<VerifiedInspectionFinding, "fingerprint">> & {
+	fields: Partial<VerifiedInspectionFinding> & {
 		// a new status with its note, the hash of the lines seen, the not inspected mark, and whether this Inspection saw it
 		status?: InspectionFindingStatus
 		note?: string
@@ -73,6 +74,8 @@ type InspectionFindingChangeEvent = {
 
 // what the table returns
 export type InspectionFindingChanges = {
+	// Keep earlier identities out of the current score and chapters without changing owner marks.
+	mergedFindingIds?: string[]
 	inserts: InsertedInspectionFinding[]
 	updates: InspectionFindingUpdate[]
 	events: InspectionFindingChangeEvent[]
@@ -103,8 +106,14 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 	// each report inserted as new or applied to its stored row
 	const reportedIds = new Set<string>()
 	const uniqueReports = new Map(matchedReports.map((findingReport) => [findingReport.fingerprint, findingReport]))
-	for (const findingReport of uniqueReports.values()) {
-		const storedFinding = storedByFingerprint.get(findingReport.fingerprint)
+	const mergedReports = mergeInspectionEvidence([...uniqueReports.values()])
+	for (const findingReport of mergedReports) {
+		// Reuse a weaker interim's row when this read first reports the stronger identity.
+		const storedFinding =
+			storedByFingerprint.get(findingReport.fingerprint) ??
+			findingReport.mergedFingerprints
+				?.map((fingerprint) => storedByFingerprint.get(fingerprint))
+				.find((stored) => stored?.firstInspectionId === options.inspection.id && !reportedIds.has(stored.id))
 		if (storedFinding) {
 			reportedIds.add(storedFinding.id)
 		}
@@ -112,6 +121,14 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 		applyReport({ options, changes, report: findingReport, storedFinding })
 	}
 
+	// Exclude historical aliases only after every direct match has claimed its row.
+	const aliases = mergedStoredIds(mergedReports, storedByFingerprint, reportedIds)
+	if (aliases.length) {
+		changes.mergedFindingIds = aliases
+		for (const id of aliases) {
+			reportedIds.add(id)
+		}
+	}
 	// each stored finding that was not reported, changed by its recheck result or marked by its file
 	for (const storedFinding of storedFindings) {
 		if (!reportedIds.has(storedFinding.id) && !options.withoutComparison) {
@@ -120,6 +137,29 @@ export function toInspectionFindingChanges(options: InspectionFindingChangesOpti
 		}
 	}
 	return changes
+}
+
+// Preserve an independent historical row when it was also reported in its own right.
+function mergedStoredIds(
+	reports: VerifiedInspectionFinding[],
+	stored: Map<string, StoredInspectionFinding>,
+	reportedIds: Set<string>,
+): string[] {
+	const aliases = new Set<string>()
+	for (const report of reports) {
+		for (const key of report.mergedFingerprints ?? []) {
+			// Preserve closed rows and every identity already claimed by a report.
+			const row = stored.get(key)
+			if (row && !reportedIds.has(row.id) && isOpenFinding(row)) {
+				aliases.add(row.id)
+			}
+		}
+	}
+	return [...aliases]
+}
+
+function isOpenFinding(finding: StoredInspectionFinding): boolean {
+	return finding.status === "open" || finding.status === "reopened"
 }
 
 // one report: a new one is inserted as open, and a stored one's cell of the table is applied
@@ -135,7 +175,7 @@ function applyReport({
 	storedFinding: StoredInspectionFinding | undefined
 }): void {
 	// Keep private rollout matching hints out of published rows.
-	const { rolloutWorkerSites: _workerSites, ...publishedReport } = report
+	const { rolloutWorkerSites: _workerSites, mergedFingerprints: _mergedFingerprints, ...publishedReport } = report
 	// the hash of the report's symbol's lines at the commit
 	const symbolLinesHash = toSymbolLinesHash(
 		readSymbolLines({ fileText: options.snapshotFiles.get(report.filePath) ?? "", ...report }),
@@ -151,9 +191,10 @@ function applyReport({
 	}
 
 	// preserve an existing mark and its evidence when comparison is unavailable.
-	const { fingerprint: _fingerprint, ...reportFields } = publishedReport
+	const { fingerprint, ...details } = publishedReport
+	const reportFields = storedFinding.fingerprint === fingerprint ? details : publishedReport
 	if (options.withoutComparison) {
-		if (storedFinding.status === "open" || storedFinding.status === "reopened") {
+		if (isOpenFinding(storedFinding)) {
 			changes.updates.push({ id: storedFinding.id, fields: { ...reportFields, isLastSeen: true } })
 		}
 		return
@@ -174,7 +215,7 @@ function applyReport({
 	}
 
 	// an open or reopened finding stays still open, and a fixed or fixed unverified one is reopened
-	if (storedFinding.status === "open" || storedFinding.status === "reopened") {
+	if (isOpenFinding(storedFinding)) {
 		changes.updates.push({ id: storedFinding.id, fields: seenFields })
 		// Keep interim inserts new until this Inspection finishes.
 		if (storedFinding.firstInspectionId === options.inspection.id) {

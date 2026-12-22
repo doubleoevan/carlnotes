@@ -18,19 +18,28 @@ export function toRecheckSymbolLines({
 	snapshotEvidence,
 	inspectionKind,
 	unchangedFiles,
+	excerpts,
 }: {
 	fileText: string
 	finding: RecheckableInspectionFinding
 	snapshotEvidence: SnapshotEvidence
 	inspectionKind: InspectionKind
 	unchangedFiles?: ReadonlySet<string>
+	excerpts?: ReturnType<typeof currentGuidanceEvidence>["excerpts"]
 }): SymbolLines {
 	// Fence supporting evidence together with the primary symbol.
 	const symbolLines = readSymbolLines({ fileText, ...inspectionFinding })
 	if (inspectionFinding.qualityEvidence) {
-		const { inspectionGuidanceEvidence, dependencies: dependencySources } = currentGuidanceEvidence(
-			snapshotEvidence,
-			inspectionFinding,
+		const {
+			inspectionGuidanceEvidence,
+			dependencies: dependencySources,
+			excerpts: quoted,
+		} = currentGuidanceEvidence(snapshotEvidence, inspectionFinding)
+		excerpts?.push(
+			...quoted.filter(
+				(row) =>
+					inspectionKind === "performance" || !dependencySources.some((dependency) => dependency.source === row.source),
+			),
 		)
 		if (inspectionKind === "performance") {
 			symbolLines.text += `\n${JSON.stringify(dependencySources)}`
@@ -43,7 +52,7 @@ export function toRecheckSymbolLines({
 		(inspectionKind === "security" || (inspectionKind === "performance" && inspectionFinding.qualityEvidence)) &&
 		unchangedFiles
 	) {
-		symbolLines.text += toChangedNeighborLines(snapshotEvidence, inspectionFinding.filePath, unchangedFiles)
+		symbolLines.text += toChangedNeighborLines(snapshotEvidence, inspectionFinding.filePath, unchangedFiles, excerpts)
 	}
 	return symbolLines
 }
@@ -53,6 +62,7 @@ function toChangedNeighborLines(
 	{ snapshotFiles, mapFilesByPath }: SnapshotEvidence,
 	findingFilePath: string,
 	unchangedFiles: ReadonlySet<string>,
+	excerpts?: ReturnType<typeof currentGuidanceEvidence>["excerpts"],
 ): string {
 	// Check changed callers before the files they import.
 	const findingMapFile = mapFilesByPath.get(findingFilePath)
@@ -71,6 +81,7 @@ function toChangedNeighborLines(
 				startLine: 1,
 				endLine: MAX_RECHECK_NEIGHBOR_LINES,
 			})
+			excerpts?.push({ path: neighborPath, source: neighborLines.text, fromLine: 1 })
 			return `\n\nchanged file ${neighborPath}:\n${neighborLines.text}`
 		})
 		.join("")

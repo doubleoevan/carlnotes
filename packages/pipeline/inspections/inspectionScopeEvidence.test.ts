@@ -1,8 +1,17 @@
 import { expect, test } from "bun:test"
+import { finderEvidence } from "./findInspectionFindings"
 import { isInspectionSupportPath, toInspectableFiles } from "./inspectableFiles"
+import { collectInspectionFindingCandidates } from "./inspectionCandidates"
+import { toFindingPass } from "./inspectionFindingPrompts"
 import { inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
-import { validateInspectionFindingCandidates } from "./inspectionStaticChecks"
-import { findTestClones, readTestMap, runTestPerformanceChecks, runTestQualityChecks } from "./sourceReadTestFixtures"
+import { type InspectionFindingCandidate, validateInspectionFindingCandidates } from "./inspectionStaticChecks"
+import {
+	findTestClones,
+	readTestMap,
+	readTestSource,
+	runTestPerformanceChecks,
+	runTestQualityChecks,
+} from "./sourceReadTestFixtures"
 
 test("support groups apply before priority and the secret scan admits only safe templates", () => {
 	const supportPaths = [
@@ -175,3 +184,76 @@ test.each(["entry", "ignore"])(
 		expect(cleanupLeads.filter((candidate) => candidate.checkName === "noStaticCallers")).toEqual([])
 	},
 )
+
+test("withhold unused Python claims for unmapped imports in their project only", async () => {
+	// the distribution and import roots differ. a neighboring project still has complete evidence
+	const files = new Map([
+		["service/requirements.txt", "pyzmq==26.0.0\ngoogle-cloud-storage==2.18.0"],
+		["service/main.py", "import zmq\nfrom google.cloud import storage"],
+		["other/requirements.txt", "requests==2.31.0\nPyYAML==6.0.1"],
+		["other/main.py", "import os, sys, json\nimport yaml"],
+	])
+	const candidates = await runTestQualityChecks(files)
+	const unused = candidates.filter((candidate) => candidate.checkName === "declaredDependency")
+	expect(unused).toMatchObject([{ path: "other/requirements.txt", checkObservation: "requests" }])
+})
+
+test("incremental Quality checks unchanged Python imports without exposing them to tools", async () => {
+	const snapshotFiles = new Map([
+		["requirements.txt", "requests==2.31.0"],
+		["main.py", "print(42)"],
+		["other.py", "import requests\nrequests.get(url)"],
+	])
+	const { files, dependencyFiles } = finderEvidence({
+		inspectionKind: "quality",
+		scopedReads: true,
+		snapshotFiles,
+		selectedPaths: ["requirements.txt", "main.py"],
+	})
+	expect(files.has("other.py")).toBe(false)
+	expect(dependencyFiles).toBe(snapshotFiles)
+	// Let the static check see the consumer outside the changed selection.
+	const candidates = await collectInspectionFindingCandidates({
+		snapshotFiles: files,
+		dependencyFiles,
+		sourceRead: readTestSource(snapshotFiles, "quality"),
+		findingPass: toFindingPass("quality"),
+	})
+	expect(candidates.get("cleanup")?.filter((row) => row.checkName === "declaredDependency") ?? []).toEqual([])
+})
+
+test("incremental Cleanup reports repository import evidence and marks unknown loaders without widening tools", async () => {
+	const snapshotFiles = new Map([["package.json", '{"dependencies":{"widget":"1.0.0"}}']])
+	async function declaration(
+		code: string,
+		incomplete = false,
+	): Promise<InspectionFindingCandidate<"quality"> | undefined> {
+		const dependencyFiles = new Map(snapshotFiles).set("other.ts", code)
+		const sourceRead = readTestSource(dependencyFiles, "quality")
+		if (incomplete) {
+			sourceRead.unreadPaths.push("unread.ts")
+		}
+		// Compare the visible manifest with all sources while exposing only aggregate evidence.
+		const bySubject = await collectInspectionFindingCandidates({
+			snapshotFiles,
+			sourceRead,
+			dependencyFiles,
+			findingPass: toFindingPass("quality"),
+		})
+		const lead = bySubject.get("cleanup")?.find((candidate) => candidate.checkName === "declaredDependency")
+		return lead?.checkName === "declaredDependency" ? lead : undefined
+	}
+	// Distinguish no visible use, dynamic loading, a real consumer and an unread file.
+	const lead = await declaration("export const count = 42")
+	expect(JSON.parse(lead?.checkObservation ?? "{}")).toEqual({
+		dependency: "widget",
+		selectedFilesScanned: 2,
+		staticImports: 0,
+		packageCallSites: 0,
+		hasDynamicLoader: false,
+	})
+	expect(await declaration("export const load = name => import(name)")).toMatchObject({ hasDynamicLoader: true })
+	expect(await declaration('import widget from "widget"; widget()')).toBeUndefined()
+	expect(await declaration("export const count = 42", true)).toBeUndefined()
+	expect([...snapshotFiles.keys()]).toEqual(["package.json"])
+})

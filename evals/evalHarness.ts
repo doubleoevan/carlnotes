@@ -30,7 +30,11 @@ export const { values: evalFlags } = parseArgs({
 		suite: { type: "string" },
 		"dry-run": { type: "boolean", default: false },
 		...(Bun.main.endsWith("inspectionFindingsEval.ts")
-			? { plan: { type: "boolean" as const }, "dogfood-carlnotes": { type: "boolean" as const } }
+			? {
+					"rerun-failed": { type: "boolean" as const },
+					plan: { type: "boolean" as const },
+					"dogfood-carlnotes": { type: "boolean" as const },
+				}
 			: {}),
 	},
 })

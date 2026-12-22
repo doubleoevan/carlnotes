@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use thiserror::Error;
 
 /// Names the version of the embedded static check rules. `packages/contracts/sourceReader.ts` pins the same version.
-pub const RULES_VERSION: u32 = 1;
+pub const RULES_VERSION: u32 = 2;
 
 /// Holds one embedded rule file.
 #[derive(Clone, Copy, Debug)]
@@ -42,11 +42,15 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "performance/go/unboundedRead.yml",
     "performance/text/modelCall.yml",
     "performance/text/workerQueue.yml",
+    "performance/typescript/workerQueue.yml",
     "performance/text/release.yml",
     "performance/text/blockingRequest.yml",
     "performance/text/loopQuery.yml",
     "performance/text/unboundedRead.yml",
     "quality/go/functionStructure.yml",
+    "quality/python/functionStructure.yml",
+    "security/python/operations.yml",
+    "performance/python/operations.yml",
     "quality/typescript/functionStructure.yml",
     "security/go/shellCommand.yml",
     "security/go/rawQuery.yml",
@@ -103,7 +107,7 @@ mod tests {
     use super::*;
 
     /// Pins the rule files of the current rules version.
-    const RULES_DIGEST: &str = "bfa7c7f8d1c9892b1be5ecd78fc11fb785cb4d78597efdf786984f65bc14ad9e";
+    const RULES_DIGEST: &str = "0213cbb093d9779fdf3dc372cce2cfc7dabd6a9364e91ccc6e2edf3be8ecccba";
 
     /// Lists the files on disk below a folder of `rules/`.
     fn list_files_on_disk(folder: &Path) -> Vec<String> {

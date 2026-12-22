@@ -309,7 +309,9 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   as syntax through `crates/source-reader/`, which the worker image holds and `SOURCE_READER_PATH` can replace. An
   incremental read pins its selection before its first finding step. If its baseline is later outdated or unreadable, it
   finishes every subject on that selection, records the `baseline` gap and stores no read evidence. With no pinned
-  selection it ends with a partial report and no further finding call. `inspectionFindingActivity.integration.test.ts`
+  selection it binds a full read with reason `baseline` before charging the first step. If a legacy checkpoint has
+  an earlier cursor, the `full-replan` step records its position so every subject covers the full selection once.
+  The pass keeps its verified findings and prior spend. `inspectionFindingActivity.integration.test.ts`
   runs both and an unreadable file on a disposable database, with the seeded Inspection in
   `inspectionFindingActivityTestFixtures.ts`. Recover selected files within the archive limits. Publish the report and
   its email intent together before recording.

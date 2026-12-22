@@ -20,7 +20,7 @@ const STANDARD_INPUT_PATH = "-"
 
 // the files that imports resolve against. these files lead every stream
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work)$/
+	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py)$/
 
 // the share of each limit that the binary keeps, so that it stops on its own and the reader child reads its exit
 const BINARY_LIMIT_SHARE = 0.9
@@ -129,7 +129,44 @@ export function toSourceReaderResult(
 	if (exitCode !== 0) {
 		throw new ReaderLimitError(exitCode === SOURCE_READER_EXIT_CODES.memoryLimit ? "memory" : "crash")
 	}
-	return JSON.parse(outputText)
+	// Expand compressed Python calls after checking the reader exit.
+	const result: SourceReaderResult = JSON.parse(outputText)
+	if (result.packageCallSites?.some((site) => site.additionalLines?.length)) {
+		restorePackageCalls(result)
+	}
+	return result
+}
+
+// Expand repeated calls only in the parent, after the bounded reader process has exited.
+function restorePackageCalls(result: SourceReaderResult): void {
+	const sites = result.packageCallSites
+	const restored: typeof sites = []
+	let path: string | undefined
+	let start = 0
+	let index = 0
+	for (const site of sites) {
+		// Preserve the original order, including nested calls on a single line.
+		if (path !== site.filePath) {
+			path = site.filePath
+			start = restored.length
+			index = start
+		}
+		// Advance past slots already occupied by repeated calls.
+		while (restored[index]) {
+			index++
+		}
+		if (!site.additionalLines) {
+			restored[index++] = site
+			continue
+		}
+		// Keep the public result identical to a reader that sent one row per use.
+		const { additionalLines, ...first } = site
+		restored[index++] = first
+		for (const [offset, line] of additionalLines) {
+			restored[start + offset] = { ...first, line }
+		}
+	}
+	result.packageCallSites = restored
 }
 
 /**

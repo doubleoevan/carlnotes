@@ -1,6 +1,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { FINDING_TYPE_SUBJECTS, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
-import { withInspectionBatch, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import { withFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
+import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { fetchPromptTemplate, type PromptName } from "@carlnotes/models/prompts/fetch"
 import { loadPerformanceControlsBlock, loadPromptFragment } from "@carlnotes/models/prompts/fragment"
 import { writePrompt } from "@carlnotes/models/prompts/write"
@@ -8,6 +9,13 @@ import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionCheckpoint, InspectionRecheckResult } from "./inspectionCheckpoint"
+import {
+	findingDecision,
+	type InspectionDecision,
+	judgeContradiction,
+	recordDecision,
+	rejectionEvidence,
+} from "./inspectionDecisions"
 import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
 import {
 	currentGuidanceEvidence,
@@ -18,14 +26,24 @@ import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { findFileSecretValues, redactInspectionModelFiles, redactInspectionSecretValues } from "./secretValues"
+import { unreportedWorkerDispatches, verifyWorkerDispatch, workerAssessment } from "./workerDispatchRechecks"
 
 // the guidance prompt of a kind with its own, and Performance's for the rest
 const GUIDANCE_PROMPT_NAMES: Partial<Record<InspectionKind, PromptName>> = {
 	quality: "prepare-quality-guidance",
 	security: "prepare-security-guidance",
 }
-type Judgment = { failure?: string; confirmed: boolean | null; guidance: string; digest: string; dollars: number }
-const outputSchema = z.object({ confirmed: z.boolean(), guidance: z.string().max(12000) })
+type Judgment = {
+	decision?: InspectionDecision
+	assessment?: z.infer<typeof workerAssessment>
+	failure?: string
+	confirmed: boolean | null
+	guidance: string
+	digest: string
+	dollars: number
+}
+const outputSchema = z.object({ confirmed: z.boolean(), guidance: z.string().max(12000), ...rejectionEvidence })
+const dispatchSchema = outputSchema.extend({ assessment: workerAssessment })
 
 // A retained digest belongs to this owner's stored inspectionGuidanceInput. Never cache by source hash across repositories.
 async function judge(
@@ -33,6 +51,7 @@ async function judge(
 	checkpoint: InspectionCheckpoint,
 	inspectionGuidanceInput: InspectionGuidanceInput,
 	priorInspectionGuidanceInput?: InspectionGuidanceInput,
+	shouldAssessDispatch = false,
 ): Promise<Judgment> {
 	const { snapshotFiles, signal, inspectionKind, litellmApiKey, pinnedInspection } = options
 	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal, pinnedInspection })
@@ -64,7 +83,7 @@ async function judge(
 		loadPromptFragment("inspection-fix-guidance"),
 	])
 	const maskedSnapshotFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles)
-	const { lines, dependencies, inspectionGuidanceEvidence } =
+	const { lines, dependencies, inspectionGuidanceEvidence, excerpts } =
 		maskedSnapshotFiles === snapshotFiles
 			? guidanceEvidence
 			: currentGuidanceEvidence({ ...snapshotEvidence, snapshotFiles: maskedSnapshotFiles }, inspectionGuidanceInput)
@@ -83,7 +102,7 @@ async function judge(
 		},
 		{ performanceControlsBlock, fixGuidanceBlock },
 	)
-	const call = await withInspectionStep("guidance", () =>
+	const call = await withFindingDecision(inspectionKind, "guidance", () =>
 		sendSchemaLockedInspectionCall({
 			canSkipFailedInspectionRequest: true,
 			pauseOnOutage: !!options.checkpointStore.flush,
@@ -91,10 +110,21 @@ async function judge(
 			litellmApiKey,
 			role: "inspection",
 			prompt,
-			outputSchema,
+			outputSchema: shouldAssessDispatch ? dispatchSchema : outputSchema,
 			signal,
 		}),
 	)
+	// keep the existing report and explain why a provider-bound judgment could not run
+	if (call.unavailableReason) {
+		return {
+			decision: findingDecision(inspectionGuidanceInput, "guidance", "unresolved", call.unavailableReason),
+			failure: call.unavailableReason,
+			confirmed: null,
+			guidance: "",
+			digest: evidenceDigest,
+			dollars: call.dollars,
+		}
+	}
 	// Guidance keeps no secret value of a file its evidence quotes
 	const preparedGuidance = call.output?.guidance.trim() ?? ""
 	const evidencePaths = [
@@ -102,14 +132,29 @@ async function judge(
 		...quotedControlPaths,
 		...dependencies.map(({ path: dependencyPath }) => dependencyPath),
 	]
+	const secretValues = toEvidenceSecretValues(snapshotFiles, evidencePaths, inspectionGuidanceInput)
+	// Never treat an unconfirmed static hint as a previously verified finding.
+	const decision =
+		call.output?.confirmed === false
+			? judgeContradiction({
+					finding: inspectionGuidanceInput,
+					stage: "guidance",
+					output: call.output,
+					snapshotFiles: maskedSnapshotFiles,
+					lines,
+					excerpts,
+					secretValues,
+				})
+			: undefined
+	if (decision && shouldAssessDispatch) {
+		decision.outcome = "rejected"
+	}
 	return {
+		decision,
 		failure: call.outputIssues.map((issue) => issue.path.join(".")).join(",") || call.stopReason || "missing output",
+		assessment: shouldAssessDispatch && call.output ? dispatchSchema.parse(call.output).assessment : undefined,
 		confirmed: call.output?.confirmed ?? null,
-		guidance: redactInspectionSecretValues(
-			inspectionKind,
-			preparedGuidance,
-			toEvidenceSecretValues(snapshotFiles, evidencePaths, inspectionGuidanceInput),
-		),
+		guidance: redactInspectionSecretValues(inspectionKind, preparedGuidance, secretValues),
 		digest: evidenceDigest,
 		dollars: call.dollars,
 	}
@@ -131,6 +176,10 @@ async function saveJudgment(
 	checkpoint: InspectionCheckpoint,
 	judgment: Judgment,
 ): Promise<void> {
+	// Save the decision and its charge in the same serialized write.
+	if (judgment.decision) {
+		recordDecision(checkpoint.pass, judgment.decision)
+	}
 	// keep the last complete baseline if any judgment was skipped
 	if (judgment.confirmed === null || (judgment.confirmed && !judgment.guidance)) {
 		checkpoint.isGuidanceIncomplete = true
@@ -139,8 +188,8 @@ async function saveJudgment(
 		}
 	}
 
-	// flush skipped judgments together after the loop when no charge or reusable guidance needs saving
-	if (judgment.confirmed === null && !judgment.dollars) {
+	// Flush skipped judgments together after the last dispatch. Persist each paid result immediately.
+	if (judgment.confirmed === null && judgment.dollars === 0) {
 		return
 	}
 	checkpoint.guidanceDollars = (checkpoint.guidanceDollars ?? 0) + judgment.dollars
@@ -178,7 +227,17 @@ async function refreshRecheck(
 	}
 	// discard a truncated performance result
 	if (result.isCut && isPerformanceControlSubject(subject)) {
+		recordDecision(
+			checkpoint.pass,
+			findingDecision(
+				finding,
+				"recheck",
+				"unresolved",
+				"The recheck cut off the evidence before the control could be verified.",
+			),
+		)
 		discardRecheckResult()
+		await queueCheckpointWrite(() => options.checkpointStore.write(checkpoint, 0))
 		return
 	}
 	// check the mechanism status
@@ -193,8 +252,14 @@ async function refreshRecheck(
 			// Save confirmed guidance with its evidence digest.
 			result.fixGuidance = judgment.guidance
 			result.evidenceDigest = judgment.digest
-		} else if (isPerformanceControlSubject(subject)) {
-			// Keep the verified issue when guidance is uncertain.
+		} else if (
+			judgment.decision?.contradiction ||
+			(isPerformanceControlSubject(subject) && (finding.status === "fixedUnverified" || judgment.confirmed === null))
+		) {
+			// Leave a marked fix unverified if the recheck and guidance disagree.
+			if (judgment.decision) {
+				judgment.decision.outcome = "unresolved"
+			}
 			discardRecheckResult()
 		}
 		await saveJudgment(options, checkpoint, judgment)
@@ -232,23 +297,7 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 				// Save a usable fix or retain the verified original when guidance is unavailable.
 				const guidanceDecision = await judge(options, checkpoint, findingReport, stored.get(findingReport.fingerprint))
 				await queueCheckpointWrite(async () => {
-					if (guidanceDecision.confirmed && guidanceDecision.guidance) {
-						findingReport.fixGuidance = guidanceDecision.guidance
-						findingReport.evidenceDigest = guidanceDecision.digest
-					} else if (guidanceDecision.confirmed !== false) {
-						// A missing answer cannot disprove an accepted finding. Retain the verifier's original fix.
-						checkpoint.isGuidanceIncomplete = true
-						if (guidanceDecision.dollars) {
-							checkpoint.unverifiedFingerprints ??= []
-							checkpoint.unverifiedFingerprints.push(findingReport.fingerprint)
-						}
-					} else {
-						// Persist an explicit rejection alongside its charge before the next judgment.
-						excludedFingerprints.push(findingReport.fingerprint)
-						checkpoint.pass.findings = checkpoint.pass.findings.filter(
-							(verifiedInspectionFinding) => verifiedInspectionFinding !== findingReport,
-						)
-					}
+					applyJudgment(checkpoint, findingReport, guidanceDecision, excludedFingerprints)
 					await saveJudgment(options, checkpoint, guidanceDecision)
 				})
 			}),
@@ -256,6 +305,91 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 	)
 	// A recheck without a fresh report may still have changed the affected code.
 	await refreshStoredGuidance(options, checkpoint)
+	// Recheck selected, unreported dispatches only after the existing issues had their normal allowance.
+	if (
+		options.inspectionKind === "performance" &&
+		options.unchangedFiles &&
+		checkpoint.pass.ending?.status === "finished" &&
+		checkpoint.pass.scopePathsBySubject?.capacityAndDeploys?.length
+	) {
+		// Reserve only the allowance left after refreshing existing findings.
+		await withInspectionBatch(() => checkWorkerDispatches(options, checkpoint), remainingGuidanceDollars(checkpoint))
+	}
+	// Keep all skipped decisions and exclusions, even if the last dispatch had no allowance.
+	if (checkpoint.isGuidanceIncomplete) {
+		await checkpointStore.write(checkpoint, 0)
+	}
+}
+
+// Preserve the original verified fix unless the judgment disproves it at a pinned location.
+function applyJudgment(
+	checkpoint: InspectionCheckpoint,
+	report: InspectionCheckpoint["pass"]["findings"][number],
+	judgment: Judgment,
+	excluded: string[],
+): void {
+	if (judgment.confirmed && judgment.guidance) {
+		report.fixGuidance = judgment.guidance
+		report.evidenceDigest = judgment.digest
+		return
+	}
+	// A doubt alone can never change the membership of the report.
+	if (judgment.decision?.contradiction) {
+		excluded.push(report.fingerprint)
+		checkpoint.pass.findings = checkpoint.pass.findings.filter((finding) => finding !== report)
+		return
+	}
+	// Preserve an incomplete response separately from a completed judgment without a contradiction.
+	if (!judgment.decision) {
+		judgment.decision = findingDecision(
+			report,
+			"guidance",
+			"retained",
+			"No usable guidance was returned. The verified fix remains available.",
+		)
+	}
+	if (judgment.dollars || judgment.confirmed === false) {
+		checkpoint.unverifiedFingerprints ??= []
+		checkpoint.unverifiedFingerprints.push(report.fingerprint)
+	}
+}
+
+async function checkWorkerDispatches(
+	options: RecheckInspectionFindingsOptions,
+	checkpoint: InspectionCheckpoint,
+): Promise<void> {
+	const evidence = await readSnapshotEvidence(options)
+	const candidates = unreportedWorkerDispatches(checkpoint, evidence, options.storedFindings)
+	for (const candidate of candidates) {
+		options.signal?.throwIfAborted()
+		// Stop at the same shared allowance, preserving other confirmed findings.
+		if (remainingGuidanceDollars(checkpoint) <= 0) {
+			checkpoint.isGuidanceIncomplete = true
+			break
+		}
+		// Require the same independent judgment as a new report.
+		const judgment = await judge(options, checkpoint, candidate, undefined, true)
+		const finding =
+			judgment.confirmed && judgment.guidance && judgment.assessment
+				? verifyWorkerDispatch(evidence, candidate, judgment.assessment, judgment.guidance, (decision) => {
+						// save the verification rejection and charge with the decision
+						judgment.decision = decision
+					})
+				: undefined
+		// Commit the decision and its charge together. An unanswered candidate remains unpublished.
+		if (finding) {
+			checkpoint.pass.findings.push({ ...finding, fixGuidance: judgment.guidance, evidenceDigest: judgment.digest })
+		} else if (judgment.confirmed === false || judgment.decision?.outcome === "rejected") {
+			checkpoint.excludedFindingFingerprints ??= []
+			checkpoint.excludedFindingFingerprints.push(candidate.fingerprint)
+		} else {
+			// Preserve an unresolved dispatch as a gap without retrying it on every resume.
+			checkpoint.isGuidanceIncomplete = true
+			checkpoint.unverifiedFingerprints ??= []
+			checkpoint.unverifiedFingerprints.push(candidate.fingerprint)
+		}
+		await saveJudgment(options, checkpoint, judgment)
+	}
 }
 
 type PersistMatchedFindingsOptions = {
@@ -304,9 +438,4 @@ async function refreshStoredGuidance(
 			}),
 		remainingGuidanceDollars(checkpoint),
 	)
-
-	// persist any remaining exclusions, including a read that had no guidance budget
-	if (checkpoint.isGuidanceIncomplete) {
-		await recheckOptions.checkpointStore.write(checkpoint, 0)
-	}
 }

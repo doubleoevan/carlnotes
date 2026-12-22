@@ -44,7 +44,12 @@ pub struct SelectedPaths {
 }
 
 impl SelectedPaths {
-    /// Collects a read's paths.
+    /// Check whether the read selected this path.
+    pub fn contains(&self, path: &str) -> bool {
+        self.paths.contains(path)
+    }
+
+    /// Collect the selected paths once.
     pub fn new(paths: &[String]) -> Self {
         Self {
             paths: paths.iter().cloned().collect(),

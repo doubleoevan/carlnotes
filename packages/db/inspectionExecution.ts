@@ -4,6 +4,7 @@ import {
 	type ExecutionEvidence,
 	evaluationVersion,
 	type InspectionProviderPause,
+	inspectionOpusVersion,
 	isCustomerInspectionModelAllowed,
 	type ProviderCredential,
 	supportsInspectionExecution,
@@ -36,6 +37,7 @@ type CustomerGrant = {
 	efforts: ExecutionEvidence["efforts"]
 	rates: InspectionModelAttempt["rates"]
 	monthlyLimitCents: number
+	requiresOpus55?: boolean
 }
 
 export async function loadInspectionPayer(ownerId: string, handle: DbHandle = db): Promise<"customer" | "platform"> {
@@ -52,6 +54,7 @@ export async function customerInspectionGrant(
 	handle: DbHandle = db,
 	inspectionKind: InspectionKind = "performance",
 	excludedAiModelId?: string,
+	requiresOpus55 = false,
 ): Promise<CustomerGrant | null> {
 	// the owner's connection, which needs a credential and a selected model
 	const [connection] = await handle.select().from(connections).where(eq(connections.ownerId, ownerId))
@@ -94,13 +97,14 @@ export async function customerInspectionGrant(
 		selectedModel,
 	)
 	const modelIds =
-		isSelectedModelAllowed && !excludedAiModelId
+		isSelectedModelAllowed && !excludedAiModelId && !requiresOpus55
 			? [selectedModel]
 			: evidenceRows
 					// Restrict alternates to recommended deployments on the pinned account.
 					.filter(
 						(evidenceRow) =>
 							evidenceRow.modelId !== excludedAiModelId &&
+							(!requiresOpus55 || inspectionOpusVersion(evidenceRow.modelId) === "5-5") &&
 							evidenceRow.recommended &&
 							isCustomerInspectionModelAllowed(inspectionKind, inspectionCredential.provider, evidenceRow.modelId),
 					)
@@ -247,6 +251,7 @@ async function readInspectionExecution(
 			stage: inspections.stage,
 			progressRevision: inspections.progressRevision,
 			paused: inspections.providerPause,
+			requiresOpus55: sql<boolean>`${inspections.recoveryMetrics}->>'opusRetentionFallback'='1'`,
 			isScriptPending: hasPendingInspectionScript,
 			isPlatformSponsored: inspections.isPlatformSponsored,
 			inspectionModel: inspectionRepositories.inspectionModel,
@@ -302,7 +307,7 @@ async function readInspectionExecution(
 
 	// Security runs Claude Opus, and every other kind runs the default model
 	return {
-		grant: ownerInspectionGrant,
+		grant: pin.requiresOpus55 ? { ...ownerInspectionGrant, requiresOpus55: true } : ownerInspectionGrant,
 		inspectionModel: toDefaultInspectionModel(inspectionKind, defaultInspectionModel()),
 		inspectionKind,
 	}

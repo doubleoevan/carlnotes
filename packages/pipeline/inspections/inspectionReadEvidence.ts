@@ -17,6 +17,7 @@ import {
 	type InspectionPriorRead,
 	type InspectionReadEvidence,
 	type InspectionReadPlan,
+	needsPythonBaseline,
 } from "./inspectionReadHistory"
 import { type InspectionRepositoryMap, type StoredInspectionMap, toMapFileHashes } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
@@ -120,6 +121,10 @@ function readRules(inspectionKind: InspectionKind, snapshotFiles: Map<string, st
 		.digest("hex")
 }
 
+function hasPreviousInspection(commit: string | null | undefined, state: string): boolean {
+	return !!commit || state === "outdated" || state === "unreadable"
+}
+
 /**
  * Returns the plan for the pinned selection and its compatible baseline from a source read and the Topic's last read.
  */
@@ -152,9 +157,13 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 
 	// use the last read only if it is usable on this map version and read the last inspected commit
 	const { decodedBaseline } = repositoryRow
-	const previousReadEvidence =
+	const matchingEvidence =
 		decodedBaseline.evidence?.commitSha === repositoryRow.inspectedCommitSha ? decodedBaseline.evidence : undefined
-	const isBaselineUnusable = decodedBaseline.state === "outdated" || decodedBaseline.state === "unreadable"
+	const previousReadEvidence =
+		matchingEvidence && !needsPythonBaseline(matchingEvidence, snapshotFiles.keys()) ? matchingEvidence : undefined
+	// Keep the prior identity for independent full-read reasons, never for reusing missing edges.
+	const isBaselineUnusable =
+		!previousReadEvidence && hasPreviousInspection(repositoryRow.inspectedCommitSha, decodedBaseline.state)
 
 	// the payer and the rules identity, which for Quality covers the repository's rulebook
 	const inspectionPayer = readPlanInput.inspectionPayer ?? (await loadInspectionPayer(repositoryRow.ownerId))
@@ -182,7 +191,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	})
 	// a full or incremental read, with the incremental read's paths widened
 	const readDecision = decideInspectionRead({
-		previous: previousReadEvidence,
+		previous: matchingEvidence,
 		policyAdditions,
 		current: sourceRead.map,
 		unreadPaths,
@@ -307,12 +316,12 @@ export async function expandIncrementalReadPaths({
 			: snapshotFiles
 		expandedPaths = await expandQualityReadPaths(qualityFiles, decision.paths, decision.remainingBytes)
 	} else if (inspectionKind === "security") {
-		// retain the original source for resolving cross-language producers
+		// Follow dispatch evidence from the current selection.
 		const { map: repositoryMap } = sourceRead
 		const securityMap = policyAdditions?.size
 			? { ...repositoryMap, files: repositoryMap.files.filter((mapFile) => !policyAdditions.has(mapFile.path)) }
 			: repositoryMap
-		expandedPaths = expandSecurityReadPaths(securityMap, decision.paths, decision.remainingBytes, snapshotFiles)
+		expandedPaths = expandSecurityReadPaths(securityMap, decision.paths, decision.remainingBytes, previous)
 	}
 
 	// require a Full read when the remaining allowance cannot cover the evidence

@@ -81,7 +81,7 @@ test("a Security call refuses an alias the proxy reports as another model before
 	try {
 		for (const [litellmModel, isAllowed] of [
 			["anthropic/claude-fable-5-2", false],
-			["anthropic/claude-opus-5-5", true],
+			["anthropic/claude-opus-5-6", true],
 		] as const) {
 			// each model's proxy read, then one call through the Security alias
 			modelPrices.forgetLiteLLMModelPrices()
@@ -220,13 +220,18 @@ test("a lost receipt write after a successful model call cannot repeat the reque
 
 test("a parser throwing after a paid result saves the receipt without caching invalid output", async () => {
 	// Send a successful response through the adapter and fail before returning a validated result.
+	const judgmentGrant = {
+		...customerGrant,
+		credential: { provider: "anthropic" as const, apiKey: "fixture" },
+		modelId: "claude-fable-5-2",
+	}
 	const savedAttempts: InspectionModelAttempt[] = []
 	spyOn(execution, "loadInspectionExecution").mockResolvedValue({
-		grant: customerGrant,
+		grant: judgmentGrant,
 		inspectionModel: "anthropicStandard",
 		inspectionKind: "performance",
 	})
-	spyOn(execution, "inspectionGrant").mockResolvedValue(customerGrant)
+	spyOn(execution, "inspectionGrant").mockResolvedValue(judgmentGrant)
 	spyOn(modelCallRows, "readInspectionResult").mockResolvedValue(undefined)
 	spyOn(modelCallRows, "saveInspectionAttempt").mockImplementation(async (attempt) => {
 		savedAttempts.push(attempt)

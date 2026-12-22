@@ -96,6 +96,7 @@ function startSubjectPass(
 		subjectReads: { [subject]: [...readPaths] },
 		coveredPaths: [...readPaths],
 		readRanges: [],
+		decisions: [],
 		findings: findingPass.findings.filter((finding) => finding.subject === subject),
 		isStaticAnalysisIncomplete: false,
 		outagePausedAt: undefined,
@@ -135,6 +136,8 @@ function mergeSubjectPass(
 		subjectReads,
 		readRanges,
 		findings,
+		// A subject resends its previous decisions on every turn. Keep each object once.
+		decisions: [...new Set([...(findingPass.decisions ?? []), ...(subjectPass.decisions ?? [])])],
 		unfinishedSubjects,
 		isStaticAnalysisIncomplete: findingPass.isStaticAnalysisIncomplete || subjectPass.isStaticAnalysisIncomplete,
 		spentDollars: findingPass.spentDollars + stepDollars,

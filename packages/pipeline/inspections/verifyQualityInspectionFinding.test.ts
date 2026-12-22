@@ -66,3 +66,73 @@ test("a count cannot establish separate responsibilities, and a duplicate needs 
 		toVerifiedQualityFinding({ ...repeated, relatedSites: [{ path: "other/c.ts", line: 1 }] }).affectedModules,
 	).toBe(2)
 })
+
+test("group the receipt exports even when the primary names one of three mapped functions", () => {
+	// verify a citation spanning all three declarations against the source reader's ranges
+	const filePath = "vocabulary/receipt.ts"
+	const snapshotFiles = new Map([
+		[
+			filePath,
+			[
+				"export function getData(receipt: {amount:number}) { return receipt.amount }",
+				"export function handle(receipt: {paid:boolean}) { return receipt.paid }",
+				"export function processBill(receipt: {id:string}) { return receipt.id }",
+			].join("\n"),
+		],
+	])
+	const { map } = readTestSource(snapshotFiles, "quality")
+	const mapFilesByPath = new Map(map.files.map((file) => [file.path, file]))
+	// keep the original site threshold and the same module identity for every spelling
+	const report = {
+		...REPORT,
+		filePath,
+		symbolName: "processBill",
+		findingType: "moduleNamingAndComments",
+		subject: "namingAndComments",
+		startLine: 1,
+		focusLine: 3,
+		endLine: 3,
+		namingEvidence: "ordinary",
+		relatedSites: [
+			{ path: filePath, line: 1 },
+			{ path: filePath, line: 2 },
+		],
+	}
+	function verify(symbolName: string, endLine: number): ReturnType<typeof verifyInspectionFinding> {
+		return verifyInspectionFinding({
+			inspectionKind: "quality",
+			report: { ...report, symbolName, endLine },
+			snapshotFiles,
+			mapFilesByPath,
+		})
+	}
+	const canonical = verify(MODULE_SYMBOL_NAME, 3)
+	if (canonical.status !== "verified") {
+		throw Error(canonical.reason)
+	}
+	// accept the mapped name with or without the trailing overrun
+	for (const endLine of [3, 4]) {
+		expect(verify("processBill", endLine)).toMatchObject({
+			status: "verified",
+			inspectionFinding: canonical.inspectionFinding,
+			corrections: expect.arrayContaining([expect.objectContaining({ outcome: "normalized" })]),
+		})
+	}
+})
+
+test("explain each missing condition in the naming evidence", () => {
+	// preserve the distinct site thresholds after normalizing the symbol
+	const repeated = [QUALITY_RELATED_SITES[0], QUALITY_RELATED_SITES[0]]
+	expect(() => toVerifiedQualityFinding({ symbolName: "x", relatedSites: repeated })).toThrow(
+		"ordinary requires 3 distinct cited lines in module src. Found 2, missing 1",
+	)
+	expect(() => toVerifiedQualityFinding({ namingEvidence: "brokenWrittenRule" })).toThrow(
+		"brokenWrittenRule requires 2",
+	)
+	expect(() => toVerifiedQualityFinding({ namingEvidence: undefined })).toThrow("Missing namingEvidence")
+	// identify each invalid path or line
+	expect(() =>
+		toVerifiedQualityFinding({ relatedSites: [...QUALITY_RELATED_SITES, { path: "other/c.ts", line: 1 }] }),
+	).toThrow("outside module src: other/c.ts")
+	expect(() => toVerifiedQualityFinding({ relatedSites: [{ path: "src/b.ts", line: 10 }] })).toThrow("src/b.ts:10")
+})

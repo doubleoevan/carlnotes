@@ -2,6 +2,7 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 import {
 	type InspectionRole,
 	inspectionEffort,
+	inspectionOpusVersion,
 	isCustomerInspectionModelAllowed,
 	isSecurityInspectionModelId,
 } from "@carlnotes/contracts/inspectionProviders"
@@ -9,6 +10,7 @@ import { customerInspectionGrant, inspectionGrant, pauseInspectionProvider } fro
 import { saveInspectionAttempt } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError, invokeInspectionAdapter } from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt, isTransientDependency } from "@carlnotes/server/inspectionRetry"
+import { canDecideFinding, DECISION_MODEL_UNAVAILABLE, isFindingDecision } from "./inspectionDecisionModel"
 import type { InspectionCallContext } from "./inspectionModelCalls"
 import { configuredModelId, readLiteLLMModelPrices, toCallTokenPrices } from "./litellmProxy"
 
@@ -81,6 +83,8 @@ export async function prepareInspectionModelRequest({
 
 type InspectionDispatch = {
 	aiModelAlias: string
+	modelId?: string
+	opusFallback?: InspectionModelAttempt["opusFallback"]
 	rates: InspectionModelAttempt["rates"]
 	effort: InspectionModelAttempt["effort"]
 	send: InspectionRequestSender
@@ -110,14 +114,22 @@ export async function prepareInspectionDispatch(
 
 	// Use the owner’s provider grant for customer calls.
 	const pinnedGrant = await inspectionGrant(callContext.inspectionId)
+	// replay a retention decision across calls and activities without changing the account's selection
+	const opusFallback = pinnedGrant?.requiresOpus55 ? "data_retention" : dispatchOptions.platformDispatch.opusFallback
 	const providerGrant =
-		dispatchOptions.alternate && pinnedGrant
-			? await loadAlternateInspectionGrant(pinnedGrant, callContext)
+		(dispatchOptions.alternate || opusFallback) && pinnedGrant
+			? await loadAlternateInspectionGrant(pinnedGrant, callContext, !!opusFallback)
 			: pinnedGrant
+	// pause the Inspection if this account lacks an eligible 5.5 deployment
+	if (opusFallback && (!providerGrant || inspectionOpusVersion(providerGrant.modelId) !== "5-5")) {
+		return pauseForOpusAccess(callContext.inspectionId)
+	}
 	if (!providerGrant) {
 		throw new Error("Inspection provider unavailable")
 	}
 
+	// Never fall through to a different provider when a customer lacks the judgment model.
+	assertDecisionRoute(callContext, providerGrant.modelId)
 	// Reject a provider model outside the allowed set.
 	if (
 		callContext.inspectionKind &&
@@ -139,6 +151,8 @@ export async function prepareInspectionDispatch(
 	const effort = inspectionEffort(modelRole, providerGrant.efforts)
 	return {
 		aiModelAlias: `customer-${providerGrant.credential.provider}`,
+		modelId: providerGrant.modelId,
+		opusFallback,
 		rates: providerGrant.rates,
 		effort,
 		pendingCents,
@@ -159,15 +173,36 @@ export async function prepareInspectionDispatch(
 	}
 }
 
+// Keep the connected key when neither Opus deployment accepts this Inspection.
+export async function pauseForOpusAccess(inspectionId: string): Promise<never> {
+	await pauseInspectionProvider(inspectionId, "entitlement", { isConnectionKept: true })
+	throw new Error("Inspection provider paused")
+}
+
 // Require the same account, provider and credential revision on a verified alternate.
 async function loadAlternateInspectionGrant(
 	pinned: NonNullable<Awaited<ReturnType<typeof inspectionGrant>>>,
 	scope: InspectionCallContext,
+	requiresOpus55: boolean,
 ): Promise<typeof pinned | null> {
-	const alternate = await customerInspectionGrant(pinned.ownerId, undefined, scope.inspectionKind, pinned.modelId)
-	return alternate?.credential.provider === pinned.credential.provider && alternate.version === pinned.version
+	const alternate = await customerInspectionGrant(
+		pinned.ownerId,
+		undefined,
+		scope.inspectionKind,
+		pinned.modelId,
+		requiresOpus55,
+	)
+	return alternate?.ownerId === pinned.ownerId &&
+		alternate.credential.provider === pinned.credential.provider &&
+		alternate.version === pinned.version
 		? alternate
 		: null
+}
+
+function assertDecisionRoute(scope: InspectionCallContext, modelId: string | undefined): void {
+	if (scope.inspectionKind && isFindingDecision(scope.role) && !canDecideFinding(scope.inspectionKind, modelId)) {
+		throw new Error(DECISION_MODEL_UNAVAILABLE)
+	}
 }
 
 async function preparePlatformInspectionDispatch({
@@ -180,6 +215,11 @@ async function preparePlatformInspectionDispatch({
 	// Check the serving model before pricing a Security dispatch.
 	const aliasModelPrices = await readLiteLLMModelPrices(platformDispatch.aiModelAlias)
 	const modelId = configuredModelId(aliasModelPrices)
+	assertDecisionRoute(callContext, modelId)
+	// require a verified 5.5 target before replaying a request
+	if (platformDispatch.opusFallback && inspectionOpusVersion(modelId) !== "5-5") {
+		throw new Error("Inspection Opus 5.5 route unavailable")
+	}
 	if (callContext.inspectionKind === "security" && !(modelId && isSecurityInspectionModelId(modelId))) {
 		throw new Error(`Security inspections refuse ${platformDispatch.aiModelAlias}, which does not run Claude Opus`)
 	}
@@ -191,7 +231,7 @@ async function preparePlatformInspectionDispatch({
 		callContext.save !== saveInspectionAttempt
 	// Preserve the request body when no hold is needed.
 	if (!requiresHold || (!requestOptions?.body && !(requestInput instanceof Request))) {
-		return { ...platformDispatch, rates: aliasModelPrices }
+		return { ...platformDispatch, modelId, rates: aliasModelPrices }
 	}
 	const { pendingCents, normalizedBody } = await prepareInspectionModelRequest({
 		requestInput,
@@ -201,7 +241,7 @@ async function preparePlatformInspectionDispatch({
 	})
 	// Send a missing limit explicitly so the proxy cannot substitute a larger allowance.
 	const send = normalizedBody ? withPricedInspectionBody(platformDispatch.send, normalizedBody) : platformDispatch.send
-	return { ...platformDispatch, rates: aliasModelPrices, pendingCents, send }
+	return { ...platformDispatch, modelId, rates: aliasModelPrices, pendingCents, send }
 }
 
 function withPricedInspectionBody(

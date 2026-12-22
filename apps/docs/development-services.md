@@ -98,13 +98,20 @@ toolchain on the first build. Run `bun run build:source-reader` after a change t
 worker runs. Set `SOURCE_READER_PATH` to use a binary at another path.
 
 `DEFAULT_INSPECTION_MODEL` names the model of every kind but Security if a topic chose none: `anthropicPremium` for
-Claude Fable 5.2, `anthropicStandard` for Claude Opus 5.5, `openaiPremium` or `openaiStandard`. Unset, it is Claude
+Claude Fable 5.2, `anthropicStandard` for Claude Opus 5.6, `openaiPremium` or `openaiStandard`. Unset, it is Claude
 Fable 5.2, which production runs. The Doppler `dev` and `dev_personal` configs set `anthropicStandard`, so development
-spends on Claude Opus 5.5. A topic can still choose any model, Claude Fable 5.2 included. The podcast episode script of
-an inspection the platform pays for stays on the kind's default model, or Claude Opus 5.5 for Security, whatever the
+spends on Claude Opus 5.6. A topic can still choose any model, Claude Fable 5.2 included. The podcast episode script of
+an inspection the platform pays for stays on the kind's default model, or Claude Opus 5.6 for Security, whatever the
 topic chose. The api and the worker read the setting, so restart both after changing it. `litellm-config.yaml` maps the
 aliases to deployments and their prices. Change the model and its rates together, then run `bun run litellm:restart`.
 The app refreshes its prices within five minutes.
+
+Opus 5.6 and 5.5 cost $4 per million input tokens, $20 per million output tokens, $0.20 per million cache reads
+and $5 per million five-minute cache writes. See [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+A schema enforcement failure retries on 5.6 once. A second failure sends the same call to 5.5.
+A cybersecurity refusal or an uncategorized refusal during a Security inspection sends the same request to
+5.5. Other refusal categories remain in force. If a connected key cannot meet the [5.6 retention requirement](https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6),
+the report explains the switch for that Inspection. Keep a verified 5.5 deployment available on the connection.
 
 LiteLLM sets reasoning effort for each alias. Full reads and podcast scripts use `high`, titles use `low`,
 and incremental reads and verification use `xhigh`. Claude routes request explicit caching and compaction.

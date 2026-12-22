@@ -31,6 +31,7 @@ import {
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { hasCompleteRechecks } from "./recheckInspectionFindings"
+import { toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { readTestSource } from "./sourceReadTestFixtures"
 
 // the stubbed model, which answers each loop request with the next scripted turn and the architecture read last
@@ -57,6 +58,79 @@ test("a pass resumes at its stored step with its stored Budget and spend", async
 	expect(loopRequests[1]?.tool_choice).toEqual({ type: "none" })
 	expect(findInspectionFindingsResult.passEnding).toBe("stoppedAtBudget")
 	expect((await checkpointStore.read())?.pass.step).toBe(4)
+})
+
+test("resuming a completed pass retires a weaker report with the same evidence exactly once", async () => {
+	// Save overlapping reports and an unrelated earlier exclusion as separate committed decisions.
+	const checkpointStore = createMemoryCheckpointStore()
+	const report = toVerifiedTestFinding({
+		inspectionKind: "performance",
+		report: ORDERS_REPORT,
+		snapshotFiles: SNAPSHOT_FILES,
+	})
+	const other = toVerifiedTestFinding({
+		inspectionKind: "performance",
+		report: { ...ORDERS_REPORT, subject: "concurrencyAndJobs", findingType: "unboundedFanOut", severity: "low" },
+		snapshotFiles: SNAPSHOT_FILES,
+	})
+	const pass = {
+		...toFreshInspectionFindingPass(5),
+		findings: [other, report],
+		ending: { status: "finished" as const, riskPlaces: [] },
+	}
+	await checkpointStore.write({ pass, excludedFindingFingerprints: ["old"], architecture: null, rechecks: null }, 0)
+	// Run the same checkpoint twice without another finding call.
+	scriptTurns([])
+	for (const turn of [1, 2]) {
+		const result = await findFixtureInspectionFindings(53000, checkpointStore)
+		expect(result.inspectionFindings, `resume ${turn}`).toMatchObject([
+			{ fingerprint: report.fingerprint, qualityEvidence: { relatedSubjects: ["concurrencyAndJobs"] } },
+		])
+		expect((await checkpointStore.read())?.excludedFindingFingerprints).toEqual(["old", other.fingerprint])
+	}
+})
+
+test("keep one private comparison reason across resumes when both findings survive", async () => {
+	// checkpoint two verified diagnoses of the same line
+	const checkpointStore = createMemoryCheckpointStore()
+	const first = toVerifiedTestFinding({
+		inspectionKind: "performance",
+		report: ORDERS_REPORT,
+		snapshotFiles: SNAPSHOT_FILES,
+	})
+	const other = toVerifiedTestFinding({
+		inspectionKind: "performance",
+		report: {
+			...ORDERS_REPORT,
+			subject: "concurrencyAndJobs",
+			findingType: "unboundedFanOut",
+			severity: "low",
+			mechanism: "Starts work for all orders without a concurrency limit.",
+		},
+		snapshotFiles: SNAPSHOT_FILES,
+	})
+	const pass = {
+		...toFreshInspectionFindingPass(5),
+		findings: [first, other],
+		ending: { status: "finished" as const, riskPlaces: [] },
+	}
+	await checkpointStore.write({ pass, architecture: null, rechecks: null }, 0)
+	// check the returned result and the stored checkpoint independently
+	scriptTurns([])
+	for (const attempt of [1, 2]) {
+		const result = await findFixtureInspectionFindings(53000, checkpointStore)
+		expect(result.inspectionFindings).toHaveLength(2)
+		expect(result.decisions, `attempt ${attempt}`).toMatchObject([
+			{
+				stage: "comparison",
+				outcome: "separate",
+				fingerprint: first.fingerprint,
+				other: { fingerprint: other.fingerprint },
+			},
+		])
+		expect(result.decisions?.[0]?.reason).toContain("negation")
+		expect((await checkpointStore.read())?.pass.decisions).toEqual(result.decisions)
+	}
 })
 
 test("a smaller reservation limits a resumed finding pass", async () => {

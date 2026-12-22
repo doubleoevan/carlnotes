@@ -2,6 +2,8 @@ import { expect, test } from "bun:test"
 import { toAgentReadinessLayout } from "./inspectionAgentReadiness"
 import { inspectionSubjectPaths } from "./inspectionScopes"
 import { readTestMap } from "./sourceReadTestFixtures"
+import { type InspectionFindingVerification, verifyInspectionFinding } from "./verifyInspectionFinding"
+import { REPORT } from "./verifyInspectionFindingTestFixtures"
 
 test.each(["", "books/"])(
 	"a large module with two entry points and no local instructions restores full Agent readiness coverage at %s",
@@ -24,6 +26,7 @@ test.each(["", "books/"])(
 		expect(JSON.parse(agentReadinessLayout.split("\n")[0] ?? "{}")).toMatchObject({
 			folder: moduleFolder,
 			entryPointCount: 2,
+			entryPoints: [`${moduleFolder}buy.ts`, `${moduleFolder}read.ts`],
 			sourceFiles: 25,
 			guides: [],
 		})
@@ -120,4 +123,60 @@ test.each(["src", "packages/orders"])("Agent readiness counts the whole %s modul
 	expect(readScope()).toContain(`${modulePath}/domain/value0.ts`)
 	snapshotFiles.set(`${modulePath}/AGENTS.md`, "Module guide")
 	expect(readScope()).not.toContain(`${modulePath}/domain/value0.ts`)
+})
+
+test("a missing guide keeps one fingerprint across entry point order and uses only cited sites in its module", () => {
+	const snapshotFiles = new Map([
+		["orders/write.ts", "export {save} from './store'"],
+		["orders/read.ts", "// Read orders\nexport {get} from './store'"],
+		["other/index.ts", "export {save} from '../orders/store'"],
+		["orders/store.ts", "export const get=()=>1; export const save=()=>2"],
+	])
+	// Qualify the orders module with two roots in reverse order.
+	for (let index = 0; index < 22; index++) {
+		snapshotFiles.set(`orders/item${index}.ts`, "export const count=1")
+	}
+	const mapFilesByPath = new Map(readTestMap(snapshotFiles).files.map((file) => [file.path, file]))
+	function verify(
+		filePath: string,
+		focusLine: number,
+		relatedSites: { path: string; line: number }[],
+	): InspectionFindingVerification {
+		return verifyInspectionFinding({
+			inspectionKind: "quality",
+			snapshotFiles,
+			mapFilesByPath,
+			report: {
+				...REPORT,
+				subject: "agentReadiness",
+				findingType: "missingModuleAgentGuidance",
+				symbolName: "<module>",
+				filePath,
+				startLine: focusLine,
+				endLine: focusLine,
+				focusLine,
+				relatedSites,
+			},
+		})
+	}
+	// Keep the original primary as evidence and align the accepted span with the other verified entry.
+	const write = { path: "orders/write.ts", line: 1 }
+	const read = { path: "orders/read.ts", line: 2 }
+	const other = { path: "other/index.ts", line: 1 }
+	const first = verify(write.path, write.line, [other, read])
+	const next = verify(read.path, read.line, [write])
+	if (first.status !== "verified" || next.status !== "verified") {
+		throw new Error("Expected two verified guide reports")
+	}
+	// Verify a stable identity without crossing module boundaries.
+	expect(first.inspectionFinding).toMatchObject({
+		filePath: read.path,
+		focusLine: 2,
+		startLine: 2,
+		endLine: 2,
+		fingerprint: next.inspectionFinding.fingerprint,
+		qualityEvidence: { sites: [read, write, other] },
+	})
+	expect(verify(write.path, write.line, [other])).toMatchObject({ inspectionFinding: { filePath: write.path } })
+	expect(verify(write.path, write.line, [{ ...read, line: 90 }]).status).toBe("refused")
 })

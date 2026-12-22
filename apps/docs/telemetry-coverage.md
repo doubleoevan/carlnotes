@@ -34,6 +34,19 @@ so its read stops on a source reader failure and fails the Inspection. No new In
 degraded read counts every selected file in `filesFailedToParse` and none in `filesParsed`. The admin weekly read counts
 it as `partial_reader`.
 
+Python uses the same client events, worker outcomes and reader measurements. A selected Python file with an older
+line-only baseline adds the full-read reason `baseline`. Before a selection is pinned the worker can re-plan and
+continue without a gap. After pinning it preserves the selection and reports the gap. A failed PyPI request uses
+the registry retry counter. A persistent outage lowers package coverage and retains the report. Keep distribution
+names, source lines, index URLs and response bodies out of PostHog, spans, Sentry and logs.
+
+The fixture runner keeps the subject and focus line in its local result file for matching against the planted
+issues. It records pre-guidance and predecessor fingerprints, earlier recheck decisions and coverage gaps locally.
+A rerun preserves the previous file and adds actual charges to the same ledger. It sends no client event.
+Count an inconclusive earlier judgment under `partial_earlierRecheck`, even if every subject finished.
+Use `partial_error` when an interrupted checkpoint has no specific reason. Keep the identities out of telemetry.
+Production findings keep their primary and supporting locations in the existing report evidence.
+
 The admin weekly read combines stage durations with boundary retry counts, `outageWaitMs`, `checkpointBytes`, `checkpointMs`, `checkpointFailures`, latest `checkpointLag`, `checkpointPeakLag` and `partial_` counts by reason. Keep missing observations distinct from measured zero. Detailed omissions remain encrypted and require Topic access.
 
 ## Reading an Inspection week
@@ -79,6 +92,20 @@ With one of these options, a field that starts with `highest` holds the highest 
 the first size that uses half of a limit. It then closes in with steps a fifth as large. `limitingProcess` and
 `limitingShare` name what leaves the least headroom. A container's memory peak never falls, so use `--size-mb 200` in a
 container of its own to measure one size after a series has stopped. It takes the place of `--step-mb`.
+
+For a Python measurement, run the following in the Linux worker image with the matching reader binary and an 8 GiB
+memory limit. Use a fresh container for each kind. Repeat with `quality` and `security`. For `upgrades`, put the
+`files` map from `evals/inspection-findings/tech-stack-python.json` at the root of a temporary tree with the
+inventory fixture under `inventory-service/` and pass that tree to `--path`. No registry access is needed.
+
+```sh
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/inventory-service/tree --kind performance --scaled --size-mb 345 --slots 2 --static-checks --snapshot-child --idle-worker-mb 450 --runs 3 --json
+```
+
+Compare `mappedFiles` with `filesRead`, then check `sourceCalls`, `packageCalls` and `sourceCandidates`. The benchmark
+repeats whole module bodies for small Python trees to stay inside the archive entry limit. Each copy retains its own
+initializer and manifest. Require three completed reads, the target byte count, a measured container peak and a
+highest share below half. A stopped step or missing container sample cannot establish headroom.
 
 An ordinary run stops after the static candidates. It runs no eval, model call, enrichment or database write.
 
@@ -449,14 +476,22 @@ This is one table for the feature author and reviewer. Its first four groups com
 
 ## Inspection coverage and spending
 
+A finding cited by two subjects counts once in the report and its existing events. Both subjects retain their own
+read and spend counters. The issue popup shows related subjects on web and mobile. No new action fires. Worker
+dispatch evidence and supporting citations stay out of analytics, logs and spans. The fixture gate records a
+separate local result for each attempt with its labels, extras and ledger total.
+
 Go adds no client action, so a Go inspection uses the existing events. A Tech Stack read counts a Go module that the
 proxy, GitHub or the privacy rule left out as a coverage gap, under the same reasons and retry counters as an npm
 package. Module names stay out of logs, events, spans and errors.
 
-`DEFAULT_INSPECTION_MODEL` adds no event. Each model call row saves the alias it called, and LiteLLM's spend log names
-the deployment that served the call, so a development Inspection on Claude Opus 5.5 shows `health-inspection-standard`
-aliases served by `anthropic/claude-opus-5-5`. A value that names no inspection model throws an error that names the
-setting, on the api's preview and create and in the worker's activity.
+Each attempt records the logical call, alias, public model ID, source of that ID, token counts and charge.
+When a proxy returns only an alias, compare the configured deployment with LiteLLM’s spend log. A retry records
+the stop reason and the serving attempt records why it used Opus 5.5. A customer retention rejection sets
+`opusRetentionFallback` on this Inspection. The report card, Inspection log and email explain the switch.
+The app reuses the existing events and error reporting. Keep provider text, account names and private
+deployment paths out of those records. An invalid `DEFAULT_INSPECTION_MODEL` still fails preview, create and the
+worker activity with the name of the setting.
 
 Use the existing Inspection start, outcome and recording events for web, mobile and MCP. A Stop during finding closes only that pass. The terminal event follows report publication. Carry the same Inspection ID through retries and delivery. Preserve the existing partial and failure alert with kind, bounded reason and spend.
 
@@ -477,6 +512,13 @@ The existing visit and Run events cover the shared web and mobile controls. The 
 `inspection_succeeded` once at final publication. Interim reports keep the running status.
 The Inspection log uses `partial_*` counts, area usage and stage durations. Model receipts keep the served
 model, cost and retry counts. Keep repository paths, prompts and credentials out of analytics.
+Private Inspection checkpoints retain verification refusals, disputed findings and recheck decisions with
+their stage, reason and location. Verification also records module normalization and corrected line ranges.
+Comparison records both locations, their fingerprints and why the reports merged or stayed separate.
+Fixture reports include these details for the target and its predecessor,
+plus the model that served each decision stage. The release gate checks for unexpected models. A missing
+or unusable reply leaves a coverage gap. Keep decision text and code excerpts out of PostHog, traces
+and public logs. No client event changes.
 The backfill logs the Inspection ID, recovery source, issue count, coverage, grade and media status.
 A repeated delivery uses the same workflow ID. Recovery does not resend report mail.
 

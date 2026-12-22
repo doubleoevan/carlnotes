@@ -111,7 +111,7 @@ and the allowance. Extra exploration SHALL stop at 10% of selected bytes or 2 Mi
 - **GIVEN** an unchanged file called a symbol directly or through re-exports at the last complete read
 - **WHEN** the symbol is deleted or renamed, or the file that declared it is deleted or renamed
 - **THEN** the incremental read selects the unchanged file from the previous map's imports and calls
-- **AND** this holds for TypeScript, TSX, JavaScript and Go
+- **AND** this holds for TypeScript, TSX, JavaScript, Go and Python
 
 #### Scenario: A caller that the selection policy leaves out
 
@@ -137,6 +137,19 @@ and the allowance. Extra exploration SHALL stop at 10% of selected bytes or 2 Mi
 - **WHEN** a worker plans an incremental read again at the same commit against the same read baseline
 - **THEN** it selects the same files in the same order, with the same mode, reasons and remaining allowance
 - **AND** the selection hash and the partial selection's order are unchanged
+
+#### Scenario: A Python package exposes a helper
+
+- **GIVEN** `stock/__init__.py` imports, aliases or explicitly exports a helper from a selected submodule
+- **WHEN** the helper changes or disappears
+- **THEN** include its unchanged caller through the package entry using both maps and the same limits
+- **AND** a caller of a different export is excluded unless independently selected
+
+#### Scenario: A static export list
+
+- **WHEN** a Python package lists a resolvable name in `__all__` and another module calls it through the package
+- **THEN** the call reaches its defining symbol as a re-export
+- **AND** a dynamic list or cycle creates no invented declaration
 
 ### Requirement: Scheduled escalation is automatic
 
@@ -328,9 +341,7 @@ store no other call.
 
 ### Requirement: An unusable read baseline takes the missing-baseline path
 
-A read baseline that is missing, of an earlier map version, or unreadable SHALL count as missing. The plan SHALL choose
-a full read with reason baseline, or first for a Topic never inspected, and SHALL NOT fail. An unreadable baseline SHALL
-log a warning.
+A missing, outdated or unreadable baseline SHALL count as missing. This includes a baseline without Python syntax support when the selected snapshot contains Python source. Choose a full read with reason `baseline`, or `first` for a Topic never inspected. An unreadable baseline SHALL log a warning.
 
 #### Scenario: The first incremental read after the source reader ships
 
@@ -347,12 +358,30 @@ log a warning.
 - **AND** the worker logs a warning and sends it to Sentry
 - **AND** the rechecks call the model for every outstanding finding, as with a missing baseline
 
+#### Scenario: A line-based Python baseline
+
+- **GIVEN** an inspected Topic with a valid version 2 baseline from before Python syntax support
+- **WHEN** its selected snapshot includes a Python file, even one with no imports or calls
+- **THEN** both preview and execution choose full with reason `baseline`, retaining any other applicable reasons
+- **AND** the earlier baseline supplies no shortcut for rechecks
+
+#### Scenario: Only a complete read restores eligibility
+
+- **WHEN** the refresh is partial
+- **THEN** the last complete baseline stays in place and the next eligible Python read still requires a full read
+- **AND** after a complete refresh an unchanged Python file with zero calls can support incremental planning
+
+#### Scenario: No selected Python
+
+- **WHEN** an otherwise compatible Topic contains Python only under excluded paths or has no Python
+- **THEN** releasing Python support alone causes no full read and the existing map version remains usable
+
 ### Requirement: A pinned incremental read keeps going without its baseline
 
 Each attempt that plans an incremental read SHALL pin its selection before its first finding step. A read pinned as
 incremental whose baseline becomes unreadable or outdated SHALL finish its finding pass on that selection, report a
 gap that says the earlier read could not be compared, and store no read evidence. If no attempt pinned a selection,
-the read SHALL close as partial before any finding step.
+the worker SHALL re-plan a full read with reason `baseline` and continue before charging its first finding step.
 
 #### Scenario: A pinned incremental read loses its baseline
 
@@ -366,8 +395,8 @@ the read SHALL close as partial before any finding step.
 #### Scenario: A baseline lost before the selection is pinned
 
 - **WHEN** the first attempt of a read started as incremental finds its read baseline unreadable or outdated
-- **THEN** it runs no finding step and publishes a partial report that names every subject
-- **AND** the finding pass charges nothing
+- **THEN** it continues as a full read with reason `baseline`
+- **AND** it charges each finding step only once and publishes the resulting report
 
 ### Requirement: A degraded read keeps the last complete baseline
 
@@ -407,3 +436,18 @@ read allowance, and full with reason coverage if they do not. The planner's othe
 - **WHEN** an Inspection planned on a healthy attempt is read again on an attempt whose source reader cannot run
 - **THEN** the attempt keeps the pinned read mode and selection
 - **AND** the Inspection stores no read evidence
+
+### Requirement: Python keeps the compact read baseline
+
+A completed Python read SHALL preserve ordinary import edges and store only the same distinct re-export calls used for other languages. A version change during a paid read SHALL preserve the pinned work and the existing lost-baseline behavior.
+
+#### Scenario: Repeated and direct calls
+
+- **WHEN** a file calls the same helper twice through an initializer and once by importing its defining module
+- **THEN** the stored file retains one name and package-entry path without line numbers for the re-export and no direct call
+
+#### Scenario: An older incremental pass resumes
+
+- **WHEN** an interrupted incremental pass has pinned its selection but its Python baseline lacks syntax support
+- **THEN** finish on the pinned selection, record the baseline gap, preserve completed charges and publish without replacing the baseline
+- **AND** if the earlier attempt never pinned a selection, re-plan a full read with reason `baseline` and continue without closing early

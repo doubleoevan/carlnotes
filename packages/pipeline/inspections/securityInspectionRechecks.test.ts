@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { guidanceEvidence } from "./inspectionGuidanceEvidence"
+import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import {
 	SNAPSHOT_FILES,
 	setUpRecheckModel,
@@ -10,7 +11,7 @@ import {
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
 import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
-const { sentRequests, recheckModel } = setUpRecheckModel()
+const { sentRequests } = setUpRecheckModel()
 test("a Security finding in an unchanged file keeps its local result, and a changed one keeps its limit", async () => {
 	// Change a different file while leaving the confirmed finding intact.
 	const inspectionFinding = toStoredInspectionFinding("pattern", {
@@ -114,8 +115,29 @@ test("Security rechecks keep half the allowance for new reports, and go to findi
 })
 
 test("a config-only guard update rechecks unchanged work and an uncertain verdict cannot advance coverage", async () => {
-	for (const findingType of ["unboundedModelSpend", "sharedWorkerPool"] as const) {
-		const sourceText = findingType === "sharedWorkerPool" ? "new Worker(queue)" : "generateText(options)"
+	// Pair each unchanged call with the configuration line that can guard it.
+	const controls = [
+		[
+			"unboundedModelSpend",
+			"generateText(options)",
+			{
+				line: 1,
+				exactSourceLine: "budget: 20",
+				reason: "The proxy now limits spend to the configured budget.",
+			},
+		],
+		[
+			"sharedWorkerPool",
+			"new Worker(queue)",
+			{
+				line: 2,
+				exactSourceLine: "worker: isolated",
+				reason: "The configured worker now uses an isolated queue.",
+			},
+		],
+	] as const
+	for (const [findingType, sourceText, guard] of controls) {
+		// Leave the original issue open until the recheck decides it.
 		const snapshotFiles = new Map([
 			["api/orders.ts", `function listOrders(){\n${sourceText}\n}`],
 			["proxy.yaml", "budget: 20\nworker: isolated"],
@@ -126,8 +148,25 @@ test("a config-only guard update rechecks unchanged work and an uncertain verdic
 			fixGuidance: "Stale advice",
 			evidenceDigest: "old",
 		})
+		// Exercise each possible verdict with the same evidence.
 		for (const status of ["present", "absent", "uncertain"] as const) {
-			recheckModel.mechanismStatus = status
+			// Give only the negative answer a contradiction.
+			stubInspectModel(async (request) => {
+				sentRequests.push(request)
+				return toStubTextTurn(
+					JSON.stringify({
+						mechanismStatus: status,
+						severity: "high",
+						isOnHotPath: true,
+						reason: status === "absent" ? guard.reason : null,
+						contradiction:
+							status === "absent"
+								? { filePath: "proxy.yaml", line: guard.line, exactSourceLine: guard.exactSourceLine }
+								: null,
+					}),
+				)
+			})
+			// Give each verdict an independent checkpoint.
 			const checkpointStore = await toCheckpointStore()
 			const recheckOptions = {
 				storedFindings: [storedInspectionFinding],
@@ -140,10 +179,20 @@ test("a config-only guard update rechecks unchanged work and an uncertain verdic
 			}
 			// Read the committed result after rechecking.
 			await recheckInspectionFindings(recheckOptions)
-			const recheckResult = (await checkpointStore.read())?.rechecks?.results.one
+			const saved = await checkpointStore.read()
+			const recheckResult = saved?.rechecks?.results.one
 			expect(JSON.stringify(sentRequests.at(-1))).toContain("worker: isolated")
 			expect(recheckResult?.mechanismStatus).toBe(status === "uncertain" ? undefined : status)
 			expect(await hasCompleteRechecks(recheckOptions)).toBe(status !== "uncertain")
+			// Check the saved contradiction separately from the primary finding location.
+			if (status === "absent") {
+				expect(saved?.pass.decisions?.at(-1)).toMatchObject({
+					stage: "recheck",
+					outcome: "removed",
+					reason: guard.reason,
+					contradiction: { filePath: "proxy.yaml", line: guard.line },
+				})
+			}
 			// Check the evidence retained for a present mechanism.
 			if (status === "present") {
 				expect(recheckResult).toMatchObject({ severity: "high", isOnHotPath: true })

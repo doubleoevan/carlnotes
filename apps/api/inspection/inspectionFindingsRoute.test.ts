@@ -61,6 +61,15 @@ async function readFindingsById(
 	return [findingsResponse.status, await findingsResponse.json()]
 }
 
+test("a related subject reaches the finding without exposing its private citations", async () => {
+	// Read a finding merged from two subjects through the same route the app uses.
+	fakeTables.storedFindings = [toStoredFinding("shared", { relatedSubjects: ["memoryAndAllocation"] })]
+	const [status, page] = await readFindings("member-1", "")
+	expect(status).toBe(200)
+	expect(page.findings[0]?.relatedSubjects).toEqual(["memoryAndAllocation"])
+	expect(JSON.stringify(page)).not.toContain("private.md")
+})
+
 test("following the cursors returns each of 120 findings once in their order, with the counts on every page", async () => {
 	// every status and impact, with last seen times that repeat so the id breaks ties
 	fakeTables.storedFindings = Array.from({ length: 120 }, (_, index) =>

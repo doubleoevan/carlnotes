@@ -62,7 +62,24 @@ impl StaticChecks {
     ) -> Vec<SourceCandidate> {
         let mut candidates = self.text_rules.list_candidates(path, source_text);
         if let Some(parsed_file) = parsed_file {
-            candidates.extend(self.syntax_rules.list_candidates(path, parsed_file));
+            // keep only release text matches for Python
+            if parsed_file.language == SyntaxLanguage::Python {
+                candidates.retain(|candidate| candidate.check_name == "release");
+            }
+            // Prefer a worker dispatch's syntax evidence to the generic text match on the same line.
+            let syntax_candidates = self.syntax_rules.list_candidates(path, parsed_file);
+            let dispatch_lines: HashSet<_> = syntax_candidates
+                .iter()
+                .filter(|candidate| candidate.check_name == "workerQueue" && candidate.check_observation.is_some())
+                .map(|candidate| candidate.line)
+                .collect();
+            // Keep ordinary registrations where the syntax rule had no evidence.
+            if !dispatch_lines.is_empty() {
+                candidates.retain(|candidate| {
+                    candidate.check_name != "workerQueue" || !dispatch_lines.contains(&candidate.line)
+                });
+            }
+            candidates.extend(syntax_candidates);
             candidates.extend(self.function_structure.list_candidates(path, parsed_file));
         }
 

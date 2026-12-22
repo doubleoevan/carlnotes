@@ -197,6 +197,7 @@ function toLastRead(): InspectionReadEvidence {
 async function planAgainstBaseline(readBaseline: {
 	readEvidence?: unknown
 	storedReadEvidence?: unknown
+	snapshotFiles?: Map<string, string>
 }): Promise<InspectionReadPlan> {
 	// the connection pool returns the repository's row with the stored baseline
 	stubConnectionPool(({ text }) => {
@@ -226,7 +227,7 @@ async function planAgainstBaseline(readBaseline: {
 		modulePaths: null,
 		repository: { githubOwner: "acme", githubName: "shop" },
 		reader: repositoryReader as unknown as RepositoryReader,
-		snapshotFiles: NEXT_COMMIT_FILES,
+		snapshotFiles: readBaseline.snapshotFiles ?? NEXT_COMMIT_FILES,
 		ownerFull: false,
 		inspectionPayer: "platform",
 	})
@@ -266,6 +267,21 @@ test("a baseline that the plan cannot use plans a full read with reason baseline
 	const planWithoutCalls = await planAgainstBaseline({ readEvidence: { ...lastRead, map: mapWithoutCalls } })
 	expect(planWithoutCalls.decision.mode).toBe("incremental")
 	expect(planWithoutCalls.isBaselineUnusable).toBe(false)
+})
+
+test("only selected Python files require a syntax-capable baseline, even with zero calls", async () => {
+	// Force a one-time refresh even when the initializer has no body.
+	const lastRead = toLastRead()
+	const snapshotFiles = new Map([...NEXT_COMMIT_FILES, ["src/__init__.py", ""] as const])
+	const legacy = await planAgainstBaseline({ readEvidence: lastRead, snapshotFiles })
+	expect(legacy.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
+	expect(legacy.prior).toBeUndefined()
+	expect(legacy.isBaselineUnusable).toBe(true)
+	// Keep the current map version and resume normal comparison after a complete read.
+	const capable = await planAgainstBaseline({ readEvidence: { ...lastRead, hasPythonSyntax: true }, snapshotFiles })
+	expect(capable.map.version).toBe(2)
+	expect(capable.isBaselineUnusable).toBe(false)
+	expect(capable.decision.mode).toBe("incremental")
 })
 
 test("a resumed read plans the same selection, in the same order and with the same subject scopes", async () => {

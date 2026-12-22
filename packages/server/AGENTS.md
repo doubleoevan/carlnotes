@@ -4,6 +4,8 @@
 `invokeInspectionChat` reads the same response envelope for a single result. For streams the associated data is the
 request nonce followed by the zero-based frame number as eight big-endian bytes. A missing authenticated end,
 a timeout or a failed frame ends the turn. Only the adapter contacts the selected provider.
+The adapter exposes a schema enforcement or data retention rejection only with its matching HTTP status.
+Keep provider errors and account details inside the credential process.
 
 `resendInbound.ts` verifies raw Svix webhook bytes and retrieves bounded text from Resend's fixed receiving API.
 `personalSourcesEmailContent.ts` extracts text and safe links with Bun's HTMLRewriter and trusts only receiver-computed

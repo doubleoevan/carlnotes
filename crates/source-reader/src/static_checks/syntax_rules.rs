@@ -200,18 +200,22 @@ impl SyntaxRule {
 
     /// Writes what the rule saw. A call with no object to name starts with the function's name.
     fn to_observation(&self, node_match: &NodeMatch<'_, SyntaxDocument>) -> Option<String> {
-        let mut observation = self.observation_template.clone();
-
-        // fill in each captured name. a name that the rule did not capture reads as nothing
-        for metavariable_name in ["OBJECT", "NAME"] {
-            let captured_name = node_match
-                .get_env()
-                .get_match(metavariable_name)
-                .map(|name_node| name_node.text());
-            observation = observation.replace(
-                &format!("${metavariable_name}"),
-                captured_name.as_deref().unwrap_or_default(),
-            );
+        // Read placeholders only from the template so a captured identifier can contain a dollar sign.
+        let mut parts = self.observation_template.split('$');
+        let mut observation = parts.next()?.to_owned();
+        for suffix in parts {
+            let names = ["OBJECT", "NAME", "LONG", "OTHER", "HOURS", "LIMIT"];
+            // Keep an unrecognized dollar expression verbatim.
+            let Some(name) = names.into_iter().find(|name| suffix.starts_with(name)) else {
+                observation.push('$');
+                observation.push_str(suffix);
+                continue;
+            };
+            // Omit the receiver for a bare call and retain the literal text after the placeholder.
+            if let Some(capture) = node_match.get_env().get_match(name) {
+                observation.push_str(&capture.text());
+            }
+            observation.push_str(&suffix[name.len()..]);
         }
 
         // drop the dot that a call without an object starts with
@@ -320,6 +324,7 @@ mod tests {
     #[test]
     fn finds_a_raw_query() {
         assert_observations("sql.raw(text)", &["rawQuery sql.raw"]);
+        assert_observations("$LIMIT.raw(text)", &["rawQuery $LIMIT.raw"]);
         assert_observations("this.db.query(`select ${id}`)", &["rawQuery db.query"]);
         assert_observations("(await connect()).execute('select ' + id)", &["rawQuery execute"]);
         assert_observations("connect().unsafe(text)", &["rawQuery unsafe"]);

@@ -110,7 +110,7 @@ test("free key rejections retry before a permitted platform route completes the 
 			() =>
 				withInspectionCalls(
 					"platform",
-					"recheck",
+					"finder",
 					() =>
 						send("http://litellm.test", {
 							body: JSON.stringify({ model: "health-inspection-performance-full", max_tokens: 100 }),
@@ -211,3 +211,28 @@ test("wait for a concurrent verification to return its unused allowance", async 
 	next(null)
 	await expect(blocked).rejects.toThrow("allowance exhausted")
 })
+
+test.each(["guidance", "recheck"] as const)(
+	"persist a customer access pause for %s without requesting an alternate",
+	async (role) => {
+		const pause = spyOn(execution, "pauseInspectionProvider").mockResolvedValue(undefined)
+		const alternate = mock(async () => new Response("wrong model"))
+		const refusal = Object.assign(new Error("denied"), { status: 401, freeRejection: true })
+		spyOn(execution, "loadInspectionExecution").mockResolvedValue({
+			grant: customerGrant,
+			inspectionModel: "anthropicStandard",
+			inspectionKind: "quality",
+		})
+		try {
+			// Use the route handler after the primary credential has exhausted its retries.
+			const rejected = withInspectionCalls("customer", role, () =>
+				retryAlternateInspectionRoute(refusal, "inspection", "primary", alternate),
+			)
+			await expect(rejected).rejects.toThrow("provider paused")
+			expect(pause).toHaveBeenCalledTimes(1)
+			expect(alternate).not.toHaveBeenCalled()
+		} finally {
+			mock.restore()
+		}
+	},
+)

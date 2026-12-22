@@ -178,7 +178,7 @@ export function toWrittenInspectionFindings({
 }: {
 	packageChanges?: Pick<InspectionPackageChange, "inspectionFindingFingerprint" | "packageChangeKinds">[]
 	storedFindings: (GradedInspectionFinding & { id: string; fingerprint?: string })[]
-	changes: Pick<InspectionFindingChanges, "inserts" | "updates">
+	changes: Pick<InspectionFindingChanges, "inserts" | "updates" | "mergedFindingIds">
 }): GradedInspectionFinding[] {
 	// a package can have several actions for one finding, including a deprecation alongside a feature
 	const deprecatedPackageFindingFingerprints = new Set(
@@ -191,10 +191,18 @@ export function toWrittenInspectionFindings({
 
 	// each stored finding with the fields its updates set
 	const findingsById = new Map(storedFindings.map((storedFinding) => [storedFinding.id, storedFinding]))
+	// A historical alias contributes through the stronger issue alone.
+	for (const id of changes.mergedFindingIds ?? []) {
+		findingsById.delete(id)
+	}
 	for (const { id, fields } of changes.updates) {
 		const storedFinding = findingsById.get(id)
 		if (storedFinding) {
-			findingsById.set(id, { ...storedFinding, ...toGradedFields(fields) })
+			findingsById.set(id, {
+				...storedFinding,
+				fingerprint: fields.fingerprint ?? storedFinding.fingerprint,
+				...toGradedFields(fields),
+			})
 		}
 	}
 

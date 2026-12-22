@@ -6,13 +6,15 @@ import type {
 	InspectionToolMeasurement,
 } from "@carlnotes/contracts/inspectionModelCalls"
 import { type InspectionRole, toDefaultInspectionModel } from "@carlnotes/contracts/inspectionProviders"
+import { InspectionOpusFallbackRequired } from "@carlnotes/db/inspectionDispatchLimits"
 import { inspectionGrant, loadInspectionExecution } from "@carlnotes/db/inspectionExecution"
 import { saveInspectionAttempt, saveInspectionTools } from "@carlnotes/db/inspectionModelCalls"
 import { InspectionProviderError } from "@carlnotes/server/inspectionProviderProbe"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { currentInspectionModel, type InspectionCallContext, inspectionCallContext } from "./inspectionCallContext"
-import { applyInspectionReceipt } from "./inspectionModelCallUsage"
+import { inspectionOpusFallbackAlias } from "./inspectionModelAliases"
+import { applyInspectionReceipt, toInspectionModelId } from "./inspectionModelCallUsage"
 import { releaseLateScript, reserveLateScript } from "./inspectionModelResults"
 import {
 	recordInspectionFallbackModel,
@@ -20,10 +22,12 @@ import {
 	retryAlternateInspectionRoute,
 	toReroutedInspectionRequest,
 } from "./inspectionModelRouting"
+import { classifyOpusRejection, createOpusRecovery, InspectionOpusRejection } from "./inspectionOpusRecovery"
 import {
 	handleInspectionDispatchFailure,
 	type InspectionRequestSender,
 	isAmbiguousGatewayResponse,
+	pauseForOpusAccess,
 	prepareInspectionDispatch,
 } from "./inspectionProviderRequest"
 import { readLiteLLMModelPrices } from "./litellmProxy"
@@ -159,6 +163,7 @@ export function inspectionFetch(
 		input: RequestInfo | URL,
 		init?: RequestInit,
 		alternateAiModelAlias: string = aiModelAlias,
+		opusFallback?: InspectionModelAttempt["opusFallback"],
 	): Promise<Response> => {
 		const scope = inspectionCallContext.getStore()
 		if (!scope) {
@@ -169,7 +174,7 @@ export function inspectionFetch(
 			callContext: scope,
 			modelRole,
 			alternate: alternateAiModelAlias !== aiModelAlias,
-			platformDispatch: { aiModelAlias: alternateAiModelAlias, effort, send, fallbackAiModelAlias },
+			platformDispatch: { aiModelAlias: alternateAiModelAlias, effort, send, fallbackAiModelAlias, opusFallback },
 			requestInput: input,
 			requestOptions: init,
 		})
@@ -179,9 +184,15 @@ export function inspectionFetch(
 		const settleVerificationCost = await reserveVerificationCost(scope.verificationBudget, dispatch.pendingCents)
 		// Keep unknown dispatches reserved through the end of the batch.
 		await scope.save({ ...modelAttempt }, dispatch.pendingCents).catch((error) => {
-			settleVerificationCost(null)
+			// return the unused hold if another activity already proved this route unusable
+			if (error instanceof InspectionOpusFallbackRequired) {
+				settleVerificationCost(0)
+			} else {
+				settleVerificationCost(null)
+			}
 			throw error
 		})
+		// separate failed admission from a possible provider charge
 		let hasDispatched = false
 		try {
 			await reserveLateScript(scope, modelAttempt.id, dispatch.pendingCents)
@@ -191,18 +202,7 @@ export function inspectionFetch(
 			hasDispatched = true
 			const response = await dispatch.send(input, init)
 			await applyInspectionReceipt(modelAttempt, response, dispatch.fallbackAiModelAlias)
-			// Bind a successful receipt to this call alone.
-			if (response.ok) {
-				recordInspectionFallbackModel(modelAttempt, aiModelAlias, alternateAiModelAlias)
-				scope.completed = modelAttempt
-			} else if (modelAttempt.costDollars || isAmbiguousGatewayResponse(response.status, modelAttempt.costDollars)) {
-				// Keep a billable or unknown result out of the automatic HTTP retry path.
-				await response.body?.cancel()
-				throw new InspectionProviderError(response.status)
-			} else {
-				modelAttempt.costDollars ??= 0
-			}
-			return response
+			return await acceptInspectionResponse({ scope, modelAttempt, response, aiModelAlias, alternateAiModelAlias })
 		} catch (error) {
 			// Release a reservation that never reached the provider.
 			if (!hasDispatched) {
@@ -210,19 +210,12 @@ export function inspectionFetch(
 				modelAttempt.costDollars = 0
 				throw error
 			}
-			return await handleInspectionDispatchFailure(modelAttempt, error)
+			return await handleRejectedDispatch(modelAttempt, error)
 		} finally {
 			// Return the unused reservation only for a known charge.
 			settleVerificationCost(modelAttempt.costDollars)
 			modelAttempt.durationMs = Date.now() - modelAttempt.startedAt
-			// leave the finder receipt for the step transaction.
-			if (pendingStepReceipt() !== modelAttempt && !(scope.resultKey && scope.completed === modelAttempt)) {
-				// Keep an exhausted database retry out of the provider retry loop.
-				await scope.save({ ...modelAttempt }).catch(() => {
-					throw new Error("Inspection receipt write unconfirmed")
-				})
-				await releaseLateScript(scope, modelAttempt)
-			}
+			await saveDispatchReceipt(scope, modelAttempt)
 		}
 	}
 	// Give every physical dispatch a fresh attempt on this logical call.
@@ -230,17 +223,32 @@ export function inspectionFetch(
 		// buffer a one-shot request stream before pricing or sending any physical attempt
 		const requestOptions =
 			init?.body instanceof ReadableStream ? { ...init, body: await new Response(init.body).arrayBuffer() } : init
-		const attempt = (alternate?: string): Promise<Response> =>
+		// keep a single recovery budget across HTTP retries for this logical request
+		const scope = inspectionCallContext.getStore()
+		if (scope) {
+			scope.completed = undefined
+			scope.rejectedAttemptCostDollars = 0
+		}
+		// preserve the original deadline and signal on recovered calls
+		const attempt = (alternateAiModelAlias?: string): Promise<Response> =>
 			retryInspectionModelCall(
-				async (deadlineMs) => {
-					const attemptInput = input instanceof Request && requestOptions?.body == null ? input.clone() : input
-					// Reprice the body before dispatching on an alternate.
-					const initForRoute =
-						alternate && inspectionCallContext.getStore()?.inspectionPayer === "platform"
-							? await toReroutedInspectionRequest(alternate, attemptInput, requestOptions)
-							: requestOptions
-					return sendAttempt(deadlineMs, attemptInput, initForRoute, alternate)
-				},
+				createOpusRecovery(
+					async (deadlineMs, opusFallbackReason) => {
+						const attemptAiModelAlias = opusFallbackReason ? inspectionOpusFallbackAlias(effort) : alternateAiModelAlias
+						const attemptInput = input instanceof Request && requestOptions?.body == null ? input.clone() : input
+						// update the price when the platform switches models
+						const initForRoute =
+							attemptAiModelAlias && scope?.inspectionPayer === "platform"
+								? await toReroutedInspectionRequest(attemptAiModelAlias, attemptInput, requestOptions)
+								: requestOptions
+						return sendAttempt(deadlineMs, attemptInput, initForRoute, attemptAiModelAlias, opusFallbackReason)
+					},
+					(rejectedCostDollars) => {
+						if (scope) {
+							scope.rejectedAttemptCostDollars = (scope.rejectedAttemptCostDollars ?? 0) + rejectedCostDollars
+						}
+					},
+				),
 				init?.signal ?? (input instanceof Request ? input.signal : undefined),
 			)
 		return attempt().catch((error) =>
@@ -255,6 +263,89 @@ export function inspectionFetch(
 	}
 }
 
+async function handleRejectedDispatch(modelAttempt: InspectionModelAttempt, error: unknown): Promise<Response> {
+	// keep recognized output stops out of transport retries and provider pauses
+	const rejection = error instanceof InspectionOpusRejection ? error : classifyOpusRejection(modelAttempt, error)
+	if (rejection) {
+		throw rejection
+	}
+	// Release known rejections even when the last customer deployment cannot fulfill the request.
+	if (error instanceof InspectionProviderError && modelAttempt.payer === "customer") {
+		const retentionDenied = error.rejection === "data_retention"
+		if (retentionDenied || error.status === 400 || error.status === 422) {
+			modelAttempt.status = "failed"
+			modelAttempt.costDollars = 0
+			// Wait for access on the same key after a second retention denial.
+			return retentionDenied
+				? pauseForOpusAccess(modelAttempt.inspectionId)
+				: incompleteInspectionResponse(error.status)
+		}
+	}
+	return await handleInspectionDispatchFailure(modelAttempt, error)
+}
+
+// defer only the accepted response to its result or step transaction
+async function saveDispatchReceipt(scope: InspectionCallContext, modelAttempt: InspectionModelAttempt): Promise<void> {
+	// leave the finder receipt for the step transaction.
+	if (pendingStepReceipt() !== modelAttempt && !(scope.resultKey && scope.completed === modelAttempt)) {
+		// Keep an exhausted database retry out of the provider retry loop.
+		await scope.save({ ...modelAttempt }).catch(() => {
+			throw new Error("Inspection receipt write unconfirmed")
+		})
+		await releaseLateScript(scope, modelAttempt)
+	}
+}
+
+function incompleteInspectionResponse(status = 400): Response {
+	return Response.json({ error: { message: "Inspection output incomplete" } }, { status })
+}
+
+// accept one usable answer and leave rejected attempts for immediate settlement
+async function acceptInspectionResponse({
+	scope,
+	modelAttempt,
+	response,
+	aiModelAlias,
+	alternateAiModelAlias,
+}: {
+	scope: InspectionCallContext
+	modelAttempt: InspectionModelAttempt
+	response: Response
+	aiModelAlias: string
+	alternateAiModelAlias: string
+}): Promise<Response> {
+	// release definite rejections and charge billable stops before retrying
+	if (response.status === 400 && modelAttempt.stopReason === "schema_enforcement_failed") {
+		modelAttempt.costDollars ??= 0
+	}
+	const opusRejection = classifyOpusRejection(modelAttempt)
+	if (opusRejection) {
+		await response.body?.cancel()
+		throw opusRejection
+	}
+	// never expose incomplete JSON or tool calls to the consumer after recovery
+	if (
+		modelAttempt.stopReason === "schema_enforcement_failed" ||
+		(modelAttempt.opusFallback && response.ok && modelAttempt.modelId !== "claude-opus-5-5")
+	) {
+		await response.body?.cancel()
+		modelAttempt.status = modelAttempt.costDollars == null ? "pending" : "failed"
+		return incompleteInspectionResponse()
+	}
+	// Bind a successful receipt to this call alone.
+	if (response.ok) {
+		recordInspectionFallbackModel(modelAttempt, aiModelAlias, alternateAiModelAlias)
+		scope.completed = modelAttempt
+	} else if (modelAttempt.costDollars || isAmbiguousGatewayResponse(response.status, modelAttempt.costDollars)) {
+		// Keep a billable or unknown result out of the automatic HTTP retry path.
+		await response.body?.cancel()
+		throw new InspectionProviderError(response.status)
+	} else {
+		modelAttempt.costDollars ??= 0
+	}
+	return response
+}
+
 /** Exclude amounts already settled with a reusable result from the enclosing cursor or stage debit. */
 export function unsettledInspectionDollars(dollars: number): number {
 	const activityAttempt = inspectionAttempt.getStore()
@@ -266,10 +357,11 @@ export function unsettledInspectionDollars(dollars: number): number {
 }
 
 /**
- * Returns the serving route’s charge in dollars or the estimate when no receipt is available.
+ * Adds billed rejections to the accepted response cost or its estimate when no receipt is available.
  */
 export function completedInspectionCostDollars(estimateDollars: number): number {
-	return inspectionCallContext.getStore()?.completed?.costDollars ?? estimateDollars
+	const scope = inspectionCallContext.getStore()
+	return (scope?.completed?.costDollars ?? estimateDollars) + (scope?.rejectedAttemptCostDollars ?? 0)
 }
 
 /** Returns the current successful turn for atomic settlement with the finding pass. */
@@ -294,6 +386,7 @@ function toAttempt(
 	dispatchAttemptNumber: number,
 	callId: string,
 ): InspectionModelAttempt {
+	const modelId = toInspectionModelId(dispatch.modelId)
 	return {
 		id: randomUUID(),
 		...(inspectionCall.parallelGroup ? { parallelGroup: inspectionCall.parallelGroup } : {}),
@@ -308,6 +401,8 @@ function toAttempt(
 		step: inspectionCall.step ?? null,
 		subject: inspectionCall.subject ?? null,
 		alias: dispatch.aiModelAlias,
+		...(modelId && { modelId, modelSource: "configured" }),
+		...(dispatch.opusFallback && { opusFallback: dispatch.opusFallback }),
 		effort: dispatch.effort,
 		payer: inspectionCall.inspectionPayer,
 		startedAt: Date.now(),

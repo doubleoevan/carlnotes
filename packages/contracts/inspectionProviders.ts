@@ -18,6 +18,12 @@ export function isSecurityInspectionModelId(modelId: string): boolean {
 	return /(?:^|[./:])claude-opus-\d/i.test(modelId)
 }
 
+/** Extract only public Opus releases, omitting the customer's deployment and region. */
+export function inspectionOpusVersion(modelId?: string): "5-5" | "5-6" | undefined {
+	const version = modelId?.match(/(?:^|[./:])claude-opus-(5-[56])(?:$|[-:@.])/i)?.[1]
+	return version === "5-5" || version === "5-6" ? version : undefined
+}
+
 /**
  * Returns the platform model a kind runs if none was chosen, Claude Opus for Security and the given default otherwise.
  */

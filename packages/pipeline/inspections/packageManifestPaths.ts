@@ -1,15 +1,70 @@
-// the manifests that declare a source file's packages: package.json for JavaScript and TypeScript, and go.mod for Go
+// Resolve declarations within the nearest workspace of the same ecosystem.
 import { posix } from "node:path"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { isGoPath } from "./goModules"
+import { sharedExclusion } from "./inspectionFileRules"
+import type { RepositoryTreeEntry } from "./repositoryReader"
 
-type PackageManifestName = "package.json" | "go.mod"
+type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml"
+
+export const pythonLockfileNames = ["uv.lock", "poetry.lock", "Pipfile.lock"]
+
+// Keep conventional constraints available for -c includes without treating them as direct dependencies.
+export function isPythonConstraints(path: string): boolean {
+	return /(?:^|\/)constraints(?:[-_.][^/]+)?\.(?:txt|in)$/.test(path)
+}
+
+export function isPythonManifest(path: string): boolean {
+	return (
+		!isPythonConstraints(path) &&
+		/(?:^|\/)(?:pyproject\.toml|Pipfile|requirements(?:[-_.][^/]+)?\.(?:txt|in)|requirements\/[^/]+\.(?:txt|in))$/.test(
+			path,
+		)
+	)
+}
+
+// Retain constraint files as evidence even when they declare no direct dependency.
+export function isPythonDeclarationFile(path: string): boolean {
+	return isPythonConstraints(path) || isPythonManifest(path)
+}
+
+export function isPythonPackageFile(path: string): boolean {
+	return isPythonDeclarationFile(path) || pythonLockfileNames.includes(posix.basename(path))
+}
+
+/** Associate requirements in a requirements directory with the containing project. */
+export function pythonProjectDirectory(path: string): string {
+	const folder = posix.dirname(path)
+	return posix.basename(folder) === "requirements" && /\.(?:txt|in)$/.test(path) ? posix.dirname(folder) : folder
+}
+
+/** Index all declarations once so each source file visits only its ancestors. */
+export function pythonManifestPathsByProject(paths: Iterable<string>): Map<string, string[]> {
+	return Map.groupBy([...paths].filter(isPythonManifest), pythonProjectDirectory)
+}
+
+/**
+ * Returns the declarations of the closest Python project that contains this file.
+ */
+export function findPythonManifestPaths(path: string, projects: ReadonlyMap<string, string[]>): string[] {
+	if (!/\.py$/i.test(path)) {
+		return []
+	}
+	// Never borrow from siblings or walk past an unreadable manifest.
+	for (const folder of listFolderChain(posix.dirname(path))) {
+		const declarations = projects.get(folder)
+		if (declarations) {
+			return declarations
+		}
+	}
+	return []
+}
 
 /**
  * Checks whether a path names a manifest that Tech Stack reads packages from.
  */
 export function isPackageManifestPath(path: string): boolean {
-	return /(?:^|\/)(?:package\.json|go\.mod)$/.test(path)
+	return isPythonManifest(path) || /(?:^|\/)(?:package\.json|go\.mod)$/.test(path)
 }
 
 /**
@@ -19,13 +74,24 @@ export function toPackageManifestName(filePath: string): PackageManifestName | u
 	if (/\.[cm]?[jt]sx?$/.test(filePath)) {
 		return "package.json"
 	}
+	// Apply the Python project search to source modules.
+	if (/\.py$/i.test(filePath)) {
+		return "pyproject.toml"
+	}
 	return isGoPath(filePath) ? "go.mod" : undefined
 }
 
 /**
  * Finds the manifest that a source file belongs to in the file's own folder or the nearest folder above.
  */
-export function findPackageManifestPath(filePath: string, manifestPaths: ReadonlySet<string>): string | undefined {
+export function findPackageManifestPath(
+	filePath: string,
+	manifestPaths: ReadonlySet<string>,
+	projects = pythonManifestPathsByProject(manifestPaths),
+): string | undefined {
+	if (/\.py$/i.test(filePath)) {
+		return findPythonManifestPaths(filePath, projects)[0]
+	}
 	const manifestName = toPackageManifestName(filePath)
 	if (!manifestName) {
 		return undefined
@@ -60,25 +126,39 @@ export function listFolderChain(folder: string): string[] {
 /**
  * Returns the root manifests that the selected files read, so a picked folder keeps the packages that it inherits.
  */
-export function findRootManifestPaths(
-	selectedPaths: string[],
-	treeEntries: { path: string; size: number }[],
-): PackageManifestName[] {
-	const manifestPaths = new Set(treeEntries.map(({ path }) => path).filter(isPackageManifestPath))
-	const rootManifestNames = new Set<PackageManifestName>()
+export function findRootManifestPaths(selectedPaths: string[], treeEntries: RepositoryTreeEntry[]): string[] {
+	// Keep unread manifests as ownership boundaries without fetching excluded paths.
+	const entries = new Map(
+		treeEntries.filter((entry) => isPackageManifestPath(entry.path)).map((entry) => [entry.path, entry]),
+	)
+	const manifestPaths = new Set(entries.keys())
+	const rootManifestNames = new Set<string>()
+	const projects = pythonManifestPathsByProject(manifestPaths)
+	const rootDeclarations = projects.get(".")
+	let hasRootPython = false
 
 	// a script always needs the root package.json. a Go file needs the root go.mod only if that go.mod governs the file
 	for (const selectedPath of selectedPaths) {
 		const manifestName = toPackageManifestName(selectedPath)
-		if (manifestName === "package.json") {
+		if (manifestName === "pyproject.toml") {
+			hasRootPython ||= !!rootDeclarations && findPythonManifestPaths(selectedPath, projects) === rootDeclarations
+		} else if (manifestName === "package.json") {
+			// Keep the root manifest for inherited workspaces.
 			rootManifestNames.add(manifestName)
-		} else if (manifestName && findPackageManifestPath(selectedPath, manifestPaths) === manifestName) {
+		} else if (manifestName && findPackageManifestPath(selectedPath, manifestPaths, projects) === manifestName) {
 			rootManifestNames.add(manifestName)
 		}
 	}
 
+	// Include the root declarations once even when many modules share the same project.
+	if (hasRootPython) {
+		for (const path of rootDeclarations ?? []) {
+			rootManifestNames.add(path)
+		}
+	}
 	// keep the root manifests that the tree holds at a size that an Inspection reads
-	return [...rootManifestNames].filter((manifestName) =>
-		treeEntries.some(({ path, size }) => path === manifestName && size <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES),
-	)
+	return [...rootManifestNames].filter((name) => {
+		const entry = entries.get(name)
+		return entry && entry.size <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && !sharedExclusion(entry)
+	})
 }

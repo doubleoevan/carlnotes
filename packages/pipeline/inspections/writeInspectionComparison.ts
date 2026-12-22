@@ -7,7 +7,7 @@ import {
 	inspectionSteps,
 	inspections,
 } from "@carlnotes/db/schema/inspections"
-import { and, desc, getTableColumns, inArray, or, type SQL, sql } from "drizzle-orm"
+import { and, desc, getTableColumns, inArray, notInArray, or, type SQL, sql } from "drizzle-orm"
 import type { CompareInspectionFindingsOptions } from "./compareInspectionFindings"
 import type {
 	InspectionFindingMarks,
@@ -154,7 +154,13 @@ export async function applyFindingChanges(
 		...findingChanges.inserts.map(({ id }) => id),
 		...findingChanges.updates.flatMap(({ id, fields }) => (fields.isLastSeen ? [id] : [])),
 	]
-	const scope = includeOpenFindings ? undefined : inArray(inspectionFindings.id, observedIds)
+	// Keep only the primary identity in the chapter snapshot for this report.
+	const scope = and(
+		includeOpenFindings ? undefined : inArray(inspectionFindings.id, observedIds),
+		findingChanges.mergedFindingIds?.length
+			? notInArray(inspectionFindings.id, findingChanges.mergedFindingIds)
+			: undefined,
+	)
 	const chapterFindings = await readInspectionChapterFindings(
 		transaction,
 		topicId,
@@ -218,11 +224,10 @@ export function toPartialInspectionFields(
 	if (!isPartialReport) {
 		return {}
 	}
-	const gapCounts = Object.fromEntries(
-		(inspectionRow?.gaps ?? []).map((reportGap) => [`partial_${reportGap.reason}`, 1]),
-	)
+	const gaps = inspectionRow?.gaps?.length ? inspectionRow.gaps : [{ reason: "error" as const }]
+	const gapCounts = Object.fromEntries(gaps.map((reportGap) => [`partial_${reportGap.reason}`, 1]))
 	return {
-		reportGaps: inspectionRow?.gaps ?? null,
+		reportGaps: gaps,
 		recoveryMetrics: sql`coalesce(${inspections.recoveryMetrics},'{}'::jsonb) || ${JSON.stringify(gapCounts)}::jsonb`,
 		readReasons: [...new Set([...(inspectionRow?.readReasons ?? []), "incomplete"])],
 		readEvidence: null,

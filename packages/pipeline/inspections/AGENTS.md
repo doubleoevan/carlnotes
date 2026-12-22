@@ -33,7 +33,7 @@
 - A pass that a deploy interrupts never fails and never pays twice. A full read continues from its checkpoint. An
   incremental read pins its paths and excerpts in the `read-selection` step before its first finding step. If its
   baseline is later on an earlier map version or unreadable, it finishes on that pinned selection, records the
-  `baseline` gap, stores no read evidence, and the next read is full. With no pinned selection it closes as Stop does.
+  `baseline` gap, stores no read evidence, and the next read is full. With no pinned selection it re-plans as full with reason `baseline` and continues before its first charge.
   `loadFindingReadInputs` in `inspectionReadBinding.ts` decides it, and `decodeReadEvidence` in
   `inspectionReadHistory.ts` decodes and checks a stored baseline without throwing.
 - Bump `SOURCE_READER_RULES_VERSION` when changing a rule of the source reader. Bump the corresponding scanner version
@@ -54,7 +54,7 @@
 
 `inspectionCandidates.ts` groups the scanner leads for the quote and the finding pass. `inspectionFileRules.ts`
 classifies paths. `inspectionReadDependencies.ts` adds an incremental read's Performance and Security dependencies from
-the old and new edges and settings. `inspectionReadBinding.ts` saves the model binding and an incremental read's pinned
+the old and new edges and settings. `pythonJobDispatch.ts` links Python handlers to their dispatchers and producers. `inspectionReadBinding.ts` saves the model binding and an incremental read's pinned
 selection, and `inspectionReadHistory.ts` saves coverage and the baseline. `inspectionRollout.ts` recognizes rollout
 commands as text.
 
@@ -80,6 +80,62 @@ Performance, Quality and Security. `inspectionSubjectPool.ts` warms one real tur
 each area's counters through one checkpoint queue. `inspectionFindingAnswers.ts` verifies answers and
 `inspectionPassEnding.ts` closes or suspends a pass. `inspectionGuidanceEvidence.ts` and `inspectionRecheckEvidence.ts`
 prepare cited context. `inspectionRecheckTestFixtures.ts` shares test data and stubs.
+
+## Add a language
+
+Follow Go and Python through one complete read before enabling incremental reuse.
+
+1. Start with the shared exclusions, test classification, metadata paths and workspace eligibility. Compare measurement,
+   quote, pin, archived source and expanded paths. Raise each affected file-rule version. Keep test dependencies.
+2. Add the grammar, scope and import resolver, package facts, signals, symbol ranges and rules to
+   `crates/source-reader/`. Use existing check names. Keep the Rust and contract rule versions and digest in sync.
+   CI builds the crate and publishes the binary image. The service images copy it.
+3. Emit imports and calls against the whole selected tree even in a split batch. Follow re-exports through both maps.
+   Keep only the distinct calls needed for the stored walk. Mark a completed baseline capable of the new syntax.
+   Rebuild obsolete evidence for affected selections with reason `baseline`. Keep the map version for compatible
+   languages. With a lost baseline, finish a pinned selection with a gap. Rebind an unpinned read to full before spend.
+4. Add direct declarations, compatible lock resolutions, version rules and verified package uses. Keep registry reads
+   behind `fetchRegistryResponse` and the public-name check. Isolate failures by dependency, publish verified work and
+   cite each action in a Fix Prompt. Never install dependencies, apply patches or verify patches.
+5. Check controls and planted candidates, malformed input, split reads, caller changes, outages and report delivery.
+   Update the expected source-reader results, run the release fixtures on one priced ledger and measure all kinds at the current byte limit in
+   two worker slots. Update the language table and measurements. Leave real repository Inspections to the owner.
+
+Use `pythonLockfiles.ts` for uv, Poetry and Pipenv pins. Preserve each Poetry group’s marker separately.
+`pythonProjects.ts` keeps interpreter constraints and environment markers separate for `pythonDependencies.ts`.
+
+## Shared evidence
+
+Use plain words and keep the full name of the thing. For example, use `keptInspectionFindings` for findings the report keeps.
+A model can refuse a request. Verification can reject a finding or correct a citation. Use `refusal`, `rejection`
+and `correction` for those three outcomes. Keep stored keys and provider fields unchanged.
+
+- Exercise dispatch locations and trailing ranges in `inspectionFindingLocations.test.ts` with the shared
+  reports in `verifyInspectionFindingTestFixtures.ts`. Use `inspectionFindingChangeTestFixtures.ts` for
+  both the comparison transitions and the cross-subject cases in `mergeInspectionEvidence.test.ts`.
+
+- `inspectionFindingLocations.ts` checks the submitted span and focus against pinned text. Only a trailing
+  overrun with matching text can move the end. Keep the original width limit. Record the submitted and
+  corrected ends in the private decisions. Verify supporting sites with the same rules.
+- `verifyQualityInspectionFinding.ts` groups qualifying naming evidence in one module under `<module>`.
+  Keep every distinct-site minimum. Name paths outside the module, empty citations and missing evidence in the rejection reason.
+- `mergeInspectionEvidence.ts` compares original citations across subjects, including different primary files.
+  Match an inline file and line only against a verified site in the other report. Never chain a merge through
+  inherited sites. `inspectionMechanisms.ts` compares the explanations and preserves distinct causes.
+  Keep the stronger severity, then impact, then direct code evidence. Keep related subjects with the encrypted
+  citations. Record why overlapping reports stayed separate and count each merged issue once.
+- Keep the shared worker’s `workerQueue` dispatch observation on the full and incremental selections. Retain
+  the affected registration and the adjacent worker's source location within the ordinary neighbor allowance.
+  Keep handler branches, process commands and shutdown controls together within the existing evidence limits.
+  On incremental reads, `workerDispatchRechecks.ts` checks selected dispatches without an open finding.
+  Require independent confirmation and local verification. Never reopen an explicit rejection on resume.
+- Use `inspectionDecisions.ts` to record the stage, outcome, location and short reason when verification,
+  guidance or a recheck rejects a proposal or disputes an issue. Save decisions with the private checkpoint.
+  For a verified finding, require a specific contradiction and match the cited source line against the pinned
+  evidence the model saw. Preserve the issue on unsupported doubt. An unconfirmed static observation still
+  needs independent verification. Keep source quotes out of receipts and analytics.
+- Record every partial read's reason in the report and fixture result, including an unresolved earlier recheck
+  after every subject finished. Use `error` only when an interrupted read has no more specific evidence.
 
 ## Recovery and publication
 

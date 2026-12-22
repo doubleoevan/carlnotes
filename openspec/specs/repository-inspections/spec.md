@@ -518,11 +518,7 @@ An inspectable file SHALL belong to the selected repository or modules and be at
 
 ### Requirement: Dependency, build, lock, minified, and generated files are not inspectable
 
-A file SHALL NOT be inspectable if it is under `node_modules`, `vendor`, `dist`, `build`, `out`, `target`, `coverage`,
-`.git`, or `__pycache__`, or if it is a lockfile, a minified file, a test snapshot file, or generated code. Generated
-code SHALL be recognized by its path alone: a name that holds `.gen.`, `.generated.`, `_pb2.`, or `.pb.`, a
-`generated` or `__generated__` folder above it, or a `.json` file under a `migrations` folder. No rule SHALL read a
-file's content.
+Exclude dependency stores, build output, caches, generated files, minified files, test snapshots and lockfiles from ordinary source by path alone. Apply the same folder exclusions to stored package evidence. Tech Stack SHALL admit eligible locks only as bounded dependency metadata. The exclusions cover `node_modules`, `vendor`, `dist`, `build`, `out`, `target`, `coverage`, `.git`, `__pycache__`, generated folders and names, and migration JSON.
 
 #### Scenario: A vendored dependency is left out
 
@@ -532,7 +528,7 @@ file's content.
 #### Scenario: A lockfile is left out
 
 - **WHEN** a file is a package manager's lockfile
-- **THEN** it is not inspectable
+- **THEN** it is excluded from ordinary source and only an eligible Tech Stack read can use its metadata
 
 #### Scenario: Generated code is left out by its name
 
@@ -555,20 +551,36 @@ file's content.
 - **WHEN** the inspectable files are listed
 - **THEN** the file is inspectable, because its path matches no generated rule
 
+#### Scenario: Generated names are determined by path
+
+- **WHEN** a name contains `.gen.`, `.generated.`, `_pb2.` or `.pb.`, or a parent is `generated` or `__generated__`
+- **THEN** the file remains excluded regardless of its content
+
+#### Scenario: A virtual environment nested in a workspace
+
+- **WHEN** a folder at any depth is `.venv`, `venv`, `env`, `site-packages`, `__pycache__`, `.tox`, `.nox`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `build`, `dist` or ends in `.egg-info`
+- **THEN** every kind excludes its files before measurement, selection and evidence lookup
+- **AND** similar names such as `environment` and `env.py` remain eligible
+
 ### Requirement: Quality reads selected tests for duplicated fixtures and setup
 
-For Quality only, admit selected tests for fixture and setup duplication. The following exclusions apply to other kinds. A file SHALL NOT be inspectable if it is under a `test`, `tests`, or `__tests__` folder or its name holds `.test.` or
-`.spec.`, because a slow test is not an Inspection Finding.
+Quality SHALL admit selected tests for duplication and setup. Security SHALL use them only for Secrets in code. Performance and Tech Stack SHALL exclude test code. Tech Stack SHALL retain eligible test dependency manifests, lock metadata and configuration. Recognize `test`, `tests` and `__tests__` folders, `.test.` and `.spec.` names, and the Python test conventions.
 
 #### Scenario: A test beside its source
 
 - **WHEN** a file is named `cart.test.ts`
-- **THEN** it is not inspectable
+- **THEN** Performance and Tech Stack omit it, while Quality and the Security secret scan can inspect it
 
 #### Scenario: A tests folder
 
 - **WHEN** a source file is under a `tests` folder
-- **THEN** it is not inspectable
+- **THEN** it follows the same per-kind test rule
+
+#### Scenario: Python tests with their own dependencies
+
+- **WHEN** a workspace includes `tests/helpers.py`, `test_cart.py`, `cart_test.py`, `conftest.py` and `tests/requirements.txt`
+- **THEN** all four Python files follow the test policy, even when a production module imports one
+- **AND** Tech Stack retains the requirements file and excludes test calls
 
 ### Requirement: A repository's size is measured from the tree listing with no download
 
@@ -2086,10 +2098,7 @@ Quality SHALL admit selected source text across languages, including unfamiliar 
 
 ### Requirement: The picker offers each eligible kind
 
-The Inspection choice SHALL open the shared picker for every signed-in user on web and mobile. Preview, creation and
-subsequent pins SHALL require a supported manifest with source in its language in the selected module paths for Tech
-Stack: a `package.json` with JS or TS source, or a `go.mod` with Go source. Unsupported choices SHALL grant no new
-access.
+The shared web and mobile picker SHALL offer eligible kinds to signed-in users. Tech Stack requires selected source with its governing declaration at preview, creation and pin. Accept JS or TS with `package.json`, Go with `go.mod` and Python with a supported project or requirements manifest. Unsupported choices SHALL grant no new access.
 
 #### Scenario: Mixed repository
 
@@ -2098,7 +2107,7 @@ access.
 
 #### Scenario: Unsupported selection
 
-- **WHEN** a selection contains only Python code
+- **WHEN** a selection contains Python source without a governing dependency manifest
 - **THEN** identify the unsupported selection, retain other eligible kinds and refuse creation without a charge
 
 #### Scenario: A Go module
@@ -2110,6 +2119,12 @@ access.
 
 - **WHEN** a public repository becomes private
 - **THEN** pause the repository and require verified GitHub access before resuming
+
+#### Scenario: A Python workspace
+
+- **WHEN** selected production Python source belongs to a readable `pyproject.toml`, requirements file or Pipfile project
+- **THEN** offer Tech Stack and apply the same rule to the estimate and pinned read
+- **AND** neither an unrelated sibling manifest nor a lock alone qualifies a workspace
 
 ### Requirement: A weekly Tech Stack inspection refreshes external evidence
 

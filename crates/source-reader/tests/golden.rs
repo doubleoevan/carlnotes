@@ -116,17 +116,24 @@ fn to_lines(read_result: &Value, inspection_kind: &str) -> BTreeSet<String> {
 
     // write each call with the package that the call belongs to
     for call_site in list_array_field(read_result, "packageCallSites") {
-        let call_line = to_line(
-            call_site,
-            &[
-                ("packageName", " "),
-                ("filePath", ":"),
-                ("line", " "),
-                ("symbolName", " "),
-                ("api", ""),
-            ],
-        );
+        let fields = &[
+            ("packageName", " "),
+            ("filePath", ":"),
+            ("line", " "),
+            ("symbolName", " "),
+            ("api", ""),
+        ];
+        let call_line = to_line(call_site, fields);
         lines.insert(format!("{inspection_kind} call {call_line}"));
+        // Expand every repeated location and compare it with the unchanged golden rows.
+        if let Some(positions) = call_site["additionalLines"].as_array() {
+            for position in positions {
+                // Preserve the original API fields on each additional line.
+                let mut site = call_site.clone();
+                site["line"] = position[1].clone();
+                lines.insert(format!("{inspection_kind} call {}", to_line(&site, fields)));
+            }
+        }
     }
     lines
 }

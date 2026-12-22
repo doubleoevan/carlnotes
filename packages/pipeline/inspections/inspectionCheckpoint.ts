@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm"
 import type { InspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import { createInspectionCheckpointWriter } from "./inspectionCheckpointWriter"
 import type { InspectionCharge } from "./inspectionCost"
+import type { InspectionDecision } from "./inspectionDecisions"
 import { prepareInspectionProgressCommit, readInspectionProgress } from "./inspectionProgress"
 import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { toModulePathsHash } from "./inspectionSnapshot"
@@ -31,6 +32,7 @@ export type InspectionFindingPassEnding = "finished" | "stoppedAtBudget" | "refu
 
 // a finding pass's state after its latest step
 export type InspectionFindingPassCheckpoint = {
+	decisions?: InspectionDecision[]
 	packageFeatureAdoptionRanking?: PackageFeatureAdoptionRanking
 	// Read old checkpoints until their in-flight inspections finish.
 	upgradeRanking?: { digest: string; scores: PackageFeatureAdoptionRanking["scores"] }

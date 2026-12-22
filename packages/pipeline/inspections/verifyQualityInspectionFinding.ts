@@ -8,8 +8,10 @@ import {
 	type InspectionSubject,
 } from "@carlnotes/contracts/inspections"
 import { toFileModulePath } from "./inspectableFiles"
+import { moduleGuideEntry } from "./inspectionAgentReadiness"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
-import { type QualityFindingReport, toCitedSites } from "./inspectionFindingReports"
+import { type CitedSite, type QualityFindingReport, toCitedSites } from "./inspectionFindingReports"
+import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
 import type { InspectionFindingVerification } from "./verifyInspectionFinding"
 
@@ -40,7 +42,12 @@ export function toLimitedQualitySeverity(
  * Checks whether a type's finding belongs to a whole file and is stored under <module> no matter which symbol it names.
  */
 export function isFileFindingType(findingType: InspectionFindingType): boolean {
-	return findingType === "mixedResponsibilities" || findingType === "unusedDependency"
+	return (
+		findingType === "moduleNamingAndComments" ||
+		findingType === "mixedResponsibilities" ||
+		findingType === "unusedDependency" ||
+		findingType === "missingModuleAgentGuidance"
+	)
 }
 
 // the snapshot's workspace member folders, found once for each snapshot
@@ -58,16 +65,50 @@ function readModuleMemberPaths(snapshotFiles: Map<string, string>): Set<string> 
 	return members
 }
 
-function qualifiesForGroup(
-	namingEvidenceKind: QualityFindingReport["namingEvidence"],
-	moduleCount: number,
-	siteCount: number,
-	symbol: string,
-): boolean {
-	if (!namingEvidenceKind || moduleCount !== 1 || symbol !== MODULE_SYMBOL_NAME) {
-		return false
+// explain the precise grouping constraint without counting a repeated citation twice
+function namingGroupRefusal(
+	kind: QualityFindingReport["namingEvidence"],
+	sites: CitedSite[],
+	memberFolders: Set<string>,
+	modulePath: string,
+): string | undefined {
+	// name every other path so a correction can keep the evidence for this module
+	const paths = new Set(sites.map(({ path }) => path))
+	const pathsOutsideModule = [...paths].filter((path) => toFileModulePath({ path, memberFolders }) !== modulePath)
+	if (pathsOutsideModule.length) {
+		return `Cited paths outside module ${modulePath}: ${pathsOutsideModule.join(", ")}`
 	}
-	return siteCount >= { ordinary: 3, brokenWrittenRule: 2, contradiction: 1, unexplained: 1 }[namingEvidenceKind]
+	if (!kind) {
+		return "Missing namingEvidence. Specify ordinary, brokenWrittenRule, contradiction or unexplained."
+	}
+	// count only verified sites in this module
+	const requiredSiteCount = { ordinary: 3, brokenWrittenRule: 2, contradiction: 1, unexplained: 1 }[kind]
+	if (sites.length < requiredSiteCount) {
+		return `${kind} requires ${requiredSiteCount} distinct cited lines in module ${modulePath}. Found ${sites.length}, missing ${requiredSiteCount - sites.length}.`
+	}
+}
+
+// Use only a verified entry already cited by the reviewer. Keep every other site as evidence.
+function guideLocation(
+	report: QualityFindingReport,
+	sites: CitedSite[],
+	snapshotFiles: Map<string, string>,
+	mapFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>,
+): QualityFindingReport {
+	if (report.findingType !== "missingModuleAgentGuidance" || !mapFilesByPath || sites.length < 2) {
+		return report
+	}
+	// Select an equivalent entry without moving unrelated findings or fabricating a location.
+	const entry = moduleGuideEntry(mapFilesByPath, snapshotFiles, report.filePath)
+	const index = sites.findIndex((site) => site.path === entry)
+	const primary = sites[index]
+	if (!primary || index <= 0) {
+		return report
+	}
+	// Move the range and the evidence together before computing the fingerprint.
+	sites.splice(index, 1)
+	sites.unshift(primary)
+	return { ...report, filePath: primary.path, startLine: primary.line, focusLine: primary.line, endLine: primary.line }
 }
 
 /**
@@ -78,28 +119,34 @@ export function verifyQualityInspectionFinding(
 	findingType: InspectionFindingType,
 	subject: InspectionSubject,
 	snapshotFiles: Map<string, string>,
+	mapFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>,
 ): InspectionFindingVerification {
 	const inspectionKind = "quality"
 	const {
 		relatedSites: additionalSites,
 		responsibilities,
 		namingEvidence: namingEvidenceKind,
-		...reportFields
+		...submitted
 	} = qualityFindingReport
-	// a file split and a dependency cleanup belong to the file, even if an export first drew attention
-	const { filePath, fixSketch } = reportFields
-	const symbolName = isFileFindingType(findingType) ? MODULE_SYMBOL_NAME : reportFields.symbolName
 	// refuse a wrong subject for the type. validate every cited location before counting distinct sites or modules
 	if (FINDING_TYPE_SUBJECTS[findingType] !== subject) {
 		return { status: "refused", reason: "Wrong Quality subject for type" }
 	}
-	const allCitedSites = toCitedSites(
-		[{ path: filePath, line: reportFields.focusLine }, ...(additionalSites ?? [])],
-		snapshotFiles,
-	)
+	const citedSites = [{ path: submitted.filePath, line: submitted.focusLine }, ...(additionalSites ?? [])]
+	const allCitedSites = toCitedSites(citedSites, snapshotFiles)
 	if (!allCitedSites) {
-		return { status: "refused", reason: "Cite nonempty lines in the snapshot" }
+		// point at the missing or empty evidence without copying source text
+		const missingSites = citedSites.filter((site) => !toCitedSites([site], snapshotFiles))
+		return {
+			status: "refused",
+			reason: `Missing nonempty snapshot lines at ${missingSites.map((site) => `${site.path}:${site.line}`).join(", ")}`,
+		}
 	}
+
+	// Anchor file and module issues consistently before deriving their identity.
+	const reportFields = guideLocation(submitted, allCitedSites, snapshotFiles, mapFilesByPath)
+	const { filePath, fixSketch } = reportFields
+	const symbolName = isFileFindingType(findingType) ? MODULE_SYMBOL_NAME : reportFields.symbolName
 
 	// a duplicate needs both copies
 	if (subject === "duplication" && allCitedSites.length < 2) {
@@ -118,19 +165,20 @@ export function verifyQualityInspectionFinding(
 	const affectedSiteCount = allCitedSites.length
 	const affectedModuleCount = affectedModulePaths.size
 
-	// a naming group holds enough evidence in one module
+	// normalize a naming group only after validating all of its evidence
 	const isNamingAndCommentsGroup = subject === "namingAndComments"
-	if (
-		isNamingAndCommentsGroup &&
-		!qualifiesForGroup(namingEvidenceKind, affectedModuleCount, affectedSiteCount, symbolName)
-	) {
-		return { status: "refused", reason: "Group qualifying evidence in one module and use <module>" }
+	const modulePath = toFileModulePath({ path: filePath, memberFolders })
+	if (isNamingAndCommentsGroup) {
+		const reason = namingGroupRefusal(namingEvidenceKind, allCitedSites, memberFolders, modulePath)
+		if (reason) {
+			return { status: "refused", reason }
+		}
 	}
 
 	// a naming group's fingerprint names its module. a later anchor in the module matches the fingerprint
 	const fingerprint = toInspectionFindingFingerprint({
 		inspectionKind,
-		filePath: isNamingAndCommentsGroup ? toFileModulePath({ path: filePath, memberFolders }) : filePath,
+		filePath: isNamingAndCommentsGroup ? modulePath : filePath,
 		symbolName,
 		findingType,
 	})

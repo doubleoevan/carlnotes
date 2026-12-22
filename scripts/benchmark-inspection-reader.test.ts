@@ -320,6 +320,11 @@ test("a scaled series with two slots reports its headroom at each step", () => {
 	expect(measuredSteps.length).toBeGreaterThan(0)
 	for (const step of measuredSteps) {
 		expect(step.limitingProcess).toBeString()
+		// Expose missing container measurements instead of inferring spare capacity.
+		expect(step.headroomStatus).toBe(step.missingMeasurements ? "unverified" : "measured")
+		if (!step.containerLimitBytes) {
+			expect(step.headroomStatus).toBe("unverified")
+		}
 		expect(step.limitingShare >= 0.5).toBe(step.outcome === "stopped")
 	}
 
@@ -377,9 +382,49 @@ test("the container counts only if it has a limit", () => {
 	// compare the same peaks with and without a container's limit
 	const slotLimits = { timeLimitMs: 1000, memoryLimitBytes: 100 }
 	const peakMetrics = { peakResidentBytes: 20, snapshotChildPeakResidentBytes: 30, containerPeakBytes: 90 }
+	expect(findLeastHeadroom(slotLimits, { ...peakMetrics, highestSnapshotChildWallMs: 450 })).toEqual({
+		limitingProcess: "snapshotChildTime",
+		limitingShare: 450 / slotLimits.timeLimitMs,
+	})
+	expect(findLeastHeadroom(slotLimits, { ...peakMetrics, highestSourceReaderPeakResidentBytes: 48 })).toEqual({
+		limitingProcess: "sourceReader",
+		limitingShare: 0.48,
+	})
 	expect(findLeastHeadroom(slotLimits, peakMetrics)).toEqual({ limitingProcess: "snapshotChild", limitingShare: 0.3 })
 	expect(findLeastHeadroom(slotLimits, { ...peakMetrics, containerLimitBytes: 200 })).toEqual({
 		limitingProcess: "container",
 		limitingShare: 0.45,
 	})
+})
+
+test("scale Python projects with complete modules under the archive entry ceiling", () => {
+	const source = "from .db import load\n\ndef index():\n    return load()\n"
+	const tree = new Map([
+		["pyproject.toml", "[project]\nname='items'\n"],
+		["items/__init__.py", ""],
+		["items/db.py", "def load(): pass\n"],
+		["items/api.py", source],
+	])
+	const scaled = scaleSnapshot(tree, 10_000_000)
+	const size = measureSnapshotSize(scaled)
+	// Require the full byte count and preserve whole Python modules.
+	expect(size.inspectableBytes).toBeGreaterThanOrEqual(10_000_000)
+	expect(size.filesRead).toBeLessThan(200000)
+	expect(scaled.get("copy-0/items/api.py")).toBe(source.repeat(16))
+	expect(scaled.get("copy-1/items/__init__.py")).toBe("")
+	expect(scaled.get("copy-1/pyproject.toml")).toBe(tree.get("pyproject.toml"))
+})
+
+test("one missing slot measurement leaves the series unverified even if both other runs succeeded", async () => {
+	const result: Record<string, number> = {}
+	let runs = 0
+	await measureReads(
+		new Map([["a.py", "pass"]]),
+		3,
+		async (_, metrics) => {
+			metrics.missingMeasurements = Number(++runs === 1)
+		},
+		result,
+	)
+	expect(result.missingMeasurements).toBe(1)
 })

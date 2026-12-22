@@ -9,15 +9,13 @@ import {
 	type VerifiedInspectionFinding,
 	verifyInspectionFinding,
 } from "./verifyInspectionFinding"
-import { MAPPED_SNAPSHOT_FILES, REPORT } from "./verifyInspectionFindingTestFixtures"
-
-// a file of 300 lines with the method on line 45 and a top-level read on line 5
-const ORDERS_FILE_LINES = Array.from({ length: 300 }, (_, i) => `const value${i + 1} = ${i + 1}`)
-ORDERS_FILE_LINES[4] = "const template = readFileSync('page.html')"
-ORDERS_FILE_LINES[44] = "async listOrders() {"
-
-// the snapshot of the tests
-const SNAPSHOT_FILES = new Map([["src/orders.ts", `${ORDERS_FILE_LINES.join("\n")}\n`]])
+import {
+	MAPPED_SNAPSHOT_FILES,
+	ORDERS_FILE_LINES,
+	REPORT,
+	SNAPSHOT_FILES,
+	verifyPerformanceReport,
+} from "./verifyInspectionFindingTestFixtures"
 
 // a top-level report that passes every check
 const MODULE_REPORT = {
@@ -29,20 +27,12 @@ const MODULE_REPORT = {
 	focusLine: 5,
 }
 
-// verify a report against a snapshot
-function verify(
-	report: Record<string, unknown>,
-	snapshotFiles: Map<string, string> = SNAPSHOT_FILES,
-): ReturnType<typeof verifyInspectionFinding> {
-	return verifyInspectionFinding({ inspectionKind: "performance", report, snapshotFiles })
-}
-
 // verify a report that has to pass, and return its finding
 function toVerifiedInspectionFinding(
 	report: Record<string, unknown>,
 	snapshotFiles: Map<string, string> = SNAPSHOT_FILES,
 ): VerifiedInspectionFinding {
-	const verification = verify(report, snapshotFiles)
+	const verification = verifyPerformanceReport(report, snapshotFiles)
 	if (verification.status !== "verified") {
 		throw new Error(`the report was refused: ${verification.reason}`)
 	}
@@ -68,7 +58,9 @@ describe("a verified report", () => {
 
 	// a top-level report is verified by its file, its range, and its focus line alone
 	test("accepts a top-level report with no name in its lines", () => {
-		expect(verify({ ...MODULE_REPORT, startLine: 10, endLine: 20, focusLine: 12 }).status).toBe("verified")
+		expect(verifyPerformanceReport({ ...MODULE_REPORT, startLine: 10, endLine: 20, focusLine: 12 }).status).toBe(
+			"verified",
+		)
 	})
 
 	// a sketch of 12 lines passes
@@ -105,7 +97,7 @@ describe("a refused report", () => {
 	]
 	for (const [caseName, report, reasonWord] of refusedReports) {
 		test(`refuses ${caseName}`, () => {
-			const verification = verify(report)
+			const verification = verifyPerformanceReport(report)
 			expect(verification).toMatchObject({ status: "refused", reason: expect.stringContaining(reasonWord) })
 		})
 	}
@@ -172,8 +164,8 @@ describe("a report in a file the source reader mapped", () => {
 		expect(verifyRange("readPage", 52, 56).status).toBe("refused")
 	})
 
-	test("top-level code and a file read as lines keep the earlier rule", () => {
-		// the module symbol skips the check. a Python function is checked by its text
+	test("top-level reports remain valid and a Python function ends before its module-level caller", () => {
+		// Reject attribution to a function when the only match is a call outside the body.
 		expect(verifyRange(MODULE_SYMBOL_NAME, 1, 20).status).toBe("verified")
 		const pythonFiles = new Map([["app/orders.py", "def list_orders():\n    return query()\n\nlist_orders()\n"]])
 		const pythonReport = {
@@ -190,6 +182,14 @@ describe("a report in a file the source reader mapped", () => {
 			verifyInspectionFinding({
 				inspectionKind: "performance",
 				report: pythonReport,
+				snapshotFiles: pythonFiles,
+				mapFilesByPath: pythonMapFiles,
+			}).status,
+		).toBe("refused")
+		expect(
+			verifyInspectionFinding({
+				inspectionKind: "performance",
+				report: { ...pythonReport, startLine: 1, endLine: 2, focusLine: 2 },
 				snapshotFiles: pythonFiles,
 				mapFilesByPath: pythonMapFiles,
 			}).status,
@@ -277,7 +277,9 @@ test("Performance checks supporting sites with the primary range and symbol rule
 		{ endLine: 2 },
 		{ filePath: "src/orders.ts", endLine: 201 },
 	]) {
-		expect(verify({ ...call, supportingSites: [{ ...support, ...invalid }] }, files).status).toBe("refused")
+		expect(verifyPerformanceReport({ ...call, supportingSites: [{ ...support, ...invalid }] }, files).status).toBe(
+			"refused",
+		)
 	}
 	for (const invalid of [
 		{ controlCheckExplanation: "" },
@@ -287,9 +289,9 @@ test("Performance checks supporting sites with the primary range and symbol rule
 		{ findingType: "unboundedFanOut" },
 		{ focusLine: 4 },
 	]) {
-		expect(verify({ ...call, ...invalid }, files).status).toBe("refused")
+		expect(verifyPerformanceReport({ ...call, ...invalid }, files).status).toBe("refused")
 	}
-	expect(verify({ ...REPORT, subject: "frontendRenderingAndBundle" }).status).toBe("verified")
+	expect(verifyPerformanceReport({ ...REPORT, subject: "frontendRenderingAndBundle" }).status).toBe("verified")
 })
 
 test("a disruptive release belongs to its restart instruction and preserves the worker as supporting evidence", () => {
@@ -353,20 +355,28 @@ test("a disruptive release belongs to its restart instruction and preserves the 
 
 	// Reject commands printed as quoted text.
 	files.set(release.filePath, "steps:\n  - run: echo 'kubectl rollout restart deployment/archive'")
-	expect(verify({ ...fields, ...worker, supportingSites: [grace, release] }, files).status).toBe("refused")
+	expect(verifyPerformanceReport({ ...fields, ...worker, supportingSites: [grace, release] }, files).status).toBe(
+		"refused",
+	)
 
 	// A simulated or printed command is also invalid as the primary line.
-	expect(verify({ ...fields, ...release, supportingSites: [worker, grace] }, files).status).toBe("refused")
+	expect(verifyPerformanceReport({ ...fields, ...release, supportingSites: [worker, grace] }, files).status).toBe(
+		"refused",
+	)
 	files.set(release.filePath, "steps:\n  - run: kubectl apply --dry-run=server -f worker.yaml")
-	expect(verify({ ...fields, ...release, supportingSites: [worker, grace] }, files).status).toBe("refused")
+	expect(verifyPerformanceReport({ ...fields, ...release, supportingSites: [worker, grace] }, files).status).toBe(
+		"refused",
+	)
 
 	// Do not match a file name or a later command as the rollout verb.
 	files.set(release.filePath, "steps:\n  - run: kubectl -n prod get deployment/apply")
-	expect(verify({ ...fields, ...worker, supportingSites: [grace, release] }, files).status).toBe("refused")
-
-	// Never guess a release from an unrelated file or accept a fabricated site.
-	expect(verify({ ...fields, ...worker, supportingSites: [grace] }, files).status).toBe("refused")
-	expect(verify({ ...fields, ...worker, supportingSites: [{ ...release, focusLine: 10 }] }, files).status).toBe(
+	expect(verifyPerformanceReport({ ...fields, ...worker, supportingSites: [grace, release] }, files).status).toBe(
 		"refused",
 	)
+
+	// Never guess a release from an unrelated file or accept a fabricated site.
+	expect(verifyPerformanceReport({ ...fields, ...worker, supportingSites: [grace] }, files).status).toBe("refused")
+	expect(
+		verifyPerformanceReport({ ...fields, ...worker, supportingSites: [{ ...release, focusLine: 10 }] }, files).status,
+	).toBe("refused")
 })

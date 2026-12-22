@@ -24,6 +24,8 @@ pub enum SyntaxLanguage {
     JavaScript,
     /// Reads `.go`.
     Go,
+    /// Reads Python modules and package initializers.
+    Python,
 }
 
 impl SyntaxLanguage {
@@ -34,6 +36,7 @@ impl SyntaxLanguage {
             Self::Tsx => SupportLang::Tsx,
             Self::JavaScript => SupportLang::JavaScript,
             Self::Go => SupportLang::Go,
+            Self::Python => SupportLang::Python,
         }
     }
 }
@@ -56,6 +59,7 @@ pub fn to_file_language(path: &str) -> FileLanguage {
         "ts" | "mts" | "cts" => Some(("typescript", SyntaxLanguage::TypeScript)),
         "tsx" => Some(("tsx", SyntaxLanguage::Tsx)),
         "js" | "jsx" | "mjs" | "cjs" => Some(("javascript", SyntaxLanguage::JavaScript)),
+        "py" => Some(("python", SyntaxLanguage::Python)),
         "go" => Some(("go", SyntaxLanguage::Go)),
         _ => None,
     };
@@ -77,7 +81,6 @@ pub fn to_file_language(path: &str) -> FileLanguage {
 fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
     match extension {
         // programming languages
-        "py" => "python",
         "rs" => "rust",
         "rb" => "ruby",
         "java" => "java",
@@ -142,6 +145,7 @@ mod tests {
             ("src/App.tsx", SyntaxLanguage::Tsx),
             ("src/App.jsx", SyntaxLanguage::JavaScript),
             ("cmd/main.go", SyntaxLanguage::Go),
+            ("jobs/worker.py", SyntaxLanguage::Python),
         ] {
             assert_eq!(
                 to_file_language(path).support,
@@ -154,7 +158,7 @@ mod tests {
     #[test]
     fn names_a_file_with_no_grammar() {
         for (path, name) in [
-            ("jobs/worker.py", "python"),
+            ("jobs/worker.rb", "ruby"),
             ("deploy/Dockerfile", "dockerfile"),
             ("api.Dockerfile", "dockerfile"),
             ("Procfile", "procfile"),

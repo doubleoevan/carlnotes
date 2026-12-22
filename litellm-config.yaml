@@ -248,10 +248,10 @@ model_list:
 
   # a Security inspection's architecture read, verification, rechecks, fix guidance and field notes. Security calls
   # Claude Opus alone, so every Security alias names it.
-  # Claude Opus 5.5 at $4/M input, $0.20/M cache read, $5/M cache write, $20/M output
+  # configured Claude Opus rates at $4/M input, $0.20/M cache read, $5/M cache write, $20/M output
   - model_name: health-inspection-security
     litellm_params: &security_params
-      model: anthropic/claude-opus-5-5
+      model: anthropic/claude-opus-5-6
       api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
       timeout: 900
@@ -261,7 +261,7 @@ model_list:
       cache_creation_input_token_cost: 0.000005
       output_cost_per_token: 0.00002
     model_info: &security_info
-      friendly_name: "Claude Opus 5.5"
+      friendly_name: "Claude Opus 5.6"
       supports_function_calling: true
       supports_prompt_caching: true
       max_input_tokens: 1000000
@@ -283,10 +283,30 @@ model_list:
       timeout: 300
       stream_timeout: 120
     model_info: *security_info
+  # Retry one Inspection call on 5.5 at its original effort and prices.
+  - model_name: inspection-opus-5-5-xhigh
+    litellm_params: &opus_55_params
+      <<: *security_params
+      model: anthropic/claude-opus-5-5
+    model_info: &opus_55_info
+      <<: *security_info
+      friendly_name: "Claude Opus 5.5"
+  - model_name: inspection-opus-5-5-high
+    litellm_params:
+      <<: *opus_55_params
+      reasoning_effort: high
+    model_info: *opus_55_info
+  - model_name: inspection-opus-5-5-low
+    litellm_params:
+      <<: *opus_55_params
+      reasoning_effort: low
+      timeout: 300
+      stream_timeout: 120
+    model_info: *opus_55_info
   # a Security Topic's chat replies, on Opus at its default effort. the timeouts are chat-model's
   - model_name: health-inspection-security-chat
     litellm_params:
-      model: anthropic/claude-opus-5-5
+      model: anthropic/claude-opus-5-6
       api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       timeout: 120
       stream_timeout: 45
@@ -317,10 +337,10 @@ model_list:
       max_input_tokens: 1000000
       max_output_tokens: 128000
 
-  # Claude Opus 5.5 at $4/M input, $0.20/M cache read, $5/M cache write, $20/M output
+  # configured Claude Opus rates at $4/M input, $0.20/M cache read, $5/M cache write, $20/M output
   - model_name: code-inspection-model-fallback
     litellm_params:
-      model: anthropic/claude-opus-5-5
+      model: anthropic/claude-opus-5-6
       api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: high
       timeout: 600
@@ -330,7 +350,7 @@ model_list:
       cache_creation_input_token_cost: 0.000005
       output_cost_per_token: 0.00002
     model_info:
-      friendly_name: "Claude Opus 5.5"
+      friendly_name: "Claude Opus 5.6"
       supports_function_calling: true
       supports_prompt_caching: true
       max_input_tokens: 1000000
@@ -340,7 +360,7 @@ model_list:
   # verification and incremental reads use xhigh. OpenAI titles stay on the same provider
   - model_name: health-inspection-standard
     litellm_params: &standard_params
-      model: anthropic/claude-opus-5-5
+      model: anthropic/claude-opus-5-6
       api_key: os.environ/INSPECTION_ANTHROPIC_API_KEY
       reasoning_effort: xhigh
       timeout: 900
@@ -350,7 +370,7 @@ model_list:
       cache_creation_input_token_cost: 0.000005
       output_cost_per_token: 0.00002
     model_info: &standard_info
-      friendly_name: "Claude Opus 5.5"
+      friendly_name: "Claude Opus 5.6"
       supports_function_calling: true
       supports_prompt_caching: true
       max_input_tokens: 1000000

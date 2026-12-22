@@ -14,7 +14,7 @@ import {
 } from "./inspectionStaticChecks"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 7, structure: 5, duplication: 3, secrets: 7 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 8, structure: 6, duplication: 3, secrets: 7 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {

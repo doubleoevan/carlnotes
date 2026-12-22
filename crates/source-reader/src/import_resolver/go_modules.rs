@@ -107,7 +107,7 @@ impl GoModules {
                     };
                     go_modules.work_files_by_folder.insert(manifest_folder, go_work_file);
                 }
-                PackageManifest::PackageJson { .. } => {}
+                PackageManifest::PackageJson { .. } | PackageManifest::Python { .. } => {}
             }
         }
         go_modules

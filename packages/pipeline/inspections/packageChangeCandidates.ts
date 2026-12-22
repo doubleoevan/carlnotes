@@ -14,6 +14,7 @@ import {
 	toPackageReplacementReason,
 } from "./packageReleaseSupport"
 import { isStableVersion, toMajorVersion } from "./packageVersions"
+import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
 
 /**
  * Collects the release changes at a dependency’s call sites and its next Go major, replacement or deprecation.
@@ -30,19 +31,48 @@ export function packageChangeCandidates(
 	const rows: InspectionPackageChange[] = []
 	const base = {
 		// a row with no ecosystem is an npm package
-		...(dependency.ecosystem === "go" ? { ecosystem: dependency.ecosystem } : {}),
+		...(dependency.ecosystem && dependency.ecosystem !== "npm" ? { ecosystem: dependency.ecosystem } : {}),
 		packageName,
 		installedPackageVersion,
 		latestStablePackageVersion,
 		declaringWorkspacePaths: [workspace],
+		...(dependency.declarationPath ? { declarationPath: dependency.declarationPath } : {}),
 	}
 	// A prerelease tag cannot establish an adoption target.
-	if (isStableVersion(latestStablePackageVersion)) {
+	if (
+		dependency.ecosystem === "pypi"
+			? isStablePythonVersion(latestStablePackageVersion)
+			: isStableVersion(latestStablePackageVersion)
+	) {
+		// Consider adoption and review only for stable releases.
 		appendFeatures(rows, base, dependency, releaseEvidence, asOf)
 		appendNextMajor(rows, base, dependency, releaseEvidence, asOf)
 	}
 	appendReplacement(rows, base, dependency, releaseEvidence, asOf, replacementPackageName, successor)
 	return rows
+}
+
+function groupingKey(packageChange: InspectionPackageChange, instructions: Map<string, string[]>): string {
+	return JSON.stringify([
+		packageChange.ecosystem ?? "npm",
+		packageChange.packageName,
+		packageChange.installedPackageVersion,
+		packageChange.targetPackageVersion,
+		packageChange.packageChangeSummary,
+		packageChange.packageEvidenceUrl,
+		// Keep workspace guidance with the calls it applies to.
+		packageChange.packageCallSites.length
+			? instructions.get(
+					JSON.stringify([
+						packageChange.ecosystem ?? "npm",
+						packageChange.packageName,
+						packageChange.declaringWorkspacePaths[0],
+					]),
+				)
+			: null,
+		// Distinguish replacements with different causes.
+		packageChange.packageChangeKinds.includes("Replacements") ? packageChange.packageChangeReason : null,
+	])
 }
 
 export function groupPackageChanges(
@@ -53,23 +83,13 @@ export function groupPackageChanges(
 	const groupedChanges = new Map<string, InspectionPackageChange>()
 	const instructions = new Map(
 		dependencies.map((dependency) => [
-			JSON.stringify([dependency.packageName, dependency.workspace]),
+			JSON.stringify([dependency.ecosystem ?? "npm", dependency.packageName, dependency.workspace]),
 			[dependency.packageManager, ...dependency.workspaceCheckCommands],
 		]),
 	)
 	for (const packageChange of rows) {
 		// Different workspace comparisons need independent citations and Fix Prompts.
-		const key = JSON.stringify([
-			packageChange.packageName,
-			packageChange.installedPackageVersion,
-			packageChange.targetPackageVersion,
-			packageChange.packageChangeSummary,
-			packageChange.packageEvidenceUrl,
-			packageChange.packageCallSites.length
-				? instructions.get(JSON.stringify([packageChange.packageName, packageChange.declaringWorkspacePaths[0]]))
-				: null,
-			packageChange.packageChangeKinds.includes("Replacements") ? packageChange.packageChangeReason : null,
-		])
+		const key = groupingKey(packageChange, instructions)
 		const existingPackageChange = groupedChanges.get(key)
 		if (existingPackageChange) {
 			existingPackageChange.packageCallSites.push(...packageChange.packageCallSites)
@@ -144,7 +164,7 @@ function appendFeatures(
 			continue
 		}
 		// match release notes to api usage
-		for (const { line, api, packageChangeKinds } of parseReleaseNote(note.text)) {
+		for (const { line, api, packageChangeKinds } of parseReleaseNote(note.text, dependency)) {
 			const matchingCallSites = api && sitesByApi.get(api)
 			if (!matchingCallSites) {
 				continue
@@ -284,7 +304,9 @@ function appendReplacement(
 	}
 	// check for a usable successor
 	const hasPackageReplacement =
-		!!compatiblePackageVersion && !!releaseEvidence.packageMetadataByVersion[installedPackageVersion]?.deprecated
+		dependency.ecosystem !== "pypi" &&
+		!!compatiblePackageVersion &&
+		!!releaseEvidence.packageMetadataByVersion[installedPackageVersion]?.deprecated
 	if (!packageChangeReason || !replacementName || (!hasPackageReplacement && !packageCallSites.length)) {
 		// report the package deprecation
 		appendPackageDeprecation(rows, base, dependency, releaseEvidence)
@@ -326,7 +348,10 @@ function isTargetPackageVersionSupported(
 	return (
 		Date.parse(releaseEvidence.publishedAtByPackageVersion[targetPackageVersion] ?? "") <= asOf.getTime() &&
 		isLaterRelease(dependency, releaseEvidence, targetPackageVersion) &&
-		Bun.semver.order(targetPackageVersion, releaseEvidence.latestStablePackageVersion) <= 0 &&
+		(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)(
+			targetPackageVersion,
+			releaseEvidence.latestStablePackageVersion,
+		) <= 0 &&
 		supportsPackageRelease(dependency, releaseEvidence, targetPackageVersion)
 	)
 }
@@ -356,7 +381,7 @@ function appendPackageDeprecation(
 			packageChangeKinds: ["Deprecations"],
 			packageChangeImpactScore: 0,
 			isPackageMigrationPlanRequired: false,
-			packageEvidenceUrl: `${releaseEvidence.url}${dependency.ecosystem === "go" ? "@" : "/v/"}${installedPackageVersion}`,
+			packageEvidenceUrl: `${releaseEvidence.url}${dependency.ecosystem === "go" ? "@" : dependency.ecosystem === "pypi" ? "/" : "/v/"}${installedPackageVersion}`,
 		})
 	}
 }

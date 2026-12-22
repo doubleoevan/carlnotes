@@ -40,7 +40,7 @@ function decryptInvocationResult(
 	adapterKey: Buffer,
 	associatedData: Buffer,
 	sealedResponse: Buffer,
-): { status?: number; result?: unknown; done?: boolean } {
+): { status?: number; result?: unknown; done?: boolean; rejection?: unknown } {
 	const decipher = createDecipheriv("aes-256-gcm", adapterKey, sealedResponse.subarray(0, 12))
 	decipher.setAAD(associatedData)
 	decipher.setAuthTag(sealedResponse.subarray(-16))
@@ -51,7 +51,10 @@ export class InspectionProviderError extends Error {
 	readonly reason
 	readonly status?: number
 	// Expose a bounded reason without the provider response.
-	constructor(status?: number) {
+	constructor(
+		status?: number,
+		readonly rejection?: "schema_enforcement_failed" | "data_retention",
+	) {
 		super("Inspection provider unavailable")
 		this.reason = inspectionProviderPause(status)
 		this.status = status
@@ -124,12 +127,20 @@ async function readInvocationResult({
 	adapterKey,
 	requestNonce,
 }: Awaited<ReturnType<typeof sendInvocation>>): Promise<unknown> {
-	const { status, result: invocationResult } = decryptInvocationResult(
-		adapterKey,
-		requestNonce,
-		Buffer.from(await response.arrayBuffer()),
-	)
+	const {
+		status,
+		result: invocationResult,
+		rejection,
+	} = decryptInvocationResult(adapterKey, requestNonce, Buffer.from(await response.arrayBuffer()))
 	if (!invocationResult || status) {
+		// accept only definite rejections authenticated by the private adapter
+		if (status === 400 && rejection === "schema_enforcement_failed") {
+			throw new InspectionProviderError(status, rejection)
+		}
+		// distinguish a retention rejection from a permissions error
+		if ((status === 400 || status === 403) && rejection === "data_retention") {
+			throw new InspectionProviderError(status, rejection)
+		}
 		throw new InspectionProviderError(status)
 	}
 	return invocationResult

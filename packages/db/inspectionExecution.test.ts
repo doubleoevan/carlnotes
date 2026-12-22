@@ -305,3 +305,27 @@ test("an unreadable customer grant stays on the customer route and fails before 
 	await expect(reserveInspectionChatAttempt(customerChat, "reply", 5)).rejects.toThrow("Inspection chat unavailable")
 	expect(connectionQueries).toHaveLength(2)
 })
+
+test("customer recovery selects a verified Opus 5.5 deployment even when an older model sorts first", async () => {
+	for (const provider of ["anthropic", "bedrock", "vertex"] as const) {
+		const fallbackOpusModelId = MODEL_IDS[provider].opus
+		const primaryOpusModelId = fallbackOpusModelId.replace("5-5", "5-6")
+		const olderOpusModelId = fallbackOpusModelId.replace("5-5", "4-8")
+		// give the same connection three eligible Opus releases
+		const connection = {
+			...toConnection(provider, primaryOpusModelId),
+			inventory: [olderOpusModelId, primaryOpusModelId, fallbackOpusModelId].map((id) => ({ id, efforts: null })),
+		}
+		const evidence = [olderOpusModelId, primaryOpusModelId, fallbackOpusModelId].map((id) =>
+			toEvidence(provider, id, true),
+		)
+		const handle = toHandle([[connection], evidence])
+		const verifiedGrant = await customerInspectionGrant("owner", handle, "security", primaryOpusModelId, true)
+		expect(verifiedGrant?.modelId).toBe(fallbackOpusModelId)
+		// keep the version constraint when the account loses 5.5
+		const grantWithoutFallback = toHandle([[connection], evidence.slice(0, 2)])
+		expect(
+			await customerInspectionGrant("owner", grantWithoutFallback, "security", primaryOpusModelId, true),
+		).toBeNull()
+	}
+})

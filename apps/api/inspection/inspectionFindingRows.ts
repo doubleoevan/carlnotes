@@ -78,6 +78,7 @@ const findingColumns = {
 	rating: inspectionFindingRatings.rating,
 	ratingNote: inspectionFindingRatings.note,
 	isUnverified: sql<boolean>`coalesce((${lastSeenInspections.recoveryMetrics}->>'partial_recheck')='1' and ${inspectionFindings.evidenceDigest} is null,false)`,
+	qualityEvidence: inspectionFindings.qualityEvidence,
 }
 
 // the read's order: the status key, Carl's ranks with the unranked after them, impact from high to low, the newest last
@@ -123,6 +124,7 @@ export type InspectionFindingRow = Omit<
 	| "createdAt"
 	| "updatedAt"
 > & {
+	qualityEvidence?: (typeof inspectionFindings.$inferSelect)["qualityEvidence"]
 	// the joined commit subject, the cursor's epoch, and the reader's rating
 	lastSeenCommitSubject: string | null
 	lastSeenEpoch: string
@@ -272,6 +274,7 @@ export function toInspectionFinding(
 	}
 	const {
 		firstInspectionId,
+		qualityEvidence,
 		lastSeenEpoch: _lastSeenEpoch,
 		severityRank: _severityRank,
 		lastSeenAt,
@@ -285,6 +288,7 @@ export function toInspectionFinding(
 	})
 	return {
 		...finding,
+		...(qualityEvidence?.relatedSubjects?.length ? { relatedSubjects: qualityEvidence.relatedSubjects } : {}),
 		isNew: firstInspectionId !== null && firstInspectionId === latestInspectionId,
 		lastSeenAt: lastSeenAt.toISOString(),
 		permalink,

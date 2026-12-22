@@ -11,7 +11,7 @@ const exclusions: [string, RegExp][] = [
 	["editor", /(^|\/)\.(claude|codex|cursor|vscode|idea|worktrees?)\//i],
 	[
 		"generated",
-		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|coverage|out|__pycache__|\.next|\.cache)\/|\.(?:min|gen|generated|pb)\.|_pb2\./i,
+		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache)|[^/]+\.egg-info|\.next|\.cache)\/|\.(?:min|gen|generated|pb)\.|_pb2\./i,
 	],
 	[
 		"data",
@@ -27,12 +27,16 @@ export function inspectionPathExclusion(path: string): string | undefined {
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands
-export const packageEcosystems = ["npm", "go"] as const
+export const packageEcosystems = ["npm", "go", "pypi"] as const
 export type PackageEcosystem = (typeof packageEcosystems)[number]
 
 // the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site
-const ECOSYSTEM_MANIFEST_NAMES = { npm: "package.json", go: "go.mod" } as const
-export const PACKAGE_PAGE_URL_PREFIXES = { npm: "https://www.npmjs.com/package/", go: "https://pkg.go.dev/" } as const
+const ECOSYSTEM_MANIFEST_NAMES = { npm: "package.json", go: "go.mod", pypi: "pyproject.toml" } as const
+export const PACKAGE_PAGE_URL_PREFIXES = {
+	npm: "https://www.npmjs.com/package/",
+	go: "https://pkg.go.dev/",
+	pypi: "https://pypi.org/project/",
+} as const
 
 /**
  * Returns the name of the manifest that declares a package of the ecosystem, or npm's if no ecosystem is named.
@@ -81,6 +85,7 @@ export const inspectionPackageChange = z.object({
 	replacementBuiltInApiName: z.string().optional(),
 	packageVersionPublishedAt: z.string(),
 	declaringWorkspacePaths: z.array(z.string()),
+	declarationPath: z.string().optional(),
 	packageCallSites: z.array(packageCallSite),
 	packageChangeKinds: z.array(z.enum(packageChangeKinds)),
 	packageChangeReason: z.string(),

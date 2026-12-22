@@ -1,7 +1,7 @@
 //! Reads the name, the entry files, the workspaces and the dependencies that a `package.json` declares.
 
 use crate::package_manifests::json_document::{JsonDocument, JsonValue};
-use crate::read_result::PackageJsonRequire;
+use crate::read_result::PackageDependencyDeclaration;
 
 /// Names the groups that declare a dependency.
 const DEPENDENCY_GROUPS: [&str; 4] = [
@@ -29,7 +29,7 @@ pub struct PackageJson {
     /// Lists the globs that name the workspaces below this folder.
     pub workspace_globs: Vec<String>,
     /// Lists each declared dependency with its line.
-    pub requires: Vec<PackageJsonRequire>,
+    pub requires: Vec<PackageDependencyDeclaration>,
 }
 
 /// Holds one export of a package.
@@ -118,8 +118,8 @@ fn list_condition_paths(export_value: JsonValue<'_>) -> Vec<String> {
 }
 
 /// Lists each dependency of every group with its line.
-fn list_requires(manifest: JsonValue<'_>) -> Vec<PackageJsonRequire> {
-    let mut requires: Vec<PackageJsonRequire> = manifest
+fn list_requires(manifest: JsonValue<'_>) -> Vec<PackageDependencyDeclaration> {
+    let mut requires: Vec<PackageDependencyDeclaration> = manifest
         .list_entries()
         .into_iter()
         // keep only the dependency groups
@@ -129,7 +129,7 @@ fn list_requires(manifest: JsonValue<'_>) -> Vec<PackageJsonRequire> {
                 .value
                 .list_entries()
                 .into_iter()
-                .map(move |dependency| PackageJsonRequire {
+                .map(move |dependency| PackageDependencyDeclaration {
                     package_name: dependency.key,
                     group: group.key.clone(),
                     line: dependency.line,

@@ -1,4 +1,4 @@
-// fetch a document from a public package registry: npm or the Go module proxy
+// Fetch a public package document from npm, the Go module proxy or PyPI.
 import { retryRemoteRead } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl } from "@carlnotes/server/publicFetch"
 
@@ -11,12 +11,16 @@ const REGISTRY_REQUEST_TIMEOUT_MS = 12_000
 export function fetchRegistryResponse(
 	registryUrl: string,
 	requestHeaders: Record<string, string> = {},
+	signal?: AbortSignal,
 ): Promise<Response> {
-	return retryRemoteRead("registry", (requestSignal) =>
-		fetchPublicUrl(registryUrl, {
-			signal: AbortSignal.any([requestSignal, AbortSignal.timeout(REGISTRY_REQUEST_TIMEOUT_MS)]),
-			redirect: "error",
-			headers: requestHeaders,
-		}),
+	return retryRemoteRead(
+		"registry",
+		(requestSignal) =>
+			fetchPublicUrl(registryUrl, {
+				signal: AbortSignal.any([requestSignal, AbortSignal.timeout(REGISTRY_REQUEST_TIMEOUT_MS)]),
+				redirect: "error",
+				headers: requestHeaders,
+			}),
+		signal,
 	)
 }

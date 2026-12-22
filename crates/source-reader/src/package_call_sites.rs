@@ -31,6 +31,32 @@ impl FileCallSites {
         }
     }
 
+    /// Keep repeated Python call locations in the wire budget without discarding uses.
+    pub fn group_python_calls(&mut self) {
+        if self.package_call_sites.len() < 8 {
+            return;
+        }
+        let mut groups = std::collections::HashMap::<_, usize>::new();
+        for (offset, site) in std::mem::take(&mut self.package_call_sites).into_iter().enumerate() {
+            // Group only when the binding, member and ambiguity of the line are identical.
+            let key = (
+                site.package_name.clone(),
+                site.symbol_name.clone(),
+                site.api.clone(),
+                site.calls_on_line,
+            );
+            if let Some(index) = groups.get(&key) {
+                self.package_call_sites[*index]
+                    .additional_lines
+                    .push((offset, site.line));
+            } else {
+                // Keep the first occurrence as the shared record.
+                groups.insert(key, self.package_call_sites.len());
+                self.package_call_sites.push(site);
+            }
+        }
+    }
+
     /// Records a package whose calls in a file cannot all be listed.
     pub fn add_incomplete_package(&mut self, ecosystem: PackageEcosystem, package_name: &str, file_path: &str) {
         self.incomplete_packages.insert(IncompletePackage {

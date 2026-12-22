@@ -45,10 +45,31 @@ export function measureSnapshotSize(snapshotFiles: SnapshotFiles): {
 	return { inspectableBytes, filesRead: snapshotFiles.size, linesRead }
 }
 
+// Keep tiny Python projects inside the archive's 200,000-entry ceiling at 345 MB.
+// Repeat complete module bodies within one file so the grammar still parses every operation.
+function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles {
+	const { inspectableBytes } = measureSnapshotSize(files)
+	const copies = Math.ceil(targetBytes / Math.max(1, inspectableBytes))
+	if (copies * files.size <= 200_000 || !files.keys().some((path) => path.endsWith(".py"))) {
+		return files
+	}
+	// Keep declarations and initializers once per project and preserve relative import paths.
+	return new Map(
+		[...files].map(([path, source]) => {
+			if (!path.endsWith(".py") || path.endsWith("__init__.py") || !source.trim()) {
+				return [path, source]
+			}
+			const body = source.endsWith("\n") ? source : `${source}\n`
+			const repetitions = Math.max(1, Math.min(16, Math.floor(200_000 / Buffer.byteLength(body))))
+			return [path, body.repeat(repetitions)]
+		}),
+	)
+}
+
 // use complete files so a target never splits a character or a declaration
 export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number, maxPaths = 1_000_000): SnapshotFiles {
 	// reject a snapshot that cannot grow by repetition
-	const sourceFiles = [...snapshotFiles].map(([sourcePath, sourceText]) => ({
+	const sourceFiles = [...scaledModules(snapshotFiles, targetBytes)].map(([sourcePath, sourceText]) => ({
 		path: sourcePath,
 		text: sourceText,
 		bytes: Buffer.byteLength(sourceText),
@@ -136,6 +157,12 @@ export async function measureReads(
 	// take a separate median for each available measurement
 	readMetrics.completedRuns = runCount
 	for (const metricName of new Set(readSamples.flatMap((sampleMetrics) => Object.keys(sampleMetrics)))) {
+		// Retain missing measurements even when all other samples were complete.
+		// Sum incomplete runs across samples under the existing benchmark key.
+		if (metricName === "missingMeasurements") {
+			readMetrics[metricName] = readSamples.reduce((total, sample) => total + (sample.missingMeasurements ?? 0), 0)
+			continue
+		}
 		const medianValue = median(readSamples.flatMap((sampleMetrics) => sampleMetrics[metricName] ?? []))
 
 		// retain measured zeros and omit missing values

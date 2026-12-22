@@ -4,13 +4,14 @@ import {
 	isPerformanceControlSubject,
 	type performanceControlSubjects,
 } from "@carlnotes/contracts/inspections"
+import type { SourceReaderCandidate } from "@carlnotes/contracts/sourceReader"
 import { readSymbolLines } from "./inspectionFindingFingerprint"
 import { collectPerformanceCallPaths } from "./inspectionReadDependencies"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { isPerformanceControlPath } from "./inspectionStaticChecks"
+import { isWorkerDispatch } from "./performanceCandidates"
 import { readSnapshotSource } from "./readAvailableSource"
-import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 import { redactInspectionSecretValues } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
@@ -18,10 +19,23 @@ import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 export type SnapshotEvidence = {
 	snapshotFiles: Map<string, string>
 	mapFilesByPath: ReadonlyMap<string, InspectionRepositoryMapFile>
+	workerDispatches?: ReadonlyMap<string, ReadonlyMap<number, string>>
 }
 
 // the files of each repository map by path. every finding of a snapshot shares one index
-const mapFilesByPathOfMap = new WeakMap<InspectionRepositoryMap, ReadonlyMap<string, InspectionRepositoryMapFile>>()
+const snapshotIndexes = new WeakMap<InspectionRepositoryMap, Omit<SnapshotEvidence, "snapshotFiles">>()
+
+// Keep each observation anchored to the exact registration the source reader matched.
+function indexWorkerDispatches(candidates: readonly SourceReaderCandidate[]): Map<string, Map<number, string>> {
+	const dispatches = new Map<string, Map<number, string>>()
+	for (const candidate of candidates) {
+		// Leave registrations without dispatch evidence out of the index.
+		if (isWorkerDispatch(candidate)) {
+			dispatches.getOrInsertComputed(candidate.path, () => new Map()).set(candidate.line, candidate.checkObservation)
+		}
+	}
+	return dispatches
+}
 
 /**
  * Returns a snapshot with the files of its repository map by path. The map is read and indexed once for each snapshot.
@@ -29,11 +43,12 @@ const mapFilesByPathOfMap = new WeakMap<InspectionRepositoryMap, ReadonlyMap<str
 export async function readSnapshotEvidence(
 	snapshotOptions: Parameters<typeof readSnapshotSource>[0],
 ): Promise<SnapshotEvidence> {
-	const { map: repositoryMap } = await readSnapshotSource(snapshotOptions)
-	const mapFilesByPath =
-		mapFilesByPathOfMap.get(repositoryMap) ?? new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
-	mapFilesByPathOfMap.set(repositoryMap, mapFilesByPath)
-	return { snapshotFiles: snapshotOptions.snapshotFiles, mapFilesByPath }
+	const { map: repositoryMap, candidates } = await readSnapshotSource(snapshotOptions)
+	const index = snapshotIndexes.getOrInsertComputed(repositoryMap, () => ({
+		mapFilesByPath: new Map(repositoryMap.files.map((file) => [file.path, file])),
+		workerDispatches: indexWorkerDispatches(candidates),
+	}))
+	return { snapshotFiles: snapshotOptions.snapshotFiles, ...index }
 }
 
 /**
@@ -105,7 +120,18 @@ export function guidanceEvidence(
 	return { digest, lines: symbolLines, dependencies: dependencySources }
 }
 
-export type InspectionGuidanceInput = VerifiedInspectionFinding | RecheckableInspectionFinding
+export type InspectionGuidanceInput = Pick<
+	VerifiedInspectionFinding,
+	| "filePath"
+	| "symbolName"
+	| "startLine"
+	| "endLine"
+	| "findingType"
+	| "mechanism"
+	| "qualityEvidence"
+	| "fixGuidance"
+	| "evidenceDigest"
+>
 
 /**
  * Builds the evidence shared by guidance reuse, rechecks and independent confirmation.
@@ -113,7 +139,11 @@ export type InspectionGuidanceInput = VerifiedInspectionFinding | RecheckableIns
 export function currentGuidanceEvidence(
 	snapshotEvidence: SnapshotEvidence,
 	inspectionGuidanceInput: InspectionGuidanceInput,
-): ReturnType<typeof guidanceEvidence> & { inspectionGuidanceEvidence?: unknown; quotedControlPaths: string[] } {
+): ReturnType<typeof guidanceEvidence> & {
+	inspectionGuidanceEvidence?: unknown
+	quotedControlPaths: string[]
+	excerpts: { path: string; source?: string; fromLine?: number }[]
+} {
 	const { snapshotFiles } = snapshotEvidence
 	const {
 		lines: symbolLines,
@@ -125,6 +155,7 @@ export function currentGuidanceEvidence(
 	const allCitedSites = storedInspectionFindingEvidence?.sites.map(({ path: filePath, line: lineNumber }) => ({
 		path: filePath,
 		line: lineNumber,
+		dispatch: snapshotEvidence.workerDispatches?.get(filePath)?.get(lineNumber),
 		source: snapshotFiles
 			.get(filePath)
 			?.split("\n")
@@ -177,6 +208,12 @@ export function currentGuidanceEvidence(
 		: primaryDigest
 	return {
 		lines: symbolLines,
+		// Retain the visible spans locally so a judgment cannot cite an unseen file.
+		excerpts: [
+			...dependencyEvidence.map(({ path, line, source }) => ({ path, source, fromLine: line })),
+			...(allCitedSites ?? []).map(({ path, line, source }) => ({ path, source, fromLine: Math.max(1, line - 3) })),
+			...performanceControlEvidence.filter((row) => row.source),
+		],
 		digest,
 		dependencies: dependencyEvidence,
 		inspectionGuidanceEvidence,
@@ -200,8 +237,12 @@ function collectPerformanceControlEvidence(
 		],
 		mapFilesByPath,
 	)
-	for (const filePath of mapFilesByPath.keys()) {
-		if (isPerformanceControlPath(filePath, inspectionSubject, snapshotFiles.get(filePath))) {
+	for (const [filePath, file] of mapFilesByPath) {
+		// Include non-imported watches and scaling settings in the independent worker judgment.
+		const text = snapshotFiles.get(filePath)
+		const hasWorkerControl =
+			inspectionSubject === "capacityAndDeploys" && isWorkerControl(file, text, inspectionGuidanceInput)
+		if (hasWorkerControl || isPerformanceControlPath(filePath, inspectionSubject, text)) {
 			controlPaths.add(filePath)
 		}
 	}
@@ -209,20 +250,25 @@ function collectPerformanceControlEvidence(
 	// Hash the full evidence before limiting the excerpt.
 	let remainingCharacters = 24000
 	for (const controlPath of controlPaths) {
-		// Mask the portion that fits the remaining allowance.
+		// Keep small worker files intact so a command, branch or final save survives the keyword filter.
+		const text = snapshotFiles.get(controlPath) ?? ""
+		const excerptLimit = Math.min(remainingCharacters, 2800)
+		const shouldKeepWholeFile = inspectionSubject === "capacityAndDeploys" && text.length <= excerptLimit
 		const controlExcerpt =
 			remainingCharacters > 0
-				? redactInspectionSecretValues("performance", snapshotFiles.get(controlPath) ?? "")
+				? redactInspectionSecretValues("performance", text)
 						.split("\n")
 						// Prioritize lines that describe performance controls.
 						.filter(
 							(controlLine) =>
+								shouldKeepWholeFile ||
 								/budget|reserv|cost|token|deadline|timeout|signal|abort|heartbe|checkpoint|resume|cach|compact|truncat|limit|retry|semaphore|recover|backoff|parallel|concurr|slots|queue|worker|demand|scal|alert|drain|deploy|grace|replica|service/i.test(
 									controlLine,
-								) || controlLine.includes(inspectionGuidanceInput.symbolName),
+								) ||
+								controlLine.includes(inspectionGuidanceInput.symbolName),
 						)
 						.join("\n")
-						.slice(0, Math.min(remainingCharacters, 2800))
+						.slice(0, excerptLimit)
 				: undefined
 		// Deduct the excerpt from the evidence allowance.
 		if (controlExcerpt) {
@@ -237,4 +283,16 @@ function collectPerformanceControlEvidence(
 	}
 
 	return performanceControlEvidence
+}
+
+// Keep watch edits relevant to backlog coverage without invalidating unrelated worker isolation.
+function isWorkerControl(
+	file: InspectionRepositoryMapFile,
+	text: string | undefined,
+	finding: InspectionGuidanceInput,
+): boolean {
+	return (
+		(finding.findingType === "unwatchedQueue" && file.watchedQueues !== undefined) ||
+		(/\.(?:jsonc?|ya?ml|toml)$/i.test(file.path) && /\bqueue\.(?:waiting|active)\b/i.test(text ?? ""))
+	)
 }

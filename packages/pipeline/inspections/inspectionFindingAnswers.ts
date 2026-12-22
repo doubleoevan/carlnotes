@@ -4,6 +4,7 @@ import type { Anthropic } from "@carlnotes/models/models"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
 import { toFindingReportSchema } from "./inspectionFindingReports"
 import { type RiskPlace, riskPlace } from "./readInspectionArchitecture"
 import { type InspectionTool, toInspectionTool } from "./snapshotReadTools"
@@ -18,6 +19,7 @@ const finalMessage = z.object({ riskPlaces: z.array(riskPlace).optional() })
 // what the verifier reads, what takes a verified finding and the session's subjects. absent subjects mean every subject
 type ReportToolOptions = Omit<VerifyInspectionFindingOptions, "report"> & {
 	addInspectionFinding: (inspectionFinding: VerifiedInspectionFinding) => void
+	onDecision?: (decision: InspectionDecision) => void
 	permittedSubjects?: readonly InspectionSubject[]
 }
 
@@ -73,10 +75,12 @@ export function toReportTool({
 	inspectionKind,
 	snapshotFiles,
 	mapFilesByPath,
+	sourceCandidates,
 	addInspectionFinding,
+	onDecision,
 	permittedSubjects,
 }: ReportToolOptions): InspectionTool {
-	return toInspectionTool({
+	const tool = toInspectionTool({
 		name: "reportInspectionFinding",
 		description: "Records one finding. Code checks it against the snapshot and returns why it was refused, if it was.",
 		inputSchema: toFindingReportSchema(inspectionKind),
@@ -86,6 +90,7 @@ export function toReportTool({
 				report: findingReport,
 				snapshotFiles,
 				mapFilesByPath,
+				sourceCandidates,
 			})
 			if (findingVerification.status === "refused") {
 				return { text: findingVerification.reason, isError: true }
@@ -94,10 +99,25 @@ export function toReportTool({
 			if (permittedSubjects && !permittedSubjects.includes(findingVerification.inspectionFinding.subject)) {
 				return { text: "Choose a finding type owned by the current subject.", isError: true }
 			}
+			// save location corrections with verification rejections
+			for (const correction of findingVerification.corrections ?? []) {
+				onDecision?.(correction)
+			}
 			addInspectionFinding(findingVerification.inspectionFinding)
 			return { text: "Recorded.", isError: false }
 		},
 	})
+	// record schema, location, subject and evidence errors
+	return {
+		...tool,
+		run(input): ReturnType<InspectionTool["run"]> {
+			const result = tool.run(input)
+			if (result.isError) {
+				onDecision?.(verificationRejection(input, result.text))
+			}
+			return result
+		},
+	}
 }
 
 function toRiskPlaces(assistantMessage: Anthropic.Beta.BetaMessage): RiskPlace[] {

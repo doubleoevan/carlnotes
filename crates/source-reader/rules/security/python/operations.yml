@@ -1,0 +1,15 @@
+# Inspect changing operands only. Bound SQL parameters have a constant query.
+- {
+    checkName: shellCommand,
+    subject: injection,
+    operations: [system, popen, run, call, Popen, check_call, check_output, create_subprocess_shell],
+  }
+- { checkName: dynamicCode, subject: injection, operations: [eval, exec, compile] }
+- { checkName: rawQuery, subject: injection, operations: [execute, executemany, executescript, raw, extra, text] }
+- { checkName: rawHtml, subject: injection, operations: [mark_safe, Markup, HTMLResponse, render_template_string] }
+- {
+    checkName: fileSystemPath,
+    subject: inputHandling,
+    operations: [open, Path, send_file, FileResponse, read_text, read_bytes],
+  }
+- { checkName: requestUrl, subject: inputHandling, operations: [get, post, put, patch, delete, request, urlopen] }

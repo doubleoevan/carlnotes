@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test"
 import { decideInspectionRead } from "./inspectionReadDecision"
 import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
+import { toStoredInspectionMap } from "./inspectionRepositoryMap"
 import { readTestMap, readTestSource, TEST_READ_FIELDS, TEST_READ_INPUT } from "./sourceReadTestFixtures"
 
 test("a Security read of a changed helper adds the control its calling route imports, or turns full", () => {
@@ -147,10 +148,8 @@ test("a dispatch path that cannot fit never drops its producer silently", () => 
 	])
 	const repositoryMap = readTestMap(snapshotFiles)
 	// compare insufficient and sufficient allowances
-	expect(expandSecurityReadPaths(repositoryMap, ["work.py"], 1, snapshotFiles)).toBeNull()
-	expect(expandSecurityReadPaths(repositoryMap, ["work.py"], 500, snapshotFiles)?.sort()).toEqual(
-		[...snapshotFiles.keys()].sort(),
-	)
+	expect(expandSecurityReadPaths(repositoryMap, ["work.py"], 1)).toBeNull()
+	expect(expandSecurityReadPaths(repositoryMap, ["work.py"], 500)?.sort()).toEqual([...snapshotFiles.keys()].sort())
 })
 
 test("removing or clearing a shared model control revisits operations without an import edge", () => {
@@ -218,9 +217,91 @@ test.each(["load as run_refresh", "other, load as run_refresh", "(\n other,\n lo
 		])
 		const repositoryMap = readTestMap(snapshotFiles)
 		// check both sides of the evidence allowance
-		expect(expandSecurityReadPaths(repositoryMap, ["jobs/work.py"], 500, snapshotFiles)?.sort()).toEqual(
+		expect(expandSecurityReadPaths(repositoryMap, ["jobs/work.py"], 500)?.sort()).toEqual(
 			[...snapshotFiles.keys()].sort(),
 		)
-		expect(expandSecurityReadPaths(repositoryMap, ["jobs/work.py"], 1, snapshotFiles)).toBeNull()
+		expect(expandSecurityReadPaths(repositoryMap, ["jobs/work.py"], 1)).toBeNull()
 	},
 )
+
+test("only an unchanged Python dispatcher can exclude a separate handler, never a shared control", () => {
+	const dispatch =
+		"from orders import accept\nfrom stock import refresh\nfrom auth import verify\nverify()\njobs={'order':accept,'stock':refresh}\njobs[kind](payload)"
+	const files = new Map([
+		["orders.py", "def accept(): pass"],
+		["stock.py", "def refresh(): pass"],
+		["auth.py", "def verify(): pass"],
+		["jobs.py", dispatch],
+	])
+	const previous = readTestMap(files)
+	const selection = ["orders.py", "jobs.py"]
+	// Keep auth even when a sibling handler is the only use of its module.
+	const current = readTestMap(files)
+	expect(expandSecurityReadPaths(current, selection, 500, previous)?.sort()).toEqual([
+		"auth.py",
+		"jobs.py",
+		"orders.py",
+	])
+	expect(expandSecurityReadPaths(current, selection, 500)?.sort()).toEqual([...files.keys()].sort())
+	// A direct call keeps the sibling even with an unchanged dispatcher.
+	const sharedFiles = new Map(files)
+	sharedFiles.set("jobs.py", dispatch.replace("verify()", "verify()\nrefresh()"))
+	const sharedMap = readTestMap(sharedFiles)
+	expect(expandSecurityReadPaths(sharedMap, selection, 500, sharedMap)?.sort()).toEqual([...files.keys()].sort())
+	// Follow every import after a dispatcher edit.
+	files.set("jobs.py", `${dispatch}\nrefresh()`)
+	expect(expandSecurityReadPaths(readTestMap(files), selection, 500, previous)?.sort()).toEqual(
+		[...files.keys()].sort(),
+	)
+})
+
+test("only executable dispatch connects a handler to a producer and the baseline omits job keys", () => {
+	const files = new Map([
+		["work.py", "def load(): pass"],
+		[
+			"main.py",
+			`from work import load
+# jobs = {"comment":load}
+example = '{"text":load}'
+jobs = {"real":load}`,
+		],
+		[
+			"dead.ts",
+			`// enqueueJob("real")
+const example = 'enqueueJob("real")'
+enqueueJob("comment")
+enqueueJob("text")`,
+		],
+		["sender.ts", 'jobs.enqueueJob("real",payload)'],
+		["producer.py", 'app.send_task("real")'],
+		["client.ts", 'queue.sendTask("real")'],
+	])
+	// Keep all producers that submit the registered job key.
+	const map = readTestMap(files)
+	expect(expandSecurityReadPaths(map, ["work.py"], 500)?.sort()).toEqual([
+		"client.ts",
+		"main.py",
+		"producer.py",
+		"sender.ts",
+		"work.py",
+	])
+	const stored = toStoredInspectionMap(map)
+	expect(stored.files.some((file) => "jobHandlers" in file || "submittedJobs" in file)).toBe(false)
+})
+
+test("ordinary dictionaries and ambiguous tables keep imported controls in an incremental Security read", () => {
+	for (const registration of [
+		"OPTIONS = {'nightly': check_limits, 'order': accept}",
+		"OPTIONS = {'nightly': check_limits}\nhandlers = {'order':accept}\nhandlers[kind](payload)",
+	]) {
+		// Put the callback and a shared control in an unchanged module.
+		const files = new Map([
+			["orders.py", "def accept(): pass"],
+			["shared.py", "def check_limits(): pass"],
+			["jobs.py", `from orders import accept\nfrom shared import check_limits\n${registration}`],
+		])
+		// Keep the shared control unless the call and both entries belong to one dispatch table.
+		const map = readTestMap(files)
+		expect(expandSecurityReadPaths(map, ["orders.py", "jobs.py"], 500, map)?.sort()).toEqual([...files.keys()].sort())
+	}
+})

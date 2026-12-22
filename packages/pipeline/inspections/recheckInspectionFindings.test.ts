@@ -171,7 +171,15 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 			if (sentRequests.length === 1) {
 				throw Object.assign(new Error("service unavailable"), { status: 503 })
 			}
-			return toStubTextTurn(JSON.stringify({ mechanismStatus: "absent", severity: "low", isOnHotPath: false }))
+			return toStubTextTurn(
+				JSON.stringify({
+					mechanismStatus: "absent",
+					severity: "low",
+					isOnHotPath: false,
+					reason: "The local map replaces the reported direct network operation.",
+					contradiction: { filePath: "api/orders.ts", line: 2, exactSourceLine: "return orders.map(load)" },
+				}),
+			)
 		})
 
 		// an unchecked issue keeps its previous status
@@ -202,7 +210,12 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 		const replies = [
 			"bad JSON",
 			'{"confirmed":true,"guidance":" "}',
-			'{"confirmed":false,"guidance":""}',
+			JSON.stringify({
+				confirmed: false,
+				guidance: "",
+				reason: "The current map iterates over local values without the reported fetch.",
+				contradiction: { filePath: "api/orders.ts", line: 2, exactSourceLine: "return orders.map(load)" },
+			}),
 			'{"confirmed":true,"guidance":"Page orders"}',
 		]
 		stubInspectModel(async () => toStubTextTurn(replies.shift() ?? ""))
@@ -241,7 +254,15 @@ for (const status of [401, 403, 429, 503]) {
 			if (++calls === 1) {
 				throw Object.assign(new Error("provider rejected request"), { status })
 			}
-			return toStubTextTurn(JSON.stringify({ mechanismStatus: "absent", severity: "low", isOnHotPath: false }))
+			return toStubTextTurn(
+				JSON.stringify({
+					mechanismStatus: "absent",
+					severity: "low",
+					isOnHotPath: false,
+					reason: "The local map replaces the reported direct network operation.",
+					contradiction: { filePath: "api/orders.ts", line: 2, exactSourceLine: "return orders.map(load)" },
+				}),
+			)
 		})
 		// Resume only the missing judgment.
 		await expect(recheckStoredInspectionFindings(findings, store)).rejects.toBeInstanceOf(InspectionOutage)

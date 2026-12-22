@@ -166,6 +166,8 @@ export async function runInspectionFindingPass(
 	const maskedSnapshotFiles = resolveInspectionModelFiles(options)
 	const mapFilesByPath = new Map(map?.files.map((mapFile) => [mapFile.path, mapFile]))
 	const sharedPrompts = await buildUnscopedInspectionPrompts(options, hasScopedReads, maskedSnapshotFiles, map)
+	const { decisions: previousDecisions = [] } = pass
+	const decisions = [...previousDecisions]
 	let reportedInspectionFindings = pass.findings
 	let acceptedSubjects: InspectionSubject[] = []
 	let readPages: NonNullable<InspectionFindingPassCheckpoint["readRanges"]> = []
@@ -217,8 +219,10 @@ export async function runInspectionFindingPass(
 		}
 		const reportTool = toReportTool({
 			inspectionKind,
+			sourceCandidates: options.sourceRead.candidates,
 			snapshotFiles: rawScopeFiles,
 			mapFilesByPath,
+			onDecision: (decision) => decisions.push(decision),
 			addInspectionFinding: (inspectionFinding) => {
 				if (
 					!reportedInspectionFindings.some(
@@ -412,6 +416,8 @@ export async function runInspectionFindingPass(
 					pass = { ...pass, findings: reportedInspectionFindings, ending: { status: "partial", riskPlaces: [] } }
 				}
 
+				// Include rejected siblings with the accepted reports and their shared charge.
+				pass.decisions = [...decisions]
 				recordTurn(inspectionSubject, previousUsage, stepDollars)
 				// Count only pages returned by the tool, including successful members of a batch.
 				pass.coveredPaths = [...new Set([...(pass.coveredPaths ?? []), ...readPages.map((page) => page.path)])]

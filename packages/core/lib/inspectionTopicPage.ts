@@ -280,7 +280,15 @@ export function toInspectionFindingCountsLine(counts: InspectionFindingCounts): 
 export function toInspectionPopupMetadata(
 	finding: Pick<
 		InspectionFinding,
-		"status" | "isNew" | "isUnverified" | "isNotInspected" | "impact" | "subject" | "findingType" | "packageChange"
+		| "status"
+		| "isNew"
+		| "isUnverified"
+		| "isNotInspected"
+		| "impact"
+		| "subject"
+		| "relatedSubjects"
+		| "findingType"
+		| "packageChange"
 	>,
 ): string[] {
 	// Old reads have only a finding type. Use the stored subject when the inspector specified one.
@@ -288,5 +296,12 @@ export function toInspectionPopupMetadata(
 		toInspectionSubject(finding.subject) ??
 		(finding.findingType !== "unknown" ? FINDING_TYPE_SUBJECTS[finding.findingType] : undefined)
 	const types = finding.packageChange?.packageChangeKinds ?? (subject ? [toInspectionSubjectName(subject)] : [])
-	return [...toInspectionFindingMetadataTexts(finding), INSPECTION_FINDING_IMPACT_NAMES[finding.impact], ...types]
+	const relatedSubjectLabels =
+		finding.relatedSubjects?.map((subject) => `Related to ${toInspectionSubjectName(subject)}`) ?? []
+	return [
+		...toInspectionFindingMetadataTexts(finding),
+		INSPECTION_FINDING_IMPACT_NAMES[finding.impact],
+		...types,
+		...relatedSubjectLabels,
+	]
 }

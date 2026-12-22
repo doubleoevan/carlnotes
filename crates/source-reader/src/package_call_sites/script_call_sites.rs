@@ -42,6 +42,7 @@ pub fn list_script_call_sites(
             line: imported_call.line,
             api: api.into(),
             simple_fetch: is_simple_fetch(script_syntax, imported_call),
+            additional_lines: Vec::new(),
             calls_on_line: to_calls_on_line(call_counts, imported_call.line),
         });
     }

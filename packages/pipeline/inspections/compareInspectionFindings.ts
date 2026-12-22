@@ -160,8 +160,9 @@ export async function compareInspectionFindings(
 
 		// Decide coverage and the publication's own reasons only after fencing the revision.
 		const packageCoverage = writtenRow?.inspectionPackageChanges
-		const gaps = toPublicationGaps(writtenRow?.gaps, options.gaps, packageCoverage?.incomplete)
-		const isPartialReport = isInspectionIncomplete(options, { ...writtenRow, gaps })
+		const reportedGaps = toPublicationGaps(writtenRow?.gaps, options.gaps, packageCoverage?.incomplete)
+		const isPartialReport = isInspectionIncomplete(options, { ...writtenRow, gaps: reportedGaps })
+		const gaps = reportedGaps ?? missingCoverage(options, isPartialReport, writtenRow?.budget)
 		// keep unjudged findings when an independent stage added a gap under the lock.
 		const changes = toInspectionFindingChanges({
 			...options,
@@ -401,6 +402,25 @@ function toPublicationGaps(
 ): InspectionGap[] | null {
 	const gaps = mergeInspectionGaps(stored, additions)
 	return isPackageReadIncomplete ? mergeInspectionGaps(gaps, [{ reason: "package" }]) : gaps
+}
+
+// Retain a reason for older interrupted reads even when no gap was saved before publication.
+function missingCoverage(
+	options: CompareInspectionFindingsOptions,
+	isPartial: boolean,
+	budget?: boolean | null,
+): InspectionGap[] | null {
+	if (!isPartial) {
+		return null
+	}
+	if (options.unfinishedSubjects?.length) {
+		return [{ reason: "subject", items: options.unfinishedSubjects }]
+	}
+	// Prefer the known stop over a nonspecific interruption.
+	if (budget) {
+		return [{ reason: "budget" }]
+	}
+	return [{ reason: options.withoutComparison ? "comparison" : "error" }]
 }
 
 function isInspectionIncomplete(

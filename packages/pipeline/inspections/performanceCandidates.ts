@@ -7,7 +7,21 @@ import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { countCandidates } from "./staticCheckCounts"
 
 // the most candidates that one subject's prompt holds
-const MAX_PERFORMANCE_SUBJECT_CANDIDATES = 100
+export const MAX_PERFORMANCE_SUBJECT_CANDIDATES = 100
+
+/**
+ * Matches a JavaScript or TypeScript worker registration with dispatch evidence.
+ */
+export function isWorkerDispatch(
+	candidate: SourceReaderCandidate,
+): candidate is SourceReaderCandidate & { checkObservation: string } {
+	return (
+		candidate.checkName === "workerQueue" &&
+		candidate.subject === "capacityAndDeploys" &&
+		!!candidate.checkObservation &&
+		/\.[cm]?[jt]sx?$/.test(candidate.path)
+	)
+}
 
 // the checks of a database call. a blocking call on the same line replaces these checks
 const DATABASE_CHECK_NAMES = new Set(["loopQuery", "unboundedRead"])
@@ -36,7 +50,7 @@ export function collectPerformanceCandidates({
 	// list each subject's candidates up to the limit of its prompt
 	const candidatesBySubject = new Map<InspectionSubject, InspectionFindingCandidate<"performance">[]>()
 	let candidateCount = 0
-	for (const { subject, path, line, checkName } of keptCandidates) {
+	for (const { subject, path, line, checkName, checkObservation } of keptCandidates) {
 		// record every candidate's path for incremental planning, even past the limit of the subject's prompt
 		candidatePathsBySubject?.get(subject)?.add(path)
 		const subjectCandidates = candidatesBySubject.getOrInsertComputed(subject, () => [])
@@ -52,6 +66,7 @@ export function collectPerformanceCandidates({
 			line,
 			checkName: checkName as InspectionFindingCandidate<"performance">["checkName"],
 			entry: requestRoots.get(path) ?? path,
+			...(checkName === "workerQueue" && checkObservation ? { checkObservation } : {}),
 		})
 	}
 	countCandidates(candidateCount, staticChecksStartedAtMs)
@@ -71,11 +86,11 @@ function keepRequestCandidates(
 	)
 
 	// every other check stands by itself
-	return sourceCandidates.filter(({ checkName, path, line }) => {
+	return sourceCandidates.filter(({ subject, checkName, path, line }) => {
 		const isOnBlockingLine = blockingLines.has(`${path}:${line}`)
 		return checkName === "blockingRequest"
 			? isOnBlockingLine
-			: !isOnBlockingLine || !DATABASE_CHECK_NAMES.has(checkName)
+			: subject !== "databaseQueries" || !isOnBlockingLine || !DATABASE_CHECK_NAMES.has(checkName)
 	})
 }
 

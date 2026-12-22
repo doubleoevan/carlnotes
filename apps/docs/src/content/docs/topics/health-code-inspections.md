@@ -39,7 +39,7 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
-Each package change has a row in **Issues**. Select the package name to open its GitHub repository. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json` or `go.mod` even when no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
+Each package change has a row in **Issues**. Select the package name to open its repository or its PyPI page. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json`, `go.mod` or a Python dependency file even when no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
 
 Open **Report** for Stack health. If Carl couldn’t verify every dependency or release, the report explains the limits of the inspection.
 
@@ -64,6 +64,21 @@ and `go test ./...`.
 Carl skips modules marked `// indirect` and modules you replace with a local folder. In a private repository, he looks
 up a module only if its GitHub repository is public or its path starts with `golang.org/x/`. **Show incomplete checks**
 lists every module he skipped for that reason.
+
+### Python packages
+
+Select a workspace with Python source and a dependency file. Carl reads `pyproject.toml` (standard project metadata
+or Poetry), requirements files and `Pipfile`. He checks the versions in `uv.lock`, `poetry.lock` or `Pipfile.lock`
+against the direct dependencies. A lockfile on its own doesn’t tell Carl which packages you chose.
+
+For example, if you import `yaml` from PyYAML, Carl can link a release to the line that calls `yaml.safe_load`.
+He looks for stable versions on PyPI, checks the declared Python version and reads release notes. A Fix Prompt
+can suggest a feature at that call, a replacement for a retired package or a change to review before upgrading.
+Your agent gets the package evidence and the checks your project declares. Carl never runs Python or installs packages.
+
+Carl skips private indexes, local replacements and versions he can’t verify. In a private repository he needs evidence
+that a package and its installed version are public before looking up its name on PyPI. If PyPI stays down,
+open **Show incomplete checks** for the gaps. The report keeps the changes Carl could verify.
 
 ### How Carl checks a replacement
 
@@ -172,9 +187,11 @@ stores the full value.
 
 ### Models
 
-Only Claude Opus 5.5 reads the code. The dialog shows the other models but you can't pick them. With your own key,
-Security runs on Anthropic, Amazon Bedrock or Google Vertex AI with Claude Opus, never on an OpenAI key. If your key
-has no Claude Opus model, the dialog says so and turns Security off.
+Security uses Claude Opus. CarlNotes starts with Opus 5.6 and may retry a call on 5.5. If your key’s data
+retention settings require the switch, the report explains why Carl used 5.5 for this inspection.
+
+With your own key, you can use Claude Opus on Anthropic, Amazon Bedrock or Google Vertex AI. If your connection
+has no eligible Claude Opus model, the dialog explains why Security is unavailable.
 
 ### Test-first fix prompts
 
@@ -226,13 +243,14 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
 4. New inspections default to **Monthly**. Choose **Weekly** if your plan offers it. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. For private repositories, choose **invite** (the default) to share with specific people or **private**.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
-6. Choose **AI model** below the estimate. Claude Fable 5.2 is the default. Claude Opus 5.5, GPT-6.2 Astra and
+6. Choose **AI model** below the estimate. Claude Fable 5.2 is the default. Claude Opus 5.6, GPT-6.2 Astra and
    GPT-6.2 Sol are also available. The estimate updates when you choose. OpenAI charges more for the GPT models once a
-   selection passes about 1 MB, and the estimate includes it. The topic keeps your choice for later inspections. If you
-   use your own provider, your connected model applies. The model you choose reads the code. Claude Fable 5.2 writes
-   Carl and Vienna's podcast episode whatever you choose, and Claude Opus 5.5 writes it for Security, so they sound the
-   same on every inspection. They work from what the inspection saved: its issues, the field notes and the Takeaways.
-   With your own key, your connected model writes it.
+   selection passes about 1 MB, and the estimate includes it. The topic keeps your choice for later inspections.
+   The model you choose looks for issues. When CarlNotes pays for the models, Claude Fable 5.2 reviews cited code
+   for fix guidance and rechecks, even if you chose GPT. Claude Opus handles those reviews for Security.
+   The same Claude model writes the podcast episode from the saved issues, field notes and Takeaways.
+   With your own key, Carl uses a verified model on your connected provider. If it can’t run the required review,
+   Carl keeps the verified issues, marks the check incomplete and leaves the previous complete read in place.
 7. Press **Start inspection**. The first inspection starts right away. **Cancel** closes the dialog.
 
 The estimate is free. The topic owner pays for the work the inspection does, even when a teammate starts it.
@@ -249,8 +267,12 @@ the size limit sits at the right of the estimate, as "12.4 MB of 345.0 MB", or a
 none is picked. A workspace is a folder that the repo's `package.json` workspaces, `pnpm-workspace.yaml`, `go.work`, or
 `Cargo.toml` workspace members name. **Everything else** holds every file outside them, the files at the
 root among them. A repo with none of those has its top-level folders as its workspaces. The size counts the source
-files Carl reads. Code Quality includes tests. Tech Stack includes JavaScript, TypeScript and Go tests and their
-`package.json` and `go.mod` files. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies and build output stay out too. Carl skips the `generated` and `__generated__` folders and file names containing `.gen.`, `.generated.`, `_pb2.` or `.pb.`.
+files Carl reads. Code Quality includes tests. Security reads test files only for Secrets in code.
+Tech Stack keeps test dependencies and configuration. Performance skips tests and includes deployment configuration in the same size limit. Terraform state, plans and local variable files stay out. Dependencies and build output stay out too. Carl skips the `generated` and `__generated__` folders and file names containing `.gen.`, `.generated.`, `_pb2.` or `.pb.`.
+
+For Python, Carl recognizes `tests/`, `test_*.py`, `*_test.py` and `conftest.py` as tests. Performance and Tech Stack
+skip that code. Every inspection skips `.venv`, `venv`, `env`, `site-packages`, `__pycache__`, `.tox`, `.nox`,
+`.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `build`, `dist` and folders ending in `.egg-info`.
 
 - A repo at or under 345.0 MB is inspected whole unless you switch on workspaces. If the workspaces you pick fit, Carl
   reads every eligible file in them.
@@ -285,8 +307,8 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript and Go, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages and Go modules. |
-| Read-only | Python, Java, Kotlin, Scala, C, C++, C#, F#, Objective-C, Swift, Rust, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
+| Full | TypeScript, JavaScript, Go and Python, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules and Python packages on PyPI. |
+| Read-only | Java, Kotlin, Scala, C, C++, C#, F#, Objective-C, Swift, Rust, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
@@ -297,6 +319,10 @@ If the local checks can't read a file, Carl inspects the rest. **Report** lists 
 read**.
 
 ## When an inspection starts
+
+Carl follows Python calls through packages, including names exported from `__init__.py`. He checks for repeated
+Django or SQLAlchemy queries, blocking work in an async handler and unbounded batches of tasks. If an earlier
+inspection read Python as plain text, Carl reads the selected code in full once to learn these connections.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete read. A change of model needs one new full read. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
 
@@ -524,8 +550,10 @@ Carl uses the GitHub App’s read access to get the selected files at one commit
 the installation, suspend the app or uninstall it, inspections pause. Restore access in GitHub and reconnect the
 repository. Choose **Check again** on the topic to resume. If a public repository turns private, connect it with the GitHub App first. An inspection that reads private code can’t become public even if the repository later goes public.
 
-An inspection sends relevant code, file names and context to the model provider. Your provider’s data retention
-terms apply. CarlNotes keeps encrypted inspection text, findings and takeaways. Reports, recordings and films can
+An inspection sends relevant code, file names and context to the model providers it uses. If CarlNotes pays
+for a GPT inspection, OpenAI receives code for the initial read and Anthropic receives the cited code and context
+for guidance and rechecks. With your own key, the code stays with your connected provider.
+Each provider’s data retention terms apply. CarlNotes keeps encrypted inspection text, findings and takeaways. Reports, recordings and films can
 include details from your code. Consider who can access the topic before inviting anyone.
 
 See the [Security FAQ](/docs/topics/security-faq/) for who can read your code and how long CarlNotes keeps it.

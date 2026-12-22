@@ -33,10 +33,15 @@ export async function collectInspectionFindingCandidates({
 	}
 	// Require a repository-wide scan before calling a changed dependency unused.
 	const repositoryCandidates = await readInspectionFindingCandidates(dependencyFiles, sourceRead)
+	// Never describe an incomplete read as evidence of zero uses.
+	const incompletePackages = new Set(sourceRead.incompletePackages.map((row) => row.packageName))
 	const dependencyCandidates = repositoryCandidates.flatMap((inspectionFindingCandidate) => {
+		// Require a visible declaration and complete source evidence for this package.
 		if (
 			inspectionFindingCandidate.checkName !== "declaredDependency" ||
-			!snapshotFiles.has(inspectionFindingCandidate.path)
+			!snapshotFiles.has(inspectionFindingCandidate.path) ||
+			sourceRead.unreadPaths.length > 0 ||
+			incompletePackages.has(inspectionFindingCandidate.checkObservation)
 		) {
 			return []
 		}
@@ -47,6 +52,7 @@ export async function collectInspectionFindingCandidates({
 				checkObservation: JSON.stringify({
 					dependency: inspectionFindingCandidate.checkObservation,
 					selectedFilesScanned: dependencyFiles.size,
+					hasDynamicLoader: inspectionFindingCandidate.hasDynamicLoader ?? false,
 					staticImports: 0,
 					packageCallSites: 0,
 				}),

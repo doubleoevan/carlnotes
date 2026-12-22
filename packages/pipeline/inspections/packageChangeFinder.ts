@@ -10,6 +10,7 @@ import { reportErrorName } from "@carlnotes/server/monitoring"
 import type { GoModuleEvidenceReader } from "./goModuleEvidence"
 import { loadGoModuleChanges } from "./goPackageChanges"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
+import { recordDecision } from "./inspectionDecisions"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { readInspectionSource } from "./inspectionSourceReader"
 import { loadNpmPackageChanges } from "./npmPackageChanges"
@@ -18,6 +19,8 @@ import { readDependencies } from "./packageDependencies"
 import { isPackageManifestPath } from "./packageManifestPaths"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PerformanceSite } from "./packageReplacementReviews"
+import { loadPythonPackageChanges } from "./pythonPackageChanges"
+import type { PythonEvidenceReader } from "./pythonRegistry"
 import { rankPackageFeatureAdoptions, readSavedRanking } from "./rankPackageFeatureAdoptions"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 import { verifyPackageChanges } from "./verifyPackageChanges"
@@ -33,6 +36,7 @@ export type PackageChangeRead = {
 	isPrivate: boolean
 	loadPackageEvidence?: (packageName: string) => Promise<PackageReleaseEvidence>
 	loadGoModuleEvidence?: GoModuleEvidenceReader
+	loadPythonEvidence?: PythonEvidenceReader
 	save: (
 		packageChanges: InspectionPackageChange[],
 		incomplete: boolean,
@@ -59,8 +63,8 @@ export async function findPackageChangeFindings(
 	if (!dependencies.length && !packageCoverageGaps.length) {
 		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
 	}
-	// load the npm and Go changes into one list. one report holds the changes of both ecosystems
-	const npmDependencies = dependencies.filter(({ ecosystem }) => ecosystem !== "go")
+	// Dispatch only legacy and npm dependencies to npm.
+	const npmDependencies = dependencies.filter(({ ecosystem }) => (ecosystem ?? "npm") === "npm")
 	const goDependencies = dependencies.filter(({ ecosystem }) => ecosystem === "go")
 	const packageChanges = await loadNpmPackageChanges({
 		dependencies: npmDependencies,
@@ -71,6 +75,16 @@ export async function findPackageChangeFindings(
 	packageChanges.push(
 		...(await loadGoModuleChanges({ dependencies: goDependencies, packageChangeRead, packageCoverageGaps, signal })),
 	)
+	const pythonPackageChanges = await loadPythonPackageChanges(
+		dependencies,
+		packageChangeRead,
+		packageCoverageGaps,
+		signal,
+	)
+	packageChanges.push(...pythonPackageChanges.changes)
+	// Keep an exhausted Python-only lookup ungraded through publication and recovery.
+	const isStackHealthUngraded =
+		dependencies.length > 0 && !npmDependencies.length && !goDependencies.length && !pythonPackageChanges.hasEvidence
 	const rankedPackageChanges = groupPackageChanges(packageChanges, dependencies)
 	// Deterministic package evidence remains publishable even if the optional ranking cannot start.
 	let ending: "finished" | "partial" | "stoppedAtBudget" = "finished"
@@ -104,14 +118,26 @@ export async function findPackageChangeFindings(
 	const orderedPackageChanges = selectInspectionPackageChanges(rankedPackageChanges)
 	const { inspectionFindings, fixGuidanceByPackageChangeActionId } = verifyPackageChanges({
 		orderedPackageChanges,
+		onRefusal: (decision) => recordDecision(pass, decision),
 		dependencies,
 		snapshotFiles: packageFiles,
 		packageManifests,
 	})
+	// Publish a Python action only with verified Fix Prompt evidence.
+	const publishablePackageChanges = orderedPackageChanges.filter((row) => {
+		if (row.ecosystem !== "pypi" || row.inspectionFindingFingerprint) {
+			return true
+		}
+		packageCoverageGaps.push({
+			packageName: row.packageName,
+			packageCoverageReason: "Couldn’t verify the Python declaration or call site.",
+		})
+		return false
+	})
 	// collapse identical upstream gaps shared by several workspaces
 	const uniquePackageCoverageGaps = new Map(packageCoverageGaps.map((gap) => [JSON.stringify(gap), gap]))
 	await packageChangeRead.save(
-		orderedPackageChanges,
+		publishablePackageChanges,
 		uniquePackageCoverageGaps.size > 0,
 		fixGuidanceByPackageChangeActionId,
 		[...uniquePackageCoverageGaps.values()],
@@ -123,6 +149,7 @@ export async function findPackageChangeFindings(
 		packageFeatureAdoptionRanking: undefined,
 		upgradeRanking: undefined,
 		findings: toUniqueInspectionFindings(inspectionFindings),
+		unfinishedSubjects: isStackHealthUngraded ? ["stackHealth"] : [],
 		ending: { status: ending, riskPlaces: [] },
 	}
 	await savePass(completedPass, 0)

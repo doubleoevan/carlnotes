@@ -9,6 +9,7 @@ import type { PackageReleaseEvidence } from "@carlnotes/pipeline/inspections/pac
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { recordEvalSpend } from "./inspectionEvalSpend"
+import { fixtureReadOutcome } from "./inspectionFixtures"
 import { toInspectionModelCallReport } from "./inspectionModelCallReport"
 
 type Fixture = {
@@ -41,7 +42,12 @@ const fixtureFindingTypes = new Map([
 ])
 
 // the frozen fixtures by name, with each fixture's digest and found-path bar
-const TECH_STACK_FIXTURES = {
+export const TECH_STACK_FIXTURES = {
+	"tech-stack-python": {
+		digest: "cd1dcde99440357ba85f57155dbedfd99ffbd0a6b311a4d128d003239b47766e",
+		minimumFoundCount: 3,
+		toExpectedFix: (lines: string[]) => lines.join("\n"),
+	},
 	"tech-stack": {
 		digest: "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
 		minimumFoundCount: 9,
@@ -56,23 +62,39 @@ const TECH_STACK_FIXTURES = {
 }
 export type TechStackFixtureName = keyof typeof TECH_STACK_FIXTURES
 
-/**
- * Exercises the real inspection alias against an immutable synthetic repository and frozen upstream evidence, on the
- * bound platform model if one is given.
- */
+// Check the immutable fixture against its reviewed digest.
+export async function readStackFixture(fixtureName: TechStackFixtureName): Promise<Fixture> {
+	const { digest } = TECH_STACK_FIXTURES[fixtureName]
+	const fixtureJsonText = await Bun.file(new URL(`./${fixtureName}.json`, import.meta.url)).text()
+
+	// Reject a changed repository or label before making a model call.
+	if (
+		createHash("sha256")
+			.update(`${JSON.stringify(JSON.parse(fixtureJsonText), null, 2)}\n`)
+			.digest("hex") !== digest
+	) {
+		throw new Error("Tech Stack fixture changed")
+	}
+
+	const fixture: Fixture = JSON.parse(fixtureJsonText)
+
+	return fixture
+}
+
 type PackageSave = import("@carlnotes/pipeline/inspections/packageChangeFinder").PackageChangeRead["save"]
-type Prior = { setupDollars: number; packages?: Parameters<PackageSave>[0] }
+type PackageDecisions = Awaited<ReturnType<typeof findInspectionFindings>>["decisions"]
+type TechStackBaseline = { decisions?: PackageDecisions; setupDollars: number; packages?: Parameters<PackageSave>[0] }
 async function packageBaseline(
 	fixture: Fixture,
 	pairedRead: Awaited<ReturnType<typeof fixtureReadPlan>> | undefined,
 	inspectionModel?: InspectionModel,
-): Promise<Prior> {
+): Promise<TechStackBaseline> {
 	if (!pairedRead) {
 		return { setupDollars: 0 }
 	}
 	// Keep the predecessor's verified package evidence independent of the target's scores.
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
-	const priorRead: Prior = { setupDollars: 0 }
+	const priorRead: TechStackBaseline = { setupDollars: 0 }
 	const predecessorStore = createMemoryCheckpointStore()
 	const predecessorResult = await withInspectionCalls(
 		"tech-stack-before",
@@ -90,7 +112,7 @@ async function packageBaseline(
 				asOf: new Date("2026-12-07T00:00:00Z"),
 			}),
 		async (modelAttempt, pendingCents) => {
-			recordEvalSpend(modelAttempt, pendingCents)
+			await recordEvalSpend({ ...modelAttempt, readMode: "incremental" }, pendingCents)
 			modelAttempts.set(modelAttempt.id, modelAttempt)
 		},
 		inspectionModel ? { inspectionKind: "upgrades", inspectionModel } : undefined,
@@ -98,6 +120,7 @@ async function packageBaseline(
 	if (predecessorResult.passEnding !== "finished" || !predecessorResult.inspectionFindings.length) {
 		throw new Error("Incomplete Tech Stack predecessor")
 	}
+	priorRead.decisions = predecessorResult.decisions
 	priorRead.setupDollars = [...modelAttempts.values()].reduce(
 		(totalDollars, modelAttempt) => totalDollars + (modelAttempt.costDollars ?? 0),
 		0,
@@ -117,6 +140,10 @@ async function packageBaseline(
 	return priorRead
 }
 
+/**
+ * Exercises the real inspection alias against an immutable synthetic repository and frozen upstream evidence, on the
+ * bound platform model if one is given.
+ */
 export async function runTechStackEval(
 	inspectionModel?: InspectionModel,
 	readMode: "full" | "incremental" = "full",
@@ -148,6 +175,9 @@ export async function runTechStackEval(
 		costDollars: number
 		// how the pass ended, the models that served its calls, and the calls off the bound model's aliases
 		passEnding: string
+		decisions?: PackageDecisions
+		predecessorDecisions?: PackageDecisions
+		reportGaps: ReturnType<typeof fixtureReadOutcome>["reportGaps"]
 		modelIds: string[]
 		otherModelCallCount: number
 	}
@@ -155,19 +185,7 @@ export async function runTechStackEval(
 }> {
 	// read the named fixture
 	const { digest, minimumFoundCount, toExpectedFix } = TECH_STACK_FIXTURES[fixtureName]
-	const fixtureJsonText = await Bun.file(new URL(`./${fixtureName}.json`, import.meta.url)).text()
-
-	// Reject a changed repository or label before making a model call.
-	if (
-		createHash("sha256")
-			.update(`${JSON.stringify(JSON.parse(fixtureJsonText), null, 2)}\n`)
-			.digest("hex") !== digest
-	) {
-		throw new Error("Tech Stack fixture changed")
-	}
-
-	// the fixture's snapshot, and a checkpoint store in memory
-	const fixture: Fixture = JSON.parse(fixtureJsonText)
+	const fixture = await readStackFixture(fixtureName)
 	const snapshotFiles = new Map(Object.entries(fixture.files))
 	const checkpointStore = createMemoryCheckpointStore()
 	// record each call, on the bound model if one is given
@@ -178,7 +196,11 @@ export async function runTechStackEval(
 			? await fixtureReadPlan(fixtureName, snapshotFiles, "upgrades", inspectionModel)
 			: undefined
 	const rankScope = JSON.stringify([inspectionModel, readMode, pairedRead?.target ?? digest])
-	const { setupDollars, packages: previousPackages } = await packageBaseline(fixture, pairedRead, inspectionModel)
+	const {
+		setupDollars,
+		packages: previousPackages,
+		decisions: predecessorDecisions,
+	} = await packageBaseline(fixture, pairedRead, inspectionModel)
 	const comparedPackages = new Set(previousPackages?.map((packageRow) => packageRow.packageName))
 	const findInspectionFindingsResult = await withInspectionCalls(
 		fixtureName,
@@ -197,7 +219,7 @@ export async function runTechStackEval(
 				},
 			}),
 		async (modelAttempt, pendingCents) => {
-			recordEvalSpend(modelAttempt, pendingCents)
+			await recordEvalSpend({ ...modelAttempt, readMode }, pendingCents)
 			attempts.set(modelAttempt.id, modelAttempt)
 		},
 		inspectionModel ? { inspectionKind: "upgrades", inspectionModel } : undefined,
@@ -240,6 +262,11 @@ export async function runTechStackEval(
 		inspectionKind: "upgrades",
 		inspectionModel,
 	})
+	const checkpoint = await checkpointStore.read()
+	if (!checkpoint) {
+		throw new Error("Tech Stack read did not save a checkpoint")
+	}
+	const outcome = fixtureReadOutcome(checkpoint, false)
 	const report = {
 		fixtureName,
 		readMode,
@@ -261,11 +288,18 @@ export async function runTechStackEval(
 		extra: extraCount,
 		unitCount: fixture.planted.length + fixture.clean.length,
 		passedUnitCount: foundCount + fixture.clean.length - flaggedCount,
-		isBarMet: foundCount >= minimumFoundCount && !unsupportedCount && !flaggedCount && extraCount <= 2,
+		isBarMet:
+			outcome.passEnding === "finished" &&
+			foundCount >= minimumFoundCount &&
+			!unsupportedCount &&
+			!flaggedCount &&
+			extraCount <= (fixtureName === "tech-stack-python" ? 0 : 2),
 		rankingDollars,
 		architectureDollars: findInspectionFindingsResult.architectureDollars,
 		costDollars: rankingDollars + findInspectionFindingsResult.architectureDollars,
-		passEnding: findInspectionFindingsResult.passEnding,
+		decisions: checkpoint.pass.decisions ?? [],
+		predecessorDecisions,
+		...outcome,
 		...modelCallReport,
 	}
 	console.log(JSON.stringify(report))
@@ -327,6 +361,19 @@ async function findTechStackFindings({
 			metadata: new Map(Object.entries(fixture.metadata ?? {})),
 			loadPackageEvidence: loadFrozenEvidence,
 			loadGoModuleEvidence: loadFrozenEvidence,
+			loadPythonEvidence: async (name) => {
+				const frozenPackageEvidence = await loadFrozenEvidence(name)
+				// Bind the frozen distribution's alternative to its retired version.
+				const packageMetadataByVersion = Object.fromEntries(
+					Object.entries(frozenPackageEvidence.packageMetadataByVersion).map(([version, metadata]) => [
+						version,
+						metadata.deprecated
+							? { ...metadata, replacementPackageName: frozenPackageEvidence.replacementPackageName }
+							: metadata,
+					]),
+				)
+				return { ...frozenPackageEvidence, packageMetadataByVersion }
+			},
 			save,
 		},
 	})

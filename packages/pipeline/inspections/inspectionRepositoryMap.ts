@@ -17,7 +17,9 @@ export type InspectionRepositoryMap = {
 // a call that a read's evidence keeps: the called name and the file that the call's import names, without its line
 export type StoredInspectionCall = Pick<SourceReaderFile["calls"][number], "name" | "path">
 // a map file as a read's evidence keeps it. a map stored before the calls were kept may have none
-export type StoredInspectionMapFile = Omit<InspectionRepositoryMapFile, "calls"> & { calls?: StoredInspectionCall[] }
+export type StoredInspectionMapFile = Omit<InspectionRepositoryMapFile, "calls" | "jobHandlers" | "submittedJobs"> & {
+	calls?: StoredInspectionCall[]
+}
 // a map as a read's evidence keeps it. a live map is one too
 export type StoredInspectionMap = Omit<InspectionRepositoryMap, "files"> & { files: StoredInspectionMapFile[] }
 
@@ -143,6 +145,15 @@ export function limitInspectionMap(
 	return isWholeMap ? map : toInspectionMap(visibleMapFiles)
 }
 
+// Discard whole-file dispatch evidence before storing a baseline or showing an excerpt.
+function withoutDispatch({
+	jobHandlers: _handlers,
+	submittedJobs: _jobs,
+	...file
+}: InspectionRepositoryMapFile): InspectionRepositoryMapFile {
+	return file
+}
+
 function limitMapFile(mapFile: InspectionRepositoryMapFile, visibleText: string): InspectionRepositoryMapFile {
 	// a file seen whole keeps every entry
 	if (isWholeFile(mapFile, visibleText)) {
@@ -152,7 +163,7 @@ function limitMapFile(mapFile: InspectionRepositoryMapFile, visibleText: string)
 	// keep the entries of the visible lines. a quote counts the bytes of the visible text
 	const isLineVisible = toLineVisibility(mapFile, visibleText)
 	return {
-		...mapFile,
+		...withoutDispatch(mapFile),
 		bytes: Buffer.byteLength(visibleText),
 		symbols: mapFile.symbols.filter((sourceSymbol) => isLineVisible(sourceSymbol.line)),
 		calls: mapFile.calls.filter((sourceCall) => isLineVisible(sourceCall.line)),
@@ -347,7 +358,7 @@ export function toStoredInspectionMap(map: InspectionRepositoryMap): StoredInspe
 					.filter((sourceCall) => isCallThroughReexports(sourceCall, symbolNames))
 					.map(({ name, path }) => [toInspectionCallKey({ name, path }), { name, path }]),
 			)
-			return { ...mapFile, calls: [...storedCallsByKey.values()] }
+			return { ...withoutDispatch(mapFile), calls: [...storedCallsByKey.values()] }
 		}),
 	}
 }

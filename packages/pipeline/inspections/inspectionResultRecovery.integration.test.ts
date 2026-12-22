@@ -62,16 +62,20 @@ for (const role of ["recheck", "fieldNotes"] as const) {
 				const inspectionId = options.charge.inspectionId
 				Bun.env.LITELLM_BASE_URL = "http://test.invalid"
 				Bun.env.LITELLM_MASTER_KEY = "fixture"
+				// bind the stubbed price and response to the same permitted deployment
+				const modelId = role === "recheck" ? "claude-fable-5-2" : "claude-opus-5-5"
+				spyOn(prices, "configuredModelId").mockReturnValue(modelId)
 				spyOn(prices, "readLiteLLMModelPrices").mockResolvedValue({
 					...pendingInspectionModelAttempt(inspectionId, "platform", 1).rates,
 					inputCostPerToken: 0.01,
 				})
+				// return the paid result without contacting a model provider
 				const sent = spyOn(globalThis, "fetch").mockImplementation(
 					Object.assign(
 						async () =>
 							Response.json({
 								id: crypto.randomUUID(),
-								model: "claude-opus",
+								model: modelId,
 								type: "message",
 								role: "assistant",
 								stop_reason: "end_turn",

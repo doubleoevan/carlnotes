@@ -1,20 +1,33 @@
 import { posix } from "node:path"
 import { toGitHubRepositoryUrl } from "@carlnotes/contracts/inspectionFindings"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspections } from "@carlnotes/db/schema/inspections"
 import { readInspectionRankIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/publicFetch"
 import { and, eq, isNull } from "drizzle-orm"
+import { sharedExclusion } from "./inspectionFileRules"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { oversizedPackageManifests } from "./measureRepository"
 import type { PackageChangeRead } from "./packageChangeFinder"
 import { packageLockfileNames } from "./packageLockfiles"
-import { findRootManifestPaths, isPackageManifestPath, toPackageManifestName } from "./packageManifestPaths"
+import {
+	findPackageManifestPath,
+	findPythonManifestPaths,
+	findRootManifestPaths,
+	isPackageManifestPath,
+	pythonLockfileNames,
+	pythonManifestPathsByProject,
+} from "./packageManifestPaths"
 import { performanceSites } from "./repositoryJournalReads"
-import { type RepositoryName, RepositoryReadError, type RepositoryReader } from "./repositoryReader"
+import {
+	type RepositoryName,
+	RepositoryReadError,
+	type RepositoryReader,
+	type RepositoryTreeEntry,
+} from "./repositoryReader"
 
 /**
  * Reads bounded lock metadata directly into the finder, outside workflow history.
@@ -36,10 +49,15 @@ export async function pinnedPackageChangeRead({
 	// require source of a supported language and that language's manifest
 	const pathsInSnapshot = [...snapshotFiles.keys()]
 	const rootManifestPaths = findRootManifestPaths(pathsInSnapshot, treeEntries)
-	const manifestNames = new Set(
-		[...rootManifestPaths, ...pathsInSnapshot].filter(isPackageManifestPath).map((path) => posix.basename(path)),
-	)
-	if (!pathsInSnapshot.some((path) => manifestNames.has(toPackageManifestName(path) ?? ""))) {
+	const declarations = new Set([...rootManifestPaths, ...pathsInSnapshot].filter(isPackageManifestPath))
+	const projects = pythonManifestPathsByProject(treeEntries.map((entry) => entry.path))
+	if (
+		!pathsInSnapshot.some((path) =>
+			path.endsWith(".py")
+				? findPythonManifestPaths(path, projects).some((manifest) => declarations.has(manifest))
+				: findPackageManifestPath(path, declarations, projects),
+		)
+	) {
 		throw new Error("No supported workspace at the pinned commit")
 	}
 
@@ -194,36 +212,67 @@ const METADATA_FILE_NAMES: Record<string, string[]> = {
 	"go.mod": ["go.sum", "go.work", "go.work.sum"],
 }
 
-// count the root manifests against the inspection size limit before the workspace locks
+// Apply the shared byte limit to inherited declarations before reading supplemental locks.
+function selectRootMetadata(
+	entries: RepositoryTreeEntry[],
+	snapshot: ReadonlyMap<string, string>,
+	roots: string[],
+	gaps: PackageCoverageGap[],
+): { paths: string[]; remaining: number } {
+	const wanted = new Set(roots)
+	const paths: string[] = []
+	let remaining =
+		INSPECTION_SIZE_LIMIT_BYTES -
+		entries.reduce((total, entry) => total + (snapshot.has(entry.path) ? entry.size : 0), 0)
+	// Count every inherited manifest once, including after snapshot truncation.
+	for (const entry of entries) {
+		const { path, size } = entry
+		if (!wanted.delete(path) || snapshot.has(path) || sharedExclusion(entry)) {
+			continue
+		}
+		// Reject metadata that would exceed the remaining budget.
+		if (size > remaining || size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES) {
+			gaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the available inspection size." })
+			continue
+		}
+		paths.push(path)
+		remaining -= size
+	}
+	// Retain preselected manifests when the caller supplied only the supplemental tree.
+	paths.push(...wanted)
+	return { paths, remaining }
+}
+
+function hasLocalManifest(files: ReadonlyMap<string, string>, directory: string, manifest?: string): boolean {
+	return !!manifest && (directory === "." || files.has(posix.join(directory, manifest)))
+}
 export function selectPackageMetadata(
-	entries: { path: string; size: number }[],
+	entries: RepositoryTreeEntry[],
 	snapshotFiles: ReadonlyMap<string, string>,
 	rootManifestPaths: string[],
 ): { paths: string[]; packageMetadataGaps: PackageCoverageGap[] } {
 	// start with the root manifests to read and the bytes left under the inspection size limit
-	const paths = [...rootManifestPaths]
-	const manifestPaths = new Set([...snapshotFiles.keys(), ...rootManifestPaths].filter(isPackageManifestPath))
-	const manifestNames = new Set([...manifestPaths].map((path) => posix.basename(path)))
-	let remaining =
-		INSPECTION_SIZE_LIMIT_BYTES -
-		entries.reduce(
-			(totalBytes, { path, size }) =>
-				totalBytes + (snapshotFiles.has(path) || rootManifestPaths.includes(path) ? size : 0),
-			0,
-		)
 	const packageMetadataGaps: PackageCoverageGap[] = []
+	const selected = selectRootMetadata(entries, snapshotFiles, rootManifestPaths, packageMetadataGaps)
+	let remaining = selected.remaining
+	const paths = selected.paths
+	const manifestPaths = new Set([...snapshotFiles.keys(), ...paths].filter(isPackageManifestPath))
+	const projects = pythonManifestPathsByProject(manifestPaths)
+	const names = new Set([...manifestPaths].map((path) => posix.basename(path)))
+	const manifestNames = Object.keys(METADATA_FILE_NAMES).filter((name) => names.has(name))
 
 	// a metadata file beside a picked workspace's manifest, within the limits
-	for (const { path, size } of entries) {
+	for (const entry of entries) {
+		const { path, size } = entry
+		if (snapshotFiles.has(path) || sharedExclusion(entry)) {
+			continue
+		}
 		const directory = posix.dirname(path)
-		const manifestName = [...manifestNames].find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(path)))
+		const isPythonLock = pythonLockfileNames.includes(posix.basename(path)) && projects.has(directory)
+		const manifestName = manifestNames.find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(path)))
 
 		// skip a file already read and a file outside the picked workspaces
-		if (
-			!manifestName ||
-			snapshotFiles.has(path) ||
-			(directory !== "." && !snapshotFiles.has(posix.join(directory, manifestName)))
-		) {
+		if (!isPythonLock && !hasLocalManifest(snapshotFiles, directory, manifestName)) {
 			continue
 		}
 		// GitHub returns each file in a separate request.

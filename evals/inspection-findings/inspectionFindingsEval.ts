@@ -15,16 +15,21 @@ import { toInspectionModelAliases } from "@carlnotes/models/inspectionModelAlias
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { evalFlags, readGitState, saveEvalResult } from "../evalHarness"
 import { runCarlNotesDogfoodEval } from "./carlNotesDogfoodEval"
+import { runDecisionGate } from "./decisionRelease"
 import { evaluateFixture, type FixtureReport } from "./evaluateInspectionFixture"
 import {
 	fixtureReadPlan,
 	hasComparableSuiteCosts,
 	isGoSuite,
-	passesGoSuite,
+	MAX_UNLABELLED_COUNT,
+	passesFixtureChecks,
 	passesInspectionGate,
+	requiredControlFindingCount,
+	scoreInspectionKinds,
 	suiteCostChange,
 	toInspectionEvalSuite,
 } from "./inspectionEvalPolicy"
+import { evaluationSpend } from "./inspectionEvalSpend"
 import {
 	BASELINE_PERFORMANCE_FIXTURE_NAMES,
 	GO_FIXTURE_NAMES,
@@ -32,15 +37,15 @@ import {
 	PERFORMANCE_CONTROL_FIXTURE_NAMES,
 	refuseRepositoryRequests,
 } from "./inspectionFixtures"
-import { runTechStackEval, type TechStackFixtureName } from "./techStackEval"
+import { runReliabilityGate } from "./inspectionReliability"
+import { runOpusRelease } from "./opusRelease"
+import { checkInventoryCandidates } from "./pythonCandidates"
+import { runPythonRelease } from "./pythonRelease"
+import { readStackFixture, runTechStackEval, type TechStackFixtureName } from "./techStackEval"
 
 // Pin each comparison to the same bundled prompts.
 delete Bun.env.LANGFUSE_PUBLIC_KEY
 delete Bun.env.LANGFUSE_SECRET_KEY
-// Apply the 9 of 10 and two-extra limits to each ten-issue suite. The release gate requires all 39 issues and 97 labels.
-const MIN_FOUND_COUNT = 9
-const MAX_UNLABELLED_COUNT = 2
-
 // the platform model that --inspection-model names, which the Performance, Quality, and Tech Stack passes run on. with
 // no flag each kind runs on the default model that DEFAULT_INSPECTION_MODEL names
 const inspectionModelFlag = evalFlags["inspection-model"]
@@ -57,14 +62,60 @@ if (requestedReadMode !== "full" && requestedReadMode !== "incremental") {
 const readMode: "full" | "incremental" = requestedReadMode
 // Allow isolated checks only for known suites.
 const requestedSuite = evalFlags.suite
-const SUITE_NAMES = ["performance", "quality", "security", "worker-deploys", "model-calls", "upgrades"]
+if (evalFlags["rerun-failed"] && requestedSuite !== "python-release") {
+	throw new Error("--rerun-failed requires --suite python-release")
+}
+// check fresh Opus calls against the frozen fixture revisions
+if (requestedSuite === "opus-release") {
+	refuseRepositoryRequests()
+	process.exit(await runOpusRelease(Bun.argv.includes("--plan") || !!evalFlags["dry-run"], measuredInspectionModel))
+}
+// Measure the worker sample and then the full release gate on one ledger.
+if (requestedSuite === "guidance-release") {
+	refuseRepositoryRequests()
+	process.exit(await runDecisionGate(Bun.argv.includes("--plan") || !!evalFlags["dry-run"], measuredInspectionModel))
+}
+// Run the reliability checks only on local fixture trees.
+if (requestedSuite === "python-reliability" || requestedSuite === "worker-reliability") {
+	refuseRepositoryRequests()
+	process.exit(
+		await runReliabilityGate(
+			Bun.argv.includes("--plan") || !!evalFlags["dry-run"],
+			boundInspectionModel,
+			requestedSuite === "worker-reliability",
+		),
+	)
+}
+if (requestedSuite === "python-release") {
+	refuseRepositoryRequests()
+	process.exit(
+		await runPythonRelease(
+			Bun.argv.includes("--plan") || !!evalFlags["dry-run"],
+			boundInspectionModel,
+			!!evalFlags["rerun-failed"],
+		),
+	)
+}
+const SUITE_NAMES = [
+	"python-upgrades",
+	"performance",
+	"quality",
+	"security",
+	"worker-deploys",
+	"model-calls",
+	"upgrades",
+]
 const GO_SUITE_NAMES = [...GO_FIXTURE_NAMES, "tech-stack-go"].map(toInspectionEvalSuite)
 if (requestedSuite && ![...SUITE_NAMES, ...GO_SUITE_NAMES].includes(requestedSuite)) {
 	throw new Error("Unexpected suite")
 }
-// refuse an incremental read of a Go suite. the Go fixtures have no predecessor
-if (readMode === "incremental" && requestedSuite && isGoSuite(requestedSuite)) {
-	throw new Error("The Go suites run full reads only")
+// Reject independent language fixtures that have no predecessor.
+if (
+	readMode === "incremental" &&
+	requestedSuite &&
+	(isGoSuite(requestedSuite) || requestedSuite === "python-upgrades")
+) {
+	throw new Error("The independent language suites run full reads only")
 }
 
 // the fixtures in run order, each with the kind and model its calls run as. Security keeps its one allowed model
@@ -80,6 +131,9 @@ const fixtureRuns = await Promise.all(
 		(selectedFixtureName) => !requestedSuite || toInspectionEvalSuite(selectedFixtureName) === requestedSuite,
 	).map(async (fixtureName) => {
 		const fixture = await loadNamedFixture(fixtureName)
+		if (fixtureName === "inventory-service") {
+			await checkInventoryCandidates(fixture)
+		}
 		const inspectionKind: InspectionKind = fixture.labels.inspectionKind ?? "performance"
 		const inspectionModel = inspectionKind === "security" ? SECURITY_INSPECTION_MODEL : boundInspectionModel
 		// Bind the predecessor to the same model and selection.
@@ -90,6 +144,21 @@ const fixtureRuns = await Promise.all(
 		return { fixtureName, fixture, inspectionKind, inspectionModel, pair: pairedRead }
 	}),
 )
+
+// Verify the frozen Python evidence in either offline mode.
+if (
+	(evalFlags["dry-run"] || Bun.argv.includes("--plan")) &&
+	readMode === "full" &&
+	(!requestedSuite || requestedSuite === "python-upgrades")
+) {
+	const pythonTechStackFixture = await readStackFixture("tech-stack-python")
+	console.log(
+		"python-upgrades",
+		measuredInspectionModel,
+		Object.keys(pythonTechStackFixture.files).length,
+		pythonTechStackFixture.planted.length,
+	)
+}
 
 // a dry run lists each pass and the model it binds, and makes no call
 if (evalFlags["dry-run"]) {
@@ -173,13 +242,19 @@ function recordFailure(fixtureName: string, error: unknown): void {
 	console.error("Incomplete evaluation", fixtureName, error instanceof Error ? error.name : "Unknown error")
 }
 // Keep setup costs separate from target reports.
+const pythonTechStackReport = readMode === "full" ? await evaluateStack("tech-stack-python") : undefined
 const npmTechStackReport = await evaluateStack("tech-stack")
 const goTechStackReport = readMode === "full" ? await evaluateStack("tech-stack-go") : undefined
-const techStackReports = [npmTechStackReport, goTechStackReport].filter(
+const techStackReports = [npmTechStackReport, goTechStackReport, pythonTechStackReport].filter(
 	(techStackReport) => techStackReport !== undefined,
 )
-// the totals count the npm fixture. the totals count the Go fixture only in a run of the go-upgrades suite
-const countedTechStackReport = requestedSuite === "go-upgrades" ? goTechStackReport : npmTechStackReport
+// Count npm in the original totals. Score Go and Python package fixtures independently.
+const countedTechStackReport =
+	requestedSuite === "python-upgrades"
+		? pythonTechStackReport
+		: requestedSuite === "go-upgrades"
+			? goTechStackReport
+			: npmTechStackReport
 const fixtureReports: FixtureReport[] = []
 
 // Bound concurrent calls and isolate fixture failures.
@@ -216,29 +291,7 @@ const unlabelledCount = sumOf((fixtureReport) => fixtureReport.unlabelledFinding
 const fixEffortMatchedCount = foundCount - sumOf((fixtureReport) => fixtureReport.fixEffortMisses.length)
 
 // each kind's suite meets the bar on its own fixtures, and a stored text that holds a fake key fails it
-const kindSuites = (["performance", "quality", "security"] as const).map((inspectionKind) => {
-	const reports = countedFixtureReports.filter(
-		(report) => report.kind === inspectionKind && !PERFORMANCE_CONTROL_FIXTURE_NAMES.includes(report.fixtureName),
-	)
-	const foundCount = reports.flatMap((report) => report.foundSymbols).length
-	const flaggedCount = reports.flatMap((report) => [...report.flaggedCleanSymbols, ...report.leftOutFindings]).length
-	const extraCount = reports.flatMap((report) => report.unlabelledFindings).length
-	const secretLeakCount = reports.reduce((leakCountSum, report) => leakCountSum + report.secretMarkerLeakCount, 0)
-
-	// the suite's row in the table
-	return {
-		kind: inspectionKind,
-		found: foundCount,
-		flagged: flaggedCount,
-		extras: extraCount,
-		secretLeaks: secretLeakCount,
-		passed:
-			foundCount >= MIN_FOUND_COUNT &&
-			flaggedCount === 0 &&
-			extraCount <= MAX_UNLABELLED_COUNT &&
-			secretLeakCount === 0,
-	}
-})
+const kindSuites = scoreInspectionKinds(countedFixtureReports)
 // score each control fixture independently of the original threshold
 const performanceControlSuites = PERFORMANCE_CONTROL_FIXTURE_NAMES.map((fixtureName) => {
 	const controlFixtureReport = fixtureReports.find((fixtureReport) => fixtureReport.fixtureName === fixtureName)
@@ -252,7 +305,7 @@ const performanceControlSuites = PERFORMANCE_CONTROL_FIXTURE_NAMES.map((fixtureN
 			!controlFixtureReport.unfinishedSubjects.length &&
 			!controlFixtureReport.unknownReceipts &&
 			// check symbol coverage and fixture labels
-			controlFixtureReport.foundSymbols.length === (fixtureName === "model-calls" ? 6 : 3) &&
+			controlFixtureReport.foundSymbols.length === requiredControlFindingCount(fixtureName) &&
 			controlFixtureReport.passedUnitCount === controlFixtureReport.unitCount &&
 			!controlFixtureReport.leftOutFindings.length &&
 			!controlFixtureReport.unlabelledFindings.length &&
@@ -268,7 +321,7 @@ const goSuites = GO_FIXTURE_NAMES.map((fixtureName) => {
 		flagged: goFixtureReport?.flaggedCleanSymbols.length,
 		extras: goFixtureReport?.unlabelledFindings.length,
 		secretLeaks: goFixtureReport?.secretMarkerLeakCount,
-		passed: !!goFixtureReport && passesGoSuite(goFixtureReport, MAX_UNLABELLED_COUNT),
+		passed: !!goFixtureReport && passesFixtureChecks(goFixtureReport, MAX_UNLABELLED_COUNT),
 	}
 })
 const suiteChecks = [
@@ -337,6 +390,16 @@ const unpricedModelAttemptCount =
 	(countedTechStackReport?.unknownReceipts ?? 0) + sumOf((fixtureReport) => fixtureReport.unknownReceipts)
 // Check coverage independently of the grade.
 const isReadComplete =
+	!evaluationSpend().refused &&
+	(requestedSuite !== undefined ||
+		readMode !== "full" ||
+		(!!pythonTechStackReport?.isBarMet &&
+			// Require the independent Python ranking to finish on its bound model.
+			pythonTechStackReport.passEnding === "finished" &&
+			!pythonTechStackReport.unknownReceipts &&
+			!pythonTechStackReport.otherModelCallCount &&
+			pythonTechStackReport.rankingDollars > 0 &&
+			Math.abs(pythonTechStackReport.receiptDollars - pythonTechStackReport.costDollars) < 0.000001)) &&
 	failedFixtures.every((fixtureName) => !requestedSuite && isGoSuite(toInspectionEvalSuite(fixtureName))) &&
 	findingPassEndings.every((passEnding) => passEnding === "finished") &&
 	countedFixtureReports.every(
@@ -409,6 +472,7 @@ await saveEvalResult({
 	runCount,
 	inspectionRead: {
 		readMode,
+		refusals: evaluationSpend().refusals,
 		model: measuredInspectionModel,
 		findingPromptVersion: 19,
 		scopeVersion: 1,

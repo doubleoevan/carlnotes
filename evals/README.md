@@ -436,6 +436,185 @@ release gate requires all 39 source issues and all 97 labels, including ten veri
 package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
 switch. Fix effort is reported separately.
 
+### Python fixtures and the release gate
+
+`pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a
+model runs. Its paired predecessor exports a session factory from the initializer. The target drops that export.
+`--suite python-upgrades` reads `tech-stack-python.json` and checks adoption, replacement and review with two clean
+controls. Python and Go package scores stay outside the 97 original labels.
+
+Use `--suite python-release --plan` for the unpaid rehearsal. Set `INSPECTION_EVAL_PRICE_LEDGER` to an existing
+SQLite ledger of settled model calls, `INSPECTION_EVAL_LEDGER` to the same change ledger for every invocation and
+`INSPECTION_EVAL_LIMIT_DOLLARS=60`. The plan takes the larger of the recorded target cost and its call count at
+the ledger’s mean settled price, then adds predecessor cost. The new Python package fixture uses the npm fixture as
+its initial price reference.
+
+Remove `--plan` to run inventory, Python Tech Stack, the eight incremental pairs and the remaining full suites.
+`pythonRelease.ts` saves the plan, settled and reserved spend, completed results and unrun prices beside the ledger
+in a file ending in `.json`. Keep both files. An interrupted run can reuse completed results. A refused reservation
+stops the run and blocks a passing result. Never replace the ledger to restart its allowance.
+Only one release or reliability run can write results for a ledger at a time. Keep its SQLite `.lock` file in
+place. The operating system releases the lock when the process exits. A resume requires the same recorded
+Inspection model. `inspectionReleaseSuite.ts` checks the fixture name, tree, labels, mode and both incremental
+maps before reusing a result. An incompatible result stays on disk and blocks the run. A checkpoint without a model cannot supply results to a new paid run.
+
+After fixing a miss, use `--suite python-release --rerun-failed --plan` with the original ledger to price the
+affected reads from their last receipts and the ledger's settled prices. Remove `--plan` for the paid rerun.
+The runner saves the previous checkpoint beside it with a `.before-<timestamp>` suffix. It marks every requested
+read incomplete before starting, keeps the other suites and replaces each selected score with the latest attempt.
+The same gate checks the combined results. A rerun of an incremental pair includes its predecessor.
+
+### Confirm an Opus deployment
+
+Use a fresh ledger and the completed 5.5 run as a read-only price reference. Review the quotes for all 21
+suites and the two additional rounds before dropping `--plan`.
+
+```sh
+doppler run --project carlnotes --config dev -- env \
+  INSPECTION_EVAL_LIMIT_DOLLARS=60 \
+  INSPECTION_EVAL_LEDGER=logs/opus56-evals.sqlite \
+  INSPECTION_EVAL_PRICE_LEDGER=logs/python-inspection-evals.sqlite \
+  INSPECTION_EVAL_REFERENCE=logs/python-inspection-evals.sqlite.evidence-gate-160.json \
+  bun evals/inspection-findings/inspectionFindingsEval.ts --suite opus-release --inspection-model anthropicStandard --plan
+```
+
+The runner checks model IDs and rates before the first call. It runs four fixtures at a time with one
+reservation queue. The three reliability suites below each need two complete passes out of three. The other
+18 run once. The first passing report in round order contributes to the aggregate checks for each repeated
+suite. No labels move between attempts. A refused reservation blocks release.
+
+Each physical attempt in `model_attempts` joins its charge by ID. Group by suite, round, Inspection and
+logical call to count calls that used 5.5. Verify a fallback against the earlier rejected 5.6 receipts and
+compare Security separately. The ledger’s `.opus.json` file keeps each sample and the final verdict.
+The `.opus-grade.json` file keeps the full and incremental totals.
+
+### Release gate reliability
+
+The earlier $85 reliability check kept 18 results from the 21-suite pass and measured the three affected suites in
+three new rounds. The later evidence check ran all 21 suites again. Use the same fixture commits, labels, models and prompts throughout. Each round reads
+`worker-deploys` in full, reads its predecessor and incremental target, then reads `freight-gateway/quality` in full.
+Check that `workerQueue` points at `src/jobs.js:3` in both selections before paying for any round.
+
+Grade each attempt independently after verification and guidance. Both worker modes require all five labels and
+zero extras. Go Quality requires all twelve labels and allows at most two extras. A missed issue, flagged clean
+symbol, leak, incomplete read, wrong model or unresolved charge fails that attempt. An incremental read must read
+the changed path. Keep the existing 39-issue and 97-label checks on each complete release pass.
+
+**Each suite needs two passing attempts out of three.** Finish all nine attempts. Never combine labels from
+different attempts. A missing result or a refused reservation blocks release. Keep every attempt’s labels, misses,
+extras, cost and verdict in the ledger’s `.reliability.json` file. `inspectionReliability.ts` refuses to overwrite it or run with a limit above $85.
+
+Use the existing ledger and the last full gate’s results as the price reference. The original $60 target is soft.
+The approved $85 limit covers every attempt on this ledger, including prior work and predecessor reads.
+
+```sh
+doppler run --project carlnotes --config dev -- env \
+  INSPECTION_EVAL_LIMIT_DOLLARS=85 \
+  INSPECTION_EVAL_LEDGER=logs/python-inspection-evals.sqlite \
+  INSPECTION_EVAL_REFERENCE=logs/python-fresh-70.json \
+  bun evals/inspection-findings/inspectionFindingsEval.ts --suite python-reliability --plan
+```
+
+Review all three prices before removing `--plan`. The reference must match the ledger balance and the model before the first round.
+New release results carry label digests. Older references may supply prices for fresh reliability attempts.
+They cannot provide scores for a resumed release.
+
+#### Confirm the worker evidence change
+
+The first v20 rounds passed **2 of 3** full reads and **0 of 3** incremental reads, all with zero extras.
+Full run 2 lost two reports during guidance. Incremental runs 1 and 2 had no earlier pool finding to recheck.
+Incremental run 3 kept all five labels but ended partial. Its original result omitted the reason.
+The design records the receipt evidence and the limits of that diagnosis.
+
+The worker confirmation repeats both modes three times on the same ledger. Keep the passing Go Quality
+rounds. Check all five worker labels, zero extras and a complete read on each attempt. Each mode still needs
+two passes out of three. A partial result includes its reasons even when every subject finished. Compare
+predecessor fingerprints, verified fingerprints and earlier recheck decisions to locate a lost report.
+
+```sh
+doppler run --project carlnotes --config dev -- env \
+  INSPECTION_EVAL_LIMIT_DOLLARS=85 \
+  INSPECTION_EVAL_LEDGER=logs/python-inspection-evals.sqlite \
+  INSPECTION_EVAL_REFERENCE=logs/python-inspection-evals.sqlite.reliability.json \
+  bun evals/inspection-findings/inspectionFindingsEval.ts --suite worker-reliability --plan
+```
+
+The plan quotes the highest estimate from the three earlier runs of each mode, including each predecessor.
+Remove `--plan` to start the six attempts. The runner writes a separate `.worker-reliability.json` file next
+to the original record and refuses to overwrite either set of results.
+
+The v20 confirmation recorded Full **1/3** · Incremental **3/3**. Full mode failed the two-of-three rule. Incremental mode passed all three attempts. That round stopped before release and prompt publication. The change design lists each attempt, including misses and extras.
+
+#### Confirm guidance across the release gate
+
+All six preceding worker reads used Opus 5.5, including guidance. Their reports saved the served model IDs
+for the read as a whole. The new reports separate guidance and recheck models from discovery. A decision
+that can remove a finding requires Fable for Performance, Quality and Tech Stack and Opus for Security.
+Every applicable full read runs guidance, including the predecessor of an incremental read.
+
+Check the original ledger and the prices from the earlier 21 suites before paying for a call.
+
+```sh
+doppler run --project carlnotes --config dev -- env \
+  INSPECTION_EVAL_LIMIT_DOLLARS=100 \
+  INSPECTION_EVAL_LEDGER=logs/python-inspection-evals.sqlite \
+  INSPECTION_EVAL_REFERENCE=logs/python-fresh-70.json \
+  bun evals/inspection-findings/inspectionFindingsEval.ts --suite guidance-release --inspection-model anthropicStandard --plan
+```
+
+Remove `--plan` for the single authorized pass. The runner checks the starting balance against the six worker
+results and reserves two new files next to that ledger. `.guidance-workers.json` records three independent
+full attempts. At least two must pass all five labels with zero extras. `.guidance-gate.json` records a fresh
+pass of all 21 suites, including both worker modes. Every suite must pass its existing bar. Keep every clean
+control clear. A refused charge or unfinished suite blocks release. Prior results supply prices only.
+
+For each miss, match the label against verified fingerprints and the `decisions` and `predecessorDecisions`
+arrays. Each entry records the stage, outcome, file, line and reason. A removal by judgment also records
+the location of the contradiction. A retained doubt keeps the finding. Check `decisionModels` and
+`predecessorDecisionModels` for the serving IDs. The runner also prints the decisions for each fixture.
+Never treat a missing proposal as a recorded rejection.
+
+#### Resume a gate after a refused reservation
+
+Use the same command with `INSPECTION_EVAL_LIMIT_DOLLARS=130` and the original ledger and reference.
+Keep `--plan` for the unpaid check. The runner checks the ledger balance, discovery model, fixture
+revisions, labels and paired maps, then grades the original three worker attempts again from the saved
+results. A failed completed suite blocks continuation. The estimate includes the blocked pair and
+the unrun suites. A scored read that encountered a refused reservation must run again.
+
+Remove `--plan` for the authorized continuation. The runner writes `.guidance-gate-130.json` alongside
+the two original files. A request that cannot fit alongside another in-flight maximum waits for a
+receipt. The ledger then checks the entire new reservation in one transaction. Unknown costs stay
+reserved. A refused reservation still blocks release.
+
+Check `refusals` in the saved gate result or the `Ledger refusal` log lines for the fixture and read mode,
+role, subject, step, model alias, logical call ID, attempt ID and number. `requestedCents` is the amount
+requested before dispatch. A missing price appears as `null`. The ledger balance and limit are in
+microdollars. Each refused request also survives a process exit in the SQLite `refused_reservations`
+table. These records stay separate from charges and apply to the run that produced them.
+
+#### Check the evidence rules on all 21 suites
+
+Use the completed guidance gate as the price reference. The unpaid check validates the ledger balance,
+discovery model, fixture trees, labels and both maps of each incremental pair. It quotes each fixture
+including setup. Run it from the repository root.
+
+```sh
+INSPECTION_EVAL_LIMIT_DOLLARS=160 \
+  INSPECTION_EVAL_LEDGER=logs/python-inspection-evals.sqlite \
+  INSPECTION_EVAL_REFERENCE=logs/python-inspection-evals.sqlite.guidance-gate-130.json \
+  bun evals/inspection-findings/inspectionFindingsEval.ts --suite guidance-release --inspection-model anthropicStandard --plan
+```
+
+For the authorized pass, run the command under the development configuration with `--plan` removed.
+The runner reserves `.evidence-gate-160.json` on the same ledger and starts with an empty result set.
+It saves each outcome and applies the original bars to all 21 suites. Every suite must pass. Any refused
+reservation, incomplete read or failed suite blocks release.
+
+Look in `decisions` and `predecessorDecisions` for verification outcomes `normalized` and `clamped`.
+The latter records the original range and corrected end. A comparison records `merged` or `separate`
+with both locations, fingerprints and the reason. A correction does not count as a rejection.
+
 ### Compare Inspection models
 
 Use `--dry-run` to inspect the bound model and file counts without paying for a call. The unflagged command runs the
@@ -450,7 +629,7 @@ DEFAULT_INSPECTION_MODEL=anthropicPremium doppler run --preserve-env=DEFAULT_INS
 Add `--inspection-model anthropicPremium` or `--inspection-model anthropicStandard` and `--read-mode full`
 or `--read-mode incremental` for a separate result under `evals/results/scoped-reads/`. Security always uses Opus. Add
 `--suite` with `performance`, `model-calls`, `worker-deploys`, `quality`, `security`, `upgrades`, `go-performance`,
-`go-quality`, `go-security` or `go-upgrades` for a focused check.
+`go-quality`, `go-security`, `go-upgrades` or `python-upgrades` for a focused check.
 
 Set `INSPECTION_EVAL_LEDGER` to the same local SQLite file for every run in a change. The harness holds the worst-case
 charge before dispatch, settles each model attempt's cost once and refuses a call that would reach $200. Set

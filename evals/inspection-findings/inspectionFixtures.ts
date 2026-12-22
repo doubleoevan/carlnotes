@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { inspectionFixEfforts } from "@carlnotes/contracts/inspectionFindings"
 import {
 	INSPECTION_KINDS,
+	type InspectionGap,
 	inspectionFindingTypes,
 	inspectionSubjects,
 	isPerformanceControlSubject,
@@ -15,8 +16,12 @@ import {
 	type InspectionFindingsResult,
 } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { createFixtureRepositoryReader } from "@carlnotes/pipeline/inspections/fixtureRepositoryReader"
-import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
+import {
+	createMemoryCheckpointStore,
+	type InspectionCheckpoint,
+} from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { prepareInspectionGuidance } from "@carlnotes/pipeline/inspections/inspectionGuidance"
+import { toInspectionGaps } from "@carlnotes/pipeline/inspections/inspectionReportCoverage"
 import {
 	listSnapshotFilePaths,
 	redactPerformanceConfigSecrets,
@@ -24,7 +29,7 @@ import {
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { type InspectionContext, readInspectionContext } from "@carlnotes/pipeline/inspections/readInspectionContext"
 import {
-	hasCompleteRechecks,
+	hasUnverifiedEarlierFindings,
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import type { RepositoryName, RepositoryTreeEntry } from "@carlnotes/pipeline/inspections/repositoryReader"
@@ -43,6 +48,8 @@ export const FIXTURE_REPOSITORIES_PATH = join(import.meta.dir, "repositories")
 
 // the hosts a fixture's reads replace, which a request to fails the run
 const REFUSED_HOSTS = [
+	"pypi.org",
+	"files.pythonhosted.org",
 	"registry.npmjs.org",
 	"proxy.golang.org",
 	"github.com",
@@ -92,6 +99,9 @@ export type FixtureInspectionFindingPass = InspectionFindingsResult & {
 	costDollars: number
 	coveredPathsBySubject: Map<string, Set<string>>
 	unfinishedSubjects: string[]
+	reportGaps: InspectionGap[]
+	verifiedFingerprints: string[]
+	recheckDecisions: Record<string, string>
 }
 
 /**
@@ -213,6 +223,16 @@ function combinedFindings(
 	// Return each still-open fingerprint once.
 	return openInspectionFindings
 }
+// Capture the same coverage reasons as publication while the fixture checkpoint still exists.
+export function fixtureReadOutcome(
+	checkpoint: InspectionCheckpoint,
+	hasMissingRecheck: boolean,
+): Pick<FixtureInspectionFindingPass, "reportGaps" | "passEnding"> {
+	const reportGaps = toInspectionGaps({}, checkpoint, hasMissingRecheck ? [{ reason: "earlierRecheck" }] : [], false)
+	const status = checkpoint.pass.ending?.status ?? "partial"
+	return { reportGaps, passEnding: reportGaps.length && status === "finished" ? "partial" : status }
+}
+
 export async function runFixtureInspectionFindingPass(
 	fixture: InspectionFixture,
 	previousRead?: {
@@ -270,10 +290,10 @@ export async function runFixtureInspectionFindingPass(
 		})),
 	}
 	const findInspectionFindingsResult = await findInspectionFindings(inspectionOptions)
-	if (previousRead || shouldVerifyPerformanceControls) {
-		await withInspectionStep("recheck", () => recheckInspectionFindings(inspectionOptions))
-		await prepareInspectionGuidance(inspectionOptions)
-	}
+	const verifiedFingerprints = findInspectionFindingsResult.inspectionFindings.map((row) => row.fingerprint)
+	// Exercise the production judgment path on every finding, independently of the planted labels.
+	await withInspectionStep("recheck", () => recheckInspectionFindings(inspectionOptions))
+	await prepareInspectionGuidance(inspectionOptions)
 
 	// what the pass spent, with the architecture read and the context
 	const finalCheckpoint = await checkpointStore.read()
@@ -285,7 +305,17 @@ export async function runFixtureInspectionFindingPass(
 		coveredPathsBySubject.set(subjectName, new Set(coveredPaths))
 	}
 	const openInspectionFindings = combinedFindings(finalCheckpoint, previousRead?.findings)
-	const isReadIncomplete = previousRead && !(await hasCompleteRechecks(inspectionOptions))
+	const missingRecheck = hasUnverifiedEarlierFindings(inspectionOptions, finalCheckpoint)
+	// Distinguish an unresolved judgment from a report made again in the target read.
+	const recheckDecisions = Object.fromEntries(
+		inspectionOptions.storedFindings.map((row) => {
+			const result = finalCheckpoint.rechecks?.results[row.id]
+			const decision = result?.isCut
+				? "truncated"
+				: (result?.mechanismStatus ?? (verifiedFingerprints.includes(row.fingerprint) ? "reported" : "unresolved"))
+			return [row.fingerprint, decision]
+		}),
+	)
 	// combine pass, guidance and recheck costs
 	const passDollars =
 		finalCheckpoint.pass.spentDollars +
@@ -296,8 +326,10 @@ export async function runFixtureInspectionFindingPass(
 		coveredPathsBySubject,
 		unfinishedSubjects: finalCheckpoint.pass.unfinishedSubjects ?? [],
 		inspectionFindings: openInspectionFindings,
-		passEnding:
-			isReadIncomplete || finalCheckpoint.isGuidanceIncomplete ? "partial" : findInspectionFindingsResult.passEnding,
+		decisions: finalCheckpoint.pass.decisions ?? [],
+		...fixtureReadOutcome(finalCheckpoint, missingRecheck),
+		verifiedFingerprints,
+		recheckDecisions,
 		costDollars: passDollars + findInspectionFindingsResult.architectureDollars + fixture.context.costDollars,
 	}
 }

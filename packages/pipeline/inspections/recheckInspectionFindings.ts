@@ -16,6 +16,7 @@ import type {
 	InspectionRechecks,
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents } from "./inspectionCost"
+import { findingDecision, recordDecision } from "./inspectionDecisions"
 import { matchStoredInspectionFindings } from "./inspectionFindingFingerprint"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { InspectionOutage } from "./inspectionPassEnding"
@@ -118,12 +119,31 @@ export async function recheckInspectionFindings({
 						unchangedFiles,
 					)
 					if (verifyStoredEvidenceResult === "possiblyMoved") {
+						await queueCheckpointWrite(async () => {
+							recordDecision(
+								checkpoint.pass,
+								findingDecision(
+									inspectionFinding,
+									"recheck",
+									"unresolved",
+									"An excluded site or possible move prevents a local absence check.",
+								),
+							)
+							hasUnsavedResult = true
+						})
 						return
 					}
 
 					// Batch local judgments into the next checkpoint.
 					if (verifyStoredEvidenceResult) {
 						await queueCheckpointWrite(async () => {
+							if (verifyStoredEvidenceResult.mechanismStatus === "absent") {
+								const reason = treePaths.has(inspectionFinding.filePath)
+									? "The original symbol is absent from the file and the selected tree."
+									: "The pinned tree no longer contains the cited file or symbol."
+								// Retain the original coordinate even when the file disappeared.
+								recordDecision(checkpoint.pass, findingDecision(inspectionFinding, "recheck", "removed", reason))
+							}
 							rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, verifyStoredEvidenceResult)
 							hasUnsavedResult = true
 						})
@@ -151,6 +171,9 @@ export async function recheckInspectionFindings({
 					await queueCheckpointWrite(async () => {
 						// Retain the current status if the answer cannot be interpreted.
 						rechecks = { ...rechecks, spentDollars: rechecks.spentDollars + modelRecheck.dollars }
+						if (modelRecheck.decision) {
+							recordDecision(checkpoint.pass, modelRecheck.decision)
+						}
 						if (modelRecheck.result) {
 							rechecks = toRechecksWithResult(rechecks, inspectionFinding.id, modelRecheck.result)
 						}

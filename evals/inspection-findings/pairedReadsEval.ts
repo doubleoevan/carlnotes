@@ -182,7 +182,7 @@ async function measureInspectionRead(
 		},
 		async (modelAttempt, pendingCents) => {
 			// charge the attempt to the shared spend record, then keep its cost and latest row
-			recordEvalSpend(modelAttempt, pendingCents)
+			await recordEvalSpend(modelAttempt, pendingCents)
 			costDollarsByAttemptId.set(modelAttempt.id, modelAttempt.costDollars)
 			modelAttempts.set(modelAttempt.id, modelAttempt)
 			if (modelAttempt.durationMs !== null) {
@@ -237,7 +237,7 @@ async function measureTitles(storedFindings: StoredInspectionFinding[]): Promise
 			}),
 		async (attemptRow, pendingCents) => {
 			// charge the attempt to the shared spend record and keep its latest row
-			recordEvalSpend(attemptRow, pendingCents)
+			await recordEvalSpend(attemptRow, pendingCents)
 			modelAttempts.set(attemptRow.id, attemptRow)
 		},
 		securityBinding,

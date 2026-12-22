@@ -27,6 +27,13 @@ export function inspectionLineage(inspectionId: string): SQL {
 	) as ancestry`
 }
 
+/** Redirect queued or resumed calls after a retention denial or an exhausted 5.6 retry. */
+export class InspectionOpusFallbackRequired extends Error {
+	constructor(readonly reason: NonNullable<InspectionModelAttempt["opusFallback"]>) {
+		super("Inspection call requires the previous Opus release")
+	}
+}
+
 export class InspectionLimitError extends Error {}
 
 /** End the finding pass locally without treating refused admission as a provider outage. */
@@ -163,6 +170,9 @@ export async function reserveInspectionModelAttempt(
 		}
 		assertFinderOpen(measurement.role, inspectionRow)
 		await verifyScriptAccess(transaction, measurement, inspectionRow.isScriptPending)
+		// Recheck the owner's route after any wait for another request to settle.
+		const providerGrant = await inspectionGrant(inspectionId, transaction)
+		assertRetentionRoute(measurement, providerGrant?.requiresOpus55)
 		// Reuse a hold only while the pass remains open.
 		if (inspectionRow.revision != null) {
 			assertOpenDispatch(inspectionRow.status, inspectionRow.stage, measurement.role, inspectionRow.isScriptPending)
@@ -179,6 +189,7 @@ export async function reserveInspectionModelAttempt(
 			inspectionId,
 			inspectionRow,
 			pendingCents,
+			providerGrant,
 			inspectionOwner?.id,
 			inspectionRow.isScriptPending,
 		)
@@ -193,6 +204,18 @@ export async function reserveInspectionModelAttempt(
 			throw new Error("Inspection attempt already reserved")
 		}
 	})
+}
+
+// Admit a 5.5 retention recovery only after the same Inspection recorded the denial.
+function assertRetentionRoute(measurement: InspectionModelAttempt, requiresOpus55 = false): void {
+	const usesRetentionRoute = measurement.opusFallback === "data_retention" && measurement.modelId === "claude-opus-5-5"
+	if (requiresOpus55 && !usesRetentionRoute) {
+		throw new InspectionOpusFallbackRequired("data_retention")
+	}
+	// Refuse a retention override without an earlier denial.
+	if (measurement.opusFallback === "data_retention" && !requiresOpus55) {
+		throw new Error("Inspection model route changed")
+	}
 }
 
 // Recheck the original owner's access on every route, including a queued retry.
@@ -273,8 +296,8 @@ async function isInspectionDispatchReserved(
 			and (${otherChapter})[3]<>${chapter[3]}) is true`
 		: sql`false`
 	// Block an unresolved or previously completed step.
-	const [blockingAttempt] = await transaction
-		.select({ id: inspectionModelCalls.id })
+	const priorAttempts = await transaction
+		.select({ measurement: inspectionModelCalls.measurement, pendingCents: inspectionModelCalls.pendingCents })
 		.from(inspectionModelCalls)
 		.where(
 			and(
@@ -284,15 +307,64 @@ async function isInspectionDispatchReserved(
 						${sibling} or ${siblingChapter}
 					)) or
 					((${callRole}='finder' or ${logicalCallId} like 'result:%' or ${logicalCallId} like 'script:%')
-						and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId} and ${paidOrCompletedAttempt})
+						and ${inspectionModelCalls.measurement}->>'logicalCallId'=${logicalCallId}
+						and (${paidOrCompletedAttempt} or ${inspectionModelCalls.measurement}->>'stopReason' in ('cyber_refusal','schema_enforcement_failed','data_retention')))
 				)`,
 			),
 		)
-		.limit(1)
-	if (blockingAttempt) {
+		.limit(3)
+	// allow at most two rejected primary replies before a terminal receipt
+	if (priorAttempts.length && !canRecoverOpusCall(priorAttempts, measurement)) {
 		throw new Error("Inspection outcome unconfirmed or already committed")
 	}
 	return false
+}
+
+// authorize only the next model of a confirmed rejection under the same Inspection lock
+function canRecoverOpusCall(
+	priorAttempts: { measurement: InspectionModelAttempt; pendingCents: number }[],
+	request: InspectionModelAttempt,
+): boolean {
+	if (
+		priorAttempts.length > 2 ||
+		!priorAttempts.every(
+			({ measurement, pendingCents }) =>
+				// require a settled response from this exact step
+				pendingCents === 0 &&
+				measurement.status === "failed" &&
+				measurement.costDollars !== null &&
+				measurement.logicalCallId === request.logicalCallId &&
+				measurement.role === request.role &&
+				// reject successful answers, ambiguous gateway errors and failures of the alternate
+				measurement.modelId === "claude-opus-5-6" &&
+				!measurement.opusFallback &&
+				measurement.stopReason &&
+				measurement.stopReason !== "refusal",
+		)
+	) {
+		return false
+	}
+	// Honor an Inspection-wide retention decision even after one settled schema failure.
+	if (request.opusFallback === "data_retention") {
+		return true
+	}
+	// a schema retry is the only permitted second call on 5.6
+	const hasOnlySchemaFailures = priorAttempts.every((row) => row.measurement.stopReason === "schema_enforcement_failed")
+	if (hasOnlySchemaFailures && priorAttempts.length === 1) {
+		return request.modelId === "claude-opus-5-6" && !request.opusFallback
+	}
+	// resume on 5.5 after the second schema rejection or the first eligible refusal
+	const reason =
+		priorAttempts.find((row) => row.measurement.stopReason !== "schema_enforcement_failed")?.measurement.stopReason ??
+		"schema_enforcement_failed"
+	if (reason === "refusal") {
+		return false
+	}
+	// redirect stale primary calls before reserving new money
+	if (request.modelId === "claude-opus-5-6" && !request.opusFallback) {
+		throw new InspectionOpusFallbackRequired(reason)
+	}
+	return request.modelId === "claude-opus-5-5" && request.opusFallback === reason
 }
 
 async function verifyAttemptLimit(
@@ -300,10 +372,10 @@ async function verifyAttemptLimit(
 	inspectionId: string,
 	inspectionSpend: { customerHoldCents: number; customerModelCents: number },
 	pendingCents: number,
+	providerGrant: Awaited<ReturnType<typeof inspectionGrant>>,
 	ownerId?: string,
 	isScriptPending = false,
 ): Promise<void> {
-	const providerGrant = await inspectionGrant(inspectionId, transaction)
 	if (providerGrant) {
 		const [pendingAttempts] = await transaction
 			.select({ cents: sql<number>`coalesce(sum(${inspectionModelCalls.pendingCents}),0)`.mapWith(Number) })

@@ -1,7 +1,7 @@
 performance candidate excluded/preview.js:1 workerQueue
 performance candidate src/isolated.js:3 workerQueue
 performance candidate src/isolated.js:6 workerQueue
-performance candidate src/jobs.js:3 workerQueue
+performance candidate src/jobs.js:3 workerQueue One Worker dispatches to tasks.exportAll (hours 8) or tasks.checkout with shared concurrency 1.
 performance candidate src/jobs.js:6 workerQueue
 performance candidate src/release.yaml:5 release
 performance candidate src/release.yaml:8 release

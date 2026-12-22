@@ -73,6 +73,7 @@ pub fn list_go_call_sites(go_syntax: &GoSyntax<'_, '_>, module_imports: &[GoImpo
             line: name_use.line,
             api: name_use.name.into(),
             simple_fetch: false,
+            additional_lines: Vec::new(),
             calls_on_line: to_calls_on_line(&go_syntax.names.call_counts, name_use.line),
         });
     }

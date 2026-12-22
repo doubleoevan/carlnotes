@@ -10,7 +10,7 @@ import { NEW_INSPECTION_COPY, type NewInspectionState } from "./newInspection"
 
 const INSPECTION_MODEL_NAMES: Record<InspectionModel, string> = {
 	anthropicPremium: "Claude Fable 5.2",
-	anthropicStandard: "Claude Opus 5.5",
+	anthropicStandard: "Claude Opus 5.6",
 	openaiPremium: "GPT-6.2 Astra",
 	openaiStandard: "GPT-6.2 Sol",
 }

@@ -37,8 +37,20 @@ export function setUpRecheckModel(): {
 		// Return the status selected by the current test.
 		stubInspectModel(async (request) => {
 			sentRequests.push(request)
+			const isLong = JSON.stringify(request).includes("api/long.ts")
+			const contradiction = isLong
+				? { filePath: "api/long.ts", line: 1, exactSourceLine: "function loadAll() {}" }
+				: { filePath: "api/orders.ts", line: 2, exactSourceLine: "return orders.map(load)" }
 			return toStubTextTurn(
-				JSON.stringify({ mechanismStatus: recheckModel.mechanismStatus, severity: "high", isOnHotPath: true }),
+				JSON.stringify({
+					mechanismStatus: recheckModel.mechanismStatus,
+					contradiction,
+					reason: isLong
+						? "The current loadAll implementation has an empty body."
+						: "The implementation maps local values without the reported network call.",
+					severity: "high",
+					isOnHotPath: true,
+				}),
 			)
 		})
 		spyOn(monitoring, "reportError").mockImplementation(() => undefined)

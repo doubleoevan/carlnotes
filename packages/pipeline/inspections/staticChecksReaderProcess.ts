@@ -60,7 +60,7 @@ export function serveStaticChecksInChildProcess<Result, Request>(
 async function* readEveryFile(fileCount: number): AsyncGenerator<SnapshotFile> {
 	let readCount = 0
 	const collectMemory = createMemoryCollection()
-	for await (const snapshotFile of readSnapshotStream(process.stdin)) {
+	for await (const snapshotFile of readSnapshotStream(Bun.stdin.stream())) {
 		readCount += 1
 		yield snapshotFile
 		collectMemory()

@@ -165,6 +165,7 @@ const inspectionFinding = z.object({
 	id: z.string(),
 	findingType: inspectionFindingTypeDisplay,
 	subject: inspectionSubjectDisplay.nullable().optional(),
+	relatedSubjects: z.array(z.enum(inspectionSubjects)).optional(),
 	packageChange: inspectionPackageChange.optional(),
 	filePath: z.string(),
 	symbolName: z.string(),

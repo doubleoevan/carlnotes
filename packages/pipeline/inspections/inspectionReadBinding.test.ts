@@ -60,19 +60,29 @@ const INCREMENTAL_READ_DECISION = {
 	excerpts: new Map([["src/routes.ts", "1-40"]]),
 }
 const LOST_BASELINE_READ_PLAN = {
-	decision: { mode: "full" as const, paths: [], excerpts: undefined },
+	decision: { mode: "full" as const, reasons: ["baseline"], paths: [], excerpts: undefined },
 	isBaselineUnusable: true,
 } as unknown as InspectionReadPlan
 
-test("the pinned selection is written once and comes back unchanged, and with none pinned the read is interrupted", async () => {
+test("the pinned selection is written once and comes back unchanged, and with none pinned the full read continues", async () => {
 	// the step that the stubbed table holds once the selection is written
 	let storedSelection: unknown
 	const sentQueries = stubConnectionPool(({ text, values }: SentQuery) => {
+		// Simulate a running incremental read in both lock scenarios.
+		if (text.includes('from "inspections"') && text.includes("for update")) {
+			return [["read-1"]]
+		}
 		// keep the selection that the insert writes
 		if (text.startsWith('insert into "inspection_steps"')) {
 			storedSelection = values
 				.map(toPlainSentValue)
 				.find((sentValue) => typeof sentValue === "object" && sentValue !== null)
+		}
+		// Confirm the full plan before the first finding step.
+		if (text.startsWith('update "inspections"')) {
+			expect(values).toContain("full")
+			expect(JSON.stringify(values)).toContain("baseline")
+			return [["read-1"]]
 		}
 		// return the stored selection to a select query on the steps table
 		const isStepSelectQuery = text.startsWith("select") && text.includes('from "inspection_steps"')
@@ -81,13 +91,12 @@ test("the pinned selection is written once and comes back unchanged, and with no
 			: []
 	})
 
-	// a read that lost its baseline before any attempt pinned a selection is interrupted on its plan's own inputs
+	// a read that lost its baseline before any attempt pinned a selection continues on the new full plan
 	expect(await loadFindingReadInputs(TEST_PINNED_READ, LOST_BASELINE_READ_PLAN)).toEqual({
 		readMode: "full",
 		selectedPaths: undefined,
 		excerpts: undefined,
-		isBaselineLost: true,
-		isIncrementalReadInterrupted: true,
+		isBaselineLost: false,
 	})
 
 	// a full plan pins nothing. an incremental plan pins its paths and excerpts in one step that a retry leaves alone
@@ -108,7 +117,6 @@ test("the pinned selection is written once and comes back unchanged, and with no
 		selectedPaths: INCREMENTAL_READ_DECISION.paths,
 		excerpts: INCREMENTAL_READ_DECISION.excerpts,
 		isBaselineLost: true,
-		isIncrementalReadInterrupted: false,
 	})
 
 	// a read that kept its baseline reads its own plan and reads no step
@@ -122,7 +130,6 @@ test("the pinned selection is written once and comes back unchanged, and with no
 		selectedPaths: INCREMENTAL_READ_DECISION.paths,
 		excerpts: INCREMENTAL_READ_DECISION.excerpts,
 		isBaselineLost: false,
-		isIncrementalReadInterrupted: false,
 	})
 	expect(sentQueries).toHaveLength(sentQueryCountBeforeKeptRead)
 })
@@ -139,6 +146,7 @@ test("a degraded read keeps its baseline, its Inspection's pinned mode and the s
 	// a read pinned as full accepts the degraded plan's other mode and reads every file
 	const pinnedFullRead = { ...TEST_PINNED_READ, readMode: "full" } as PinnedInspectionRow
 	await expect(pinInspectionRead(pinnedFullRead, DEGRADED_READ_PLAN)).resolves.toBeUndefined()
+	await pinInspectionReadSelection(pinnedFullRead, DEGRADED_READ_PLAN)
 	await expect(pinInspectionRead(pinnedFullRead, { ...DEGRADED_READ_PLAN, readerFailure: undefined })).rejects.toThrow(
 		"Inspection estimate changed",
 	)
@@ -147,7 +155,6 @@ test("a degraded read keeps its baseline, its Inspection's pinned mode and the s
 		selectedPaths: undefined,
 		excerpts: undefined,
 		isBaselineLost: false,
-		isIncrementalReadInterrupted: false,
 	})
 
 	// a first attempt with nothing pinned reads its own plan
@@ -162,7 +169,6 @@ test("a degraded read keeps its baseline, its Inspection's pinned mode and the s
 		selectedPaths: ["src/orders.ts"],
 		excerpts: undefined,
 		isBaselineLost: false,
-		isIncrementalReadInterrupted: false,
 	})
 
 	// a later attempt reads the selection that the healthy attempt pinned, with no baseline gap
@@ -172,7 +178,6 @@ test("a degraded read keeps its baseline, its Inspection's pinned mode and the s
 		selectedPaths: INCREMENTAL_READ_DECISION.paths,
 		excerpts: INCREMENTAL_READ_DECISION.excerpts,
 		isBaselineLost: false,
-		isIncrementalReadInterrupted: false,
 	})
 
 	// a healthy attempt after a degraded one reads its own plan against the same baseline
@@ -187,7 +192,6 @@ test("a degraded read keeps its baseline, its Inspection's pinned mode and the s
 		selectedPaths: INCREMENTAL_READ_DECISION.paths,
 		excerpts: INCREMENTAL_READ_DECISION.excerpts,
 		isBaselineLost: false,
-		isIncrementalReadInterrupted: false,
 	})
 
 	// a degraded read that also lost its baseline reads the pinned selection with a baseline gap
@@ -197,13 +201,65 @@ test("a degraded read keeps its baseline, its Inspection's pinned mode and the s
 		selectedPaths: INCREMENTAL_READ_DECISION.paths,
 		excerpts: INCREMENTAL_READ_DECISION.excerpts,
 		isBaselineLost: true,
-		isIncrementalReadInterrupted: false,
 	})
+})
 
-	// and with nothing pinned it is interrupted as a lost baseline is
-	storedSelection = undefined
-	expect(await loadFindingReadInputs(TEST_PINNED_READ, degradedReadPlanWithoutBaseline)).toMatchObject({
-		isBaselineLost: true,
-		isIncrementalReadInterrupted: true,
+test("a degraded retry without a baseline or pinned selection continues as a full read", async () => {
+	// simulate a running inspection before the first selection
+	const plan = { ...DEGRADED_READ_PLAN, isBaselineUnusable: true }
+	const queries = stubConnectionPool(({ text }: SentQuery) =>
+		text.includes("for update") || text.startsWith('update "inspections"') ? [["read-1"]] : [],
+	)
+	await pinInspectionReadSelection(TEST_PINNED_READ, plan)
+	const inputs = await loadFindingReadInputs(TEST_PINNED_READ, plan)
+	// bind the full plan without persisting the degraded map's smaller selection
+	expect(inputs).toMatchObject({ readMode: "full", isBaselineLost: false })
+	expect(inputs.selectedPaths).toBeUndefined()
+	expect(queries.some(({ text }) => text.startsWith('insert into "inspection_steps"'))).toBe(false)
+	expect(queries.some(({ text, values }) => text.startsWith('update "inspections"') && values.includes("full"))).toBe(
+		true,
+	)
+})
+
+test("an expired incremental attempt cannot pin after a retry binds a full read", async () => {
+	// A locked row no longer matches the running incremental mode.
+	const queries = stubConnectionPool(() => [])
+	await expect(
+		pinInspectionReadSelection(TEST_PINNED_READ, {
+			decision: INCREMENTAL_READ_DECISION,
+		} as unknown as InspectionReadPlan),
+	).rejects.toThrow("Inspection selection changed")
+	// Never insert a selection from the expired attempt.
+	const lock = queries.find(({ text }) => text.includes("for update"))
+	expect(lock?.values).toContain("incremental")
+	expect(queries.some(({ text }) => text.startsWith('insert into "inspection_steps"'))).toBe(false)
+})
+
+test("a selection committed during the full retry prevents the mode change", async () => {
+	// Simulate an empty first lookup followed by the competing committed selection.
+	const queries = stubConnectionPool(({ text }: SentQuery) => (text.includes("for update") ? [["read-1"]] : []))
+	await expect(loadFindingReadInputs(TEST_PINNED_READ, LOST_BASELINE_READ_PLAN)).rejects.toThrow(
+		"Inspection selection changed",
+	)
+	// Inspect the new statement snapshot under the row lock.
+	const lock = queries.findIndex(({ text }) => text.includes("for update"))
+	const update = queries.findIndex(({ text }) => text.startsWith('update "inspections"') && text.includes("not exists"))
+	expect(lock).toBeGreaterThanOrEqual(0)
+	expect(update).toBeGreaterThan(lock)
+})
+
+test("a full retry reopens only the incremental cursor covered by the durable mode switch", async () => {
+	const pinned = { ...TEST_PINNED_READ, readMode: "full" as const, readReasons: ["baseline"] }
+	// Simulate a crash after the binding changed and before the first full step was written.
+	stubConnectionPool(({ text }: SentQuery) =>
+		text.includes('from "inspection_steps"')
+			? [toSelectionRow({ payload: inspectionSteps.payload }, { payload: { throughStep: 3 } })]
+			: [],
+	)
+	expect((await loadFindingReadInputs(pinned, LOST_BASELINE_READ_PLAN, 3)).shouldRestartFullRead).toBe(true)
+	expect((await loadFindingReadInputs(pinned, LOST_BASELINE_READ_PLAN, 4)).shouldRestartFullRead).toBeUndefined()
+	expect(await loadFindingReadInputs(pinned, DEGRADED_READ_PLAN, 3)).toMatchObject({
+		readMode: "full",
+		shouldRestartFullRead: true,
 	})
 })

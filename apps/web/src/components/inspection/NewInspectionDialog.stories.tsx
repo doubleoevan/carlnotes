@@ -77,7 +77,7 @@ export const PrivateRepository: Story = {
 }
 export const ModulesPicked: Story = { args: { initialState: NEW_INSPECTION_STORY_STATES.modulesPicked } }
 
-// Security with its flag on: invite only by default, Claude Opus 5.5 the one model, and Start inspection enabled
+// Security with its flag on: invite only by default, Claude Opus 5.6 the one model, and Start inspection enabled
 export const Security: Story = {
 	args: { initialState: NEW_INSPECTION_STORY_STATES.security, requests: NEW_INSPECTION_SECURITY_STORY_REQUESTS },
 	play: async ({ canvasElement }) => {
@@ -86,7 +86,7 @@ export const Security: Story = {
 		await expect(await dialog.findByRole("combobox", { name: "Inspection kind" })).toHaveTextContent("Security")
 		await expect(dialog.getByRole("combobox", { name: "Visibility" })).toHaveTextContent("invite")
 		await expect(dialog.getByText("Security inspections can't be public.")).toBeVisible()
-		await expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("Claude Opus 5.5")
+		await expect(dialog.getByRole("combobox", { name: "AI model" })).toHaveTextContent("Claude Opus 5.6")
 		await expect(dialog.getByText("Security models are restricted.")).toBeVisible()
 		await expect(dialog.getByRole("button", { name: "Start inspection" })).toBeEnabled()
 	},

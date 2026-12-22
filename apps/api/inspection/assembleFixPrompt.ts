@@ -105,13 +105,13 @@ export const SHAPE_STEPS: Record<FixPromptShape, FixPromptStep[]> = {
 		},
 		{
 			title: "Adopt the feature",
-			text: "Update the verified uses. Refresh the lockfile or go.sum with the repository’s package manager and run its declared test, typecheck and build checks.",
+			text: "Update the verified uses. Refresh the lockfile or go.sum with the repository’s package manager if the project uses one. Run the checks the project declares.",
 		},
 	],
 	planPackageMigration: [
 		{
 			title: "Propose an OpenSpec migration",
-			text: "Prepare an OpenSpec change covering compatible versions, call sites, rollout phases, lockfile or go.sum, tests and rollback. Wait for approval before editing code. Keep the proposal local. Do not open, update or merge a pull request.",
+			text: "Prepare an OpenSpec change covering compatible versions, call sites, rollout phases, any lockfile or go.sum changes, tests and rollback. Wait for approval before editing code. Keep the proposal local. Do not open, update or merge a pull request.",
 		},
 	],
 	measureFirst: [

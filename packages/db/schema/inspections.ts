@@ -3,6 +3,7 @@ import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionMode
 import {
 	type InspectionFailureReason,
 	type InspectionGap,
+	type InspectionSubject,
 	inspectionFindingTypes,
 	inspectionPauseReasons,
 	inspectionStages,
@@ -421,9 +422,10 @@ export const inspectionFindings = pgTable(
 		// a few plain words that say what goes wrong, encrypted, and null until a model writes them after an Inspection's
 		// comparison. the write checks the length that the ciphertext hides
 		title: encryptedText("title"),
-		// Deduplicated citations, responsibility names and naming evidence for the verified Quality issue.
+		// Keep related subjects with the encrypted citations across all Inspection kinds.
 		qualityEvidence: encryptedJson("quality_evidence").$type<{
 			sites: { path: string; line: number }[]
+			relatedSubjects?: InspectionSubject[]
 			responsibilities?: string[]
 			namingEvidence?: string
 		}>(),

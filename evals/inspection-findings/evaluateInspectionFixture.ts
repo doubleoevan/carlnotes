@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
@@ -8,7 +9,12 @@ import type { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { recordEvalSpend } from "./inspectionEvalSpend"
 import { type InspectionFixtureScore, scoreInspectionFindings } from "./inspectionFixtureScores"
 import { type loadInspectionFixture, runFixtureInspectionFindingPass } from "./inspectionFixtures"
-import { toInspectionModelCallReport } from "./inspectionModelCallReport"
+import { requestedInspectionAlias, toInspectionModelCallReport } from "./inspectionModelCallReport"
+
+// Bind the scored controls and planted findings separately from the repository tree.
+export function fixtureLabelsDigest(labels: Awaited<ReturnType<typeof loadInspectionFixture>>["labels"]): string {
+	return createHash("sha256").update(JSON.stringify(labels)).digest("hex")
+}
 
 export type FixtureReport = InspectionFixtureScore & {
 	kind: "performance" | "quality" | "security"
@@ -24,13 +30,30 @@ export type FixtureReport = InspectionFixtureScore & {
 	coverage: { subject: string; files: number }[]
 	unfinishedSubjects: string[]
 	commitSha: string
-	fixtureMechanisms: { filePath: string; symbolName: string; mechanism: string; findingType: string }[]
+	labelsDigest?: string
+	fixtureMechanisms: {
+		focusLine: number
+		subject: string
+		relatedSubjects?: string[]
+		filePath: string
+		symbolName: string
+		mechanism: string
+		findingType: string
+	}[]
 	secretMarkerLeakCount: number
 	receiptCount: number
 	receiptDollars: number
 	maxGapMs: number
 	toolResultBytes: number
 	unknownReceipts: number
+	reportGaps: Awaited<ReturnType<typeof runFixtureInspectionFindingPass>>["reportGaps"]
+	decisions?: Awaited<ReturnType<typeof runFixtureInspectionFindingPass>>["decisions"]
+	predecessorDecisions?: Awaited<ReturnType<typeof runFixtureInspectionFindingPass>>["decisions"]
+	decisionModels?: Record<string, string[]>
+	predecessorDecisionModels?: Record<string, string[]>
+	verifiedFingerprints: string[]
+	predecessorFingerprints?: string[]
+	recheckDecisions: Record<string, string>
 	passEnding: string
 	modelIds: string[]
 	otherModelCallCount: number
@@ -51,10 +74,17 @@ async function preparePredecessor({
 	inspectionKind,
 	inspectionModel,
 	pair: pairedRead,
-}: FixtureRun): Promise<{ previous: Parameters<typeof runFixtureInspectionFindingPass>[1]; setupDollars: number }> {
+}: FixtureRun): Promise<{
+	previous: Parameters<typeof runFixtureInspectionFindingPass>[1]
+	setupDollars: number
+	predecessorDecisions?: FixtureReport["decisions"]
+	predecessorDecisionModels?: Record<string, string[]>
+}> {
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
 	let previousRead: Parameters<typeof runFixtureInspectionFindingPass>[1]
 	let setupDollars = 0
+	let predecessorDecisions: FixtureReport["decisions"]
+	let predecessorDecisionModels: Record<string, string[]> | undefined
 	if (pairedRead) {
 		// Establish a real completed predecessor under this arm, including its own distinct receipts.
 		const predecessorResult = await withInspectionCalls(
@@ -71,21 +101,26 @@ async function preparePredecessor({
 					})),
 				}),
 			async (modelAttempt, pendingCents) => {
-				recordEvalSpend(modelAttempt, pendingCents)
+				await recordEvalSpend({ ...modelAttempt, readMode: "incremental" }, pendingCents)
 				modelAttempts.set(modelAttempt.id, modelAttempt)
 			},
 			inspectionModel ? { inspectionKind, inspectionModel } : undefined,
 		)
 		// Reject incomplete or off-route predecessors.
 		const setupReceipts = [...modelAttempts.values()]
+		predecessorDecisions = predecessorResult.decisions
+		const setupReport = toInspectionModelCallReport({ attempts: setupReceipts, inspectionKind, inspectionModel })
+		predecessorDecisionModels = setupReport.decisionModels
 		if (
 			predecessorResult.passEnding !== "finished" ||
 			predecessorResult.unfinishedSubjects.length ||
 			// Reject unpriced work even if all issues were found.
 			setupReceipts.some((modelAttempt) => modelAttempt.costDollars === null) ||
-			toInspectionModelCallReport({ attempts: setupReceipts, inspectionKind, inspectionModel }).otherModelCallCount
+			setupReport.otherModelCallCount
 		) {
-			throw new Error(`Incomplete predecessor ${fixtureName}`)
+			throw new Error(
+				`Incomplete predecessor ${fixtureName} (${predecessorResult.reportGaps.map((gap) => gap.reason).join(", ") || "model receipt"})`,
+			)
 		}
 		// Freeze the baseline data and start a new checkpoint for the changed tree.
 		previousRead = {
@@ -100,7 +135,7 @@ async function preparePredecessor({
 		)
 	}
 
-	return { previous: previousRead, setupDollars }
+	return { previous: previousRead, setupDollars, predecessorDecisions, predecessorDecisionModels }
 }
 
 export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureReport> {
@@ -108,13 +143,18 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 	const { fixtureName, fixture: inspectionFixture, inspectionKind, inspectionModel, pair: pairedRead } = fixtureRun
 	const startedAt = performance.now()
 	const modelAttempts = new Map<string, InspectionModelAttempt>()
-	const { previous: previousRead, setupDollars } = await preparePredecessor(fixtureRun)
+	const {
+		previous: previousRead,
+		setupDollars,
+		predecessorDecisions,
+		predecessorDecisionModels,
+	} = await preparePredecessor(fixtureRun)
 	const findInspectionFindingsResult = await withInspectionCalls(
 		fixtureName,
 		"finder",
 		() => runFixtureInspectionFindingPass(inspectionFixture, previousRead),
 		async (modelAttempt, pendingCents) => {
-			recordEvalSpend(modelAttempt, pendingCents)
+			await recordEvalSpend({ ...modelAttempt, readMode }, pendingCents)
 			modelAttempts.set(modelAttempt.id, modelAttempt)
 		},
 		inspectionModel ? { inspectionKind, inspectionModel } : undefined,
@@ -122,7 +162,7 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 	const modelReceipts = [...modelAttempts.values()]
 
 	// Verify which model served each request.
-	const { modelIds, otherModelCallCount } = toInspectionModelCallReport({
+	const { modelIds, otherModelCallCount, decisionModels } = toInspectionModelCallReport({
 		attempts: modelReceipts,
 		inspectionKind,
 		inspectionModel,
@@ -133,7 +173,7 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 		inspectionKind === "security"
 			? modelReceipts.filter(
 					(modelCallReceipt) =>
-						!SECURITY_INSPECTION_ALIASES.includes(modelCallReceipt.alias) ||
+						!SECURITY_INSPECTION_ALIASES.includes(requestedInspectionAlias(modelCallReceipt, modelReceipts)) ||
 						(modelCallReceipt.modelId !== undefined && !isSecurityInspectionModelId(modelCallReceipt.modelId)),
 				)
 			: []
@@ -174,6 +214,8 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 	const storedTexts = [
 		...findInspectionFindingsResult.inspectionFindings,
 		findInspectionFindingsResult.architecture,
+		findInspectionFindingsResult.decisions ?? [],
+		predecessorDecisions ?? [],
 	].map((storedValue) => JSON.stringify(storedValue))
 	const secretMarkerLeakCount = secretMarker
 		? storedTexts.filter((storedText) => storedText.includes(secretMarker)).length
@@ -184,7 +226,8 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 		readMode === "full" ? "fullRead" : "incrementalRead"
 	]
 	const hasUnexpectedRole = modelReceipts.some(
-		(modelAttempt) => modelAttempt.role === "finder" && modelAttempt.alias !== expectedAlias,
+		(modelAttempt) =>
+			modelAttempt.role === "finder" && requestedInspectionAlias(modelAttempt, modelReceipts) !== expectedAlias,
 	)
 	return {
 		readMode,
@@ -216,7 +259,10 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 		unfinishedSubjects: findInspectionFindingsResult.unfinishedSubjects,
 		secretMarkerLeakCount,
 		fixtureMechanisms: findInspectionFindingsResult.inspectionFindings.map(
-			({ filePath, symbolName, mechanism, findingType }) => ({
+			({ filePath, symbolName, mechanism, findingType, focusLine, subject, qualityEvidence }) => ({
+				focusLine,
+				...(qualityEvidence?.relatedSubjects?.length ? { relatedSubjects: qualityEvidence.relatedSubjects } : {}),
+				subject,
 				filePath,
 				symbolName,
 				mechanism,
@@ -230,6 +276,15 @@ export async function evaluateFixture(fixtureRun: FixtureRun): Promise<FixtureRe
 		unknownReceipts: modelReceipts.filter((modelAttempt) => modelAttempt.costDollars === null).length,
 		fixtureName,
 		commitSha: inspectionFixture.commitSha,
+		labelsDigest: fixtureLabelsDigest(inspectionFixture.labels),
+		reportGaps: findInspectionFindingsResult.reportGaps,
+		verifiedFingerprints: findInspectionFindingsResult.verifiedFingerprints,
+		decisions: findInspectionFindingsResult.decisions,
+		predecessorDecisions,
+		decisionModels,
+		predecessorDecisionModels,
+		predecessorFingerprints: previousRead?.findings.map((row) => row.fingerprint),
+		recheckDecisions: findInspectionFindingsResult.recheckDecisions,
 		passEnding: findInspectionFindingsResult.passEnding,
 		modelIds,
 		otherModelCallCount:

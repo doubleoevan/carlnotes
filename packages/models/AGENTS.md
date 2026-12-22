@@ -90,7 +90,7 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
 - `models.ts` `inspectModel(inspectionKind, litellmApiKey, role)` uses the selected model in the activity’s
   `withInspectionCalls` context, on the alias that `inspectionModelAliases.ts` `toInspectionModelAliases` maps the kind,
   the model, and the role to. That file also lists the Security aliases and reads the deployment behind an alias. The
-  default Claude Fable 5.2 routes retain their original aliases. Claude Opus 5.5, GPT-6.2 Astra and GPT-6.2 Sol have
+  default Claude Fable 5.2 routes retain their original aliases. Claude Opus 5.6, GPT-6.2 Astra and GPT-6.2 Sol have
   their own routes in `litellm-config.yaml`. The provider keys are `INSPECTION_ANTHROPIC_API_KEY` and
   `INSPECTION_OPENAI_API_KEY`. Customer connections use their verified model. The Messages client calls `/v1/messages`
   with `INSPECT_MODEL_TIMEOUT_MS` and `INSPECTION_OUTPUT_TOKENS`. Only the Claude routes request Anthropic compaction.
@@ -99,7 +99,15 @@ worker, and the evals all start. It imports `@carlnotes/db`, `@carlnotes/server`
   platform-paid script. The recording workflow retries Claude Fable 5.2 on `code-inspection-model` before
   requesting Opus on `code-inspection-model-fallback`. Other defaults use their full-read alias. After retries,
   the standard Anthropic and both OpenAI defaults can switch tiers within their provider. Security stays on
-  Claude Opus 5.5. Customer keys stay on the customer's model.
+  Claude Opus. `inspectionOpusRecovery.ts` retries a 5.6 schema stop once before sending that same request
+  to 5.5. A refused Security check or a cyber refusal goes directly to 5.5. Keep the customer's provider,
+  credential version and verified deployment requirement. A retention rejection applies to the whole Inspection.
+  Save each physical receipt before retrying. Only the accepted response belongs to the reusable result.
+  `inspectionDecisionModel.ts` binds guidance and rechecks to Fable for Performance, Quality and Tech Stack
+  and to Opus for Security. For platform-paid reads, Anthropic receives the cited source for these decisions
+  even when discovery uses OpenAI. Keep customer connections on their verified provider and model. Check
+  the deployment before sending and the served model before accepting the judgment. Keep the same payer
+  throughout the read. Independent writing tasks have their own routes.
   `inspectionModelResults.ts` restores paid outputs for matching evidence and holds the cost of late script calls
   while their receipts settle. A failed receipt write leaves its hold in place until expiry. Older recordings
   that omit `useFallback` can retry a confirmed free rejection within the same activity.

@@ -52,6 +52,9 @@ export type InspectionModelAttempt = {
 	// Preserve the served model separately from its routing alias. Older receipts may have only the alias.
 	modelId?: string
 	modelSource?: "provider" | "configured" | "proxyReceipt"
+	// keep failed output and provider error text out of receipts
+	stopReason?: "schema_enforcement_failed" | "cyber_refusal" | "refusal" | "data_retention"
+	opusFallback?: "schema_enforcement_failed" | "cyber_refusal" | "data_retention"
 	effort: "low" | "high" | "xhigh"
 	startedAt: number
 	durationMs: number | null

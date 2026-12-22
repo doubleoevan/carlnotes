@@ -1,0 +1,39 @@
+# Classify bound calls after resolving aliases and local assignments.
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    operations: [get, aget, execute, scalar, scalars, count, exists, first, all, fetchall, filter],
+  }
+- { checkName: unboundedRead, subject: databaseQueries, operations: [all, fetchall, scalars, filter, execute] }
+- {
+    checkName: blockingRequest,
+    subject: hotPathIo,
+    operations: [get, post, put, patch, delete, head, request, urlopen, read, readlines, read_text, read_bytes],
+  }
+- { checkName: unboundedRead, subject: concurrencyAndJobs, operations: [gather] }
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    operations:
+      [
+        create,
+        parse,
+        stream,
+        astream,
+        invoke,
+        ainvoke,
+        generate,
+        agenerate,
+        predict,
+        completion,
+        acompletion,
+        embedding,
+        aembedding,
+        responses,
+      ],
+  }
+- {
+    checkName: workerQueue,
+    subject: capacityAndDeploys,
+    operations: [task, shared_task, register_task, job, Queue, Worker, SimpleWorker, enqueue, run_worker],
+  }

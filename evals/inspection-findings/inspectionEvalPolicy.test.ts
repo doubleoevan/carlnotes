@@ -1,14 +1,17 @@
 import { expect, test } from "bun:test"
 import { join } from "node:path"
 import { toAgentReadinessLayout } from "@carlnotes/pipeline/inspections/inspectionAgentReadiness"
+import { collectInspectionFindingCandidates } from "@carlnotes/pipeline/inspections/inspectionCandidates"
+import { toFindingPass } from "@carlnotes/pipeline/inspections/inspectionFindingPrompts"
 import { toInspectionScopePaths } from "@carlnotes/pipeline/inspections/inspectionSubjectContinuation"
+import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { readTestMap } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
 import {
 	evaluatedInspectionModel,
 	fixtureReadPlan,
 	hasComparableSuiteCosts,
 	isGoSuite,
-	passesGoSuite,
+	passesFixtureChecks,
 	passesInspectionGate,
 	suiteCostChange,
 	toInspectionEvalSuite,
@@ -173,7 +176,7 @@ test("a Go suite fails on one missed issue and never counts toward the release g
 		unknownReceipts: 0,
 		otherModelCallCount: 0,
 	}
-	expect(passesGoSuite(fixtureResult, 2)).toBe(true)
+	expect(passesFixtureChecks(fixtureResult, 2)).toBe(true)
 
 	// each shortfall fails the suite on its own
 	for (const shortfall of [
@@ -184,7 +187,7 @@ test("a Go suite fails on one missed issue and never counts toward the release g
 		{ unfinishedSubjects: ["injection"] },
 		{ unknownReceipts: 1 },
 	]) {
-		expect(passesGoSuite({ ...fixtureResult, ...shortfall }, 2)).toBe(false)
+		expect(passesFixtureChecks({ ...fixtureResult, ...shortfall }, 2)).toBe(false)
 	}
 
 	// the release gate's suites name no Go fixture
@@ -280,11 +283,30 @@ test("incremental evidence includes the worker registration and the real source 
 			expect(neighbors).toContain("worker/main.py")
 			expect(neighbors).toContain("links/linkRoutes.ts")
 		} else {
-			// Preserve the affected registration line without adjacent source.
+			// Check the actual full and clipped candidates, including the shared slots beside the archive worker.
 			expect(neighbors).toContain("src/jobs.js")
 			const workerExcerpt = readDecision.excerpts?.get("src/jobs.js")
 			expect(workerExcerpt?.split("\n")[5]).toContain('new Worker("archive"')
-			expect(workerExcerpt).not.toContain("startJobs")
+			expect(workerExcerpt?.split("\n")[1]).toContain("startJobs")
+			const sourceRead = await readSnapshotSource({
+				snapshotFiles: inspectionFixture.snapshotFiles,
+				inspectionKind: "performance",
+			})
+			for (const snapshotFiles of [inspectionFixture.snapshotFiles, selectedFiles]) {
+				const grouped = await collectInspectionFindingCandidates({
+					findingPass: toFindingPass("performance"),
+					snapshotFiles,
+					sourceRead,
+				})
+				const registrations = grouped
+					.get("capacityAndDeploys")
+					?.filter((candidate) => candidate.path === "src/jobs.js" && candidate.checkName === "workerQueue")
+				expect(registrations?.map((candidate) => candidate.line)).toEqual([3, 6])
+				expect(registrations?.[0]).toMatchObject({
+					checkObservation:
+						"One Worker dispatches to tasks.exportAll (hours 8) or tasks.checkout with shared concurrency 1.",
+				})
+			}
 		}
 	}
 })

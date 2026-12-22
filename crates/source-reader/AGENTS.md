@@ -25,7 +25,12 @@ opens sockets joins `Cargo.lock`.
   entry, its candidates, its package calls and what it declares as a manifest. `syntax_tree.rs` parses a file under a
   time limit and walks its tree without recursion.
 - `read_limits.rs` is the watchdog for time and resident memory.
-- `language.rs` maps a path to its language and its support. TypeScript, TSX, JavaScript and Go have a grammar. Every
+- `python_syntax.rs` walks Python scopes and records ranges, imports, calls and signals. In `python_syntax/`,
+  `scope.rs` binds local names, `expressions.rs` tracks query bounds and loaded relationships,
+  `bindings.rs` reads aliases and literal exports, `projects.rs` resolves relative modules and static project layouts,
+  `operations.rs` checks bound operations and `manifests.rs` locates declarations. Pass selected `pyproject.toml` and
+  `__init__.py` files into every resolver batch. Keep repeated package locations in order when expanding the result.
+- `language.rs` maps a path to its language and its support. TypeScript, TSX, JavaScript, Go and Python have a grammar. Every
   other language is read as lines through text patterns.
 - `repository_map/` writes a file's symbols, calls and signals. `import_resolver/` resolves imports against the selected
   paths, workspace packages, `tsconfig` paths, `go.mod` and `go.work`.
@@ -33,14 +38,19 @@ opens sockets joins `Cargo.lock`.
   of a Go file. `script_syntax/script_scopes/` resolves every use in one walk of the scope tree once the file's names
   are declared. A Go file references the files that declare the names it uses, in its own package and in the packages it
   imports.
+- `job_dispatch.rs` reads literal submissions and `python_syntax/dispatch.rs` binds dispatchers to imported handlers.
+  Both return hashes for the current selection only.
 - `static_checks/` runs the rules over syntax, and `text_rules/` the rules that read lines, in every language.
   `package_call_sites/` lists the uses of imported packages and `package_manifests/` the dependencies a manifest
   declares.
 - `rules/text/patterns.yml` holds every named text pattern. `rules/<kind>/text/` holds rules over lines and
-  `rules/<kind>/<language>/` rules over syntax, in ast-grep's YAML. A `typescript` rule covers TSX and JavaScript.
+  `rules/<kind>/<language>/` rules over syntax. Python's operation lists feed `python_syntax/operations.rs`.
+  Go and TypeScript use ast-grep's YAML. A `typescript` rule covers TSX and JavaScript.
+  `rules/performance/typescript/workerQueue.yml` records both handlers, hours and concurrency when a shared
+  worker dispatches between them. Its observation replaces the line's generic worker candidate.
   `src/rules.rs` embeds each file and pins a digest of them all.
 - `tests/golden/` holds the results of the TypeScript reader before this one on the TypeScript eval fixtures, and this
-  one's reviewed result on the Go fixtures. `tests/fixtures/long-functions/` is the one fixture the crate keeps itself,
+  one's reviewed results on Go and Python fixtures. `tests/fixtures/long-functions/` is the one fixture the crate keeps itself,
   a Go module with a function past the line limit and a statement at the nesting limit, because no eval fixture holds a
   quality candidate. `tests/go_rules.rs` runs each Go rule on a call it finds and calls it ignores.
   `tests/common/mod.rs` writes a request, runs the built binary and reads its result for `tests/binary.rs` and

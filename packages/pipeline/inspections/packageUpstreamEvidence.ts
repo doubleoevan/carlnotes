@@ -6,6 +6,8 @@ import { z } from "zod"
 import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isStableVersion } from "./packageVersions"
+import { distributionName } from "./pythonProjects"
+import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
 import {
 	type RepositoryName,
 	RepositoryReadError,
@@ -94,7 +96,7 @@ function readSharedReleases({
 }: UpstreamReadOptions & { upstreams: Map<string, Promise<UpstreamReleases>> }): Promise<UpstreamReleases> {
 	const repositoryUrl = toGitHubRepositoryUrl(repository)
 	releaseEvidence.packageRepositoryUrl = repositoryUrl
-	// look up a shared upstream request. only an npm package needs the repository's root manifest
+	// Share release history within an ecosystem and repository.
 	const upstreamKey = `${upstream.ecosystem}:${repositoryUrl.toLowerCase()}`
 	const pendingReleases = upstreams.get(upstreamKey)
 	if (pendingReleases) {
@@ -207,14 +209,19 @@ async function readUpstreamReleases({
 	const releases = await readReleasePages(reader, repository, coverage)
 	// bare version tags and root changelogs need a matching single-package manifest. a Go tag names its module's folder
 	const needsRoot =
-		ecosystem === "npm" &&
+		ecosystem !== "go" &&
 		!coverage.incomplete &&
 		(releases.length === 0 || releases.some((release) => !release.tagName.includes("@")))
 	// load root metadata only if needed
 	const rootPackage = needsRoot
-		? await readRootPackage(reader, upstreamRepository).catch(() => {
+		? await readRootPackage(reader, upstreamRepository, ecosystem).catch(() => {
 				// report an incomplete root lookup
-				recordPackageCoverageGap(coverage, "Couldn’t verify the upstream root package.json for unscoped release tags.")
+				recordPackageCoverageGap(
+					coverage,
+					ecosystem === "pypi"
+						? "Couldn’t verify the upstream root pyproject.toml for release tags."
+						: "Couldn’t verify the upstream root package.json for unscoped release tags.",
+				)
 				return undefined
 			})
 		: undefined
@@ -224,8 +231,28 @@ async function readUpstreamReleases({
 async function readRootPackage(
 	reader: RepositoryReader,
 	repository: RepositoryName & { defaultBranch: string },
+	ecosystem: PackageEcosystem,
 ): Promise<string | undefined> {
 	const commit = await reader.readDefaultBranchCommit(repository)
+	if (ecosystem === "pypi") {
+		// Require an independently matching project before accepting unqualified tags.
+		const files = await reader.readFiles(repository, commit, ["pyproject.toml"])
+		const data = Bun.TOML.parse(files.get("pyproject.toml") ?? "")
+		const project = z
+			.object({
+				project: z.object({ name: z.string() }).optional(),
+				tool: z
+					.object({
+						poetry: z.object({ name: z.string().optional() }).optional(),
+						uv: z.object({ workspace: z.unknown().optional() }).optional(),
+					})
+					.optional(),
+			})
+			.parse(data)
+		const name = project.project?.name ?? project.tool?.poetry?.name
+		return name && !project.tool?.uv?.workspace ? distributionName(name) : undefined
+	}
+	// Validate the upstream distribution against the project metadata.
 	const files = await reader.readFiles(repository, commit, ["package.json"])
 	const manifest = z
 		.object({ name: z.string(), workspaces: z.unknown().optional() })
@@ -246,7 +273,7 @@ async function addReleaseEvidence({
 	const releaseNaming =
 		upstream.ecosystem === "go"
 			? toGoReleaseNaming(releaseEvidence, upstream, sharedReleases)
-			: toNpmReleaseNaming(releaseEvidence, upstream, sharedReleases)
+			: toPackageReleaseNaming(releaseEvidence, upstream, sharedReleases)
 	const seenVersions = new Set<string>()
 	for (const { tagName: tag, body, publishedAt } of sharedReleases.releases) {
 		// skip a release with no publish time and a release that is newer than the Inspection
@@ -276,13 +303,13 @@ async function addReleaseEvidence({
 	) {
 		await addChangelog({ releaseEvidence, upstream, reader, repository, repositoryUrl, releaseNaming, seenVersions })
 	}
-	releaseEvidence.changes.sort((firstChange, secondChange) =>
-		Bun.semver.order(firstChange.version, secondChange.version),
-	)
+	// Order PyPI releases with the same comparison used for selecting the latest version.
+	const compareVersions = releaseEvidence.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order
+	releaseEvidence.changes.sort((first, second) => compareVersions(first.version, second.version))
 }
 
-// how an npm repository's tags name the package's versions. a partial history cannot establish ownership of a bare tag
-function toNpmReleaseNaming(
+// Require complete evidence before assigning bare tags to an npm or PyPI package.
+function toPackageReleaseNaming(
 	{ latestStablePackageVersion }: PackageReleaseEvidence,
 	{ packageName, directory }: PackageUpstream,
 	sharedReleases: UpstreamReleases,
@@ -332,7 +359,10 @@ function toGoReleaseNaming(
 }
 
 function isPublished(releaseEvidence: PackageReleaseEvidence, packageVersion: string): boolean {
-	return isStableVersion(packageVersion) && Object.hasOwn(releaseEvidence.packageMetadataByVersion, packageVersion)
+	return (
+		(releaseEvidence.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(packageVersion) &&
+		Object.hasOwn(releaseEvidence.packageMetadataByVersion, packageVersion)
+	)
 }
 
 async function addChangelog({
@@ -365,10 +395,12 @@ async function addChangelog({
 	if (!changelog) {
 		return
 	}
-	// split the changelog into version sections
-	const sections = changelog.text.slice(0, 300000).split(/^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m)
-	for (const section of sections) {
-		const headingVersionText = section.match(/^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/)?.[1]
+	// Let the Python version validator and the published index decide which PyPI headings qualify.
+	const python = releaseEvidence.ecosystem === "pypi"
+	const boundary = python ? /^#{1,3}\s+(?=\[?v?\d)/m : /^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m
+	const version = python ? /^\[?v?(\d[^\]\s]*)(?:\]|\s|$)/ : /^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/
+	for (const section of changelog.text.slice(0, 300000).split(boundary)) {
+		const headingVersionText = section.match(version)?.[1]
 		const packageVersion = headingVersionText && releaseNaming.toHeadingVersion(headingVersionText)
 		// skip missing or ineligible versions
 		if (!packageVersion || !isPublished(releaseEvidence, packageVersion) || seenVersions.has(packageVersion)) {

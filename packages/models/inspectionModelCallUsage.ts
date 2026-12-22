@@ -6,7 +6,10 @@ import type {
 	InspectionTokenCounts,
 	ModelTokenPrices,
 } from "@carlnotes/contracts/inspectionModelCalls"
-import { configuredModelId, readLiteLLMModelPrices, toCallCostDollars } from "./litellmProxy"
+import { inspectionOpusVersion } from "@carlnotes/contracts/inspectionProviders"
+import { inspectionCallContext } from "./inspectionCallContext"
+import { type InspectionProviderStop, inspectionStopReason } from "./inspectionOpusRecovery"
+import { configuredModelId, matchesProxyDeployment, readLiteLLMModelPrices, toCallCostDollars } from "./litellmProxy"
 
 // The token counts that a Messages or a Chat response reports.
 type Usage = {
@@ -35,7 +38,7 @@ export async function applyInspectionReceipt(
 	const body = (await response
 		.clone()
 		.json()
-		.catch(() => null)) as { id?: string; model?: unknown; usage?: Usage } | null
+		.catch(() => null)) as ({ id?: string; model?: unknown; usage?: Usage } & InspectionProviderStop) | null
 
 	// Store only a hash of the response's id or request id.
 	const receipt = body?.id ?? response.headers.get("request-id") ?? response.headers.get("x-request-id")
@@ -50,13 +53,13 @@ export async function applyInspectionReceipt(
 	}
 
 	// Resolve the served route after fallback, preferring the provider's returned model.
-	const reportedId = toInspectionModelId(body?.model)
-	const modelId = reportedId ?? toInspectionModelId(configuredModelId(row.rates))
-	if (modelId) {
-		row.modelId = modelId
-		row.modelSource = reportedId ? "provider" : "configured"
-	}
+	applyServingModel(row, response, body?.model)
 
+	// distinguish failed output from a successful answer before publishing the receipt
+	const stopReason = inspectionStopReason(body, response.status, inspectionCallContext.getStore()?.inspectionKind)
+	if (stopReason) {
+		row.stopReason = stopReason
+	}
 	// A missing receipt stays unresolved. Never convert an ambiguous timeout to a free call.
 	const tokens = body?.usage ? toInspectionTokenCounts(body.usage) : null
 	row.status = response.ok ? (tokens ? "succeeded" : "pending") : "failed"
@@ -66,10 +69,29 @@ export async function applyInspectionReceipt(
 	}
 }
 
+function applyServingModel(row: InspectionModelAttempt, response: Response, reportedModel: unknown): void {
+	const reportedId = toInspectionModelId(reportedModel)
+	const modelId = reportedId ?? toInspectionModelId(configuredModelId(row.rates)) ?? row.modelId
+	if (modelId) {
+		row.modelId = modelId
+		// Separate a confirmed deployment from a configured alias.
+		row.modelSource = reportedId
+			? "provider"
+			: matchesProxyDeployment(row.rates, response)
+				? "proxyReceipt"
+				: "configured"
+	}
+}
+
 // Keep provider model identifiers only. Reject credentials, URLs, account paths and private deployment names.
-function toInspectionModelId(value: unknown): string | undefined {
+export function toInspectionModelId(value: unknown): string | undefined {
 	if (typeof value !== "string" || value.length > 140) {
 		return undefined
+	}
+	// strip provider-qualified deployment paths without recording any private component
+	const version = inspectionOpusVersion(value)
+	if (version && !value.includes("://") && /^[a-z0-9_.:@/-]+$/i.test(value)) {
+		return `claude-opus-${version}`
 	}
 	const id = value.replace(/^(?:anthropic|openai)\//, "")
 	return /^(?:claude-|gpt-|o[1-9](?:-|$))[a-z0-9._-]*$/i.test(id) ? id : undefined

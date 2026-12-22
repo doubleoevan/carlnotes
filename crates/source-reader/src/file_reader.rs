@@ -11,6 +11,7 @@ use crate::package_call_sites::imported_calls::{ScriptSyntax, list_imported_call
 use crate::package_call_sites::script_call_sites::list_script_call_sites;
 use crate::package_manifests::go_mod::{read_go_mod, read_go_work};
 use crate::package_manifests::package_json::PackageJson;
+use crate::python_syntax::{PythonChecks, manifests::python_manifest, read_python};
 use crate::read_request::InspectionKind;
 use crate::read_result::{PackageManifest, SourceCandidate, SourceFile, UnreadReason};
 use crate::repository_map::file_imports::{add_calls, add_go_imports, add_imports};
@@ -23,13 +24,15 @@ use crate::repository_path::to_file_name;
 use crate::rules::RuleError;
 use crate::shared_text::TextPool;
 use crate::static_checks::{ParsedFile, StaticChecks};
-use crate::syntax_tree::{PARSE_TIME_LIMIT, parse_source, to_tree};
+use crate::syntax_tree::{parse_file, to_tree};
 use crate::text_rules::text_patterns::TextPatterns;
 
 /// Holds what every file is read with.
 pub struct FileReader {
     /// Holds the inspection kind's static checks.
     static_checks: StaticChecks,
+    /// Check Python operations with their resolved bindings.
+    python_checks: PythonChecks,
     /// Holds the patterns of the map's signals.
     map_signals: MapSignals,
     /// Holds the patterns for a language without a grammar.
@@ -38,6 +41,8 @@ pub struct FileReader {
     import_resolver: ImportResolver,
     /// Says whether the inspection kind uses package calls and manifests.
     should_read_packages: bool,
+    /// Quality checks package use once per file, while Tech Stack needs every location.
+    is_quality: bool,
 }
 
 /// Holds what one file says.
@@ -78,9 +83,11 @@ impl FileReader {
         let text_patterns = TextPatterns::load()?;
         Ok(Self {
             static_checks: StaticChecks::load(inspection_kind, &text_patterns)?,
+            python_checks: PythonChecks::load(inspection_kind)?,
             map_signals: MapSignals::load(&text_patterns)?,
             line_symbols: LineSymbols::load(&text_patterns)?,
             import_resolver,
+            is_quality: inspection_kind == InspectionKind::Quality,
             should_read_packages: matches!(inspection_kind, InspectionKind::Quality | InspectionKind::Upgrades),
         })
     }
@@ -106,9 +113,7 @@ impl FileReader {
 
         // read a language with a grammar as syntax and any other language as lines
         let parsed_root = match support {
-            LanguageSupport::Syntax(language) => {
-                Some((language, parse_source(source_text, language, PARSE_TIME_LIMIT)?))
-            }
+            LanguageSupport::Syntax(language) => Some((language, parse_file(source_text, language)?)),
             LanguageSupport::Lines => None,
         };
         let parsed_file = parsed_root.as_ref().map(|(language, syntax_root)| ParsedFile {
@@ -116,6 +121,17 @@ impl FileReader {
             syntax_root,
         });
         match parsed_file {
+            Some(parsed_file) if parsed_file.language == SyntaxLanguage::Python => {
+                let root = to_tree(parsed_file.syntax_root).root_node();
+                read_python(
+                    root,
+                    source_text,
+                    &mut file_reading,
+                    &self.import_resolver,
+                    &self.python_checks,
+                    self.should_read_packages,
+                );
+            }
             Some(parsed_file) if parsed_file.language == SyntaxLanguage::Go => {
                 self.read_go(source_text, parsed_file, &mut file_reading);
             }
@@ -128,10 +144,33 @@ impl FileReader {
         }
 
         // limit the package calls, then list the candidates from the same tree
+        if self.is_quality && matches!(support, LanguageSupport::Syntax(SyntaxLanguage::Python)) {
+            // Preserve one use per imported API before the per-file call limit.
+            let mut seen = std::collections::HashSet::new();
+            file_reading
+                .call_sites
+                .package_call_sites
+                .retain(|site| seen.insert((site.package_name.clone(), site.api.clone())));
+        }
+        // Trace literal job submissions in parsed code only.
+        if let Some(parsed) = parsed_file {
+            file_reading.source_file.submitted_jobs =
+                crate::job_dispatch::submitted_jobs(to_tree(parsed.syntax_root).root_node(), source_text);
+        }
         file_reading.call_sites.limit_calls(&file_reading.source_file.path);
-        file_reading.candidates =
-            self.static_checks
-                .list_candidates(&file_reading.source_file.path, source_text, parsed_file);
+        // Compact repeated locations after enforcing the existing per-file bound.
+        if !self.is_quality && matches!(support, LanguageSupport::Syntax(SyntaxLanguage::Python)) {
+            file_reading.call_sites.group_python_calls();
+        }
+        file_reading.candidates.extend(self.static_checks.list_candidates(
+            &file_reading.source_file.path,
+            source_text,
+            parsed_file,
+        ));
+        if matches!(support, LanguageSupport::Syntax(SyntaxLanguage::Python)) {
+            file_reading.candidates.sort_by_key(|candidate| candidate.line);
+            file_reading.candidates.dedup();
+        }
         Ok(file_reading)
     }
 
@@ -197,7 +236,7 @@ fn read_package_manifest(path: &str, source_text: &str) -> Option<PackageManifes
         }),
         "go.mod" => Some(read_go_mod(path, source_text)),
         "go.work" => Some(read_go_work(path, source_text)),
-        _ => None,
+        _ => python_manifest(path, source_text),
     }
 }
 
@@ -221,6 +260,17 @@ mod tests {
         calls
             .map(|call| format!("{} {}:{}", call.name, call.path, call.line))
             .collect()
+    }
+
+    #[test]
+    fn reads_python_bindings_and_limits_method_ranges() {
+        let file = read_file(
+            &["src/app.py", "src/items.py"],
+            "from items import fetch as load\nclass Shop:\n    @cached\n    async def list(self):\n        return load()\n\ndef helper(load):\n    return load()\n",
+        );
+        assert_eq!(to_call_names(&file), ["fetch src/items.py:5"]);
+        assert_eq!(file.source_file.symbols[1].start_line, Some(3));
+        assert_eq!(file.source_file.symbols[1].end_line, 5);
     }
 
     #[test]

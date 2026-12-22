@@ -17,6 +17,7 @@ export type InspectionCallContext = Pick<InspectionModelAttempt, "inspectionId" 
 	step?: number
 	subject?: string
 	completed?: InspectionModelAttempt
+	rejectedAttemptCostDollars?: number
 	resultKey?: string
 	parallelGroup?: string
 	scriptReservationOwnerId?: string

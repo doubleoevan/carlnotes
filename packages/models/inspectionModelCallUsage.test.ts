@@ -147,8 +147,9 @@ test("the configured model follows the served fallback and survives later alias 
 			data: [
 				{
 					model_name: alias,
-					litellm_params: { model: "anthropic/claude-opus-5-5" },
+					litellm_params: { model: "anthropic/claude-opus-5-6" },
 					model_info: {
+						id: "deployment-one",
 						input_cost_per_token: 0.000004,
 						output_cost_per_token: 0.00002,
 						cache_read_input_token_cost: 0.0000002,
@@ -160,6 +161,7 @@ test("the configured model follows the served fallback and survives later alias 
 	)
 	try {
 		const row = receipt()
+		row.modelId = "claude-fable-5-2"
 		await applyInspectionReceipt(
 			row,
 			Response.json({ model: "code-inspection-model" }, { headers: { "x-litellm-model-group": alias } }),
@@ -168,8 +170,15 @@ test("the configured model follows the served fallback and survives later alias 
 
 		// the row keeps the configured model after the prices are forgotten
 		forgetLiteLLMModelPrices()
-		expect(row).toMatchObject({ modelId: "claude-opus-5-5", modelSource: "configured", alias })
+		expect(row).toMatchObject({ modelId: "claude-opus-5-6", modelSource: "configured", alias })
+		// Confirm the model only for a response bearing the expected deployment identifier.
+		for (const id of ["deployment-one", "other"]) {
+			await applyInspectionReceipt(row, Response.json({ model: alias }, { headers: { "x-litellm-model-id": id } }))
+			expect(row.modelSource).toBe(id === "deployment-one" ? "proxyReceipt" : "configured")
+			expect(JSON.stringify(row)).not.toContain("deployment-one")
+		}
 	} finally {
+		// Restore the test environment and forget the simulated deployment.
 		fetchSpy.mockRestore()
 		forgetLiteLLMModelPrices()
 		restore()

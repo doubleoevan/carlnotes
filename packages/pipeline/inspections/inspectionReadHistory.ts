@@ -18,6 +18,8 @@ import type { PinnedInspectionRow } from "./inspectionStages"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 
 export type InspectionReadEvidence = {
+	// record whether the reader supported Python, including on snapshots without Python files
+	hasPythonSyntax?: boolean
 	scopeVersion?: number
 	policyKey?: string
 	scannerVersions?: Record<string, number>
@@ -137,22 +139,22 @@ function moduleNotes(readPlan: InspectionReadPlan, architecture: InspectionArchi
 	})
 }
 
+// Restrict both baseline and partial writes to the same running commit.
+function runningInspection(pinnedInspection: PinnedInspectionRow): ReturnType<typeof and> {
+	return and(
+		eq(inspections.id, pinnedInspection.inspectionId),
+		eq(inspections.topicId, pinnedInspection.topicId),
+		eq(inspections.status, "running"),
+		eq(inspections.commitSha, pinnedInspection.commitSha),
+	)
+}
+
 /**
  * Marks the read partial. The mark keeps the last complete baseline if accuracy or recheck evidence ran out.
  */
 export async function markPartialRead(pinnedInspection: PinnedInspectionRow): Promise<void> {
 	const readReasons = [...new Set([...(pinnedInspection.readReasons ?? []), "incomplete"])]
-	await db
-		.update(inspections)
-		.set({ readEvidence: null, readReasons })
-		.where(
-			and(
-				eq(inspections.id, pinnedInspection.inspectionId),
-				eq(inspections.topicId, pinnedInspection.topicId),
-				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinnedInspection.commitSha),
-			),
-		)
+	await db.update(inspections).set({ readEvidence: null, readReasons }).where(runningInspection(pinnedInspection))
 }
 
 /**
@@ -189,6 +191,20 @@ export function priorInspectionNotes(readPlan: InspectionReadPlan): string[] {
 		)
 }
 
+/** Returns whether the snapshot needs Python edges missing from this reader's evidence. */
+export function needsPythonBaseline(evidence: InspectionReadEvidence, paths: Iterable<string>): boolean {
+	if (evidence.hasPythonSyntax) {
+		return false
+	}
+	// Check paths directly, including empty files and parser omissions.
+	for (const path of paths) {
+		if (/\.py$/i.test(path)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Both maps come from this Topic. A missing, superseded or unreadable baseline always takes the model recheck.
 export async function unchangedInspectionEvidence(
 	pinnedInspection: PinnedInspectionRow,
@@ -214,6 +230,10 @@ export async function unchangedInspectionEvidence(
 	if (
 		!previousEvidence ||
 		!currentEvidence ||
+		needsPythonBaseline(
+			previousEvidence,
+			currentEvidence.map.files.map((file) => file.path),
+		) ||
 		previousEvidence.commitSha !== historyRow?.inspectedCommitSha ||
 		currentEvidence.commitSha !== pinnedInspection.commitSha ||
 		// Check module, rule and model compatibility.
@@ -303,10 +323,14 @@ export async function stageInspectionEvidence(
 		readDecision.mode === "incremental" && priorEvidence
 			? priorEvidence.lastFullAt
 			: pinnedInspection.startedAt.toISOString()
+	// Preserve the capability of the policy that actually read the files.
+	const currentPolicy = inspectionPolicyKey(pinnedInspection.inspectionKind)
+	const policyKey = usage?.policyKey ?? currentPolicy
 	const evidence: InspectionReadEvidence = {
+		hasPythonSyntax: policyKey === currentPolicy,
 		commitSha: pinnedInspection.commitSha,
 		scopeVersion: INSPECTION_SCOPE_VERSION,
-		policyKey: usage?.policyKey ?? inspectionPolicyKey(pinnedInspection.inspectionKind),
+		policyKey,
 		scannerVersions: INSPECTION_SCANNER_VERSIONS,
 		selection,
 		map: toStoredInspectionMap(repositoryMap),
@@ -326,12 +350,5 @@ export async function stageInspectionEvidence(
 			readReasons: readDecision.reasons,
 			readEvidence: evidence,
 		})
-		.where(
-			and(
-				eq(inspections.id, pinnedInspection.inspectionId),
-				eq(inspections.topicId, pinnedInspection.topicId),
-				eq(inspections.status, "running"),
-				eq(inspections.commitSha, pinnedInspection.commitSha),
-			),
-		)
+		.where(runningInspection(pinnedInspection))
 }

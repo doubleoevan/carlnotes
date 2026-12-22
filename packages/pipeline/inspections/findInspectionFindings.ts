@@ -15,10 +15,13 @@ import {
 	toFreshInspectionFindingPass,
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
+import type { InspectionDecision } from "./inspectionDecisions"
 import { type InspectionFinderOptions, runInspectionFindingPass } from "./inspectionFinder"
 import { inspectionPolicyKey, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
+import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
 import { findPackageChangeFindings, type PackageChangeRead } from "./packageChangeFinder"
+import { isPackageManifestPath } from "./packageManifestPaths"
 import {
 	EMPTY_ARCHITECTURE,
 	type InspectionArchitecture,
@@ -49,8 +52,7 @@ export type FindInspectionFindingsOptions = {
 	stopRequested?: () => Promise<boolean>
 	findingBudgetCents?: number | null
 	readMode?: "full" | "incremental"
-	// whether a deploy changed the map version under this incremental read. the read closes before the next step
-	isIncrementalReadInterrupted?: boolean
+	shouldRestartFullRead?: boolean
 	// the selected files, the commit's tree, the context and the module paths
 	selectedPaths?: string[]
 	excerpts?: ReadonlyMap<string, string>
@@ -73,6 +75,7 @@ export type FindInspectionFindingsOptions = {
 
 // what the finding work returns: the verified findings, how the pass ended, what it used, and the architecture read
 export type InspectionFindingsResult = {
+	decisions?: InspectionFindingPassCheckpoint["decisions"]
 	inspectionFindings: VerifiedInspectionFinding[]
 	passEnding: InspectionFindingPassEnding
 	usage: InspectionFindingUsage
@@ -92,7 +95,7 @@ export async function findInspectionFindings({
 	// the pass at its stored step, or fresh, run until it ends. a pass that ended is not made again
 	const { inspectionKind, snapshotFiles } = options
 	const storedCheckpoint = await checkpointStore.read()
-	const preserved = storedCheckpoint ?? { architecture: null, rechecks: null }
+	const preserved: Omit<InspectionCheckpoint, "pass"> = storedCheckpoint ?? { architecture: null, rechecks: null }
 	let pass = startFindingPass(
 		{ ...options, chargedDollars: Math.max(0, (options.chargedDollars ?? 0) - (preserved.architecture?.dollars ?? 0)) },
 		storedCheckpoint?.pass,
@@ -116,7 +119,7 @@ export async function findInspectionFindings({
 		pass = await INSPECTION_FINDERS[inspectionKind]({
 			sharedArchitecture: preserved.architecture?.read,
 			...options,
-			stopRequested: pass.isIncrementalReadInterrupted ? async () => true : options.stopRequested,
+			stopRequested: options.stopRequested,
 			dependencyFiles,
 			modelFiles: redactInspectionModelFiles(inspectionKind, selectedFiles, snapshotFiles),
 			snapshotFiles: selectedFiles,
@@ -125,17 +128,57 @@ export async function findInspectionFindings({
 		})
 	}
 
+	// Retire duplicate fingerprints with the merged evidence so a resume cannot restore either report twice.
+	const comparisons: InspectionDecision[] = []
+	const mergedInspectionFindings = mergeInspectionEvidence(pass.findings, comparisons)
+	const storedComparisonKeys = new Set(pass.decisions?.filter((row) => row.stage === "comparison").map(comparisonKey))
+	const newComparisonDecisions = comparisons.filter((row) => !storedComparisonKeys.has(comparisonKey(row)))
+	// retire every duplicate identity alongside the stronger report
+	if (mergedInspectionFindings.length < pass.findings.length) {
+		const keptFingerprints = new Set(mergedInspectionFindings.map((inspectionFinding) => inspectionFinding.fingerprint))
+		const retiredFingerprints = pass.findings
+			.map((inspectionFinding) => inspectionFinding.fingerprint)
+			.filter((fingerprint) => !keptFingerprints.has(fingerprint))
+		preserved.excludedFindingFingerprints = [
+			...new Set([...(preserved.excludedFindingFingerprints ?? []), ...retiredFingerprints]),
+		]
+	}
+	// save explanations even when every issue survives and avoid writing them twice on resume
+	if (newComparisonDecisions.length || mergedInspectionFindings.length < pass.findings.length) {
+		pass = {
+			...pass,
+			findings: mergedInspectionFindings,
+			decisions: [...(pass.decisions ?? []), ...newComparisonDecisions],
+		}
+		await checkpointStore.write({ ...preserved, pass }, 0)
+	}
+
 	// Reuse the saved read or finish the legacy and package path.
 	const ending = pass.ending ?? { status: "finished" as const }
 	const architecture = await loadArchitecture(options, pass, checkpointStore, { ...preserved, pass })
 	// the verified findings, the pass's ending and usage, and the architecture read with its cost
 	return {
+		decisions: pass.decisions,
 		inspectionFindings: pass.findings,
 		passEnding: ending.status,
 		usage: pass.usage,
 		architecture: architecture.read,
 		architectureDollars: architecture.dollars,
 	}
+}
+
+// ignore property order after a checkpoint round trip
+function comparisonKey(row: InspectionDecision): string {
+	return JSON.stringify([
+		row.fingerprint,
+		row.filePath,
+		row.line,
+		row.other?.fingerprint,
+		row.other?.filePath,
+		row.other?.line,
+		row.outcome,
+		row.reason,
+	])
 }
 
 // the stored pass or a fresh pass, under the Budget that the reservation allows
@@ -149,7 +192,21 @@ function startFindingPass(
 			options.findingBudgetCents ?? Infinity,
 			toInspectionFindingPassBudgetCents(inspectionKind, reservedCents),
 		) / 100
-	const pass: InspectionFindingPassCheckpoint = storedPass ?? {
+	// Retain charges and verified findings while reopening every subject over the new full selection.
+	const priorFindingPass =
+		options.shouldRestartFullRead && options.readMode === "full" && storedPass
+			? {
+					...toFreshInspectionFindingPass(budgetDollars),
+					subjectIndex: options.readerVersion === 1 ? undefined : 0,
+					step: storedPass.step,
+					spentDollars: storedPass.spentDollars,
+					subjectStartSpentDollars: storedPass.spentDollars,
+					usage: storedPass.usage,
+					decisions: storedPass.decisions,
+					findings: storedPass.findings,
+				}
+			: storedPass
+	const pass: InspectionFindingPassCheckpoint = priorFindingPass ?? {
 		...toFreshInspectionFindingPass(budgetDollars),
 		subjectIndex: options.readerVersion === 1 ? undefined : 0,
 	}
@@ -158,9 +215,8 @@ function startFindingPass(
 		pass.usage.policyKey ??= inspectionPolicyKey(inspectionKind)
 		pass.usage.inspectionModel ??= currentInspectionModel(inspectionKind)
 	}
-	if (options.isIncrementalReadInterrupted && !pass.ending) {
-		pass.isIncrementalReadInterrupted = true
-	}
+	// Resume any older checkpoint interrupted before its selection was pinned.
+	pass.isIncrementalReadInterrupted = undefined
 
 	// the database charges a turn before the checkpoint uploads. recover the missing spend without a second charge
 	const chargedPassDollars = (options.chargedDollars ?? 0) - context.costDollars
@@ -169,7 +225,12 @@ function startFindingPass(
 	return toBudgetedFindingPass(pass, budgetDollars, chargedPassDollars, closeBeforePlanning)
 }
 
-function finderEvidence(findingOptions: FindInspectionFindingsOptions): {
+export function finderEvidence(
+	findingOptions: Pick<
+		FindInspectionFindingsOptions,
+		"inspectionKind" | "snapshotFiles" | "scopedReads" | "selectedPaths" | "excerpts"
+	>,
+): {
 	files: Map<string, string>
 	dependencyFiles?: Map<string, string>
 } {
@@ -185,7 +246,7 @@ function finderEvidence(findingOptions: FindInspectionFindingsOptions): {
 		findingOptions.scopedReads &&
 		inspectionKind === "quality" &&
 		selectedFiles !== snapshotFiles &&
-		[...selectedFiles.keys()].some((filePath) => /(?:^|\/)package\.json$/.test(filePath))
+		[...selectedFiles.keys()].some(isPackageManifestPath)
 			? snapshotFiles
 			: undefined
 	// Keep static evidence separate from the model's selection.

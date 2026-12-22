@@ -7,9 +7,11 @@ import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPackageReleaseNoteAvailable } from "./packageReleaseNotes"
 import { isLaterRelease } from "./packageReleaseSupport"
 import { isStableVersion } from "./packageVersions"
+import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
 
 // how a report names each registry and the metadata that was read from the registry
 const REGISTRY_NAMES = {
+	pypi: { registry: "PyPI", metadata: "PyPI metadata" },
 	npm: { registry: "npm", metadata: "npm metadata" },
 	go: { registry: "the Go module proxy", metadata: "Go module metadata" },
 } as const
@@ -58,7 +60,7 @@ export function packageReleaseCoverageReasons(
 		reasons.push(`The installed version ${dependency.installedPackageVersion} is missing from ${registryName}.`)
 	}
 	// require a stable release version for comparison
-	if (!isStableVersion(source.latestStablePackageVersion)) {
+	if (!(dependency.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(source.latestStablePackageVersion)) {
 		reasons.push("Couldn’t identify a stable release.")
 		return reasons
 	}
@@ -84,9 +86,12 @@ function packageVersionsMissingEvidence(
 	const missingPackageVersions: string[] = []
 	for (const version of Object.keys(source.packageMetadataByVersion)) {
 		if (
-			!isStableVersion(version) ||
+			!(dependency.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(version) ||
 			!isLaterRelease(dependency, source, version) ||
-			Bun.semver.order(version, source.latestStablePackageVersion) > 0
+			(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)(
+				version,
+				source.latestStablePackageVersion,
+			) > 0
 		) {
 			// skip versions outside the comparison
 			continue

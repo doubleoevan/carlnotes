@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { currentGuidanceEvidence, guidanceEvidence, readSnapshotEvidence } from "./inspectionGuidanceEvidence"
@@ -110,7 +110,7 @@ test("independent guidance sees inherited guards and a bypass, and keeps a findi
 		["service.ts", 'import {ask} from "./ask"\nexport function run(){return ask()}'],
 		["caller.ts", 'import {run} from "./service"\nexport function submit(){reserveBudget();return run()}'],
 		["manual.ts", 'import {ask} from "./ask"\nexport function manual(){return ask()}'],
-		["proxy.yml", "caching: unknown\nrate_limit_recovery: bounded\nretry: transient_only"],
+		["proxy.yml", "caching: enabled\nrate_limit_recovery: bounded\nretry: transient_only\nmax_concurrency: 2"],
 	])
 	const pass = toFreshInspectionFindingPass(100)
 	pass.ending = { status: "finished", riskPlaces: [] }
@@ -147,9 +147,22 @@ test("independent guidance sees inherited guards and a bypass, and keeps a findi
 		const input = JSON.stringify(request)
 		inputs.push(input)
 		const confirmed = input.includes("unboundedModelSpend")
+		const caching = input.includes("uncachedRepeatedPrompt")
 		return toStubTextTurn(
 			JSON.stringify({
 				confirmed,
+				reason: confirmed
+					? null
+					: caching
+						? "The proxy caches repeated prompts."
+						: "The proxy limits concurrent requests to two.",
+				contradiction: confirmed
+					? null
+					: {
+							filePath: "proxy.yml",
+							line: caching ? 1 : 4,
+							exactSourceLine: caching ? "caching: enabled" : "max_concurrency: 2",
+						},
 				guidance: confirmed ? `Reserve before manual calls. Test exhaustion. ${exampleValue}` : "",
 			}),
 		)
@@ -171,7 +184,7 @@ test("independent guidance sees inherited guards and a bypass, and keeps a findi
 		for (const control of [
 			"reserveBudget",
 			"manual",
-			"caching: unknown",
+			"caching: enabled",
 			"rate_limit_recovery: bounded",
 			"retry: transient_only",
 		]) {
@@ -267,4 +280,39 @@ test("recovery persists a rematched fingerprint even when guidance is complete",
 	const savedCheckpoint = await checkpointStore.read()
 	expect(savedCheckpoint?.pass.findings[0]?.fingerprint).toBe(inspectionFinding.fingerprint)
 	expect(savedCheckpoint?.excludedFindingFingerprints).toContain("short")
+})
+
+test("flush skipped guidance decisions together when no allowance remains", async () => {
+	const pass = toFreshInspectionFindingPass(10)
+	const snapshotFiles = new Map<string, string>()
+	for (const id of ["a", "b", "c"]) {
+		const filePath = `${id}.ts`
+		snapshotFiles.set(filePath, "function listOrders() {\n return orders.map(load)\n}")
+		// Keep each evidence site independent.
+		pass.findings.push({
+			...toStoredInspectionFinding(id, { filePath }),
+			focusLine: 2,
+			impact: "medium",
+			subject: "concurrencyAndJobs",
+			fix: "Limit concurrent loads.",
+			fixEffort: "small",
+			fixSketch: null,
+		})
+	}
+	// Count durable writes only after setting up the checkpoint.
+	const checkpointStore = await toTestCheckpointStore({ pass, sharedLimitDollars: 0 })
+	const write = spyOn(checkpointStore, "write")
+	await prepareInspectionGuidance({
+		inspectionKind: "performance",
+		snapshotFiles,
+		treeEntries: [],
+		storedFindings: [],
+		checkpointStore,
+		reservedCents: 100,
+	})
+	const saved = await checkpointStore.read()
+	expect(write).toHaveBeenCalledTimes(1)
+	expect(saved?.isGuidanceIncomplete).toBe(true)
+	expect(saved?.pass.decisions).toHaveLength(3)
+	expect(saved?.pass.findings).toHaveLength(3)
 })

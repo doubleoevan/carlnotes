@@ -156,7 +156,9 @@ function findGoVersion(
 	// a toolchain of "default" names no version
 	return [goModFile, ...goWorkFiles]
 		.flatMap((packageManifest) =>
-			packageManifest.manifestKind === "packageJson" ? [] : [packageManifest.goVersion, packageManifest.toolchain],
+			!("goVersion" in packageManifest || "toolchain" in packageManifest)
+				? []
+				: [packageManifest.goVersion, packageManifest.toolchain],
 		)
 		.filter((goVersion): goVersion is string => !!goVersion && /\d/.test(goVersion))
 		.sort(compareGoVersions)

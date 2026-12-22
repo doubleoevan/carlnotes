@@ -183,15 +183,17 @@ function findUnreferencedCode(
 
 // list the files that a runtime, a tool or a manifest starts from
 function listEntryPaths(
-	{ goProgramPaths }: QualityFileFacts,
+	{ goProgramPaths, pythonEntryPaths }: QualityFileFacts,
 	repositoryMap: InspectionRepositoryMap,
 	entries: Bun.Glob[],
 ): Set<string> {
 	const entryFiles = repositoryMap.files.filter(({ path }) =>
 		// a Go program or test starts itself no matter what its file is called
-		isGoPath(path)
-			? isGoTestPath(path) || goProgramPaths.has(path)
-			: entryPath.test(path) || entries.some((pathPattern) => pathPattern.match(path)),
+		path.endsWith(".py")
+			? pythonEntryPaths?.has(path) || /(?:^|\/)__init__\.py$/.test(path)
+			: isGoPath(path)
+				? isGoTestPath(path) || goProgramPaths.has(path)
+				: entryPath.test(path) || entries.some((pathPattern) => pathPattern.match(path)),
 	)
 	return new Set(entryFiles.map((mapFile) => mapFile.path))
 }
@@ -214,11 +216,23 @@ function listReachablePaths(repositoryMap: InspectionRepositoryMap, entryPaths: 
 }
 
 // whether the map can show that a file is unused
-function createTraceCheck({ goProgramPaths, hasUnknownLoader }: QualityFileFacts): (filePath: string) => boolean {
+function createTraceCheck({
+	goProgramPaths,
+	hasUnknownLoader,
+	pythonEntryPaths,
+	hasUnknownPythonLoader,
+}: QualityFileFacts): (filePath: string) => boolean {
 	// a Go module with no program is a library. other repositories import the packages of a library.
 	// an unknown dynamic loader can use any script. no script is reported with an unknown loader
 	const hasGoProgram = [...goProgramPaths].some((filePath) => !isGoTestPath(filePath))
-	return (filePath) => (isGoPath(filePath) ? hasGoProgram : SCRIPT_PATH_PATTERN.test(filePath) && !hasUnknownLoader)
+	const hasPythonProgram = !!pythonEntryPaths?.size && !hasUnknownPythonLoader
+	return (filePath) =>
+		// Use entry points specific to each language.
+		filePath.endsWith(".py")
+			? hasPythonProgram
+			: isGoPath(filePath)
+				? hasGoProgram
+				: SCRIPT_PATH_PATTERN.test(filePath) && !hasUnknownLoader
 }
 
 function pathWithin(filePath: string, folderPath: string): boolean {
@@ -298,7 +312,7 @@ export function collectQualityInspectionFindingCandidates({
 }): QualityInspectionFindingCandidate[] {
 	const repositoryMap = sourceRead.map
 	const cleanupCandidates = findUnreferencedCode(fileFacts, repositoryMap)
-	addDependencyCandidates(cleanupCandidates, fileFacts.packageFiles, sourceRead)
+	addDependencyCandidates(cleanupCandidates, fileFacts.packageFiles, sourceRead, fileFacts.hasUnknownPythonLoader)
 	// check each importing file against the boundary rules. skip the files that import nothing
 	const boundaryRules = readModuleBoundaryRules(rulebook)
 	const structureCandidates: QualityInspectionFindingCandidate[] = []

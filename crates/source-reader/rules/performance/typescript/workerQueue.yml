@@ -1,0 +1,65 @@
+# Record a dispatch's actual branch calls and capacity, leaving the contention judgment to the finder.
+id: workerQueue
+language: typescript
+message: "One Worker dispatches to $LONG (hours $HOURS) or $OTHER with shared concurrency $LIMIT."
+metadata:
+  subject: capacityAndDeploys
+rule:
+  kind: new_expression
+  has:
+    field: constructor
+    regex: ^(?:\w+\.)?Worker$
+  all:
+    - has:
+        field: arguments
+        has:
+          kind: arrow_function
+          has:
+            field: body
+            kind: ternary_expression
+            all:
+              - has:
+                  field: consequence
+                  kind: call_expression
+                  all:
+                    - has:
+                        field: function
+                        regex: '^[\w.]{1,80}$'
+                        pattern: $LONG
+                    - has:
+                        field: arguments
+                        has:
+                          kind: object
+                          has:
+                            kind: pair
+                            all:
+                              - has:
+                                  field: key
+                                  regex: ^hours$
+                              - has:
+                                  field: value
+                                  kind: number
+                                  regex: "^[1-9][0-9]{0,5}$"
+                                  pattern: $HOURS
+              - has:
+                  field: alternative
+                  kind: call_expression
+                  has:
+                    field: function
+                    regex: '^[\w.]{1,80}$'
+                    pattern: $OTHER
+    - has:
+        field: arguments
+        has:
+          kind: object
+          has:
+            kind: pair
+            all:
+              - has:
+                  field: key
+                  regex: ^concurrency$
+              - has:
+                  field: value
+                  kind: number
+                  regex: "^[1-9][0-9]{0,5}$"
+                  pattern: $LIMIT

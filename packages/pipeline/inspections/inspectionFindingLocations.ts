@@ -1,0 +1,160 @@
+// validate each submitted range against the pinned source before deriving a finding's identity
+import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
+import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
+import { findingDecision, type InspectionDecision } from "./inspectionDecisions"
+import { holdsSymbolName, toFileLines } from "./inspectionFindingFingerprint"
+import type { PerformanceFindingReport } from "./inspectionFindingReports"
+import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
+import { readSymbolRanges } from "./inspectionSymbolRanges"
+import { isFileFindingType } from "./verifyQualityInspectionFinding"
+
+const MAX_FINDING_RANGE_LINES = 200
+const MAX_REFUSAL_RANGES = 5
+
+type Site = NonNullable<PerformanceFindingReport["supportingSites"]>[number]
+type FindingLocations = {
+	report: PerformanceFindingReport
+	findingType: InspectionFindingType
+	snapshotFiles: Map<string, string>
+	mapFilesByPath?: ReadonlyMap<string, InspectionRepositoryMapFile>
+}
+
+/** Checks the parsed copy and returns private corrections apart from the public finding. */
+export function verifyFindingLocations({
+	report,
+	findingType,
+	snapshotFiles,
+	mapFilesByPath,
+}: FindingLocations): { reason: string } | { corrections: InspectionDecision[] } {
+	const corrections: InspectionDecision[] = []
+	for (const site of [report, ...(report.supportingSites ?? [])]) {
+		// apply identical range rules to the primary and supporting evidence
+		const text = snapshotFiles.get(site.filePath)
+		if (text === undefined) {
+			return { reason: `the snapshot holds no file at ${site.filePath}` }
+		}
+		const fileLines = toFileLines(text)
+		const isFile = site === report && isFileFindingType(findingType)
+		const mapFile = isFile ? undefined : mapFilesByPath?.get(site.filePath)
+		// preserve the submitted span for the size check and the decision
+		const { startLine, endLine, focusLine, filePath } = site
+		const reason = lineRangeError({
+			site,
+			fileLines,
+			mapFile,
+			report,
+			isNamingGroup: site === report && findingType === "moduleNamingAndComments",
+		})
+		if (reason) {
+			return { reason }
+		}
+		if (endLine > fileLines.length) {
+			// move only the end after verifying the retained text and the original focus
+			site.endLine = fileLines.length
+			corrections.push(
+				findingDecision(
+					{ filePath, startLine, focusLine, findingType },
+					"verification",
+					"clamped",
+					`Clamped lines ${startLine} to ${endLine} at the last source line ${site.endLine}. The cited focus and text still match.`,
+				),
+			)
+		}
+	}
+	if (findingType === "moduleNamingAndComments" && report.symbolName !== MODULE_SYMBOL_NAME) {
+		corrections.push(
+			findingDecision(
+				report,
+				"verification",
+				"normalized",
+				"Grouped the verified naming evidence in one module under <module>.",
+			),
+		)
+	}
+	return { corrections }
+}
+
+type Location = {
+	site: Site
+	fileLines: string[]
+	mapFile: InspectionRepositoryMapFile | undefined
+	report: PerformanceFindingReport
+	isNamingGroup: boolean
+}
+
+function lineRangeError({ site, fileLines, mapFile, report, isNamingGroup }: Location): string | null {
+	// never repair a reversed, oversized or displaced citation
+	const { filePath, startLine, focusLine, symbolName } = site
+	const submitted = `lines ${startLine} to ${site.endLine}`
+	if (site.endLine < startLine) {
+		return `endLine ${site.endLine} is before startLine ${startLine}`
+	}
+	if (site.endLine - startLine + 1 > MAX_FINDING_RANGE_LINES) {
+		return `${submitted} are over the limit of ${MAX_FINDING_RANGE_LINES} lines`
+	}
+	// keep the original focus inside the surviving part of the range
+	const endLine = Math.min(site.endLine, fileLines.length)
+	if (startLine > endLine || focusLine < startLine || focusLine > endLine) {
+		return `focusLine ${focusLine} is outside ${submitted} in ${filePath} (${fileLines.length} lines)`
+	}
+	// a module can cite several declarations. a clipped citation must still identify real source text
+	if (endLine === site.endLine && isNamingGroup) {
+		return null
+	}
+	// verify the cited focus against the retained text
+	if (endLine < site.endLine) {
+		const focus = fileLines[focusLine - 1]?.trim()
+		if (!focus || (symbolName === MODULE_SYMBOL_NAME && !citesModuleText(focus, report))) {
+			return `No matching cited text at ${filePath}:${focusLine} after clipping ${submitted}`
+		}
+	}
+	// require the retained span to pass the original symbol checks
+	const symbolErrorMessage = symbolError({ filePath, startLine, endLine, focusLine, symbolName }, fileLines, mapFile)
+	return symbolErrorMessage && endLine < site.endLine
+		? `${filePath} has ${fileLines.length} lines. ${symbolErrorMessage}`
+		: symbolErrorMessage
+}
+
+// require an actual source term when there is no named symbol to verify
+function citesModuleText(focus: string, report: PerformanceFindingReport): boolean {
+	// match whole identifiers in the explanation, excluding syntax shared by unrelated declarations
+	const terms = new Set(focus.match(/[\p{L}_$][\p{L}\p{N}_$]*/gu))
+	const cited = [report.mechanism, report.controlCheckExplanation].join(" ").match(/[\p{L}_$][\p{L}\p{N}_$]*/gu) ?? []
+	return cited.some(
+		(word) =>
+			terms.has(word) &&
+			!/^(?:export|default|const|let|var|function|return|async|await|class|def|func|if|else|for|from|import|the|and|this|true|false|null)$/.test(
+				word,
+			),
+	)
+}
+
+function symbolError(site: Site, fileLines: string[], mapFile: InspectionRepositoryMapFile | undefined): string | null {
+	// check the original symbol against the actual source range
+	const { filePath, symbolName, startLine, endLine } = site
+	const lines = `lines ${startLine} to ${endLine}`
+	// require a mapped symbol to enclose the entire span
+	if (symbolName === MODULE_SYMBOL_NAME) {
+		return null
+	}
+	const symbolRanges = readSymbolRanges({ mapFile, symbolName })
+	if (symbolRanges.some((symbolRange) => symbolRange.startLine <= startLine && endLine <= symbolRange.endLine)) {
+		return null
+	}
+
+	// name the symbol's own lines so the reviewer can correct the range
+	if (symbolRanges.length) {
+		const symbolLines = symbolRanges
+			.slice(0, MAX_REFUSAL_RANGES)
+			.map((symbolRange) => `lines ${symbolRange.startLine} to ${symbolRange.endLine}`)
+			.join(" or ")
+		return `${lines} are not inside ${symbolName}, which is ${symbolLines} of ${filePath}`
+	}
+
+	// require an unmapped name to occur as a whole word
+	const rangeText = fileLines.slice(startLine - 1, endLine).join("\n")
+	if (!holdsSymbolName({ text: rangeText, symbolName })) {
+		return `the last segment of ${symbolName} appears nowhere in ${lines} of ${filePath}`
+	}
+	return null
+}

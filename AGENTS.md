@@ -110,9 +110,12 @@ Beside them at the root:
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
   the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
-  `worker-deploys` and the Go `freight-gateway`, its pinned `--dogfood-carlnotes` check, the model and read-mode
-  comparisons in `evals/results/scoped-reads/`,
-  and `evalHarness.ts`, which the promptfoo evals share. They make real model calls, so no eval runs in `bun test`.
+  `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, and the Go `freight-gateway`.
+  The eval has an ordered `pythonRelease.ts` run, fixture revision checks in `inspectionReleaseSuite.ts`,
+  repeated fixture checks in `inspectionReliability.ts`, the guidance gate in `decisionRelease.ts`,
+  the fresh Opus gate in `opusRelease.ts`, a pinned
+  `--dogfood-carlnotes` check and model and read-mode comparisons in `evals/results/scoped-reads/`.
+  The promptfoo evals share `evalHarness.ts`. Evals make real model calls, so none runs in `bun test`.
   The Evals workflow runs the promptfoo evals in CI, report-only.
 - `contracts/` — the frozen api contracts: `<app-version>.json`, every route the mobile app reaches at that version as
   standalone JSON Schema, written by `bun run contract:freeze`, and `releases.json`, the app versions submitted,

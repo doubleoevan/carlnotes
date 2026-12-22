@@ -2,6 +2,7 @@ import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { compareGoVersions, isPseudoVersion, isStableVersion } from "./packageVersions"
+import { comparePythonVersions, isStablePythonVersion, satisfiesPython } from "./pythonVersions"
 
 /**
  * Checks whether a release supports the repository's minimum runtime and installed peer versions.
@@ -13,7 +14,7 @@ export function supportsPackageRelease(
 ): boolean {
 	// require a supported release
 	const entry = source.packageMetadataByVersion[targetPackageVersion]
-	if (!entry || entry.deprecated || !supportsRuntime(dependency, entry.engines)) {
+	if (!entry || entry.deprecated || entry.isRetracted || !supportsRuntime(dependency, entry.engines)) {
 		return false
 	}
 	return Object.entries(entry.peerDependencies ?? {}).every(([peer, range]) => {
@@ -33,10 +34,14 @@ export function supportsPackageRelease(
  * Checks whether a release came after the installed version. An installed commit also has a time to compare.
  */
 export function isLaterRelease(
-	{ installedPackageVersion }: Pick<PackageDependency, "installedPackageVersion">,
+	{ installedPackageVersion, ecosystem }: Pick<PackageDependency, "installedPackageVersion" | "ecosystem">,
 	{ publishedAtByPackageVersion }: Pick<PackageReleaseEvidence, "publishedAtByPackageVersion">,
 	packageVersion: string,
 ): boolean {
+	if (ecosystem === "pypi") {
+		return isStablePythonVersion(packageVersion) && comparePythonVersions(packageVersion, installedPackageVersion) > 0
+	}
+	// Require an upgrade for npm and Go release evidence.
 	if (Bun.semver.order(packageVersion, installedPackageVersion) <= 0) {
 		return false
 	}
@@ -59,7 +64,7 @@ function monthsBefore(now: Date, months: number): number {
 }
 
 /**
- * Returns a stable supported version of the named npm package if the package shows maintenance at the time of the read.
+ * Returns a stable supported version of the named npm or PyPI package if the package shows maintenance at the time of the read.
  */
 export function selectMaintainedPackageVersion(
 	dependency: PackageDependency,
@@ -70,7 +75,8 @@ export function selectMaintainedPackageVersion(
 ): string | undefined {
 	// verify the replacement identity and maintenance status
 	if (
-		replacementEvidence.url !== toPackagePageUrl("npm", replacementPackageName) ||
+		replacementEvidence.url !==
+			toPackagePageUrl(dependency.ecosystem === "pypi" ? "pypi" : "npm", replacementPackageName) ||
 		replacementPackageName === dependency.packageName ||
 		replacementEvidence.archived ||
 		replacementEvidence.incomplete
@@ -87,7 +93,7 @@ export function selectMaintainedPackageVersion(
 	const isSupportedVersion = (packageVersion: string): boolean => {
 		const releaseTime = Date.parse(replacementEvidence.publishedAtByPackageVersion[packageVersion] ?? "")
 		return (
-			isStableVersion(packageVersion) &&
+			(dependency.ecosystem === "pypi" ? isStablePythonVersion(packageVersion) : isStableVersion(packageVersion)) &&
 			releaseTime <= now.getTime() &&
 			(releaseTime >= releaseCutoff || hasRecentCommit) &&
 			// check package support
@@ -99,13 +105,18 @@ export function selectMaintainedPackageVersion(
 		return latestStablePackageVersion
 	}
 	// search older versions when allowed
-	if (canUseEarlierVersion && isStableVersion(latestStablePackageVersion)) {
+	const stable = dependency.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion
+	if (canUseEarlierVersion && stable(latestStablePackageVersion)) {
 		return Object.keys(replacementEvidence.packageMetadataByVersion)
 			.filter(
 				(packageVersion) =>
-					isSupportedVersion(packageVersion) && Bun.semver.order(packageVersion, latestStablePackageVersion) < 0,
+					isSupportedVersion(packageVersion) &&
+					(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)(
+						packageVersion,
+						latestStablePackageVersion,
+					) < 0,
 			)
-			.sort(Bun.semver.order)
+			.sort(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)
 			.at(-1)
 	}
 }
@@ -130,7 +141,7 @@ export function toPackageReplacementReason(
 	}
 	// collect stable release dates
 	const stablePackageReleaseTimes = Object.keys(source.packageMetadataByVersion)
-		.filter((packageVersion) => isStableVersion(packageVersion))
+		.filter(source.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)
 		.map((packageVersion) => Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? ""))
 		.filter((date) => !(date > now.getTime()))
 	// require complete evidence of inactivity
@@ -162,9 +173,21 @@ export function toPackageReplacementReason(
 
 function supportsRuntime(
 	dependency: PackageDependency,
-	engines?: { node?: string; bun?: string; go?: string },
+	engines?: { node?: string; bun?: string; go?: string; python?: string },
 ): boolean {
-	// a Go release names the earliest Go version that builds it
+	// Require the selected Python runtime to satisfy the release metadata.
+	if (dependency.ecosystem === "pypi") {
+		if (!engines?.python) {
+			return true
+		}
+		// Check the earliest runtime and every other environment sharing its pin.
+		return (
+			!!dependency.pythonVersion &&
+			satisfiesPython(dependency.pythonVersion, engines.python) &&
+			(dependency.coversPythonRuntimes?.(engines.python) ?? true)
+		)
+	}
+	// Check the earliest Go version that builds the module.
 	if (dependency.ecosystem === "go") {
 		const { goVersion } = dependency
 		return !!goVersion && (!engines?.go || compareGoVersions(goVersion, engines.go) >= 0)

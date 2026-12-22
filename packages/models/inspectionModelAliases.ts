@@ -2,12 +2,18 @@
 // Security call may name, and the deployment behind an alias
 
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
+import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 import { isInspectionModelAllowed } from "@carlnotes/contracts/inspectionProviders"
 import { currentInspectionModel } from "./inspectionCallContext"
 import { readModelIdentity } from "./litellmProxy"
 
 // Full and incremental reads, verification and titles can use different reasoning effort.
 export type InspectionModelRole = "fullRead" | "incrementalRead" | "inspection" | "inspectionFindingTitles"
+
+// Retain the effort of the rejected Opus call on the previous release.
+export function inspectionOpusFallbackAlias(effort: InspectionModelAttempt["effort"]): string {
+	return `inspection-opus-5-5-${effort}`
+}
 
 // Performance and Tech Stack share the original Fable routes.
 const sharedInspectionAliases = {

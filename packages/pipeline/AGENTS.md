@@ -664,7 +664,7 @@ text to its standard input. The child runs `runQualityStaticChecks` in `inspecti
 the clone, cleanup and file structure scanners to the read's candidates. `inspections/qualityFileFacts.ts` takes what
 those scanners need from each file as it arrives, so the child holds one file at a time.
 `inspections/qualityDependencyCandidates.ts` adds a Cleanup candidate for each declared dependency no file imports, in
-`package.json` and `go.mod`.
+`package.json`, `go.mod` and Python project declarations.
 `inspections/securityReader.ts` sends the read's candidates and the text the same way to
 `inspections/securityReaderChild.ts`. Both readers start their child through `inspections/staticChecksReaderProcess.ts`,
 which fails a stream that ends before its last file. The Security child's `runSecurityStaticChecks` in
@@ -745,14 +745,18 @@ the architecture read's limit from the reserved cents.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
-`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` resolves workspace declarations. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases and changelog for both ecosystems. `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageCoverage.ts` explains missing registry or release evidence.
+`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` combines workspace declarations from `inspections/npmDependencies.ts`, `inspections/goDependencies.ts` and `inspections/pythonDependencies.ts`. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases and changelog across ecosystems. `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageCoverage.ts` explains missing registry or release evidence.
 For Go, `inspections/goDependencies.ts` reads the direct requires from the source reader's manifest facts and `go.sum`.
 `inspections/goModuleProxy.ts` requests the Go module proxy, `inspections/goModuleEvidence.ts` builds a module's release
 evidence from it and `inspections/goPackageChanges.ts` looks each module up once, with the rule that keeps a private
 repository's unproven module names from leaving it. `inspections/goModules.ts` reads Go file names and module paths.
 `inspections/packageVersions.ts` parses and orders the versions of both ecosystems, and
-`inspections/packageManifestPaths.ts` finds each package's `package.json` or `go.mod`, and the workspace folder of a file.
-`inspections/packageRegistryFetch.ts` fetches a document from npm or the Go module proxy.
+`inspections/packageManifestPaths.ts` finds a file’s workspace and its npm, Go or Python declarations.
+`inspections/pythonProjects.ts` and `inspections/pythonDependencies.ts` join Python declarations to the workspace pins
+that `inspections/pythonLockfiles.ts` reads from uv, Poetry and Pipenv.
+`inspections/pythonVersions.ts` compares Python versions and markers. `inspections/pythonRegistry.ts` reads PyPI
+evidence and `inspections/pythonPackageChanges.ts` joins it to bound calls and preserves incomplete checks.
+`inspections/packageRegistryFetch.ts` fetches a document from npm, the Go module proxy or PyPI.
 `inspections/packageChangeCandidates.ts` matches release evidence to workspace calls, and `inspections/packageReleaseNotes.ts` splits a release note into the clauses it matches. `inspections/npmPackageChanges.ts` looks each npm package up once, and `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
 `inspections/repositoryJournal.ts` publishes an inspection read's Takeaways and saves a reader's vote, each under the

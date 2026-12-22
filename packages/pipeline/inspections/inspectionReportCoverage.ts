@@ -37,7 +37,9 @@ export function unfinishedInspectionSubjects(
  * Combines the interruption reason with unfinished work from the saved pass.
  */
 export function toInspectionGaps(
-	inspectionRow: InspectionWithoutReadEvidence,
+	inspectionRow: Partial<
+		Pick<InspectionWithoutReadEvidence, "providerPause" | "stopRequestedAt" | "inspectionPackageChanges">
+	>,
 	progress: Awaited<ReturnType<typeof readInspectionProgress>>,
 	gaps: InspectionGap[],
 	hasPendingAttempt: boolean,
@@ -45,7 +47,7 @@ export function toInspectionGaps(
 	const findingPass = progress?.pass
 	// Include only unfinished areas.
 	const reportGaps: InspectionGap[] = [...gaps]
-	if (hasPendingAttempt || inspectionRow.providerPause) {
+	if (hasPendingAttempt || inspectionRow.providerPause || findingPass?.ending?.status === "refused") {
 		reportGaps.push({ reason: "provider" })
 	}
 	// Separate a Budget stop from incomplete verification.
@@ -54,6 +56,10 @@ export function toInspectionGaps(
 		reportGaps.push({ reason: "budget" })
 	} else if (inspectionRow.stopRequestedAt && !reportGaps.some((reportGap) => reportGap.reason === "stopped")) {
 		reportGaps.push({ reason: "stopped" })
+	}
+	// Identify interrupted baselines before the general fallback.
+	if (findingPass?.isIncrementalReadInterrupted) {
+		reportGaps.push({ reason: "baseline" })
 	}
 	// Preserve independent scanner gaps.
 	if (findingPass?.isStaticAnalysisIncomplete) {
@@ -75,11 +81,12 @@ export function toInspectionGaps(
 		reportGaps.push({ reason: "package" })
 	}
 
-	if (findingPass?.ending?.status !== "finished" && !reportGaps.length) {
-		reportGaps.push({ reason: "subject" })
-	}
+	return explainReadEnding(findingPass, reportGaps)
+}
 
-	return reportGaps
+// Keep a reason for older partial checkpoints without inventing an unfinished subject.
+function explainReadEnding(pass: InspectionFindingPassCheckpoint | undefined, gaps: InspectionGap[]): InspectionGap[] {
+	return pass?.ending?.status !== "finished" && !gaps.length ? [{ reason: "error" }] : gaps
 }
 
 /**

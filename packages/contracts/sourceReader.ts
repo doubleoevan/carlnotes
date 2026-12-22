@@ -6,7 +6,7 @@ import { inspectionSubjects, performanceControlSubjects } from "./inspectionKind
 import { packageEcosystems } from "./inspectionPackageChanges"
 
 // the version of the static check rules that the source reader embeds
-export const SOURCE_READER_RULES_VERSION = 1
+export const SOURCE_READER_RULES_VERSION = 2
 
 // the exit codes that say why the source reader ended with no result. any other exit is a crash
 export const SOURCE_READER_EXIT_CODES = { invalidRequest: 2, timeLimit: 3, memoryLimit: 4 } as const
@@ -25,7 +25,7 @@ const sourceReaderSymbolKinds = [
 ] as const
 
 // the languages that the source reader parses. any other language is named by its extension and read as lines
-const syntaxLanguages: readonly string[] = ["typescript", "tsx", "javascript", "go"]
+const syntaxLanguages: readonly string[] = ["typescript", "tsx", "javascript", "go", "python"]
 
 // why one file has no entry while the rest of the run continues
 const sourceReaderUnreadReasons = ["parseTimeLimit", "parseFailure", "invalidText", "truncatedStream"] as const
@@ -76,6 +76,11 @@ const sourceReaderFile = z.strictObject({
 	unresolved: z.array(z.string()),
 	resolvedPackages: z.array(z.string()).optional(),
 	calls: z.array(sourceReaderCall),
+	// Match producers and handlers in the current snapshot only.
+	jobHandlers: z
+		.array(z.strictObject({ path: z.string(), key: z.string().regex(/^[a-f0-9]{64}$/), exclusive: z.boolean() }))
+		.optional(),
+	submittedJobs: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
 	// the lines of the file's signals and what the file's settings control
 	routes: z.array(lineNumber),
 	jobs: z.array(lineNumber),
@@ -106,11 +111,18 @@ const sourceReaderPackageCallSite = z.strictObject({
 	api: z.string(),
 	simpleFetch: z.boolean().optional(),
 	callsOnLine: z.int().min(1),
+	// Restore repeated calls at their original position within this file.
+	additionalLines: z.array(z.tuple([z.int().nonnegative(), lineNumber])).optional(),
 })
 export type SourceReaderPackageCallSite = z.infer<typeof sourceReaderPackageCallSite>
 
 // a manifest's dependencies with their lines. the shape depends on the kind of file that the manifest was read from
 const sourceReaderPackageManifest = z.discriminatedUnion("manifestKind", [
+	z.strictObject({
+		manifestKind: z.literal("python"),
+		path: z.string(),
+		requires: z.array(z.strictObject({ packageName: z.string(), group: z.string(), line: lineNumber })),
+	}),
 	z.strictObject({
 		manifestKind: z.literal("packageJson"),
 		path: z.string(),

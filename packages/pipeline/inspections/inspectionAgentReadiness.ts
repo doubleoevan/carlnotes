@@ -114,8 +114,20 @@ function agentReadinessFolders(
 			}
 		}
 	}
-	// Summarize descendants under their owning workspace or top-level module.
-	return [...folders].map(([folderPath, folderSummary]) => ({ folder: folderPath, ...folderSummary }))
+	// Keep the primary entry for a module guide stable across file and batch order.
+	return [...folders].map(([folder, summary]) => ({ folder, ...summary, entryPoints: summary.entryPoints.sort() }))
+}
+
+// Prefer the first entry of the same unguided module for reports that cite multiple entries.
+export function moduleGuideEntry(
+	filesByPath: ReadonlyMap<string, InspectionRepositoryMapFile>,
+	snapshotFiles: Map<string, string>,
+	reportedPath: string,
+): string | undefined {
+	const moduleFolder = agentReadinessFolders(filesByPath.values(), snapshotFiles).find((row) =>
+		row.entryPoints.includes(reportedPath),
+	)
+	return moduleFolder && needsFullAgentReadinessRead(moduleFolder) ? moduleFolder.entryPoints[0] : undefined
 }
 
 function needsFullAgentReadinessRead(moduleFolder: ReturnType<typeof agentReadinessFolders>[number]): boolean {

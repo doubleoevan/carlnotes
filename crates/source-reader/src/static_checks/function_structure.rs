@@ -68,6 +68,8 @@ pub struct FunctionStructure {
     script_structure: Option<LanguageStructure>,
     /// Holds the rule of Go.
     go_structure: Option<LanguageStructure>,
+    /// Measure Python functions and methods.
+    python_structure: Option<LanguageStructure>,
 }
 
 impl FunctionStructure {
@@ -82,6 +84,7 @@ impl FunctionStructure {
         Ok(Self {
             script_structure: load_structure("typescript")?,
             go_structure: load_structure("go")?,
+            python_structure: load_structure("python")?,
         })
     }
 
@@ -89,6 +92,7 @@ impl FunctionStructure {
     pub fn list_candidates(&self, path: &str, parsed_file: ParsedFile<'_>) -> Vec<SourceCandidate> {
         let language_structure = match parsed_file.language {
             SyntaxLanguage::Go => &self.go_structure,
+            SyntaxLanguage::Python => &self.python_structure,
             _ => &self.script_structure,
         };
         let root_node = to_tree(parsed_file.syntax_root).root_node();

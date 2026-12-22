@@ -154,12 +154,17 @@ export function isExcludedByFolder({ folderNames, fileName }: SplitPath, shouldI
 			GENERATED_FOLDER_NAMES.has(folderName) ||
 			folderName === SNAPSHOT_FOLDER_NAME,
 	)
-	if (isUnderExcludedFolder) {
+	if (isUnderExcludedFolder || inspectionPathExclusion(folderNames.join("/").concat("/")) === "generated") {
 		return true
 	}
 
 	// Keep migration code while excluding generated schema snapshots.
 	return fileName.endsWith(".json") && folderNames.includes(MIGRATIONS_FOLDER_NAME)
+}
+
+/** Match the Python test filenames outside conventional test folders too. */
+export function isPythonTest(fileName: string): boolean {
+	return /(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/i.test(fileName)
 }
 
 export function isExcludedByName({ fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
@@ -169,6 +174,9 @@ export function isExcludedByName({ fileName }: SplitPath, shouldIncludeTests: bo
 	}
 
 	// Respect the kind’s test and generated file policy.
+	if (!shouldIncludeTests && isPythonTest(fileName)) {
+		return true
+	}
 	return [...(shouldIncludeTests ? [] : TEST_NAME_PARTS), ...GENERATED_NAME_PARTS].some((namePart) =>
 		fileName.includes(namePart),
 	)
@@ -390,7 +398,7 @@ async function applyTreeAttributes(
  * Returns the first exclusion common to every Inspection kind.
  */
 export function sharedExclusion(entry: RepositoryTreeEntry): string | undefined {
-	if (entry.linguistExcluded) {
+	if (entry.linguistExcluded || entry.isAttributeScopeMissing) {
 		return "attributes"
 	}
 	// Preserve metadata needed by package resolution.

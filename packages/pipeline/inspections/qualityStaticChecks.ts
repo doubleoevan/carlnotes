@@ -26,6 +26,15 @@ export type QualityStaticChecksRequest = {
 	rulebook: InspectionRulebook
 }
 
+function importableSymbols(file: InspectionSourceRead["map"]["files"][number]): typeof file.symbols {
+	const exported = file.symbols.filter((symbol) => symbol.exported && symbol.kind !== "method")
+	if (!file.path.endsWith(".py")) {
+		return exported
+	}
+	// Keep the last binding of a module name, as Python does at import time.
+	return Array.from(new Map(exported.map((symbol) => [symbol.name, symbol])).values())
+}
+
 /**
  * Returns the Quality checks' request with only what the checks use. Returns the files in the checks' reading order.
  */
@@ -33,9 +42,11 @@ export function toQualityStaticChecksInput(
 	files: Map<string, string>,
 	sourceRead: InspectionSourceRead,
 ): { request: QualityStaticChecksRequest; files: SnapshotFile[] } {
-	// keep the map entries of the script and Go files alone. the checks trace imports between these files
+	// keep the map entries of the script, Python and Go files alone. the checks trace imports between these files
 	const traceableFiles = new Map(
-		[...files].filter(([filePath]) => SCRIPT_PATH_PATTERN.test(filePath) || isGoPath(filePath)),
+		[...files].filter(
+			([filePath]) => SCRIPT_PATH_PATTERN.test(filePath) || isGoPath(filePath) || filePath.endsWith(".py"),
+		),
 	)
 	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, traceableFiles)
 
@@ -44,7 +55,7 @@ export function toQualityStaticChecksInput(
 	const checkedFiles = mapFiles.map((mapFile) => ({
 		...mapFile,
 		hash: "",
-		symbols: mapFile.symbols.filter((symbol) => symbol.exported && symbol.kind !== "method"),
+		symbols: importableSymbols(mapFile),
 		callers: mapFile.callers.slice(0, 1),
 		calls: [],
 		routes: [],
@@ -114,6 +125,7 @@ export async function runQualityStaticChecks(
 			line,
 			checkName,
 			checkObservation,
+			...(checkName === "declaredDependency" && fileFacts.hasUnknownLoader ? { hasDynamicLoader: true } : {}),
 			...(matchingLocation
 				? { matchingFilePath: matchingLocation.path, matchingStartLine: matchingLocation.line }
 				: {}),

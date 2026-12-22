@@ -79,6 +79,17 @@ where
     }
 }
 
+/// Link a literal job key to its selected Python module.
+#[derive(Debug, Serialize)]
+pub struct JobHandler {
+    /// Keep only the digest of the queue key.
+    pub key: String,
+    /// Identify the imported module.
+    pub path: String,
+    /// Mark a sibling that provides no other controls.
+    pub exclusive: bool,
+}
+
 /// Holds one read file's map entry.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,6 +115,12 @@ pub struct SourceFile {
     pub resolved_packages: Vec<SharedText>,
     /// Lists calls to symbols that other selected files declare.
     pub calls: Vec<SourceCall>,
+    /// Record static registrations for the current selection only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub job_handlers: Vec<JobHandler>,
+    /// Record submitted job key hashes for the current selection only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub submitted_jobs: Vec<String>,
     /// Lists the lines that register a route.
     pub routes: Vec<usize>,
     /// Lists the lines that schedule or start a job.
@@ -230,6 +247,8 @@ pub enum PackageEcosystem {
     Npm,
     /// Marks a Go module.
     Go,
+    /// A Python distribution imported by its module name.
+    Pypi,
 }
 
 /// Holds one use of an imported package.
@@ -256,6 +275,9 @@ pub struct PackageCallSite {
     pub simple_fetch: bool,
     /// Counts the calls that start on the same line.
     pub calls_on_line: usize,
+    /// Retain the original offset and line of every additional use in the file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub additional_lines: Vec<(usize, usize)>,
 }
 
 /// Counts the calls that start on a line. A line missing from the call counts holds one call.
@@ -295,12 +317,19 @@ pub struct IncompletePackage {
 #[derive(Debug, Serialize)]
 #[serde(tag = "manifestKind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum PackageManifest {
-    /// Holds a `package.json`.
+    /// Holds direct dependencies from Python manifests and requirements files.
+    Python {
+        /// Locate declarations in the selected file.
+        path: String,
+        /// List dependency names and their original lines.
+        requires: Vec<PackageDependencyDeclaration>,
+    },
+    /// Record JavaScript dependencies.
     PackageJson {
         /// Holds the manifest's path.
         path: String,
         /// Lists the declared dependencies.
-        requires: Vec<PackageJsonRequire>,
+        requires: Vec<PackageDependencyDeclaration>,
     },
     /// Holds a `go.mod`.
     GoMod {
@@ -335,10 +364,10 @@ pub enum PackageManifest {
     },
 }
 
-/// Holds one dependency of a `package.json`.
+/// Identify a dependency in a Python or JavaScript manifest.
 #[derive(Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PackageJsonRequire {
+pub struct PackageDependencyDeclaration {
     /// Names the package.
     pub package_name: String,
     /// Names the dependency group.

@@ -384,6 +384,10 @@ function toPackageSource(packageChange: InspectionPackageChange, state: Inspecti
 	const workspace = packageChange.declaringWorkspacePaths[0]
 	if (snapshot?.repository && snapshot.commitSha && workspace) {
 		const { githubOwner, githubName } = snapshot.repository
+		if (packageChange.declarationPath) {
+			const path = packageChange.declarationPath.split("/").map(encodeURIComponent).join("/")
+			return `${toGitHubRepositoryUrl({ githubOwner, githubName })}/blob/${snapshot.commitSha}/${path}`
+		}
 		const directory = workspace === "." ? "" : `${workspace.split("/").map(encodeURIComponent).join("/")}/`
 		const manifestName = toEcosystemManifestName(packageChange.ecosystem)
 		return `${toGitHubRepositoryUrl({ githubOwner, githubName })}/blob/${snapshot.commitSha}/${directory}${manifestName}`

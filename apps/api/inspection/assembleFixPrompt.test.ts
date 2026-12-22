@@ -204,6 +204,20 @@ test("both Tech Stack formats distinguish direct adoption from an approval-gated
 	}
 })
 
+test("Python package actions keep the project workflow and cited use in both formats", () => {
+	const fixGuidance = "Use uv lock and run pytest. Verify src/export.py:7 against https://pypi.org/project/export/2.0/"
+	for (const format of ["agentPrompt", "githubIssue"] as const) {
+		const prompt = toFormatText({ ...OPTIONS, shape: "adoptPackageFeature", fixGuidance }, format)
+		expect(prompt).toContain(fixGuidance)
+		expect(prompt).toContain("if the project uses one")
+		expect(prompt).not.toContain("npm")
+		// Retain the approval step for coordinated changes.
+		const migration = toFormatText({ ...OPTIONS, shape: "planPackageMigration", fixGuidance }, format)
+		expect(migration).toContain(fixGuidance)
+		expect(migration).toContain("Wait for approval before editing code")
+	}
+})
+
 test("a Go upgrade's prompt names the module's own commands and its cited line", () => {
 	// the fix guidance that the finder writes for a Go package change
 	const fixGuidance =

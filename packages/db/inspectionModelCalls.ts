@@ -140,11 +140,19 @@ export async function settleInspectionAttempt(
 		await transaction
 			.update(inspections)
 			.set({
+				recoveryMetrics: retentionDecision(measurement),
 				customerModelCents: sql`(select ceil(coalesce(sum((${inspectionModelCalls.measurement}->>'costDollars')::numeric),0)*100) from ${inspectionModelCalls} where ${inspectionModelCalls.inspectionId}=${inspectionId})`,
 			})
 			.where(eq(inspections.id, inspectionId))
 	}
 	return { status: measurement.costDollars === null ? "pending" : "settled", costDollars: measurement.costDollars ?? 0 }
+}
+
+// store the decision in the same transaction as the rejection, preserving other recovery notes
+function retentionDecision(measurement: InspectionModelAttempt): ReturnType<typeof sql> | undefined {
+	return measurement.stopReason === "data_retention"
+		? sql`coalesce(${inspections.recoveryMetrics},'{}'::jsonb) || '{"opusRetentionFallback":1}'::jsonb`
+		: undefined
 }
 
 async function creditInspectionUsage(

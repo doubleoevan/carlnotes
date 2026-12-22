@@ -9,6 +9,7 @@ import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, isGuideCandidate, toInspectableFiles
 import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS } from "./inspectionArchive"
 import { readInspectionTree } from "./inspectionFileRules"
 import { readInspectionRulebook } from "./inspectionRulebook"
+import { isPythonDeclarationFile } from "./packageManifestPaths"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
 import { redactSecretValues } from "./secretValues"
@@ -118,6 +119,8 @@ export function prepareSourceFiles(
 		for (const snapshotFilePath of snapshotFiles.keys()) {
 			if (
 				isGuideCandidate(snapshotFilePath) &&
+				// Preserve dependency inputs even when their extension also matches guide files.
+				!isPythonDeclarationFile(snapshotFilePath) &&
 				!rulebookPaths.has(snapshotFilePath) &&
 				!/(^|\/)readme\./i.test(snapshotFilePath)
 			) {

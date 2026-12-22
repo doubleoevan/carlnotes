@@ -1,6 +1,9 @@
 //! Parses one file under a time limit and walks its tree without recursion. Deep nesting cannot overflow a stack.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ast_grep_core::AstGrep;
@@ -53,6 +56,30 @@ pub fn parse_source(
         lang: grammar,
         tree,
     }))
+}
+
+// Bound syntax reuse by both file count and source bytes per reader thread.
+thread_local! {
+    static PYTHON_TREES:RefCell<VecDeque<Rc<AstGrep<SyntaxDocument>>>>=const {RefCell::new(VecDeque::new())};
+}
+
+/// Reuse only identical syntax. Resolve paths, bindings and candidates in each file's own context.
+pub fn parse_file(source: &str, language: SyntaxLanguage) -> Result<Rc<AstGrep<SyntaxDocument>>, UnreadReason> {
+    if language != SyntaxLanguage::Python || source.len() > 48 * 1024 {
+        return parse_source(source, language, PARSE_TIME_LIMIT).map(Rc::new);
+    }
+    PYTHON_TREES.with_borrow_mut(|trees| {
+        if let Some(tree) = trees.iter().find(|tree| tree.root().get_doc().src == source) {
+            return Ok(Rc::clone(tree));
+        }
+        // Discard old trees before accepting another syntax tree.
+        if trees.len() >= 8 {
+            trees.pop_front();
+        }
+        let tree = Rc::new(parse_source(source, language, PARSE_TIME_LIMIT)?);
+        trees.push_back(Rc::clone(&tree));
+        Ok(tree)
+    })
 }
 
 /// Returns the tree of a parsed file.

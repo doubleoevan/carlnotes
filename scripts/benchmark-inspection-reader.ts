@@ -175,7 +175,10 @@ try {
 				? {
 						refineStepBytes: Math.ceil(stepBytes / REFINE_STEP_COUNT_PER_STEP),
 						singleSizeBytes,
-						toHeadroom: (stepMetrics) => findLeastHeadroom(slotOptions, stepMetrics),
+						toHeadroom: (stepMetrics) => ({
+							...findLeastHeadroom(slotOptions, stepMetrics),
+							headroomStatus: stepMetrics.missingMeasurements === 0 ? "measured" : "unverified",
+						}),
 					}
 				: { singleSizeBytes },
 		)

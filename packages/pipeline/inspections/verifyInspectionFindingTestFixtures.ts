@@ -2,7 +2,7 @@
 // a mapped file has two classes that each declare listOrders. a Quality report covers a module of three exports
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import { toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
-import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
 // a report that passes every check
 export const REPORT = {
@@ -76,4 +76,20 @@ export function toVerifiedQualityFinding(findingFields: Record<string, unknown>)
 		report: { ...QUALITY_REPORT, ...findingFields },
 		snapshotFiles: QUALITY_SNAPSHOT_FILES,
 	})
+}
+
+// Keep the top-level read on line 5 separate from the method on line 45.
+export const ORDERS_FILE_LINES = Array.from({ length: 300 }, (_, i) => `const value${i + 1} = ${i + 1}`)
+ORDERS_FILE_LINES[4] = "const template = readFileSync('page.html')"
+ORDERS_FILE_LINES[44] = "async listOrders() {"
+
+// Include the final newline when checking the physical end of the file.
+export const SNAPSHOT_FILES = new Map([["src/orders.ts", `${ORDERS_FILE_LINES.join("\n")}\n`]])
+
+// Allow tests to supply a shorter snapshot without changing the shared evidence.
+export function verifyPerformanceReport(
+	report: Record<string, unknown>,
+	snapshotFiles: Map<string, string> = SNAPSHOT_FILES,
+): ReturnType<typeof verifyInspectionFinding> {
+	return verifyInspectionFinding({ inspectionKind: "performance", report, snapshotFiles })
 }

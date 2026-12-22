@@ -31,6 +31,7 @@ type StoredFinding = {
 	issueDismissalReason: InspectionDismissalReason | null
 	lastSeenEpoch: string
 	firstInspectionId: string
+	relatedSubjects?: string[]
 	// its reported range and focus line
 	startLine: number
 	endLine: number
@@ -109,6 +110,12 @@ function toFindingRow(finding: StoredFinding, readerId: string | null): unknown[
 			severityRank,
 		],
 		...[rating, toStoredText(note)],
+		false,
+		finding.relatedSubjects
+			? toStoredText(
+					JSON.stringify({ sites: [{ path: "private.md", line: 2 }], relatedSubjects: finding.relatedSubjects }),
+				)
+			: null,
 	]
 }
 

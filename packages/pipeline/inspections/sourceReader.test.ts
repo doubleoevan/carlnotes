@@ -68,8 +68,11 @@ test("a mixed repository maps every language, and a file with a syntax error is 
 		{ name: "loadOrders", kind: "function", line: 1, endLine: 3 },
 	])
 
-	// the Python file keeps the entry that line patterns give. the broken file keeps its candidate
-	expect(filesByPath.get("jobs/worker.py")).toMatchObject({ language: "python", symbols: [{ name: "run", line: 1 }] })
+	// Verify Python ranges and retain the broken file’s candidate.
+	expect(filesByPath.get("jobs/worker.py")).toMatchObject({
+		language: "python",
+		symbols: [{ name: "run", line: 1, endLine: 2, kind: "function" }],
+	})
 	expect(result.candidates).toMatchObject([{ path: "src/broken.ts", line: 2, checkName: "dynamicCode" }])
 })
 
@@ -131,6 +134,7 @@ test("every inspectable extension has a map entry and a language", () => {
 	expect(languagesByPath.get("src/file.cjs")).toBe("javascript")
 	expect(languagesByPath.get("src/file.go")).toBe("go")
 	expect(languagesByPath.get("src/file.py")).toBe("python")
+	expect(languagesByPath.get("src/file.rb")).toBe("ruby")
 })
 
 test("a batch's stream starts with every manifest of the selection", () => {
