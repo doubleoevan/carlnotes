@@ -82,6 +82,7 @@ each image capture:
 - `Math.random` is seeded
 - reduced motion is on, and animations are settled before an image is taken
 - audio and video stay at the frame the story starts or seeks to during image capture
+- `window.__uiTestsCaptureMode` is set, and the reel stories that read it stay paused on their first frame
 - the fonts come from `fonts/`
 - every request off the capture server's origin is blocked and named in the report
 

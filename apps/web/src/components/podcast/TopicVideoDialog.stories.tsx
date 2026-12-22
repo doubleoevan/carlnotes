@@ -3,7 +3,7 @@ import { fetchPodcastEpisode } from "@carlnotes/client/podcastEpisodeClient"
 import { PODCAST_STORY_FILM_EPISODE, PodcastEpisodeStory } from "@carlnotes/core/lib/podcastEpisodeStories"
 import { toRecentUpdatesVideoStoryRequest } from "@carlnotes/core/lib/topicUpdatesStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, fn, mocked, waitFor, within } from "storybook/test"
+import { expect, fn, mocked, spyOn, waitFor, within } from "storybook/test"
 import { findLoadedDialog } from "../../../.storybook/play"
 import { TopicVideoDialog } from "./TopicVideoDialog"
 
@@ -78,6 +78,15 @@ function mapReelMedia() {
 	mocked(toApiUrl).mockImplementation((path) => path)
 }
 
+// In a UI test capture, refuse the reel's autoplay as a browser can. The reel stays paused on its first frame, and the
+// seek bar stays at the start, so every image matches.
+function mapStillReelMedia() {
+	mapReelMedia()
+	if ("__uiTestsCaptureMode" in window) {
+		spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new DOMException("Autoplay refused", "NotAllowedError"))
+	}
+}
+
 export const ReelReady: Story = {
 	beforeEach: mapReelMedia,
 	render: (args) => (
@@ -117,7 +126,7 @@ export const ReelPreparing: Story = {
 }
 
 export const ReelClipsOnly: Story = {
-	beforeEach: mapReelMedia,
+	beforeEach: mapStillReelMedia,
 	play: async () => {
 		// The fixture's [0, 4] cue intersects this [1, 3] chapter. Its later cue falls outside the cut.
 		const dialog = await within(document.body).findByRole("dialog")
@@ -161,7 +170,7 @@ export const ReelFailed: Story = {
 }
 
 export const DurationLimit: Story = {
-	beforeEach: mapReelMedia,
+	beforeEach: mapStillReelMedia,
 	render: (args) => (
 		<TopicVideoDialog
 			title="Brews News reel"

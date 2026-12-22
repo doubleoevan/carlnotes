@@ -17,6 +17,8 @@ declare global {
 		// the story's render result and its own globals
 		__uiTestsStoryRenderResult?: StoryRenderResult
 		__uiTestsStoryGlobals?: StoryGlobals
+		// set on every capture page, for a story that shows a still image instead of playing media
+		__uiTestsCaptureMode?: true
 		// the render check, the clip measure, and Storybook's channel
 		__uiTestsReadRenderError: () => string | null
 		__uiTestsMeasureClip: (clipPaddingPx: number) => { width: number; height: number }

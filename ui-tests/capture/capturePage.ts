@@ -57,6 +57,10 @@ export async function prepareCaptureContext(context: BrowserContext, serverOrigi
 	// seed randomness and gather Storybook's story events in every document that the context opens
 	await context.addInitScript(seedRandomness, RANDOM_SEED)
 	await context.addInitScript(installStoryEventHooks)
+	// tell the stories that the page is captured
+	await context.addInitScript(() => {
+		window.__uiTestsCaptureMode = true
+	})
 	// Hold native media at the frame the story starts or seeks to. Its controls still receive real play events.
 	await context.addInitScript(() => {
 		const holdFrame = (event: Event): void => {
