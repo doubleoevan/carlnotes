@@ -7976,22 +7976,22 @@
 			"sha256": "dca5ae000e7a50f2d13557bfb3033b3d524e7915256c985723c10923e888cec5"
 		},
 		"inspection-fixpromptexportdialog--ready/dark-roast-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "50907931943",
+			"commit": "9db7662671e5679d63c274ea7a54ee308ff0788c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "ccb40d9801d2e1dd4350e2c96d836d8d414f7a143cf5f58148fdbe3e53a5d085"
+			"sha256": "5533b41b5702fd5683d0abb9e348de61ce60ff98b2a5c755c982629891ed820c"
 		},
 		"inspection-fixpromptexportdialog--ready/latte-desktop.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "50907931943",
+			"commit": "9db7662671e5679d63c274ea7a54ee308ff0788c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "118f612f18bfc608711b542066f23122f685a2a23dec2500797dcf648bde6a0c"
+			"sha256": "379117c4418ded799f9cff4fa061ce829ceba58f7bedfa37e7d38ef9dc1f4501"
 		},
 		"inspection-fixpromptexportdialog--ready/latte-phone.png": {
-			"workflowRunId": "50580831550",
-			"commit": "6d92898fdfe379ffe43f7173aecaaf4da1101dcb",
+			"workflowRunId": "50907931943",
+			"commit": "9db7662671e5679d63c274ea7a54ee308ff0788c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "1261e51a66034cbfa881de7ebf7f208d06e49d31c245f3a959f04bd36b8921a1"
+			"sha256": "41ade0f355d107a18f970a34227c4d330ba5f7fa9b96ba9a6cfa7c243389166b"
 		},
 		"inspection-fixpromptexportdialog--unreadable/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
@@ -14732,10 +14732,10 @@
 			"sha256": "24d5099e6e632b4e78d455a6332fc1e690ae73f39846aaa94f6871ec1e29b0b4"
 		},
 		"podcast-podcastepisodecard--video-dialog/latte-desktop.png": {
-			"workflowRunId": "49013115984",
-			"commit": "8b4dc9c84d61d262f00491bfb61325d817341908",
+			"workflowRunId": "50907931943",
+			"commit": "9db7662671e5679d63c274ea7a54ee308ff0788c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "99520693f082e3558be32963abacd000cf27521573880df35fa40b4a3729eeb1"
+			"sha256": "9b77a7c2972465bf4575e3ba05157cb5586c47415a757928fbb219697e01162b"
 		},
 		"podcast-podcastepisodecard--video-dialog/latte-phone.png": {
 			"workflowRunId": "49013115984",
