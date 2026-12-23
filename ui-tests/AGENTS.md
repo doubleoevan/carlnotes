@@ -81,6 +81,7 @@ each image capture:
 - the clock starts at `FIXTURE_DATE` from `@carlnotes/core/lib/storyFixtures`, in UTC, with the en-US locale
 - `Math.random` is seeded
 - reduced motion is on, and animations are settled before an image is taken
+- Chromium repaints whole areas instead of only the changed parts, so edge pixels do not depend on frame timing
 - audio and video stay at the frame the story starts or seeks to during image capture
 - `window.__uiTestsCaptureMode` is set, and the recent updates video stories that read it stay paused on their first
   frame

@@ -52,6 +52,10 @@ type CaptureQueueOptions = {
 const DEFAULT_CAPTURE_CONCURRENCY = 4
 const DEFAULT_CAPTURE_MINUTES = 30
 
+// Chromium repaints only the changed part of an area by default, which leaves edge pixels that depend on frame timing.
+// with this argument it repaints the whole area, so a story comes out the same on every image capture
+const BROWSER_ARGUMENTS = ["--disable-partial-raster"]
+
 // the capture pages whose renderer crashed, which Playwright never marks closed
 const crashedPages = new WeakSet<Page>()
 
@@ -160,7 +164,7 @@ async function captureSelectedStories(
 	const captureServer = startCaptureServer(SITE_CAPTURE_SERVER_FOLDERS)
 	let browser: Browser
 	try {
-		browser = await chromium.launch(isOnHost ? { channel: "chrome" } : {})
+		browser = await chromium.launch({ args: BROWSER_ARGUMENTS, ...(isOnHost && { channel: "chrome" }) })
 	} catch (error) {
 		captureServer.stop()
 		return imageCaptureKeys.map((imageCaptureKey) =>
