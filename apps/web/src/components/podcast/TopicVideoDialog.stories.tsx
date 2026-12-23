@@ -80,6 +80,13 @@ function mapRecentUpdatesVideoMedia() {
 	mocked(toApiUrl).mockImplementation((path) => path)
 	if ("__uiTestsCaptureMode" in window) {
 		spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new DOMException("Autoplay refused", "NotAllowedError"))
+
+		// Keep the still image on its own layer. Chrome otherwise moves the image between layers as the video loads,
+		// and each layer scales the image slightly differently.
+		const stillImageStyle = document.createElement("style")
+		stillImageStyle.textContent = '[role="dialog"] img { will-change: transform; }'
+		document.head.append(stillImageStyle)
+		return () => stillImageStyle.remove()
 	}
 }
 
