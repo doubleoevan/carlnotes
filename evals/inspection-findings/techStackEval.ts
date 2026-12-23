@@ -41,23 +41,36 @@ const fixtureFindingTypes = new Map([
 	["review", "reviewPackageChange"],
 ])
 
-// the frozen fixtures by name, with each fixture's digest and found-path bar
+// the expected fix of a fixture whose expected lines are the whole Fix Prompt
+const joinFixLines = (fixLines: string[]): string => fixLines.join("\n")
+
+// the frozen fixtures by name, with each fixture's digest, its found-path bar and the most findings that it allows on
+// a path with no label
 export const TECH_STACK_FIXTURES = {
 	"tech-stack-python": {
 		digest: "cd1dcde99440357ba85f57155dbedfd99ffbd0a6b311a4d128d003239b47766e",
 		minimumFoundCount: 3,
-		toExpectedFix: (lines: string[]) => lines.join("\n"),
+		maximumExtraCount: 0,
+		toExpectedFix: joinFixLines,
+	},
+	"tech-stack-rust": {
+		digest: "44ab97d9e34a9475e7e48c930463b794b2bf3e439c9b840aa702196b57f795c6",
+		minimumFoundCount: 3,
+		maximumExtraCount: 0,
+		toExpectedFix: joinFixLines,
 	},
 	"tech-stack": {
 		digest: "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
 		minimumFoundCount: 9,
+		maximumExtraCount: 2,
 		toExpectedFix: (lines: string[], filePath: string): string =>
 			[...lines, "Refresh the lockfile with npm. npm run test.", filePath.concat(":2")].join("\n"),
 	},
 	"tech-stack-go": {
 		digest: "5df14f3bc481bb4f8b88681ae41f285a756efba61d9a069827023ce49e3349cb",
 		minimumFoundCount: 7,
-		toExpectedFix: (lines: string[]): string => lines.join("\n"),
+		maximumExtraCount: 2,
+		toExpectedFix: joinFixLines,
 	},
 }
 export type TechStackFixtureName = keyof typeof TECH_STACK_FIXTURES
@@ -178,13 +191,15 @@ export async function runTechStackEval(
 		decisions?: PackageDecisions
 		predecessorDecisions?: PackageDecisions
 		reportGaps: ReturnType<typeof fixtureReadOutcome>["reportGaps"]
+		// the packages and manifests that the read could not check, each with its reason
+		packageCoverageGaps: Parameters<PackageSave>[3]
 		modelIds: string[]
 		otherModelCallCount: number
 	}
 	result: Awaited<ReturnType<typeof findInspectionFindings>>
 }> {
 	// read the named fixture
-	const { digest, minimumFoundCount, toExpectedFix } = TECH_STACK_FIXTURES[fixtureName]
+	const { digest, minimumFoundCount, maximumExtraCount, toExpectedFix } = TECH_STACK_FIXTURES[fixtureName]
 	const fixture = await readStackFixture(fixtureName)
 	const snapshotFiles = new Map(Object.entries(fixture.files))
 	const checkpointStore = createMemoryCheckpointStore()
@@ -202,6 +217,7 @@ export async function runTechStackEval(
 		decisions: predecessorDecisions,
 	} = await packageBaseline(fixture, pairedRead, inspectionModel)
 	const comparedPackages = new Set(previousPackages?.map((packageRow) => packageRow.packageName))
+	let packageCoverageGaps: Parameters<PackageSave>[3] = []
 	const findInspectionFindingsResult = await withInspectionCalls(
 		fixtureName,
 		"finder",
@@ -212,10 +228,11 @@ export async function runTechStackEval(
 				checkpointStore,
 				readMode,
 				rankScope,
-				save: async (packageRows) => {
+				save: async (packageRows, _isIncomplete, _fixGuidance, savedCoverageGaps) => {
 					for (const packageRow of packageRows) {
 						comparedPackages.delete(packageRow.packageName)
 					}
+					packageCoverageGaps = savedCoverageGaps
 				},
 			}),
 		async (modelAttempt, pendingCents) => {
@@ -293,12 +310,13 @@ export async function runTechStackEval(
 			foundCount >= minimumFoundCount &&
 			!unsupportedCount &&
 			!flaggedCount &&
-			extraCount <= (fixtureName === "tech-stack-python" ? 0 : 2),
+			extraCount <= maximumExtraCount,
 		rankingDollars,
 		architectureDollars: findInspectionFindingsResult.architectureDollars,
 		costDollars: rankingDollars + findInspectionFindingsResult.architectureDollars,
 		decisions: checkpoint.pass.decisions ?? [],
 		predecessorDecisions,
+		packageCoverageGaps,
 		...outcome,
 		...modelCallReport,
 	}
@@ -344,9 +362,25 @@ async function findTechStackFindings({
 			},
 		}
 	}
+	// PyPI and crates.io name a replacement on the release that the author retired
+	const loadRetiredReleaseEvidence = async (packageName: string): Promise<PackageReleaseEvidence> => {
+		const frozenPackageEvidence = await loadFrozenEvidence(packageName)
+		// Bind the frozen package's alternative to its retired version.
+		const packageMetadataByVersion = Object.fromEntries(
+			Object.entries(frozenPackageEvidence.packageMetadataByVersion).map(([packageVersion, versionMetadata]) => [
+				packageVersion,
+				versionMetadata.deprecated
+					? { ...versionMetadata, replacementPackageName: frozenPackageEvidence.replacementPackageName }
+					: versionMetadata,
+			]),
+		)
+		return { ...frozenPackageEvidence, packageMetadataByVersion }
+	}
 	return findInspectionFindings({
 		checkpointStore,
 		inspectionKind: "upgrades",
+		// the fixtures are public repositories, so a prompt keeps their public GitHub addresses
+		isPrivateRepository: false,
 		modulePaths: null,
 		readMode,
 		reservedCents: toInspectionReservationCents("upgrades"),
@@ -361,19 +395,8 @@ async function findTechStackFindings({
 			metadata: new Map(Object.entries(fixture.metadata ?? {})),
 			loadPackageEvidence: loadFrozenEvidence,
 			loadGoModuleEvidence: loadFrozenEvidence,
-			loadPythonEvidence: async (name) => {
-				const frozenPackageEvidence = await loadFrozenEvidence(name)
-				// Bind the frozen distribution's alternative to its retired version.
-				const packageMetadataByVersion = Object.fromEntries(
-					Object.entries(frozenPackageEvidence.packageMetadataByVersion).map(([version, metadata]) => [
-						version,
-						metadata.deprecated
-							? { ...metadata, replacementPackageName: frozenPackageEvidence.replacementPackageName }
-							: metadata,
-					]),
-				)
-				return { ...frozenPackageEvidence, packageMetadataByVersion }
-			},
+			loadPythonEvidence: loadRetiredReleaseEvidence,
+			loadRustEvidence: loadRetiredReleaseEvidence,
 			save,
 		},
 	})

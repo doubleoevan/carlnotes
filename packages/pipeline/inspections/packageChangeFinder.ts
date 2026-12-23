@@ -2,6 +2,7 @@ import { posix } from "node:path"
 import {
 	type InspectionPackageChange,
 	type PackageCoverageGap,
+	type PackageEcosystem,
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
@@ -16,12 +17,15 @@ import { readInspectionSource } from "./inspectionSourceReader"
 import { loadNpmPackageChanges } from "./npmPackageChanges"
 import { groupPackageChanges } from "./packageChangeCandidates"
 import { readDependencies } from "./packageDependencies"
-import { isPackageManifestPath } from "./packageManifestPaths"
+import { isCargoManifest, isPackageManifestPath } from "./packageManifestPaths"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PerformanceSite } from "./packageReplacementReviews"
 import { loadPythonPackageChanges } from "./pythonPackageChanges"
 import type { PythonEvidenceReader } from "./pythonRegistry"
 import { rankPackageFeatureAdoptions, readSavedRanking } from "./rankPackageFeatureAdoptions"
+import { UNVERIFIED_CRATE_REASON } from "./rustDependencies"
+import { loadRustPackageChanges } from "./rustPackageChanges"
+import type { RustEvidenceReader } from "./rustRegistry"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 import { verifyPackageChanges } from "./verifyPackageChanges"
 
@@ -37,12 +41,19 @@ export type PackageChangeRead = {
 	loadPackageEvidence?: (packageName: string) => Promise<PackageReleaseEvidence>
 	loadGoModuleEvidence?: GoModuleEvidenceReader
 	loadPythonEvidence?: PythonEvidenceReader
+	loadRustEvidence?: RustEvidenceReader
 	save: (
 		packageChanges: InspectionPackageChange[],
 		incomplete: boolean,
 		fixGuidanceByPackageChangeActionId: Record<string, string>,
 		packageCoverageGaps: PackageCoverageGap[],
 	) => Promise<void>
+}
+
+// why an action of these ecosystems is left out if no declaration or call site of the package could be verified
+const UNVERIFIED_ACTION_REASONS: Partial<Record<PackageEcosystem, string>> = {
+	pypi: "Couldn’t verify the Python declaration or call site.",
+	cargo: UNVERIFIED_CRATE_REASON,
 }
 
 /**
@@ -57,7 +68,7 @@ export async function findPackageChangeFindings(
 	}
 	// Verify manifest citations against the same commit as dependency resolution.
 	const packageFiles = new Map([...snapshotFiles, ...packageChangeRead.metadata])
-	const metadataManifests = await readMetadataManifests(packageChangeRead.metadata, signal)
+	const metadataManifests = await readMetadataManifests(packageChangeRead.metadata, snapshotFiles, signal)
 	const packageManifests = [...sourceRead.packageManifests, ...metadataManifests]
 	const { dependencies, packageCoverageGaps } = readDependencies(packageFiles, { ...sourceRead, packageManifests })
 	if (!dependencies.length && !packageCoverageGaps.length) {
@@ -82,9 +93,17 @@ export async function findPackageChangeFindings(
 		signal,
 	)
 	packageChanges.push(...pythonPackageChanges.changes)
-	// Keep an exhausted Python-only lookup ungraded through publication and recovery.
+	const rustPackageChanges = await loadRustPackageChanges({
+		cargoDependencies: dependencies.filter(({ ecosystem }) => ecosystem === "cargo"),
+		packageChangeRead,
+		packageCoverageGaps,
+		signal,
+	})
+	packageChanges.push(...rustPackageChanges.packageChanges)
+	// Keep an exhausted Python or Rust lookup ungraded through publication and recovery.
+	const hasPythonOrRustEvidence = pythonPackageChanges.hasEvidence || rustPackageChanges.hasEvidence
 	const isStackHealthUngraded =
-		dependencies.length > 0 && !npmDependencies.length && !goDependencies.length && !pythonPackageChanges.hasEvidence
+		dependencies.length > 0 && !npmDependencies.length && !goDependencies.length && !hasPythonOrRustEvidence
 	const rankedPackageChanges = groupPackageChanges(packageChanges, dependencies)
 	// Deterministic package evidence remains publishable even if the optional ranking cannot start.
 	let ending: "finished" | "partial" | "stoppedAtBudget" = "finished"
@@ -123,15 +142,13 @@ export async function findPackageChangeFindings(
 		snapshotFiles: packageFiles,
 		packageManifests,
 	})
-	// Publish a Python action only with verified Fix Prompt evidence.
+	// Publish a Python or Rust action only with verified Fix Prompt evidence.
 	const publishablePackageChanges = orderedPackageChanges.filter((row) => {
-		if (row.ecosystem !== "pypi" || row.inspectionFindingFingerprint) {
+		const unverifiedReason = row.ecosystem && UNVERIFIED_ACTION_REASONS[row.ecosystem]
+		if (!unverifiedReason || row.inspectionFindingFingerprint) {
 			return true
 		}
-		packageCoverageGaps.push({
-			packageName: row.packageName,
-			packageCoverageReason: "Couldn’t verify the Python declaration or call site.",
-		})
+		packageCoverageGaps.push({ packageName: row.packageName, packageCoverageReason: unverifiedReason })
 		return false
 	})
 	// collapse identical upstream gaps shared by several workspaces
@@ -159,6 +176,7 @@ export async function findPackageChangeFindings(
 // the plan's read covers the selected files alone. read the manifests that Tech Stack added to the selection
 async function readMetadataManifests(
 	metadataFiles: Map<string, string>,
+	snapshotFiles: ReadonlyMap<string, string>,
 	signal?: AbortSignal,
 ): Promise<SourceReaderPackageManifest[]> {
 	// keep the manifests with text. an oversized manifest is listed with no text
@@ -169,6 +187,14 @@ async function readMetadataManifests(
 	)
 	if (!manifestFiles.size) {
 		return []
+	}
+	// a Cargo workspace root resolves what its members inherit, so read the selected Cargo manifests again beside it
+	if (manifestFiles.keys().some(isCargoManifest)) {
+		for (const [filePath, fileText] of snapshotFiles) {
+			if (isCargoManifest(filePath)) {
+				manifestFiles.set(filePath, fileText)
+			}
+		}
 	}
 
 	// an unreadable manifest has no line to cite. every other change stays

@@ -1171,3 +1171,11 @@
 - the Scan Budget's `Budget`, `newBudget`, `charge`, `canSpend`, `canScoreResource`, `reserveScanSpend`,
   `releaseScanSpend`, `toResumedBudget`, `toCheckpointBudget`, `chargeScoringFailure`, and `toFetchCountField` imported
   from `@carlnotes/models/budget` (now `@carlnotes/models/scanBudget`)
+- `group_python_calls` in `crates/source-reader/src/package_call_sites.rs` (now `group_repeated_calls`),
+  `needsPythonBaseline` in `packages/pipeline/inspections/inspectionReadHistory.ts` (now `needsSyntaxBaseline`),
+  `maskPythonRegistryUrls` and `redactInspectionModelFiles` in `packages/pipeline/inspections/secretValues.ts` (now
+  `maskDependencyFiles` and `redactInspectionModelFiles` in `redactInspectionModelFiles.ts`), `requestGitHub` in
+  `githubRepositoryReader.ts` (now `githubRequests.ts`), `fetchRegistryResponse` in `packageRegistryFetch.ts` (now
+  `readRegistryDocument`), `NpmRegistryError` and `GoModuleProxyError` (now `PackageRegistryError` in
+  `packageRegistryFetch.ts`), and `runPythonRelease` and `runReleaseSuites` in
+  `evals/inspection-findings/pythonRelease.ts` (now `runRelease` and `runReleasePlan`)

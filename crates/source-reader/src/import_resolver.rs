@@ -1,13 +1,16 @@
 //! Resolves each import against the selected files.
 //! Follows relative paths, workspace packages, `tsconfig` aliases and Go modules.
 
+pub mod cargo_packages;
 pub mod glob_pattern;
 pub mod go_modules;
 pub mod node_builtins;
 pub mod path_aliases;
+pub mod rust_modules;
 pub mod selected_paths;
 pub mod workspaces;
 
+use crate::import_resolver::cargo_packages::CargoPackages;
 pub use crate::import_resolver::go_modules::GoImport;
 use crate::import_resolver::go_modules::GoModules;
 use crate::import_resolver::node_builtins::is_platform_module;
@@ -41,6 +44,8 @@ pub struct ImportResolver {
     go_modules: GoModules,
     /// Index only the layouts and export aliases needed by Python.
     pub python: PythonProjects,
+    /// Holds the Cargo packages with their roots and their dependencies.
+    pub cargo_packages: CargoPackages,
 }
 
 impl ImportResolver {
@@ -52,6 +57,7 @@ impl ImportResolver {
             path_aliases: PathAliases::read(manifest_texts, &workspaces, &selected_paths),
             python: PythonProjects::read(manifest_texts),
             go_modules: GoModules::read(manifest_texts, paths),
+            cargo_packages: CargoPackages::read(manifest_texts, paths, &selected_paths),
             selected_paths,
             workspaces,
         }
@@ -111,6 +117,7 @@ pub fn is_resolver_manifest(path: &str) -> bool {
             | "go.work"
             | "pyproject.toml"
             | "__init__.py"
+            | "Cargo.toml"
     ) || is_typescript_settings(file_name)
 }
 
@@ -119,20 +126,27 @@ pub fn is_typescript_settings(file_name: &str) -> bool {
     file_name.starts_with("tsconfig") && file_name.ends_with(".json")
 }
 
+/// Returns every path of a test's files and the texts of the files that a test takes as manifests.
+#[cfg(test)]
+pub(crate) fn to_selection(
+    test_files: &[(&str, &str)],
+    is_manifest: fn(&str) -> bool,
+) -> (Vec<String>, Vec<(String, String)>) {
+    let paths = test_files.iter().map(|(path, _)| (*path).to_owned()).collect();
+    let manifest_files = test_files.iter().filter(|(path, _)| is_manifest(path));
+    let manifest_texts = manifest_files
+        .map(|(path, file_text)| ((*path).to_owned(), (*file_text).to_owned()))
+        .collect();
+    (paths, manifest_texts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// Builds a resolver from files with their texts. A file that is not a manifest needs no text.
     fn to_resolver(files: &[(&str, &str)]) -> ImportResolver {
-        let paths: Vec<String> = files.iter().map(|(path, _)| (*path).to_owned()).collect();
-        let manifest_texts: Vec<_> = files
-            .iter()
-            .filter(|(path, _)| is_resolver_manifest(path))
-            .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
-            .collect();
-
-        // build the resolver from every path and the texts of the manifests
+        let (paths, manifest_texts) = to_selection(files, is_resolver_manifest);
         ImportResolver::new(&paths, &manifest_texts)
     }
 

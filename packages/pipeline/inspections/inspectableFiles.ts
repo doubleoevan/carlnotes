@@ -11,6 +11,7 @@ import {
 	isExcludedByFolder,
 	isExcludedByName,
 	isPythonTest,
+	isRustTest,
 	type SplitPath,
 	sharedExclusion,
 	toSplitPath,
@@ -19,6 +20,7 @@ import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
 import { packageLockfileNames } from "./packageLockfiles"
 import {
 	findRootManifestPaths,
+	isCargoManifest,
 	isPythonConstraints,
 	isPythonDeclarationFile,
 	isPythonManifest,
@@ -28,7 +30,7 @@ import {
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 6, security: 6, quality: 6, upgrades: 9 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 7, security: 7, quality: 7, upgrades: 10 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -122,9 +124,9 @@ function inheritedDeclarations(options: ToInspectableFilesOptions, isPicked: (pa
 				isInspectableFile({ treeEntry: entry, modulePaths: options.modulePaths }, "upgrades"),
 		)
 		.map((entry) => entry.path)
-	// Preserve existing npm and Go member boundaries.
+	// Preserve existing npm and Go member boundaries. A Cargo member reads its workspace root for inherited dependencies.
 	const manifests = findRootManifestPaths(paths, options.treeEntries).filter(
-		(path) => !options.memberPaths.length || isPythonManifest(path),
+		(path) => !options.memberPaths.length || isPythonManifest(path) || isCargoManifest(path),
 	)
 	// Count a project's root constraints against the same selected byte allowance.
 	if (manifests.some(isPythonManifest)) {
@@ -431,7 +433,8 @@ function supportGroup(filePath: string): number {
 		return 3
 	}
 	// Keep unit and integration tests behind production code.
-	if (/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\./i.test(filePath) || isPythonTest(filePath)) {
+	const isTestByName = /(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\./i.test(filePath)
+	if (isTestByName || isPythonTest(filePath) || isRustTest(filePath)) {
 		return 2
 	}
 	return 1

@@ -21,19 +21,77 @@ opens sockets joins `Cargo.lock`.
 - `snapshot_stream.rs` reads the files one at a time from the stream the request names, so memory holds the files being
   parsed and never the selection. `snapshot_reader.rs` reads the resolver manifests first, then parses on the request's
   threads. A panic costs the one file that caused it.
-- `read_request.rs` and `read_result.rs` hold the request and the result. `file_reader.rs` reads one file: its map
-  entry, its candidates, its package calls and what it declares as a manifest. `syntax_tree.rs` parses a file under a
-  time limit and walks its tree without recursion.
+- `read_request.rs` and `read_result.rs` hold the request and the result. `read_result/package_manifests.rs` holds
+  the declarations of a `package.json`, a Python manifest, a `go.mod`, a `go.work` and a `Cargo.toml`. A dependency
+  that a `Cargo.toml` declares is the resolver's own `CargoDependency` in `import_resolver/cargo_packages.rs`, which
+  the result writes as it is. `PackageCallSite::new` in `read_result.rs` builds the package use of every language.
+  `file_reader.rs` reads one file: its map entry, its candidates, its package calls and what it declares as a
+  manifest. Its `add_operation_candidate` and `finish_walk` hold what the Python and the Rust walkers share: the
+  candidate of an operation and the end of a file's walk. `syntax_tree.rs` parses a file under a time limit and walks
+  its tree without recursion. It holds the two limits that both walkers read a value under, `MAXIMUM_VALUE_BYTES`
+  and `MAXIMUM_LINKS`.
 - `read_limits.rs` is the watchdog for time and resident memory.
 - `python_syntax.rs` walks Python scopes and records ranges, imports, calls and signals. In `python_syntax/`,
   `scope.rs` binds local names, `expressions.rs` tracks query bounds and loaded relationships,
   `bindings.rs` reads aliases and literal exports, `projects.rs` resolves relative modules and static project layouts,
   `operations.rs` checks bound operations and `manifests.rs` locates declarations. Pass selected `pyproject.toml` and
   `__init__.py` files into every resolver batch. Keep repeated package locations in order when expanding the result.
-- `language.rs` maps a path to its language and its support. TypeScript, TSX, JavaScript, Go and Python have a grammar. Every
-  other language is read as lines through text patterns.
+- `rust_syntax.rs` reads a Rust file's symbols, imports, calls, package uses and candidates in one walk of its tree.
+  It reads a macro by its name and its tokens and never expands it. Its files are in `rust_syntax/`:
+  - `names.rs` says what a name can stand for. `scopes.rs` opens and closes the scopes, the blocks and the loops, and a
+    name ends with the block that binds it. `scoped_names.rs` keeps the names of all open blocks in one table and finds
+    what a name means where the code uses it: a value, the start of a path or a macro. A function, a constant, a
+    variable or a macro never hides a module or a crate of its name. `bindings.rs` binds the names that `use`
+    declarations, parameters, patterns and `let` statements bring into scope.
+  - `items.rs` reads the items of a container with their doc comments and their attributes. `item_bindings.rs` binds
+    the names that the items declare, finds the file of a `mod` declaration and remembers where the value of each
+    struct field comes from. `symbols.rs` lists the symbols and opens the scope of a module, a function, an `impl`
+    block and a trait.
+  - `attributes.rs` reads what an attribute says: test code, the file of a module, a route, a registration and the
+    paths that its arguments name, as tokens or as text. serde's `with` calls `serialize` and `deserialize` of the
+    module that it names. `macros.rs` reads a macro call's tokens.
+  - `path_resolution.rs` resolves a path to its module, item or crate. `path_uses.rs` lists what a resolved path uses:
+    an import, a call, a package use or a crate that nothing declares. `calls.rs` reads a call and a path outside a
+    call.
+  - `expressions.rs` reads the function and the method chain of a call with the text that the chain prepares as a
+    statement, the text of a string literal and the name and the tokens of a macro call. `value_origins.rs` follows a
+    value back to where it comes from. `values.rs` says what the checks need to know about a value: the text that it
+    holds, whether code builds that text, whether a query limits its rows and whether a command starts a shell. A
+    file's names give its checks at most ten times the file's length of text, because every call can name one long
+    query. `constant_values.rs` says whether the source fixes a value: a literal, a constant, or a choice, a list or a
+    conversion of such values. `value_changes.rs` remembers what later statements do to a `let mut` value, which is
+    never constant. `grammar_fields.rs` numbers the grammar's fields that every path and every call reads.
+  - `operation_rules.rs` loads the kind's rules and says which operations a rule names, and `operations.rs` checks an
+    operation against them. An operation counts if its path or its receiver is bound to a crate that the rule names.
+    `query_checks.rs` checks the queries: whether a loop runs one for each item and whether it limits its rows.
+    `query_text.rs` reads a query's text and says whether its rows are limited: by its own limit, or by a limited
+    subquery in the place of a table. A query on a value of unknown type counts if the file names the crate and the
+    call passes only a connection, or runs on one under a rule that sets `isCalledOnConnection`. The last word of a
+    value's name says whether it is a connection. Every query is a signal of the map, even if no check holds.
+  - `file_links.rs` holds what links one file to the other files of its batch: the names that lead to them or to another
+    name of the file, the glob imports and the module files that the file declares. `batch_links.rs` completes the files
+    of a batch once every file is read. A path through a module that another file exports again reaches the module's own
+    file. A call through a renamed re-export takes the item's own name. A module file that only tests declare gives up
+    everything but its symbols.
+  - `manifests.rs` lists what a `Cargo.toml` declares, with what its workspace root adds.
+
+  Only a Quality read takes candidates, package uses, imports and calls from test code inside a production file. Every
+  kind lists the symbols of that code.
+- `language.rs` maps a path to its language and its support. TypeScript, TSX, JavaScript, Go, Python and Rust have a
+  grammar. Every other language is read as lines through text patterns. A Python or a Rust file takes only the
+  `release` line rule, because its own walk supplies every other check.
 - `repository_map/` writes a file's symbols, calls and signals. `import_resolver/` resolves imports against the selected
-  paths, workspace packages, `tsconfig` paths, `go.mod` and `go.work`.
+  paths, workspace packages, `tsconfig` paths, `go.mod`, `go.work` and `Cargo.toml`.
+  `import_resolver/cargo_packages.rs` indexes the Cargo packages of the selection from their manifests: each
+  package's root files, edition, library name, Rust version, dependencies and what each crate name in its code stands
+  for. It finds the crate names once, because a search of the declarations for each path takes minutes in a large
+  file. Its `cargo_manifest.rs` reads one manifest's own tables and `[lib] name`. Its `workspace_inheritance.rs`
+  resolves `workspace = true` through the workspace root's `[workspace.dependencies]` and takes an inherited edition,
+  Rust version and `publish` setting from the workspace root. Its `tests.rs` holds the index's tests. It runs no
+  build script and asks no registry.
+  `import_resolver/rust_modules.rs` finds the module that a Rust file is, its crate root and the files of the modules
+  around it from paths and manifests alone, so a split read resolves the same modules. Pass every selected
+  `Cargo.toml` into every resolver batch.
 - `script_syntax/` resolves the names of a TypeScript or JavaScript file to their declarations, and `go_syntax/` those
   of a Go file. `script_syntax/script_scopes/` resolves every use in one walk of the scope tree once the file's names
   are declared. A Go file references the files that declare the names it uses, in its own package and in the packages it
@@ -42,19 +100,42 @@ opens sockets joins `Cargo.lock`.
   Both return hashes for the current selection only.
 - `static_checks/` runs the rules over syntax, and `text_rules/` the rules that read lines, in every language.
   `package_call_sites/` lists the uses of imported packages and `package_manifests/` the dependencies a manifest
-  declares.
-- `rules/text/patterns.yml` holds every named text pattern. `rules/<kind>/text/` holds rules over lines and
-  `rules/<kind>/<language>/` rules over syntax. Python's operation lists feed `python_syntax/operations.rs`.
-  Go and TypeScript use ast-grep's YAML. A `typescript` rule covers TSX and JavaScript.
-  `rules/performance/typescript/workerQueue.yml` records both handlers, hours and concurrency when a shared
-  worker dispatches between them. Its observation replaces the line's generic worker candidate.
-  `src/rules.rs` embeds each file and pins a digest of them all.
+  declares. `FileCallSites::group_repeated_calls` in `package_call_sites.rs` keeps one record for each repeated
+  Python or Rust package call with the place of every other use, in every kind but Quality.
+  `packages/pipeline/inspections/sourceReader.ts` restores a record for each use. A Quality read keeps one use for
+  each package and API in a Python or a Rust file.
+- `rules/text/patterns.yml` holds every named text pattern. Go and Rust have their own route, job and query patterns
+  there, which `repository_map/map_signals.rs` picks by the file's extension. `rules/<kind>/text/` holds rules over
+  lines and `rules/<kind>/<language>/` rules over syntax. Python's operation lists feed `python_syntax/operations.rs`
+  and Rust's feed `rust_syntax/operations.rs`. A Rust rule names a check, its subject, its crates and their operations:
+  `rules/performance/rust/operations.yml` holds `loopQuery`, `unboundedRead`, `blockingRequest`, `modelCall` and
+  `workerQueue`, and `rules/security/rust/operations.yml` holds `shellCommand`, `dynamicCode`, `rawQuery`, `rawHtml`,
+  `fileSystemPath` and `requestUrl`. `rules/quality/rust/functionStructure.yml` sets the line and nesting limits of a
+  Rust function or closure. Go and TypeScript use ast-grep's YAML. A `typescript` rule covers TSX and JavaScript.
+  `rules/performance/typescript/workerQueue.yml` records both handlers, hours and concurrency when a shared worker
+  dispatches between them. Its observation replaces the line's generic worker candidate. `src/rules.rs` embeds each
+  file and pins a digest of them all. Its `to_rules_folder` names the folder of a kind, and its `parse_rule_file` reads
+  the one file of the Python operations, of the Rust operations and of a language's function structure.
 - `tests/golden/` holds the results of the TypeScript reader before this one on the TypeScript eval fixtures, and this
-  one's reviewed results on Go and Python fixtures. `tests/fixtures/long-functions/` is the one fixture the crate keeps itself,
-  a Go module with a function past the line limit and a statement at the nesting limit, because no eval fixture holds a
-  quality candidate. `tests/go_rules.rs` runs each Go rule on a call it finds and calls it ignores.
-  `tests/common/mod.rs` writes a request, runs the built binary and reads its result for `tests/binary.rs` and
-  `tests/golden.rs`.
+  one's reviewed results on Go, Python and Rust fixtures. `tests/golden/parcel-tracker.txt` is the Rust one, read from
+  `evals/inspection-findings/repositories/parcel-tracker/tree`. `tests/fixtures/long-functions/` is the one fixture
+  the crate keeps itself, a Go module with a function past the line limit and a statement at the nesting limit,
+  because no Go eval fixture holds a quality candidate. `tests/go_rules.rs` runs each Go rule on a call it finds and
+  calls it ignores. `tests/rust_rules/` holds the Rust scenario tests, which read inline source strings as one batch
+  of a read does: `main.rs` names the modules, and `support.rs` holds the batch reader, the manifests and the check
+  helpers. Its `to_manifest!` writes a package's manifest and its `read_library` reads a manifest with one library
+  file. `symbols.rs` checks symbols and their lines, `modules.rs` the files that `mod` and `use` paths resolve to,
+  `module_reexports.rs` the paths through a module that another file exports again, `calls.rs` the calls to other
+  selected files, `attributes.rs` what an attribute's arguments name, `macro_tokens.rs` what a macro's tokens name,
+  `packages.rs` the package uses and a manifest's dependencies, `unknown_packages.rs` the mark of a file that names a
+  crate which no declaration accounts for, and `test_code.rs` what test code inside a production file supplies to
+  each kind. `performance_checks.rs` and `security_checks.rs` run each Rust check of their kind on code that it has to
+  find and code that it has to leave, `query_checks.rs` runs the database checks, and `quality_checks.rs` runs the Rust
+  structure rule.
+  `tests/common/check_lines.rs` writes a candidate on one line.
+  `tests/go_rules.rs` and `tests/rust_rules/main.rs` both include it with `#[path]`. `tests/common/mod.rs` writes a
+  request, runs the built binary and reads its result for `tests/binary.rs` and `tests/golden.rs`. A unit test in
+  `src/` that builds a resolver from paths and texts splits them with `to_selection` in `import_resolver.rs`.
 
 ## Commands
 
@@ -70,8 +151,9 @@ No Northflank build compiles this crate.
 
 - CI's `source-reader` job builds it. On a push to `main` it asks GHCR for
   `ghcr.io/doubleoevan/carlnotes/source-reader:<tag>`. A missing tag runs the tests, builds the release binary for
-  linux/amd64 on Ubuntu 24.04, runs it in the runtime's base image, and hands it to the `publish-source-reader` job, which publishes an
-  image that holds only `/source-reader`. Only that job, which runs none of this crate's code, can write a tag. A tag that exists skips the build. A pull request builds and tests a change to this folder and
+  linux/amd64 on Ubuntu 24.04, runs it in the runtime's base image, and hands it to the `publish-source-reader` job,
+  which publishes an image that holds only `/source-reader`. Only that job, which runs none of this crate's code,
+  can write a tag. A tag that exists skips the build. A pull request builds and tests a change to this folder and
   publishes nothing.
 - The Dockerfile's `source-reader` stage works out the same tag, pulls the image with
   `bun scripts/sourceReaderImage.ts pull`, checks the layer's sha256 and the binary's version, and copies the binary to
@@ -86,7 +168,8 @@ No Northflank build compiles this crate.
 - A rule edit changes the digest and fails a test. Raise `RULES_VERSION` in `src/rules.rs` and
   `SOURCE_READER_RULES_VERSION` in the contract together, then pin the new digest. The version joins
   `inspectionPolicyKey`, so a confirmation signed under the earlier rules is refused before spend.
-- The result's shape is the contract. Change `read_result.rs` and the contract in one change.
+- The result's shape is the contract. Change `read_result.rs`, `read_result/package_manifests.rs` or the fields of
+  `CargoDependency` in `import_resolver/cargo_packages.rs`, and the contract in one change.
 - A repository file is hostile input. Walk a tree with `SyntaxWalk`, never with recursion, and keep work linear in the
   file's size.
 - The code-style skill's Rust rule decides names and comments. `clippy.toml` allows no short name, loop indexes

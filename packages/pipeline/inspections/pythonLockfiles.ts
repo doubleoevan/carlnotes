@@ -3,6 +3,7 @@ import { posix } from "node:path"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import { z } from "zod"
 import { pythonLockfileNames } from "./packageManifestPaths"
+import { parseRepositoryToml } from "./parseRepositoryToml"
 import { distributionName } from "./pythonProjects"
 
 const lockedPackage = z.object({
@@ -95,7 +96,7 @@ function readPins(filename: string, text: string): [string, PythonPin][] {
 		return pipenvPins(text)
 	}
 	// Never resolve a path, editable or non-public index through PyPI.
-	const data = pythonLock.parse(Bun.TOML.parse(text))
+	const data = pythonLock.parse(parseRepositoryToml(text))
 	for (const item of data.package) {
 		const index = item.source?.registry ?? item.source?.url
 		const isUnverifiedPin =

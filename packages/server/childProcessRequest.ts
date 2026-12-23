@@ -1,15 +1,17 @@
 // one request sent to a Bun child process of its own, which says it is ready, replies once, and is stopped. the child
-// process's script sends { status: "ready" } over ipc, then reads the request and sends its reply
+// process's script sends { status: "ready" } over ipc, then reads the request and sends its reply. a large request can
+// be sent in parts, each part in a message of its own after the request
 
 // the reply that a child process sends before its request
 type ReadyReply = { status: "ready" }
 
 // a child process's script, what it is sent, and the limits and errors of its run
 type RunChildProcessRequestOptions<Request, Reply, Result> = {
-	// the script, its request, the bytes its standard input reads if any, its environment, how long it may run, and the
-	// signal that stops it
+	// the script, its request, the parts that follow the request if any, the bytes its standard input reads if any, its
+	// environment, how long it may run, and the signal that stops it
 	scriptPath: string
 	request: Request
+	requestParts?: Iterable<unknown>
 	stdin?: ReadableStream<Uint8Array>
 	env: Record<string, string>
 	timeLimitMs: number
@@ -56,10 +58,16 @@ export function runChildProcessRequest<Request, Reply, Result>(
 			settlePromise()
 		}
 
-		// send the request once the child process is ready for it. a request that cannot be sent rejects
+		// send the request and then its parts once the child process is ready for them. a request that cannot be sent
+		// rejects
 		const sendRequest = (): void => {
 			try {
 				childProcess.send(request)
+
+				// each part in a message of its own
+				for (const requestPart of runOptions.requestParts ?? []) {
+					childProcess.send(requestPart)
+				}
 			} catch (error) {
 				settle(() => reject(error instanceof Error ? error : new Error(String(error))))
 			}

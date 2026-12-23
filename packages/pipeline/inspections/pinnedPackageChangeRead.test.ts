@@ -118,3 +118,51 @@ test("each ecosystem reads the metadata beside its own manifests", () => {
 	// an inherited go.mod is read before the sums that confirm it
 	expect(toPaths(["cmd/main.go"], ["go.mod"])).toEqual(["go.mod", "go.sum", "go.work", "go.work.sum"])
 })
+
+test("a Cargo package reads the lock and the toolchain file beside its manifest and beside its workspace root", () => {
+	// a Cargo workspace in a folder beside an npm app. a lock also lies in a folder that has no Cargo manifest
+	const metadataPaths = [
+		"rust-toolchain.toml",
+		"services/Cargo.toml",
+		"services/Cargo.lock",
+		"services/rust-toolchain",
+		"web/package-lock.json",
+		"web/Cargo.lock",
+	]
+	const entries = metadataPaths.map((path) => ({ path, size: 10 }))
+	const toSelection = (
+		selectedPaths: string[],
+		rootManifestPaths: string[] = [],
+		treeEntries = entries,
+	): ReturnType<typeof selectPackageMetadata> =>
+		selectPackageMetadata(treeEntries, new Map(selectedPaths.map((path) => [path, ""])), rootManifestPaths)
+
+	// a selected workspace root reads its own lock and toolchain files, and the toolchain file of the repository root
+	expect(toSelection(["services/Cargo.toml", "services/api/Cargo.toml"]).paths).toEqual([
+		"rust-toolchain.toml",
+		"services/Cargo.lock",
+		"services/rust-toolchain",
+	])
+
+	// a picked member inherits the workspace root, which is read before the lock beside it
+	expect(toSelection(["services/api/Cargo.toml", "services/api/src/main.rs"], ["services/Cargo.toml"]).paths).toEqual([
+		"services/Cargo.toml",
+		"rust-toolchain.toml",
+		"services/Cargo.lock",
+		"services/rust-toolchain",
+	])
+
+	// an npm selection reads no Cargo file, and a lock beside no Cargo manifest is never read
+	expect(toSelection(["web/package.json"]).paths).toEqual(["web/package-lock.json"])
+	expect(toSelection(["services/Cargo.toml", "web/package.json"]).paths).not.toContain("web/Cargo.lock")
+
+	// a lock at the metadata size limit is left out with a gap, and the toolchain files are still read
+	const largeLockEntries = entries.map((entry) =>
+		entry.path === "services/Cargo.lock" ? { ...entry, size: 2_000_000 } : entry,
+	)
+	const largeLockSelection = toSelection(["services/Cargo.toml"], [], largeLockEntries)
+	expect(largeLockSelection.paths).toEqual(["rust-toolchain.toml", "services/rust-toolchain"])
+	expect(largeLockSelection.packageMetadataGaps).toEqual([
+		{ filePath: "services/Cargo.lock", packageCoverageReason: "The file exceeds the metadata size limit." },
+	])
+})

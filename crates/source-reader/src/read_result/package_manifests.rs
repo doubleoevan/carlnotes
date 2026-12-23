@@ -1,0 +1,126 @@
+//! Holds the declarations of one package manifest as the source reader writes them.
+
+use serde::Serialize;
+
+use crate::import_resolver::cargo_packages::CargoDependency;
+
+/// Holds one manifest's declarations with their lines.
+#[derive(Debug, Serialize)]
+#[serde(tag = "manifestKind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum PackageManifest {
+    /// Holds direct dependencies from Python manifests and requirements files.
+    Python {
+        /// Locate declarations in the selected file.
+        path: String,
+        /// List dependency names and their original lines.
+        requires: Vec<PackageDependencyDeclaration>,
+    },
+    /// Record JavaScript dependencies.
+    PackageJson {
+        /// Holds the manifest's path.
+        path: String,
+        /// Lists the declared dependencies.
+        requires: Vec<PackageDependencyDeclaration>,
+    },
+    /// Holds a `go.mod`.
+    GoMod {
+        /// Holds the manifest's path.
+        path: String,
+        /// Holds the module's own path.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        module_path: Option<String>,
+        /// Holds the `go` line's version.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        go_version: Option<String>,
+        /// Holds the `toolchain` line's name.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        toolchain: Option<String>,
+        /// Lists the required modules.
+        requires: Vec<GoRequire>,
+        /// Lists the replaced modules.
+        replaces: Vec<GoReplace>,
+    },
+    /// Holds a `go.work`.
+    GoWork {
+        /// Holds the manifest's path.
+        path: String,
+        /// Holds the `go` line's version.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        go_version: Option<String>,
+        /// Holds the `toolchain` line's name.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        toolchain: Option<String>,
+        /// Lists the module folders relative to the repository.
+        uses: Vec<String>,
+    },
+    /// Holds a `Cargo.toml` with what its workspace root adds to it.
+    Cargo {
+        /// Holds the manifest's path.
+        path: String,
+        /// Holds the package's name. A virtual workspace root names no package.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        package_name: Option<String>,
+        /// Holds the manifest of the workspace root that the package belongs to.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        workspace_path: Option<String>,
+        /// Holds the earliest Rust version that the package promises to build on.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        rust_version: Option<String>,
+        /// Lists the selected files that the package's targets start from.
+        root_paths: Vec<String>,
+        /// Counts the selected Rust files that the package owns.
+        source_file_count: usize,
+        /// Marks a package with a selected library root.
+        has_library: bool,
+        /// Marks a package that a registry can receive.
+        is_publishable: bool,
+        /// Lists the crates that a patch or replace table takes from another source.
+        patched_package_names: Vec<String>,
+        /// Lists the dependency declarations in line order, each resolved through the workspace root.
+        requires: Vec<CargoDependency>,
+    },
+}
+
+/// Identify a dependency in a Python or JavaScript manifest.
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageDependencyDeclaration {
+    /// Names the package.
+    pub package_name: String,
+    /// Names the dependency group.
+    pub group: String,
+    /// Holds the declaration's line.
+    pub line: usize,
+}
+
+/// Holds one required module of a `go.mod`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoRequire {
+    /// Holds the module path.
+    pub package_name: String,
+    /// Holds the required version.
+    pub version: String,
+    /// Marks a module that only other modules need.
+    pub indirect: bool,
+    /// Holds the declaration's line.
+    pub line: usize,
+}
+
+/// Holds one replaced module of a `go.mod`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoReplace {
+    /// Holds the replaced module path.
+    pub package_name: String,
+    /// Holds the replaced version. Holds nothing if every version is replaced.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Holds the module path or the local folder that replaces the module.
+    pub replacement: String,
+    /// Holds the replacement's version. A local folder has no version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replacement_version: Option<String>,
+    /// Holds the declaration's line.
+    pub line: usize,
+}

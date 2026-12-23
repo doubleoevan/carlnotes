@@ -11,7 +11,7 @@ use crate::go_syntax::go_imports::{GoImportName, GoImportSpec, to_assumed_packag
 use crate::go_syntax::go_names::{GoNameRole, GoNames};
 use crate::package_call_sites::FileCallSites;
 use crate::package_call_sites::unread_packages::list_unread_ranges;
-use crate::read_result::{PackageCallSite, PackageEcosystem, to_calls_on_line};
+use crate::read_result::{PackageCallSite, PackageCallSiteOptions, PackageEcosystem, to_calls_on_line};
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_text};
 
 /// Holds a parsed Go file and the names that the file uses.
@@ -65,16 +65,15 @@ pub fn list_go_call_sites(go_syntax: &GoSyntax<'_, '_>, module_imports: &[GoImpo
 
         // list any other use as a call site
         call_sites.package_call_sites.push(PackageCallSite {
-            ecosystem: PackageEcosystem::Go,
-            package_name: (*import_path).into(),
-            subpath: None,
-            file_path: go_syntax.path.into(),
-            symbol_name: (*qualifier).into(),
-            line: name_use.line,
-            api: name_use.name.into(),
-            simple_fetch: false,
-            additional_lines: Vec::new(),
             calls_on_line: to_calls_on_line(&go_syntax.names.call_counts, name_use.line),
+            ..PackageCallSite::new(&PackageCallSiteOptions {
+                ecosystem: PackageEcosystem::Go,
+                package_name: import_path,
+                file_path: go_syntax.path,
+                symbol_name: qualifier,
+                line: name_use.line,
+                api: name_use.name,
+            })
         });
     }
 

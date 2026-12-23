@@ -54,6 +54,7 @@ for (const [limitReason, limitName, expectedWholeSelectionReadCount] of [
 	["time", "a time limit", 2],
 	["killed", "a killed child", 2],
 	["memory", "a memory limit", 1],
+	["output", "the output budget", 1],
 	["crash", "a crash", 1],
 ] as const) {
 	test(`a whole selection that ends on ${limitName} is read ${expectedWholeSelectionReadCount === 2 ? "twice" : "once"}, then split down to the file that fails alone`, async () => {
@@ -84,6 +85,61 @@ for (const [limitReason, limitName, expectedWholeSelectionReadCount] of [
 		expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual(["a.ts", "b.ts"])
 	})
 }
+
+test("a spent output budget ends the split, so the rest of a selection is not read file by file", async () => {
+	const files = new Map(
+		Array.from({ length: 256 }, (_, index) => [`src/file${index}.ts`, `export const value${index} = 1\n`]),
+	)
+
+	// leave room for the results of 100 files and the check file
+	let remainingFileCount = 101
+	let readerRunCount = 0
+
+	// refuse any batch whose results do not fit in that room
+	const readBatch: Parameters<typeof readAvailableSource>[1] = async (readerOptions) => {
+		readerRunCount += 1
+		if (readerOptions.files.size > remainingFileCount) {
+			throw new ReaderLimitError("output")
+		}
+		remainingFileCount -= readerOptions.files.size
+		return readSourceBatch(readerOptions)
+	}
+
+	// the files that fit are mapped, and each other file is named once
+	const unreadPaths: string[] = []
+	const filePaths = [...files.keys()]
+	const sourceRead = await readAvailableSource(
+		{ files, inspectionKind: "performance", metrics: {}, onFailed: (paths) => unreadPaths.push(...paths) },
+		readBatch,
+	)
+	expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual(filePaths.slice(0, 100).sort())
+	expect(unreadPaths).toEqual(filePaths.slice(100))
+
+	// 156 files do not fit. eight of them are read alone, and the last 148 take three runs in all
+	expect(readerRunCount).toBe(28)
+})
+
+test("a file that fits is still read after eight files have passed the output budget alone", async () => {
+	const largePaths = Array.from({ length: 8 }, (_, index) => `src/large${index}.ts`)
+	const files = new Map([...largePaths, "src/small.ts"].map((path) => [path, "export const value = 1\n"]))
+
+	// refuse any batch with a large file. a refused batch takes nothing from the budget
+	const readBatch: Parameters<typeof readAvailableSource>[1] = async (readerOptions) => {
+		if (largePaths.some((path) => readerOptions.files.has(path))) {
+			throw new ReaderLimitError("output")
+		}
+		return readSourceBatch(readerOptions)
+	}
+
+	// the small file comes last, once the split has ended
+	const unreadPaths: string[] = []
+	const sourceRead = await readAvailableSource(
+		{ files, inspectionKind: "performance", metrics: {}, onFailed: (paths) => unreadPaths.push(...paths) },
+		readBatch,
+	)
+	expect(unreadPaths).toEqual(largePaths)
+	expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual(["src/small.ts"])
+})
 
 test("a source reader that crashes on every run degrades after three check reads and never splits", async () => {
 	const files = new Map(

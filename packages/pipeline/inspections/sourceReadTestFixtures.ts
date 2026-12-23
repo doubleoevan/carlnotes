@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { SourceReaderResult } from "@carlnotes/contracts/sourceReader"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { createCloneFinder, type InspectionClones, toCloneSearchOrder } from "./inspectionClonePairs"
 import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { INSPECTION_READ_RULES, type InspectionReadEvidence } from "./inspectionReadHistory"
@@ -173,24 +174,15 @@ export function writeFixtureBinary(folderPath: string): string {
 
 // the folders that a test made and the settings that a test may change. the folders are removed once the test ends
 const temporaryFolders: string[] = []
-const { SOURCE_READER_PATH, TMPDIR } = Bun.env
+const restoreSettings = saveEnvSettings(["SOURCE_READER_PATH", "TMPDIR"])
 
 /**
  * Restores the reader settings that a test changed and removes the folders that the test made.
  */
 export function restoreReaderTestSettings(): void {
-	restoreSetting("SOURCE_READER_PATH", SOURCE_READER_PATH)
-	restoreSetting("TMPDIR", TMPDIR)
+	restoreSettings()
 	for (const folderPath of temporaryFolders.splice(0)) {
 		rmSync(folderPath, { recursive: true, force: true })
-	}
-}
-
-function restoreSetting(settingName: string, settingValue: string | undefined): void {
-	if (settingValue === undefined) {
-		delete Bun.env[settingName]
-	} else {
-		Bun.env[settingName] = settingValue
 	}
 }
 

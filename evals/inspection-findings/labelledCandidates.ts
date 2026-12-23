@@ -1,0 +1,68 @@
+import { collectPerformanceCandidates } from "@carlnotes/pipeline/inspections/performanceCandidates"
+import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
+import type { InspectionFixture } from "./inspectionFixtures"
+
+// the candidate of a planted finding type: its subject, its check and the line of its operation
+export type ExpectedCandidate = [subject: string, checkName: string, line: number]
+
+/**
+ * Checks a Performance fixture's planted operations and clean controls against its labels with no model call.
+ * Throws an error if the label counts changed, if a planted label has no expected candidate inside its symbol or if a
+ * clean symbol holds a candidate.
+ */
+export async function checkLabelledCandidates(
+	{ labels, snapshotFiles }: Pick<InspectionFixture, "labels" | "snapshotFiles">,
+	{
+		shortFixtureName,
+		cleanSymbolCount,
+		expectedCandidates,
+	}: { shortFixtureName: string; cleanSymbolCount: number; expectedCandidates: Map<string, ExpectedCandidate> },
+): Promise<void> {
+	const { map: repositoryMap, candidates: sourceCandidates } = await readSnapshotSource({
+		snapshotFiles,
+		inspectionKind: "performance",
+	})
+	const inspectionFindingCandidatesBySubject = collectPerformanceCandidates({ sourceCandidates, repositoryMap })
+	const selectedInspectionFindingCandidates = [...inspectionFindingCandidatesBySubject.values()].flat()
+	function listSymbolCandidates(filePath: string, symbolName: string): typeof selectedInspectionFindingCandidates {
+		// Locate each label in its own source range.
+		const labelledSymbol = repositoryMap.files
+			.find((mapFile) => mapFile.path === filePath)
+			?.symbols.find((mapSymbol) => mapSymbol.name === symbolName)
+		if (!labelledSymbol) {
+			throw new Error(`Missing ${shortFixtureName} symbol ${symbolName}`)
+		}
+		// Limit each planted match to the named operation.
+		return selectedInspectionFindingCandidates.filter(
+			(inspectionFindingCandidate) =>
+				inspectionFindingCandidate.path === filePath &&
+				inspectionFindingCandidate.line >= labelledSymbol.line &&
+				inspectionFindingCandidate.line <= labelledSymbol.endLine,
+		)
+	}
+	// Check the planted and clean label counts before matching the static candidates.
+	if (labels.plantedFindings.length !== expectedCandidates.size || labels.cleanSymbols.length !== cleanSymbolCount) {
+		throw new Error(`The ${shortFixtureName} labels changed`)
+	}
+	for (const plantedFinding of labels.plantedFindings) {
+		const expectedCandidate = expectedCandidates.get(plantedFinding.findingType)
+		// Match both the subject and the original operation line.
+		if (
+			!expectedCandidate ||
+			!listSymbolCandidates(plantedFinding.filePath, plantedFinding.symbolName).some(
+				(inspectionFindingCandidate) =>
+					inspectionFindingCandidate.subject === expectedCandidate[0] &&
+					inspectionFindingCandidate.checkName === expectedCandidate[1] &&
+					inspectionFindingCandidate.line === expectedCandidate[2],
+			)
+		) {
+			throw new Error(`Missing ${shortFixtureName} candidate for ${plantedFinding.findingType}`)
+		}
+	}
+	// Reject candidates on the bounded controls.
+	for (const cleanSymbol of labels.cleanSymbols) {
+		if (listSymbolCandidates(cleanSymbol.filePath, cleanSymbol.symbolName).length) {
+			throw new Error(`Unexpected ${shortFixtureName} candidate at ${cleanSymbol.symbolName}`)
+		}
+	}
+}

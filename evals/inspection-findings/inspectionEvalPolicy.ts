@@ -35,6 +35,11 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 		'if url != "https://status.example.com/": raise ValueError("unsupported")\n    response = requests.get(url, timeout=5, allow_redirects=False)',
 	],
 	"tech-stack": ["src/page-kit.ts", "return page(input)", "return page(input.trim())"],
+	"parcel-tracker": [
+		"store/src/rates/bands.rs",
+		"order by price_cents, carrier limit 1",
+		"order by price_cents limit 1",
+	],
 }
 
 /**

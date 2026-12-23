@@ -246,6 +246,7 @@ bun run topic-images:backfill -- --mode missing # under doppler, draw an image f
 bun run podcast-episode-images:backfill # under doppler, draw an image for every published podcast episode that has none, on the platform's key
 bun run eval:topic-memories snapshot /tmp/journal-eval.json # copy public Findings from the five fullest dev Journals with at least ten brews; see evals/README.md for the independent replay
 bun run eval:topic-memories:labels <local-ip> <dataset-path> <review-id> # serve a blinded phone review on port 3102
+bun run eval:inspection-findings:rust-release --plan # rehearse the Rust release plan with no paid call: print both release plans with each suite's estimate. drop --plan for the paid run. evals/README.md has its spend record, price history and limit settings
 bun run smoke:topic-memories # verify the Journal write and MCP membership paths on a migrated disposable journal_test_* Postgres database with pgvector
 doppler run --project carlnotes --config dev -- bun run topic-memories:backfill # apply the Journal migration and start the worker first
 doppler run --project carlnotes --config dev -- bun run topic-memories:repair-dev # check stored topic memories, split compound claims and preserve feedback before replaying the dev brews

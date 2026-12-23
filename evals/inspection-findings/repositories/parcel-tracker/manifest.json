@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910041,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "parcel-tracker",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Parcels through depots, on axum, sqlx and Tokio",
+	"commitSha": "40007db614320727362fcc1f30f054ab23ee9c062a693f03d9558855327cc4e1",
+	"releases": [],
+	"contextPages": []
+}

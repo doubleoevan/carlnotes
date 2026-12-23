@@ -144,6 +144,27 @@ test("admitted scripts, templates and build sources retain operation evidence", 
 	}
 })
 
+test("settings, schemas and scripts in a web folder are frontend evidence only beside frontend code", () => {
+	const backendFiles = new Map([
+		["main.swift", "func total(items: [Int]) -> Int { items.reduce(0, +) }"],
+		["web/settings.json", "{}"],
+		["web/orders.sql", "SELECT id FROM orders"],
+		["web/start.sh", "exec web"],
+	])
+	// a page beside the same files brings them all into the scope
+	const pageFiles = new Map([...backendFiles, ["web/orders.ts", "export const title = 'Orders'"]])
+	const [backendPaths, pagePaths] = [backendFiles, pageFiles].map((snapshotFiles) =>
+		inspectionSubjectPaths({
+			subject: "frontendRenderingAndBundle",
+			files: snapshotFiles,
+			map: readTestMap(snapshotFiles),
+			candidates: [],
+		}),
+	)
+	expect(backendPaths).toEqual(new Set())
+	expect(pagePaths).toEqual(new Set([...pageFiles.keys()].filter((filePath) => filePath.startsWith("web/"))))
+})
+
 test.each(["ts", "tsx", "jsx"])(
 	"server modules keep shared %s validators and exclude client components",
 	(extension) => {

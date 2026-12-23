@@ -1,0 +1,369 @@
+performance candidate api/src/labels.rs:30 blockingRequest Rust std::fs::read_to_string
+performance candidate store/src/parcels/reports.rs:19 unboundedRead Rust fetch_all
+performance candidate store/src/parcels/reports.rs:29 loopQuery Rust fetch_optional
+performance candidate worker/src/refresh.rs:21 unboundedRead Rust futures::future::join_all
+performance file Cargo.toml 83a43f2d62700bd2923c53033d5457324eb0950a86f2434a80444f08235cc8a5 19
+performance file README.md 3845939885f836d9feaad66b7faa45d88693d33afb08f71bf6d63ac8628944d0 14
+performance file api/Cargo.toml 116b355323a3bee7f16a78ec51108216918b1690a0ac4cc6be6ad3949887428f 15
+performance file api/src/forms.rs 72d17baedc67aa2e8b163dc2f2e1a4ccd4d4ba8621592a59b9f3d850478d80b6 22
+performance file api/src/labels.rs d5c436073ebaa6867cbaad143cd424cde673f5aa045e4653fdc4056412693a3c 45
+performance file api/src/main.rs 2a5cb337c349f254c166d522d7c427b9e5b8452b82aa54c6a70d5a50ac578360 31
+performance file api/src/pages.rs 720856fbdb26a1e71b9157a456083f613723da73a7e73f3217105c348de95433 38
+performance file api/src/parcels.rs f3552fe19e5ca14517944b77b0af28ac77b55d81a6ec7bc1cd8a63ab842a7a23 52
+performance file api/src/quotes.rs 854bbbb61a3c9e59abf8d7d43c93ec7307e94276c6413f386eca02c5055267fd 33
+performance file api/src/state.rs 978ec670e9fae8d0d164297f1d5cffd9004dd156360a744ccd27ae61aa33d51c 33
+performance file api/src/webhooks.rs 2cf804fcbce50ab107a74279f55a29d83ff9c03506c9bd4cb361505e84cf3590 58
+performance file store/Cargo.toml 98f09397f368cb8c59be893bed42a7428b4bdfa6ee9d5a03cae6164ef971e6c4 11
+performance file store/migrations/20260105090000_parcels.sql 04458b1f774cb2c48d34cb3c261035f1b7fa1972b18c4b4010b021e5fdaad18f 35
+performance file store/src/depots.rs b0bb471c9a19039c16b4980326c30822679da32005f5ae30f99db04b0e4cb8c9 23
+performance file store/src/lib.rs 41297defbebb6ff7329b7137e60e9d0a1c09a7529c9bcbb67612fc26522addab 12
+performance file store/src/models.rs bbc1b6b1dbcba77136537074a89042ecbea75fd79de75e5d72a0e8cc2cbce478 46
+performance file store/src/parcels.rs 490292a5fa729472049f047c42641f27f8873cbd8a83cbefa705ccd94e1df9a8 8
+performance file store/src/parcels/reports.rs 07dfc2745e72a5aab84b8cc86c4cfa3eba823f7b1c2d166c6d6eb1dc9b953572 85
+performance file store/src/parcels/search.rs 28a8999d6d8ffb1e1e916b3b85bff486446cc9563e22daf7bc8be18d14687f57 41
+performance file store/src/pool.rs 6b519a4f48ae7cec6a4c5489bc2163bf883fabca87d3eb3d995d48a126b9c9d8 21
+performance file store/src/rates.rs 545a5f5f65acdb4b7799cd2357c9f07d842b17fcd2b557ddb4cb1d16630fcd6d 6
+performance file store/src/rates/bands.rs 3b8ab9682ca338a0f74eca69e2d5a3e7a1d3d450a254d8b7d5e1737683fe6e41 29
+performance file worker/Cargo.toml 9c679b839f5c671675b93837d3489b67544a275b515f927ebe2e2a7a7279c556 15
+performance file worker/src/legacy_rates.rs a50a498605b5d0b43b1c1f5f457d8eaa08983e5090af36b327b8eb3ee1a3d62e 41
+performance file worker/src/main.rs 11e1d671faefb45e873e68c645473b904ba6b7e3db1933c0fe5f47868f267d03 55
+performance file worker/src/refresh.rs 544636858a2608ef443de419b89ef38e3c4f15b7145bfd205196741faacfdde0 38
+performance reference api/src/forms.rs api/src/state.rs
+performance reference api/src/labels.rs api/src/state.rs
+performance reference api/src/labels.rs store/src/parcels.rs
+performance reference api/src/main.rs api/src/forms.rs
+performance reference api/src/main.rs api/src/labels.rs
+performance reference api/src/main.rs api/src/pages.rs
+performance reference api/src/main.rs api/src/parcels.rs
+performance reference api/src/main.rs api/src/quotes.rs
+performance reference api/src/main.rs api/src/state.rs
+performance reference api/src/main.rs api/src/webhooks.rs
+performance reference api/src/pages.rs api/src/state.rs
+performance reference api/src/pages.rs store/src/parcels.rs
+performance reference api/src/parcels.rs api/src/state.rs
+performance reference api/src/parcels.rs store/src/lib.rs
+performance reference api/src/parcels.rs store/src/parcels.rs
+performance reference api/src/quotes.rs api/src/state.rs
+performance reference api/src/quotes.rs store/src/rates.rs
+performance reference api/src/state.rs store/src/lib.rs
+performance reference api/src/webhooks.rs api/src/state.rs
+performance reference store/src/depots.rs store/src/lib.rs
+performance reference store/src/lib.rs store/src/depots.rs
+performance reference store/src/lib.rs store/src/models.rs
+performance reference store/src/lib.rs store/src/parcels.rs
+performance reference store/src/lib.rs store/src/pool.rs
+performance reference store/src/lib.rs store/src/rates.rs
+performance reference store/src/parcels.rs store/src/parcels/reports.rs
+performance reference store/src/parcels.rs store/src/parcels/search.rs
+performance reference store/src/parcels/reports.rs store/src/lib.rs
+performance reference store/src/parcels/reports.rs store/src/parcels/search.rs
+performance reference store/src/parcels/search.rs store/src/lib.rs
+performance reference store/src/rates.rs store/src/rates/bands.rs
+performance reference store/src/rates/bands.rs store/src/lib.rs
+performance reference worker/src/main.rs store/src/depots.rs
+performance reference worker/src/main.rs store/src/lib.rs
+performance reference worker/src/main.rs worker/src/refresh.rs
+quality call axum api/src/forms.rs:12 Router Router::new
+quality call axum api/src/forms.rs:12 get routing::get
+quality call axum api/src/labels.rs:16 Router Router::new
+quality call axum api/src/labels.rs:17 get routing::get
+quality call axum api/src/main.rs:18 Router Router::new
+quality call axum api/src/main.rs:28 axum serve
+quality call axum api/src/pages.rs:14 Router Router::new
+quality call axum api/src/pages.rs:15 get routing::get
+quality call axum api/src/pages.rs:28 Html response::Html
+quality call axum api/src/parcels.rs:14 Router Router::new
+quality call axum api/src/parcels.rs:15 get routing::get
+quality call axum api/src/parcels.rs:28 Json Json
+quality call axum api/src/quotes.rs:14 Router Router::new
+quality call axum api/src/quotes.rs:14 get routing::get
+quality call axum api/src/webhooks.rs:13 Router Router::new
+quality call axum api/src/webhooks.rs:14 post routing::post
+quality call axum api/src/webhooks.rs:15 get routing::get
+quality call futures worker/src/refresh.rs:21 join_all future::join_all
+quality call futures worker/src/refresh.rs:31 stream stream::iter
+quality call futures worker/src/refresh.rs:34 outcome stream::iter::is_err
+quality call reqwest api/src/state.rs:23 reqwest Client::builder
+quality call reqwest api/src/webhooks.rs:39 client Client::post
+quality call reqwest api/src/webhooks.rs:53 client Client::get
+quality call reqwest worker/src/main.rs:19 reqwest Client::builder
+quality call reqwest worker/src/refresh.rs:12 client Client::post
+quality call serde api/src/quotes.rs:18 Deserialize Deserialize
+quality call serde api/src/webhooks.rs:19 Deserialize Deserialize
+quality call serde store/src/models.rs:7 Serialize Serialize
+quality call serde store/src/rates/bands.rs:9 Serialize Serialize
+quality call sqlx store/src/depots.rs:10 sqlx query_as
+quality call sqlx store/src/depots.rs:19 sqlx query_scalar
+quality call sqlx store/src/models.rs:7 FromRow FromRow
+quality call sqlx store/src/parcels/reports.rs:14 sqlx query_as
+quality call sqlx store/src/parcels/reports.rs:22 parcels query_as::len
+quality call sqlx store/src/parcels/reports.rs:65 sqlx query
+quality call sqlx store/src/parcels/reports.rs:75 sqlx test
+quality call sqlx store/src/parcels/search.rs:7 sqlx query_as
+quality call sqlx store/src/pool.rs:16 PgPoolOptions postgres::PgPoolOptions::new
+quality call sqlx store/src/rates/bands.rs:21 sqlx query_as
+quality call sqlx store/src/rates/bands.rs:9 FromRow FromRow
+quality call tokio api/src/forms.rs:18 tokio fs::read_to_string
+quality call tokio api/src/labels.rs:40 tokio task::spawn_blocking
+quality call tokio api/src/labels.rs:43 manifest task::spawn_blocking::map_err
+quality call tokio api/src/main.rs:15 tokio main
+quality call tokio api/src/main.rs:27 tokio net::TcpListener::bind
+quality call tokio worker/src/main.rs:16 tokio main
+quality call tokio worker/src/main.rs:23 tokio time::interval
+quality call tokio worker/src/main.rs:25 recounts time::interval::tick
+quality call tracing api/src/state.rs:30 tracing error!
+quality call tracing worker/src/main.rs:33 tracing info!
+quality call tracing worker/src/refresh.rs:24 tracing warn!
+quality candidate worker/src/legacy_rates.rs:22 functionStructure ExprIf
+quality file AGENTS.md 6e302a4140137749893d9b95a78453a42b5c612b2c330c01f344aecc0bfea890 27
+quality file Cargo.toml 83a43f2d62700bd2923c53033d5457324eb0950a86f2434a80444f08235cc8a5 19
+quality file README.md 3845939885f836d9feaad66b7faa45d88693d33afb08f71bf6d63ac8628944d0 14
+quality file api/Cargo.toml 116b355323a3bee7f16a78ec51108216918b1690a0ac4cc6be6ad3949887428f 15
+quality file api/src/forms.rs 72d17baedc67aa2e8b163dc2f2e1a4ccd4d4ba8621592a59b9f3d850478d80b6 22
+quality file api/src/labels.rs d5c436073ebaa6867cbaad143cd424cde673f5aa045e4653fdc4056412693a3c 45
+quality file api/src/main.rs 2a5cb337c349f254c166d522d7c427b9e5b8452b82aa54c6a70d5a50ac578360 31
+quality file api/src/pages.rs 720856fbdb26a1e71b9157a456083f613723da73a7e73f3217105c348de95433 38
+quality file api/src/parcels.rs f3552fe19e5ca14517944b77b0af28ac77b55d81a6ec7bc1cd8a63ab842a7a23 52
+quality file api/src/quotes.rs 854bbbb61a3c9e59abf8d7d43c93ec7307e94276c6413f386eca02c5055267fd 33
+quality file api/src/state.rs 978ec670e9fae8d0d164297f1d5cffd9004dd156360a744ccd27ae61aa33d51c 33
+quality file api/src/webhooks.rs 2cf804fcbce50ab107a74279f55a29d83ff9c03506c9bd4cb361505e84cf3590 58
+quality file store/Cargo.toml 98f09397f368cb8c59be893bed42a7428b4bdfa6ee9d5a03cae6164ef971e6c4 11
+quality file store/migrations/20260105090000_parcels.sql 04458b1f774cb2c48d34cb3c261035f1b7fa1972b18c4b4010b021e5fdaad18f 35
+quality file store/src/depots.rs b0bb471c9a19039c16b4980326c30822679da32005f5ae30f99db04b0e4cb8c9 23
+quality file store/src/lib.rs 41297defbebb6ff7329b7137e60e9d0a1c09a7529c9bcbb67612fc26522addab 12
+quality file store/src/models.rs bbc1b6b1dbcba77136537074a89042ecbea75fd79de75e5d72a0e8cc2cbce478 46
+quality file store/src/parcels.rs 490292a5fa729472049f047c42641f27f8873cbd8a83cbefa705ccd94e1df9a8 8
+quality file store/src/parcels/reports.rs 07dfc2745e72a5aab84b8cc86c4cfa3eba823f7b1c2d166c6d6eb1dc9b953572 85
+quality file store/src/parcels/search.rs 28a8999d6d8ffb1e1e916b3b85bff486446cc9563e22daf7bc8be18d14687f57 41
+quality file store/src/pool.rs 6b519a4f48ae7cec6a4c5489bc2163bf883fabca87d3eb3d995d48a126b9c9d8 21
+quality file store/src/rates.rs 545a5f5f65acdb4b7799cd2357c9f07d842b17fcd2b557ddb4cb1d16630fcd6d 6
+quality file store/src/rates/bands.rs 3b8ab9682ca338a0f74eca69e2d5a3e7a1d3d450a254d8b7d5e1737683fe6e41 29
+quality file worker/Cargo.toml 9c679b839f5c671675b93837d3489b67544a275b515f927ebe2e2a7a7279c556 15
+quality file worker/src/legacy_rates.rs a50a498605b5d0b43b1c1f5f457d8eaa08983e5090af36b327b8eb3ee1a3d62e 41
+quality file worker/src/main.rs 11e1d671faefb45e873e68c645473b904ba6b7e3db1933c0fe5f47868f267d03 55
+quality file worker/src/refresh.rs 544636858a2608ef443de419b89ef38e3c4f15b7145bfd205196741faacfdde0 38
+quality reference api/src/forms.rs api/src/state.rs
+quality reference api/src/labels.rs api/src/state.rs
+quality reference api/src/labels.rs store/src/parcels.rs
+quality reference api/src/main.rs api/src/forms.rs
+quality reference api/src/main.rs api/src/labels.rs
+quality reference api/src/main.rs api/src/pages.rs
+quality reference api/src/main.rs api/src/parcels.rs
+quality reference api/src/main.rs api/src/quotes.rs
+quality reference api/src/main.rs api/src/state.rs
+quality reference api/src/main.rs api/src/webhooks.rs
+quality reference api/src/pages.rs api/src/state.rs
+quality reference api/src/pages.rs store/src/parcels.rs
+quality reference api/src/parcels.rs api/src/state.rs
+quality reference api/src/parcels.rs store/src/lib.rs
+quality reference api/src/parcels.rs store/src/parcels.rs
+quality reference api/src/quotes.rs api/src/state.rs
+quality reference api/src/quotes.rs store/src/rates.rs
+quality reference api/src/state.rs store/src/lib.rs
+quality reference api/src/webhooks.rs api/src/state.rs
+quality reference store/src/depots.rs store/src/lib.rs
+quality reference store/src/lib.rs store/src/depots.rs
+quality reference store/src/lib.rs store/src/models.rs
+quality reference store/src/lib.rs store/src/parcels.rs
+quality reference store/src/lib.rs store/src/pool.rs
+quality reference store/src/lib.rs store/src/rates.rs
+quality reference store/src/parcels.rs store/src/parcels/reports.rs
+quality reference store/src/parcels.rs store/src/parcels/search.rs
+quality reference store/src/parcels/reports.rs store/src/lib.rs
+quality reference store/src/parcels/reports.rs store/src/parcels/search.rs
+quality reference store/src/parcels/search.rs store/src/lib.rs
+quality reference store/src/rates.rs store/src/rates/bands.rs
+quality reference store/src/rates/bands.rs store/src/lib.rs
+quality reference worker/src/main.rs store/src/depots.rs
+quality reference worker/src/main.rs store/src/lib.rs
+quality reference worker/src/main.rs worker/src/refresh.rs
+security candidate api/src/forms.rs:18 fileSystemPath Rust tokio::fs::read_to_string
+security candidate api/src/labels.rs:40 fileSystemPath Rust std::fs::read_to_string
+security candidate api/src/pages.rs:28 rawHtml Rust axum::response::Html
+security candidate api/src/webhooks.rs:39 requestUrl Rust post
+security candidate store/src/parcels/search.rs:25 rawQuery Rust sqlx::query_as
+security candidate worker/src/refresh.rs:12 requestUrl Rust post
+security file Cargo.toml 83a43f2d62700bd2923c53033d5457324eb0950a86f2434a80444f08235cc8a5 19
+security file api/Cargo.toml 116b355323a3bee7f16a78ec51108216918b1690a0ac4cc6be6ad3949887428f 15
+security file api/src/forms.rs 72d17baedc67aa2e8b163dc2f2e1a4ccd4d4ba8621592a59b9f3d850478d80b6 22
+security file api/src/labels.rs d5c436073ebaa6867cbaad143cd424cde673f5aa045e4653fdc4056412693a3c 45
+security file api/src/main.rs 2a5cb337c349f254c166d522d7c427b9e5b8452b82aa54c6a70d5a50ac578360 31
+security file api/src/pages.rs 720856fbdb26a1e71b9157a456083f613723da73a7e73f3217105c348de95433 38
+security file api/src/parcels.rs f3552fe19e5ca14517944b77b0af28ac77b55d81a6ec7bc1cd8a63ab842a7a23 52
+security file api/src/quotes.rs 854bbbb61a3c9e59abf8d7d43c93ec7307e94276c6413f386eca02c5055267fd 33
+security file api/src/state.rs 978ec670e9fae8d0d164297f1d5cffd9004dd156360a744ccd27ae61aa33d51c 33
+security file api/src/webhooks.rs 2cf804fcbce50ab107a74279f55a29d83ff9c03506c9bd4cb361505e84cf3590 58
+security file store/Cargo.toml 98f09397f368cb8c59be893bed42a7428b4bdfa6ee9d5a03cae6164ef971e6c4 11
+security file store/migrations/20260105090000_parcels.sql 04458b1f774cb2c48d34cb3c261035f1b7fa1972b18c4b4010b021e5fdaad18f 35
+security file store/src/depots.rs b0bb471c9a19039c16b4980326c30822679da32005f5ae30f99db04b0e4cb8c9 23
+security file store/src/lib.rs 41297defbebb6ff7329b7137e60e9d0a1c09a7529c9bcbb67612fc26522addab 12
+security file store/src/models.rs bbc1b6b1dbcba77136537074a89042ecbea75fd79de75e5d72a0e8cc2cbce478 46
+security file store/src/parcels.rs 490292a5fa729472049f047c42641f27f8873cbd8a83cbefa705ccd94e1df9a8 8
+security file store/src/parcels/reports.rs 07dfc2745e72a5aab84b8cc86c4cfa3eba823f7b1c2d166c6d6eb1dc9b953572 85
+security file store/src/parcels/search.rs 28a8999d6d8ffb1e1e916b3b85bff486446cc9563e22daf7bc8be18d14687f57 41
+security file store/src/pool.rs 6b519a4f48ae7cec6a4c5489bc2163bf883fabca87d3eb3d995d48a126b9c9d8 21
+security file store/src/rates.rs 545a5f5f65acdb4b7799cd2357c9f07d842b17fcd2b557ddb4cb1d16630fcd6d 6
+security file store/src/rates/bands.rs 3b8ab9682ca338a0f74eca69e2d5a3e7a1d3d450a254d8b7d5e1737683fe6e41 29
+security file worker/Cargo.toml 9c679b839f5c671675b93837d3489b67544a275b515f927ebe2e2a7a7279c556 15
+security file worker/src/legacy_rates.rs a50a498605b5d0b43b1c1f5f457d8eaa08983e5090af36b327b8eb3ee1a3d62e 41
+security file worker/src/main.rs 11e1d671faefb45e873e68c645473b904ba6b7e3db1933c0fe5f47868f267d03 55
+security file worker/src/refresh.rs 544636858a2608ef443de419b89ef38e3c4f15b7145bfd205196741faacfdde0 38
+security reference api/src/forms.rs api/src/state.rs
+security reference api/src/labels.rs api/src/state.rs
+security reference api/src/labels.rs store/src/parcels.rs
+security reference api/src/main.rs api/src/forms.rs
+security reference api/src/main.rs api/src/labels.rs
+security reference api/src/main.rs api/src/pages.rs
+security reference api/src/main.rs api/src/parcels.rs
+security reference api/src/main.rs api/src/quotes.rs
+security reference api/src/main.rs api/src/state.rs
+security reference api/src/main.rs api/src/webhooks.rs
+security reference api/src/pages.rs api/src/state.rs
+security reference api/src/pages.rs store/src/parcels.rs
+security reference api/src/parcels.rs api/src/state.rs
+security reference api/src/parcels.rs store/src/lib.rs
+security reference api/src/parcels.rs store/src/parcels.rs
+security reference api/src/quotes.rs api/src/state.rs
+security reference api/src/quotes.rs store/src/rates.rs
+security reference api/src/state.rs store/src/lib.rs
+security reference api/src/webhooks.rs api/src/state.rs
+security reference store/src/depots.rs store/src/lib.rs
+security reference store/src/lib.rs store/src/depots.rs
+security reference store/src/lib.rs store/src/models.rs
+security reference store/src/lib.rs store/src/parcels.rs
+security reference store/src/lib.rs store/src/pool.rs
+security reference store/src/lib.rs store/src/rates.rs
+security reference store/src/parcels.rs store/src/parcels/reports.rs
+security reference store/src/parcels.rs store/src/parcels/search.rs
+security reference store/src/parcels/reports.rs store/src/lib.rs
+security reference store/src/parcels/reports.rs store/src/parcels/search.rs
+security reference store/src/parcels/search.rs store/src/lib.rs
+security reference store/src/rates.rs store/src/rates/bands.rs
+security reference store/src/rates/bands.rs store/src/lib.rs
+security reference worker/src/main.rs store/src/depots.rs
+security reference worker/src/main.rs store/src/lib.rs
+security reference worker/src/main.rs worker/src/refresh.rs
+upgrades call axum api/src/forms.rs:12 Router Router::new
+upgrades call axum api/src/forms.rs:12 get routing::get
+upgrades call axum api/src/labels.rs:16 Router Router::new
+upgrades call axum api/src/labels.rs:17 get routing::get
+upgrades call axum api/src/labels.rs:18 get routing::get
+upgrades call axum api/src/main.rs:18 Router Router::new
+upgrades call axum api/src/main.rs:28 axum serve
+upgrades call axum api/src/pages.rs:14 Router Router::new
+upgrades call axum api/src/pages.rs:15 get routing::get
+upgrades call axum api/src/pages.rs:16 get routing::get
+upgrades call axum api/src/pages.rs:28 Html response::Html
+upgrades call axum api/src/pages.rs:36 Html response::Html
+upgrades call axum api/src/parcels.rs:14 Router Router::new
+upgrades call axum api/src/parcels.rs:15 get routing::get
+upgrades call axum api/src/parcels.rs:16 get routing::get
+upgrades call axum api/src/parcels.rs:17 get routing::get
+upgrades call axum api/src/parcels.rs:28 Json Json
+upgrades call axum api/src/parcels.rs:50 Json Json
+upgrades call axum api/src/quotes.rs:14 Router Router::new
+upgrades call axum api/src/quotes.rs:14 get routing::get
+upgrades call axum api/src/webhooks.rs:13 Router Router::new
+upgrades call axum api/src/webhooks.rs:14 post routing::post
+upgrades call axum api/src/webhooks.rs:15 get routing::get
+upgrades call futures worker/src/refresh.rs:21 join_all future::join_all
+upgrades call futures worker/src/refresh.rs:31 stream stream::iter
+upgrades call futures worker/src/refresh.rs:34 outcome stream::iter::is_err
+upgrades call reqwest api/src/state.rs:23 reqwest Client::builder
+upgrades call reqwest api/src/webhooks.rs:39 client Client::post
+upgrades call reqwest api/src/webhooks.rs:53 client Client::get
+upgrades call reqwest worker/src/main.rs:19 reqwest Client::builder
+upgrades call reqwest worker/src/refresh.rs:12 client Client::post
+upgrades call serde api/src/quotes.rs:18 Deserialize Deserialize
+upgrades call serde api/src/webhooks.rs:19 Deserialize Deserialize
+upgrades call serde store/src/models.rs:15 Serialize Serialize
+upgrades call serde store/src/models.rs:26 Serialize Serialize
+upgrades call serde store/src/models.rs:34 Serialize Serialize
+upgrades call serde store/src/models.rs:41 Serialize Serialize
+upgrades call serde store/src/models.rs:7 Serialize Serialize
+upgrades call serde store/src/rates/bands.rs:9 Serialize Serialize
+upgrades call sqlx store/src/depots.rs:10 sqlx query_as
+upgrades call sqlx store/src/depots.rs:19 sqlx query_scalar
+upgrades call sqlx store/src/models.rs:15 FromRow FromRow
+upgrades call sqlx store/src/models.rs:26 FromRow FromRow
+upgrades call sqlx store/src/models.rs:7 FromRow FromRow
+upgrades call sqlx store/src/parcels/reports.rs:14 sqlx query_as
+upgrades call sqlx store/src/parcels/reports.rs:22 parcels query_as::len
+upgrades call sqlx store/src/parcels/reports.rs:24 sqlx query_as
+upgrades call sqlx store/src/parcels/reports.rs:47 sqlx query_as
+upgrades call sqlx store/src/parcels/search.rs:25 sqlx query_as
+upgrades call sqlx store/src/parcels/search.rs:33 sqlx query_as
+upgrades call sqlx store/src/parcels/search.rs:7 sqlx query_as
+upgrades call sqlx store/src/pool.rs:16 PgPoolOptions postgres::PgPoolOptions::new
+upgrades call sqlx store/src/rates/bands.rs:21 sqlx query_as
+upgrades call sqlx store/src/rates/bands.rs:9 FromRow FromRow
+upgrades call tokio api/src/forms.rs:18 tokio fs::read_to_string
+upgrades call tokio api/src/labels.rs:40 tokio task::spawn_blocking
+upgrades call tokio api/src/labels.rs:43 manifest task::spawn_blocking::map_err
+upgrades call tokio api/src/main.rs:15 tokio main
+upgrades call tokio api/src/main.rs:27 tokio net::TcpListener::bind
+upgrades call tokio worker/src/main.rs:16 tokio main
+upgrades call tokio worker/src/main.rs:23 tokio time::interval
+upgrades call tokio worker/src/main.rs:25 recounts time::interval::tick
+upgrades call tracing api/src/state.rs:30 tracing error!
+upgrades call tracing worker/src/main.rs:33 tracing info!
+upgrades call tracing worker/src/refresh.rs:24 tracing warn!
+upgrades file Cargo.toml 83a43f2d62700bd2923c53033d5457324eb0950a86f2434a80444f08235cc8a5 19
+upgrades file api/Cargo.toml 116b355323a3bee7f16a78ec51108216918b1690a0ac4cc6be6ad3949887428f 15
+upgrades file api/src/forms.rs 72d17baedc67aa2e8b163dc2f2e1a4ccd4d4ba8621592a59b9f3d850478d80b6 22
+upgrades file api/src/labels.rs d5c436073ebaa6867cbaad143cd424cde673f5aa045e4653fdc4056412693a3c 45
+upgrades file api/src/main.rs 2a5cb337c349f254c166d522d7c427b9e5b8452b82aa54c6a70d5a50ac578360 31
+upgrades file api/src/pages.rs 720856fbdb26a1e71b9157a456083f613723da73a7e73f3217105c348de95433 38
+upgrades file api/src/parcels.rs f3552fe19e5ca14517944b77b0af28ac77b55d81a6ec7bc1cd8a63ab842a7a23 52
+upgrades file api/src/quotes.rs 854bbbb61a3c9e59abf8d7d43c93ec7307e94276c6413f386eca02c5055267fd 33
+upgrades file api/src/state.rs 978ec670e9fae8d0d164297f1d5cffd9004dd156360a744ccd27ae61aa33d51c 33
+upgrades file api/src/webhooks.rs 2cf804fcbce50ab107a74279f55a29d83ff9c03506c9bd4cb361505e84cf3590 58
+upgrades file store/Cargo.toml 98f09397f368cb8c59be893bed42a7428b4bdfa6ee9d5a03cae6164ef971e6c4 11
+upgrades file store/src/depots.rs b0bb471c9a19039c16b4980326c30822679da32005f5ae30f99db04b0e4cb8c9 23
+upgrades file store/src/lib.rs 41297defbebb6ff7329b7137e60e9d0a1c09a7529c9bcbb67612fc26522addab 12
+upgrades file store/src/models.rs bbc1b6b1dbcba77136537074a89042ecbea75fd79de75e5d72a0e8cc2cbce478 46
+upgrades file store/src/parcels.rs 490292a5fa729472049f047c42641f27f8873cbd8a83cbefa705ccd94e1df9a8 8
+upgrades file store/src/parcels/reports.rs 07dfc2745e72a5aab84b8cc86c4cfa3eba823f7b1c2d166c6d6eb1dc9b953572 85
+upgrades file store/src/parcels/search.rs 28a8999d6d8ffb1e1e916b3b85bff486446cc9563e22daf7bc8be18d14687f57 41
+upgrades file store/src/pool.rs 6b519a4f48ae7cec6a4c5489bc2163bf883fabca87d3eb3d995d48a126b9c9d8 21
+upgrades file store/src/rates.rs 545a5f5f65acdb4b7799cd2357c9f07d842b17fcd2b557ddb4cb1d16630fcd6d 6
+upgrades file store/src/rates/bands.rs 3b8ab9682ca338a0f74eca69e2d5a3e7a1d3d450a254d8b7d5e1737683fe6e41 29
+upgrades file worker/Cargo.toml 9c679b839f5c671675b93837d3489b67544a275b515f927ebe2e2a7a7279c556 15
+upgrades file worker/src/legacy_rates.rs a50a498605b5d0b43b1c1f5f457d8eaa08983e5090af36b327b8eb3ee1a3d62e 41
+upgrades file worker/src/main.rs 11e1d671faefb45e873e68c645473b904ba6b7e3db1933c0fe5f47868f267d03 55
+upgrades file worker/src/refresh.rs 544636858a2608ef443de419b89ef38e3c4f15b7145bfd205196741faacfdde0 38
+upgrades reference api/src/forms.rs api/src/state.rs
+upgrades reference api/src/labels.rs api/src/state.rs
+upgrades reference api/src/labels.rs store/src/parcels.rs
+upgrades reference api/src/main.rs api/src/forms.rs
+upgrades reference api/src/main.rs api/src/labels.rs
+upgrades reference api/src/main.rs api/src/pages.rs
+upgrades reference api/src/main.rs api/src/parcels.rs
+upgrades reference api/src/main.rs api/src/quotes.rs
+upgrades reference api/src/main.rs api/src/state.rs
+upgrades reference api/src/main.rs api/src/webhooks.rs
+upgrades reference api/src/pages.rs api/src/state.rs
+upgrades reference api/src/pages.rs store/src/parcels.rs
+upgrades reference api/src/parcels.rs api/src/state.rs
+upgrades reference api/src/parcels.rs store/src/lib.rs
+upgrades reference api/src/parcels.rs store/src/parcels.rs
+upgrades reference api/src/quotes.rs api/src/state.rs
+upgrades reference api/src/quotes.rs store/src/rates.rs
+upgrades reference api/src/state.rs store/src/lib.rs
+upgrades reference api/src/webhooks.rs api/src/state.rs
+upgrades reference store/src/depots.rs store/src/lib.rs
+upgrades reference store/src/lib.rs store/src/depots.rs
+upgrades reference store/src/lib.rs store/src/models.rs
+upgrades reference store/src/lib.rs store/src/parcels.rs
+upgrades reference store/src/lib.rs store/src/pool.rs
+upgrades reference store/src/lib.rs store/src/rates.rs
+upgrades reference store/src/parcels.rs store/src/parcels/reports.rs
+upgrades reference store/src/parcels.rs store/src/parcels/search.rs
+upgrades reference store/src/parcels/reports.rs store/src/lib.rs
+upgrades reference store/src/parcels/reports.rs store/src/parcels/search.rs
+upgrades reference store/src/parcels/search.rs store/src/lib.rs
+upgrades reference store/src/rates.rs store/src/rates/bands.rs
+upgrades reference store/src/rates/bands.rs store/src/lib.rs
+upgrades reference worker/src/main.rs store/src/depots.rs
+upgrades reference worker/src/main.rs store/src/lib.rs
+upgrades reference worker/src/main.rs worker/src/refresh.rs

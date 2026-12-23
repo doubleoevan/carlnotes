@@ -266,6 +266,8 @@ test("the commit, the files, the releases, the commit count, and a commit's subj
 		[`${repositoryUrl}/contents/package.json?ref=${COMMIT_SHA}`]: () => new Response('{ "name": "shop" }'),
 		[`${repositoryUrl}/contents/apps/web/package.json?ref=${COMMIT_SHA}`]: () =>
 			Response.json(recordedNotFound, { status: 404 }),
+		[`${repositoryUrl}/contents/Cargo.toml?ref=kettle%2Fv1.2.0`]: () => new Response('[package]\nname = "kettle"\n'),
+		[`${repositoryUrl}/contents/Cargo.toml?ref=v9.9.9`]: () => Response.json(recordedNotFound, { status: 404 }),
 		[`${repositoryUrl}/releases?per_page=3`]: () =>
 			Response.json([
 				{
@@ -299,6 +301,12 @@ test("the commit, the files, the releases, the commit count, and a commit's subj
 	// a commit's subject is its message's first line, and an empty message has none
 	expect(await reader.readCommitSubject(repository, COMMIT_SHA)).toBe("Load the cart once")
 	expect(await reader.readCommitSubject(repository, BASE_COMMIT_SHA)).toBeNull()
+
+	// a file at a tag costs one request, with the tag encoded whole. a tag or a file that GitHub does not find is missing
+	const requestCountBeforeTagReads = requests.length
+	expect(await reader.readFileAtTag?.(repository, "kettle/v1.2.0", "Cargo.toml")).toBe('[package]\nname = "kettle"\n')
+	expect(await reader.readFileAtTag?.(repository, "v9.9.9", "Cargo.toml")).toBeUndefined()
+	expect(requests.length).toBe(requestCountBeforeTagReads + 2)
 
 	// a path that climbs out of the contents path, or a SHA that is not one, is refused before a request
 	const requestCount = requests.length

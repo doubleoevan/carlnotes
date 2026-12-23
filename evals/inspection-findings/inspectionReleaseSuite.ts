@@ -4,7 +4,7 @@ import { SECURITY_INSPECTION_MODEL } from "@carlnotes/contracts/inspectionProvid
 import { evaluateFixture, fixtureLabelsDigest } from "./evaluateInspectionFixture"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { loadNamedFixture } from "./inspectionFixtures"
-import type { ReleaseSuite, ReleaseSuiteResult } from "./pythonRelease"
+import type { ReleaseSuite, ReleaseSuiteResult } from "./releasePlans"
 import { readStackFixture, runTechStackEval, TECH_STACK_FIXTURES, type TechStackFixtureName } from "./techStackEval"
 
 // Reject stale or misplaced reports before treating a checkpoint as complete.

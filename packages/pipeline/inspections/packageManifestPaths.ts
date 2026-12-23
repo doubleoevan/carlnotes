@@ -5,9 +5,12 @@ import { isGoPath } from "./goModules"
 import { sharedExclusion } from "./inspectionFileRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
-type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml"
+type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml" | "Cargo.toml"
 
 export const pythonLockfileNames = ["uv.lock", "poetry.lock", "Pipfile.lock"]
+
+// The files that name a Rust toolchain. rustup reads the first one if a folder holds both.
+export const rustToolchainFileNames = ["rust-toolchain", "rust-toolchain.toml"]
 
 // Keep conventional constraints available for -c includes without treating them as direct dependencies.
 export function isPythonConstraints(path: string): boolean {
@@ -64,7 +67,21 @@ export function findPythonManifestPaths(path: string, projects: ReadonlyMap<stri
  * Checks whether a path names a manifest that Tech Stack reads packages from.
  */
 export function isPackageManifestPath(path: string): boolean {
-	return isPythonManifest(path) || /(?:^|\/)(?:package\.json|go\.mod)$/.test(path)
+	return isPythonManifest(path) || /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml)$/.test(path)
+}
+
+/**
+ * Checks whether a path names a Cargo manifest.
+ */
+export function isCargoManifest(path: string): boolean {
+	return /(?:^|\/)Cargo\.toml$/.test(path)
+}
+
+/**
+ * Checks whether a path names a Rust source file.
+ */
+export function isRustPath(path: string): boolean {
+	return /\.rs$/i.test(path)
 }
 
 /**
@@ -77,6 +94,9 @@ export function toPackageManifestName(filePath: string): PackageManifestName | u
 	// Apply the Python project search to source modules.
 	if (/\.py$/i.test(filePath)) {
 		return "pyproject.toml"
+	}
+	if (isRustPath(filePath)) {
+		return "Cargo.toml"
 	}
 	return isGoPath(filePath) ? "go.mod" : undefined
 }
@@ -103,10 +123,11 @@ export function findPackageManifestPath(
 }
 
 /**
- * Finds the folder of the nearest manifest, `go.mod` for a Go file. An invalid manifest is a boundary too.
+ * Finds the folder of the nearest manifest, `go.mod` for a Go file and `Cargo.toml` for a Rust file. An invalid
+ * manifest is a boundary too.
  */
 export function workspaceForFile(files: ReadonlySet<string> | ReadonlyMap<string, string>, path: string): string {
-	const manifestName = isGoPath(path) ? "go.mod" : "package.json"
+	const manifestName = isGoPath(path) ? "go.mod" : isRustPath(path) ? "Cargo.toml" : "package.json"
 	const folderChain = listFolderChain(posix.dirname(path))
 	return folderChain.find((folder) => files.has(posix.join(folder, manifestName))) ?? "."
 }
@@ -123,8 +144,17 @@ export function listFolderChain(folder: string): string[] {
 	return folderChain
 }
 
+// a Cargo member inherits from its workspace root, which can be the Cargo.toml of any folder above the member
+function listCargoRootCandidates(selectedPaths: string[]): string[] {
+	const rustFolders = new Set(selectedPaths.filter(isRustPath).map((selectedPath) => posix.dirname(selectedPath)))
+	return [...rustFolders].flatMap((rustFolder) =>
+		listFolderChain(rustFolder).map((folder) => posix.join(folder, "Cargo.toml")),
+	)
+}
+
 /**
  * Returns the root manifests that the selected files read, so a picked folder keeps the packages that it inherits.
+ * A Rust file reads the `Cargo.toml` of each folder above it, because any of them can be its workspace root.
  */
 export function findRootManifestPaths(selectedPaths: string[], treeEntries: RepositoryTreeEntry[]): string[] {
 	// Keep unread manifests as ownership boundaries without fetching excluded paths.
@@ -132,7 +162,7 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 		treeEntries.filter((entry) => isPackageManifestPath(entry.path)).map((entry) => [entry.path, entry]),
 	)
 	const manifestPaths = new Set(entries.keys())
-	const rootManifestNames = new Set<string>()
+	const rootManifestPaths = new Set(listCargoRootCandidates(selectedPaths))
 	const projects = pythonManifestPathsByProject(manifestPaths)
 	const rootDeclarations = projects.get(".")
 	let hasRootPython = false
@@ -144,20 +174,20 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 			hasRootPython ||= !!rootDeclarations && findPythonManifestPaths(selectedPath, projects) === rootDeclarations
 		} else if (manifestName === "package.json") {
 			// Keep the root manifest for inherited workspaces.
-			rootManifestNames.add(manifestName)
+			rootManifestPaths.add(manifestName)
 		} else if (manifestName && findPackageManifestPath(selectedPath, manifestPaths, projects) === manifestName) {
-			rootManifestNames.add(manifestName)
+			rootManifestPaths.add(manifestName)
 		}
 	}
 
 	// Include the root declarations once even when many modules share the same project.
 	if (hasRootPython) {
 		for (const path of rootDeclarations ?? []) {
-			rootManifestNames.add(path)
+			rootManifestPaths.add(path)
 		}
 	}
 	// keep the root manifests that the tree holds at a size that an Inspection reads
-	return [...rootManifestNames].filter((name) => {
+	return [...rootManifestPaths].filter((name) => {
 		const entry = entries.get(name)
 		return entry && entry.size <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && !sharedExclusion(entry)
 	})

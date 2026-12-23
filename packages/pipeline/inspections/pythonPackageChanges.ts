@@ -1,12 +1,18 @@
 // Collect every verified PyPI action while keeping failures local to the registry.
 import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import type { PackageChangeRead } from "./packageChangeFinder"
-import { packageRegistryFailureReason, packageReleaseCoverageReasons } from "./packageCoverage"
+import { createRegistryLookup, packageReleaseCoverageReasons, unconfirmedPackageReason } from "./packageCoverage"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { createPythonEvidenceReader, isPublicPythonRelease } from "./pythonRegistry"
+
+// reads a distribution's evidence, or returns null after recording the gap of one that could not be read
+type PythonEvidenceLoader = (
+	packageName: string,
+	versions: string[],
+	runtimes: string[],
+) => Promise<PackageReleaseEvidence | null>
 
 function addChanges(
 	changes: InspectionPackageChange[],
@@ -48,7 +54,7 @@ async function loadReplacementEvidence(
 	dependenciesToCheck: PackageDependency[],
 	evidence: PackageReleaseEvidence,
 	runtimes: string[],
-	collect: (name: string, versions: string[], runtimes: string[]) => Promise<PackageReleaseEvidence | undefined>,
+	lookUpDistribution: PythonEvidenceLoader,
 ): Promise<Map<string, PackageReleaseEvidence>> {
 	// check each replacement on PyPI
 	const replacementEvidenceByName = new Map<string, PackageReleaseEvidence>()
@@ -61,7 +67,7 @@ async function loadReplacementEvidence(
 	// look up each replacement once across all installed versions
 	for (const name of replacementNames) {
 		if (name && name !== packageName) {
-			const replacementEvidence = await collect(name, [], runtimes)
+			const replacementEvidence = await lookUpDistribution(name, [], runtimes)
 			// Leave the declaration review available if this lookup fails.
 			if (replacementEvidence) {
 				replacementEvidenceByName.set(name, replacementEvidence)
@@ -80,36 +86,9 @@ export async function loadPythonPackageChanges(
 	const changes: InspectionPackageChange[] = []
 	let hasEvidence = false
 	const load = read.loadPythonEvidence ?? createPythonEvidenceReader(read.asOf, signal)
-	let registryOutageReason: string | undefined
-	// distinguish a missing package from a PyPI outage
-	async function collect(
-		packageName: string,
-		versions: string[],
-		runtimes: string[],
-	): Promise<PackageReleaseEvidence | undefined> {
-		signal?.throwIfAborted()
-		if (registryOutageReason) {
-			gaps.push({ packageName, packageCoverageReason: registryOutageReason })
-			return
-		}
-		// Keep caller cancellation distinct from a failed lookup.
-		try {
-			return await load(packageName, versions, runtimes)
-		} catch (error) {
-			signal?.throwIfAborted()
-			// Separate a missing project from a transient registry error.
-			const reason =
-				error instanceof Error && "status" in error && error.status === 404
-					? "PyPI did not list this package."
-					: packageRegistryFailureReason(error, "pypi")
-			gaps.push({ packageName, packageCoverageReason: reason })
-			// Avoid repeating exhausted retries for every distribution.
-			if (isTransientDependency(error, "registry")) {
-				registryOutageReason = reason
-			}
-			return
-		}
-	}
+	const lookUpPackage = createRegistryLookup({ ecosystem: "pypi", packageCoverageGaps: gaps, signal })
+	const lookUpDistribution: PythonEvidenceLoader = (packageName, versions, runtimes) =>
+		lookUpPackage(packageName, () => load(packageName, versions, runtimes))
 	// check that each private project's dependency is public before sending its name to PyPI
 	for (const [packageName, group] of Map.groupBy(
 		dependencies.filter((dependency) => dependency.ecosystem === "pypi"),
@@ -123,8 +102,7 @@ export async function loadPythonPackageChanges(
 		if (dependenciesToCheck.length !== group.length) {
 			gaps.push({
 				packageName,
-				packageCoverageReason:
-					"Carl skipped the PyPI lookup because he couldn’t confirm this package version was public.",
+				packageCoverageReason: unconfirmedPackageReason("pypi", "package version"),
 			})
 		}
 		if (!dependenciesToCheck.length) {
@@ -136,7 +114,7 @@ export async function loadPythonPackageChanges(
 				dependenciesToCheck.flatMap((dependency) => (dependency.pythonVersion ? [dependency.pythonVersion] : [])),
 			),
 		]
-		const evidence = await collect(
+		const evidence = await lookUpDistribution(
 			packageName,
 			[...new Set(dependenciesToCheck.map((dependency) => dependency.installedPackageVersion))],
 			runtimes,
@@ -152,7 +130,7 @@ export async function loadPythonPackageChanges(
 			dependenciesToCheck,
 			evidence,
 			runtimes,
-			collect,
+			lookUpDistribution,
 		)
 		addChanges(changes, gaps, read, dependenciesToCheck, evidence, replacementEvidenceByName)
 	}

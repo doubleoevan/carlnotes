@@ -1,5 +1,5 @@
 // Quality's Cleanup candidates for dependencies.
-// Find unreferenced direct dependencies in JavaScript, Go and Python projects.
+// Find unreferenced direct dependencies in JavaScript, Go, Python and Rust projects.
 import { posix } from "node:path"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
 import { findGoModule, isGoPath } from "./goModules"
@@ -14,6 +14,8 @@ import {
 	workspaceForFile,
 } from "./packageManifestPaths"
 import { distributionForImport } from "./pythonProjects"
+import type { QualityFileFacts } from "./qualityFileFacts"
+import { isTraceableRustPackage } from "./rustPackageFacts"
 
 type QualityInspectionFindingCandidate = InspectionFindingCandidate<"quality">
 
@@ -22,9 +24,8 @@ type QualityInspectionFindingCandidate = InspectionFindingCandidate<"quality">
  */
 export function addDependencyCandidates(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
-	packageFiles: Map<string, string>,
+	{ packageFiles, hasUnknownPythonLoader, rustPackagesByFolder }: QualityFileFacts,
 	sourceRead: InspectionSourceRead,
-	hasUnknownPythonLoader = false,
 ): void {
 	if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
 		return
@@ -50,8 +51,49 @@ export function addDependencyCandidates(
 		addPythonDependencies(qualityInspectionFindingCandidates, packageFiles, sourceRead, dependencies)
 	}
 
-	// then compare each go.mod's direct requires
+	// then compare each go.mod's direct requires and each Cargo.toml's declarations
 	addGoModuleCandidates(qualityInspectionFindingCandidates, packageFiles, sourceRead)
+	addCargoCandidates(qualityInspectionFindingCandidates, rustPackagesByFolder, sourceRead)
+}
+
+// add a Cleanup candidate for each crate that a Cargo.toml declares and no file of its package names.
+// a package is checked only if the map holds its every file with every import resolved and no unknown package use
+function addCargoCandidates(
+	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
+	rustPackagesByFolder: QualityFileFacts["rustPackagesByFolder"],
+	sourceRead: InspectionSourceRead,
+): void {
+	for (const cargoManifest of sourceRead.packageManifests) {
+		const rustPackage = rustPackagesByFolder.get(posix.dirname(cargoManifest.path))
+		const isEveryCrateUseKnown = isTraceableRustPackage(rustPackage) && !rustPackage.hasUnknownPackageUse
+		if (cargoManifest.manifestKind !== "cargo" || !isEveryCrateUseKnown) {
+			continue
+		}
+
+		// a crate can exist only to link a library or to turn features on. an inherited crate that the workspace root
+		// does not declare has no known name. the code that uses a dev-dependency can be an example, which no inspection
+		// reads, or a doc test, which is a comment
+		const requiresWithVisibleUse = cargoManifest.requires.filter(
+			({ packageName, group, source, isOptional, hasFeatures }) =>
+				!(isOptional || hasFeatures || packageName.endsWith("-sys")) &&
+				source !== "unresolved" &&
+				group !== "dev-dependencies",
+		)
+		for (const { packageName, codeName, line } of requiresWithVisibleUse) {
+			if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
+				return
+			}
+			if (!rustPackage.usedCodeNames.has(codeName)) {
+				qualityInspectionFindingCandidates.push({
+					subject: "cleanup",
+					path: cargoManifest.path,
+					line,
+					checkName: "declaredDependency",
+					checkObservation: packageName,
+				})
+			}
+		}
+	}
 }
 
 // recognize common standard library roots when checking for unmapped third-party imports

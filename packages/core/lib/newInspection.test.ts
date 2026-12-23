@@ -232,8 +232,9 @@ describe("the create", () => {
 test("Tech Stack previews preserve the selected type and identify unsupported workspaces", () => {
 	const state = { ...EMPTY_NEW_INSPECTION, inspectionKind: "upgrades" as const }
 	expect(toInspectionPreviewPayload(state)).toEqual({ repositoryUrl: "", inspectionKind: "upgrades" })
-	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toContain(
-		"a package.json, go.mod, pyproject.toml, Pipfile or requirements file no larger than 200 KB",
+	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toBe(
+		"Choose a JavaScript, TypeScript, Go, Python or Rust workspace with a package.json, go.mod, pyproject.toml, " +
+			"Pipfile, requirements file or Cargo.toml no larger than 200 KB.",
 	)
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })).toContain(
 		"apps/legacy",

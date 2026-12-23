@@ -10,7 +10,7 @@ mod scope;
 
 use crate::file_reader::FileReading;
 use crate::import_resolver::ImportResolver;
-use crate::read_result::{PackageCallSite, PackageEcosystem, SourceCall};
+use crate::read_result::{PackageCallSite, PackageCallSiteOptions, PackageEcosystem, SourceCall};
 use crate::repository_map::file_imports::MAXIMUM_CALLS;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, list_syntax_children, to_line, to_text};
 use bindings::{imports, literal_exports};
@@ -113,24 +113,12 @@ pub fn read_python(
             WalkStep::Leave(node) => reader.leave(node),
         }
     }
-    // Set the final line counts and stable order of edges.
-    for site in &mut reader.reading.call_sites.package_call_sites {
-        site.calls_on_line = reader.call_counts.get(&site.line).copied().unwrap_or(1);
-    }
     // Freeze job ownership before dropping duplicate references.
-    let file = &mut reader.reading.source_file;
     if let Some(dispatch) = reader.dispatch {
-        file.job_handlers = dispatch.handlers();
+        reader.reading.source_file.job_handlers = dispatch.handlers();
     }
-    for paths in [&mut file.references, &mut file.unresolved, &mut file.resolved_packages] {
-        paths.sort_unstable();
-        paths.dedup();
-    }
-    // Merge syntax signals with independent file signals.
-    for lines in [&mut file.routes, &mut file.jobs, &mut file.queries] {
-        lines.sort_unstable();
-        lines.dedup();
-    }
+    // Set the final line counts and stable order of edges. Merge syntax signals with independent file signals.
+    reader.reading.finish_walk(&reader.call_counts);
 }
 
 impl Reader<'_> {
@@ -370,18 +358,15 @@ impl Reader<'_> {
             return;
         };
         let symbol = callee.split('.').next().unwrap_or(callee);
-        self.reading.call_sites.package_call_sites.push(PackageCallSite {
+        let site = PackageCallSite::new(&PackageCallSiteOptions {
             ecosystem: PackageEcosystem::Pypi,
-            package_name: package.into(),
-            api: api.into(),
-            file_path: self.reading.source_file.path.as_str().into(),
+            package_name: package,
+            file_path: &self.reading.source_file.path,
+            symbol_name: symbol,
             line,
-            symbol_name: symbol.into(),
-            simple_fetch: false,
-            subpath: None,
-            additional_lines: Vec::new(),
-            calls_on_line: 1,
+            api,
         });
+        self.reading.call_sites.package_call_sites.push(site);
     }
 }
 

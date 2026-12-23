@@ -122,7 +122,7 @@ mod tests {
 
     /// Writes a request with one part replaced.
     fn to_request_json(replaced_part: &str, replacement: &str) -> String {
-        r#"{"version":1,"rulesVersion":2,"inspectionKind":"quality","snapshotPath":"-","paths":["index.ts"],
+        r#"{"version":1,"rulesVersion":3,"inspectionKind":"quality","snapshotPath":"-","paths":["index.ts"],
         "limits":{"timeMs":90000,"memoryBytes":805306368,"threads":2}}"#
             .replace(replaced_part, replacement)
     }
@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn names_both_rules_versions() {
-        let error = ReadRequest::parse(&to_request_json(r#""rulesVersion":2"#, r#""rulesVersion":7"#)).unwrap_err();
+        let error = ReadRequest::parse(&to_request_json(r#""rulesVersion":3"#, r#""rulesVersion":7"#)).unwrap_err();
         assert_eq!(
             error.to_string(),
             format!("requested rules version 7 does not match the reader's rules version {RULES_VERSION}")

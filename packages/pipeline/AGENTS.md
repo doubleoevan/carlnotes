@@ -59,9 +59,10 @@ deleted content. Selection files atomically once and removes its choice metadata
 `RepositoryReadError` and its failures. `inspections/githubRepositoryReader.ts` implements it over GitHub's REST api
 through `fetchPublicUrl` with `GITHUB_PUBLIC_TOKEN`, a token granted no permission, so a private repository reads as
 not found, as a deleted one does. `createGitHubRepositoryReader()` returns the reader, and `parseGitHubRepositoryUrl`
-in `inspections/githubRepositoryUrl.ts` checks that a url names one owner and name on `github.com`. Every api url is built from a checked owner and name, a
-redirect is followed only to `api.github.com` or `codeload.github.com`, and the token goes to `api.github.com` alone.
-With no token the reader sends no request.
+in `inspections/githubRepositoryUrl.ts` checks that a url names one owner and name on `github.com`.
+`inspections/githubRequests.ts` sends each request with its retries. Every api url is built from a checked owner and
+name, a redirect is followed only to `api.github.com` or `codeload.github.com`, and the token goes to `api.github.com`
+alone. With no token the reader sends no request.
 
 `@carlnotes/pipeline`, the scan pipeline, Carl's chat replies, the topic attachments, and the podcast episode a Scan
 ends in: what the api starts, the worker's activities run, and the evals measure. `apps/api` and `apps/worker` import
@@ -645,12 +646,15 @@ access withdraws both windows. `dashboardRebuild.ts` purges the cached copies an
 The source reader in `crates/source-reader/` parses an Inspection's files once. `inspections/sourceReader.ts` writes its
 request and the files to the standard input of `inspections/inspectionMapChild.ts`, which starts the binary on its own
 input and output, so the child holds neither the files nor the result. `SOURCE_READER_PATH` names another binary.
+Every stream starts with the selection's resolver manifests, each `Cargo.toml` among them, and
+`toSourceReaderResult` restores a record for each use of a Python or Rust package call that the binary grouped.
 `inspections/inspectionSourceReader.ts` runs one batch under its limits and output budget, and
 `inspections/readerTreeMemory.ts` samples its process tree's memory. `inspections/readAvailableSource.ts` reads every
 selection that has an `onUnread` callback: it reads a whole selection past a time limit or with a killed child once
 more, reads a one-line check file before a split, splits a batch that fails until each unreadable file is alone, and
-tries a reader that cannot run three times before it returns a degraded read. An estimate and an Inspection on the
-older workflow make one read.
+tries a reader that cannot run three times before it returns a degraded read. Once eight files alone pass what is left
+of the output budget, it splits no more and reads each batch that still waits once. An estimate and an Inspection on
+the older workflow make one read.
 `inspections/inspectionSourceRead.ts` joins the batches into one `InspectionSourceRead`: the repository map, the static
 check candidates, the package call sites, the manifest facts and the unread paths. `toDegradedSourceRead` builds the
 read of a reader that cannot run, with each file's path, hash and size and its `readerFailure`.
@@ -664,13 +668,37 @@ text to its standard input. The child runs `runQualityStaticChecks` in `inspecti
 the clone, cleanup and file structure scanners to the read's candidates. `inspections/qualityFileFacts.ts` takes what
 those scanners need from each file as it arrives, so the child holds one file at a time.
 `inspections/qualityDependencyCandidates.ts` adds a Cleanup candidate for each declared dependency no file imports, in
-`package.json`, `go.mod` and Python project declarations.
+`package.json`, `go.mod`, Python project declarations and `Cargo.toml`. `inspections/rustPackageFacts.ts` returns what a
+read shows of each Cargo package: its root files, the crates that its files name and what stayed unknown. The Quality
+checks and the Tech Stack dependency read share those facts. A Rust file is an entry point only if it is one of its
+package's root files. The Cleanup checks trace a Cargo package only if the map holds every file of the package with
+every import resolved. A file with a path that no declaration accounts for turns the dependency check off for its
+package, and each word of that file counts as a use of another Rust file's exported name. `noStaticCallers` reports a
+Rust file only under its package's `src/`, and `unusedExport` skips a library that code outside the selection can use.
+A development dependency is never reported. A Rust file gets a `fileStructure` lead only past 400 lines, never for its
+count of public declarations, and stays out of the import cycle check. `inspections/rustQualityChecks.test.ts` covers
+these leads, and `inspections/rustUsedCode.test.ts` covers code that no plain import or call shows as used.
 `inspections/securityReader.ts` sends the read's candidates and the text the same way to
 `inspections/securityReaderChild.ts`. Both readers start their child through `inspections/staticChecksReaderProcess.ts`,
-which fails a stream that ends before its last file. The Security child's `runSecurityStaticChecks` in
-`inspections/securityStaticChecks.ts` adds every file's secret-shaped values, shown only redacted, to the sinks that the
-source reader found called with a value that is not constant. `inspections/secretValues.ts` finds those values and
-redacts them in every text a Security finding, its guidance, its title and the field notes store.
+which fails a stream that ends before its last file. It takes each list of more than 256 items out of the request and
+sends the items in parts of 256, each in an IPC message of its own, because a child that reads one large message uses
+about twice the message's bytes of memory. The child puts every list back before its checks start. The Security child's
+`runSecurityStaticChecks` in `inspections/securityStaticChecks.ts` adds every file's secret-shaped values, shown only
+redacted, to the sinks that the source reader found called with a value that is not constant.
+`inspections/secretValues.ts` finds those values and redacts them in every text a Security finding, its guidance, its
+title and the field notes store. It reads a value after its name, with or without brackets around the name or a type
+between them, in each language's string forms, as in Rust's `API_KEY: &str = "…"`, and searches each value for a setting
+inside it. A value keeps its backslashes, because a view hides only the text that the file holds. The verifier accepts a
+`hardcodedSecret` finding only if this file finds a value in its lines, so a language that Carl reads needs its
+declaration forms there.
+`inspections/redactInspectionModelFiles.ts` returns the files as a model may read them. Every kind's view masks a Python
+package file's index credentials, the private addresses of `Cargo.toml`, `Cargo.lock` and the `config` and `credentials`
+files of a `.cargo` folder, and the registry tokens, proxy and env tables of that folder's files. A Security or
+Performance view also masks each secret value of the snapshot. `inspections/dependencyAddresses.ts` masks the registry
+and git addresses outside Cargo's public hosts and keeps every line. It masks a quoted address up to the closing quote,
+because a password can hold any other character. Only a public repository's view keeps a `github.com` repository
+address. The finder, the guidance, the rechecks and the architecture read pass `isPrivateRepository`, and a caller that
+leaves it out gets the private view.
 `inspections/performanceCandidates.ts` groups the read's Performance candidates by subject, 100 at most for each.
 `inspections/inspectionStaticChecks.ts` supplies the shared `InspectionFindingCandidate` type. The AI guardrails check starts at
 model invocations. The Worker reliability check starts at worker, queue and release definitions. The finder traces callers,
@@ -705,12 +733,14 @@ tree's hash as the commit SHA.
 `inspections/verifyInspectionFinding.ts` verifies a reported Inspection Finding against the snapshot with no model: its
 fields and their limits, a finding type of its kind, a file the snapshot holds, a line range inside the file of at most
 200 lines, a `focusLine` in the range, and the symbol name's last segment in the range as a whole word, which a
-`<module>` finding skips. A refusal returns a reason the model can correct, and `toUniqueInspectionFindings` keeps one Inspection Finding for
-each fingerprint with the latest report's fields. `inspections/inspectionFindingFingerprint.ts` holds the fingerprint,
-the sha256 of the inspection kind, the file path, the full symbol name, and the finding type, and the symbol's lines
-that the stored hash and the recheck read: the whole file up to 600 lines, or 100 lines around each line with the last
-segment as a whole word, cut at 600 lines and marked. Its `matchStoredInspectionFindings` treats a report under a longer
-or shorter name of one stored symbol as that stored row, with the stored fingerprint and symbol name.
+`<module>` finding skips. A line registers a worker if its text says so or if the source reader has a `workerQueue`
+candidate there. A refusal returns a reason the model can correct, and `toUniqueInspectionFindings` keeps one
+Inspection Finding for each fingerprint with the latest report's fields. `inspections/inspectionFindingFingerprint.ts`
+holds the fingerprint, the sha256 of the inspection kind, the file path, the full symbol name, and the finding type,
+and the symbol's lines that the stored hash and the recheck read: the whole file up to 600 lines, or 100 lines around
+each line with the last segment as a whole word, cut at 600 lines and marked. Its `matchStoredInspectionFindings`
+treats a report under a longer or shorter name of one stored symbol as that stored row, with the stored fingerprint and
+symbol name.
 `inspections/inspectionFindingReports.ts` holds each kind's report schema, which `toFindingReportSchema` returns for the
 report tool and verification, and `toCitedSites`, which checks that each cited line is a nonempty line of the snapshot.
 A Security report also cites its source, hops and sink, the controls it read, and its reach.
@@ -745,18 +775,50 @@ the architecture read's limit from the reserved cents.
 `inspections/snapshotReadTools.ts` builds `listFolder`, `readFile`, and `searchText` over the snapshot's files held in
 memory as a map, so a path outside it reads nothing, and `toInspectionTool` makes a tool from a zod input schema.
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
-`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` combines workspace declarations from `inspections/npmDependencies.ts`, `inspections/goDependencies.ts` and `inspections/pythonDependencies.ts`. `inspections/packageCallSites.ts` binds them to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads. `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases and changelog across ecosystems. `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageCoverage.ts` explains missing registry or release evidence.
+`inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` combines
+workspace declarations from `inspections/npmDependencies.ts`, `inspections/goDependencies.ts`,
+`inspections/pythonDependencies.ts` and `inspections/rustDependencies.ts`. `inspections/packageCallSites.ts` binds them
+to source calls. `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads.
+`inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public
+releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases and changelog across
+ecosystems. Packages of one repository share its reads. If GitHub refuses a repository for the request rate, no other
+repository of the same ecosystem is read for a minute. `inspections/packageReleaseNaming.ts` decides how the
+repository's tags and changelog headings name the package's versions, by the rule of its ecosystem.
+`inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageRegistryFetch.ts` reads
+a document from npm, the Go module proxy, PyPI or crates.io with retries and an entity tag cache, and follows no
+redirect. `inspections/packageCoverage.ts` explains missing registry or release evidence, and its `createRegistryLookup`
+ends the lookups of a Go, Python or Rust registry that stays down. `inspections/setNewestEntry.ts` keeps a cache within
+its number of entries.
 For Go, `inspections/goDependencies.ts` reads the direct requires from the source reader's manifest facts and `go.sum`.
 `inspections/goModuleProxy.ts` requests the Go module proxy, `inspections/goModuleEvidence.ts` builds a module's release
 evidence from it and `inspections/goPackageChanges.ts` looks each module up once, with the rule that keeps a private
 repository's unproven module names from leaving it. `inspections/goModules.ts` reads Go file names and module paths.
-`inspections/packageVersions.ts` parses and orders the versions of both ecosystems, and
-`inspections/packageManifestPaths.ts` finds a file’s workspace and its npm, Go or Python declarations.
+`inspections/packageVersions.ts` parses and orders the versions of npm packages, Go modules, crates and Rust itself, and
+`inspections/packageManifestPaths.ts` finds a file’s workspace and its npm, Go, Python or Cargo declarations.
 `inspections/pythonProjects.ts` and `inspections/pythonDependencies.ts` join Python declarations to the workspace pins
-that `inspections/pythonLockfiles.ts` reads from uv, Poetry and Pipenv.
+that `inspections/pythonLockfiles.ts` reads from uv, Poetry and Pipenv. `inspections/parseRepositoryToml.ts` parses the
+TOML files of a repository for Python and Rust, and refuses one that would hold the worker.
 `inspections/pythonVersions.ts` compares Python versions and markers. `inspections/pythonRegistry.ts` reads PyPI
 evidence and `inspections/pythonPackageChanges.ts` joins it to bound calls and preserves incomplete checks.
-`inspections/packageRegistryFetch.ts` fetches a document from npm, the Go module proxy or PyPI.
+For Rust, `inspections/pinnedPackageChangeRead.ts` reads `Cargo.lock`, `rust-toolchain.toml` and `rust-toolchain` beside
+a `Cargo.toml`. `inspections/rustDependencies.ts` reads the crates that each `Cargo.toml` declares, from the source
+reader's manifest facts. `inspections/cargoLock.ts` reads the lock once for the packages that share it and resolves each
+declaration to its one locked version. A crate with a path is local code and gets no row and no gap. A crate from git or
+another registry, a crate that the workspace replaces and a declaration with no one locked version each leave a gap that
+holds no address. With no lock only a requirement of one exact version names the installed version.
+`inspections/rustRegistry.ts` reads a crate's public metadata from crates.io with no credential and builds the crate's
+release evidence. Every worker process shares one Redis slot for its requests, at most one a second. crates.io also
+finds a crate under a similar spelling, so a response that names another crate is refused. A yanked release counts as
+retracted, and only a link to another crate's page on crates.io in its yank message names a replacement.
+`inspections/rustReleaseTags.ts` decides which of a repository's release tags name the versions of one crate, and
+`inspections/packageUpstreamEvidence.test.ts` covers those tags and the crate's changelog.
+`inspections/rustPackageChanges.ts` looks each crate up once. A private repository's crate is looked up only at a
+version that is on record as public, which a public repository's read records by name, version and checksum. A registry
+that stays down past its retries ends the lookups, and every later crate keeps the same gap. A crate's Fix Prompt cites
+each requirement line and names `cargo update -p <crate>@<installed> --precise <version>`, `cargo check` and
+`cargo test`.
+`inspections/rustPackageTestFixtures.ts` holds the Cargo files, a `Cargo.lock` written from a list of packages, the
+crates.io stub and the saved report of one finder run that the Tech Stack tests share.
 `inspections/packageChangeCandidates.ts` matches release evidence to workspace calls, and `inspections/packageReleaseNotes.ts` splits a release note into the clauses it matches. `inspections/npmPackageChanges.ts` looks each npm package up once, and `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
 `inspections/repositoryJournal.ts` publishes an inspection read's Takeaways and saves a reader's vote, each under the
@@ -867,7 +929,11 @@ the visuals of `topicVideo/inspectionVisuals.ts`, read once from the snapshot an
 
 `inspections/prepareInspectionSnapshot.ts` prepares selected files in memory. `inspectionSourceReader.ts` measures `inspectionMapChild.ts` and its descendants through `readerTreeMemory.ts`, which reads `processTree.ts` and procfs. The source reader names a file it could not read in `unreadPaths`. The parent checks that each file has one entry or one unread path, and records only the count. `inspectionMeasurements.ts` merges observations. `staticCheckCounts.ts` counts candidate batches. Run `bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree` without service settings.
 
-Use `--runs 3` for medians or `--scaled` for the first tree limit. `scripts/inspectionReaderBenchmark.ts` counts prepared bytes and lines and builds the synthetic copies.
+Use `--runs 3` for medians or `--scaled` for the first tree limit. `scripts/inspectionReaderBenchmark.ts` counts
+prepared bytes and lines and builds the synthetic copies. If the copies would pass the archive's 200,000 entries, it
+repeats the complete body of each Python and Rust module inside the module's file. It writes a Python `__init__.py`, a
+Rust crate root, a `mod.rs` and a Rust file that declares a module in another file once. If the last copy holds a file
+of one Cargo crate, it finishes every crate, so it resolves its own modules and path dependencies.
 
 `--static-checks` measures the static check child of the kind, `--snapshot-child` measures `inspectionSnapshotChild.ts` on a packed copy of the files and then lets go of the texts it packed, so each slot's files are the only copies, and `--slots 2` runs two reads at once. `scripts/inspectionReadSlots.ts` holds in each slot what a finding pass holds before its first model call. Each run after a size's first also loads the first run's read evidence through its column once the source is read, as a later Inspection loads the last read, and every run packs and encrypts its own evidence at the end. `priorMapFiles` counts the files of the map it loaded.
 

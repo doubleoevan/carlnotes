@@ -6,6 +6,7 @@ import { z } from "zod"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
+import { setNewestEntry } from "./setNewestEntry"
 
 const scores = z.object({
 	scores: z.array(
@@ -130,11 +131,7 @@ export function readSavedRanking({
 
 function rememberScores(key: string, featureScores: z.infer<typeof scores>["scores"]): void {
 	// Only publish cached scores once the checkpoint has recorded their cost.
-	const oldest = rankScores.keys().next().value
-	if (oldest && rankScores.size >= 256) {
-		rankScores.delete(oldest)
-	}
-	rankScores.set(key, featureScores)
+	setNewestEntry({ entries: rankScores, maxEntries: 256, key, value: featureScores })
 }
 
 function applyScores(

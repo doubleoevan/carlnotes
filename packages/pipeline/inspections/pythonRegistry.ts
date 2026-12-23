@@ -1,14 +1,14 @@
 // Read public distribution metadata only. Never follow an archive or a repository-supplied index.
 import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
 import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
-import { readBoundedBody } from "@carlnotes/server/publicFetch"
 import { z } from "zod"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
-import { fetchRegistryResponse } from "./packageRegistryFetch"
+import { type RegistryDocumentCache, readRegistryDocument } from "./packageRegistryFetch"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { createUpstreamEvidenceReader, recordPackageCoverageGap } from "./packageUpstreamEvidence"
 import { distributionName } from "./pythonProjects"
 import { comparePythonVersions, isStablePythonVersion, satisfiesPython } from "./pythonVersions"
+import { setNewestEntry } from "./setNewestEntry"
 
 const indexSchema = z.object({
 	name: z.string(),
@@ -31,7 +31,7 @@ const projectSchema = z.object({
 		classifiers: z.array(z.string()).nullish(),
 	}),
 })
-const cache = new Map<string, { tag: string; text: string }>()
+const pypiDocumentCache: RegistryDocumentCache<unknown> = new Map()
 const published = new Map<string, Set<string>>()
 const maxBytes = 8_000_000
 const publicName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
@@ -41,49 +41,25 @@ export type PythonEvidenceReader = (
 	runtimes?: string[],
 ) => Promise<PackageReleaseEvidence>
 
-function rememberPublished(name: string, versions: Set<string>): void {
-	if (published.size >= 64) {
-		published.delete(published.keys().next().value ?? "")
-	}
-	// Remember only versions returned by the public index.
-	published.set(name, versions)
-}
 export function isPublicPythonRelease(name: string, version: string): boolean {
 	return published.get(name)?.has(version) === true
 }
 
 async function registryDocument(path: string, signal?: AbortSignal): Promise<unknown> {
-	// Limit reads to HTTPS PyPI endpoints and revalidate the bounded cache.
+	// Limit reads to HTTPS PyPI endpoints.
 	signal?.throwIfAborted()
-	const url = `https://pypi.org/${path}`
-	const cached = cache.get(path)
-	const headers: Record<string, string> = {
-		Accept: path.startsWith("simple/") ? "application/vnd.pypi.simple.v1+json" : "application/json",
-	}
-	if (cached) {
-		headers["If-None-Match"] = cached.tag
-	}
-	const response = await fetchRegistryResponse(url, headers, signal)
-	// Use cached content only after revalidation.
-	if (response.status === 304 && cached) {
-		return JSON.parse(cached.text)
-	}
-	if (!response.ok) {
-		await response.body?.cancel()
-		throw Object.assign(new Error("PyPI metadata unavailable"), { status: response.status })
-	}
-	// Never retain an unbounded response or log response content.
-	const text = await readBoundedBody({ response, label: "PyPI metadata", maxBytes })
-	const data: unknown = JSON.parse(text)
-	const tag = response.headers.get("etag")
-	if (tag && text.length <= 512_000) {
-		// Bound the number and size of stored responses.
-		if (cache.size >= 32) {
-			cache.delete(cache.keys().next().value ?? "")
-		}
-		cache.set(path, { tag, text })
-	}
-	return data
+	return readRegistryDocument({
+		documentUrl: `https://pypi.org/${path}`,
+		requestHeaders: {
+			Accept: path.startsWith("simple/") ? "application/vnd.pypi.simple.v1+json" : "application/json",
+		},
+		parseDocument: (documentText): unknown => JSON.parse(documentText),
+		// Bound the size of a read and of a stored document.
+		maxBytes,
+		documentCache: pypiDocumentCache,
+		maxCachedCharacters: 512_000,
+		signal,
+	})
 }
 
 // Distribution filenames use underscores in wheels and may use hyphens in source archives.
@@ -251,7 +227,8 @@ export function createPythonEvidenceReader(
 			publishedAtByPackageVersion: {},
 		}
 		const releases = collectReleases(index, name, evidence, asOf)
-		rememberPublished(name, new Set(releases.keys()))
+		// Remember only versions returned by the public index.
+		setNewestEntry({ entries: published, maxEntries: 64, key: name, value: new Set(releases.keys()) })
 		// Inspect only named public metadata and version-specific notes. Keep the index on a partial outage.
 		const project = await readInfo(name, evidence)
 		const repositoryUrl = upstreamRepositoryUrl(project)

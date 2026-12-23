@@ -3,9 +3,11 @@
 import { posix } from "node:path"
 import { isGoPath, isGoProgramFile } from "./goModules"
 import { createCloneFinder, type InspectionClones } from "./inspectionClonePairs"
-import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
+import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
+import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { packageLockfileNames } from "./packageLockfiles"
-import { isPythonPackageFile } from "./packageManifestPaths"
+import { isPythonPackageFile, isRustPath } from "./packageManifestPaths"
+import { isTraceableRustPackage, type RustPackageMaps, readRustPackageFacts } from "./rustPackageFacts"
 import type { SnapshotFileSource } from "./snapshotStream"
 
 export type QualityFileFacts = {
@@ -20,7 +22,7 @@ export type QualityFileFacts = {
 	unusedExportNames: Map<string, Set<string>>
 	wholeImportPaths: Set<string>
 	inspectionClones: InspectionClones
-}
+} & RustPackageMaps
 
 // the manifests, the lockfiles, the version pins and Knip's settings whose text the dependency checks read
 const PACKAGE_FILE_NAMES = new Set([
@@ -37,6 +39,42 @@ const PACKAGE_FILE_NAMES = new Set([
 // an import or an export of everything. the statement hides the names that the importing file uses
 const WHOLE_IMPORT_PATTERN = /\b(?:export|import)\s*\*/
 
+// a Rust use declaration up to its semicolon, and the glob that ends a path or a list item of one, as in `use store::*`
+// and `use store::{rows::*}`. a glob hides the names that the file uses of the files that it imports
+const RUST_USE_PATTERN = /\buse\s[^;]*/g
+const RUST_GLOB_PATTERN = /(?:::|\{\s*|,\s*)\*/
+
+// an include of another Rust file's text, which hides the names that the file uses in the same way
+const RUST_INCLUDE_PATTERN = /\binclude!\s*[([{]/
+
+// the Rust symbol kinds that Cleanup reports as an unused export. a public signature in the same file can need a
+// type or a trait that no importer names
+const RUST_REPORTED_EXPORT_KINDS = new Set(["function", "variable"])
+
+// the attributes that leave the use of a Rust item unchanged. any other attribute can register the item with a
+// linker or with a macro's generated code
+const NON_REGISTERING_RUST_ATTRIBUTE_NAMES = new Set([
+	"doc",
+	"cfg",
+	"allow",
+	"warn",
+	"deny",
+	"forbid",
+	"expect",
+	"deprecated",
+	"must_use",
+	"inline",
+	"cold",
+	"track_caller",
+	"target_feature",
+])
+
+// the path of each attribute in a text, as in `#[no_mangle]` and `#[tokio::main]`
+const RUST_ATTRIBUTE_PATTERN = /#!?\[\s*([\w:]+)/g
+
+// each word of a text, such as a name in a path
+const WORD_PATTERN = /\w+/g
+
 // a module loaded by a value instead of a quoted name
 const UNKNOWN_LOADER_PATTERN = /\b(?:import|require)\s*\(\s*[^'"\s]/
 
@@ -46,25 +84,29 @@ const UNKNOWN_LOADER_PATTERN = /\b(?:import|require)\s*\(\s*[^'"\s]/
 export async function readQualityFileFacts({
 	files,
 	paths,
-	repositoryMap,
+	sourceRead,
 }: {
 	files: SnapshotFileSource
 	// every path in the snapshot's order. the candidate limits keep the first candidates in that order
 	paths: string[]
-	repositoryMap: InspectionRepositoryMap
+	sourceRead: Pick<InspectionSourceRead, "map" | "packageManifests">
 }): Promise<QualityFileFacts> {
 	const cloneFinder = createCloneFinder()
+	const repositoryMap = sourceRead.map
 	const mapFilesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
+	const rustFacts = readRustPackageFacts(sourceRead, paths)
 	const fileFacts: Omit<QualityFileFacts, "inspectionClones"> = {
 		packageFiles: new Map(paths.map((path) => [path, ""])),
 		goProgramPaths: new Set(),
 		pythonEntryPaths: new Set(),
 		hasUnknownLoader: false,
+		...rustFacts,
 		unusedExportNames: new Map(
-			repositoryMap.files.map((mapFile) => [mapFile.path, new Set(mapFile.symbols.map((symbol) => symbol.name))]),
+			repositoryMap.files.map((mapFile) => [mapFile.path, toReportedExportNames(mapFile, rustFacts)]),
 		),
 		wholeImportPaths: new Set(),
 	}
+	const rustPathsByExportName = toRustPathsByExportName(fileFacts.unusedExportNames)
 
 	// take each check's facts from a file before the next file arrives
 	for await (const [filePath, fileText] of files) {
@@ -80,10 +122,105 @@ export async function readQualityFileFacts({
 		// add the facts of a source file. a file outside the map is not a source file
 		const mapFile = mapFilesByPath.get(filePath)
 		if (mapFile) {
-			addSourceFacts({ fileFacts, mapFile, fileText })
+			addSourceFacts({ fileFacts, mapFile, fileText, rustPathsByExportName })
 		}
 	}
 	return { ...fileFacts, inspectionClones: cloneFinder.finish() }
+}
+
+// the exported names of a file that Cleanup can report. a Rust file reports its functions, constants and statics
+function toReportedExportNames(
+	mapFile: InspectionRepositoryMapFile,
+	{ rustPackagesByFolder, packageFoldersByRustPath }: RustPackageMaps,
+): Set<string> {
+	const isRustFile = isRustPath(mapFile.path)
+	const rustPackage = rustPackagesByFolder.get(packageFoldersByRustPath.get(mapFile.path) ?? "")
+	// code outside the selection can use the public items of a Rust library that a registry can receive, and a package
+	// that the map shows in part can use its own
+	if (isRustFile && (!isTraceableRustPackage(rustPackage) || rustPackage.isImportableOutsideSelection)) {
+		return new Set()
+	}
+
+	// keep the names of the kinds that Cleanup reports
+	const reportedSymbols = mapFile.symbols.filter(({ kind }) => !isRustFile || RUST_REPORTED_EXPORT_KINDS.has(kind))
+	return new Set(reportedSymbols.map((reportedSymbol) => reportedSymbol.name))
+}
+
+// the Rust files that each reported name belongs to
+function toRustPathsByExportName(unusedExportNames: Map<string, Set<string>>): Map<string, string[]> {
+	const rustPathsByExportName = new Map<string, string[]>()
+
+	// add each Rust file to the paths of its every reported name
+	for (const [filePath, exportNames] of unusedExportNames) {
+		for (const exportName of isRustPath(filePath) ? exportNames : []) {
+			rustPathsByExportName.getOrInsertComputed(exportName, () => []).push(filePath)
+		}
+	}
+	return rustPathsByExportName
+}
+
+// whether a file imports everything of the files that it names
+function hasWholeFileImport({ path }: InspectionRepositoryMapFile, fileText: string): boolean {
+	if (!isRustPath(path)) {
+		return path.endsWith("__init__.py") || WHOLE_IMPORT_PATTERN.test(fileText)
+	}
+	// split the declarations first, so a text of many use words and no semicolon is read once
+	const useDeclarations = fileText.match(RUST_USE_PATTERN) ?? []
+	return (
+		useDeclarations.some((useDeclaration) => RUST_GLOB_PATTERN.test(useDeclaration)) ||
+		RUST_INCLUDE_PATTERN.test(fileText)
+	)
+}
+
+// keep the Rust items whose every attribute leaves their use unchanged. a linker or a macro can use any other item
+function addRustFacts(
+	fileFacts: Omit<QualityFileFacts, "inspectionClones">,
+	mapFile: InspectionRepositoryMapFile,
+	fileText: string,
+): void {
+	const unusedNames = fileFacts.unusedExportNames.get(mapFile.path)
+	if (!unusedNames?.size) {
+		return
+	}
+
+	// read the attributes between the first line that belongs to an item and the item's own line
+	const fileLines = fileText.split("\n")
+	for (const { name, startLine, line } of mapFile.symbols) {
+		const leadingText = fileLines.slice((startLine ?? line) - 1, line).join("\n")
+		const attributeNames = [...leadingText.matchAll(RUST_ATTRIBUTE_PATTERN)].map(
+			([, attributePath = ""]) => attributePath,
+		)
+
+		// take the item out of the report if one of its attributes can register the item
+		if (attributeNames.some((attributeName) => !NON_REGISTERING_RUST_ATTRIBUTE_NAMES.has(attributeName))) {
+			unusedNames.delete(name)
+		}
+	}
+}
+
+// cross off each word of a Rust file that has a path which nothing explains, such as `orders::run` in a macro's body.
+// the path can lead to any file, so an exported name of another file counts as used if this text holds it
+function crossOffUnexplainedUses(
+	{ unusedExportNames }: Pick<QualityFileFacts, "unusedExportNames">,
+	{ path, hasUnknownPackageUse }: InspectionRepositoryMapFile,
+	fileText: string,
+	rustPathsByExportName: Map<string, string[]>,
+): void {
+	for (const word of hasUnknownPackageUse ? new Set(fileText.match(WORD_PATTERN)) : []) {
+		// the name's own declaration proves no use
+		const { own: ownPaths = [], other: otherPaths = [] } = Object.groupBy(
+			rustPathsByExportName.get(word) ?? [],
+			(declaringPath) => (declaringPath === path ? "own" : "other"),
+		)
+		for (const otherPath of otherPaths) {
+			unusedExportNames.get(otherPath)?.delete(word)
+		}
+
+		// cross off each declaration once, because a thousand files can declare one name and hold it
+		if (otherPaths.length) {
+			rustPathsByExportName.set(word, ownPaths)
+		}
+	}
 }
 
 // what one source file shows about itself and about the files that it imports
@@ -109,24 +246,33 @@ function addSourceFacts({
 	fileFacts,
 	mapFile,
 	fileText,
+	rustPathsByExportName,
 }: {
 	fileFacts: Omit<QualityFileFacts, "inspectionClones">
 	mapFile: InspectionRepositoryMapFile
 	fileText: string
+	rustPathsByExportName: Map<string, string[]>
 }): void {
+	// read the facts of the file's own language
 	if (mapFile.path.endsWith(".py")) {
 		addPythonFacts(fileFacts, mapFile, fileText)
+	} else if (isRustPath(mapFile.path)) {
+		addRustFacts(fileFacts, mapFile, fileText)
+		crossOffUnexplainedUses(fileFacts, mapFile, fileText, rustPathsByExportName)
 	} else if (!isGoPath(mapFile.path)) {
+		// a script can load any file through an import or a require whose argument is no literal
 		fileFacts.hasUnknownLoader ||= UNKNOWN_LOADER_PATTERN.test(fileText)
 	} else if (isGoProgramFile(fileText)) {
 		fileFacts.goProgramPaths.add(mapFile.path)
 	}
 
-	// cross off the names that this file uses of each file that it imports
-	const importsWholeFiles = mapFile.path.endsWith("__init__.py") || WHOLE_IMPORT_PATTERN.test(fileText)
+	// cross off the names that this file uses of each file that it imports. a file that is taken as a whole reports none
+	const { wholeImportPaths } = fileFacts
+	const isWholeFileImporter = hasWholeFileImport(mapFile, fileText)
 	for (const importedPath of mapFile.references) {
-		if (importsWholeFiles) {
-			fileFacts.wholeImportPaths.add(importedPath)
+		if (isWholeFileImporter || wholeImportPaths.has(importedPath)) {
+			wholeImportPaths.add(importedPath)
+			continue
 		}
 
 		// remove each name that appears anywhere in the file. the name counts as used
@@ -136,5 +282,10 @@ function addSourceFacts({
 				unusedNames.delete(exportedName)
 			}
 		}
+	}
+
+	// cross off each called name that the text can leave out, as in serde's `with`, which names only the module
+	for (const { path, name } of mapFile.calls) {
+		fileFacts.unusedExportNames.get(path)?.delete(name)
 	}
 }

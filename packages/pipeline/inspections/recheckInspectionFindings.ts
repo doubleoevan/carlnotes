@@ -56,6 +56,8 @@ export type RecheckInspectionFindingsOptions = {
 	signal?: AbortSignal
 	// the Inspection that a degraded read of the snapshot is recorded on
 	pinnedInspection?: Pick<PinnedInspectionRow, "inspectionId" | "topicId">
+	// whether the repository is private, which decides the addresses that a model may read. left out means private
+	isPrivateRepository?: boolean
 	reservedCents: number
 	inspectionKind: InspectionKind
 	litellmApiKey?: string
@@ -81,6 +83,7 @@ export async function recheckInspectionFindings({
 	signal,
 	reservedCents,
 	pinnedInspection,
+	isPrivateRepository,
 }: RecheckInspectionFindingsOptions): Promise<Record<string, InspectionRecheckResult>> {
 	// the checkpoint holds the pass's reports and the limit that the architecture read shares with the rechecks
 	const checkpoint = await checkpointStore.read()
@@ -163,6 +166,7 @@ export async function recheckInspectionFindings({
 						unchangedFiles,
 						litellmApiKey,
 						signal,
+						isPrivateRepository,
 					}).catch((error) => skipRecheck(error, checkpointStore, signal))
 					if (!modelRecheck) {
 						return

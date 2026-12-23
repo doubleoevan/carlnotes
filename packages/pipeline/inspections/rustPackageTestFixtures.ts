@@ -1,0 +1,362 @@
+// the Cargo files that the Tech Stack tests share, a Cargo.lock written from a list of packages, a stub of crates.io
+// and the report that the finder saves for a set of files
+import { mock, spyOn } from "bun:test"
+import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
+import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
+import * as publicFetch from "@carlnotes/server/publicFetch"
+import { runWithoutBackoff } from "./goModuleTestFixtures"
+import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
+import { findPackageChangeFindings } from "./packageChangeFinder"
+import { source as npmSource } from "./packageChangeTestFixtures"
+import type { PackageDependency } from "./packageDependencies"
+import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { clearRustRegistryReads, type RustEvidenceReader } from "./rustRegistry"
+import { readTestSource } from "./sourceReadTestFixtures"
+import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+
+// how a lock names the crates.io index
+export const CRATES_IO_SOURCE = "registry+https://github.com/rust-lang/crates.io-index"
+
+type LockPackage = { name: string; version: string; source?: string; checksum?: string; dependencies?: string[] }
+
+/**
+ * Returns the sha256 that the tests give a version of a crate.
+ */
+export function toCrateChecksum(crateName: string, crateVersion: string): string {
+	return new Bun.CryptoHasher("sha256").update(`${crateName} ${crateVersion}`).digest("hex")
+}
+
+/**
+ * Returns a lock's entry for a crate that crates.io serves.
+ */
+export function toCratesIoPackage(crateName: string, crateVersion: string, dependencies?: string[]): LockPackage {
+	return {
+		name: crateName,
+		version: crateVersion,
+		source: CRATES_IO_SOURCE,
+		checksum: toCrateChecksum(crateName, crateVersion),
+		dependencies,
+	}
+}
+
+type CratesIoRequest = { url: string; headers: unknown; redirect?: string }
+
+/**
+ * Starts a stub of crates.io. Each request takes the next response, and the last response repeats. A response is
+ * given the name of the crate that its request asks about.
+ */
+export function stubCratesIo(...toResponses: ((crateName: string) => Response)[]): CratesIoRequest[] {
+	const cratesIoRequests: CratesIoRequest[] = []
+	spyOn(publicFetch, "fetchPublicUrl").mockImplementation(async (url, init) => {
+		// record the request before its response
+		cratesIoRequests.push({ url, headers: init?.headers, redirect: init?.redirect })
+		const toResponse = toResponses[Math.min(cratesIoRequests.length, toResponses.length) - 1] ?? toCratesIoResponse({})
+		return toResponse(url.split("/").at(-1) ?? "")
+	})
+	return cratesIoRequests
+}
+
+type CrateRelease = {
+	version: string
+	publishedAt: string
+	rustVersion?: string
+	isYanked?: boolean
+	yankMessage?: string
+}
+
+/**
+ * Returns the metadata of a crate with the releases given, in the form of a crates.io response. The crate names no
+ * repository, so a read of it asks crates.io alone.
+ */
+export function toCrateMetadata(crateName: string, crateReleases: CrateRelease[]): Record<string, unknown> {
+	return {
+		crate: { id: crateName, name: crateName, repository: null },
+		versions: crateReleases.map(({ version: crateVersion, publishedAt, rustVersion, isYanked, yankMessage }) => ({
+			crate: crateName,
+			num: crateVersion,
+			created_at: publishedAt,
+			rust_version: rustVersion ?? null,
+			yanked: isYanked ?? false,
+			yank_message: yankMessage ?? null,
+			checksum: toCrateChecksum(crateName, crateVersion),
+		})),
+	}
+}
+
+/**
+ * Returns the response of a crates.io that lists the crates of the table and no other crate.
+ */
+export function toCratesIoResponse(
+	releasesByCrateName: Record<string, CrateRelease[]>,
+): (crateName: string) => Response {
+	return (crateName) => {
+		const crateReleases = releasesByCrateName[crateName]
+		return crateReleases
+			? Response.json(toCrateMetadata(crateName, crateReleases))
+			: new Response("not found", { status: 404 })
+	}
+}
+
+/**
+ * The release of kettle that the workspace installs, as crates.io lists it once the author moved to samovar.
+ */
+export const YANKED_KETTLE_RELEASE: CrateRelease = {
+	version: "1.2.3",
+	publishedAt: "2026-01-01T00:00:00Z",
+	isYanked: true,
+	yankMessage: "Moved to https://crates.io/crates/samovar",
+}
+
+/**
+ * Returns the text of a Cargo.lock that lists the packages.
+ */
+export function toCargoLock(lockPackages: LockPackage[]): string {
+	const packageTables = lockPackages.map(({ name, version, source, checksum, dependencies }) =>
+		[
+			"[[package]]",
+			`name = "${name}"`,
+			`version = "${version}"`,
+			...(source ? [`source = "${source}"`] : []),
+			...(checksum ? [`checksum = "${checksum}"`] : []),
+			...(dependencies ? ["dependencies = [", ...dependencies.map((dependency) => ` "${dependency}",`), "]"] : []),
+		].join("\n"),
+	)
+	return ["# This file is automatically @generated by Cargo.\nversion = 4", ...packageTables, ""].join("\n\n")
+}
+
+/**
+ * A source file that calls one function of the kettle crate.
+ */
+export const KETTLE_CALL = "fn main() {\n    kettle::boil();\n}\n"
+
+/**
+ * Returns each dependency as its package folder, crate and installed version, in alphabetical order.
+ */
+export const toRowLabels = (dependencies: PackageDependency[]): string[] =>
+	dependencies
+		.map((dependency) => `${dependency.workspace}: ${dependency.packageName}@${dependency.installedPackageVersion}`)
+		.sort()
+
+/**
+ * Returns the text of a manifest for a package with the dependency tables given.
+ */
+export function toCargoManifest(packageName: string, ...tableLines: string[]): string {
+	return ["[package]", `name = "${packageName}"`, 'version = "0.1.0"', 'edition = "2021"', "", ...tableLines, ""].join(
+		"\n",
+	)
+}
+
+// a workspace root that names the Rust version and two inherited crates. one crate has another name in code
+const WORKSPACE_MANIFEST = [
+	"[workspace]",
+	'members = ["crates/*"]',
+	"",
+	"[workspace.package]",
+	'rust-version = "1.80"',
+	"",
+	"[workspace.dependencies]",
+	'kettle = "1.2"',
+	'http = { package = "reqwest", version = "0.12" }',
+	"",
+].join("\n")
+
+// a member that inherits both crates, inherits one of them a second time for its tests, builds with a third crate and
+// uses a local crate
+const API_MANIFEST = [
+	"[package]",
+	'name = "api"',
+	'version = "0.1.0"',
+	'edition = "2021"',
+	"rust-version.workspace = true",
+	"",
+	"[dependencies]",
+	"kettle = { workspace = true }",
+	"http.workspace = true",
+	'store = { path = "../store" }',
+	"",
+	"[dev-dependencies]",
+	"kettle = { workspace = true }",
+	"",
+	"[build-dependencies]",
+	'cc = "1"',
+	"",
+].join("\n")
+
+const API_SOURCE = [
+	"use kettle::Kettle;",
+	"use http::Client;",
+	"",
+	"fn main() {",
+	"    let kettle = Kettle::new();",
+	"    kettle.boil();",
+	"    let client = Client::new();",
+	"    store::count(client);",
+	"}",
+	"",
+].join("\n")
+
+/**
+ * A Cargo workspace of an api member and the local crate that the member uses.
+ */
+export const cargoWorkspaceFiles = new Map([
+	["Cargo.toml", WORKSPACE_MANIFEST],
+	["crates/api/Cargo.toml", API_MANIFEST],
+	["crates/api/src/main.rs", API_SOURCE],
+	["crates/store/Cargo.toml", toCargoManifest("store")],
+	["crates/store/src/lib.rs", "pub fn count<Value>(_value: Value) -> u8 {\n    1\n}\n"],
+])
+
+/**
+ * The workspace's lock: the member's own entry, its three crates, its local crate and one crate that no manifest names.
+ */
+export const cargoWorkspaceLock = toCargoLock([
+	{ name: "api", version: "0.1.0", dependencies: ["cc", "kettle", "reqwest", "store"] },
+	toCratesIoPackage("bytes", "1.6.0"),
+	toCratesIoPackage("cc", "1.0.99"),
+	toCratesIoPackage("kettle", "1.2.3"),
+	toCratesIoPackage("reqwest", "0.12.4", ["bytes"]),
+	{ name: "store", version: "0.1.0" },
+])
+
+/**
+ * Starts a test with no public record, with the shared slot free for every request and with no real wait.
+ */
+export function startRustRegistryTest(): void {
+	clearRustRegistryReads()
+	spyOn(redisRateLimits, "takeRateLimitSlot").mockResolvedValue(0)
+	spyOn(Bun, "sleep").mockImplementation(async () => {})
+}
+
+/**
+ * Puts the real wait and fetch back after a test and leaves no record for another test file.
+ */
+export function endRustRegistryTest(): void {
+	mock.restore()
+	clearRustRegistryReads()
+}
+
+// the time of the Inspection that every report is read at
+const AS_OF = new Date("2026-12-01")
+
+type CrateEvidence = Partial<PackageReleaseEvidence> & {
+	// each version of the crate with the time of its release
+	publishedAtByPackageVersion: Record<string, string>
+}
+
+// build a crate's evidence from its release times. the newest version is the latest stable one
+function toCrateEvidence(crateName: string, crateEvidence: CrateEvidence): PackageReleaseEvidence {
+	const crateVersions = Object.keys(crateEvidence.publishedAtByPackageVersion)
+	return {
+		latestStablePackageVersion: crateVersions.sort(Bun.semver.order).at(-1) ?? "",
+		packageMetadataByVersion: Object.fromEntries(crateVersions.map((version) => [version, {}])),
+		changes: [],
+		url: `https://crates.io/crates/${crateName}`,
+		archived: false,
+		...crateEvidence,
+	}
+}
+
+// the evidence of the three crates of the workspace. kettle 1.3.0 adds to a function that the api member calls
+const WORKSPACE_EVIDENCE: Record<string, PackageReleaseEvidence> = {
+	kettle: toCrateEvidence("kettle", {
+		publishedAtByPackageVersion: { "1.2.3": "2026-01-01T00:00:00Z", "1.3.0": "2026-05-01T00:00:00Z" },
+		changes: [
+			{
+				version: "1.3.0",
+				text: "- Add a timeout to `Kettle::boil`",
+				url: "https://github.com/example/kettle/releases/tag/v1.3.0",
+			},
+		],
+	}),
+	reqwest: toCrateEvidence("reqwest", { publishedAtByPackageVersion: { "0.12.4": "2026-01-01T00:00:00Z" } }),
+	cc: toCrateEvidence("cc", { publishedAtByPackageVersion: { "1.0.99": "2026-01-01T00:00:00Z" } }),
+}
+
+/**
+ * Returns a reader of the workspace's crate evidence, with each change to that evidence that a test gives.
+ */
+export function toRustEvidenceReader(
+	evidenceChanges: Record<string, Partial<PackageReleaseEvidence>> = {},
+): RustEvidenceReader {
+	return async (packageName) => {
+		// a crate outside the table is a crate that the test did not expect a read of
+		const crateEvidence = WORKSPACE_EVIDENCE[packageName]
+		if (!crateEvidence) {
+			throw new Error(`No evidence for ${packageName}`)
+		}
+		return { ...crateEvidence, ...evidenceChanges[packageName] }
+	}
+}
+
+type ReadRustPackageReportOptions = {
+	snapshotFiles?: Map<string, string>
+	packageMetadata?: [string, string][]
+	isPrivate?: boolean
+	loadRustEvidence?: RustEvidenceReader
+	// the evidence of a Go module or a Python distribution, for a report of several ecosystems
+	loadOtherEvidence?: (packageName: string) => Promise<PackageReleaseEvidence>
+}
+
+// what the finder saved and reported for one set of files
+export type RustPackageReport = {
+	packageChanges: InspectionPackageChange[]
+	packageCoverageGaps: PackageCoverageGap[]
+	fixGuidanceByActionId: Record<string, string>
+	inspectionFindings: VerifiedInspectionFinding[]
+	unfinishedSubjects: string[]
+}
+
+/**
+ * Runs the finder over the files and returns what the finder saved and reported.
+ */
+export async function readRustPackageReport({
+	snapshotFiles = cargoWorkspaceFiles,
+	packageMetadata = [["Cargo.lock", cargoWorkspaceLock]],
+	isPrivate = false,
+	loadRustEvidence,
+	loadOtherEvidence,
+}: ReadRustPackageReportOptions = {}): Promise<RustPackageReport> {
+	const savedReport = {
+		packageChanges: [] as InspectionPackageChange[],
+		packageCoverageGaps: [] as PackageCoverageGap[],
+		fixGuidanceByActionId: {} as Record<string, string>,
+	}
+	const findingPass = await runWithoutBackoff(() =>
+		findPackageChangeFindings({
+			inspectionKind: "upgrades",
+			snapshotFiles,
+			sourceRead: readTestSource(snapshotFiles, "upgrades"),
+			modulePaths: null,
+			context: { releases: [], pages: [], costDollars: 0 },
+			pass: toFreshInspectionFindingPass(10),
+			savePass: async () => {},
+			// the ranking is a model call. a requested Stop skips the ranking
+			stopRequested: async () => true,
+			packageChangeRead: {
+				isPrivate,
+				asOf: AS_OF,
+				metadata: new Map(packageMetadata),
+				loadRustEvidence,
+				loadGoModuleEvidence: loadOtherEvidence,
+				loadPythonEvidence: loadOtherEvidence,
+				loadPackageEvidence: async () => ({ ...npmSource, publishedAtByPackageVersion: { "1.2.0": "2026-05-01" } }),
+				save: async (packageChangeRows, _, fixGuidanceByPackageChangeActionId, packageCoverageGaps) => {
+					savedReport.packageChanges = packageChangeRows
+					savedReport.packageCoverageGaps = packageCoverageGaps
+					savedReport.fixGuidanceByActionId = fixGuidanceByPackageChangeActionId
+				},
+			},
+		}),
+	)
+	return {
+		...savedReport,
+		inspectionFindings: findingPass.findings,
+		unfinishedSubjects: findingPass.unfinishedSubjects ?? [],
+	}
+}
+
+/**
+ * Returns the names of the crates that crates.io was asked about, in the order of the requests.
+ */
+export const toAskedCrateNames = (cratesIoRequests: { url: string }[]): string[] =>
+	cratesIoRequests.map(({ url }) => url.replace("https://crates.io/api/v1/crates/", ""))

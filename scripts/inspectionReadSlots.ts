@@ -23,8 +23,8 @@ import { readDependencies } from "@carlnotes/pipeline/inspections/packageDepende
 import { prepareInspectionSnapshot } from "@carlnotes/pipeline/inspections/prepareInspectionSnapshot"
 import { expandQualityReadPaths } from "@carlnotes/pipeline/inspections/qualityReader"
 import { readLinuxPeakResidentBytes } from "@carlnotes/pipeline/inspections/readerTreeMemory"
+import { redactInspectionModelFiles } from "@carlnotes/pipeline/inspections/redactInspectionModelFiles"
 import type { RepositoryReader } from "@carlnotes/pipeline/inspections/repositoryReader"
-import { redactInspectionModelFiles } from "@carlnotes/pipeline/inspections/secretValues"
 import { ReaderLimitError } from "@carlnotes/pipeline/inspections/sourceReader"
 import { type ReaderMeasurements, type SnapshotFiles, toHighestRunMetricName } from "./inspectionReaderBenchmark"
 
@@ -250,7 +250,9 @@ async function runSlot({
 			slotMetrics.staticCheckCandidates = [...(inspectionFindingCandidatesBySubject?.values() ?? [])].flat().length
 
 			// the redacted copy and one session's repository map and prompts
-			const modelFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles)
+			const modelFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, {
+				isPrivateRepository: BENCHMARK_REPOSITORY.visibility !== "public",
+			})
 			const sessionMap = limitSessionMapIfEnabled(sourceRead.map, modelFiles)
 			const sessionPrompts = await buildInspectionFindingPassPrompts({
 				inspectionKind,

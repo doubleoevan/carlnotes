@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
 import {
-	GoModuleProxyError,
 	isUnknownGoModule,
 	parseGoModFile,
 	readGoModFile,
@@ -8,6 +7,7 @@ import {
 	readGoModuleVersions,
 } from "./goModuleProxy"
 import { runWithoutBackoff, stubGoModuleProxy } from "./goModuleTestFixtures"
+import { PackageRegistryError } from "./packageRegistryFetch"
 
 const MODULE_PATH = "github.com/BurntSushi/toml"
 const modules = {
@@ -73,7 +73,7 @@ test("a module the proxy does not know is asked for once", async () => {
 		goModuleProxyStub.restoreFetch()
 
 		// the proxy's 404 or 410 ends the read after one request
-		expect(error).toBeInstanceOf(GoModuleProxyError)
+		expect(error).toBeInstanceOf(PackageRegistryError)
 		expect(isUnknownGoModule(error)).toBe(true)
 		expect(goModuleProxyStub.requestedUrls).toHaveLength(1)
 	}

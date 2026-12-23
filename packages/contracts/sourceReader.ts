@@ -6,7 +6,7 @@ import { inspectionSubjects, performanceControlSubjects } from "./inspectionKind
 import { packageEcosystems } from "./inspectionPackageChanges"
 
 // the version of the static check rules that the source reader embeds
-export const SOURCE_READER_RULES_VERSION = 2
+export const SOURCE_READER_RULES_VERSION = 3
 
 // the exit codes that say why the source reader ended with no result. any other exit is a crash
 export const SOURCE_READER_EXIT_CODES = { invalidRequest: 2, timeLimit: 3, memoryLimit: 4 } as const
@@ -22,10 +22,14 @@ const sourceReaderSymbolKinds = [
 	"variable",
 	"struct",
 	"trait",
+	"impl",
 ] as const
 
 // the languages that the source reader parses. any other language is named by its extension and read as lines
-const syntaxLanguages: readonly string[] = ["typescript", "tsx", "javascript", "go", "python"]
+export const SYNTAX_LANGUAGES: readonly string[] = ["typescript", "tsx", "javascript", "go", "python", "rust"]
+
+// where a Cargo dependency comes from. a workspace dependency that the workspace root does not declare is unresolved
+const cargoDependencySources = ["cratesIo", "path", "git", "registry", "unresolved"] as const
 
 // why one file has no entry while the rest of the run continues
 const sourceReaderUnreadReasons = ["parseTimeLimit", "parseFailure", "invalidText", "truncatedStream"] as const
@@ -75,6 +79,8 @@ const sourceReaderFile = z.strictObject({
 	references: z.array(z.string()),
 	unresolved: z.array(z.string()),
 	resolvedPackages: z.array(z.string()).optional(),
+	// a Rust file that names a crate which no declaration accounts for, or that includes build script output
+	hasUnknownPackageUse: z.boolean().optional(),
 	calls: z.array(sourceReaderCall),
 	// Match producers and handlers in the current snapshot only.
 	jobHandlers: z
@@ -154,6 +160,40 @@ const sourceReaderPackageManifest = z.discriminatedUnion("manifestKind", [
 		toolchain: z.string().optional(),
 		uses: z.array(z.string()),
 	}),
+	// a Cargo.toml with every dependency resolved through the workspace root. a virtual workspace root names no package
+	z.strictObject({
+		manifestKind: z.literal("cargo"),
+		path: z.string(),
+		packageName: z.string().optional(),
+		// the manifest of the workspace root that the package belongs to, which the lock sits beside
+		workspacePath: z.string().optional(),
+		rustVersion: z.string().optional(),
+		// the selected files that the package's targets start from
+		rootPaths: z.array(z.string()),
+		// how many selected Rust files the package owns. a map that holds fewer shows the package in part
+		sourceFileCount: z.int().min(0),
+		hasLibrary: z.boolean(),
+		isPublishable: z.boolean(),
+		// the crates that a patch or replace table of this manifest takes from another source
+		patchedPackageNames: z.array(z.string()),
+		requires: z.array(
+			z.strictObject({
+				// the key in the manifest's table, the crate's name on its registry and the name that code uses
+				dependencyKey: z.string(),
+				packageName: z.string(),
+				codeName: z.string(),
+				source: z.enum(cargoDependencySources),
+				requirement: z.string().optional(),
+				group: z.string(),
+				line: lineNumber,
+				// the line in the workspace root's manifest that an inherited dependency is declared on
+				workspaceLine: lineNumber.optional(),
+				isOptional: z.boolean(),
+				// whether the declaration or a features table names features of the dependency
+				hasFeatures: z.boolean(),
+			}),
+		),
+	}),
 ])
 export type SourceReaderPackageManifest = z.infer<typeof sourceReaderPackageManifest>
 
@@ -179,5 +219,5 @@ export type SourceReaderResult = z.infer<typeof sourceReaderResult>
  * Checks whether the source reader reads a language as syntax. A file read as syntax has symbols with exact lines.
  */
 export function isSyntaxLanguage(language: string): boolean {
-	return syntaxLanguages.includes(language)
+	return SYNTAX_LANGUAGES.includes(language)
 }

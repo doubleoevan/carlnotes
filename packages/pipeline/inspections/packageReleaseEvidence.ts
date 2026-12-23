@@ -6,8 +6,9 @@ import { isStableVersion } from "./packageVersions"
 
 // what a registry says about one version. a field that an ecosystem does not have is left out
 type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engines"> & {
-	// the runtimes that the release supports. a Go release names the earliest Go version that builds it
-	engines?: { node?: string; bun?: string; go?: string; python?: string }
+	// the runtimes that the release supports. a Go release names the earliest Go version that builds it, and a crate's
+	// release names the earliest Rust version
+	engines?: { node?: string; bun?: string; go?: string; python?: string; rust?: string }
 	// the author took this release back. the rest of the package stays supported
 	isRetracted?: boolean
 	// Bind a maintainer's successor to the release that advertised it.

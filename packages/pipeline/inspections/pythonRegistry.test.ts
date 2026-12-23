@@ -29,7 +29,7 @@ test("read exact PyPI release evidence with a retried index and bounded cache", 
 		const request = new URL(url)
 		requested.push(request.pathname)
 		expect(request.origin).toBe("https://pypi.org")
-		expect(options?.redirect).toBe("error")
+		expect(options?.redirect).toBe("manual")
 		// Replay a rate limit, the public index and an unchanged validation.
 		if (requested.length === 1) {
 			return new Response(null, { status: 429, headers: { "Retry-After": "0" } })

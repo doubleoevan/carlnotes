@@ -4,6 +4,7 @@
 import { expect, test } from "bun:test"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { toInspectableFiles } from "./inspectableFiles"
+import { selectIncrementalMapPaths, toSourceReaderFile, toSourceSymbol } from "./inspectionMapTestFixtures"
 import { decideInspectionRead } from "./inspectionReadDecision"
 import { expandIncrementalReadPaths, toUnreadInspectionPaths } from "./inspectionReadEvidence"
 import { toReexportCallersByPath } from "./inspectionReadNeighbors"
@@ -52,16 +53,10 @@ function toPathWithExtension(filePath: string, extension: string): string {
 
 // plan an incremental read of the files after a change against the stored map of the files before it
 function selectIncrementalReadPaths(previousFiles: Map<string, string>, currentFiles: Map<string, string>): string[] {
-	const readDecision = decideInspectionRead({
-		...TEST_READ_INPUT,
-		previous: {
-			...TEST_READ_FIELDS,
-			map: toStoredInspectionMap(readTestMap(new Map([...previousFiles, PADDING_FILE]))),
-		},
-		current: readTestMap(new Map([...currentFiles, PADDING_FILE])),
-	})
-	expect(readDecision.mode).toBe("incremental")
-	return readDecision.paths
+	return selectIncrementalMapPaths(
+		readTestMap(new Map([...previousFiles, PADDING_FILE])),
+		readTestMap(new Map([...currentFiles, PADDING_FILE])),
+	)
 }
 
 // the orders tests run for each script extension that the source reader reads as syntax
@@ -307,7 +302,7 @@ test("the widening never selects a file that the selection policy leaves out", a
 	}
 })
 
-// a stored map file with the given imports, exported functions and calls, and no other entries
+// a stored TypeScript map file with the given imports, exported functions and calls, and no other entries
 function toStoredInspectionMapFile(
 	filePath: string,
 	{
@@ -316,25 +311,6 @@ function toStoredInspectionMapFile(
 		calls = [],
 	}: { references?: string[]; functionNames?: string[]; calls?: StoredInspectionCall[] },
 ): StoredInspectionMapFile {
-	return {
-		path: filePath,
-		hash: filePath,
-		bytes: 1,
-		lines: 1,
-		language: "typescript",
-		symbols: functionNames.map((functionName) => ({
-			name: functionName,
-			kind: "function",
-			line: 1,
-			endLine: 1,
-			exported: true,
-		})),
-		references,
-		callers: [],
-		unresolved: [],
-		routes: [],
-		jobs: [],
-		queries: [],
-		calls,
-	}
+	const symbols = functionNames.map((functionName) => toSourceSymbol(functionName, "function"))
+	return { ...toSourceReaderFile(filePath, { language: "typescript", references, symbols }), callers: [], calls }
 }

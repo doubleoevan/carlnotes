@@ -1,5 +1,9 @@
 //! Runs each Go rule on code that the rule has to find and on code that the rule has to leave.
 
+#[path = "common/check_lines.rs"]
+mod check_lines;
+
+use check_lines::to_check_line;
 use source_reader::language::SyntaxLanguage;
 use source_reader::read_request::InspectionKind;
 use source_reader::static_checks::{ParsedFile, StaticChecks};
@@ -16,18 +20,14 @@ fn list_checks(inspection_kind: InspectionKind, source_text: &str) -> Vec<String
     let static_checks = StaticChecks::load(inspection_kind, &TextPatterns::load().unwrap()).unwrap();
 
     // list each check with its line and a Security check with the call that it saw
-    static_checks
-        .list_candidates("internal/orders/orders.go", source_text, Some(parsed_file))
-        .into_iter()
+    let candidates = static_checks.list_candidates("internal/orders/orders.go", source_text, Some(parsed_file));
+    candidates
+        .iter()
         // every Security observation ends the same way
         .map(|candidate| {
-            let observation = candidate.check_observation.unwrap_or_default();
-            let sink_name = observation.trim_end_matches(" with a value that is not constant");
-
-            // end a check with no observation at its line
-            format!("{}:{} {sink_name}", candidate.check_name, candidate.line)
-                .trim_end()
-                .to_owned()
+            let check_line = to_check_line(candidate);
+            let sink_line = check_line.trim_end_matches(" with a value that is not constant");
+            sink_line.to_owned()
         })
         .collect()
 }

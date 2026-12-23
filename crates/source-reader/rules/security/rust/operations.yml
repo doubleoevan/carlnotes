@@ -1,0 +1,134 @@
+# checks a Rust operation whose path or receiver is bound to one of the rule's crates.
+# `isCalledOnConnection` marks queries that run on the connection itself. one of them also counts on a name that ends
+# with a word such as `client` if the file names the crate.
+# `operations` names a method, a function, a type or a macro. `functions` names a function that is never a method.
+# `argumentIndex` is the place of the argument that the check reads. The first argument is 0.
+- {
+    checkName: shellCommand,
+    subject: injection,
+    cratePaths: ["std::process", "tokio::process", async_process],
+    operations: [Command, arg, args],
+  }
+- { checkName: dynamicCode, subject: injection, cratePaths: [rhai], operations: [eval, eval_expression, run, compile] }
+- {
+    checkName: dynamicCode,
+    subject: injection,
+    cratePaths: [rhai],
+    operations: [eval_with_scope, run_with_scope],
+    argumentIndex: 1,
+  }
+- { checkName: dynamicCode, subject: injection, cratePaths: [mlua], operations: [load] }
+- { checkName: dynamicCode, subject: injection, cratePaths: [pyo3], operations: [run, eval, run_bound, eval_bound] }
+- { checkName: dynamicCode, subject: injection, cratePaths: [rquickjs], operations: [eval] }
+- {
+    checkName: dynamicCode,
+    subject: injection,
+    cratePaths: [deno_core],
+    operations: [execute_script],
+    argumentIndex: 1,
+  }
+- { checkName: dynamicCode, subject: injection, cratePaths: [libloading], operations: [Library] }
+- { checkName: rawQuery, subject: injection, cratePaths: [sqlx], operations: [query, query_as, query_scalar, raw_sql] }
+- { checkName: rawQuery, subject: injection, cratePaths: ["sqlx::QueryBuilder"], operations: [push, push_unseparated] }
+- { checkName: rawQuery, subject: injection, cratePaths: [diesel, diesel_async], functions: [sql_query, sql] }
+- {
+    checkName: rawQuery,
+    subject: injection,
+    cratePaths: [sea_orm],
+    operations: [from_string, from_sql_and_values],
+    argumentIndex: 1,
+  }
+- {
+    checkName: rawQuery,
+    subject: injection,
+    cratePaths: [rusqlite, tokio_postgres, postgres, deadpool_postgres, mysql, mysql_async, scylla],
+    isCalledOnConnection: true,
+    operations:
+      [
+        execute,
+        execute_batch,
+        execute_typed,
+        batch_execute,
+        query,
+        query_drop,
+        query_first,
+        query_fold,
+        query_iter,
+        query_map,
+        query_one,
+        query_opt,
+        query_raw,
+        query_row,
+        query_row_and_then,
+        query_single_page,
+        query_typed,
+        query_unpaged,
+        simple_query,
+        prepare,
+        prepare_cached,
+        prepare_typed,
+        exec,
+        exec_drop,
+        exec_first,
+        exec_fold,
+        exec_iter,
+        exec_map,
+      ],
+  }
+- {
+    checkName: rawQuery,
+    subject: injection,
+    cratePaths: [sqlx],
+    isCalledOnConnection: true,
+    operations: [fetch, fetch_all, fetch_one, fetch_optional, fetch_many, execute, execute_many, prepare],
+  }
+- {
+    checkName: rawQuery,
+    subject: injection,
+    cratePaths: [diesel, diesel_async, sea_orm],
+    isCalledOnConnection: true,
+    operations: [batch_execute, execute_unprepared],
+  }
+- { checkName: rawHtml, subject: injection, cratePaths: [axum, maud, rocket], operations: [Html, PreEscaped, RawHtml] }
+- {
+    checkName: fileSystemPath,
+    subject: inputHandling,
+    cratePaths: ["std::fs", "tokio::fs"],
+    operations: [open],
+    functions:
+      [
+        read,
+        read_to_string,
+        read_dir,
+        read_link,
+        write,
+        copy,
+        rename,
+        remove_file,
+        remove_dir,
+        remove_dir_all,
+        create_dir,
+        create_dir_all,
+        create,
+        create_new,
+        metadata,
+        symlink_metadata,
+        canonicalize,
+        hard_link,
+      ],
+  }
+- {
+    checkName: requestUrl,
+    subject: inputHandling,
+    cratePaths: ["reqwest::Client", "reqwest::blocking::Client", reqwest_middleware, ureq, surf, isahc, awc],
+    operations: [get, post, put, patch, delete, head],
+  }
+- { checkName: requestUrl, subject: inputHandling, cratePaths: [reqwest], functions: [get] }
+- {
+    checkName: requestUrl,
+    subject: inputHandling,
+    cratePaths: ["reqwest::Client", "reqwest::blocking::Client", reqwest_middleware, ureq],
+    operations: [request],
+    argumentIndex: 1,
+  }
+- { checkName: requestUrl, subject: inputHandling, cratePaths: ["hyper::Request", "http::Request"], operations: [uri] }

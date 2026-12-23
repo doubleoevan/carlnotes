@@ -1,6 +1,7 @@
 // the inspection evaluations' fixture repositories. the fixture reader loads each fixture with no request.
 // the finding pass runs on a loaded fixture. only the finding pass calls the model
 import { join } from "node:path"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { inspectionFixEfforts } from "@carlnotes/contracts/inspectionFindings"
 import {
 	INSPECTION_KINDS,
@@ -32,7 +33,7 @@ import {
 	hasUnverifiedEarlierFindings,
 	recheckInspectionFindings,
 } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
-import type { RepositoryName, RepositoryTreeEntry } from "@carlnotes/pipeline/inspections/repositoryReader"
+import type { RepositoryMetadata, RepositoryTreeEntry } from "@carlnotes/pipeline/inspections/repositoryReader"
 import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import { z } from "zod"
 
@@ -52,6 +53,9 @@ const REFUSED_HOSTS = [
 	"files.pythonhosted.org",
 	"registry.npmjs.org",
 	"proxy.golang.org",
+	"crates.io",
+	"static.crates.io",
+	"index.crates.io",
 	"github.com",
 	"api.github.com",
 	"codeload.github.com",
@@ -87,7 +91,7 @@ export type LabelledSymbol = { filePath: string; symbolName: string }
 // what the finding pass reads of a fixture, with its labels and the repository its manifest names
 export type InspectionFixture = {
 	labels: InspectionFixtureLabels
-	repository: RepositoryName
+	repository: RepositoryMetadata
 	commitSha: string
 	treeEntries: RepositoryTreeEntry[]
 	snapshotFiles: Map<string, string>
@@ -106,11 +110,19 @@ export type FixtureInspectionFindingPass = InspectionFindingsResult & {
 
 /**
  * Loads a fixture by its name. The name is the folder plus a slash and the kind if each kind has labels of its own.
+ * The snapshot holds the files that the labels' kind reads, or that another kind reads if one is given.
  */
-export async function loadNamedFixture(fixtureName: string): Promise<InspectionFixture> {
-	const [folderName = "", inspectionKind] = fixtureName.split("/")
-	const labelsFileName = inspectionKind ? `labels-${inspectionKind}.json` : "labels.json"
-	return await loadInspectionFixture(join(FIXTURE_REPOSITORIES_PATH, folderName), labelsFileName)
+export async function loadNamedFixture(
+	fixtureName: string,
+	snapshotInspectionKind?: InspectionKind,
+): Promise<InspectionFixture> {
+	const [folderName = "", labelsInspectionKind] = fixtureName.split("/")
+	const labelsFileName = labelsInspectionKind ? `labels-${labelsInspectionKind}.json` : "labels.json"
+	return await loadInspectionFixture(
+		join(FIXTURE_REPOSITORIES_PATH, folderName),
+		labelsFileName,
+		snapshotInspectionKind,
+	)
 }
 
 /**
@@ -120,6 +132,7 @@ export async function loadNamedFixture(fixtureName: string): Promise<InspectionF
 export async function loadInspectionFixture(
 	folderPath: string,
 	labelsFileName = "labels.json",
+	snapshotInspectionKind?: InspectionKind,
 ): Promise<InspectionFixture> {
 	// the labels, and the reader, which refuses a changed tree
 	const labels: InspectionFixtureLabels = {
@@ -137,15 +150,16 @@ export async function loadInspectionFixture(
 	const treeEntries = await reader.listTree(repository, commitSha)
 
 	// the snapshot's files at the picked module paths, read straight from the tree
+	const inspectionKind = snapshotInspectionKind ?? labels.inspectionKind ?? "performance"
 	const snapshotPaths = await listSnapshotFilePaths({
 		reader,
 		repository,
 		commitSha,
 		modulePaths: labels.modulePaths,
-		inspectionKind: labels.inspectionKind ?? "performance",
+		inspectionKind,
 	})
 	const snapshotFiles = await reader.readFiles(repository, commitSha, snapshotPaths)
-	if ((labels.inspectionKind ?? "performance") === "performance") {
+	if (inspectionKind === "performance") {
 		redactPerformanceConfigSecrets(snapshotFiles)
 	}
 

@@ -20,6 +20,7 @@ import {
 	isPackageManifestPath,
 	pythonLockfileNames,
 	pythonManifestPathsByProject,
+	rustToolchainFileNames,
 } from "./packageManifestPaths"
 import { performanceSites } from "./repositoryJournalReads"
 import {
@@ -210,6 +211,7 @@ function packageMetadataFailureReason(error: unknown): string {
 const METADATA_FILE_NAMES: Record<string, string[]> = {
 	"package.json": [...packageLockfileNames, ".nvmrc", ".bun-version"],
 	"go.mod": ["go.sum", "go.work", "go.work.sum"],
+	"Cargo.toml": ["Cargo.lock", ...rustToolchainFileNames],
 }
 
 // Apply the shared byte limit to inherited declarations before reading supplemental locks.
@@ -243,8 +245,10 @@ function selectRootMetadata(
 	return { paths, remaining }
 }
 
-function hasLocalManifest(files: ReadonlyMap<string, string>, directory: string, manifest?: string): boolean {
-	return !!manifest && (directory === "." || files.has(posix.join(directory, manifest)))
+// check for a manifest in the folder among the selected manifests and the inherited ones. a Cargo workspace root is
+// inherited from any folder above its member, and its lock sits beside it
+function hasLocalManifest(manifestPaths: ReadonlySet<string>, directory: string, manifest?: string): boolean {
+	return !!manifest && (directory === "." || manifestPaths.has(posix.join(directory, manifest)))
 }
 export function selectPackageMetadata(
 	entries: RepositoryTreeEntry[],
@@ -272,7 +276,7 @@ export function selectPackageMetadata(
 		const manifestName = manifestNames.find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(path)))
 
 		// skip a file already read and a file outside the picked workspaces
-		if (!isPythonLock && !hasLocalManifest(snapshotFiles, directory, manifestName)) {
+		if (!isPythonLock && !hasLocalManifest(manifestPaths, directory, manifestName)) {
 			continue
 		}
 		// GitHub returns each file in a separate request.

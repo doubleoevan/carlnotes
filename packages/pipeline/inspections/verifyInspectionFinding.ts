@@ -164,7 +164,7 @@ function verifyFindingEvidence(options: VerifyPerformanceOptions): InspectionFin
 
 // Only promote an explicit rollout in the submitted evidence. A deployment definition alone need not replace a worker.
 function verifyReleaseLocation(performanceOptions: VerifyPerformanceOptions): InspectionFindingVerification {
-	const { report, snapshotFiles } = performanceOptions
+	const { report, snapshotFiles, sourceCandidates = [] } = performanceOptions
 	const { supportingSites = [], filePath, symbolName, startLine, endLine, focusLine } = report
 	// use only lines explicitly submitted as evidence.
 	const primary = { filePath, symbolName, startLine, endLine, focusLine }
@@ -197,10 +197,19 @@ function verifyReleaseLocation(performanceOptions: VerifyPerformanceOptions): In
 			? report
 			: { ...report, ...site, supportingSites: [primary, ...supportingSites.filter((other) => other !== site)] }
 	const performanceVerification = verifyPerformance({ ...performanceOptions, report: located })
+	// Take a worker from its line or from the source reader, which knows the worker libraries of a parsed language.
+	const registersWorker = (citedSite: typeof primary): boolean =>
+		isWorkerQueueLine(line(citedSite)) ||
+		sourceCandidates.some(
+			(candidate) =>
+				candidate.checkName === "workerQueue" &&
+				candidate.path === citedSite.filePath &&
+				candidate.line === citedSite.focusLine,
+		)
 	// Transfer history only from supporting lines that actually register a worker.
 	if (target && performanceVerification.status === "verified") {
 		performanceVerification.inspectionFinding.rolloutWorkerSites = (located.supportingSites ?? [])
-			.filter((support) => isWorkerQueueLine(line(support)) && !isRollout(support))
+			.filter((support) => registersWorker(support) && !isRollout(support))
 			.map((support) => ({ path: support.filePath, line: support.focusLine, symbolName: support.symbolName }))
 	}
 	return performanceVerification
@@ -209,10 +218,15 @@ function verifyReleaseLocation(performanceOptions: VerifyPerformanceOptions): In
 function isActionableLine(focusLineText: string): boolean {
 	const functionDeclarationPattern =
 		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/
+	// match a Rust declaration with its visibility, generics and return type, up to the start of its body. a name follows
+	// `fn`, so a JavaScript variable of that name is no declaration
+	const rustDeclarationPattern =
+		/^(?:(?:pub(?:\([^)]*\))?|const|async|unsafe|extern(?:\s+"[^"]*")?)\s+)*fn\s+(?:r#)?\w+\s*[<(][^{}]*(?:\{\s*)?$/
 	// Reject bare declarations, empty delimiters and comments.
 	return (
 		Boolean(focusLineText) &&
 		!functionDeclarationPattern.test(focusLineText) &&
+		!rustDeclarationPattern.test(focusLineText) &&
 		!/^[{}()[\],;]+$/.test(focusLineText) &&
 		!/^\s*(?:\/\/|#|\/\*|\*|(?:export\s+)?(?:const|let|class|function|import)\s+\w+\s*(?:[;{]|$))/.test(focusLineText)
 	)

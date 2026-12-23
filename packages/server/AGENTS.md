@@ -87,8 +87,9 @@ under repo folders for the tests that scan them.
 
 `childProcessRequest.ts` sends one request to a Bun child process of its own and stops it once it replies, passes its
 time limit, or exits: `runChildProcessRequest` runs the attachment extraction and the card element draw in the
-pipeline. `toChildProcessEnvironment` builds a child process's environment from its temporary folder and the settings
-it names, for the attachment extraction and a film's offline capture.
+pipeline. A caller can pass `requestParts`, which follow the request as messages of their own.
+`toChildProcessEnvironment` builds a child process's environment from its temporary folder and the settings it names,
+for the attachment extraction and a film's offline capture.
 
 `dataUrl.ts` returns bytes as a base64 data url of their content type, which the image moderation, an attachment's
 image context, and the cards and covers read.
@@ -154,4 +155,7 @@ gives every `bun test` run a test ring. Literal network address classification l
 
 ## Inspection reports
 
-`inspectionRetry.ts` scopes deadlines, cancellation, retry counters and development faults to one activity. `inspectionSettings.ts` rejects configured fault rates outside test and development. Storage and database calls use a 60-second ceiling with jitter. Never log object keys, prompts or provider response bodies.
+`inspectionRetry.ts` scopes deadlines, cancellation, retry counters and development faults to one activity.
+`inspectionSettings.ts` rejects configured fault rates outside test and development. Storage and database calls use a
+60-second ceiling with jitter. A read that waits for its turn under a shared request rate passes `waitForTurn`, and that
+wait takes no time from the retries. Never log object keys, prompts or provider response bodies.

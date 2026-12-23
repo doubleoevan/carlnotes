@@ -27,15 +27,21 @@ export function inspectionPathExclusion(path: string): string | undefined {
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands
-export const packageEcosystems = ["npm", "go", "pypi"] as const
+export const packageEcosystems = ["npm", "go", "pypi", "cargo"] as const
 export type PackageEcosystem = (typeof packageEcosystems)[number]
 
 // the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site
-const ECOSYSTEM_MANIFEST_NAMES = { npm: "package.json", go: "go.mod", pypi: "pyproject.toml" } as const
+const ECOSYSTEM_MANIFEST_NAMES = {
+	npm: "package.json",
+	go: "go.mod",
+	pypi: "pyproject.toml",
+	cargo: "Cargo.toml",
+} as const
 export const PACKAGE_PAGE_URL_PREFIXES = {
 	npm: "https://www.npmjs.com/package/",
 	go: "https://pkg.go.dev/",
 	pypi: "https://pypi.org/project/",
+	cargo: "https://crates.io/crates/",
 } as const
 
 /**

@@ -1,0 +1,261 @@
+# checks a Rust operation whose path or receiver is bound to one of the rule's crates.
+# a query on a value of unknown type counts if the file names the crate and the call passes a connection.
+# `isCalledOnConnection` marks queries that run on the connection itself. one of them also counts on a name that ends
+# with a word such as `client`. `operations` names a method, a function, a type or a macro. `functions` names a function that is never a
+# method.
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [sqlx],
+    isCalledOnConnection: true,
+    operations: [fetch, fetch_all, fetch_one, fetch_optional, fetch_many, execute, execute_many],
+  }
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [diesel, diesel_async],
+    operations: [load, get_result, get_results, first, execute],
+  }
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [sea_orm],
+    operations: [one, all, count, exec, insert, update, save, delete],
+  }
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [sea_orm],
+    isCalledOnConnection: true,
+    operations: [execute, execute_unprepared, query_one, query_all],
+  }
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [tokio_postgres, postgres, deadpool_postgres],
+    isCalledOnConnection: true,
+    operations:
+      [
+        execute,
+        execute_raw,
+        execute_typed,
+        batch_execute,
+        query,
+        query_one,
+        query_opt,
+        query_raw,
+        query_typed,
+        simple_query,
+      ],
+  }
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [mysql, mysql_async],
+    isCalledOnConnection: true,
+    operations:
+      [
+        query,
+        query_drop,
+        query_first,
+        query_fold,
+        query_iter,
+        query_map,
+        exec,
+        exec_drop,
+        exec_first,
+        exec_fold,
+        exec_iter,
+        exec_map,
+      ],
+  }
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [scylla],
+    isCalledOnConnection: true,
+    operations:
+      [
+        query,
+        query_iter,
+        query_single_page,
+        query_unpaged,
+        execute,
+        execute_iter,
+        execute_single_page,
+        execute_unpaged,
+      ],
+  }
+# SQLite writes many rows with one prepared statement or inside one transaction, so only a query on the connection
+# itself counts
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: ["rusqlite::Connection"],
+    operations: [execute, execute_batch, query_one, query_row, query_row_and_then],
+  }
+- {
+    checkName: loopQuery,
+    subject: databaseQueries,
+    cratePaths: [mongodb],
+    operations:
+      [
+        find,
+        find_one,
+        find_one_and_delete,
+        find_one_and_replace,
+        find_one_and_update,
+        insert_one,
+        replace_one,
+        update_one,
+        update_many,
+        delete_one,
+        delete_many,
+        count_documents,
+        aggregate,
+      ],
+  }
+- {
+    checkName: unboundedRead,
+    subject: databaseQueries,
+    cratePaths: [sqlx],
+    isCalledOnConnection: true,
+    operations: [fetch_all],
+  }
+- {
+    checkName: unboundedRead,
+    subject: databaseQueries,
+    cratePaths: [diesel, diesel_async],
+    operations: [load, get_results],
+  }
+- { checkName: unboundedRead, subject: databaseQueries, cratePaths: [sea_orm], operations: [all] }
+- {
+    checkName: unboundedRead,
+    subject: databaseQueries,
+    cratePaths: [tokio_postgres, postgres, deadpool_postgres, rusqlite, mysql, mysql_async, scylla],
+    isCalledOnConnection: true,
+    operations: [query, query_and_then, query_map, query_typed, query_unpaged, simple_query, exec, exec_map],
+  }
+- {
+    checkName: unboundedRead,
+    subject: concurrencyAndJobs,
+    cratePaths: [futures, futures_util, tokio, async_std],
+    operations: [join_all, try_join_all, FuturesUnordered, spawn, spawn_local],
+  }
+- {
+    checkName: blockingRequest,
+    subject: hotPathIo,
+    cratePaths: ["std::fs"],
+    operations:
+      [
+        read,
+        read_to_string,
+        read_to_end,
+        read_exact,
+        read_dir,
+        read_link,
+        write,
+        write_all,
+        copy,
+        rename,
+        remove_file,
+        remove_dir,
+        remove_dir_all,
+        create_dir,
+        create_dir_all,
+        metadata,
+        symlink_metadata,
+        canonicalize,
+        hard_link,
+        open,
+        create,
+        create_new,
+        sync_all,
+        sync_data,
+        set_len,
+      ],
+  }
+- {
+    checkName: blockingRequest,
+    subject: hotPathIo,
+    cratePaths: ["reqwest::blocking"],
+    operations: [send, execute],
+    functions: [get],
+  }
+- {
+    checkName: blockingRequest,
+    subject: hotPathIo,
+    cratePaths: [ureq],
+    operations: [call, send, send_json, send_string, send_form, send_bytes],
+  }
+- { checkName: blockingRequest, subject: hotPathIo, cratePaths: ["std::thread"], functions: [sleep] }
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    cratePaths: [async_openai],
+    operations: [create, create_stream, create_byot],
+  }
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    cratePaths: [anthropic, anthropic_sdk, anthropic_ai_sdk, clust, misanthropic],
+    operations: [create, create_stream, create_message, create_a_message, messages],
+  }
+- { checkName: modelCall, subject: aiCalls, cratePaths: [genai], operations: [exec_chat, exec_chat_stream, embed] }
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    cratePaths: [rig],
+    operations: [prompt, chat, completion, stream_prompt, stream_chat],
+  }
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    cratePaths: [ollama_rs],
+    operations:
+      [generate, generate_stream, send_chat_messages, send_chat_messages_stream, send_chat_messages_with_history],
+  }
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    cratePaths: [aws_sdk_bedrockruntime],
+    operations: [converse, converse_stream, invoke_model, invoke_model_with_response_stream],
+  }
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    cratePaths: [openai_api_rs],
+    operations: [chat_completion, completion, embedding],
+  }
+# a `post` is a model call only if its address is a provider's api path
+- {
+    checkName: modelCall,
+    subject: aiCalls,
+    cratePaths: ["reqwest::Client", "reqwest::blocking::Client", reqwest_middleware, ureq, surf, isahc, awc],
+    operations: [post],
+  }
+- {
+    checkName: workerQueue,
+    subject: capacityAndDeploys,
+    cratePaths: [apalis, apalis_core],
+    operations: [WorkerBuilder],
+  }
+- { checkName: workerQueue, subject: capacityAndDeploys, cratePaths: [sidekiq], operations: [register] }
+- { checkName: workerQueue, subject: capacityAndDeploys, cratePaths: [fang], operations: [AsyncWorkerPool, WorkerPool] }
+- {
+    checkName: workerQueue,
+    subject: capacityAndDeploys,
+    cratePaths: [faktory],
+    operations: [register, register_fn, register_blocking_fn],
+  }
+- { checkName: workerQueue, subject: capacityAndDeploys, cratePaths: [celery], operations: ["app!"], functions: [task] }
+- {
+    checkName: workerQueue,
+    subject: capacityAndDeploys,
+    cratePaths: [temporal_sdk],
+    operations: [register_wf, register_activity],
+  }
+- { checkName: workerQueue, subject: capacityAndDeploys, cratePaths: [tokio_cron_scheduler], operations: [Job] }
+- { checkName: workerQueue, subject: capacityAndDeploys, cratePaths: [lapin], operations: [basic_consume] }
+- { checkName: workerQueue, subject: capacityAndDeploys, cratePaths: [rdkafka], operations: [subscribe] }
+- { checkName: workerQueue, subject: capacityAndDeploys, cratePaths: [background_jobs], operations: [WorkerConfig] }

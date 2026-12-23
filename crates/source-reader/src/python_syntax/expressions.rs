@@ -1,7 +1,7 @@
 //! Read query and collection bounds from the expression that produces the value.
 
 use super::{Binding, Reader};
-use crate::syntax_tree::{SyntaxWalk, WalkStep, list_syntax_children, to_text};
+use crate::syntax_tree::{MAXIMUM_LINKS, MAXIMUM_VALUE_BYTES, SyntaxWalk, WalkStep, list_syntax_children, to_text};
 use tree_sitter::Node;
 
 /// Keep only identifiers on the call path. A computed member cannot prove an API.
@@ -11,7 +11,7 @@ pub(super) fn qualified_name(mut node: Node<'_>, source: &str) -> Option<String>
     }
     // Discard each call's arguments while following the receiver.
     let mut parts = Vec::new();
-    for _ in 0..64 {
+    for _ in 0..MAXIMUM_LINKS {
         match node.kind() {
             "identifier" => {
                 parts.push(to_text(node, source));
@@ -66,7 +66,7 @@ pub(super) fn outer_call(node: Node<'_>) -> Node<'_> {
 impl Reader<'_> {
     /// Follow actual query receivers, input ranges and result-producing arguments.
     pub(super) fn is_bounded(&self, mut node: Node<'_>) -> bool {
-        if node.end_byte() - node.start_byte() > 8192 {
+        if node.end_byte() - node.start_byte() > MAXIMUM_VALUE_BYTES {
             return false;
         }
         // Cap the number of links traced through a single expression.

@@ -3,9 +3,9 @@
 // and the token is sent to api.github.com alone
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { readGitHubPublicToken } from "@carlnotes/server/githubPublicSettings"
-import { retryRemoteRead } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody, readLimitedBody } from "@carlnotes/server/publicFetch"
 import { isGitHubRepositoryName, parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
+import { checkGitHubStatus, type FetchUrl, GITHUB_API_ORIGIN, readGitHubJson, requestGitHub } from "./githubRequests"
 import {
 	type RepositoryMetadata,
 	type RepositoryName,
@@ -15,9 +15,7 @@ import {
 	type RepositoryTreeEntry,
 	toCommitSubject,
 } from "./repositoryReader"
-
-// the fetch each request is sent through. a test passes one that returns recorded responses
-type FetchUrl = (url: string, init: RequestInit) => Promise<Response>
+import { setNewestEntry } from "./setNewestEntry"
 
 // the options a reader is created with
 type GitHubRepositoryReaderOptions = { fetchUrl?: FetchUrl; isInstalled?: boolean }
@@ -78,7 +76,8 @@ export function createGitHubRepositoryReader({
 			return toCommitSubject((await readJson<{ message: string }>(commitPath)).message)
 		},
 		listTree: (repository, commitSha) => listTree({ readJson, repository, commitSha }),
-		readFiles: (repository, commitSha, paths) => readFiles({ fetchUrl, repository, commitSha, paths }),
+		readFiles: (repository, commitSha, paths) =>
+			readFiles({ fetchUrl, repository, ref: toCommitSha(commitSha), paths }),
 		readArchive: (repository, commitSha) => readArchive({ fetchUrl, repository, commitSha }),
 		readMaintenanceDate: async (repository) => {
 			const [latest] = await readJson<{ commit: { committer?: { date: string } } }[]>(
@@ -91,9 +90,14 @@ export function createGitHubRepositoryReader({
 			const { sha, commit } = await readJson<{ sha: string; commit: { committer?: { date: string } } }>(
 				`${toRepositoryPath(repository)}/commits/${encodeURIComponent(tag)}`,
 			)
-			const files = await readFiles({ repository, fetchUrl, commitSha: sha, paths: [path] })
+			const files = await readFiles({ repository, fetchUrl, ref: toCommitSha(sha), paths: [path] })
 			const text = files.get(path)
 			return text ? { text, committedAt: commit.committer?.date ?? null } : undefined
+		},
+		readFileAtTag: async (repository, tag, path) => {
+			// GitHub resolves the tag in the request for the file
+			const files = await readFiles({ fetchUrl, repository, ref: tag, paths: [path] })
+			return files.get(path)
 		},
 		readReleases: async (repository, limit, page = 1) => {
 			// GitHub lists at most 100 releases a page
@@ -246,24 +250,25 @@ function toTreeEntries({ githubTree, folderPath }: { githubTree: GitHubTree; fol
 	return { treeEntries, subfolders }
 }
 
-// a few small files at a commit by path, each read raw. a path GitHub does not find is left out
+// a few small files at a commit or a tag by path, each read raw. a path or a tag GitHub does not find is left out
 async function readFiles({
 	fetchUrl,
 	repository,
-	commitSha,
+	ref,
 	paths,
 }: {
 	fetchUrl: FetchUrl
 	repository: RepositoryName
-	commitSha: string
+	// a commit SHA that the caller checked, or a tag's name
+	ref: string
 	paths: string[]
 }): Promise<Map<string, string>> {
-	// check the repository and the commit once before any request
+	// check the repository once before any request. a tag's name may hold a slash, so the ref is encoded whole
 	const contentsPath = `${toRepositoryPath(repository)}/contents`
-	const ref = toCommitSha(commitSha)
-	const filePaths = paths.map((path) => ({ path, filePath: `${contentsPath}/${toEncodedFilePath(path)}?ref=${ref}` }))
+	const refQuery = `ref=${encodeURIComponent(ref)}`
+	const filePaths = paths.map((path) => ({ path, filePath: `${contentsPath}/${toEncodedFilePath(path)}?${refQuery}` }))
 	const fileTexts = await runWithConcurrency(filePaths, MAX_CONCURRENT_FILE_READS, async ({ filePath }) => {
-		// read the file, skipping one that is missing at this commit
+		// read the file, skipping one that is missing at this commit or tag
 		const response = await requestGitHub({ fetchUrl, path: filePath, accept: "application/vnd.github.raw" })
 		if (response.status === 404) {
 			await response.body?.cancel()
@@ -380,96 +385,9 @@ async function readReleasePage(fetchUrl: FetchUrl, path: string, installed: bool
 		publicPages.delete(path)
 		const tag = response.headers.get("etag")
 		if (tag) {
-			// evict an older page at capacity
-			if (publicPages.size >= 32) {
-				publicPages.delete(publicPages.keys().next().value ?? "")
-			}
 			// store the tagged page
-			publicPages.set(path, { tag, rows: structuredClone(rows) })
+			setNewestEntry({ entries: publicPages, maxEntries: 32, key: path, value: { tag, rows: structuredClone(rows) } })
 		}
 	}
 	return rows
-}
-
-// read one api path as json, after checking its status
-async function readGitHubJson<Json>({ fetchUrl, path }: { fetchUrl: FetchUrl; path: string }): Promise<Json> {
-	const response = await requestGitHub({ fetchUrl, path, accept: "application/vnd.github+json" })
-	await checkGitHubStatus(response, path)
-	return (await response.json()) as Json
-}
-
-// throw for a status that is not ok. GitHub returns 404 for a private repository as for a deleted one
-async function checkGitHubStatus(response: Response, path: string): Promise<void> {
-	if (response.ok) {
-		return
-	}
-
-	// drop the error's body, which holds the connection open until something reads it
-	await response.body?.cancel()
-	if (response.status === 404) {
-		throw new RepositoryReadError("notFound", `GitHub found nothing at ${path}`)
-	}
-	throw new RepositoryReadError("failed", `GitHub returned ${response.status} for ${path}`, response.status)
-}
-
-// the api host, which alone is sent the token, and the archive host a tarball redirects to
-const GITHUB_API_ORIGIN = "https://api.github.com"
-const GITHUB_ARCHIVE_ORIGIN = "https://codeload.github.com"
-
-// how many redirects one read follows. a renamed repository's archive read follows two
-const MAX_REDIRECTS = 3
-
-// the redirect statuses that come with a Location worth following
-const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
-
-// send one GET to an api path, following a redirect by hand to api.github.com with the token or to
-// codeload.github.com without it. a redirect to any other host is refused before a request is sent
-async function requestGitHub({
-	fetchUrl,
-	path,
-	accept,
-	tag,
-}: {
-	tag?: string
-	fetchUrl: FetchUrl
-	path: string
-	accept: string
-}): Promise<Response> {
-	// send each hop, starting from the api path on api.github.com
-	const signal = AbortSignal.timeout(path.includes("/tarball/") ? 300_000 : 30_000)
-	let requestUrl = new URL(path, GITHUB_API_ORIGIN)
-	for (let redirectCount = 0; redirectCount <= MAX_REDIRECTS; redirectCount++) {
-		// send the token to api.github.com alone
-		const headers = new Headers({ Accept: accept, "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "CarlNotes" })
-
-		if (tag && !redirectCount) {
-			headers.set("If-None-Match", tag)
-		}
-		const response = await retryRemoteRead(
-			"github",
-			(requestSignal) => fetchUrl(requestUrl.toString(), { headers, redirect: "manual", signal: requestSignal }),
-			signal,
-		).catch((error: unknown) => {
-			// Preserve a final HTTP rejection for per-file coverage without wrapping cancellation.
-			const status = (error as { status?: unknown } | null)?.status
-			if (typeof status === "number") {
-				throw new RepositoryReadError("failed", `GitHub returned ${status}`, status)
-			}
-			throw error
-		})
-
-		// anything that is not a redirect is the response, and so is a redirect that names nowhere to go
-		const location = response.headers.get("location")
-		if (!REDIRECT_STATUSES.has(response.status) || !location) {
-			return response
-		}
-
-		// drop the redirect's body, then follow it only to one of the two GitHub hosts
-		await response.body?.cancel()
-		requestUrl = new URL(location, requestUrl)
-		if (requestUrl.origin !== GITHUB_API_ORIGIN && requestUrl.origin !== GITHUB_ARCHIVE_ORIGIN) {
-			throw new RepositoryReadError("redirectRefused", `GitHub redirected ${path} to ${requestUrl.host}`)
-		}
-	}
-	throw new RepositoryReadError("failed", `GitHub redirected ${path} more than ${MAX_REDIRECTS} times`)
 }

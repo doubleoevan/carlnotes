@@ -111,6 +111,8 @@ type RetryOperation<Result> = {
 	signal?: AbortSignal
 	deadline?: number
 	random?: () => number
+	// runs before each attempt. the time it takes does not count toward the retry window
+	waitForTurn?: (signal?: AbortSignal) => Promise<void>
 }
 
 // Bound a blocked query even when the database driver cannot abort the underlying socket.
@@ -145,18 +147,27 @@ export function retryOperation<Result>({
 	signal,
 	deadline,
 	random,
+	waitForTurn,
 }: RetryOperation<Result>): Promise<Result> {
 	// share the same clock across all attempts
 	const context = inspectionAttempt.getStore()
-	const retryDeadlineMs = Math.min(deadline ?? Infinity, context?.deadline ?? Infinity, Date.now() + RETRY_WINDOW_MS)
+	const callerDeadlineMs = Math.min(deadline ?? Infinity, context?.deadline ?? Infinity)
+	let retryDeadlineMs = Math.min(callerDeadlineMs, Date.now() + RETRY_WINDOW_MS)
 	const cancellation =
 		signal && context?.signal ? AbortSignal.any([signal, context.signal]) : (signal ?? context?.signal)
 	return runWithRetries({
 		attempts: boundary === "postgres" || boundary === "storage" ? Number.MAX_SAFE_INTEGER : 5,
 		signal: cancellation,
 		runAttempt: async () => {
-			// keep failures inside the retry budget
+			// move the retry window by the length of the wait, and never past the caller's own deadline
 			cancellation?.throwIfAborted()
+			if (waitForTurn) {
+				const waitStartedAtMs = Date.now()
+				await waitForTurn(cancellation)
+				retryDeadlineMs = Math.min(callerDeadlineMs, retryDeadlineMs + Date.now() - waitStartedAtMs)
+			}
+
+			// keep failures inside the retry budget
 			if (Date.now() >= retryDeadlineMs) {
 				throw Object.assign(new Error("Dependency deadline reached"), { code: "ETIMEDOUT" })
 			}
@@ -207,9 +218,11 @@ export function retryOperation<Result>({
 	})
 }
 
+type RemoteReadBoundary = "github" | "registry" | "storage" | "model"
+
 /** Reissues a read at the same URL, releasing transient response bodies first. */
 export function retryRemoteRead(
-	boundary: "github" | "registry" | "storage" | "model",
+	boundary: RemoteReadBoundary,
 	run: (signal: AbortSignal) => Promise<Response>,
 	signal?: AbortSignal,
 ): Promise<Response> {
@@ -218,31 +231,37 @@ export function retryRemoteRead(
 		operation: "read",
 		signal,
 		run: async (requestSignal) => {
-			// preserve permanent responses for the caller's domain classification
 			const response = await run(requestSignal)
-			const retryAfterHeader = response.headers.get("Retry-After")
-			const isRateLimited =
-				response.status === 403 &&
-				boundary !== "storage" &&
-				(retryAfterHeader !== null || response.headers.get("x-ratelimit-remaining") === "0")
-			// retry rate limits without retrying ordinary permission denials.
-			const status = isRateLimited ? 429 : response.status
-			if (!isTransientDependency({ status }, boundary)) {
-				return response
-			}
-
-			// handle both seconds and an HTTP date
-			await response.body?.cancel()
-			const retryDelayMs =
-				retryAfterHeader === null
-					? 0
-					: Number.isFinite(Number(retryAfterHeader))
-						? Number(retryAfterHeader) * 1000
-						: Date.parse(retryAfterHeader) - Date.now()
-			throw Object.assign(new Error("Transient remote response"), {
-				status,
-				retryAfter: Math.max(0, retryDelayMs || 0),
-			})
+			await throwIfTransientResponse(boundary, response)
+			return response
 		},
+	})
+}
+
+/** Throws an error for a response that is worth another request, after releasing the response's body. */
+export async function throwIfTransientResponse(boundary: RemoteReadBoundary, response: Response): Promise<void> {
+	// preserve permanent responses for the caller's domain classification
+	const retryAfterHeader = response.headers.get("Retry-After")
+	const isRateLimited =
+		response.status === 403 &&
+		boundary !== "storage" &&
+		(retryAfterHeader !== null || response.headers.get("x-ratelimit-remaining") === "0")
+	// retry rate limits without retrying ordinary permission denials.
+	const status = isRateLimited ? 429 : response.status
+	if (!isTransientDependency({ status }, boundary)) {
+		return
+	}
+
+	// handle both seconds and an HTTP date
+	await response.body?.cancel()
+	const retryDelayMs =
+		retryAfterHeader === null
+			? 0
+			: Number.isFinite(Number(retryAfterHeader))
+				? Number(retryAfterHeader) * 1000
+				: Date.parse(retryAfterHeader) - Date.now()
+	throw Object.assign(new Error("Transient remote response"), {
+		status,
+		retryAfter: Math.max(0, retryDelayMs || 0),
 	})
 }

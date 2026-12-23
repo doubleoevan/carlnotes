@@ -17,8 +17,9 @@ const storedPackageChange = {
 	isPackageMigrationPlanRequired: false,
 }
 
-test("a stored change with no ecosystem still reads, and a Go change names its own", () => {
+test("a stored change with no ecosystem still reads, and a Go or Cargo change names its own", () => {
 	expect(inspectionPackageChange.parse(storedPackageChange).ecosystem).toBeUndefined()
 	expect(inspectionPackageChange.parse({ ...storedPackageChange, ecosystem: "go" }).ecosystem).toBe("go")
-	expect(inspectionPackageChange.safeParse({ ...storedPackageChange, ecosystem: "cargo" }).success).toBe(false)
+	expect(inspectionPackageChange.parse({ ...storedPackageChange, ecosystem: "cargo" }).ecosystem).toBe("cargo")
+	expect(inspectionPackageChange.safeParse({ ...storedPackageChange, ecosystem: "floppy" }).success).toBe(false)
 })

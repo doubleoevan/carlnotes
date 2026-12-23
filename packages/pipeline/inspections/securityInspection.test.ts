@@ -9,6 +9,7 @@ import { buildInspectionFindingsPrompt } from "./inspectionFindingPrompts"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { buildInspectionFindingRecheckPrompt } from "./inspectionRecheckModel"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { toRunMarkerConfig, toTestCheckpointStore, toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { toRedactedSecret } from "./secretValues"
 import { readSecurityInspectionFindingCandidates } from "./securityReader"
@@ -235,6 +236,26 @@ test("the guidance prompt names one default fix and a local measurement", async 
 		"Give an alternative only in this form, “Only if <condition>, <alternative> instead.”",
 	)
 	expect(requestTexts.join("\n")).toContain("ten times the page or batch size")
+})
+
+test("a credential in a Rust constant gives a lead, stays out of the model's files and supports a finding", async () => {
+	// Rust needs a type between a constant's name and its value. the value has no provider's prefix
+	const credential = ["Q7xMarker9Zk2", "Lw5Pv8"].join("")
+	const filePath = "src/settings.rs"
+	const snapshotFiles = new Map([[filePath, `// payments\npub const PAYMENT_KEY: &str = "${credential}";`]])
+
+	// the lead names the constant's line, and the model's view hides the value
+	const securityLeads = await runTestSecurityChecks(snapshotFiles)
+	expect(securityLeads.map(({ checkName, path, line }) => ({ checkName, path, line }))).toEqual([
+		{ checkName: "secretShapedValue", path: filePath, line: 2 },
+	])
+	expect(redactInspectionModelFiles("security", snapshotFiles).get(filePath)).not.toContain(credential)
+
+	// the verifier accepts a report of that line
+	const keyReport = { ...KEY_REPORT, filePath, symbolName: "PAYMENT_KEY", startLine: 2, endLine: 2 }
+	expect(verifyInspectionFinding({ inspectionKind: "security", report: keyReport, snapshotFiles }).status).toBe(
+		"verified",
+	)
 })
 
 test("the pre-pass reports each sink with a value that is not constant, and nothing for fixed values", async () => {

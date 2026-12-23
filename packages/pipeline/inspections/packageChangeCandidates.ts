@@ -6,14 +6,14 @@ import {
 import { toGoModulePath } from "./goModules"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
-import { isPackageReleaseNoteAvailable, parseReleaseNote } from "./packageReleaseNotes"
+import { isPackageReleaseNoteAvailable, parseReleaseNote, toCallSiteFinder } from "./packageReleaseNotes"
 import {
 	isLaterRelease,
 	selectMaintainedPackageVersion,
 	supportsPackageRelease,
 	toPackageReplacementReason,
 } from "./packageReleaseSupport"
-import { isStableVersion, toMajorVersion } from "./packageVersions"
+import { isBreakingCrateRelease, isStableVersion, toMajorVersion } from "./packageVersions"
 import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
 
 /**
@@ -148,12 +148,12 @@ function appendFeatures(
 	releaseEvidence: PackageReleaseEvidence,
 	asOf: Date,
 ): void {
-	const { installedPackageVersion, packageName, packageCallSites } = dependency
+	const { packageName, packageCallSites } = dependency
 	if (!packageCallSites.length) {
 		return
 	}
 	// A release can describe the same API in several clauses.
-	const sitesByApi = Map.groupBy(packageCallSites, (site) => site.api)
+	const findCallSites = toCallSiteFinder(dependency)
 	for (const note of releaseEvidence.changes) {
 		// require evidence for a target release
 		const targetPackageVersion = note.version
@@ -165,7 +165,7 @@ function appendFeatures(
 		}
 		// match release notes to api usage
 		for (const { line, api, packageChangeKinds } of parseReleaseNote(note.text, dependency)) {
-			const matchingCallSites = api && sitesByApi.get(api)
+			const matchingCallSites = api && findCallSites(api)
 			if (!matchingCallSites) {
 				continue
 			}
@@ -184,11 +184,21 @@ function appendFeatures(
 				packageChangeKinds,
 				packageChangeImpactScore: featurePoints(packageChangeKinds, line),
 				packageEvidenceUrl: note.url,
-				isPackageMigrationPlanRequired:
-					toMajorVersion(installedPackageVersion) !== toMajorVersion(targetPackageVersion),
+				isPackageMigrationPlanRequired: isBreakingRelease(dependency, targetPackageVersion),
 			})
 		}
 	}
+}
+
+// whether a release can break the code that uses the installed version. Cargo counts a 0.x crate by its first number
+// that is not zero, and every other ecosystem counts by the major number
+function isBreakingRelease(
+	{ ecosystem, installedPackageVersion }: PackageDependency,
+	targetPackageVersion: string,
+): boolean {
+	return ecosystem === "cargo"
+		? isBreakingCrateRelease(installedPackageVersion, targetPackageVersion)
+		: toMajorVersion(installedPackageVersion) !== toMajorVersion(targetPackageVersion)
 }
 
 // add the next major of a Go module. a major version has its own module path and changes every import of the module
@@ -302,9 +312,10 @@ function appendReplacement(
 		packageChangeReason = "The declared Node.js minimum supports stable fetch. Check request and response semantics."
 		replacementName = "globalThis.fetch"
 	}
-	// check for a usable successor
+	// check for a usable successor. a distribution or a crate is replaced only where the code uses it
 	const hasPackageReplacement =
 		dependency.ecosystem !== "pypi" &&
+		dependency.ecosystem !== "cargo" &&
 		!!compatiblePackageVersion &&
 		!!releaseEvidence.packageMetadataByVersion[installedPackageVersion]?.deprecated
 	if (!packageChangeReason || !replacementName || (!hasPackageReplacement && !packageCallSites.length)) {
@@ -356,6 +367,9 @@ function isTargetPackageVersionSupported(
 	)
 }
 
+// what each registry's site puts between a package's page and one of its versions
+const VERSION_URL_SEPARATORS = { npm: "/v/", go: "@", pypi: "/", cargo: "/" } as const
+
 function featurePoints(packageChangeKinds: InspectionPackageChange["packageChangeKinds"], line: string): number {
 	const replacement = /\b(?:instead of|replaces?|supersedes?)\b/i.test(line) ? 4 : 0
 	return replacement + (packageChangeKinds.includes("Deprecations") ? 2 : 0)
@@ -371,7 +385,8 @@ function appendPackageDeprecation(
 	// show the deprecation even if no compatible replacement is known
 	const packageVersionMetadata = releaseEvidence.packageMetadataByVersion[installedPackageVersion]
 	if (packageVersionMetadata?.deprecated) {
-		const releaseStatus = packageVersionMetadata.isRetracted ? "retracted" : "deprecated"
+		const retractedStatus = dependency.ecosystem === "cargo" ? "yanked" : "retracted"
+		const releaseStatus = packageVersionMetadata.isRetracted ? retractedStatus : "deprecated"
 		rows.push({
 			...base,
 			packageCallSites: [...packageCallSites],
@@ -381,7 +396,7 @@ function appendPackageDeprecation(
 			packageChangeKinds: ["Deprecations"],
 			packageChangeImpactScore: 0,
 			isPackageMigrationPlanRequired: false,
-			packageEvidenceUrl: `${releaseEvidence.url}${dependency.ecosystem === "go" ? "@" : dependency.ecosystem === "pypi" ? "/" : "/v/"}${installedPackageVersion}`,
+			packageEvidenceUrl: `${releaseEvidence.url}${VERSION_URL_SEPARATORS[dependency.ecosystem ?? "npm"]}${installedPackageVersion}`,
 		})
 	}
 }

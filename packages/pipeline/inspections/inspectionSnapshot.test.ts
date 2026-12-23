@@ -23,7 +23,7 @@ import {
 	toModulePathsHash,
 } from "./inspectionSnapshot"
 import { prepareInspectionSnapshot } from "./prepareInspectionSnapshot"
-import { redactInspectionModelFiles } from "./secretValues"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { toSnapshotFrame } from "./snapshotStream"
 
 // the fixture repository, its GitHub id, and the child process's script that reads its archive

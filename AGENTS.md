@@ -78,8 +78,8 @@ Packages, private `@carlnotes/<name>` workspaces that export source, in dependen
 
 Beside them at the root:
 
-- `crates/source-reader/` — the source reader, the Rust binary that parses source files for an Inspection: the
-  repository map, the static check candidates, and the package call sites.
+- `crates/source-reader/` — the source reader, the Rust binary that parses source files and package manifests for an
+  Inspection: the repository map, the static check candidates, and the package call sites.
   `packages/pipeline/inspections/sourceReader.ts` runs it in the reader child, and `packages/contracts/sourceReader.ts`
   defines its request and result. CI's `source-reader` job builds and tests it on linux/amd64, and its
   `publish-source-reader` job publishes an image of the binary alone to `ghcr.io/doubleoevan/carlnotes/source-reader`,
@@ -110,8 +110,10 @@ Beside them at the root:
 - `patches/` — the dependency patches `bun install` applies, named in the root package.json's `patchedDependencies`.
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
   the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
-  `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, and the Go `freight-gateway`.
-  The eval has an ordered `pythonRelease.ts` run, fixture revision checks in `inspectionReleaseSuite.ts`,
+  `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
+  `tech-stack-rust.json` fixtures, and the Go `freight-gateway`.
+  The eval has the ordered `python-release` and `rust-release` plans in `releasePlans.ts`, their runner in
+  `pythonRelease.ts`, their scores in `releaseScores.ts`, fixture revision checks in `inspectionReleaseSuite.ts`,
   repeated fixture checks in `inspectionReliability.ts`, the guidance gate in `decisionRelease.ts`,
   the fresh Opus gate in `opusRelease.ts`, a pinned
   `--dogfood-carlnotes` check and model and read-mode comparisons in `evals/results/scoped-reads/`.
@@ -168,6 +170,8 @@ for the changed-manifest check.
 Preflight and CI run `bash scripts/check-edits.sh --all` and `bun scripts/check-agent-parity.ts` first.
 The parity check uses `scripts/agentParity.ts` to check agent settings, skill discovery and workflow shortcuts.
 `scripts/check-comment-groups.sh` calls `scripts/check-comment-groups.ts` for the counter in `scripts/commentGroups.ts`.
+The counter's `isCommentGroupSource` skips the Rust files of the eval fixtures under
+`evals/inspection-findings/repositories/`.
 `scripts/verify-comment-sweep.ts` checks the original sweep's source and compilation against its recorded baseline.
 
 CI's `inspection-integration` job runs `bun run test:inspection-integration`. The script migrates the job's own
@@ -239,7 +243,8 @@ package that the web server build leaves external but `apps/web` does not declar
   Review the comments in order for accuracy. Keep uncommented runs to eight statement lines or fewer.
   Edit hooks run `bash scripts/check-edits.sh` on changed files. Preflight and CI check every `.ts` and `.rs` file,
   including declarations and tests. In Rust, `//`, `///` and `//!` lines are comments, and `use` blocks and `#[...]`
-  lines are skipped like imports. The counter exempts `.tsx`. Run `bash scripts/check-comment-groups.sh --all` locally.
+  lines are skipped like imports. The counter exempts `.tsx` and the Rust files of the eval fixture repositories.
+  Run `bash scripts/check-comment-groups.sh --all` locally.
 - A `package.json` lives at the root, in `apps/<name>/`, or in `packages/<name>/`, and in the inspection eval's fixture
   trees under `evals/inspection-findings/repositories/`, which no workspace reads. The module map above has the import
   order. A universal package (`contracts`, `client`, `core`, `nightshift`) depends only on universal packages and holds

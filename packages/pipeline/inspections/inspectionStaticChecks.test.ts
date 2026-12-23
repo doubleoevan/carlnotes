@@ -76,6 +76,13 @@ test("a worker can invoke a model and keep a database hint on the same line", ()
 	expect([...checks.keys()].sort()).toEqual(["aiCalls", "capacityAndDeploys", "databaseQueries"])
 })
 
+test("a Rust file named after a model or worker control can hold its limits", () => {
+	expect(isPerformanceControlPath("src/llm/retry.rs", "aiCalls")).toBe(true)
+	expect(isPerformanceControlPath("src/bin/worker.rs", "capacityAndDeploys")).toBe(true)
+	expect(isPerformanceControlPath("src/parcels.rs", "aiCalls")).toBe(false)
+	expect(isPerformanceControlPath("src/parcels.rs", "capacityAndDeploys")).toBe(false)
+})
+
 test("the line and path checks agree with the source reader's rules", () => {
 	// worker registrations and lookalikes, one to a line
 	const queueLines = [

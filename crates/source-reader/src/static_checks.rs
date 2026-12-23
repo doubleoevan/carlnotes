@@ -11,7 +11,7 @@ use ast_grep_core::AstGrep;
 use crate::language::SyntaxLanguage;
 use crate::read_request::InspectionKind;
 use crate::read_result::SourceCandidate;
-use crate::rules::RuleError;
+use crate::rules::{RuleError, to_rules_folder};
 use crate::static_checks::function_structure::FunctionStructure;
 use crate::static_checks::syntax_rules::SyntaxRules;
 use crate::syntax_tree::SyntaxDocument;
@@ -40,12 +40,7 @@ pub struct ParsedFile<'file> {
 impl StaticChecks {
     /// Loads the rules of an inspection kind.
     pub fn load(inspection_kind: InspectionKind, text_patterns: &TextPatterns) -> Result<Self, RuleError> {
-        let rules_folder = match inspection_kind {
-            InspectionKind::Performance => "performance",
-            InspectionKind::Quality => "quality",
-            InspectionKind::Security => "security",
-            InspectionKind::Upgrades => "upgrades",
-        };
+        let rules_folder = to_rules_folder(inspection_kind);
         Ok(Self {
             text_rules: TextRules::load(&format!("{rules_folder}/text"), text_patterns)?,
             syntax_rules: SyntaxRules::load(rules_folder)?,
@@ -60,12 +55,14 @@ impl StaticChecks {
         source_text: &str,
         parsed_file: Option<ParsedFile<'_>>,
     ) -> Vec<SourceCandidate> {
-        let mut candidates = self.text_rules.list_candidates(path, source_text);
+        // take only the release check from the text of Python and Rust. their own walks supply every other check
+        let has_own_walk = parsed_file
+            .is_some_and(|parsed_file| matches!(parsed_file.language, SyntaxLanguage::Python | SyntaxLanguage::Rust));
+        let only_check_name = has_own_walk.then_some("release");
+        let mut candidates = self.text_rules.list_candidates(path, source_text, only_check_name);
+
+        // add what the file's syntax shows
         if let Some(parsed_file) = parsed_file {
-            // keep only release text matches for Python
-            if parsed_file.language == SyntaxLanguage::Python {
-                candidates.retain(|candidate| candidate.check_name == "release");
-            }
             // Prefer a worker dispatch's syntax evidence to the generic text match on the same line.
             let syntax_candidates = self.syntax_rules.list_candidates(path, parsed_file);
             let dispatch_lines: HashSet<_> = syntax_candidates

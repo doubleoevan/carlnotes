@@ -1,0 +1,131 @@
+// decide how a repository's tags and changelog name one package's versions, by the rule of the package's ecosystem
+
+import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import type { PackageUpstream, SharedEvidenceOptions, UpstreamReleases } from "./packageUpstreamEvidence"
+import { isStableVersion } from "./packageVersions"
+import { isStablePythonVersion } from "./pythonVersions"
+import { readCrateReleaseTags } from "./rustReleaseTags"
+
+// how a repository's tags and changelog name one package's versions
+export type ReleaseNaming = {
+	// the version that a tag names, or an empty string for another package's tag
+	toTagVersion: (tagName: string) => string
+	toHeadingVersion: (headingVersionText: string) => string
+	// the tag of the latest release. the changelog is read at the tag if the release notes leave a version out
+	latestTagName: string
+	// a crate's folder at the latest tag. crates.io names no folder, so the manifests at the tag place the crate
+	changelogDirectory?: string
+	isChangelogShared: boolean
+	// why the naming may leave a version out, if a read that decides the naming failed
+	packageCoverageReason?: string
+}
+
+/**
+ * Chooses how the ecosystem's tags name the package's versions.
+ */
+export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<ReleaseNaming> {
+	const { releaseEvidence, upstream, sharedReleases } = options
+	if (upstream.ecosystem === "go") {
+		return toGoReleaseNaming(releaseEvidence, upstream, sharedReleases)
+	}
+	// only a crate's naming needs a read
+	if (upstream.ecosystem === "cargo") {
+		return toCrateReleaseNaming(options)
+	}
+	return toPackageReleaseNaming(releaseEvidence, upstream, sharedReleases)
+}
+
+// Cargo sets no rule for tags. a tag with the crate's name is the crate's own, and a manifest at a bare version tag
+// decides whether the tag is the crate's
+async function toCrateReleaseNaming({
+	releaseEvidence,
+	upstream,
+	sharedReleases,
+	reader,
+	repository,
+	asOf,
+}: SharedEvidenceOptions): Promise<ReleaseNaming> {
+	// the repository's crates share the root manifests that any one of them read
+	sharedReleases.rootManifestReads ??= new Map()
+	const { toTagVersion, latestTag, hasFailedRead } = await readCrateReleaseTags({
+		reader,
+		repository,
+		crateName: upstream.packageName,
+		repositoryReleases: sharedReleases.releases,
+		rootManifestReads: sharedReleases.rootManifestReads,
+		asOf,
+		latestStableVersion: releaseEvidence.latestStablePackageVersion,
+		earliestInstalledVersion: upstream.earliestInstalledVersion,
+		isPublished: (packageVersion) => isPublished(releaseEvidence, packageVersion),
+	})
+
+	// read the changelog in the crate's own folder at the latest tag. no tag for the crate leaves no changelog to read
+	return {
+		toTagVersion,
+		toHeadingVersion: (headingVersionText) => headingVersionText,
+		latestTagName: latestTag?.tagName ?? "",
+		changelogDirectory: latestTag?.directory,
+		isChangelogShared: !latestTag,
+		packageCoverageReason: hasFailedRead ? "Couldn’t read Cargo.toml at some of the release tags." : undefined,
+	}
+}
+
+// Require complete evidence before assigning bare tags to an npm or PyPI package.
+function toPackageReleaseNaming(
+	{ latestStablePackageVersion }: PackageReleaseEvidence,
+	{ packageName, directory }: PackageUpstream,
+	sharedReleases: UpstreamReleases,
+): ReleaseNaming {
+	// a matching root manifest alone does not prove that bare tags belong to this package
+	const packageTagPrefix = `${packageName}@`
+	const hasSiblingTags = sharedReleases.releases.some(
+		({ tagName }) => tagName.includes("@") && !tagName.startsWith(packageTagPrefix),
+	)
+	const isScoped =
+		!!directory || sharedReleases.incomplete || hasSiblingTags || sharedReleases.rootPackage !== packageName
+
+	// a scoped package's own tags start with its name. a bare tag belongs to another package
+	return {
+		toTagVersion: (tagName) => {
+			if (tagName.startsWith(packageTagPrefix)) {
+				return tagName.slice(packageTagPrefix.length)
+			}
+			return isScoped ? "" : tagName.replace(/^v/, "")
+		},
+		toHeadingVersion: (headingVersionText) => headingVersionText,
+		latestTagName: isScoped ? `${packageTagPrefix}${latestStablePackageVersion}` : `v${latestStablePackageVersion}`,
+		isChangelogShared: isScoped && !directory,
+	}
+}
+
+// Go puts a module's folder before the version in its tag. a bare version is always a version of the root module
+function toGoReleaseNaming(
+	{ latestStablePackageVersion, packageMetadataByVersion }: PackageReleaseEvidence,
+	{ directory }: PackageUpstream,
+	sharedReleases: UpstreamReleases,
+): ReleaseNaming {
+	// a release from before the module had a go.mod is listed with a suffix that its tag leaves out
+	const tagPrefix = directory ? `${directory}/` : ""
+	const toListedVersion = (version: string): string =>
+		Object.hasOwn(packageMetadataByVersion, version) ? version : `${version}+incompatible`
+	const hasSiblingTags = sharedReleases.releases.some(({ tagName }) => /\/v\d/.test(tagName))
+	return {
+		toTagVersion: (tagName) => {
+			const tagVersion = tagName.startsWith(tagPrefix) ? tagName.slice(tagPrefix.length) : ""
+			return isStableVersion(tagVersion) ? toListedVersion(tagVersion) : ""
+		},
+		toHeadingVersion: (headingVersionText) => toListedVersion(`v${headingVersionText}`),
+		latestTagName: `${tagPrefix}${latestStablePackageVersion.replace("+incompatible", "")}`,
+		isChangelogShared: !directory && hasSiblingTags,
+	}
+}
+
+/**
+ * Returns whether a version is a stable version that the package's registry lists.
+ */
+export function isPublished(releaseEvidence: PackageReleaseEvidence, packageVersion: string): boolean {
+	return (
+		(releaseEvidence.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(packageVersion) &&
+		Object.hasOwn(releaseEvidence.packageMetadataByVersion, packageVersion)
+	)
+}

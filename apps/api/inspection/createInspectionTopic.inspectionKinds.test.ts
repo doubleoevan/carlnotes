@@ -167,6 +167,35 @@ test("a Go module with its go.mod previews and starts, and one without it is ref
 	expect(refusal).toMatchObject({ refusal: "unsupportedStack" })
 })
 
+test("a Cargo package with its Cargo.toml previews and starts, and Rust source without one is refused", async () => {
+	// a Cargo workspace with no package.json anywhere in the repository
+	const request = { inspectionKind: "upgrades" }
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "Cargo.toml", size: 100 },
+		{ path: "Cargo.lock", size: 900 },
+		{ path: "crates/api/Cargo.toml", size: 50 },
+		{ path: "crates/api/src/main.rs", size: 200 },
+	]
+	expect((await postInspectionTopic("/inspection-topics/preview", request))[0]).toBe(200)
+	expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(200)
+
+	// a picked folder keeps the workspace root that its member inherits from. the lock is no source
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", {
+		...request,
+		modulePaths: ["crates"],
+	})
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({ inspectableBytes: 350 })
+
+	// Rust source with a lockfile and no Cargo.toml declares no packages
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "Cargo.lock", size: 900 },
+		{ path: "src/main.rs", size: 200 },
+	]
+	const [, refusal] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(refusal).toMatchObject({ refusal: "unsupportedStack" })
+})
+
 test("a repository with npm workspaces and a Go module starts one Inspection of both", async () => {
 	// the Go module is outside every npm workspace. the module belongs to the rest of the repository
 	stubbedInspectionTopicCreate.tree = [

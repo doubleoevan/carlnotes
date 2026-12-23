@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync, realpathSync } from "node:fs"
 import { sep } from "node:path"
-import { COMMENT_GROUP_LIMIT, fileCommentViolations } from "./commentGroups"
+import { COMMENT_GROUP_LIMIT, fileCommentViolations, isCommentGroupSource } from "./commentGroups"
 
 // accept explicit paths or a NUL-delimited list from Git
 const commandArguments = Bun.argv.slice(2)
@@ -8,7 +8,7 @@ const inputFilePaths = commandArguments[0] === "--stdin" ? readFileSync(0, "utf8
 const checkoutPathPrefix = realpathSync(".") + sep
 const checkedFileCounts = { typescript: 0, rust: 0 }
 for (const sourceFilePath of new Set(inputFilePaths)) {
-	if (!/\.(?:ts|rs)$/.test(sourceFilePath)) {
+	if (!isCommentGroupSource(sourceFilePath)) {
 		continue
 	}
 

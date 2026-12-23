@@ -17,6 +17,7 @@ use crate::read_request::ReadRequest;
 use crate::read_result::{ReadResult, UnreadPath, UnreadReason};
 use crate::repository_map::go_references::add_go_references;
 use crate::rules::RuleError;
+use crate::rust_syntax::batch_links::link_rust_files;
 use crate::shared_text::TextPool;
 use crate::snapshot_stream::{SnapshotFile, SnapshotFrame, SnapshotStream, SnapshotStreamError};
 
@@ -194,8 +195,9 @@ fn to_read_result(all_thread_readings: Vec<ThreadReadings>, mut unread_paths: Ve
     file_readings.sort_by(|first, second| first.source_file.path.cmp(&second.source_file.path));
     unread_paths.sort_by(|first, second| first.path.cmp(&second.path));
     add_go_references(&mut file_readings);
+    link_rust_files(&mut file_readings);
 
-    // drop the linked Go names and gather each file's incomplete packages once and in order
+    // drop what linked the files and gather each file's incomplete packages once and in order
     let mut incomplete_packages = BTreeSet::new();
     for file_reading in &mut file_readings {
         file_reading.go_names = None;

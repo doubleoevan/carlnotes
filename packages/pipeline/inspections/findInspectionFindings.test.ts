@@ -1,12 +1,13 @@
 // the finding work's coordination over a stubbed model: a pass resumes at its stored step and Budget, a reservation
 // limits the pass and the architecture read, the architecture read follows a stopped pass and drops a risk place
-// outside the tree, a checkpoint is read only by the Inspection that wrote it, and an outage or a missing architecture
-// cannot become a successful inspection
+// outside the tree, a checkpoint is read only by the Inspection that wrote it, an outage or a missing architecture
+// cannot become a successful inspection, and the read tools and the architecture read mask a Cargo manifest by the
+// repository's visibility
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
 import * as spendReservations from "@carlnotes/models/spendReservations"
-import { findInspectionFindings } from "./findInspectionFindings"
+import { type FindInspectionFindingsOptions, findInspectionFindings } from "./findInspectionFindings"
 import {
 	findFixtureInspectionFindings,
 	ORDERS_REPORT,
@@ -20,6 +21,7 @@ import {
 	TREE_ENTRIES,
 	toLoopRequests,
 	toReadAndFinishTurns,
+	toReadFileTurn,
 	toToolTurn,
 } from "./findInspectionFindingsTestFixtures"
 import {
@@ -30,6 +32,7 @@ import {
 } from "./inspectionCheckpoint"
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { joinSourceReads } from "./inspectionSourceRead"
 import { hasCompleteRechecks } from "./recheckInspectionFindings"
 import { toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { readTestSource } from "./sourceReadTestFixtures"
@@ -307,3 +310,48 @@ test("a missing architecture response leaves a retryable partial read even when 
 		}),
 	).toBe(false)
 })
+
+test("the read tools and the architecture read mask a Cargo manifest by the repository's visibility", async () => {
+	// hide the git address too if the caller passes no visibility
+	for (const unknownVisibilityRequest of await sendCargoManifestRequests({})) {
+		expect(unknownVisibilityRequest).toContain("parcel-kit = { git = ")
+		expect(unknownVisibilityRequest).not.toMatch(/github\.com|crates\.acme\.example/)
+	}
+
+	// keep the github.com address for a public repository
+	for (const publicRequest of await sendCargoManifestRequests({ isPrivateRepository: false })) {
+		expect(publicRequest).toContain("https://github.com/acme/parcel-kit")
+		expect(publicRequest).not.toContain("crates.acme.example")
+	}
+})
+
+// run the finding work over a Cargo manifest alone, with no source reader's map. return the request that follows the
+// pass's read of the manifest and the architecture read's request
+async function sendCargoManifestRequests(
+	visibilityOptions: Pick<FindInspectionFindingsOptions, "isPrivateRepository">,
+): Promise<string[]> {
+	// a manifest with a git dependency on github.com and a private registry, neither with a credential
+	const manifestText = [
+		"[dependencies]",
+		'parcel-kit = { git = "https://github.com/acme/parcel-kit" }',
+		'parcel-core = { version = "1", registry-index = "https://crates.acme.example/index" }',
+	].join("\n")
+	const snapshotFiles = new Map([["Cargo.toml", manifestText]])
+
+	// read the manifest in the first step and finish in the second
+	sentRequests.length = 0
+	scriptTurns([toReadFileTurn("Cargo.toml"), toStubTextTurn('{"riskPlaces": []}')])
+	await findInspectionFindings({
+		...visibilityOptions,
+		readerVersion: 1,
+		inspectionKind: "performance",
+		snapshotFiles,
+		sourceRead: joinSourceReads([], snapshotFiles.keys()),
+		treeEntries: [{ path: "Cargo.toml", size: manifestText.length }],
+		context: { releases: [], pages: [], costDollars: 0 },
+		modulePaths: null,
+		reservedCents: 53_000,
+	})
+	const manifestRequests = [toLoopRequests().at(-1), sentRequests.find((request) => !request.tools)]
+	return manifestRequests.map((manifestRequest) => JSON.stringify(manifestRequest))
+}

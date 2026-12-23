@@ -2,7 +2,6 @@
 // form.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
-import { isPythonPackageFile } from "./packageManifestPaths"
 
 // provider key prefixes whose values are credentials wherever they appear, and a JSON web token's three parts. a token
 // starts only where a run of token characters starts, so a long run is read once
@@ -16,36 +15,93 @@ const BEARER_TOKEN_PATTERN = /\bBearer[ \t]+([A-Za-z0-9._~+/-]{8,}=*)/g
 const PRIVATE_KEY_BEGIN_PATTERN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g
 const PRIVATE_KEY_END_PATTERN = /-----END [A-Z ]*PRIVATE KEY-----/g
 
-// a name, then a quoted literal assigned to it or given as its fallback after ?? or ||. the name is one run of name
-// characters, so a long run of them is read once
-const ASSIGNED_LITERAL_PATTERN =
-	/\b([A-Za-z0-9_]+)["']?\s*(?:[:=]|\?\?|\|\|)\s*(?:"((?:[^"\\\r\n]|\\.){6,})"|'((?:[^'\\\r\n]|\\.){6,})'|`((?:[^`\\\r\n]|\\.){6,})`)/g
+// a string literal of six characters or more. String::from(…), Some(…) and a type for secrets, as in
+// SecretString::new(…), leave its text as it is, and so does a sign before its quote, as in Rust's *b"…". a single quote
+// takes no sign, because &'a starts a lifetime. a raw string ends at a quote with as many hashes as its first quote, and
+// a literal inside another one ends at a quote with the same backslashes before it, as in a string of JSON. the length
+// of these two has a limit, so a line of literals that never end is read in linear time
+const STRING_LITERAL_PATTERN =
+	/(?:(?:\w*String::from|Secret\w*::(?:from|new)|Secret(?:Bytes|Str)|Some)\(\s*){0,2}(?:[&*]{0,2}b?(?:r(?<hashes>#*)"(?<rawText>(?:(?!"\k<hashes>)[^\r\n]){6,200})"|"(?<doubleQuotedText>(?:[^"\\\r\n]|\\.){6,})")|b?'(?<singleQuotedText>(?:[^'\\\r\n]|\\.){6,})'|`(?<templateText>(?:[^`\\\r\n]|\\.){6,})`|(?<escapedQuote>\\+["'])(?<escapedText>(?:(?!(?<!\\)\k<escapedQuote>)[^\r\n]){6,200})\k<escapedQuote>)/
+
+// a Windows path, which starts at a drive or has three parts or more, or a regular expression with a class such as \d,
+// as a raw string holds it
+const PATH_OR_REGEX_PATTERN = /^[a-z]:\\|^[\w .:{}-]+(?:\\[\w .:{}-]+){2,}$|\\[wdsb](?![a-z])/i
+
+// the text between a name and its literal: a sign, or the start of a fallback after ??, || or Rust's unwrap_or. the name
+// can stand in quotes and in brackets, as in config["API_KEY"] = "…"
+const ASSIGNMENT_PATTERN = /(?:\\*["']\]?)?\s*(?::?=|:|(?:\?\?|\|\|)=?|\)\s*\.unwrap_or(?:_else)?\((?:\|\w*\|)?)/
+
+// the same text with the type of a string or of bytes in it, or with Python's Final. Rust needs a type on every
+// constant, as in API_KEY: &'static str = "…", and Go writes apiKey string = "…"
+const TYPED_ASSIGNMENT_PATTERN =
+	/\s*:[\w&'<>[\]| ]{0,60}(?:[Ss]tr(?:ing)?\b|\b(?:bytes|Final)\b|u8(?:; ?\w+)?\])(?:[>\]]| ?\| ?\w+)*\s*=|\s+string\s*=/
+
+// a name, then a literal assigned to it or given as its fallback. the name is one run of name characters, so a long run
+// of them is read once
+const ASSIGNED_LITERAL_PATTERN = new RegExp(
+	`\\b(?<settingName>[A-Za-z0-9_]+)(?:${ASSIGNMENT_PATTERN.source}|${TYPED_ASSIGNMENT_PATTERN.source})\\s*${STRING_LITERAL_PATTERN.source}`,
+	"g",
+)
 
 // an unquoted value alone on its line under an environment-style name, as a .env file or a YAML setting writes it, and
-// a value that is code instead: a property path such as env.DATABASE_PASSWORD
+// a value that is code instead: a property path such as env.DATABASE_PASSWORD. a double colon sets nothing, as in the
+// Rust path Token::RecursivePrefix
 const SETTING_LINE_PATTERN =
-	/^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]*)[ \t]*[:=][ \t]*["']?([^\s"'#,;()]{6,})["']?(?:[ \t]+#.*)?[ \t]*$/gim
+	/^[ \t]*(?:export[ \t]+)?([A-Z][A-Z0-9_]*)[ \t]*(?:=|:(?!:))[ \t]*["']?([^\s"'#,;()]{6,})["']?(?:[ \t]+#.*)?[ \t]*$/gim
 // skip standalone comments and close each here document at its own delimiter
 const embeddedTextPattern =
 	/(?<![^\n])[ \t]*(?:\/\/|#(?=\s))[^\r\n]*|`(?:\\[\s\S]|[^`\\])*(?:`|$)|"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|<<[-~]?[ \t]*["']?(\w+)["']?[ \t]*\r?\n[\s\S]*?(?:(?<=\n)[ \t]*\1[ \t]*;?(?=\r?\n|$)|$)/g
 const sourceReferencePattern = /^(?:[A-Za-z_$][\w$]*(?:\.[\w$]+)*!?(?:<[\w$.<>[\]|]+>)?|[\w$]+(?:\[\])+)$/
 const PROPERTY_PATH_PATTERN = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/
 
-// the password inside a connection string such as scheme://user:password@host, and the word that only names one
-const CONNECTION_PASSWORD_PATTERN = /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:@/"'`]{1,128}:([^\s@/"'`]{3,128})@/g
-const PASSWORD_WORD_PATTERN = /^pass(?:word)?$/i
+// the start of a connection string such as scheme://user:password@host, up to its password
+const CONNECTION_START_PATTERN = /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:@/"'`]{1,128}:/
+
+// a password with no quote in it
+const PLAIN_PASSWORD_PATTERN = /[^\s@/"'`]{3,128}/
+
+// a password in a string literal, which can hold any quote but the one that ends the literal. the nearest quote before
+// the connection string opens the literal. the same quote ends it, with the same backslashes before it or, in a Rust raw
+// string, the same hashes after it
+const PASSWORD_AFTER_QUOTE_PATTERN =
+	/(?<=(?<hashes>#*)(?<quote>\\*["'`])[^"'`\r\n]{0,300})(?:(?!\k<quote>\k<hashes>)(?:\\[^\s@/]|[^\s@/\\])){3,128}/
+
+// the same password if the nearest quote before it is only a part of the text, such as an apostrophe. the nearest quote
+// after the @ then ends the literal, unless it is an apostrophe inside a word, as in the app's
+const PASSWORD_BEFORE_QUOTE_PATTERN =
+	/(?=[^\s@/]{3,128}@(?:[^"'`\r\n]|\b'\b){0,300}?(?<closingQuote>\\{0,8}(?!\b'\b)["'`])(?<closingHashes>#*))(?:(?!\k<closingQuote>\k<closingHashes>)(?:\\[^\s@/]|[^\s@/\\])){3,128}/
+
+// a password with no quote before its connection string on the line, as in a .env file. it can hold any quote
+const UNQUOTED_PASSWORD_PATTERN = /(?<=^[^"'`\r\n]{0,300})[^\s@/]{3,128}/
+
+// a connection string up to the @ after its password
+const CONNECTION_PASSWORD_PATTERN = new RegExp(
+	`${CONNECTION_START_PATTERN.source}(?<password>${PLAIN_PASSWORD_PATTERN.source}|${PASSWORD_AFTER_QUOTE_PATTERN.source}|${PASSWORD_BEFORE_QUOTE_PATTERN.source}|${UNQUOTED_PASSWORD_PATTERN.source})@`,
+	"gm",
+)
+
+// a placeholder that the code fills in at the password's place of a connection string, as in {password} in Rust and
+// Python and #{ENV['DB_PASSWORD']} in Ruby
+const FILLED_PASSWORD_PATTERN = /^#?\{.*\}$/
 
 // the names whose value is a secret, and the ones whose value is a password
 const SECRET_NAME_PATTERN = /key|token|secret|passw(?:or)?d|pwd|credential/i
 const PASSWORD_NAME_PATTERN = /passw|pwd/i
 
-// values that only show where a secret goes or name one: placeholders, templates, URLs, the password fields'
-// autocomplete tokens, environment variable names, and a storage key of lowercase words joined by dashes, dots, colons
-// or underscores
+// values that only show where a secret goes or name one: placeholders, templates, one name in braces, URLs, a regular
+// expression's class such as [a-z], the word password, the password fields' autocomplete tokens, environment variable
+// names, and a storage key of lowercase words joined by dashes, dots, colons or underscores. a name and the word
+// password can follow a shell's dollar sign. a value is hidden in every file, so the word password as a value would hide
+// the code that checks passwords
 const PLACEHOLDER_PATTERN =
-	/placeholder|example|changeme|change_me|your[_-]|xxxx|dummy|redacted|\*{3,}|•|\$\{|\{\{|^<.*>$|:\/\/|^(?:current|new)-password$/i
-const ENVIRONMENT_NAME_PATTERN = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$|^[A-Z]+$/
+	/placeholder|example|changeme|change_me|your[_-]|xxxx|dummy|redacted|\*{3,}|•|[$#]\{|\{\{|\[\^?[a-z0-9]-[a-z0-9]|^\{[\w.:?!]*\}$|^<.*>$|:\/\/|^(?:(?:current|new)-)?password$|^\$?(?:password|passw?d?|pwd)$/i
+const ENVIRONMENT_NAME_PATTERN = /^\$?(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]+)$/
 const STORAGE_KEY_PATTERN = /^[a-z]+(?:[-_.:][a-z0-9]+)+$/
+
+// a sentence or a title, and a word that says what a secret is. a value with both is a message for people, as in
+// errors["password"] = "Password is required". a sentence alone can be a passphrase
+const SENTENCE_PATTERN = /^[A-Z][a-z]+ [A-Za-z]/
+const SECRET_WORD_PATTERN = /(?<![a-z])(?:pass(?:word|phrase)|key|token|secret|credential)s?(?![a-z])/i
 
 // the characters a redacted value shows in place of the secret
 const REDACTION_MARK = "••••"
@@ -95,9 +151,9 @@ export function findSecretValues(searchedText: string, filePath?: string): strin
 	).filter((bearerToken) => !isPlaceholder(bearerToken))
 	const connectionPasswords = Array.from(
 		searchedText.matchAll(CONNECTION_PASSWORD_PATTERN),
-		([, connectionPassword = ""]) => connectionPassword,
+		({ groups }) => groups?.password ?? "",
 	).filter(
-		(connectionPassword) => !isPlaceholder(connectionPassword) && !PASSWORD_WORD_PATTERN.test(connectionPassword),
+		(connectionPassword) => !isPlaceholder(connectionPassword) && !FILLED_PASSWORD_PATTERN.test(connectionPassword),
 	)
 
 	// advance through literal ranges once as the ordered settings are checked
@@ -117,13 +173,7 @@ export function findSecretValues(searchedText: string, filePath?: string): strin
 
 	// collect both inline literals and complete setting lines
 	const namedSettings = [
-		...Array.from(
-			searchedText.matchAll(ASSIGNED_LITERAL_PATTERN),
-			([, settingName = "", doubleQuoted, singleQuoted, template]) => ({
-				name: settingName,
-				value: doubleQuoted ?? singleQuoted ?? template ?? "",
-			}),
-		),
+		...findAssignedLiterals(searchedText),
 		...Array.from(searchedText.matchAll(SETTING_LINE_PATTERN)).flatMap((settingMatch) => {
 			const [settingLine, settingName = "", settingValue = ""] = settingMatch
 			// keep bare source references outside embedded configuration readable
@@ -142,26 +192,46 @@ export function findSecretValues(searchedText: string, filePath?: string): strin
 				return []
 			}
 			// Keep quoted credentials and settings data in the redaction pass.
-			return [{ name: settingName, value: settingValue }]
+			return [{ settingName, settingValue }]
 		}),
 	]
 	const namedValues = namedSettings
-		.filter(({ name: settingName, value: settingValue }) => isNamedSecret(settingName, settingValue))
-		.map(({ value }) => value)
+		.filter(({ settingName, settingValue }) => isNamedSecret(settingName, settingValue))
+		.map(({ settingValue }) => settingValue)
 
 	// each value once
 	return [...new Set([...matchedValues, ...bearerTokens, ...namedValues, ...connectionPasswords])]
 }
 
+// the literals that a text assigns to a name, and the ones inside each of them, as in config = "password='…'"
+function findAssignedLiterals(searchedText: string): { settingName: string; settingValue: string }[] {
+	return Array.from(searchedText.matchAll(ASSIGNED_LITERAL_PATTERN)).flatMap(({ groups }) => {
+		// take the text between the literal's quotes, whichever form it has
+		const { rawText, doubleQuotedText, singleQuotedText, templateText, escapedText } = groups ?? {}
+		const literalText = rawText ?? doubleQuotedText ?? singleQuotedText ?? templateText ?? escapedText ?? ""
+		const nestedLiterals = findAssignedLiterals(literalText)
+
+		// a path or a regular expression is no credential, but one can stand inside it
+		if (rawText && PATH_OR_REGEX_PATTERN.test(rawText)) {
+			return nestedLiterals
+		}
+		return [{ settingName: groups?.settingName ?? "", settingValue: literalText }, ...nestedLiterals]
+	})
+}
+
 // whether a value under a name is a secret: the name says key, token, secret, password or credential, the value is no
-// placeholder or property path, and it is a password or long and varied enough to be a key or token
+// placeholder, message or property path, and it is a password or long and varied enough to be a key or token
 function isNamedSecret(settingName: string, settingValue: string): boolean {
-	// a name that names no secret, a placeholder, and a property path are no secret
-	if (
-		!SECRET_NAME_PATTERN.test(settingName) ||
-		isPlaceholder(settingValue) ||
-		PROPERTY_PATH_PATTERN.test(settingValue)
-	) {
+	// a name that names no secret and a value that only repeats its name are none
+	if (!SECRET_NAME_PATTERN.test(settingName) || settingValue === settingName) {
+		return false
+	}
+
+	// neither is a placeholder, a message about a secret or a property path. a header such as Token f944… starts like a
+	// message, but a long word with a digit or with mixed case is a token
+	const hasToken = settingValue.split(" ").some((word) => word.length >= 16 && /\d|[a-z][A-Z]/.test(word))
+	const isMessage = !hasToken && SENTENCE_PATTERN.test(settingValue) && SECRET_WORD_PATTERN.test(settingValue)
+	if (isPlaceholder(settingValue) || isMessage || PROPERTY_PATH_PATTERN.test(settingValue)) {
 		return false
 	}
 
@@ -201,66 +271,10 @@ export function redactSecretValues(unredactedText: string, knownSecretValues: re
 	}, unredactedText)
 }
 
-// hide a continued registry URL even if the line breaks split its scheme or user information
-function maskRegistryText(text: string): string {
-	const maskUrls = (source: string): string =>
-		source.replace(/https?:\/\/[^\s"'<>]+/gi, (url) => (/[@?#]/.test(url) ? "[redacted URL]" : url))
-	// keep each original newline so that later evidence still points to its physical line
-	const masked = text.replace(/^(?:[^\r\n]*\\[ \t]*\r?\n)+[^\r\n]*/gm, (entry) => {
-		const joined = entry.replace(/\\[ \t]*\r?\n[ \t]*/g, "")
-		return maskUrls(joined) === joined ? entry : entry.replace(/[^\r\n]+/g, "[redacted URL]")
-	})
-	return maskUrls(masked)
-}
-
-// keep private index credentials out of tools while preserving local verification
-function maskPythonRegistryUrls(selectionFiles: Map<string, string>): Map<string, string> {
-	let modelFiles = selectionFiles
-	// Limit the URL pass to dependency inputs.
-	for (const [path, text] of selectionFiles) {
-		if (!isPythonPackageFile(path)) {
-			continue
-		}
-		const masked = maskRegistryText(text)
-		if (masked !== text) {
-			// Copy the selection only when a value needs masking.
-			if (modelFiles === selectionFiles) {
-				modelFiles = new Map(selectionFiles)
-			}
-			modelFiles.set(path, masked)
-		}
-	}
-	return modelFiles
-}
-
-// Share one masked view per pinned snapshot across prompts and discard it with the input.
-const maskedSnapshotCache = new WeakMap<Map<string, string>, Map<string, string>>()
-
-export function redactInspectionModelFiles(
-	inspectionKind: InspectionKind,
-	selectionFiles: Map<string, string>,
-	snapshotFiles = selectionFiles,
-): Map<string, string> {
-	if (inspectionKind !== "security" && inspectionKind !== "performance") {
-		return maskPythonRegistryUrls(selectionFiles)
-	}
-	const cachedFiles = snapshotFiles === selectionFiles ? maskedSnapshotCache.get(selectionFiles) : undefined
-	if (cachedFiles) {
-		return cachedFiles
-	}
-	// Mask copies even when a different file is the only place naming the credential.
-	const secretValues = [...new Set(findFileSecretValues(snapshotFiles, snapshotFiles.keys()))].sort(
-		(firstSecret, secondSecret) => secondSecret.length - firstSecret.length,
-	)
-	const maskedFiles = new Map(maskPythonRegistryUrls(selectionFiles))
-	maskKnownValues(maskedFiles, secretValues)
-	if (snapshotFiles === selectionFiles) {
-		maskedSnapshotCache.set(selectionFiles, maskedFiles)
-	}
-	return maskedFiles
-}
-
-function maskSourceSecret(secretValue: string): string {
+/**
+ * Returns a secret's redacted form on each of the secret's lines, so the text after it keeps its line numbers.
+ */
+export function maskSourceSecret(secretValue: string): string {
 	const redactedValue = toRedactedSecret(secretValue)
 	return secretValue.replace(/[^\r\n]+/g, () => redactedValue)
 }
@@ -303,49 +317,4 @@ function findPrivateKeyBlocks(searchedText: string): string[] {
 		beginPattern.lastIndex = endPattern.lastIndex
 	}
 	return privateKeyBlocks
-}
-
-function maskKnownValues(maskedFiles: Map<string, string>, secretValues: string[]): void {
-	const collectMemory = createMemoryCollection()
-	let escapedPatterns: string[] = []
-	let patternLength = 0
-	function applyPatterns(): void {
-		if (!escapedPatterns.length) {
-			return
-		}
-		// match only escaped literal credentials and collect garbage after each file's replacement
-		const secretPattern = new RegExp(escapedPatterns.join("|"), "g")
-		for (const [filePath, fileText] of maskedFiles) {
-			const maskedText = fileText.replace(secretPattern, (matchedValue) => maskSourceSecret(matchedValue))
-			if (fileText !== maskedText) {
-				maskedFiles.set(filePath, maskedText)
-			}
-			collectMemory()
-		}
-		// Release the compiled batch before collecting more literals.
-		escapedPatterns = []
-		patternLength = 0
-	}
-	for (const secretValue of secretValues) {
-		// Bound compiled patterns, including unusually long private keys.
-		const escapedSecret = RegExp.escape(secretValue)
-		if (patternLength + escapedSecret.length > 32000) {
-			applyPatterns()
-		}
-		if (escapedSecret.length > 32000) {
-			for (const [filePath, fileText] of maskedFiles) {
-				if (fileText.includes(secretValue)) {
-					maskedFiles.set(
-						filePath,
-						fileText.replaceAll(secretValue, () => maskSourceSecret(secretValue)),
-					)
-				}
-			}
-			continue
-		}
-		// Keep each expression within the compiler limit.
-		escapedPatterns.push(escapedSecret)
-		patternLength += escapedSecret.length
-	}
-	applyPatterns()
 }

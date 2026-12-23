@@ -16,6 +16,8 @@ const MAXIMUM_QUEUE_LIST_BYTES: usize = 8192;
 pub struct MapSignals {
     /// Holds the patterns of a Go line.
     go_patterns: LinePatterns,
+    /// Holds the patterns of a Rust line.
+    rust_patterns: LinePatterns,
     /// Holds the patterns of a line in any other language.
     line_patterns: LinePatterns,
     /// Holds the patterns of a queue depth check.
@@ -70,16 +72,9 @@ impl MapSignals {
     /// Picks the patterns.
     pub fn load(text_patterns: &TextPatterns) -> Result<Self, RuleError> {
         Ok(Self {
-            go_patterns: LinePatterns {
-                route: text_patterns.get("goRoute")?,
-                job: text_patterns.get("goJob")?,
-                query_call: text_patterns.get("goQueryCall")?,
-            },
-            line_patterns: LinePatterns {
-                route: text_patterns.get("route")?,
-                job: text_patterns.get("job")?,
-                query_call: text_patterns.get("queryCall")?,
-            },
+            go_patterns: LinePatterns::load(text_patterns, ["goRoute", "goJob", "goQueryCall"])?,
+            rust_patterns: LinePatterns::load(text_patterns, ["rustRoute", "rustJob", "rustQueryCall"])?,
+            line_patterns: LinePatterns::load(text_patterns, ["route", "job", "queryCall"])?,
             queue_patterns: QueuePatterns {
                 queue_depth: text_patterns.get("queueDepth")?,
                 watched_queue_list: text_patterns.get("watchedQueueList")?,
@@ -101,10 +96,10 @@ impl MapSignals {
 
     /// Adds a file's signals to its map entry.
     pub fn add_signals(&self, source_text: &str, source_file: &mut SourceFile) {
-        let line_patterns = if source_file.path.ends_with(".go") {
-            &self.go_patterns
-        } else {
-            &self.line_patterns
+        let line_patterns = match source_file.path.rsplit('.').next() {
+            Some("go") => &self.go_patterns,
+            Some("rs") => &self.rust_patterns,
+            _ => &self.line_patterns,
         };
 
         // list the lines that start work
@@ -115,6 +110,20 @@ impl MapSignals {
         // list the watched queues and the Performance controls of a file in any language
         source_file.watched_queues = self.queue_patterns.list_watched_queues(source_text);
         source_file.performance_controls = self.control_patterns.list_controls(&source_file.path, source_text);
+    }
+}
+
+impl LinePatterns {
+    /// Picks the patterns of one language by the names of its route, its job and its query pattern.
+    fn load(
+        text_patterns: &TextPatterns,
+        [route_name, job_name, query_call_name]: [&str; 3],
+    ) -> Result<Self, RuleError> {
+        Ok(Self {
+            route: text_patterns.get(route_name)?,
+            job: text_patterns.get(job_name)?,
+            query_call: text_patterns.get(query_call_name)?,
+        })
     }
 }
 
@@ -228,6 +237,37 @@ mod tests {
         assert_eq!(source_file.routes, [1, 2]);
         assert_eq!(source_file.jobs, [4]);
         assert_eq!(source_file.queries, [5, 6, 8]);
+    }
+
+    #[test]
+    fn reads_the_signals_of_rust() {
+        for (route_line, is_route) in [
+            ("Router::new().route(\"/orders\", get(list))", true),
+            ("Router::new().nest(\"/api\", orders())", true),
+            ("web::scope(\"/orders\").service(list)", true),
+            ("rocket::build().mount(\"/\", routes![list])", true),
+            ("warp::path(\"orders\").and(warp::get())", true),
+            ("Server::builder().add_service(OrdersServer::new(orders))", true),
+            // a value that is read by its name is no route
+            ("row.get(\"id\")", false),
+            ("headers.get(\"user-agent\")", false),
+            ("client.get(\"https://example.com/\")", false),
+        ] {
+            assert_eq!(
+                read_signals("src/lib.rs", route_line).routes.len(),
+                usize::from(is_route),
+                "{route_line}"
+            );
+        }
+
+        // list a job by its schedule and a query by a name that only a query has
+        let source_file = read_signals(
+            "src/lib.rs",
+            "let mut turns = tokio::time::interval(hour);\nstorage.enqueue(order).await;\n\
+             sqlx::query!(\"delete from orders\")\n.fetch_one(pool)\nconn.exec_drop(\nurl.query()\nreq.query_string()",
+        );
+        assert_eq!(source_file.jobs, [1, 2]);
+        assert_eq!(source_file.queries, [3, 4, 5]);
     }
 
     #[test]

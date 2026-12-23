@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { commentViolations, rustCommentViolations } from "./commentGroups"
+import { commentViolations, isCommentGroupSource, rustCommentViolations } from "./commentGroups"
 
 test("count nine statements even without the final newline", () => {
 	// exercise both sides of the boundary
@@ -77,4 +77,16 @@ test("read a Rust quote character and a lifetime as code", () => {
 	for (const firstLine of ["let quote = '\"';", "fn read<'source>(text: &'source str) {", "/* one\ntwo */"]) {
 		expect(rustCommentViolations(`${firstLine}\n\n${"record();\n".repeat(9)}`)[0]?.lineCount).toBe(9)
 	}
+})
+
+test("cover TypeScript and Rust files but no Rust file of an eval fixture repository", () => {
+	const fixturePath = "evals/inspection-findings/repositories/parcel-tracker/tree/api/src/main.rs"
+	expect(isCommentGroupSource(fixturePath)).toBe(false)
+	expect(isCommentGroupSource(`/checkout/${fixturePath}`)).toBe(false)
+
+	// keep a fixture's TypeScript files, the crate and the eval's own modules under the rule
+	expect(isCommentGroupSource("evals/inspection-findings/repositories/orders-api/tree/src/db.ts")).toBe(true)
+	expect(isCommentGroupSource("crates/source-reader/src/lib.rs")).toBe(true)
+	expect(isCommentGroupSource("evals/inspection-findings/rustCandidates.ts")).toBe(true)
+	expect(isCommentGroupSource("scripts/check-edits.sh")).toBe(false)
 })

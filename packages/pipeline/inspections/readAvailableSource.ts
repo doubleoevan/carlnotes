@@ -22,6 +22,10 @@ const snapshotReads = new WeakMap<Map<string, string>, Promise<InspectionSourceR
 const READER_SETUP_ATTEMPTS = 3
 const READER_SETUP_RETRY_MS = 250
 
+// the files that may each pass what is left of the output budget alone before the split ends. each batch that still
+// waits is then read once, because a spent budget fits few other files and each try starts a process
+const MAXIMUM_FILES_OVER_OUTPUT_BUDGET = 8
+
 /**
  * Reads a whole snapshot once for the steps that have no read plan. The snapshot keeps the files that cannot be read,
  * and a source reader that cannot run gives a degraded read, which is recorded on the Inspection as a reader gap.
@@ -92,13 +96,28 @@ async function readSplitSource(
 	const collectMemory = createMemoryCollection()
 	const outputBudget = toOutputBudget(options.files)
 	let selectedFiles = options.files
+	let filesOverOutputBudgetCount = 0
 
 	// read one batch and record the files that the binary itself could not read
 	const readBatchFiles = async (batchFiles: Map<string, string>): Promise<void> => {
-		const readerResult = await readBatch({ ...options, files: batchFiles, selectedFiles, outputBudget })
-		readerResults.push(readerResult)
-		for (const { path } of readerResult.unreadPaths) {
-			unreadPaths.add(path)
+		try {
+			const readerResult = await readBatch({ ...options, files: batchFiles, selectedFiles, outputBudget })
+			readerResults.push(readerResult)
+			for (const { path } of readerResult.unreadPaths) {
+				unreadPaths.add(path)
+			}
+		} catch (error) {
+			// count a file whose result alone passes what is left of the output budget. the caller splits a larger batch
+			const isOverOutputBudget = error instanceof ReaderLimitError && error.reason === "output"
+			if (!isOverOutputBudget || filesOverOutputBudgetCount < MAXIMUM_FILES_OVER_OUTPUT_BUDGET) {
+				filesOverOutputBudgetCount += Number(isOverOutputBudget && batchFiles.size === 1)
+				throw error
+			}
+
+			// leave the batch unread once the split has ended
+			for (const path of batchFiles.keys()) {
+				unreadPaths.add(path)
+			}
 		}
 	}
 

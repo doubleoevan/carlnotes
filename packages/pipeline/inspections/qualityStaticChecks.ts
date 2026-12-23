@@ -6,6 +6,7 @@ import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { type InspectionRulebook, readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
+import { isRustPath } from "./packageManifestPaths"
 import { readQualityFileFacts } from "./qualityFileFacts"
 import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
 import type { SnapshotFile, SnapshotFileSource } from "./snapshotStream"
@@ -26,6 +27,14 @@ export type QualityStaticChecksRequest = {
 	rulebook: InspectionRulebook
 }
 
+// the functions that serde calls of the module that its `with` attribute names. the attribute's text holds neither name
+const SERDE_MODULE_FUNCTION_NAMES = new Set(["serialize", "deserialize"])
+
+// a Go file exports as many names as its package needs. a Rust module holds a type, its errors and its traits
+function hasNoExportLimit(filePath: string): boolean {
+	return isGoPath(filePath) || isRustPath(filePath)
+}
+
 function importableSymbols(file: InspectionSourceRead["map"]["files"][number]): typeof file.symbols {
 	const exported = file.symbols.filter((symbol) => symbol.exported && symbol.kind !== "method")
 	if (!file.path.endsWith(".py")) {
@@ -42,22 +51,24 @@ export function toQualityStaticChecksInput(
 	files: Map<string, string>,
 	sourceRead: InspectionSourceRead,
 ): { request: QualityStaticChecksRequest; files: SnapshotFile[] } {
-	// keep the map entries of the script, Python and Go files alone. the checks trace imports between these files
+	// keep the map entries of the script, Python, Go and Rust files alone. the checks trace imports between these files
 	const traceableFiles = new Map(
 		[...files].filter(
-			([filePath]) => SCRIPT_PATH_PATTERN.test(filePath) || isGoPath(filePath) || filePath.endsWith(".py"),
+			([filePath]) =>
+				SCRIPT_PATH_PATTERN.test(filePath) || isGoPath(filePath) || filePath.endsWith(".py") || isRustPath(filePath),
 		),
 	)
 	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, traceableFiles)
 
-	// keep the names that another file can import and one importing file. drop the file's calls, signals and hash.
-	// a method is called through its value. the name of a method alone proves nothing
+	// keep the names that another file can import and one importing file. drop the file's signals and hash.
+	// a method is called through its value. the name of a method alone proves nothing.
+	// the checks find a called name in the caller's text, so keep only the calls whose names the text can leave out
 	const checkedFiles = mapFiles.map((mapFile) => ({
 		...mapFile,
 		hash: "",
 		symbols: importableSymbols(mapFile),
 		callers: mapFile.callers.slice(0, 1),
-		calls: [],
+		calls: mapFile.calls.filter(({ name }) => SERDE_MODULE_FUNCTION_NAMES.has(name)),
 		routes: [],
 		jobs: [],
 		queries: [],
@@ -94,7 +105,7 @@ export async function runQualityStaticChecks(
 	hasCompleteDuplicatePairs: boolean
 }> {
 	const repositoryMap = sourceRead.map
-	const fileFacts = await readQualityFileFacts({ files, paths, repositoryMap })
+	const fileFacts = await readQualityFileFacts({ files, paths, sourceRead })
 
 	// Bound the possible findings for each Quality subject.
 	const inspectionFindingCandidates: InspectionFindingCandidate<"quality">[] = []
@@ -169,8 +180,7 @@ export async function runQualityStaticChecks(
 		const declaredSymbols = mapFile.symbols.filter(
 			(symbol) => symbol.exported && !symbol.container && /^(?:[A-Z]|use[A-Z])/.test(symbol.name),
 		)
-		// a Go file exports as many names as its package needs
-		if (mapFile.lines > 400 || (declaredSymbols.length >= 3 && !isGoPath(path))) {
+		if (mapFile.lines > 400 || (declaredSymbols.length >= 3 && !hasNoExportLimit(path))) {
 			reportInspectionFindingCandidate(
 				"structure",
 				path,
@@ -185,10 +195,13 @@ export async function runQualityStaticChecks(
 			reportInspectionFindingCandidate("structure", path, line, "functionStructure", checkObservation)
 		}
 	}
-	// visit each edge once and identify back edges on the active path. leave Go files out.
-	// Go refuses a cycle between packages. the files of one Go package use each other freely
+	// visit each edge once and identify back edges on the active path. leave Go and Rust files out.
+	// Go and Cargo refuse a cycle between packages. the files of one Go package and the modules of one Rust crate use
+	// each other freely
 	const importEdges = new Map(
-		repositoryMap.files.filter(({ path }) => !isGoPath(path)).map((mapFile) => [mapFile.path, mapFile.references]),
+		repositoryMap.files
+			.filter(({ path }) => !isGoPath(path) && !isRustPath(path))
+			.map((mapFile) => [mapFile.path, mapFile.references]),
 	)
 	const seen = new Set<string>()
 	const active = new Set<string>()

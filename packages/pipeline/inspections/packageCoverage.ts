@@ -1,32 +1,102 @@
-import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
+import type { PackageCoverageGap, PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
+import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { OversizedBodyError } from "@carlnotes/server/publicFetch"
-import { GoModuleProxyError } from "./goModuleProxy"
-import { NpmRegistryError } from "./npmRegistry"
 import type { PackageDependency } from "./packageDependencies"
+import { PackageRegistryError } from "./packageRegistryFetch"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPackageReleaseNoteAvailable } from "./packageReleaseNotes"
 import { isLaterRelease } from "./packageReleaseSupport"
 import { isStableVersion } from "./packageVersions"
 import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
 
-// how a report names each registry and the metadata that was read from the registry
-const REGISTRY_NAMES = {
-	pypi: { registry: "PyPI", metadata: "PyPI metadata" },
-	npm: { registry: "npm", metadata: "npm metadata" },
-	go: { registry: "the Go module proxy", metadata: "Go module metadata" },
-} as const
+// how a report names a registry, the metadata that was read from the registry and a response that holds no metadata
+type RegistryNames = { registryName: string; metadataName: string; toStatusReason: (status: number) => string }
+const REGISTRY_NAMES: Record<PackageEcosystem, RegistryNames> = {
+	pypi: {
+		registryName: "PyPI",
+		metadataName: "PyPI metadata",
+		toStatusReason: (status) =>
+			status === 404 ? "PyPI did not list this package." : "Couldn’t read the package metadata from PyPI.",
+	},
+	npm: {
+		registryName: "npm",
+		metadataName: "npm metadata",
+		toStatusReason: (status) => `npm returned HTTP ${status} for the package metadata.`,
+	},
+	go: {
+		registryName: "the Go module proxy",
+		metadataName: "Go module metadata",
+		toStatusReason: (status) => `The Go module proxy returned HTTP ${status} for the module.`,
+	},
+	cargo: {
+		registryName: "crates.io",
+		metadataName: "crates.io metadata",
+		toStatusReason: (status) =>
+			status === 404 ? "crates.io did not list this crate." : `crates.io returned HTTP ${status} for the crate.`,
+	},
+}
+
+/**
+ * Looks one package up. Returns null after recording the package's gap if the lookup found no evidence.
+ */
+type RegistryLookup = (
+	packageName: string,
+	readEvidence: () => Promise<PackageReleaseEvidence | null>,
+) => Promise<PackageReleaseEvidence | null>
+
+type CreateRegistryLookupOptions = {
+	ecosystem: PackageEcosystem
+	packageCoverageGaps: PackageCoverageGap[]
+	signal?: AbortSignal
+}
+
+/**
+ * Creates the lookup of one registry's packages. A failed lookup costs only its own package. A registry that is down
+ * past its retries ends the lookups, and every later package keeps the same gap without another wait.
+ */
+export function createRegistryLookup({
+	ecosystem,
+	packageCoverageGaps,
+	signal,
+}: CreateRegistryLookupOptions): RegistryLookup {
+	let registryOutageReason: string | undefined
+	return async (packageName, readEvidence) => {
+		// send nothing more to a registry that is down
+		signal?.throwIfAborted()
+		if (registryOutageReason) {
+			packageCoverageGaps.push({ packageName, packageCoverageReason: registryOutageReason })
+			return null
+		}
+		try {
+			return await readEvidence()
+		} catch (error) {
+			// stop if the Inspection was stopped. record any other failure as the package's gap
+			signal?.throwIfAborted()
+			const packageCoverageReason = packageRegistryFailureReason(error, ecosystem)
+			packageCoverageGaps.push({ packageName, packageCoverageReason })
+			// only a failure that outlasted its retries marks the registry as down
+			registryOutageReason = isTransientDependency(error, "registry") ? packageCoverageReason : undefined
+			return null
+		}
+	}
+}
+
+/**
+ * Explains a lookup that a private repository's read skipped because it would have sent a name with no public proof.
+ */
+export function unconfirmedPackageReason(ecosystem: PackageEcosystem, packageLabel: string): string {
+	const { registryName } = REGISTRY_NAMES[ecosystem]
+	return `Carl skipped the ${registryName} lookup because he couldn’t confirm this ${packageLabel} was public.`
+}
 
 /**
  * Describes a failed registry lookup without its raw error.
  */
 export function packageRegistryFailureReason(error: unknown, ecosystem: PackageEcosystem = "npm"): string {
 	// describe registry response failures
-	const { registry: registryName, metadata: metadataName } = REGISTRY_NAMES[ecosystem]
-	if (error instanceof NpmRegistryError) {
-		return `npm returned HTTP ${error.status} for the package metadata.`
-	}
-	if (error instanceof GoModuleProxyError) {
-		return `The Go module proxy returned HTTP ${error.status} for the module.`
+	const { registryName, metadataName, toStatusReason } = REGISTRY_NAMES[ecosystem]
+	if (error instanceof PackageRegistryError) {
+		return toStatusReason(error.status)
 	}
 	// distinguish oversized metadata
 	if (error instanceof OversizedBodyError) {
@@ -51,7 +121,7 @@ export function packageReleaseCoverageReasons(
 	asOf = new Date(),
 ): string[] {
 	// include incomplete coverage and missing metadata
-	const { registry: registryName } = REGISTRY_NAMES[dependency.ecosystem ?? "npm"]
+	const { registryName } = REGISTRY_NAMES[dependency.ecosystem ?? "npm"]
 	const reasons = [...(source.packageCoverageReasons ?? [])]
 	if (source.incomplete && !reasons.length) {
 		reasons.push("Couldn’t verify the complete release history.")

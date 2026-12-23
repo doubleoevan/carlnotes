@@ -1,12 +1,24 @@
 // the architecture read over a stubbed model: a Security read stores its texts with the secret values of the READMEs it
-// read redacted, and another kind's read stores them as returned
+// read redacted, and another kind's read stores them as returned. every kind's read sends a Cargo manifest with its
+// private addresses masked
 import { afterEach, expect, mock, test } from "bun:test"
-import type { InspectionKind } from "@carlnotes/contracts/enums"
+import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
-import { readInspectionArchitecture } from "./readInspectionArchitecture"
+import {
+	EMPTY_ARCHITECTURE,
+	type ReadInspectionArchitectureOptions,
+	readInspectionArchitecture,
+} from "./readInspectionArchitecture"
 
 // a token the README's quick start holds, joined at run time so no token-shaped literal is in the source
 const README_TOKEN = ["ghp", "Zt8mQ2vL9xR4cW7kP3nB6yHf"].join("_")
+
+// a Cargo manifest with a git dependency on github.com and a private registry, neither with a credential
+const CARGO_MANIFEST_TEXT = [
+	"[dependencies]",
+	'parcel-kit = { git = "https://github.com/acme/parcel-kit" }',
+	'parcel-core = { version = "1", registry-index = "https://crates.acme.example/index" }',
+].join("\n")
 
 // put every spy back
 afterEach(() => {
@@ -69,3 +81,47 @@ test("another kind's read stores its texts as returned", async () => {
 	const { architecture } = await readArchitectureEchoingToken("quality")
 	expect(architecture.components[0]?.role).toBe(`Serves orders with ${README_TOKEN}`)
 })
+
+test.each(inspectionKinds)("%s sends a Cargo manifest with its private addresses masked", async (inspectionKind) => {
+	// hide the git address too if the caller does not know the visibility
+	const unknownVisibilityRequest = await sendCargoArchitectureRequest({ inspectionKind })
+	expect(unknownVisibilityRequest).toContain("parcel-kit = { git = ")
+	expect(unknownVisibilityRequest).not.toContain("crates.acme.example")
+	expect(unknownVisibilityRequest).not.toContain("github.com")
+
+	// keep the github.com address for a public repository alone
+	const publicRequest = await sendCargoArchitectureRequest({ inspectionKind, isPrivateRepository: false })
+	expect(publicRequest).toContain("https://github.com/acme/parcel-kit")
+	expect(publicRequest).not.toContain("crates.acme.example")
+})
+
+// make the architecture read of a repository with the Cargo manifest and return the request that the model received
+async function sendCargoArchitectureRequest(
+	visibilityOptions: Pick<ReadInspectionArchitectureOptions, "inspectionKind" | "isPrivateRepository">,
+): Promise<string> {
+	// keep the request and return an empty map
+	let architectureRequest = ""
+	stubInspectModel(async (request) => {
+		architectureRequest = JSON.stringify(request)
+		return toStubTextTurn(JSON.stringify(EMPTY_ARCHITECTURE))
+	})
+
+	// the snapshot and its tree
+	const snapshotFiles = new Map([
+		["Cargo.toml", CARGO_MANIFEST_TEXT],
+		["src/main.rs", "fn main() {}"],
+	])
+	const treeEntries = [...snapshotFiles.entries()].map(([filePath, fileText]) => ({
+		path: filePath,
+		size: fileText.length,
+	}))
+	await readInspectionArchitecture({
+		...visibilityOptions,
+		treeEntries,
+		snapshotFiles,
+		findings: [],
+		riskPlaces: [],
+		limitCents: 500,
+	})
+	return architectureRequest
+}

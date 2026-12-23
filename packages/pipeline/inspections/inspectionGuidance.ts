@@ -24,8 +24,9 @@ import {
 } from "./inspectionGuidanceEvidence"
 import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { findFileSecretValues, redactInspectionModelFiles, redactInspectionSecretValues } from "./secretValues"
+import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
 import { unreportedWorkerDispatches, verifyWorkerDispatch, workerAssessment } from "./workerDispatchRechecks"
 
 // the guidance prompt of a kind with its own, and Performance's for the rest
@@ -53,7 +54,7 @@ async function judge(
 	priorInspectionGuidanceInput?: InspectionGuidanceInput,
 	shouldAssessDispatch = false,
 ): Promise<Judgment> {
-	const { snapshotFiles, signal, inspectionKind, litellmApiKey, pinnedInspection } = options
+	const { snapshotFiles, signal, inspectionKind, litellmApiKey, pinnedInspection, isPrivateRepository } = options
 	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal, pinnedInspection })
 	const guidanceEvidence = currentGuidanceEvidence(snapshotEvidence, inspectionGuidanceInput)
 	const { digest: evidenceDigest, quotedControlPaths } = guidanceEvidence
@@ -82,7 +83,9 @@ async function judge(
 		loadPerformanceControlsBlock(inspectionKind),
 		loadPromptFragment("inspection-fix-guidance"),
 	])
-	const maskedSnapshotFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles)
+	const maskedSnapshotFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, {
+		isPrivateRepository,
+	})
 	const { lines, dependencies, inspectionGuidanceEvidence, excerpts } =
 		maskedSnapshotFiles === snapshotFiles
 			? guidanceEvidence

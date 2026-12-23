@@ -4,9 +4,9 @@ import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/in
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { eq, sql } from "drizzle-orm"
 import { createStoredCheckpointStore, type InspectionCheckpointStore } from "./inspectionCheckpoint"
-import { readInspectionTree } from "./inspectionFileRules"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
+import { readInspectionTree } from "./readInspectionTree"
 import type { RepositoryName, RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
 
 // a pinned Inspection as its activities read it

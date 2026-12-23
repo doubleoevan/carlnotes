@@ -1,11 +1,14 @@
 // the read history tests: an incremental read's update names the areas whose files differ from the last read's hashes,
-// a stored baseline decodes to one state, and a recheck treats an unusable baseline as missing
+// a stored baseline decodes to one state, a recheck treats an unusable baseline as missing, a staged read lists the
+// languages that its reader parsed as syntax, which a later read and a recheck compare with their selected files, and
+// a partial refresh stores no read evidence
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import {
 	restoreConnectionPool,
 	type SentQuery,
 	stubConnectionPool,
 	toSelectionRow,
+	toTableUpdates,
 } from "@carlnotes/db/connectionPoolStub"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import * as monitoring from "@carlnotes/server/monitoring"
@@ -14,9 +17,14 @@ import {
 	type InspectionReadEvidence,
 	type InspectionReadPlan,
 	inspectionUpdate,
+	markPartialRead,
+	needsSyntaxBaseline,
+	stageInspectionEvidence,
 	unchangedInspectionEvidence,
 } from "./inspectionReadHistory"
 import { INSPECTION_MAP_VERSION } from "./inspectionRepositoryMap"
+import { inspectionPolicyKey } from "./inspectionScopes"
+import type { PinnedInspectionRow } from "./pinnedInspection"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import { TEST_PINNED_READ } from "./sourceReadTestFixtures"
 
@@ -119,35 +127,193 @@ test("a stored baseline decodes as usable, missing, outdated or unreadable, and 
 	expect(decodeReadEvidence(toStoredEvidence(usableEvidence), "topic-1").evidence).toEqual(usableEvidence)
 })
 
-test("a recheck compares a usable baseline and treats an outdated or unreadable one as missing", async () => {
-	spyOn(monitoring, "reportWarning").mockImplementation(() => {})
+// the commit of the last read, which the stored baseline was read at
+const LAST_COMMIT_SHA = "a".repeat(40)
+
+// run a recheck's comparison of the pinned read's own evidence with a stored baseline at the last commit
+async function compareWithBaseline(
+	readEvidence: InspectionReadEvidence,
+	storedReadBaseline: unknown,
+): Promise<Set<string> | undefined> {
+	// the fields of the history row that the recheck selects, in their order
 	const historySelection = {
 		readEvidence: inspections.readEvidence,
 		readBaseline: inspectionRepositories.readBaseline,
 		inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
 	}
-	const lastCommitSha = "a".repeat(40)
 
 	// the stubbed history row holds the read's own evidence and the stored baseline
-	let storedReadBaseline: unknown
 	stubConnectionPool(({ text }: SentQuery) => {
 		if (!text.includes('from "inspections" inner join "topic_repositories"')) {
 			return []
 		}
-		const historyRow = toSelectionRow(historySelection, {
-			readEvidence: toReadEvidence(TEST_PINNED_READ.commitSha),
-			inspectedCommitSha: lastCommitSha,
-		})
+		const historyRow = toSelectionRow(historySelection, { readEvidence, inspectedCommitSha: LAST_COMMIT_SHA })
 		return [[historyRow[0], storedReadBaseline, historyRow[2]]]
 	})
 
+	// compare the pinned read's evidence with the baseline
+	return unchangedInspectionEvidence(TEST_PINNED_READ)
+}
+
+test("a recheck compares a usable baseline and treats an outdated or unreadable one as missing", async () => {
+	spyOn(monitoring, "reportWarning").mockImplementation(() => {})
+	const readEvidence = toReadEvidence(TEST_PINNED_READ.commitSha)
+
 	// a usable baseline leaves the unchanged file to the recheck without a model
-	storedReadBaseline = toStoredEvidence(toReadEvidence(lastCommitSha))
-	expect(await unchangedInspectionEvidence(TEST_PINNED_READ)).toEqual(new Set(["src/orders.ts"]))
+	const usableReadBaseline = toStoredEvidence(toReadEvidence(LAST_COMMIT_SHA))
+	expect(await compareWithBaseline(readEvidence, usableReadBaseline)).toEqual(new Set(["src/orders.ts"]))
 
 	// an outdated or unreadable baseline compares nothing
-	for (const unusableReadBaseline of [toStoredEvidence(toReadEvidence(lastCommitSha, 1)), UNDECODABLE_READ_EVIDENCE]) {
-		storedReadBaseline = unusableReadBaseline
-		expect(await unchangedInspectionEvidence(TEST_PINNED_READ)).toBeUndefined()
+	for (const unusableReadBaseline of [
+		toStoredEvidence(toReadEvidence(LAST_COMMIT_SHA, 1)),
+		UNDECODABLE_READ_EVIDENCE,
+	]) {
+		expect(await compareWithBaseline(readEvidence, unusableReadBaseline)).toBeUndefined()
 	}
+})
+
+// the languages that a read under the current policy lists, and the languages that a read parsed before Python
+const CURRENT_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go", "python", "rust"]
+const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
+
+// the fields of a read's evidence that say which languages its reader parsed as syntax
+type SyntaxFields = Pick<InspectionReadEvidence, "syntaxLanguages" | "hasPythonSyntax">
+
+// stage a full read's evidence under the policy key that its pass started with, and return the evidence that the
+// update stores
+async function stageReadEvidence(policyKey?: string): Promise<InspectionReadEvidence> {
+	// mute the warning of an unreadable value and record the sent queries
+	spyOn(monitoring, "reportWarning").mockImplementation(() => {})
+	const sentQueries = stubConnectionPool()
+
+	// a pinned Performance read and its plan of a full read of one file
+	const pinnedInspection: PinnedInspectionRow = {
+		...TEST_PINNED_READ,
+		inspectionKind: "performance",
+		startedAt: new Date(),
+	}
+	const { map: storedMap, selection } = toReadEvidence(TEST_PINNED_READ.commitSha)
+	const readPlan = {
+		map: { ...storedMap, files: storedMap.files.map((mapFile) => ({ ...mapFile, calls: [] })) },
+		selection,
+		aiModelAlias: "inspection-findings",
+		decision: { mode: "full", reasons: ["first"], paths: [] },
+		commitCount: null,
+	}
+	await stageInspectionEvidence(pinnedInspection, readPlan as unknown as InspectionReadPlan, {
+		architecture: EMPTY_ARCHITECTURE,
+		usage: { policyKey },
+	})
+
+	// only the read evidence among the update's values decodes as usable
+	const [evidenceUpdate] = toTableUpdates(sentQueries, "inspections")
+	const stagedEvidence = evidenceUpdate?.values
+		.map((sentValue) => decodeReadEvidence(sentValue, TEST_PINNED_READ.topicId).evidence)
+		.find((sentEvidence) => sentEvidence !== undefined)
+
+	// throw an error if the update stored no read evidence
+	if (!stagedEvidence) {
+		throw new Error("The update stored no read evidence")
+	}
+	return stagedEvidence
+}
+
+test("a read under the current policy lists every language that the reader parses as syntax, with no Python marker", async () => {
+	// a pass with no policy key of its own, and a pass that started under the current policy key
+	for (const policyKey of [undefined, inspectionPolicyKey("performance")]) {
+		const stagedEvidence = await stageReadEvidence(policyKey)
+		expect(stagedEvidence.policyKey).toBe(inspectionPolicyKey("performance"))
+		expect(stagedEvidence.syntaxLanguages).toEqual(CURRENT_SYNTAX_LANGUAGES)
+		expect(stagedEvidence).not.toHaveProperty("hasPythonSyntax")
+
+		// the list holds Python and Rust though the read's snapshot held no file of either
+		expect(needsSyntaxBaseline(stagedEvidence, ["app/main.py", "src/lib.rs"])).toBe(false)
+	}
+})
+
+test("a read staged under an older policy lists the base languages alone, so a Python or Rust selection needs a baseline", async () => {
+	// a pass that started under an older policy key keeps its key and lists the base languages
+	const stagedEvidence = await stageReadEvidence("performance-policy-before-python")
+	expect(stagedEvidence.policyKey).toBe("performance-policy-before-python")
+	expect(stagedEvidence.syntaxLanguages).toEqual(BASE_SYNTAX_LANGUAGES)
+	expect(stagedEvidence).not.toHaveProperty("hasPythonSyntax")
+
+	// a selection with a Python or a Rust file needs a baseline, and a selection of the base languages does not
+	expect(needsSyntaxBaseline(stagedEvidence, ["src/orders.ts", "app/main.py"])).toBe(true)
+	expect(needsSyntaxBaseline(stagedEvidence, ["src/orders.ts", "src/lib.rs"])).toBe(true)
+	expect(needsSyntaxBaseline(stagedEvidence, ["src/orders.ts", "web/App.tsx", "web/app.js", "cmd/main.go"])).toBe(false)
+})
+
+test("evidence from before the list reads as the base languages, and as Python too if it has the Python marker", () => {
+	// evidence stored before the list, without and with the Python marker
+	const evidenceWithoutPythonMarker = toReadEvidence(LAST_COMMIT_SHA)
+	const evidenceWithPythonMarker = { ...evidenceWithoutPythonMarker, hasPythonSyntax: true }
+
+	// evidence with the marker lacks Rust alone. evidence with neither lacks Python and Rust
+	expect(needsSyntaxBaseline(evidenceWithPythonMarker, ["app/main.py"])).toBe(false)
+	expect(needsSyntaxBaseline(evidenceWithPythonMarker, ["src/lib.rs"])).toBe(true)
+	expect(needsSyntaxBaseline(evidenceWithoutPythonMarker, ["app/main.py"])).toBe(true)
+	expect(needsSyntaxBaseline(evidenceWithoutPythonMarker, ["src/lib.rs"])).toBe(true)
+
+	// both hold the base languages. a path counts by its extension alone, in any letter case
+	const baseLanguagePaths = [
+		"src/orders.ts",
+		"web/App.tsx",
+		"web/app.js",
+		"cmd/main.go",
+		"docs/lib.rs.md",
+		"rs/notes.txt",
+	]
+	expect(needsSyntaxBaseline(evidenceWithPythonMarker, baseLanguagePaths)).toBe(false)
+	expect(needsSyntaxBaseline(evidenceWithoutPythonMarker, baseLanguagePaths)).toBe(false)
+	expect(needsSyntaxBaseline(evidenceWithPythonMarker, ["SRC/LIB.RS"])).toBe(true)
+})
+
+// a read's evidence whose map also holds a Rust file, with the syntax fields of the read
+function toRustReadEvidence(commitSha: string, syntaxFields: SyntaxFields): InspectionReadEvidence {
+	const readEvidence = toReadEvidence(commitSha)
+	const mapFiles = readEvidence.map.files.flatMap((mapFile) => [
+		{ ...mapFile, path: "src/lib.rs", hash: "lib-hash", language: "rust" },
+		mapFile,
+	])
+	return { ...readEvidence, ...syntaxFields, map: { ...readEvidence.map, files: mapFiles } }
+}
+
+test("a line-based Rust baseline supplies no shortcut for rechecks, and a baseline that lists Rust compares again", async () => {
+	const readEvidence = toRustReadEvidence(TEST_PINNED_READ.commitSha, { syntaxLanguages: CURRENT_SYNTAX_LANGUAGES })
+
+	// the syntax fields of baselines whose reads took Rust as lines. they are evidence from before the list, with and
+	// without the Python marker, and evidence staged under an older policy
+	const lineBasedSyntaxFields: SyntaxFields[] = [
+		{},
+		{ hasPythonSyntax: true },
+		{ syntaxLanguages: BASE_SYNTAX_LANGUAGES },
+	]
+
+	// a recheck compares nothing with each of these baselines
+	for (const syntaxFields of lineBasedSyntaxFields) {
+		const lineBasedBaseline = toStoredEvidence(toRustReadEvidence(LAST_COMMIT_SHA, syntaxFields))
+		expect(await compareWithBaseline(readEvidence, lineBasedBaseline)).toBeUndefined()
+	}
+
+	// a baseline whose read parsed Rust as syntax leaves both unchanged files to the recheck without a model
+	const rustSyntaxBaseline = toStoredEvidence(
+		toRustReadEvidence(LAST_COMMIT_SHA, { syntaxLanguages: CURRENT_SYNTAX_LANGUAGES }),
+	)
+	expect(await compareWithBaseline(readEvidence, rustSyntaxBaseline)).toEqual(new Set(["src/lib.rs", "src/orders.ts"]))
+})
+
+test("a partial refresh stores no read evidence and adds the incomplete reason", async () => {
+	// mute the warning of an unreadable value, and mark the pinned read as partial
+	spyOn(monitoring, "reportWarning").mockImplementation(() => {})
+	const sentQueries = stubConnectionPool()
+	await markPartialRead(TEST_PINNED_READ)
+
+	// the update sets the read evidence to null, and none of its values decodes as evidence
+	const [partialUpdate] = toTableUpdates(sentQueries, "inspections")
+	expect(partialUpdate?.text).toContain('"read_evidence" = $')
+	expect(partialUpdate?.values).toContain(null)
+	expect(JSON.stringify(partialUpdate?.values)).toContain("incomplete")
+	const decodedStates = partialUpdate?.values.map((sentValue) => decodeReadEvidence(sentValue, "topic-1").state)
+	expect(decodedStates).not.toContain("usable")
 })

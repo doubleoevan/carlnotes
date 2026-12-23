@@ -1,4 +1,4 @@
-// parse and order the versions of npm packages and Go modules
+// parse and order the versions of npm packages, Go modules, crates and Rust itself
 
 // a release with no prerelease: 1.2.3 on npm, and v1.2.3 or v2.0.0+incompatible for a Go module
 const STABLE_VERSION_PATTERN = /^(?:\d+\.\d+\.\d+|v\d+\.\d+\.\d+(?:\+incompatible)?)$/
@@ -8,6 +8,17 @@ const PSEUDO_VERSION_PATTERN = /^v\d+\.\d+\.\d+-(?:[\w.-]+\.)?\d{14}-[0-9a-f]{12
 
 // a go line such as 1.24, 1.24.3 or 1.25rc1, and a toolchain line with go before the version
 const GO_VERSION_PATTERN = /^(?:go)?(\d+)\.(\d+)(?:\.(\d+)|(beta|rc)(\d+))?/
+
+// the numbers of a Rust version. the minor and patch numbers may be missing, and the rest of a toolchain channel may
+// follow the numbers
+const RUST_VERSION_PATTERN = /^(\d{1,9})(?:\.(\d{1,9}))?(?:\.(\d{1,9}))?(?:-.+)?$/
+
+// a crate version: three numbers, then an optional prerelease and build
+const CRATE_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
+
+// one comparator of a Cargo requirement: an optional operator, then up to three parts that are numbers or wildcards,
+// then an optional prerelease and build
+const CARGO_COMPARATOR_PATTERN = /^(?:[=^~]|[<>]=?)?\s*(?:\d+|\*)(?:\.(?:\d+|\*)){0,2}(?:-[\w.-]+)?(?:\+[\w.-]+)?$/
 
 /**
  * Checks whether a version is a release instead of a prerelease or an untagged commit.
@@ -56,4 +67,72 @@ function toGoVersionParts(goVersion: string): number[] {
 		return [Number(major), Number(minor), prerelease === "beta" ? 0 : 1, Number(prereleaseNumber)]
 	}
 	return [Number(major), Number(minor), 2, Number(patch)]
+}
+
+/**
+ * Orders two Rust versions with the earlier version first. A missing minor or patch number counts as 0. What follows
+ * the numbers of a toolchain channel, as in 1.85.0-beta.1, is ignored, because Cargo checks a rust-version against the
+ * numbers alone. Returns undefined if either version names no number, as the stable channel does.
+ */
+export function compareRustVersions(firstVersion: string, secondVersion: string): number | undefined {
+	const firstPaddedVersion = toThreePartVersion(firstVersion)
+	const secondPaddedVersion = toThreePartVersion(secondVersion)
+	if (!firstPaddedVersion || !secondPaddedVersion) {
+		return undefined
+	}
+	return Bun.semver.order(firstPaddedVersion, secondPaddedVersion)
+}
+
+/**
+ * Checks whether a text names a Rust version by its numbers, as 1.85 does and the stable channel does not.
+ */
+export function isRustVersionNumber(rustVersion: string): boolean {
+	return toThreePartVersion(rustVersion) !== undefined
+}
+
+// a Rust version's numbers as three parts, or undefined for a text that starts with no number
+function toThreePartVersion(rustVersion: string): string | undefined {
+	const [, major, minor = "0", patch = "0"] = rustVersion.trim().match(RUST_VERSION_PATTERN) ?? []
+	return major === undefined ? undefined : `${Number(major)}.${Number(minor)}.${Number(patch)}`
+}
+
+/**
+ * Checks whether a text is a crate version in full: three numbers, then an optional prerelease and build.
+ */
+export function isCrateVersion(crateVersion: string): boolean {
+	return CRATE_VERSION_PATTERN.test(crateVersion)
+}
+
+/**
+ * Checks whether a crate version satisfies a Cargo requirement. As Cargo reads it, a comparator with no operator is a
+ * caret requirement unless it has a wildcard, and a comma joins two comparators that must both hold.
+ */
+export function satisfiesCargoRequirement(crateVersion: string, cargoRequirement: string): boolean {
+	// Bun accepts a text that is no range as any version, so check each comparator's form first
+	const cargoComparators = cargoRequirement.split(",").map((cargoComparator) => cargoComparator.trim())
+	if (!cargoComparators.every((cargoComparator) => CARGO_COMPARATOR_PATTERN.test(cargoComparator))) {
+		return false
+	}
+
+	// name the caret that Cargo implies. a space joins two comparators for Bun, as a comma does for Cargo
+	const semverRange = cargoComparators
+		.map((cargoComparator) => (/^\d[^*]*$/.test(cargoComparator) ? `^${cargoComparator}` : cargoComparator))
+		.map(removeBuildPart)
+		.join(" ")
+	return Bun.semver.satisfies(removeBuildPart(crateVersion), semverRange)
+}
+
+// Cargo never compares the build part of a version or a comparator. Bun reads a hyphen in that part as a prerelease
+function removeBuildPart(versionText: string): string {
+	return versionText.replace(/\+.*$/, "")
+}
+
+/**
+ * Checks whether a later release of a crate can break the code that uses the installed version. Cargo holds a crate to
+ * the first number of its version that is not zero, so 0.8.0 can break code that uses 0.7.5 and 1.3.0 cannot break
+ * code that uses 1.2.3.
+ */
+export function isBreakingCrateRelease(installedCrateVersion: string, laterCrateVersion: string): boolean {
+	// the installed version with no operator is the caret requirement that names Cargo's compatible versions
+	return !satisfiesCargoRequirement(laterCrateVersion, installedCrateVersion)
 }

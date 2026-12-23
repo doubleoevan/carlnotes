@@ -6,7 +6,7 @@ import { realpathSync } from "node:fs"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
 
 // the default spend limit in dollars. INSPECTION_EVAL_LIMIT_DOLLARS may lower the limit
-const DEFAULT_LIMIT_DOLLARS = 200
+export const DEFAULT_LIMIT_DOLLARS = 200
 const refusals: ReservationRefusal[] = []
 
 // identify the exact fixture and round without logging request or response content
@@ -101,6 +101,57 @@ export function readEvalLimitDollars(limitSetting: string | undefined): number {
 	return limitDollars
 }
 
+// open a spend record with every table that an admission or a read of the record needs
+function openSpendDatabase(spendRecordPath: string): Database {
+	// wait for another process's transaction and hold each charge at its reserved or settled amount
+	const spendDatabase = new Database(spendRecordPath, { create: true })
+	spendDatabase.exec("PRAGMA busy_timeout=10000")
+	spendDatabase.exec(
+		"CREATE TABLE IF NOT EXISTS charges (id TEXT PRIMARY KEY, amount INTEGER NOT NULL, pending INTEGER NOT NULL)",
+	)
+	// preserve each denied request independently of the charge total
+	spendDatabase.exec(
+		"CREATE TABLE IF NOT EXISTS refused_reservations (attempt_id TEXT NOT NULL, details TEXT NOT NULL)",
+	)
+	// keep route evidence separate from charge admission
+	spendDatabase.exec("CREATE TABLE IF NOT EXISTS model_attempts (id TEXT PRIMARY KEY, details TEXT NOT NULL)")
+	// keep each admitted hold's maximum, which a settled charge no longer shows
+	spendDatabase.exec("CREATE TABLE IF NOT EXISTS admitted_holds (attempt_id TEXT PRIMARY KEY, amount INTEGER NOT NULL)")
+	return spendDatabase
+}
+
+/**
+ * Returns a spend record's total with its pending holds, and the largest hold that the spend record has admitted.
+ * Throws an error if a charge has no hold, because the record's largest hold is then unknown.
+ */
+export function readEvalSpendRecord(spendRecordPath: string): {
+	microdollars: number
+	largestHoldMicrodollars: number
+} {
+	const spendDatabase = openSpendDatabase(spendRecordPath)
+	try {
+		// read the total and the largest hold in one statement, so that both come from the same moment
+		const spendTotals = spendDatabase
+			.query<{ microdollars: number; largestHoldMicrodollars: number; hasUnknownHold: number }, []>(
+				`SELECT (SELECT coalesce(sum(amount),0) FROM charges) AS microdollars,
+					(SELECT coalesce(max(amount),0) FROM admitted_holds) AS largestHoldMicrodollars,
+					EXISTS (SELECT 1 FROM charges WHERE id NOT IN (SELECT attempt_id FROM admitted_holds)) AS hasUnknownHold`,
+			)
+			.get()
+
+		// a record from before holds were kept would make a suite look as if it fits
+		if (spendTotals?.hasUnknownHold) {
+			throw new Error("The spend record has a charge with no hold. Set INSPECTION_EVAL_LEDGER to a new file")
+		}
+		return {
+			microdollars: spendTotals?.microdollars ?? 0,
+			largestHoldMicrodollars: spendTotals?.largestHoldMicrodollars ?? 0,
+		}
+	} finally {
+		spendDatabase.close()
+	}
+}
+
 /**
  * Shares the evaluation allowance across arms, retries and process restarts.
  */
@@ -114,17 +165,7 @@ export function createEvalSpendRecord(
 	close: () => void
 } {
 	// open the shared charge ledger before reserving any attempt
-	const spendDatabase = new Database(spendRecordPath, { create: true })
-	spendDatabase.exec("PRAGMA busy_timeout=10000")
-	spendDatabase.exec(
-		"CREATE TABLE IF NOT EXISTS charges (id TEXT PRIMARY KEY, amount INTEGER NOT NULL, pending INTEGER NOT NULL)",
-	)
-	// preserve each denied request independently of the charge total
-	spendDatabase.exec(
-		"CREATE TABLE IF NOT EXISTS refused_reservations (attempt_id TEXT NOT NULL, details TEXT NOT NULL)",
-	)
-	// keep route evidence separate from charge admission
-	spendDatabase.exec("CREATE TABLE IF NOT EXISTS model_attempts (id TEXT PRIMARY KEY, details TEXT NOT NULL)")
+	const spendDatabase = openSpendDatabase(spendRecordPath)
 	const limitMicrodollars = limitDollars * 1_000_000
 	// serialize admissions even when separate processes run concurrently
 	const totalSpendQuery = spendDatabase.query<{ amount: number }, []>(
@@ -162,8 +203,9 @@ export function createEvalSpendRecord(
 			spendDatabase.run("INSERT INTO refused_reservations VALUES (?, ?)", [modelAttempt.id, JSON.stringify(refusal)])
 			return refusal
 		}
-		// hold the reserved amount until the model attempt's final cost arrives
+		// hold the reserved amount until the model attempt's final cost arrives, and keep the hold's size after that
 		spendDatabase.run("INSERT INTO charges VALUES (?, ?, 1)", [modelAttempt.id, pendingMicrodollars])
+		spendDatabase.run("INSERT INTO admitted_holds VALUES (?, ?)", [modelAttempt.id, pendingMicrodollars])
 	})
 	function record(attempt: EvalCharge, pendingCents?: number): void {
 		// throw outside the transaction to keep the refusal without charging it

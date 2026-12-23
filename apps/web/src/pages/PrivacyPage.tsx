@@ -89,7 +89,7 @@ We use third-party providers to run the service. Each one receives only what its
 | GitHub | Repository access for Health Code Inspections | Requests for the selected repository's files, metadata, releases and commits through the GitHub App or CarlNotes' own token. For its dependencies, requests for their public release notes and whether their GitHub repositories are public |
 | OpenAI | Health Code Inspections when you choose a GPT model, and moderation of images other people see | Relevant code, file names and repository context for GPT. Each avatar you upload and each image you share to a team room. OpenAI does not train its models on data sent through its API |
 | Exa and Firecrawl | Web search and page fetching | Search queries derived from ordinary Topic context, and public links selected for fetching. For public repositories, Exa receives the homepage URL and selected public links from the README. Web searches in public inspection chat can send Exa package names. Private personal sources text is excluded from search queries |
-| Source APIs, npm, PyPI and the Go module proxy | Reading sources and checking package versions | Requests for source content, and public package and module names for version checks |
+| Source APIs, npm, PyPI, crates.io and the Go module proxy | Reading sources and checking package versions | Requests for source content, and public package, crate and module names for version checks |
 | Resend | Email delivery and receiving | Email addresses and outbound email contents, plus messages delivered to the address Carl sends brew reports from. Inspection emails for private repositories include only finding titles, a link to the Topic, and the podcast episode's cover, title and link |
 | Expo, with Apple Push Notification service and Firebase Cloud Messaging | Mobile push notifications you turn on | Your device's push token, and each notification's title, text, and link. A notification names a topic or chat room, a finding's title, or who mentioned you, and never includes a chat message's text |
 | Langfuse | Pipeline tracing | Prompts and responses for ordinary scans and chat. We disable content tracing for inspection model calls, chat with inspection context and private Personal sources calls |
@@ -229,7 +229,7 @@ export function PrivacyPage() {
 		<main className={LEGAL_PAGE_CLASS}>
 			<h1 className={PAGE_TITLE_CLASS}>Privacy Policy</h1>
 			<p className="text-muted-foreground mt-2 text-sm">
-				Effective date: July 24, 2026 · Last updated: December 18, 2026
+				Effective date: July 24, 2026 · Last updated: December 22, 2026
 			</p>
 			<Markdown options={LEGAL_TABLE_MARKDOWN_OPTIONS}>{PRIVACY_BODY}</Markdown>
 		</main>

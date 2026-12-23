@@ -1,12 +1,5 @@
 import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
-import { reportError } from "@carlnotes/server/monitoring"
-import { runWithRetries } from "@carlnotes/server/retry"
-import {
-	type RepositoryName,
-	RepositoryReadError,
-	type RepositoryReader,
-	type RepositoryTreeEntry,
-} from "./repositoryReader"
+import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Match the reader’s supported source and configuration formats.
 const sourceExtensions = new Set([
@@ -167,14 +160,21 @@ export function isPythonTest(fileName: string): boolean {
 	return /(?:^|\/)(?:test_[^/]*|[^/]*_test|conftest)\.py$/i.test(fileName)
 }
 
-export function isExcludedByName({ fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
+/**
+ * Matches a Rust file under a benches folder, a tests.rs module file and a file named with a _test or _tests suffix.
+ */
+export function isRustTest(filePath: string): boolean {
+	return /(?:^|\/)(?:benches\/.*|tests|[^/]*_tests?)\.rs$/i.test(filePath)
+}
+
+export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
 	// Exclude lockfiles, minified files and snapshots.
 	if (LOCKFILE_NAMES.has(fileName) || fileName.includes(MINIFIED_NAME_PART) || fileName.endsWith(".snap")) {
 		return true
 	}
 
 	// Respect the kind’s test and generated file policy.
-	if (!shouldIncludeTests && isPythonTest(fileName)) {
+	if (!shouldIncludeTests && (isPythonTest(fileName) || isRustTest(`${folderPath}/${fileName}`))) {
 		return true
 	}
 	return [...(shouldIncludeTests ? [] : TEST_NAME_PARTS), ...GENERATED_NAME_PARTS].some((namePart) =>
@@ -191,207 +191,6 @@ export function hasInspectableExtension(fileName: string): boolean {
 
 	// Treat extension case consistently across filesystems.
 	return INSPECTABLE_EXTENSIONS.has(fileName.slice(extensionStart + 1).toLowerCase())
-}
-
-// Apply the deepest matching Git attribute last, including explicit resets.
-type AttributeRule = { scope: string; pattern: Bun.Glob; values: [string, boolean][] }
-// Bound GitHub requests, retained patterns and CPU for a single selection.
-const MAX_ATTRIBUTE_FILES = 64
-const MAX_ATTRIBUTE_BYTES = 512 * 1024
-const MAX_ATTRIBUTE_RULES = 2048
-const MAX_ATTRIBUTE_CHECKS = 4_000_000
-// Refuse the selection before a partial policy can admit generated source.
-function attributeLimitError(): RepositoryReadError {
-	return new RepositoryReadError("failed", "Git attributes exceeded the Inspection selection limit")
-}
-// Decode a Git C-quoted pattern before splitting the attributes that follow it.
-function splitAttributeRule(line: string): string[] {
-	if (!line.startsWith('"')) {
-		return /^[#!]/.test(line) ? [] : line.split(/\s+/)
-	}
-	// Accept a quoted filename with spaces, escaped punctuation or UTF-8 bytes in octal.
-	const quoted = /^"((?:[^"\\]|\\(?:[abtnvfr"\\]|[0-3][0-7]{2}))*)"\s+/.exec(line)
-	if (!quoted?.[1]) {
-		return []
-	}
-	// Decode adjacent octal bytes together so non-ASCII paths survive.
-	const escapes: Record<string, string> = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r" }
-	const pattern = quoted[1].replace(/(?:\\[0-3][0-7]{2})+|\\(.)/g, (match, escaped: string | undefined) => {
-		if (escaped) {
-			return escapes[escaped] ?? escaped
-		}
-		// Convert only the matched octal run.
-		return Buffer.from(
-			match
-				.slice(1)
-				.split("\\")
-				.map((octal) => Number.parseInt(octal, 8)),
-		).toString()
-	})
-	return [pattern, ...line.slice(quoted[0].length).split(/\s+/)]
-}
-// Compile each folder's patterns once.
-function inspectionAttributes(attributeFiles: ReadonlyMap<string, string>): (path: string) => boolean {
-	const rulesByFolder = new Map<string, AttributeRule[]>()
-	let ruleCount = 0
-	for (const [attributeFile, attributeText] of attributeFiles) {
-		const folderPrefix = attributeFile.slice(0, -".gitattributes".length)
-		const rules: AttributeRule[] = []
-		rulesByFolder.set(folderPrefix, rules)
-		// Keep rule order within each file.
-		for (const line of attributeText.split(/\r?\n/)) {
-			const [rawPattern, ...attributeTokens] = splitAttributeRule(line.trim())
-			if (!rawPattern || rawPattern.endsWith("/")) {
-				continue
-			}
-			// Accept only Linguist's exclusion attributes.
-			const attributeValues = attributeTokens.flatMap(linguistAttributes)
-			if (!attributeValues.length) {
-				continue
-			}
-			// Interpret an unanchored basename at every depth under this directory.
-			if (++ruleCount > MAX_ATTRIBUTE_RULES || rawPattern.length > 1024) {
-				throw attributeLimitError()
-			}
-			rules.push({ scope: folderPrefix, pattern: attributePattern(rawPattern), values: attributeValues })
-		}
-	}
-	return matchInspectionAttributes(rulesByFolder)
-}
-// Match unanchored basenames at any depth.
-function attributePattern(rawPattern: string): Bun.Glob {
-	return new Bun.Glob(rawPattern.includes("/") ? rawPattern.replace(/^\//, "") : `**/${rawPattern}`)
-}
-function linguistAttributes(token: string): [string, boolean][] {
-	const match = token.match(/^([-!]?)(linguist-(?:generated|vendored|documentation))(?:=(true|false))?$/)
-	return match?.[2] ? [[match[2], !match[1] && match[3] !== "false"]] : []
-}
-
-function matchInspectionAttributes(rulesByFolder: Map<string, AttributeRule[]>): (path: string) => boolean {
-	let remainingChecks = MAX_ATTRIBUTE_CHECKS
-	// Visit ancestor directories from root to leaf so deeper rules can undo earlier exclusions.
-	return (path) => {
-		const activeExclusions = new Set<string>()
-		for (let slashIndex = -1; ; ) {
-			const rules = rulesByFolder.get(path.slice(0, slashIndex + 1))
-			if (rules) {
-				// Bound matching independently of the file download limit.
-				remainingChecks -= rules.length
-				if (remainingChecks < 0) {
-					throw attributeLimitError()
-				}
-				applyAttributeRules(path, rules, activeExclusions)
-			}
-			// End after the file's own directory.
-			slashIndex = path.indexOf("/", slashIndex + 1)
-			if (slashIndex < 0) {
-				return activeExclusions.size > 0
-			}
-		}
-	}
-}
-
-function applyAttributeRules(path: string, rules: AttributeRule[], activeExclusions: Set<string>): void {
-	for (const { scope: folderPrefix, pattern, values: attributeValues } of rules) {
-		if (!pattern.match(path.slice(folderPrefix.length))) {
-			continue
-		}
-		// Resolve each attribute independently.
-		for (const [attributeName, isActive] of attributeValues) {
-			if (!isActive) {
-				activeExclusions.delete(attributeName)
-				continue
-			}
-			// Preserve other active exclusions on this path.
-			activeExclusions.add(attributeName)
-		}
-	}
-}
-
-/**
- * Applies Git attributes at the pinned commit and marks folders with unreadable rules.
- */
-export async function readInspectionTree(
-	reader: Pick<RepositoryReader, "listTree" | "readFiles">,
-	repository: RepositoryName,
-	commit: string,
-): Promise<RepositoryTreeEntry[]> {
-	const entries = await reader.listTree(repository, commit)
-	const attributeFiles = entries.filter((entry) => /(^|\/)\.gitattributes$/.test(entry.path) && !sharedExclusion(entry))
-
-	if (!attributeFiles.length) {
-		return entries
-	}
-	// Keep unaffected folders readable without admitting source under unverified rules.
-	try {
-		return await applyTreeAttributes(entries, attributeFiles, reader, repository, commit)
-	} catch (error) {
-		reportError(error, "inspection", { step: "attributes" })
-		return excludeMissingAttributeScopes(entries, attributeFiles)
-	}
-}
-
-// Exclude only descendants of the unread rule files.
-function excludeMissingAttributeScopes(
-	entries: RepositoryTreeEntry[],
-	missingFiles: RepositoryTreeEntry[],
-): RepositoryTreeEntry[] {
-	const missingScopes = new Set(missingFiles.map(({ path }) => path.slice(0, -".gitattributes".length)))
-	return entries.map((entry) => {
-		for (let slashIndex = -1; ; ) {
-			if (missingScopes.has(entry.path.slice(0, slashIndex + 1))) {
-				return { ...entry, isAttributeScopeMissing: true, linguistExcluded: true }
-			}
-			// Visit only ancestor directories.
-			slashIndex = entry.path.indexOf("/", slashIndex + 1)
-			if (slashIndex < 0) {
-				return entry
-			}
-		}
-	})
-}
-
-async function applyTreeAttributes(
-	entries: RepositoryTreeEntry[],
-	attributeFiles: RepositoryTreeEntry[],
-	reader: Pick<RepositoryReader, "readFiles">,
-	repository: RepositoryName,
-	commit: string,
-): Promise<RepositoryTreeEntry[]> {
-	// Bound both request count and memory before fetching any file.
-	if (
-		attributeFiles.length > MAX_ATTRIBUTE_FILES ||
-		attributeFiles.some((attributeFile) => attributeFile.size > 256 * 1024) ||
-		attributeFiles.reduce((totalBytes, attributeFile) => totalBytes + attributeFile.size, 0) > MAX_ATTRIBUTE_BYTES
-	) {
-		throw attributeLimitError()
-	}
-	// Retry the same bounded selection once before marking its folders incomplete.
-	const attributes = await runWithRetries({
-		attempts: 2,
-		delayMs: 200,
-		runAttempt: () =>
-			reader.readFiles(
-				repository,
-				commit,
-				attributeFiles.map((attributeFile) => attributeFile.path),
-			),
-	})
-	// Reject replies above the file count or total byte limit.
-	if (
-		attributes.size > attributeFiles.length ||
-		[...attributes.values()].reduce((totalBytes, attributeText) => totalBytes + Buffer.byteLength(attributeText), 0) >
-			MAX_ATTRIBUTE_BYTES
-	) {
-		throw attributeLimitError()
-	}
-	// Compile once per tree.
-	const missing = attributeFiles.filter(({ path }) => !attributes.has(path))
-	const isExcludedByAttributes = inspectionAttributes(attributes)
-	const checked = entries.map((entry) =>
-		isExcludedByAttributes(entry.path) ? { ...entry, linguistExcluded: true } : entry,
-	)
-	return missing.length ? excludeMissingAttributeScopes(checked, missing) : checked
 }
 
 /**

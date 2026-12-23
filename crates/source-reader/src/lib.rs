@@ -12,13 +12,16 @@ pub mod shared_text;
 pub mod snapshot_reader;
 pub mod snapshot_stream;
 
-// one file and its syntax
+// one file
 pub mod content_hash;
 pub mod file_reader;
-pub mod go_syntax;
 pub mod language;
-pub mod python_syntax;
 pub mod repository_path;
+
+// the syntax of each language
+pub mod go_syntax;
+pub mod python_syntax;
+pub mod rust_syntax;
 pub mod script_syntax;
 pub mod syntax_tree;
 

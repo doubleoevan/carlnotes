@@ -107,7 +107,9 @@ impl GoModules {
                     };
                     go_modules.work_files_by_folder.insert(manifest_folder, go_work_file);
                 }
-                PackageManifest::PackageJson { .. } | PackageManifest::Python { .. } => {}
+                PackageManifest::PackageJson { .. }
+                | PackageManifest::Python { .. }
+                | PackageManifest::Cargo { .. } => {}
             }
         }
         go_modules
@@ -224,17 +226,11 @@ fn strip_module<'path>(import_path: &'path str, module_path: &str) -> Option<&'p
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::import_resolver::to_selection;
 
-    /// Builds the modules of a repository from its files.
+    /// Builds the modules of a repository from its files. A folder of Go files is a package.
     fn to_go_modules(files: &[(&str, &str)]) -> GoModules {
-        let paths: Vec<String> = files.iter().map(|(path, _)| (*path).to_owned()).collect();
-        let manifest_texts: Vec<_> = files
-            .iter()
-            .filter(|(path, _)| !path.ends_with(".go"))
-            .map(|(path, text)| ((*path).to_owned(), (*text).to_owned()))
-            .collect();
-
-        // a folder of Go files is a package
+        let (paths, manifest_texts) = to_selection(files, |path| !path.ends_with(".go"));
         GoModules::read(&manifest_texts, &paths)
     }
 

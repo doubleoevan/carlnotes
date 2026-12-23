@@ -5,9 +5,10 @@ import type {
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import { readGoDependencies } from "./goDependencies"
 import { readNpmDependencies } from "./npmDependencies"
-import { bindPackageCallSites, type PackageUsage } from "./packageCallSites"
+import { bindPackageCallSites, type PackageUsage, toWorkspacePackageKey } from "./packageCallSites"
 import type { PackageReplacementReview } from "./packageReplacementReviews"
 import { readPythonDependencies } from "./pythonDependencies"
+import { readRustDependencies } from "./rustDependencies"
 import { countCandidates } from "./staticCheckCounts"
 
 export type PackageDependency = {
@@ -30,8 +31,16 @@ export type PackageDependency = {
 	pythonVersion?: string
 	coversPythonRuntimes?: (requiresPython: string) => boolean
 	hasPythonLock?: boolean
+	// the Rust version that a Cargo package promises to build on, or undefined if the project names none
+	rustVersion?: string
+	// the Rust version that a release of the crate needs, read from the crate's registry metadata
+	readRequiredRustVersion?: (packageVersion: string) => string | undefined
 	declarationPath?: string
 	declarationLine?: number
+	// each line that declares the crate at this version. an inherited declaration is cited in the workspace root
+	cargoDeclarations?: { filePath: string; line: number; requirement?: string }[]
+	// the sha256 that Cargo.lock records for the crate file of the installed version
+	lockChecksum?: string
 	node: string | null
 	packageManager: string
 	workspaceCheckCommands: string[]
@@ -62,6 +71,15 @@ export function readDependencies(
 	packageCoverageGaps.push(...goDependencies.packageCoverageGaps)
 	for (const dependency of goDependencies.dependencies) {
 		dependencies.set(`${dependency.workspace}:${dependency.packageName}`, dependency)
+	}
+
+	// add the crates. a Cargo package is a workspace of its own
+	const rustDependencies = readRustDependencies({ files, sourceRead: packageUsage })
+	packageCoverageGaps.push(...rustDependencies.packageCoverageGaps)
+	for (const dependency of rustDependencies.dependencies) {
+		// a crate that one package uses at more than one version has a row for each, and its calls join no row
+		const versionKey = dependency.isPackageCallCoverageIncomplete ? `:${dependency.installedPackageVersion}` : ""
+		dependencies.set(`${toWorkspacePackageKey(dependency)}${versionKey}`, dependency)
 	}
 
 	// Bind each Python project’s uses once across its runtime-specific pins.

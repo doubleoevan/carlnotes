@@ -39,7 +39,13 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
-Each package change has a row in **Issues**. Select the package name to open its repository or its PyPI page. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json`, `go.mod` or a Python dependency file even when no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
+Each package change has a row in **Issues**. Select the package name to open its repository or its page on PyPI or
+crates.io. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the
+issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type
+and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in
+`package.json`, `go.mod`, `Cargo.toml` or a Python dependency file even if no file imports it. If you have prompt
+access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the
+bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
 
 Open **Report** for Stack health. If Carl couldn’t verify every dependency or release, the report explains the limits of the inspection.
 
@@ -79,6 +85,47 @@ Your agent gets the package evidence and the checks your project declares. Carl 
 Carl skips private indexes, local replacements and versions he can’t verify. In a private repository he needs evidence
 that a package and its installed version are public before looking up its name on PyPI. If PyPI stays down,
 open **Show incomplete checks** for the gaps. The report keeps the changes Carl could verify.
+
+### Rust crates
+
+Select a workspace with Rust source and a `Cargo.toml`. Carl checks each crate that a `Cargo.toml` declares directly
+and reads the installed version in `Cargo.lock`. If you pick one member of a Cargo workspace, Carl still reads the
+`Cargo.toml` and `Cargo.lock` at the workspace root, so the member keeps the dependencies that it inherits. He takes
+your Rust version from `rust-version` or a numbered channel in `rust-toolchain.toml` and uses the lower one if you set
+both.
+
+For example, if you call `reqwest::get`, Carl can link a reqwest release to that line. He looks up the crate’s stable
+releases on crates.io and reads its release notes on GitHub, in the repository that crates.io names. A release that
+needs a newer Rust than your project declares gets no recommendation. Neither does a yanked release. If the author
+yanked the version you have installed, Carl reports it. He names a replacement only if the yank message links another
+crate on crates.io and your code calls the yanked crate.
+
+A Fix Prompt can suggest a feature at that call, a replacement crate or a yanked version to review. For an upgrade it
+names the requirement’s line in `Cargo.toml` and gives your coding agent the commands to run: `cargo update -p` with
+the exact version, `cargo check` and `cargo test`. If the release needs a Rust version and your project names none,
+the prompt says so. Carl never runs Cargo, a build script or your code.
+
+Carl never looks up a crate from a git repository, another registry or a `[patch]` or `[replace]` section. He also
+skips a crate if `Cargo.lock` doesn’t settle its installed version. **Show incomplete checks** lists each of these
+crates with the reason. A crate from a local path is local code, so Carl leaves it out with no note. Before a model
+reads your Cargo files, Carl masks every address in them except crates.io’s own. In a public repository, `github.com`
+repository addresses stay too.
+
+In a private repository Carl looks up a crate only if he has already seen that exact version on crates.io while
+reading a public repository. He matches the name, the version and the checksum in your `Cargo.lock`. Few crates pass
+that test, so expect most of a private repository’s crates under **Show incomplete checks**.
+
+Tech Stack has these limits for Rust:
+
+- It reads no test code, so it can’t link a release to a call in a test.
+- It never runs a build script and can’t see the code that one writes.
+- It doesn’t read `.cargo/config.toml` to find a replaced source and never contacts another registry.
+- It checks no advisory database.
+- A crate that sets its own library name can’t be matched to its calls. `md-5` is one, because code calls it `md5`.
+  Carl lists such a crate under **Show incomplete checks**.
+- crates.io asks for at most one request a second, and all inspections share it. A workspace with 300 direct crates
+  spends about five minutes on lookups, or longer if other inspections look up crates at the same time.
+- If crates.io stays down, the report keeps the changes Carl could verify.
 
 ### How Carl checks a replacement
 
@@ -274,6 +321,10 @@ For Python, Carl recognizes `tests/`, `test_*.py`, `*_test.py` and `conftest.py`
 skip that code. Every inspection skips `.venv`, `venv`, `env`, `site-packages`, `__pycache__`, `.tox`, `.nox`,
 `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `build`, `dist` and folders ending in `.egg-info`.
 
+For Rust, Carl recognizes `tests/`, `benches/`, `tests.rs`, `*_test.rs` and `*_tests.rs` as tests. Performance and
+Tech Stack skip those files. Inside any other file the local checks treat code marked `#[cfg(test)]` or `#[test]` as
+test code. Only Code Quality takes leads from it. Every inspection skips `target` and `vendor`.
+
 - A repo at or under 345.0 MB is inspected whole unless you switch on workspaces. If the workspaces you pick fit, Carl
   reads every eligible file in them.
 - For a larger repo, you can still start right away, or switch on fewer workspaces. Carl reads whole files up to
@@ -307,8 +358,8 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript, Go and Python, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules and Python packages on PyPI. |
-| Read-only | Java, Kotlin, Scala, C, C++, C#, F#, Objective-C, Swift, Rust, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
+| Full | TypeScript, JavaScript, Go, Python and Rust, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI and Rust crates on crates.io. |
+| Read-only | Java, Kotlin, Scala, C, C++, C#, F#, Objective-C, Swift, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
@@ -318,11 +369,43 @@ such as Perl and R.
 If the local checks can't read a file, Carl inspects the rest. **Report** lists the file with **Files Carl could not
 read**.
 
+### Rust
+
+The local checks follow Rust calls through the modules of a crate and between the crates of a Cargo workspace. They
+point each inspection at different code.
+
+| Inspection | What the local checks look for in Rust |
+| --- | --- |
+| Performance | sqlx, Diesel, SeaORM, PostgreSQL, MySQL, SQLite, ScyllaDB and MongoDB queries in a loop, SQL reads with no limit, blocking file and HTTP calls and `std::thread::sleep` in async code, batches of tasks with no limit, model calls and worker queues |
+| Security | Shell commands, code loaded at run time, raw SQL, raw HTML, file paths and request URLs, each only if it takes a changing value |
+| Code Quality | Crates that a `Cargo.toml` declares and no code uses, source files that no module reaches, public functions, constants and statics that nothing uses, files over 400 lines and functions over 80 lines or nested four levels deep |
+| Tech Stack | The crates that each `Cargo.toml` declares and the calls that use them. See [Rust crates](#rust-crates). |
+
+Each match is a lead. Carl reads the code and reports an issue only if the code supports it.
+
+A Rust file counts as frontend code only if it draws a page or a screen, for example with Leptos, Yew, Dioxus or egui.
+A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
+
+The checks parse Rust and never compile it, so they have limits:
+
+- They know no types and resolve no traits. A method call on a value of unknown type links to no function.
+- They read a macro by its name and its tokens and never expand it.
+- Rust gets no import cycle check because the modules of one crate refer to each other by design.
+- The unused dependency check stays off for a package if one of its files uses a name that the checks can’t place. It
+  never reports a crate in `[dev-dependencies]`, because an example or a doc test can use it.
+- The unused code check reports an item only if no code outside your selection can use it. If a program sets its own
+  entry file in `Cargo.toml`, the check reports nothing for the private libraries beside it.
+- If the checks have to read a selection in batches, they can miss a renamed `pub use` or a module that only tests
+  declare. That happens if the two files involved land in different batches.
+
 ## When an inspection starts
 
 Carl follows Python calls through packages, including names exported from `__init__.py`. He checks for repeated
 Django or SQLAlchemy queries, blocking work in an async handler and unbounded batches of tasks. If an earlier
 inspection read Python as plain text, Carl reads the selected code in full once to learn these connections.
+
+If an earlier inspection read Rust as plain text, Carl also reads the selected code in full once. [Rust](#rust) lists
+what the local checks look for.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete read. A change of model needs one new full read. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
 

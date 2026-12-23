@@ -1,0 +1,14 @@
+[package]
+name = "parcel-worker"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = "0.4.38"
+futures.workspace = true
+parcel-store.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tracing.workspace = true

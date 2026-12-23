@@ -20,6 +20,22 @@ function pythonApiName(name: string, distribution: string): string {
 	return name.slice(separator + 1)
 }
 
+// make a Rust path such as Kettle::boil read as one name to the patterns of a clause: `$` is part of a name to every
+// pattern and never part of a Rust path. the crate's own name at the start of a path is dropped, as the source reader
+// drops it from a call site's API. a clause of another ecosystem is returned as it is
+function toApiText(noteLine: string, crateName?: string): string {
+	if (!crateName) {
+		return noteLine
+	}
+	const crateCodeName = RegExp.escape(crateName.replaceAll("-", "_"))
+	return noteLine.replaceAll(new RegExp(`\\b${crateCodeName}::`, "g"), "").replaceAll("::", "$")
+}
+
+// turn each $ of a name that a Rust clause matched back into ::
+function toApiPath(apiName: string | undefined, crateName?: string): string | undefined {
+	return crateName ? apiName?.replaceAll("$", "::") : apiName
+}
+
 // prefer the named API over a passing mention in a condition or example
 function toChangedPackageApiName(line: string, pythonDistribution?: string): string | undefined {
 	const claim =
@@ -68,6 +84,7 @@ export function parseReleaseNote(
 	dependency: Pick<PackageDependency, "ecosystem" | "packageName">,
 ): ReleaseNoteClause[] {
 	const pythonDistribution = dependency.ecosystem === "pypi" ? dependency.packageName : undefined
+	const crateName = dependency.ecosystem === "cargo" ? dependency.packageName : undefined
 	let sectionKind: "Breaking changes" | "New features" | undefined
 	return text.split(/\r?\n/).flatMap((entry) => {
 		// stop applying a heading as soon as the next section starts
@@ -93,16 +110,54 @@ export function parseReleaseNote(
 			)
 			.map((line) => {
 				// take the change kind from the heading for a bullet that starts with a specific call
+				const apiText = toApiText(line, crateName)
 				const bullet =
-					sectionKind && line.match(pythonDistribution ? /^\s*[-*]\s+`([\w.]+)\(\)`/ : /^\s*[-*]\s+`([\w$]+)\(\)`/)?.[1]
+					sectionKind &&
+					apiText.match(pythonDistribution ? /^\s*[-*]\s+`([\w.]+)\(\)`/ : /^\s*[-*]\s+`([\w$]+)\(\)`/)?.[1]
 				const bulletApiName = pythonDistribution && bullet ? pythonApiName(bullet, pythonDistribution) : bullet
+				const apiName = bulletApiName || toChangedPackageApiName(apiText, pythonDistribution)
 				return {
 					line,
-					api: bulletApiName || toChangedPackageApiName(line, pythonDistribution),
+					api: toApiPath(apiName, crateName),
 					packageChangeKinds: bulletApiName && sectionKind ? [sectionKind] : toPackageChangeKinds(line),
 				}
 			})
 	})
+}
+
+type PackageCallSites = PackageDependency["packageCallSites"]
+
+// the most names of a Rust path's end that a clause is matched with. a clause names a method, its type and at most the
+// two modules above the type, and the limit keeps a crate with many calls to three entries for each call
+const MAX_PATH_END_NAMES = 4
+
+/**
+ * Returns the lookup of a dependency's call sites by the API that a clause names. A note names a Rust path from any
+ * module of the crate, so a path of two to four names also matches the end of a call site's longer path.
+ */
+export function toCallSiteFinder({
+	ecosystem,
+	packageCallSites,
+}: Pick<PackageDependency, "ecosystem" | "packageCallSites">): (apiName: string) => PackageCallSites | undefined {
+	const sitesByApi = Map.groupBy(packageCallSites, (packageCallSite) => packageCallSite.api)
+	const sitesByPathEnd = ecosystem === "cargo" ? groupByPathEnd(packageCallSites) : undefined
+	return (apiName) => sitesByApi.get(apiName) ?? (apiName.includes("::") ? sitesByPathEnd?.get(apiName) : undefined)
+}
+
+// group a crate's call sites by the ends of their paths. the whole path is left out, because the call sites are grouped
+// by their whole paths already
+function groupByPathEnd(packageCallSites: PackageCallSites): Map<string, PackageCallSites> {
+	const sitesByPathEnd = new Map<string, PackageCallSites>()
+	for (const packageCallSite of packageCallSites) {
+		const pathNames = packageCallSite.api.split("::")
+		const longestEnd = Math.min(MAX_PATH_END_NAMES, pathNames.length - 1)
+		// one name alone is left out too, because it can belong to any type
+		for (let nameCount = 2; nameCount <= longestEnd; nameCount++) {
+			const pathEnd = pathNames.slice(-nameCount).join("::")
+			sitesByPathEnd.getOrInsertComputed(pathEnd, () => []).push(packageCallSite)
+		}
+	}
+	return sitesByPathEnd
 }
 
 function toPackageChangeKinds(line: string): InspectionPackageChange["packageChangeKinds"] {

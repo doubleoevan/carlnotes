@@ -436,30 +436,92 @@ release gate requires all 39 source issues and all 97 labels, including ten veri
 package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
 switch. Fix effort is reported separately.
 
-### Python fixtures and the release gate
+### Python and Rust fixtures and the release gate
 
 `pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a
 model runs. Its paired predecessor exports a session factory from the initializer. The target drops that export.
 `--suite python-upgrades` reads `tech-stack-python.json` and checks adoption, replacement and review with two clean
 controls. Python and Go package scores stay outside the 97 original labels.
 
-Use `--suite python-release --plan` for the unpaid rehearsal. Set `INSPECTION_EVAL_PRICE_LEDGER` to an existing
-SQLite ledger of settled model calls, `INSPECTION_EVAL_LEDGER` to the same change ledger for every invocation and
-`INSPECTION_EVAL_LIMIT_DOLLARS=60`. The plan takes the larger of the recorded target cost and its call count at
-the ledger’s mean settled price, then adds predecessor cost. The new Python package fixture uses the npm fixture as
-its initial price reference.
+`parcel-tracker` is a Cargo workspace of three members, `api`, `store` and `worker`, that moves parcels through depots
+on axum, sqlx and Tokio. Its labels plant four Performance issues beside four clean symbols.
 
-Remove `--plan` to run inventory, Python Tech Stack, the eight incremental pairs and the remaining full suites.
-`pythonRelease.ts` saves the plan, settled and reserved spend, completed results and unrun prices beside the ledger
-in a file ending in `.json`. Keep both files. An interrupted run can reuse completed results. A refused reservation
-stops the run and blocks a passing result. Never replace the ledger to restart its allowance.
-Only one release or reliability run can write results for a ledger at a time. Keep its SQLite `.lock` file in
+| Planted: file, symbol, finding type | Clean symbol, what keeps it clean |
+|---|---|
+| `store/src/parcels/reports.rs`, `build_depot_report`, `nPlusOneQuery` | `seed_scans`, a query in a loop inside `#[cfg(test)]` code |
+| `store/src/parcels/reports.rs`, `build_depot_report`, `unboundedQuery` | `build_parcel_summary`, a query with a limit |
+| `worker/src/refresh.rs`, `refresh_all_depots`, `unboundedFanOut` | `refresh_priority_depots`, eight recounts at a time through `buffer_unordered` |
+| `api/src/labels.rs`, `render_label`, `synchronousIoOnHotPath` | `get_depot_manifest`, a file read inside `spawn_blocking` |
+
+`rustCandidates.ts` checks the fixture's static candidates before the first model call of the Rust plan. It checks the
+four planted operations and the four clean symbols through `checkLabelledCandidates` in `labelledCandidates.ts`, which
+`pythonCandidates.ts` also calls. No paid suite grades Security or Quality on this fixture, so the check also requires
+exactly six Security candidates and four Quality candidates, each by its path, line and check.
+`rustCandidates.test.ts` runs the check in `bun test` with no request. The paired predecessor's rate query in
+`store/src/rates/bands.rs` orders by price alone. The fixture's tree also orders by carrier.
+
+`tech-stack-rust.json` is the Rust twin of `tech-stack.json`: a Cargo workspace with one member, its `Cargo.lock` and
+the release evidence of six crates, frozen behind a digest. It passes if all 3 planted changes have the expected type
+and fix text, none of the 4 clean files is flagged and no row falls outside the labels.
+
+| Planted crate | Change | Clean file | What keeps it clean |
+|---|---|---|---|
+| `parcel-reader` | A new feature for the function `tools/src/inventory.rs` calls, on a requirement inherited from the workspace root | `tools/src/stable.rs` | The newer `parcel-safe` release needs a newer Rust than the workspace's |
+| `parcel-legacy` | A yanked release that names `parcel-next` as its replacement | `tools/src/local.rs` | A local function named `fetch` |
+| `parcel-check` | A yanked release with no replacement, reviewed at its declaration in `tools/Cargo.toml` | `tools/src/limits.rs` | It uses `parcel-check`, whose review cites the declaration |
+| | | `tools/src/wire.rs` | It names `parcel-wire` by the crate's own library name, so no call joins the crate |
+
+The Rust suites have no `--suite` name of their own and the unflagged run leaves them out. They run in the Rust plan
+alone and their scores stay outside the 39 planted issues and the 97 labels.
+
+One runner, `pythonRelease.ts`, runs two ordered plans. `releasePlans.ts` holds the plans and prices their suites,
+and `releaseScores.ts` scores the results against the gate. `--suite python-release` runs inventory, Python Tech Stack,
+the eight incremental pairs and the remaining full suites. `--suite rust-release` runs `parcel-tracker` full,
+`tech-stack-rust` full and the `parcel-tracker` incremental pair first, then every suite of the Python plan in the
+same order. `bun run eval:inspection-findings:rust-release` starts the Rust plan under Doppler.
+
+Add `--plan` for the unpaid rehearsal. It prints both plans with each suite's estimate and each plan's total, then
+checks the selected plan's unrun suites with no model call. Set `INSPECTION_EVAL_PRICE_LEDGER` to the price history,
+an existing SQLite record of settled model calls. Set `INSPECTION_EVAL_LEDGER` to the change's spend record and keep
+the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=60`.
+
+An estimate takes the larger of the suite's recorded cost and its call count at the mean of the price history's
+latest 200 settled charges, then adds predecessor cost. The recorded cost comes from the price history's own `.json`
+checkpoint if that run finished the suite, and from the committed results if it did not. A fixture with no recorded
+cost takes a reference fixture's: `tech-stack` for `tech-stack-python` and `tech-stack-rust`,
+`freight-gateway/performance` for the full read of `parcel-tracker` and `model-calls` for its incremental pair. Each
+parcel reference is the costliest Performance record of its read mode, because the parcel tree is three times the size
+of the inventory tree.
+
+Remove `--plan` for the paid run. `pythonRelease.ts` saves the plan, settled and reserved spend, completed results
+and unrun prices beside the spend record in a file ending in `.json`. Keep both files. An interrupted run can reuse
+completed results.
+
+Before each suite the runner adds the spend record's total with its pending holds, the suite's estimate and room for
+one more hold: the largest that the spend record has admitted, and at least $5. If the sum would reach the limit, the
+run stops before that suite and refuses nothing. It prints each unrun suite with its estimate and the limit that would
+finish the run. It keeps every completed result, names the suite in the checkpoint as `stoppedBeforeSuiteKey` and exits
+with a failure. A stopped run is never a pass. A spend record with a charge from before holds were kept starts no run,
+because its largest hold is unknown. Set `INSPECTION_EVAL_LEDGER` to a new file for it. `releaseLimit.ts` holds the stop
+and the limit rule. In `bun test`, `releasePlans.test.ts` checks the plans, the prices and the run, and
+`releaseLimit.test.ts` checks the stop and the limit rule. Both run the stub suites of `releaseRunTestFixtures.ts`.
+
+A run with no checkpoint starts only at the $60 limit. Only the owner resumes a stopped run under a higher limit,
+from $60 up to the spend record's $200 maximum. The runner accepts a higher limit only if the checkpoint names the
+suite that its run stopped before, or if the checkpoint's next suite no longer fits under $60. The checkpoint keeps
+that name until every suite is finished, so an interrupted resume can use the same limit again. The runner never
+raises a limit itself, and neither does an agent that starts it. A refused reservation stops the run and blocks a
+passing result. A checkpoint that records one refuses every later run and rehearsal on that spend record, at any
+limit. Never replace the spend record to restart its allowance.
+
+Only one release or reliability run can write results for a spend record at a time. Keep its SQLite `.lock` file in
 place. The operating system releases the lock when the process exits. A resume requires the same recorded
 Inspection model. `inspectionReleaseSuite.ts` checks the fixture name, tree, labels, mode and both incremental
-maps before reusing a result. An incompatible result stays on disk and blocks the run. A checkpoint without a model cannot supply results to a new paid run.
+maps before reusing a result. An incompatible result stays on disk and blocks the run. A checkpoint without a model
+cannot supply results to a new paid run.
 
-After fixing a miss, use `--suite python-release --rerun-failed --plan` with the original ledger to price the
-affected reads from their last receipts and the ledger's settled prices. Remove `--plan` for the paid rerun.
+After fixing a miss, add `--rerun-failed --plan` to the same plan's `--suite` flag with the original ledger to price
+the affected reads from their last receipts and the ledger's settled prices. Remove `--plan` for the paid rerun.
 The runner saves the previous checkpoint beside it with a `.before-<timestamp>` suffix. It marks every requested
 read incomplete before starting, keeps the other suites and replaces each selected score with the latest attempt.
 The same gate checks the combined results. A rerun of an incremental pair includes its predecessor.
@@ -754,7 +816,10 @@ expected type and fix text, none of the 6 look-alikes is flagged and at most 2 r
 | `oldkit` | A deprecated module that no file imports | `localkit`, `indirectkit` | Replaced with a local folder, and indirect |
 | `lintkit` | An installed version its author retracted | `laterkit` | Released after the inspection date |
 
-`techStackEval.test.ts` scores both Tech Stack fixtures in `bun test` with no network and no model call.
+`techStackEval.test.ts` scores the npm, Go and Rust Tech Stack fixtures in `bun test` with no network request and a
+stubbed model. For the Rust fixture it pins the three actions in order, the four clean paths and the coverage gaps:
+`parcel-wire`, which no call could join, and the two yanked crates, which have no stable release. It also checks that a
+fixture whose digest differs from the pinned digest is refused before any model call.
 
 The release gate leaves these suites out: it still counts 39 planted issues and 97 labels. A full run scores them in
 rows of their own, and their findings do not change whether the gate is met. They have no predecessor, so an incremental

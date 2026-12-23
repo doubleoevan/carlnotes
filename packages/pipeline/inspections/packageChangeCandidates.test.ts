@@ -11,6 +11,7 @@ import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { dependency, files, source } from "./packageChangeTestFixtures"
+import type { PackageDependency } from "./packageDependencies"
 import { packageReplacementReviews } from "./packageReplacementReviews"
 import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
 import { verifyPackageChanges } from "./verifyPackageChanges"
@@ -304,4 +305,42 @@ test("a deprecated direct dependency without imports gets a review at the declar
 	expect(rows[0]?.inspectionFindingFingerprint).toBe(inspectionFindings[0]?.fingerprint)
 	expect(rows[0]?.packageCallSites).toEqual([])
 	expect(verifyPackageChanges({ ...verifyInput, snapshotFiles: new Map() }).inspectionFindings).toEqual([])
+})
+
+test("a release note that names the end of a crate path matches each call site whose longer path ends with it", () => {
+	const toCallSite = (apiName: string, callLine: number): PackageDependency["packageCallSites"][number] => ({
+		filePath: "src/main.rs",
+		symbolName: "open",
+		api: apiName,
+		line: callLine,
+	})
+	const toMatchedLines = (notedPath: string, ...callSites: PackageDependency["packageCallSites"]): number[] => {
+		// one release note names the path, and each row cites the call sites that the note matched
+		const crateDependency: PackageDependency = {
+			...dependency,
+			ecosystem: "cargo",
+			packageName: "kettle",
+			packageManager: "cargo",
+			node: null,
+			packageCallSites: callSites,
+		}
+		const releaseNote = { version: "1.2.0", text: `- Add a timeout to \`${notedPath}\``, url: source.url }
+		const packageChanges = packageChangeCandidates(crateDependency, { ...source, changes: [releaseNote] })
+		return packageChanges.flatMap((packageChange) =>
+			packageChange.packageCallSites.map((packageCallSite) => packageCallSite.line),
+		)
+	}
+	const longPathCallSite = toCallSite("flow::pipes::valves::Valve::open", 2)
+	const shortPathCallSite = toCallSite("valves::Valve::open", 3)
+	const otherItemCallSite = toCallSite("valves::Valve::close", 4)
+
+	// two to four names match the end of each longer path, and a path that ends with another item stays out
+	expect(toMatchedLines("Valve::open", longPathCallSite, shortPathCallSite, otherItemCallSite)).toEqual([2, 3])
+	expect(toMatchedLines("pipes::valves::Valve::open", longPathCallSite, shortPathCallSite, otherItemCallSite)).toEqual([
+		2,
+	])
+
+	// a call site of the whole path is found first, and one name alone never matches the end of a path
+	expect(toMatchedLines("Valve::open", longPathCallSite, toCallSite("Valve::open", 5))).toEqual([5])
+	expect(toMatchedLines("open", longPathCallSite, shortPathCallSite)).toEqual([])
 })

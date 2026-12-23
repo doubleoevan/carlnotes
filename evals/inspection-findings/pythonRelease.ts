@@ -1,405 +1,384 @@
-// Run the Python release fixtures in priority order. Keep reference results out of the write path.
-import { Database } from "bun:sqlite"
+// Run a release plan's fixtures in priority order. Keep reference results out of the write path.
 import { copyFile, rename } from "node:fs/promises"
 import type { InspectionModel } from "@carlnotes/contracts/enums"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
-import type { FixtureReport } from "./evaluateInspectionFixture"
-import {
-	MAX_UNLABELLED_COUNT,
-	passesFixtureChecks,
-	passesInspectionGate,
-	requiredControlFindingCount,
-	scoreInspectionKinds,
-} from "./inspectionEvalPolicy"
 import { evaluationSpend, withReleaseLedger } from "./inspectionEvalSpend"
-import { GO_FIXTURE_NAMES, loadNamedFixture, PERFORMANCE_CONTROL_FIXTURE_NAMES } from "./inspectionFixtures"
+import { GO_FIXTURE_NAMES, loadNamedFixture } from "./inspectionFixtures"
 import { runSuite } from "./inspectionReleaseSuite"
 import { checkInventoryCandidates } from "./pythonCandidates"
-import type { runTechStackEval } from "./techStackEval"
+import { printExpectedStop, type ReleaseSpendLimit, readReleaseLimitDollars, stopsBeforeSuite } from "./releaseLimit"
+import {
+	applyEstimates,
+	priceReleasePlan,
+	RELEASE_PLAN_NAMES,
+	type ReleasePlanName,
+	type ReleaseSuite,
+	type ReleaseSuiteResult,
+	RUST_SUITES,
+	readCheckpoint,
+	readMeanReceiptDollars,
+	toSuiteKey,
+} from "./releasePlans"
+import { failedSuites, passesFixture, passesTechStackChecks, type ReadModeScore, scoreReadMode } from "./releaseScores"
+import { checkParcelCandidates } from "./rustCandidates"
 
-type InspectionReadMode = "incremental" | "full"
-type TechStackReport = Awaited<ReturnType<typeof runTechStackEval>>["report"]
-export type ReleaseSuiteResult = FixtureReport | TechStackReport
-type FixtureCostReference = { fixtureName: string; receiptCount?: number; receiptDollars: number; setupDollars: number }
-export type ReleaseSuite = { fixtureName: string; mode: InspectionReadMode; estimate: number; key: string }
-const pairedFixtureNames = [
-	"inventory-service",
-	"orders-api",
-	"shop-monorepo",
-	...PERFORMANCE_CONTROL_FIXTURE_NAMES,
-	"quality-store",
-	"security-portal",
-	"tech-stack",
-]
-
-/** Blend recorded per-fixture receipt totals with a conservative per-attempt ledger floor. */
-export function priceSuites(
-	full: FixtureCostReference[],
-	incremental: FixtureCostReference[],
-	meanPrice: number,
-): ReleaseSuite[] {
-	function suite(fixtureName: string, mode: InspectionReadMode): ReleaseSuite {
-		// Use the existing package fixture until Python has its own receipts.
-		const name = fixtureName === "tech-stack-python" ? "tech-stack" : fixtureName
-		const reference = (mode === "full" ? full : incremental).find((row) => row.fixtureName === name)
-		if (!reference || !(meanPrice > 0)) {
-			throw new Error(`Missing fixture prices for ${name}`)
-		}
-		return { fixtureName, mode, key: `${mode}/${fixtureName}`, estimate: estimateCost(reference, meanPrice) }
-	}
-	// Give Python the first three reads and reserve the original release bars for their original fixtures.
-	return [
-		suite("inventory-service", "full"),
-		suite("tech-stack-python", "full"),
-		...pairedFixtureNames.map((name) => suite(name, "incremental")),
-		...[...pairedFixtureNames.slice(1), ...GO_FIXTURE_NAMES, "tech-stack-go"].map((name) => suite(name, "full")),
-	]
-}
-
-export function estimateCost(reference: FixtureCostReference, meanPrice: number): number {
-	// Include the predecessor and use the larger of observed spend and mean receipt price.
-	const estimate =
-		Math.max((reference.receiptCount ?? 2) * meanPrice, reference.receiptDollars) + reference.setupDollars
-	if (!Number.isFinite(estimate) || estimate <= 0) {
-		throw new Error("Missing fixture cost")
-	}
-	return Math.ceil(estimate * 100) / 100
-}
-
-export function readMeanReceiptDollars(path: string): number {
-	const history = new Database(path, { readonly: true })
-	try {
-		const row = history
-			.query<{ price: number }, []>("SELECT avg(amount) AS price FROM charges WHERE pending=0 AND amount>0")
-			.get()
-		// Require at least one positive settled charge.
-		if (!row?.price) {
-			throw new Error("Missing settled ledger prices")
-		}
-		return row.price / 1_000_000
-	} finally {
-		history.close()
-	}
-}
-
-function passesTechStackChecks(result: TechStackReport): boolean {
-	return (
-		result.passEnding === "finished" &&
-		result.isBarMet &&
-		result.otherModelCallCount === 0 &&
-		// Require a priced ranking and a complete delivery.
-		!result.unknownReceipts &&
-		result.rankingDollars > 0 &&
-		result.passedUnitCount === result.unitCount &&
-		Math.abs(result.receiptDollars - result.costDollars) < 0.000001
-	)
-}
-
-// Select all contributors to a failed group without changing the separate gate calculation.
-export function failedSuites(
-	plan: ReleaseSuite[],
-	results: Record<string, ReleaseSuiteResult>,
-	meanPrice: number,
-): ReleaseSuite[] {
-	return plan.flatMap((row) => {
-		const report = results[row.key]
-		if (!report) {
-			return [row]
-		}
-		// Price both phases again from the same ledger before replacing a failed attempt.
-		const retry = [{ ...row, estimate: estimateCost(report, meanPrice) }]
-		if ("isBarMet" in report) {
-			return passesTechStackChecks(report) ? [] : retry
-		}
-		return passesFixture(row, report, results) ? [] : retry
-	})
-}
-
-export function passesFixture(
-	row: ReleaseSuite,
-	report: FixtureReport,
-	results: Record<string, ReleaseSuiteResult>,
-): boolean {
-	// Keep the exact label and clean control checks for every read.
-	const control = PERFORMANCE_CONTROL_FIXTURE_NAMES.includes(row.fixtureName)
-	// Require a complete read and every labelled unit.
-	if (
-		!passesFixtureChecks(report, control ? 0 : MAX_UNLABELLED_COUNT) ||
-		report.passedUnitCount !== report.unitCount ||
-		report.changedPathRead === false ||
-		report.leftOutFindings.length
-	) {
-		return false
-	}
-	// Count extras across the same ten-issue suite, leaving independent languages separate.
-	if (control || !pairedFixtureNames.includes(row.fixtureName) || !report.unlabelledFindings.length) {
-		return true
-	}
-	// Combine only the other fixtures in this kind and read mode.
-	const peers = pairedFixtureNames.filter((name) => !PERFORMANCE_CONTROL_FIXTURE_NAMES.includes(name))
-	const extras = peers.reduce((sum, name) => {
-		const peer = results[`${row.mode}/${name}`]
-		return sum + (peer && "kind" in peer && peer.kind === report.kind ? peer.unlabelledFindings.length : 0)
-	}, 0)
-	return extras <= MAX_UNLABELLED_COUNT
-}
-
-type ReadModeScore = Omit<Parameters<typeof passesInspectionGate>[0], "checks"> & { isBarMet: boolean }
 type ReleaseGateProgress = ReturnType<typeof evaluationSpend> & {
 	isBarMet: boolean
+	stoppedBeforeSuiteKey?: string
 	unfinished: ReleaseSuite[]
 	full: ReadModeScore
 	incremental: ReadModeScore
-	independent: { name: string; passed: boolean }[]
-}
-function scoreReadMode(results: Record<string, ReleaseSuiteResult>, mode: InspectionReadMode): ReadModeScore {
-	const reports = pairedFixtureNames.map((name) => results[`${mode}/${name}`])
-	const fixtures = reports.filter((report): report is FixtureReport => !!report && "foundSymbols" in report)
-	const tech = reports.at(-1)
-	// Keep the original release denominators.
-	const found = fixtures.flatMap((row) => row.foundSymbols).length
-	const passed = reports.reduce((total, row) => total + (row?.passedUnitCount ?? 0), 0)
-	const units = reports.reduce((total, row) => total + (row?.unitCount ?? 0), 0)
-	const complete =
-		tech?.passEnding === "finished" &&
-		fixtures.length === pairedFixtureNames.length - 1 &&
-		fixtures.every(
-			(row) => row.passEnding === "finished" && !row.unfinishedSubjects.length && row.changedPathRead !== false,
-		)
-	// Keep controls independent of the ten-issue suites.
-	const checks = fixtures.every(
-		(row) =>
-			!row.flaggedCleanSymbols.length &&
-			!row.leftOutFindings.length &&
-			!row.secretMarkerLeakCount &&
-			(!PERFORMANCE_CONTROL_FIXTURE_NAMES.includes(row.fixtureName) ||
-				(!row.unlabelledFindings.length && row.foundSymbols.length === requiredControlFindingCount(row.fixtureName))),
-	)
-	const kinds = scoreInspectionKinds(fixtures).every((suite) => suite.passed)
-	const unsettled = reports.reduce((sum, row) => sum + (row?.unknownReceipts ?? 0), 0)
-	const offRoute = reports.reduce((sum, row) => sum + (row?.otherModelCallCount ?? 0), 0)
-	const isBarMet = passesInspectionGate({
-		found,
-		passed,
-		units,
-		complete,
-		unsettled,
-		offRoute,
-		checks: !!tech && "isBarMet" in tech && passesTechStackChecks(tech) && checks && kinds,
-	})
-	return { found, passed, units, complete, unsettled, offRoute, isBarMet }
+	independent: { name: string; key: string; passed: boolean }[]
 }
 
-/** Save an atomic checkpoint after each fixture, even if the next authorization fails. */
+/**
+ * Saves an atomic checkpoint after each fixture, even if the next authorization fails. The checkpoint of a plan that
+ * the limit stopped names the suite that its last stop came before, until every suite is finished.
+ */
 export async function saveReleaseProgress(
-	path: string,
-	results: Record<string, ReleaseSuiteResult>,
-	plan: ReleaseSuite[],
-	blocked: string[],
-	spend = evaluationSpend(),
+	progressPath: string,
+	suiteResults: Record<string, ReleaseSuiteResult>,
+	releasePlan: ReleaseSuite[],
+	blockedSuiteKeys: string[],
+	evalSpend = evaluationSpend(),
 	inspectionModel = defaultInspectionModel(),
+	stoppedBeforeSuiteKey?: string,
 ): Promise<ReleaseGateProgress> {
-	const { refused } = spend
-	const unfinished = plan.filter(
-		(row) => !results[row.key] || results[row.key]?.passEnding !== "finished" || blocked.includes(row.key),
+	const unfinishedSuites = releasePlan.filter(
+		(releaseSuite) =>
+			!suiteResults[releaseSuite.key] ||
+			suiteResults[releaseSuite.key]?.passEnding !== "finished" ||
+			blockedSuiteKeys.includes(releaseSuite.key),
 	)
-	const full = scoreReadMode(results, "full")
-	const incremental = scoreReadMode(results, "incremental")
-	// Keep the language fixtures outside the 97-unit denominator.
-	const independent = [...GO_FIXTURE_NAMES, "tech-stack-go", "tech-stack-python"].map((name) => {
-		const key = `full/${name}`
-		const report = results[key]
-		const suite = plan.find((row) => row.key === key)
-		const passed =
+	const fullReadScore = scoreReadMode(suiteResults, "full")
+	const incrementalReadScore = scoreReadMode(suiteResults, "incremental")
+	// Keep the language fixtures outside the 97-unit denominator. Add the Rust suites if the plan holds them.
+	const languageSuiteKeys = [...GO_FIXTURE_NAMES, "tech-stack-go", "tech-stack-python"].map((fixtureName) =>
+		toSuiteKey(fixtureName, "full"),
+	)
+	const rustSuiteKeys = RUST_SUITES.map(([fixtureName, readMode]) => toSuiteKey(fixtureName, readMode)).filter(
+		(suiteKey) => releasePlan.some((releaseSuite) => releaseSuite.key === suiteKey),
+	)
+	const independentSuites = [...languageSuiteKeys, ...rustSuiteKeys].map((suiteKey) => {
+		const suiteResult = suiteResults[suiteKey]
+		const releaseSuite = releasePlan.find((planSuite) => planSuite.key === suiteKey)
+		const isSuitePassed =
 			// Check independent language suites on their own bars.
-			!!report &&
-			("isBarMet" in report ? passesTechStackChecks(report) : !!suite && passesFixture(suite, report, results))
-		return { name, passed }
+			!!suiteResult &&
+			("isBarMet" in suiteResult
+				? passesTechStackChecks(suiteResult)
+				: !!releaseSuite && passesFixture(releaseSuite, suiteResult, suiteResults))
+		return { name: suiteKey.slice(suiteKey.indexOf("/") + 1), key: suiteKey, passed: isSuitePassed }
 	})
-	// Never infer success from the completed portion of a capped gate.
+	// Never infer success from the completed portion of a refused or stopped gate.
 	const isBarMet =
-		!refused && !unfinished.length && full.isBarMet && incremental.isBarMet && independent.every((row) => row.passed)
-	const summary = { isBarMet, ...spend, unfinished, full, incremental, independent }
-	await Bun.write(`${path}.tmp`, JSON.stringify({ ...summary, inspectionModel, plan, results }, null, 2))
-	await rename(`${path}.tmp`, path)
-	return summary
+		!evalSpend.refused &&
+		!unfinishedSuites.length &&
+		fullReadScore.isBarMet &&
+		incrementalReadScore.isBarMet &&
+		independentSuites.every((independentSuite) => independentSuite.passed)
+	const lastPlanStop = unfinishedSuites.length ? { stoppedBeforeSuiteKey } : {}
+	const releaseProgress = {
+		isBarMet,
+		...evalSpend,
+		...lastPlanStop,
+		unfinished: unfinishedSuites,
+		full: fullReadScore,
+		incremental: incrementalReadScore,
+		independent: independentSuites,
+	}
+	await Bun.write(
+		`${progressPath}.tmp`,
+		JSON.stringify({ ...releaseProgress, inspectionModel, plan: releasePlan, results: suiteResults }, null, 2),
+	)
+	await rename(`${progressPath}.tmp`, progressPath)
+	return releaseProgress
 }
 
-export async function runPythonRelease(
-	planOnly: boolean,
+/**
+ * Runs one named release plan on the spend record and the price history that the environment names.
+ */
+export async function runRelease(
+	planName: ReleasePlanName,
+	isPlanOnly: boolean,
 	inspectionModel?: InspectionModel,
-	rerunFailed = false,
+	shouldRerunFailed = false,
 ): Promise<number> {
-	const path = Bun.env.INSPECTION_EVAL_LEDGER
-	const history = Bun.env.INSPECTION_EVAL_PRICE_LEDGER
-	if (!history || !path || path === history || Number(Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS) !== 60) {
-		throw new Error("Set one $60 ledger and a separate read-only price history")
+	const spendRecordPath = Bun.env.INSPECTION_EVAL_LEDGER
+	const priceHistoryPath = Bun.env.INSPECTION_EVAL_PRICE_LEDGER
+	if (!priceHistoryPath || !spendRecordPath || spendRecordPath === priceHistoryPath) {
+		throw new Error("Set INSPECTION_EVAL_LEDGER and a separate read-only INSPECTION_EVAL_PRICE_LEDGER")
 	}
 	// Own the checkpoint before looking for previous results.
-	const run = (): Promise<number> =>
-		runReleaseSuites(path, history, planOnly, inspectionModel ?? defaultInspectionModel(), rerunFailed)
-	return planOnly ? run() : withReleaseLedger(path, run)
+	const runNamedPlan = (): Promise<number> =>
+		runReleasePlan({
+			planName,
+			spendRecordPath,
+			priceHistoryPath,
+			limitSetting: Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS,
+			isPlanOnly,
+			inspectionModel: inspectionModel ?? defaultInspectionModel(),
+			shouldRerunFailed,
+		})
+	return isPlanOnly ? runNamedPlan() : withReleaseLedger(spendRecordPath, runNamedPlan)
 }
 
-async function runReleaseSuites(
-	path: string,
-	history: string,
-	planOnly: boolean,
-	inspectionModel: InspectionModel,
-	rerunFailed: boolean,
-): Promise<number> {
-	// Price every fixture before allowing any model call.
-	const full = await Bun.file(new URL("../results/inspection-findings.json", import.meta.url)).json()
-	const incremental = await Bun.file(
-		new URL("../results/scoped-reads/inspection-findings-anthropic-premium-incremental.json", import.meta.url),
-	).json()
-	// Quote every fixture before the first model request.
-	const plan = priceSuites(full.fixtureReports, incremental.fixtureReports, readMeanReceiptDollars(history))
-	// Resume only this ledger’s checkpoint.
-	const progressPath = `${path}.json`
-	const results = await resumeResults(progressPath, planOnly, rerunFailed, plan, inspectionModel)
+// the plan, the files and the owner's limit setting of one release run
+type ReleaseRunOptions = {
+	planName: ReleasePlanName
+	spendRecordPath: string
+	priceHistoryPath: string
+	limitSetting: string | undefined
+	isPlanOnly: boolean
+	inspectionModel: InspectionModel
+	shouldRerunFailed: boolean
+	// the read of one suite and the unpaid candidate check, which a test replaces with stubs
+	runReleaseSuite?: typeof runSuite
+	checkCandidates?: (planName: ReleasePlanName) => Promise<void>
+}
+
+/**
+ * Prices and resumes one plan, then runs its unrun suites until one would not fit under the owner's limit.
+ */
+export async function runReleasePlan({
+	planName,
+	spendRecordPath,
+	priceHistoryPath,
+	limitSetting,
+	isPlanOnly,
+	inspectionModel,
+	shouldRerunFailed,
+	runReleaseSuite = runSuite,
+	checkCandidates = checkPlanCandidates,
+}: ReleaseRunOptions): Promise<number> {
+	// Quote every fixture before the first model request. A rehearsal prints every plan before any rule refuses it.
+	const releasePlan = await priceReleasePlan(planName, priceHistoryPath)
+	if (isPlanOnly) {
+		await printPlans(priceHistoryPath)
+	}
+	// Resume only this spend record's checkpoint.
+	const progressPath = `${spendRecordPath}.json`
+	const releaseCheckpoint = await readCheckpoint(progressPath)
+	const suiteResults = await resumeResults(
+		progressPath,
+		shouldRerunFailed,
+		releasePlan,
+		inspectionModel,
+		runReleaseSuite,
+	)
 	// Quote only the requested reruns and keep all original denominators.
-	const pending = rerunFailed
-		? failedSuites(plan, results, readMeanReceiptDollars(path))
-		: plan.filter((row) => results[row.key]?.passEnding !== "finished")
-	console.table(pending)
-	console.log("Estimated total", pending.reduce((total, row) => total + row.estimate, 0).toFixed(2))
-	await checkInventoryCandidates(await loadNamedFixture("inventory-service"))
-	if (rerunFailed && pending.length) {
+	const pendingSuites = shouldRerunFailed
+		? failedSuites(releasePlan, suiteResults, readMeanReceiptDollars(spendRecordPath))
+		: releasePlan.filter((releaseSuite) => suiteResults[releaseSuite.key]?.passEnding !== "finished")
+	// Hold the run to the limit that the owner set, and print where that limit is expected to stop the run.
+	const stoppedBeforeSuiteKey = releaseCheckpoint?.stoppedBeforeSuiteKey
+	const limitDollars = readReleaseLimitDollars({
+		limitSetting,
+		hasCheckpoint: !!releaseCheckpoint,
+		hasStoppedCheckpoint: !!stoppedBeforeSuiteKey,
+		pendingSuites,
+		spendRecordPath,
+	})
+	const spendLimit = { spendRecordPath, limitDollars }
+	printSuites("Unrun suites", pendingSuites)
+	printExpectedStop(pendingSuites, spendLimit)
+	await checkCandidates(planName)
+	if (shouldRerunFailed && pendingSuites.length) {
 		// Preserve the previous attempt and invalidate every selected result before dispatch.
-		if (!planOnly) {
+		if (!isPlanOnly) {
 			await copyFile(progressPath, `${progressPath}.before-${Date.now()}`)
 		}
 		// Update the estimates for unrun work even if a later authorization fails.
-		for (const row of pending) {
-			delete results[row.key]
+		for (const pendingSuite of pendingSuites) {
+			delete suiteResults[pendingSuite.key]
 		}
-		applyEstimates(plan, pending)
+		applyEstimates(releasePlan, pendingSuites)
 		// Keep a durable list of requested reruns across an interruption.
-		if (!planOnly) {
-			await saveReleaseProgress(progressPath, results, plan, [], evaluationSpend(), inspectionModel)
+		if (!isPlanOnly) {
+			const evalSpend = evaluationSpend()
+			await saveReleaseProgress(
+				progressPath,
+				suiteResults,
+				releasePlan,
+				[],
+				evalSpend,
+				inspectionModel,
+				stoppedBeforeSuiteKey,
+			)
 		}
 	}
-	return completeRelease(plan, progressPath, results, planOnly, inspectionModel)
+	return completeRelease(releasePlan, progressPath, suiteResults, isPlanOnly, inspectionModel, {
+		spendLimit,
+		runReleaseSuite,
+		stoppedBeforeSuiteKey,
+	})
+}
+
+// Print every plan with its estimates, as a rehearsal shows them.
+async function printPlans(priceHistoryPath: string): Promise<void> {
+	for (const planName of RELEASE_PLAN_NAMES) {
+		printSuites(`Plan ${planName}`, await priceReleasePlan(planName, priceHistoryPath))
+	}
+}
+
+// Print a list of suites with each estimate and the total of the estimates.
+function printSuites(heading: string, releaseSuites: ReleaseSuite[]): void {
+	console.log(heading)
+	console.table(releaseSuites)
+	console.log(
+		"Estimated total",
+		releaseSuites.reduce((totalDollars, releaseSuite) => totalDollars + releaseSuite.estimate, 0).toFixed(2),
+	)
+}
+
+// Check a plan's planted candidates and clean controls with no model call.
+async function checkPlanCandidates(planName: ReleasePlanName): Promise<void> {
+	// Check the parcel fixture first because the Rust plan runs its suites first.
+	if (planName === "rust-release") {
+		await checkParcelCandidates(await loadNamedFixture("parcel-tracker"))
+	}
+	await checkInventoryCandidates(await loadNamedFixture("inventory-service"))
 }
 
 export async function resumeResults(
 	progressPath: string,
-	planOnly: boolean,
-	rerunFailed: boolean,
-	plan: ReleaseSuite[],
+	shouldRerunFailed: boolean,
+	releasePlan: ReleaseSuite[],
 	inspectionModel: InspectionModel,
+	runReleaseSuite: typeof runSuite = runSuite,
 ): Promise<Record<string, ReleaseSuiteResult>> {
-	const previous = Bun.file(progressPath)
-	const checkpoint = (await previous.exists()) ? await previous.json() : undefined
-	if (!planOnly && checkpoint?.refused) {
+	const releaseCheckpoint = await readCheckpoint(progressPath)
+	if (releaseCheckpoint?.refused) {
 		throw new Error("The fixture ledger has already refused a charge")
 	}
 	// Require a checkpoint to select failed fixtures.
-	if (rerunFailed && !checkpoint?.results) {
+	if (shouldRerunFailed && !releaseCheckpoint?.results) {
 		throw new Error("Reruns require a previous fixture checkpoint")
 	}
-	if (planOnly && !rerunFailed) {
-		return {}
-	}
 	// Reject unlabelled and mixed-model results before dispatching another fixture.
-	if (Object.keys(checkpoint?.results ?? {}).length && checkpoint.inspectionModel !== inspectionModel) {
+	if (Object.keys(releaseCheckpoint?.results ?? {}).length && releaseCheckpoint?.inspectionModel !== inspectionModel) {
 		throw new Error("The saved fixture results require the original inspection model")
 	}
-	await verifySavedSuites(plan, checkpoint?.results ?? {}, inspectionModel)
+	await verifySavedSuites(releasePlan, releaseCheckpoint?.results ?? {}, inspectionModel, runReleaseSuite)
 	// Preserve prior quotes for retained suites when a second rerun replaces only one result.
-	const previousPlan: ReleaseSuite[] = checkpoint?.plan ?? []
-	applyEstimates(plan, previousPlan)
-	return checkpoint?.results ?? {}
+	applyEstimates(releasePlan, releaseCheckpoint?.plan ?? [])
+	return releaseCheckpoint?.results ?? {}
 }
 
 async function verifySavedSuites(
-	plan: ReleaseSuite[],
-	results: Record<string, ReleaseSuiteResult>,
+	releasePlan: ReleaseSuite[],
+	suiteResults: Record<string, ReleaseSuiteResult>,
 	inspectionModel: InspectionModel,
+	runReleaseSuite: typeof runSuite,
 ): Promise<void> {
 	// Use the dry reader to compare the fixture and both maps without model calls.
-	for (const [key, saved] of Object.entries(results)) {
-		const suite = plan.find((row) => row.key === key)
-		if (!suite || !saved) {
-			throw new Error(`Unknown saved release suite ${key}`)
+	for (const [suiteKey, savedResult] of Object.entries(suiteResults)) {
+		const releaseSuite = releasePlan.find((planSuite) => planSuite.key === suiteKey)
+		if (!releaseSuite || !savedResult) {
+			throw new Error(`Unknown saved release suite ${suiteKey}`)
 		}
-		await runSuite(suite, true, inspectionModel, saved)
-	}
-}
-
-function applyEstimates(plan: ReleaseSuite[], quotes: ReleaseSuite[]): void {
-	const estimates = new Map(quotes.map((row) => [row.key, row.estimate]))
-	for (const row of plan) {
-		row.estimate = estimates.get(row.key) ?? row.estimate
+		await runReleaseSuite(releaseSuite, true, inspectionModel, savedResult)
 	}
 }
 
 export async function attemptSuite(
-	row: ReleaseSuite,
-	planOnly: boolean,
+	releaseSuite: ReleaseSuite,
+	isPlanOnly: boolean,
 	inspectionModel: InspectionModel | undefined,
-	results: Record<string, ReleaseSuiteResult>,
-	blocked: string[],
+	suiteResults: Record<string, ReleaseSuiteResult>,
+	blockedSuiteKeys: string[],
+	runReleaseSuite: typeof runSuite = runSuite,
 ): Promise<void> {
-	console.log(planOnly ? "Planned" : "Starting", row.key, row.estimate)
+	console.log(isPlanOnly ? "Planned" : "Starting", releaseSuite.key, releaseSuite.estimate)
 	try {
-		const report = await runSuite(row, planOnly, inspectionModel)
-		if (report) {
-			results[row.key] = report
+		const suiteResult = await runReleaseSuite(releaseSuite, isPlanOnly, inspectionModel)
+		if (suiteResult) {
+			suiteResults[releaseSuite.key] = suiteResult
 			// Keep each refusal beside the scored attempt, including the paired predecessor.
 			console.log(
 				"Decisions",
-				row.key,
-				JSON.stringify({ prior: report.predecessorDecisions ?? [], current: report.decisions ?? [] }),
+				releaseSuite.key,
+				JSON.stringify({ prior: suiteResult.predecessorDecisions ?? [], current: suiteResult.decisions ?? [] }),
 			)
 		}
 	} catch (error) {
 		// Keep failures separate from paid evidence.
-		blocked.push(row.key)
-		console.error("Incomplete fixture", row.key, error instanceof Error ? error.name : "Unknown")
+		blockedSuiteKeys.push(releaseSuite.key)
+		console.error("Incomplete fixture", releaseSuite.key, error instanceof Error ? error.name : "Unknown")
 	}
 }
+
+// what a run of a plan takes beside the plan and its results
+type CompleteReleaseOptions = {
+	// the limit that a paid run checks before each suite
+	spendLimit?: ReleaseSpendLimit
+	// the read of one suite, which a test replaces with a stub
+	runReleaseSuite?: typeof runSuite
+	// the suite that the last stopped run stopped before. each save keeps it, so that a resume that was interrupted can
+	// still use the owner's higher limit
+	stoppedBeforeSuiteKey?: string
+}
+
 export async function completeRelease(
-	plan: ReleaseSuite[],
+	releasePlan: ReleaseSuite[],
 	progressPath: string,
-	results: Record<string, ReleaseSuiteResult>,
-	planOnly: boolean,
+	suiteResults: Record<string, ReleaseSuiteResult>,
+	isPlanOnly: boolean,
 	inspectionModel?: InspectionModel,
+	{ spendLimit, runReleaseSuite, stoppedBeforeSuiteKey }: CompleteReleaseOptions = {},
 ): Promise<number> {
-	const blocked: string[] = []
-	// Stop immediately on a refused reservation.
-	for (const row of plan) {
-		const { key } = row
+	const blockedSuiteKeys: string[] = []
+	// Skip completed fixtures on a restart. Check the limit before a paid suite alone.
+	const isSuiteUnfinished = (releaseSuite: ReleaseSuite): boolean =>
+		suiteResults[releaseSuite.key]?.passEnding !== "finished"
+	const unrunSuites = releasePlan.filter(isSuiteUnfinished)
+	const paidSpendLimit = isPlanOnly ? undefined : spendLimit
+	let lastStoppedSuiteKey = stoppedBeforeSuiteKey
+	for (const [suiteIndex, releaseSuite] of unrunSuites.entries()) {
+		const { key: suiteKey } = releaseSuite
+		// Stop immediately on a refused reservation.
 		if (evaluationSpend().refused) {
 			break
 		}
-		// Skip completed fixtures on a restart.
-		if (results[key]?.passEnding === "finished") {
-			continue
+		// List this suite and the later ones, then the earlier ones that did not finish, which a resume runs again.
+		const attemptedSuites = unrunSuites.slice(0, suiteIndex)
+		const unfinishedSuites = [...unrunSuites.slice(suiteIndex), ...attemptedSuites.filter(isSuiteUnfinished)]
+		// Stop before a suite that would reach the limit, and name that suite in the checkpoint.
+		if (stopsBeforeSuite(unfinishedSuites, paidSpendLimit)) {
+			lastStoppedSuiteKey = suiteKey
+			break
 		}
-		await attemptSuite(row, planOnly, inspectionModel, results, blocked)
+		await attemptSuite(releaseSuite, isPlanOnly, inspectionModel, suiteResults, blockedSuiteKeys, runReleaseSuite)
 		// Checkpoint the current result even if the model returned a partial answer.
 		if (evaluationSpend().refused) {
-			blocked.push(key)
+			blockedSuiteKeys.push(suiteKey)
 		}
-		if (!planOnly) {
-			const summary = await saveReleaseProgress(
+		if (!isPlanOnly) {
+			const { microdollars } = await saveReleaseProgress(
 				progressPath,
-				results,
-				plan,
-				blocked,
+				suiteResults,
+				releasePlan,
+				blockedSuiteKeys,
 				evaluationSpend(),
 				inspectionModel,
+				lastStoppedSuiteKey,
 			)
-			console.log("Recorded", key, summary.microdollars)
+			console.log("Recorded", suiteKey, microdollars)
 		}
 	}
 	// Require both complete modes and all independent language checks.
-	if (planOnly) {
-		return blocked.length ? 1 : 0
+	if (isPlanOnly) {
+		return blockedSuiteKeys.length ? 1 : 0
 	}
-	const summary = await saveReleaseProgress(progressPath, results, plan, blocked, evaluationSpend(), inspectionModel)
-	console.log(JSON.stringify(summary))
-	return summary.isBarMet ? 0 : 1
+	const releaseProgress = await saveReleaseProgress(
+		progressPath,
+		suiteResults,
+		releasePlan,
+		blockedSuiteKeys,
+		evaluationSpend(),
+		inspectionModel,
+		lastStoppedSuiteKey,
+	)
+	console.log(JSON.stringify(releaseProgress))
+	return releaseProgress.isBarMet ? 0 : 1
 }

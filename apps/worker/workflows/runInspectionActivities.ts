@@ -238,6 +238,7 @@ export async function recheckInspectionFindingsActivity({
 	// the rechecks, heartbeating between calls
 	const recheckOptions = {
 		pinnedInspection: pinned,
+		isPrivateRepository: pinned.repository.visibility !== "public",
 		inspectionKind: pinned.inspectionKind,
 		snapshotFiles,
 		treeEntries,

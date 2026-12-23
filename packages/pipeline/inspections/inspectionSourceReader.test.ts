@@ -42,9 +42,10 @@ test("the reader child streams the snapshot to the binary and returns its read",
 	expect(sourceRead.packageCallSites).toMatchObject([{ packageName: "hono", filePath: "a.ts", line: 3 }])
 	expect(readerMetrics).toMatchObject({ filesParsed: 3, filesReused: 0, filesFailedToParse: 0, importsResolved: 1 })
 
-	// the source reader's own peak is part of the process tree's peak
+	// the process tree's peak is at least the source reader's own peak. the two are equal if a read ends before a sample
+	// adds the child's memory to the reader's
 	expect(sourceRead.peakResidentBytes).toBeGreaterThan(0)
-	expect(readerMetrics.peakResidentBytes).toBeGreaterThan(sourceRead.peakResidentBytes)
+	expect(readerMetrics.peakResidentBytes).toBeGreaterThanOrEqual(sourceRead.peakResidentBytes)
 	expect(readerMetrics.peakResidentBytes).toBeLessThan(1024 ** 3)
 
 	// verify a high previous peak cannot stop the second read
@@ -281,7 +282,9 @@ test("a read returns no more result text than its output budget holds", async ()
 
 	// a budget smaller than the result fails the read. the failed read spends none of the budget
 	const smallBudget = { remainingBytes: 10 }
-	await expect(readSourceBatch({ ...readOptions, outputBudget: smallBudget })).rejects.toBeInstanceOf(ReaderLimitError)
+	await expect(readSourceBatch({ ...readOptions, outputBudget: smallBudget })).rejects.toEqual(
+		new ReaderLimitError("output"),
+	)
 	expect(smallBudget.remainingBytes).toBe(10)
 
 	// a budget that holds the result is spent by the result's length

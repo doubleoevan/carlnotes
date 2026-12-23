@@ -5,15 +5,19 @@ import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageCha
 import { z } from "zod"
 import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
-import { isStableVersion } from "./packageVersions"
+import { isPublished, type ReleaseNaming, toReleaseNaming } from "./packageReleaseNaming"
+import { parseRepositoryToml } from "./parseRepositoryToml"
 import { distributionName } from "./pythonProjects"
-import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
+import { comparePythonVersions } from "./pythonVersions"
 import {
+	isRepositoryDirectory,
 	type RepositoryName,
 	RepositoryReadError,
 	type RepositoryReader,
 	type RepositoryRelease,
 } from "./repositoryReader"
+import type { RootManifestReads } from "./rustReleaseTags"
+import { setNewestEntry } from "./setNewestEntry"
 
 // a package as its registry places it in a repository
 export type PackageUpstream = {
@@ -22,25 +26,33 @@ export type PackageUpstream = {
 	repositoryUrl: string
 	// the package's folder if its repository holds more than one package
 	directory?: string
+	// the lowest version of a crate installed in the inspected repository. only a later version's bare tag is checked
+	earliestInstalledVersion?: string
 }
 
-type UpstreamReleases = {
+// the releases of one repository, which every package of the repository shares in one Inspection
+export type UpstreamReleases = {
 	archived: boolean
 	incomplete: boolean
 	packageCoverageReasons?: string[]
 	releases: RepositoryRelease[]
 	maintenance?: Promise<string | undefined>
 	rootPackage?: string
+	// the repository's root Cargo.toml by tag, once a crate of the repository reads one
+	rootManifestReads?: RootManifestReads
 }
 
-// how a repository's tags and changelog name one package's versions
-type ReleaseNaming = {
-	// the version that a tag names, or an empty string for another package's tag
-	toTagVersion: (tagName: string) => string
-	toHeadingVersion: (headingVersionText: string) => string
-	// the tag of the latest release. the changelog is read at the tag if the release notes leave a version out
-	latestTagName: string
-	isChangelogShared: boolean
+// how many repositories keep their releases for the next package
+const MAX_SHARED_UPSTREAMS = 4
+
+// how long no other repository is read after GitHub's rate limit outlasts a read's retries
+const RATE_LIMIT_PAUSE_MS = 60_000
+
+// the repositories that one Inspection reads
+type UpstreamReads = {
+	releasesByUpstreamKey: Map<string, Promise<UpstreamReleases>>
+	// the end of the pause after a rate limit, on the clock of performance.now
+	pauseEndMs: number
 }
 
 /**
@@ -57,16 +69,17 @@ export function recordPackageCoverageGap(
 
 /**
  * Creates the reader that adds upstream evidence. Packages of one repository share its release pages in one Inspection.
+ * After GitHub refuses a read for its rate, no other repository is read for a minute and each of its packages has a gap.
  */
 export function createUpstreamEvidenceReader(
 	reader: RepositoryReader,
 	asOf: Date,
 ): (releaseEvidence: PackageReleaseEvidence, upstream: PackageUpstream) => Promise<void> {
-	const upstreams = new Map<string, Promise<UpstreamReleases>>()
+	const upstreamReads: UpstreamReads = { releasesByUpstreamKey: new Map(), pauseEndMs: 0 }
 	return async (releaseEvidence, upstream) => {
 		try {
 			const repository = parseGitHubRepositoryUrl(upstream.repositoryUrl)
-			const sharedReleases = await readSharedReleases({ upstreams, reader, repository, releaseEvidence, upstream })
+			const sharedReleases = await readSharedReleases({ upstreamReads, reader, repository, releaseEvidence, upstream })
 			await addUpstreamEvidence({ releaseEvidence, upstream, sharedReleases, reader, repository, asOf })
 		} catch (error) {
 			// keep what the registry verified if GitHub cannot supply release evidence
@@ -87,32 +100,48 @@ type UpstreamReadOptions = {
 	repository: RepositoryName
 }
 
-function readSharedReleases({
-	upstreams,
+async function readSharedReleases({
+	upstreamReads,
 	releaseEvidence,
 	upstream,
 	reader,
 	repository,
-}: UpstreamReadOptions & { upstreams: Map<string, Promise<UpstreamReleases>> }): Promise<UpstreamReleases> {
+}: UpstreamReadOptions & { upstreamReads: UpstreamReads }): Promise<UpstreamReleases> {
 	const repositoryUrl = toGitHubRepositoryUrl(repository)
 	releaseEvidence.packageRepositoryUrl = repositoryUrl
 	// Share release history within an ecosystem and repository.
+	const { releasesByUpstreamKey } = upstreamReads
 	const upstreamKey = `${upstream.ecosystem}:${repositoryUrl.toLowerCase()}`
-	const pendingReleases = upstreams.get(upstreamKey)
+	const pendingReleases = releasesByUpstreamKey.get(upstreamKey)
 	if (pendingReleases) {
 		return pendingReleases
 	}
+	// GitHub refuses every read while a rate limit lasts, so ask about no other repository until the pause ends
+	if (performance.now() < upstreamReads.pauseEndMs) {
+		throw new Error("GitHub reads are paused after a rate limit")
+	}
+
+	// start the read of the repository's releases
+	const { ecosystem } = upstream
+	const upstreamReleases = readUpstreamReleases({ reader, repository, repositoryUrl, ecosystem }).catch((error) => {
+		// a read that a rate limit refused past its own retries starts the pause
+		if (error instanceof RepositoryReadError && error.httpStatus === 429) {
+			upstreamReads.pauseEndMs = performance.now() + RATE_LIMIT_PAUSE_MS
+		}
+		throw error
+	})
 
 	// limit the retained release bodies if a selection spans many upstreams
-	if (upstreams.size >= 4) {
-		upstreams.delete(upstreams.keys().next().value ?? "")
-	}
-	const upstreamReleases = readUpstreamReleases({ reader, repository, repositoryUrl, ecosystem: upstream.ecosystem })
-	upstreams.set(upstreamKey, upstreamReleases)
+	setNewestEntry({
+		entries: releasesByUpstreamKey,
+		maxEntries: MAX_SHARED_UPSTREAMS,
+		key: upstreamKey,
+		value: upstreamReleases,
+	})
 	return upstreamReleases
 }
 
-type SharedEvidenceOptions = UpstreamReadOptions & { sharedReleases: UpstreamReleases; asOf: Date }
+export type SharedEvidenceOptions = UpstreamReadOptions & { sharedReleases: UpstreamReleases; asOf: Date }
 
 async function addUpstreamEvidence(options: SharedEvidenceOptions): Promise<void> {
 	// apply shared release and coverage information
@@ -186,10 +215,8 @@ export async function readReleasePages(
 
 // remember the greatest depth read for a repository. a slower visit must not undo the progress of another Inspection
 function rememberReleaseDepth(releaseDepthKey: string, depth: number): void {
-	if (!releaseDepth.has(releaseDepthKey) && releaseDepth.size >= 256) {
-		releaseDepth.delete(releaseDepth.keys().next().value ?? "")
-	}
-	releaseDepth.set(releaseDepthKey, Math.max(releaseDepth.get(releaseDepthKey) ?? 0, depth))
+	const greatestDepth = Math.max(releaseDepth.get(releaseDepthKey) ?? 0, depth)
+	setNewestEntry({ entries: releaseDepth, maxEntries: 256, key: releaseDepthKey, value: greatestDepth })
 }
 
 // keep page failures with the releases so every package of the repository reports the same coverage
@@ -208,8 +235,10 @@ async function readUpstreamReleases({
 	const coverage: Pick<UpstreamReleases, "incomplete" | "packageCoverageReasons"> = { incomplete: false }
 	const releases = await readReleasePages(reader, repository, coverage)
 	// bare version tags and root changelogs need a matching single-package manifest. a Go tag names its module's folder
+	// and a crate's manifest is read at each tag
 	const needsRoot =
 		ecosystem !== "go" &&
+		ecosystem !== "cargo" &&
 		!coverage.incomplete &&
 		(releases.length === 0 || releases.some((release) => !release.tagName.includes("@")))
 	// load root metadata only if needed
@@ -237,7 +266,7 @@ async function readRootPackage(
 	if (ecosystem === "pypi") {
 		// Require an independently matching project before accepting unqualified tags.
 		const files = await reader.readFiles(repository, commit, ["pyproject.toml"])
-		const data = Bun.TOML.parse(files.get("pyproject.toml") ?? "")
+		const data = parseRepositoryToml(files.get("pyproject.toml") ?? "")
 		const project = z
 			.object({
 				project: z.object({ name: z.string() }).optional(),
@@ -268,12 +297,14 @@ async function addReleaseEvidence({
 	repository,
 	asOf,
 }: SharedEvidenceOptions): Promise<void> {
-	// add the notes of each release that names a published version. track the versions already seen
+	// decide how the tags name the package's versions, and record a gap if a read behind that naming failed
 	const repositoryUrl = toGitHubRepositoryUrl(repository)
-	const releaseNaming =
-		upstream.ecosystem === "go"
-			? toGoReleaseNaming(releaseEvidence, upstream, sharedReleases)
-			: toPackageReleaseNaming(releaseEvidence, upstream, sharedReleases)
+	const releaseNaming = await toReleaseNaming({ releaseEvidence, upstream, sharedReleases, reader, repository, asOf })
+	if (releaseNaming.packageCoverageReason) {
+		recordPackageCoverageGap(releaseEvidence, releaseNaming.packageCoverageReason)
+	}
+
+	// add the notes of each release that names a published version. track the versions already seen
 	const seenVersions = new Set<string>()
 	for (const { tagName: tag, body, publishedAt } of sharedReleases.releases) {
 		// skip a release with no publish time and a release that is newer than the Inspection
@@ -308,66 +339,9 @@ async function addReleaseEvidence({
 	releaseEvidence.changes.sort((first, second) => compareVersions(first.version, second.version))
 }
 
-// Require complete evidence before assigning bare tags to an npm or PyPI package.
-function toPackageReleaseNaming(
-	{ latestStablePackageVersion }: PackageReleaseEvidence,
-	{ packageName, directory }: PackageUpstream,
-	sharedReleases: UpstreamReleases,
-): ReleaseNaming {
-	// a matching root manifest alone does not prove that bare tags belong to this package
-	const packageTagPrefix = `${packageName}@`
-	const hasSiblingTags = sharedReleases.releases.some(
-		({ tagName }) => tagName.includes("@") && !tagName.startsWith(packageTagPrefix),
-	)
-	const isScoped =
-		!!directory || sharedReleases.incomplete || hasSiblingTags || sharedReleases.rootPackage !== packageName
-
-	// a scoped package's own tags start with its name. a bare tag belongs to another package
-	return {
-		toTagVersion: (tagName) => {
-			if (tagName.startsWith(packageTagPrefix)) {
-				return tagName.slice(packageTagPrefix.length)
-			}
-			return isScoped ? "" : tagName.replace(/^v/, "")
-		},
-		toHeadingVersion: (headingVersionText) => headingVersionText,
-		latestTagName: isScoped ? `${packageTagPrefix}${latestStablePackageVersion}` : `v${latestStablePackageVersion}`,
-		isChangelogShared: isScoped && !directory,
-	}
-}
-
-// Go puts a module's folder before the version in its tag. a bare version is always a version of the root module
-function toGoReleaseNaming(
-	{ latestStablePackageVersion, packageMetadataByVersion }: PackageReleaseEvidence,
-	{ directory }: PackageUpstream,
-	sharedReleases: UpstreamReleases,
-): ReleaseNaming {
-	// a release from before the module had a go.mod is listed with a suffix that its tag leaves out
-	const tagPrefix = directory ? `${directory}/` : ""
-	const toListedVersion = (version: string): string =>
-		Object.hasOwn(packageMetadataByVersion, version) ? version : `${version}+incompatible`
-	const hasSiblingTags = sharedReleases.releases.some(({ tagName }) => /\/v\d/.test(tagName))
-	return {
-		toTagVersion: (tagName) => {
-			const tagVersion = tagName.startsWith(tagPrefix) ? tagName.slice(tagPrefix.length) : ""
-			return isStableVersion(tagVersion) ? toListedVersion(tagVersion) : ""
-		},
-		toHeadingVersion: (headingVersionText) => toListedVersion(`v${headingVersionText}`),
-		latestTagName: `${tagPrefix}${latestStablePackageVersion.replace("+incompatible", "")}`,
-		isChangelogShared: !directory && hasSiblingTags,
-	}
-}
-
-function isPublished(releaseEvidence: PackageReleaseEvidence, packageVersion: string): boolean {
-	return (
-		(releaseEvidence.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(packageVersion) &&
-		Object.hasOwn(releaseEvidence.packageMetadataByVersion, packageVersion)
-	)
-}
-
 async function addChangelog({
 	releaseEvidence,
-	upstream: { directory },
+	upstream,
 	reader,
 	repository,
 	repositoryUrl,
@@ -382,12 +356,13 @@ async function addChangelog({
 	if (!reader.readChangelog || !isPublished(releaseEvidence, releaseEvidence.latestStablePackageVersion)) {
 		return
 	}
-	if (directory && !directory.split("/").every((part) => /^[\w.-]+$/.test(part) && part !== "." && part !== "..")) {
+	const changelogDirectory = releaseNaming.changelogDirectory ?? upstream.directory
+	if (changelogDirectory && !isRepositoryDirectory(changelogDirectory)) {
 		return
 	}
 
 	// read the changelog as it was published with the latest release
-	const path = directory ? `${directory}/CHANGELOG.md` : "CHANGELOG.md"
+	const path = changelogDirectory ? `${changelogDirectory}/CHANGELOG.md` : "CHANGELOG.md"
 	const publishedCommitSha =
 		releaseEvidence.packageMetadataByVersion[releaseEvidence.latestStablePackageVersion]?.gitHead
 	const latestTagName = releaseNaming.latestTagName

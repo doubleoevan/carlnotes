@@ -1,15 +1,16 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
-import { readInspectionTree } from "./inspectionFileRules"
 import {
 	findPackageManifestPath,
 	findPythonManifestPaths,
 	findRootManifestPaths,
+	isCargoManifest,
 	isPackageManifestPath,
 	isPythonManifest,
 	pythonManifestPathsByProject,
 } from "./packageManifestPaths"
+import { readInspectionTree } from "./readInspectionTree"
 import {
 	detectRepositoryModules,
 	findWorkspaceMemberPaths,
@@ -113,7 +114,7 @@ function stackSelection(
 	const selectedPaths = files.map(({ path }) => path)
 	const manifests = new Set<string>(selectedPaths.filter(isPackageManifestPath))
 	for (const rootManifestPath of findRootManifestPaths(selectedPaths, treeEntries)) {
-		if (!memberFolders.size || isPythonManifest(rootManifestPath)) {
+		if (!memberFolders.size || isPythonManifest(rootManifestPath) || isCargoManifest(rootManifestPath)) {
 			manifests.add(rootManifestPath)
 		}
 	}
@@ -141,7 +142,8 @@ function stackSelection(
 
 	// Keep root metadata available when the supported code lives in top-level source folders.
 	const hasRootManifest =
-		manifests.has("package.json") || manifests.has("go.mod") || projects.get(".")?.some((name) => manifests.has(name))
+		["package.json", "go.mod", "Cargo.toml"].some((manifestName) => manifests.has(manifestName)) ||
+		projects.get(".")?.some((name) => manifests.has(name))
 	const unsupportedWorkspaces = [...other]
 		.filter((path) => !supported.has(path) && !(path === "." && hasRootManifest && !memberFolders.size))
 		.sort()

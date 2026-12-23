@@ -131,6 +131,48 @@ test("GitHub and registry reads honor seconds and HTTP dates without retrying fo
 	}
 })
 
+test("a wait before each attempt takes no time from the retries and ends at the caller's deadline", async () => {
+	stubRetryClock()
+	// wait for 90 seconds before each attempt, longer than the whole retry window
+	const waitForTurn = mock(async () => {
+		await Bun.sleep(90_000)
+	})
+	const run = mock(async () => "read")
+	const reset = Object.assign(new Error("connection reset"), { code: "ECONNRESET" })
+	run.mockRejectedValueOnce(reset).mockRejectedValueOnce(reset)
+	expect(await retryOperation({ boundary: "registry", operation: "read", run, waitForTurn })).toBe("read")
+	expect(waitForTurn).toHaveBeenCalledTimes(3)
+
+	// the second wait passes the caller's deadline, so no second attempt starts
+	run.mockClear()
+	run.mockRejectedValue(reset)
+	const deadline = Date.now() + 120_000
+	const failure = await retryOperation({ boundary: "registry", operation: "read", run, waitForTurn, deadline }).catch(
+		(error: unknown) => error,
+	)
+	expect(isTransientDependency(failure, "registry")).toBe(true)
+	expect(run).toHaveBeenCalledTimes(1)
+})
+
+test("a stopped caller ends the wait before an attempt and starts no attempt", async () => {
+	stubRetryClock()
+
+	// the caller stops during the wait
+	const stopController = new AbortController()
+	const { signal } = stopController
+	const waitForTurn = async (waitSignal?: AbortSignal): Promise<void> => {
+		stopController.abort(new Error("stopped"))
+		waitSignal?.throwIfAborted()
+	}
+
+	// the attempt never runs
+	const run = mock(async () => "read")
+	await expect(retryOperation({ boundary: "registry", operation: "read", run, signal, waitForTurn })).rejects.toThrow(
+		"stopped",
+	)
+	expect(run).not.toHaveBeenCalled()
+})
+
 test("each storage retry has one matching breadcrumb and log free of private key data", async () => {
 	stubRetryClock()
 	const breadcrumb = spyOn(Sentry, "addBreadcrumb").mockImplementation(() => {})

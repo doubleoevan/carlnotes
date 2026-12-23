@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { compareGoVersions, isPseudoVersion, isStableVersion, toMajorVersion } from "./packageVersions"
+import {
+	compareGoVersions,
+	compareRustVersions,
+	isBreakingCrateRelease,
+	isPseudoVersion,
+	isStableVersion,
+	satisfiesCargoRequirement,
+	toMajorVersion,
+} from "./packageVersions"
 
 const UNTAGGED = "v0.0.0-20260110093000-abcdef123456"
 const AFTER_A_TAG = "v1.2.4-0.20260110093000-abcdef123456"
@@ -56,4 +64,74 @@ describe("Go versions", () => {
 	])("%s against %s", (firstVersion, secondVersion, expectedOrder) => {
 		expect(Math.sign(compareGoVersions(firstVersion, secondVersion))).toBe(expectedOrder)
 	})
+})
+
+test("two Rust versions are ordered by their numbers after padding to three parts", () => {
+	// Bun.semver.order("1.85", "1.85.0") is 1, which would refuse a project on 1.85.0 a release that needs 1.85
+	expect(compareRustVersions("1.85", "1.85.0")).toBe(0)
+	expect(compareRustVersions("1.85.0", "1.85")).toBe(0)
+	expect(compareRustVersions("1", "1.0.0")).toBe(0)
+	expect(compareRustVersions("1.84.1", "1.85")).toBe(-1)
+	expect(compareRustVersions("1.85.1", "1.85")).toBe(1)
+	expect(compareRustVersions("1.100", "1.99.0")).toBe(1)
+	expect(compareRustVersions(" 1.85.0\n", "1.85")).toBe(0)
+
+	// a channel after the numbers is ignored, and a channel with no number has no order
+	expect(compareRustVersions("1.85.0-beta.1", "1.85")).toBe(0)
+	expect(compareRustVersions("1.84-x86_64-unknown-linux-gnu", "1.85")).toBe(-1)
+	expect(compareRustVersions("stable", "1.85")).toBeUndefined()
+	expect(compareRustVersions("1.85", "nightly-2026-05-01")).toBeUndefined()
+	expect(compareRustVersions("", "1.85")).toBeUndefined()
+	expect(compareRustVersions("1.85.0.1", "1.85")).toBeUndefined()
+})
+
+test("a crate version satisfies a Cargo requirement as Cargo reads it", () => {
+	// a requirement with no operator is a caret requirement, which a later minor satisfies and the next major does not
+	expect(satisfiesCargoRequirement("1.4.0", "1.2.3")).toBe(true)
+	expect(satisfiesCargoRequirement("1.2.2", "1.2.3")).toBe(false)
+	expect(satisfiesCargoRequirement("2.0.0", "1.2")).toBe(false)
+	expect(satisfiesCargoRequirement("0.7.5", "0.7")).toBe(true)
+	expect(satisfiesCargoRequirement("0.8.5", "0.7")).toBe(false)
+	expect(satisfiesCargoRequirement("0.0.4", "0.0.3")).toBe(false)
+
+	// an operator is kept, a comma joins two comparators and a star is a wildcard
+	expect(satisfiesCargoRequirement("1.2.3", "=1.2.3")).toBe(true)
+	expect(satisfiesCargoRequirement("1.2.4", "=1.2.3")).toBe(false)
+	expect(satisfiesCargoRequirement("1.4.9", ">=1.2, <1.5")).toBe(true)
+	expect(satisfiesCargoRequirement("1.5.0", ">=1.2, <1.5")).toBe(false)
+	expect(satisfiesCargoRequirement("1.2.9", "~1.2")).toBe(true)
+	expect(satisfiesCargoRequirement("1.3.0", "~1.2")).toBe(false)
+	expect(satisfiesCargoRequirement("1.9.0", "1.*")).toBe(true)
+	expect(satisfiesCargoRequirement("3.1.4", "*")).toBe(true)
+
+	// a wildcard holds the numbers before it, so Cargo implies no caret for that comparator
+	expect(satisfiesCargoRequirement("1.2.9", "1.2.*")).toBe(true)
+	expect(satisfiesCargoRequirement("1.9.0", "1.2.*")).toBe(false)
+	expect(satisfiesCargoRequirement("1.9.0", "^1.2.*")).toBe(true)
+
+	// an empty comparator and a text that is no requirement satisfy nothing
+	expect(satisfiesCargoRequirement("1.2.3", "")).toBe(false)
+	expect(satisfiesCargoRequirement("1.2.3", ">=1.2,")).toBe(false)
+	expect(satisfiesCargoRequirement("1.2.3", "latest")).toBe(false)
+
+	// a build part of the lock version or the requirement is not compared, with or without a hyphen in it
+	expect(satisfiesCargoRequirement("0.4.72+curl-8.6.0", "0.4")).toBe(true)
+	expect(satisfiesCargoRequirement("0.4.72+curl-8.6.0", "=0.4.72")).toBe(true)
+	expect(satisfiesCargoRequirement("0.4.72+curl-8.6.0", "0.5")).toBe(false)
+	expect(satisfiesCargoRequirement("300.2.3+3.2.1", "300.2")).toBe(true)
+	expect(satisfiesCargoRequirement("0.4.72+curl-8.6.0", "=0.4.72+curl-8.6.0")).toBe(true)
+	expect(satisfiesCargoRequirement("0.4.73+curl-8.7.1", "=0.4.72+curl-8.6.0")).toBe(false)
+})
+
+test("a later crate release is breaking if it changes the first number that is not zero", () => {
+	// a 1.x crate breaks at the next major, a 0.x crate at the next minor and a 0.0.x crate at each release
+	expect(isBreakingCrateRelease("1.2.3", "1.3.0")).toBe(false)
+	expect(isBreakingCrateRelease("1.2.3", "2.0.0")).toBe(true)
+	expect(isBreakingCrateRelease("0.7.5", "0.7.9")).toBe(false)
+	expect(isBreakingCrateRelease("0.7.5", "0.8.1")).toBe(true)
+	expect(isBreakingCrateRelease("0.0.3", "0.0.4")).toBe(true)
+
+	// an installed version with a build part is compared by its numbers
+	expect(isBreakingCrateRelease("0.4.72+curl-8.6.0", "0.4.73")).toBe(false)
+	expect(isBreakingCrateRelease("0.4.72+curl-8.6.0", "0.5.0")).toBe(true)
 })

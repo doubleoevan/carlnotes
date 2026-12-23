@@ -2,6 +2,7 @@
 
 pub mod line_texts;
 pub mod rollout_command;
+pub mod text_conditions;
 pub mod text_patterns;
 pub mod text_spans;
 
@@ -12,8 +13,8 @@ use serde::Deserialize;
 
 use crate::read_result::SourceCandidate;
 use crate::rules::{RuleError, list_rule_files};
-use crate::text_rules::line_texts::{CodePatterns, LineText, LineTexts, blank_comments};
-use crate::text_rules::rollout_command::has_rollout_command;
+use crate::text_rules::line_texts::{CodePatterns, LineTexts, blank_comments};
+use crate::text_rules::text_conditions::{LineContext, TextCondition, TextConditionFile};
 use crate::text_rules::text_patterns::TextPatterns;
 
 /// Holds a rule as its file writes it.
@@ -38,39 +39,6 @@ struct TextRuleFile {
     none: Vec<TextConditionFile>,
 }
 
-/// Holds one condition as its file writes it.
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum TextConditionFile {
-    /// Matches a pattern against one text of the line.
-    Pattern {
-        /// Picks the text.
-        #[serde(rename = "text")]
-        line_text: LineText,
-        /// Names the pattern.
-        #[serde(rename = "pattern")]
-        pattern_name: String,
-        /// Names a pattern for the file's path.
-        #[serde(rename = "path")]
-        path_pattern_name: Option<String>,
-    },
-    /// Calls a function for what a pattern cannot express.
-    Evaluator {
-        /// Names the function.
-        evaluator: TextEvaluator,
-    },
-}
-
-/// Names a function that a condition can call.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum TextEvaluator {
-    /// Finds a call through a local name for a model call.
-    ModelCallAlias,
-    /// Finds a shell command that replaces a running deployment.
-    RolloutCommand,
-}
-
 /// Holds one rule with its patterns compiled.
 struct TextRule {
     /// Names the check.
@@ -85,21 +53,6 @@ struct TextRule {
     any: Vec<TextCondition>,
     /// Lists conditions of which none can match.
     none: Vec<TextCondition>,
-}
-
-/// Holds one condition with its patterns compiled.
-enum TextCondition {
-    /// Matches a pattern against one text of the line.
-    Pattern {
-        /// Picks the text.
-        line_text: LineText,
-        /// Holds the pattern.
-        pattern: Regex,
-        /// Holds a pattern for the file's path.
-        path_pattern: Option<Regex>,
-    },
-    /// Calls a function.
-    Evaluator(TextEvaluator),
 }
 
 /// Holds the text rules of one inspection kind.
@@ -134,8 +87,13 @@ impl TextRules {
         })
     }
 
-    /// Lists a file's candidates in line order.
-    pub fn list_candidates(&self, path: &str, source_text: &str) -> Vec<SourceCandidate> {
+    /// Lists a file's candidates in line order: the candidates of every check, or of the one check that the caller names.
+    pub fn list_candidates(
+        &self,
+        path: &str,
+        source_text: &str,
+        only_check_name: Option<&str>,
+    ) -> Vec<SourceCandidate> {
         if self.rules.is_empty() || self.documentation_path.is_match(path) {
             return Vec::new();
         }
@@ -150,28 +108,23 @@ impl TextRules {
             .map(|alias| alias.as_str())
             .collect();
 
-        // run every rule on each line and what surrounds the line
+        // run the rules on each line and what surrounds the line
+        let is_wanted = |rule: &&TextRule| only_check_name.is_none_or(|check_name| rule.check_name == check_name);
         let mut candidates: Vec<SourceCandidate> = Vec::new();
         for line_index in 0..source_lines.len() {
             let line_texts = LineTexts::new(&source_lines, line_index, &self.code_patterns);
             if self.comment_line.is_match(line_texts.whole_line()) {
                 continue;
             }
-            // run the rules in order. a rule can depend on what another rule found on the line
-            let line_candidate_start = candidates.len();
-            for rule in &self.rules {
-                let line_context = LineContext {
-                    path,
-                    line_texts: &line_texts,
-                    model_call_aliases: &model_call_aliases,
-                    named_call: &self.named_call,
-                };
-                let is_line_taken = rule.unless_check_name.as_ref().is_some_and(|check_name| {
-                    candidates[line_candidate_start..]
-                        .iter()
-                        .any(|candidate| candidate.check_name == *check_name)
-                });
-                if !is_line_taken && rule.is_match(&line_context) {
+            // run the rules in order
+            let line_context = LineContext {
+                path,
+                line_texts: &line_texts,
+                model_call_aliases: &model_call_aliases,
+                named_call: &self.named_call,
+            };
+            for rule in self.rules.iter().filter(is_wanted) {
+                if self.takes_line(rule, &line_context) {
                     candidates.push(SourceCandidate {
                         path: path.to_owned(),
                         line: line_index + 1,
@@ -184,18 +137,19 @@ impl TextRules {
         }
         candidates
     }
-}
 
-/// Holds what a condition reads about one line.
-struct LineContext<'line> {
-    /// Holds the file's path.
-    path: &'line str,
-    /// Holds the line's texts.
-    line_texts: &'line LineTexts<'line>,
-    /// Holds the file's local names for a model call.
-    model_call_aliases: &'line HashSet<&'line str>,
-    /// Finds the name that each call goes through.
-    named_call: &'line Regex,
+    /// Says whether a rule takes a line: the rule matches, and the earlier check that it names does not take the line.
+    fn takes_line(&self, rule: &TextRule, line_context: &LineContext<'_>) -> bool {
+        if !rule.is_match(line_context) {
+            return false;
+        }
+
+        // look for the earlier check on the same line
+        let earlier_check_name = rule.unless_check_name.as_ref();
+        !self.rules.iter().any(|earlier_rule| {
+            Some(&earlier_rule.check_name) == earlier_check_name && self.takes_line(earlier_rule, line_context)
+        })
+    }
 }
 
 impl TextRule {
@@ -226,66 +180,18 @@ impl TextRule {
     }
 }
 
-impl TextCondition {
-    /// Compiles one condition.
-    fn compile(condition: TextConditionFile, text_patterns: &TextPatterns) -> Result<Self, RuleError> {
-        Ok(match condition {
-            TextConditionFile::Pattern {
-                line_text,
-                pattern_name,
-                path_pattern_name,
-            } => Self::Pattern {
-                line_text,
-                pattern: text_patterns.get(&pattern_name)?,
-                path_pattern: path_pattern_name
-                    .map(|path_pattern_name| text_patterns.get(&path_pattern_name))
-                    .transpose()?,
-            },
-            TextConditionFile::Evaluator { evaluator } => Self::Evaluator(evaluator),
-        })
-    }
-
-    /// Says whether a line meets the condition.
-    fn is_met(&self, line_context: &LineContext<'_>) -> bool {
-        match self {
-            Self::Pattern {
-                line_text,
-                pattern,
-                path_pattern,
-            } => {
-                path_pattern
-                    .as_ref()
-                    .is_none_or(|path_pattern| path_pattern.is_match(line_context.path))
-                    && pattern.is_match(line_context.line_texts.get(*line_text))
-            }
-            // find a shell command that replaces a running deployment
-            Self::Evaluator(TextEvaluator::RolloutCommand) => has_rollout_command(line_context.line_texts.whole_line()),
-            // find a model call through a name of the file's own
-            Self::Evaluator(TextEvaluator::ModelCallAlias) => {
-                !line_context.model_call_aliases.is_empty()
-                    && line_context
-                        .named_call
-                        .captures_iter(line_context.line_texts.get(LineText::Code))
-                        .filter_map(|captures| captures.get(1))
-                        // look for a name that the file's imports and constants gave a model call
-                        .any(|name| line_context.model_call_aliases.contains(name.as_str()))
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Lists a file's candidates as check names with their lines.
-    fn to_checks(path: &str, source_text: &str) -> Vec<(String, usize)> {
+    /// Lists a file's candidates as check names with their lines, of every check or of one.
+    fn to_checks(path: &str, source_text: &str, only_check_name: Option<&str>) -> Vec<(String, usize)> {
         let text_patterns = TextPatterns::load().unwrap();
 
         // list the candidates in file order
         TextRules::load("performance/text", &text_patterns)
             .unwrap()
-            .list_candidates(path, source_text)
+            .list_candidates(path, source_text, only_check_name)
             .into_iter()
             .map(|candidate| (candidate.check_name, candidate.line))
             .collect()
@@ -297,7 +203,11 @@ mod tests {
             .iter()
             .map(|(check_name, line)| ((*check_name).to_owned(), *line))
             .collect();
-        assert_eq!(to_checks(path, source_text), expected_checks, "{path}: {source_text}");
+        assert_eq!(
+            to_checks(path, source_text, None),
+            expected_checks,
+            "{path}: {source_text}"
+        );
     }
 
     #[test]
@@ -396,5 +306,13 @@ mod tests {
     #[test]
     fn gives_a_queue_line_one_check() {
         assert_checks("deploy/worker.ts", "createQueue(rollout)", &[("workerQueue", 1)]);
+    }
+
+    #[test]
+    fn lists_one_check_without_the_lines_of_the_check_before_it() {
+        // the second line could be a release too, and the queue check takes it although the caller leaves that check out
+        let source_text = "readFileSync(path)\ncreateQueue(rollout)\nrollout(service)";
+        let release_checks = to_checks("deploy/worker.ts", source_text, Some("release"));
+        assert_eq!(release_checks, [("release".to_owned(), 3)]);
     }
 }

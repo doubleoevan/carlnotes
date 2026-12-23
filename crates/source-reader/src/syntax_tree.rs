@@ -20,6 +20,12 @@ pub type SyntaxDocument = StrDoc<SupportLang>;
 /// Limits how long one file can parse. The largest inspectable file takes a small part of that time.
 pub const PARSE_TIME_LIMIT: Duration = Duration::from_secs(10);
 
+/// Limits the text of a value that the checks of a Python or a Rust file read. A longer value says nothing.
+pub const MAXIMUM_VALUE_BYTES: usize = 8192;
+
+/// Limits the calls of one chain and the values that one check of a Python or a Rust file follows.
+pub const MAXIMUM_LINKS: usize = 64;
+
 /// Parses a file's text or says why the text could not be read.
 pub fn parse_source(
     source_text: &str,
@@ -186,9 +192,15 @@ pub fn unwrap_parentheses(node: Node<'_>) -> Node<'_> {
 
 /// Returns a node's first named child that is not a comment.
 pub fn first_syntax_child(node: Node<'_>) -> Option<Node<'_>> {
+    to_syntax_child(node, 0)
+}
+
+/// Returns a node's named child at a place, without counting comments.
+pub fn to_syntax_child(node: Node<'_>, child_index: usize) -> Option<Node<'_>> {
     let mut cursor = node.walk();
     node.named_children(&mut cursor)
-        .find(|child_node| !child_node.is_extra())
+        .filter(|child_node| !child_node.is_extra())
+        .nth(child_index)
 }
 
 /// Lists a node's named children that are not comments.

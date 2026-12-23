@@ -10,7 +10,7 @@ import type { buildInspectionFindingPassPrompts } from "./inspectionFindingPromp
 import { type InspectionRepositoryMap, limitInspectionMap, readModuleIndex } from "./inspectionRepositoryMap"
 import { toInspectionScopePaths } from "./inspectionSubjectContinuation"
 import { initializeSubjectUsage } from "./inspectionSubjectUsage"
-import { redactInspectionModelFiles } from "./secretValues"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { type InspectionTool, toInspectionTool } from "./snapshotReadTools"
 
 // Limit shared sessions to small incremental reads.

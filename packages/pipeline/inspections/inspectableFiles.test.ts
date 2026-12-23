@@ -5,7 +5,6 @@ import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspectionEstimates"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { selectInspectionFiles, toInspectableFiles } from "./inspectableFiles"
-import { readInspectionTree } from "./inspectionFileRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // the repository root, three folders above this file
@@ -321,93 +320,4 @@ test("a selected Tech Stack source folder budgets its root manifest once before 
 	expect(selected.files[0]?.path).toBe("package.json")
 	expect(selected.files.filter(({ path }) => path.startsWith("src/"))).toHaveLength(FILLING_FILE_COUNT - 1)
 	expect(selected.omittedPaths).toHaveLength(1)
-})
-
-test("apply shared skips and nested Linguist resets before measuring any kind", async () => {
-	// Keep quoted production sources after applying both attribute files.
-	const rules = new Map([
-		[".gitattributes", "*.ts linguist-generated\nexternal.js linguist-vendored\nguide.js linguist-documentation"],
-		[
-			"src/.gitattributes",
-			'app.ts -linguist-generated\n"production code.ts" -linguist-generated\n"caf\\303\\251.ts" -linguist-generated\n"a\\pp.ts" linguist-generated',
-		],
-	])
-	const paths = [
-		...rules.keys(),
-		"src/app.ts",
-		"src/production code.ts",
-		"src/café.ts",
-		"src/other.ts",
-		"lib/external.js",
-		"guide.js",
-		"openspec/app.js",
-		"benchmarks/app.js",
-		"demos/main.js",
-		".codex/tree/app.js",
-		"docs/intro.md",
-		"vendor/main.js",
-		"data.tsv",
-	]
-	const treeEntries = await readInspectionTree(
-		{
-			listTree: async () => paths.map((path) => ({ path, size: 75 })),
-			readFiles: async (_, __, requested) => {
-				expect(requested).toEqual([...rules.keys()])
-				return rules
-			},
-		},
-		{ githubOwner: "test", githubName: "fixture" },
-		"sha",
-	)
-	// Count the admitted files and each exclusion once.
-	for (const inspectionKind of inspectionKinds) {
-		const selected = toInspectableFiles({ inspectionKind, treeEntries, modulePaths: null })
-		expect(selected.files.map((file) => file.path)).toEqual(["src/app.ts", "src/production code.ts", "src/café.ts"])
-		expect(selected.inspectableBytes).toBe(225)
-		expect(selected.skipCounts).toEqual({
-			attributes: 3,
-			specs: 1,
-			evals: 1,
-			examples: 1,
-			editor: 1,
-			docs: 1,
-			generated: 1,
-			data: 1,
-		})
-	}
-})
-test("report excessive attribute scopes and keep unaffected files", async () => {
-	let requests = 0
-	const reader = {
-		listTree: async () => [
-			...Array.from({ length: 65 }, (_, index) => ({ path: `workspace${index}/.gitattributes`, size: 10 })),
-			{ path: "workspace0/generated.ts", size: 45 },
-			{ path: "src/index.ts", size: 100 },
-		],
-		readFiles: async () => {
-			requests++
-			return new Map<string, string>()
-		},
-	}
-	// Keep unexplored paths out of the inspected byte total.
-	const treeEntries = await readInspectionTree(reader, { githubOwner: "fixture", githubName: "attributes" }, "abc")
-	const selection = toInspectableFiles({ treeEntries, inspectionKind: "performance", modulePaths: null })
-	expect(selection.inspectableBytes).toBe(100)
-	expect(selection.omittedPaths).toContain("workspace0/generated.ts")
-	expect(requests).toBe(0)
-})
-
-test("keep verified sibling folders when another folder's Git attributes are missing", async () => {
-	const reader = {
-		listTree: async () =>
-			["a/.gitattributes", "b/.gitattributes", "a/main.ts", "a/min.ts", "b/main.ts"].map((path) => ({
-				path,
-				size: 10,
-			})),
-		readFiles: async () => new Map([["a/.gitattributes", "min.ts linguist-generated"]]),
-	}
-	const treeEntries = await readInspectionTree(reader, { githubOwner: "fixture", githubName: "attributes" }, "abc")
-	const selection = toInspectableFiles({ treeEntries, inspectionKind: "performance", modulePaths: null })
-	expect(selection.files.map((file) => file.path)).toEqual(["a/main.ts"])
-	expect(selection.omittedPaths).toContain("b/main.ts")
 })

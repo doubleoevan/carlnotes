@@ -342,6 +342,7 @@ test.each([
 	["client.builtins.exec(code)", false],
 ] as const)("Quality distinguishes ordinary access from dynamic loading in %s", async (source, dynamic) => {
 	const files = new Map([["app.py", source]])
-	const facts = await readQualityFileFacts({ files, paths: [...files.keys()], repositoryMap: readTestMap(files) })
+	const sourceRead = { map: readTestMap(files), packageManifests: [] }
+	const facts = await readQualityFileFacts({ files, paths: [...files.keys()], sourceRead })
 	expect(!!facts.hasUnknownPythonLoader).toBe(dynamic)
 })

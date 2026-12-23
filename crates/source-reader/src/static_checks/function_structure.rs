@@ -7,7 +7,7 @@ use tree_sitter::Node;
 
 use crate::language::SyntaxLanguage;
 use crate::read_result::SourceCandidate;
-use crate::rules::{RuleError, list_rule_files};
+use crate::rules::{RuleError, parse_rule_file};
 use crate::static_checks::ParsedFile;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_end_line, to_line, to_tree};
 
@@ -37,6 +37,8 @@ struct NamedSyntax {
     kind: String,
     /// Holds the kind that has to contain the syntax.
     parent: Option<String>,
+    /// Holds the kind that continues a chain if it contains the syntax, as `else` does for an `if`.
+    unless_parent: Option<String>,
     /// Holds the operator that the syntax has to have.
     operator: Option<String>,
     /// Holds the kind that the syntax's own name has to have.
@@ -60,6 +62,8 @@ struct LanguageStructure {
     rule: FunctionStructureRule,
     /// Holds the role of each kind that the rule names.
     roles_by_kind: HashMap<String, SyntaxRole>,
+    /// Holds the parent kind under which a kind adds no nesting level.
+    chain_parents_by_kind: HashMap<String, String>,
 }
 
 /// Holds the check for every language that has it.
@@ -70,21 +74,22 @@ pub struct FunctionStructure {
     go_structure: Option<LanguageStructure>,
     /// Measure Python functions and methods.
     python_structure: Option<LanguageStructure>,
+    /// Holds the rule of Rust.
+    rust_structure: Option<LanguageStructure>,
 }
 
 impl FunctionStructure {
     /// Loads the rules of an inspection kind's folder. A kind without the check has none.
     pub fn load(rules_folder: &str) -> Result<Self, RuleError> {
         let load_structure = |language_folder: &str| {
-            list_rule_files(&format!("{rules_folder}/{language_folder}"))
-                .find(|rule_file| rule_file.path.ends_with("/functionStructure.yml"))
-                .map(|rule_file| rule_file.parse().map(LanguageStructure::new))
-                .transpose()
+            parse_rule_file(&format!("{rules_folder}/{language_folder}/functionStructure.yml"))
+                .map(|structure_rule| structure_rule.map(LanguageStructure::new))
         };
         Ok(Self {
             script_structure: load_structure("typescript")?,
             go_structure: load_structure("go")?,
             python_structure: load_structure("python")?,
+            rust_structure: load_structure("rust")?,
         })
     }
 
@@ -93,6 +98,7 @@ impl FunctionStructure {
         let language_structure = match parsed_file.language {
             SyntaxLanguage::Go => &self.go_structure,
             SyntaxLanguage::Python => &self.python_structure,
+            SyntaxLanguage::Rust => &self.rust_structure,
             _ => &self.script_structure,
         };
         let root_node = to_tree(parsed_file.syntax_root).root_node();
@@ -121,7 +127,18 @@ impl LanguageStructure {
             .chain(nested_statements)
             .map(|(syntax, syntax_role)| (syntax.kind.clone(), syntax_role))
             .collect();
-        Self { rule, roles_by_kind }
+
+        // keep the parent that makes a statement continue a chain, as `else` does for an `if`
+        let chain_parents_by_kind = rule
+            .nested_statements
+            .iter()
+            .filter_map(|syntax| Some((syntax.kind.clone(), syntax.unless_parent.clone()?)))
+            .collect();
+        Self {
+            rule,
+            roles_by_kind,
+            chain_parents_by_kind,
+        }
     }
 
     /// Lists the long functions and deeply nested statements of a tree.
@@ -138,9 +155,13 @@ impl LanguageStructure {
             let (parent_kind, parent_depth) = open_kinds_and_depths.last().copied().unwrap_or(("", 0));
             let syntax_role = self.roles_by_kind.get(node.kind()).copied().filter(|_| node.is_named());
 
-            // count the lines of a function and the nested statements around a statement
-            let is_nested_statement = syntax_role == Some(SyntaxRole::NestedStatement);
+            // a statement that continues a chain nests no deeper than the statement before it
+            let chain_parent = self.chain_parents_by_kind.get(node.kind());
+            let continues_chain = chain_parent.is_some_and(|chain_parent| chain_parent == parent_kind);
+            let is_nested_statement = syntax_role == Some(SyntaxRole::NestedStatement) && !continues_chain;
             let nesting_depth = parent_depth + usize::from(is_nested_statement);
+
+            // count the lines of a function and the nested statements around a statement
             let is_long_function = syntax_role == Some(SyntaxRole::Function)
                 && to_end_line(node) - to_line(node) + 1 > self.rule.line_limit;
             let is_deeply_nested = is_nested_statement && nesting_depth == self.rule.nesting_limit;

@@ -31,8 +31,8 @@ impl FileCallSites {
         }
     }
 
-    /// Keep repeated Python call locations in the wire budget without discarding uses.
-    pub fn group_python_calls(&mut self) {
+    /// Keeps one record for each repeated Python or Rust call with the place of every other use.
+    pub fn group_repeated_calls(&mut self) {
         if self.package_call_sites.len() < 8 {
             return;
         }
@@ -55,6 +55,11 @@ impl FileCallSites {
                 self.package_call_sites.push(site);
             }
         }
+
+        // free the room that each growing list holds beyond its entries
+        for package_call_site in &mut self.package_call_sites {
+            package_call_site.additional_lines.shrink_to_fit();
+        }
     }
 
     /// Records a package whose calls in a file cannot all be listed.
@@ -64,5 +69,65 @@ impl FileCallSites {
             package_name: package_name.to_owned(),
             file_path: file_path.to_owned(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::read_result::PackageCallSiteOptions;
+
+    /// Describes a record's api, its line and the offset and the line of every other use.
+    type GroupedCall = (String, usize, Vec<(usize, usize)>);
+
+    /// Returns a call of the kettle crate's api on a line.
+    fn to_call_site(api: &str, line: usize) -> PackageCallSite {
+        PackageCallSite::new(&PackageCallSiteOptions {
+            ecosystem: PackageEcosystem::Cargo,
+            package_name: "kettle",
+            file_path: "src/main.rs",
+            symbol_name: "kettle",
+            line,
+            api,
+        })
+    }
+
+    /// Returns each record's api, line and other uses after the calls on lines 1 to the count are grouped.
+    fn group_calls(call_count: usize) -> Vec<GroupedCall> {
+        // call two apis in turn, one call on each line
+        let mut call_sites = FileCallSites::default();
+        for line in 1..=call_count {
+            let api = ["pour", "boil"][(line + 1) % 2];
+            call_sites.package_call_sites.push(to_call_site(api, line));
+        }
+
+        // group the calls and read each record that is left
+        call_sites.group_repeated_calls();
+        let to_grouped_call = |call_site: &PackageCallSite| {
+            (
+                call_site.api.to_string(),
+                call_site.line,
+                call_site.additional_lines.clone(),
+            )
+        };
+        call_sites.package_call_sites.iter().map(to_grouped_call).collect()
+    }
+
+    #[test]
+    fn groups_each_repeated_call_under_its_first_use() {
+        // each api keeps its first use with the offset and the line of every other use
+        let pour_uses = vec![(2, 3), (4, 5), (6, 7), (8, 9)];
+        let boil_uses = vec![(3, 4), (5, 6), (7, 8)];
+        assert_eq!(
+            group_calls(9),
+            [("pour".to_owned(), 1, pour_uses), ("boil".to_owned(), 2, boil_uses)]
+        );
+    }
+
+    #[test]
+    fn leaves_a_short_list_of_calls_as_written() {
+        let grouped_calls = group_calls(7);
+        assert_eq!(grouped_calls.len(), 7);
+        assert!(grouped_calls.iter().all(|(_, _, other_uses)| other_uses.is_empty()));
     }
 }

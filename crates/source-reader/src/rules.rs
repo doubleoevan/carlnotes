@@ -4,8 +4,10 @@ use ast_grep_config::from_str;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
 
+use crate::read_request::InspectionKind;
+
 /// Names the version of the embedded static check rules. `packages/contracts/sourceReader.ts` pins the same version.
-pub const RULES_VERSION: u32 = 2;
+pub const RULES_VERSION: u32 = 3;
 
 /// Holds one embedded rule file.
 #[derive(Clone, Copy, Debug)]
@@ -51,6 +53,9 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "quality/python/functionStructure.yml",
     "security/python/operations.yml",
     "performance/python/operations.yml",
+    "performance/rust/operations.yml",
+    "security/rust/operations.yml",
+    "quality/rust/functionStructure.yml",
     "quality/typescript/functionStructure.yml",
     "security/go/shellCommand.yml",
     "security/go/rawQuery.yml",
@@ -72,6 +77,16 @@ pub const TEXT_PATTERNS_FILE: RuleFile = RuleFile {
     text: include_str!("../rules/text/patterns.yml"),
 };
 
+/// Names the folder below `rules/` that holds the rules of an inspection kind.
+pub fn to_rules_folder(inspection_kind: InspectionKind) -> &'static str {
+    match inspection_kind {
+        InspectionKind::Performance => "performance",
+        InspectionKind::Quality => "quality",
+        InspectionKind::Security => "security",
+        InspectionKind::Upgrades => "upgrades",
+    }
+}
+
 /// Lists the rule files of one folder.
 pub fn list_rule_files(folder: &str) -> impl Iterator<Item = &'static RuleFile> {
     RULE_FILES.iter().filter(move |rule_file| {
@@ -80,6 +95,12 @@ pub fn list_rule_files(folder: &str) -> impl Iterator<Item = &'static RuleFile> 
             .strip_prefix(folder)
             .is_some_and(|path_after_folder| path_after_folder.starts_with('/'))
     })
+}
+
+/// Parses the rule file at a path below `rules/`, or returns nothing if no rule file has the path.
+pub fn parse_rule_file<Content: DeserializeOwned>(rule_path: &str) -> Result<Option<Content>, RuleError> {
+    let rule_file = RULE_FILES.iter().find(|rule_file| rule_file.path == rule_path);
+    rule_file.map(RuleFile::parse).transpose()
 }
 
 impl RuleFile {
@@ -107,7 +128,7 @@ mod tests {
     use super::*;
 
     /// Pins the rule files of the current rules version.
-    const RULES_DIGEST: &str = "0213cbb093d9779fdf3dc372cce2cfc7dabd6a9364e91ccc6e2edf3be8ecccba";
+    const RULES_DIGEST: &str = "9db27c73373712a0011fe2757b8025cce9bef9e769d05b22f1fa9b53f651d884";
 
     /// Lists the files on disk below a folder of `rules/`.
     fn list_files_on_disk(folder: &Path) -> Vec<String> {

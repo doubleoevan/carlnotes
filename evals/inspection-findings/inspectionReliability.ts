@@ -6,14 +6,15 @@ import { type FixtureReport, fixtureLabelsDigest } from "./evaluateInspectionFix
 import { evaluationSpend, readEvalLimitDollars, withReleaseLedger } from "./inspectionEvalSpend"
 import { loadNamedFixture } from "./inspectionFixtures"
 import { runSuite } from "./inspectionReleaseSuite"
+import { attemptSuite } from "./pythonRelease"
 import {
-	attemptSuite,
 	estimateCost,
-	passesFixture,
 	type ReleaseSuite,
 	type ReleaseSuiteResult,
 	readMeanReceiptDollars,
-} from "./pythonRelease"
+	toSuiteKey,
+} from "./releasePlans"
+import { passesFixture } from "./releaseScores"
 
 const workerSuites = ["full/worker-deploys", "incremental/worker-deploys"]
 export const reliabilitySuites = [...workerSuites, "full/freight-gateway/quality"]
@@ -47,7 +48,7 @@ async function reliabilityPlan(
 			!referenceReport ||
 			!("kind" in referenceReport) ||
 			// Reject a mismatched read mode even on the same pinned fixture.
-			key !== `${row.mode}/${row.fixtureName}` ||
+			key !== toSuiteKey(row.fixtureName, row.mode) ||
 			referenceReport.fixtureName !== row.fixtureName ||
 			referenceReport.readMode !== row.mode
 		) {

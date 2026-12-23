@@ -23,7 +23,7 @@ lock order. It also reads and dismisses the latest consent nudge without importi
 `personalSourcesEmailSetup.ts` returns shared-address manual-forwarding guidance and receiving entitlement.
 `personalSourcesEmailConfirmations.ts` stores ID-only durable handoffs, bounded retries, terminal refusals, and sweep
 recovery. `resendRateLimit.ts` holds the two Resend limits, each a Redis slot: the account emails' own, and the one
-that inbound retrieval and every other outbound send share.
+that inbound retrieval and every other outbound send share. A call waits for its slot through `waitForRateLimitSlot.ts`.
 
 `personalSourcesImports.ts` revalidates selected transcripts and commits an entire batch with permanent content
 fingerprints. `personalSourcesContext.ts` reads bounded live excerpts and commits encrypted summaries only for the
@@ -185,15 +185,18 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   down, at eight tenths of the memory limit, and at ten errors in a minute. `redisRateLimits.ts` holds the rate limits
   over the store: `incrementRateLimitWindow` is the fixed window counter behind the api's shared limiters,
   `countRateLimitHit` counts a hit and returns whether it is within a limit, and `takeRateLimitSlot` is the slot that
-  one call holds at a time, behind the Resend limit that the api and the worker share and the one-hour slot that each
-  report of the sweep takes. `publishToChannel` and `subscribeToChannel` are the fan-out, and each process subscribes on
-  one subscriber connection. `addSubscriberReconnectListener` runs a listener each time that connection has come back
+  one call holds at a time, behind the Resend limits that the api and the worker share, the crates.io limit that the
+  worker's replicas share and the one-hour slot that each report of the sweep takes. `waitForRateLimitSlot.ts` waits
+  until a call has its slot, up to the caller's wait limit if there is one. It returns false for a call that goes out
+  without the slot. `publishToChannel` and `subscribeToChannel` are the fan-out, and each process subscribes on one
+  subscriber connection. `addSubscriberReconnectListener` runs a listener each time that connection has come back
   after a drop. `readAndResetRedisGauges` returns the minute line's counts. `redisConnection.ts` is one connection and
   its reconnects: the client options, the connect with its backoff, the reconnect on a drop, and the failed operation
   count. The store holds a command connection and a subscriber connection over it. The store reconnects with no limit on
   attempts, and the reconnect delay doubles from one second up to 30 seconds. If an operation returns null, the caller
   goes on without Redis. Sessions read Postgres, a cache calls its loader, and a Resend call goes out without a slot. A
-  limiter counts the hit in this process's memory instead, so a caller stays bounded at the limit per replica.
+  crates.io request takes its turn from a timer in its own process. A limiter counts the hit in this process's memory
+  instead, so a caller stays bounded at the limit per replica.
   `incrementSharedRateLimitWindow` returns null on failure so public speech cannot spend a separate allowance on each replica.
 - `viewerCounts.ts` — a topic's viewers and a podcast episode's listeners, one Redis HyperLogLog each, named by a
   `ViewerCountRef`. `addViewer` adds one person and lists the ref as changed if the counter grew, `readViewerEstimate`

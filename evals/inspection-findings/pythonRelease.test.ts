@@ -2,13 +2,16 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { type FixtureReport, fixtureLabelsDigest } from "./evaluateInspectionFixture"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
 import { createEvalSpendRecord, withReleaseLedger } from "./inspectionEvalSpend"
 import { loadNamedFixture } from "./inspectionFixtures"
 import { passesReliabilityGate, runReliabilityGate, workerPriceReference } from "./inspectionReliability"
 import { checkInventoryCandidates } from "./pythonCandidates"
-import { failedSuites, priceSuites, resumeResults, saveReleaseProgress } from "./pythonRelease"
+import { resumeResults, saveReleaseProgress } from "./pythonRelease"
+import { priceSuites } from "./releasePlans"
+import { failedSuites } from "./releaseScores"
 import { TECH_STACK_FIXTURES } from "./techStackEval"
 
 test("quote each worker mode from its costliest attempt including the paired read", () => {
@@ -30,8 +33,11 @@ test("quote each worker mode from its costliest attempt including the paired rea
 })
 
 test("reject reliability limits above the authorized ledger before reading fixtures or spending", async () => {
-	const settings = ["INSPECTION_EVAL_LEDGER", "INSPECTION_EVAL_REFERENCE", "INSPECTION_EVAL_LIMIT_DOLLARS"]
-	const saved = settings.map((name) => Bun.env[name])
+	const restoreSettings = saveEnvSettings([
+		"INSPECTION_EVAL_LEDGER",
+		"INSPECTION_EVAL_REFERENCE",
+		"INSPECTION_EVAL_LIMIT_DOLLARS",
+	])
 	try {
 		// Point to nonexistent evidence so the guard must run first.
 		Bun.env.INSPECTION_EVAL_LEDGER = "missing.sqlite"
@@ -40,15 +46,7 @@ test("reject reliability limits above the authorized ledger before reading fixtu
 		await expect(runReliabilityGate(true)).rejects.toThrow("$85")
 	} finally {
 		// Restore the caller's settings even on failure.
-		for (const [index, name] of settings.entries()) {
-			const value = saved[index]
-			// Preserve the distinction between missing and empty settings.
-			if (value === undefined) {
-				delete Bun.env[name]
-			} else {
-				Bun.env[name] = value
-			}
-		}
+		restoreSettings()
 	}
 })
 
@@ -91,15 +89,13 @@ test("quote all fixtures from recorded receipts before the Python and paired sui
 		inventory.labelsDigest = fixtureLabelsDigest((await loadNamedFixture("inventory-service")).labels)
 		await saveReleaseProgress(path, prior, plan, [], undefined, "anthropicPremium")
 		// Reuse only results graded against the same model.
-		expect(await resumeResults(path, false, false, plan, "anthropicPremium")).toEqual(prior)
-		await expect(resumeResults(path, false, false, plan, "anthropicStandard")).rejects.toThrow(
-			"original inspection model",
-		)
+		expect(await resumeResults(path, false, plan, "anthropicPremium")).toEqual(prior)
+		await expect(resumeResults(path, false, plan, "anthropicStandard")).rejects.toThrow("original inspection model")
 		const saved = await Bun.file(path).json()
 		// Reject changed labels even when the tree, mode and model stayed identical.
 		const stale = { ...saved, results: { "full/inventory-service": { ...inventory, labelsDigest: "old" } } }
 		await Bun.write(path, JSON.stringify(stale))
-		await expect(resumeResults(path, false, false, plan, "anthropicPremium")).rejects.toThrow("fixture revision")
+		await expect(resumeResults(path, false, plan, "anthropicPremium")).rejects.toThrow("fixture revision")
 		// Resume from the atomic result and retain unfinished prices.
 		const report = await saveReleaseProgress(path, saved.results, plan, ["full/tech-stack-python"], {
 			microdollars: 59999999,
@@ -157,7 +153,7 @@ test("reject stale package fixtures and mismatched read modes before resuming", 
 			const digest = readMode === "full" ? "previous" : TECH_STACK_FIXTURES["tech-stack-python"].digest
 			const results = { [row.key]: { fixtureName: row.fixtureName, readMode, digest } }
 			await Bun.write(path, JSON.stringify({ results, inspectionModel: "anthropicStandard" }))
-			await expect(resumeResults(path, false, false, [row], "anthropicStandard")).rejects.toThrow("fixture revision")
+			await expect(resumeResults(path, false, [row], "anthropicStandard")).rejects.toThrow("fixture revision")
 			// Do not replace the older attempt while validating it.
 			expect((await Bun.file(path).json()).results).toEqual(results)
 		}

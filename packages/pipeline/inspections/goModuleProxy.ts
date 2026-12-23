@@ -1,7 +1,6 @@
 // read a Go module's versions, release times and go.mod from the public Go module proxy
-import { readBoundedBody } from "@carlnotes/server/publicFetch"
 import { z } from "zod"
-import { fetchRegistryResponse } from "./packageRegistryFetch"
+import { PackageRegistryError, readRegistryDocument } from "./packageRegistryFetch"
 
 const GO_MODULE_PROXY_URL = "https://proxy.golang.org"
 
@@ -37,17 +36,11 @@ export type GoModFile = {
 	retractedRanges: [string, string][]
 }
 
-export class GoModuleProxyError extends Error {
-	constructor(readonly status: number) {
-		super("Go module metadata unavailable")
-	}
-}
-
 /**
  * Checks whether an error says that the proxy does not know a module.
  */
 export function isUnknownGoModule(error: unknown): boolean {
-	return error instanceof GoModuleProxyError && (error.status === 404 || error.status === 410)
+	return error instanceof PackageRegistryError && (error.status === 404 || error.status === 410)
 }
 
 /**
@@ -89,14 +82,12 @@ async function readProxyText(modulePath: string, resourcePath: string): Promise<
 		throw new Error("The module path is not one the proxy can look up")
 	}
 
-	// every read is of a public name. no read follows a redirect
-	const moduleUrl = `${GO_MODULE_PROXY_URL}/${toEscaped(modulePath)}/${resourcePath}`
-	const registryResponse = await fetchRegistryResponse(moduleUrl)
-	if (!registryResponse.ok) {
-		await registryResponse.body?.cancel()
-		throw new GoModuleProxyError(registryResponse.status)
-	}
-	return readBoundedBody({ response: registryResponse, label: moduleUrl, maxBytes: MAX_RESPONSE_BYTES })
+	// every read is of a public name
+	return readRegistryDocument({
+		documentUrl: `${GO_MODULE_PROXY_URL}/${toEscaped(modulePath)}/${resourcePath}`,
+		parseDocument: (documentText) => documentText,
+		maxBytes: MAX_RESPONSE_BYTES,
+	})
 }
 
 function toEscapedVersion(version: string): string {

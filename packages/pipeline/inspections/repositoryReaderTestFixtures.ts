@@ -1,5 +1,6 @@
 // the fixtures the inspection tests share: a public repository's metadata as a reader returns it, a workspace member's
-// files that sum to a size, a checkpoint store that holds a pass, a verified finding, and a config that marks its run
+// files that sum to a size, a checkpoint store that holds a pass, a verified finding, a config that marks its run, and a
+// TOML table that takes too long to parse
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -55,6 +56,9 @@ export async function toTestCheckpointStore({
 	)
 	return checkpointStore
 }
+
+// a TOML table with more keys than an Inspection parses, for the end of a file
+export const SLOW_TOML_TABLE = `[slow]\n${Array.from({ length: 5000 }, (_, keyIndex) => `key${keyIndex} = 1\n`).join("")}`
 
 // a public repository, as the reader returns it
 export const SHOP_REPOSITORY: RepositoryMetadata = {

@@ -35,10 +35,11 @@ export function toInspectionApplicableSubjects({
 				? [...performanceControlSubjects]
 				: [...collectPerformanceCandidates({ sourceCandidates: sourceRead.candidates }).keys()]
 
-	// a subject with no file to read is empty. a read without a map finds each subject's files by path alone
+	// a subject with no candidate and no file to read is empty. a read without a map finds each subject's files by path
 	const repositoryMap = isDegradedRead ? undefined : sourceRead.map
 	const emptySubjects = INSPECTION_KINDS[inspectionKind].subjects.filter(
 		(inspectionSubject) =>
+			!sourceRead.candidates.some((candidate) => candidate.subject === inspectionSubject) &&
 			!inspectionSubjectPaths({ subject: inspectionSubject, files: snapshotFiles, map: repositoryMap }).size,
 	)
 	return { subjectsWithInspectionFindingCandidates, emptySubjects }

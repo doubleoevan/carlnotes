@@ -17,7 +17,7 @@ import {
 	type InspectionPriorRead,
 	type InspectionReadEvidence,
 	type InspectionReadPlan,
-	needsPythonBaseline,
+	needsSyntaxBaseline,
 } from "./inspectionReadHistory"
 import { type InspectionRepositoryMap, type StoredInspectionMap, toMapFileHashes } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
@@ -160,7 +160,7 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	const matchingEvidence =
 		decodedBaseline.evidence?.commitSha === repositoryRow.inspectedCommitSha ? decodedBaseline.evidence : undefined
 	const previousReadEvidence =
-		matchingEvidence && !needsPythonBaseline(matchingEvidence, snapshotFiles.keys()) ? matchingEvidence : undefined
+		matchingEvidence && !needsSyntaxBaseline(matchingEvidence, snapshotFiles.keys()) ? matchingEvidence : undefined
 	// Keep the prior identity for independent full-read reasons, never for reusing missing edges.
 	const isBaselineUnusable =
 		!previousReadEvidence && hasPreviousInspection(repositoryRow.inspectedCommitSha, decodedBaseline.state)

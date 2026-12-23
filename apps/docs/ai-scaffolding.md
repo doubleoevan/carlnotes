@@ -68,8 +68,9 @@ counter. Multiline text and type members are continuations. Statements inside te
 In Rust, `//`, `///` and `//!` lines are comments, and `use` blocks and `#[...]` lines are skipped like imports.
 
 Preflight and CI run `bash scripts/check-edits.sh --all`. They check every `.ts` and `.rs` file, including
-tests, fixtures and declarations. The `.tsx` exemption applies in both modes. The CI comparison base only affects
-manifest selection. Run `bash scripts/check-comment-groups.sh --all` for the full comment check alone.
+tests, fixtures and declarations. The `.tsx` exemption applies in both modes. Both modes also skip the Rust files of
+the inspection eval's fixture repositories, which Carl reads as another project's code. The CI comparison base only
+affects manifest selection. Run `bash scripts/check-comment-groups.sh --all` for the full comment check alone.
 
 ## Add an agent
 

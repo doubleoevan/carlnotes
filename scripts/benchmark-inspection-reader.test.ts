@@ -397,24 +397,6 @@ test("the container counts only if it has a limit", () => {
 	})
 })
 
-test("scale Python projects with complete modules under the archive entry ceiling", () => {
-	const source = "from .db import load\n\ndef index():\n    return load()\n"
-	const tree = new Map([
-		["pyproject.toml", "[project]\nname='items'\n"],
-		["items/__init__.py", ""],
-		["items/db.py", "def load(): pass\n"],
-		["items/api.py", source],
-	])
-	const scaled = scaleSnapshot(tree, 10_000_000)
-	const size = measureSnapshotSize(scaled)
-	// Require the full byte count and preserve whole Python modules.
-	expect(size.inspectableBytes).toBeGreaterThanOrEqual(10_000_000)
-	expect(size.filesRead).toBeLessThan(200000)
-	expect(scaled.get("copy-0/items/api.py")).toBe(source.repeat(16))
-	expect(scaled.get("copy-1/items/__init__.py")).toBe("")
-	expect(scaled.get("copy-1/pyproject.toml")).toBe(tree.get("pyproject.toml"))
-})
-
 test("one missing slot measurement leaves the series unverified even if both other runs succeeded", async () => {
 	const result: Record<string, number> = {}
 	let runs = 0

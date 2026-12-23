@@ -5,6 +5,7 @@ import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceRea
 import { toGoModulePath } from "./goModules"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
+import { satisfiesCargoRequirement } from "./packageVersions"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
 type VerifyPackageChangesOptions = {
@@ -114,10 +115,10 @@ function packageRefusal(
 }
 
 // an installed release can be deprecated even if no application code imports the release. a linter is an example.
-// a Go module with no call is cited where go.mod requires the module
+// a Go module, a Python distribution or a crate with no call is cited where its manifest declares it
 function isPackageDeclarationChange(row: InspectionPackageChange): boolean {
 	const hasCallSites = row.packageCallSites.length > 0
-	if ((row.ecosystem === "go" || row.ecosystem === "pypi") && !hasCallSites) {
+	if ((row.ecosystem === "go" || row.ecosystem === "pypi" || row.ecosystem === "cargo") && !hasCallSites) {
 		return true
 	}
 	const isReplacementWithoutCalls = !!row.replacementPackageName && !hasCallSites
@@ -207,30 +208,71 @@ function toDeclarationFix(row: InspectionPackageChange, dependency: PackageDepen
 		const replacementVersion = row.replacementPackageVersion ? ` ${row.replacementPackageVersion}` : ""
 		return `${row.packageChangeSummary}${replacementVersion}. Check the migration guide and verify the workspace checks.`
 	}
-	if (row.ecosystem === "go" && row.targetPackageVersion) {
-		return `${row.packageChangeSummary} Plan the migration before you upgrade. ${toGoUpgradeSteps(row, dependency)}`
+	if (row.targetPackageVersion) {
+		return `${row.packageChangeSummary} Plan the migration before you upgrade. ${checkGuidance(row, dependency)}`
 	}
 
 	// a deprecation names no version to move to
-	const runtimeLabel = row.ecosystem === "go" ? "Go version" : "runtime and peer dependencies"
-	const workspaceChecks = row.ecosystem === "go" ? ` Run ${GO_TIDY_COMMAND}, ${toCheckCommands(dependency)}.` : ""
+	const runtimeLabel = RUNTIME_LABELS[row.ecosystem ?? "npm"] ?? "runtime and peer dependencies"
+	const tidyCommand = row.ecosystem === "go" ? `${GO_TIDY_COMMAND}, ` : ""
+	const hasOwnChecks = row.ecosystem === "go" || row.ecosystem === "cargo"
+	const workspaceChecks = hasOwnChecks ? ` Run ${tidyCommand}${toCheckCommands(dependency)}.` : ""
 	return `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a supported version that fits the repository’s ${runtimeLabel}. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.${workspaceChecks}`
 }
 
 const GO_TIDY_COMMAND = "`go mod tidy`"
 
+// what a supported version has to fit in an ecosystem whose packages name one runtime
+const RUNTIME_LABELS: Partial<Record<NonNullable<InspectionPackageChange["ecosystem"]>, string>> = {
+	go: "Go version",
+	cargo: "Rust version",
+}
+
 // name the module path of the version. a new major version changes the module path and every import of the module
 function toGoUpgradeSteps(row: InspectionPackageChange, dependency: PackageDependency): string {
 	const modulePath = toGoModulePath(row.packageName, row.targetPackageVersion ?? "")
 	const importStep = modulePath === row.packageName ? "" : `Change each import of ${row.packageName} to ${modulePath}. `
-	const moduleFolder =
-		dependency.workspace === "." ? "the repository root" : `\`${dependency.workspace.replaceAll("`", "")}\``
 	const upgradeCommands = `\`go get ${modulePath}@${row.targetPackageVersion}\`, ${GO_TIDY_COMMAND}, ${toCheckCommands(dependency)}`
-	return `${importStep}In ${moduleFolder}, run ${upgradeCommands}.`
+	return `${importStep}In ${toFolderLabel(dependency.workspace)}, run ${upgradeCommands}.`
+}
+
+// name a folder inside a sentence. a backtick in the folder's name would end the code span
+function toFolderLabel(folder: string): string {
+	return folder === "." ? "the repository root" : `\`${folder.replaceAll("`", "")}\``
+}
+
+// name the requirement lines and the command that moves the lock to the version. the lock can hold two versions of a
+// crate, so the command names the installed version. only a path and a line are cited, never a line's text
+function toCargoUpgradeSteps(row: InspectionPackageChange, dependency: PackageDependency): string {
+	const targetCrateVersion = row.targetPackageVersion ?? ""
+	const cargoDeclarations = dependency.cargoDeclarations ?? []
+	const toRequirementLabel = (requirementDeclarations: typeof cargoDeclarations): string => {
+		const lineLabels = requirementDeclarations.map(
+			({ filePath, line }) => `\`${filePath.replaceAll("`", "")}:${line}\``,
+		)
+		return `${lineLabels.length > 1 ? "requirements" : "requirement"} at ${lineLabels.join(" and ")}`
+	}
+
+	// Cargo refuses a version that a requirement does not allow, so that requirement changes first
+	const blockingDeclarations = cargoDeclarations.filter(
+		({ requirement }) => !!requirement && !satisfiesCargoRequirement(targetCrateVersion, requirement),
+	)
+	const requirementStep = blockingDeclarations.length
+		? `Change the ${toRequirementLabel(blockingDeclarations)} to allow ${targetCrateVersion} first.`
+		: `The ${toRequirementLabel(cargoDeclarations)} ${cargoDeclarations.length > 1 ? "allow" : "allows"} ${targetCrateVersion}.`
+
+	// a release can need a newer Rust than the project is known to build on
+	const requiredRustVersion = dependency.readRequiredRustVersion?.(targetCrateVersion)
+	const rustVersionNote =
+		requiredRustVersion && !dependency.rustVersion
+			? ` ${row.packageName} ${targetCrateVersion} needs Rust ${requiredRustVersion} or later, and this package names no Rust version.`
+			: ""
+	const updateCommand = `\`cargo update -p ${row.packageName}@${row.installedPackageVersion} --precise ${targetCrateVersion}\``
+	return `${requirementStep} In ${toFolderLabel(dependency.workspace)}, run ${updateCommand}, ${toCheckCommands(dependency)}.${rustVersionNote}`
 }
 
 function toCheckCommands({ workspaceCheckCommands }: PackageDependency): string {
-	return workspaceCheckCommands.map((command) => `\`${command}\``).join(" and ")
+	return workspaceCheckCommands.map((checkCommand) => `\`${checkCommand}\``).join(" and ")
 }
 
 function checkGuidance(row: InspectionPackageChange, dependency: PackageDependency): string {
@@ -239,6 +281,10 @@ function checkGuidance(row: InspectionPackageChange, dependency: PackageDependen
 	}
 	if (row.ecosystem === "go") {
 		return toGoUpgradeSteps(row, dependency)
+	}
+	// a replacement crate has no version of this crate to move to
+	if (row.ecosystem === "cargo") {
+		return row.targetPackageVersion ? toCargoUpgradeSteps(row, dependency) : `Run ${toCheckCommands(dependency)}.`
 	}
 	// Keep workspace-specific instructions for npm changes.
 	const workspaceCheckCommands = dependency.workspaceCheckCommands.join(", ") || "Confirm the repository checks in CI"

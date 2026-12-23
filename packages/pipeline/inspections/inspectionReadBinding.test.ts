@@ -1,27 +1,34 @@
 // the read binding tests. a read pinned as incremental that lost its baseline keeps its confirmed mode, and reads the
-// selection that its first attempt pinned once
-import { afterEach, expect, test } from "bun:test"
+// selection that its first attempt pinned once. an older pass over a Rust selection whose baseline read Rust as lines
+// resumes on its pinned selection, or as a full read if none was pinned
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import {
 	restoreConnectionPool,
 	type SentQuery,
 	stubConnectionPool,
 	toPlainSentValue,
 	toSelectionRow,
+	toTableUpdates,
 } from "@carlnotes/db/connectionPoolStub"
-import { inspectionSteps } from "@carlnotes/db/schema/inspections"
+import { inspectionRepositories, inspectionSteps } from "@carlnotes/db/schema/inspections"
+import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import {
 	hasPinnedReadLostBaseline,
 	loadFindingReadInputs,
 	pinInspectionRead,
 	pinInspectionReadSelection,
 } from "./inspectionReadBinding"
+import { planInspectionRead } from "./inspectionReadEvidence"
 import type { InspectionReadPlan } from "./inspectionReadHistory"
+import { toStoredInspectionMap } from "./inspectionRepositoryMap"
 import type { PinnedInspectionRow } from "./pinnedInspection"
-import { TEST_PINNED_READ } from "./sourceReadTestFixtures"
+import type { RepositoryReader } from "./repositoryReader"
+import { readTestMap, TEST_PINNED_READ, toTestReadEvidence } from "./sourceReadTestFixtures"
 
-// put the connection pool back
+// put the connection pool and the spies back
 afterEach(() => {
 	restoreConnectionPool()
+	mock.restore()
 })
 
 test("an incremental read whose baseline became unusable keeps its confirmed mode, and any other change is rejected", async () => {
@@ -262,4 +269,130 @@ test("a full retry reopens only the incremental cursor covered by the durable mo
 		readMode: "full",
 		shouldRestartFullRead: true,
 	})
+})
+
+// the commit of the last read, and the fields of the repository's row that the read plan selects, in their order
+const LAST_COMMIT_SHA = "a".repeat(40)
+const REPOSITORY_SELECTION = {
+	ownerId: inspectionRepositories.ownerId,
+	readBaseline: inspectionRepositories.readBaseline,
+	inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
+	inspectionModel: inspectionRepositories.inspectionModel,
+}
+
+// plan a resumed pass's read of a selection with a Rust file against a baseline whose read took Rust as lines
+async function planRustReadAgainstLineBasedBaseline(): Promise<InspectionReadPlan> {
+	// the baseline holds the snapshot's files and has no syntax language list. the pinned read's model read it
+	const pinnedReadAlias = "inspection-findings"
+	const snapshotFiles = new Map([
+		["src/orders.ts", "export function listOrders() {\n\treturn []\n}\n"],
+		["src/lib.rs", "pub fn fetch_parcel() -> u32 {\n\t1\n}\n"],
+	])
+	const lineBasedBaseline = {
+		...toTestReadEvidence(toStoredInspectionMap(readTestMap(snapshotFiles)), LAST_COMMIT_SHA),
+		alias: pinnedReadAlias,
+	}
+
+	// the connection pool returns the repository's row with the baseline as the database stores it
+	stubConnectionPool(({ text }: SentQuery) => {
+		const repositoryRow = toSelectionRow(REPOSITORY_SELECTION, {
+			ownerId: "owner-1",
+			readBaseline: lineBasedBaseline,
+			inspectedCommitSha: LAST_COMMIT_SHA,
+		})
+		return text.includes('from "topic_repositories"') ? [repositoryRow] : []
+	})
+
+	// plan the pinned commit with the pinned read's model
+	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue(pinnedReadAlias)
+	return planInspectionRead({
+		topicId: TEST_PINNED_READ.topicId,
+		inspectionKind: "performance",
+		commitSha: TEST_PINNED_READ.commitSha,
+		modulePaths: null,
+		repository: { githubOwner: "acme", githubName: "shop" },
+		reader: {} as RepositoryReader,
+		snapshotFiles,
+		ownerFull: false,
+		inspectionPayer: "platform",
+	})
+}
+
+test("an older Rust pass resumes with a pinned selection and reads the pinned files, with the baseline gap", async () => {
+	// the resumed attempt's own plan is a full read with reason baseline, because the baseline lists no Rust
+	const rustReadPlan = await planRustReadAgainstLineBasedBaseline()
+	expect(rustReadPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
+	expect(rustReadPlan.isBaselineUnusable).toBe(true)
+
+	// the steps table holds the selection that the pass's first attempt pinned
+	const pinnedSelection = {
+		paths: INCREMENTAL_READ_DECISION.paths,
+		excerpts: [...INCREMENTAL_READ_DECISION.excerpts],
+	}
+	const sentQueries = stubConnectionPool(({ text }: SentQuery) =>
+		text.startsWith("select") && text.includes('from "inspection_steps"')
+			? [toSelectionRow({ payload: inspectionSteps.payload }, { payload: pinnedSelection })]
+			: [],
+	)
+
+	// the pass keeps its confirmed incremental mode and reads the pinned files at its stored step, with the baseline gap
+	await expect(pinInspectionRead(TEST_PINNED_READ, rustReadPlan)).resolves.toBeUndefined()
+	await pinInspectionReadSelection(TEST_PINNED_READ, rustReadPlan)
+	expect(await loadFindingReadInputs(TEST_PINNED_READ, rustReadPlan, 3)).toEqual({
+		readMode: "incremental",
+		selectedPaths: INCREMENTAL_READ_DECISION.paths,
+		excerpts: INCREMENTAL_READ_DECISION.excerpts,
+		isBaselineLost: true,
+	})
+
+	// the attempt reads the pinned step alone. it binds no other mode, pins no other selection and reopens no step
+	expect(sentQueries.map(({ text }) => text.startsWith("select"))).toEqual([true])
+})
+
+test("an older Rust pass resumes before its selection was pinned, continues as a full read with reason baseline and reopens its steps once", async () => {
+	const rustReadPlan = await planRustReadAgainstLineBasedBaseline()
+
+	// a running incremental read with no pinned selection. the steps table keeps the full-replan step once it is written
+	let storedReplan: unknown
+	const sentQueries = stubConnectionPool(({ text, values }: SentQuery) => {
+		if (text.startsWith('insert into "inspection_steps"')) {
+			storedReplan = values
+				.map(toPlainSentValue)
+				.find((sentValue) => typeof sentValue === "object" && sentValue !== null)
+		}
+		// return the full-replan step to its own select query, and no pinned selection
+		if (text.startsWith("select") && text.includes('from "inspection_steps"')) {
+			return values.includes("full-replan") && storedReplan
+				? [toSelectionRow({ payload: inspectionSteps.payload }, { payload: storedReplan })]
+				: []
+		}
+		return text.includes("for update") || text.startsWith('update "inspections"') ? [["read-1"]] : []
+	})
+
+	// the pass that stopped at its third step accepts the full plan and binds it before its next charge
+	await expect(pinInspectionRead(TEST_PINNED_READ, rustReadPlan)).resolves.toBeUndefined()
+	await pinInspectionReadSelection(TEST_PINNED_READ, rustReadPlan)
+	expect(await loadFindingReadInputs(TEST_PINNED_READ, rustReadPlan, 3)).toEqual({
+		readMode: "full",
+		selectedPaths: undefined,
+		excerpts: undefined,
+		isBaselineLost: false,
+		shouldRestartFullRead: true,
+	})
+
+	// one update binds the full mode with reason baseline, and one step keeps the step that the pass had reached
+	const modeUpdates = toTableUpdates(sentQueries, "inspections")
+	expect(modeUpdates).toHaveLength(1)
+	expect(modeUpdates[0]?.values).toContain("full")
+	expect(JSON.stringify(modeUpdates[0]?.values)).toContain("baseline")
+	const stepWrites = sentQueries.filter(({ text }) => text.startsWith('insert into "inspection_steps"'))
+	expect(stepWrites.map(({ values }) => values.includes("full-replan"))).toEqual([true])
+	expect(storedReplan).toEqual({ throughStep: 3 })
+
+	// a retry of the rebound read reopens the subjects only until a full step lands, so no later step is charged twice
+	const reboundRead = { ...TEST_PINNED_READ, readMode: "full" as const, readReasons: ["baseline"] }
+	await expect(pinInspectionRead(reboundRead, rustReadPlan)).resolves.toBeUndefined()
+	expect((await loadFindingReadInputs(reboundRead, rustReadPlan, 3)).shouldRestartFullRead).toBe(true)
+	expect((await loadFindingReadInputs(reboundRead, rustReadPlan, 4)).shouldRestartFullRead).toBeUndefined()
+	expect(toTableUpdates(sentQueries, "inspections")).toHaveLength(1)
 })

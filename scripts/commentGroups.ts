@@ -21,6 +21,16 @@ const RUST_COMMENT_AND_STRING_PATTERN =
 // match the lines that end a run: a use block, an attribute and a further alternative of a pattern
 const RUST_SKIPPED_LINE_PATTERN = /^[ \t]*(?:(?:pub(?:\([^)]*\))?\s+)?use\s[^;]*;|#!?\[[\s\S]*?\][ \t]*$|\| .*$)/gm
 
+// match a Rust file of the inspection eval's fixture repositories. the fixtures hold another project's code
+const RUST_FIXTURE_PATH_PATTERN = /(?:^|\/)evals\/inspection-findings\/repositories\/.+\.rs$/
+
+/**
+ * Checks whether the rule covers a file: a TypeScript or Rust file outside the Rust fixture repositories.
+ */
+export function isCommentGroupSource(filePath: string): boolean {
+	return /\.(?:ts|rs)$/.test(filePath) && !RUST_FIXTURE_PATH_PATTERN.test(filePath)
+}
+
 /**
  * Returns a file's violations under the rules of the file's language.
  */

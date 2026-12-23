@@ -6,8 +6,10 @@ import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./ins
 import { applicableRulebookEntries, type InspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
+import { isRustPath } from "./packageManifestPaths"
 import { addDependencyCandidates } from "./qualityDependencyCandidates"
 import type { QualityFileFacts } from "./qualityFileFacts"
+import { isTraceableRustPackage } from "./rustPackageFacts"
 
 type QualityInspectionFindingCandidate = InspectionFindingCandidate<"quality">
 type EntryPatterns = { entries: Bun.Glob[]; ignores: Bun.Glob[] }
@@ -109,11 +111,12 @@ function readPatterns(packageFiles: Map<string, string>): EntryPatterns | undefi
 
 function addUnusedExports(
 	qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[],
-	{ unusedExportNames, wholeImportPaths }: QualityFileFacts,
+	fileFacts: QualityFileFacts,
 	mapFile: InspectionRepositoryMapFile,
 ): void {
 	// a script that nothing imports is an entry or unreachable. a Go file belongs to its package without any import.
 	// an importer that takes the whole file can hide callers
+	const { unusedExportNames, wholeImportPaths } = fileFacts
 	if ((!mapFile.callers.length && !isGoPath(mapFile.path)) || wholeImportPaths.has(mapFile.path)) {
 		return
 	}
@@ -153,7 +156,7 @@ function findUnreferencedCode(
 	const entryPaths = listEntryPaths(fileFacts, repositoryMap, entries)
 	const reachablePaths = listReachablePaths(repositoryMap, entryPaths)
 	const isTraceable = createTraceCheck(fileFacts)
-	const hasScriptEntry = [...entryPaths].some((entryFilePath) => !isGoPath(entryFilePath))
+	const hasScriptEntry = [...entryPaths].some((entryFilePath) => !isGoPath(entryFilePath) && !isRustPath(entryFilePath))
 	// Bound Cleanup candidates across the entire selection.
 	const qualityInspectionFindingCandidates: QualityInspectionFindingCandidate[] = []
 	for (const mapFile of includedFiles) {
@@ -166,14 +169,18 @@ function findUnreferencedCode(
 			continue
 		}
 		// Require a known root before reporting unreachable code.
-		if ((hasScriptEntry || isGoPath(mapFile.path)) && !reachablePaths.has(mapFile.path)) {
-			qualityInspectionFindingCandidates.push({
-				subject: "cleanup",
-				path: mapFile.path,
-				line: 1,
-				checkName: "noStaticCallers",
-				checkObservation: "No static path from a known entry. Verify dynamic consumers.",
-			})
+		const isRustFile = isRustPath(mapFile.path)
+		if ((hasScriptEntry || isGoPath(mapFile.path) || isRustFile) && !reachablePaths.has(mapFile.path)) {
+			// a tool can read a Rust file outside the package's src folder by its path
+			if (!isRustFile || isInSourceFolder(fileFacts.packageFoldersByRustPath, mapFile.path)) {
+				qualityInspectionFindingCandidates.push({
+					subject: "cleanup",
+					path: mapFile.path,
+					line: 1,
+					checkName: "noStaticCallers",
+					checkObservation: "No static path from a known entry. Verify dynamic consumers.",
+				})
+			}
 			continue
 		}
 		addUnusedExports(qualityInspectionFindingCandidates, fileFacts, mapFile)
@@ -181,20 +188,37 @@ function findUnreferencedCode(
 	return qualityInspectionFindingCandidates
 }
 
+// check that a Rust file is under the src folder of its package
+function isInSourceFolder(
+	packageFoldersByRustPath: QualityFileFacts["packageFoldersByRustPath"],
+	filePath: string,
+): boolean {
+	const packageFolder = packageFoldersByRustPath.get(filePath)
+	return packageFolder !== undefined && filePath.startsWith(posix.join(packageFolder, "src/"))
+}
+
 // list the files that a runtime, a tool or a manifest starts from
 function listEntryPaths(
-	{ goProgramPaths, pythonEntryPaths }: QualityFileFacts,
+	{ goProgramPaths, pythonEntryPaths, rustPackagesByFolder }: QualityFileFacts,
 	repositoryMap: InspectionRepositoryMap,
 	entries: Bun.Glob[],
 ): Set<string> {
-	const entryFiles = repositoryMap.files.filter(({ path }) =>
+	// a Cargo package starts from the root files of its targets
+	const rustRootPaths = new Set([...rustPackagesByFolder.values()].flatMap((rustPackage) => rustPackage.rootPaths))
+	const isScriptEntry = (filePath: string): boolean =>
+		entryPath.test(filePath) || entries.some((pathPattern) => pathPattern.match(filePath))
+
+	// keep the files that start a program of their own language
+	const entryFiles = repositoryMap.files.filter(({ path }) => {
+		if (path.endsWith(".py")) {
+			return pythonEntryPaths?.has(path) || /(?:^|\/)__init__\.py$/.test(path)
+		}
+		if (isRustPath(path)) {
+			return rustRootPaths.has(path)
+		}
 		// a Go program or test starts itself no matter what its file is called
-		path.endsWith(".py")
-			? pythonEntryPaths?.has(path) || /(?:^|\/)__init__\.py$/.test(path)
-			: isGoPath(path)
-				? isGoTestPath(path) || goProgramPaths.has(path)
-				: entryPath.test(path) || entries.some((pathPattern) => pathPattern.match(path)),
-	)
+		return isGoPath(path) ? isGoTestPath(path) || goProgramPaths.has(path) : isScriptEntry(path)
+	})
 	return new Set(entryFiles.map((mapFile) => mapFile.path))
 }
 
@@ -221,18 +245,24 @@ function createTraceCheck({
 	hasUnknownLoader,
 	pythonEntryPaths,
 	hasUnknownPythonLoader,
+	rustPackagesByFolder,
+	packageFoldersByRustPath,
 }: QualityFileFacts): (filePath: string) => boolean {
 	// a Go module with no program is a library. other repositories import the packages of a library.
 	// an unknown dynamic loader can use any script. no script is reported with an unknown loader
 	const hasGoProgram = [...goProgramPaths].some((filePath) => !isGoTestPath(filePath))
 	const hasPythonProgram = !!pythonEntryPaths?.size && !hasUnknownPythonLoader
-	return (filePath) =>
+	return (filePath) => {
 		// Use entry points specific to each language.
-		filePath.endsWith(".py")
-			? hasPythonProgram
-			: isGoPath(filePath)
-				? hasGoProgram
-				: SCRIPT_PATH_PATTERN.test(filePath) && !hasUnknownLoader
+		if (filePath.endsWith(".py")) {
+			return hasPythonProgram
+		}
+		// a Rust file is traced from the roots of a package whose every file is mapped with every import resolved
+		if (isRustPath(filePath)) {
+			return isTraceableRustPackage(rustPackagesByFolder.get(packageFoldersByRustPath.get(filePath) ?? ""))
+		}
+		return isGoPath(filePath) ? hasGoProgram : SCRIPT_PATH_PATTERN.test(filePath) && !hasUnknownLoader
+	}
 }
 
 function pathWithin(filePath: string, folderPath: string): boolean {
@@ -312,7 +342,7 @@ export function collectQualityInspectionFindingCandidates({
 }): QualityInspectionFindingCandidate[] {
 	const repositoryMap = sourceRead.map
 	const cleanupCandidates = findUnreferencedCode(fileFacts, repositoryMap)
-	addDependencyCandidates(cleanupCandidates, fileFacts.packageFiles, sourceRead, fileFacts.hasUnknownPythonLoader)
+	addDependencyCandidates(cleanupCandidates, fileFacts, sourceRead)
 	// check each importing file against the boundary rules. skip the files that import nothing
 	const boundaryRules = readModuleBoundaryRules(rulebook)
 	const structureCandidates: QualityInspectionFindingCandidate[] = []

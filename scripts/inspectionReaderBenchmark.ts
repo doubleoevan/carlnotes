@@ -1,3 +1,6 @@
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
+import { INSPECTION_ARCHIVE_LIMITS } from "@carlnotes/pipeline/inspections/inspectionArchive"
+import { isCargoManifest, isRustPath } from "@carlnotes/pipeline/inspections/packageManifestPaths"
 import { ReaderLimitError } from "@carlnotes/pipeline/inspections/sourceReader"
 
 const BYTES_PER_MB = 1_000_000
@@ -45,58 +48,103 @@ export function measureSnapshotSize(snapshotFiles: SnapshotFiles): {
 	return { inspectableBytes, filesRead: snapshotFiles.size, linesRead }
 }
 
-// Keep tiny Python projects inside the archive's 200,000-entry ceiling at 345 MB.
+// a Rust crate root and a mod.rs declare their modules, so a repeated body would declare each module again
+const RUST_DECLARING_PATH = /(?:^|\/)(?:src\/(?:lib|main)\.rs|src\/bin\/[^/]+\.rs|build\.rs|mod\.rs)$/
+// a declaration of a module that another file holds, which any other Rust file may make too
+const RUST_MODULE_DECLARATION = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+[\w#]+\s*;/m
+
+// check whether a module's body can be repeated in its file. a Python initializer and a Rust file that declares modules
+// stay as written
+function isRepeatableModule(filePath: string): boolean {
+	if (filePath.endsWith(".py")) {
+		return !filePath.endsWith("__init__.py")
+	}
+	return isRustPath(filePath) && !RUST_DECLARING_PATH.test(filePath)
+}
+
+// Keep tiny Python and Rust projects inside the archive's entry limit at 345 MB.
 // Repeat complete module bodies within one file so the grammar still parses every operation.
 function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles {
 	const { inspectableBytes } = measureSnapshotSize(files)
 	const copies = Math.ceil(targetBytes / Math.max(1, inspectableBytes))
-	if (copies * files.size <= 200_000 || !files.keys().some((path) => path.endsWith(".py"))) {
+	if (copies * files.size <= INSPECTION_ARCHIVE_LIMITS.maxEntryCount || !files.keys().some(isRepeatableModule)) {
 		return files
 	}
 	// Keep declarations and initializers once per project and preserve relative import paths.
 	return new Map(
 		[...files].map(([path, source]) => {
-			if (!path.endsWith(".py") || path.endsWith("__init__.py") || !source.trim()) {
+			// keep a Rust file that declares a module in another file as written too, no matter what its path is
+			const hasRustModuleDeclaration = isRustPath(path) && RUST_MODULE_DECLARATION.test(source)
+			if (!isRepeatableModule(path) || !source.trim() || hasRustModuleDeclaration) {
 				return [path, source]
 			}
 			const body = source.endsWith("\n") ? source : `${source}\n`
-			const repetitions = Math.max(1, Math.min(16, Math.floor(200_000 / Buffer.byteLength(body))))
-			return [path, body.repeat(repetitions)]
+			const fittingRepetitionCount = Math.floor(INSPECTABLE_FILE_SIZE_LIMIT_BYTES / Buffer.byteLength(body))
+			const repetitionCount = Math.max(1, Math.min(16, fittingRepetitionCount))
+			return [path, body.repeat(repetitionCount)]
 		}),
 	)
+}
+
+type ScaledSourceFile = { path: string; sourceText: string; byteCount: number }
+
+// find the files after the last copied file that sit in a crate or a workspace, the folder of a Cargo.toml.
+// a tree with no Rust file has none, and so does a last copy that holds no file of a crate
+function findUnfinishedCargoFiles(sourceFiles: ScaledSourceFile[], lastFileIndex: number): ScaledSourceFile[] {
+	if (!sourceFiles.some((sourceFile) => isRustPath(sourceFile.path))) {
+		return []
+	}
+	// list the folder of each Cargo.toml and check whether a file sits in one of the folders
+	const manifestFolders = sourceFiles
+		.filter((sourceFile) => isCargoManifest(sourceFile.path))
+		.map((manifestFile) => manifestFile.path.slice(0, -"Cargo.toml".length))
+	const isCargoFile = (sourceFile: ScaledSourceFile): boolean =>
+		manifestFolders.some((manifestFolder) => sourceFile.path.startsWith(manifestFolder))
+	// finish every crate if the last copy holds a file of one, because a crate may depend on another crate by path
+	const hasCargoFile = sourceFiles.slice(0, lastFileIndex + 1).some(isCargoFile)
+	return hasCargoFile ? sourceFiles.slice(lastFileIndex + 1).filter(isCargoFile) : []
 }
 
 // use complete files so a target never splits a character or a declaration
 export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number, maxPaths = 1_000_000): SnapshotFiles {
 	// reject a snapshot that cannot grow by repetition
-	const sourceFiles = [...scaledModules(snapshotFiles, targetBytes)].map(([sourcePath, sourceText]) => ({
-		path: sourcePath,
-		text: sourceText,
-		bytes: Buffer.byteLength(sourceText),
-	}))
-	if (!sourceFiles.some((sourceFile) => sourceFile.bytes)) {
+	const sourceFiles: ScaledSourceFile[] = [...scaledModules(snapshotFiles, targetBytes)].map(
+		([sourcePath, sourceText]) => ({ path: sourcePath, sourceText, byteCount: Buffer.byteLength(sourceText) }),
+	)
+	if (!sourceFiles.some((sourceFile) => sourceFile.byteCount)) {
 		throw Error("Empty snapshot")
+	}
+	const scaledFiles: SnapshotFiles = new Map()
+
+	// give each copied file its own path. bound parent allocation for pathological inputs like a single one-byte file
+	function addCopiedFile(copyIndex: number, sourceFile: ScaledSourceFile): void {
+		if (scaledFiles.size >= maxPaths) {
+			throw new SyntheticPathLimitError("Too many synthetic paths")
+		}
+		scaledFiles.set(`copy-${copyIndex}/${sourceFile.path}`, sourceFile.sourceText)
 	}
 
 	// add complete copies in input order until the target is reached
-	const scaledFiles: SnapshotFiles = new Map()
 	let scaledBytes = 0
 	for (let copyIndex = 0; scaledBytes < targetBytes; copyIndex++) {
-		for (const { path: sourcePath, text: sourceText, bytes: sourceBytes } of sourceFiles) {
-			// bound parent allocation for pathological inputs like a single one-byte file
-			if (scaledFiles.size >= maxPaths) {
-				throw new SyntheticPathLimitError("Too many synthetic paths")
-			}
-
-			// give each copy its own path and count its full size
-			scaledFiles.set(`copy-${copyIndex}/${sourcePath}`, sourceText)
-			scaledBytes += sourceBytes
+		for (const sourceFile of sourceFiles) {
+			// count each copied file's full size
+			addCopiedFile(copyIndex, sourceFile)
+			scaledBytes += sourceFile.byteCount
 
 			// stop at the first complete file that reaches the target
 			if (scaledBytes >= targetBytes) {
 				break
 			}
 		}
+	}
+
+	// finish the crates of the last copy, so that the last copy resolves its own modules and path dependencies too.
+	// each copy before the last one holds every source file
+	const lastCopyIndex = Math.ceil(scaledFiles.size / sourceFiles.length) - 1
+	const lastFileIndex = (scaledFiles.size - 1) % sourceFiles.length
+	for (const sourceFile of findUnfinishedCargoFiles(sourceFiles, lastFileIndex)) {
+		addCopiedFile(lastCopyIndex, sourceFile)
 	}
 	return scaledFiles
 }

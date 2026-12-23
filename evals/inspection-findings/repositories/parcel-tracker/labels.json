@@ -1,0 +1,51 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "store/src/parcels/reports.rs",
+			"symbolName": "build_depot_report",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "9e54abf786c3a4e7770de9dcec074beabfffda19476a3edaf34dff4c1e3fd50a"
+		},
+		{
+			"filePath": "store/src/parcels/reports.rs",
+			"symbolName": "build_depot_report",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "c2f2e281cb0799d07eb6c0834418be8ed64df21f9f8350686b7a0e6917a05b6f"
+		},
+		{
+			"filePath": "worker/src/refresh.rs",
+			"symbolName": "refresh_all_depots",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "265e2e5111f38e4846f97f86bf68ebc57d44806244dacc67e6e9b32637c5d36f"
+		},
+		{
+			"filePath": "api/src/labels.rs",
+			"symbolName": "render_label",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "53608f450fa63864f603c5853298321219247909622c23a85403f294ca0190ad"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "store/src/parcels/reports.rs",
+			"symbolName": "build_parcel_summary"
+		},
+		{
+			"filePath": "store/src/parcels/reports.rs",
+			"symbolName": "seed_scans"
+		},
+		{
+			"filePath": "worker/src/refresh.rs",
+			"symbolName": "refresh_priority_depots"
+		},
+		{
+			"filePath": "api/src/labels.rs",
+			"symbolName": "get_depot_manifest"
+		}
+	]
+}

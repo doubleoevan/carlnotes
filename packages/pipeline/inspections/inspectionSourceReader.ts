@@ -294,7 +294,7 @@ async function readLimitedOutput(readerOutput: ReadableStream<Uint8Array>, outpu
 	for await (const outputChunk of readerOutput) {
 		outputBytes += outputChunk.byteLength
 		if (outputBytes > outputLimitBytes) {
-			throw new ReaderLimitError("memory")
+			throw new ReaderLimitError("output")
 		}
 
 		// decode each chunk as the chunk arrives. the bytes are never held beside the text

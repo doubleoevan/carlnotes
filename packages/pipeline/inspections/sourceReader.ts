@@ -20,7 +20,7 @@ const STANDARD_INPUT_PATH = "-"
 
 // the files that imports resolve against. these files lead every stream
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py)$/
+	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml)$/
 
 // the share of each limit that the binary keeps, so that it stops on its own and the reader child reads its exit
 const BINARY_LIMIT_SHARE = 0.9
@@ -44,7 +44,7 @@ export type SourceReaderReply = { exitCode: number; errorText: string }
  * Describes a read that passed a limit, was killed or crashed. A smaller batch of files can still succeed.
  */
 export class ReaderLimitError extends Error {
-	constructor(readonly reason: "time" | "memory" | "killed" | "crash") {
+	constructor(readonly reason: "time" | "memory" | "output" | "killed" | "crash") {
 		super(reason === "time" ? "Reader timed out" : "Reader stopped")
 	}
 }

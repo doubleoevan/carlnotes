@@ -783,6 +783,8 @@ filled in by hand.
    - Anthropic and OpenAI each set spending and throughput limits. Check both providers for the inspection
      models configured in `litellm-config.yaml`.
    - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection.
+   - crates.io: one request a second, shared by every inspection. It has no key and no plan. More worker replicas do not
+     make the lookups of Rust crates faster.
    - Exa and Firecrawl: the plan's monthly searches and scrapes. A spent Firecrawl credit warns once an hour as
      `firecrawl-credit-spent`, and until it is topped up every new page is scored on its snippet and read again by
      the next Scan that finds it.

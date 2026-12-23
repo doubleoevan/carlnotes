@@ -1,7 +1,7 @@
 import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
-import { compareGoVersions, isPseudoVersion, isStableVersion } from "./packageVersions"
+import { compareGoVersions, compareRustVersions, isPseudoVersion, isStableVersion } from "./packageVersions"
 import { comparePythonVersions, isStablePythonVersion, satisfiesPython } from "./pythonVersions"
 
 /**
@@ -64,7 +64,8 @@ function monthsBefore(now: Date, months: number): number {
 }
 
 /**
- * Returns a stable supported version of the named npm or PyPI package if the package shows maintenance at the time of the read.
+ * Returns a stable supported version of the named npm package, PyPI distribution or crate if it shows maintenance at
+ * the time of the read.
  */
 export function selectMaintainedPackageVersion(
 	dependency: PackageDependency,
@@ -75,8 +76,7 @@ export function selectMaintainedPackageVersion(
 ): string | undefined {
 	// verify the replacement identity and maintenance status
 	if (
-		replacementEvidence.url !==
-			toPackagePageUrl(dependency.ecosystem === "pypi" ? "pypi" : "npm", replacementPackageName) ||
+		replacementEvidence.url !== toPackagePageUrl(dependency.ecosystem ?? "npm", replacementPackageName) ||
 		replacementPackageName === dependency.packageName ||
 		replacementEvidence.archived ||
 		replacementEvidence.incomplete
@@ -171,9 +171,19 @@ export function toPackageReplacementReason(
 	return null
 }
 
+// a module's release names the earliest Go version that builds it. a module with no Go version supports no release
+function supportsGoVersion({ goVersion }: PackageDependency, requiredGoVersion?: string): boolean {
+	return !!goVersion && (!requiredGoVersion || compareGoVersions(goVersion, requiredGoVersion) >= 0)
+}
+
+// a crate's release names the earliest Rust version that builds it. a project that names no version excludes nothing
+function supportsRustVersion({ rustVersion }: PackageDependency, requiredRustVersion?: string): boolean {
+	return !rustVersion || !requiredRustVersion || (compareRustVersions(rustVersion, requiredRustVersion) ?? -1) >= 0
+}
+
 function supportsRuntime(
 	dependency: PackageDependency,
-	engines?: { node?: string; bun?: string; go?: string; python?: string },
+	engines: PackageReleaseEvidence["packageMetadataByVersion"][string]["engines"],
 ): boolean {
 	// Require the selected Python runtime to satisfy the release metadata.
 	if (dependency.ecosystem === "pypi") {
@@ -187,10 +197,12 @@ function supportsRuntime(
 			(dependency.coversPythonRuntimes?.(engines.python) ?? true)
 		)
 	}
-	// Check the earliest Go version that builds the module.
+	// Check the earliest Go or Rust version that builds the release.
 	if (dependency.ecosystem === "go") {
-		const { goVersion } = dependency
-		return !!goVersion && (!engines?.go || compareGoVersions(goVersion, engines.go) >= 0)
+		return supportsGoVersion(dependency, engines?.go)
+	}
+	if (dependency.ecosystem === "cargo") {
+		return supportsRustVersion(dependency, engines?.rust)
 	}
 	// check compatibility with bun
 	if (dependency.bun) {

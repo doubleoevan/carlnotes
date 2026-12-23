@@ -7,6 +7,7 @@ import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PackageDependency } from "./packageDependencies"
 import {
 	findPythonManifestPaths,
+	isRustPath,
 	pythonManifestPathsByProject,
 	pythonProjectDirectory,
 	workspaceForFile,
@@ -16,7 +17,7 @@ import { distributionForImport } from "./pythonProjects"
 // the parts of a read that show which packages a file uses and which packages the file's manifest declares
 export type PackageUsage = Pick<
 	InspectionSourceRead,
-	"packageCallSites" | "incompletePackages" | "unreadPaths" | "packageManifests"
+	"map" | "packageCallSites" | "incompletePackages" | "unreadPaths" | "packageManifests"
 >
 
 type BindPackageCallSitesOptions = {
@@ -25,6 +26,19 @@ type BindPackageCallSitesOptions = {
 	// each workspace's dependencies. bindPackageCallSites fills the call sites of each dependency
 	dependencies: Map<string, PackageDependency>
 	onUnreadableFile?: (path: string) => void
+}
+
+/**
+ * Returns the key of a workspace's dependency. The key of a crate or a Python distribution starts with its ecosystem,
+ * so it stays apart from an npm package or a Go module of the same name in the same folder.
+ */
+export function toWorkspacePackageKey({
+	ecosystem,
+	workspace,
+	packageName,
+}: Pick<PackageDependency, "ecosystem" | "workspace" | "packageName">): string {
+	const ecosystemPrefix = ecosystem === "pypi" || ecosystem === "cargo" ? `${ecosystem}:` : ""
+	return `${ecosystemPrefix}${workspace}:${packageName}`
 }
 
 /**
@@ -48,7 +62,9 @@ export function bindPackageCallSites({
 		// look the package up where the file's workspace declares it
 		const workspaceDirectory = workspace(filePath)
 		const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
-		const dependency = dependencies.get(`${ecosystem === "pypi" ? "pypi:" : ""}${workspaceDirectory}:${packageName}`)
+		const dependency = dependencies.get(
+			toWorkspacePackageKey({ ecosystem, workspace: workspaceDirectory, packageName }),
+		)
 		// Attach the call only to the dependency in this workspace.
 		if (dependency) {
 			attachCall(dependency, packageCallSite, packageName)
@@ -65,7 +81,7 @@ export function bindPackageCallSites({
 	// collect the workspace of each unread file and mark a hoisted fetch installation as incomplete
 	for (const unreadPath of packageUsage.unreadPaths.filter(canContainPackageCalls)) {
 		const workspaceDirectory = workspace(unreadPath)
-		if (!isGoPath(unreadPath)) {
+		if (!isGoPath(unreadPath) && !isRustPath(unreadPath)) {
 			markPackageIncomplete(dependencies, workspaceDirectory, "node-fetch")
 		}
 
@@ -100,9 +116,11 @@ function recordIncompleteCalls(
 		if (files.has(filePath)) {
 			const workspaceDirectory = workspace(filePath)
 			const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
-			// Mark only the matching ecosystem's evidence as incomplete.
-			if (ecosystem === "pypi") {
-				const dependency = dependencies.get(`pypi:${workspaceDirectory}:${packageName}`)
+			// Mark only the matching ecosystem's evidence as incomplete. Neither a distribution nor a crate is hoisted.
+			if (ecosystem === "pypi" || ecosystem === "cargo") {
+				const dependency = dependencies.get(
+					toWorkspacePackageKey({ ecosystem, workspace: workspaceDirectory, packageName }),
+				)
 				if (dependency) {
 					dependency.isPackageCallCoverageIncomplete = true
 				}
@@ -137,7 +155,8 @@ function toDeclaredName(ecosystem: PackageEcosystem, importedName: string, modul
 }
 
 function canContainPackageCalls(path: string): boolean {
-	return /\.py$/i.test(path) || isGoPath(path) || (/\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path))
+	const isScript = /\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path)
+	return /\.py$/i.test(path) || isGoPath(path) || isRustPath(path) || isScript
 }
 
 // An undeclared import might resolve to a hoisted package. Keep the call out of the parent's evidence.

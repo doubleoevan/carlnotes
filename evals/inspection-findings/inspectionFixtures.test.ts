@@ -21,9 +21,11 @@ import {
 	BASELINE_PERFORMANCE_FIXTURE_NAMES,
 	FIXTURE_REPOSITORIES_PATH,
 	GO_FIXTURE_NAMES,
+	type InspectionFixture,
 	type InspectionFixtureLabels,
 	loadInspectionFixture,
 	loadNamedFixture,
+	refuseRepositoryRequests,
 } from "./inspectionFixtures"
 
 test("each fixture loads with no request, and its labels name real symbols by their fingerprints", async () => {
@@ -216,41 +218,90 @@ test("the Security repository's one secret-shaped value is the planted fake key,
 	expect(redactSecretValues(secretFile?.fileText ?? "")).not.toContain(secretMarker)
 })
 
+// check that each label names a symbol of its file, or the whole file, and that each planted label has a finding type and
+// the fingerprint of its kind
+function expectLabelsInFiles({ labels, snapshotFiles }: InspectionFixture): void {
+	for (const { filePath, symbolName } of [...labels.plantedFindings, ...labels.cleanSymbols]) {
+		const fileText = snapshotFiles.get(filePath) ?? ""
+		const isSymbolInFile = symbolName === MODULE_SYMBOL_NAME || holdsSymbolName({ text: fileText, symbolName })
+		expect({ filePath, symbolName, isSymbolInFile: isSymbolInFile && fileText !== "" }).toEqual({
+			filePath,
+			symbolName,
+			isSymbolInFile: true,
+		})
+	}
+
+	// each planted label has its kind's fingerprint and one of its finding types
+	const inspectionKind = labels.inspectionKind ?? "performance"
+	for (const plantedLabel of labels.plantedFindings) {
+		expect(plantedLabel.fingerprint).toBe(toInspectionFindingFingerprint({ ...plantedLabel, inspectionKind }))
+		expect<readonly string[]>(INSPECTION_KINDS[inspectionKind].findingTypes).toContain(plantedLabel.findingType)
+	}
+}
+
 test("the Go repository plants issues for three kinds beside look-alikes, and needs no request", async () => {
 	const fetchSpy = refuseRequests()
 	for (const fixtureName of GO_FIXTURE_NAMES) {
 		// the gateway and rates modules and the workspace file are in every kind's snapshot
-		const { labels, snapshotFiles } = await loadNamedFixture(fixtureName)
-		const inspectionKind = labels.inspectionKind ?? "performance"
-		expect(fixtureName).toEndWith(inspectionKind)
+		const fixture = await loadNamedFixture(fixtureName)
+		const { labels, snapshotFiles } = fixture
+		expect(fixtureName).toEndWith(labels.inspectionKind ?? "performance")
 		expect([...snapshotFiles.keys()]).toEqual(expect.arrayContaining(["go.work", "gateway/go.mod", "rates/go.mod"]))
+
+		// each kind plants at least five issues beside at least five look-alikes
 		expect(labels.plantedFindings.length).toBeGreaterThanOrEqual(5)
 		expect(labels.cleanSymbols.length).toBeGreaterThanOrEqual(5)
-
-		// each label names a file of the snapshot and a symbol in that file unless the label is the whole file
-		for (const { filePath, symbolName } of [...labels.plantedFindings, ...labels.cleanSymbols]) {
-			const fileText = snapshotFiles.get(filePath) ?? ""
-			const isSymbolInFile = symbolName === MODULE_SYMBOL_NAME || holdsSymbolName({ text: fileText, symbolName })
-			expect({ filePath, symbolName, isSymbolInFile: isSymbolInFile && fileText !== "" }).toEqual({
-				filePath,
-				symbolName,
-				isSymbolInFile: true,
-			})
-		}
-
-		// each planted label has its kind's fingerprint and one of its finding types
-		for (const plantedLabel of labels.plantedFindings) {
-			expect(plantedLabel.fingerprint).toBe(toInspectionFindingFingerprint({ ...plantedLabel, inspectionKind }))
-			expect<readonly string[]>(INSPECTION_KINDS[inspectionKind].findingTypes).toContain(plantedLabel.findingType)
-		}
+		expectLabelsInFiles(fixture)
 	}
 	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+test("the Rust repository plants four Performance issues beside four controls, and needs no request", async () => {
+	const fetchSpy = refuseRequests()
+	const fixture = await loadNamedFixture("parcel-tracker")
+	const { labels, snapshotFiles } = fixture
+	expect(labels.plantedFindings).toHaveLength(4)
+	expect(labels.cleanSymbols).toHaveLength(4)
+	expectLabelsInFiles(fixture)
+
+	// the workspace root and every member's manifest are in the snapshot, and the lock file is metadata alone
+	const manifestPaths = ["Cargo.toml", "api/Cargo.toml", "store/Cargo.toml", "worker/Cargo.toml"]
+	expect([...snapshotFiles.keys()]).toEqual(expect.arrayContaining(manifestPaths))
+	expect(snapshotFiles.has("Cargo.lock")).toBe(false)
+	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+test("a fixture run refuses a request to GitHub, crates.io and each other registry, and passes any other on", async () => {
+	const savedFetch = globalThis.fetch
+	// Replace fetch with a stub that keeps each address that the refusal passes on.
+	const passedAddresses: string[] = []
+	const stubFetch = async (fetchInput: Parameters<typeof fetch>[0]): Promise<Response> => {
+		passedAddresses.push(String(fetchInput))
+		return new Response("ok")
+	}
+	globalThis.fetch = Object.assign(stubFetch, { preconnect: savedFetch.preconnect })
+	try {
+		refuseRepositoryRequests()
+		// Refuse every crates.io host, two GitHub hosts and one registry of each other language by name.
+		const refusedHosts = ["crates.io", "index.crates.io", "static.crates.io", "github.com", "api.github.com"]
+		const otherRegistryHosts = ["pypi.org", "registry.npmjs.org", "proxy.golang.org"]
+		for (const hostname of [...refusedHosts, ...otherRegistryHosts]) {
+			const sendRequest = (): Promise<Response> => fetch(`https://${hostname}/api/v1/crates/serde`)
+			expect(sendRequest).toThrow(`an inspection eval sent a request to ${hostname}`)
+		}
+		// Pass a request to the local model proxy on to the fetch that the refusal replaced.
+		await fetch("http://127.0.0.1:4000/health")
+		expect(passedAddresses).toEqual(["http://127.0.0.1:4000/health"])
+	} finally {
+		// Put the test runner's fetch back.
+		globalThis.fetch = savedFetch
+	}
 })
 
 test("each label in a fully supported language names a symbol whose lines the map holds", async () => {
 	refuseRequests()
 	const labelsPaths = [...new Bun.Glob("*/labels*.json").scanSync(FIXTURE_REPOSITORIES_PATH)]
-	expect(labelsPaths).toHaveLength(10)
+	expect(labelsPaths).toHaveLength(11)
 	for (const labelsPath of labelsPaths) {
 		// a fixture is named by its folder and by its inspection kind if each kind has labels of its own
 		const fixtureName = labelsPath.replace(/\/labels-?/, "/").replace(/\/?\.json$/, "")

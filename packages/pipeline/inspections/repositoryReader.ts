@@ -49,6 +49,15 @@ export function toCommitSubject(commitMessage: string): string | null {
 }
 
 /**
+ * Checks that a folder path that an upstream author wrote stays inside the author's repository.
+ */
+export function isRepositoryDirectory(directory: string): boolean {
+	return directory
+		.split("/")
+		.every((folderName) => /^[\w.-]+$/.test(folderName) && folderName !== "." && folderName !== "..")
+}
+
+/**
  * Reads a commit's subject, or returns null if the read fails, because a commit without its subject only shows
  * no tooltip.
  */
@@ -113,5 +122,7 @@ export type RepositoryReader = {
 		tag: string,
 		path: string,
 	): Promise<{ text: string; committedAt: string | null } | undefined>
+	// a file's text at a tag, in one request. a missing tag and a missing file both return nothing
+	readFileAtTag?(repository: RepositoryName, tag: string, path: string): Promise<string | undefined>
 	readReleases(repository: RepositoryName, limit: number, page?: number): Promise<RepositoryRelease[]>
 }

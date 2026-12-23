@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import { files, source } from "./packageChangeTestFixtures"
 import { readDependencies } from "./packageDependencies"
-import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
+import { KETTLE_CALL, toCargoManifest } from "./rustPackageTestFixtures"
+import { readTestDependencies, readTestSource, runSourceReader } from "./sourceReadTestFixtures"
 
 test("the resolved binding survives aliases and literal CommonJS imports but never follows a local shadow", () => {
 	// the same spelling in a block, catch, destructuring or computed member cannot identify the imported API
@@ -39,12 +40,15 @@ test("the resolved binding survives aliases and literal CommonJS imports but nev
 
 test("one unread file prevents a workspace-wide replacement without dropping verified calls", () => {
 	// The unread file may rely on options a built-in cannot replace.
-	const project = new Map([
+	const projectFiles = new Map([
 		["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "1.0.0" } })],
 		["first.ts", 'import fetch from "node-fetch"\nfetch(url)'],
 	])
 	// read dependencies and inspect the detected call
-	const read = readDependencies(project, { ...readTestSource(project, "upgrades"), unreadPaths: ["other.ts"] })
+	const read = readDependencies(projectFiles, {
+		...readTestSource(projectFiles, "upgrades"),
+		unreadPaths: ["other.ts"],
+	})
 	const found = read.dependencies[0]
 	expect(read.incomplete).toBe(true)
 	expect(found?.packageCallSites).toHaveLength(1)
@@ -63,11 +67,11 @@ test("a statement with a syntax error leaves only the packages it names incomple
 		["const x = {", false],
 		["request(url, {agent: ]", true],
 	] as const) {
-		const project = new Map([
+		const projectFiles = new Map([
 			["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "1.0.0" } })],
 			["first.ts", `import request from "node-fetch"\nrequest(url)\n${brokenStatement}`],
 		])
-		const read = readTestDependencies(project)
+		const read = readTestDependencies(projectFiles)
 		expect(read.incomplete).toBe(false)
 		expect(read.dependencies[0]?.packageCallSites.length).toBeGreaterThan(0)
 		expect(read.dependencies[0]?.isPackageCallCoverageIncomplete ?? false).toBe(isIncomplete)
@@ -233,4 +237,53 @@ test("a bad workspace and unreadable source name their paths without losing vali
 		["app/package.json", "unresolved"],
 		["app/invalid.ts", undefined],
 	])
+})
+
+test("an unread Rust file leaves the crates of its own Cargo package incomplete and no other package's", () => {
+	// two Cargo packages and an npm package depend on one name, and a Rust file of the worker could not be read
+	const project = new Map([
+		["package.json", JSON.stringify({ engines: { node: ">=22" }, dependencies: { "node-fetch": "1.0.0" } })],
+		["api/Cargo.toml", toCargoManifest("api", "[dependencies]", 'kettle = "=1.2.3"')],
+		["api/src/main.rs", KETTLE_CALL],
+		["worker/Cargo.toml", toCargoManifest("worker", "[dependencies]", 'kettle = "=1.2.3"')],
+		["worker/src/main.rs", "fn main() {}\n"],
+	])
+	const { dependencies, packageCoverageGaps } = readDependencies(project, {
+		...readTestSource(project, "upgrades"),
+		unreadPaths: ["worker/src/jobs.rs"],
+	})
+	expect(packageCoverageGaps).toEqual([
+		{ filePath: "worker/src/jobs.rs", packageCoverageReason: "Couldn’t parse this file to check package usage." },
+	])
+
+	// the api's call joins the api's row alone, and only the worker's row is incomplete
+	const findWorkspaceDependency = (workspaceFolder: string): (typeof dependencies)[number] | undefined =>
+		dependencies.find((dependency) => dependency.workspace === workspaceFolder)
+	expect(findWorkspaceDependency("api")).toMatchObject({
+		ecosystem: "cargo",
+		packageCallSites: [{ filePath: "api/src/main.rs", line: 2 }],
+	})
+	expect(findWorkspaceDependency("api")?.isPackageCallCoverageIncomplete).toBeFalsy()
+	expect(findWorkspaceDependency("worker")).toMatchObject({
+		packageCallSites: [],
+		isPackageCallCoverageIncomplete: true,
+	})
+
+	// a Rust file cannot load the npm package, so the fetch installation in a parent folder stays complete
+	expect(findWorkspaceDependency(".")).toMatchObject({ packageName: "node-fetch" })
+	expect(findWorkspaceDependency(".")?.isPackageCallCoverageIncomplete).toBeFalsy()
+})
+
+test("repeated Rust calls of one crate arrive as one call site for each use, in the file's order", () => {
+	// ten lines each call two functions of the crate. the binary groups the repeated calls and the result restores them
+	const callLines = Array.from({ length: 10 }, () => "    kettle::boil(); kettle::pour();")
+	const project = new Map([
+		["Cargo.toml", toCargoManifest("api", "[dependencies]", 'kettle = "=1.2.3"')],
+		["src/main.rs", ["fn main() {", ...callLines, "}", ""].join("\n")],
+	])
+	const { packageCallSites } = runSourceReader(project, "upgrades")
+	expect(packageCallSites.map(({ api, line }) => `${line} ${api}`)).toEqual(
+		callLines.flatMap((_callLine, lineIndex) => [`${lineIndex + 2} boil`, `${lineIndex + 2} pour`]),
+	)
+	expect(packageCallSites.some((packageCallSite) => packageCallSite.additionalLines)).toBe(false)
 })

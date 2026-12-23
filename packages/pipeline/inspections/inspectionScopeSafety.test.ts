@@ -5,7 +5,8 @@ import { toInspectableFiles } from "./inspectableFiles"
 import { INSPECTION_SCANNER_VERSIONS, inspectionPolicyKey, inspectionSubjectPaths } from "./inspectionScopes"
 import { MAX_SUBJECT_CANDIDATES } from "./inspectionStaticChecks"
 import { expandQualityReadPaths } from "./qualityReader"
-import { findSecretValues, redactInspectionModelFiles } from "./secretValues"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
+import { findSecretValues } from "./secretValues"
 import { findTestClones, readTestMap, runTestQualityChecks, runTestSecurityChecks } from "./sourceReadTestFixtures"
 
 test("Security guide exceptions keep local settings, Terraform state and caches private", () => {

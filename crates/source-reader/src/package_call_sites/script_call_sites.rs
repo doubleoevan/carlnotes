@@ -6,7 +6,7 @@ use crate::package_call_sites::FileCallSites;
 use crate::package_call_sites::imported_calls::{CalledMember, ImportedCall, ScriptSyntax};
 use crate::package_call_sites::node_fetch::{NODE_FETCH, has_unlisted_fetch_use, is_simple_fetch};
 use crate::package_call_sites::unread_packages::list_unread_packages;
-use crate::read_result::{PackageCallSite, PackageEcosystem, to_calls_on_line};
+use crate::read_result::{PackageCallSite, PackageCallSiteOptions, PackageEcosystem, to_calls_on_line};
 use crate::script_syntax::script_imports::ImportedExport;
 use crate::shared_text::SharedText;
 
@@ -34,16 +34,17 @@ pub fn list_script_call_sites(
             CalledMember::Itself => to_export_name(imported_call, subpath),
         };
         call_sites.package_call_sites.push(PackageCallSite {
-            ecosystem: PackageEcosystem::Npm,
-            package_name: package_name.into(),
             subpath: subpath.map(SharedText::from),
-            file_path: script_syntax.path.into(),
-            symbol_name: imported_call.symbol_name.into(),
-            line: imported_call.line,
-            api: api.into(),
             simple_fetch: is_simple_fetch(script_syntax, imported_call),
-            additional_lines: Vec::new(),
             calls_on_line: to_calls_on_line(call_counts, imported_call.line),
+            ..PackageCallSite::new(&PackageCallSiteOptions {
+                ecosystem: PackageEcosystem::Npm,
+                package_name,
+                file_path: script_syntax.path,
+                symbol_name: imported_call.symbol_name,
+                line: imported_call.line,
+                api,
+            })
         });
     }
 

@@ -1,10 +1,14 @@
 //! Holds the result that the source reader writes on standard output.
 //! `packages/contracts/sourceReader.ts` defines the same shapes.
 
+mod package_manifests;
+
 use std::collections::HashMap;
 
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
+
+pub use package_manifests::{GoReplace, GoRequire, PackageDependencyDeclaration, PackageManifest};
 
 use crate::file_reader::FileReading;
 use crate::read_request::CONTRACT_VERSION;
@@ -113,6 +117,10 @@ pub struct SourceFile {
     /// Lists the imports that a manifest or the platform accounts for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub resolved_packages: Vec<SharedText>,
+    /// Marks a Rust file that names a crate which no declaration accounts for, or that has code which this read does
+    /// not see, such as the output of a build script.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub has_unknown_package_use: bool,
     /// Lists calls to symbols that other selected files declare.
     pub calls: Vec<SourceCall>,
     /// Record static registrations for the current selection only.
@@ -209,6 +217,8 @@ pub enum SymbolKind {
     Struct,
     /// Marks a trait.
     Trait,
+    /// Marks a Rust `impl` block.
+    Impl,
 }
 
 /// Holds one call to a symbol that another selected file declares.
@@ -249,6 +259,8 @@ pub enum PackageEcosystem {
     Go,
     /// A Python distribution imported by its module name.
     Pypi,
+    /// Marks a crate that a `Cargo.toml` declares.
+    Cargo,
 }
 
 /// Holds one use of an imported package.
@@ -280,12 +292,46 @@ pub struct PackageCallSite {
     pub additional_lines: Vec<(usize, usize)>,
 }
 
+/// Holds what every use of an imported package names.
+pub struct PackageCallSiteOptions<'text> {
+    /// Names the registry.
+    pub ecosystem: PackageEcosystem,
+    /// Names the package or a Go import's whole path.
+    pub package_name: &'text str,
+    /// Holds the repository path of the call.
+    pub file_path: &'text str,
+    /// Holds the local name that the call goes through.
+    pub symbol_name: &'text str,
+    /// Holds the line of the local name.
+    pub line: usize,
+    /// Names the package's own api.
+    pub api: &'text str,
+}
+
 /// Counts the calls that start on a line. A line missing from the call counts holds one call.
 pub fn to_calls_on_line(call_counts: &HashMap<usize, usize>, line: usize) -> usize {
     call_counts.get(&line).copied().unwrap_or(1)
 }
 
 impl PackageCallSite {
+    /// Returns one use of a package with no subpath, as the only call on its line.
+    pub fn new(options: &PackageCallSiteOptions<'_>) -> Self {
+        Self {
+            // name the package and the file that uses it
+            ecosystem: options.ecosystem,
+            package_name: options.package_name.into(),
+            subpath: None,
+            file_path: options.file_path.into(),
+            symbol_name: options.symbol_name.into(),
+            // use the api once on the line
+            line: options.line,
+            api: options.api.into(),
+            simple_fetch: false,
+            calls_on_line: 1,
+            additional_lines: Vec::new(),
+        }
+    }
+
     /// Shares the call site's texts, which other call sites mostly repeat.
     pub fn share_texts(&mut self, text_pool: &mut TextPool) {
         // share every text of the call site
@@ -311,101 +357,6 @@ pub struct IncompletePackage {
     pub package_name: String,
     /// Holds the repository path of the file.
     pub file_path: String,
-}
-
-/// Holds one manifest's declarations with their lines.
-#[derive(Debug, Serialize)]
-#[serde(tag = "manifestKind", rename_all = "camelCase", rename_all_fields = "camelCase")]
-pub enum PackageManifest {
-    /// Holds direct dependencies from Python manifests and requirements files.
-    Python {
-        /// Locate declarations in the selected file.
-        path: String,
-        /// List dependency names and their original lines.
-        requires: Vec<PackageDependencyDeclaration>,
-    },
-    /// Record JavaScript dependencies.
-    PackageJson {
-        /// Holds the manifest's path.
-        path: String,
-        /// Lists the declared dependencies.
-        requires: Vec<PackageDependencyDeclaration>,
-    },
-    /// Holds a `go.mod`.
-    GoMod {
-        /// Holds the manifest's path.
-        path: String,
-        /// Holds the module's own path.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        module_path: Option<String>,
-        /// Holds the `go` line's version.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        go_version: Option<String>,
-        /// Holds the `toolchain` line's name.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        toolchain: Option<String>,
-        /// Lists the required modules.
-        requires: Vec<GoRequire>,
-        /// Lists the replaced modules.
-        replaces: Vec<GoReplace>,
-    },
-    /// Holds a `go.work`.
-    GoWork {
-        /// Holds the manifest's path.
-        path: String,
-        /// Holds the `go` line's version.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        go_version: Option<String>,
-        /// Holds the `toolchain` line's name.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        toolchain: Option<String>,
-        /// Lists the module folders relative to the repository.
-        uses: Vec<String>,
-    },
-}
-
-/// Identify a dependency in a Python or JavaScript manifest.
-#[derive(Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PackageDependencyDeclaration {
-    /// Names the package.
-    pub package_name: String,
-    /// Names the dependency group.
-    pub group: String,
-    /// Holds the declaration's line.
-    pub line: usize,
-}
-
-/// Holds one required module of a `go.mod`.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoRequire {
-    /// Holds the module path.
-    pub package_name: String,
-    /// Holds the required version.
-    pub version: String,
-    /// Marks a module that only other modules need.
-    pub indirect: bool,
-    /// Holds the declaration's line.
-    pub line: usize,
-}
-
-/// Holds one replaced module of a `go.mod`.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GoReplace {
-    /// Holds the replaced module path.
-    pub package_name: String,
-    /// Holds the replaced version. Holds nothing if every version is replaced.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    /// Holds the module path or the local folder that replaces the module.
-    pub replacement: String,
-    /// Holds the replacement's version. A local folder has no version.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub replacement_version: Option<String>,
-    /// Holds the declaration's line.
-    pub line: usize,
 }
 
 /// Names a file that could not be read and why.

@@ -160,7 +160,9 @@ subscribers through an in-process `EventEmitter` first and then publishes the ch
 what it receives to its own subscribers. The instance that published skips its own echo. The same Redis holds the
 sessions, the caches for the mention count, the topic page's scan poll, and the homepage's topic section ids. It also
 holds the shared rate limiters and the Resend rate limit slot, which the worker uses too. So more than one `app` replica
-can run at once. Every database connection goes through Neon's connection pooler. There is no socket tier to operate.
+can run at once. The worker replicas share a crates.io slot of one second, so all their Inspections together look up one
+Rust crate a second. Every database connection goes through Neon's connection pooler. There is no socket tier to
+operate.
 
 ```mermaid
 flowchart
@@ -179,7 +181,8 @@ Redis replays nothing published while a subscriber was disconnected. A chat stre
 next chat message, and every open chat stream on an instance catches up once its subscriber connection comes back. A
 Redis connection that drops reconnects with a backoff from one second to thirty. While Redis is unreachable, the app
 reads a session from Postgres, and each cache calls its loader. Each limit counts in its own replica's memory, so a
-caller gets the full limit on each replica. The storing instance still delivers to its own subscribers.
+caller gets the full limit on each replica. A worker replica sends crates.io at most one request a second of its own.
+The storing instance still delivers to its own subscribers.
 
 ## Content safety and injection defense
 

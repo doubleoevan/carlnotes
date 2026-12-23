@@ -27,7 +27,7 @@ export type InspectionFindingReadInputs = {
 }
 
 /**
- * Checks whether a read pinned as incremental finds its baseline unusable, on a map of an earlier version or unreadable.
+ * Checks whether a read pinned as incremental finds that the read plan cannot use its baseline.
  */
 export function hasPinnedReadLostBaseline(
 	pinnedInspection: Pick<PinnedInspectionRow, "readAlias" | "readMode">,

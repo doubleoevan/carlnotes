@@ -14,8 +14,9 @@ import type { SymbolLines } from "./inspectionFindingFingerprint"
 import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { toRecheckSymbolLines } from "./inspectionRecheckEvidence"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { findFileSecretValues, redactInspectionModelFiles, redactSecretValues } from "./secretValues"
+import { findFileSecretValues, redactSecretValues } from "./secretValues"
 import { limitedSeverity } from "./verifyInspectionFinding"
 
 const recheckOutput = z.strictObject({
@@ -27,7 +28,7 @@ const recheckOutput = z.strictObject({
 
 type SendModelRecheckOptions = Pick<
 	RecheckInspectionFindingsOptions,
-	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal" | "checkpointStore"
+	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal" | "checkpointStore" | "isPrivateRepository"
 > & { inspectionFinding: RecheckableInspectionFinding; snapshotEvidence: SnapshotEvidence }
 
 /**
@@ -41,13 +42,15 @@ export async function sendModelRecheck({
 	unchangedFiles,
 	litellmApiKey,
 	signal,
+	isPrivateRepository,
 }: SendModelRecheckOptions): Promise<{
 	dollars: number
 	result?: InspectionRecheckResult
 	decision?: InspectionDecision
 }> {
 	// Fence the cited symbol and its dependencies.
-	const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotEvidence.snapshotFiles)
+	const { snapshotFiles } = snapshotEvidence
+	const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, { isPrivateRepository })
 	const excerpts: { path: string; source?: string; fromLine?: number }[] = []
 	const symbolLines = toRecheckSymbolLines({
 		excerpts,

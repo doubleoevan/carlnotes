@@ -211,18 +211,18 @@ impl<'readings> GoPackages<'readings> {
 mod tests {
     use super::*;
     use crate::file_reader::FileReader;
-    use crate::import_resolver::{ImportResolver, is_resolver_manifest};
+    use crate::import_resolver::{ImportResolver, is_resolver_manifest, to_selection};
     use crate::read_request::InspectionKind;
     use crate::read_result::SourceFile;
 
     /// Reads the files with a text and links the files. A file without a text is selected but outside the read.
     fn read_files(files: &[(&str, Option<&str>)]) -> Vec<SourceFile> {
-        let paths: Vec<String> = files.iter().map(|(path, _)| (*path).to_owned()).collect();
-        let manifest_texts: Vec<_> = files
+        // select every file. a manifest without a text is empty
+        let file_texts: Vec<(&str, &str)> = files
             .iter()
-            .filter(|(path, _)| is_resolver_manifest(path))
-            .map(|(path, text)| ((*path).to_owned(), text.unwrap_or_default().to_owned()))
+            .map(|(path, text)| (*path, text.unwrap_or_default()))
             .collect();
+        let (paths, manifest_texts) = to_selection(&file_texts, is_resolver_manifest);
         let import_resolver = ImportResolver::new(&paths, &manifest_texts);
 
         // one reader serves every file

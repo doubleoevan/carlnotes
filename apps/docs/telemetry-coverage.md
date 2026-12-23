@@ -40,6 +40,14 @@ continue without a gap. After pinning it preserves the selection and reports the
 the registry retry counter. A persistent outage lowers package coverage and retains the report. Keep distribution
 names, source lines, index URLs and response bodies out of PostHog, spans, Sentry and logs.
 
+Rust uses the same client events, worker outcomes and reader measurements and adds no event, span or metric. A
+selected Rust file with a baseline that lists no Rust among its syntax languages adds the full-read reason
+`baseline`, and a resumed pass follows the Python rules. A failed crates.io request uses the registry retry
+counter. A persistent outage lowers package coverage and retains the report. The wait for the shared crates.io slot
+counts in the stage's duration and in no retry counter. A TOML file that would hold the worker is refused and lowers
+package coverage as a file that does not parse does. Keep crate names, source lines, registry and git addresses and
+response bodies out of PostHog, spans, Sentry and logs.
+
 The fixture runner keeps the subject and focus line in its local result file for matching against the planted
 issues. It records pre-guidance and predecessor fingerprints, earlier recheck decisions and coverage gaps locally.
 A rerun preserves the previous file and adds actual charges to the same ledger. It sends no client event.
@@ -106,6 +114,47 @@ Compare `mappedFiles` with `filesRead`, then check `sourceCalls`, `packageCalls`
 repeats whole module bodies for small Python trees to stay inside the archive entry limit. Each copy retains its own
 initializer and manifest. Require three completed reads, the target byte count, a measured container peak and a
 highest share below half. A stopped step or missing container sample cannot establish headroom.
+
+For a Rust measurement, run the same command on `evals/inspection-findings/repositories/parcel-tracker/tree` for each
+of the four kinds. The tree holds its own `Cargo.toml` and `Cargo.lock` files, so `upgrades` needs no temporary tree.
+The benchmark repeats whole `.rs` bodies. It keeps a crate root, a `mod.rs` and any file that declares a module in
+another file as written. If the last copy holds a file of one crate, it finishes every crate. Compare `packageCalls`
+too: the repeated bodies hold more than four times the package calls of Rust code of the same size.
+
+On 2026-12-22 two slots read the Rust tree at 345 MB three times for each kind. The runs used the worker image with
+the Linux reader built from the crate, a fresh 8 GiB container for each kind, no network and amd64 emulation on an
+Apple silicon Mac. Each value is the highest of the three runs, and no run left a measurement out.
+
+- Performance read 345,246,585 bytes in 30,290 files in 37.6 s. The reader tree held 394.3 MB and the container
+  2,747 MB. The highest share was 0.49, the reader tree's memory.
+- Security read 345,179,928 bytes in 29,175 files in 33.2 s. The reader tree held 361.9 MB, the static check child
+  175.8 MB for 17.7 s and the container 2,463 MB. The highest share was 0.45, the reader tree's memory.
+- Quality read 345,226,833 bytes in 31,347 files in 32.9 s. The reader tree held 352.3 MB, the static check child
+  327.3 MB for 7.1 s and the container 2,932 MB. The highest share was 0.438, the reader tree's memory.
+- Tech Stack read 345,241,246 bytes in 28,104 files in 34.3 s. The reader tree held 359.2 MB and the container
+  3,345 MB. The highest share was 0.446, the reader tree's memory.
+
+Performance has the least memory to spare. A first run of the same reader shared the machine with another program. It
+met every limit too, at 44.0 s and 393.6 MB in the reader tree.
+
+Every kind parsed and mapped each file that it read, resolved every import and left none unresolved. The reader
+binary's own peak is the highest of its processes in the three runs.
+
+- Performance mapped 1,068,305 symbols, 40,775 imports and 161,935 source calls. The reader gave 74,560 candidates
+  and the static checks kept 300. The reader binary peaked at 314.6 MB.
+- Security mapped 1,070,139 symbols, 40,845 imports and 162,213 source calls. The reader gave 112,032 candidates
+  and the static checks kept 2,000. The reader binary peaked at 282.4 MB.
+- Quality mapped 1,064,637 symbols, 40,635 imports, 161,379 source calls and 59,211 package calls. The reader gave
+  18,576 candidates and the static checks gave 2,065. The reader binary peaked at 271.2 MB.
+- Tech Stack mapped 1,073,807 symbols, 40,985 imports, 162,769 source calls and 1,059,755 package calls. It takes no
+  candidates. The reader binary peaked at 279.4 MB.
+
+Quality's clone search child peaked at 211.2 MB and every snapshot child stayed under 159 MB. Two earlier runs
+missed the limit and stay on record. Tech Stack's reader tree held 450.5 MB, a share of 0.56, until the reader
+grouped repeated Rust package calls as it groups Python's. Quality's static check child held 403.4 MB, a share of
+0.501, until its request's long lists were sent in parts. A Performance read took 43.3 of its 45 seconds until the
+reader left out work whose results nothing used. The source reader's own crate, repeated to the same 345 MB, held a
+share of 0.387 for Tech Stack on macOS.
 
 An ordinary run stops after the static candidates. It runs no eval, model call, enrichment or database write.
 

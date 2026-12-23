@@ -40,7 +40,8 @@ import {
 import { runReliabilityGate } from "./inspectionReliability"
 import { runOpusRelease } from "./opusRelease"
 import { checkInventoryCandidates } from "./pythonCandidates"
-import { runPythonRelease } from "./pythonRelease"
+import { runRelease } from "./pythonRelease"
+import { RELEASE_PLAN_NAMES } from "./releasePlans"
 import { readStackFixture, runTechStackEval, type TechStackFixtureName } from "./techStackEval"
 
 // Pin each comparison to the same bundled prompts.
@@ -62,8 +63,9 @@ if (requestedReadMode !== "full" && requestedReadMode !== "incremental") {
 const readMode: "full" | "incremental" = requestedReadMode
 // Allow isolated checks only for known suites.
 const requestedSuite = evalFlags.suite
-if (evalFlags["rerun-failed"] && requestedSuite !== "python-release") {
-	throw new Error("--rerun-failed requires --suite python-release")
+const releasePlanName = RELEASE_PLAN_NAMES.find((planName) => planName === requestedSuite)
+if (evalFlags["rerun-failed"] && !releasePlanName) {
+	throw new Error(`--rerun-failed requires --suite ${RELEASE_PLAN_NAMES.join(" or --suite ")}`)
 }
 // check fresh Opus calls against the frozen fixture revisions
 if (requestedSuite === "opus-release") {
@@ -86,10 +88,12 @@ if (requestedSuite === "python-reliability" || requestedSuite === "worker-reliab
 		),
 	)
 }
-if (requestedSuite === "python-release") {
+// Run one release plan's suites in the plan's order on one spend record.
+if (releasePlanName) {
 	refuseRepositoryRequests()
 	process.exit(
-		await runPythonRelease(
+		await runRelease(
+			releasePlanName,
 			Bun.argv.includes("--plan") || !!evalFlags["dry-run"],
 			boundInspectionModel,
 			!!evalFlags["rerun-failed"],

@@ -3,6 +3,7 @@ import { posix } from "node:path"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
 import { z } from "zod"
+import { parseRepositoryToml } from "./parseRepositoryToml"
 
 export type PythonDeclaration = {
 	filePath: string
@@ -305,7 +306,7 @@ export function readPythonProject(
 			return
 		}
 		// Read standardized metadata and Poetry's dependency tables.
-		applyProject(projectSchema.parse(Bun.TOML.parse(text)), declare, filePath)
+		applyProject(projectSchema.parse(parseRepositoryToml(text)), declare, filePath)
 	}
 	function applyProject(
 		data: z.infer<typeof projectSchema>,

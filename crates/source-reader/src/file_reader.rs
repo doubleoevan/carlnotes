@@ -1,5 +1,7 @@
 //! Reads one file's map entry, its candidates, its package calls and what the file declares as a manifest.
 
+use std::collections::HashMap;
+
 use crate::content_hash::to_content_hash;
 use crate::go_syntax::go_imports::{list_go_imports, to_package_name};
 use crate::go_syntax::go_names::GoNames;
@@ -13,7 +15,7 @@ use crate::package_manifests::go_mod::{read_go_mod, read_go_work};
 use crate::package_manifests::package_json::PackageJson;
 use crate::python_syntax::{PythonChecks, manifests::python_manifest, read_python};
 use crate::read_request::InspectionKind;
-use crate::read_result::{PackageManifest, SourceCandidate, SourceFile, UnreadReason};
+use crate::read_result::{PackageManifest, SourceCandidate, SourceFile, UnreadReason, to_calls_on_line};
 use crate::repository_map::file_imports::{add_calls, add_go_imports, add_imports};
 use crate::repository_map::go_file_names::GoFileNames;
 use crate::repository_map::go_symbols::list_go_symbols;
@@ -22,6 +24,9 @@ use crate::repository_map::map_signals::MapSignals;
 use crate::repository_map::script_symbols::list_script_symbols;
 use crate::repository_path::to_file_name;
 use crate::rules::RuleError;
+use crate::rust_syntax::file_links::RustLinks;
+use crate::rust_syntax::manifests::cargo_manifest;
+use crate::rust_syntax::{RustChecks, RustReadOptions, read_rust};
 use crate::shared_text::TextPool;
 use crate::static_checks::{ParsedFile, StaticChecks};
 use crate::syntax_tree::{parse_file, to_tree};
@@ -33,6 +38,8 @@ pub struct FileReader {
     static_checks: StaticChecks,
     /// Check Python operations with their resolved bindings.
     python_checks: PythonChecks,
+    /// Holds the Rust rules of the inspection kind.
+    rust_checks: RustChecks,
     /// Holds the patterns of the map's signals.
     map_signals: MapSignals,
     /// Holds the patterns for a language without a grammar.
@@ -56,11 +63,70 @@ pub struct FileReading {
     pub call_sites: FileCallSites,
     /// Holds the names that a Go file uses. The names link the file to other files once every file is read.
     pub go_names: Option<GoFileNames>,
+    /// Holds what links a Rust file to the other files of its batch.
+    pub rust_links: Option<RustLinks>,
     /// Holds the file's own declarations if it is a manifest.
     pub package_manifest: Option<PackageManifest>,
 }
 
+/// Holds an operation that a rule of the Python or the Rust walker matched.
+pub struct OperationCandidateOptions<'text> {
+    /// Names the check.
+    pub check_name: &'text str,
+    /// Names the subject that the check belongs to.
+    pub subject: &'text str,
+    /// Names the file's language as the observation writes it.
+    pub language_name: &'text str,
+    /// Names the operation.
+    pub operation_name: &'text str,
+    /// Holds the operation's line.
+    pub line: usize,
+}
+
 impl FileReading {
+    /// Lists a candidate for an operation of the walked file, and the operation's line as the signal of its subject.
+    pub fn add_operation_candidate(&mut self, options: &OperationCandidateOptions<'_>) {
+        match options.subject {
+            "databaseQueries" => self.source_file.queries.push(options.line),
+            "capacityAndDeploys" => self.source_file.jobs.push(options.line),
+            _ => {}
+        }
+
+        // name the language and the operation and nothing of the operation's arguments
+        let check_observation = format!("{} {}", options.language_name, options.operation_name);
+        self.candidates.push(SourceCandidate {
+            path: self.source_file.path.clone(),
+            line: options.line,
+            check_name: options.check_name.to_owned(),
+            check_observation: Some(check_observation),
+            subject: options.subject.to_owned(),
+        });
+    }
+
+    /// Ends the walk of a file: counts the calls on each call site's line and puts the file's lists in order.
+    pub fn finish_walk(&mut self, call_counts: &HashMap<usize, usize>) {
+        for call_site in &mut self.call_sites.package_call_sites {
+            call_site.calls_on_line = to_calls_on_line(call_counts, call_site.line);
+        }
+
+        // keep each import once, in a stable order
+        let source_file = &mut self.source_file;
+        for import_list in [
+            &mut source_file.references,
+            &mut source_file.unresolved,
+            &mut source_file.resolved_packages,
+        ] {
+            import_list.sort_unstable();
+            import_list.dedup();
+        }
+
+        // keep each signal line once, whether the walk or the map's patterns found it
+        for signal_lines in [&mut source_file.routes, &mut source_file.jobs, &mut source_file.queries] {
+            signal_lines.sort_unstable();
+            signal_lines.dedup();
+        }
+    }
+
     /// Shares the texts that the readings of other files repeat.
     pub fn share_texts(&mut self, text_pool: &mut TextPool) {
         // share the texts of the file's map entry and of its package call sites
@@ -70,9 +136,12 @@ impl FileReading {
             package_call_site.share_texts(text_pool);
         }
 
-        // share a Go file's names. the names link the file to the other files
+        // share a Go file's names and a Rust file's links. both link the file to the other files
         if let Some(go_names) = &mut self.go_names {
             go_names.share_texts(text_pool);
+        }
+        if let Some(rust_links) = &mut self.rust_links {
+            rust_links.share_texts(text_pool);
         }
     }
 }
@@ -84,6 +153,7 @@ impl FileReader {
         Ok(Self {
             static_checks: StaticChecks::load(inspection_kind, &text_patterns)?,
             python_checks: PythonChecks::load(inspection_kind)?,
+            rust_checks: RustChecks::load(inspection_kind)?,
             map_signals: MapSignals::load(&text_patterns)?,
             line_symbols: LineSymbols::load(&text_patterns)?,
             import_resolver,
@@ -108,7 +178,7 @@ impl FileReader {
         };
         self.map_signals.add_signals(source_text, &mut file_reading.source_file);
         if self.should_read_packages {
-            file_reading.package_manifest = read_package_manifest(&file_reading.source_file.path, source_text);
+            file_reading.package_manifest = self.read_package_manifest(&file_reading.source_file.path, source_text);
         }
 
         // read a language with a grammar as syntax and any other language as lines
@@ -135,6 +205,16 @@ impl FileReader {
             Some(parsed_file) if parsed_file.language == SyntaxLanguage::Go => {
                 self.read_go(source_text, parsed_file, &mut file_reading);
             }
+            Some(parsed_file) if parsed_file.language == SyntaxLanguage::Rust => {
+                let root_node = to_tree(parsed_file.syntax_root).root_node();
+                let read_options = RustReadOptions {
+                    import_resolver: &self.import_resolver,
+                    rust_checks: &self.rust_checks,
+                    should_read_packages: self.should_read_packages,
+                    should_read_test_code: self.is_quality,
+                };
+                read_rust(root_node, source_text, &mut file_reading, &read_options);
+            }
             Some(parsed_file) => self.read_script(source_text, parsed_file, &mut file_reading),
             None => {
                 file_reading.source_file.symbols = self.line_symbols.list_symbols(source_text);
@@ -144,7 +224,11 @@ impl FileReader {
         }
 
         // limit the package calls, then list the candidates from the same tree
-        if self.is_quality && matches!(support, LanguageSupport::Syntax(SyntaxLanguage::Python)) {
+        let is_python_or_rust = matches!(
+            support,
+            LanguageSupport::Syntax(SyntaxLanguage::Python | SyntaxLanguage::Rust)
+        );
+        if self.is_quality && is_python_or_rust {
             // Preserve one use per imported API before the per-file call limit.
             let mut seen = std::collections::HashSet::new();
             file_reading
@@ -159,15 +243,15 @@ impl FileReader {
         }
         file_reading.call_sites.limit_calls(&file_reading.source_file.path);
         // Compact repeated locations after enforcing the existing per-file bound.
-        if !self.is_quality && matches!(support, LanguageSupport::Syntax(SyntaxLanguage::Python)) {
-            file_reading.call_sites.group_python_calls();
+        if !self.is_quality && is_python_or_rust {
+            file_reading.call_sites.group_repeated_calls();
         }
         file_reading.candidates.extend(self.static_checks.list_candidates(
             &file_reading.source_file.path,
             source_text,
             parsed_file,
         ));
-        if matches!(support, LanguageSupport::Syntax(SyntaxLanguage::Python)) {
+        if is_python_or_rust {
             file_reading.candidates.sort_by_key(|candidate| candidate.line);
             file_reading.candidates.dedup();
         }
@@ -225,24 +309,27 @@ impl FileReader {
             )
         });
     }
-}
 
-/// Reads what a manifest declares or nothing if the file is not a manifest.
-fn read_package_manifest(path: &str, source_text: &str) -> Option<PackageManifest> {
-    match to_file_name(path) {
-        "package.json" => PackageJson::parse(source_text).map(|package_json| PackageManifest::PackageJson {
-            path: path.to_owned(),
-            requires: package_json.requires,
-        }),
-        "go.mod" => Some(read_go_mod(path, source_text)),
-        "go.work" => Some(read_go_work(path, source_text)),
-        _ => python_manifest(path, source_text),
+    /// Reads what a manifest declares or nothing if the file is not a manifest.
+    fn read_package_manifest(&self, manifest_path: &str, source_text: &str) -> Option<PackageManifest> {
+        match to_file_name(manifest_path) {
+            "package.json" => PackageJson::parse(source_text).map(|package_json| PackageManifest::PackageJson {
+                path: manifest_path.to_owned(),
+                requires: package_json.requires,
+            }),
+            "go.mod" => Some(read_go_mod(manifest_path, source_text)),
+            "go.work" => Some(read_go_work(manifest_path, source_text)),
+            // the resolver already read every `Cargo.toml` with its workspace root
+            "Cargo.toml" => cargo_manifest(manifest_path, &self.import_resolver),
+            _ => python_manifest(manifest_path, source_text),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::repository_map::file_imports::MAXIMUM_CALLS;
 
     /// Reads one file of a selection.
     fn read_file(paths: &[&str], source_text: &str) -> FileReading {
@@ -294,9 +381,10 @@ mod tests {
 
     #[test]
     fn limits_the_calls_of_one_file() {
-        let source_text = format!("import {{ find }} from './store'\n{}", "find()\n".repeat(300));
+        let call_lines = "find()\n".repeat(MAXIMUM_CALLS + 100);
+        let source_text = format!("import {{ find }} from './store'\n{call_lines}");
         let file_reading = read_file(&["src/index.ts", "src/store.ts"], &source_text);
-        assert_eq!(file_reading.source_file.calls.len(), 200);
+        assert_eq!(file_reading.source_file.calls.len(), MAXIMUM_CALLS);
     }
 
     #[test]

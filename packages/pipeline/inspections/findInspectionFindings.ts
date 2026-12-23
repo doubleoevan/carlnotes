@@ -28,8 +28,8 @@ import {
 	readInspectionArchitecture,
 } from "./readInspectionArchitecture"
 import type { InspectionContext } from "./readInspectionContext"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
-import { redactInspectionModelFiles } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // a finder: a function from the snapshot and the context to the ended pass with its verified reports
@@ -46,6 +46,8 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 // the snapshot, its source read, the commit's tree, the context, the reserved cents and the store of the finding work
 export type FindInspectionFindingsOptions = {
 	packageChangeRead?: PackageChangeRead
+	// whether the repository is private, which decides the addresses that a model may read. left out means private
+	isPrivateRepository?: boolean
 	inspectionKind: InspectionKind
 	readerVersion?: 1 | 2
 	scopedReads?: boolean
@@ -121,7 +123,9 @@ export async function findInspectionFindings({
 			...options,
 			stopRequested: options.stopRequested,
 			dependencyFiles,
-			modelFiles: redactInspectionModelFiles(inspectionKind, selectedFiles, snapshotFiles),
+			modelFiles: redactInspectionModelFiles(inspectionKind, selectedFiles, snapshotFiles, {
+				isPrivateRepository: options.isPrivateRepository,
+			}),
 			snapshotFiles: selectedFiles,
 			pass,
 			savePass,
@@ -314,6 +318,7 @@ async function loadArchitecture(
 			treeEntries: treeEntries.filter((entry) => snapshotFiles.has(entry.path)),
 			snapshotFiles,
 			fieldNotes,
+			isPrivateRepository: options.isPrivateRepository,
 			limitCents: Math.floor(limitCents / 3),
 		}
 		const {

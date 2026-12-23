@@ -64,6 +64,86 @@ test("cite the unique model dispatch and retain the enclosing control as support
 	expect(verifyCall(5, excerpt)).toMatchObject({ status: "verified", inspectionFinding: { focusLine: 5 } })
 })
 
+describe("a finding in Rust", () => {
+	const workerText = `use apalis::prelude::*;
+pub(crate) async fn archive(storage: Storage) -> Result<(), Error> {
+    WorkerBuilder::new("archive").backend(storage).build_fn(store).run().await;
+    Ok(())
+}
+`
+	const releasePath = "ci/publish.yml"
+	const snapshotFiles = new Map([
+		["Cargo.toml", '[package]\nname = "archive"\nedition = "2021"\n[dependencies]\napalis = "0.6"\n'],
+		["src/lib.rs", workerText],
+		[releasePath, "steps:\n  - run: kubectl rollout restart deployment/archive"],
+	])
+	const sourceRead = readTestSource(snapshotFiles)
+	const workerLocation = { filePath: "src/lib.rs", symbolName: "archive", startLine: 2, endLine: 5, focusLine: 3 }
+	const rolloutReportFields = {
+		...REPORT,
+		subject: "capacityAndDeploys",
+		findingType: "deployInterruptsLongWork",
+		controlCheckExplanation: "Every release cuts the active job short.",
+	}
+	const verifyRustReport = (findingReport: object): ReturnType<typeof verifyInspectionFinding> =>
+		verifyInspectionFinding({
+			inspectionKind: "performance",
+			report: { ...rolloutReportFields, ...findingReport },
+			snapshotFiles,
+			mapFilesByPath: new Map(sourceRead.map.files.map((file) => [file.path, file])),
+			sourceCandidates: sourceRead.candidates,
+		})
+
+	test("moves a worker's history to the release that restarts it", () => {
+		// the source reader knows the worker by its library. no word of the line says what it registers
+		const releaseLocation = {
+			filePath: releasePath,
+			symbolName: MODULE_SYMBOL_NAME,
+			startLine: 1,
+			endLine: 2,
+			focusLine: 2,
+		}
+		expect(verifyRustReport({ ...releaseLocation, supportingSites: [workerLocation] })).toMatchObject({
+			status: "verified",
+			inspectionFinding: { rolloutWorkerSites: [{ path: "src/lib.rs", line: 3, symbolName: "archive" }] },
+		})
+	})
+
+	test("has to focus on the call, not on the declaration of its function", () => {
+		expect(verifyRustReport(workerLocation)).toMatchObject({ status: "verified" })
+		expect(verifyRustReport({ ...workerLocation, focusLine: 2 })).toMatchObject({
+			status: "refused",
+			reason: expect.stringContaining("Focus on the actual call"),
+		})
+	})
+
+	test("cannot cite a clipped module line by the language's own words", () => {
+		const moduleReport = { ...workerLocation, symbolName: MODULE_SYMBOL_NAME, startLine: 1, endLine: 6, focusLine: 1 }
+		const mechanism = "All jobs use one crate."
+		expect(verifyRustReport({ ...moduleReport, mechanism })).toMatchObject({
+			status: "refused",
+			reason: expect.stringContaining("No matching cited text"),
+		})
+		expect(verifyRustReport({ ...moduleReport, mechanism: "All jobs run in one apalis worker." }).status).toBe(
+			"verified",
+		)
+	})
+})
+
+test("a finding can focus on a call whose result a variable named fn takes", () => {
+	// `fn` starts a function in Rust and is an ordinary name in JavaScript
+	const storeLines = [
+		"export async function run(request) {",
+		"\tlet fn",
+		"\tfn = await db.query(request)",
+		"\treturn fn",
+		"}",
+	]
+	const snapshotFiles = new Map([[REPORT.filePath, storeLines.join("\n")]])
+	const loopReport = { ...REPORT, symbolName: "run", startLine: 1, endLine: 5, focusLine: 3 }
+	expect(verifyPerformanceReport(loopReport, snapshotFiles)).toMatchObject({ status: "verified" })
+})
+
 describe("a trailing range beyond the pinned file", () => {
 	// keep the real symbol and its call inside the proposed range
 	const source = "function listOrders() {\r\n  return db.query()\r\n}\r\n"

@@ -1,3 +1,4 @@
+import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { db } from "@carlnotes/db"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { reportWarning } from "@carlnotes/server/monitoring"
@@ -18,7 +19,10 @@ import type { PinnedInspectionRow } from "./inspectionStages"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 
 export type InspectionReadEvidence = {
-	// record whether the reader supported Python, including on snapshots without Python files
+	// the languages that the read's reader parsed as syntax, including a language with no file in the snapshot.
+	// evidence stored before the list has none
+	syntaxLanguages?: string[]
+	// the Python marker of evidence stored before the list. a read never writes the marker
 	hasPythonSyntax?: boolean
 	scopeVersion?: number
 	policyKey?: string
@@ -55,13 +59,22 @@ export type InspectionReadPlan = InspectionSourceRead & {
 	inspectionPayer: "platform" | "customer"
 	decision: ReturnType<typeof decideInspectionRead>
 	prior?: InspectionPriorRead
-	// whether the Topic's last read is stored on a map of an earlier version or fails to decode or to pass the map check
+	// whether the Topic's last read is stored on a map of an earlier version, fails to decode or to pass the map check,
+	// or lacks the syntax language of a selected file
 	isBaselineUnusable?: boolean
 	aiModelAlias: string
 	selection: string
 	commitCount: number | null
 }
 export const INSPECTION_READ_RULES = "snapshot-v1/notes-v1"
+
+// the path pattern of each language that gained syntax support after map version 2
+const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = { python: /\.py$/i, rust: /\.rs$/i }
+
+// the base list of languages, which every reader of map version 2 parsed as syntax
+const BASE_SYNTAX_LANGUAGES = SYNTAX_LANGUAGES.filter(
+	(syntaxLanguage) => !Object.hasOwn(LATER_SYNTAX_LANGUAGE_PATH_PATTERNS, syntaxLanguage),
+)
 
 /**
  * Computes changed areas from both pinned trees. Never counts the wider follow-up search as a change.
@@ -191,18 +204,29 @@ export function priorInspectionNotes(readPlan: InspectionReadPlan): string[] {
 		)
 }
 
-/** Returns whether the snapshot needs Python edges missing from this reader's evidence. */
-export function needsPythonBaseline(evidence: InspectionReadEvidence, paths: Iterable<string>): boolean {
-	if (evidence.hasPythonSyntax) {
-		return false
-	}
-	// Check paths directly, including empty files and parser omissions.
-	for (const path of paths) {
-		if (/\.py$/i.test(path)) {
+/**
+ * Checks whether any path matches the pattern of a language that the evidence's syntax languages lack.
+ */
+export function needsSyntaxBaseline(readEvidence: InspectionReadEvidence, filePaths: Iterable<string>): boolean {
+	// keep the path pattern of each language that the evidence's list lacks
+	const syntaxLanguages = toSyntaxLanguages(readEvidence)
+	const missingSyntaxLanguagePathPatterns = Object.entries(LATER_SYNTAX_LANGUAGE_PATH_PATTERNS)
+		.filter(([syntaxLanguage]) => !syntaxLanguages.includes(syntaxLanguage))
+		.map(([, pathPattern]) => pathPattern)
+
+	// match each path by its extension, so an empty file and a file that the parser left out count too
+	for (const filePath of filePaths) {
+		if (missingSyntaxLanguagePathPatterns.some((pathPattern) => pathPattern.test(filePath))) {
 			return true
 		}
 	}
 	return false
+}
+
+// the languages that the evidence's reader parsed as syntax. evidence stored before the list has the base list, and
+// Python too if it has the Python marker
+function toSyntaxLanguages({ syntaxLanguages, hasPythonSyntax }: InspectionReadEvidence): readonly string[] {
+	return syntaxLanguages ?? (hasPythonSyntax ? [...BASE_SYNTAX_LANGUAGES, "python"] : BASE_SYNTAX_LANGUAGES)
 }
 
 // Both maps come from this Topic. A missing, superseded or unreadable baseline always takes the model recheck.
@@ -230,7 +254,7 @@ export async function unchangedInspectionEvidence(
 	if (
 		!previousEvidence ||
 		!currentEvidence ||
-		needsPythonBaseline(
+		needsSyntaxBaseline(
 			previousEvidence,
 			currentEvidence.map.files.map((file) => file.path),
 		) ||
@@ -327,7 +351,7 @@ export async function stageInspectionEvidence(
 	const currentPolicy = inspectionPolicyKey(pinnedInspection.inspectionKind)
 	const policyKey = usage?.policyKey ?? currentPolicy
 	const evidence: InspectionReadEvidence = {
-		hasPythonSyntax: policyKey === currentPolicy,
+		syntaxLanguages: policyKey === currentPolicy ? [...SYNTAX_LANGUAGES] : BASE_SYNTAX_LANGUAGES,
 		commitSha: pinnedInspection.commitSha,
 		scopeVersion: INSPECTION_SCOPE_VERSION,
 		policyKey,

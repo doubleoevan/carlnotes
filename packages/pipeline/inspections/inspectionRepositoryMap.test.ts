@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test"
+import type { SourceReaderFile } from "@carlnotes/contracts/sourceReader"
 import { packReadEvidence, unpackReadEvidence } from "@carlnotes/db/schema/columns"
+import { toSourceReaderFile } from "./inspectionMapTestFixtures"
 import {
 	inspectionDirectory,
 	inspectionMapPage,
 	limitInspectionMap,
 	readModuleIndex,
+	toInspectionMap,
 	toStoredInspectionMap,
 	unchangedInspectionFiles,
 } from "./inspectionRepositoryMap"
@@ -55,6 +58,60 @@ test("a Go map stores no call, because each call names the file that declares it
 	// the live map has both calls and the stored map has neither
 	expect(goMap.files.flatMap((mapFile) => mapFile.calls)).toHaveLength(2)
 	expect(toStoredInspectionMap(goMap).files.flatMap((mapFile) => mapFile.calls ?? [])).toEqual([])
+})
+
+test("repeated and direct calls in Rust: the stored map keeps one call for each name and facade, and no direct call", () => {
+	// the parcels file declares two functions and a type. the library root and the store's prelude each have a pub use
+	// of them, and the depot's prelude has none
+	const handlersPath = "crates/api/src/handlers.rs"
+	const depotPreludePath = "crates/depot/src/prelude.rs"
+	const libraryRootPath = "crates/store/src/lib.rs"
+	const parcelsPath = "crates/store/src/parcels.rs"
+	const storePreludePath = "crates/store/src/prelude.rs"
+	const parcelsSymbols: SourceReaderFile["symbols"] = [
+		{ name: "fetch_parcel", kind: "function", line: 1, endLine: 3, exported: true },
+		{ name: "list_parcels", kind: "function", line: 4, endLine: 6, exported: true },
+		{ name: "Parcel", kind: "struct", line: 7, endLine: 9, exported: true },
+		{ name: "Parcel", kind: "impl", line: 10, endLine: 14, exported: false },
+		{ name: "new", kind: "method", container: "Parcel", line: 11, endLine: 13, exported: true },
+	]
+
+	// the handlers file calls fetch_parcel twice through the library root and once through the parcels file, and
+	// Parcel::new twice. under the glob of both preludes it calls list_parcels and render_label, which no file exports
+	const handlersCalls = [
+		{ name: "fetch_parcel", path: libraryRootPath, line: 8 },
+		{ name: "fetch_parcel", path: libraryRootPath, line: 9 },
+		{ name: "fetch_parcel", path: parcelsPath, line: 10 },
+		{ name: "Parcel", path: libraryRootPath, line: 11 },
+		{ name: "Parcel", path: libraryRootPath, line: 12 },
+		{ name: "list_parcels", path: storePreludePath, line: 13 },
+		{ name: "list_parcels", path: depotPreludePath, line: 13 },
+		{ name: "render_label", path: storePreludePath, line: 14 },
+		{ name: "render_label", path: depotPreludePath, line: 14 },
+	]
+	const handlersReferences = [depotPreludePath, libraryRootPath, parcelsPath, storePreludePath]
+	const rustMap = toInspectionMap([
+		toSourceReaderFile(handlersPath, { references: handlersReferences, calls: handlersCalls }),
+		toSourceReaderFile(depotPreludePath, {}),
+		toSourceReaderFile(libraryRootPath, { references: [parcelsPath, storePreludePath] }),
+		toSourceReaderFile(parcelsPath, { symbols: parcelsSymbols }),
+		toSourceReaderFile(storePreludePath, { references: [parcelsPath] }),
+	])
+
+	// one call stays for each name and facade, without a line. the direct call and render_label are dropped
+	const storedMap = toStoredInspectionMap(rustMap)
+	const storedHandlersFile = storedMap.files.find((mapFile) => mapFile.path === handlersPath)
+	expect(storedHandlersFile?.calls).toEqual([
+		{ name: "fetch_parcel", path: libraryRootPath },
+		{ name: "Parcel", path: libraryRootPath },
+		{ name: "list_parcels", path: storePreludePath },
+		{ name: "list_parcels", path: depotPreludePath },
+	])
+
+	// the import edges stay as the source reader wrote them, no other file stores a call, and the map version stays 2
+	expect(storedHandlersFile?.references).toEqual(handlersReferences)
+	expect(storedMap.files.flatMap((mapFile) => mapFile.calls ?? [])).toHaveLength(4)
+	expect(storedMap.version).toBe(2)
 })
 
 test("the stored calls survive packing the read evidence", () => {

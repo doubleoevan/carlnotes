@@ -98,6 +98,95 @@ test("a Go module's manifests and call sites match the contract", () => {
 	])
 })
 
+// a Cargo workspace whose api crate calls the store crate through the facade of the store crate's library root
+const parcelFiles = new Map([
+	["Cargo.toml", '[workspace]\nmembers = ["api", "store"]\nresolver = "2"\n'],
+	[
+		"api/Cargo.toml",
+		'[package]\nname = "api"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\naxum = "0.7"\nstore = { path = "../store" }\n',
+	],
+	[
+		"api/src/main.rs",
+		"use axum::Router;\nuse store::find_parcel;\n\nfn main() {\n    let router = Router::new();\n    find_parcel(1);\n}\n",
+	],
+	["store/Cargo.toml", '[package]\nname = "store"\nversion = "0.1.0"\nedition = "2021"\n'],
+	["store/src/lib.rs", "pub mod parcels;\npub use parcels::find_parcel;\n"],
+	[
+		"store/src/parcels.rs",
+		"/// Finds a parcel by its id.\npub fn find_parcel(parcel_id: u32) -> u32 {\n    parcel_id\n}\n\npub struct Parcel;\n\nimpl Parcel {\n    pub fn new() -> Self {\n        Parcel\n    }\n}\n",
+	],
+])
+
+test("a Cargo workspace's imports, calls, symbols, manifests and call sites match the contract", () => {
+	const readResult = runBinary(parcelFiles, "upgrades")
+	const filesByPath = new Map(readResult.files.map((file) => [file.path, file]))
+	expect(readResult.unreadPaths).toEqual([])
+
+	// the api crate imports the store crate's library root and calls the function by the name that the facade exports
+	expect(filesByPath.get("api/src/main.rs")).toMatchObject({
+		language: "rust",
+		references: ["store/src/lib.rs"],
+		unresolved: [],
+		resolvedPackages: ["axum", "store"],
+		calls: [{ name: "find_parcel", path: "store/src/lib.rs", line: 6 }],
+	})
+	expect(filesByPath.get("store/src/lib.rs")?.references).toEqual(["store/src/parcels.rs"])
+
+	// a function's range starts at its doc comment. an impl block is a symbol, and its method names the block's type
+	expect(filesByPath.get("store/src/parcels.rs")?.symbols).toEqual([
+		{ name: "find_parcel", kind: "function", startLine: 1, line: 2, endLine: 4, exported: true },
+		{ name: "Parcel", kind: "struct", line: 6, endLine: 6, exported: true },
+		{ name: "Parcel", kind: "impl", line: 8, endLine: 12, exported: false },
+		{ name: "new", kind: "method", container: "Parcel", line: 9, endLine: 11, exported: true },
+	])
+
+	// every manifest names its workspace root. a package's manifest has its roots and its resolved dependency rows
+	expect(readResult.packageManifests).toMatchObject([
+		{ manifestKind: "cargo", path: "Cargo.toml", workspacePath: "Cargo.toml", rootPaths: [], requires: [] },
+		{
+			manifestKind: "cargo",
+			path: "api/Cargo.toml",
+			packageName: "api",
+			workspacePath: "Cargo.toml",
+			rootPaths: ["api/src/main.rs"],
+			sourceFileCount: 1,
+			hasLibrary: false,
+			requires: [
+				{
+					dependencyKey: "axum",
+					packageName: "axum",
+					codeName: "axum",
+					source: "cratesIo",
+					requirement: "0.7",
+					line: 7,
+				},
+				{ dependencyKey: "store", packageName: "store", codeName: "store", source: "path", line: 8 },
+			],
+		},
+		{
+			manifestKind: "cargo",
+			path: "store/Cargo.toml",
+			packageName: "store",
+			rootPaths: ["store/src/lib.rs"],
+			sourceFileCount: 2,
+			hasLibrary: true,
+		},
+	])
+
+	// only the crate from crates.io has a call site. the path dependency's code is in the selection
+	expect(readResult.packageCallSites).toEqual([
+		{
+			ecosystem: "cargo",
+			packageName: "axum",
+			filePath: "api/src/main.rs",
+			symbolName: "Router",
+			line: 5,
+			api: "Router::new",
+			callsOnLine: 1,
+		},
+	])
+})
+
 test("an install script and a Go init function are read as text, and neither runs", () => {
 	// the install script and the init function would each write the marker file if either ran
 	const temporaryFolder = mkdtempSync(join(tmpdir(), "source-reader-install-"))
@@ -133,13 +222,25 @@ test("every inspectable extension has a map entry and a language", () => {
 	expect(languagesByPath.get("src/file.tsx")).toBe("tsx")
 	expect(languagesByPath.get("src/file.cjs")).toBe("javascript")
 	expect(languagesByPath.get("src/file.go")).toBe("go")
+
+	// the languages that joined after Go, and one extension with no grammar
 	expect(languagesByPath.get("src/file.py")).toBe("python")
+	expect(languagesByPath.get("src/file.rs")).toBe("rust")
 	expect(languagesByPath.get("src/file.rb")).toBe("ruby")
 })
 
 test("a batch's stream starts with every manifest of the selection", () => {
 	const batchFiles = new Map([["src/orders.ts", "orders"]])
 	expect([...toStreamFiles(batchFiles, ordersFiles).keys()]).toEqual(["package.json", "src/orders.ts"])
+
+	// a batch of one Rust file receives every selected Cargo.toml, so its imports resolve as in a whole read
+	const rustBatchFiles = new Map([["store/src/parcels.rs", "parcels"]])
+	expect([...toStreamFiles(rustBatchFiles, parcelFiles).keys()]).toEqual([
+		"Cargo.toml",
+		"api/Cargo.toml",
+		"store/Cargo.toml",
+		"store/src/parcels.rs",
+	])
 })
 
 test("an exit code names what stopped the binary", () => {

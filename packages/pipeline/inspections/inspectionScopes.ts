@@ -1,4 +1,5 @@
 // Derive scope exclusively from pinned repository data.
+import { posix } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type InspectionSubject, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
 import { SOURCE_READER_RULES_VERSION } from "@carlnotes/contracts/sourceReader"
@@ -12,9 +13,10 @@ import {
 	isPerformanceControlPath,
 	MAX_SUBJECT_CANDIDATES,
 } from "./inspectionStaticChecks"
+import { isRustPath } from "./packageManifestPaths"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 8, structure: 6, duplication: 3, secrets: 7 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 7, duplication: 3, secrets: 8 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
@@ -85,6 +87,27 @@ const operationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
 	secrets:
 		/\b(?:log|debug|trace|error|warn|captureException|captureMessage|console|print|logger|send|json|headers?|tokens?|password|authorization|secret|credentials?|apiKey|env|process\.env)\b/i,
 }
+// Detect operations by the names that only Rust gives them. Queries that the source reader lists need no name here.
+const rustOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
+	databaseQueries: /\b(?:redis|surrealdb|duckdb|libsql|tiberius)::|\b\w*Pool(?:Options|Builder)?::/,
+	aiCalls:
+		/\b(?:async_openai|anthropic\w*|clust|misanthropic|genai|ollama_rs|openai_api_rs|rig|aws_sdk_bedrockruntime)::/,
+	capacityAndDeploys:
+		/\b(?:with_graceful_shutdown|graceful_shutdown|shutdown_\w+|ctrl_c|SignalKind|CancellationToken|worker_threads|max_connections)\b/,
+	concurrencyAndJobs:
+		/\b(?:spawn_\w+|join_all|try_join_all|JoinSet|Futures(?:Unordered|Ordered)|buffered|buffer_unordered|(?:try_)?for_each_concurrent|Semaphore|Mutex|RwLock|mpsc|oneshot|broadcast|(?:into_)?par_\w+|interval(?:_at)?)\b|\b(?:join|try_join|select)!/,
+	injection:
+		/\b(?:Command::new|fs::\w+|File::\w+|OpenOptions|PreEscaped|RawHtml|libloading|rhai|mlua|pyo3|rquickjs|deno_core)\b/,
+	cryptography:
+		/\b(?:ring|aes\w*|chacha20\w*|ed25519\w*|x25519\w*|rsa|p256|p384|k256|rustls|native_tls|blake[23]\w*|hkdf)::|\b(?:Aes\w*|ChaCha20\w*|OsRng|thread_rng|danger_accept_\w+)\b/,
+	configuration: /\b(?:CorsLayer|AllowOrigin|SetResponseHeaderLayer|danger_accept_\w+)\b/,
+	secrets: /\b(?:e?print(?:ln)?|dbg|info|event|span)!|\b(?:tracing|log)::/,
+}
+// Name the crates that draw a page or a screen or call the browser, and the macros that hold their markup, in any line
+// but a comment. In Rust a folder named web or client usually holds server code. A template counts by its own ending, so
+// a template engine is not listed.
+const rustScreenLibraryPattern =
+	/^(?![ \t]*(?:\/\/|\/?\*)).*\b(?:(?:adw|dioxus|eframe|egui|floem|fltk|freya|gloo|gpui|gtk4?|hypertext|iced|imgui|leptos|makepad_widgets|maud|relm4|slint|sycamore|vizia|wasm_bindgen|web_sys|xilem|yew)(?:_\w+)?::|(?:html|rsx|slint|view)!(?!=))/m
 
 type InspectionScopeOptions = {
 	subject: InspectionSubject
@@ -153,7 +176,15 @@ function isSubjectEvidence(
 		return isServerSource(filePath, fileText, mapFile)
 	}
 	// Keep uncertain files when mapping fails.
-	if (!mapFile || matchesSubjectPath(inspectionSubject, mapFile, fileText)) {
+	if (!mapFile) {
+		return true
+	}
+	// Decide by its libraries whether a Rust file draws a page or a screen.
+	if (inspectionSubject === "frontendRenderingAndBundle" && isRustPath(filePath)) {
+		return rustScreenLibraryPattern.test(fileText)
+	}
+	// Accept a matching path, and then look for operations in source alone.
+	if (matchesSubjectPath(inspectionSubject, mapFile, fileText)) {
 		return true
 	}
 	if (!isInspectableSource(filePath) && inspectionSubject !== "secrets" && inspectionSubject !== "configuration") {
@@ -163,7 +194,17 @@ function isSubjectEvidence(
 	const sourceCode = fileText.replace(/^\s*(?:\/\/|#|\/\*|\*).*$/gm, "")
 	return (
 		!!operationPatternsBySubject[inspectionSubject]?.test(sourceCode) ||
+		(isRustPath(filePath) && !!rustOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
 		((inspectionSubject === "databaseQueries" || inspectionSubject === "injection") && hasSqlOperation(sourceCode))
+	)
+}
+
+// Accept source that can draw a page or a screen, and find a bundler's configuration by the file's own name. A query or
+// a shell script draws nothing.
+function isFrontendCodePath(filePath: string): boolean {
+	return (
+		(isInspectableSource(filePath) && !/\.(?:sql|(?:ba|z)?sh)$/i.test(filePath)) ||
+		frontendPathPattern.test(posix.basename(filePath))
 	)
 }
 
@@ -334,6 +375,10 @@ export function inspectionSubjectPaths({
 	)
 	if (isServerSubject) {
 		return serverScope(snapshotFiles, filesByPath, eligiblePaths, applicablePaths)
+	}
+	// Settings, schemas and scripts in a folder named web or client are no frontend code of their own.
+	if (inspectionSubject === "frontendRenderingAndBundle" && !applicablePaths.some(isFrontendCodePath)) {
+		return new Set()
 	}
 	return expandScope(
 		{ subject: inspectionSubject, files: snapshotFiles, map: repositoryMap, candidates: inspectionFindingCandidates },

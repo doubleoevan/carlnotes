@@ -2,10 +2,10 @@
 
 use super::expressions::{outer_call, qualified_name};
 use super::{Binding, Reader};
+use crate::file_reader::OperationCandidateOptions;
 use crate::read_request::InspectionKind;
-use crate::read_result::SourceCandidate;
-use crate::rules::{RuleError, list_rule_files};
-use crate::syntax_tree::{list_syntax_children, to_line, to_text};
+use crate::rules::{RuleError, parse_rule_file, to_rules_folder};
+use crate::syntax_tree::{MAXIMUM_VALUE_BYTES, list_syntax_children, to_line, to_text};
 use serde::Deserialize;
 use tree_sitter::Node;
 
@@ -27,18 +27,8 @@ pub struct PythonChecks(Vec<Rule>);
 impl PythonChecks {
     /// Read the versioned rule set.
     pub fn load(kind: InspectionKind) -> Result<Self, RuleError> {
-        let folder = match kind {
-            InspectionKind::Performance => "performance/python",
-            InspectionKind::Security => "security/python",
-            _ => return Ok(Self(Vec::new())),
-        };
-        // Read the operation list for this kind.
-        let rules = list_rule_files(folder)
-            .next()
-            .map(|file| file.parse())
-            .transpose()?
-            .unwrap_or_default();
-        Ok(Self(rules))
+        let path = format!("{}/python/operations.yml", to_rules_folder(kind));
+        Ok(Self(parse_rule_file(&path)?.unwrap_or_default()))
     }
 }
 
@@ -108,7 +98,7 @@ impl Reader<'_> {
 
     /// Match only the relevant operations on resolved or recognizable receivers.
     pub(super) fn operation(&mut self, node: Node<'_>, callee: &str, binding: Option<Binding>) {
-        if self.checks.0.is_empty() || node.end_byte() - node.start_byte() > 8192 {
+        if self.checks.0.is_empty() || node.end_byte() - node.start_byte() > MAXIMUM_VALUE_BYTES {
             return;
         }
         // Resolve the API through its imported binding.
@@ -233,18 +223,12 @@ impl Reader<'_> {
                 continue;
             }
             // Preserve only the operation and location, never argument text.
-            let file = &mut self.reading.source_file;
-            match rule.subject.as_str() {
-                "databaseQueries" => file.queries.push(line),
-                "capacityAndDeploys" => file.jobs.push(line),
-                _ => {}
-            }
-            self.reading.candidates.push(SourceCandidate {
-                path: file.path.clone(),
-                subject: rule.subject.clone(),
-                check_name: rule.check_name.clone(),
+            self.reading.add_operation_candidate(&OperationCandidateOptions {
+                check_name: &rule.check_name,
+                subject: &rule.subject,
+                language_name: "Python",
+                operation_name: operation,
                 line,
-                check_observation: Some(format!("Python {operation}")),
             });
         }
     }

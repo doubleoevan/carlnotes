@@ -6,13 +6,19 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspectionKinds"
 import { restoreConnectionPool, stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
 import { inspectionColumnsWithoutReadEvidence } from "@carlnotes/db/inspectionMetadata"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import * as monitoring from "@carlnotes/server/monitoring"
 import { notifyInspectionEnding, publishRecoveredInspection } from "./inspectionPublication"
 import { planInspectionRead } from "./inspectionReadEvidence"
-import type { InspectionReadEvidence, InspectionReadPlan } from "./inspectionReadHistory"
-import { toStoredInspectionMap } from "./inspectionRepositoryMap"
+import type { InspectionReadPlan } from "./inspectionReadHistory"
+import {
+	LAST_COMMIT_SHA,
+	NEXT_COMMIT_FILES,
+	NEXT_COMMIT_SHA,
+	planAgainstBaseline,
+	REPOSITORY_SELECTION,
+	toLastRead,
+} from "./inspectionReadPlanTestFixtures"
 import { findInspectionResumeSource } from "./inspectionResumeSource"
 import { inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readSnapshotSource } from "./readAvailableSource"
@@ -25,18 +31,6 @@ import {
 	useMissingReaderBinary,
 } from "./sourceReadTestFixtures"
 import { startInspection } from "./startInspection"
-
-// the commit of the last read and the next commit of the default branch
-const LAST_COMMIT_SHA = "a".repeat(40)
-const NEXT_COMMIT_SHA = "b".repeat(40)
-
-// the fields of the repository's row that the read plan selects, in their order
-const REPOSITORY_SELECTION = {
-	ownerId: inspectionRepositories.ownerId,
-	readBaseline: inspectionRepositories.readBaseline,
-	inspectedCommitSha: inspectionRepositories.inspectedCommitSha,
-	inspectionModel: inspectionRepositories.inspectionModel,
-}
 
 // put the connection pool, the spies and the reader settings back
 afterEach(() => {
@@ -161,78 +155,6 @@ test("a publication, a resume and a manual start leave the read evidence in the 
 	expect(repositoryRead?.text.match(/"read_baseline"( is not null)?/g)).toEqual(['"read_baseline" is not null'])
 })
 
-// the last read's files: a helper behind a re-export file, its caller, the caller's route, an unrelated file, a large
-// file that keeps the change small beside the snapshot, and a file that the next commit deletes
-const LAST_READ_FILES = new Map([
-	[
-		"src/db/orders.ts",
-		"export function findOrders() {\n\treturn []\n}\nexport function countOrders() {\n\treturn 0\n}\n",
-	],
-	["src/db/index.ts", 'export * from "./orders"\n'],
-	[
-		"src/api/orders.ts",
-		'import { findOrders } from "../db"\nexport function listOrders() {\n\treturn findOrders()\n}\n',
-	],
-	["src/api/routes.ts", 'import { listOrders } from "./orders"\nexport const routes = [listOrders]\n'],
-	["src/users.ts", "export function listUsers() {\n\treturn []\n}\n"],
-	["src/catalog.ts", `export const catalog = "${"x".repeat(20_000)}"\n`],
-	["src/legacy.ts", "export const legacy = 1\n"],
-])
-// the next commit renames the helper's second function and deletes the legacy file
-const NEXT_COMMIT_FILES = new Map(LAST_READ_FILES).set(
-	"src/db/orders.ts",
-	"export function findOrders() {\n\treturn []\n}\nexport function totalOrders() {\n\treturn 0\n}\n",
-)
-NEXT_COMMIT_FILES.delete("src/legacy.ts")
-
-// the last read as the plan stores it, on the last read's files
-function toLastRead(): InspectionReadEvidence {
-	return toTestReadEvidence(toStoredInspectionMap(readTestMap(LAST_READ_FILES)), LAST_COMMIT_SHA)
-}
-
-/**
- * Plans a Performance read of the next commit against a read baseline. Read evidence is packed as the column stores it,
- * and a stored value is returned as the driver reads it.
- */
-async function planAgainstBaseline(readBaseline: {
-	readEvidence?: unknown
-	storedReadEvidence?: unknown
-	snapshotFiles?: Map<string, string>
-}): Promise<InspectionReadPlan> {
-	// the connection pool returns the repository's row with the stored baseline
-	stubConnectionPool(({ text }) => {
-		if (!text.includes('from "topic_repositories"')) {
-			return []
-		}
-		const repositoryRow = toSelectionRow(REPOSITORY_SELECTION, {
-			ownerId: "owner-1",
-			readBaseline: readBaseline.readEvidence,
-			inspectedCommitSha: LAST_COMMIT_SHA,
-		})
-		return [
-			readBaseline.readEvidence === undefined ? repositoryRow.with(1, readBaseline.storedReadEvidence) : repositoryRow,
-		]
-	})
-
-	// the model's identity and a next commit that follows the last commit
-	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
-	const repositoryReader = {
-		compareCommits: async () => ({ isAncestor: true, commitCount: 1 }),
-		listTree: async () => [...NEXT_COMMIT_FILES.keys()].map((filePath) => ({ path: filePath, size: 1 })),
-	}
-	return planInspectionRead({
-		topicId: "topic-1",
-		inspectionKind: "performance",
-		commitSha: NEXT_COMMIT_SHA,
-		modulePaths: null,
-		repository: { githubOwner: "acme", githubName: "shop" },
-		reader: repositoryReader as unknown as RepositoryReader,
-		snapshotFiles: readBaseline.snapshotFiles ?? NEXT_COMMIT_FILES,
-		ownerFull: false,
-		inspectionPayer: "platform",
-	})
-}
-
 test("a baseline that the plan cannot use plans a full read with reason baseline, and only an unreadable one warns", async () => {
 	const reportWarningSpy = spyOn(monitoring, "reportWarning").mockImplementation(() => {})
 	const lastRead = toLastRead()
@@ -267,21 +189,6 @@ test("a baseline that the plan cannot use plans a full read with reason baseline
 	const planWithoutCalls = await planAgainstBaseline({ readEvidence: { ...lastRead, map: mapWithoutCalls } })
 	expect(planWithoutCalls.decision.mode).toBe("incremental")
 	expect(planWithoutCalls.isBaselineUnusable).toBe(false)
-})
-
-test("only selected Python files require a syntax-capable baseline, even with zero calls", async () => {
-	// Force a one-time refresh even when the initializer has no body.
-	const lastRead = toLastRead()
-	const snapshotFiles = new Map([...NEXT_COMMIT_FILES, ["src/__init__.py", ""] as const])
-	const legacy = await planAgainstBaseline({ readEvidence: lastRead, snapshotFiles })
-	expect(legacy.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
-	expect(legacy.prior).toBeUndefined()
-	expect(legacy.isBaselineUnusable).toBe(true)
-	// Keep the current map version and resume normal comparison after a complete read.
-	const capable = await planAgainstBaseline({ readEvidence: { ...lastRead, hasPythonSyntax: true }, snapshotFiles })
-	expect(capable.map.version).toBe(2)
-	expect(capable.isBaselineUnusable).toBe(false)
-	expect(capable.decision.mode).toBe("incremental")
 })
 
 test("a resumed read plans the same selection, in the same order and with the same subject scopes", async () => {

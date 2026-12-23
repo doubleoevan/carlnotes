@@ -14,9 +14,10 @@ import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import { isReadmePath } from "./inspectableFiles"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
+import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
-import { findSecretValues, redactInspectionModelFiles, redactSecretValues } from "./secretValues"
+import { findSecretValues, redactSecretValues } from "./secretValues"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the most tree entries, manifest and README files, and characters of each such file the call is given
@@ -67,6 +68,8 @@ export type ReadInspectionArchitectureOptions = {
 	riskPlaces: RiskPlace[]
 	// the Topic's active field notes, newest first, as background
 	fieldNotes?: string[]
+	// whether the repository is private. a private repository's manifests hide every git address. left out means private
+	isPrivateRepository?: boolean
 	limitCents: number
 }
 
@@ -181,6 +184,7 @@ export async function buildArchitectureReadPrompt({
 	findings,
 	riskPlaces,
 	fieldNotes = [],
+	isPrivateRepository,
 }: Omit<ReadInspectionArchitectureOptions, "limitCents" | "litellmApiKey">): Promise<BuiltPrompt> {
 	// the tree listing in path order, limited, with each file's size
 	const sortedEntries = treeEntries.toSorted((a, b) => a.path.localeCompare(b.path))
@@ -204,10 +208,13 @@ export async function buildArchitectureReadPrompt({
 		writeInspectionFieldNotesBlock(fieldNotes),
 	])
 
+	// the files as a model may read them
+	const modelFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, { isPrivateRepository })
+
 	// every repository and model value fenced, and the block fenced by its own writer
 	const untrustedValues = {
 		treeListing,
-		manifests: toManifestText(redactInspectionModelFiles(inspectionKind, snapshotFiles)),
+		manifests: toManifestText(modelFiles),
 		findings: findingLines.join("\n") || "none",
 		riskPlaces: riskPlaceLines.join("\n") || "none",
 	}

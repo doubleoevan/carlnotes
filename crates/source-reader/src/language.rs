@@ -26,6 +26,8 @@ pub enum SyntaxLanguage {
     Go,
     /// Reads Python modules and package initializers.
     Python,
+    /// Reads `.rs`.
+    Rust,
 }
 
 impl SyntaxLanguage {
@@ -37,6 +39,7 @@ impl SyntaxLanguage {
             Self::JavaScript => SupportLang::JavaScript,
             Self::Go => SupportLang::Go,
             Self::Python => SupportLang::Python,
+            Self::Rust => SupportLang::Rust,
         }
     }
 }
@@ -61,6 +64,7 @@ pub fn to_file_language(path: &str) -> FileLanguage {
         "js" | "jsx" | "mjs" | "cjs" => Some(("javascript", SyntaxLanguage::JavaScript)),
         "py" => Some(("python", SyntaxLanguage::Python)),
         "go" => Some(("go", SyntaxLanguage::Go)),
+        "rs" => Some(("rust", SyntaxLanguage::Rust)),
         _ => None,
     };
     if let Some((language_name, language)) = syntax_language {
@@ -81,7 +85,6 @@ pub fn to_file_language(path: &str) -> FileLanguage {
 fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
     match extension {
         // programming languages
-        "rs" => "rust",
         "rb" => "ruby",
         "java" => "java",
         "kt" | "kts" => "kotlin",

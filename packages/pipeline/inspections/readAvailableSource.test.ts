@@ -90,15 +90,20 @@ test("one file that stops the binary is isolated and every other file is read", 
 	expect(unreadableFiles.has("crash.ts")).toBe(true)
 })
 
-test("a Rust file beside TypeScript and Go is read as lines, is never unread and gets text rule candidates", async () => {
+test("a Rust file beside TypeScript and Go is read as syntax, and Ruby and Swift files beside them are read as lines", async () => {
+	const rubyText = 'def totals(pool, ids)\n  for id in ids\n    pool.query("select 1", id)\n  end\nend\n'
+	const swiftText = "struct Rates {\n    let cents: Int\n}\n"
 	const files = new Map([
+		["scripts/rates.rb", rubyText],
+		["ios/Rates.swift", swiftText],
 		["src/a.ts", 'import { b } from "./b"\nexport const a = b'],
 		["src/b.ts", "export const b = 1"],
 		["go.mod", "module example.com/shop\n\ngo 1.23\n"],
 		["rates/cents.go", "package rates\n\nfunc Cents() int {\n\treturn 1\n}\n"],
+		["crates/rates/Cargo.toml", '[package]\nname = "rates"\nversion = "0.1.0"\n\n[dependencies]\nsqlx = "0.8"\n'],
 		[
 			"crates/rates/src/lib.rs",
-			'pub fn totals(pool: &Pool, ids: &[u32]) {\n    for id in ids {\n        pool.query("select 1", id);\n    }\n}\n',
+			'pub async fn totals(pool: &sqlx::PgPool, ids: &[i32]) {\n    for id in ids {\n        sqlx::query("select 1").bind(id).fetch_one(pool).await;\n    }\n}\n',
 		],
 	])
 	const unreadPaths: string[] = []
@@ -109,18 +114,30 @@ test("a Rust file beside TypeScript and Go is read as lines, is never unread and
 		onFailed: (paths) => unreadPaths.push(...paths),
 	})
 
-	// every file has an entry, the Rust file with its language and line count
+	// every file has an entry, the Rust file with its language, its line count and the function that it declares
 	expect(unreadPaths).toEqual([])
 	expect(sourceRead.unreadPaths).toEqual([])
 	expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual([...files.keys()].sort())
-	expect(sourceRead.map.files.find((mapFile) => mapFile.path === "crates/rates/src/lib.rs")).toMatchObject({
-		language: "rust",
-		lines: 6,
-	})
+	const rustMapFile = sourceRead.map.files.find((mapFile) => mapFile.path === "crates/rates/src/lib.rs")
+	expect(rustMapFile).toMatchObject({ language: "rust", lines: 6 })
+	expect(rustMapFile?.symbols.map(({ name, kind }) => [name, kind])).toEqual([["totals", "function"]])
 
-	// a text rule that reads every language finds the query in the Rust loop
+	// the Rust rule finds the sqlx query in the loop
 	expect(sourceRead.candidates).toContainEqual(
 		expect.objectContaining({ path: "crates/rates/src/lib.rs", line: 3, checkName: "loopQuery" }),
+	)
+
+	// a file of a language with no grammar is mapped with its language, hash, size and line count
+	const toSha256 = (fileText: string): string => new Bun.CryptoHasher("sha256").update(fileText).digest("hex")
+	const lineFiles = sourceRead.map.files.filter(({ language }) => language === "ruby" || language === "swift")
+	expect(lineFiles.map(({ path, language, hash, bytes, lines }) => ({ path, language, hash, bytes, lines }))).toEqual([
+		{ path: "ios/Rates.swift", language: "swift", hash: toSha256(swiftText), bytes: swiftText.length, lines: 4 },
+		{ path: "scripts/rates.rb", language: "ruby", hash: toSha256(rubyText), bytes: rubyText.length, lines: 6 },
+	])
+
+	// a rule that reads every language finds the query in the Ruby loop
+	expect(sourceRead.candidates).toContainEqual(
+		expect.objectContaining({ path: "scripts/rates.rb", line: 3, checkName: "loopQuery" }),
 	)
 })
 

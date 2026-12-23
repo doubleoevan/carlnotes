@@ -11,6 +11,7 @@ ast-grep-core = "=0.51.4"
 ast-grep-language = { version = "=0.51.4", default-features = false, features = [
     "tree-sitter-go",
     "tree-sitter-python",
+    "tree-sitter-rust",
     "tree-sitter-javascript",
     "tree-sitter-typescript",
 ] }
