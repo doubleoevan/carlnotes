@@ -4,6 +4,7 @@ import { expect, spyOn, test } from "bun:test"
 import * as auth from "@carlnotes/client/authClient"
 import { toPodcastEpisodeFixture } from "@carlnotes/contracts/podcastEpisodeTestFixtures"
 import { toTestTopicFeed, toTestTopicFinding, toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
+import { toTopicImageUrls } from "@carlnotes/contracts/topicImages"
 import {
 	toTopicFindingNotePlayback,
 	toTopicScanNotePlayback,
@@ -17,6 +18,7 @@ import { renderWithRouter } from "@/components/chat/renderWithRouter"
 import * as topicFeed from "@/providers/TopicFeedProvider"
 import { TopicFindingDetails } from "./TopicFindingDetails"
 import { TopicInfo, TopicPopupContent, TopicPrompt } from "./TopicInfo"
+import type { TopicResourceInfoTopic } from "./TopicResourceInfo"
 
 // the character count the component treats as long
 const SCROLLING_PROMPT_CHARS = 900
@@ -126,6 +128,24 @@ test("the Topic Finding popup plays only its explanation and leaves placeholders
 		const html = await renderTopicInfo(<TopicFindingDetails resource={topicFinding} topic={topic} isSignedIn />)
 		expect(html.includes('aria-label="Play explanation for ')).toBe(relevanceExplanation === "A better grind.")
 	}
+})
+
+test("the Topic Finding popup reads the Topic's image if its caller passes the byline alone", async () => {
+	// the Topic as an episode page without its image passes it, and the Topic page's read with the image
+	const { image: _image, ...topicWithoutImage } = toTestTopicFeed({ teamLink: null })
+	const topicPageTopic = { ...topicWithoutImage, image: toTopicImageUrls(topicWithoutImage.id, "drawn") }
+	const queryClient = new QueryClient()
+	queryClient.setQueryData(["finding-topic", topicWithoutImage.id], topicPageTopic)
+
+	// render the popup for a Topic with no image field, and for a Topic whose image is null
+	const renderPopup = (topic: TopicResourceInfoTopic) =>
+		renderWithRouter(
+			<QueryClientProvider client={queryClient}>
+				<TopicFindingDetails resource={toTestTopicFinding()} topic={topic} />
+			</QueryClientProvider>,
+		)
+	expect(await renderPopup(topicWithoutImage)).toContain(topicPageTopic.image.list.url)
+	expect(await renderPopup({ ...topicWithoutImage, image: null })).not.toContain(topicPageTopic.image.list.url)
 })
 
 test("playback follows a passage across views and excludes private notes, prompts and other results", () => {

@@ -1,5 +1,6 @@
 import { toTopicImageOrigin } from "@carlnotes/contracts/enums"
 import type { PodcastEpisodePageResponse } from "@carlnotes/contracts/podcastEpisodePage"
+import { toTopicImageUrlsOrNull } from "@carlnotes/contracts/topicImages"
 import { isAllowed, loadUserAccess } from "../authorization"
 import { withAvatarVersion } from "../avatars"
 import { attachPodcastEpisodeChapterFaviconPaths } from "../favicons"
@@ -138,6 +139,7 @@ async function loadPodcastEpisodePageFields({
 			teamLink,
 			team,
 			roomTeams,
+			image: toTopicImageUrlsOrNull(id, topic.imageHash),
 			isTopicOwner: topic.ownerId === userId,
 			inspectionKind: topic.inspectionKind,
 			...(inspectionRepository === undefined ? {} : { inspectionRepository }),

@@ -12,19 +12,22 @@ import { topicResponse } from "./topics"
 // and the transcript
 export const podcastEpisodePageResponse = z.object({
 	podcastEpisode,
-	topic: topicResponse.pick({
-		id: true,
-		name: true,
-		prompt: true,
-		visibility: true,
-		owner: true,
-		teamLink: true,
-		team: true,
-		roomTeams: true,
-		isTopicOwner: true,
-		inspectionKind: true,
-		inspectionRepository: true,
-	}),
+	topic: topicResponse
+		.pick({
+			id: true,
+			name: true,
+			prompt: true,
+			visibility: true,
+			owner: true,
+			teamLink: true,
+			team: true,
+			roomTeams: true,
+			isTopicOwner: true,
+			inspectionKind: true,
+			inspectionRepository: true,
+		})
+		// the image that a chapter's finding note shows beside the topic's name. absent from an api older than the field
+		.extend({ image: topicResponse.shape.image.optional() }),
 	topicFindings: z.array(topicFinding),
 	canRate: z.boolean(),
 	// the podcast episode's listeners as last saved, which its counts line shows until its first poll a minute later.

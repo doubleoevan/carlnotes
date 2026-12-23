@@ -19,8 +19,9 @@ export function useFindingTopic({
 	topicId: string
 	knownFields: Partial<FindingTopicFields>
 }): { findingTopic: FindingTopicFields | null; isLoading: boolean } {
-	// a caller that names the owner or the team link already holds the topic's fields
-	const isKnown = knownFields.owner !== undefined || knownFields.teamLink !== undefined
+	// a caller has the topic's fields if it passes the image and either byline field. a null image is a topic with none
+	const isBylineKnown = knownFields.owner !== undefined || knownFields.teamLink !== undefined
+	const isKnown = isBylineKnown && knownFields.image !== undefined
 	const { data, isLoading } = useQuery({
 		queryKey: ["finding-topic", topicId],
 		queryFn: async () => {
