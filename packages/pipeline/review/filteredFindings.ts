@@ -1,6 +1,7 @@
 // a Topic's filtered findings: the row that the max-results filter leaves as it removes a Finding, the condition
 // under which a row still holds for a page, the pages with a current filtered finding that one Scan rediscovered, the
-// delete as a page goes back to the model, and the Resources that the Topic has judged
+// pages scored against a Scan's own context, the delete as a page goes back to the model, and the Resources that the
+// Topic has judged
 
 import {
 	AUTOMATIC_PERSONAL_SOURCE_SCORE_BONUS,
@@ -71,6 +72,31 @@ export async function loadFilteredResources(
 		.innerJoin(resources, eq(filteredFindings.resourceId, resources.id))
 		.where(and(toCurrentFilteredFindingFilter(storedReviewMatch), inArray(resources.url, urls)))
 		.orderBy(desc(filteredFindings.relevanceScore))
+}
+
+// the Topic, the hash of the context that a Scan reviews against, and the Resources that the Scan reviews
+type LoadFilteredResourceIdsForContextOptions = { topicId: string; topicContextHash: string; resourceIds: string[] }
+
+/**
+ * Loads the ids of the given Resources whose filtered finding was scored against this Topic context, even if the row
+ * no longer holds for another reason, such as changed content or a rated chapter.
+ */
+export async function loadFilteredResourceIdsForContext({
+	topicId,
+	topicContextHash,
+	resourceIds,
+}: LoadFilteredResourceIdsForContextOptions): Promise<string[]> {
+	const filteredFindingRows = await db
+		.select({ resourceId: filteredFindings.resourceId })
+		.from(filteredFindings)
+		.where(
+			and(
+				eq(filteredFindings.topicId, topicId),
+				eq(filteredFindings.reviewedContextHash, topicContextHash),
+				inArray(filteredFindings.resourceId, resourceIds),
+			),
+		)
+	return filteredFindingRows.map((filteredFindingRow) => filteredFindingRow.resourceId)
 }
 
 // a Finding that the filter removes, as the filter read it: its Resource, what it was reviewed against, its stored

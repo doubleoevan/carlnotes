@@ -146,7 +146,8 @@ export async function loadUrlSourcePageUrls(topicId: string): Promise<string[]> 
  * Gates ordinary candidates by embedding and passes matched Personal sources links directly to review.
  * Embedding is the only metered work here, so a candidate past the Scan's limit is deferred instead of being embedded.
  * A candidate in gateExemptResourceIds passes whatever it measures: a Resource the Topic already holds a Finding for,
- * and a url Source's own page. Personal-source candidates need no embedding.
+ * a url Source's own page, and a page that an earlier Scan scored against this same context. Personal-source candidates
+ * need no embedding.
  */
 export async function gateResources(
 	resourcesToReview: Resource[],
@@ -193,17 +194,17 @@ export async function gateResources(
 }
 
 /**
- * Orders queued personal links first, then exempt Resources, then the strongest embedding matches.
+ * Orders queued personal links first, then the priority Resources, then the strongest embedding matches.
  */
 export function rankBySimilarity(
 	relevantResources: RelevantResource[],
-	gateExemptResourceIds: ReadonlySet<string> = new Set(),
+	priorityResourceIds: ReadonlySet<string> = new Set(),
 ): RelevantResource[] {
 	// queued personal links lead, then existing Findings and chosen pages, then embedding relevance
 	return [...relevantResources].sort(
 		(first, second) =>
 			(second.resource.personalSourceScoreBonus ?? 0) - (first.resource.personalSourceScoreBonus ?? 0) ||
-			Number(gateExemptResourceIds.has(second.resource.id)) - Number(gateExemptResourceIds.has(first.resource.id)) ||
+			Number(priorityResourceIds.has(second.resource.id)) - Number(priorityResourceIds.has(first.resource.id)) ||
 			second.similarity - first.similarity,
 	)
 }

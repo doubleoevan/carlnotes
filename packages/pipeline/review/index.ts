@@ -12,7 +12,7 @@ import { considerReviewLinks, loadPersonalSourcesReviewLinks } from "../personal
 import { loadTopicMemoryPrompt } from "../topicMemoryPrompt"
 import { dedupeResources } from "./dedupe"
 import { gateResources, loadResourcesToReview, loadUrlSourcePageUrls, rankBySimilarity } from "./filter"
-import { deleteFilteredFindings } from "./filteredFindings"
+import { deleteFilteredFindings, loadFilteredResourceIdsForContext } from "./filteredFindings"
 import { filterTopicFindings } from "./maxTopicFindings"
 import { isCarlNotesGeneratedContentUrl, isOwnTopicPageUrl } from "./ownTopicPages"
 import { fetchAndScoreResources } from "./score"
@@ -107,11 +107,21 @@ export async function reviewScan(
 		resourcesToReview.filter((resource) => urlSourcePageUrls.has(resource.url)).map((resource) => resource.id),
 	)
 
-	// the Resources that pass the gate whatever they measure
-	const gateExemptResourceIds = new Set([
+	// the Resources that pass the gate whatever they measure and rank ahead of the similarity-ranked candidates
+	const priorityResourceIds = new Set([
 		...topicResourceRows.map((topicResourceRow) => topicResourceRow.resourceId),
 		...urlSourcePageIds,
 	])
+
+	// let a page that an earlier Scan scored against this same context pass the gate too. the embedding model returns a
+	// slightly different vector for the same text on each call, which can move a page across the relevance threshold
+	const resourceIdsToReview = resourcesToReview.map((resource) => resource.id)
+	const filteredResourceIds = await loadFilteredResourceIdsForContext({
+		topicId,
+		topicContextHash,
+		resourceIds: resourceIdsToReview,
+	})
+	const gateExemptResourceIds = new Set([...priorityResourceIds, ...filteredResourceIds])
 
 	// the running totals for this review. each stage below traces as its own span with what it spent
 	const reviewOutcome = emptyReviewOutcome()
@@ -160,9 +170,8 @@ export async function reviewScan(
 		(relevantResources) => ({ toReviewCount: resourcesToReview.length, relevantCount: relevantResources.length }),
 	)
 
-	// dedupe personal links first, followed by exempt Resources and remaining similarity-ranked candidates
-	const resourceIdsToReview = resourcesToReview.map((resource) => resource.id)
-	const rankedResources = rankBySimilarity(relevantResources, gateExemptResourceIds)
+	// dedupe personal links first, followed by priority Resources and remaining similarity-ranked candidates
+	const rankedResources = rankBySimilarity(relevantResources, priorityResourceIds)
 	const resourcesToScore = await traceStage(
 		"dedupe",
 		budget,

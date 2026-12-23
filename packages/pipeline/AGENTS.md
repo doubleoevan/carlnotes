@@ -162,7 +162,9 @@ it; it imports `@carlnotes/models`, `@carlnotes/emails`, `@carlnotes/db`, `@carl
   chapter rating that waits for the page's next Finding. A url Source's own page is read whatever its row says. A filtered
   page that ranks inside `max_results` among the Topic's Findings, by `findingIdsToFilter` with the filtered page as the
   oldest row, goes back to the model, and `deleteFilteredFindings` deletes the row of every page just before the paid
-  stage. A Scan that rediscovers only judged pages scores nothing, writes no recap, and still filters. Topic memories
+  stage. A page whose row has the Scan's context hash passes the relevance gate at any similarity. The model already
+  scored it against the same text, and the embedding model returns a slightly different vector for that text each time.
+  A Scan that rediscovers only judged pages scores nothing, writes no recap, and still filters. Topic memories
   are in no hash, so a new one sends no page back. Every scoring call, public and private, the embedding batch, the
   query embedding, and the scan report go through `runModelCall` in `@carlnotes/models/modelCallRetry`, which waits out
   a rate limit, a 5xx, or a timeout until the Budget's `modelCallWaitDeadlineAt` and fails a spent budget or a rejection

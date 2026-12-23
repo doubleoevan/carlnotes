@@ -1,11 +1,11 @@
 // filtered finding tests through the stubbed pool: the selection skips a page whose row still holds inside its first
 // branch and leaves a url Source's page outside it, a filtered page that ranks inside the Topic's limit joins the rows,
-// and a row is deleted as its page goes to the model
+// the pages scored against a context are read by its hash, and a row is deleted as its page goes to the model
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { resources } from "@carlnotes/db/schema/scans"
 import { loadResourcesToReview } from "./filter"
-import { deleteFilteredFindings } from "./filteredFindings"
+import { deleteFilteredFindings, loadFilteredResourceIdsForContext } from "./filteredFindings"
 import * as reactionSignals from "./reactionSignals"
 import * as scoreExamplePages from "./scoreExamplePages"
 
@@ -136,6 +136,22 @@ test("a Scan that discovered nothing reads no filtered page and no limit", async
 	expect(sentQueries).toHaveLength(2)
 	expect(sentQueries[0]?.text).toStartWith('select "config" from "sources"')
 	expect(sentQueries[1]?.text).toContain(' from "resources" where ')
+})
+
+test("the pages scored against a context are read by its hash alone, whatever else changed", async () => {
+	const sentQueries = stubConnectionPool(() => [["resource-1"]])
+	const filteredResourceIds = await loadFilteredResourceIdsForContext({
+		topicId: "topic-1",
+		topicContextHash: "context-1",
+		resourceIds: ["resource-1", "resource-2"],
+	})
+	expect(filteredResourceIds).toEqual(["resource-1"])
+
+	// no content hash, bonus, or chapter rating is compared
+	expect(sentQueries.map((sentQuery) => sentQuery.text)).toEqual([
+		'select "resource_id" from "filtered_findings" where ("filtered_findings"."topic_id" = $1 and "filtered_findings"."reviewed_context_hash" = $2 and "filtered_findings"."resource_id" in ($3, $4))',
+	])
+	expect(sentQueries[0]?.values).toEqual(["topic-1", "context-1", "resource-1", "resource-2"])
 })
 
 test("a page that goes to the model loses its filtered finding, and no page deletes nothing", async () => {
