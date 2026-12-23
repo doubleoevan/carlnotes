@@ -15824,28 +15824,28 @@
 			"sha256": "c559f230f9fec814a10a43d26c742c6c4b0adfb6b98572f7ae47e5fae07a04cd"
 		},
 		"podcast-topicvideodialog--recent-updates-video-ready/dark-roast-desktop.png": {
-			"workflowRunId": "51023038836",
-			"commit": "7b3b1522ee07245c99043ac4afc5d2d1112a2437",
+			"workflowRunId": "51218502162",
+			"commit": "a78850966ee623e2829a1281f4d4140543dfcb4c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "4f77ba74627ca44f4659ae8957c73c89f710ef8233cae371083b60bd5516cf42"
+			"sha256": "7a9d3e166568bb1611ce6c64de51ad7be46074a351049224e56ae5a5129848ca"
 		},
 		"podcast-topicvideodialog--recent-updates-video-ready/dark-roast-phone.png": {
-			"workflowRunId": "51023038836",
-			"commit": "7b3b1522ee07245c99043ac4afc5d2d1112a2437",
+			"workflowRunId": "51218502162",
+			"commit": "a78850966ee623e2829a1281f4d4140543dfcb4c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "942efb2ca9252e3a31de5a1412480f4f9ab8b53554863ddf0ffbdb1a68275df2"
+			"sha256": "6249112c88d606dd90fc804f943d7451c1aace0d28510b4cb7c6489e406045aa"
 		},
 		"podcast-topicvideodialog--recent-updates-video-ready/latte-desktop.png": {
-			"workflowRunId": "51023038836",
-			"commit": "7b3b1522ee07245c99043ac4afc5d2d1112a2437",
+			"workflowRunId": "51218502162",
+			"commit": "a78850966ee623e2829a1281f4d4140543dfcb4c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "5d728a92381f4159e164763df14f11d3f82c9cb813581ade169fd762634732e6"
+			"sha256": "cee0e9787814b97595f562e096dc0713a6825c6b5787fa05fe0dcf67e0b36ae6"
 		},
 		"podcast-topicvideodialog--recent-updates-video-ready/latte-phone.png": {
-			"workflowRunId": "51023038836",
-			"commit": "7b3b1522ee07245c99043ac4afc5d2d1112a2437",
+			"workflowRunId": "51218502162",
+			"commit": "a78850966ee623e2829a1281f4d4140543dfcb4c",
 			"environmentId": "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea playwright-core@1.64.1 fonts@e65e7bb30b70",
-			"sha256": "1be5f8b458e3f4f997fefc4b3c0e7d32e79a23f85d9412f021bd1d5f38ce4dc0"
+			"sha256": "3f1e3e2af9084e882f7a975d13d84e4c46717ffc074361a556cc68edc0a03d26"
 		},
 		"podcast-topicvideoplayer--captions-off/dark-roast-desktop.png": {
 			"workflowRunId": "49013115984",
