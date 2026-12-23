@@ -5,7 +5,7 @@ minimumReleaseAge = 259200
 
 # test coverage settings. coverage itself stays opt-in: the preflight gate passes --coverage per invocation
 [test]
-# a test key ring for every run without Doppler
+# a run without Doppler gets a test key ring and stays off this machine's Redis
 preload = ["./scripts/testPreload.ts"]
 # no text table. bun fails to write one this large to a pipe, and CI's output is a pipe
 coverageReporter = ["lcov"]

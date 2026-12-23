@@ -347,8 +347,10 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `redisFakeSpendReservations.ts` — the spend reservation commands that the fake server and the client stub both
   handle: the reserve script and `ZREM`, each sorted set held as its members and their scores.
 - `redisClientStub.ts` — the Redis client stub that the tests share. `stubRedisClient` swaps the store's clients for
-  in-memory fakes over one map and returns the map, and `restoreRedisClient` puts the store's own builder back. Only
-  tests import it.
+  in-memory fakes over one map and returns the map, and `stubUnreachableRedisClient` swaps them for clients that never
+  connect. `restoreRedisClient` puts back what a test run starts with: Bun's own clients if the run sets `REDIS_URL`,
+  and clients that never connect if it does not. `scripts/testPreload.ts` calls it before the first test, so a run
+  without `REDIS_URL` never reaches this machine's Redis. Only tests and that preload import it.
 - `quotaTestFixtures.ts` — `withSpendQueryRows`, the stubbed rows that the quota and monthly budget cutoff
   tests share: an access row and each table's spend sum. Only tests import it.
 - `dailySpendCutoffTestFixtures.ts` — `DEFAULT_SPEND_CONTROL_SETTINGS` and `toDailySpendCutoffState`, the built-in spend

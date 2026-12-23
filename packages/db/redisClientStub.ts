@@ -1,4 +1,5 @@
-// the Redis client stub that the tests share: in-memory clients over one map of stored values
+// the Redis client stub that the tests share: in-memory clients over one map of stored values, clients that never
+// connect, and the clients that a test run starts with
 import { RedisClient } from "bun"
 import { setRedisClientBuilder } from "./redis"
 import { REDIS_CLIENT_OPTIONS, type RedisConnectionClient } from "./redisConnection"
@@ -33,10 +34,19 @@ export function stubUnreachableRedisClient(): void {
 }
 
 /**
- * Puts the store's own client builder back.
+ * Puts back the clients that a test run starts with: Bun's own clients if REDIS_URL is set, and clients that never
+ * connect if it is not.
  */
 export function restoreRedisClient(): void {
-	setRedisClientBuilder(() => new RedisClient(Bun.env.REDIS_URL, REDIS_CLIENT_OPTIONS))
+	// keep a run without REDIS_URL off this machine's Redis. without a url, bun's client connects to localhost:6379
+	const redisUrl = Bun.env.REDIS_URL
+	if (!redisUrl) {
+		stubUnreachableRedisClient()
+		return
+	}
+
+	// build each client on the url that the run sets
+	setRedisClientBuilder(() => new RedisClient(redisUrl, REDIS_CLIENT_OPTIONS))
 }
 
 // a fake client over the shared map. the reads, the writes, the viewer count and spend reservation commands, and the

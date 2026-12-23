@@ -17,17 +17,17 @@ export function registerUsersTestHooks(): void {
 		spyOn(jobLease, "runWithJobLease").mockImplementation(({ runTask }) => runTask(new AbortController().signal))
 	})
 
-	// put the connection pool's own query, the Redis client, and the spies back after each test
+	// put the environment's edge purge settings and Redis url back after each test
 	const restoreEnvSettings = saveEnvSettings(["REDIS_URL"])
 	afterEach(() => {
-		restoreConnectionPool()
-		restoreRedisClient()
-		mock.restore()
-
-		// put the environment's edge purge settings and Redis url back
 		delete Bun.env.CLOUDFLARE_ZONE_ID
 		delete Bun.env.CLOUDFLARE_API_TOKEN
 		restoreEnvSettings()
+
+		// put the connection pool's own query, the Redis client, and the spies back. restoreRedisClient reads REDIS_URL
+		restoreConnectionPool()
+		restoreRedisClient()
+		mock.restore()
 	})
 }
 
