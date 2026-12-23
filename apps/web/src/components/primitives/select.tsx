@@ -5,6 +5,10 @@ import { FIELD_CLASS } from "@carlnotes/nightshift/field"
 import * as SelectPrimitive from "@radix-ui/react-select"
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import type * as React from "react"
+import { createContext, useContext, useState } from "react"
+
+// sets whether the list is open, so the list can close itself
+const SetSelectOpenContext = createContext<(isOpen: boolean) => void>(() => {})
 
 // the trigger's field look, sized by its data-size of sm or default, which a popover's trigger shows to read as a select
 export const SELECT_TRIGGER_CLASS = cn(
@@ -12,8 +16,27 @@ export const SELECT_TRIGGER_CLASS = cn(
 	"data-[placeholder]:text-muted-foreground [&_svg:not([class*='text-'])]:text-muted-foreground focus-visible:border-ring focus-visible:ring-ring/50 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive hover:bg-input/50 flex w-fit items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
 )
 
-function Select({ ...props }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-	return <SelectPrimitive.Root data-slot="select" {...props} />
+function Select({
+	open,
+	defaultOpen = false,
+	onOpenChange,
+	...props
+}: React.ComponentProps<typeof SelectPrimitive.Root>) {
+	// the caller's open state, or the select's own
+	const [isSelectOpen, setIsSelectOpen] = useState(defaultOpen)
+	const isOpen = open ?? isSelectOpen
+
+	function handleOpenChange(isNextOpen: boolean): void {
+		if (isNextOpen !== isOpen) {
+			setIsSelectOpen(isNextOpen)
+			onOpenChange?.(isNextOpen)
+		}
+	}
+	return (
+		<SetSelectOpenContext value={handleOpenChange}>
+			<SelectPrimitive.Root data-slot="select" open={isOpen} onOpenChange={handleOpenChange} {...props} />
+		</SetSelectOpenContext>
+	)
 }
 
 function SelectGroup({ ...props }: React.ComponentProps<typeof SelectPrimitive.Group>) {
@@ -52,8 +75,18 @@ function SelectContent({
 	children,
 	position = "popper",
 	align = "center",
+	onKeyDown,
 	...props
 }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+	const setIsOpen = useContext(SetSelectOpenContext)
+
+	// Escape closes the list. Radix gives the key to an option's open tooltip first, which would leave the list open.
+	function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+		onKeyDown?.(event)
+		if (event.key === "Escape") {
+			setIsOpen(false)
+		}
+	}
 	return (
 		<SelectPrimitive.Portal>
 			<SelectPrimitive.Content
@@ -66,6 +99,7 @@ function SelectContent({
 				)}
 				position={position}
 				align={align}
+				onKeyDown={handleKeyDown}
 				{...props}
 			>
 				<SelectScrollUpButton />

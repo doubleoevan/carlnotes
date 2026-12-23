@@ -1,7 +1,7 @@
 // the select primitive: a trigger showing the chosen value and the list of options it opens
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import type * as React from "react"
-import { fn } from "storybook/test"
+import { expect, fn, userEvent, waitFor, within } from "storybook/test"
 import { NoteVisibilitySelect } from "@/components/note/NoteVisibilitySelect"
 import { FrequencyOption } from "@/components/topic/EditTopicFields"
 import { toOwnFrameDocs } from "../../../.storybook/parameters"
@@ -70,6 +70,19 @@ export const Small: Story = {
 			onNoteVisibilityChange={fn()}
 		/>
 	),
+	// one Escape closes the list, even while the focused option shows its tooltip
+	play: async ({ canvas }) => {
+		const trigger = canvas.getByRole("combobox", { name: "Note visibility" })
+		trigger.focus()
+		await userEvent.keyboard("{Enter}")
+		await within(document.body).findByRole("tooltip")
+		await userEvent.keyboard("{Escape}")
+		await waitFor(() => expect(within(document.body).queryByRole("listbox")).toBeNull())
+
+		// focus returns to the trigger. leave it for the captured image
+		await waitFor(() => expect(trigger).toHaveFocus())
+		trigger.blur()
+	},
 }
 
 // a disabled trigger, dimmed and ignoring clicks. the primitive draws it, though no app select is ever disabled
