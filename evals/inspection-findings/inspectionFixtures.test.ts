@@ -118,6 +118,41 @@ test("a planted issue is found by its fingerprint, and a clean or left-out flag 
 	expect(flaggedRun.passedUnitCount).toBe(0)
 })
 
+test("a report of a planted method with or without its class is the label that names both", () => {
+	// a Java method that the label names with its class
+	const filePath = "orders/src/main/java/com/acme/orders/OrderService.java"
+	const classLabels: InspectionFixtureLabels = {
+		modulePaths: null,
+		plantedFindings: [
+			{
+				filePath,
+				symbolName: "OrderService.listOrders",
+				findingType: "nPlusOneQuery",
+				fixEffort: "small",
+				fingerprint: "planted",
+			},
+		],
+		cleanSymbols: [],
+	}
+
+	// the bare name and the qualified name are both found, and a method of another class is not
+	for (const symbolName of ["listOrders", "orders.OrderService.listOrders"]) {
+		const namedRun = scoreInspectionFindings(classLabels, [toTestInspectionFinding(filePath, symbolName)])
+		expect(namedRun).toMatchObject({ passedUnitCount: 1, missedSymbols: [], unlabelledFindings: [] })
+	}
+	const otherClassRun = scoreInspectionFindings(classLabels, [
+		toTestInspectionFinding(filePath, "InvoiceService.listOrders"),
+	])
+	expect(otherClassRun.missedSymbols).toEqual([`${filePath} OrderService.listOrders`])
+	expect(otherClassRun.unlabelledFindings).toHaveLength(1)
+
+	// a label with a bare name is found by its exact fingerprint alone
+	const bareNameRun = scoreInspectionFindings(LABELS, [
+		toTestInspectionFinding("packages/cart/src/cartLines.ts", "CartStore.loadCartLines"),
+	])
+	expect(bareNameRun.missedSymbols).toEqual(["packages/cart/src/cartLines.ts loadCartLines"])
+})
+
 test("a finding on a symbol that the fixture plants for another kind counts neither way", () => {
 	const labels = { ...LABELS, otherKindSymbols: [{ filePath: "packages/cart/src/search.ts", symbolName: "findCarts" }] }
 	const sharedRun = scoreInspectionFindings(labels, [
@@ -271,7 +306,34 @@ test("the Rust repository plants four Performance issues beside four controls, a
 	expect(fetchSpy).not.toHaveBeenCalled()
 })
 
-test("a fixture run refuses a request to GitHub, crates.io and each other registry, and passes any other on", async () => {
+test("the JVM repository plants four Performance issues beside four controls in each language with no request", async () => {
+	const fetchSpy = refuseRequests()
+	const fixture = await loadNamedFixture("order-fulfillment")
+	const { labels, snapshotFiles } = fixture
+	expectLabelsInFiles(fixture)
+
+	// each language plants one issue of each of the four types
+	for (const fileExtension of [".java", ".kt"]) {
+		const plantedLabels = labels.plantedFindings.filter(({ filePath }) => filePath.endsWith(fileExtension))
+		expect(plantedLabels.map(({ findingType }) => findingType).sort()).toEqual([
+			"nPlusOneQuery",
+			"synchronousIoOnHotPath",
+			"unboundedFanOut",
+			"unboundedQuery",
+		])
+		expect(labels.cleanSymbols.filter(({ filePath }) => filePath.endsWith(fileExtension))).toHaveLength(4)
+	}
+	expect([labels.plantedFindings.length, labels.cleanSymbols.length]).toEqual([8, 8])
+
+	// the build files, the version catalog and the package below an `out` folder are in the snapshot. the tests are not
+	const buildFilePaths = ["settings.gradle.kts", "build.gradle.kts", "api/build.gradle.kts", "worker/build.gradle.kts"]
+	expect([...snapshotFiles.keys()]).toEqual(expect.arrayContaining([...buildFilePaths, "gradle/libs.versions.toml"]))
+	expect([...snapshotFiles.keys()].filter((path) => path.includes("/adapter/out/persistence/"))).toHaveLength(5)
+	expect([...snapshotFiles.keys()].filter((path) => path.includes("/src/test/"))).toEqual([])
+	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+test("a fixture run refuses a request to GitHub, crates.io, Maven Central and each other registry, and passes any other on", async () => {
 	const savedFetch = globalThis.fetch
 	// Replace fetch with a stub that keeps each address that the refusal passes on.
 	const passedAddresses: string[] = []
@@ -282,10 +344,11 @@ test("a fixture run refuses a request to GitHub, crates.io and each other regist
 	globalThis.fetch = Object.assign(stubFetch, { preconnect: savedFetch.preconnect })
 	try {
 		refuseRepositoryRequests()
-		// Refuse every crates.io host, two GitHub hosts and one registry of each other language by name.
+		// Refuse every host of crates.io and Maven Central, two GitHub hosts and one registry of each other language by name.
 		const refusedHosts = ["crates.io", "index.crates.io", "static.crates.io", "github.com", "api.github.com"]
+		const mavenHosts = ["repo1.maven.org", "repo.maven.apache.org"]
 		const otherRegistryHosts = ["pypi.org", "registry.npmjs.org", "proxy.golang.org"]
-		for (const hostname of [...refusedHosts, ...otherRegistryHosts]) {
+		for (const hostname of [...refusedHosts, ...mavenHosts, ...otherRegistryHosts]) {
 			const sendRequest = (): Promise<Response> => fetch(`https://${hostname}/api/v1/crates/serde`)
 			expect(sendRequest).toThrow(`an inspection eval sent a request to ${hostname}`)
 		}
@@ -301,7 +364,7 @@ test("a fixture run refuses a request to GitHub, crates.io and each other regist
 test("each label in a fully supported language names a symbol whose lines the map holds", async () => {
 	refuseRequests()
 	const labelsPaths = [...new Bun.Glob("*/labels*.json").scanSync(FIXTURE_REPOSITORIES_PATH)]
-	expect(labelsPaths).toHaveLength(11)
+	expect(labelsPaths).toHaveLength(12)
 	for (const labelsPath of labelsPaths) {
 		// a fixture is named by its folder and by its inspection kind if each kind has labels of its own
 		const fixtureName = labelsPath.replace(/\/labels-?/, "/").replace(/\/?\.json$/, "")

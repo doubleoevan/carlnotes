@@ -120,6 +120,148 @@ test("a browser request lead cannot widen the server-only input scope", async ()
 	).toEqual(new Set(["api/load.ts", "web/db.ts"]))
 })
 
+test.each<[InspectionSubject, string, string]>([
+	["databaseQueries", "Orders.java", "Order one(EntityManager em, Long id) { return em.find(Order.class, id); }"],
+	["aiCalls", "Chats.java", "ChatClient chats(ChatClient.Builder builder) { return builder.build(); }"],
+	["capacityAndDeploys", "Pool.java", "@PreDestroy void stop() { pool.close(); }"],
+	["concurrencyAndJobs", "Mail.java", "@Async void send(Order order) { mail.send(order); }"],
+	["concurrencyAndJobs", "Mail.kt", "fun start(scope: Scope) { scope.launch { load() } }"],
+	["cryptography", "Http.kt", "val client = builder.hostnameVerifier { _, _ -> true }.build()"],
+	["configuration", "Web.java", '@CrossOrigin("*") void list() {}'],
+	["configuration", "app/src/main/AndroidManifest.xml", '<application android:debuggable="true"/>'],
+])("a Java or Kotlin operation that no static check finds is in the scope of %s: %s", (subject, filePath, fileText) => {
+	// a file of the same text in another language stays out, and so does a file with no operation
+	const files = new Map([
+		[filePath, fileText],
+		["src/copy.ts", fileText],
+		["src/Text.java", "class Text {}"],
+	])
+	expect(inspectionSubjectPaths({ subject, files, map: readTestMap(files), candidates: [] })).toEqual(
+		new Set([filePath]),
+	)
+})
+
+test.each<[InspectionSubject, string, string]>([
+	["frontendRenderingAndBundle", "web/Orders.java", "@RestController class Orders { Document document; }"],
+	["frontendRenderingAndBundle", "client/Clocks.kt", "class Clocks { val clock by lazy { Clock() } }"],
+	["frontendRenderingAndBundle", "web/orders.go", 'package web\n\nimport "html/template"\n\nvar window int\n'],
+	[
+		"frontendRenderingAndBundle",
+		"app/views/models.py",
+		'import json\nfrom sqlalchemy.orm import relationship\n\nitems = relationship("Item", lazy="select")\n',
+	],
+	["frontendRenderingAndBundle", "mail/receipt.py", 'BODY = "<html><body>Your document is ready</body></html>"\n'],
+	["aiCalls", "Inbox.java", "long count(List<Message> messages) { return messages.stream().count(); }"],
+	["cryptography", "Totals.java", "Map<Long, Long> byId = new HashMap<>(); Set<Long> ids = new HashSet<>();"],
+	["cryptography", "Key.java", "@Override public int hashCode() { return Long.hashCode(id); }"],
+])("ordinary server code leaves the scope of %s empty: %s", (subject, filePath, fileText) => {
+	const files = new Map([[filePath, fileText]])
+	expect(inspectionSubjectPaths({ subject, files, map: readTestMap(files), candidates: [] })).toEqual(new Set())
+})
+
+test.each<[string, string]>([
+	["cmd/app/main.go", 'package main\n\nimport "syscall/js"\n'],
+	["wasm/main.go", "package main\n\nimport `syscall/js`\n"],
+	["pages/order.go", 'package pages\n\nimport (\n\t"io"\n\n\t"github.com/a-h/templ"\n)\n'],
+	["desktop/main.go", 'package main\n\nimport "fyne.io/fyne/v2/app"\n'],
+	["reports/stock.py", "import streamlit as st\n"],
+	["reports/sales.py", "import json, numpy as np, streamlit as st\n"],
+	["reports/orders.py", "from dash import dcc, html\n"],
+	["desktop/main.py", "def show():\n    from PySide6.QtWidgets import QApplication\n"],
+])("a Go or Python file joins the frontend files by the library that draws its page: %s", (filePath, fileText) => {
+	// the template counts by its ending, and the handler and the module with a longer name draw nothing
+	const files = new Map([
+		[filePath, fileText],
+		["templates/order.html", "<h1>Order</h1>"],
+		["web/handler.go", 'package web\n\nimport "net/http"\n'],
+		["web/routes.py", "import json, dashboards\nfrom jsonschema import validate\n"],
+	])
+	expect(
+		inspectionSubjectPaths({
+			subject: "frontendRenderingAndBundle",
+			files,
+			map: readTestMap(files),
+			candidates: [],
+		}),
+	).toEqual(new Set([filePath, "templates/order.html"]))
+})
+
+test.each<[string, string]>([
+	["web/status.go", 'package web\n\nimport "html/template"\n\nconst page = `<!DOCTYPE html><h1>{{.}}</h1>`\n'],
+	["status/page.py", 'PAGE = "<html><script>document.title = 1</script></html>"\n'],
+	["web/StatusPage.java", 'class StatusPage { String page = "<html><body>Up</body></html>"; }'],
+	["src/status.rs", 'const PAGE: &str = "<html><script>document.title = 1</script></html>";\n'],
+])("a server file that holds a whole page as text is a frontend file: %s", (filePath, fileText) => {
+	const files = new Map([[filePath, fileText]])
+	expect(
+		inspectionSubjectPaths({
+			subject: "frontendRenderingAndBundle",
+			files,
+			map: readTestMap(files),
+			candidates: [],
+		}),
+	).toEqual(new Set([filePath]))
+})
+
+test("a Java or Kotlin file joins the frontend files by the library that draws its screen", () => {
+	// the row has no library of its own, and the controller's package only sounds like a frontend
+	const files = new Map([
+		[
+			"app/orders/OrdersActivity.java",
+			"package orders;\nimport android.app.Activity;\nclass OrdersActivity extends Activity {}",
+		],
+		[
+			"app/orders/OrderScreen.kt",
+			"package orders\nimport androidx.compose.material3.Text\nfun show(row: OrderRow) = Text(row.name)",
+		],
+		["app/orders/OrderRow.kt", "package orders\nclass OrderRow(val name: String)"],
+		["app/src/main/res/layout-land/orders.xml", "<LinearLayout/>"],
+		["api/web/Orders.java", "package web;\n@RestController class Orders {}"],
+	])
+	expect(
+		inspectionSubjectPaths({
+			subject: "frontendRenderingAndBundle",
+			files,
+			map: readTestMap(files),
+			candidates: [],
+		}),
+	).toEqual(new Set([...files.keys()].filter((path) => path.startsWith("app/"))))
+})
+
+test("an Android layout file is a frontend file with no other code that draws a screen", () => {
+	// the layout draws a screen by itself. the service draws nothing, and the names of its texts are no layout
+	const files = new Map([
+		["app/src/main/res/layout/orders.xml", "<LinearLayout/>"],
+		["app/src/main/res/values/strings.xml", "<resources/>"],
+		["app/orders/OrderService.kt", "package orders\nclass OrderService"],
+	])
+	expect(
+		inspectionSubjectPaths({
+			subject: "frontendRenderingAndBundle",
+			files,
+			map: readTestMap(files),
+			candidates: [],
+		}),
+	).toEqual(new Set(["app/src/main/res/layout/orders.xml"]))
+})
+
+test("a Java or properties file that sets a limit joins the files of the operation that it limits", () => {
+	// the retry class and the settings file hold no operation of their own
+	const files = new Map([
+		["orders/Chats.java", "class Chats { ChatClient chats; }"],
+		["orders/Mailer.java", "class Mailer { @PreDestroy void stop() {} }"],
+		["orders/RetryConfig.java", "class RetryConfig { int attempts = 3; }"],
+		["orders/limits.properties", "orders.queues=2"],
+	])
+	const map = readTestMap(files)
+	expect(inspectionSubjectPaths({ subject: "aiCalls", files, map, candidates: [] })).toEqual(
+		new Set(["orders/Chats.java", "orders/RetryConfig.java"]),
+	)
+	expect(inspectionSubjectPaths({ subject: "capacityAndDeploys", files, map, candidates: [] })).toEqual(
+		new Set(["orders/Mailer.java", "orders/limits.properties"]),
+	)
+})
+
 test("admitted scripts, templates and build sources retain operation evidence", () => {
 	const snapshotFiles = new Map([
 		["scripts/run.bash", "curl https://example.invalid/v1/messages"],

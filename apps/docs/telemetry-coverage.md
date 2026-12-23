@@ -48,6 +48,12 @@ counts in the stage's duration and in no retry counter. A TOML file that would h
 package coverage as a file that does not parse does. Keep crate names, source lines, registry and git addresses and
 response bodies out of PostHog, spans, Sentry and logs.
 
+Java and Kotlin use the same client events, worker outcomes and reader measurements and add no event, span or metric.
+A selected `.java`, `.kt` or `.kts` file with a baseline that lists no Java or no Kotlin among its syntax languages
+adds the full-read reason `baseline`, and a resumed pass follows the Python rules. A failed Maven Central request uses
+the registry retry counter. A persistent outage lowers package coverage and retains the report. Keep Maven
+coordinates, source lines, repository addresses and response bodies out of PostHog, spans, Sentry and logs.
+
 The fixture runner keeps the subject and focus line in its local result file for matching against the planted
 issues. It records pre-guidance and predecessor fingerprints, earlier recheck decisions and coverage gaps locally.
 A rerun preserves the previous file and adds actual charges to the same ledger. It sends no client event.
@@ -94,7 +100,8 @@ Three options measure the other processes of a read:
   session's prompts until both are done. The report has a field for each slot, the benchmark's own peak and, inside a
   Linux container, the container's peak. Add `--idle-worker-mb` to count the worker's idle memory toward the container.
   Each run after a size's first loads the first run's read evidence, as a later Inspection loads the last read, and
-  `priorMapFiles` counts the files of that map.
+  `priorMapFiles` counts the files of that map. `storedMapBytes` is the packed size of the map that a run stores and
+  `storedMapCalls` the number of calls that it keeps. A stored map that the read history rejects fails the run.
 
 With one of these options, a field that starts with `highest` holds the highest run, and a scaled series also stops at
 the first size that uses half of a limit. It then closes in with steps a fifth as large. `limitingProcess` and
@@ -121,9 +128,10 @@ The benchmark repeats whole `.rs` bodies. It keeps a crate root, a `mod.rs` and 
 another file as written. If the last copy holds a file of one crate, it finishes every crate. Compare `packageCalls`
 too: the repeated bodies hold more than four times the package calls of Rust code of the same size.
 
-On 2026-12-22 two slots read the Rust tree at 345 MB three times for each kind. The runs used the worker image with
-the Linux reader built from the crate, a fresh 8 GiB container for each kind, no network and amd64 emulation on an
-Apple silicon Mac. Each value is the highest of the three runs, and no run left a measurement out.
+On 2026-12-22, before Java and Kotlin support, two slots read the Rust tree at 345 MB three times for each kind. The
+runs used the worker image with the Linux reader built from the crate, a fresh 8 GiB container for each kind, no network
+and amd64 emulation on an Apple silicon Mac. Each value is the highest of the three runs, and no run left a measurement
+out. The table of 2026-12-23 further down has the same tree with the current reader.
 
 - Performance read 345,246,585 bytes in 30,290 files in 37.6 s. The reader tree held 394.3 MB and the container
   2,747 MB. The highest share was 0.49, the reader tree's memory.
@@ -155,6 +163,92 @@ grouped repeated Rust package calls as it groups Python's. Quality's static chec
 0.501, until its request's long lists were sent in parts. A Performance read took 43.3 of its 45 seconds until the
 reader left out work whose results nothing used. The source reader's own crate, repeated to the same 345 MB, held a
 share of 0.387 for Tech Stack on macOS.
+
+For a Java and Kotlin measurement, run the same command on
+`evals/inspection-findings/repositories/order-fulfillment/tree` for each of the four kinds. The tree holds its own
+Gradle build files, so `upgrades` needs no temporary tree. The benchmark keeps each file's package and import lines
+once and repeats the bodies below them. It finishes the last copy, because one project's imports can need another
+project's files.
+
+For every language together, run it on `evals/inspection-findings/repositories`, which holds the fixture repositories of
+each language with full support. At 345 MB that tree is about 83,000 small files, more than twice as many as one
+language's, so it comes closest to the memory limits. Measure it after a change to the reader and after each new
+language, even if each language alone has headroom.
+
+On 2026-12-23 two slots read the three trees at 345 MB three times for each kind. The runs used the worker image with
+the Linux reader of all these languages, a fresh 8 GiB container for each kind, no network and amd64 emulation on an
+Apple silicon Mac that other work also loaded. Each value is the highest of the three runs. Every run met every limit,
+and no run left a measurement out.
+
+```text
+Tree             Kind          Files    Time  Reader tree  Reader binary  Static check child  Container  Highest share
+Every language   Performance  82,818  41.0 s     371.1 MB       290.8 MB       in the worker   3,457 MB          0.461
+Every language   Security     82,998  33.4 s     368.3 MB       285.7 MB    187.3 MB, 27.5 s   2,903 MB          0.457
+Every language   Quality      84,056  35.2 s     372.4 MB       291.8 MB     350.3 MB, 8.2 s   3,797 MB          0.463
+Every language   Tech Stack   74,683  33.1 s     385.0 MB       303.4 MB                none   3,749 MB          0.478
+Rust             Performance  29,200  32.8 s     222.4 MB       141.1 MB       in the worker   2,416 MB          0.365
+Rust             Security     28,104  25.5 s     217.5 MB       136.5 MB    178.5 MB, 20.8 s   2,705 MB          0.315
+Rust             Quality      30,264  31.7 s     226.8 MB       144.5 MB     312.0 MB, 5.8 s   2,783 MB          0.388
+Rust             Tech Stack   28,104  28.8 s     240.9 MB       158.9 MB                none   3,525 MB          0.410
+Java and Kotlin  Performance  35,100  42.5 s     343.6 MB       263.9 MB       in the worker   3,282 MB          0.473
+Java and Kotlin  Security     35,088  33.2 s     345.4 MB       265.9 MB    175.7 MB, 24.6 s   2,808 MB          0.429
+Java and Kotlin  Quality      36,305  38.1 s     340.5 MB       260.4 MB     253.7 MB, 8.1 s   2,925 MB          0.424
+Java and Kotlin  Tech Stack   32,430  35.0 s     360.3 MB       281.0 MB                none   3,185 MB          0.448
+```
+
+The time has to stay below 45 s, the reader tree and the static check child below 402.7 MB each and the container below
+4,295 MB. Quality's clone search child peaked at 253.9 MB for 8.9 s, and every snapshot child stayed under 185 MB.
+
+Each read parsed and mapped every file and did the work below. "Kept" counts the candidates that the static checks
+kept. For Tech Stack it counts the npm, Go and Python packages that the build files declare. A crate's version needs
+`Cargo.lock`, which the benchmark leaves out, and a Java or Kotlin package's needs Maven Central. The unresolved imports
+are packages that two of the fixtures import and declare nowhere.
+
+```text
+Tree             Kind               Bytes    Symbols  Imports  Unresolved  Source calls  Package calls  Candidates    Kept
+Every language   Performance  345,690,999  1,233,603   85,727       1,605       408,004              0     103,927     500
+Every language   Security     346,065,726  1,242,744   86,138       1,590       425,014              0     101,124   2,636
+Every language   Quality      345,117,820  1,234,928   85,556       1,580       422,444         47,716      15,168   2,097
+Every language   Tech Stack   345,189,761  1,264,347   88,023       1,645       417,764        818,552           0  12,502
+Rust             Performance  345,016,688  1,071,056   40,880           0       162,352              0      74,752     300
+Rust             Security     345,241,246  1,073,807   40,985           0       162,769              0     112,416   2,000
+Rust             Quality      345,003,780  1,067,388   40,740           0       161,796         59,364      18,624   2,065
+Rust             Tech Stack   345,241,246  1,073,807   40,985           0       162,769      1,059,755           0       0
+Java and Kotlin  Performance  345,435,246  1,594,944   52,568           0       577,984              0      93,952     400
+Java and Kotlin  Security     345,418,656  1,607,168   53,456           0       610,816              0      99,072   2,000
+Java and Kotlin  Quality      345,203,695  1,600,160   53,195           0       608,224              0      21,920   1,139
+Java and Kotlin  Tech Stack   345,153,900  1,601,760   52,820           0       580,384        575,280           0       0
+```
+
+Seven earlier runs missed a limit and stay on record.
+
+- Performance's reader tree held 416.2 MB, a share of 0.517, until each map entry took fewer bytes in the reader.
+- Quality's static check child held 406.4 MB, a share of 0.505, until its request left out the symbols of Java and
+  Kotlin files of at most 400 lines, which no Quality check reads.
+- The same child then held 403.4 MB in one run of three, a share of 0.501, until the long lists of its request arrived
+  in messages of 256 items. That gave 388.1 MB. Its dependency check then skipped the files that import no package,
+  which gave at most 300.6 MB.
+- Performance took 45.6 s, a share of 0.507, until the reader found a package's folders by name and stopped walking
+  Java and Kotlin files for job submissions that it can never read there.
+- Tech Stack stopped with the reason `memory`, because its result text was longer than its source. The reader now
+  groups repeated package uses, and a result may be twice as long as its source up to 345,000,000 bytes.
+- With every language together, Performance's reader tree held 419.4 MB, a share of 0.521. The reader then compiled one
+  TypeScript check's pattern for 27.6 MB less, shared the texts of its candidates and dropped what only Rust and Go
+  files need.
+- On the same tree Quality's static check child held 461.0 MB, a share of 0.573, until all files shared one empty list
+  and the garbage of each step was collected before the next one.
+
+The other languages lost nothing. The reader with Rust support and the one with Java and Kotlin gave the same result
+for this repository's 9,552 committed text files in every kind. At 345 MB of those files both took about 25 s on macOS,
+and the reader binary's peak fell from 400 MB to 156 MB.
+
+The next Inspection compares against the read evidence, which is packed and encrypted. For the 345 MB Java and Kotlin
+tree it took 36.1 MB for Performance, 36.3 MB for Security, 36.3 MB for Quality and 35.6 MB for Tech Stack. It stored no
+source call, because every call in the tree names the file that declares its method or function. With every language
+together it took 35.1 to 35.7 MB with at most 2,632 stored calls. This repository's TypeScript at the same size took
+27.8 MB with 7,624 stored calls. The Java and Kotlin source of React Native, Expo and their community modules,
+11,493,526 bytes in 3,026 files, took 1.4 MB, which is 42 MB for 345 MB. Symbols take the most space: Java and Kotlin
+hold more than twice as many bytes of symbols as TypeScript of the same size.
 
 An ordinary run stops after the static candidates. It runs no eval, model call, enrichment or database write.
 

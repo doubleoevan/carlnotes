@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use crate::read_result::SourceCandidate;
 use crate::rules::{RuleError, RuleFile, list_rule_files};
+use crate::shared_text::SharedText;
 use crate::static_checks::ParsedFile;
 use crate::static_checks::changing_value::{is_built_text, is_changing_value};
 use crate::syntax_tree::SyntaxDocument;
@@ -118,11 +119,11 @@ impl SyntaxRules {
                     continue;
                 };
                 candidates.push(SourceCandidate {
-                    path: path.to_owned(),
+                    path: path.into(),
                     line: node.start_pos().line() + 1,
-                    check_name: syntax_rule.check_name.clone(),
-                    check_observation: syntax_rule.to_observation(&node_match),
-                    subject: syntax_rule.subject.clone(),
+                    check_name: syntax_rule.check_name.as_str().into(),
+                    check_observation: syntax_rule.to_observation(&node_match).as_deref().map(SharedText::from),
+                    subject: syntax_rule.subject.as_str().into(),
                 });
             }
         }
@@ -230,16 +231,21 @@ mod tests {
     use crate::language::SyntaxLanguage;
     use crate::syntax_tree::{PARSE_TIME_LIMIT, parse_source};
 
-    /// Lists the Security candidates of a file in one language.
-    fn list_security_candidates(source_text: &str, language: SyntaxLanguage) -> Vec<SourceCandidate> {
+    /// Lists the candidates of one inspection kind for a file in one language.
+    fn list_kind_candidates(kind_name: &str, source_text: &str, language: SyntaxLanguage) -> Vec<SourceCandidate> {
         let syntax_root = parse_source(source_text, language, PARSE_TIME_LIMIT).unwrap();
         let parsed_file = ParsedFile {
             language,
             syntax_root: &syntax_root,
         };
-        SyntaxRules::load("security")
+        SyntaxRules::load(kind_name)
             .unwrap()
             .list_candidates("src/index.ts", parsed_file)
+    }
+
+    /// Lists the Security candidates of a file in one language.
+    fn list_security_candidates(source_text: &str, language: SyntaxLanguage) -> Vec<SourceCandidate> {
+        list_kind_candidates("security", source_text, language)
     }
 
     /// Checks what the Security rules see in a file of each script language.
@@ -292,7 +298,7 @@ mod tests {
             // compare each check with its line
             let lines: Vec<_> = candidates
                 .iter()
-                .map(|candidate| (candidate.check_name.as_str(), candidate.line))
+                .map(|candidate| (&*candidate.check_name, candidate.line))
                 .collect();
             assert_eq!(lines, [("rawQuery", 2), ("requestUrl", 3)]);
         }
@@ -371,6 +377,23 @@ mod tests {
             candidates[0].check_observation.as_deref(),
             Some("dangerouslySetInnerHTML renders its value as HTML")
         );
+    }
+
+    #[test]
+    fn names_a_worker_dispatch_of_at_most_eighty_characters() {
+        for (name_length, has_candidate) in [(80, true), (81, false)] {
+            // give the longer job and then the other job a name of this length
+            let long_name = "n".repeat(name_length);
+            for (hours_name, other_name) in [(long_name.as_str(), "pay"), ("tasks.export", long_name.as_str())] {
+                let source_text = format!(
+                    "new Worker('orders', job => job.id ? {hours_name}(job, {{ hours: 4 }}) : {other_name}(job), {{ concurrency: 2 }})"
+                );
+
+                // find the dispatch only if both names are short enough
+                let candidates = list_kind_candidates("performance", &source_text, SyntaxLanguage::TypeScript);
+                assert_eq!(!candidates.is_empty(), has_candidate, "{source_text}");
+            }
+        }
     }
 
     #[test]

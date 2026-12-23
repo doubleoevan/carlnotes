@@ -1,11 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
-import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
-import { runWithoutBackoff, type StubGoModule, stubGoModuleProxy, toGoSum } from "./goModuleTestFixtures"
-import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
-import { findPackageChangeFindings } from "./packageChangeFinder"
-import { files as npmFiles, source as npmSource } from "./packageChangeTestFixtures"
-import { readTestSource } from "./sourceReadTestFixtures"
-import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
+import { type StubGoModule, stubGoModuleProxy, toGoSum } from "./goModuleTestFixtures"
+import { files as npmFiles } from "./packageChangeTestFixtures"
+import { readPackageReport } from "./packageReportTestFixtures"
 
 const AS_OF = new Date("2026-12-01")
 const ROUTER = "github.com/example/router/v5"
@@ -70,46 +66,18 @@ afterEach(() => {
 
 type ReportOptions = { snapshotFiles?: Map<string, string>; isPrivate?: boolean; metadata?: [string, string][] }
 
-// run the finder over the files and return what the finder saved and reported
-async function readReport({ snapshotFiles = goFiles, isPrivate = false, metadata = [] }: ReportOptions = {}): Promise<{
-	packageChanges: InspectionPackageChange[]
-	packageCoverageGaps: PackageCoverageGap[]
-	fixes: Record<string, string>
-	findings: VerifiedInspectionFinding[]
-}> {
-	const savedReport = {
-		packageChanges: [] as InspectionPackageChange[],
-		packageCoverageGaps: [] as PackageCoverageGap[],
-		fixes: {} as Record<string, string>,
-	}
-	const findingPass = await runWithoutBackoff(() =>
-		findPackageChangeFindings({
-			inspectionKind: "upgrades",
-			snapshotFiles,
-			sourceRead: readTestSource(snapshotFiles, "upgrades"),
-			modulePaths: null,
-			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshInspectionFindingPass(10),
-			savePass: async () => {},
-			// the ranking is a model call. a requested Stop skips the ranking
-			stopRequested: async () => true,
-			packageChangeRead: {
-				isPrivate,
-				asOf: AS_OF,
-				metadata: new Map([["api/go.sum", goSum], ...metadata]),
-				loadPackageEvidence: async () => ({
-					...npmSource,
-					publishedAtByPackageVersion: { "1.2.0": "2026-05-01" },
-				}),
-				save: async (packageChangeRows, _, fixGuidanceByPackageChangeActionId, packageCoverageGaps) => {
-					savedReport.packageChanges = packageChangeRows
-					savedReport.packageCoverageGaps = packageCoverageGaps
-					savedReport.fixes = fixGuidanceByPackageChangeActionId
-				},
-			},
-		}),
-	)
-	return { ...savedReport, findings: findingPass.findings }
+// report on the files with the go.sum of the Go module beside them
+function readReport({
+	snapshotFiles = goFiles,
+	isPrivate,
+	metadata: packageMetadata = [],
+}: ReportOptions = {}): ReturnType<typeof readPackageReport> {
+	return readPackageReport({
+		snapshotFiles,
+		isPrivate,
+		asOf: AS_OF,
+		packageMetadata: [["api/go.sum", goSum], ...packageMetadata],
+	})
 }
 
 test("a direct requirement reports its releases, its next major and the Go commands that move to each", async () => {

@@ -1,6 +1,6 @@
 import { type InspectionPackageChangePage, toGitHubPermalink } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
-import { PACKAGE_PAGE_URL_PREFIXES } from "@carlnotes/contracts/inspectionPackageChanges"
+import { PACKAGE_PAGE_URL_PREFIXES, toCurrentPackageVersionLabel } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { InspectionFindingInfoElements } from "./InspectionFindingInfo"
 
 /**
@@ -22,13 +22,15 @@ export function InspectionPackageChangeInfo({
 		packageChange.replacementBuiltInApiName ??
 		[packageChange.replacementPackageName, packageChange.replacementPackageVersion].filter(Boolean).join(" ")
 	const versions = [
-		`Installed ${packageChange.installedPackageVersion}`,
+		toCurrentPackageVersionLabel(packageChange),
 		packageChange.targetPackageVersion && `Recommended ${packageChange.targetPackageVersion}`,
 		`Latest at inspection ${packageChange.latestStablePackageVersion}`,
 		replacement && `Replacement ${replacement}`,
 	].filter(Boolean)
-	// a Go release with no notes cites its package page
-	const hasReleaseNotes = !packageChange.packageEvidenceUrl.startsWith(PACKAGE_PAGE_URL_PREFIXES.go)
+	// a release with no notes cites its package page
+	const hasReleaseNotes = !Object.values(PACKAGE_PAGE_URL_PREFIXES).some((packagePageUrlPrefix) =>
+		packageChange.packageEvidenceUrl.startsWith(packagePageUrlPrefix),
+	)
 	return (
 		<>
 			<Text tone="muted" text={versions.join(" · ")} />

@@ -1,0 +1,17 @@
+# finds a function over the line limit and a statement at the nesting limit. a candidate names the syntax that matched
+checkName: functionStructure
+subject: structure
+lineLimit: 80
+nestingLimit: 4
+functions:
+  - { kind: function_declaration, name: FunctionDeclaration }
+  - { kind: secondary_constructor, name: SecondaryConstructor }
+  - { kind: anonymous_function, name: AnonymousFunction }
+  - { kind: lambda_literal, name: LambdaExpression }
+nestedStatements:
+  - { kind: if_expression, name: IfExpression }
+  - { kind: for_statement, name: ForStatement }
+  - { kind: while_statement, name: WhileStatement }
+  - { kind: do_while_statement, name: DoWhileStatement }
+  - { kind: when_expression, name: WhenExpression }
+  - { kind: try_expression, name: TryExpression }

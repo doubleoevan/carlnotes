@@ -18,18 +18,20 @@ const MIN_SECRET_LITERAL_CHARS = 6
 // the lines a code still shows: the first one's line number in its file, and each line cut to 200 characters
 export type InspectionSourceLines = { startLine: number; focusSourceLine?: number; lines: string[] }
 
-// the file's text at the pinned commit, the finding's line range with its focus line, and its kind and type, which
-// decide which values a Security or Performance still redacts
+// the file's path and text at the pinned commit, the finding's line range with its focus line, and its kind and type.
+// the path, the kind and the type decide which values a Security or Performance still redacts
 type ToInspectionSourceLinesOptions = LineRange & {
+	filePath?: string
 	fileText: string
 	focusSourceLine: number
 	inspectionKind?: InspectionKind
 	findingType?: InspectionFindingType
 }
 
-// the shown lines, the file's text, the finding's focus line, and the finding's type
+// the shown lines, the file's path and text, the finding's focus line, and the finding's type
 type ToRedactedSourceLinesOptions = {
 	sourceLines: string[]
+	filePath?: string
 	fileText: string
 	focusLine: string
 	findingType?: InspectionFindingType
@@ -41,6 +43,7 @@ type ToRedactedSourceLinesOptions = {
  * whole. Performance and Security lines show each secret value redacted and every other character as it is.
  */
 export function toInspectionSourceLines({
+	filePath,
 	fileText,
 	startLine,
 	endLine,
@@ -57,7 +60,7 @@ export function toInspectionSourceLines({
 	const focusLine = allSourceLines[focusSourceLine - 1] ?? ""
 	const sourceLines =
 		inspectionKind === "security" || inspectionKind === "performance"
-			? toRedactedSourceLines({ sourceLines: windowSourceLines, fileText, focusLine, findingType })
+			? toRedactedSourceLines({ sourceLines: windowSourceLines, filePath, fileText, focusLine, findingType })
 			: windowSourceLines
 	return { startLine: shownSourceLines.startLine, focusSourceLine, lines: sourceLines.map(toCutSourceLine) }
 }
@@ -74,6 +77,7 @@ export function toCutSourceLine(sourceLine: string): string {
 // private key block, is redacted on each of its lines, so the still keeps its line numbers
 function toRedactedSourceLines({
 	sourceLines,
+	filePath,
 	fileText,
 	focusLine,
 	findingType,
@@ -86,7 +90,7 @@ function toRedactedSourceLines({
 					(literalMatch) => literalMatch[2] ?? literalMatch[3] ?? "",
 				).filter((secretLiteral) => secretLiteral.length >= MIN_SECRET_LITERAL_CHARS)
 			: []
-	const secretValues = [...secretLiterals, ...findSecretValues(fileText)]
+	const secretValues = [...secretLiterals, ...findSecretValues(fileText, filePath)]
 
 	// each line of each value with the whole value's redacted form, the longest first, so a value inside another never
 	// leaves part of the longer one

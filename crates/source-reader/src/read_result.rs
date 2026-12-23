@@ -1,16 +1,18 @@
 //! Holds the result that the source reader writes on standard output.
 //! `packages/contracts/sourceReader.ts` defines the same shapes.
 
+pub mod build_files;
 mod package_manifests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU32;
 
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
 pub use package_manifests::{GoReplace, GoRequire, PackageDependencyDeclaration, PackageManifest};
 
-use crate::file_reader::FileReading;
+use crate::file_reading::FileReading;
 use crate::read_request::CONTRACT_VERSION;
 use crate::rules::RULES_VERSION;
 use crate::shared_text::{SharedText, TextPool};
@@ -18,8 +20,9 @@ use crate::shared_text::{SharedText, TextPool};
 /// Holds everything that one read found.
 #[derive(Debug, Default)]
 pub struct ReadResult {
-    /// Lists what each file had, in path order.
-    pub file_readings: Vec<FileReading>,
+    /// Lists what each file had, in path order. A reading sits in its own allocation, so sorting the list and
+    /// joining the threads' lists move pointers.
+    pub file_readings: Vec<Box<FileReading>>,
     /// Lists the packages whose calls in a file cannot all be listed.
     pub incomplete_packages: Vec<IncompletePackage>,
     /// Lists the files that could not be read.
@@ -144,11 +147,19 @@ pub struct SourceFile {
 }
 
 impl SourceFile {
-    /// Shares the texts that other entries repeat. A read lists many times more calls and imports than names.
+    /// Shares the symbols' names, the imports and the calls that other entries repeat.
     pub fn share_texts(&mut self, text_pool: &mut TextPool) {
-        // share the language that every file names and shrink the symbols. few files share the name of a symbol
+        // share the language that every file names
         text_pool.share(&mut self.language);
         self.symbols.shrink_to_fit();
+
+        // share the symbols' names. the members of a type repeat its name, and many types declare the same methods
+        for source_symbol in &mut self.symbols {
+            text_pool.share(&mut source_symbol.name);
+            if let Some(container_name) = &mut source_symbol.container {
+                text_pool.share(container_name);
+            }
+        }
 
         // share the imports. many entries name the same files and packages
         let import_lists = [&mut self.references, &mut self.unresolved, &mut self.resolved_packages];
@@ -173,26 +184,31 @@ impl SourceFile {
 #[serde(rename_all = "camelCase")]
 pub struct SourceSymbol {
     /// Holds the declared name.
-    pub name: String,
+    pub name: SharedText,
     /// Says what the symbol is.
     pub kind: SymbolKind,
     /// Names the symbol that contains this symbol.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub container: Option<String>,
+    pub container: Option<SharedText>,
     /// Holds the first line of the comment or decorator that leads the declaration.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub start_line: Option<usize>,
+    pub start_line: Option<NonZeroU32>,
     /// Holds the declaration's first line.
-    pub line: usize,
+    pub line: u32,
     /// Holds the declaration's last line.
-    pub end_line: usize,
+    pub end_line: u32,
     /// Says whether other files can import the symbol.
     pub exported: bool,
 }
 
 /// Keeps a symbol's start line only if the start line comes before the declaration's own line.
-pub fn to_start_line(start_line: usize, line: usize) -> Option<usize> {
-    (start_line < line).then_some(start_line)
+pub fn to_start_line(start_line: usize, line: usize) -> Option<NonZeroU32> {
+    NonZeroU32::new(to_line_number(start_line)).filter(|_| start_line < line)
+}
+
+/// Returns a line as a symbol holds it. A read holds millions of symbols, so each line takes four bytes.
+pub fn to_line_number(line: usize) -> u32 {
+    u32::try_from(line).unwrap_or(u32::MAX)
 }
 
 /// Says what a declared symbol is, in every language.
@@ -237,16 +253,41 @@ pub struct SourceCall {
 #[serde(rename_all = "camelCase")]
 pub struct SourceCandidate {
     /// Holds the repository path.
-    pub path: String,
+    pub path: SharedText,
     /// Holds the matched line.
     pub line: usize,
     /// Names the check.
-    pub check_name: String,
+    pub check_name: SharedText,
     /// Says what the check saw.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub check_observation: Option<String>,
+    pub check_observation: Option<SharedText>,
     /// Names the subject that the check belongs to.
-    pub subject: String,
+    pub subject: SharedText,
+}
+
+impl SourceCandidate {
+    /// Shares the candidate's texts. The candidates of a file repeat its path, and those of a check repeat its names.
+    pub fn share_texts(&mut self, text_pool: &mut TextPool) {
+        let texts = [&mut self.path, &mut self.check_name, &mut self.subject];
+        for text in texts.into_iter().chain(&mut self.check_observation) {
+            text_pool.share(text);
+        }
+    }
+}
+
+/// Puts a file's candidates in line order and removes each repeat. Candidates of one line keep their reading order.
+pub fn remove_repeated_candidates(source_candidates: &mut Vec<SourceCandidate>) {
+    // find the first of each candidate. a repeat can follow another candidate of its line
+    source_candidates.sort_by_key(|source_candidate| source_candidate.line);
+    let mut seen_candidates = HashSet::new();
+    let first_marks: Vec<bool> = source_candidates
+        .iter()
+        .map(|source_candidate| seen_candidates.insert(source_candidate))
+        .collect();
+
+    // keep the first of each candidate
+    let mut first_marks = first_marks.into_iter();
+    source_candidates.retain(|_| first_marks.next() == Some(true));
 }
 
 /// Names the package registry that an import belongs to.
@@ -261,6 +302,8 @@ pub enum PackageEcosystem {
     Pypi,
     /// Marks a crate that a `Cargo.toml` declares.
     Cargo,
+    /// Marks a Maven artifact that a Java or Kotlin file uses by a package name.
+    Maven,
 }
 
 /// Holds one use of an imported package.
@@ -380,4 +423,28 @@ pub enum UnreadReason {
     InvalidText,
     /// Marks a file that the stream cut short.
     TruncatedStream,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removes_a_repeat_behind_another_candidate_of_its_line() {
+        // name a check at a line
+        let to_candidate = |(line, check_name): (usize, &str)| SourceCandidate {
+            path: "src/orders.py".into(),
+            line,
+            check_name: check_name.into(),
+            check_observation: None,
+            subject: "injection".into(),
+        };
+
+        // repeat the first check of line 2 behind another check
+        let found_checks = [(4, "modelCall"), (2, "rawQuery"), (2, "requestUrl"), (2, "rawQuery")];
+        let mut source_candidates = found_checks.map(to_candidate).to_vec();
+        remove_repeated_candidates(&mut source_candidates);
+        let listed_checks = [(2, "rawQuery"), (2, "requestUrl"), (4, "modelCall")];
+        assert_eq!(source_candidates, listed_checks.map(to_candidate));
+    }
 }

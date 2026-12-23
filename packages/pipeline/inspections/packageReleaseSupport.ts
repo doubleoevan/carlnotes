@@ -1,8 +1,9 @@
 import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
+import { matchesMavenFlavor } from "./mavenVersions"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
-import { compareGoVersions, compareRustVersions, isPseudoVersion, isStableVersion } from "./packageVersions"
-import { comparePythonVersions, isStablePythonVersion, satisfiesPython } from "./pythonVersions"
+import { compareGoVersions, compareRustVersions, isPseudoVersion, toVersionRules } from "./packageVersions"
+import { satisfiesPython } from "./pythonVersions"
 
 /**
  * Checks whether a release supports the repository's minimum runtime and installed peer versions.
@@ -38,18 +39,24 @@ export function isLaterRelease(
 	{ publishedAtByPackageVersion }: Pick<PackageReleaseEvidence, "publishedAtByPackageVersion">,
 	packageVersion: string,
 ): boolean {
-	if (ecosystem === "pypi") {
-		return isStablePythonVersion(packageVersion) && comparePythonVersions(packageVersion, installedPackageVersion) > 0
-	}
-	// Require an upgrade for npm and Go release evidence.
-	if (Bun.semver.order(packageVersion, installedPackageVersion) <= 0) {
+	// a version that the ecosystem's rules cannot order is never a later release
+	const { compareVersions, isStableVersion } = toVersionRules(ecosystem)
+	if (!isStableVersion(packageVersion) || !(compareVersions(packageVersion, installedPackageVersion) > 0)) {
 		return false
 	}
-	if (!isPseudoVersion(installedPackageVersion)) {
-		return true
+
+	// a Maven version can name a flavor of the package, and one flavor never replaces another
+	if (
+		ecosystem === "maven" &&
+		!matchesMavenFlavor({ installedVersion: installedPackageVersion, releasedVersion: packageVersion })
+	) {
+		return false
 	}
 
 	// compare publish times. a commit with no earlier tag sorts below every release, even a release that the commit holds
+	if (!isPseudoVersion(installedPackageVersion)) {
+		return true
+	}
 	const installedTime = Date.parse(publishedAtByPackageVersion[installedPackageVersion] ?? "")
 	return Date.parse(publishedAtByPackageVersion[packageVersion] ?? "") > installedTime
 }
@@ -64,8 +71,7 @@ function monthsBefore(now: Date, months: number): number {
 }
 
 /**
- * Returns a stable supported version of the named npm package, PyPI distribution or crate if it shows maintenance at
- * the time of the read.
+ * Returns a stable supported version of the named package if the package shows maintenance at the time of the read.
  */
 export function selectMaintainedPackageVersion(
 	dependency: PackageDependency,
@@ -79,7 +85,8 @@ export function selectMaintainedPackageVersion(
 		replacementEvidence.url !== toPackagePageUrl(dependency.ecosystem ?? "npm", replacementPackageName) ||
 		replacementPackageName === dependency.packageName ||
 		replacementEvidence.archived ||
-		replacementEvidence.incomplete
+		// a Maven author names the new artifact in a POM. a gap in its release notes takes nothing from that
+		(replacementEvidence.incomplete && dependency.ecosystem !== "maven")
 	) {
 		// discard an unsupported replacement
 		return
@@ -89,11 +96,12 @@ export function selectMaintainedPackageVersion(
 	const lastCommitTime = Date.parse(replacementEvidence.maintenance ?? "")
 	const hasRecentCommit = lastCommitTime >= monthsBefore(now, 6) && lastCommitTime <= now.getTime()
 	const releaseCutoff = monthsBefore(now, 12)
+	const { compareVersions, isStableVersion } = toVersionRules(dependency.ecosystem)
 	// test each release against maintenance and compatibility
 	const isSupportedVersion = (packageVersion: string): boolean => {
 		const releaseTime = Date.parse(replacementEvidence.publishedAtByPackageVersion[packageVersion] ?? "")
 		return (
-			(dependency.ecosystem === "pypi" ? isStablePythonVersion(packageVersion) : isStableVersion(packageVersion)) &&
+			isStableVersion(packageVersion) &&
 			releaseTime <= now.getTime() &&
 			(releaseTime >= releaseCutoff || hasRecentCommit) &&
 			// check package support
@@ -105,18 +113,13 @@ export function selectMaintainedPackageVersion(
 		return latestStablePackageVersion
 	}
 	// search older versions when allowed
-	const stable = dependency.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion
-	if (canUseEarlierVersion && stable(latestStablePackageVersion)) {
+	if (canUseEarlierVersion && isStableVersion(latestStablePackageVersion)) {
 		return Object.keys(replacementEvidence.packageMetadataByVersion)
 			.filter(
 				(packageVersion) =>
-					isSupportedVersion(packageVersion) &&
-					(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)(
-						packageVersion,
-						latestStablePackageVersion,
-					) < 0,
+					isSupportedVersion(packageVersion) && compareVersions(packageVersion, latestStablePackageVersion) < 0,
 			)
-			.sort(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)
+			.sort(compareVersions)
 			.at(-1)
 	}
 }
@@ -141,7 +144,7 @@ export function toPackageReplacementReason(
 	}
 	// collect stable release dates
 	const stablePackageReleaseTimes = Object.keys(source.packageMetadataByVersion)
-		.filter(source.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)
+		.filter(toVersionRules(source.ecosystem).isStableVersion)
 		.map((packageVersion) => Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? ""))
 		.filter((date) => !(date > now.getTime()))
 	// require complete evidence of inactivity
@@ -181,6 +184,11 @@ function supportsRustVersion({ rustVersion }: PackageDependency, requiredRustVer
 	return !rustVersion || !requiredRustVersion || (compareRustVersions(rustVersion, requiredRustVersion) ?? -1) >= 0
 }
 
+// a Maven release names the earliest Java release that runs it. a build or a release that names none excludes nothing
+function supportsJavaRelease({ javaRelease }: PackageDependency, requiredJavaRelease?: number): boolean {
+	return !javaRelease || !requiredJavaRelease || javaRelease >= requiredJavaRelease
+}
+
 function supportsRuntime(
 	dependency: PackageDependency,
 	engines: PackageReleaseEvidence["packageMetadataByVersion"][string]["engines"],
@@ -203,6 +211,10 @@ function supportsRuntime(
 	}
 	if (dependency.ecosystem === "cargo") {
 		return supportsRustVersion(dependency, engines?.rust)
+	}
+	// check the earliest Java release that runs the release
+	if (dependency.ecosystem === "maven") {
+		return supportsJavaRelease(dependency, engines?.java)
 	}
 	// check compatibility with bun
 	if (dependency.bun) {

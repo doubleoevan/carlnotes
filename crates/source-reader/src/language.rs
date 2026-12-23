@@ -11,6 +11,9 @@ pub enum LanguageSupport {
     Syntax(SyntaxLanguage),
     /// Reads lines with text rules.
     Lines,
+    /// Reads only the rows that the file declares as a manifest. The file is never parsed. Its map entry holds no
+    /// symbols, imports or calls, and the file has no candidates.
+    ManifestRows,
 }
 
 /// Names a language that the source reader has a grammar for.
@@ -28,6 +31,10 @@ pub enum SyntaxLanguage {
     Python,
     /// Reads `.rs`.
     Rust,
+    /// Reads `.java`.
+    Java,
+    /// Reads `.kt` and `.kts`.
+    Kotlin,
 }
 
 impl SyntaxLanguage {
@@ -40,7 +47,14 @@ impl SyntaxLanguage {
             Self::Go => SupportLang::Go,
             Self::Python => SupportLang::Python,
             Self::Rust => SupportLang::Rust,
+            Self::Java => SupportLang::Java,
+            Self::Kotlin => SupportLang::Kotlin,
         }
+    }
+
+    /// Says whether the language is Java or Kotlin.
+    pub fn is_jvm(self) -> bool {
+        matches!(self, Self::Java | Self::Kotlin)
     }
 }
 
@@ -55,8 +69,16 @@ pub struct FileLanguage {
 
 /// Picks a file's language from its name.
 pub fn to_file_language(path: &str) -> FileLanguage {
-    // pick a language with a grammar by the file's extension
+    // read a Gradle build script in Kotlin as a manifest
     let file_name = to_file_name(path).to_ascii_lowercase();
+    if file_name.ends_with(".gradle.kts") {
+        return FileLanguage {
+            name: "kotlin",
+            support: LanguageSupport::ManifestRows,
+        };
+    }
+
+    // pick a language with a grammar by the file's extension
     let extension = file_name.rsplit_once('.').map_or("", |(_, extension)| extension);
     let syntax_language = match extension {
         "ts" | "mts" | "cts" => Some(("typescript", SyntaxLanguage::TypeScript)),
@@ -65,6 +87,8 @@ pub fn to_file_language(path: &str) -> FileLanguage {
         "py" => Some(("python", SyntaxLanguage::Python)),
         "go" => Some(("go", SyntaxLanguage::Go)),
         "rs" => Some(("rust", SyntaxLanguage::Rust)),
+        "java" => Some(("java", SyntaxLanguage::Java)),
+        "kt" | "kts" => Some(("kotlin", SyntaxLanguage::Kotlin)),
         _ => None,
     };
     if let Some((language_name, language)) = syntax_language {
@@ -86,8 +110,6 @@ fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
     match extension {
         // programming languages
         "rb" => "ruby",
-        "java" => "java",
-        "kt" | "kts" => "kotlin",
         "scala" => "scala",
         "swift" => "swift",
         "m" | "mm" => "objective-c",
@@ -149,12 +171,24 @@ mod tests {
             ("src/App.jsx", SyntaxLanguage::JavaScript),
             ("cmd/main.go", SyntaxLanguage::Go),
             ("jobs/worker.py", SyntaxLanguage::Python),
+            ("src/main/java/com/acme/Order.java", SyntaxLanguage::Java),
+            ("src/main/kotlin/com/acme/Order.kt", SyntaxLanguage::Kotlin),
+            ("scripts/release.main.kts", SyntaxLanguage::Kotlin),
         ] {
             assert_eq!(
                 to_file_language(path).support,
                 LanguageSupport::Syntax(language),
                 "{path}"
             );
+        }
+    }
+
+    #[test]
+    fn reads_a_gradle_build_script_in_kotlin_as_a_manifest() {
+        for path in ["build.gradle.kts", "api/settings.gradle.kts", "plugins/Shop.gradle.kts"] {
+            let file_language = to_file_language(path);
+            assert_eq!(file_language.name, "kotlin", "{path}");
+            assert_eq!(file_language.support, LanguageSupport::ManifestRows, "{path}");
         }
     }
 

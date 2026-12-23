@@ -1,4 +1,4 @@
-// Fetch a public package document from npm, the Go module proxy, PyPI or crates.io.
+// Fetch a public package document from npm, the Go module proxy, PyPI, crates.io or Maven Central.
 import { retryOperation, throwIfTransientResponse } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
 import { setNewestEntry } from "./setNewestEntry"
@@ -28,7 +28,8 @@ export type RegistryDocumentCache<RegistryDocument> = Map<
 
 type ReadRegistryDocumentOptions<RegistryDocument> = {
 	documentUrl: string
-	parseDocument: (documentText: string) => RegistryDocument
+	// Maven Central says in the response's headers when it received a file
+	parseDocument: (documentText: string, responseHeaders: Headers) => RegistryDocument
 	maxBytes: number
 	requestHeaders?: Record<string, string>
 	// without a cache, every read requests the whole document
@@ -88,7 +89,7 @@ export async function readRegistryDocument<RegistryDocument>({
 		await response.body?.cancel()
 		throw new PackageRegistryError(response.status)
 	}
-	const registryDocument = parseDocument(documentText)
+	const registryDocument = parseDocument(documentText, response.headers)
 
 	// cache a tagged document for the next read to revalidate
 	const entityTag = response.headers.get("etag")

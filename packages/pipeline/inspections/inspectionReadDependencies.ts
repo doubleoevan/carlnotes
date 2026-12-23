@@ -8,7 +8,7 @@ import {
 	type StoredInspectionMapFile,
 } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
-import { isPerformanceControlPath } from "./inspectionStaticChecks"
+import { isPerformanceControlPath, SETTINGS_PATH_PATTERN } from "./inspectionStaticChecks"
 import { collectPerformanceCandidates, isWorkerDispatch } from "./performanceCandidates"
 import { findHandlerPathsToSkip, securityJobPaths } from "./pythonJobDispatch"
 
@@ -265,7 +265,7 @@ export function expandPerformanceReadPaths(
 			}
 			// Treat configuration from maps without an earlier classification conservatively.
 			const previousFile = previousEntries.get(filePath)
-			if (!previousFile || !/\.(?:jsonc?|ya?ml|toml)$/i.test(filePath)) {
+			if (!previousFile || !SETTINGS_PATH_PATTERN.test(filePath)) {
 				return false
 			}
 			return previousFile.performanceControls?.includes(inspectionSubject) ?? true

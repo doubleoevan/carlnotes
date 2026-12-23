@@ -3,8 +3,9 @@ import { posix } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type InspectionSubject, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
 import { SOURCE_READER_RULES_VERSION } from "@carlnotes/contracts/sourceReader"
-import { INSPECTABLE_FILE_RULES_VERSION, isInspectionSupportPath } from "./inspectableFiles"
+import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
 import { agentReadinessPaths } from "./inspectionAgentReadiness"
+import { isInspectionSupportPath } from "./inspectionFilePriority"
 import { isInspectableSource } from "./inspectionFileRules"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRulebookPath } from "./inspectionRulebook"
@@ -13,10 +14,10 @@ import {
 	isPerformanceControlPath,
 	MAX_SUBJECT_CANDIDATES,
 } from "./inspectionStaticChecks"
-import { isRustPath } from "./packageManifestPaths"
+import { findScreenLibraryPattern, hasSubjectOperation } from "./inspectionSubjectPatterns"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 7, duplication: 3, secrets: 8 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 8, duplication: 3, secrets: 9 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
@@ -54,61 +55,19 @@ const wholeSelectionSubjects = new Set<InspectionSubject>([
 const settingsPathPattern =
 	/(^|\/)(?:\.github\/|\.circleci\/|infra\/|deploy(?:ments?)?\/|(?:dockerfile|procfile|jenkinsfile|compose|docker-compose|fly|northflank|vercel|serverless|wrangler|\.env)\b)|\.(?:tf|dockerfile|toml|ini|conf|properties|ya?ml)$/i
 const frontendPathPattern =
-	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro)$/i
+	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?|res\/layout[^/]*)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro)$/i
 const serverPathPattern =
 	/(?:^|\/)(?:server|api|routes?|handlers?|workers?|jobs?|middleware|auth|controllers?|services?|webhooks?)\/|(?:^|[./_-])(?:server|route|action|handler|worker|middleware|controller)[./_-]/i
 // Recognize source, guidance and worker entry points.
 const serverEntryPattern =
 	/['"]use server['"]|\b(?:getServerSideProps|createServerFn|defineEventHandler)\b|\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|const)\s+(?:GET|PUT|POST|PATCH|DELETE|HEAD|OPTIONS)\b/
 const webModulePattern = /\.[cm]?[jt]sx?$/i
+// recognize a server by its framework, browser code by its directive or its file type, and a worker by its path
 const serverRouterPattern = /['"](?:express|koa|@koa\/router|hono|fastify|node:http|@nestjs\/common)['"]/
 const clientDirectivePattern = /^\s*['"]use client['"]/m
 const browserAssetPattern = /\.(?:css|scss|sass|less|html?|vue|svelte|astro)$/i
 const workerPathPattern =
 	/(?:^|[./_-])(?:workers?|cron|jobs?|schedules?|queues?|consumers?|release|deploy(?:ments?)?)(?:[./_-]|$)/i
-// Detect subject operations in inert file text.
-const operationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
-	databaseQueries:
-		/\b(?:db|database|prisma|sequelize|knex|drizzle|mongoose|redis|typeorm|sql|query|execute|findMany|selectFrom|connection|pool|cursor|session|entityManager|repository|jdbc|objects)\s*(?:[.(`]|->)/i,
-	aiCalls:
-		/\b(?:generateText|streamText|generateObject|streamObject|embed(?:Many)?|generateContent|invokeModel|invokeAgent|callModel|completeChat|chatCompletion|createMessage|askModel|runModel|generateImage|doGenerate|doStream|completion|acompletion|modelCall|bedrock\.send)\s*(?:<[^>]*>)?\s*\(|\b(?:messages|completions|embeddings|responses|images)\.(?:create|stream|parse|generate)\s*\(|\/v\d+\/(?:chat\/completions|messages|responses|embeddings)|\b(?:llm|model|anthropic|openai|genai)\.(?:invoke|generate|chat|stream|call|complete)\s*\(/i,
-	capacityAndDeploys:
-		/\b(?:Worker|WorkerPool|BullMQ|Queue|FlowProducer|CronJob|taskQueue|concurrency|setInterval|gracefulShutdown|SIGTERM|autoscaling|replicas|scaleToZero|drain|shutdown|preStop|rollout|enqueue|processJob|cron|cronSchedule|scheduleJob|subscribeToQueue|runWorker)\b/i,
-	concurrencyAndJobs:
-		/\b(?:Worker|Queue|enqueue|schedule|fanout|thread|parallel|asyncio|gather|fork|spawn|goroutine|setInterval|forEach|flatMap|concurrent|TaskGroup|Task\.WhenAll|Promise\.(?:all|allSettled|any|race))\b|\bmap\s*\(\s*async\b|\bgo\s+[\w.]+\(/i,
-	frontendRenderingAndBundle:
-		/\b(?:React|ReactDOM|document|window|useEffect|createRoot|renderToString|useState|createElement|hydrateRoot|createApp|use client|defineComponent|lazy|import\s*\()\b/i,
-	injection:
-		/\b(?:sql|query|execute|raw|exec\w*|spawn\w*|subprocess|shell|popen|system|eval|Function|vm|innerHTML|outerHTML|dangerouslySetInnerHTML|insertAdjacentHTML|setHTML|writeFile\w*|readFile\w*|sendFile|open|join|resolve|render_template_string|html|unsafe|mark_safe|Runtime|ProcessBuilder|child_process|Bun\.file)\b|(?:query|execute)Raw|v-html|\{@html/is,
-	cryptography:
-		/\b(?:crypto\w*|hash\w*|digest|md[45]|sha\w*|sign|jwt|jose|bcrypt\w*|passw\w*|random\w*|rand|secrets|token\w*|argon2\w*|scrypt|pbkdf2|cipher\w*|ssl|tls|encrypt\w*|decrypt\w*|keypair|uuid\w*|hmac|openssl|Math\.random)\b/i,
-	configuration:
-		/\b(?:environment|env|environ|getenv|dotenv|configuration|config|settings|csrf|cors|cookie\w*|setCookie|sameSite|httpOnly|debug|allowOrigins|rejectUnauthorized|tls|https|helmet|trustProxy|verify|listen|securityHeaders)\b|access-control-|content-security-policy/i,
-	secrets:
-		/\b(?:log|debug|trace|error|warn|captureException|captureMessage|console|print|logger|send|json|headers?|tokens?|password|authorization|secret|credentials?|apiKey|env|process\.env)\b/i,
-}
-// Detect operations by the names that only Rust gives them. Queries that the source reader lists need no name here.
-const rustOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
-	databaseQueries: /\b(?:redis|surrealdb|duckdb|libsql|tiberius)::|\b\w*Pool(?:Options|Builder)?::/,
-	aiCalls:
-		/\b(?:async_openai|anthropic\w*|clust|misanthropic|genai|ollama_rs|openai_api_rs|rig|aws_sdk_bedrockruntime)::/,
-	capacityAndDeploys:
-		/\b(?:with_graceful_shutdown|graceful_shutdown|shutdown_\w+|ctrl_c|SignalKind|CancellationToken|worker_threads|max_connections)\b/,
-	concurrencyAndJobs:
-		/\b(?:spawn_\w+|join_all|try_join_all|JoinSet|Futures(?:Unordered|Ordered)|buffered|buffer_unordered|(?:try_)?for_each_concurrent|Semaphore|Mutex|RwLock|mpsc|oneshot|broadcast|(?:into_)?par_\w+|interval(?:_at)?)\b|\b(?:join|try_join|select)!/,
-	injection:
-		/\b(?:Command::new|fs::\w+|File::\w+|OpenOptions|PreEscaped|RawHtml|libloading|rhai|mlua|pyo3|rquickjs|deno_core)\b/,
-	cryptography:
-		/\b(?:ring|aes\w*|chacha20\w*|ed25519\w*|x25519\w*|rsa|p256|p384|k256|rustls|native_tls|blake[23]\w*|hkdf)::|\b(?:Aes\w*|ChaCha20\w*|OsRng|thread_rng|danger_accept_\w+)\b/,
-	configuration: /\b(?:CorsLayer|AllowOrigin|SetResponseHeaderLayer|danger_accept_\w+)\b/,
-	secrets: /\b(?:e?print(?:ln)?|dbg|info|event|span)!|\b(?:tracing|log)::/,
-}
-// Name the crates that draw a page or a screen or call the browser, and the macros that hold their markup, in any line
-// but a comment. In Rust a folder named web or client usually holds server code. A template counts by its own ending, so
-// a template engine is not listed.
-const rustScreenLibraryPattern =
-	/^(?![ \t]*(?:\/\/|\/?\*)).*\b(?:(?:adw|dioxus|eframe|egui|floem|fltk|freya|gloo|gpui|gtk4?|hypertext|iced|imgui|leptos|makepad_widgets|maud|relm4|slint|sycamore|vizia|wasm_bindgen|web_sys|xilem|yew)(?:_\w+)?::|(?:html|rsx|slint|view)!(?!=))/m
-
 type InspectionScopeOptions = {
 	subject: InspectionSubject
 	files: Map<string, string>
@@ -127,7 +86,7 @@ function matchesSubjectPath(
 		case "databaseQueries":
 			return mapFile.queries.length > 0
 		case "configuration":
-			return settingsPathPattern.test(filePath) || /config|settings|\.jsonc?$/i.test(filePath)
+			return settingsPathPattern.test(filePath) || /config|settings|AndroidManifest\.xml$|\.jsonc?$/i.test(filePath)
 		// Use frontend and background work signals independently.
 		case "frontendRenderingAndBundle":
 			return frontendPathPattern.test(filePath)
@@ -166,6 +125,11 @@ function isServerSource(filePath: string, fileText: string, mapFile?: Inspection
 	)
 }
 
+// Find a whole page that a server file holds as text. An email has the same markup, so ask for a script or a folder.
+function hasInlinePage(filePath: string, fileText: string): boolean {
+	return /<!doctype html|<html\b/i.test(fileText) && (/<script\b/i.test(fileText) || frontendPathPattern.test(filePath))
+}
+
 function isSubjectEvidence(
 	inspectionSubject: InspectionSubject,
 	filePath: string,
@@ -179,9 +143,10 @@ function isSubjectEvidence(
 	if (!mapFile) {
 		return true
 	}
-	// Decide by its libraries whether a Rust file draws a page or a screen.
-	if (inspectionSubject === "frontendRenderingAndBundle" && isRustPath(filePath)) {
-		return rustScreenLibraryPattern.test(fileText)
+	// Decide by its libraries and its text whether a file of a server language draws a page or a screen.
+	const screenLibraryPattern = findScreenLibraryPattern(filePath)
+	if (inspectionSubject === "frontendRenderingAndBundle" && screenLibraryPattern) {
+		return screenLibraryPattern.test(fileText) || hasInlinePage(filePath, fileText)
 	}
 	// Accept a matching path, and then look for operations in source alone.
 	if (matchesSubjectPath(inspectionSubject, mapFile, fileText)) {
@@ -193,17 +158,17 @@ function isSubjectEvidence(
 	// Exclude comment-only lines and dependency prose from operation evidence.
 	const sourceCode = fileText.replace(/^\s*(?:\/\/|#|\/\*|\*).*$/gm, "")
 	return (
-		!!operationPatternsBySubject[inspectionSubject]?.test(sourceCode) ||
-		(isRustPath(filePath) && !!rustOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
+		hasSubjectOperation(inspectionSubject, filePath, sourceCode) ||
 		((inspectionSubject === "databaseQueries" || inspectionSubject === "injection") && hasSqlOperation(sourceCode))
 	)
 }
 
-// Accept source that can draw a page or a screen, and find a bundler's configuration by the file's own name. A query or
-// a shell script draws nothing.
+// Accept source that can draw a page or a screen, an Android layout, which draws one by itself, and a bundler's
+// configuration by the file's own name. A query or a shell script draws nothing.
 function isFrontendCodePath(filePath: string): boolean {
 	return (
 		(isInspectableSource(filePath) && !/\.(?:sql|(?:ba|z)?sh)$/i.test(filePath)) ||
+		/(?:^|\/)res\/layout[^/]*\/[^/]+\.xml$/i.test(filePath) ||
 		frontendPathPattern.test(posix.basename(filePath))
 	)
 }

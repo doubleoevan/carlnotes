@@ -1,12 +1,12 @@
 import { ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
-import { isReadmePath, toFileModulePath } from "./inspectableFiles"
-import { isInspectableSource } from "./inspectionFileRules"
+import { toFileModulePath } from "./inspectableFiles"
+import { isInspectableSource, isReadmePath } from "./inspectionFileRules"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRulebookPath } from "./inspectionRulebook"
 import { findWorkspaceMemberPaths } from "./repositoryModules"
 
 const guidePathPattern =
-	/(?:^|\/)(?:package\.json|pyproject\.toml|cargo\.toml|go\.mod|go\.work|makefile|justfile|\.cursorrules|\.clinerules|\.windsurfrules|agents?\.md|claude\.md|gemini\.md|skill\.md)|(?:^|\/)\.(?:agents|codex|claude|cursor|github\/instructions)\//i
+	/(?:^|\/)(?:package\.json|pyproject\.toml|cargo\.toml|go\.mod|go\.work|pom\.xml|(?:build|settings)\.gradle|makefile|justfile|\.cursorrules|\.clinerules|\.windsurfrules|agents?\.md|claude\.md|gemini\.md|skill\.md)|(?:^|\/)\.(?:agents|codex|claude|cursor|github\/instructions)\//i
 
 type AgentReadinessFolder = { sourceFiles: number; sourceLines: number; entryPoints: string[]; guides: string[] }
 

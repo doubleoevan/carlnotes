@@ -1,4 +1,4 @@
-// the release tests' shared stubs: temporary spend records, a stub read of one suite and a run of the Rust plan on them
+// the release tests' shared stubs: temporary spend records, a stub read of one suite and a run of a plan on them
 import { Database } from "bun:sqlite"
 import { onTestFinished, spyOn } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
@@ -13,8 +13,9 @@ import { priceReleasePlan, type ReleasePlanName, type ReleaseSuite } from "./rel
 // the hold that the stub suite takes for its one call, in cents
 export const STUB_HOLD_CENTS = 50
 
-// the keys of the Rust plan's own suites in run order
+// the keys of the Rust plan's and the JVM plan's own suites in run order
 export const RUST_SUITE_KEYS = ["full/parcel-tracker", "full/tech-stack-rust", "incremental/parcel-tracker"]
+export const JVM_SUITE_KEYS = ["full/order-fulfillment", "full/tech-stack-jvm", "incremental/order-fulfillment"]
 
 // the files of one release run, all in a temporary folder
 type ReleaseRunPaths = { spendRecordPath: string; priceHistoryPath: string; progressPath: string }
@@ -73,8 +74,9 @@ export async function createReleaseRunPaths(suiteDollars: Record<string, number>
 	const priceHistoryPath = join(temporaryFolder, "prices.sqlite")
 	// Settle a few two cent charges, so that each suite's own recorded cost decides its estimate.
 	addSettledCharges(priceHistoryPath, "price", 3, 0.02)
-	const pricedSuites = await priceReleasePlan("rust-release", priceHistoryPath)
-	const finishedReports = pricedSuites.map((pricedSuite) => [
+	const rustPlan = await priceReleasePlan("rust-release", priceHistoryPath)
+	const jvmPlan = await priceReleasePlan("jvm-release", priceHistoryPath)
+	const finishedReports = [...rustPlan, ...jvmPlan].map((pricedSuite) => [
 		pricedSuite.key,
 		toFinishedReport({ ...pricedSuite, estimate: suiteDollars[pricedSuite.key] ?? 1 }),
 	])
@@ -147,22 +149,24 @@ type StubReleaseOptions = {
 	limitSetting: string | undefined
 	suiteStub: SuiteStub
 	isPlanOnly?: boolean
+	planName?: ReleasePlanName
 	checkCandidates?: (planName: ReleasePlanName) => Promise<void>
 }
 
 /**
- * Runs the Rust plan with the stub suite under the limit that the test names as the owner's. The candidate check passes
- * unless the test gives one of its own.
+ * Runs a plan with the stub suite under the limit that the test names as the owner's. The plan is Rust's and the
+ * candidate check passes unless the test gives its own.
  */
 export function runStubRelease({
 	releaseRunPaths,
 	limitSetting,
 	suiteStub,
 	isPlanOnly = false,
+	planName = "rust-release",
 	checkCandidates = async () => {},
 }: StubReleaseOptions): Promise<number> {
 	return runReleasePlan({
-		planName: "rust-release",
+		planName,
 		spendRecordPath: releaseRunPaths.spendRecordPath,
 		priceHistoryPath: releaseRunPaths.priceHistoryPath,
 		limitSetting,

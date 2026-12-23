@@ -12,7 +12,7 @@ import { isPythonDeclarationFile } from "./packageManifestPaths"
 import { readInspectionTree } from "./readInspectionTree"
 import { findWorkspaceMemberPaths, REPOSITORY_MODULE_MANIFEST_PATHS } from "./repositoryModules"
 import type { RepositoryName, RepositoryReader } from "./repositoryReader"
-import { redactSecretValues } from "./secretValues"
+import { findSecretValues, redactSecretValues } from "./secretValues"
 import { readSnapshotStream } from "./snapshotStream"
 
 // identify configuration files that may supply excerpts to prompts and films
@@ -24,8 +24,11 @@ const PERFORMANCE_CONFIG_PATH =
  */
 export function redactPerformanceConfigSecrets(snapshotFiles: Map<string, string>): void {
 	for (const [snapshotFilePath, sourceText] of snapshotFiles) {
-		if (PERFORMANCE_CONFIG_PATH.test(snapshotFilePath)) {
-			snapshotFiles.set(snapshotFilePath, redactSecretValues(sourceText))
+		// search with the path, because some settings count only in a file of their type
+		const isConfigFile = PERFORMANCE_CONFIG_PATH.test(snapshotFilePath)
+		const secretValues = isConfigFile ? findSecretValues(sourceText, snapshotFilePath) : []
+		if (secretValues.length) {
+			snapshotFiles.set(snapshotFilePath, redactSecretValues(sourceText, secretValues))
 		}
 	}
 }

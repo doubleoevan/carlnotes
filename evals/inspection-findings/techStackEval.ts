@@ -5,6 +5,7 @@ import { toInspectionReservationCents } from "@carlnotes/contracts/inspections"
 import { withInspectionCalls } from "@carlnotes/models/inspectionModelCalls"
 import { findInspectionFindings } from "@carlnotes/pipeline/inspections/findInspectionFindings"
 import { createMemoryCheckpointStore } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
+import { toMavenPackageName } from "@carlnotes/pipeline/inspections/mavenRegistry"
 import type { PackageReleaseEvidence } from "@carlnotes/pipeline/inspections/packageReleaseEvidence"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
@@ -55,6 +56,12 @@ export const TECH_STACK_FIXTURES = {
 	},
 	"tech-stack-rust": {
 		digest: "44ab97d9e34a9475e7e48c930463b794b2bf3e439c9b840aa702196b57f795c6",
+		minimumFoundCount: 3,
+		maximumExtraCount: 0,
+		toExpectedFix: joinFixLines,
+	},
+	"tech-stack-jvm": {
+		digest: "71b07aa996b4a87e593c6e0120d04e6dd131807f563c85b1e343a6eca76b6534",
 		minimumFoundCount: 3,
 		maximumExtraCount: 0,
 		toExpectedFix: joinFixLines,
@@ -397,6 +404,9 @@ async function findTechStackFindings({
 			loadGoModuleEvidence: loadFrozenEvidence,
 			loadPythonEvidence: loadRetiredReleaseEvidence,
 			loadRustEvidence: loadRetiredReleaseEvidence,
+			loadMavenEvidence: async (mavenCoordinate) => ({
+				releaseEvidence: await loadFrozenEvidence(toMavenPackageName(mavenCoordinate)),
+			}),
 			save,
 		},
 	})

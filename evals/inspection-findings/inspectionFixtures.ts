@@ -56,6 +56,8 @@ const REFUSED_HOSTS = [
 	"crates.io",
 	"static.crates.io",
 	"index.crates.io",
+	"repo1.maven.org",
+	"repo.maven.apache.org",
 	"github.com",
 	"api.github.com",
 	"codeload.github.com",

@@ -99,6 +99,29 @@ built and published by CI:
    worker runs the binary with `--version` at its start and stops if the binary is missing or its rules version differs
    from the code's.
 
+Java and Kotlin support adds about eleven seconds to a release build of the reader and at most 440 MiB to the tests'
+peak memory. Kotlin's generated parser is a 33.7 MB C file, 13 times Java's. Both crates were measured on 2026-12-23
+with four jobs: `main`'s crate with Rust support, and the same crate with Java and Kotlin. Each value is the higher of
+two runs.
+
+| Measure | With Rust | With Java and Kotlin |
+| --- | ---: | ---: |
+| `cargo test --locked` from a clean build directory | 50.5 s, 1,078 MiB peak | 41.7 s, 1,514 MiB peak |
+| `cargo build --release --locked` from a clean build directory | 33.1 s, 1,073 MiB peak | 44.2 s, 1,086 MiB peak |
+| Both commands with the dependencies built | 65.8 s | 65.8 s |
+| The Dockerfile's fallback compile in the runtime base image, four cores and 7 GB, one run | 41 s, 1.86 GB peak | 51 s, 1.91 GB peak |
+| Release binary on macOS | 9.9 MB | 17.0 MB |
+| The reader's own peak memory at 345 MB of TypeScript | 400 MB | 156 MB |
+
+The binary takes 18.2 MB for linux/amd64. The tests end sooner because the reader loads its rules faster: the same 122
+Rust rule tests run in 1.9 seconds instead of 10. The reader's own peak fell because each entry of its repository map
+takes fewer bytes.
+
+The first three rows are from an 18-core laptop. CI's `source-reader` job took three and a half minutes for the Rust
+change, 148 seconds of them for both commands. The clean builds of both crates take about as long on the laptop, so the
+job needs about four minutes with Java and Kotlin. Its limit is 30 minutes and its runner has 7 GB. The first push that
+changes the crate is the proof, so read the job's duration in that run.
+
 A reader change reaches production in one push: CI publishes the new tag before it starts the release, and the release
 builds the `worker` image that pulls it. Because the tag is a hash of the crate's files, a Dockerfile that builds a
 commit can only pull the binary of that commit's crate. A pull request that changes the crate passes CI's tests, but
@@ -136,7 +159,7 @@ slower and count more against their disk, so compare the rows with each other, n
 | `web`, the binary pulled | 106 s | 8.35 GB |
 | `web`, the crate compiled by the fallback | 143 s | 8.53 GB |
 
-The `web` row with the pull was measured before the `web` target held the binary, which adds one 8 MB layer. On
+The `web` row with the pull was measured before the `web` target held the binary, which adds one layer of 18 MB. On
 Northflank the one image filled the 16 GB disk once the Rust stage was added, and built in about seven minutes on
 32 GB. The `worker` image needs about half the old image's disk even when it compiles, so it would fit in 16 GB. The
 `web` image needs about nine tenths of it, the part that was already near 16 GB before Rust. Both build services keep
@@ -1028,8 +1051,9 @@ apart from them, 1 fallback publication at once, so a fallback never waits behin
 1.4 GB of its 4 GB at most, and the rest wait. If `temporal-worker` is killed for memory while large Inspections finish,
 lower `COMPARISON_CONCURRENCY` in `apps/worker/workflows/runInspectionActivities.ts` or give the service more
 memory. Each Inspection stores its selection as encrypted pages in `inspection_steps`, about 1.33 times its size, so
-about 460 MB at the limit. Its read evidence is under 30 MB at the limit, in the Inspection's row and again in the
-repository's.
+about 460 MB at the limit. Its read evidence at the limit is under 30 MB for TypeScript and about 42 MB for Java and
+Kotlin, in the Inspection's row and again in the repository's. The
+[measurement record](telemetry-coverage.md#comparing-readers) has both.
 
 An Inspection's podcast episode records as a child workflow on `inspections`, and its activities run on the podcast
 episode queues: its script and publish on `episode-recordings`, a scheduled Inspection's chapters on

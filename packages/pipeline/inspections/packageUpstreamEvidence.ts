@@ -4,11 +4,12 @@ import { toGitHubRepositoryUrl } from "@carlnotes/contracts/inspectionFindings"
 import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
 import { z } from "zod"
 import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
+import type { RootArtifactReads } from "./mavenReleaseTags"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPublished, type ReleaseNaming, toReleaseNaming } from "./packageReleaseNaming"
+import { toVersionRules } from "./packageVersions"
 import { parseRepositoryToml } from "./parseRepositoryToml"
 import { distributionName } from "./pythonProjects"
-import { comparePythonVersions } from "./pythonVersions"
 import {
 	isRepositoryDirectory,
 	type RepositoryName,
@@ -26,8 +27,11 @@ export type PackageUpstream = {
 	repositoryUrl: string
 	// the package's folder if its repository holds more than one package
 	directory?: string
-	// the lowest version of a crate installed in the inspected repository. only a later version's bare tag is checked
+	// the lowest version of a crate or a Maven package that the inspected repository uses. only the tags of later versions
+	// are checked
 	earliestInstalledVersion?: string
+	// reads the tag that Maven Central names for a version of the package
+	readReleaseTag?: (releaseVersion: string) => Promise<string | undefined>
 }
 
 // the releases of one repository, which every package of the repository shares in one Inspection
@@ -40,6 +44,8 @@ export type UpstreamReleases = {
 	rootPackage?: string
 	// the repository's root Cargo.toml by tag, once a crate of the repository reads one
 	rootManifestReads?: RootManifestReads
+	// the artifact that the root build file names by tag, once a Maven package of the repository reads one
+	rootArtifactReads?: RootArtifactReads
 }
 
 // how many repositories keep their releases for the next package
@@ -234,11 +240,12 @@ async function readUpstreamReleases({
 	const upstreamRepository = await reader.readRepository(repositoryUrl)
 	const coverage: Pick<UpstreamReleases, "incomplete" | "packageCoverageReasons"> = { incomplete: false }
 	const releases = await readReleasePages(reader, repository, coverage)
-	// bare version tags and root changelogs need a matching single-package manifest. a Go tag names its module's folder
-	// and a crate's manifest is read at each tag
+	// bare version tags and root changelogs need a matching single-package manifest. a Go tag names its module's folder,
+	// and a crate's manifest and a Maven repository's root build file are read at each tag
 	const needsRoot =
 		ecosystem !== "go" &&
 		ecosystem !== "cargo" &&
+		ecosystem !== "maven" &&
 		!coverage.incomplete &&
 		(releases.length === 0 || releases.some((release) => !release.tagName.includes("@")))
 	// load root metadata only if needed
@@ -334,8 +341,8 @@ async function addReleaseEvidence({
 	) {
 		await addChangelog({ releaseEvidence, upstream, reader, repository, repositoryUrl, releaseNaming, seenVersions })
 	}
-	// Order PyPI releases with the same comparison used for selecting the latest version.
-	const compareVersions = releaseEvidence.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order
+	// order the releases with the same comparison that selected the latest version
+	const { compareVersions } = toVersionRules(releaseEvidence.ecosystem)
 	releaseEvidence.changes.sort((first, second) => compareVersions(first.version, second.version))
 }
 
@@ -370,12 +377,12 @@ async function addChangelog({
 	if (!changelog) {
 		return
 	}
-	// Let the Python version validator and the published index decide which PyPI headings qualify.
-	const python = releaseEvidence.ecosystem === "pypi"
-	const boundary = python ? /^#{1,3}\s+(?=\[?v?\d)/m : /^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m
-	const version = python ? /^\[?v?(\d[^\]\s]*)(?:\]|\s|$)/ : /^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/
-	for (const section of changelog.text.slice(0, 300000).split(boundary)) {
-		const headingVersionText = section.match(version)?.[1]
+	// let the version rules and the published index decide which headings of a PyPI or Maven package qualify
+	const isAnyVersionForm = releaseEvidence.ecosystem === "pypi" || releaseEvidence.ecosystem === "maven"
+	const headingPattern = isAnyVersionForm ? /^#{1,3}\s+(?=\[?v?\d)/m : /^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m
+	const versionPattern = isAnyVersionForm ? /^\[?v?(\d[^\]\s]*)(?:\]|\s|$)/ : /^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/
+	for (const section of changelog.text.slice(0, 300000).split(headingPattern)) {
+		const headingVersionText = section.match(versionPattern)?.[1]
 		const packageVersion = headingVersionText && releaseNaming.toHeadingVersion(headingVersionText)
 		// skip missing or ineligible versions
 		if (!packageVersion || !isPublished(releaseEvidence, packageVersion) || seenVersions.has(packageVersion)) {

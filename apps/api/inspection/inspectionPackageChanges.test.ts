@@ -1,6 +1,15 @@
-import { expect, test } from "bun:test"
+import { afterAll, expect, test } from "bun:test"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
-import { getReplacedReviewFingerprints, toPackageFilterCounts, toPackageIssuePage } from "./inspectionPackageChanges"
+import { restoreConnectionPool, stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
+import { inspectionFindings, inspections } from "@carlnotes/db/schema/inspections"
+import {
+	getReplacedReviewFingerprints,
+	readPublishedPackageChangeData,
+	toPackageFilterCounts,
+	toPackageIssuePage,
+} from "./inspectionPackageChanges"
+
+afterAll(restoreConnectionPool)
 
 // Two actions share one symbol. The release notice has no code location or finding ID.
 const packageChange: InspectionPackageChange = {
@@ -67,5 +76,52 @@ test("status counts count actions once and type counts reflect selected statuses
 	expect(toPackageFilterCounts(rows, packageChanges, true, ["open"], ["Deprecations"])).toEqual({
 		actionable: 1,
 		Deprecations: 1,
+	})
+})
+
+test("a published change keeps its evidence in a package below a Java source root and drops build output", async () => {
+	// a change whose call sites are in a package named out and in build output, and a change that build output declares
+	const sourceRootFilePath = "services/orders/src/main/java/com/acme/adapter/out/OrderClient.java"
+	const packageCallSite = { filePath: sourceRootFilePath, symbolName: "OrderClient", line: 12, api: "send" }
+	const sourceRootChange = {
+		...packageChange,
+		inspectionFindingId: undefined,
+		inspectionFindingFingerprint: "order-client",
+		packageCallSites: [packageCallSite, { ...packageCallSite, filePath: "services/orders/build/OrderClient.java" }],
+	}
+	const buildOutputChange = { ...sourceRootChange, declaringWorkspacePaths: ["services/orders/build/tmp"] }
+
+	// the rows of the latest publication and of the finding that the change's fingerprint matches
+	const publicationRow = toSelectionRow(
+		{
+			startedAt: inspections.startedAt,
+			commitSha: inspections.commitSha,
+			commitSubject: inspections.commitSubject,
+			inspectionPackageChanges: inspections.inspectionPackageChanges,
+		},
+		{
+			startedAt: "2026-12-01T00:00:00.000Z",
+			commitSha: "abc1234",
+			commitSubject: "Add the order client",
+			inspectionPackageChanges: { rows: [sourceRootChange, buildOutputChange], incomplete: false },
+		},
+	)
+	const findingRow = toSelectionRow(
+		{
+			id: inspectionFindings.id,
+			fingerprint: inspectionFindings.fingerprint,
+			status: inspectionFindings.status,
+			filePath: inspectionFindings.filePath,
+		},
+		{ id: "finding-1", fingerprint: "order-client", status: "open", filePath: sourceRootFilePath },
+	)
+	stubConnectionPool(({ text }) => (text.includes('from "inspections"') ? [publicationRow] : [findingRow]))
+
+	// the stored finding and the call site below the source root stay, and build output leaves
+	const { page: changePage } = await readPublishedPackageChangeData("topic-1")
+	expect(changePage.inspectionPackageChanges).toHaveLength(1)
+	expect(changePage.inspectionPackageChanges[0]).toMatchObject({
+		inspectionFindingId: "finding-1",
+		packageCallSites: [packageCallSite],
 	})
 })

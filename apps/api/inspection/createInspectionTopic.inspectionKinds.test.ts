@@ -196,6 +196,39 @@ test("a Cargo package with its Cargo.toml previews and starts, and Rust source w
 	expect(refusal).toMatchObject({ refusal: "unsupportedStack" })
 })
 
+test("a Maven module and a Gradle project preview and start, and Java source with no build file is refused", async () => {
+	// a Maven module beside a Gradle project, with a build wrapper that is no source
+	const request = { inspectionKind: "upgrades" }
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "orders/pom.xml", size: 100 },
+		{ path: "orders/src/main/java/com/acme/Order.java", size: 200 },
+		{ path: "worker/gradlew", size: 5_000 },
+		{ path: "worker/build.gradle.kts", size: 50 },
+		{ path: "worker/src/main/kotlin/com/acme/Worker.kt", size: 150 },
+	]
+	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(status).toBe(200)
+	expect(preview).toMatchObject({ inspectableBytes: 500 })
+	expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(200)
+
+	// each kind of build file is enough by itself
+	for (const buildFilePath of ["pom.xml", "build.gradle", "build.gradle.kts"]) {
+		stubbedInspectionTopicCreate.tree = [
+			{ path: buildFilePath, size: 100 },
+			{ path: "src/main/java/com/acme/Order.java", size: 200 },
+		]
+		expect((await postInspectionTopic("/inspection-topics/preview", request))[1]).toMatchObject({
+			inspectableBytes: 300,
+		})
+		expect((await postInspectionTopic("/inspection-topics", request))[0]).toBe(200)
+	}
+
+	// Java source with no build file declares no packages
+	stubbedInspectionTopicCreate.tree = [{ path: "src/main/java/com/acme/Order.java", size: 200 }]
+	const [, refusal] = await postInspectionTopic("/inspection-topics/preview", request)
+	expect(refusal).toMatchObject({ refusal: "unsupportedStack" })
+})
+
 test("a repository with npm workspaces and a Go module starts one Inspection of both", async () => {
 	// the Go module is outside every npm workspace. the module belongs to the rest of the repository
 	stubbedInspectionTopicCreate.tree = [

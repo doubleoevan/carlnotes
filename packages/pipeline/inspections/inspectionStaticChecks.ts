@@ -1,6 +1,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionSubject, performanceControlSubjects } from "@carlnotes/contracts/inspections"
-import { isGuideCandidate, isReadmePath } from "./inspectableFiles"
+import { isGuideCandidate } from "./inspectableFiles"
+import { isReadmePath } from "./inspectionFileRules"
 
 // the Security pre-pass's checks: a sink called with a value that is not constant, or a secret-shaped value
 type SecurityCheckName =
@@ -49,6 +50,9 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 
 // a JavaScript or TypeScript file
 export const SCRIPT_PATH_PATTERN = /\.[cm]?[jt]sx?$/i
+
+// a settings file. the source reader's settingsPath pattern names the same files
+export const SETTINGS_PATH_PATTERN = /\.(?:jsonc?|ya?ml|toml|properties)$/i
 
 // the most candidates the Quality and Security checks keep for one subject
 export const MAX_SUBJECT_CANDIDATES = 1000
@@ -104,13 +108,18 @@ const workerQueue =
 // the Go calls that the source reader's workerQueue rule finds
 const goWorkerRegistration =
 	/\b(?:asynq|machinery)\.NewServer\(|\bworker\.New\(|\bwork\.NewWorkerPool\(|\briver\.(?:NewClient|NewWorkers|AddWorker)\(|\b(?:kafka|sarama)\.New(?:Reader|Consumer(?:Group)?)\(|\.Queue(?:Declare|Subscribe|SubscribeSync)\(/
+// the Java and Kotlin annotations and calls that the same rule finds
+const jvmWorkerRegistration =
+	/@(?:Scheduled|(?:Kafka|Rabbit|Sqs|Jms)Listener)\b|\.(?:newWorker|registerWorkflowImplementationTypes|registerActivitiesImplementations)\(/
 
 /**
  * Checks whether a line registers a worker or a queue outside quoted strings and comments.
  */
 export function isWorkerQueueLine(line: string): boolean {
 	const codeLine = line.replace(quotedStringsAndComments, " ").replace(/`[^`]*`/g, " ")
-	return workerQueue.test(codeLine) || goWorkerRegistration.test(codeLine)
+	return [workerQueue, goWorkerRegistration, jvmWorkerRegistration].some((workerPattern) =>
+		workerPattern.test(codeLine),
+	)
 }
 
 const releaseInstruction =
@@ -122,9 +131,9 @@ const deploymentFile =
 
 // Config and operational helpers can change an invocation even without a source import.
 const modelControlPath =
-	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|[cm]?[jt]sx?|py|rb|go|rs|sh)$/i
+	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|sh)$/i
 const workerControlPath =
-	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|[cm]?[jt]sx?|py|rb|go|rs|sh)$/i
+	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|sh)$/i
 
 /**
  * Checks for external settings that can affect a model call or worker without a source import.
@@ -138,7 +147,7 @@ export function isPerformanceControlPath(
 		return false
 	}
 	// A single config may govern both the provider and the worker.
-	const config = /\.(?:jsonc?|ya?ml|toml)$/i.test(path) ? (text ?? "") : ""
+	const config = SETTINGS_PATH_PATTERN.test(path) ? (text ?? "") : ""
 
 	// match model controls and provider settings
 	if (subject === "aiCalls") {

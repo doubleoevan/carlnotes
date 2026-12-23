@@ -1,7 +1,8 @@
 //! Writes the manifests of the tests, reads Rust files as one batch of a read does, lists what each file's reading
 //! says and checks what a kind's rules see in one library file.
 
-use source_reader::file_reader::{FileReader, FileReading};
+use source_reader::file_reader::FileReader;
+use source_reader::file_reading::FileReading;
 use source_reader::import_resolver::{ImportResolver, is_resolver_manifest};
 use source_reader::read_request::InspectionKind;
 use source_reader::read_result::{PackageManifest, SourceFile};
@@ -50,7 +51,7 @@ tokio-postgres = \"0.7\"
 /// Holds the readings of one batch.
 pub struct BatchReading {
     /// Holds each file's reading.
-    file_readings: Vec<FileReading>,
+    file_readings: Vec<Box<FileReading>>,
 }
 
 /// Reads a package of one manifest and one library file as one batch.
@@ -83,10 +84,10 @@ pub fn read_batch(
     let file_reader = FileReader::new(inspection_kind, import_resolver).unwrap();
 
     // read the batch's files and complete them the way the end of a read does
-    let mut file_readings: Vec<FileReading> = selected_files
+    let mut file_readings: Vec<Box<FileReading>> = selected_files
         .iter()
         .filter(|(path, _)| batch_paths.contains(path))
-        .map(|(path, file_text)| file_reader.read((*path).to_owned(), file_text).unwrap())
+        .map(|(path, file_text)| Box::new(file_reader.read((*path).to_owned(), file_text).unwrap()))
         .collect();
     link_rust_files(&mut file_readings);
     BatchReading { file_readings }
@@ -166,7 +167,7 @@ impl BatchReading {
                     .container
                     .as_deref()
                     .map(|container_name| format!("{container_name}."));
-                let start_line = source_symbol.start_line.unwrap_or(source_symbol.line);
+                let start_line = source_symbol.start_line.map_or(source_symbol.line, u32::from);
 
                 // write the kind, the name and the lines
                 let visibility = if source_symbol.exported {
@@ -187,7 +188,7 @@ impl BatchReading {
 
     /// Returns what a manifest declares. A manifest that does not parse declares nothing.
     pub fn package_manifest(&self, path: &str) -> Option<&PackageManifest> {
-        self.file_reading(path).package_manifest.as_ref()
+        self.file_reading(path).package_manifest.as_deref()
     }
 
     /// Returns the reading of one file.

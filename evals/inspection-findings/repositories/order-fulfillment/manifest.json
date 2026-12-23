@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910051,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "order-fulfillment",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Orders from payment to the carrier, on Spring Boot with Java and Kotlin",
+	"commitSha": "037e3103a513a3436a31b7441256f160ef609098e3e6082b4cd181c413703256",
+	"releases": [],
+	"contextPages": []
+}

@@ -69,7 +69,12 @@ export type InspectionReadPlan = InspectionSourceRead & {
 export const INSPECTION_READ_RULES = "snapshot-v1/notes-v1"
 
 // the path pattern of each language that gained syntax support after map version 2
-const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = { python: /\.py$/i, rust: /\.rs$/i }
+const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = {
+	python: /\.py$/i,
+	rust: /\.rs$/i,
+	java: /\.java$/i,
+	kotlin: /\.kts?$/i,
+}
 
 // the base list of languages, which every reader of map version 2 parsed as syntax
 const BASE_SYNTAX_LANGUAGES = SYNTAX_LANGUAGES.filter(

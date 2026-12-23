@@ -6,7 +6,7 @@ pub mod text_conditions;
 pub mod text_patterns;
 pub mod text_spans;
 
-use std::collections::HashSet;
+use std::cell::{OnceCell, RefCell};
 
 use regex::Regex;
 use serde::Deserialize;
@@ -94,22 +94,18 @@ impl TextRules {
         source_text: &str,
         only_check_name: Option<&str>,
     ) -> Vec<SourceCandidate> {
-        if self.rules.is_empty() || self.documentation_path.is_match(path) {
+        let is_wanted = |rule: &&TextRule| only_check_name.is_none_or(|check_name| rule.check_name == check_name);
+        if !self.rules.iter().any(|rule| is_wanted(&rule)) || self.documentation_path.is_match(path) {
             return Vec::new();
         }
 
         // blank the comments and keep their line breaks. a comment cannot match
         let source_text = blank_comments(source_text);
         let source_lines: Vec<&str> = source_text.split('\n').collect();
-        let model_call_aliases: HashSet<&str> = self
-            .model_call_alias
-            .captures_iter(&source_text)
-            .filter_map(|captures| captures.get(1).or_else(|| captures.get(2)))
-            .map(|alias| alias.as_str())
-            .collect();
+        let model_call_aliases = OnceCell::new();
+        let path_matches = RefCell::new(Vec::new());
 
-        // run the rules on each line and what surrounds the line
-        let is_wanted = |rule: &&TextRule| only_check_name.is_none_or(|check_name| rule.check_name == check_name);
+        // run the wanted rules on each line and what surrounds the line
         let mut candidates: Vec<SourceCandidate> = Vec::new();
         for line_index in 0..source_lines.len() {
             let line_texts = LineTexts::new(&source_lines, line_index, &self.code_patterns);
@@ -119,18 +115,21 @@ impl TextRules {
             // run the rules in order
             let line_context = LineContext {
                 path,
+                path_matches: &path_matches,
                 line_texts: &line_texts,
+                source_text: &source_text,
+                model_call_alias: &self.model_call_alias,
                 model_call_aliases: &model_call_aliases,
                 named_call: &self.named_call,
             };
             for rule in self.rules.iter().filter(is_wanted) {
                 if self.takes_line(rule, &line_context) {
                     candidates.push(SourceCandidate {
-                        path: path.to_owned(),
+                        path: path.into(),
                         line: line_index + 1,
-                        check_name: rule.check_name.clone(),
+                        check_name: rule.check_name.as_str().into(),
                         check_observation: None,
-                        subject: rule.subject.clone(),
+                        subject: rule.subject.as_str().into(),
                     });
                 }
             }
@@ -139,7 +138,7 @@ impl TextRules {
     }
 
     /// Says whether a rule takes a line: the rule matches, and the earlier check that it names does not take the line.
-    fn takes_line(&self, rule: &TextRule, line_context: &LineContext<'_>) -> bool {
+    fn takes_line<'file>(&'file self, rule: &'file TextRule, line_context: &LineContext<'file, '_>) -> bool {
         if !rule.is_match(line_context) {
             return false;
         }
@@ -172,8 +171,8 @@ impl TextRule {
     }
 
     /// Says whether a line matches.
-    fn is_match(&self, line_context: &LineContext<'_>) -> bool {
-        let is_met = |condition: &TextCondition| condition.is_met(line_context);
+    fn is_match<'file>(&'file self, line_context: &LineContext<'file, '_>) -> bool {
+        let is_met = |condition: &'file TextCondition| condition.is_met(line_context);
         self.all.iter().all(is_met)
             && (self.any.is_empty() || self.any.iter().any(is_met))
             && !self.none.iter().any(is_met)
@@ -193,7 +192,7 @@ mod tests {
             .unwrap()
             .list_candidates(path, source_text, only_check_name)
             .into_iter()
-            .map(|candidate| (candidate.check_name, candidate.line))
+            .map(|candidate| (candidate.check_name.to_string(), candidate.line))
             .collect()
     }
 
@@ -314,5 +313,41 @@ mod tests {
         let source_text = "readFileSync(path)\ncreateQueue(rollout)\nrollout(service)";
         let release_checks = to_checks("deploy/worker.ts", source_text, Some("release"));
         assert_eq!(release_checks, [("release".to_owned(), 3)]);
+    }
+
+    #[test]
+    fn lists_one_check_the_way_every_check_lists_it() {
+        let text_patterns = TextPatterns::load().unwrap();
+        let text_rules = TextRules::load("performance/text", &text_patterns).unwrap();
+
+        // read lines that the release check finds, lines that a worker queue takes first and lines of other checks
+        let mut release_count = 0;
+        for (path, source_text) in [
+            ("deploy/worker.ts", "createQueue(rollout)\nkubectl apply -f service.yml"),
+            ("Procfile", "web: bin/start\nworker: new Worker(name)"),
+            (
+                "deploy/Worker.java",
+                "client.newWorker(queue);\n// kubectl rollout restart\nkubectl rollout restart",
+            ),
+            ("src/orders.py", "for row in rows:\n    session.execute(row)"),
+            ("docs/deploy.yml", "kind: Deployment"),
+        ] {
+            let mut release_candidates = text_rules.list_candidates(path, source_text, None);
+            release_candidates.retain(|candidate| candidate.check_name == "release");
+            release_count += release_candidates.len();
+            assert_eq!(
+                text_rules.list_candidates(path, source_text, Some("release")),
+                release_candidates,
+                "{path}: {source_text}"
+            );
+        }
+
+        // a check that no rule names finds nothing
+        assert_eq!(release_count, 3);
+        assert!(
+            text_rules
+                .list_candidates("Procfile", "web: bin/start", Some("unknown"))
+                .is_empty()
+        );
     }
 }

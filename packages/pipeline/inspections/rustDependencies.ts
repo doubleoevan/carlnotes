@@ -280,7 +280,7 @@ function findRustVersion(
 	// a package with no toolchain file reads an empty text, which names no channel
 	const nearestToolchainPath = toolchainPaths.find((toolchainPath) => files.get(toolchainPath)) ?? ""
 	const toolchainChannel = channelsByToolchainPath.getOrInsertComputed(nearestToolchainPath, () =>
-		readToolchainChannel(files.get(nearestToolchainPath) ?? ""),
+		readToolchainChannel(files.get(nearestToolchainPath) ?? "", files),
 	)
 	const declaredVersions = [toolchainChannel, cargoManifest.rustVersion]
 	return declaredVersions
@@ -289,14 +289,14 @@ function findRustVersion(
 }
 
 // a toolchain file is a table with a channel, or in its older form one line that names the channel
-function readToolchainChannel(toolchainText: string): string | undefined {
+function readToolchainChannel(toolchainText: string, files: ReadonlyMap<string, string>): string | undefined {
 	const toolchainLine = toolchainText.trim()
 	if (!/[=[\n]/.test(toolchainLine)) {
 		return toolchainLine
 	}
 	// a table that does not parse names no channel
 	try {
-		const toolchainFile = parseRepositoryToml(toolchainText) as { toolchain?: { channel?: unknown } }
+		const toolchainFile = parseRepositoryToml(toolchainText, files) as { toolchain?: { channel?: unknown } }
 		const toolchainChannel = toolchainFile.toolchain?.channel
 		return typeof toolchainChannel === "string" ? toolchainChannel.trim() : undefined
 	} catch {

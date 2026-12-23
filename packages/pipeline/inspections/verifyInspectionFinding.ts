@@ -222,6 +222,12 @@ function isActionableLine(focusLineText: string): boolean {
 	// `fn`, so a JavaScript variable of that name is no declaration
 	const rustDeclarationPattern =
 		/^(?:(?:pub(?:\([^)]*\))?|const|async|unsafe|extern(?:\s+"[^"]*")?)\s+)*fn\s+(?:r#)?\w+\s*[<(][^{}]*(?:\{\s*)?$/
+	// match a Kotlin declaration with its modifiers, receiver and return type, up to the start of its body. a line with an
+	// equals sign can hold the body itself
+	const kotlinDeclarationPattern = /^(?:[a-z]+\s+)*fun\s[^(){}=]+\([^{}=]*(?:\{\s*)?$/
+	if (kotlinDeclarationPattern.test(focusLineText)) {
+		return false
+	}
 	// Reject bare declarations, empty delimiters and comments.
 	return (
 		Boolean(focusLineText) &&

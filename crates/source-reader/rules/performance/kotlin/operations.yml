@@ -1,0 +1,29 @@
+# names what only a Kotlin file's Performance checks read. `performance/jvm/operations.yml` names the checks.
+# a function counts only through its import, never by its name alone
+
+# a lambda of one of these functions runs as a coroutine
+coroutineBuilders:
+  - kotlinx.coroutines.launch
+  - kotlinx.coroutines.async
+  - kotlinx.coroutines.coroutineScope
+  - kotlinx.coroutines.supervisorScope
+  - kotlinx.coroutines.withTimeout
+  - kotlinx.coroutines.withTimeoutOrNull
+  - kotlinx.coroutines.flow.flow
+  - kotlinx.coroutines.flow.channelFlow
+  - kotlinx.coroutines.flow.callbackFlow
+  - kotlinx.coroutines.future.future
+  - kotlinx.coroutines.reactor.mono
+  - kotlinx.coroutines.reactor.flux
+# a lambda of one of these functions runs on the dispatcher that the call names
+dispatchedFunctions: [kotlinx.coroutines.withContext]
+# a lambda of one of these functions can block its thread
+interruptibleFunctions: [kotlinx.coroutines.runInterruptible]
+# a call of one of these functions blocks its thread
+blockingFunctions: [kotlinx.coroutines.runBlocking]
+# a call of one of these functions starts a coroutine. a start for each element of a collection has no limit
+startFunctions:
+  - kotlinx.coroutines.async
+  - kotlinx.coroutines.launch
+# a call of one of these operations holds every row of a stream in memory. `collect` walks a Kotlin flow row by row
+collectOperations: [collectList, toList, toSet]

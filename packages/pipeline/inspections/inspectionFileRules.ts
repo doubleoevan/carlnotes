@@ -1,4 +1,4 @@
-import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
+import { inspectionPathExclusion, toSourceRootPath } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Match the reader’s supported source and configuration formats.
@@ -96,6 +96,9 @@ const EXCLUDED_FOLDER_NAMES = new Set([
 	"coverage",
 	".git",
 	"__pycache__",
+	".gradle",
+	"generated-sources",
+	"generated-test-sources",
 ])
 
 const TEST_FOLDER_NAMES = new Set(["test", "tests", "__tests__"])
@@ -119,6 +122,7 @@ const LOCKFILE_NAMES = new Set([
 	"pubspec.lock",
 	"mix.lock",
 	"Package.resolved",
+	"gradle.lockfile",
 ])
 
 const MINIFIED_NAME_PART = ".min."
@@ -126,6 +130,13 @@ const TEST_NAME_PARTS = [".test.", ".spec."]
 const GENERATED_NAME_PARTS = [".gen.", ".generated.", "_pb2.", ".pb."]
 
 const MIGRATIONS_FOLDER_NAME = "migrations"
+
+// a test source set of a Maven or Gradle build. it is a folder directly below src that is named test, androidTest or
+// testFixtures, or whose name ends in Test
+const JVM_TEST_SOURCE_SET_PATTERN = /(?:^|\/)src\/(?:test|androidTest|testFixtures|[^/]*Test)\//
+// a Java or Kotlin test class by the end of its base name. IT counts only after a lowercase letter or a digit, so
+// OrderIT is a test and KIT is not
+const JVM_TEST_NAME_PATTERN = /(?:^|\/)[^/]*(?:Tests?|TestCase|(?<=[a-z0-9])IT(?:Case)?)\.(?:java|kt)$/
 
 export type SplitPath = { folderNames: string[]; folderPath: string; fileName: string }
 
@@ -139,20 +150,27 @@ export function toSplitPath(filePath: string): SplitPath {
 }
 
 export function isExcludedByFolder({ folderNames, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
+	// Read the folders through a Java or Kotlin source root and no package below it.
+	const sourceRootFolderPath = toSourceRootPath(folderNames.join("/").concat("/"))
+	const sourceRootFolderNames = sourceRootFolderPath.split("/").slice(0, -1)
 	// Reject excluded ancestors anywhere in the path.
-	const isUnderExcludedFolder = folderNames.some(
+	const isUnderExcludedFolder = sourceRootFolderNames.some(
 		(folderName) =>
 			EXCLUDED_FOLDER_NAMES.has(folderName) ||
 			(!shouldIncludeTests && TEST_FOLDER_NAMES.has(folderName)) ||
 			GENERATED_FOLDER_NAMES.has(folderName) ||
 			folderName === SNAPSHOT_FOLDER_NAME,
 	)
-	if (isUnderExcludedFolder || inspectionPathExclusion(folderNames.join("/").concat("/")) === "generated") {
+	if (isUnderExcludedFolder || inspectionPathExclusion(sourceRootFolderPath) === "generated") {
+		return true
+	}
+	// Leave out a Maven or Gradle test source set that no test folder name matches.
+	if (!shouldIncludeTests && isJvmTest(sourceRootFolderPath)) {
 		return true
 	}
 
 	// Keep migration code while excluding generated schema snapshots.
-	return fileName.endsWith(".json") && folderNames.includes(MIGRATIONS_FOLDER_NAME)
+	return fileName.endsWith(".json") && sourceRootFolderNames.includes(MIGRATIONS_FOLDER_NAME)
 }
 
 /** Match the Python test filenames outside conventional test folders too. */
@@ -167,6 +185,11 @@ export function isRustTest(filePath: string): boolean {
 	return /(?:^|\/)(?:benches\/.*|tests|[^/]*_tests?)\.rs$/i.test(filePath)
 }
 
+/** Match a file in a Maven or Gradle test source set, and a Java or Kotlin test class by its name in any folder. */
+export function isJvmTest(filePath: string): boolean {
+	return JVM_TEST_SOURCE_SET_PATTERN.test(filePath) || JVM_TEST_NAME_PATTERN.test(filePath)
+}
+
 export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
 	// Exclude lockfiles, minified files and snapshots.
 	if (LOCKFILE_NAMES.has(fileName) || fileName.includes(MINIFIED_NAME_PART) || fileName.endsWith(".snap")) {
@@ -174,7 +197,8 @@ export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncl
 	}
 
 	// Respect the kind’s test and generated file policy.
-	if (!shouldIncludeTests && (isPythonTest(fileName) || isRustTest(`${folderPath}/${fileName}`))) {
+	const isTestByName = isPythonTest(fileName) || isRustTest(`${folderPath}/${fileName}`) || isJvmTest(fileName)
+	if (!shouldIncludeTests && isTestByName) {
 		return true
 	}
 	return [...(shouldIncludeTests ? [] : TEST_NAME_PARTS), ...GENERATED_NAME_PARTS].some((namePart) =>
@@ -210,4 +234,21 @@ export function sharedExclusion(entry: RepositoryTreeEntry): string | undefined 
 	}
 	// Match whole folder names independently of case.
 	return inspectionPathExclusion(entry.path)
+}
+
+// a README file name, with or without an extension, in any case
+const README_FILE_NAME = /^readme(\.[^.]+)?$/i
+
+/**
+ * Returns whether a path names a README, with or without an extension, in any case.
+ */
+export function isReadmePath(path: string): boolean {
+	return README_FILE_NAME.test(path.split("/").at(-1) ?? "")
+}
+
+// Keep the same manifest names for scope selection and priority.
+export function isProjectManifest(path: string): boolean {
+	return /(^|\/)(package\.json|pnpm-workspace\.yaml|go\.work|go\.mod|pom\.xml|Cargo\.toml|pyproject\.toml|Gemfile|composer\.json|(build|settings)\.gradle(\.kts)?|[^/]+\.csproj)$/.test(
+		path,
+	)
 }

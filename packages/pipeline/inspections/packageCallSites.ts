@@ -55,8 +55,9 @@ export function bindPackageCallSites({
 	const requiredModulePaths = toRequiredModulePaths(packageUsage.packageManifests)
 	// Bind verified uses to the declaring project.
 	for (const packageCallSite of packageUsage.packageCallSites) {
+		// a use in Java or Kotlin code is bound with the Maven packages
 		const { ecosystem, packageName: importedName, filePath } = packageCallSite
-		if (!files.has(filePath)) {
+		if (ecosystem === "maven" || !files.has(filePath)) {
 			continue
 		}
 		// look the package up where the file's workspace declares it

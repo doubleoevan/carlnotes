@@ -266,7 +266,9 @@ export function toVideoSceneBuildHash(fileHash: string): string {
 		fileHash === "ff19c4160459795bd633e83484d4d4a25a6d5abd22d05170b737914848acbe2e" ||
 		fileHash === "fe21faa6823a159bd37a51fdc0f310b8af141d3e2f04feb7ec77163d53acdfd1" ||
 		// Passing the animation planner's key to the chat model as an option leaves the renderer unchanged.
-		fileHash === "a57da395bebf7fd15badeeaa50d98aea04924f502f5237a2b70446f09b282973"
+		fileHash === "a57da395bebf7fd15badeeaa50d98aea04924f502f5237a2b70446f09b282973" ||
+		// adding the XML parser that reads Maven Central to the pipeline manifest leaves the renderer unchanged
+		fileHash === "853a4c083935067c0ad34a9a31c7c562e469a575fcc0cbe82bab0160302feea9"
 	) {
 		return "bc35731dab1550e02a3b9d560aa35b7d654663a709539c69d03c267ed339812e"
 	}

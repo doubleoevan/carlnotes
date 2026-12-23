@@ -7,8 +7,9 @@ use std::collections::HashSet;
 
 use tree_sitter::Node;
 
-use crate::read_result::{SourceSymbol, SymbolKind, to_start_line};
+use crate::read_result::{SourceSymbol, SymbolKind, to_line_number, to_start_line};
 use crate::repository_map::leading_lines::{LeadingLines, to_declaration_line};
+use crate::shared_text::SharedText;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_end_line, to_string_value, to_text};
 
 /// Holds what a node's children need to know about their place in the tree.
@@ -64,12 +65,12 @@ pub fn list_script_symbols(root_node: Node<'_>, source_text: &str) -> Vec<Source
         let line = to_declaration_line(node);
         for DeclaredSymbol { name, kind } in &declared_symbols {
             symbols.push(SourceSymbol {
-                name: name.clone(),
+                name: name.as_str().into(),
                 kind: *kind,
-                container: parent_node.container.clone(),
+                container: parent_node.container.as_deref().map(SharedText::from),
                 start_line: to_start_line(start_line, line),
-                line,
-                end_line: to_end_line(node),
+                line: to_line_number(line),
+                end_line: to_line_number(to_end_line(node)),
                 exported: parent_node.is_exported,
             });
         }
@@ -97,7 +98,7 @@ pub fn list_script_symbols(root_node: Node<'_>, source_text: &str) -> Vec<Source
 
     // mark the exported symbols. a list such as `export { listOrders }` exports names declared anywhere in the module
     for symbol in &mut symbols {
-        symbol.exported |= symbol.container.is_none() && exported_names.contains(symbol.name.as_str());
+        symbol.exported |= symbol.container.is_none() && exported_names.contains(&*symbol.name);
     }
     symbols
 }

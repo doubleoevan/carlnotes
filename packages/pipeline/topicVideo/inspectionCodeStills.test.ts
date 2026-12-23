@@ -308,6 +308,19 @@ test("a Security still of a committed key shows only the redacted key", async ()
 	}).lines
 	expect(backslashLines.join("\n")).not.toContain("Qm9vbGVhbjpzZWNyZXQ")
 
+	// a password that counts only in an XML file is redacted on the focus line and on the lines around it
+	const pomLines = toInspectionSourceLines({
+		filePath: "pom.xml",
+		fileText:
+			"<properties>\n<db.password>Tr0ub4dor</db.password>\n<mail.password>hunter2!</mail.password>\n</properties>",
+		startLine: 1,
+		endLine: 4,
+		focusSourceLine: 2,
+		inspectionKind: "security",
+		findingType: "hardcodedSecret",
+	}).lines
+	expect(pomLines.slice(1, 3)).toEqual(["<db.password>••••</db.password>", "<mail.password>••••</mail.password>"])
+
 	// a key block across lines is redacted on each of its lines, so the line numbers stay
 	const keyBlockLines = toInspectionSourceLines({
 		fileText: [

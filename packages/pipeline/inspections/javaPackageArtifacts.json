@@ -1,0 +1,1304 @@
+[
+	{
+		"checkedAt": [
+			"https://github.com/anthropics/anthropic-sdk-java/tree/v2.0.0",
+			"https://github.com/anthropics/anthropic-sdk-java/tree/v3.26.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.anthropic:anthropic-java-aws"],
+				"packages": ["com.anthropic.aws.auth.*", "com.anthropic.aws.backends.*"]
+			},
+			{
+				"artifactNames": ["com.anthropic:anthropic-java", "com.anthropic:anthropic-java-core"],
+				"packages": [
+					"com.anthropic.backends.*",
+					"com.anthropic.client.*",
+					"com.anthropic.config.*",
+					"com.anthropic.core.*",
+					"com.anthropic.credentials.*",
+					"com.anthropic.errors.*",
+					"com.anthropic.helpers.*",
+					"com.anthropic.models.*",
+					"com.anthropic.services.*"
+				]
+			},
+			{
+				"artifactNames": ["com.anthropic:anthropic-java-bedrock"],
+				"packages": ["com.anthropic.bedrock.backends.*"]
+			},
+			{
+				"artifactNames": ["com.anthropic:anthropic-java", "com.anthropic:anthropic-java-client-okhttp"],
+				"packages": ["com.anthropic.client.okhttp.*"]
+			},
+			{
+				"artifactNames": ["com.anthropic:anthropic-java-foundry"],
+				"packages": ["com.anthropic.foundry.backends.*"]
+			},
+			{
+				"artifactNames": ["com.anthropic:anthropic-java-vertex"],
+				"packages": ["com.anthropic.vertex.backends.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/FasterXML/jackson-core/tree/jackson-core-2.19.0",
+			"https://github.com/FasterXML/jackson-annotations/tree/jackson-annotations-2.19.0",
+			"https://github.com/FasterXML/jackson-databind/tree/jackson-databind-2.19.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.fasterxml.jackson.core:jackson-annotations"],
+				"packages": ["com.fasterxml.jackson.annotation.*"]
+			},
+			{
+				"artifactNames": ["com.fasterxml.jackson.core:jackson-core"],
+				"packages": ["com.fasterxml.jackson.core.*"]
+			},
+			{
+				"artifactNames": ["com.fasterxml.jackson.core:jackson-databind"],
+				"packages": ["com.fasterxml.jackson.databind.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/FasterXML/jackson-dataformats-text/tree/jackson-dataformats-text-2.19.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.fasterxml.jackson.dataformat:jackson-dataformat-csv"],
+				"packages": ["com.fasterxml.jackson.dataformat.csv.*"]
+			},
+			{
+				"artifactNames": ["com.fasterxml.jackson.dataformat:jackson-dataformat-properties"],
+				"packages": ["com.fasterxml.jackson.dataformat.javaprop.*"]
+			},
+			{
+				"artifactNames": ["com.fasterxml.jackson.dataformat:jackson-dataformat-toml"],
+				"packages": ["com.fasterxml.jackson.dataformat.toml.*"]
+			},
+			{
+				"artifactNames": ["com.fasterxml.jackson.dataformat:jackson-dataformat-yaml"],
+				"packages": ["com.fasterxml.jackson.dataformat.yaml.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/FasterXML/jackson-modules-java8/tree/jackson-modules-java8-2.19.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.fasterxml.jackson.datatype:jackson-datatype-jdk8"],
+				"packages": ["com.fasterxml.jackson.datatype.jdk8.*"]
+			},
+			{
+				"artifactNames": ["com.fasterxml.jackson.datatype:jackson-datatype-jsr310"],
+				"packages": ["com.fasterxml.jackson.datatype.jsr310.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/FasterXML/jackson-module-kotlin/tree/jackson-module-kotlin-2.19.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.fasterxml.jackson.module:jackson-module-kotlin"],
+				"packages": ["com.fasterxml.jackson.module.kotlin.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/ben-manes/caffeine/tree/v3.2.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.github.ben-manes.caffeine:caffeine"],
+				"packages": ["com.github.benmanes.caffeine.cache", "com.github.benmanes.caffeine.cache.stats.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://javadoc.io/doc/com.google.code.gson/gson/2.13.1"],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.google.code.gson:gson"],
+				"packages": ["com.google.gson.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://javadoc.io/doc/com.google.guava/guava/33.4.0-jre"],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.google.guava:guava"],
+				"packages": [
+					"com.google.common.annotations.*",
+					"com.google.common.base.*",
+					"com.google.common.cache.*",
+					"com.google.common.collect",
+					"com.google.common.escape",
+					"com.google.common.eventbus.*",
+					"com.google.common.graph.*",
+					"com.google.common.hash.*",
+					"com.google.common.io.*",
+					"com.google.common.math.*",
+					"com.google.common.net.*",
+					"com.google.common.primitives.*",
+					"com.google.common.reflect.*",
+					"com.google.common.util.concurrent"
+				]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/openai/openai-java/tree/v2.0.0",
+			"https://github.com/openai/openai-java/tree/v4.0.0",
+			"https://github.com/openai/openai-java/tree/v5.10.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.openai:openai-java", "com.openai:openai-java-core"],
+				"packages": [
+					"com.openai.auth.*",
+					"com.openai.azure.*",
+					"com.openai.client.*",
+					"com.openai.core.*",
+					"com.openai.credential.*",
+					"com.openai.errors.*",
+					"com.openai.helpers.*",
+					"com.openai.models.*",
+					"com.openai.services.*"
+				]
+			},
+			{
+				"artifactNames": ["com.openai:openai-java-bedrock"],
+				"packages": ["com.openai.bedrock.*"]
+			},
+			{
+				"artifactNames": [
+					"com.openai:openai-java",
+					"com.openai:openai-java-bedrock",
+					"com.openai:openai-java-client-okhttp",
+					"com.openai:openai-java-vertex"
+				],
+				"packages": ["com.openai.client.okhttp.*"]
+			},
+			{
+				"artifactNames": ["com.openai:openai-java-vertex"],
+				"packages": ["com.openai.vertex.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/square/okhttp/tree/parent-4.12.0",
+			"https://github.com/square/okhttp/tree/parent-5.1.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": [
+					"com.squareup.okhttp3:okhttp",
+					"com.squareup.okhttp3:okhttp-jvm",
+					"com.squareup.okhttp3:okhttp-testing-support",
+					"com.squareup.okhttp3:okhttp-urlconnection"
+				],
+				"packages": ["okhttp3"]
+			},
+			{
+				"artifactNames": ["com.squareup.okhttp3:okhttp-brotli"],
+				"packages": ["okhttp3.brotli.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.okhttp3:okhttp-coroutines"],
+				"packages": ["okhttp3.coroutines.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.okhttp3:okhttp-dnsoverhttps"],
+				"packages": ["okhttp3.dnsoverhttps.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.okhttp3:okhttp-java-net-cookiejar"],
+				"packages": ["okhttp3.java.net.cookiejar.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.okhttp3:logging-interceptor"],
+				"packages": ["okhttp3.logging.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.okhttp3:okhttp-sse"],
+				"packages": ["okhttp3.sse.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.okhttp3:okhttp-tls"],
+				"packages": ["okhttp3.tls.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/square/retrofit/tree/3.0.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["com.squareup.retrofit2:retrofit"],
+				"packages": ["retrofit2", "retrofit2.http.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:adapter-guava"],
+				"packages": ["retrofit2.adapter.guava.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:adapter-java8"],
+				"packages": ["retrofit2.adapter.java8.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:adapter-rxjava2"],
+				"packages": ["retrofit2.adapter.rxjava2.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:adapter-rxjava3"],
+				"packages": ["retrofit2.adapter.rxjava3.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:converter-gson"],
+				"packages": ["retrofit2.converter.gson.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:converter-jackson"],
+				"packages": ["retrofit2.converter.jackson.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:converter-kotlinx-serialization"],
+				"packages": ["retrofit2.converter.kotlinx.serialization.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:converter-moshi"],
+				"packages": ["retrofit2.converter.moshi.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:converter-protobuf"],
+				"packages": ["retrofit2.converter.protobuf.*"]
+			},
+			{
+				"artifactNames": ["com.squareup.retrofit2:converter-scalars"],
+				"packages": ["retrofit2.converter.scalars.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/apache/commons-io/tree/rel/commons-io-2.19.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["commons-io:commons-io"],
+				"packages": ["org.apache.commons.io.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/langchain4j/langchain4j/tree/1.0.0",
+			"https://github.com/langchain4j/langchain4j/tree/1.25.0",
+			"https://github.com/langchain4j/langchain4j-spring/tree/1.0.0-beta5",
+			"https://github.com/langchain4j/langchain4j-spring/tree/1.25.0-beta35"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-core"],
+				"packages": [
+					"dev.langchain4j.agent.tool",
+					"dev.langchain4j.data.audio.*",
+					"dev.langchain4j.data.document",
+					"dev.langchain4j.data.embedding.*",
+					"dev.langchain4j.data.image.*",
+					"dev.langchain4j.data.message.*",
+					"dev.langchain4j.data.pdf.*",
+					"dev.langchain4j.data.segment.*",
+					"dev.langchain4j.data.video.*",
+					"dev.langchain4j.exception.*",
+					"dev.langchain4j.guardrail.*",
+					"dev.langchain4j.memory.*",
+					"dev.langchain4j.model",
+					"dev.langchain4j.model.audio.*",
+					"dev.langchain4j.model.batch.*",
+					"dev.langchain4j.model.catalog.*",
+					"dev.langchain4j.model.chat.*",
+					"dev.langchain4j.model.decision.*",
+					"dev.langchain4j.model.embedding",
+					"dev.langchain4j.model.embedding.listener.*",
+					"dev.langchain4j.model.embedding.request.*",
+					"dev.langchain4j.model.embedding.response.*",
+					"dev.langchain4j.model.image.*",
+					"dev.langchain4j.model.input.*",
+					"dev.langchain4j.model.language.*",
+					"dev.langchain4j.model.moderation.*",
+					"dev.langchain4j.model.output.*",
+					"dev.langchain4j.model.scoring",
+					"dev.langchain4j.model.scoring.listener.*",
+					"dev.langchain4j.model.scoring.request.*",
+					"dev.langchain4j.model.scoring.response.*",
+					"dev.langchain4j.rag",
+					"dev.langchain4j.rag.content",
+					"dev.langchain4j.rag.content.aggregator.*",
+					"dev.langchain4j.rag.content.injector.*",
+					"dev.langchain4j.rag.content.retriever",
+					"dev.langchain4j.rag.content.retriever.listener.*",
+					"dev.langchain4j.rag.query.*",
+					"dev.langchain4j.store.embedding",
+					"dev.langchain4j.store.embedding.filter",
+					"dev.langchain4j.store.embedding.filter.comparison.*",
+					"dev.langchain4j.store.embedding.filter.logical.*",
+					"dev.langchain4j.store.embedding.listener.*",
+					"dev.langchain4j.store.memory.chat",
+					"dev.langchain4j.web.search"
+				]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-agentic"],
+				"packages": [
+					"dev.langchain4j.agentic",
+					"dev.langchain4j.agentic.agent.*",
+					"dev.langchain4j.agentic.declarative.*",
+					"dev.langchain4j.agentic.observability.*",
+					"dev.langchain4j.agentic.planner.*",
+					"dev.langchain4j.agentic.scope.*",
+					"dev.langchain4j.agentic.supervisor.*",
+					"dev.langchain4j.agentic.workflow.*"
+				]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j"],
+				"packages": [
+					"dev.langchain4j.chain.*",
+					"dev.langchain4j.classification.*",
+					"dev.langchain4j.data.document.loader",
+					"dev.langchain4j.data.document.parser",
+					"dev.langchain4j.data.document.source",
+					"dev.langchain4j.data.document.splitter",
+					"dev.langchain4j.memory.chat.*",
+					"dev.langchain4j.service",
+					"dev.langchain4j.service.decision.*",
+					"dev.langchain4j.service.guardrail.*",
+					"dev.langchain4j.service.memory.*",
+					"dev.langchain4j.service.output.*",
+					"dev.langchain4j.service.tool.*",
+					"dev.langchain4j.store.embedding.inmemory.*"
+				]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-kotlin"],
+				"packages": ["dev.langchain4j.kotlin.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-mcp"],
+				"packages": [
+					"dev.langchain4j.mcp",
+					"dev.langchain4j.mcp.client",
+					"dev.langchain4j.mcp.client.logging.*",
+					"dev.langchain4j.mcp.client.progress.*",
+					"dev.langchain4j.mcp.client.protocol.*",
+					"dev.langchain4j.mcp.client.transport",
+					"dev.langchain4j.mcp.client.transport.http.*",
+					"dev.langchain4j.mcp.client.transport.stdio.*",
+					"dev.langchain4j.mcp.client.transport.websocket.*",
+					"dev.langchain4j.mcp.protocol.*",
+					"dev.langchain4j.mcp.registryclient.*",
+					"dev.langchain4j.mcp.resourcesastools.*",
+					"dev.langchain4j.mcp.transport.stdio.*"
+				]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-anthropic"],
+				"packages": ["dev.langchain4j.model.anthropic.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-azure-open-ai"],
+				"packages": ["dev.langchain4j.model.azure.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-bedrock"],
+				"packages": ["dev.langchain4j.model.bedrock.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-google-ai-gemini"],
+				"packages": ["dev.langchain4j.model.googleai.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-mistral-ai"],
+				"packages": ["dev.langchain4j.model.mistralai.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-ollama"],
+				"packages": ["dev.langchain4j.model.ollama.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-open-ai"],
+				"packages": ["dev.langchain4j.model.openai.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-open-ai-official"],
+				"packages": ["dev.langchain4j.model.openaiofficial.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-vertex-ai", "dev.langchain4j:langchain4j-vertex-ai-gemini"],
+				"packages": ["dev.langchain4j.model.vertexai", "dev.langchain4j.model.vertexai.spi.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-vertex-ai-gemini"],
+				"packages": ["dev.langchain4j.model.vertexai.gemini.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-elasticsearch"],
+				"packages": [
+					"dev.langchain4j.rag.content.retriever.elasticsearch.*",
+					"dev.langchain4j.store.embedding.elasticsearch"
+				]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-reactor"],
+				"packages": ["dev.langchain4j.reactor.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-chroma"],
+				"packages": ["dev.langchain4j.store.embedding.chroma.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-milvus"],
+				"packages": ["dev.langchain4j.store.embedding.milvus"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-opensearch"],
+				"packages": ["dev.langchain4j.store.embedding.opensearch.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-pgvector"],
+				"packages": ["dev.langchain4j.store.embedding.pgvector.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-pinecone"],
+				"packages": ["dev.langchain4j.store.embedding.pinecone.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-qdrant"],
+				"packages": ["dev.langchain4j.store.embedding.qdrant.*"]
+			},
+			{
+				"artifactNames": ["dev.langchain4j:langchain4j-weaviate"],
+				"packages": ["dev.langchain4j.store.embedding.weaviate.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/micrometer-metrics/micrometer/tree/v1.15.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["io.micrometer:micrometer-commons"],
+				"packages": ["io.micrometer.common.*"]
+			},
+			{
+				"artifactNames": ["io.micrometer:micrometer-core"],
+				"packages": [
+					"io.micrometer.core.annotation.*",
+					"io.micrometer.core.aop.*",
+					"io.micrometer.core.instrument.binder.*",
+					"io.micrometer.core.instrument.composite.*",
+					"io.micrometer.core.instrument.config.*",
+					"io.micrometer.core.instrument.cumulative.*",
+					"io.micrometer.core.instrument.distribution.*",
+					"io.micrometer.core.instrument.docs.*",
+					"io.micrometer.core.instrument.dropwizard.*",
+					"io.micrometer.core.instrument.kotlin.*",
+					"io.micrometer.core.instrument.logging.*",
+					"io.micrometer.core.instrument.noop.*",
+					"io.micrometer.core.instrument.observation.*",
+					"io.micrometer.core.instrument.push.*",
+					"io.micrometer.core.instrument.search.*",
+					"io.micrometer.core.instrument.simple.*",
+					"io.micrometer.core.instrument.util.*",
+					"io.micrometer.core.lang.*"
+				]
+			},
+			{
+				"artifactNames": ["io.micrometer:micrometer-core", "io.micrometer:micrometer-test"],
+				"packages": [
+					"io.micrometer.core.instrument.*",
+					"io.micrometer.core.instrument.binder.cache.*",
+					"io.micrometer.core.ipc.http.*"
+				]
+			},
+			{
+				"artifactNames": ["io.micrometer:micrometer-observation"],
+				"packages": [
+					"io.micrometer.observation",
+					"io.micrometer.observation.annotation.*",
+					"io.micrometer.observation.aop.*",
+					"io.micrometer.observation.contextpropagation.*",
+					"io.micrometer.observation.docs.*",
+					"io.micrometer.observation.transport.*"
+				]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/reactor/reactor-core/tree/v3.7.6"],
+		"packageOwners": [
+			{
+				"artifactNames": ["io.projectreactor:reactor-core"],
+				"packages": ["reactor.adapter.*", "reactor.core.*", "reactor.util.*"]
+			},
+			{
+				"artifactNames": ["io.projectreactor:reactor-core-micrometer"],
+				"packages": ["reactor.core.observability.micrometer.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/reactor/reactor-addons/tree/v3.5.2"],
+		"packageOwners": [
+			{
+				"artifactNames": ["io.projectreactor.addons:reactor-adapter"],
+				"packages": ["reactor.adapter.akka.*", "reactor.adapter.rxjava.*"]
+			},
+			{
+				"artifactNames": ["io.projectreactor.addons:reactor-extra"],
+				"packages": ["reactor.cache.*", "reactor.retry.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/temporalio/sdk-java/tree/v1.30.0",
+			"https://github.com/temporalio/sdk-java/tree/v1.42.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["io.temporal:temporal-kotlin", "io.temporal:temporal-sdk"],
+				"packages": [
+					"io.temporal.activity.*",
+					"io.temporal.client.*",
+					"io.temporal.common.*",
+					"io.temporal.worker.*",
+					"io.temporal.workflow.*"
+				]
+			},
+			{
+				"artifactNames": ["io.temporal:temporal-serviceclient"],
+				"packages": ["io.temporal.authorization.*", "io.temporal.conf.*", "io.temporal.serviceclient.rpcretry.*"]
+			},
+			{
+				"artifactNames": ["io.temporal:temporal-sdk"],
+				"packages": [
+					"io.temporal.client.schedules.*",
+					"io.temporal.common.context.*",
+					"io.temporal.common.interceptors.*",
+					"io.temporal.common.reporter.*",
+					"io.temporal.failure.*",
+					"io.temporal.nexus.*",
+					"io.temporal.payload.context.*",
+					"io.temporal.payload.storage",
+					"io.temporal.worker.tuning.*",
+					"io.temporal.workflow.unsafe.*"
+				]
+			},
+			{
+				"artifactNames": ["io.temporal:temporal-envconfig"],
+				"packages": ["io.temporal.envconfig.*"]
+			},
+			{
+				"artifactNames": ["io.temporal:temporal-kotlin"],
+				"packages": ["io.temporal.kotlin.*"]
+			},
+			{
+				"artifactNames": ["io.temporal:temporal-opentracing"],
+				"packages": ["io.temporal.opentracing.*"]
+			},
+			{
+				"artifactNames": ["io.temporal:temporal-remote-data-encoder", "io.temporal:temporal-sdk"],
+				"packages": ["io.temporal.payload.codec.*"]
+			},
+			{
+				"artifactNames": [
+					"io.temporal:temporal-kotlin",
+					"io.temporal:temporal-serviceclient",
+					"io.temporal:temporal-test-server"
+				],
+				"packages": ["io.temporal.serviceclient.*"]
+			},
+			{
+				"artifactNames": ["io.temporal:temporal-spring-boot-autoconfigure"],
+				"packages": ["io.temporal.spring.boot.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://javadoc.io/doc/jakarta.persistence/jakarta.persistence-api/3.2.0",
+			"https://javadoc.io/doc/jakarta.persistence/jakarta.persistence-api/2.2.3",
+			"https://javadoc.io/doc/javax.persistence/javax.persistence-api/2.2"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["jakarta.persistence:jakarta.persistence-api"],
+				"packages": ["jakarta.persistence.*"]
+			},
+			{
+				"artifactNames": ["jakarta.persistence:jakarta.persistence-api", "javax.persistence:javax.persistence-api"],
+				"packages": ["javax.persistence.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/apache/commons-text/tree/rel/commons-text-1.13.1",
+			"https://javadoc.io/doc/org.apache.commons/commons-lang3/3.17.0",
+			"https://javadoc.io/doc/org.apache.commons/commons-csv/1.14.0",
+			"https://javadoc.io/doc/org.apache.commons/commons-collections4/4.5.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.apache.commons:commons-collections4"],
+				"packages": ["org.apache.commons.collections4.*"]
+			},
+			{
+				"artifactNames": ["org.apache.commons:commons-csv"],
+				"packages": ["org.apache.commons.csv.*"]
+			},
+			{
+				"artifactNames": ["org.apache.commons:commons-lang3"],
+				"packages": ["org.apache.commons.lang3.*"]
+			},
+			{
+				"artifactNames": ["org.apache.commons:commons-text"],
+				"packages": ["org.apache.commons.text.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://javadoc.io/doc/org.apache.kafka/kafka-clients/4.4.0"],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.apache.kafka:kafka-clients"],
+				"packages": [
+					"org.apache.kafka.clients.admin.*",
+					"org.apache.kafka.clients.consumer.*",
+					"org.apache.kafka.clients.producer.*",
+					"org.apache.kafka.common.*"
+				]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://javadoc.io/doc/org.hibernate/hibernate-core/5.6.15.Final",
+			"https://github.com/hibernate/hibernate-orm/tree/6.6.15",
+			"https://github.com/hibernate/hibernate-orm/tree/7.1.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.hibernate.orm:hibernate-core", "org.hibernate:hibernate-core"],
+				"packages": [
+					"org.hibernate",
+					"org.hibernate.annotations.*",
+					"org.hibernate.boot.*",
+					"org.hibernate.cache.*",
+					"org.hibernate.cfg.*",
+					"org.hibernate.context.*",
+					"org.hibernate.criterion.*",
+					"org.hibernate.dialect.*",
+					"org.hibernate.engine.*",
+					"org.hibernate.event.*",
+					"org.hibernate.exception.*",
+					"org.hibernate.generator.*",
+					"org.hibernate.graph.*",
+					"org.hibernate.id.*",
+					"org.hibernate.jpa.*",
+					"org.hibernate.mapping.*",
+					"org.hibernate.metamodel.*",
+					"org.hibernate.procedure.*",
+					"org.hibernate.proxy.*",
+					"org.hibernate.query.*",
+					"org.hibernate.resource.*",
+					"org.hibernate.service.*",
+					"org.hibernate.stat.spi.*",
+					"org.hibernate.tool.schema.*",
+					"org.hibernate.transform.*",
+					"org.hibernate.type.*",
+					"org.hibernate.usertype.*"
+				]
+			},
+			{
+				"artifactNames": ["org.hibernate.orm:hibernate-jcache"],
+				"packages": ["org.hibernate.cache.jcache.*"]
+			},
+			{
+				"artifactNames": ["org.hibernate.orm:hibernate-envers"],
+				"packages": ["org.hibernate.envers.*"]
+			},
+			{
+				"artifactNames": ["org.hibernate.orm:hibernate-spatial"],
+				"packages": ["org.hibernate.spatial.*"]
+			},
+			{
+				"artifactNames": [
+					"org.hibernate.orm:hibernate-core",
+					"org.hibernate.orm:hibernate-micrometer",
+					"org.hibernate:hibernate-core"
+				],
+				"packages": ["org.hibernate.stat.*"]
+			},
+			{
+				"artifactNames": [
+					"org.hibernate.orm:hibernate-ant",
+					"org.hibernate.orm:hibernate-core",
+					"org.hibernate:hibernate-core"
+				],
+				"packages": ["org.hibernate.tool.enhance.*", "org.hibernate.tool.hbm2ddl.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://javadoc.io/doc/org.hibernate.validator/hibernate-validator/9.2.0.Final"],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.hibernate.validator:hibernate-validator"],
+				"packages": ["org.hibernate.validator.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://kotlinlang.org/api/kotlinx.coroutines", "https://kotlinlang.org/api/kotlinx.serialization"],
+		"packageOwners": [
+			{
+				"artifactNames": [
+					"org.jetbrains.kotlinx:kotlinx-coroutines-core",
+					"org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm"
+				],
+				"packages": [
+					"kotlinx.coroutines",
+					"kotlinx.coroutines.channels.*",
+					"kotlinx.coroutines.flow.*",
+					"kotlinx.coroutines.selects.*",
+					"kotlinx.coroutines.sync.*"
+				]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-android"],
+				"packages": ["kotlinx.coroutines.android.*"]
+			},
+			{
+				"artifactNames": [
+					"org.jetbrains.kotlinx:kotlinx-coroutines-core",
+					"org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm",
+					"org.jetbrains.kotlinx:kotlinx-coroutines-jdk8"
+				],
+				"packages": ["kotlinx.coroutines.future.*", "kotlinx.coroutines.stream.*", "kotlinx.coroutines.time.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-guava"],
+				"packages": ["kotlinx.coroutines.guava.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-jdk9"],
+				"packages": ["kotlinx.coroutines.jdk9.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-reactive"],
+				"packages": ["kotlinx.coroutines.reactive.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-reactor"],
+				"packages": ["kotlinx.coroutines.reactor.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-rx2"],
+				"packages": ["kotlinx.coroutines.rx2.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-rx3"],
+				"packages": ["kotlinx.coroutines.rx3.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-slf4j"],
+				"packages": ["kotlinx.coroutines.slf4j.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-coroutines-play-services"],
+				"packages": ["kotlinx.coroutines.tasks.*"]
+			},
+			{
+				"artifactNames": [
+					"org.jetbrains.kotlinx:kotlinx-serialization-core",
+					"org.jetbrains.kotlinx:kotlinx-serialization-core-jvm"
+				],
+				"packages": [
+					"kotlinx.serialization",
+					"kotlinx.serialization.builtins.*",
+					"kotlinx.serialization.descriptors.*",
+					"kotlinx.serialization.encoding.*",
+					"kotlinx.serialization.modules.*"
+				]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-serialization-cbor"],
+				"packages": ["kotlinx.serialization.cbor.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-serialization-hocon"],
+				"packages": ["kotlinx.serialization.hocon.*"]
+			},
+			{
+				"artifactNames": [
+					"org.jetbrains.kotlinx:kotlinx-serialization-json",
+					"org.jetbrains.kotlinx:kotlinx-serialization-json-jvm"
+				],
+				"packages": ["kotlinx.serialization.json"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-serialization-properties"],
+				"packages": ["kotlinx.serialization.properties.*"]
+			},
+			{
+				"artifactNames": ["org.jetbrains.kotlinx:kotlinx-serialization-protobuf"],
+				"packages": ["kotlinx.serialization.protobuf.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/jhy/jsoup/tree/jsoup-1.20.1"],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.jsoup:jsoup"],
+				"packages": ["org.jsoup.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://javadoc.io/doc/org.slf4j/slf4j-api/2.0.17"],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.slf4j:slf4j-api"],
+				"packages": ["org.slf4j", "org.slf4j.event.*", "org.slf4j.helpers.*", "org.slf4j.spi.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/spring-projects/spring-framework/tree/v6.2.7",
+			"https://github.com/spring-projects/spring-framework/tree/v7.0.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.springframework:spring-aop"],
+				"packages": ["org.springframework.aop.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-beans"],
+				"packages": ["org.springframework.beans.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-aspects"],
+				"packages": [
+					"org.springframework.beans.factory.aspectj.*",
+					"org.springframework.cache.aspectj.*",
+					"org.springframework.context.annotation.aspectj.*",
+					"org.springframework.scheduling.aspectj.*",
+					"org.springframework.transaction.aspectj.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-context"],
+				"packages": [
+					"org.springframework.cache.*",
+					"org.springframework.context",
+					"org.springframework.context.annotation.*",
+					"org.springframework.context.aot.*",
+					"org.springframework.context.config.*",
+					"org.springframework.context.event.*",
+					"org.springframework.context.expression.*",
+					"org.springframework.context.i18n.*",
+					"org.springframework.context.index",
+					"org.springframework.context.support.*",
+					"org.springframework.context.weaving.*",
+					"org.springframework.format.*",
+					"org.springframework.resilience.annotation.*",
+					"org.springframework.resilience.retry.*",
+					"org.springframework.scheduling.*",
+					"org.springframework.stereotype.*",
+					"org.springframework.ui.*",
+					"org.springframework.validation.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-context-support"],
+				"packages": [
+					"org.springframework.cache.caffeine.*",
+					"org.springframework.cache.jcache.*",
+					"org.springframework.cache.transaction.*",
+					"org.springframework.mail.*",
+					"org.springframework.scheduling.quartz.*",
+					"org.springframework.ui.freemarker.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-core"],
+				"packages": ["org.springframework.core.*", "org.springframework.lang.*", "org.springframework.util.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-tx"],
+				"packages": ["org.springframework.dao.*", "org.springframework.transaction.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-expression"],
+				"packages": ["org.springframework.expression.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-web"],
+				"packages": ["org.springframework.http.*", "org.springframework.web.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-jdbc"],
+				"packages": ["org.springframework.jdbc.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-jms"],
+				"packages": ["org.springframework.jms.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-messaging"],
+				"packages": ["org.springframework.messaging.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-orm"],
+				"packages": ["org.springframework.orm.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-oxm"],
+				"packages": ["org.springframework.oxm.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-r2dbc"],
+				"packages": ["org.springframework.r2dbc.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-webflux"],
+				"packages": ["org.springframework.web.reactive.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-webmvc"],
+				"packages": ["org.springframework.web.servlet.*"]
+			},
+			{
+				"artifactNames": ["org.springframework:spring-websocket"],
+				"packages": ["org.springframework.web.socket.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/spring-projects/spring-ai/tree/v1.0.0",
+			"https://github.com/spring-projects/spring-ai/tree/v2.1.1"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-anthropic"],
+				"packages": ["org.springframework.ai.anthropic.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-model"],
+				"packages": [
+					"org.springframework.ai.audio.*",
+					"org.springframework.ai.chat.memory",
+					"org.springframework.ai.chat.messages.*",
+					"org.springframework.ai.chat.metadata.*",
+					"org.springframework.ai.chat.model.*",
+					"org.springframework.ai.chat.observation.*",
+					"org.springframework.ai.chat.prompt.*",
+					"org.springframework.ai.converter.*",
+					"org.springframework.ai.embedding.observation.*",
+					"org.springframework.ai.image.*",
+					"org.springframework.ai.model.tool.*",
+					"org.springframework.ai.model.transformer.*",
+					"org.springframework.ai.moderation.*",
+					"org.springframework.ai.tool",
+					"org.springframework.ai.tool.annotation.*",
+					"org.springframework.ai.tool.augment.*",
+					"org.springframework.ai.tool.definition.*",
+					"org.springframework.ai.tool.execution.*",
+					"org.springframework.ai.tool.function.*",
+					"org.springframework.ai.tool.metadata.*",
+					"org.springframework.ai.tool.method.*",
+					"org.springframework.ai.tool.observation.*",
+					"org.springframework.ai.tool.resolution.*",
+					"org.springframework.ai.tool.support.*",
+					"org.springframework.ai.util.json.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-azure-openai"],
+				"packages": ["org.springframework.ai.azure.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-bedrock-converse"],
+				"packages": ["org.springframework.ai.bedrock.converse.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-client-chat"],
+				"packages": [
+					"org.springframework.ai.chat",
+					"org.springframework.ai.chat.client",
+					"org.springframework.ai.chat.client.advisor",
+					"org.springframework.ai.chat.client.advisor.api.*",
+					"org.springframework.ai.chat.client.advisor.observation.*",
+					"org.springframework.ai.chat.client.observation.*",
+					"org.springframework.ai.chat.evaluation.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-commons"],
+				"packages": [
+					"org.springframework.ai.content.*",
+					"org.springframework.ai.document.*",
+					"org.springframework.ai.observation.*",
+					"org.springframework.ai.reader",
+					"org.springframework.ai.template",
+					"org.springframework.ai.tokenizer.*",
+					"org.springframework.ai.transformer.*",
+					"org.springframework.ai.util.*",
+					"org.springframework.ai.writer.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-commons", "org.springframework.ai:spring-ai-model"],
+				"packages": ["org.springframework.ai.embedding.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-commons", "org.springframework.ai:spring-ai-test"],
+				"packages": ["org.springframework.ai.evaluation.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-mistral-ai"],
+				"packages": ["org.springframework.ai.mistralai.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-ollama"],
+				"packages": ["org.springframework.ai.ollama.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-openai"],
+				"packages": ["org.springframework.ai.openai.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-rag"],
+				"packages": ["org.springframework.ai.rag.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-retry"],
+				"packages": ["org.springframework.ai.retry.*"]
+			},
+			{
+				"artifactNames": [
+					"org.springframework.ai:spring-ai-couchbase-store",
+					"org.springframework.ai:spring-ai-vector-store"
+				],
+				"packages": ["org.springframework.ai.vectorstore"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-vector-store"],
+				"packages": [
+					"org.springframework.ai.vectorstore.aot.*",
+					"org.springframework.ai.vectorstore.filter.*",
+					"org.springframework.ai.vectorstore.observation.*",
+					"org.springframework.ai.vectorstore.properties.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-pgvector-store"],
+				"packages": ["org.springframework.ai.vectorstore.pgvector.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.ai:spring-ai-vertex-ai-gemini"],
+				"packages": ["org.springframework.ai.vertexai.gemini.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/spring-projects/spring-boot/tree/v3.5.0",
+			"https://github.com/spring-projects/spring-boot/tree/v4.0.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot"],
+				"packages": [
+					"org.springframework.boot",
+					"org.springframework.boot.availability.*",
+					"org.springframework.boot.builder.*",
+					"org.springframework.boot.context",
+					"org.springframework.boot.context.annotation.*",
+					"org.springframework.boot.context.config.*",
+					"org.springframework.boot.context.event.*",
+					"org.springframework.boot.context.logging.*",
+					"org.springframework.boot.context.metrics.buffering.*",
+					"org.springframework.boot.context.properties",
+					"org.springframework.boot.context.properties.bind.*",
+					"org.springframework.boot.context.properties.source.*",
+					"org.springframework.boot.convert.*",
+					"org.springframework.boot.diagnostics.*",
+					"org.springframework.boot.env.*",
+					"org.springframework.boot.logging.*",
+					"org.springframework.boot.orm.jpa.*",
+					"org.springframework.boot.ssl.*",
+					"org.springframework.boot.system.*",
+					"org.springframework.boot.task.*",
+					"org.springframework.boot.web.client.*",
+					"org.springframework.boot.web.codec.*",
+					"org.springframework.boot.web.context.*",
+					"org.springframework.boot.web.embedded.*",
+					"org.springframework.boot.web.error.*",
+					"org.springframework.boot.web.reactive.*",
+					"org.springframework.boot.web.servlet.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot-actuator"],
+				"packages": ["org.springframework.boot.actuate.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot-actuator-autoconfigure"],
+				"packages": ["org.springframework.boot.actuate.autoconfigure.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot-autoconfigure"],
+				"packages": ["org.springframework.boot.autoconfigure.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-flyway"],
+				"packages": ["org.springframework.boot.flyway"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-http-client"],
+				"packages": ["org.springframework.boot.http.client", "org.springframework.boot.http.client.reactive.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-jackson"],
+				"packages": ["org.springframework.boot.jackson"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-jdbc"],
+				"packages": [
+					"org.springframework.boot.jdbc",
+					"org.springframework.boot.jdbc.init.*",
+					"org.springframework.boot.jdbc.metadata.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-jms"],
+				"packages": ["org.springframework.boot.jms"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-jooq"],
+				"packages": ["org.springframework.boot.jooq"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-liquibase"],
+				"packages": ["org.springframework.boot.liquibase"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-r2dbc"],
+				"packages": ["org.springframework.boot.r2dbc", "org.springframework.boot.r2dbc.init.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-reactor"],
+				"packages": ["org.springframework.boot.reactor"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-rsocket"],
+				"packages": [
+					"org.springframework.boot.rsocket.context.*",
+					"org.springframework.boot.rsocket.messaging.*",
+					"org.springframework.boot.rsocket.netty.*",
+					"org.springframework.boot.rsocket.server.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-sql"],
+				"packages": ["org.springframework.boot.sql.init.*"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-web-server"],
+				"packages": ["org.springframework.boot.web.server"]
+			},
+			{
+				"artifactNames": ["org.springframework.boot:spring-boot", "org.springframework.boot:spring-boot-webservices"],
+				"packages": ["org.springframework.boot.webservices.client.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/spring-projects/spring-data-commons/tree/3.5.0",
+			"https://github.com/spring-projects/spring-data-jpa/tree/3.5.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.springframework.data:spring-data-commons"],
+				"packages": [
+					"org.springframework.data.annotation.*",
+					"org.springframework.data.auditing.*",
+					"org.springframework.data.convert.*",
+					"org.springframework.data.domain.*",
+					"org.springframework.data.geo.*",
+					"org.springframework.data.history.*",
+					"org.springframework.data.mapping.*",
+					"org.springframework.data.projection.*",
+					"org.springframework.data.querydsl.*",
+					"org.springframework.data.repository.*",
+					"org.springframework.data.support.*",
+					"org.springframework.data.transaction.*",
+					"org.springframework.data.util.*",
+					"org.springframework.data.web.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.data:spring-data-envers"],
+				"packages": [
+					"org.springframework.data.envers.repository.config.*",
+					"org.springframework.data.envers.repository.support.*"
+				]
+			},
+			{
+				"artifactNames": ["org.springframework.data:spring-data-jpa"],
+				"packages": ["org.springframework.data.jpa.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://github.com/spring-projects/spring-kafka/tree/v3.3.6"],
+		"packageOwners": [
+			{
+				"artifactNames": ["org.springframework.kafka:spring-kafka"],
+				"packages": ["org.springframework.kafka.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": ["https://sdk.amazonaws.com/java/api/latest"],
+		"packageOwners": [
+			{
+				"artifactNames": ["software.amazon.awssdk:bedrockruntime"],
+				"packages": ["software.amazon.awssdk.services.bedrockruntime.*"]
+			}
+		]
+	},
+	{
+		"checkedAt": [
+			"https://github.com/FasterXML/jackson-core/tree/jackson-core-3.0.0",
+			"https://github.com/FasterXML/jackson-databind/tree/jackson-databind-3.0.0"
+		],
+		"packageOwners": [
+			{
+				"artifactNames": ["tools.jackson.core:jackson-core"],
+				"packages": ["tools.jackson.core.*"]
+			},
+			{
+				"artifactNames": ["tools.jackson.core:jackson-databind"],
+				"packages": ["tools.jackson.databind.*"]
+			}
+		]
+	}
+]

@@ -2,7 +2,7 @@
 
 use super::expressions::{outer_call, qualified_name};
 use super::{Binding, Reader};
-use crate::file_reader::OperationCandidateOptions;
+use crate::file_reading::OperationCandidateOptions;
 use crate::read_request::InspectionKind;
 use crate::rules::{RuleError, parse_rule_file, to_rules_folder};
 use crate::syntax_tree::{MAXIMUM_VALUE_BYTES, list_syntax_children, to_line, to_text};

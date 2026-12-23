@@ -12,8 +12,8 @@ import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
-import { isReadmePath } from "./inspectableFiles"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
+import { isReadmePath } from "./inspectionFileRules"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
@@ -37,6 +37,9 @@ const MANIFEST_FILE_NAMES = new Set([
 	"Gemfile",
 	"pom.xml",
 	"build.gradle",
+	"build.gradle.kts",
+	"settings.gradle",
+	"settings.gradle.kts",
 	"composer.json",
 ])
 

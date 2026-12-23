@@ -1,0 +1,95 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/application/DispatchReportService.java",
+			"symbolName": "DispatchReportService.buildWarehouseReport",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "fa8ddfe20f43f091873d822a0426e14484d1687812fcf1a4da78f8dbedb5b775"
+		},
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java",
+			"symbolName": "OrderExportAdapter.readShippedOrders",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "0291b05da618c284d7f55f57d110e14210ccc0c192a6a4f6630a24f92b943a92"
+		},
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/application/CarrierRateService.java",
+			"symbolName": "CarrierRateService.refreshAccountRates",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "9cccf91a7cba303f81017128ed44cf22e4edfc83c21a95a465dbd61077734a73"
+		},
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java",
+			"symbolName": "OrderDocumentController.renderPackingSlip",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "592af8884fce320287221a25c475ddb64605f965ec8e80d3177055b4a6acc1a3"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt",
+			"symbolName": "PackingListBuilder.buildPackingLists",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "a190e034d6ad1ab8ef801b7d18c17208cb104087506c5d3e9bbcb35520a6c7af"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt",
+			"symbolName": "StockCounter.listLowStock",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "d79fd3f438b5d6ca658eb4759c0ccc4483f6247299942798474630c4f10a15ff"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt",
+			"symbolName": "TrackingSync.syncShipments",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "c38c4021fa8d3b7133ac7c40fe136f9c5cabc31aa662984c452bf74a6fb65f17"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt",
+			"symbolName": "TrackingController.receiveScan",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "04ba2b93d1e928d4e287939e8ae6223d0b5b09e7fac8f0a8a3684592d3e62a03"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/application/DispatchReportService.java",
+			"symbolName": "DispatchReportService.buildCollectionReport"
+		},
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java",
+			"symbolName": "OrderExportAdapter.readShippedPage"
+		},
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/application/CarrierRateService.java",
+			"symbolName": "CarrierRateService.refreshExpressRates"
+		},
+		{
+			"filePath": "api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java",
+			"symbolName": "OrderDocumentController.readCustomsForm"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt",
+			"symbolName": "PackingListBuilder.countWaveItems"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt",
+			"symbolName": "StockCounter.listRecountPage"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt",
+			"symbolName": "TrackingSync.syncDueShipments"
+		},
+		{
+			"filePath": "worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt",
+			"symbolName": "TrackingController.storeDeliveryPhoto"
+		}
+	]
+}

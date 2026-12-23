@@ -1,0 +1,514 @@
+performance candidate api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:30 blockingRequest Java Files.readString
+performance candidate api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java:24 unboundedRead Java OrderRepository.findByStatus
+performance candidate api/src/main/java/com/example/fulfillment/application/CarrierRateService.java:31 unboundedRead Java CompletableFuture.supplyAsync
+performance candidate api/src/main/java/com/example/fulfillment/application/DispatchReportService.java:26 loopQuery Java Order.getLines
+performance candidate worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt:20 loopQuery Kotlin Order.lines
+performance candidate worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt:14 workerQueue Kotlin @Scheduled PT1M
+performance candidate worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt:12 unboundedRead Kotlin ShelfRepository.findAll
+performance candidate worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt:24 blockingRequest Kotlin RestTemplate.getForObject
+performance candidate worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt:16 unboundedRead Kotlin TrackingSync.async
+performance file README.md 34a39c08aa418d7f06414f9ac9590a5a102a1a3d6d40695ec5bbbdcd1dbff04b 14
+performance file api/build.gradle.kts ab336c960225507b00956be4cd416804f0cd84a7bf74fe2855296a2fd16f48c0 25
+performance file api/src/main/java/com/example/fulfillment/FulfillmentApplication.java 9d803720e81dc96bef99c12051967d7bb35e3ad03da021854eab894b4781eb48 14
+performance file api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java 6cc1b749ae2a273dd11f6da40ad94b1debf1230e8e1c4d84f8daf4d72c5fbf69 42
+performance file api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java 54a7fae203bfbd4722b7c432132d6c2cfd6f6951373e252f3ad7481578963066 56
+performance file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java 1cc2809e910c12236ee55ea63630f9674853c961f0c1bd6dab2f7a7f9ede48c1 54
+performance file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java 2396f697a8c2ee8369806f30b2a70513c28beb685ae2c49c5926022046d560f9 42
+performance file api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java d72a29004a3aecdde0ad75cc667f0791c07e62db411bdf05de8c2b2fce2bfd61 8
+performance file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java cab6e9a558a47336aa6558a274891e4e85f1afb9957916d0acf1b1ad30ae2134 39
+performance file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java f0e7cc30cc7805c93ba9a8bbdd080e368df7b69ff21765fdcccf107e901c9b24 31
+performance file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java 08bd843aaa08af645d5ad24b5c56740be6c18cc808a1ed857bec8d0aca4841e0 38
+performance file api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java 103fc74255d2eb5840a0f9b2e37656314f2b05b53afcc8cebcd395248c3ec9bf 16
+performance file api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java 159d3b3314dffb5966d8d725f12adbd67bf77eb9c6fe52dbee5f2cee4850d8aa 35
+performance file api/src/main/java/com/example/fulfillment/application/CarrierRateService.java e9b915edfcc9de778d35605a83a7f615c1936834790e23c7758a306a6d02543a 45
+performance file api/src/main/java/com/example/fulfillment/application/CarrierRates.java ea45c992881ec54f1c432aa3f06348b3b378296d3aa099fabfb442c421a8ae1c 11
+performance file api/src/main/java/com/example/fulfillment/application/DispatchReportService.java c8a2fc1e59b76f4d1097bb5b2799d3180a31cd553b3d9e931b539c78d42830f0 41
+performance file api/src/main/java/com/example/fulfillment/application/DispatchRow.java 0576e1da66e7d593286e04051e4b6174e5eeddb1030712ba8c9e1bffa1eca88d 5
+performance file api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java 72a196df04d6bf0002e86df8677c7bbc572dc663d39516eb9aed84e85db06867 25
+performance file api/src/main/java/com/example/fulfillment/application/OrderLookup.java 383eef84027ac5f30bc0af7065fd78a8a7ae67777e6c85af2ede75d25227c427 26
+performance file api/src/main/java/com/example/fulfillment/application/ShippedOrder.java 5e5845d8ffa0b3ea439417a307574c3292d7591a50450e00fca49069cbb38423 7
+performance file api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java b33edcf3c35f0b6c82cd4780cb9280bf630bd7cdbe4b611ffd18803b5995415e 40
+performance file api/src/main/java/com/example/fulfillment/domain/Order.java cc41f7fa834d75a07b19d91d2ce80e6a65c13191bd19901eb60a7c75a590ab0e 76
+performance file api/src/main/java/com/example/fulfillment/domain/OrderLine.java 7a8da5111511c78384db4ebfa3d5589033e521caf017f4c005f480de8f268fc9 46
+performance file api/src/main/java/com/example/fulfillment/domain/OrderStatus.java d95669471b08137dd050513da0e5c3b6e834e0d57ef56d89bd6719aa6d8e6925 10
+performance file api/src/main/resources/application.yaml e4cf3bd3b5e755e49976016c925fbba0f140849bfa63ae5ec6147a2e5845481b 9
+performance file api/src/main/resources/db/migration/V1__orders.sql 0dd6d8ff4030659ab3375e3273b9c01872e4567a9e6e80720767eb3056431ba6 50
+performance file build.gradle.kts adf5969056ff74cab80f52bd6f8213e8baf8d7b5467c566565220ceec16a202f 17
+performance file gradle/libs.versions.toml da4ef38abf3884b8a262fa78c0e2bd244b2fc8b9a1427ed49c9061250825307a 17
+performance file settings.gradle.kts 4d24670a462ea28c7d308d87fa5a3d57a1c5837ae930d0fef2f9602fde1a2fc3 4
+performance file worker/build.gradle.kts fa285f1c6b1850e96f49e9d6c1f86e16e39c2d81208b8e299e766649d314e5be 25
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/WorkerApplication.kt b89a8f1b096f9bef9acc2ed530239f99fbf70fb0fb2bc1f7b62313ca9a63c9cb 28
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt 2252c8585ec79eaa4ed7ec48155cb10cb61f1c9e362b00c41620928a284cda32 25
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt fe9c464c452e7685fd9d287e25799ad027efdf84dcd7dac799f906c924ce81d4 26
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt 714c14b14a282edf4fe31a3a8158a6eb57cd9f8b20b2fa3a1825e45ccf05ad5d 8
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt 1d5e326612bb44291cb8ca8a9284bcb3552f836ab824b778263681d93f2191a2 31
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt 19c093233813ed8a4365dedbe6e5a01f874fc9b989ba3b5c964f307938c555d9 28
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt e6626581907f66272e758e24c725010dcb0227036348be28953a6ef93983cecb 28
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt 902980bf0366a77cd24e654cad96607270a4a53e349e22c853fe03501e250b85 22
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt 5cc25174e18833b4086444d5dbcb5635318d7337cff8db17f10c1138f0c4c084 21
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt 7030a389ee6cf9ed037cb1be2e7dd3d2a8695518f7c1c105691edfb67cd050b0 11
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt 6ef07e38240a3339e040fa69eed07d0a17406dd405e58005d8cc7e5224a3955b 21
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt 5e8b3906da7ab7ed6a8cace8bb209f7742824fc0017a282ff4e4388168b1c7ff 26
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt 2f91bd9831a4a43434a89696776eb481254035c424baefea551264368d059018 23
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt 533d3dd11200e374e3768b8ef761ae71f2f4420e76390321e754e4e01d2842fc 7
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt 804d19082d8d29cdaff5beba2df5261e293b343406b5694122e8f78e3dea492f 57
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt e021a98c4bc31334d8d06732947ae13bf2b5e59c229420c9cfdd624c0e9b9226 21
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt b40e93bc202f7e378e63fa2cca4ec7e9b54e00aaabca3e135a6581458972dde5 7
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt 1465699a53683ec7a956a2a2ba28474ed024892c20f612e9c647364ba344c0ce 31
+performance file worker/src/main/kotlin/com/example/fulfillment/worker/webhooks/WebhookController.kt 8eb9d0ff4cc6133ce73189d3635b1e89c40fe04d7254edf0ad8a25aeb3a42eff 43
+performance file worker/src/main/resources/application.yaml ffee81fda122949bb0717d80b123eee1f8445cb23db19440f2afe6d639751056 11
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRateService.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchReportService.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/application/OrderLookup.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+performance reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+performance reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java
+performance reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java
+performance reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+performance reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+performance reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+performance reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+performance reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+performance reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+performance reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+performance reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+performance reference api/src/main/java/com/example/fulfillment/domain/OrderLine.java api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt
+performance reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+quality candidate api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java:14 functionStructure IfStatement
+quality candidate worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt:9 functionStructure IfExpression
+quality file AGENTS.md 3022a09febd5270b0c4941e9bb0b78d0ae868ae25d2b389f40e0d4c08762191e 28
+quality file README.md 34a39c08aa418d7f06414f9ac9590a5a102a1a3d6d40695ec5bbbdcd1dbff04b 14
+quality file api/build.gradle.kts ab336c960225507b00956be4cd416804f0cd84a7bf74fe2855296a2fd16f48c0 25
+quality file api/src/main/java/com/example/fulfillment/FulfillmentApplication.java 9d803720e81dc96bef99c12051967d7bb35e3ad03da021854eab894b4781eb48 14
+quality file api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java 6cc1b749ae2a273dd11f6da40ad94b1debf1230e8e1c4d84f8daf4d72c5fbf69 42
+quality file api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java 54a7fae203bfbd4722b7c432132d6c2cfd6f6951373e252f3ad7481578963066 56
+quality file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java 1cc2809e910c12236ee55ea63630f9674853c961f0c1bd6dab2f7a7f9ede48c1 54
+quality file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java 2396f697a8c2ee8369806f30b2a70513c28beb685ae2c49c5926022046d560f9 42
+quality file api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java d72a29004a3aecdde0ad75cc667f0791c07e62db411bdf05de8c2b2fce2bfd61 8
+quality file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java cab6e9a558a47336aa6558a274891e4e85f1afb9957916d0acf1b1ad30ae2134 39
+quality file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java f0e7cc30cc7805c93ba9a8bbdd080e368df7b69ff21765fdcccf107e901c9b24 31
+quality file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java 08bd843aaa08af645d5ad24b5c56740be6c18cc808a1ed857bec8d0aca4841e0 38
+quality file api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java 103fc74255d2eb5840a0f9b2e37656314f2b05b53afcc8cebcd395248c3ec9bf 16
+quality file api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java 159d3b3314dffb5966d8d725f12adbd67bf77eb9c6fe52dbee5f2cee4850d8aa 35
+quality file api/src/main/java/com/example/fulfillment/application/CarrierRateService.java e9b915edfcc9de778d35605a83a7f615c1936834790e23c7758a306a6d02543a 45
+quality file api/src/main/java/com/example/fulfillment/application/CarrierRates.java ea45c992881ec54f1c432aa3f06348b3b378296d3aa099fabfb442c421a8ae1c 11
+quality file api/src/main/java/com/example/fulfillment/application/DispatchReportService.java c8a2fc1e59b76f4d1097bb5b2799d3180a31cd553b3d9e931b539c78d42830f0 41
+quality file api/src/main/java/com/example/fulfillment/application/DispatchRow.java 0576e1da66e7d593286e04051e4b6174e5eeddb1030712ba8c9e1bffa1eca88d 5
+quality file api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java 72a196df04d6bf0002e86df8677c7bbc572dc663d39516eb9aed84e85db06867 25
+quality file api/src/main/java/com/example/fulfillment/application/OrderLookup.java 383eef84027ac5f30bc0af7065fd78a8a7ae67777e6c85af2ede75d25227c427 26
+quality file api/src/main/java/com/example/fulfillment/application/ShippedOrder.java 5e5845d8ffa0b3ea439417a307574c3292d7591a50450e00fca49069cbb38423 7
+quality file api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java b33edcf3c35f0b6c82cd4780cb9280bf630bd7cdbe4b611ffd18803b5995415e 40
+quality file api/src/main/java/com/example/fulfillment/domain/Order.java cc41f7fa834d75a07b19d91d2ce80e6a65c13191bd19901eb60a7c75a590ab0e 76
+quality file api/src/main/java/com/example/fulfillment/domain/OrderLine.java 7a8da5111511c78384db4ebfa3d5589033e521caf017f4c005f480de8f268fc9 46
+quality file api/src/main/java/com/example/fulfillment/domain/OrderStatus.java d95669471b08137dd050513da0e5c3b6e834e0d57ef56d89bd6719aa6d8e6925 10
+quality file api/src/main/resources/application.yaml e4cf3bd3b5e755e49976016c925fbba0f140849bfa63ae5ec6147a2e5845481b 9
+quality file api/src/main/resources/db/migration/V1__orders.sql 0dd6d8ff4030659ab3375e3273b9c01872e4567a9e6e80720767eb3056431ba6 50
+quality file api/src/test/java/com/example/fulfillment/adapter/out/persistence/OrderRepositoryTest.java 562bf00eb82fe9ec057e3e348cc9d374b1a1dc532bd8bd11b362b3dbe27fa882 23
+quality file build.gradle.kts adf5969056ff74cab80f52bd6f8213e8baf8d7b5467c566565220ceec16a202f 17
+quality file gradle/libs.versions.toml da4ef38abf3884b8a262fa78c0e2bd244b2fc8b9a1427ed49c9061250825307a 17
+quality file settings.gradle.kts 4d24670a462ea28c7d308d87fa5a3d57a1c5837ae930d0fef2f9602fde1a2fc3 4
+quality file worker/build.gradle.kts fa285f1c6b1850e96f49e9d6c1f86e16e39c2d81208b8e299e766649d314e5be 25
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/WorkerApplication.kt b89a8f1b096f9bef9acc2ed530239f99fbf70fb0fb2bc1f7b62313ca9a63c9cb 28
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt 2252c8585ec79eaa4ed7ec48155cb10cb61f1c9e362b00c41620928a284cda32 25
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt fe9c464c452e7685fd9d287e25799ad027efdf84dcd7dac799f906c924ce81d4 26
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt 714c14b14a282edf4fe31a3a8158a6eb57cd9f8b20b2fa3a1825e45ccf05ad5d 8
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt 1d5e326612bb44291cb8ca8a9284bcb3552f836ab824b778263681d93f2191a2 31
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt 19c093233813ed8a4365dedbe6e5a01f874fc9b989ba3b5c964f307938c555d9 28
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt e6626581907f66272e758e24c725010dcb0227036348be28953a6ef93983cecb 28
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt 902980bf0366a77cd24e654cad96607270a4a53e349e22c853fe03501e250b85 22
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt 5cc25174e18833b4086444d5dbcb5635318d7337cff8db17f10c1138f0c4c084 21
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt 7030a389ee6cf9ed037cb1be2e7dd3d2a8695518f7c1c105691edfb67cd050b0 11
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt 6ef07e38240a3339e040fa69eed07d0a17406dd405e58005d8cc7e5224a3955b 21
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt 5e8b3906da7ab7ed6a8cace8bb209f7742824fc0017a282ff4e4388168b1c7ff 26
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt 2f91bd9831a4a43434a89696776eb481254035c424baefea551264368d059018 23
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt 533d3dd11200e374e3768b8ef761ae71f2f4420e76390321e754e4e01d2842fc 7
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt 804d19082d8d29cdaff5beba2df5261e293b343406b5694122e8f78e3dea492f 57
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt e021a98c4bc31334d8d06732947ae13bf2b5e59c229420c9cfdd624c0e9b9226 21
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt b40e93bc202f7e378e63fa2cca4ec7e9b54e00aaabca3e135a6581458972dde5 7
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt 1465699a53683ec7a956a2a2ba28474ed024892c20f612e9c647364ba344c0ce 31
+quality file worker/src/main/kotlin/com/example/fulfillment/worker/webhooks/WebhookController.kt 8eb9d0ff4cc6133ce73189d3635b1e89c40fe04d7254edf0ad8a25aeb3a42eff 43
+quality file worker/src/main/resources/application.yaml ffee81fda122949bb0717d80b123eee1f8445cb23db19440f2afe6d639751056 11
+quality file worker/src/test/kotlin/com/example/fulfillment/worker/packing/PackingListTest.kt d9db60be292908610299fd92b3eaf2823788858358d26eb9fa05abaa39196ff4 14
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRateService.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchReportService.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/application/OrderLookup.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+quality reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+quality reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java
+quality reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java
+quality reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+quality reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+quality reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+quality reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+quality reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+quality reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+quality reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+quality reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+quality reference api/src/main/java/com/example/fulfillment/domain/OrderLine.java api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference api/src/test/java/com/example/fulfillment/adapter/out/persistence/OrderRepositoryTest.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+quality reference api/src/test/java/com/example/fulfillment/adapter/out/persistence/OrderRepositoryTest.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt
+quality reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+quality reference worker/src/test/kotlin/com/example/fulfillment/worker/packing/PackingListTest.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+security candidate api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:37 fileSystemPath Java Files.readString
+security candidate api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:37 fileSystemPath Java Path.resolve
+security candidate api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:44 fileSystemPath Java Files.readString
+security candidate api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:44 fileSystemPath Java Path.of
+security candidate api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java:24 rawQuery Java EntityManager.createQuery
+security candidate worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt:16 shellCommand Kotlin ProcessBuilder
+security candidate worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt:37 fileSystemPath Kotlin Files.write
+security candidate worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt:37 fileSystemPath Kotlin Path.resolve
+security candidate worker/src/main/kotlin/com/example/fulfillment/worker/webhooks/WebhookController.kt:24 requestUrl Kotlin WebClient.create.post.uri
+security file api/build.gradle.kts ab336c960225507b00956be4cd416804f0cd84a7bf74fe2855296a2fd16f48c0 25
+security file api/src/main/java/com/example/fulfillment/FulfillmentApplication.java 9d803720e81dc96bef99c12051967d7bb35e3ad03da021854eab894b4781eb48 14
+security file api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java 6cc1b749ae2a273dd11f6da40ad94b1debf1230e8e1c4d84f8daf4d72c5fbf69 42
+security file api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java 54a7fae203bfbd4722b7c432132d6c2cfd6f6951373e252f3ad7481578963066 56
+security file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java 1cc2809e910c12236ee55ea63630f9674853c961f0c1bd6dab2f7a7f9ede48c1 54
+security file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java 2396f697a8c2ee8369806f30b2a70513c28beb685ae2c49c5926022046d560f9 42
+security file api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java d72a29004a3aecdde0ad75cc667f0791c07e62db411bdf05de8c2b2fce2bfd61 8
+security file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java cab6e9a558a47336aa6558a274891e4e85f1afb9957916d0acf1b1ad30ae2134 39
+security file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java f0e7cc30cc7805c93ba9a8bbdd080e368df7b69ff21765fdcccf107e901c9b24 31
+security file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java 08bd843aaa08af645d5ad24b5c56740be6c18cc808a1ed857bec8d0aca4841e0 38
+security file api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java 103fc74255d2eb5840a0f9b2e37656314f2b05b53afcc8cebcd395248c3ec9bf 16
+security file api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java 159d3b3314dffb5966d8d725f12adbd67bf77eb9c6fe52dbee5f2cee4850d8aa 35
+security file api/src/main/java/com/example/fulfillment/application/CarrierRateService.java e9b915edfcc9de778d35605a83a7f615c1936834790e23c7758a306a6d02543a 45
+security file api/src/main/java/com/example/fulfillment/application/CarrierRates.java ea45c992881ec54f1c432aa3f06348b3b378296d3aa099fabfb442c421a8ae1c 11
+security file api/src/main/java/com/example/fulfillment/application/DispatchReportService.java c8a2fc1e59b76f4d1097bb5b2799d3180a31cd553b3d9e931b539c78d42830f0 41
+security file api/src/main/java/com/example/fulfillment/application/DispatchRow.java 0576e1da66e7d593286e04051e4b6174e5eeddb1030712ba8c9e1bffa1eca88d 5
+security file api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java 72a196df04d6bf0002e86df8677c7bbc572dc663d39516eb9aed84e85db06867 25
+security file api/src/main/java/com/example/fulfillment/application/OrderLookup.java 383eef84027ac5f30bc0af7065fd78a8a7ae67777e6c85af2ede75d25227c427 26
+security file api/src/main/java/com/example/fulfillment/application/ShippedOrder.java 5e5845d8ffa0b3ea439417a307574c3292d7591a50450e00fca49069cbb38423 7
+security file api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java b33edcf3c35f0b6c82cd4780cb9280bf630bd7cdbe4b611ffd18803b5995415e 40
+security file api/src/main/java/com/example/fulfillment/domain/Order.java cc41f7fa834d75a07b19d91d2ce80e6a65c13191bd19901eb60a7c75a590ab0e 76
+security file api/src/main/java/com/example/fulfillment/domain/OrderLine.java 7a8da5111511c78384db4ebfa3d5589033e521caf017f4c005f480de8f268fc9 46
+security file api/src/main/java/com/example/fulfillment/domain/OrderStatus.java d95669471b08137dd050513da0e5c3b6e834e0d57ef56d89bd6719aa6d8e6925 10
+security file api/src/main/resources/application.yaml e4cf3bd3b5e755e49976016c925fbba0f140849bfa63ae5ec6147a2e5845481b 9
+security file api/src/main/resources/db/migration/V1__orders.sql 0dd6d8ff4030659ab3375e3273b9c01872e4567a9e6e80720767eb3056431ba6 50
+security file api/src/test/java/com/example/fulfillment/adapter/out/persistence/OrderRepositoryTest.java 562bf00eb82fe9ec057e3e348cc9d374b1a1dc532bd8bd11b362b3dbe27fa882 23
+security file build.gradle.kts adf5969056ff74cab80f52bd6f8213e8baf8d7b5467c566565220ceec16a202f 17
+security file gradle/libs.versions.toml da4ef38abf3884b8a262fa78c0e2bd244b2fc8b9a1427ed49c9061250825307a 17
+security file settings.gradle.kts 4d24670a462ea28c7d308d87fa5a3d57a1c5837ae930d0fef2f9602fde1a2fc3 4
+security file worker/build.gradle.kts fa285f1c6b1850e96f49e9d6c1f86e16e39c2d81208b8e299e766649d314e5be 25
+security file worker/src/main/kotlin/com/example/fulfillment/worker/WorkerApplication.kt b89a8f1b096f9bef9acc2ed530239f99fbf70fb0fb2bc1f7b62313ca9a63c9cb 28
+security file worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt 2252c8585ec79eaa4ed7ec48155cb10cb61f1c9e362b00c41620928a284cda32 25
+security file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt fe9c464c452e7685fd9d287e25799ad027efdf84dcd7dac799f906c924ce81d4 26
+security file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt 714c14b14a282edf4fe31a3a8158a6eb57cd9f8b20b2fa3a1825e45ccf05ad5d 8
+security file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt 1d5e326612bb44291cb8ca8a9284bcb3552f836ab824b778263681d93f2191a2 31
+security file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt 19c093233813ed8a4365dedbe6e5a01f874fc9b989ba3b5c964f307938c555d9 28
+security file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt e6626581907f66272e758e24c725010dcb0227036348be28953a6ef93983cecb 28
+security file worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt 902980bf0366a77cd24e654cad96607270a4a53e349e22c853fe03501e250b85 22
+security file worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt 5cc25174e18833b4086444d5dbcb5635318d7337cff8db17f10c1138f0c4c084 21
+security file worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt 7030a389ee6cf9ed037cb1be2e7dd3d2a8695518f7c1c105691edfb67cd050b0 11
+security file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt 6ef07e38240a3339e040fa69eed07d0a17406dd405e58005d8cc7e5224a3955b 21
+security file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt 5e8b3906da7ab7ed6a8cace8bb209f7742824fc0017a282ff4e4388168b1c7ff 26
+security file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt 2f91bd9831a4a43434a89696776eb481254035c424baefea551264368d059018 23
+security file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt 533d3dd11200e374e3768b8ef761ae71f2f4420e76390321e754e4e01d2842fc 7
+security file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt 804d19082d8d29cdaff5beba2df5261e293b343406b5694122e8f78e3dea492f 57
+security file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt e021a98c4bc31334d8d06732947ae13bf2b5e59c229420c9cfdd624c0e9b9226 21
+security file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt b40e93bc202f7e378e63fa2cca4ec7e9b54e00aaabca3e135a6581458972dde5 7
+security file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt 1465699a53683ec7a956a2a2ba28474ed024892c20f612e9c647364ba344c0ce 31
+security file worker/src/main/kotlin/com/example/fulfillment/worker/webhooks/WebhookController.kt 8eb9d0ff4cc6133ce73189d3635b1e89c40fe04d7254edf0ad8a25aeb3a42eff 43
+security file worker/src/main/resources/application.yaml ffee81fda122949bb0717d80b123eee1f8445cb23db19440f2afe6d639751056 11
+security file worker/src/test/kotlin/com/example/fulfillment/worker/packing/PackingListTest.kt d9db60be292908610299fd92b3eaf2823788858358d26eb9fa05abaa39196ff4 14
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRateService.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchReportService.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/application/OrderLookup.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java
+security reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+security reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+security reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java
+security reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java
+security reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+security reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+security reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+security reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+security reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+security reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+security reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+security reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+security reference api/src/main/java/com/example/fulfillment/domain/OrderLine.java api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference api/src/test/java/com/example/fulfillment/adapter/out/persistence/OrderRepositoryTest.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+security reference api/src/test/java/com/example/fulfillment/adapter/out/persistence/OrderRepositoryTest.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt
+security reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+security reference worker/src/test/kotlin/com/example/fulfillment/worker/packing/PackingListTest.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+upgrades call jakarta.persistence.EntityManager api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java:24 EntityManager createQuery
+upgrades call jakarta.persistence.EntityManager api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java:32 EntityManager createQuery
+upgrades call kotlinx.coroutines.async worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt:16 async async
+upgrades call kotlinx.coroutines.async worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt:23 async async
+upgrades call kotlinx.coroutines.coroutineScope worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt:15 coroutineScope coroutineScope
+upgrades call kotlinx.coroutines.coroutineScope worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt:20 coroutineScope coroutineScope
+upgrades call kotlinx.coroutines.reactor.awaitSingle worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt:21 awaitSingle awaitSingle
+upgrades call kotlinx.coroutines.sync.Semaphore worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt:21 Semaphore Semaphore
+upgrades call kotlinx.coroutines.sync.Semaphore worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt:23 Semaphore withPermit
+upgrades call kotlinx.coroutines.withContext worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt:20 withContext withContext
+upgrades call kotlinx.coroutines.withContext worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt:24 withContext withContext
+upgrades call kotlinx.coroutines.withContext worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt:17 withContext withContext
+upgrades call kotlinx.coroutines.withContext worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt:15 withContext withContext
+upgrades call kotlinx.coroutines.withContext worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt:19 withContext withContext
+upgrades call kotlinx.coroutines.withContext worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt:30 withContext withContext
+upgrades call kotlinx.coroutines.withContext worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt:36 withContext withContext
+upgrades call org.springframework.boot.SpringApplication api/src/main/java/com/example/fulfillment/FulfillmentApplication.java:11 SpringApplication run
+upgrades call org.springframework.boot.runApplication worker/src/main/kotlin/com/example/fulfillment/worker/WorkerApplication.kt:26 runApplication runApplication
+upgrades call org.springframework.boot.web.client.RestTemplateBuilder worker/src/main/kotlin/com/example/fulfillment/worker/WorkerApplication.kt:22 RestTemplateBuilder readTimeout
+upgrades call org.springframework.data.domain.Limit api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java:31 Limit of
+upgrades call org.springframework.data.domain.Limit worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt:16 Limit of
+upgrades call org.springframework.data.domain.PageRequest worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt:18 PageRequest of
+upgrades call org.springframework.http.client.JdkClientHttpRequestFactory api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java:18 JdkClientHttpRequestFactory JdkClientHttpRequestFactory
+upgrades call org.springframework.http.client.JdkClientHttpRequestFactory api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java:19 JdkClientHttpRequestFactory setReadTimeout
+upgrades call org.springframework.web.client.RestClient api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java:20 RestClient builder
+upgrades call org.springframework.web.client.RestClient api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java:26 RestClient get
+upgrades call org.springframework.web.client.RestTemplate worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt:24 RestTemplate getForObject
+upgrades call org.springframework.web.reactive.function.client.WebClient worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt:12 WebClient create
+upgrades call org.springframework.web.reactive.function.client.WebClient worker/src/main/kotlin/com/example/fulfillment/worker/webhooks/WebhookController.kt:15 WebClient create
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java:32 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java:38 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:36 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:42 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:48 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:53 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:31 Mono map
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:37 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:44 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java:32 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java:38 Mono fromCallable
+upgrades call reactor.core.publisher.Mono api/src/main/java/com/example/fulfillment/application/OrderLookup.java:21 Mono fromCallable
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java:33 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java:39 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:37 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:43 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:48 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java:53 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:38 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java:45 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java:33 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java:39 Schedulers boundedElastic
+upgrades call reactor.core.scheduler.Schedulers api/src/main/java/com/example/fulfillment/application/OrderLookup.java:22 Schedulers boundedElastic
+upgrades file api/build.gradle.kts ab336c960225507b00956be4cd416804f0cd84a7bf74fe2855296a2fd16f48c0 25
+upgrades file api/src/main/java/com/example/fulfillment/FulfillmentApplication.java 9d803720e81dc96bef99c12051967d7bb35e3ad03da021854eab894b4781eb48 14
+upgrades file api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java 6cc1b749ae2a273dd11f6da40ad94b1debf1230e8e1c4d84f8daf4d72c5fbf69 42
+upgrades file api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java 54a7fae203bfbd4722b7c432132d6c2cfd6f6951373e252f3ad7481578963066 56
+upgrades file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java 1cc2809e910c12236ee55ea63630f9674853c961f0c1bd6dab2f7a7f9ede48c1 54
+upgrades file api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java 2396f697a8c2ee8369806f30b2a70513c28beb685ae2c49c5926022046d560f9 42
+upgrades file api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java d72a29004a3aecdde0ad75cc667f0791c07e62db411bdf05de8c2b2fce2bfd61 8
+upgrades file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java cab6e9a558a47336aa6558a274891e4e85f1afb9957916d0acf1b1ad30ae2134 39
+upgrades file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java f0e7cc30cc7805c93ba9a8bbdd080e368df7b69ff21765fdcccf107e901c9b24 31
+upgrades file api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java 08bd843aaa08af645d5ad24b5c56740be6c18cc808a1ed857bec8d0aca4841e0 38
+upgrades file api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java 103fc74255d2eb5840a0f9b2e37656314f2b05b53afcc8cebcd395248c3ec9bf 16
+upgrades file api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java 159d3b3314dffb5966d8d725f12adbd67bf77eb9c6fe52dbee5f2cee4850d8aa 35
+upgrades file api/src/main/java/com/example/fulfillment/application/CarrierRateService.java e9b915edfcc9de778d35605a83a7f615c1936834790e23c7758a306a6d02543a 45
+upgrades file api/src/main/java/com/example/fulfillment/application/CarrierRates.java ea45c992881ec54f1c432aa3f06348b3b378296d3aa099fabfb442c421a8ae1c 11
+upgrades file api/src/main/java/com/example/fulfillment/application/DispatchReportService.java c8a2fc1e59b76f4d1097bb5b2799d3180a31cd553b3d9e931b539c78d42830f0 41
+upgrades file api/src/main/java/com/example/fulfillment/application/DispatchRow.java 0576e1da66e7d593286e04051e4b6174e5eeddb1030712ba8c9e1bffa1eca88d 5
+upgrades file api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java 72a196df04d6bf0002e86df8677c7bbc572dc663d39516eb9aed84e85db06867 25
+upgrades file api/src/main/java/com/example/fulfillment/application/OrderLookup.java 383eef84027ac5f30bc0af7065fd78a8a7ae67777e6c85af2ede75d25227c427 26
+upgrades file api/src/main/java/com/example/fulfillment/application/ShippedOrder.java 5e5845d8ffa0b3ea439417a307574c3292d7591a50450e00fca49069cbb38423 7
+upgrades file api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java b33edcf3c35f0b6c82cd4780cb9280bf630bd7cdbe4b611ffd18803b5995415e 40
+upgrades file api/src/main/java/com/example/fulfillment/domain/Order.java cc41f7fa834d75a07b19d91d2ce80e6a65c13191bd19901eb60a7c75a590ab0e 76
+upgrades file api/src/main/java/com/example/fulfillment/domain/OrderLine.java 7a8da5111511c78384db4ebfa3d5589033e521caf017f4c005f480de8f268fc9 46
+upgrades file api/src/main/java/com/example/fulfillment/domain/OrderStatus.java d95669471b08137dd050513da0e5c3b6e834e0d57ef56d89bd6719aa6d8e6925 10
+upgrades file build.gradle.kts adf5969056ff74cab80f52bd6f8213e8baf8d7b5467c566565220ceec16a202f 17
+upgrades file gradle/libs.versions.toml da4ef38abf3884b8a262fa78c0e2bd244b2fc8b9a1427ed49c9061250825307a 17
+upgrades file settings.gradle.kts 4d24670a462ea28c7d308d87fa5a3d57a1c5837ae930d0fef2f9602fde1a2fc3 4
+upgrades file worker/build.gradle.kts fa285f1c6b1850e96f49e9d6c1f86e16e39c2d81208b8e299e766649d314e5be 25
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/WorkerApplication.kt b89a8f1b096f9bef9acc2ed530239f99fbf70fb0fb2bc1f7b62313ca9a63c9cb 28
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt 2252c8585ec79eaa4ed7ec48155cb10cb61f1c9e362b00c41620928a284cda32 25
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt fe9c464c452e7685fd9d287e25799ad027efdf84dcd7dac799f906c924ce81d4 26
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt 714c14b14a282edf4fe31a3a8158a6eb57cd9f8b20b2fa3a1825e45ccf05ad5d 8
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt 1d5e326612bb44291cb8ca8a9284bcb3552f836ab824b778263681d93f2191a2 31
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt 19c093233813ed8a4365dedbe6e5a01f874fc9b989ba3b5c964f307938c555d9 28
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt e6626581907f66272e758e24c725010dcb0227036348be28953a6ef93983cecb 28
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt 902980bf0366a77cd24e654cad96607270a4a53e349e22c853fe03501e250b85 22
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt 5cc25174e18833b4086444d5dbcb5635318d7337cff8db17f10c1138f0c4c084 21
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt 7030a389ee6cf9ed037cb1be2e7dd3d2a8695518f7c1c105691edfb67cd050b0 11
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt 6ef07e38240a3339e040fa69eed07d0a17406dd405e58005d8cc7e5224a3955b 21
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt 5e8b3906da7ab7ed6a8cace8bb209f7742824fc0017a282ff4e4388168b1c7ff 26
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt 2f91bd9831a4a43434a89696776eb481254035c424baefea551264368d059018 23
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt 533d3dd11200e374e3768b8ef761ae71f2f4420e76390321e754e4e01d2842fc 7
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt 804d19082d8d29cdaff5beba2df5261e293b343406b5694122e8f78e3dea492f 57
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt e021a98c4bc31334d8d06732947ae13bf2b5e59c229420c9cfdd624c0e9b9226 21
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt b40e93bc202f7e378e63fa2cca4ec7e9b54e00aaabca3e135a6581458972dde5 7
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt 1465699a53683ec7a956a2a2ba28474ed024892c20f612e9c647364ba344c0ce 31
+upgrades file worker/src/main/kotlin/com/example/fulfillment/worker/webhooks/WebhookController.kt 8eb9d0ff4cc6133ce73189d3635b1e89c40fe04d7254edf0ad8a25aeb3a42eff 43
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRateService.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/CarrierRateController.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchReportService.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/DispatchReportController.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/application/OrderLookup.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderDocumentController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/in/web/OrderSearchController.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/application/ShippedOrder.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderExportAdapter.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderSearchAdapter.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/CarrierAccountRepository.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRateClient.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/CarrierRateService.java api/src/main/java/com/example/fulfillment/domain/CarrierAccount.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/application/DispatchRow.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/DispatchReportService.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/LegacyRatePicker.java api/src/main/java/com/example/fulfillment/application/CarrierRates.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+upgrades reference api/src/main/java/com/example/fulfillment/application/OrderLookup.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+upgrades reference api/src/main/java/com/example/fulfillment/domain/Order.java api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+upgrades reference api/src/main/java/com/example/fulfillment/domain/OrderLine.java api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt api/src/main/java/com/example/fulfillment/domain/OrderLine.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingListBuilder.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingList.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/adapter/out/persistence/OrderRepository.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/Order.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt api/src/main/java/com/example/fulfillment/domain/OrderStatus.java
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PackingWaveJob.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/LabelPrinter.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/packing/PrinterController.kt worker/src/main/kotlin/com/example/fulfillment/worker/packing/labelPaper.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockController.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/Shelf.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/stock/StockCounter.kt worker/src/main/kotlin/com/example/fulfillment/worker/stock/ShelfRepository.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingController.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScanRepository.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingScan.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierClient.kt
+upgrades reference worker/src/main/kotlin/com/example/fulfillment/worker/tracking/TrackingSync.kt worker/src/main/kotlin/com/example/fulfillment/worker/tracking/CarrierScan.kt

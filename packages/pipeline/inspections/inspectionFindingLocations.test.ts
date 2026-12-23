@@ -130,6 +130,39 @@ pub(crate) async fn archive(storage: Storage) -> Result<(), Error> {
 	})
 })
 
+test("a finding in Kotlin has to focus on the call, not on the declaration of its function", () => {
+	// a declaration with a modifier, a receiver and a return type, one over several lines, and a function whose body is
+	// on its own line
+	const digestLines = [
+		"internal suspend fun List<Order>.summarize(chatClient: ChatClient): List<String> {",
+		"    return map { order -> chatClient.prompt(order.notes).call().content() }",
+		"}",
+		"fun summarizeLater(",
+		"    order: Order,",
+		"): String {",
+		"    return chatClient.prompt(order.notes).call().content()",
+		"}",
+		"fun summarizeOne(order: Order): String = chatClient.prompt(order.notes).call().content()",
+	]
+	const snapshotFiles = new Map([["Digest.kt", digestLines.join("\n")]])
+	const digestReport = {
+		...REPORT,
+		filePath: "Digest.kt",
+		symbolName: "summarize",
+		startLine: 1,
+		endLine: digestLines.length,
+		findingType: "longModelWorkWithoutCheckpoint",
+		subject: "aiCalls",
+		controlCheckExplanation: "No digest is saved before the last one is ready.",
+	}
+
+	// verify the report at one focus line after the other
+	const toStatus = (focusLine: number): string =>
+		verifyPerformanceReport({ ...digestReport, focusLine }, snapshotFiles).status
+	expect([1, 4].map(toStatus)).toEqual(["refused", "refused"])
+	expect([2, 7, 9].map(toStatus)).toEqual(["verified", "verified", "verified"])
+})
+
 test("a finding can focus on a call whose result a variable named fn takes", () => {
 	// `fn` starts a function in Rust and is an ordinary name in JavaScript
 	const storeLines = [
@@ -142,6 +175,36 @@ test("a finding can focus on a call whose result a variable named fn takes", () 
 	const snapshotFiles = new Map([[REPORT.filePath, storeLines.join("\n")]])
 	const loopReport = { ...REPORT, symbolName: "run", startLine: 1, endLine: 5, focusLine: 3 }
 	expect(verifyPerformanceReport(loopReport, snapshotFiles)).toMatchObject({ status: "verified" })
+})
+
+test("a build file line that decides a package's version is cited even if the line names no package", () => {
+	// a property of the pom.xml sets the version. the go.mod line of another module names neither package
+	const pomText =
+		"<project>\n\t<properties>\n\t\t<jackson.version>2.19.0</jackson.version>\n\t</properties>\n</project>\n"
+	const snapshotFiles = new Map([
+		["api/pom.xml", pomText],
+		["go.mod", "module acme\n\nrequire example.com/other v1.0.0\n"],
+	])
+	const report = {
+		...REPORT,
+		filePath: "api/pom.xml",
+		symbolName: "com.fasterxml.jackson.core:jackson-databind",
+		startLine: 3,
+		endLine: 3,
+		focusLine: 3,
+		findingType: "reviewPackageChange",
+		subject: "stackHealth",
+	}
+	const verifyDeclaration = (findingFields: Record<string, unknown> = {}): string =>
+		verifyInspectionFinding({ inspectionKind: "upgrades", report: { ...report, ...findingFields }, snapshotFiles })
+			.status
+	expect(verifyDeclaration()).toBe("verified")
+	expect(verifyDeclaration({ findingType: "replacePackage" })).toBe("verified")
+
+	// an adoption, another ecosystem's manifest and a line outside the file still fail
+	expect(verifyDeclaration({ findingType: "adoptPackageFeature" })).toBe("refused")
+	expect(verifyDeclaration({ filePath: "go.mod" })).toBe("refused")
+	expect(verifyDeclaration({ startLine: 40, endLine: 40, focusLine: 40 })).toBe("refused")
 })
 
 describe("a trailing range beyond the pinned file", () => {

@@ -1,4 +1,5 @@
 # Record a dispatch's actual branch calls and capacity, leaving the contention judgment to the finder.
+# Leave out a call whose name is longer than 80 characters. A count on `\w` itself compiles to megabytes.
 id: workerQueue
 language: typescript
 message: "One Worker dispatches to $LONG (hours $HOURS) or $OTHER with shared concurrency $LIMIT."
@@ -24,7 +25,9 @@ rule:
                   all:
                     - has:
                         field: function
-                        regex: '^[\w.]{1,80}$'
+                        regex: '^[\w.]+$'
+                        not:
+                          regex: "^.{81}"
                         pattern: $LONG
                     - has:
                         field: arguments
@@ -46,7 +49,9 @@ rule:
                   kind: call_expression
                   has:
                     field: function
-                    regex: '^[\w.]{1,80}$'
+                    regex: '^[\w.]+$'
+                    not:
+                      regex: "^.{81}"
                     pattern: $OTHER
     - has:
         field: arguments

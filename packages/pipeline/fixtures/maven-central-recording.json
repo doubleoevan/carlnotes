@@ -1,0 +1,1489 @@
+{
+	"recordedAt": "2026-12-22",
+	"versionLists": {
+		"com.fasterxml.jackson.core:jackson-databind": ["2.17.0", "2.19.0", "2.19.1", "2.23.1"],
+		"com.google.guava:guava": ["33.4.0-jre", "33.8.0-android", "33.8.0-jre"],
+		"com.mysql:mysql-connector-j": ["8.0.33", "26.10.0"],
+		"commons-io:commons-io": ["2.19.0", "2.22.0"],
+		"mysql:mysql-connector-java": ["8.0.30", "8.0.31", "8.0.32", "8.0.33"],
+		"org.apache.commons:commons-lang3": ["3.17.0"],
+		"org.springframework.boot:spring-boot-starter-web": ["3.5.0", "3.5.1", "4.2.1"]
+	},
+	"javaRequirements": {
+		"com.fasterxml.jackson.core:jackson-databind:2.19.0": [],
+		"com.fasterxml.jackson.core:jackson-databind:2.23.1": [],
+		"com.google.guava:guava:33.4.0-jre": ["8"],
+		"com.google.guava:guava:33.8.0-jre": ["8"],
+		"org.springframework.boot:spring-boot-starter-web:3.5.0": [17],
+		"org.springframework.boot:spring-boot-starter-web:4.2.1": [17]
+	},
+	"stubPoms": {
+		"com.fasterxml.jackson.core:jackson-databind:2.17.0": {
+			"groupId": "com.fasterxml.jackson.core",
+			"artifactId": "jackson-databind",
+			"version": "2.17.0",
+			"packaging": "jar",
+			"parent": {
+				"groupId": "com.fasterxml.jackson",
+				"artifactId": "jackson-base",
+				"version": "2.17.0"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-databind.git",
+				"tag": "jackson-databind-2.17.0",
+				"url": "https://github.com/FasterXML/jackson-databind"
+			},
+			"lastModified": "Tue, 12 Mar 2024 21:53:33 GMT"
+		},
+		"com.fasterxml.jackson.core:jackson-databind:2.19.0": {
+			"groupId": "com.fasterxml.jackson.core",
+			"artifactId": "jackson-databind",
+			"version": "2.19.0",
+			"packaging": "jar",
+			"parent": {
+				"groupId": "com.fasterxml.jackson",
+				"artifactId": "jackson-base",
+				"version": "2.19.0"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-databind.git",
+				"tag": "jackson-databind-2.19.0",
+				"url": "https://github.com/FasterXML/jackson-databind"
+			},
+			"lastModified": "Thu, 24 Apr 2025 23:41:58 GMT"
+		},
+		"com.fasterxml.jackson.core:jackson-databind:2.19.1": {
+			"groupId": "com.fasterxml.jackson.core",
+			"artifactId": "jackson-databind",
+			"version": "2.19.1",
+			"packaging": "jar",
+			"parent": {
+				"groupId": "com.fasterxml.jackson",
+				"artifactId": "jackson-base",
+				"version": "2.19.1"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-databind.git",
+				"tag": "jackson-databind-2.19.1",
+				"url": "https://github.com/FasterXML/jackson-databind"
+			},
+			"lastModified": "Sat, 14 Jun 2025 01:13:55 GMT"
+		},
+		"com.fasterxml.jackson.core:jackson-databind:2.23.1": {
+			"groupId": "com.fasterxml.jackson.core",
+			"artifactId": "jackson-databind",
+			"version": "2.23.1",
+			"packaging": "jar",
+			"parent": {
+				"groupId": "com.fasterxml.jackson",
+				"artifactId": "jackson-base",
+				"version": "2.23.1"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-databind.git",
+				"tag": "jackson-databind-2.23.1",
+				"url": "https://github.com/FasterXML/jackson-databind"
+			},
+			"lastModified": "Sun, 13 Dec 2026 03:51:14 GMT"
+		},
+		"com.fasterxml.jackson:jackson-bom:2.19.0": {
+			"artifactId": "jackson-bom",
+			"version": "2.19.0",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "com.fasterxml.jackson",
+				"artifactId": "jackson-parent",
+				"version": "2.19"
+			},
+			"properties": {
+				"jackson.version": "2.19.0",
+				"jackson.version.databind": "${jackson.version}"
+			},
+			"managedDependencies": [
+				{
+					"groupId": "com.fasterxml.jackson.core",
+					"artifactId": "jackson-databind",
+					"version": "${jackson.version.databind}"
+				}
+			],
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-bom.git",
+				"tag": "jackson-bom-2.19.0",
+				"url": "https://github.com/FasterXML/jackson-bom"
+			},
+			"lastModified": "Thu, 24 Apr 2025 23:06:40 GMT"
+		},
+		"com.fasterxml.jackson:jackson-bom:2.19.1": {
+			"artifactId": "jackson-bom",
+			"version": "2.19.1",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "com.fasterxml.jackson",
+				"artifactId": "jackson-parent",
+				"version": "2.19.2"
+			},
+			"properties": {
+				"jackson.version": "2.19.1",
+				"jackson.version.databind": "${jackson.version}"
+			},
+			"managedDependencies": [
+				{
+					"groupId": "com.fasterxml.jackson.core",
+					"artifactId": "jackson-databind",
+					"version": "${jackson.version.databind}"
+				}
+			],
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-bom.git",
+				"tag": "jackson-bom-2.19.1",
+				"url": "https://github.com/FasterXML/jackson-bom"
+			},
+			"lastModified": "Sat, 14 Jun 2025 00:57:56 GMT"
+		},
+		"com.fasterxml.jackson:jackson-parent:2.19.2": {
+			"groupId": "com.fasterxml.jackson",
+			"artifactId": "jackson-parent",
+			"version": "2.19.2",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "com.fasterxml",
+				"artifactId": "oss-parent",
+				"version": "68"
+			},
+			"properties": {
+				"javac.target.version": "1.8",
+				"maven.compiler.target": "${javac.target.version}"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-parent.git",
+				"tag": "jackson-parent-2.19.2",
+				"url": "http://github.com/FasterXML/jackson-parent"
+			},
+			"lastModified": "Tue, 27 May 2025 03:20:22 GMT"
+		},
+		"com.fasterxml.jackson:jackson-parent:2.19": {
+			"groupId": "com.fasterxml.jackson",
+			"artifactId": "jackson-parent",
+			"version": "2.19",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "com.fasterxml",
+				"artifactId": "oss-parent",
+				"version": "65"
+			},
+			"properties": {
+				"javac.target.version": "1.8",
+				"maven.compiler.target": "${javac.target.version}"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/jackson-parent.git",
+				"tag": "jackson-parent-2.19",
+				"url": "http://github.com/FasterXML/jackson-parent"
+			},
+			"lastModified": "Thu, 24 Apr 2025 22:57:40 GMT"
+		},
+		"com.fasterxml:oss-parent:65": {
+			"groupId": "com.fasterxml",
+			"artifactId": "oss-parent",
+			"version": "65",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/oss-parent.git",
+				"tag": "oss-parent-65",
+				"url": "http://github.com/FasterXML/oss-parent"
+			},
+			"lastModified": "Wed, 23 Apr 2025 18:59:08 GMT"
+		},
+		"com.fasterxml:oss-parent:68": {
+			"groupId": "com.fasterxml",
+			"artifactId": "oss-parent",
+			"version": "68",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git@github.com:FasterXML/oss-parent.git",
+				"tag": "oss-parent-68",
+				"url": "http://github.com/FasterXML/oss-parent"
+			},
+			"lastModified": "Tue, 27 May 2025 02:58:55 GMT"
+		},
+		"com.google.guava:guava-parent:33.4.0-jre": {
+			"groupId": "com.google.guava",
+			"artifactId": "guava-parent",
+			"version": "33.4.0-jre",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/google/guava.git",
+				"url": "https://github.com/google/guava"
+			},
+			"lastModified": "Mon, 16 Dec 2024 21:56:01 GMT"
+		},
+		"com.google.guava:guava-parent:33.8.0-android": {
+			"groupId": "com.google.guava",
+			"artifactId": "guava-parent",
+			"version": "33.8.0-android",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/google/guava.git",
+				"url": "https://github.com/google/guava"
+			},
+			"lastModified": "Mon, 02 Nov 2026 18:06:39 GMT"
+		},
+		"com.google.guava:guava-parent:33.8.0-jre": {
+			"groupId": "com.google.guava",
+			"artifactId": "guava-parent",
+			"version": "33.8.0-jre",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/google/guava.git",
+				"url": "https://github.com/google/guava"
+			},
+			"lastModified": "Mon, 02 Nov 2026 18:06:39 GMT"
+		},
+		"com.google.guava:guava:33.4.0-jre": {
+			"artifactId": "guava",
+			"packaging": "bundle",
+			"parent": {
+				"groupId": "com.google.guava",
+				"artifactId": "guava-parent",
+				"version": "33.4.0-jre"
+			},
+			"lastModified": "Mon, 16 Dec 2024 21:56:36 GMT"
+		},
+		"com.google.guava:guava:33.8.0-android": {
+			"artifactId": "guava",
+			"packaging": "bundle",
+			"parent": {
+				"groupId": "com.google.guava",
+				"artifactId": "guava-parent",
+				"version": "33.8.0-android"
+			},
+			"lastModified": "Mon, 02 Nov 2026 18:06:38 GMT"
+		},
+		"com.google.guava:guava:33.8.0-jre": {
+			"artifactId": "guava",
+			"packaging": "bundle",
+			"parent": {
+				"groupId": "com.google.guava",
+				"artifactId": "guava-parent",
+				"version": "33.8.0-jre"
+			},
+			"lastModified": "Mon, 02 Nov 2026 18:06:39 GMT"
+		},
+		"com.mysql:mysql-connector-j:26.10.0": {
+			"groupId": "com.mysql",
+			"artifactId": "mysql-connector-j",
+			"version": "26.10.0",
+			"packaging": "jar",
+			"scm": {
+				"connection": "scm:git:git@github.com:mysql/mysql-connector-j.git",
+				"url": "https://github.com/mysql/mysql-connector-j"
+			},
+			"lastModified": "Tue, 20 Oct 2026 11:36:55 GMT"
+		},
+		"com.mysql:mysql-connector-j:8.0.33": {
+			"groupId": "com.mysql",
+			"artifactId": "mysql-connector-j",
+			"version": "8.0.33",
+			"packaging": "jar",
+			"scm": {
+				"connection": "scm:git:git@github.com:mysql/mysql-connector-j.git",
+				"url": "https://github.com/mysql/mysql-connector-j"
+			},
+			"lastModified": "Sun, 16 Apr 2023 22:11:36 GMT"
+		},
+		"com.querydsl:querydsl-bom:5.1.0": {
+			"groupId": "com.querydsl",
+			"artifactId": "querydsl-bom",
+			"version": "5.1.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git@github.com:querydsl/querydsl.git/querydsl-bom",
+				"url": "http://github.com/querydsl/querydsl/querydsl-bom"
+			},
+			"lastModified": "Mon, 29 Jan 2024 01:03:03 GMT"
+		},
+		"commons-io:commons-io:2.19.0": {
+			"groupId": "commons-io",
+			"artifactId": "commons-io",
+			"version": "2.19.0",
+			"parent": {
+				"groupId": "org.apache.commons",
+				"artifactId": "commons-parent",
+				"version": "81"
+			},
+			"properties": {
+				"maven.compiler.target": "1.8"
+			},
+			"scm": {
+				"connection": "scm:git:https://gitbox.apache.org/repos/asf/commons-io.git",
+				"tag": "rel/commons-io-2.19.0",
+				"url": "https://gitbox.apache.org/repos/asf?p=commons-io.git"
+			},
+			"lastModified": "Tue, 08 Apr 2025 22:05:41 GMT"
+		},
+		"commons-io:commons-io:2.22.0": {
+			"groupId": "commons-io",
+			"artifactId": "commons-io",
+			"version": "2.22.0",
+			"parent": {
+				"groupId": "org.apache.commons",
+				"artifactId": "commons-parent",
+				"version": "98"
+			},
+			"properties": {
+				"maven.compiler.target": "1.8"
+			},
+			"lastModified": "Sun, 19 Apr 2026 12:01:24 GMT"
+		},
+		"io.micrometer:micrometer-bom:1.15.0": {
+			"groupId": "io.micrometer",
+			"artifactId": "micrometer-bom",
+			"version": "1.15.0",
+			"packaging": "pom",
+			"scm": {
+				"url": "git@github.com:micrometer-metrics/micrometer.git"
+			},
+			"lastModified": "Tue, 13 May 2025 02:29:48 GMT"
+		},
+		"io.micrometer:micrometer-tracing-bom:1.5.0": {
+			"groupId": "io.micrometer",
+			"artifactId": "micrometer-tracing-bom",
+			"version": "1.5.0",
+			"packaging": "pom",
+			"managedDependencies": [
+				{
+					"groupId": "io.micrometer",
+					"artifactId": "micrometer-bom",
+					"version": "1.15.0",
+					"type": "pom",
+					"scope": "import"
+				}
+			],
+			"scm": {
+				"url": "git@github.com:micrometer-metrics/tracing.git"
+			},
+			"lastModified": "Tue, 13 May 2025 02:51:51 GMT"
+		},
+		"io.netty:netty-bom:4.1.121.Final": {
+			"groupId": "io.netty",
+			"artifactId": "netty-bom",
+			"version": "4.1.121.Final",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.sonatype.oss",
+				"artifactId": "oss-parent",
+				"version": "7"
+			},
+			"scm": {
+				"connection": "scm:git:git://github.com/netty/netty.git",
+				"tag": "netty-4.1.121.Final",
+				"url": "https://github.com/netty/netty"
+			},
+			"lastModified": "Thu, 24 Apr 2025 10:56:44 GMT"
+		},
+		"io.opentelemetry:opentelemetry-bom:1.49.0": {
+			"groupId": "io.opentelemetry",
+			"artifactId": "opentelemetry-bom",
+			"version": "1.49.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git@github.com:open-telemetry/opentelemetry-java.git",
+				"url": "git@github.com:open-telemetry/opentelemetry-java.git"
+			},
+			"lastModified": "Fri, 04 Apr 2025 21:15:33 GMT"
+		},
+		"io.projectreactor:reactor-bom:2024.0.6": {
+			"groupId": "io.projectreactor",
+			"artifactId": "reactor-bom",
+			"version": "2024.0.6",
+			"packaging": "pom",
+			"managedDependencies": [
+				{
+					"groupId": "io.projectreactor",
+					"artifactId": "reactor-core",
+					"version": "3.7.6"
+				}
+			],
+			"scm": {
+				"connection": "scm:git:git://github.com/reactor/reactor",
+				"url": "https://github.com/reactor/reactor"
+			},
+			"lastModified": "Tue, 13 May 2025 17:51:54 GMT"
+		},
+		"io.prometheus:client_java:1.3.6": {
+			"groupId": "io.prometheus",
+			"artifactId": "client_java",
+			"version": "1.3.6",
+			"packaging": "pom",
+			"properties": {
+				"java.version": "8"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:prometheus/client_java.git",
+				"tag": "HEAD",
+				"url": "git@github.com:prometheus/client_java.git"
+			},
+			"lastModified": "Fri, 14 Feb 2025 15:27:41 GMT"
+		},
+		"io.prometheus:parent:0.16.0": {
+			"groupId": "io.prometheus",
+			"artifactId": "parent",
+			"version": "0.16.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git@github.com:prometheus/client_java.git",
+				"tag": "parent-0.16.0",
+				"url": "git@github.com:prometheus/client_java.git"
+			},
+			"lastModified": "Wed, 15 Jun 2022 21:17:40 GMT"
+		},
+		"io.prometheus:prometheus-metrics-bom:1.3.6": {
+			"artifactId": "prometheus-metrics-bom",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "io.prometheus",
+				"artifactId": "client_java",
+				"version": "1.3.6"
+			},
+			"lastModified": "Fri, 14 Feb 2025 15:27:41 GMT"
+		},
+		"io.prometheus:simpleclient_bom:0.16.0": {
+			"artifactId": "simpleclient_bom",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "io.prometheus",
+				"artifactId": "parent",
+				"version": "0.16.0"
+			},
+			"lastModified": "Wed, 15 Jun 2022 21:22:02 GMT"
+		},
+		"io.rest-assured:rest-assured-bom:5.5.2": {
+			"groupId": "io.rest-assured",
+			"artifactId": "rest-assured-bom",
+			"version": "5.5.2",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/rest-assured/rest-assured.git",
+				"tag": "HEAD",
+				"url": "https://github.com/rest-assured/rest-assured/tree/master"
+			},
+			"lastModified": "Wed, 14 May 2025 11:29:57 GMT"
+		},
+		"io.rsocket:rsocket-bom:1.1.5": {
+			"groupId": "io.rsocket",
+			"artifactId": "rsocket-bom",
+			"version": "1.1.5",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/rsocket/rsocket-java.git",
+				"url": "https://github.com/rsocket/rsocket-java"
+			},
+			"lastModified": "Mon, 03 Feb 2025 17:05:26 GMT"
+		},
+		"io.zipkin.brave:brave-bom:6.1.0": {
+			"groupId": "io.zipkin.brave",
+			"artifactId": "brave-bom",
+			"version": "6.1.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/openzipkin/brave.git",
+				"tag": "6.1.0",
+				"url": "https://github.com/openzipkin/brave"
+			},
+			"lastModified": "Sun, 16 Feb 2025 03:25:35 GMT"
+		},
+		"io.zipkin.reporter2:zipkin-reporter-bom:3.5.0": {
+			"groupId": "io.zipkin.reporter2",
+			"artifactId": "zipkin-reporter-bom",
+			"version": "3.5.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/openzipkin/zipkin-reporter-java.git",
+				"tag": "3.5.0",
+				"url": "https://github.com/openzipkin/zipkin-reporter-java"
+			},
+			"lastModified": "Sun, 16 Feb 2025 06:29:42 GMT"
+		},
+		"mysql:mysql-connector-java:8.0.30": {
+			"groupId": "mysql",
+			"artifactId": "mysql-connector-java",
+			"version": "8.0.30",
+			"packaging": "jar",
+			"scm": {
+				"connection": "scm:git:git@github.com:mysql/mysql-connector-j.git",
+				"url": "https://github.com/mysql/mysql-connector-j"
+			},
+			"lastModified": "Fri, 01 Jul 2022 03:18:51 GMT"
+		},
+		"mysql:mysql-connector-java:8.0.31": {
+			"groupId": "mysql",
+			"artifactId": "mysql-connector-java",
+			"version": "8.0.31",
+			"relocation": {
+				"groupId": "com.mysql",
+				"artifactId": "mysql-connector-j"
+			},
+			"lastModified": "Sat, 03 Sep 2022 21:54:30 GMT"
+		},
+		"mysql:mysql-connector-java:8.0.32": {
+			"groupId": "mysql",
+			"artifactId": "mysql-connector-java",
+			"version": "8.0.32",
+			"relocation": {
+				"groupId": "com.mysql",
+				"artifactId": "mysql-connector-j"
+			},
+			"lastModified": "Wed, 07 Dec 2022 13:05:26 GMT"
+		},
+		"mysql:mysql-connector-java:8.0.33": {
+			"groupId": "mysql",
+			"artifactId": "mysql-connector-java",
+			"version": "8.0.33",
+			"relocation": {
+				"groupId": "com.mysql",
+				"artifactId": "mysql-connector-j"
+			},
+			"lastModified": "Tue, 07 Mar 2023 16:15:54 GMT"
+		},
+		"org.apache.activemq:activemq-bom:6.1.6": {
+			"groupId": "org.apache.activemq",
+			"artifactId": "activemq-bom",
+			"version": "6.1.6",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:http://gitbox.apache.org/repos/asf/activemq.git/activemq-bom",
+				"tag": "activemq-6.1.6",
+				"url": "https://github.com/apache/activemq/activemq-bom"
+			},
+			"lastModified": "Thu, 06 Mar 2025 13:18:46 GMT"
+		},
+		"org.apache.activemq:artemis-bom:2.40.0": {
+			"artifactId": "artemis-bom",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.apache.activemq",
+				"artifactId": "artemis-project",
+				"version": "2.40.0"
+			},
+			"lastModified": "Thu, 13 Mar 2025 19:20:23 GMT"
+		},
+		"org.apache.activemq:artemis-project:2.40.0": {
+			"groupId": "org.apache.activemq",
+			"artifactId": "artemis-project",
+			"version": "2.40.0",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.apache",
+				"artifactId": "apache",
+				"version": "33"
+			},
+			"properties": {
+				"maven.compiler.release": "17",
+				"maven.compiler.target": "17"
+			},
+			"scm": {
+				"connection": "scm:git:https://gitbox.apache.org/repos/asf/activemq-artemis.git",
+				"tag": "2.40.0",
+				"url": "https://github.com/apache/activemq-artemis"
+			},
+			"lastModified": "Thu, 13 Mar 2025 19:20:20 GMT"
+		},
+		"org.apache:apache:29": {
+			"groupId": "org.apache",
+			"artifactId": "apache",
+			"version": "29",
+			"packaging": "pom",
+			"properties": {
+				"maven.compiler.target": "1.7"
+			},
+			"scm": {
+				"connection": "scm:git:https://gitbox.apache.org/repos/asf/maven-apache-parent.git",
+				"tag": "apache-29",
+				"url": "https://github.com/apache/maven-apache-parent/tree/${project.scm.tag}"
+			},
+			"lastModified": "Sun, 11 Dec 2022 19:18:54 GMT"
+		},
+		"org.apache:apache:33": {
+			"groupId": "org.apache",
+			"artifactId": "apache",
+			"version": "33",
+			"packaging": "pom",
+			"properties": {
+				"maven.compiler.target": "7"
+			},
+			"scm": {
+				"connection": "scm:git:https://gitbox.apache.org/repos/asf/maven-apache-parent.git",
+				"tag": "apache-33",
+				"url": "https://github.com/apache/maven-apache-parent/tree/${project.scm.tag}"
+			},
+			"lastModified": "Thu, 04 Jul 2024 18:53:07 GMT"
+		},
+		"org.apache.cassandra:java-driver-bom:4.19.0": {
+			"groupId": "org.apache.cassandra",
+			"artifactId": "java-driver-bom",
+			"version": "4.19.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git@github.com:datastax/java-driver.git/java-driver-bom",
+				"tag": "4.19.0",
+				"url": "https://github.com/datastax/java-driver/java-driver-bom"
+			},
+			"lastModified": "Thu, 06 Feb 2025 21:56:20 GMT"
+		},
+		"org.apache.commons:commons-lang3:3.17.0": {
+			"artifactId": "commons-lang3",
+			"version": "3.17.0",
+			"parent": {
+				"groupId": "org.apache.commons",
+				"artifactId": "commons-parent",
+				"version": "73"
+			},
+			"properties": {
+				"maven.compiler.target": "1.8"
+			},
+			"scm": {
+				"connection": "scm:git:http://gitbox.apache.org/repos/asf/commons-lang.git",
+				"tag": "rel/commons-lang-3.17.0",
+				"url": "https://gitbox.apache.org/repos/asf?p=commons-lang.git"
+			},
+			"lastModified": "Sat, 24 Aug 2024 19:06:27 GMT"
+		},
+		"org.apache.groovy:groovy-bom:4.0.26": {
+			"groupId": "org.apache.groovy",
+			"artifactId": "groovy-bom",
+			"version": "4.0.26",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/apache/groovy.git",
+				"url": "https://github.com/apache/groovy.git"
+			},
+			"lastModified": "Mon, 24 Feb 2025 23:11:21 GMT"
+		},
+		"org.apache.logging.log4j:log4j-bom:2.24.3": {
+			"groupId": "org.apache.logging.log4j",
+			"artifactId": "log4j-bom",
+			"version": "2.24.3",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.apache.logging",
+				"artifactId": "logging-parent",
+				"version": "11.3.0"
+			},
+			"scm": {
+				"connection": "scm:git:https://github.com/apache/logging-log4j2.git",
+				"tag": "2.x",
+				"url": "https://github.com/apache/logging-log4j2"
+			},
+			"lastModified": "Tue, 10 Dec 2024 10:51:45 GMT"
+		},
+		"org.apache.logging:logging-parent:11.3.0": {
+			"groupId": "org.apache.logging",
+			"artifactId": "logging-parent",
+			"version": "11.3.0",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.apache",
+				"artifactId": "apache",
+				"version": "33"
+			},
+			"properties": {
+				"maven.compiler.release": "8",
+				"maven.compiler.target": "8"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:apache/logging-parent.git",
+				"url": "https://github.com/apache/logging-parent"
+			},
+			"lastModified": "Tue, 17 Sep 2024 15:48:40 GMT"
+		},
+		"org.apache.pulsar:pulsar-bom:4.0.4": {
+			"groupId": "org.apache.pulsar",
+			"artifactId": "pulsar-bom",
+			"version": "4.0.4",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.apache",
+				"artifactId": "apache",
+				"version": "29"
+			},
+			"properties": {
+				"maven.compiler.target": "17"
+			},
+			"scm": {
+				"connection": "scm:git:https://github.com/apache/pulsar.git",
+				"url": "https://github.com/apache/pulsar"
+			},
+			"lastModified": "Mon, 31 Mar 2025 14:30:45 GMT"
+		},
+		"org.apache.pulsar:pulsar-client-reactive-bom:0.6.0": {
+			"groupId": "org.apache.pulsar",
+			"artifactId": "pulsar-client-reactive-bom",
+			"version": "0.6.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/apache/pulsar-client-reactive.git",
+				"url": "https://github.com/apache/pulsar-client-reactive"
+			},
+			"lastModified": "Thu, 17 Apr 2025 20:40:33 GMT"
+		},
+		"org.assertj:assertj-bom:3.27.3": {
+			"groupId": "org.assertj",
+			"artifactId": "assertj-bom",
+			"version": "3.27.3",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/assertj/assertj.git/assertj-bom",
+				"tag": "assertj-build-3.27.3",
+				"url": "https://github.com/assertj/assertj/assertj-bom"
+			},
+			"lastModified": "Sat, 18 Jan 2025 10:56:48 GMT"
+		},
+		"org.eclipse.ee4j:project:1.0.9": {
+			"groupId": "org.eclipse.ee4j",
+			"artifactId": "project",
+			"version": "1.0.9",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git@github.com:eclipse-ee4j/ee4j.git",
+				"url": "https://github.com/eclipse-ee4j/ee4j"
+			},
+			"lastModified": "Wed, 25 Oct 2023 16:33:56 GMT"
+		},
+		"org.eclipse.jetty.ee10:jetty-ee10-bom:12.0.21": {
+			"groupId": "org.eclipse.jetty.ee10",
+			"artifactId": "jetty-ee10-bom",
+			"version": "12.0.21",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/jetty/jetty.project.git/jetty-ee10/jetty-ee10-bom",
+				"url": "https://github.com/jetty/jetty.project/jetty-ee10/jetty-ee10-bom"
+			},
+			"lastModified": "Fri, 09 May 2025 00:40:09 GMT"
+		},
+		"org.eclipse.jetty:jetty-bom:12.0.21": {
+			"groupId": "org.eclipse.jetty",
+			"artifactId": "jetty-bom",
+			"version": "12.0.21",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/jetty/jetty.project.git/jetty-core/jetty-bom",
+				"url": "https://github.com/jetty/jetty.project/jetty-core/jetty-bom"
+			},
+			"lastModified": "Fri, 09 May 2025 00:38:21 GMT"
+		},
+		"org.glassfish.jaxb:jaxb-bom:4.0.5": {
+			"groupId": "org.glassfish.jaxb",
+			"artifactId": "jaxb-bom",
+			"version": "4.0.5",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.eclipse.ee4j",
+				"artifactId": "project",
+				"version": "1.0.9"
+			},
+			"lastModified": "Wed, 06 Mar 2024 06:01:01 GMT"
+		},
+		"org.glassfish.jersey:jersey-bom:3.1.10": {
+			"groupId": "org.glassfish.jersey",
+			"artifactId": "jersey-bom",
+			"version": "3.1.10",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.eclipse.ee4j",
+				"artifactId": "project",
+				"version": "1.0.9"
+			},
+			"lastModified": "Tue, 07 Jan 2025 18:56:06 GMT"
+		},
+		"org.infinispan:infinispan-bom:15.2.1.Final": {
+			"artifactId": "infinispan-bom",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.infinispan",
+				"artifactId": "infinispan-build-configuration-parent",
+				"version": "15.2.1.Final"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:infinispan/infinispan.git",
+				"url": "https://github.com/infinispan/infinispan"
+			},
+			"lastModified": "Wed, 02 Apr 2025 16:10:45 GMT"
+		},
+		"org.infinispan:infinispan-build-configuration-parent:15.2.1.Final": {
+			"groupId": "org.infinispan",
+			"artifactId": "infinispan-build-configuration-parent",
+			"version": "15.2.1.Final",
+			"packaging": "pom",
+			"properties": {
+				"maven.compiler.release": "17",
+				"maven.compiler.target": "17"
+			},
+			"scm": {
+				"connection": "scm:git:git@github.com:infinispan/infinispan.git",
+				"url": "https://github.com/infinispan/infinispan"
+			},
+			"lastModified": "Wed, 02 Apr 2025 16:09:39 GMT"
+		},
+		"org.jetbrains.kotlin:kotlin-bom:1.9.25": {
+			"groupId": "org.jetbrains.kotlin",
+			"artifactId": "kotlin-bom",
+			"version": "1.9.25",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/JetBrains/kotlin.git",
+				"url": "https://github.com/JetBrains/kotlin"
+			},
+			"lastModified": "Fri, 19 Jul 2024 08:59:25 GMT"
+		},
+		"org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.8.1": {
+			"groupId": "org.jetbrains.kotlinx",
+			"artifactId": "kotlinx-coroutines-bom",
+			"version": "1.8.1",
+			"packaging": "pom",
+			"managedDependencies": [
+				{
+					"groupId": "org.jetbrains.kotlinx",
+					"artifactId": "kotlinx-coroutines-core",
+					"version": "1.8.1"
+				}
+			],
+			"scm": {
+				"url": "https://github.com/Kotlin/kotlinx.coroutines"
+			},
+			"lastModified": "Fri, 10 May 2024 10:17:58 GMT"
+		},
+		"org.jetbrains.kotlinx:kotlinx-serialization-bom:1.6.3": {
+			"groupId": "org.jetbrains.kotlinx",
+			"artifactId": "kotlinx-serialization-bom",
+			"version": "1.6.3",
+			"packaging": "pom",
+			"scm": {
+				"url": "https://github.com/Kotlin/kotlinx.serialization"
+			},
+			"lastModified": "Fri, 16 Feb 2024 15:07:05 GMT"
+		},
+		"org.junit:junit-bom:5.12.2": {
+			"groupId": "org.junit",
+			"artifactId": "junit-bom",
+			"version": "5.12.2",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/junit-team/junit5.git",
+				"url": "https://github.com/junit-team/junit5"
+			},
+			"lastModified": "Fri, 11 Apr 2025 14:10:08 GMT"
+		},
+		"org.mockito:mockito-bom:5.17.0": {
+			"groupId": "org.mockito",
+			"artifactId": "mockito-bom",
+			"version": "5.17.0",
+			"packaging": "pom",
+			"scm": {
+				"url": "https://github.com/mockito/mockito.git"
+			},
+			"lastModified": "Fri, 04 Apr 2025 13:26:06 GMT"
+		},
+		"org.mongodb:mongodb-driver-bom:5.4.0": {
+			"groupId": "org.mongodb",
+			"artifactId": "mongodb-driver-bom",
+			"version": "5.4.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:https://github.com/mongodb/mongo-java-driver.git",
+				"url": "https://github.com/mongodb/mongo-java-driver"
+			},
+			"lastModified": "Thu, 20 Mar 2025 21:34:29 GMT"
+		},
+		"org.seleniumhq.selenium:selenium-bom:4.31.0": {
+			"groupId": "org.seleniumhq.selenium",
+			"artifactId": "selenium-bom",
+			"version": "4.31.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:https://github.com/SeleniumHQ/selenium.git",
+				"url": "https://github.com/SeleniumHQ/selenium/"
+			},
+			"lastModified": "Sat, 05 Apr 2025 00:41:52 GMT"
+		},
+		"org.sonatype.oss:oss-parent:7": {
+			"groupId": "org.sonatype.oss",
+			"artifactId": "oss-parent",
+			"version": "7",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:svn:http://svn.sonatype.org/spice/tags/oss-parent-7",
+				"url": "http://svn.sonatype.org/spice/tags/oss-parent-7"
+			},
+			"lastModified": "Mon, 07 Mar 2011 12:42:48 GMT"
+		},
+		"org.springframework.amqp:spring-amqp-bom:3.2.5": {
+			"groupId": "org.springframework.amqp",
+			"artifactId": "spring-amqp-bom",
+			"version": "3.2.5",
+			"packaging": "pom",
+			"scm": {
+				"connection": "git://github.com/spring-projects/spring-amqp.git",
+				"url": "https://github.com/spring-projects/spring-amqp"
+			},
+			"lastModified": "Tue, 22 Apr 2025 14:41:11 GMT"
+		},
+		"org.springframework.batch:spring-batch-bom:5.2.2": {
+			"groupId": "org.springframework.batch",
+			"artifactId": "spring-batch-bom",
+			"version": "5.2.2",
+			"packaging": "pom",
+			"scm": {
+				"connection": "git://github.com/spring-projects/spring-batch.git",
+				"url": "https://github.com/spring-projects/spring-batch"
+			},
+			"lastModified": "Wed, 19 Mar 2025 14:54:33 GMT"
+		},
+		"org.springframework.boot:spring-boot-dependencies:3.5.0": {
+			"groupId": "org.springframework.boot",
+			"artifactId": "spring-boot-dependencies",
+			"version": "3.5.0",
+			"packaging": "pom",
+			"properties": {
+				"activemq.version": "6.1.6",
+				"artemis.version": "2.40.0",
+				"assertj.version": "3.27.3",
+				"brave.version": "6.1.0",
+				"cassandra-driver.version": "4.19.0",
+				"glassfish-jaxb.version": "4.0.5",
+				"groovy.version": "4.0.26",
+				"hibernate.version": "6.6.15.Final",
+				"infinispan.version": "15.2.1.Final",
+				"jackson-bom.version": "2.19.0",
+				"jersey.version": "3.1.10",
+				"jetty.version": "12.0.21",
+				"junit-jupiter.version": "5.12.2",
+				"kafka.version": "3.9.1",
+				"kotlin-coroutines.version": "1.8.1",
+				"kotlin-serialization.version": "1.6.3",
+				"kotlin.version": "1.9.25",
+				"log4j2.version": "2.24.3",
+				"micrometer-tracing.version": "1.5.0",
+				"micrometer.version": "1.15.0",
+				"mockito.version": "5.17.0",
+				"mongodb.version": "5.4.0",
+				"netty.version": "4.1.121.Final",
+				"opentelemetry.version": "1.49.0",
+				"prometheus-client.version": "1.3.6",
+				"prometheus-simpleclient.version": "0.16.0",
+				"pulsar-reactive.version": "0.6.0",
+				"pulsar.version": "4.0.4",
+				"querydsl.version": "5.1.0",
+				"reactor-bom.version": "2024.0.6",
+				"rest-assured.version": "5.5.2",
+				"rsocket.version": "1.1.5",
+				"selenium.version": "4.31.0",
+				"spring-amqp.version": "3.2.5",
+				"spring-batch.version": "5.2.2",
+				"spring-data-bom.version": "2025.0.0",
+				"spring-framework.version": "6.2.7",
+				"spring-integration.version": "6.5.0",
+				"spring-pulsar.version": "1.2.6",
+				"spring-restdocs.version": "3.0.3",
+				"spring-security.version": "6.5.0",
+				"spring-session.version": "3.5.0",
+				"spring-ws.version": "4.1.0",
+				"testcontainers.version": "1.21.0",
+				"zipkin-reporter.version": "3.5.0"
+			},
+			"managedDependencies": [
+				{
+					"groupId": "org.hibernate.orm",
+					"artifactId": "hibernate-core",
+					"version": "${hibernate.version}"
+				},
+				{
+					"groupId": "org.apache.kafka",
+					"artifactId": "kafka-clients",
+					"version": "${kafka.version}"
+				},
+				{
+					"groupId": "org.apache.kafka",
+					"artifactId": "kafka-clients",
+					"version": "${kafka.version}"
+				},
+				{
+					"groupId": "org.springframework.boot",
+					"artifactId": "spring-boot-starter-web",
+					"version": "3.5.0"
+				},
+				{
+					"groupId": "org.apache.activemq",
+					"artifactId": "activemq-bom",
+					"version": "${activemq.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.apache.activemq",
+					"artifactId": "artemis-bom",
+					"version": "${artemis.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.assertj",
+					"artifactId": "assertj-bom",
+					"version": "${assertj.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.zipkin.reporter2",
+					"artifactId": "zipkin-reporter-bom",
+					"version": "${zipkin-reporter.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.zipkin.brave",
+					"artifactId": "brave-bom",
+					"version": "${brave.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.apache.cassandra",
+					"artifactId": "java-driver-bom",
+					"version": "${cassandra-driver.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.glassfish.jaxb",
+					"artifactId": "jaxb-bom",
+					"version": "${glassfish-jaxb.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.apache.groovy",
+					"artifactId": "groovy-bom",
+					"version": "${groovy.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.infinispan",
+					"artifactId": "infinispan-bom",
+					"version": "${infinispan.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "com.fasterxml.jackson",
+					"artifactId": "jackson-bom",
+					"version": "${jackson-bom.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.glassfish.jersey",
+					"artifactId": "jersey-bom",
+					"version": "${jersey.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.eclipse.jetty.ee10",
+					"artifactId": "jetty-ee10-bom",
+					"version": "${jetty.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.eclipse.jetty",
+					"artifactId": "jetty-bom",
+					"version": "${jetty.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.junit",
+					"artifactId": "junit-bom",
+					"version": "${junit-jupiter.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.jetbrains.kotlin",
+					"artifactId": "kotlin-bom",
+					"version": "${kotlin.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.jetbrains.kotlinx",
+					"artifactId": "kotlinx-coroutines-bom",
+					"version": "${kotlin-coroutines.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.jetbrains.kotlinx",
+					"artifactId": "kotlinx-serialization-bom",
+					"version": "${kotlin-serialization.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.apache.logging.log4j",
+					"artifactId": "log4j-bom",
+					"version": "${log4j2.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.micrometer",
+					"artifactId": "micrometer-bom",
+					"version": "${micrometer.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.micrometer",
+					"artifactId": "micrometer-tracing-bom",
+					"version": "${micrometer-tracing.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.mockito",
+					"artifactId": "mockito-bom",
+					"version": "${mockito.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.mongodb",
+					"artifactId": "mongodb-driver-bom",
+					"version": "${mongodb.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.netty",
+					"artifactId": "netty-bom",
+					"version": "${netty.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.opentelemetry",
+					"artifactId": "opentelemetry-bom",
+					"version": "${opentelemetry.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.prometheus",
+					"artifactId": "prometheus-metrics-bom",
+					"version": "${prometheus-client.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.prometheus",
+					"artifactId": "simpleclient_bom",
+					"version": "${prometheus-simpleclient.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.apache.pulsar",
+					"artifactId": "pulsar-bom",
+					"version": "${pulsar.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.apache.pulsar",
+					"artifactId": "pulsar-client-reactive-bom",
+					"version": "${pulsar-reactive.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "com.querydsl",
+					"artifactId": "querydsl-bom",
+					"version": "${querydsl.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.projectreactor",
+					"artifactId": "reactor-bom",
+					"version": "${reactor-bom.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.rest-assured",
+					"artifactId": "rest-assured-bom",
+					"version": "${rest-assured.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "io.rsocket",
+					"artifactId": "rsocket-bom",
+					"version": "${rsocket.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.seleniumhq.selenium",
+					"artifactId": "selenium-bom",
+					"version": "${selenium.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.amqp",
+					"artifactId": "spring-amqp-bom",
+					"version": "${spring-amqp.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.batch",
+					"artifactId": "spring-batch-bom",
+					"version": "${spring-batch.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.data",
+					"artifactId": "spring-data-bom",
+					"version": "${spring-data-bom.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework",
+					"artifactId": "spring-framework-bom",
+					"version": "${spring-framework.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.integration",
+					"artifactId": "spring-integration-bom",
+					"version": "${spring-integration.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.pulsar",
+					"artifactId": "spring-pulsar-bom",
+					"version": "${spring-pulsar.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.restdocs",
+					"artifactId": "spring-restdocs-bom",
+					"version": "${spring-restdocs.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.security",
+					"artifactId": "spring-security-bom",
+					"version": "${spring-security.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.session",
+					"artifactId": "spring-session-bom",
+					"version": "${spring-session.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.springframework.ws",
+					"artifactId": "spring-ws-bom",
+					"version": "${spring-ws.version}",
+					"type": "pom",
+					"scope": "import"
+				},
+				{
+					"groupId": "org.testcontainers",
+					"artifactId": "testcontainers-bom",
+					"version": "${testcontainers.version}",
+					"type": "pom",
+					"scope": "import"
+				}
+			],
+			"scm": {
+				"url": "https://github.com/spring-projects/spring-boot"
+			},
+			"lastModified": "Thu, 22 May 2025 21:49:40 GMT"
+		},
+		"org.springframework.boot:spring-boot-starter-parent:3.5.0": {
+			"artifactId": "spring-boot-starter-parent",
+			"packaging": "pom",
+			"parent": {
+				"groupId": "org.springframework.boot",
+				"artifactId": "spring-boot-dependencies",
+				"version": "3.5.0"
+			},
+			"properties": {
+				"java.version": "17",
+				"maven.compiler.release": "${java.version}"
+			},
+			"scm": {
+				"url": "https://github.com/spring-projects/spring-boot"
+			},
+			"lastModified": "Thu, 22 May 2025 21:49:11 GMT"
+		},
+		"org.springframework.boot:spring-boot-starter-web:3.5.0": {
+			"groupId": "org.springframework.boot",
+			"artifactId": "spring-boot-starter-web",
+			"version": "3.5.0",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-boot.git",
+				"url": "https://github.com/spring-projects/spring-boot"
+			},
+			"lastModified": "Thu, 22 May 2025 21:48:56 GMT"
+		},
+		"org.springframework.boot:spring-boot-starter-web:3.5.1": {
+			"groupId": "org.springframework.boot",
+			"artifactId": "spring-boot-starter-web",
+			"version": "3.5.1",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-boot.git",
+				"url": "https://github.com/spring-projects/spring-boot"
+			},
+			"lastModified": "Thu, 19 Jun 2025 14:09:13 GMT"
+		},
+		"org.springframework.boot:spring-boot-starter-web:4.2.1": {
+			"groupId": "org.springframework.boot",
+			"artifactId": "spring-boot-starter-web",
+			"version": "4.2.1",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-boot.git",
+				"url": "https://github.com/spring-projects/spring-boot"
+			},
+			"lastModified": "Thu, 17 Dec 2026 14:37:16 GMT"
+		},
+		"org.springframework.data:spring-data-bom:2025.0.0": {
+			"groupId": "org.springframework.data",
+			"artifactId": "spring-data-bom",
+			"version": "2025.0.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-data-bom.git",
+				"url": "https://github.com/spring-projects/spring-data-bom"
+			},
+			"lastModified": "Fri, 16 May 2025 10:54:10 GMT"
+		},
+		"org.springframework.integration:spring-integration-bom:6.5.0": {
+			"groupId": "org.springframework.integration",
+			"artifactId": "spring-integration-bom",
+			"version": "6.5.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-integration.git",
+				"url": "https://github.com/spring-projects/spring-integration"
+			},
+			"lastModified": "Tue, 20 May 2025 19:04:19 GMT"
+		},
+		"org.springframework.pulsar:spring-pulsar-bom:1.2.6": {
+			"groupId": "org.springframework.pulsar",
+			"artifactId": "spring-pulsar-bom",
+			"version": "1.2.6",
+			"packaging": "pom",
+			"scm": {
+				"connection": "https://github.com/spring-projects/spring-pulsar.git",
+				"url": "https://github.com/spring-projects/spring-pulsar"
+			},
+			"lastModified": "Tue, 20 May 2025 17:43:31 GMT"
+		},
+		"org.springframework.restdocs:spring-restdocs-bom:3.0.3": {
+			"groupId": "org.springframework.restdocs",
+			"artifactId": "spring-restdocs-bom",
+			"version": "3.0.3",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-restdocs",
+				"url": "https://github.com/spring-projects/spring-restdocs"
+			},
+			"lastModified": "Mon, 18 Nov 2024 17:07:18 GMT"
+		},
+		"org.springframework.security:spring-security-bom:6.5.0": {
+			"groupId": "org.springframework.security",
+			"artifactId": "spring-security-bom",
+			"version": "6.5.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-security.git",
+				"url": "https://github.com/spring-projects/spring-security"
+			},
+			"lastModified": "Mon, 19 May 2025 16:10:57 GMT"
+		},
+		"org.springframework.session:spring-session-bom:3.5.0": {
+			"groupId": "org.springframework.session",
+			"artifactId": "spring-session-bom",
+			"version": "3.5.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-session.git",
+				"url": "https://github.com/spring-projects/spring-session"
+			},
+			"lastModified": "Tue, 20 May 2025 21:58:09 GMT"
+		},
+		"org.springframework:spring-framework-bom:6.2.7": {
+			"groupId": "org.springframework",
+			"artifactId": "spring-framework-bom",
+			"version": "6.2.7",
+			"packaging": "pom",
+			"managedDependencies": [
+				{
+					"groupId": "org.springframework",
+					"artifactId": "spring-webmvc",
+					"version": "6.2.7"
+				}
+			],
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-framework",
+				"url": "https://github.com/spring-projects/spring-framework"
+			},
+			"lastModified": "Thu, 15 May 2025 08:53:50 GMT"
+		},
+		"org.springframework.ws:spring-ws-bom:4.1.0": {
+			"groupId": "org.springframework.ws",
+			"artifactId": "spring-ws-bom",
+			"version": "4.1.0",
+			"packaging": "pom",
+			"scm": {
+				"connection": "scm:git:git://github.com/spring-projects/spring-ws.git",
+				"url": "https://github.com/spring-projects/spring-ws"
+			},
+			"lastModified": "Tue, 20 May 2025 08:30:18 GMT"
+		},
+		"org.testcontainers:testcontainers-bom:1.21.0": {
+			"groupId": "org.testcontainers",
+			"artifactId": "testcontainers-bom",
+			"version": "1.21.0",
+			"packaging": "pom",
+			"managedDependencies": [
+				{
+					"groupId": "org.testcontainers",
+					"artifactId": "postgresql",
+					"version": "1.21.0"
+				}
+			],
+			"scm": {
+				"connection": "scm:git:git://github.com/testcontainers/testcontainers-java.git",
+				"url": "https://github.com/testcontainers/testcontainers-java/"
+			},
+			"lastModified": "Wed, 23 Apr 2025 23:38:16 GMT"
+		}
+	}
+}

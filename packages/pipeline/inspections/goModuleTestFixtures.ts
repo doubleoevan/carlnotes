@@ -1,8 +1,6 @@
 // a stub of the Go module proxy and GitHub that returns the modules that a test names and refuses every other request
-import { spyOn } from "bun:test"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
-import * as publicFetch from "@carlnotes/server/publicFetch"
-import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { type PackageRegistryStub, type StubRepository, stubPackageRegistry } from "./packageRegistryTestFixtures"
 
 // a release that a test describes. the release's go.mod has the module line and Go 1.22 unless the test writes a go.mod
 type StubRelease = { publishedAt: string; goModText?: string }
@@ -14,8 +12,6 @@ export type StubGoModule = {
 	tagFolder?: string
 }
 
-type StubRepository = { isPublic?: boolean; releases?: { tagName: string; publishedAt: string; body: string }[] }
-
 type StubGoModuleProxy = {
 	modules?: Record<string, StubGoModule>
 	repositories?: Record<string, StubRepository>
@@ -26,39 +22,20 @@ type StubGoModuleProxy = {
 /**
  * Starts the stub. Returns the urls that the code requested and a function that restores the real fetch.
  */
-export function stubGoModuleProxy({ modules = {}, repositories = {}, toFailureStatus }: StubGoModuleProxy): {
-	requestedUrls: string[]
-	restoreFetch: () => void
-} {
-	// the GitHub reader sends nothing without a token
-	const restoreEnvSettings = saveEnvSettings(["GITHUB_PUBLIC_TOKEN"])
-	Bun.env.GITHUB_PUBLIC_TOKEN = "stub-token"
-
-	// record every request before its response
-	const requestedUrls: string[] = []
-	const fetchSpy = spyOn(publicFetch, "fetchPublicUrl").mockImplementation(async (url) => {
-		const requestUrl = new URL(url)
-		requestedUrls.push(requestUrl.href)
-
-		// fail the request if the test asks for a failure
-		const requestCount = requestedUrls.filter((requestedUrl) => requestedUrl === requestUrl.href).length
-		const failureStatus = toFailureStatus?.(requestUrl.href, requestCount)
-		if (failureStatus) {
-			return new Response("unavailable", { status: failureStatus })
-		}
-
-		// each host returns what the test described
-		return requestUrl.host === "proxy.golang.org"
-			? toProxyResponse(modules, requestUrl.pathname.slice(1))
-			: toGitHubResponse(repositories, requestUrl.pathname.slice(1))
-	})
-	return {
-		requestedUrls,
-		restoreFetch: () => {
-			fetchSpy.mockRestore()
-			restoreEnvSettings()
+export function stubGoModuleProxy({
+	modules = {},
+	repositories,
+	toFailureStatus,
+}: StubGoModuleProxy): PackageRegistryStub {
+	return stubPackageRegistry({
+		registryHost: "proxy.golang.org",
+		toRegistryResponse: (requestPath) => toProxyResponse(modules, requestPath),
+		repositories,
+		toFailureResponse: (url, requestCount) => {
+			const failureStatus = toFailureStatus?.(url, requestCount)
+			return failureStatus ? new Response("unavailable", { status: failureStatus }) : undefined
 		},
-	}
+	})
 }
 
 /**
@@ -108,41 +85,6 @@ function toProxyResponse(stubModules: Record<string, StubGoModule>, requestPath:
 	const tagName = `${tagFolder ? `${tagFolder}/` : ""}${requestedVersion}`
 	const originFields = repositoryUrl ? { Origin: { VCS: "git", URL: repositoryUrl, Ref: `refs/tags/${tagName}` } } : {}
 	return Response.json({ Version: requestedVersion, Time: stubRelease.publishedAt, ...originFields })
-}
-
-function toGitHubResponse(stubRepositories: Record<string, StubRepository>, requestPath: string): Response {
-	const [, repositoryOwner = "", repositoryName = "", repositoryResource = ""] =
-		requestPath.match(/^repos\/([^/]+)\/([^/]+)\/?(.*)$/) ?? []
-	const stubRepository = stubRepositories[`${repositoryOwner}/${repositoryName}`]
-	// the reader's token cannot see a private repository. GitHub reports a private repository as not found
-	if (!stubRepository || stubRepository.isPublic === false) {
-		return Response.json({ message: "Not Found" }, { status: 404 })
-	}
-	if (repositoryResource === "") {
-		return Response.json({
-			id: 1,
-			owner: { login: repositoryOwner },
-			name: repositoryName,
-			default_branch: "main",
-			visibility: "public",
-			private: false,
-			archived: false,
-		})
-	}
-
-	// a release page and nothing else of the repository
-	if (repositoryResource === "releases") {
-		const stubReleases = stubRepository.releases ?? []
-		return Response.json(
-			stubReleases.map(({ tagName, publishedAt, body }) => ({
-				tag_name: tagName,
-				name: null,
-				published_at: publishedAt,
-				body,
-			})),
-		)
-	}
-	return Response.json({ message: "Not Found" }, { status: 404 })
 }
 
 // the hash that a test's go.sum lists for every module version

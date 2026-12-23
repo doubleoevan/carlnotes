@@ -265,6 +265,11 @@ test("Performance checks supporting sites with the primary range and symbol rule
 	])
 	expect(toUniqueInspectionFindings([inspectionFinding, inspectionFinding])).toHaveLength(1)
 
+	// Require the call inside a Kotlin function instead of the function's own declaration.
+	files.set("Ask.kt", "suspend fun ask() {\n    chatModel.call(prompt)\n}")
+	expect(verifyPerformanceReport({ ...call, filePath: "Ask.kt" }, files).status).toBe("verified")
+	expect(verifyPerformanceReport({ ...call, filePath: "Ask.kt", focusLine: 1 }, files).status).toBe("refused")
+
 	// Never retain copied credentials in a verified report or its suggested code.
 	const marker = ["sk", "test", "artificial9876543210"].join("_")
 	const masked = toVerifiedInspectionFinding({ ...call, mechanism: marker, fix: marker, fixSketch: marker }, files)
@@ -345,6 +350,16 @@ test("a disruptive release belongs to its restart instruction and preserves the 
 		expect(verifiedReleaseFinding).toMatchObject(release)
 		expect(verifiedReleaseFinding.fingerprint).toBe(direct.fingerprint)
 	}
+
+	// Transfer the history of a worker that a Java annotation registers.
+	const listenerWorker = { ...worker, filePath: "Jobs.java", symbolName: "Jobs.archive" }
+	files.set(listenerWorker.filePath, 'class Jobs {\n@KafkaListener(topics = "archive") void archive(String id) {}\n}')
+	const listenerSite = { ...listenerWorker, startLine: 2, endLine: 2 }
+	const replacedFinding = toVerifiedInspectionFinding(
+		{ ...fields, ...release, supportingSites: [listenerSite, grace] },
+		files,
+	)
+	expect(replacedFinding.rolloutWorkerSites).toEqual([{ path: "Jobs.java", line: 2, symbolName: "Jobs.archive" }])
 
 	// Never transfer the worker's history through a log message.
 	const workerSource = files.get(worker.filePath) ?? ""

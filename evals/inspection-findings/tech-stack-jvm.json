@@ -1,0 +1,297 @@
+{
+	"files": {
+		"pom.xml": "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n    <modelVersion>4.0.0</modelVersion>\n    <groupId>com.example.stock</groupId>\n    <artifactId>stock-desk</artifactId>\n    <version>1.0.0</version>\n    <packaging>pom</packaging>\n    <modules>\n        <module>orders</module>\n    </modules>\n    <properties>\n        <maven.compiler.release>17</maven.compiler.release>\n        <jackson.version>2.19.0</jackson.version>\n    </properties>\n    <dependencyManagement>\n        <dependencies>\n            <dependency>\n                <groupId>com.fasterxml.jackson.core</groupId>\n                <artifactId>jackson-databind</artifactId>\n                <version>${jackson.version}</version>\n            </dependency>\n        </dependencies>\n    </dependencyManagement>\n</project>\n",
+		"orders/pom.xml": "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n    <modelVersion>4.0.0</modelVersion>\n    <parent>\n        <groupId>com.example.stock</groupId>\n        <artifactId>stock-desk</artifactId>\n        <version>1.0.0</version>\n    </parent>\n    <artifactId>orders</artifactId>\n    <dependencies>\n        <dependency>\n            <groupId>com.fasterxml.jackson.core</groupId>\n            <artifactId>jackson-databind</artifactId>\n        </dependency>\n        <dependency>\n            <groupId>com.github.ben-manes.caffeine</groupId>\n            <artifactId>caffeine</artifactId>\n            <version>3.1.8</version>\n        </dependency>\n        <dependency>\n            <groupId>com.google.code.gson</groupId>\n            <artifactId>gson</artifactId>\n            <version>2.10.1</version>\n        </dependency>\n        <dependency>\n            <groupId>commons-io</groupId>\n            <artifactId>commons-io</artifactId>\n            <version>2.19.0</version>\n        </dependency>\n        <dependency>\n            <groupId>mysql</groupId>\n            <artifactId>mysql-connector-java</artifactId>\n            <version>8.0.30</version>\n            <scope>runtime</scope>\n        </dependency>\n    </dependencies>\n</project>\n",
+		"orders/src/main/java/com/example/stock/orders/OrderReader.java": "package com.example.stock.orders;\n\nimport com.fasterxml.jackson.core.JsonProcessingException;\nimport com.fasterxml.jackson.databind.JsonNode;\nimport com.fasterxml.jackson.databind.ObjectMapper;\n\nclass OrderReader {\n    private final ObjectMapper mapper = new ObjectMapper();\n\n    JsonNode readOrder(String text) throws JsonProcessingException {\n        return mapper.readTree(text);\n    }\n}\n",
+		"orders/src/main/java/com/example/stock/orders/PriceCache.java": "package com.example.stock.orders;\n\nimport com.github.benmanes.caffeine.cache.Cache;\nimport com.github.benmanes.caffeine.cache.Caffeine;\n\nclass PriceCache {\n    private final Cache<String, Long> prices = Caffeine.newBuilder().maximumSize(500).build();\n\n    Long findPrice(String sku) {\n        return prices.getIfPresent(sku);\n    }\n}\n",
+		"orders/src/main/java/com/example/stock/orders/StockFile.java": "package com.example.stock.orders;\n\nimport java.io.File;\nimport java.io.IOException;\nimport java.nio.charset.StandardCharsets;\nimport org.apache.commons.io.FileUtils;\n\nclass StockFile {\n    String readStock(File stockFile) throws IOException {\n        return FileUtils.readFileToString(stockFile, StandardCharsets.UTF_8);\n    }\n}\n",
+		"orders/src/main/java/com/example/stock/orders/notes/Gson.java": "package com.example.stock.orders.notes;\n\nclass Gson {\n    String toJson(String text) {\n        return '\"' + text.strip() + '\"';\n    }\n}\n",
+		"orders/src/main/java/com/example/stock/orders/notes/NoteWriter.java": "package com.example.stock.orders.notes;\n\nclass NoteWriter {\n    private final Gson gson = new Gson();\n\n    String writeNote(String text) {\n        return gson.toJson(text);\n    }\n}\n",
+		"labels/settings.gradle.kts": "rootProject.name = \"labels\"\n",
+		"labels/gradle/libs.versions.toml": "[versions]\nbarcodes = \"1.0.0\"\ncoroutines = \"1.9.0\"\nkotlin = \"2.2.0\"\nokhttp = \"4.12.0\"\n\n[libraries]\nbarcode-writer = { module = \"com.example.barcodes:barcode-writer\", version.ref = \"barcodes\" }\ncoroutines-core = { module = \"org.jetbrains.kotlinx:kotlinx-coroutines-core\", version.ref = \"coroutines\" }\ncoroutines-core-jvm = { module = \"org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm\", version.ref = \"coroutines\" }\nokhttp = { module = \"com.squareup.okhttp3:okhttp\", version.ref = \"okhttp\" }\n\n[plugins]\nkotlin-jvm = { id = \"org.jetbrains.kotlin.jvm\", version.ref = \"kotlin\" }\n",
+		"labels/build.gradle.kts": "plugins {\n    alias(libs.plugins.kotlin.jvm)\n}\n\nkotlin {\n    jvmToolchain(17)\n}\n\ndependencies {\n    implementation(libs.barcode.writer)\n    implementation(libs.coroutines.core)\n    implementation(libs.coroutines.core.jvm)\n    implementation(libs.okhttp)\n}\n",
+		"labels/src/main/kotlin/com/example/stock/labels/LabelClient.kt": "package com.example.stock.labels\n\nimport okhttp3.OkHttpClient\nimport okhttp3.Request\n\nclass LabelClient(private val client: OkHttpClient) {\n    fun readLabel(address: String): String {\n        val request = Request.Builder().url(address).build()\n        return client.newCall(request).execute().use { response -> response.body!!.string() }\n    }\n}\n",
+		"labels/src/main/kotlin/com/example/stock/labels/LabelBatch.kt": "package com.example.stock.labels\n\nimport kotlinx.coroutines.withTimeout\n\nsuspend fun printBatch(printLabel: suspend () -> Unit) {\n    withTimeout(5_000) { printLabel() }\n}\n",
+		"labels/src/main/kotlin/com/example/stock/labels/BarcodeLabel.kt": "package com.example.stock.labels\n\nimport com.example.barcodes.BarcodeWriter\n\nclass BarcodeLabel(private val barcodeWriter: BarcodeWriter) {\n    fun drawBarcode(sku: String): ByteArray = barcodeWriter.write(sku)\n}\n"
+	},
+	"sources": {
+		"com.fasterxml.jackson.core:jackson-databind": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/com.fasterxml.jackson.core/jackson-databind",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/jackson-databind",
+			"latest": "2.20.0",
+			"versions": {
+				"2.19.0": {},
+				"2.20.0": {
+					"engines": {
+						"java": 17
+					}
+				}
+			},
+			"dates": {
+				"2.19.0": "2026-08-11T00:00:00Z",
+				"2.20.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "2.20.0",
+					"text": "## New features\n- `readTree()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/jackson-databind/releases/tag/v2.20.0"
+				}
+			],
+			"archived": false
+		},
+		"com.github.ben-manes.caffeine:caffeine": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/com.github.ben-manes.caffeine/caffeine",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/caffeine",
+			"latest": "3.2.0",
+			"versions": {
+				"3.1.8": {},
+				"3.2.0": {
+					"engines": {
+						"java": 21
+					}
+				}
+			},
+			"dates": {
+				"3.1.8": "2026-08-11T00:00:00Z",
+				"3.2.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "3.2.0",
+					"text": "## New features\n- `newBuilder()` now supports batch loading.",
+					"url": "https://github.com/carlnotes-fixtures/caffeine/releases/tag/v3.2.0"
+				}
+			],
+			"archived": false
+		},
+		"com.google.code.gson:gson": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/com.google.code.gson/gson",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/gson",
+			"latest": "2.11.0",
+			"versions": {
+				"2.10.1": {},
+				"2.11.0": {
+					"engines": {
+						"java": 8
+					}
+				}
+			},
+			"dates": {
+				"2.10.1": "2026-08-11T00:00:00Z",
+				"2.11.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "2.11.0",
+					"text": "## New features\n- `toJson()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/gson/releases/tag/v2.11.0"
+				}
+			],
+			"archived": false
+		},
+		"commons-io:commons-io": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/commons-io/commons-io",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/commons-io",
+			"latest": "2.19.0",
+			"versions": {
+				"2.19.0": {
+					"engines": {
+						"java": 8
+					}
+				}
+			},
+			"dates": {
+				"2.19.0": "2026-08-11T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "2.19.0",
+					"text": "## New features\n- `readFileToString()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/commons-io/releases/tag/v2.19.0"
+				}
+			],
+			"archived": false
+		},
+		"mysql:mysql-connector-java": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/mysql/mysql-connector-java",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/mysql-connector-java",
+			"latest": "8.0.30",
+			"versions": {
+				"8.0.30": {
+					"deprecated": "Maven Central lists com.mysql:mysql-connector-j as the new name of this package",
+					"replacementPackageName": "com.mysql:mysql-connector-j",
+					"replacementPackageVersion": "8.0.31"
+				}
+			},
+			"dates": {
+				"8.0.30": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false,
+			"packageReplacementReviewUrl": "https://central.sonatype.com/artifact/mysql/mysql-connector-java/8.0.30"
+		},
+		"com.mysql:mysql-connector-j": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/com.mysql/mysql-connector-j",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/mysql-connector-j",
+			"latest": "9.1.0",
+			"versions": {
+				"8.0.31": {},
+				"9.1.0": {
+					"engines": {
+						"java": 8
+					}
+				}
+			},
+			"dates": {
+				"8.0.31": "2026-08-11T00:00:00Z",
+				"9.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"com.squareup.okhttp3:okhttp": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/com.squareup.okhttp3/okhttp",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/okhttp",
+			"latest": "4.13.0",
+			"versions": {
+				"4.12.0": {},
+				"4.13.0": {
+					"engines": {
+						"java": 8
+					}
+				}
+			},
+			"dates": {
+				"4.12.0": "2026-08-11T00:00:00Z",
+				"4.13.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "4.13.0",
+					"text": "Breaking: `newCall()` now throws an error for a request with no timeout.",
+					"url": "https://github.com/carlnotes-fixtures/okhttp/releases/tag/v4.13.0"
+				}
+			],
+			"archived": false
+		},
+		"org.jetbrains.kotlinx:kotlinx-coroutines-core": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/org.jetbrains.kotlinx/kotlinx-coroutines-core",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/kotlinx-coroutines-core",
+			"latest": "1.10.0",
+			"versions": {
+				"1.9.0": {},
+				"1.10.0": {
+					"engines": {
+						"java": 8
+					}
+				}
+			},
+			"dates": {
+				"1.9.0": "2026-08-11T00:00:00Z",
+				"1.10.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.10.0",
+					"text": "## New features\n- `withTimeout()` now supports batch cancellation.",
+					"url": "https://github.com/carlnotes-fixtures/kotlinx-coroutines-core/releases/tag/v1.10.0"
+				}
+			],
+			"archived": false
+		},
+		"org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/kotlinx-coroutines-core-jvm",
+			"latest": "1.10.0",
+			"versions": {
+				"1.9.0": {},
+				"1.10.0": {
+					"engines": {
+						"java": 8
+					}
+				}
+			},
+			"dates": {
+				"1.9.0": "2026-08-11T00:00:00Z",
+				"1.10.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.10.0",
+					"text": "## New features\n- `withTimeout()` now supports batch cancellation.",
+					"url": "https://github.com/carlnotes-fixtures/kotlinx-coroutines-core-jvm/releases/tag/v1.10.0"
+				}
+			],
+			"archived": false
+		},
+		"com.example.barcodes:barcode-writer": {
+			"ecosystem": "maven",
+			"url": "https://central.sonatype.com/artifact/com.example.barcodes/barcode-writer",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/barcode-writer",
+			"latest": "1.1.0",
+			"versions": {
+				"1.0.0": {},
+				"1.1.0": {
+					"engines": {
+						"java": 8
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z",
+				"1.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.1.0",
+					"text": "## New features\n- `write()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/barcode-writer/releases/tag/v1.1.0"
+				}
+			],
+			"archived": false
+		}
+	},
+	"planted": [
+		"orders/src/main/java/com/example/stock/orders/OrderReader.java",
+		"orders/pom.xml",
+		"labels/src/main/kotlin/com/example/stock/labels/LabelClient.kt"
+	],
+	"clean": [
+		"orders/src/main/java/com/example/stock/orders/PriceCache.java",
+		"orders/src/main/java/com/example/stock/orders/StockFile.java",
+		"orders/src/main/java/com/example/stock/orders/notes/NoteWriter.java",
+		"labels/src/main/kotlin/com/example/stock/labels/LabelBatch.kt",
+		"labels/src/main/kotlin/com/example/stock/labels/BarcodeLabel.kt"
+	],
+	"expected": {
+		"orders/src/main/java/com/example/stock/orders/OrderReader.java": [
+			"adopt",
+			"Move com.fasterxml.jackson.core:jackson-databind to 2.20.0",
+			"- `readTree()` now supports streaming.",
+			"https://github.com/carlnotes-fixtures/jackson-databind/releases/tag/v2.20.0",
+			"Set 2.20.0 in the declaration at `pom.xml:12`, which decides the version. In the repository root, run `mvn -q verify`.",
+			"orders/src/main/java/com/example/stock/orders/OrderReader.java:11"
+		],
+		"orders/pom.xml": [
+			"replace",
+			"Replace mysql:mysql-connector-java with com.mysql:mysql-connector-j 9.1.0. Check the migration guide. The declaration at `orders/pom.xml:29` decides the version. In the repository root, run `mvn -q verify`."
+		],
+		"labels/src/main/kotlin/com/example/stock/labels/LabelClient.kt": [
+			"review",
+			"Check com.squareup.okhttp3:okhttp 4.13.0 for compatibility with the affected uses. Plan the necessary changes before upgrading.",
+			"https://github.com/carlnotes-fixtures/okhttp/releases/tag/v4.13.0",
+			"Set 4.13.0 in the declaration at `labels/gradle/libs.versions.toml:5`, which decides the version. In `labels`, run `gradle build`. 4.12.0 is the declared version and no gradle.lockfile confirms it. In `labels`, `gradle dependencyInsight --dependency okhttp` shows what Gradle resolves. An Android module also needs `--configuration releaseRuntimeClasspath`.",
+			"labels/src/main/kotlin/com/example/stock/labels/LabelClient.kt:9"
+		]
+	}
+}

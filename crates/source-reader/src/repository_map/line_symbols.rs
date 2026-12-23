@@ -43,7 +43,7 @@ impl LineSymbols {
                 previous_symbol.end_line = line_number - 1;
             }
             symbols.push(SourceSymbol {
-                name: captures[2].to_owned(),
+                name: captures[2].into(),
                 kind: to_symbol_kind(&captures[1]),
                 container: None,
                 start_line: None,
@@ -99,7 +99,7 @@ mod tests {
             .map(|symbol| {
                 (
                     symbol.kind,
-                    symbol.name.as_str(),
+                    &*symbol.name,
                     symbol.line,
                     symbol.end_line,
                     symbol.exported,

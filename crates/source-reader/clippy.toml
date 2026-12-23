@@ -2,3 +2,5 @@
 allowed-idents-below-min-chars = []
 allow-expect-in-tests = true
 allow-unwrap-in-tests = true
+# a list of file readings holds each reading in its own allocation. joining and sorting the lists move pointers
+vec-box-size-threshold = 256

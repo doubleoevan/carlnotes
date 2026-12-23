@@ -1,12 +1,13 @@
 import { posix } from "node:path"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { isGoPath } from "./goModules"
 import { toCloneSearchOrder } from "./inspectionClonePairs"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { type InspectionRulebook, readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
-import { isRustPath } from "./packageManifestPaths"
+import { isJvmPath, isJvmSourcePath, isRustPath } from "./packageManifestPaths"
 import { readQualityFileFacts } from "./qualityFileFacts"
 import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
 import type { SnapshotFile, SnapshotFileSource } from "./snapshotStream"
@@ -30,18 +31,41 @@ export type QualityStaticChecksRequest = {
 // the functions that serde calls of the module that its `with` attribute names. the attribute's text holds neither name
 const SERDE_MODULE_FUNCTION_NAMES = new Set(["serialize", "deserialize"])
 
-// a Go file exports as many names as its package needs. a Rust module holds a type, its errors and its traits
+// a file with more lines is a Structure lead
+const LONG_FILE_LINES = 400
+
+// the one empty list of the request. most lists of a map entry are empty, and a message holds one list once no matter
+// how many entries name it
+const EMPTY_LIST = Object.freeze([]) as never[]
+
+// a Go file exports as many names as its package needs. a Rust module holds a type, its errors and its traits, and
+// a Kotlin file holds a sealed family by design. a Java file has one public top-level type
 function hasNoExportLimit(filePath: string): boolean {
-	return isGoPath(filePath) || isRustPath(filePath)
+	return isGoPath(filePath) || isRustPath(filePath) || isJvmPath(filePath)
 }
 
+// whether a symbol is one of the file's own public declarations. a member of a class is left out
+function isPublicDeclaration(symbol: InspectionSourceRead["map"]["files"][number]["symbols"][number]): boolean {
+	return symbol.exported && !symbol.container && /^(?:[A-Z]|use[A-Z])/.test(symbol.name)
+}
+
+// the symbols of a file that a check reads
 function importableSymbols(file: InspectionSourceRead["map"]["files"][number]): typeof file.symbols {
+	// the checks only count the public declarations of a long Java or Kotlin file
+	if (isJvmPath(file.path)) {
+		return file.lines > LONG_FILE_LINES ? file.symbols.filter(isPublicDeclaration) : []
+	}
 	const exported = file.symbols.filter((symbol) => symbol.exported && symbol.kind !== "method")
 	if (!file.path.endsWith(".py")) {
 		return exported
 	}
 	// Keep the last binding of a module name, as Python does at import time.
 	return Array.from(new Map(exported.map((symbol) => [symbol.name, symbol])).values())
+}
+
+// a list with an item, or the one empty list
+function shareEmptyList<Item>(items: Item[]): Item[] {
+	return items.length ? items : EMPTY_LIST
 }
 
 /**
@@ -51,14 +75,19 @@ export function toQualityStaticChecksInput(
 	files: Map<string, string>,
 	sourceRead: InspectionSourceRead,
 ): { request: QualityStaticChecksRequest; files: SnapshotFile[] } {
-	// keep the map entries of the script, Python, Go and Rust files alone. the checks trace imports between these files
-	const traceableFiles = new Map(
+	// keep the map entries of the script, Python, Go, Rust, Java and Kotlin files alone. the checks read the imports
+	// between these files. a Gradle build script is a manifest, so its entry is left out
+	const mappedSourceFiles = new Map(
 		[...files].filter(
 			([filePath]) =>
-				SCRIPT_PATH_PATTERN.test(filePath) || isGoPath(filePath) || filePath.endsWith(".py") || isRustPath(filePath),
+				SCRIPT_PATH_PATTERN.test(filePath) ||
+				isGoPath(filePath) ||
+				filePath.endsWith(".py") ||
+				isRustPath(filePath) ||
+				isJvmSourcePath(filePath),
 		),
 	)
-	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, traceableFiles)
+	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, mappedSourceFiles)
 
 	// keep the names that another file can import and one importing file. drop the file's signals and hash.
 	// a method is called through its value. the name of a method alone proves nothing.
@@ -66,12 +95,17 @@ export function toQualityStaticChecksInput(
 	const checkedFiles = mapFiles.map((mapFile) => ({
 		...mapFile,
 		hash: "",
-		symbols: importableSymbols(mapFile),
-		callers: mapFile.callers.slice(0, 1),
-		calls: mapFile.calls.filter(({ name }) => SERDE_MODULE_FUNCTION_NAMES.has(name)),
-		routes: [],
-		jobs: [],
-		queries: [],
+		symbols: shareEmptyList(importableSymbols(mapFile)),
+		references: shareEmptyList(mapFile.references),
+		callers: shareEmptyList(mapFile.callers.slice(0, 1)),
+		calls: shareEmptyList(mapFile.calls.filter(({ name }) => SERDE_MODULE_FUNCTION_NAMES.has(name))),
+		routes: EMPTY_LIST,
+		jobs: EMPTY_LIST,
+		queries: EMPTY_LIST,
+		// drop the imports that a Java or Kotlin file resolves to no selected file. the dependency checks compare
+		// imports with npm, Go and Python declarations, and a Java or Kotlin import names none of those packages
+		unresolved: isJvmPath(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.unresolved),
+		resolvedPackages: isJvmPath(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.resolvedPackages ?? []),
 	}))
 
 	// keep one call site for each package and folder. one call site proves that the folder's workspace uses the package
@@ -143,6 +177,7 @@ export async function runQualityStaticChecks(
 		})
 	}
 	// Rank likely unused symbols, paths, dependencies and misplaced imports ahead of the rest.
+	const collectMemory = createMemoryCollection()
 	for (const inspectionFindingCandidate of collectQualityInspectionFindingCandidates({
 		fileFacts,
 		sourceRead,
@@ -160,6 +195,9 @@ export async function runQualityStaticChecks(
 		)
 	}
 
+	// collect the garbage of those checks. the checks below visit every file again
+	collectMemory()
+
 	// Supply both sites for verification across languages.
 	const { inspectionClones } = fileFacts
 	for (const { left: leftSpan, right: rightSpan } of inspectionClones.pairs) {
@@ -175,12 +213,10 @@ export async function runQualityStaticChecks(
 	// Include declarations and functions as additional leads.
 	const sourceCandidatesByPath = Map.groupBy(sourceRead.candidates, (sourceCandidate) => sourceCandidate.path)
 	for (const mapFile of repositoryMap.files) {
-		// count the file's own public declarations without the members of its classes
+		// count the file's own public declarations
 		const path = mapFile.path
-		const declaredSymbols = mapFile.symbols.filter(
-			(symbol) => symbol.exported && !symbol.container && /^(?:[A-Z]|use[A-Z])/.test(symbol.name),
-		)
-		if (mapFile.lines > 400 || (declaredSymbols.length >= 3 && !hasNoExportLimit(path))) {
+		const declaredSymbols = mapFile.symbols.filter(isPublicDeclaration)
+		if (mapFile.lines > LONG_FILE_LINES || (declaredSymbols.length >= 3 && !hasNoExportLimit(path))) {
 			reportInspectionFindingCandidate(
 				"structure",
 				path,
@@ -195,12 +231,12 @@ export async function runQualityStaticChecks(
 			reportInspectionFindingCandidate("structure", path, line, "functionStructure", checkObservation)
 		}
 	}
-	// visit each edge once and identify back edges on the active path. leave Go and Rust files out.
-	// Go and Cargo refuse a cycle between packages. the files of one Go package and the modules of one Rust crate use
-	// each other freely
+	// visit each edge once and identify back edges on the active path. leave Go, Rust, Java and Kotlin files out.
+	// Go and Cargo refuse a cycle between packages. the files of one Go, Java or Kotlin package and the modules of one
+	// Rust crate use each other freely
 	const importEdges = new Map(
 		repositoryMap.files
-			.filter(({ path }) => !isGoPath(path) && !isRustPath(path))
+			.filter(({ path }) => !isGoPath(path) && !isRustPath(path) && !isJvmPath(path))
 			.map((mapFile) => [mapFile.path, mapFile.references]),
 	)
 	const seen = new Set<string>()

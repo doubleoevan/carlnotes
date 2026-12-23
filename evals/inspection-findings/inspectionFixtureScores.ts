@@ -1,6 +1,9 @@
 // a finding pass's findings scored against a fixture's labels
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
-import { holdsSymbolName } from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"
+import {
+	holdsSymbolName,
+	matchStoredInspectionFindings,
+} from "@carlnotes/pipeline/inspections/inspectionFindingFingerprint"
 import type { VerifiedInspectionFinding } from "@carlnotes/pipeline/inspections/verifyInspectionFinding"
 import type { InspectionFixtureLabels, LabelledSymbol } from "./inspectionFixtures"
 
@@ -31,8 +34,15 @@ export type InspectionFixtureScore = {
  */
 export function scoreInspectionFindings(
 	labels: InspectionFixtureLabels,
-	inspectionFindings: VerifiedInspectionFinding[],
+	reportedInspectionFindings: VerifiedInspectionFinding[],
 ): InspectionFixtureScore {
+	// match a report of a method with or without its class to the label that names both, as a later Inspection matches
+	// the report to a stored row. a label with a bare name is found by its exact fingerprint alone
+	const inspectionFindings = matchStoredInspectionFindings({
+		storedFindings: labels.plantedFindings.filter(({ symbolName }) => symbolName.includes(".")),
+		reports: reportedInspectionFindings,
+	})
+
 	// the planted issues found by fingerprint and the findings that match the planted issues
 	const matchedInspectionFindings = new Set<VerifiedInspectionFinding>()
 	const foundPlantedFindings = labels.plantedFindings.filter((planted) => {

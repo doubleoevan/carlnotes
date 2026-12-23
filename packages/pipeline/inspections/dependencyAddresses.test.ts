@@ -1,9 +1,6 @@
 // the address mask's tests: each scheme and source prefix, credentials, hosts with a path prefix, and kept lines
 import { describe, expect, test } from "bun:test"
-import { ADDRESS_MASK, CARGO_PUBLIC_HOSTS, maskDependencyAddresses } from "./dependencyAddresses"
-
-// a made-up list of another ecosystem's public hosts, the first with a path prefix
-const MAVEN_PUBLIC_HOSTS = ["repo.maven.apache.org/maven2", "plugins.gradle.org"]
+import { ADDRESS_MASK, CARGO_PUBLIC_HOSTS, MAVEN_PUBLIC_HOSTS, maskDependencyAddresses } from "./dependencyAddresses"
 
 describe("maskDependencyAddresses", () => {
 	test("masks a url of each scheme on a private host", () => {
@@ -235,8 +232,8 @@ describe("maskDependencyAddresses", () => {
 		expect(maskPrivateRepositoryText(manifestText)).toBe(manifestText)
 	})
 
-	test("keeps another ecosystem's public hosts and masks every other address", () => {
-		// two hosts of the made-up list, a private host, a listed host on another path and a crates.io address
+	test("keeps Maven's and Gradle's public hosts and masks every other address", () => {
+		// two hosts of the list, a private host, a listed host on another path and a crates.io address
 		const buildText = [
 			"repositories {",
 			'  maven { url = uri("https://repo.maven.apache.org/maven2/") }',
@@ -246,12 +243,7 @@ describe("maskDependencyAddresses", () => {
 			'  ivy { url = uri("https://crates.io/api/v1/crates") }',
 			"}",
 		].join("\n")
-		const maskedText = maskDependencyAddresses({
-			unmaskedText: buildText,
-			publicHosts: MAVEN_PUBLIC_HOSTS,
-			shouldKeepGitHubAddresses: false,
-		})
-		expect(maskedText).toBe(
+		expect(maskMavenText(buildText)).toBe(
 			[
 				"repositories {",
 				'  maven { url = uri("https://repo.maven.apache.org/maven2/") }',
@@ -261,6 +253,31 @@ describe("maskDependencyAddresses", () => {
 				`  ivy { url = uri("${ADDRESS_MASK}") }`,
 				"}",
 			].join("\n"),
+		)
+	})
+
+	test("reads an address whose colon and slashes a backslash escapes", () => {
+		// a properties file escapes each colon, and it can escape a slash too
+		const toProperties = (releasesAddress: string): string =>
+			`distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10-bin.zip\nreleases=${releasesAddress}`
+		for (const escapedAddress of [
+			"https\\://nexus.acme.example/repository/releases",
+			"https\\:\\/\\/nexus.acme.example/repository/releases",
+			"https\\://services.gradle.org\\:8443/distributions",
+			"git@git.acme.example\\:orders.git",
+		]) {
+			expect(maskMavenText(toProperties(escapedAddress))).toBe(toProperties(ADDRESS_MASK))
+		}
+	})
+
+	test("keeps a quoted list of public addresses and masks a list with a private one", () => {
+		// a pom.xml names each schema and the file that defines it in one attribute
+		const toSchemaLocation = (schemaFileAddress: string): string =>
+			`xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 ${schemaFileAddress}"`
+		const publicLocation = toSchemaLocation("http://maven.apache.org/xsd/maven-4.0.0.xsd")
+		expect(maskMavenText(publicLocation)).toBe(publicLocation)
+		expect(maskMavenText(toSchemaLocation("https://nexus.acme.example/maven-4.0.0.xsd"))).toBe(
+			`xsi:schemaLocation="${ADDRESS_MASK}"`,
 		)
 	})
 
@@ -290,5 +307,14 @@ function maskPublicRepositoryText(unmaskedText: string): string {
 		unmaskedText,
 		publicHosts: CARGO_PUBLIC_HOSTS,
 		shouldKeepGitHubAddresses: true,
+	})
+}
+
+// mask a Maven or Gradle text as a private repository's read does
+function maskMavenText(unmaskedText: string): string {
+	return maskDependencyAddresses({
+		unmaskedText,
+		publicHosts: MAVEN_PUBLIC_HOSTS,
+		shouldKeepGitHubAddresses: false,
 	})
 }

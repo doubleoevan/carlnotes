@@ -1,9 +1,9 @@
 // decide how a repository's tags and changelog name one package's versions, by the rule of the package's ecosystem
 
+import { readArtifactReleaseTags } from "./mavenReleaseTags"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PackageUpstream, SharedEvidenceOptions, UpstreamReleases } from "./packageUpstreamEvidence"
-import { isStableVersion } from "./packageVersions"
-import { isStablePythonVersion } from "./pythonVersions"
+import { isStableVersion, toVersionRules } from "./packageVersions"
 import { readCrateReleaseTags } from "./rustReleaseTags"
 
 // how a repository's tags and changelog name one package's versions
@@ -28,9 +28,12 @@ export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<R
 	if (upstream.ecosystem === "go") {
 		return toGoReleaseNaming(releaseEvidence, upstream, sharedReleases)
 	}
-	// only a crate's naming needs a read
+	// a crate's naming and a Maven artifact's naming need reads
 	if (upstream.ecosystem === "cargo") {
 		return toCrateReleaseNaming(options)
+	}
+	if (upstream.ecosystem === "maven") {
+		return toMavenReleaseNaming(options)
 	}
 	return toPackageReleaseNaming(releaseEvidence, upstream, sharedReleases)
 }
@@ -67,6 +70,42 @@ async function toCrateReleaseNaming({
 		changelogDirectory: latestTag?.directory,
 		isChangelogShared: !latestTag,
 		packageCoverageReason: hasFailedRead ? "Couldn’t read Cargo.toml at some of the release tags." : undefined,
+	}
+}
+
+// one tag of a Maven repository often stands for dozens of artifacts. a tag counts only with evidence that names this
+// artifact. its POM, the tag itself or a root build file that builds nothing else gives that evidence
+async function toMavenReleaseNaming({
+	releaseEvidence,
+	upstream: { packageName, earliestInstalledVersion = "", readReleaseTag },
+	sharedReleases,
+	reader: repositoryReader,
+	repository,
+	asOf,
+}: SharedEvidenceOptions): Promise<ReleaseNaming> {
+	// the repository's artifacts share the root build files that any one of them read
+	sharedReleases.rootArtifactReads ??= new Map()
+	const { versionByTagName, toListedVersion, latestTagName, isOnlyArtifact, hasFailedRead } =
+		await readArtifactReleaseTags({
+			reader: repositoryReader,
+			repository,
+			artifactId: packageName.slice(packageName.indexOf(":") + 1),
+			releases: sharedReleases.releases,
+			rootArtifactReads: sharedReleases.rootArtifactReads,
+			readReleaseTag,
+			asOf,
+			listedVersions: Object.keys(releaseEvidence.packageMetadataByVersion),
+			latestStableVersion: releaseEvidence.latestStablePackageVersion,
+			earliestInstalledVersion,
+		})
+
+	// a changelog at the root describes the artifact only if the repository builds no other one
+	return {
+		toTagVersion: (tagName) => versionByTagName.get(tagName) ?? "",
+		toHeadingVersion: toListedVersion,
+		latestTagName,
+		isChangelogShared: !isOnlyArtifact,
+		packageCoverageReason: hasFailedRead ? "Couldn’t read the root build file at every release tag." : undefined,
 	}
 }
 
@@ -125,7 +164,7 @@ function toGoReleaseNaming(
  */
 export function isPublished(releaseEvidence: PackageReleaseEvidence, packageVersion: string): boolean {
 	return (
-		(releaseEvidence.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(packageVersion) &&
+		toVersionRules(releaseEvidence.ecosystem).isStableVersion(packageVersion) &&
 		Object.hasOwn(releaseEvidence.packageMetadataByVersion, packageVersion)
 	)
 }

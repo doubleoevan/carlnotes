@@ -5,10 +5,12 @@ import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { evaluationSpend, withReleaseLedger } from "./inspectionEvalSpend"
 import { GO_FIXTURE_NAMES, loadNamedFixture } from "./inspectionFixtures"
 import { runSuite } from "./inspectionReleaseSuite"
+import { checkOrderCandidates } from "./jvmCandidates"
 import { checkInventoryCandidates } from "./pythonCandidates"
 import { printExpectedStop, type ReleaseSpendLimit, readReleaseLimitDollars, stopsBeforeSuite } from "./releaseLimit"
 import {
 	applyEstimates,
+	JVM_SUITES,
 	priceReleasePlan,
 	RELEASE_PLAN_NAMES,
 	type ReleasePlanName,
@@ -52,14 +54,14 @@ export async function saveReleaseProgress(
 	)
 	const fullReadScore = scoreReadMode(suiteResults, "full")
 	const incrementalReadScore = scoreReadMode(suiteResults, "incremental")
-	// Keep the language fixtures outside the 97-unit denominator. Add the Rust suites if the plan holds them.
+	// Keep the language fixtures outside the 97-unit denominator. Add the Rust or the JVM suites if the plan holds them.
 	const languageSuiteKeys = [...GO_FIXTURE_NAMES, "tech-stack-go", "tech-stack-python"].map((fixtureName) =>
 		toSuiteKey(fixtureName, "full"),
 	)
-	const rustSuiteKeys = RUST_SUITES.map(([fixtureName, readMode]) => toSuiteKey(fixtureName, readMode)).filter(
-		(suiteKey) => releasePlan.some((releaseSuite) => releaseSuite.key === suiteKey),
-	)
-	const independentSuites = [...languageSuiteKeys, ...rustSuiteKeys].map((suiteKey) => {
+	const planSuiteKeys = [...RUST_SUITES, ...JVM_SUITES]
+		.map(([fixtureName, readMode]) => toSuiteKey(fixtureName, readMode))
+		.filter((suiteKey) => releasePlan.some((releaseSuite) => releaseSuite.key === suiteKey))
+	const independentSuites = [...languageSuiteKeys, ...planSuiteKeys].map((suiteKey) => {
 		const suiteResult = suiteResults[suiteKey]
 		const releaseSuite = releasePlan.find((planSuite) => planSuite.key === suiteKey)
 		const isSuitePassed =
@@ -233,9 +235,11 @@ function printSuites(heading: string, releaseSuites: ReleaseSuite[]): void {
 
 // Check a plan's planted candidates and clean controls with no model call.
 async function checkPlanCandidates(planName: ReleasePlanName): Promise<void> {
-	// Check the parcel fixture first because the Rust plan runs its suites first.
+	// Check the fixture of a language's own plan first because the plan runs that language's suites first.
 	if (planName === "rust-release") {
 		await checkParcelCandidates(await loadNamedFixture("parcel-tracker"))
+	} else if (planName === "jvm-release") {
+		await checkOrderCandidates(await loadNamedFixture("order-fulfillment"))
 	}
 	await checkInventoryCandidates(await loadNamedFixture("inventory-service"))
 }

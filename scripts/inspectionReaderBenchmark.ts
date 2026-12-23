@@ -1,6 +1,11 @@
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { INSPECTION_ARCHIVE_LIMITS } from "@carlnotes/pipeline/inspections/inspectionArchive"
-import { isCargoManifest, isRustPath } from "@carlnotes/pipeline/inspections/packageManifestPaths"
+import {
+	isCargoManifest,
+	isJvmManifest,
+	isJvmSourcePath,
+	isRustPath,
+} from "@carlnotes/pipeline/inspections/packageManifestPaths"
 import { ReaderLimitError } from "@carlnotes/pipeline/inspections/sourceReader"
 
 const BYTES_PER_MB = 1_000_000
@@ -59,10 +64,22 @@ function isRepeatableModule(filePath: string): boolean {
 	if (filePath.endsWith(".py")) {
 		return !filePath.endsWith("__init__.py")
 	}
-	return isRustPath(filePath) && !RUST_DECLARING_PATH.test(filePath)
+	return isJvmSourcePath(filePath) || (isRustPath(filePath) && !RUST_DECLARING_PATH.test(filePath))
 }
 
-// Keep tiny Python and Rust projects inside the archive's entry limit at 345 MB.
+// the file annotations, package and imports at the top of a Java or Kotlin file, with the comments between them. an
+// annotation's list can close on a later line and an import can go on over indented lines
+const JVM_FILE_HEADER =
+	/^(?:(?:\s|\/\/.*\r?\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:@file:[^\r\n(]*(?:\([^)]*\))?|(?:package|import)\s.*(?:\r?\n[ \t]+\S.*)*).*\r?\n)*/
+
+// split a Java or Kotlin file below its header, which a file holds once above its types. a Python or Rust module
+// repeats whole
+function splitModule(path: string, sourceText: string): { fileHeader: string; fileBody: string } {
+	const fileHeader = (isJvmSourcePath(path) && JVM_FILE_HEADER.exec(sourceText)?.[0]) || ""
+	return { fileHeader, fileBody: sourceText.slice(fileHeader.length) }
+}
+
+// Keep tiny Python, Rust, Java and Kotlin projects inside the archive's entry limit at 345 MB.
 // Repeat complete module bodies within one file so the grammar still parses every operation.
 function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles {
 	const { inspectableBytes } = measureSnapshotSize(files)
@@ -78,10 +95,14 @@ function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles
 			if (!isRepeatableModule(path) || !source.trim() || hasRustModuleDeclaration) {
 				return [path, source]
 			}
-			const body = source.endsWith("\n") ? source : `${source}\n`
-			const fittingRepetitionCount = Math.floor(INSPECTABLE_FILE_SIZE_LIMIT_BYTES / Buffer.byteLength(body))
-			const repetitionCount = Math.max(1, Math.min(16, fittingRepetitionCount))
-			return [path, body.repeat(repetitionCount)]
+			const { fileHeader, fileBody } = splitModule(path, source.endsWith("\n") ? source : `${source}\n`)
+			const bodyRoomBytes = INSPECTABLE_FILE_SIZE_LIMIT_BYTES - Buffer.byteLength(fileHeader)
+			// repeat at most 16 times and stay inside the size limit of one file
+			const repetitionCount = Math.max(
+				1,
+				Math.min(16, Math.floor(bodyRoomBytes / Math.max(1, Buffer.byteLength(fileBody)))),
+			)
+			return [path, fileHeader + fileBody.repeat(repetitionCount)]
 		}),
 	)
 }
@@ -124,6 +145,9 @@ export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number,
 		scaledFiles.set(`copy-${copyIndex}/${sourceFile.path}`, sourceFile.sourceText)
 	}
 
+	// finish the last copy of a Maven or Gradle build. one module's imports can need another module's files
+	const mustFinishLastCopy = sourceFiles.some((sourceFile) => isJvmManifest(sourceFile.path))
+
 	// add complete copies in input order until the target is reached
 	let scaledBytes = 0
 	for (let copyIndex = 0; scaledBytes < targetBytes; copyIndex++) {
@@ -133,7 +157,7 @@ export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number,
 			scaledBytes += sourceFile.byteCount
 
 			// stop at the first complete file that reaches the target
-			if (scaledBytes >= targetBytes) {
+			if (scaledBytes >= targetBytes && !mustFinishLastCopy) {
 				break
 			}
 		}

@@ -3,7 +3,9 @@ import type {
 	PackageCoverageGap,
 	PackageEcosystem,
 } from "@carlnotes/contracts/inspectionPackageChanges"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { readGoDependencies } from "./goDependencies"
+import type { VersionManager } from "./mavenPomVersions"
 import { readNpmDependencies } from "./npmDependencies"
 import { bindPackageCallSites, type PackageUsage, toWorkspacePackageKey } from "./packageCallSites"
 import type { PackageReplacementReview } from "./packageReplacementReviews"
@@ -41,6 +43,22 @@ export type PackageDependency = {
 	cargoDeclarations?: { filePath: string; line: number; requirement?: string }[]
 	// the sha256 that Cargo.lock records for the crate file of the installed version
 	lockChecksum?: string
+
+	// describe a Maven package's declaration by the parent or BOM that manages its version, by whether the package is one
+	// itself, and by whether the version is only what a Gradle build asks for
+	versionManager?: VersionManager
+	isParentOrBom?: boolean
+	isDeclaredPackageVersion?: boolean
+	// record the Java release that the workspace builds for and the folder that its build commands run in
+	javaRelease?: number
+	hasGradleLock?: boolean
+	buildRootFolder?: string
+	// returns the earliest Java release that runs the version a change moves to, or undefined if none is known
+	readRequiredJavaRelease?: (
+		packageChange: Pick<InspectionPackageChange, "targetPackageVersion" | "replacementPackageVersion">,
+	) => number | undefined
+
+	// record the runtime and the checks of the workspace
 	node: string | null
 	packageManager: string
 	workspaceCheckCommands: string[]
@@ -65,13 +83,19 @@ export function readDependencies(
 } {
 	const staticChecksStartedAtMs = performance.now()
 	const packageCoverageGaps: PackageCoverageGap[] = []
+
+	// each reader below visits every path. collect one reader's garbage before the next reader starts
+	const collectMemory = createMemoryCollection()
 	const dependencies = readNpmDependencies(files, packageCoverageGaps)
+	collectMemory()
+
 	// add the Go dependencies. a Go module is a workspace of its own
 	const goDependencies = readGoDependencies({ files, packageManifests: packageUsage.packageManifests })
 	packageCoverageGaps.push(...goDependencies.packageCoverageGaps)
 	for (const dependency of goDependencies.dependencies) {
 		dependencies.set(`${dependency.workspace}:${dependency.packageName}`, dependency)
 	}
+	collectMemory()
 
 	// add the crates. a Cargo package is a workspace of its own
 	const rustDependencies = readRustDependencies({ files, sourceRead: packageUsage })
@@ -81,6 +105,7 @@ export function readDependencies(
 		const versionKey = dependency.isPackageCallCoverageIncomplete ? `:${dependency.installedPackageVersion}` : ""
 		dependencies.set(`${toWorkspacePackageKey(dependency)}${versionKey}`, dependency)
 	}
+	collectMemory()
 
 	// Bind each Python project’s uses once across its runtime-specific pins.
 	const distributions = readPythonDependencies(files, packageUsage.packageManifests, packageCoverageGaps)
@@ -94,6 +119,9 @@ export function readDependencies(
 			dependencies.set(name, first)
 		}
 	}
+	collectMemory()
+
+	// attach each use to the dependency that its workspace declares
 	const workspacesWithUnreadableFiles = bindPackageCallSites({
 		files,
 		packageUsage,

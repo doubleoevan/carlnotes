@@ -20,5 +20,5 @@
 			"path": "../../packages/server"
 		}
 	],
-	"include": ["**/*.ts"]
+	"include": ["**/*.ts", "fixtures/maven-central-recording.json", "inspections/javaPackageArtifacts.json"]
 }

@@ -325,6 +325,32 @@ const INSPECTION_STORY_PACKAGE_CHANGES: InspectionPackageChange[] = [
 			"Version v6.0.0 has a module path of its own, so every import of example.com/freight/router/v5 changes.",
 		packageEvidenceUrl: "https://pkg.go.dev/example.com/freight/router/v6",
 	},
+	// a package of a Gradle project with no lockfile. its version shows as declared
+	{
+		...packageFeature,
+		ecosystem: "maven",
+		packageName: "com.example.orders:order-kit",
+		declaringWorkspacePaths: ["services/worker"],
+		declarationPath: "services/worker/build.gradle.kts",
+		declarationLine: 14,
+		installedPackageVersion: "2.19.0",
+		isDeclaredPackageVersion: true,
+		targetPackageVersion: "2.23.1",
+		latestStablePackageVersion: "2.23.1",
+		packageVersionPublishedAt: "2026-12-13",
+		inspectionFindingId: "gradleFeature",
+		packageCallSites: [
+			{
+				filePath: "services/worker/src/main/kotlin/com/example/orders/OrderFileReader.kt",
+				symbolName: "OrderMapper.readTree",
+				line: 18,
+				api: "readTree",
+			},
+		],
+		packageChangeSummary: "Stream a large order file with readTree()",
+		packageChangeReason: "The worker can read an order file without loading all of it at once.",
+		packageEvidenceUrl: "https://github.com/example/order-kit/releases/tag/2.23.1",
+	},
 ]
 
 /**
@@ -391,7 +417,8 @@ export function useTechStackStoryState(state: InspectionFindingsState): Inspecti
 	}
 }
 
-// the story's fix for a change with no version to move to, a Go module with a new path or a package with a new version
+// the story's fix for a change with no version to move to, a Go module with a new path, a Gradle project with no
+// lockfile or a package with a new version
 function toStoryFix(packageChange: InspectionPackageChange): string {
 	if (!packageChange.targetPackageVersion) {
 		return "Check the migration guide and verify runtime compatibility before changing this dependency."
@@ -400,6 +427,11 @@ function toStoryFix(packageChange: InspectionPackageChange): string {
 	// a new major version of a Go module has a path of its own
 	if (packageChange.ecosystem === "go") {
 		return "Change each import of example.com/freight/router/v5 to example.com/freight/router/v6. In services/gateway, run `go get example.com/freight/router/v6@v6.0.0`, `go mod tidy`, `go build ./...` and `go test ./...`."
+	}
+
+	// the build file declares the version, and no lockfile confirms what Gradle installs
+	if (packageChange.ecosystem === "maven") {
+		return "Move com.example.orders:order-kit to 2.23.1. Set 2.23.1 in the declaration at `services/worker/build.gradle.kts:14`, which decides the version. In `services/worker`, run `./gradlew build`. 2.19.0 is the declared version and no gradle.lockfile confirms it. In `services/worker`, `./gradlew dependencyInsight --dependency order-kit` shows what Gradle resolves. An Android module also needs `--configuration releaseRuntimeClasspath`."
 	}
 	return `Update ${packageChange.packageName} to ${packageChange.targetPackageVersion} and run the workspace tests.`
 }

@@ -41,7 +41,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use tree_sitter::Node;
 
-use crate::file_reader::FileReading;
+use crate::file_reading::FileReading;
 use crate::import_resolver::ImportResolver;
 use crate::import_resolver::rust_modules::{RustFile, RustModule};
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_line};
@@ -295,8 +295,9 @@ impl Reader<'_> {
         // put the file's lists in order, then keep what links the file to the other files of its batch
         self.file_reading.finish_walk(&self.call_counts);
         self.rust_links.finish_walk(std::mem::take(&mut self.module_uses));
-        self.file_reading.rust_links =
-            Some(std::mem::take(&mut self.rust_links)).filter(|rust_links| !rust_links.is_empty());
+        self.file_reading.rust_links = Some(std::mem::take(&mut self.rust_links))
+            .filter(|rust_links| !rust_links.is_empty())
+            .map(Box::new);
     }
 }
 

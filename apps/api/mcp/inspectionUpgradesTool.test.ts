@@ -40,6 +40,7 @@ function stubPackageChangeList(firstSummary?: string): {
 		isPackageMigrationPlanRequired: false,
 		inspectionFindingId: `finding-${index}`,
 		...(index === 1 ? { ecosystem: "go" as const } : {}),
+		...(index === 2 ? { ecosystem: "maven" as const, isDeclaredPackageVersion: true } : {}),
 	}))
 	const readInspectionPackageChangesSpy = spyOn(packageChangeReader, "readInspectionPackageChanges").mockResolvedValue({
 		inspectionPackageChanges,
@@ -65,9 +66,16 @@ test("Tech Stack pages respect the bound Topic, response budget and current acce
 	const first = await callTool("read_inspection_upgrades", { topic_id: "topic-1", search: "PAGE" }, USER)
 	expect(toStructured(first)).toMatchObject({ nextOffset: 10, isPackageCoverageIncomplete: true })
 	expect(toStructured(first).items).toHaveLength(10)
-	expect((toStructured(first).items as { ecosystem?: string }[]).slice(0, 2).map(({ ecosystem }) => ecosystem)).toEqual(
-		[undefined, "go"],
-	)
+	const versionedPackageChanges = toStructured(first).items as {
+		ecosystem?: string
+		currentPackageVersionLabel: string
+	}[]
+	expect(versionedPackageChanges.slice(0, 3)).toMatchObject([
+		{ currentPackageVersionLabel: "Installed 1.0.0" },
+		{ ecosystem: "go", currentPackageVersionLabel: "Installed 1.0.0" },
+		{ ecosystem: "maven", currentPackageVersionLabel: "Declared 1.0.0" },
+	])
+	expect(versionedPackageChanges[0]).not.toHaveProperty("ecosystem")
 
 	// the first package change's name and urls, each fenced
 	const [firstPackageChange] = toStructured(first).items as {

@@ -326,6 +326,13 @@ describe("findSecretValues", () => {
 		},
 	)
 
+	test("finds a password in a connection string whose colons a properties file escapes", () => {
+		// join the connection string at run time so no password-shaped literal is in the source
+		const connectionStart = "spring.datasource.url=jdbc\\:postgresql\\://app\\"
+		const connectionLine = [connectionStart, "Tr0ub4dor@db.internal/app"].join(":")
+		expect(findSecretValues(connectionLine, "application.properties")).toEqual(["Tr0ub4dor"])
+	})
+
 	test("leaves templates, storage keys and password autocomplete tokens out", () => {
 		// a template with a value inside it, storage keys of joined words, and the password fields' autocomplete tokens
 		const sourceText = [

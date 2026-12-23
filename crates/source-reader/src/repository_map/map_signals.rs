@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use regex::Regex;
 
 use crate::content_hash::to_content_hash;
+use crate::language::to_file_language;
 use crate::read_result::SourceFile;
 use crate::rules::RuleError;
 use crate::text_rules::text_patterns::TextPatterns;
@@ -18,6 +19,8 @@ pub struct MapSignals {
     go_patterns: LinePatterns,
     /// Holds the patterns of a Rust line.
     rust_patterns: LinePatterns,
+    /// Holds the patterns of a Java or Kotlin line.
+    jvm_patterns: LinePatterns,
     /// Holds the patterns of a line in any other language.
     line_patterns: LinePatterns,
     /// Holds the patterns of a queue depth check.
@@ -74,6 +77,7 @@ impl MapSignals {
         Ok(Self {
             go_patterns: LinePatterns::load(text_patterns, ["goRoute", "goJob", "goQueryCall"])?,
             rust_patterns: LinePatterns::load(text_patterns, ["rustRoute", "rustJob", "rustQueryCall"])?,
+            jvm_patterns: LinePatterns::load(text_patterns, ["jvmRoute", "job", "jvmQueryCall"])?,
             line_patterns: LinePatterns::load(text_patterns, ["route", "job", "queryCall"])?,
             queue_patterns: QueuePatterns {
                 queue_depth: text_patterns.get("queueDepth")?,
@@ -96,9 +100,10 @@ impl MapSignals {
 
     /// Adds a file's signals to its map entry.
     pub fn add_signals(&self, source_text: &str, source_file: &mut SourceFile) {
-        let line_patterns = match source_file.path.rsplit('.').next() {
-            Some("go") => &self.go_patterns,
-            Some("rs") => &self.rust_patterns,
+        let line_patterns = match to_file_language(&source_file.path).name {
+            "go" => &self.go_patterns,
+            "rust" => &self.rust_patterns,
+            "java" | "kotlin" => &self.jvm_patterns,
             _ => &self.line_patterns,
         };
 
@@ -271,6 +276,36 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_signals_of_java_and_kotlin() {
+        // list each kind of line after its false friends
+        let source_text = [
+            "headers.get(\"User-Agent\"); Paths.get(\"/etc/hosts\"); @GET(\"/orders\")",
+            "app.get(\"/orders\", list)",
+            "route(GET(\"/orders\"), list)",
+            "    .post(\"/orders\", place)",
+            "placeOrder.execute(order)",
+            "jdbcTemplate.queryForList(text)",
+            "taskScheduler.schedule(task, trigger)",
+        ]
+        .join("\n");
+
+        // read the same lines in both languages
+        for path in [
+            "src/main/java/com/acme/Orders.java",
+            "src/main/kotlin/com/acme/Orders.kt",
+        ] {
+            let source_file = read_signals(path, &source_text);
+            assert_eq!(source_file.routes, [2, 3, 4]);
+            assert_eq!(source_file.queries, [6]);
+            assert_eq!(source_file.jobs, [7]);
+
+            // a chained call can be a file's only route
+            let chained_text = "routes()\n    .post(\"/orders\", place)";
+            assert_eq!(read_signals(path, chained_text).routes, [2]);
+        }
+    }
+
+    #[test]
     fn needs_a_route_on_one_line() {
         assert_eq!(
             read_signals("src/index.ts", "app.get(\n'/orders', list)").routes,
@@ -306,6 +341,7 @@ mod tests {
             ("settings/app.yml", "model_list:\n  - fast", &["aiCalls"]),
             ("settings/app.yml", "replicas: 2", &["capacityAndDeploys"]),
             ("settings/worker.toml", "", &["aiCalls", "capacityAndDeploys"]),
+            ("settings/app.properties", "orders.queues=2", &["capacityAndDeploys"]),
             ("settings/app.yml", "name: orders", &[]),
             ("docs/worker.yml", "replicas: 2", &[]),
         ] {

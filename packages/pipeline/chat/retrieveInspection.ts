@@ -169,8 +169,10 @@ function toInspectionIssue(
 }
 
 function toPackageChangeText(packageChange: InspectionPackageChange): string {
+	// a version that no lockfile confirms is only what the build asks for
+	const declaredNote = packageChange.isDeclaredPackageVersion ? " (declared, with no lockfile)" : ""
 	return [
-		`${packageChange.packageName} ${packageChange.installedPackageVersion} · ${packageChange.packageChangeKinds.join(", ")} · latest stable ${packageChange.latestStablePackageVersion}`,
+		`${packageChange.packageName} ${packageChange.installedPackageVersion}${declaredNote} · ${packageChange.packageChangeKinds.join(", ")} · latest stable ${packageChange.latestStablePackageVersion}`,
 		packageChange.packageChangeSummary,
 		packageChange.packageChangeReason,
 		packageChange.packageEvidenceUrl,

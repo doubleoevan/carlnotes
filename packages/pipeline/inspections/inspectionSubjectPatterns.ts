@@ -1,0 +1,99 @@
+// The words and the libraries that say which subject a file's code belongs to.
+import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import { isGoPath } from "./goModules"
+import { isJvmSourcePath, isRustPath } from "./packageManifestPaths"
+
+// Detect subject operations in inert file text.
+const operationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
+	databaseQueries:
+		/\b(?:db|database|prisma|sequelize|knex|drizzle|mongoose|redis|typeorm|sql|query|execute|findMany|selectFrom|connection|pool|cursor|session|entityManager|repository|jdbc|objects)\s*(?:[.(`]|->)/i,
+	aiCalls:
+		/\b(?:generateText|streamText|generateObject|streamObject|embed(?:Many)?|generateContent|invokeModel|invokeAgent|callModel|completeChat|chatCompletion|createMessage|askModel|runModel|generateImage|doGenerate|doStream|completion|acompletion|modelCall|bedrock\.send)\s*(?:<[^>]*>)?\s*\(|\b(?:messages|completions|embeddings|responses|images)\.(?:create|stream|parse|generate)\s*\((?!\s*\))|\/v\d+\/(?:chat\/completions|messages|responses|embeddings)|\b(?:llm|model|anthropic|openai|genai)\.(?:invoke|generate|chat|stream|call|complete)\s*\(/i,
+	capacityAndDeploys:
+		/\b(?:Worker|WorkerPool|BullMQ|Queue|FlowProducer|CronJob|taskQueue|concurrency|setInterval|gracefulShutdown|SIGTERM|autoscaling|replicas|scaleToZero|drain|shutdown|preStop|rollout|enqueue|processJob|cron|cronSchedule|scheduleJob|subscribeToQueue|runWorker)\b/i,
+	concurrencyAndJobs:
+		/\b(?:Worker|Queue|enqueue|schedule|fanout|thread|parallel|asyncio|gather|fork|spawn|goroutine|setInterval|forEach|flatMap|concurrent|TaskGroup|Task\.WhenAll|Promise\.(?:all|allSettled|any|race))\b|\bmap\s*\(\s*async\b|\bgo\s+[\w.]+\(/i,
+	frontendRenderingAndBundle:
+		/\b(?:React|ReactDOM|document|window|useEffect|createRoot|renderToString|useState|createElement|hydrateRoot|createApp|use client|defineComponent|lazy|import\s*\()\b/i,
+	injection:
+		/\b(?:sql|query|execute|raw|exec\w*|spawn\w*|subprocess|shell|popen|system|eval|Function|vm|innerHTML|outerHTML|dangerouslySetInnerHTML|insertAdjacentHTML|setHTML|writeFile\w*|readFile\w*|sendFile|open|join|resolve|render_template_string|html|unsafe|mark_safe|Runtime|ProcessBuilder|child_process|Bun\.file)\b|(?:query|execute)Raw|v-html|\{@html/is,
+	cryptography:
+		/\b(?:crypto\w*|hash(?!code|map|set|table)\w*|digest|md[45]|sha\w*|sign|jwt|jose|bcrypt\w*|passw\w*|random\w*|rand|secrets|token\w*|argon2\w*|scrypt|pbkdf2|cipher\w*|ssl|tls|encrypt\w*|decrypt\w*|keypair|uuid\w*|hmac|openssl|Math\.random)\b/i,
+	configuration:
+		/\b(?:environment|env|environ|getenv|dotenv|configuration|config|settings|csrf|cors|cookie\w*|setCookie|sameSite|httpOnly|debug|allowOrigins|rejectUnauthorized|tls|https|helmet|trustProxy|verify|listen|securityHeaders)\b|access-control-|content-security-policy/i,
+	secrets:
+		/\b(?:log|debug|trace|error|warn|captureException|captureMessage|console|print|logger|send|json|headers?|tokens?|password|authorization|secret|credentials?|apiKey|env|process\.env)\b/i,
+}
+// Detect operations by the names that only Rust gives them. Queries that the source reader lists need no name here.
+const rustOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
+	databaseQueries: /\b(?:redis|surrealdb|duckdb|libsql|tiberius)::|\b\w*Pool(?:Options|Builder)?::/,
+	aiCalls:
+		/\b(?:async_openai|anthropic\w*|clust|misanthropic|genai|ollama_rs|openai_api_rs|rig|aws_sdk_bedrockruntime)::/,
+	capacityAndDeploys:
+		/\b(?:with_graceful_shutdown|graceful_shutdown|shutdown_\w+|ctrl_c|SignalKind|CancellationToken|worker_threads|max_connections)\b/,
+	concurrencyAndJobs:
+		/\b(?:spawn_\w+|join_all|try_join_all|JoinSet|Futures(?:Unordered|Ordered)|buffered|buffer_unordered|(?:try_)?for_each_concurrent|Semaphore|Mutex|RwLock|mpsc|oneshot|broadcast|(?:into_)?par_\w+|interval(?:_at)?)\b|\b(?:join|try_join|select)!/,
+	injection:
+		/\b(?:Command::new|fs::\w+|File::\w+|OpenOptions|PreEscaped|RawHtml|libloading|rhai|mlua|pyo3|rquickjs|deno_core)\b/,
+	cryptography:
+		/\b(?:ring|aes\w*|chacha20\w*|ed25519\w*|x25519\w*|rsa|p256|p384|k256|rustls|native_tls|blake[23]\w*|hkdf)::|\b(?:Aes\w*|ChaCha20\w*|OsRng|thread_rng|danger_accept_\w+)\b/,
+	configuration: /\b(?:CorsLayer|AllowOrigin|SetResponseHeaderLayer|danger_accept_\w+)\b/,
+	secrets: /\b(?:e?print(?:ln)?|dbg|info|event|span)!|\b(?:tracing|log)::/,
+}
+// Detect operations by the names that only Java and Kotlin libraries use. An operation that a static check finds needs
+// no name here.
+const jvmOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
+	databaseQueries: /\b(?:EntityManager\w*|\w*(?:Jdbc|Mongo|Entity)Template|SqlSession\w*|\w*Dao)\b/,
+	aiCalls:
+		/\b(?:AIAgent|AiServices?|\w*Chat(?:Client|LanguageModel|Memory|Model|Options)|\w*(?:Embedding|Image)Model|(?:OpenA[iI]|Anthropic|BedrockRuntime|Ollama)\w*(?:Api|Client))/,
+	capacityAndDeploys:
+		/\b(?:PreDestroy|DisposableBean|SmartLifecycle|addShutdownHook|awaitTermination|setWaitForTasksToCompleteOnShutdown|\w*ListenerContainerFactory)\b/,
+	concurrencyAndJobs:
+		/@Async\b|\b(?:\w*Executor\w*|parallelStream|awaitAll|joinAll|runBlocking|coroutineScope|supervisorScope)\b|\b(?:async|launch)\s*[({]/,
+	cryptography: /\b(?:hostnameVerifier|Jwt\w*|MessageDigest)\b/,
+	configuration: /\b(?:CrossOrigin|\w*[aA]llowedOrigin\w*|setWebContentsDebuggingEnabled)\b/,
+}
+// Name the libraries whose code draws a page or a screen. In Rust, Go, Python, Java and Kotlin a folder named web or
+// client usually holds server code. A template counts by its own ending and an inline page by its text, so no template
+// engine is listed. The Rust pattern also names the crates that call the browser and the macros that hold markup, in any
+// line but a comment.
+const rustScreenLibraryPattern =
+	/^(?![ \t]*(?:\/\/|\/?\*)).*\b(?:(?:adw|dioxus|eframe|egui|floem|fltk|freya|gloo|gpui|gtk4?|hypertext|iced|imgui|leptos|makepad_widgets|maud|relm4|slint|sycamore|vizia|wasm_bindgen|web_sys|xilem|yew)(?:_\w+)?::|(?:html|rsx|slint|view)!(?!=))/m
+const goScreenLibraryPattern =
+	/["`](?:fyne\.io|gioui\.org|github\.com\/(?:a-h\/templ|maragudk\/gomponents|maxence-charriere\/go-app)|maragu\.dev\/gomponents|syscall\/js)["`/]/
+const pythonScreenLibraryPattern =
+	/^[ \t]*(?:from[ \t]+|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*)(?:dash|dominate|fasthtml|flet|gradio|htpy|js|kivy(?:md)?|nicegui|PyQt\d|PySide\d|pyscript|reflex|shiny|streamlit|(?:custom)?tkinter|wx)\b/m
+const jvmScreenLibraryPattern =
+	/\b(?:android\.(?:app\.Activity|view|webkit|widget)|androidx\.(?:activity|appcompat|compose|fragment|recyclerview|viewpager2?|webkit)|com\.(?:google\.android\.material|vaadin)|kotlinx\.(?:browser|html)|org\.jetbrains\.compose|javafx|javax\.swing)\b/
+
+/**
+ * Says whether a file's code names an operation of a subject in shared words or in the words of its own language.
+ */
+export function hasSubjectOperation(
+	inspectionSubject: InspectionSubject,
+	filePath: string,
+	sourceCode: string,
+): boolean {
+	return (
+		!!operationPatternsBySubject[inspectionSubject]?.test(sourceCode) ||
+		(isRustPath(filePath) && !!rustOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
+		(isJvmSourcePath(filePath) && !!jvmOperationPatternsBySubject[inspectionSubject]?.test(sourceCode))
+	)
+}
+
+/**
+ * Finds the screen libraries of a language whose files do not count as frontend code by their folder or their words.
+ */
+export function findScreenLibraryPattern(filePath: string): RegExp | undefined {
+	if (isRustPath(filePath)) {
+		return rustScreenLibraryPattern
+	}
+	if (isJvmSourcePath(filePath)) {
+		return jvmScreenLibraryPattern
+	}
+	// Leave a file of any other language but Go and Python to its path and its operations.
+	if (isGoPath(filePath)) {
+		return goScreenLibraryPattern
+	}
+	return /\.py$/i.test(filePath) ? pythonScreenLibraryPattern : undefined
+}

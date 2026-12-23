@@ -1179,3 +1179,11 @@
   `readRegistryDocument`), `NpmRegistryError` and `GoModuleProxyError` (now `PackageRegistryError` in
   `packageRegistryFetch.ts`), and `runPythonRelease` and `runReleaseSuites` in
   `evals/inspection-findings/pythonRelease.ts` (now `runRelease` and `runReleasePlan`)
+- `selectInspectionFiles`, `selectionPriority`, `supportGroup` and `isInspectionSupportPath` in
+  `packages/pipeline/inspections/inspectableFiles.ts` (now `inspectionFilePriority.ts`), `isReadmePath` and
+  `isProjectManifest` in `inspectableFiles.ts` (now `inspectionFileRules.ts`), `operationPatternsBySubject`,
+  `rustOperationPatternsBySubject` and `rustScreenLibraryPattern` in `inspectionScopes.ts` (now
+  `inspectionSubjectPatterns.ts`), `ASSIGNED_LITERAL_PATTERN` and `SETTING_LINE_PATTERN` in `secretValues.ts` (now
+  `namedSettings.ts`), `usageReason` in `packageChangeCandidates.ts` (now `packageChangeText.ts`), `parseReleaseNote`
+  in `packageReleaseNotes.ts` (now `listReleaseNoteClauses`), and the `StubRepository` type in
+  `goModuleTestFixtures.ts` (now `packageRegistryTestFixtures.ts`)

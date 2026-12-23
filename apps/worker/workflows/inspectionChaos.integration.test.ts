@@ -34,6 +34,7 @@ import {
 	type InspectionChaosScope,
 	type InspectionCrashPoint,
 	interruptInspectionWorker,
+	toFixtureModelId,
 	toInspectionChaosScope,
 	toInspectionChaosWorkers,
 } from "./inspectionChaosTestFixtures"
@@ -60,7 +61,7 @@ function stubInspectionDependencies(): void {
 		cacheCreationInputTokenCost: 0,
 		outputCostPerToken: 0,
 	})
-	spyOn(prices, "configuredModelId").mockReturnValue("claude-opus-5-5")
+	spyOn(prices, "configuredModelId").mockImplementation(toFixtureModelId)
 	// skip backoff delays only inside the simulated dependency boundary.
 	const sleep = Bun.sleep
 	spyOn(Bun, "sleep").mockImplementation(async (delay) => {

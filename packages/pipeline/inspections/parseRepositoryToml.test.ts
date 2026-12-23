@@ -41,6 +41,22 @@ test("a lockfile of 3,000 packages parses in each format", () => {
 	}
 })
 
+test("a crate with thousands of features parses, although its table has many keys for its length", () => {
+	// one feature for each chip, as in the manifest of stm32-metapac, which has 1,826 features in 34 KB
+	const toCrateManifest = (featureCount: number): string =>
+		`[package]\nname = "chips"\nversion = "1.0.0"\n\n[features]\n${Array.from(
+			{ length: featureCount },
+			(_, featureIndex) => `stm32h${featureIndex + 1000}zi = []\n`,
+		).join("")}`
+	const crateManifest = toCrateManifest(1826)
+	expect(crateManifest.length).toBeLessThan(35_000)
+	const { features } = parseRepositoryToml(crateManifest) as { features: Record<string, string[]> }
+	expect(Object.keys(features)).toHaveLength(1826)
+
+	// twice as many features need more than five million comparisons
+	expect(() => parseRepositoryToml(toCrateManifest(3652))).toThrow(RangeError)
+})
+
 test("a table with too many keys is refused before the parse, in each form that TOML gives a key", () => {
 	const parseToml = spyOn(Bun.TOML, "parse")
 	const slowTexts = [
@@ -61,6 +77,42 @@ test("a table with too many keys is refused before the parse, in each form that 
 
 	// a text that is no TOML is another error
 	expect(() => parseRepositoryToml("[package\nname = ")).toThrow(SyntaxError)
+})
+
+test("the short slow files of one repository share a limit, and another repository has its own", () => {
+	// each file needs almost five million comparisons, and most of them are more than its length allows
+	const slowText = toNumberedText(2900, (name) => `${name} = 1\n`)
+	const parseToml = spyOn(Bun.TOML, "parse").mockReturnValue({})
+	const parseFiles = (repositoryFiles: ReadonlyMap<string, string>, fileCount: number): void => {
+		for (let i = 0; i < fileCount; i++) {
+			parseRepositoryToml(slowText, repositoryFiles)
+		}
+	}
+
+	// a hundred of them pass, and a hundred more do not
+	const repositoryFiles = new Map<string, string>()
+	parseFiles(repositoryFiles, 100)
+	expect(() => parseFiles(repositoryFiles, 100)).toThrow(RangeError)
+	parseFiles(new Map(), 100)
+
+	// each reader counts its files toward the limit of the repository that it reads
+	const cargoManifest = toCargoManifest("tea", 'rust-version = "1.80"')
+	for (const [slowFileName, manifestName, manifestText] of [
+		["Cargo.lock", "Cargo.toml", cargoManifest],
+		["rust-toolchain.toml", "Cargo.toml", cargoManifest],
+		["uv.lock", "requirements.txt", "httpx==0.28.1\n"],
+		["pyproject.toml", "requirements.txt", "httpx==0.28.1\n"],
+	] as const) {
+		parseToml.mockClear()
+		const projectFiles = Array.from({ length: 200 }, (_, projectIndex): [string, string][] => [
+			[`project-${projectIndex}/${manifestName}`, manifestText],
+			[`project-${projectIndex}/${slowFileName}`, slowText],
+		])
+		readTestDependencies(new Map(projectFiles.flat()))
+		const parsedFileCount = parseToml.mock.calls.length
+		expect([slowFileName, parsedFileCount > 100, parsedFileCount < 200]).toEqual([slowFileName, true, true])
+	}
+	parseToml.mockRestore()
 })
 
 test("a string or a comment neither hides the keys after it nor adds the marks inside it", () => {

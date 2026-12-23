@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { readerMetricKeys } from "@carlnotes/contracts/inspectionMeasurements"
+import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import {
 	SOURCE_READER_RULES_VERSION,
 	type SourceReaderFile,
@@ -28,6 +29,9 @@ import {
 
 // the minimum limit on a read's result text. a small selection's map entries can be longer than its files
 const MINIMUM_OUTPUT_LIMIT_BYTES = 16 * 1024 * 1024
+
+// a Java and Kotlin fixture of short files returns 1.4 bytes of result text for each byte of its Tech Stack read
+const OUTPUT_BYTES_PER_SOURCE_BYTE = 2
 
 // the result text that the rest of a read may return across all its batches
 export type OutputBudget = { remainingBytes: number }
@@ -276,11 +280,12 @@ export async function readSourceBatch({
 	}
 }
 
-// the result text that a read of the files may return. the text may be as long as the files themselves.
-// no file can fill the worker with output
+// the result text that a read of the files may return. short files have longer map entries than text. no selection may
+// return more text than a selection at the size limit holds, so no file can fill the worker with output
 export function toOutputBudget(files: ReadonlyMap<string, string>): OutputBudget {
 	const fileBytes = files.values().reduce((byteCount, fileText) => byteCount + fileText.length, 0)
-	return { remainingBytes: Math.max(MINIMUM_OUTPUT_LIMIT_BYTES, fileBytes) }
+	const outputLimitBytes = Math.min(fileBytes * OUTPUT_BYTES_PER_SOURCE_BYTE, INSPECTION_SIZE_LIMIT_BYTES)
+	return { remainingBytes: Math.max(MINIMUM_OUTPUT_LIMIT_BYTES, outputLimitBytes) }
 }
 
 // reads the source reader's whole output as text, up to the read's output budget

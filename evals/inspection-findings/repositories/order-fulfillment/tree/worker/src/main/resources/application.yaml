@@ -1,0 +1,10 @@
+spring:
+  datasource:
+    url: ${DATABASE_URL}
+    hikari:
+      maximum-pool-size: 20
+  flyway:
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: validate

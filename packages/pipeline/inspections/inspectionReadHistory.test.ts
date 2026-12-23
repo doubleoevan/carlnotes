@@ -22,6 +22,7 @@ import {
 	stageInspectionEvidence,
 	unchangedInspectionEvidence,
 } from "./inspectionReadHistory"
+import { toStagedEvidence } from "./inspectionReadPlanTestFixtures"
 import { INSPECTION_MAP_VERSION } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey } from "./inspectionScopes"
 import type { PinnedInspectionRow } from "./pinnedInspection"
@@ -173,8 +174,11 @@ test("a recheck compares a usable baseline and treats an outdated or unreadable 
 })
 
 // the languages that a read under the current policy lists, and the languages that a read parsed before Python
-const CURRENT_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go", "python", "rust"]
+const CURRENT_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin"]
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
+
+// a path of each language that joined after the base languages. a Gradle Kotlin build script is Kotlin too
+const LATER_LANGUAGE_PATHS = ["app/main.py", "src/lib.rs", "src/Orders.java", "src/Report.kt", "build.gradle.kts"]
 
 // the fields of a read's evidence that say which languages its reader parsed as syntax
 type SyntaxFields = Pick<InspectionReadEvidence, "syntaxLanguages" | "hasPythonSyntax">
@@ -182,8 +186,6 @@ type SyntaxFields = Pick<InspectionReadEvidence, "syntaxLanguages" | "hasPythonS
 // stage a full read's evidence under the policy key that its pass started with, and return the evidence that the
 // update stores
 async function stageReadEvidence(policyKey?: string): Promise<InspectionReadEvidence> {
-	// mute the warning of an unreadable value and record the sent queries
-	spyOn(monitoring, "reportWarning").mockImplementation(() => {})
 	const sentQueries = stubConnectionPool()
 
 	// a pinned Performance read and its plan of a full read of one file
@@ -204,18 +206,7 @@ async function stageReadEvidence(policyKey?: string): Promise<InspectionReadEvid
 		architecture: EMPTY_ARCHITECTURE,
 		usage: { policyKey },
 	})
-
-	// only the read evidence among the update's values decodes as usable
-	const [evidenceUpdate] = toTableUpdates(sentQueries, "inspections")
-	const stagedEvidence = evidenceUpdate?.values
-		.map((sentValue) => decodeReadEvidence(sentValue, TEST_PINNED_READ.topicId).evidence)
-		.find((sentEvidence) => sentEvidence !== undefined)
-
-	// throw an error if the update stored no read evidence
-	if (!stagedEvidence) {
-		throw new Error("The update stored no read evidence")
-	}
-	return stagedEvidence
+	return toStagedEvidence(sentQueries)
 }
 
 test("a read under the current policy lists every language that the reader parses as syntax, with no Python marker", async () => {
@@ -226,21 +217,22 @@ test("a read under the current policy lists every language that the reader parse
 		expect(stagedEvidence.syntaxLanguages).toEqual(CURRENT_SYNTAX_LANGUAGES)
 		expect(stagedEvidence).not.toHaveProperty("hasPythonSyntax")
 
-		// the list holds Python and Rust though the read's snapshot held no file of either
-		expect(needsSyntaxBaseline(stagedEvidence, ["app/main.py", "src/lib.rs"])).toBe(false)
+		// the list holds each later language though the read's snapshot held no file of one
+		expect(needsSyntaxBaseline(stagedEvidence, LATER_LANGUAGE_PATHS)).toBe(false)
 	}
 })
 
-test("a read staged under an older policy lists the base languages alone, so a Python or Rust selection needs a baseline", async () => {
+test("a read staged under an older policy lists the base languages alone, so a selection of a later language needs a baseline", async () => {
 	// a pass that started under an older policy key keeps its key and lists the base languages
 	const stagedEvidence = await stageReadEvidence("performance-policy-before-python")
 	expect(stagedEvidence.policyKey).toBe("performance-policy-before-python")
 	expect(stagedEvidence.syntaxLanguages).toEqual(BASE_SYNTAX_LANGUAGES)
 	expect(stagedEvidence).not.toHaveProperty("hasPythonSyntax")
 
-	// a selection with a Python or a Rust file needs a baseline, and a selection of the base languages does not
-	expect(needsSyntaxBaseline(stagedEvidence, ["src/orders.ts", "app/main.py"])).toBe(true)
-	expect(needsSyntaxBaseline(stagedEvidence, ["src/orders.ts", "src/lib.rs"])).toBe(true)
+	// a selection with a file of a later language needs a baseline, and a selection of the base languages does not
+	for (const laterLanguagePath of LATER_LANGUAGE_PATHS) {
+		expect(needsSyntaxBaseline(stagedEvidence, ["src/orders.ts", laterLanguagePath])).toBe(true)
+	}
 	expect(needsSyntaxBaseline(stagedEvidence, ["src/orders.ts", "web/App.tsx", "web/app.js", "cmd/main.go"])).toBe(false)
 })
 
@@ -269,39 +261,85 @@ test("evidence from before the list reads as the base languages, and as Python t
 	expect(needsSyntaxBaseline(evidenceWithPythonMarker, ["SRC/LIB.RS"])).toBe(true)
 })
 
-// a read's evidence whose map also holds a Rust file, with the syntax fields of the read
-function toRustReadEvidence(commitSha: string, syntaxFields: SyntaxFields): InspectionReadEvidence {
+test("a Java or Kotlin path needs a baseline unless the evidence lists its language", () => {
+	// evidence from before the list, and evidence whose list ends at Rust, at Java and at Kotlin
+	const readEvidence = toReadEvidence(LAST_COMMIT_SHA)
+	const evidenceByName: Record<string, InspectionReadEvidence> = {
+		pythonMarker: { ...readEvidence, hasPythonSyntax: true },
+		rustList: { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES.slice(0, -2) },
+		javaList: { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES.slice(0, -1) },
+		currentList: { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES },
+	}
+	// the names of the evidence whose baseline counts as missing for the paths
+	const toEvidenceNamesWithoutBaseline = (filePaths: string[]): string[] =>
+		Object.entries(evidenceByName)
+			.filter(([, namedEvidence]) => needsSyntaxBaseline(namedEvidence, filePaths))
+			.map(([evidenceName]) => evidenceName)
+
+	// a Kotlin source file and a Gradle Kotlin build script are both Kotlin, in any letter case
+	expect(toEvidenceNamesWithoutBaseline(["src/main/java/com/acme/Orders.java"])).toEqual(["pythonMarker", "rustList"])
+	for (const kotlinPath of ["src/main/kotlin/com/acme/Report.kt", "settings.gradle.KTS", "LEGACY.KT"]) {
+		expect(toEvidenceNamesWithoutBaseline([kotlinPath])).toEqual(["pythonMarker", "rustList", "javaList"])
+	}
+
+	// a folder or a longer extension that only starts with the name of a language needs no baseline
+	const pathsOfOtherLanguages = ["docs/kotlin.md", "src/java/readme.txt", "Main.javax", "cache.pyc", "Makefile"]
+	expect(toEvidenceNamesWithoutBaseline(pathsOfOtherLanguages)).toEqual([])
+})
+
+// a read's evidence whose map also holds a file of a later language, with the syntax fields of the read
+function toLaterLanguageEvidence(
+	commitSha: string,
+	laterLanguageFile: { path: string; language: string },
+	syntaxFields: SyntaxFields,
+): InspectionReadEvidence {
 	const readEvidence = toReadEvidence(commitSha)
 	const mapFiles = readEvidence.map.files.flatMap((mapFile) => [
-		{ ...mapFile, path: "src/lib.rs", hash: "lib-hash", language: "rust" },
+		{ ...mapFile, ...laterLanguageFile, hash: "later-hash" },
 		mapFile,
 	])
 	return { ...readEvidence, ...syntaxFields, map: { ...readEvidence.map, files: mapFiles } }
 }
 
-test("a line-based Rust baseline supplies no shortcut for rechecks, and a baseline that lists Rust compares again", async () => {
-	const readEvidence = toRustReadEvidence(TEST_PINNED_READ.commitSha, { syntaxLanguages: CURRENT_SYNTAX_LANGUAGES })
+test.each([
+	{ path: "src/lib.rs", language: "rust" },
+	{ path: "src/main/kotlin/com/acme/Report.kt", language: "kotlin" },
+])(
+	"a line-based $language baseline supplies no shortcut for rechecks, and a baseline that lists $language compares again",
+	async (laterLanguageFile) => {
+		const currentSyntaxFields = { syntaxLanguages: CURRENT_SYNTAX_LANGUAGES }
+		const readEvidence = toLaterLanguageEvidence(TEST_PINNED_READ.commitSha, laterLanguageFile, currentSyntaxFields)
 
-	// the syntax fields of baselines whose reads took Rust as lines. they are evidence from before the list, with and
-	// without the Python marker, and evidence staged under an older policy
-	const lineBasedSyntaxFields: SyntaxFields[] = [
-		{},
-		{ hasPythonSyntax: true },
-		{ syntaxLanguages: BASE_SYNTAX_LANGUAGES },
-	]
+		// the syntax fields of baselines whose reads took the file as lines. they are evidence from before the list, with and
+		// without the Python marker, evidence staged under an older policy, and a list that lacks this language alone
+		const lineBasedSyntaxFields: SyntaxFields[] = [
+			{},
+			{ hasPythonSyntax: true },
+			{ syntaxLanguages: BASE_SYNTAX_LANGUAGES },
+			{
+				syntaxLanguages: CURRENT_SYNTAX_LANGUAGES.filter(
+					(syntaxLanguage) => syntaxLanguage !== laterLanguageFile.language,
+				),
+			},
+		]
 
-	// a recheck compares nothing with each of these baselines
-	for (const syntaxFields of lineBasedSyntaxFields) {
-		const lineBasedBaseline = toStoredEvidence(toRustReadEvidence(LAST_COMMIT_SHA, syntaxFields))
-		expect(await compareWithBaseline(readEvidence, lineBasedBaseline)).toBeUndefined()
-	}
+		// a recheck compares nothing with each of these baselines
+		for (const syntaxFields of lineBasedSyntaxFields) {
+			const lineBasedBaseline = toStoredEvidence(
+				toLaterLanguageEvidence(LAST_COMMIT_SHA, laterLanguageFile, syntaxFields),
+			)
+			expect(await compareWithBaseline(readEvidence, lineBasedBaseline)).toBeUndefined()
+		}
 
-	// a baseline whose read parsed Rust as syntax leaves both unchanged files to the recheck without a model
-	const rustSyntaxBaseline = toStoredEvidence(
-		toRustReadEvidence(LAST_COMMIT_SHA, { syntaxLanguages: CURRENT_SYNTAX_LANGUAGES }),
-	)
-	expect(await compareWithBaseline(readEvidence, rustSyntaxBaseline)).toEqual(new Set(["src/lib.rs", "src/orders.ts"]))
-})
+		// a baseline whose read parsed the language as syntax leaves both unchanged files to the recheck without a model
+		const syntaxBaseline = toStoredEvidence(
+			toLaterLanguageEvidence(LAST_COMMIT_SHA, laterLanguageFile, currentSyntaxFields),
+		)
+		expect(await compareWithBaseline(readEvidence, syntaxBaseline)).toEqual(
+			new Set([laterLanguageFile.path, "src/orders.ts"]),
+		)
+	},
+)
 
 test("a partial refresh stores no read evidence and adds the incomplete reason", async () => {
 	// mute the warning of an unreadable value, and mark the pinned read as partial

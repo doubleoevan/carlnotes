@@ -90,13 +90,13 @@ function pinsByGroup(item: z.infer<typeof lockedPackage>, pin: PythonPin): Pytho
 }
 
 // Separate Pipenv JSON from TOML lock data.
-function readPins(filename: string, text: string): [string, PythonPin][] {
+function readPins(filename: string, text: string, files: ReadonlyMap<string, string>): [string, PythonPin][] {
 	const pins: [string, PythonPin][] = []
 	if (filename === "Pipfile.lock") {
 		return pipenvPins(text)
 	}
 	// Never resolve a path, editable or non-public index through PyPI.
-	const data = pythonLock.parse(parseRepositoryToml(text))
+	const data = pythonLock.parse(parseRepositoryToml(text, files))
 	for (const item of data.package) {
 		const index = item.source?.registry ?? item.source?.url
 		const isUnverifiedPin =
@@ -134,7 +134,7 @@ export function collectPythonPins(
 		}
 		// Preserve the other locks when one cannot be decoded.
 		try {
-			for (const [name, pin] of readPins(filename, text)) {
+			for (const [name, pin] of readPins(filename, text, files)) {
 				pins.getOrInsertComputed(name, () => []).push(pin)
 			}
 		} catch {

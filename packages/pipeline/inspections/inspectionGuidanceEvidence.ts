@@ -9,7 +9,7 @@ import { readSymbolLines } from "./inspectionFindingFingerprint"
 import { collectPerformanceCallPaths } from "./inspectionReadDependencies"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
-import { isPerformanceControlPath } from "./inspectionStaticChecks"
+import { isPerformanceControlPath, SETTINGS_PATH_PATTERN } from "./inspectionStaticChecks"
 import { isWorkerDispatch } from "./performanceCandidates"
 import { readSnapshotSource } from "./readAvailableSource"
 import { redactInspectionSecretValues } from "./secretValues"
@@ -293,6 +293,6 @@ function isWorkerControl(
 ): boolean {
 	return (
 		(finding.findingType === "unwatchedQueue" && file.watchedQueues !== undefined) ||
-		(/\.(?:jsonc?|ya?ml|toml)$/i.test(file.path) && /\bqueue\.(?:waiting|active)\b/i.test(text ?? ""))
+		(SETTINGS_PATH_PATTERN.test(file.path) && /\bqueue\.(?:waiting|active)\b/i.test(text ?? ""))
 	)
 }

@@ -276,10 +276,13 @@ kind's on the first scheduled weekday of a UTC month at the scheduled time, and 
 and `toInspectionEstimateCents`, the estimate from comparable complete reads or the kind’s cost per eligible megabyte.
 
 `inspectionPackageChanges.ts` defines Tech Stack package changes, their filters and sorting, and compatibility with
-stored evidence. `inspectionKinds.ts` defines the inspection kinds, finding types, subjects, and each kind's limits and
-default estimate cents, and `inspectionEstimates.ts` the size limits, the reservation and start cents, each model's
-short- and long-context cost ratios, and the default estimate. `inspections.ts` exports them alongside the request and
-response schemas.
+stored evidence. `inspectionPathExclusion` names the rule that excludes a path from selection and from stored findings
+and package evidence. It reads the path through `toSourceRootPath`: below `src/<set>/java/` or `src/<set>/kotlin/` a
+folder is a package, so only the folders through the source root, a `generated` or `__generated__` package and the file
+name reach the folder rules. A path with no source root keeps every folder rule. `inspectionKinds.ts` defines the
+inspection kinds, finding types, subjects, and each kind's limits and default estimate cents, and
+`inspectionEstimates.ts` the size limits, the reservation and start cents, each model's short- and long-context cost
+ratios, and the default estimate. `inspections.ts` exports them alongside the request and response schemas.
 
 ## Telemetry
 

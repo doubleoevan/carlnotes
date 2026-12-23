@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	compareGoVersions,
 	compareRustVersions,
@@ -7,6 +8,7 @@ import {
 	isStableVersion,
 	satisfiesCargoRequirement,
 	toMajorVersion,
+	toVersionRules,
 } from "./packageVersions"
 
 const UNTAGGED = "v0.0.0-20260110093000-abcdef123456"
@@ -51,6 +53,20 @@ test("a range and a major number read the same way as before Go", () => {
 	expect(Bun.semver.satisfies("20.1.0", ">=20")).toBe(true)
 	expect(Bun.semver.satisfies("18.0.0", ">=20")).toBe(false)
 	expect(["1.2.3", "v12.0.1", "v2.0.0+incompatible"].map(toMajorVersion)).toEqual([1, 12, 2])
+})
+
+// one version of each ecosystem that another ecosystem's rules would order or accept differently
+test.each<[PackageEcosystem | undefined, string[], string]>([
+	[undefined, ["1.0.0", "1.2.0", "1.10.0"], "1.10.0-rc.1"],
+	["npm", ["1.0.0", "1.2.0", "1.10.0"], "1.10.0-rc.1"],
+	["go", ["v1.2.3", "v1.10.0", "v2.0.0+incompatible"], "v1.11.0-rc.1"],
+	["pypi", ["1.0", "1.0.post1", "1!0.5"], "1.0rc1"],
+	["maven", ["5.3.39.RELEASE", "6.0.0.Final", "33.4.0-jre"], "6.1.0-M2"],
+])("%s versions have one order and one stable rule", (ecosystem, orderedVersions, unstableVersion) => {
+	const { compareVersions, isStableVersion: isStable } = toVersionRules(ecosystem)
+	expect(orderedVersions.toReversed().sort(compareVersions)).toEqual(orderedVersions)
+	expect(orderedVersions.filter(isStable)).toEqual(orderedVersions)
+	expect(isStable(unstableVersion)).toBe(false)
 })
 
 describe("Go versions", () => {

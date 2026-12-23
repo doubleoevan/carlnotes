@@ -5,12 +5,27 @@ import { isGoPath } from "./goModules"
 import { sharedExclusion } from "./inspectionFileRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
-type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml" | "Cargo.toml"
+// pom.xml names the build file of a Maven module or a Gradle project, whose own file is one of three
+type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml" | "Cargo.toml" | "pom.xml"
 
 export const pythonLockfileNames = ["uv.lock", "poetry.lock", "Pipfile.lock"]
 
 // The files that name a Rust toolchain. rustup reads the first one if a folder holds both.
 export const rustToolchainFileNames = ["rust-toolchain", "rust-toolchain.toml"]
+
+// the build files that declare the packages of a Maven module or a Gradle project, Maven's first
+const JVM_MANIFEST_NAMES = ["pom.xml", "build.gradle", "build.gradle.kts"]
+// a folder gives these files to every Maven module and Gradle project below it. they are a parent or root build file,
+// the settings file, the Gradle properties and the version catalog
+const JVM_INHERITED_FILE_PATHS = [
+	...JVM_MANIFEST_NAMES,
+	"settings.gradle",
+	"settings.gradle.kts",
+	"gradle.properties",
+	"gradle/libs.versions.toml",
+]
+// the lock, the properties and the catalog, which name a build's versions beside its build script
+const GRADLE_METADATA_PATTERN = /(?:^|\/)(?:gradle\.lockfile|gradle\.properties|gradle\/libs\.versions\.toml)$/
 
 // Keep conventional constraints available for -c includes without treating them as direct dependencies.
 export function isPythonConstraints(path: string): boolean {
@@ -33,6 +48,60 @@ export function isPythonDeclarationFile(path: string): boolean {
 
 export function isPythonPackageFile(path: string): boolean {
 	return isPythonDeclarationFile(path) || pythonLockfileNames.includes(posix.basename(path))
+}
+
+/**
+ * Checks whether a path names Java or Kotlin source, a Kotlin script among it.
+ */
+export function isJvmPath(filePath: string): boolean {
+	return /\.(?:java|kts?)$/.test(filePath)
+}
+
+/**
+ * Checks whether a path names a build file, a settings file or a script plugin of Gradle, in either DSL.
+ */
+export function isGradleScript(filePath: string): boolean {
+	return /\.gradle(?:\.kts)?$/.test(filePath)
+}
+
+/**
+ * Checks whether a path names the Java or Kotlin source that a build file governs. A Gradle script is a build file.
+ */
+export function isJvmSourcePath(filePath: string): boolean {
+	return isJvmPath(filePath) && !isGradleScript(filePath)
+}
+
+/**
+ * Checks whether a path names the build file that declares the packages of a Maven module or a Gradle project.
+ */
+export function isJvmManifest(path: string): boolean {
+	return JVM_MANIFEST_NAMES.includes(posix.basename(path))
+}
+
+/**
+ * Checks whether a path names a Maven or Gradle file that Tech Stack reads.
+ */
+export function isJvmBuildFile(path: string): boolean {
+	return isJvmManifest(path) || /(?:^|\/)settings\.gradle(?:\.kts)?$/.test(path) || GRADLE_METADATA_PATTERN.test(path)
+}
+
+/**
+ * Checks whether a path names the wrapper script that runs a repository's own Maven or Gradle version.
+ */
+export function isBuildWrapper(path: string): boolean {
+	return /(?:^|\/)(?:mvnw|gradlew)$/.test(path)
+}
+
+/**
+ * Returns the folder of the build that a Gradle lock, properties file or version catalog belongs to, or undefined.
+ */
+export function gradleMetadataFolder(path: string): string | undefined {
+	if (!GRADLE_METADATA_PATTERN.test(path)) {
+		return undefined
+	}
+	// the catalog sits in the gradle folder of its build
+	const folder = posix.dirname(path)
+	return posix.basename(path) === "libs.versions.toml" ? posix.dirname(folder) : folder
 }
 
 /** Associate requirements in a requirements directory with the containing project. */
@@ -67,7 +136,7 @@ export function findPythonManifestPaths(path: string, projects: ReadonlyMap<stri
  * Checks whether a path names a manifest that Tech Stack reads packages from.
  */
 export function isPackageManifestPath(path: string): boolean {
-	return isPythonManifest(path) || /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml)$/.test(path)
+	return isPythonManifest(path) || isJvmManifest(path) || /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml)$/.test(path)
 }
 
 /**
@@ -98,6 +167,10 @@ export function toPackageManifestName(filePath: string): PackageManifestName | u
 	if (isRustPath(filePath)) {
 		return "Cargo.toml"
 	}
+	// Read a Gradle script as a build file and never as the source that a build file governs.
+	if (isJvmSourcePath(filePath)) {
+		return "pom.xml"
+	}
 	return isGoPath(filePath) ? "go.mod" : undefined
 }
 
@@ -118,18 +191,26 @@ export function findPackageManifestPath(
 	}
 
 	// use the nearest folder with a manifest of the file's language if any folder has that manifest
-	const manifestPath = posix.join(workspaceForFile(manifestPaths, filePath), manifestName)
-	return manifestPaths.has(manifestPath) ? manifestPath : undefined
+	const workspaceFolder = workspaceForFile(manifestPaths, filePath)
+	const manifestNames = manifestName === "pom.xml" ? JVM_MANIFEST_NAMES : [manifestName]
+	return manifestNames
+		.map((languageManifestName) => posix.join(workspaceFolder, languageManifestName))
+		.find((manifestPath) => manifestPaths.has(manifestPath))
 }
 
 /**
- * Finds the folder of the nearest manifest, `go.mod` for a Go file and `Cargo.toml` for a Rust file. An invalid
- * manifest is a boundary too.
+ * Finds the folder of the nearest manifest for a Go, Rust, Java, Kotlin or npm file. An invalid manifest is a boundary
+ * too.
  */
 export function workspaceForFile(files: ReadonlySet<string> | ReadonlyMap<string, string>, path: string): string {
-	const manifestName = isGoPath(path) ? "go.mod" : isRustPath(path) ? "Cargo.toml" : "package.json"
-	const folderChain = listFolderChain(posix.dirname(path))
-	return folderChain.find((folder) => files.has(posix.join(folder, manifestName))) ?? "."
+	// take the manifest names of the file's language. a Maven or a Gradle build file governs a Java or Kotlin file
+	const singleManifestName = isGoPath(path) ? "go.mod" : isRustPath(path) ? "Cargo.toml" : "package.json"
+	const manifestNames = isJvmPath(path) ? JVM_MANIFEST_NAMES : [singleManifestName]
+
+	// find the nearest folder that holds one of them
+	const holdsManifest = (folder: string): boolean =>
+		manifestNames.some((manifestName) => files.has(posix.join(folder, manifestName)))
+	return listFolderChain(posix.dirname(path)).find(holdsManifest) ?? "."
 }
 
 /**
@@ -159,7 +240,9 @@ function listCargoRootCandidates(selectedPaths: string[]): string[] {
 export function findRootManifestPaths(selectedPaths: string[], treeEntries: RepositoryTreeEntry[]): string[] {
 	// Keep unread manifests as ownership boundaries without fetching excluded paths.
 	const entries = new Map(
-		treeEntries.filter((entry) => isPackageManifestPath(entry.path)).map((entry) => [entry.path, entry]),
+		treeEntries
+			.filter((treeEntry) => isPackageManifestPath(treeEntry.path) || isJvmBuildFile(treeEntry.path))
+			.map((treeEntry) => [treeEntry.path, treeEntry]),
 	)
 	const manifestPaths = new Set(entries.keys())
 	const rootManifestPaths = new Set(listCargoRootCandidates(selectedPaths))
@@ -175,9 +258,17 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 		} else if (manifestName === "package.json") {
 			// Keep the root manifest for inherited workspaces.
 			rootManifestPaths.add(manifestName)
-		} else if (manifestName && findPackageManifestPath(selectedPath, manifestPaths, projects) === manifestName) {
+		} else if (
+			manifestName === "go.mod" &&
+			findPackageManifestPath(selectedPath, manifestPaths, projects) === manifestName
+		) {
 			rootManifestPaths.add(manifestName)
 		}
+	}
+
+	// a Maven parent and a Gradle root build govern the modules and projects below their folders
+	for (const inheritedPath of findJvmInheritedPaths(selectedPaths, manifestPaths)) {
+		rootManifestPaths.add(inheritedPath)
 	}
 
 	// Include the root declarations once even when many modules share the same project.
@@ -191,4 +282,27 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 		const entry = entries.get(name)
 		return entry && entry.size <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && !sharedExclusion(entry)
 	})
+}
+
+// list the Maven and Gradle files that the tree holds in the folder of each selected Java or Kotlin file and in every
+// folder above it
+function findJvmInheritedPaths(selectedPaths: string[], buildFilePaths: ReadonlySet<string>): string[] {
+	// collect each source folder and the folders above it once
+	const jvmFolders = new Set<string>()
+	for (const selectedPath of selectedPaths.filter((path) => toPackageManifestName(path) === "pom.xml")) {
+		for (const folder of listFolderChain(posix.dirname(selectedPath))) {
+			// an earlier file added this folder and every folder above it
+			if (jvmFolders.has(folder)) {
+				break
+			}
+			jvmFolders.add(folder)
+		}
+	}
+
+	// keep the files that the tree holds
+	return [...jvmFolders].flatMap((jvmFolder) =>
+		JVM_INHERITED_FILE_PATHS.map((inheritedFilePath) => posix.join(jvmFolder, inheritedFilePath)).filter(
+			(inheritedPath) => buildFilePaths.has(inheritedPath),
+		),
+	)
 }

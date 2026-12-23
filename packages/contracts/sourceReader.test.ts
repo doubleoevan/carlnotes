@@ -82,6 +82,94 @@ describe("the source reader's contract", () => {
 		}
 	})
 
+	test("accepts each Maven and Gradle build file kind and refuses an unknown kind", () => {
+		// one sample of each kind as the source reader writes it
+		const dependency = { groupId: "com.fasterxml.jackson.core", artifactId: "jackson-databind", line: 31 }
+		const buildFileManifests = [
+			{
+				manifestKind: "mavenPom",
+				path: "api/pom.xml",
+				artifactId: "api",
+				parent: {
+					groupId: "com.acme",
+					artifactId: "orders",
+					// biome-ignore lint/suspicious/noTemplateCurlyInString: a Maven property, not an interpolation
+					version: "${revision}",
+					relativePath: "../pom.xml",
+					line: 6,
+				},
+				modules: [],
+				properties: [{ name: "jackson-bom.version", value: "2.19.0", line: 14 }],
+				dependencies: [{ ...dependency, scope: "compile" }],
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: a Maven property, not an interpolation
+				managedDependencies: [{ ...dependency, version: "${jackson.version}", type: "pom", scope: "import" }],
+			},
+			{
+				manifestKind: "gradleBuild",
+				path: "worker/build.gradle.kts",
+				dependencies: [
+					{ configuration: "implementation", line: 12, coordinate: { ...dependency, line: undefined } },
+					{ configuration: "implementation", line: 13, projectPath: ":api" },
+					{ configuration: "implementation", line: 14, platform: "platform", isSpringBootBom: true },
+					{ configuration: "api", line: 15, catalogAccessor: "jackson.databind", appliesTo: "subprojects" },
+				],
+				unreadableDependencies: [{ configuration: "implementation", line: 16 }],
+				managedDependencies: [
+					{
+						source: "constraint",
+						configuration: "implementation",
+						coordinate: { ...dependency, line: undefined },
+						line: 18,
+					},
+					{ source: "dependencyManagement", catalogAccessor: "slf4j", appliesTo: "allprojects", line: 19 },
+				],
+				plugins: [
+					{ id: "org.springframework.boot", version: "3.5.0", line: 2 },
+					{ id: "io.spring.dependency-management", appliesTo: "subprojects", line: 3 },
+				],
+				constants: [{ name: "jacksonVersion", value: "2.19.0", line: 5 }],
+				bomImports: [
+					{
+						coordinate: "org.springframework.cloud:spring-cloud-dependencies:2025.0.0",
+						appliesTo: "subprojects",
+						line: 20,
+					},
+				],
+				bomProperties: [{ name: "jackson-bom.version", value: "2.19.1", line: 21 }],
+				javaRelease: { value: "21", source: "javaToolchain", line: 8 },
+			},
+			{
+				manifestKind: "gradleSettings",
+				path: "settings.gradle.kts",
+				rootProjectName: "order-fulfillment",
+				projects: [
+					{ path: ":api", line: 2 },
+					{ path: ":worker", folder: "services/worker", line: 3 },
+				],
+			},
+			{
+				manifestKind: "gradleVersionCatalog",
+				path: "gradle/libs.versions.toml",
+				versions: [{ name: "jackson", version: "2.19.0", line: 2 }],
+				libraries: [{ alias: "jackson-databind", ...dependency, versionRef: "jackson", line: 5 }],
+				bundles: [{ alias: "json", libraries: ["jackson-databind"], line: 8 }],
+				plugins: [{ alias: "spring-boot", id: "org.springframework.boot", version: "3.5.0", line: 11 }],
+			},
+		]
+		const buildFileResult = { ...READER_RESULT, packageManifests: JSON.parse(JSON.stringify(buildFileManifests)) }
+		expect(sourceReaderResult.parse(buildFileResult).packageManifests).toHaveLength(4)
+
+		// refuse a kind outside the list and a field that a kind does not have
+		const unknownManifests = [
+			{ manifestKind: "cargoToml", path: "Cargo.toml" },
+			{ ...buildFileResult.packageManifests[2], dependencies: [] },
+		]
+		for (const unknownManifest of unknownManifests) {
+			const invalidResult = { ...READER_RESULT, packageManifests: [unknownManifest] }
+			expect(sourceReaderResult.safeParse(invalidResult).success).toBe(false)
+		}
+	})
+
 	test("refuses a request with no limits or an unknown inspection kind", () => {
 		expect(sourceReaderRequest.safeParse({ ...READER_REQUEST, limits: undefined }).success).toBe(false)
 		expect(sourceReaderRequest.safeParse({ ...READER_REQUEST, inspectionKind: "style" }).success).toBe(false)

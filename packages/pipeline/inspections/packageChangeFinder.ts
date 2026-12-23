@@ -14,10 +14,14 @@ import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { recordDecision } from "./inspectionDecisions"
 import type { InspectionFinderOptions } from "./inspectionFinder"
 import { readInspectionSource } from "./inspectionSourceReader"
+import type { MavenCentralReader } from "./mavenCentralReader"
+import { loadMavenPackageChanges } from "./mavenPackageChanges"
+import type { MavenEvidenceReader } from "./mavenPackageEvidence"
 import { loadNpmPackageChanges } from "./npmPackageChanges"
 import { groupPackageChanges } from "./packageChangeCandidates"
-import { readDependencies } from "./packageDependencies"
-import { isCargoManifest, isPackageManifestPath } from "./packageManifestPaths"
+import { listReportedGaps } from "./packageCoverage"
+import { type PackageDependency, readDependencies } from "./packageDependencies"
+import { isCargoManifest, isJvmBuildFile, isPackageManifestPath } from "./packageManifestPaths"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PerformanceSite } from "./packageReplacementReviews"
 import { loadPythonPackageChanges } from "./pythonPackageChanges"
@@ -26,6 +30,7 @@ import { rankPackageFeatureAdoptions, readSavedRanking } from "./rankPackageFeat
 import { UNVERIFIED_CRATE_REASON } from "./rustDependencies"
 import { loadRustPackageChanges } from "./rustPackageChanges"
 import type { RustEvidenceReader } from "./rustRegistry"
+import { addCandidates } from "./staticCheckCounts"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 import { verifyPackageChanges } from "./verifyPackageChanges"
 
@@ -42,6 +47,9 @@ export type PackageChangeRead = {
 	loadGoModuleEvidence?: GoModuleEvidenceReader
 	loadPythonEvidence?: PythonEvidenceReader
 	loadRustEvidence?: RustEvidenceReader
+	// a Maven or Gradle build needs published POMs to decide its versions before any release is read
+	mavenCentralReader?: MavenCentralReader
+	loadMavenEvidence?: MavenEvidenceReader
 	save: (
 		packageChanges: InspectionPackageChange[],
 		incomplete: boolean,
@@ -54,6 +62,7 @@ export type PackageChangeRead = {
 const UNVERIFIED_ACTION_REASONS: Partial<Record<PackageEcosystem, string>> = {
 	pypi: "Couldn’t verify the Python declaration or call site.",
 	cargo: UNVERIFIED_CRATE_REASON,
+	maven: "Couldn’t verify the line that declares this package or its call site.",
 }
 
 /**
@@ -70,10 +79,8 @@ export async function findPackageChangeFindings(
 	const packageFiles = new Map([...snapshotFiles, ...packageChangeRead.metadata])
 	const metadataManifests = await readMetadataManifests(packageChangeRead.metadata, snapshotFiles, signal)
 	const packageManifests = [...sourceRead.packageManifests, ...metadataManifests]
-	const { dependencies, packageCoverageGaps } = readDependencies(packageFiles, { ...sourceRead, packageManifests })
-	if (!dependencies.length && !packageCoverageGaps.length) {
-		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
-	}
+	const packageUsage = { ...sourceRead, packageManifests }
+	const { dependencies, packageCoverageGaps } = readDependencies(packageFiles, packageUsage)
 	// Dispatch only legacy and npm dependencies to npm.
 	const npmDependencies = dependencies.filter(({ ecosystem }) => (ecosystem ?? "npm") === "npm")
 	const goDependencies = dependencies.filter(({ ecosystem }) => ecosystem === "go")
@@ -100,11 +107,30 @@ export async function findPackageChangeFindings(
 		signal,
 	})
 	packageChanges.push(...rustPackageChanges.packageChanges)
-	// Keep an exhausted Python or Rust lookup ungraded through publication and recovery.
-	const hasPythonOrRustEvidence = pythonPackageChanges.hasEvidence || rustPackageChanges.hasEvidence
-	const isStackHealthUngraded =
-		dependencies.length > 0 && !npmDependencies.length && !goDependencies.length && !hasPythonOrRustEvidence
-	const rankedPackageChanges = groupPackageChanges(packageChanges, dependencies)
+
+	// a parent or a BOM on Maven Central can decide a version, so these dependencies are read with their changes
+	const mavenPackageChanges = await loadMavenPackageChanges({
+		files: packageFiles,
+		packageUsage,
+		packageChangeRead,
+		packageCoverageGaps,
+		signal,
+	})
+	const allPackageChanges = [...packageChanges, ...mavenPackageChanges.packageChanges]
+	const allDependencies = [...dependencies, ...mavenPackageChanges.dependencies]
+	addCandidates(mavenPackageChanges.dependencies.length)
+	if (!allDependencies.length && !packageCoverageGaps.length) {
+		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
+	}
+
+	// Keep an exhausted Python, Rust or Maven lookup ungraded through publication and recovery.
+	const isStackHealthUngraded = isUngradedStack({
+		dependencies: allDependencies,
+		hasUnknownPackages: mavenPackageChanges.hasUnknownPackages,
+		hasRegistryEvidence:
+			pythonPackageChanges.hasEvidence || rustPackageChanges.hasEvidence || mavenPackageChanges.hasEvidence,
+	})
+	const rankedPackageChanges = groupPackageChanges(allPackageChanges, allDependencies)
 	// Deterministic package evidence remains publishable even if the optional ranking cannot start.
 	let ending: "finished" | "partial" | "stoppedAtBudget" = "finished"
 	let packageRankingResult: Awaited<ReturnType<typeof rankPackageFeatureAdoptions>> = { packageRankingCostDollars: 0 }
@@ -138,11 +164,11 @@ export async function findPackageChangeFindings(
 	const { inspectionFindings, fixGuidanceByPackageChangeActionId } = verifyPackageChanges({
 		orderedPackageChanges,
 		onRefusal: (decision) => recordDecision(pass, decision),
-		dependencies,
+		dependencies: allDependencies,
 		snapshotFiles: packageFiles,
 		packageManifests,
 	})
-	// Publish a Python or Rust action only with verified Fix Prompt evidence.
+	// Publish a Python, Rust or Maven action only with verified Fix Prompt evidence.
 	const publishablePackageChanges = orderedPackageChanges.filter((row) => {
 		const unverifiedReason = row.ecosystem && UNVERIFIED_ACTION_REASONS[row.ecosystem]
 		if (!unverifiedReason || row.inspectionFindingFingerprint) {
@@ -151,13 +177,13 @@ export async function findPackageChangeFindings(
 		packageCoverageGaps.push({ packageName: row.packageName, packageCoverageReason: unverifiedReason })
 		return false
 	})
-	// collapse identical upstream gaps shared by several workspaces
-	const uniquePackageCoverageGaps = new Map(packageCoverageGaps.map((gap) => [JSON.stringify(gap), gap]))
+
+	// save the rows with the gaps that a report can list
 	await packageChangeRead.save(
 		publishablePackageChanges,
-		uniquePackageCoverageGaps.size > 0,
+		packageCoverageGaps.length > 0,
 		fixGuidanceByPackageChangeActionId,
-		[...uniquePackageCoverageGaps.values()],
+		listReportedGaps(packageCoverageGaps),
 	)
 	const completedPass = {
 		...pass,
@@ -173,6 +199,21 @@ export async function findPackageChangeFindings(
 	return completedPass
 }
 
+type IsUngradedStackOptions = {
+	dependencies: PackageDependency[]
+	// A Maven or Gradle build file left a package or its version unknown.
+	hasUnknownPackages: boolean
+	// PyPI, crates.io or Maven Central listed the version of at least one package.
+	hasRegistryEvidence: boolean
+}
+
+// An npm or Go dependency always grades the stack. A Python, Rust or Maven package needs evidence from its registry.
+function isUngradedStack({ dependencies, hasUnknownPackages, hasRegistryEvidence }: IsUngradedStackOptions): boolean {
+	const hasPackages = dependencies.length > 0 || hasUnknownPackages
+	const hasNpmOrGoPackage = dependencies.some(({ ecosystem = "npm" }) => ecosystem === "npm" || ecosystem === "go")
+	return hasPackages && !hasNpmOrGoPackage && !hasRegistryEvidence
+}
+
 // the plan's read covers the selected files alone. read the manifests that Tech Stack added to the selection
 async function readMetadataManifests(
 	metadataFiles: Map<string, string>,
@@ -180,11 +221,9 @@ async function readMetadataManifests(
 	signal?: AbortSignal,
 ): Promise<SourceReaderPackageManifest[]> {
 	// keep the manifests with text. an oversized manifest is listed with no text
-	const manifestFiles = new Map(
-		[...metadataFiles].filter(
-			([filePath, fileText]) => fileText && (isPackageManifestPath(filePath) || posix.basename(filePath) === "go.work"),
-		),
-	)
+	const isManifest = (filePath: string): boolean =>
+		isPackageManifestPath(filePath) || isJvmBuildFile(filePath) || posix.basename(filePath) === "go.work"
+	const manifestFiles = new Map([...metadataFiles].filter(([filePath, fileText]) => fileText && isManifest(filePath)))
 	if (!manifestFiles.size) {
 		return []
 	}

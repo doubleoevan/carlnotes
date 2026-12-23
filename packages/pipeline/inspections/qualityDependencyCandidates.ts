@@ -2,6 +2,7 @@
 // Find unreferenced direct dependencies in JavaScript, Go, Python and Rust projects.
 import { posix } from "node:path"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { findGoModule, isGoPath } from "./goModules"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
@@ -30,9 +31,13 @@ export function addDependencyCandidates(
 	if (qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES) {
 		return
 	}
-	// use Tech Stack's workspace and call-site information where a pinned version is available
+	// use Tech Stack's workspace and call-site information where a pinned version is available. collect the garbage of
+	// each step that visits every path
+	const collectMemory = createMemoryCollection()
 	const { dependencies } = readDependencies(packageFiles, sourceRead)
+	collectMemory()
 	const importsByWorkspace = importedPackages(packageFiles, sourceRead.map, dependencies)
+	collectMemory()
 
 	// compare each package.json's declarations against the imports of its workspace in the snapshot's order
 	const manifestsByPath = new Map(
@@ -302,9 +307,16 @@ function importedPackages(
 	// credit a static import only to the package containing its source file
 	const specifiersByWorkspace = new Map<string, Set<string>>()
 	for (const mapFile of repositoryMap.files.filter(({ path }) => !isGoPath(path))) {
+		// skip a file that imports no package. the search for its workspace tries every folder above the file
+		const fileSpecifiers = [...mapFile.unresolved, ...(mapFile.resolvedPackages ?? [])]
+		if (!fileSpecifiers.length) {
+			continue
+		}
+
+		// add the file's specifiers to its workspace
 		const workspacePath = workspaceForFile(packageFiles, mapFile.path)
 		const importSpecifiers = specifiersByWorkspace.getOrInsertComputed(workspacePath, () => new Set())
-		for (const importSpecifier of [...mapFile.unresolved, ...(mapFile.resolvedPackages ?? [])]) {
+		for (const importSpecifier of fileSpecifiers) {
 			importSpecifiers.add(importSpecifier)
 		}
 	}

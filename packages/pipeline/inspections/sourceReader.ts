@@ -20,7 +20,7 @@ const STANDARD_INPUT_PATH = "-"
 
 // the files that imports resolve against. these files lead every stream
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml)$/
+	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?)$/
 
 // the share of each limit that the binary keeps, so that it stops on its own and the reader child reads its exit
 const BINARY_LIMIT_SHARE = 0.9

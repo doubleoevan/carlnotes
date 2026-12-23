@@ -6,6 +6,8 @@ import {
 	findPythonManifestPaths,
 	findRootManifestPaths,
 	isCargoManifest,
+	isJvmBuildFile,
+	isJvmManifest,
 	isPackageManifestPath,
 	isPythonManifest,
 	pythonManifestPathsByProject,
@@ -113,8 +115,12 @@ function stackSelection(
 	const oversizedManifests = oversizedPackageManifests(treeEntries)
 	const selectedPaths = files.map(({ path }) => path)
 	const manifests = new Set<string>(selectedPaths.filter(isPackageManifestPath))
+
+	// add the root manifests. below selected folders only a Python, Cargo, Maven or Gradle root governs their files
+	const governsMembers = (manifestPath: string): boolean =>
+		isPythonManifest(manifestPath) || isCargoManifest(manifestPath) || isJvmBuildFile(manifestPath)
 	for (const rootManifestPath of findRootManifestPaths(selectedPaths, treeEntries)) {
-		if (!memberFolders.size || isPythonManifest(rootManifestPath) || isCargoManifest(rootManifestPath)) {
+		if (!memberFolders.size || governsMembers(rootManifestPath)) {
 			manifests.add(rootManifestPath)
 		}
 	}
@@ -143,7 +149,9 @@ function stackSelection(
 	// Keep root metadata available when the supported code lives in top-level source folders.
 	const hasRootManifest =
 		["package.json", "go.mod", "Cargo.toml"].some((manifestName) => manifests.has(manifestName)) ||
-		projects.get(".")?.some((name) => manifests.has(name))
+		projects.get(".")?.some((manifestName) => manifests.has(manifestName)) ||
+		[...manifests].some((path) => !path.includes("/") && isJvmManifest(path))
+	// list the workspaces whose source no readable manifest governs
 	const unsupportedWorkspaces = [...other]
 		.filter((path) => !supported.has(path) && !(path === "." && hasRootManifest && !memberFolders.size))
 		.sort()

@@ -4,7 +4,8 @@ import { join } from "node:path"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspectionEstimates"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
-import { selectInspectionFiles, toInspectableFiles } from "./inspectableFiles"
+import { toInspectableFiles } from "./inspectableFiles"
+import { selectInspectionFiles } from "./inspectionFilePriority"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // the repository root, three folders above this file

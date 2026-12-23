@@ -111,6 +111,7 @@
 		"eval:podcast-chat": "doppler run -- bun evals/podcast-chat/podcastChatEval.ts",
 		"eval:inspection-findings": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts",
 		"eval:inspection-findings:rust-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite rust-release",
+		"eval:inspection-findings:jvm-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite jvm-release",
 		"visual:select": "bun ui-tests/selection/selectImageCaptures.ts",
 		"visual:web": "bun ui-tests/capture/webImageCaptures.ts",
 		"visual:report": "bun ui-tests/report/writeRunReport.ts",

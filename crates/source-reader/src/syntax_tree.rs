@@ -107,15 +107,15 @@ pub struct SyntaxWalk<'tree> {
     /// Holds the position in the tree.
     cursor: TreeCursor<'tree>,
     /// Holds what the walk does next.
-    next_move: WalkMove,
+    next_move: WalkMove<'tree>,
 }
 
 /// Says what a walk does next.
-enum WalkMove {
+enum WalkMove<'tree> {
     /// Goes into the node at the cursor.
     Enter,
-    /// Goes to the node's first child, or out of the node if it has none.
-    Descend,
+    /// Goes to the first child of the node at the cursor, or out of the node if it has none.
+    Descend(Node<'tree>),
     /// Goes to the node's next sibling, or out of the node's parent, and stops at the walk's root.
     Advance,
 }
@@ -130,29 +130,34 @@ impl<'tree> SyntaxWalk<'tree> {
     }
 }
 
+impl<'tree> SyntaxWalk<'tree> {
+    /// Goes into the node at the cursor.
+    fn enter(&mut self) -> WalkStep<'tree> {
+        let node = self.cursor.node();
+        self.next_move = WalkMove::Descend(node);
+        WalkStep::Enter(node)
+    }
+}
+
 impl<'tree> Iterator for SyntaxWalk<'tree> {
     type Item = WalkStep<'tree>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match self.next_move {
-            WalkMove::Enter => {
-                self.next_move = WalkMove::Descend;
-                Some(WalkStep::Enter(self.cursor.node()))
-            }
+            WalkMove::Enter => Some(self.enter()),
             // go into the first child or leave a node without children at once
-            WalkMove::Descend => {
+            WalkMove::Descend(node) => {
                 if self.cursor.goto_first_child() {
-                    return Some(WalkStep::Enter(self.cursor.node()));
+                    return Some(self.enter());
                 }
                 // leave the node and go on
                 self.next_move = WalkMove::Advance;
-                Some(WalkStep::Leave(self.cursor.node()))
+                Some(WalkStep::Leave(node))
             }
             WalkMove::Advance => {
                 // go into the next sibling
                 if self.cursor.goto_next_sibling() {
-                    self.next_move = WalkMove::Descend;
-                    return Some(WalkStep::Enter(self.cursor.node()));
+                    return Some(self.enter());
                 }
                 // leave the parent after the last sibling or end at the walk's root. the cursor cannot leave that root
                 self.cursor.goto_parent().then(|| WalkStep::Leave(self.cursor.node()))
@@ -274,6 +279,23 @@ mod tests {
         let source_text = "const value = [1, 2, 3];\n".repeat(20_000);
         let unread_reason = parse_source(&source_text, SyntaxLanguage::JavaScript, Duration::ZERO).err();
         assert_eq!(unread_reason, Some(UnreadReason::ParseTimeLimit));
+    }
+
+    #[test]
+    fn parses_java_and_kotlin_with_no_error() {
+        for (source_text, language) in [
+            (
+                "package com.acme;\nimport java.util.List;\npublic record Order(long id, List<String> items) {}\n",
+                SyntaxLanguage::Java,
+            ),
+            (
+                "package com.acme\nimport kotlinx.coroutines.delay\nsuspend fun load(id: Long): Order? = null\n",
+                SyntaxLanguage::Kotlin,
+            ),
+        ] {
+            let syntax_root = parse_source(source_text, language, PARSE_TIME_LIMIT).unwrap();
+            assert!(!to_tree(&syntax_root).root_node().has_error(), "{language:?}");
+        }
     }
 
     #[test]

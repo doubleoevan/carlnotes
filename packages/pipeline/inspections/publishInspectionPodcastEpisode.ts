@@ -221,7 +221,9 @@ function toFindingStills(
 			// the code lines, and the sketch
 			const fileText = snapshotFiles.get(filePath)
 			const sourceLines =
-				fileText === undefined ? null : toInspectionSourceLines({ fileText, ...lineRange, inspectionKind, findingType })
+				fileText === undefined
+					? null
+					: toInspectionSourceLines({ filePath, fileText, ...lineRange, inspectionKind, findingType })
 			const shownFixSketch = fixSketch && redactInspectionSecretValues(inspectionKind, fixSketch)
 			return [inspectionFindingId, { filePath, codeLines: sourceLines, fixSketch: shownFixSketch }]
 		}),

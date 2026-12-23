@@ -104,8 +104,9 @@ test("scaled fixture keeps the limit step and the last completed size", () => {
 	const runFixture = (...benchmarkOptions: string[]): { exitCode: number; stdout: Buffer } =>
 		Bun.spawnSync([...fixtureArguments, "--json", ...benchmarkOptions], { env: { PATH: process.env.PATH } })
 
-	// lower the memory limit and step size to exercise the reader within a small budget
-	const scaledResult = runFixture("--scaled", "--step-mb", "1", "--memory-limit-mb", "125")
+	// lower the memory limit and step size to exercise the reader within a small budget.
+	// a step of 10 MB reaches the limit in about three steps
+	const scaledResult = runFixture("--scaled", "--step-mb", "10", "--memory-limit-mb", "125")
 	expect(scaledResult.exitCode).toBe(0)
 	const { steps: scaledSteps, largestCompletedBytes } = JSON.parse(scaledResult.stdout.toString())
 	expect(scaledSteps.length).toBeGreaterThanOrEqual(2)
@@ -116,7 +117,7 @@ test("scaled fixture keeps the limit step and the last completed size", () => {
 	expect(stoppedStep).toMatchObject({
 		outcome: "stopped",
 		reason: "memory",
-		targetBytes: scaledSteps.length * 1_000_000,
+		targetBytes: scaledSteps.length * 10_000_000,
 		completedRuns: 0,
 	})
 	expect(stoppedStep.peakResidentBytes).toBeGreaterThan(0)
@@ -339,6 +340,10 @@ test("each run after a size's first loads the last read's map, as a later Inspec
 	const [repeatStep] = JSON.parse(repeatResult.stdout.toString()).steps
 	expect(repeatStep.outcome).toBe("succeeded")
 	expect(repeatStep.priorMapFiles).toBe(repeatStep.filesRead)
+
+	// the report has the stored map's size and calls. no file of the fixture calls through a re-export
+	expect(repeatStep.storedMapBytes).toBeGreaterThan(0)
+	expect(repeatStep.storedMapCalls).toBe(0)
 
 	// a size's only run has no last read
 	const singleRunOptions = ["--slots", "2", "--scaled", "--size-mb", "5", "--runs", "1", "--json"]

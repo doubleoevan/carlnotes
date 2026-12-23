@@ -47,6 +47,44 @@ const PRIVATE_GIT_DEPENDENCY_TEXT = [
 	`parcel-seal = { git = "${ADDRESS_MASK}" }`,
 ].join("\n")
 
+// an address on a Maven repository of the team, alone and with a credential, and one on Maven Central
+const PRIVATE_REPOSITORY_ADDRESS = "https://nexus.acme.example/repository/releases"
+const CREDENTIAL_REPOSITORY_ADDRESS = "https://deploy:hidden@nexus.acme.example/repository/releases"
+const PUBLIC_REPOSITORY_ADDRESS = "https://repo.maven.apache.org/maven2/"
+
+// return one Maven or Gradle file of each kind that names the given address. a properties file escapes its colons
+const toJvmFiles = (repositoryAddress: string): Map<string, string> => {
+	const escapedAddress = repositoryAddress.replaceAll(":", "\\:")
+	return new Map([
+		[
+			"pom.xml",
+			[
+				'<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
+				'  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">',
+				`  <repositories><repository><url>${repositoryAddress}</url></repository></repositories>`,
+				"</project>",
+			].join("\n"),
+		],
+		[
+			".mvn/settings.xml",
+			`<settings>\n  <mirrors><mirror><url>${repositoryAddress}</url></mirror></mirrors>\n</settings>`,
+		],
+		["build.gradle", `repositories {\n  maven { url '${repositoryAddress}' }\n}`],
+		["app/build.gradle.kts", `repositories {\n  maven(url = "${repositoryAddress}")\n}`],
+		["settings.gradle", `pluginManagement {\n  repositories { maven { url "${repositoryAddress}" } }\n}`],
+		["settings.gradle.kts", `dependencyResolutionManagement {\n  repositories { maven("${repositoryAddress}") }\n}`],
+		["gradle.properties", `releasesAddress=${escapedAddress}\r\norg.gradle.caching=true\r\n`],
+		[
+			"gradle/wrapper/gradle-wrapper.properties",
+			`distributionBase=GRADLE_USER_HOME\ndistributionUrl=${escapedAddress}`,
+		],
+		[".mvn/wrapper/maven-wrapper.properties", `wrapperVersion=3.3.2\ndistributionUrl=${repositoryAddress}`],
+		["gradle/libs.versions.toml", `# ${repositoryAddress}\n[versions]\nkotlin = "2.1.0"`],
+		["gradle/publishing.gradle", `publishing {\n  repositories { maven { url "${repositoryAddress}" } }\n}`],
+		["init.gradle.kts", `allprojects {\n  repositories { maven { setUrl("${repositoryAddress}") } }\n}`],
+	])
+}
+
 test("a bare code identifier cannot mask its uses throughout the selection", () => {
 	// Keep the same syntax in a settings file protected.
 	const snapshotFiles = new Map([
@@ -171,7 +209,7 @@ describe("Cargo files reach a model with their private addresses masked", () => 
 
 		test(`${inspectionKind} leaves the same text in a file that is no Cargo file as the other rules leave it`, () => {
 			// a document, another tool's files and a Python package file, whose own rule keeps an address with no credential
-			const otherPaths = ["docs/registries.md", "config.toml", "pom.xml", "requirements.txt"]
+			const otherPaths = ["docs/registries.md", "config.toml", "src/Registries.java", "requirements.txt"]
 			const snapshotFiles = new Map(otherPaths.map((otherPath) => [otherPath, PRIVATE_REGISTRY_TEXT]))
 			expect(redactInspectionModelFiles(inspectionKind, snapshotFiles)).toEqual(snapshotFiles)
 		})
@@ -259,5 +297,101 @@ describe("Cargo files reach a model with their private addresses masked", () => 
 		for (const inspectionKind of inspectionKinds) {
 			expect(redactInspectionModelFiles(inspectionKind, snapshotFiles)).toEqual(snapshotFiles)
 		}
+	})
+})
+
+describe("Maven and Gradle files reach a model with their private addresses masked", () => {
+	for (const inspectionKind of inspectionKinds) {
+		test(`${inspectionKind} masks a private repository in each Maven and Gradle file and keeps each line`, () => {
+			// mask an address with no credential and one with a credential for every visibility
+			for (const visibilityOptions of [undefined, { isPrivateRepository: true }, { isPrivateRepository: false }]) {
+				for (const repositoryAddress of [PRIVATE_REPOSITORY_ADDRESS, CREDENTIAL_REPOSITORY_ADDRESS]) {
+					const jvmFiles = toJvmFiles(repositoryAddress)
+					const modelFiles = redactInspectionModelFiles(inspectionKind, jvmFiles, jvmFiles, visibilityOptions)
+					expect(modelFiles).toEqual(toJvmFiles(ADDRESS_MASK))
+					expect(jvmFiles).toEqual(toJvmFiles(repositoryAddress))
+				}
+
+				// keep Maven Central's address and the schema addresses beside it
+				const publicFiles = toJvmFiles(PUBLIC_REPOSITORY_ADDRESS)
+				expect(redactInspectionModelFiles(inspectionKind, publicFiles, publicFiles, visibilityOptions)).toEqual(
+					publicFiles,
+				)
+			}
+		})
+
+		test(`${inspectionKind} keeps a github.com address in a Maven or Gradle file for a public repository alone`, () => {
+			const githubFiles = toJvmFiles("https://github.com/acme/parcel-kit")
+			const publicOptions = { isPrivateRepository: false }
+			expect(redactInspectionModelFiles(inspectionKind, githubFiles, githubFiles, publicOptions)).toEqual(githubFiles)
+			expect(redactInspectionModelFiles(inspectionKind, githubFiles)).toEqual(toJvmFiles(ADDRESS_MASK))
+		})
+
+		test(`${inspectionKind} masks the credentials of Maven settings and Gradle files, however short, and keeps a reference`, () => {
+			// the elements of a Maven settings file, a header with a token, and the forms of a properties file and a script
+			const toCredentialFiles = (credential: string, longCredential: string): Map<string, string> =>
+				new Map([
+					[
+						"ci/release-settings.xml",
+						[
+							"<settings>",
+							`  <server><id>acme</id><username>deploy</username><password>${credential}</password></server>`,
+							`  <server><id>acme-ci</id><password>\${env.NEXUS_PASSWORD}</password></server>`,
+							`  <property><name>Private-Token</name><value>${credential}</value></property>`,
+							"  <property><name>env</name><value>release</value></property>",
+							"</settings>",
+						].join("\n"),
+					],
+					[
+						"gradle.properties",
+						[
+							`nexusPassword=${credential}`,
+							`systemProp.https.proxyPassword : ${credential}`,
+							`signing.password ${credential}`,
+							`githubToken=${longCredential}`,
+							"signing.keyId=24875D73",
+							"org.gradle.parallel=true",
+						].join("\n"),
+					],
+					["build.gradle", `credentials {\n  username 'deploy'\n  password '${longCredential}'\n}`],
+				])
+			const credentialFiles = toCredentialFiles("kettle", "Tr0ub4dor-and-3")
+			const maskedFiles = toCredentialFiles(toRedactedSecret("kettle"), toRedactedSecret("Tr0ub4dor-and-3"))
+			expect(redactInspectionModelFiles(inspectionKind, credentialFiles)).toEqual(maskedFiles)
+		})
+
+		test(`${inspectionKind} keeps the version of a package that has the name token in a version catalog`, () => {
+			const catalogFiles = new Map([["gradle/libs.versions.toml", '[versions]\ntoken = "1.0.0-rc1"']])
+			expect(redactInspectionModelFiles(inspectionKind, catalogFiles)).toEqual(catalogFiles)
+		})
+	}
+
+	test("a continued Gradle property is read as one address, and Java source stays as written", () => {
+		// split a credential across a continued line, and keep the next property's line
+		const propertiesText =
+			"releasesAddress=https://deploy:\\\n    hidden@nexus.acme.example/releases\norg.gradle.caching=true"
+		const sourceText = `String docs = "${PRIVATE_REPOSITORY_ADDRESS}";`
+		const modelFiles = redactInspectionModelFiles(
+			"quality",
+			new Map([
+				["gradle.properties", propertiesText],
+				["src/main/java/com/acme/Docs.java", sourceText],
+			]),
+		)
+		expect(modelFiles.get("gradle.properties")).toBe(`${ADDRESS_MASK}\n${ADDRESS_MASK}\norg.gradle.caching=true`)
+		expect(modelFiles.get("src/main/java/com/acme/Docs.java")).toBe(sourceText)
+	})
+
+	test.each([
+		["gradle.properties", "signing.".repeat(25_000)],
+		["gradle.properties", `nexusPassword${" ".repeat(200_000)}`],
+		["settings.xml", `<settings>${"<name>token".repeat(18_000)}`],
+		["settings.xml", `<settings><name>${"token".repeat(40_000)}`],
+		["settings.xml", `<settings><password>${" ".repeat(200_000)}`],
+	])("masks a hostile %s in linear time", (filePath, craftedText) => {
+		// 200 KB of each crafted run, which a nested search would read in quadratic time
+		const startedAt = performance.now()
+		redactInspectionModelFiles("quality", new Map([[filePath, craftedText]]))
+		expect(performance.now() - startedAt).toBeLessThan(500)
 	})
 })

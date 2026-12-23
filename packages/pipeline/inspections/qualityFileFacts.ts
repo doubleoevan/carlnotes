@@ -6,7 +6,7 @@ import { createCloneFinder, type InspectionClones } from "./inspectionClonePairs
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { packageLockfileNames } from "./packageLockfiles"
-import { isPythonPackageFile, isRustPath } from "./packageManifestPaths"
+import { isJvmPath, isPythonPackageFile, isRustPath } from "./packageManifestPaths"
 import { isTraceableRustPackage, type RustPackageMaps, readRustPackageFacts } from "./rustPackageFacts"
 import type { SnapshotFileSource } from "./snapshotStream"
 
@@ -119,9 +119,10 @@ export async function readQualityFileFacts({
 			fileFacts.packageFiles.set(filePath, fileText)
 		}
 
-		// add the facts of a source file. a file outside the map is not a source file
+		// add the facts of a source file. a file outside the map is not a source file. a Java or Kotlin file adds none: the
+		// map cannot see what loads a class, and Kotlin's `require(condition)` checks a value and loads no module
 		const mapFile = mapFilesByPath.get(filePath)
-		if (mapFile) {
+		if (mapFile && !isJvmPath(filePath)) {
 			addSourceFacts({ fileFacts, mapFile, fileText, rustPathsByExportName })
 		}
 	}

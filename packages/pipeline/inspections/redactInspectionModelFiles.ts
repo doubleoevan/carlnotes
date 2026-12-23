@@ -1,16 +1,24 @@
-// the files as a model may read them: no Python package file shows an index credential, no Cargo file shows a private
-// address or a credential's setting, and a Security or Performance view shows no secret value of the snapshot
+// the files as a model may read them: no Python package file shows an index credential, no Cargo, Maven or Gradle file
+// shows a private address or a credential's setting, and a Security or Performance view shows no secret value of the
+// snapshot
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import {
 	ADDRESS_MASK,
 	CARGO_PUBLIC_HOSTS,
+	MAVEN_PUBLIC_HOSTS,
 	maskAcrossContinuedLines,
 	maskDependencyAddresses,
 	toAddressPattern,
 } from "./dependencyAddresses"
-import { isPythonPackageFile } from "./packageManifestPaths"
-import { findFileSecretValues, maskSourceSecret } from "./secretValues"
+import { isGradleScript, isJvmBuildFile, isPythonPackageFile } from "./packageManifestPaths"
+import {
+	findFileSecretValues,
+	findSecretValues,
+	isPlaceholder,
+	maskSourceSecret,
+	redactSecretValues,
+} from "./secretValues"
 
 // the Cargo files that can name a registry or a git dependency, in any folder
 const CARGO_ADDRESS_FILE_PATTERN = /(?:^|\/)(?:Cargo\.(?:toml|lock)|\.cargo\/(?:config|credentials)(?:\.toml)?)$/i
@@ -37,6 +45,22 @@ const CARGO_CREDENTIAL_PATTERN = new RegExp(
 	"gi",
 )
 
+// the Maven and Gradle files that can name a repository beside the build files that Tech Stack reads: the settings of
+// both wrappers, and a version catalog of any name
+const JVM_ADDRESS_FILE_PATTERN = /(?:-wrapper\.properties|\.versions\.toml)$/i
+
+// the first element of a Maven settings file, which can have any name
+const MAVEN_SETTINGS_PATTERN = /<settings(?:Security)?[\s>]/
+
+// a credential's setting in a gradle.properties file and a credential's element in a Maven file, as the text up to the
+// value and the value. a header of a Maven server holds its token in the value element after its name. the name alone
+// says that the value is a credential, so a value of any length counts. each name has a length limit, so a hostile file
+// is read in linear time
+const GRADLE_CREDENTIAL_PATTERN =
+	/^([ \t]*[\w.-]*(?:passw(?:or)?d|pwd|passphrase|secret|token|(?:access|api|private|secret|signing)[\w.-]{0,40}key)(?:[ \t]*[=:][ \t]*|[ \t]+))(\S(?:\\\r?\n|[^\r\n])*)/gim
+const MAVEN_CREDENTIAL_PATTERN =
+	/(<(?:password|passphrase|master)>\s*|<name>[^<]{0,80}?(?:authorization|token|key)[^<]{0,80}<\/name>\s*<value>\s*)([^<\s][^<]*)/gi
+
 // Share one masked view per pinned snapshot and visibility across prompts and discard it with the input.
 const privateMaskedSnapshotCache = new WeakMap<Map<string, string>, Map<string, string>>()
 const publicMaskedSnapshotCache = new WeakMap<Map<string, string>, Map<string, string>>()
@@ -48,9 +72,9 @@ type RedactInspectionModelFilesOptions = {
 }
 
 /**
- * Returns the files as a model may read them. Every kind's view masks a Python package file's index credentials, and a
- * Cargo file's private addresses and credential settings. A Security or Performance view also masks each secret value of
- * the snapshot.
+ * Returns the files as a model may read them. Every kind's view masks a Python package file's index credentials, and
+ * the private addresses and credential settings of a Cargo, Maven or Gradle file. A Security or Performance view also
+ * masks each secret value of the snapshot.
  */
 export function redactInspectionModelFiles(
 	inspectionKind: InspectionKind,
@@ -85,7 +109,7 @@ type MaskDependencyFilesOptions = { selectionFiles: Map<string, string>; isPriva
 // keep private index credentials and private addresses out of tools while preserving local verification
 function maskDependencyFiles({ selectionFiles, isPrivateRepository }: MaskDependencyFilesOptions): Map<string, string> {
 	let modelFiles = selectionFiles
-	// mask the Python package files and the Cargo files
+	// mask the Python package files and the Cargo, Maven and Gradle files
 	for (const [filePath, fileText] of selectionFiles) {
 		const maskedText = maskDependencyFileText({ filePath, fileText, isPrivateRepository })
 		if (maskedText !== fileText) {
@@ -102,12 +126,21 @@ function maskDependencyFiles({ selectionFiles, isPrivateRepository }: MaskDepend
 // one file's path and text and whether its repository is private
 type MaskDependencyFileTextOptions = { filePath: string; fileText: string; isPrivateRepository: boolean }
 
-// mask a Python package file's index credentials, and a Cargo file's private addresses and credential settings. return
-// any other file as it is
+// mask a Python package file's index credentials, and the private addresses and credential settings of a Cargo, Maven
+// or Gradle file. return any other file as it is
 function maskDependencyFileText({ filePath, fileText, isPrivateRepository }: MaskDependencyFileTextOptions): string {
-	// mask a Python package file by the Python rule. return a file that is not a Cargo file as it is
+	// mask a Python package file by the Python rule
 	if (isPythonPackageFile(filePath)) {
 		return maskRegistryText(fileText)
+	}
+
+	// mask a Maven or Gradle file, and return a file that is not a Cargo file either as it is
+	if (isJvmAddressFile(filePath, fileText)) {
+		return maskDependencyAddresses({
+			unmaskedText: maskJvmCredentials(filePath, fileText),
+			publicHosts: MAVEN_PUBLIC_HOSTS,
+			shouldKeepGitHubAddresses: !isPrivateRepository,
+		})
 	}
 	if (!CARGO_ADDRESS_FILE_PATTERN.test(filePath)) {
 		return fileText
@@ -131,6 +164,35 @@ function maskCargoCredentials(fileText: string): string {
 		CARGO_CREDENTIAL_PATTERN,
 		(_setting, settingStart: string, credential: string) => `${settingStart}${maskSourceSecret(credential)}`,
 	)
+}
+
+// check whether a file is a Maven or Gradle file that can name a repository
+function isJvmAddressFile(filePath: string, fileText: string): boolean {
+	return (
+		isJvmBuildFile(filePath) ||
+		isGradleScript(filePath) ||
+		JVM_ADDRESS_FILE_PATTERN.test(filePath) ||
+		(/\.xml$/i.test(filePath) && MAVEN_SETTINGS_PATTERN.test(fileText))
+	)
+}
+
+// mask the credentials of a Maven or Gradle file. a package can have the name token in a version catalog or a lockfile,
+// so neither of them names a credential
+function maskJvmCredentials(filePath: string, fileText: string): string {
+	if (!/\.(?:xml|properties|gradle|kts)$/i.test(filePath)) {
+		return fileText
+	}
+
+	// mask the values whose names are enough in the file's type, but keep a reference such as ${env.NEXUS_PASSWORD}. then
+	// mask the secret-shaped values of any file
+	const isGradleProperties = /(?:^|\/)gradle\.properties$/.test(filePath)
+	const credentialPattern = isGradleProperties ? GRADLE_CREDENTIAL_PATTERN : MAVEN_CREDENTIAL_PATTERN
+	const textWithoutSettings = fileText.replace(
+		credentialPattern,
+		(setting: string, settingStart: string, credential: string) =>
+			isPlaceholder(credential) ? setting : `${settingStart}${maskSourceSecret(credential)}`,
+	)
+	return redactSecretValues(textWithoutSettings, findSecretValues(textWithoutSettings, filePath))
 }
 
 // hide a continued registry URL even if the line breaks split its scheme or user information

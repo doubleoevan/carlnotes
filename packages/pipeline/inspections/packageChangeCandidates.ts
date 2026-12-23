@@ -1,23 +1,21 @@
 import {
 	type InspectionPackageChange,
 	selectInspectionPackageChanges,
-	toPackagePageUrl,
 } from "@carlnotes/contracts/inspectionPackageChanges"
-import { toGoModulePath } from "./goModules"
+import { describeDeprecation, describeNextMajor, usageReason } from "./packageChangeText"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
-import { isPackageReleaseNoteAvailable, parseReleaseNote, toCallSiteFinder } from "./packageReleaseNotes"
+import { isPackageReleaseNoteAvailable, listReleaseNoteClauses, toCallSiteFinder } from "./packageReleaseNotes"
 import {
 	isLaterRelease,
 	selectMaintainedPackageVersion,
 	supportsPackageRelease,
 	toPackageReplacementReason,
 } from "./packageReleaseSupport"
-import { isBreakingCrateRelease, isStableVersion, toMajorVersion } from "./packageVersions"
-import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
+import { isBreakingCrateRelease, toMajorVersion, toVersionRules } from "./packageVersions"
 
 /**
- * Collects the release changes at a dependency’s call sites and its next Go major, replacement or deprecation.
+ * Collects a dependency's release changes at its call sites, its next major version and its replacement or deprecation.
  */
 export function packageChangeCandidates(
 	dependency: PackageDependency,
@@ -37,13 +35,10 @@ export function packageChangeCandidates(
 		latestStablePackageVersion,
 		declaringWorkspacePaths: [workspace],
 		...(dependency.declarationPath ? { declarationPath: dependency.declarationPath } : {}),
+		...(dependency.ecosystem === "maven" ? { declarationLine: dependency.declarationLine } : {}),
 	}
 	// A prerelease tag cannot establish an adoption target.
-	if (
-		dependency.ecosystem === "pypi"
-			? isStablePythonVersion(latestStablePackageVersion)
-			: isStableVersion(latestStablePackageVersion)
-	) {
+	if (toVersionRules(dependency.ecosystem).isStableVersion(latestStablePackageVersion)) {
 		// Consider adoption and review only for stable releases.
 		appendFeatures(rows, base, dependency, releaseEvidence, asOf)
 		appendNextMajor(rows, base, dependency, releaseEvidence, asOf)
@@ -92,24 +87,18 @@ export function groupPackageChanges(
 		const key = groupingKey(packageChange, instructions)
 		const existingPackageChange = groupedChanges.get(key)
 		if (existingPackageChange) {
-			existingPackageChange.packageCallSites.push(...packageChange.packageCallSites)
+			// a spread of many call sites can pass the limit on a call's arguments
+			for (const packageCallSite of packageChange.packageCallSites) {
+				existingPackageChange.packageCallSites.push(packageCallSite)
+			}
 		} else {
 			groupedChanges.set(key, packageChange)
 		}
 	}
 	// Keep each release's declarations separate, including workspaces without calls.
-	const workspacePathsByPackageVersion = new Map<string, string[]>()
-	for (const [packageVersionKey, packageDependencies] of Map.groupBy(dependencies, toPackageVersionKey)) {
-		workspacePathsByPackageVersion.set(
-			packageVersionKey,
-			[...new Set(packageDependencies.map(({ workspace }) => workspace))].sort(),
-		)
-	}
+	const declaringWorkspacesByPackageVersion = listDeclaringWorkspaces(dependencies)
 	for (const packageChange of groupedChanges.values()) {
-		const declaringWorkspacePaths = workspacePathsByPackageVersion.get(toPackageVersionKey(packageChange))
-		if (declaringWorkspacePaths) {
-			packageChange.declaringWorkspacePaths = declaringWorkspacePaths
-		}
+		Object.assign(packageChange, declaringWorkspacesByPackageVersion.get(toPackageVersionKey(packageChange)))
 		// One call object can appear in several release clauses. Two calls on the same line stay distinct.
 		packageChange.packageCallSites = [...new Set(packageChange.packageCallSites)]
 		if (
@@ -130,15 +119,20 @@ export function groupPackageChanges(
 	return selectInspectionPackageChanges([...groupedChanges.values()])
 }
 
-function usageReason(
-	packageName: string,
-	targetPackageVersion: string,
-	packageCallSites: InspectionPackageChange["packageCallSites"],
-): string {
-	const packageApiNames = [
-		...new Set(packageCallSites.map((site) => (site.subpath ? `${site.subpath} (${site.api})` : site.api))),
-	]
-	return `${packageName} ${targetPackageVersion} changes ${packageApiNames.join(", ")} at ${packageCallSites.length} call ${packageCallSites.length === 1 ? "site" : "sites"}.`
+type DeclaringWorkspaces = Pick<InspectionPackageChange, "declaringWorkspacePaths" | "isDeclaredPackageVersion">
+
+// List the workspaces of each package version. The version is installed only if every one of them confirms it.
+function listDeclaringWorkspaces(dependencies: PackageDependency[]): Map<string, DeclaringWorkspaces> {
+	const declaringWorkspacesByPackageVersion = new Map<string, DeclaringWorkspaces>()
+	for (const [packageVersionKey, packageDependencies] of Map.groupBy(dependencies, toPackageVersionKey)) {
+		declaringWorkspacesByPackageVersion.set(packageVersionKey, {
+			declaringWorkspacePaths: [...new Set(packageDependencies.map(({ workspace }) => workspace))].sort(),
+			...(packageDependencies.some(({ isDeclaredPackageVersion }) => isDeclaredPackageVersion)
+				? { isDeclaredPackageVersion: true }
+				: {}),
+		})
+	}
+	return declaringWorkspacesByPackageVersion
 }
 
 function appendFeatures(
@@ -164,8 +158,8 @@ function appendFeatures(
 			continue
 		}
 		// match release notes to api usage
-		for (const { line, api, packageChangeKinds } of parseReleaseNote(note.text, dependency)) {
-			const matchingCallSites = api && findCallSites(api)
+		for (const { line, api: apiName, packageChangeKinds } of listReleaseNoteClauses(note, dependency)) {
+			const matchingCallSites = apiName && findCallSites(apiName)
 			if (!matchingCallSites) {
 				continue
 			}
@@ -201,7 +195,7 @@ function isBreakingRelease(
 		: toMajorVersion(installedPackageVersion) !== toMajorVersion(targetPackageVersion)
 }
 
-// add the next major of a Go module. a major version has its own module path and changes every import of the module
+// add the next major of a package whose major version changes more than the package
 function appendNextMajor(
 	rows: InspectionPackageChange[],
 	base: PackageChangeBase,
@@ -209,13 +203,9 @@ function appendNextMajor(
 	releaseEvidence: PackageReleaseEvidence,
 	asOf: Date,
 ): void {
-	const { installedPackageVersion, packageName, packageCallSites } = dependency
+	const { installedPackageVersion, packageCallSites } = dependency
 	const targetPackageVersion = releaseEvidence.latestStablePackageVersion
-	const nextModulePath = toGoModulePath(packageName, targetPackageVersion)
-	const isNextMajor =
-		dependency.ecosystem === "go" &&
-		nextModulePath !== packageName &&
-		toMajorVersion(targetPackageVersion) > toMajorVersion(installedPackageVersion)
+	const nextMajor = describeNextMajor(dependency, targetPackageVersion)
 
 	// skip the next major if a breaking change that the notes tie to a call already names the new major
 	const hasBreakingChange = rows.some(
@@ -223,8 +213,11 @@ function appendNextMajor(
 			row.packageChangeKinds.includes("Breaking changes") &&
 			toMajorVersion(row.targetPackageVersion ?? "") === toMajorVersion(targetPackageVersion),
 	)
+
+	// skip a release that is no next major or that the workspace cannot run
 	if (
-		!isNextMajor ||
+		!nextMajor ||
+		!(toMajorVersion(targetPackageVersion) > toMajorVersion(installedPackageVersion)) ||
 		hasBreakingChange ||
 		!isTargetPackageVersionSupported(dependency, releaseEvidence, targetPackageVersion, asOf)
 	) {
@@ -238,14 +231,13 @@ function appendNextMajor(
 	)
 	rows.push({
 		...base,
+		...nextMajor,
 		packageCallSites: [...packageCallSites],
 		targetPackageVersion,
 		packageVersionPublishedAt: releaseEvidence.publishedAtByPackageVersion[targetPackageVersion] ?? "",
-		packageChangeSummary: `${packageName} moves to ${nextModulePath} at ${targetPackageVersion}.`,
-		packageChangeReason: `Version ${targetPackageVersion} has a module path of its own, so every import of ${packageName} changes.`,
 		packageChangeKinds: ["Breaking changes"],
 		packageChangeImpactScore: 0,
-		packageEvidenceUrl: releaseNote?.url ?? toPackagePageUrl("go", nextModulePath),
+		packageEvidenceUrl: releaseNote?.url ?? nextMajor.packageEvidenceUrl,
 		isPackageMigrationPlanRequired: true,
 	})
 }
@@ -265,6 +257,10 @@ function selectReplacementPackageVersion(
 ): string | undefined {
 	// require a named successor
 	if (!packageName || !successor) {
+		return
+	}
+	// a use that was missed can rule a replacement out. a Maven artifact that its author moved needs no list of uses
+	if (dependency.isPackageCallCoverageIncomplete && dependency.ecosystem !== "maven") {
 		return
 	}
 	// validate its reviewed version
@@ -303,9 +299,13 @@ function appendReplacement(
 	// check compatibility and replacement options
 	const { installedPackageVersion, packageName, packageCallSites } = dependency
 	let packageChangeReason = toPackageReplacementReason(releaseEvidence, installedPackageVersion, now)
-	const compatiblePackageVersion = dependency.isPackageCallCoverageIncomplete
-		? undefined
-		: selectReplacementPackageVersion(dependency, releaseEvidence, now, replacementPackageName, successor)
+	const compatiblePackageVersion = selectReplacementPackageVersion(
+		dependency,
+		releaseEvidence,
+		now,
+		replacementPackageName,
+		successor,
+	)
 	let replacementName = compatiblePackageVersion ? replacementPackageName : undefined
 	// handle a global replacement
 	if (!dependency.isPackageCallCoverageIncomplete && supportsBuiltInFetch(dependency)) {
@@ -356,19 +356,15 @@ function isTargetPackageVersionSupported(
 	targetPackageVersion: string,
 	asOf: Date,
 ): boolean {
+	// a target is published, later than the installed version, no later than the latest release, and compatible
+	const { compareVersions } = toVersionRules(dependency.ecosystem)
 	return (
 		Date.parse(releaseEvidence.publishedAtByPackageVersion[targetPackageVersion] ?? "") <= asOf.getTime() &&
 		isLaterRelease(dependency, releaseEvidence, targetPackageVersion) &&
-		(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)(
-			targetPackageVersion,
-			releaseEvidence.latestStablePackageVersion,
-		) <= 0 &&
+		compareVersions(targetPackageVersion, releaseEvidence.latestStablePackageVersion) <= 0 &&
 		supportsPackageRelease(dependency, releaseEvidence, targetPackageVersion)
 	)
 }
-
-// what each registry's site puts between a package's page and one of its versions
-const VERSION_URL_SEPARATORS = { npm: "/v/", go: "@", pypi: "/", cargo: "/" } as const
 
 function featurePoints(packageChangeKinds: InspectionPackageChange["packageChangeKinds"], line: string): number {
 	const replacement = /\b(?:instead of|replaces?|supersedes?)\b/i.test(line) ? 4 : 0
@@ -381,22 +377,17 @@ function appendPackageDeprecation(
 	dependency: PackageDependency,
 	releaseEvidence: PackageReleaseEvidence,
 ): void {
-	const { installedPackageVersion, packageName, packageCallSites } = dependency
+	const { installedPackageVersion, packageCallSites } = dependency
 	// show the deprecation even if no compatible replacement is known
-	const packageVersionMetadata = releaseEvidence.packageMetadataByVersion[installedPackageVersion]
-	if (packageVersionMetadata?.deprecated) {
-		const retractedStatus = dependency.ecosystem === "cargo" ? "yanked" : "retracted"
-		const releaseStatus = packageVersionMetadata.isRetracted ? retractedStatus : "deprecated"
+	if (releaseEvidence.packageMetadataByVersion[installedPackageVersion]?.deprecated) {
 		rows.push({
 			...base,
+			...describeDeprecation(dependency, releaseEvidence),
 			packageCallSites: [...packageCallSites],
 			packageVersionPublishedAt: releaseEvidence.publishedAtByPackageVersion[installedPackageVersion] ?? "",
-			packageChangeSummary: `${packageName} ${installedPackageVersion} is ${releaseStatus}.`,
-			packageChangeReason: `The author ${releaseStatus} this release. Check the migration guidance before choosing a replacement.`,
 			packageChangeKinds: ["Deprecations"],
 			packageChangeImpactScore: 0,
 			isPackageMigrationPlanRequired: false,
-			packageEvidenceUrl: `${releaseEvidence.url}${VERSION_URL_SEPARATORS[dependency.ecosystem ?? "npm"]}${installedPackageVersion}`,
 		})
 	}
 }

@@ -1,9 +1,12 @@
 import { posix } from "node:path"
+import { MAX_FINDING_FIX_CHARS } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { toEcosystemManifestName } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import { toCodeLabel, toFolderLabel } from "./fixPromptLabels"
 import { toGoModulePath } from "./goModules"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
+import { toMavenUpgradeSteps } from "./mavenUpgradeSteps"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import { satisfiesCargoRequirement } from "./packageVersions"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
@@ -115,12 +118,16 @@ function packageRefusal(
 }
 
 // an installed release can be deprecated even if no application code imports the release. a linter is an example.
-// a Go module, a Python distribution or a crate with no call is cited where its manifest declares it
+// a Go module, a Python distribution, a crate or a Maven package with no call is cited where its manifest declares it
 function isPackageDeclarationChange(row: InspectionPackageChange): boolean {
 	const hasCallSites = row.packageCallSites.length > 0
-	if ((row.ecosystem === "go" || row.ecosystem === "pypi" || row.ecosystem === "cargo") && !hasCallSites) {
+	const isCitedByDeclaration =
+		row.ecosystem === "go" || row.ecosystem === "pypi" || row.ecosystem === "cargo" || row.ecosystem === "maven"
+	if (isCitedByDeclaration && !hasCallSites) {
 		return true
 	}
+	// cite the declaration of any other package only if no target version exists, for a deprecation or an uncalled package
+	// with a replacement
 	const isReplacementWithoutCalls = !!row.replacementPackageName && !hasCallSites
 	return !row.targetPackageVersion && (row.packageChangeKinds.includes("Deprecations") || isReplacementWithoutCalls)
 }
@@ -133,7 +140,7 @@ function findDependencyLine(
 	declaredPackageName: string,
 ): number | undefined {
 	const packageManifest = packageManifests.find(({ path }) => path === filePath)
-	const manifestRequires = packageManifest && packageManifest.manifestKind !== "goWork" ? packageManifest.requires : []
+	const manifestRequires = packageManifest && "requires" in packageManifest ? packageManifest.requires : []
 	const dependencyDeclarations = manifestRequires.filter(({ packageName }) => packageName === declaredPackageName)
 	return dependencyDeclarations.length === 1 ? dependencyDeclarations[0]?.line : undefined
 }
@@ -177,7 +184,7 @@ function toPackageDeclarationReport({
 		endLine: line,
 		focusLine: line,
 		mechanism: row.packageChangeReason.slice(0, 300),
-		fix: toDeclarationFix(row, dependency),
+		fix: toDeclarationFix(row, dependency).slice(0, MAX_FINDING_FIX_CHARS),
 		findingType: row.replacementPackageName ? "replacePackage" : "reviewPackageChange",
 		subject: "stackHealth",
 		impact: "low",
@@ -206,8 +213,13 @@ function toDeclarationFix(row: InspectionPackageChange, dependency: PackageDepen
 	// Keep the replacement and its release in the migration guidance.
 	if (row.replacementPackageName) {
 		const replacementVersion = row.replacementPackageVersion ? ` ${row.replacementPackageVersion}` : ""
-		return `${row.packageChangeSummary}${replacementVersion}. Check the migration guide and verify the workspace checks.`
+		const workspaceSteps =
+			row.ecosystem === "maven"
+				? `Check the migration guide. ${toMavenUpgradeSteps(row, dependency)}`
+				: "Check the migration guide and verify the workspace checks."
+		return `${row.packageChangeSummary}${replacementVersion}. ${workspaceSteps}`
 	}
+	// a next major version can change every use of the package
 	if (row.targetPackageVersion) {
 		return `${row.packageChangeSummary} Plan the migration before you upgrade. ${checkGuidance(row, dependency)}`
 	}
@@ -216,7 +228,8 @@ function toDeclarationFix(row: InspectionPackageChange, dependency: PackageDepen
 	const runtimeLabel = RUNTIME_LABELS[row.ecosystem ?? "npm"] ?? "runtime and peer dependencies"
 	const tidyCommand = row.ecosystem === "go" ? `${GO_TIDY_COMMAND}, ` : ""
 	const hasOwnChecks = row.ecosystem === "go" || row.ecosystem === "cargo"
-	const workspaceChecks = hasOwnChecks ? ` Run ${tidyCommand}${toCheckCommands(dependency)}.` : ""
+	const ownChecks = hasOwnChecks ? ` Run ${tidyCommand}${toCheckCommands(dependency)}.` : ""
+	const workspaceChecks = row.ecosystem === "maven" ? ` ${toMavenUpgradeSteps(row, dependency)}` : ownChecks
 	return `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a supported version that fits the repository’s ${runtimeLabel}. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.${workspaceChecks}`
 }
 
@@ -226,6 +239,7 @@ const GO_TIDY_COMMAND = "`go mod tidy`"
 const RUNTIME_LABELS: Partial<Record<NonNullable<InspectionPackageChange["ecosystem"]>, string>> = {
 	go: "Go version",
 	cargo: "Rust version",
+	maven: "Java release",
 }
 
 // name the module path of the version. a new major version changes the module path and every import of the module
@@ -236,20 +250,13 @@ function toGoUpgradeSteps(row: InspectionPackageChange, dependency: PackageDepen
 	return `${importStep}In ${toFolderLabel(dependency.workspace)}, run ${upgradeCommands}.`
 }
 
-// name a folder inside a sentence. a backtick in the folder's name would end the code span
-function toFolderLabel(folder: string): string {
-	return folder === "." ? "the repository root" : `\`${folder.replaceAll("`", "")}\``
-}
-
 // name the requirement lines and the command that moves the lock to the version. the lock can hold two versions of a
 // crate, so the command names the installed version. only a path and a line are cited, never a line's text
 function toCargoUpgradeSteps(row: InspectionPackageChange, dependency: PackageDependency): string {
 	const targetCrateVersion = row.targetPackageVersion ?? ""
 	const cargoDeclarations = dependency.cargoDeclarations ?? []
 	const toRequirementLabel = (requirementDeclarations: typeof cargoDeclarations): string => {
-		const lineLabels = requirementDeclarations.map(
-			({ filePath, line }) => `\`${filePath.replaceAll("`", "")}:${line}\``,
-		)
+		const lineLabels = requirementDeclarations.map(({ filePath, line }) => toCodeLabel(`${filePath}:${line}`))
 		return `${lineLabels.length > 1 ? "requirements" : "requirement"} at ${lineLabels.join(" and ")}`
 	}
 
@@ -272,15 +279,20 @@ function toCargoUpgradeSteps(row: InspectionPackageChange, dependency: PackageDe
 }
 
 function toCheckCommands({ workspaceCheckCommands }: PackageDependency): string {
-	return workspaceCheckCommands.map((checkCommand) => `\`${checkCommand}\``).join(" and ")
+	return workspaceCheckCommands.map(toCodeLabel).join(" and ")
 }
 
 function checkGuidance(row: InspectionPackageChange, dependency: PackageDependency): string {
 	if (row.ecosystem === "pypi") {
 		return pythonChecks(dependency)
 	}
+
+	// name the commands that move a Go module or the line that moves a Maven package
 	if (row.ecosystem === "go") {
 		return toGoUpgradeSteps(row, dependency)
+	}
+	if (row.ecosystem === "maven") {
+		return toMavenUpgradeSteps(row, dependency)
 	}
 	// a replacement crate has no version of this crate to move to
 	if (row.ecosystem === "cargo") {
@@ -310,16 +322,13 @@ function toPackageChangeReport(
 			? row.packageChangeSummary
 			: `Move ${row.packageName} to ${row.targetPackageVersion}\n${row.packageChangeSummary}`
 	// tailor verification to the workspace command
-	const workspaceCheckGuidance = checkGuidance(row, dependency)
-	// assemble the fix instructions
-	const fix = [
-		action,
-		row.packageEvidenceUrl,
-		workspaceCheckGuidance,
-		row.packageCallSites.map((callSite) => `${callSite.filePath}:${callSite.line}`).join(", "),
-	]
+	const evidenceAndChecks = [row.packageEvidenceUrl, checkGuidance(row, dependency)].join("\n")
+	// a long release note is cut before the evidence and the checks, and the list of calls takes the room that is left
+	const maxActionCharacters = Math.max(0, MAX_FINDING_FIX_CHARS - evidenceAndChecks.length - 1)
+	const callSiteLabels = row.packageCallSites.map((callSite) => `${callSite.filePath}:${callSite.line}`).join(", ")
+	const fix = [action.slice(0, maxActionCharacters), evidenceAndChecks, callSiteLabels]
 		.join("\n")
-		.slice(0, 1000)
+		.slice(0, MAX_FINDING_FIX_CHARS)
 	return {
 		...packageCallSite,
 		startLine: packageCallSite.line,

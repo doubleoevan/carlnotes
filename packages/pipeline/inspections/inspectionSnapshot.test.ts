@@ -22,7 +22,7 @@ import {
 	storeInspectionSnapshot,
 	toModulePathsHash,
 } from "./inspectionSnapshot"
-import { prepareInspectionSnapshot } from "./prepareInspectionSnapshot"
+import { prepareInspectionSnapshot, redactPerformanceConfigSecrets } from "./prepareInspectionSnapshot"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { toSnapshotFrame } from "./snapshotStream"
 
@@ -437,4 +437,11 @@ test("Performance masks the same configuration on fresh and cached reads before 
 		expect(yaml).not.toContain("51Hq8ZtLkPq")
 		expect(yaml?.split("\n")).toHaveLength(TREE_FILES["deploy/worker.yaml"].split("\n").length)
 	}
+
+	// mask a password that counts only in a properties file
+	const propertiesFiles = new Map([
+		["application.properties", "server.port=8080\nspring.datasource.password=Tr0ub4dor"],
+	])
+	redactPerformanceConfigSecrets(propertiesFiles)
+	expect(propertiesFiles.get("application.properties")).toBe("server.port=8080\nspring.datasource.password=••••")
 })

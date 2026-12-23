@@ -1,4 +1,22 @@
-// parse and order the versions of npm packages, Go modules, crates and Rust itself
+// the version rules of every ecosystem, and the version forms of npm packages, Go modules, crates and Rust itself
+
+import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
+import { compareMavenVersions, isStableMavenVersion } from "./mavenVersions"
+import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
+
+// how an ecosystem orders its versions and tells a release from a pre-release
+type VersionRules = {
+	compareVersions: (firstVersion: string, secondVersion: string) => number
+	isStableVersion: (packageVersion: string) => boolean
+}
+const SEMVER_RULES: VersionRules = { compareVersions: Bun.semver.order, isStableVersion }
+const VERSION_RULES: Record<PackageEcosystem, VersionRules> = {
+	npm: SEMVER_RULES,
+	go: SEMVER_RULES,
+	pypi: { compareVersions: comparePythonVersions, isStableVersion: isStablePythonVersion },
+	cargo: SEMVER_RULES,
+	maven: { compareVersions: compareMavenVersions, isStableVersion: isStableMavenVersion },
+}
 
 // a release with no prerelease: 1.2.3 on npm, and v1.2.3 or v2.0.0+incompatible for a Go module
 const STABLE_VERSION_PATTERN = /^(?:\d+\.\d+\.\d+|v\d+\.\d+\.\d+(?:\+incompatible)?)$/
@@ -21,7 +39,14 @@ const CRATE_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z
 const CARGO_COMPARATOR_PATTERN = /^(?:[=^~]|[<>]=?)?\s*(?:\d+|\*)(?:\.(?:\d+|\*)){0,2}(?:-[\w.-]+)?(?:\+[\w.-]+)?$/
 
 /**
- * Checks whether a version is a release instead of a prerelease or an untagged commit.
+ * Returns the version rules of an ecosystem. A package with no ecosystem is an npm package.
+ */
+export function toVersionRules(ecosystem: PackageEcosystem = "npm"): VersionRules {
+	return VERSION_RULES[ecosystem]
+}
+
+/**
+ * Checks whether a version of an npm package or a Go module is a release instead of a prerelease or an untagged commit.
  */
 export function isStableVersion(version: string): boolean {
 	return STABLE_VERSION_PATTERN.test(version)

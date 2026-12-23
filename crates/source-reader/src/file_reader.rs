@@ -1,33 +1,40 @@
 //! Reads one file's map entry, its candidates, its package calls and what the file declares as a manifest.
 
-use std::collections::HashMap;
-
 use crate::content_hash::to_content_hash;
+use crate::file_reading::FileReading;
 use crate::go_syntax::go_imports::{list_go_imports, to_package_name};
 use crate::go_syntax::go_names::GoNames;
 use crate::import_resolver::ImportResolver;
+use crate::import_resolver::jvm_builds::JvmBuilds;
+use crate::jvm_syntax::names::JvmNames;
+use crate::jvm_syntax::packed_facts::pack_facts;
+use crate::jvm_syntax::read_jvm_facts;
+use crate::jvm_syntax::rule_files::JvmRuleFiles;
+use crate::jvm_syntax::symbols::list_jvm_symbols;
 use crate::language::{FileLanguage, LanguageSupport, SyntaxLanguage, to_file_language};
-use crate::package_call_sites::FileCallSites;
 use crate::package_call_sites::go_call_sites::{GoSyntax, list_go_call_sites};
 use crate::package_call_sites::imported_calls::{ScriptSyntax, list_imported_calls};
 use crate::package_call_sites::script_call_sites::list_script_call_sites;
 use crate::package_manifests::go_mod::{read_go_mod, read_go_work};
+use crate::package_manifests::gradle_build::read_gradle_build;
+use crate::package_manifests::gradle_settings::read_gradle_settings;
+use crate::package_manifests::gradle_version_catalog::read_gradle_version_catalog;
+use crate::package_manifests::maven_pom::read_maven_pom;
 use crate::package_manifests::package_json::PackageJson;
 use crate::python_syntax::{PythonChecks, manifests::python_manifest, read_python};
 use crate::read_request::InspectionKind;
-use crate::read_result::{PackageManifest, SourceCandidate, SourceFile, UnreadReason, to_calls_on_line};
+use crate::read_result::{PackageManifest, SourceFile, UnreadReason, remove_repeated_candidates};
 use crate::repository_map::file_imports::{add_calls, add_go_imports, add_imports};
 use crate::repository_map::go_file_names::GoFileNames;
 use crate::repository_map::go_symbols::list_go_symbols;
+use crate::repository_map::jvm_references::{JvmLinkInput, add_jvm_references};
 use crate::repository_map::line_symbols::LineSymbols;
 use crate::repository_map::map_signals::MapSignals;
 use crate::repository_map::script_symbols::list_script_symbols;
 use crate::repository_path::to_file_name;
 use crate::rules::RuleError;
-use crate::rust_syntax::file_links::RustLinks;
 use crate::rust_syntax::manifests::cargo_manifest;
 use crate::rust_syntax::{RustChecks, RustReadOptions, read_rust};
-use crate::shared_text::TextPool;
 use crate::static_checks::{ParsedFile, StaticChecks};
 use crate::syntax_tree::{parse_file, to_tree};
 use crate::text_rules::text_patterns::TextPatterns;
@@ -46,104 +53,16 @@ pub struct FileReader {
     line_symbols: LineSymbols,
     /// Resolves imports against the selection.
     import_resolver: ImportResolver,
+    /// Holds each name of the Java and Kotlin files once.
+    jvm_names: JvmNames,
+    /// Holds the rule files that the link of the Java and Kotlin files reads.
+    jvm_rule_files: JvmRuleFiles,
     /// Says whether the inspection kind uses package calls and manifests.
     should_read_packages: bool,
+    /// Says whether the inspection kind uses Java and Kotlin package uses and the Maven and Gradle build files.
+    should_read_jvm_packages: bool,
     /// Quality checks package use once per file, while Tech Stack needs every location.
     is_quality: bool,
-}
-
-/// Holds what one file says.
-#[derive(Debug, Default)]
-pub struct FileReading {
-    /// Holds the map entry.
-    pub source_file: SourceFile,
-    /// Lists the candidates in line order.
-    pub candidates: Vec<SourceCandidate>,
-    /// Holds the uses of imported packages.
-    pub call_sites: FileCallSites,
-    /// Holds the names that a Go file uses. The names link the file to other files once every file is read.
-    pub go_names: Option<GoFileNames>,
-    /// Holds what links a Rust file to the other files of its batch.
-    pub rust_links: Option<RustLinks>,
-    /// Holds the file's own declarations if it is a manifest.
-    pub package_manifest: Option<PackageManifest>,
-}
-
-/// Holds an operation that a rule of the Python or the Rust walker matched.
-pub struct OperationCandidateOptions<'text> {
-    /// Names the check.
-    pub check_name: &'text str,
-    /// Names the subject that the check belongs to.
-    pub subject: &'text str,
-    /// Names the file's language as the observation writes it.
-    pub language_name: &'text str,
-    /// Names the operation.
-    pub operation_name: &'text str,
-    /// Holds the operation's line.
-    pub line: usize,
-}
-
-impl FileReading {
-    /// Lists a candidate for an operation of the walked file, and the operation's line as the signal of its subject.
-    pub fn add_operation_candidate(&mut self, options: &OperationCandidateOptions<'_>) {
-        match options.subject {
-            "databaseQueries" => self.source_file.queries.push(options.line),
-            "capacityAndDeploys" => self.source_file.jobs.push(options.line),
-            _ => {}
-        }
-
-        // name the language and the operation and nothing of the operation's arguments
-        let check_observation = format!("{} {}", options.language_name, options.operation_name);
-        self.candidates.push(SourceCandidate {
-            path: self.source_file.path.clone(),
-            line: options.line,
-            check_name: options.check_name.to_owned(),
-            check_observation: Some(check_observation),
-            subject: options.subject.to_owned(),
-        });
-    }
-
-    /// Ends the walk of a file: counts the calls on each call site's line and puts the file's lists in order.
-    pub fn finish_walk(&mut self, call_counts: &HashMap<usize, usize>) {
-        for call_site in &mut self.call_sites.package_call_sites {
-            call_site.calls_on_line = to_calls_on_line(call_counts, call_site.line);
-        }
-
-        // keep each import once, in a stable order
-        let source_file = &mut self.source_file;
-        for import_list in [
-            &mut source_file.references,
-            &mut source_file.unresolved,
-            &mut source_file.resolved_packages,
-        ] {
-            import_list.sort_unstable();
-            import_list.dedup();
-        }
-
-        // keep each signal line once, whether the walk or the map's patterns found it
-        for signal_lines in [&mut source_file.routes, &mut source_file.jobs, &mut source_file.queries] {
-            signal_lines.sort_unstable();
-            signal_lines.dedup();
-        }
-    }
-
-    /// Shares the texts that the readings of other files repeat.
-    pub fn share_texts(&mut self, text_pool: &mut TextPool) {
-        // share the texts of the file's map entry and of its package call sites
-        self.source_file.share_texts(text_pool);
-        self.call_sites.package_call_sites.shrink_to_fit();
-        for package_call_site in &mut self.call_sites.package_call_sites {
-            package_call_site.share_texts(text_pool);
-        }
-
-        // share a Go file's names and a Rust file's links. both link the file to the other files
-        if let Some(go_names) = &mut self.go_names {
-            go_names.share_texts(text_pool);
-        }
-        if let Some(rust_links) = &mut self.rust_links {
-            rust_links.share_texts(text_pool);
-        }
-    }
 }
 
 impl FileReader {
@@ -157,9 +76,43 @@ impl FileReader {
             map_signals: MapSignals::load(&text_patterns)?,
             line_symbols: LineSymbols::load(&text_patterns)?,
             import_resolver,
+            jvm_names: JvmNames::default(),
+            jvm_rule_files: JvmRuleFiles::load(inspection_kind)?,
             is_quality: inspection_kind == InspectionKind::Quality,
             should_read_packages: matches!(inspection_kind, InspectionKind::Quality | InspectionKind::Upgrades),
+            should_read_jvm_packages: inspection_kind == InspectionKind::Upgrades,
         })
+    }
+
+    /// Reads a Java or Kotlin file's symbols and keeps its facts for the link.
+    fn read_jvm(&self, source_text: &str, parsed_file: ParsedFile<'_>, file_reading: &mut FileReading) {
+        // list the file's symbols and pack the facts that the link reads once every file is read
+        let root_node = to_tree(parsed_file.syntax_root).root_node();
+        file_reading.source_file.symbols = list_jvm_symbols(root_node, source_text);
+        let jvm_facts = read_jvm_facts(root_node, source_text, parsed_file.language, &self.jvm_names);
+        file_reading.jvm_facts = Some(pack_facts(&jvm_facts));
+    }
+
+    /// Links the Java and Kotlin files to each other once every file is read. The link ends the reader. The rules and
+    /// the selected paths are gone before the link holds every file's declarations. Returns the places of the readings
+    /// whose link failed, in rising order.
+    pub fn add_jvm_references(self, request_paths: &[String], file_readings: &mut [Box<FileReading>]) -> Vec<usize> {
+        let should_read_packages = self.should_read_jvm_packages;
+        let name_table = self.jvm_names.take_name_table();
+        let (rule_files, jvm_builds) = self.into_link_parts();
+        let link_input = JvmLinkInput {
+            request_paths,
+            name_table,
+            rule_files: &rule_files,
+            jvm_builds: &jvm_builds,
+            should_read_packages,
+        };
+        add_jvm_references(link_input, file_readings)
+    }
+
+    /// Returns what the link of the Java and Kotlin files reads and drops the rest of the reader.
+    fn into_link_parts(self) -> (JvmRuleFiles, JvmBuilds) {
+        (self.jvm_rule_files, self.import_resolver.jvm_builds)
     }
 
     /// Reads one file or says why the file cannot be read.
@@ -177,14 +130,22 @@ impl FileReader {
             ..FileReading::default()
         };
         self.map_signals.add_signals(source_text, &mut file_reading.source_file);
-        if self.should_read_packages {
-            file_reading.package_manifest = self.read_package_manifest(&file_reading.source_file.path, source_text);
-        }
 
-        // read a language with a grammar as syntax and any other language as lines
+        // read what a manifest declares. a Maven or Gradle build file is read only for a kind that uses its rows
+        let path = &file_reading.source_file.path;
+        let package_manifest = self
+            .should_read_packages
+            .then(|| self.read_package_manifest(path, source_text));
+        let build_file = self
+            .should_read_jvm_packages
+            .then(|| read_jvm_build_file(path, source_text));
+        file_reading.package_manifest = package_manifest.flatten().or(build_file.flatten()).map(Box::new);
+
+        // read a language with a grammar as syntax and any other language as lines. a manifest alone ends here
         let parsed_root = match support {
             LanguageSupport::Syntax(language) => Some((language, parse_file(source_text, language)?)),
             LanguageSupport::Lines => None,
+            LanguageSupport::ManifestRows => return Ok(file_reading),
         };
         let parsed_file = parsed_root.as_ref().map(|(language, syntax_root)| ParsedFile {
             language: *language,
@@ -215,6 +176,9 @@ impl FileReader {
                 };
                 read_rust(root_node, source_text, &mut file_reading, &read_options);
             }
+            Some(parsed_file) if parsed_file.language.is_jvm() => {
+                self.read_jvm(source_text, parsed_file, &mut file_reading);
+            }
             Some(parsed_file) => self.read_script(source_text, parsed_file, &mut file_reading),
             None => {
                 file_reading.source_file.symbols = self.line_symbols.list_symbols(source_text);
@@ -236,8 +200,8 @@ impl FileReader {
                 .package_call_sites
                 .retain(|site| seen.insert((site.package_name.clone(), site.api.clone())));
         }
-        // Trace literal job submissions in parsed code only.
-        if let Some(parsed) = parsed_file {
+        // Trace literal job submissions in parsed code only. The trace reads no Java or Kotlin call.
+        if let Some(parsed) = parsed_file.filter(|parsed| !parsed.language.is_jvm()) {
             file_reading.source_file.submitted_jobs =
                 crate::job_dispatch::submitted_jobs(to_tree(parsed.syntax_root).root_node(), source_text);
         }
@@ -252,8 +216,7 @@ impl FileReader {
             parsed_file,
         ));
         if is_python_or_rust {
-            file_reading.candidates.sort_by_key(|candidate| candidate.line);
-            file_reading.candidates.dedup();
+            remove_repeated_candidates(&mut file_reading.candidates);
         }
         Ok(file_reading)
     }
@@ -301,12 +264,12 @@ impl FileReader {
         // keep the names that the repository's other files can declare
         file_reading.go_names = to_package_name(root_node, source_text).map(|package_name| {
             let symbols = &file_reading.source_file.symbols;
-            GoFileNames::new(
+            Box::new(GoFileNames::new(
                 package_name.to_owned(),
                 &go_names,
                 symbols,
                 go_file_imports.folder_imports,
-            )
+            ))
         });
     }
 
@@ -323,6 +286,17 @@ impl FileReader {
             "Cargo.toml" => cargo_manifest(manifest_path, &self.import_resolver),
             _ => python_manifest(manifest_path, source_text),
         }
+    }
+}
+
+/// Reads what a Maven or Gradle build file declares or nothing if the file is no build file.
+fn read_jvm_build_file(path: &str, source_text: &str) -> Option<PackageManifest> {
+    match to_file_name(path) {
+        "pom.xml" => read_maven_pom(path, source_text),
+        "build.gradle" | "build.gradle.kts" => read_gradle_build(path, source_text),
+        "settings.gradle" | "settings.gradle.kts" => read_gradle_settings(path, source_text),
+        "libs.versions.toml" => read_gradle_version_catalog(path, source_text),
+        _ => None,
     }
 }
 
@@ -356,7 +330,7 @@ mod tests {
             "from items import fetch as load\nclass Shop:\n    @cached\n    async def list(self):\n        return load()\n\ndef helper(load):\n    return load()\n",
         );
         assert_eq!(to_call_names(&file), ["fetch src/items.py:5"]);
-        assert_eq!(file.source_file.symbols[1].start_line, Some(3));
+        assert_eq!(file.source_file.symbols[1].start_line.map(u32::from), Some(3));
         assert_eq!(file.source_file.symbols[1].end_line, 5);
     }
 

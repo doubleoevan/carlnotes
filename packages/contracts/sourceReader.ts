@@ -6,7 +6,7 @@ import { inspectionSubjects, performanceControlSubjects } from "./inspectionKind
 import { packageEcosystems } from "./inspectionPackageChanges"
 
 // the version of the static check rules that the source reader embeds
-export const SOURCE_READER_RULES_VERSION = 3
+export const SOURCE_READER_RULES_VERSION = 4
 
 // the exit codes that say why the source reader ended with no result. any other exit is a crash
 export const SOURCE_READER_EXIT_CODES = { invalidRequest: 2, timeLimit: 3, memoryLimit: 4 } as const
@@ -26,7 +26,16 @@ const sourceReaderSymbolKinds = [
 ] as const
 
 // the languages that the source reader parses. any other language is named by its extension and read as lines
-export const SYNTAX_LANGUAGES: readonly string[] = ["typescript", "tsx", "javascript", "go", "python", "rust"]
+export const SYNTAX_LANGUAGES: readonly string[] = [
+	"typescript",
+	"tsx",
+	"javascript",
+	"go",
+	"python",
+	"rust",
+	"java",
+	"kotlin",
+]
 
 // where a Cargo dependency comes from. a workspace dependency that the workspace root does not declare is unresolved
 const cargoDependencySources = ["cratesIo", "path", "git", "registry", "unresolved"] as const
@@ -122,6 +131,129 @@ const sourceReaderPackageCallSite = z.strictObject({
 })
 export type SourceReaderPackageCallSite = z.infer<typeof sourceReaderPackageCallSite>
 
+// a Maven coordinate as a build file writes it. a version can hold a property such as ${jackson.version}
+const mavenDependency = z.strictObject({
+	groupId: z.string(),
+	artifactId: z.string(),
+	version: z.string().optional(),
+	scope: z.string().optional(),
+	type: z.string().optional(),
+	classifier: z.string().optional(),
+	isOptional: z.boolean().optional(),
+	line: lineNumber,
+})
+
+// a pom.xml as written. nothing is inherited, interpolated or imported yet
+const mavenPom = z.strictObject({
+	manifestKind: z.literal("mavenPom"),
+	path: z.string(),
+	groupId: z.string().optional(),
+	artifactId: z.string().optional(),
+	version: z.string().optional(),
+	packaging: z.string().optional(),
+	parent: z
+		.strictObject({
+			groupId: z.string(),
+			artifactId: z.string(),
+			version: z.string().optional(),
+			relativePath: z.string().optional(),
+			line: lineNumber,
+		})
+		.optional(),
+	modules: z.array(z.string()),
+	properties: z.array(z.strictObject({ name: z.string(), value: z.string(), line: lineNumber })),
+	dependencies: z.array(mavenDependency),
+	managedDependencies: z.array(mavenDependency),
+	// where a published POM says its artifact moved and where its source lives
+	relocation: z
+		.strictObject({
+			groupId: z.string().optional(),
+			artifactId: z.string().optional(),
+			version: z.string().optional(),
+		})
+		.optional(),
+	sourceRepository: z
+		.strictObject({ url: z.string().optional(), connection: z.string().optional(), tag: z.string().optional() })
+		.optional(),
+})
+export type MavenPom = z.infer<typeof mavenPom>
+
+// a Gradle coordinate as a build file writes it
+const gradleCoordinate = z.strictObject({
+	groupId: z.string(),
+	artifactId: z.string(),
+	version: z.string().optional(),
+})
+
+// the block that gives a row to several projects. a row with no such block belongs to the file's own project
+const gradleProjectGroup = z.enum(["allprojects", "subprojects"])
+
+// one dependency line of a Gradle build file. exactly one of coordinate, projectPath, catalogAccessor and
+// isSpringBootBom says what the line names
+const gradleDependency = z.strictObject({
+	configuration: z.string(),
+	line: lineNumber,
+	platform: z.enum(["platform", "enforcedPlatform"]).optional(),
+	coordinate: gradleCoordinate.optional(),
+	projectPath: z.string().optional(),
+	catalogAccessor: z.string().optional(),
+	isSpringBootBom: z.boolean().optional(),
+	appliesTo: gradleProjectGroup.optional(),
+})
+
+// a build.gradle or build.gradle.kts as written. both files give the same rows for the same declarations
+const gradleBuild = z.strictObject({
+	manifestKind: z.literal("gradleBuild"),
+	path: z.string(),
+	dependencies: z.array(gradleDependency),
+	// a dependency whose coordinate is computed, so no row can name it
+	unreadableDependencies: z.array(z.strictObject({ configuration: z.string(), line: lineNumber })),
+	// the versions set for dependencies that name none, by a constraints block or by the dependency management plugin
+	managedDependencies: z.array(
+		z.strictObject({
+			source: z.enum(["constraint", "dependencyManagement"]),
+			// the configuration that a constraint is on
+			configuration: z.string().optional(),
+			coordinate: gradleCoordinate.optional(),
+			catalogAccessor: z.string().optional(),
+			appliesTo: gradleProjectGroup.optional(),
+			line: lineNumber,
+		}),
+	),
+	plugins: z.array(
+		z.strictObject({
+			id: z.string().optional(),
+			catalogAccessor: z.string().optional(),
+			version: z.string().optional(),
+			appliesTo: gradleProjectGroup.optional(),
+			line: lineNumber,
+		}),
+	),
+	constants: z.array(z.strictObject({ name: z.string(), value: z.string(), line: lineNumber })),
+	// the BOMs that the io.spring.dependency-management plugin imports, in order, and the properties set for them
+	bomImports: z.array(
+		z.strictObject({
+			coordinate: z.string().optional(),
+			catalogAccessor: z.string().optional(),
+			isSpringBootBom: z.boolean().optional(),
+			appliesTo: gradleProjectGroup.optional(),
+			line: lineNumber,
+		}),
+	),
+	bomProperties: z.array(z.strictObject({ name: z.string(), value: z.string(), line: lineNumber })),
+	javaRelease: z
+		.strictObject({
+			value: z.string(),
+			source: z.enum(["javaToolchain", "kotlinToolchain", "sourceCompatibility"]),
+			line: lineNumber,
+		})
+		.optional(),
+})
+export type GradleBuild = z.infer<typeof gradleBuild>
+
+// a version of a Gradle version catalog entry. it is a literal or names an entry of [versions]
+const catalogVersion = { version: z.string().optional(), versionRef: z.string().optional() }
+
 // a manifest's dependencies with their lines. the shape depends on the kind of file that the manifest was read from
 const sourceReaderPackageManifest = z.discriminatedUnion("manifestKind", [
 	z.strictObject({
@@ -193,6 +325,32 @@ const sourceReaderPackageManifest = z.discriminatedUnion("manifestKind", [
 				hasFeatures: z.boolean(),
 			}),
 		),
+	}),
+	mavenPom,
+	gradleBuild,
+	// a settings.gradle or settings.gradle.kts with each included project's path, and its folder if the file sets one
+	z.strictObject({
+		manifestKind: z.literal("gradleSettings"),
+		path: z.string(),
+		rootProjectName: z.string().optional(),
+		projects: z.array(z.strictObject({ path: z.string(), folder: z.string().optional(), line: lineNumber })),
+	}),
+	// a gradle/libs.versions.toml
+	z.strictObject({
+		manifestKind: z.literal("gradleVersionCatalog"),
+		path: z.string(),
+		versions: z.array(z.strictObject({ name: z.string(), version: z.string(), line: lineNumber })),
+		libraries: z.array(
+			z.strictObject({
+				alias: z.string(),
+				groupId: z.string(),
+				artifactId: z.string(),
+				...catalogVersion,
+				line: lineNumber,
+			}),
+		),
+		bundles: z.array(z.strictObject({ alias: z.string(), libraries: z.array(z.string()), line: lineNumber })),
+		plugins: z.array(z.strictObject({ alias: z.string(), id: z.string(), ...catalogVersion, line: lineNumber })),
 	}),
 ])
 export type SourceReaderPackageManifest = z.infer<typeof sourceReaderPackageManifest>

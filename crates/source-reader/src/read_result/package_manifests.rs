@@ -3,6 +3,10 @@
 use serde::Serialize;
 
 use crate::import_resolver::cargo_packages::CargoDependency;
+use crate::read_result::build_files::gradle_build_rows::GradleBuild;
+use crate::read_result::build_files::gradle_settings_rows::GradleSettings;
+use crate::read_result::build_files::gradle_version_catalog_rows::GradleVersionCatalog;
+use crate::read_result::build_files::maven_pom_rows::MavenPom;
 
 /// Holds one manifest's declarations with their lines.
 #[derive(Debug, Serialize)]
@@ -79,6 +83,14 @@ pub enum PackageManifest {
         /// Lists the dependency declarations in line order, each resolved through the workspace root.
         requires: Vec<CargoDependency>,
     },
+    /// Holds a `pom.xml`. The rows of a build file are in a box, so a manifest stays small for every other file.
+    MavenPom(Box<MavenPom>),
+    /// Holds a `build.gradle` or a `build.gradle.kts`.
+    GradleBuild(Box<GradleBuild>),
+    /// Holds a `settings.gradle` or a `settings.gradle.kts`.
+    GradleSettings(Box<GradleSettings>),
+    /// Holds a `gradle/libs.versions.toml`.
+    GradleVersionCatalog(Box<GradleVersionCatalog>),
 }
 
 /// Identify a dependency in a Python or JavaScript manifest.

@@ -218,6 +218,21 @@ test("Python package actions keep the project workflow and cited use in both for
 	}
 })
 
+test("a Gradle upgrade's prompt keeps the deciding line, the wrapper's commands and what stays unknown", () => {
+	// the fix guidance that the finder writes for a package that a BOM manages in a project with no lockfile
+	const fixGuidance =
+		"The BOM com.example:order-bom 2.19.0 at `gradle/libs.versions.toml:4` decides the version. In the repository root, run `./gradlew build`. 2.19.0 is the declared version and no gradle.lockfile confirms it."
+	for (const format of ["agentPrompt", "githubIssue"] as const) {
+		const prompt = toFormatText({ ...OPTIONS, shape: "adoptPackageFeature", fixGuidance }, format)
+		expect(prompt).toContain(fixGuidance)
+		expect(prompt).toContain(
+			"Refresh the lockfile or go.sum with the repository’s package manager if the project uses one.",
+		)
+		const migration = toFormatText({ ...OPTIONS, shape: "planPackageMigration", fixGuidance }, format)
+		expect(migration).toContain(fixGuidance)
+	}
+})
+
 test("a Go upgrade's prompt names the module's own commands and its cited line", () => {
 	// the fix guidance that the finder writes for a Go package change
 	const fixGuidance =

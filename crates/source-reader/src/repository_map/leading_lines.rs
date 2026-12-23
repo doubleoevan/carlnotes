@@ -25,7 +25,7 @@ impl LeadingLines {
     /// Passes one child and returns the first line that leads the child.
     pub fn pass(&mut self, child_node: Node<'_>) -> usize {
         let child_line = to_line(child_node);
-        if matches!(child_node.kind(), "comment" | "html_comment" | "decorator") {
+        if is_leading_kind(child_node.kind()) {
             self.extend(child_node);
             return child_line;
         }
@@ -59,6 +59,14 @@ impl LeadingLines {
         };
         self.leading_line_range = Some((first_line, to_end_line(leading_node)));
     }
+}
+
+/// Says whether a node of this kind leads the declaration after it. Java and Kotlin name their comments by form.
+fn is_leading_kind(node_kind: &str) -> bool {
+    matches!(
+        node_kind,
+        "comment" | "html_comment" | "decorator" | "line_comment" | "block_comment" | "multiline_comment"
+    )
 }
 
 /// Returns the line that a declaration itself starts on, after its own decorators and comments.

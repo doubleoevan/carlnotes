@@ -8,7 +8,7 @@ mod operations;
 pub mod projects;
 mod scope;
 
-use crate::file_reader::FileReading;
+use crate::file_reading::FileReading;
 use crate::import_resolver::ImportResolver;
 use crate::read_result::{PackageCallSite, PackageCallSiteOptions, PackageEcosystem, SourceCall};
 use crate::repository_map::file_imports::MAXIMUM_CALLS;

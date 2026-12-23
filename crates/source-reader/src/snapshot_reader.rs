@@ -11,7 +11,8 @@ use std::thread;
 
 use thiserror::Error;
 
-use crate::file_reader::{FileReader, FileReading};
+use crate::file_reader::FileReader;
+use crate::file_reading::FileReading;
 use crate::import_resolver::{ImportResolver, is_resolver_manifest};
 use crate::read_request::ReadRequest;
 use crate::read_result::{ReadResult, UnreadPath, UnreadReason};
@@ -20,6 +21,10 @@ use crate::rules::RuleError;
 use crate::rust_syntax::batch_links::link_rust_files;
 use crate::shared_text::TextPool;
 use crate::snapshot_stream::{SnapshotFile, SnapshotFrame, SnapshotStream, SnapshotStreamError};
+
+/// Sets the stack of a reading thread to the usual size of the main thread's stack. A spawned thread gets 2 MiB by
+/// default, and the deepest TOML file that the parser accepts takes more than half of that.
+const READING_THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Says why a whole read failed.
 #[derive(Debug, Error)]
@@ -39,7 +44,7 @@ pub enum SnapshotReadError {
 #[derive(Default)]
 struct ThreadReadings {
     /// Lists the files that the thread read.
-    file_readings: Vec<FileReading>,
+    file_readings: Vec<Box<FileReading>>,
     /// Lists the files that the thread could not read.
     unread_paths: Vec<UnreadPath>,
 }
@@ -90,13 +95,13 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
 
     // start the threads. a thread ends once the sender is gone and the channel is empty
     let thread_readings = thread::scope(|scope| {
-        let reading_threads: Vec<_> = (0..thread_count)
-            .map(|_| {
-                let file_receiver = Arc::clone(&file_receiver);
-                let file_reader = &file_reader;
-                scope.spawn(move || read_waiting_files(file_reader, &file_receiver))
-            })
-            .collect();
+        let start_thread = |_| {
+            let file_receiver = Arc::clone(&file_receiver);
+            let file_reader = &file_reader;
+            let thread_builder = thread::Builder::new().stack_size(READING_THREAD_STACK_BYTES);
+            thread_builder.spawn_scoped(scope, move || read_waiting_files(file_reader, &file_receiver))
+        };
+        let reading_threads: Vec<_> = (0..thread_count).map(start_thread).collect();
 
         // leave the receiver to the threads and send every file. a send fails once all the threads are gone
         drop(file_receiver);
@@ -104,17 +109,22 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
         let truncated_path = send_files(&file_sender, waiting_files, source_frames);
         drop(file_sender);
 
-        // collect what each thread read
-        let thread_readings: Result<Vec<_>, _> = reading_threads
+        // collect what each thread read. a thread that never started is lost too
+        let thread_readings: Option<Vec<_>> = reading_threads
             .into_iter()
-            .map(|reading_thread| reading_thread.join().map_err(|_| SnapshotReadError::LostThread))
+            .map(|reading_thread| reading_thread.ok()?.join().ok())
             .collect();
         unread_paths.extend(truncated_path?);
-        thread_readings
+        thread_readings.ok_or(SnapshotReadError::LostThread)
     })?;
 
     // join the threads' readings in path order
-    Ok(to_read_result(thread_readings, unread_paths))
+    Ok(to_read_result(
+        file_reader,
+        request_paths,
+        thread_readings,
+        unread_paths,
+    ))
 }
 
 /// Gives every file to the threads and returns the file that a truncated stream ends in.
@@ -169,15 +179,20 @@ fn read_waiting_files(file_reader: &FileReader, file_receiver: &Mutex<Receiver<S
         match caught_reading.unwrap_or(Err(UnreadReason::ParseFailure)) {
             Ok(mut file_reading) => {
                 file_reading.share_texts(&mut text_pool);
-                thread_readings.file_readings.push(file_reading);
+                thread_readings.file_readings.push(Box::new(file_reading));
             }
             Err(reason) => thread_readings.unread_paths.push(UnreadPath { path, reason }),
         }
     }
 }
 
-/// Joins what the threads read, in path order.
-fn to_read_result(all_thread_readings: Vec<ThreadReadings>, mut unread_paths: Vec<UnreadPath>) -> ReadResult {
+/// Joins what the threads read, in path order, and links the files that need each other's declarations.
+fn to_read_result(
+    file_reader: FileReader,
+    request_paths: &[String],
+    all_thread_readings: Vec<ThreadReadings>,
+    mut unread_paths: Vec<UnreadPath>,
+) -> ReadResult {
     // count the readings so that the list of readings is allocated once
     let file_count = all_thread_readings
         .iter()
@@ -191,16 +206,25 @@ fn to_read_result(all_thread_readings: Vec<ThreadReadings>, mut unread_paths: Ve
         unread_paths.extend(thread_readings.unread_paths);
     }
 
-    // sort the readings and the unread paths by path. link each Go file to the files that declare its names
+    // sort the readings by path. link each Go file to the files that declare its names
     file_readings.sort_by(|first, second| first.source_file.path.cmp(&second.source_file.path));
-    unread_paths.sort_by(|first, second| first.path.cmp(&second.path));
     add_go_references(&mut file_readings);
     link_rust_files(&mut file_readings);
 
-    // drop what linked the files and gather each file's incomplete packages once and in order
+    // link each Java and Kotlin file. a file whose link failed counts as a file that could not be parsed
+    let failed_places = file_reader.add_jvm_references(request_paths, &mut file_readings);
+    for failed_place in failed_places.into_iter().rev() {
+        let failed_reading = file_readings.remove(failed_place);
+        unread_paths.push(UnreadPath {
+            path: failed_reading.source_file.path.clone(),
+            reason: UnreadReason::ParseFailure,
+        });
+    }
+    unread_paths.sort_by(|first, second| first.path.cmp(&second.path));
+
+    // gather each file's incomplete packages once and in order
     let mut incomplete_packages = BTreeSet::new();
     for file_reading in &mut file_readings {
-        file_reading.go_names = None;
         incomplete_packages.append(&mut file_reading.call_sites.incomplete_packages);
     }
     ReadResult {

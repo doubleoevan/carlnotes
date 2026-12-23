@@ -13,7 +13,7 @@ const readKettleDocument = (): Promise<unknown> =>
 	runWithoutBackoff(() =>
 		readRegistryDocument({
 			documentUrl: "https://crates.io/api/v1/crates/kettle",
-			parseDocument: JSON.parse,
+			parseDocument: (documentText) => JSON.parse(documentText),
 			maxBytes: 1_000,
 		}),
 	)

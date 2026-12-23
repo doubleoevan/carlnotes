@@ -21,6 +21,11 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 		'"""The inventory service."""',
 		'"""The inventory service."""\nfrom .db import SessionFactory as open_session\n__all__ = ["open_session"]',
 	],
+	"order-fulfillment": [
+		"api/src/main/java/com/example/fulfillment/adapter/out/persistence/PackingOrderRepository.java",
+		"select o from Order o where o.id in :orderIds",
+		"select distinct o from Order o join fetch o.lines where o.id in :orderIds",
+	],
 	"shop-monorepo": ["packages/catalog/src/routes.ts", "order by name'", "order by name limit 100'"],
 	"model-calls": ["src/batch.js", "Promise.all(rows.map", "Promise.all(rows.slice(0, 4).map"],
 	"worker-deploys": [

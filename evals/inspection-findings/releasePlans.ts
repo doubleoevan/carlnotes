@@ -10,8 +10,9 @@ export type TechStackReport = Awaited<ReturnType<typeof runTechStackEval>>["repo
 export type ReleaseSuiteResult = FixtureReport | TechStackReport
 type FixtureCostReference = { fixtureName: string; receiptCount?: number; receiptDollars: number; setupDollars: number }
 export type ReleaseSuite = { fixtureName: string; mode: InspectionReadMode; estimate: number; key: string }
-// the plans in the order that a rehearsal prints them. the Rust plan runs its own suites, then the Python plan's suites
-export const RELEASE_PLAN_NAMES = ["python-release", "rust-release"] as const
+// the plans in the order that a rehearsal prints them. the Rust plan and the JVM plan each run their own suites, then
+// the Python plan's suites
+export const RELEASE_PLAN_NAMES = ["python-release", "rust-release", "jvm-release"] as const
 export type ReleasePlanName = (typeof RELEASE_PLAN_NAMES)[number]
 export const pairedFixtureNames = [
 	"inventory-service",
@@ -22,20 +23,28 @@ export const pairedFixtureNames = [
 	"security-portal",
 	"tech-stack",
 ]
-// the Rust suites in run order. each is scored apart from the 39 planted issues and 97 labels
+// the Rust suites and the JVM suites in run order. each is scored apart from the 39 planted issues and 97 labels
 export const RUST_SUITES: [fixtureName: string, readMode: InspectionReadMode][] = [
 	["parcel-tracker", "full"],
 	["tech-stack-rust", "full"],
 	["parcel-tracker", "incremental"],
 ]
+export const JVM_SUITES: typeof RUST_SUITES = [
+	["order-fulfillment", "full"],
+	["tech-stack-jvm", "full"],
+	["order-fulfillment", "incremental"],
+]
 // the fixture whose recorded cost prices a newer suite until the newer suite has a recorded cost of its own, by the
-// newer suite's key. the parcel fixture's tree is three times the inventory fixture's, so each parcel suite takes the
-// costliest Performance record of its read mode
+// newer suite's key. the trees of the parcel and order fixtures are at least three times the inventory fixture's, so
+// each of their suites takes the costliest Performance record of its read mode
 const PRICE_REFERENCE_NAMES: Record<string, string> = {
 	"full/tech-stack-python": "tech-stack",
 	"full/tech-stack-rust": "tech-stack",
+	"full/tech-stack-jvm": "tech-stack",
 	"full/parcel-tracker": "freight-gateway/performance",
 	"incremental/parcel-tracker": "model-calls",
+	"full/order-fulfillment": "freight-gateway/performance",
+	"incremental/order-fulfillment": "model-calls",
 }
 // how many of the latest settled charges give the mean price of one call
 const RECENT_CHARGE_COUNT = 200
@@ -70,14 +79,11 @@ export function priceSuites(
 		}
 		return { fixtureName, mode: readMode, key: suiteKey, estimate: estimateCost(costReference, meanCallPrice) }
 	}
-	// Give Rust the first three reads of its own plan.
-	const rustSuites =
-		planName === "rust-release"
-			? RUST_SUITES.map(([fixtureName, readMode]) => toReleaseSuite(fixtureName, readMode))
-			: []
-	// Give Python the first three reads and reserve the original release bars for their original fixtures.
+	// Give Rust or the JVM languages the first three reads of their own plan.
+	const languageSuites = { "python-release": [], "rust-release": RUST_SUITES, "jvm-release": JVM_SUITES }[planName]
+	// Give Python the next three reads and reserve the original release bars for their original fixtures.
 	return [
-		...rustSuites,
+		...languageSuites.map(([fixtureName, readMode]) => toReleaseSuite(fixtureName, readMode)),
 		toReleaseSuite("inventory-service", "full"),
 		toReleaseSuite("tech-stack-python", "full"),
 		...pairedFixtureNames.map((fixtureName) => toReleaseSuite(fixtureName, "incremental")),

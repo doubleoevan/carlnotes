@@ -51,7 +51,7 @@ impl GoFileNames {
         symbols: &[SourceSymbol],
         folder_imports: Vec<GoFolderImport>,
     ) -> Self {
-        let declared_names: HashSet<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+        let declared_names: HashSet<&str> = symbols.iter().map(|source_symbol| &*source_symbol.name).collect();
         let mut file_names = Self {
             package_name,
             folder_imports,

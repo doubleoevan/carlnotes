@@ -70,7 +70,7 @@ export function readCargoLock(
 	}
 	// a lock that does not parse counts as no lock
 	try {
-		return indexLockPackages(cargoLockSchema.parse(parseRepositoryToml(lockText)).package)
+		return indexLockPackages(cargoLockSchema.parse(parseRepositoryToml(lockText, files)).package)
 	} catch {
 		packageCoverageGaps.push({ filePath: lockPath, packageCoverageReason: "Couldn’t parse Cargo.lock." })
 		return undefined

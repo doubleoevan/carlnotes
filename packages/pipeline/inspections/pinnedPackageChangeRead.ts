@@ -17,6 +17,9 @@ import {
 	findPackageManifestPath,
 	findPythonManifestPaths,
 	findRootManifestPaths,
+	gradleMetadataFolder,
+	isBuildWrapper,
+	isGradleScript,
 	isPackageManifestPath,
 	pythonLockfileNames,
 	pythonManifestPathsByProject,
@@ -50,15 +53,7 @@ export async function pinnedPackageChangeRead({
 	// require source of a supported language and that language's manifest
 	const pathsInSnapshot = [...snapshotFiles.keys()]
 	const rootManifestPaths = findRootManifestPaths(pathsInSnapshot, treeEntries)
-	const declarations = new Set([...rootManifestPaths, ...pathsInSnapshot].filter(isPackageManifestPath))
-	const projects = pythonManifestPathsByProject(treeEntries.map((entry) => entry.path))
-	if (
-		!pathsInSnapshot.some((path) =>
-			path.endsWith(".py")
-				? findPythonManifestPaths(path, projects).some((manifest) => declarations.has(manifest))
-				: findPackageManifestPath(path, declarations, projects),
-		)
-	) {
+	if (!hasSupportedWorkspace(pathsInSnapshot, rootManifestPaths, treeEntries)) {
 		throw new Error("No supported workspace at the pinned commit")
 	}
 
@@ -75,6 +70,12 @@ export async function pinnedPackageChangeRead({
 			packageMetadataGaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the file size limit." })
 		}
 	}
+
+	// note each build wrapper by its path alone. a Fix Prompt names its command, and nothing reads its text
+	for (const { path } of treeEntries.filter((treeEntry) => isBuildWrapper(treeEntry.path))) {
+		metadata.set(path, "")
+	}
+
 	// Scope cached scores to the model, permitted journal and pinned repository inputs.
 	const model = journalScope ? await readInspectionRankIdentity("upgrades").catch(() => undefined) : undefined
 	const rankHash = model
@@ -133,6 +134,23 @@ export async function pinnedPackageChangeRead({
 				)
 		},
 	}
+}
+
+/**
+ * Checks whether a snapshot holds a source file below a manifest of its language that the snapshot has or inherits.
+ */
+export function hasSupportedWorkspace(
+	pathsInSnapshot: string[],
+	rootManifestPaths: string[],
+	treeEntries: RepositoryTreeEntry[],
+): boolean {
+	const declarations = new Set([...rootManifestPaths, ...pathsInSnapshot].filter(isPackageManifestPath))
+	const projects = pythonManifestPathsByProject(treeEntries.map((entry) => entry.path))
+	return pathsInSnapshot.some((path) =>
+		path.endsWith(".py")
+			? findPythonManifestPaths(path, projects).some((manifest) => declarations.has(manifest))
+			: findPackageManifestPath(path, declarations, projects),
+	)
 }
 
 /**
@@ -260,23 +278,31 @@ export function selectPackageMetadata(
 	const selected = selectRootMetadata(entries, snapshotFiles, rootManifestPaths, packageMetadataGaps)
 	let remaining = selected.remaining
 	const paths = selected.paths
-	const manifestPaths = new Set([...snapshotFiles.keys(), ...paths].filter(isPackageManifestPath))
+	// the manifests in the snapshot and among the root manifests, by ecosystem
+	const readPaths = [...snapshotFiles.keys(), ...paths]
+	const manifestPaths = new Set(readPaths.filter(isPackageManifestPath))
 	const projects = pythonManifestPathsByProject(manifestPaths)
 	const names = new Set([...manifestPaths].map((path) => posix.basename(path)))
 	const manifestNames = Object.keys(METADATA_FILE_NAMES).filter((name) => names.has(name))
+	// the folders of the Gradle scripts read, and the root manifests that the first pass has decided
+	const gradleFolders = new Set(readPaths.filter(isGradleScript).map((path) => posix.dirname(path)))
+	const inheritedPaths = new Set(rootManifestPaths)
 
 	// a metadata file beside a picked workspace's manifest, within the limits
 	for (const entry of entries) {
 		const { path, size } = entry
-		if (snapshotFiles.has(path) || sharedExclusion(entry)) {
+		if (snapshotFiles.has(path) || inheritedPaths.has(path) || sharedExclusion(entry)) {
 			continue
 		}
 		const directory = posix.dirname(path)
 		const isPythonLock = pythonLockfileNames.includes(posix.basename(path)) && projects.has(directory)
 		const manifestName = manifestNames.find((name) => METADATA_FILE_NAMES[name]?.includes(posix.basename(path)))
+		// a Gradle lock, properties file or version catalog belongs to the build script of its folder
+		const gradleFolder = gradleMetadataFolder(path)
+		const isGradleMetadata = gradleFolder !== undefined && gradleFolders.has(gradleFolder)
 
 		// skip a file already read and a file outside the picked workspaces
-		if (!isPythonLock && !hasLocalManifest(manifestPaths, directory, manifestName)) {
+		if (!isPythonLock && !isGradleMetadata && !hasLocalManifest(manifestPaths, directory, manifestName)) {
 			continue
 		}
 		// GitHub returns each file in a separate request.

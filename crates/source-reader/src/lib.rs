@@ -12,18 +12,20 @@ pub mod shared_text;
 pub mod snapshot_reader;
 pub mod snapshot_stream;
 
-// one file
+// one file and its syntax tree
 pub mod content_hash;
 pub mod file_reader;
+pub mod file_reading;
 pub mod language;
 pub mod repository_path;
+pub mod syntax_tree;
 
 // the syntax of each language
 pub mod go_syntax;
+pub mod jvm_syntax;
 pub mod python_syntax;
 pub mod rust_syntax;
 pub mod script_syntax;
-pub mod syntax_tree;
 
 // Follow dispatch keys between files.
 mod job_dispatch;

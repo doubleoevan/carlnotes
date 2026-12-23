@@ -80,6 +80,14 @@ fn reports_the_file_a_truncated_stream_ends_in() {
     assert!(read_result["peakResidentBytes"].as_u64().unwrap() > 0);
 }
 
+/// Writes a version catalog whose tables are 3,200 levels deep. The parser accepts the file, and an unoptimized build
+/// needs more than the default stack of a thread to read it.
+fn to_deep_catalog() -> String {
+    let long_key = ["key"; 40].join(".");
+    let deep_table = (0..80).fold("1".to_owned(), |inner_table, _| format!("{{{long_key}={inner_table}}}"));
+    format!("[libraries]\ndeep = {deep_table}\n")
+}
+
 #[test]
 fn ends_every_hostile_file_read_or_named_unread() {
     let hostile_files = [
@@ -93,6 +101,32 @@ fn ends_every_hostile_file_read_or_named_unread() {
         ("nul.ts", "const value = 1;\0\0\0export function run() {}".to_owned()),
         ("picture.ts", "\u{89}PNG\r\n\u{1a}\n\0\0\0\rIHDR".repeat(2_000)),
         ("package.json", "[".repeat(100_000)),
+        ("gradle/libs.versions.toml", to_deep_catalog()),
+        (
+            "nested.kt",
+            format!("fun run() {{{}{}}}", "if (ready) {".repeat(20_000), "}".repeat(20_000)),
+        ),
+        (
+            "nested.java",
+            format!(
+                "class Nested {{ void run() {{{}{}}} }}",
+                "if (ready) {".repeat(20_000),
+                "}".repeat(20_000)
+            ),
+        ),
+        ("chain.kt", format!("val last = first{}", ".next()".repeat(50_000))),
+        (
+            "chain.java",
+            format!("class Chain {{ Object last = first{}; }}", ".next()".repeat(50_000)),
+        ),
+        (
+            "lambdas.kt",
+            format!("val run = {}1{}", "{ ".repeat(20_000), " }".repeat(20_000)),
+        ),
+        (
+            "build.gradle.kts",
+            format!("val name = {}a{}", "\"${".repeat(5_000), "}\"".repeat(5_000)),
+        ),
     ];
     let mut stream_bytes = Vec::new();
     for (path, source_text) in &hostile_files {
@@ -120,5 +154,71 @@ fn ends_every_hostile_file_read_or_named_unread() {
         );
         assert!(unread_paths.contains(&json!({ "path": "binary.ts", "reason": "invalidText" })));
         assert_eq!(read_result["files"][0]["symbols"][0]["name"], "after");
+    }
+}
+
+#[test]
+fn reads_build_files_for_tech_stack_reads_alone() {
+    // write a build file of each name that the reader reads, in path order, with the kind of its manifest
+    let build_files = [
+        (
+            "build.gradle.kts",
+            "gradleBuild",
+            "dependencies {\n    implementation(\"com.acme:freight-core:1.4.0\")\n}\n",
+        ),
+        (
+            "gradle/libs.versions.toml",
+            "gradleVersionCatalog",
+            "[versions]\nfreight = \"1.4.0\"\n",
+        ),
+        (
+            "legacy/build.gradle",
+            "gradleBuild",
+            "dependencies {\n    implementation 'com.acme:freight-core:1.4.0'\n}\n",
+        ),
+        (
+            "legacy/settings.gradle",
+            "gradleSettings",
+            "rootProject.name = 'legacy'\n",
+        ),
+        (
+            "pom.xml",
+            "mavenPom",
+            "<project><groupId>com.acme</groupId><artifactId>freight</artifactId></project>",
+        ),
+        (
+            "settings.gradle.kts",
+            "gradleSettings",
+            "rootProject.name = \"freight\"\ninclude(\":legacy\")\n",
+        ),
+    ];
+
+    // write the files to one stream
+    let mut stream_bytes = Vec::new();
+    for (path, _, source_text) in build_files {
+        stream_bytes.extend(to_snapshot_frame(path, source_text));
+    }
+    let stream_path = write_stream("build-files", &stream_bytes);
+    let build_paths = build_files.map(|(path, ..)| path);
+    let package_manifests = build_files.map(|(path, manifest_kind, _)| json!([path, manifest_kind]));
+
+    // expect a manifest of each file for Tech Stack, and none for the other kinds
+    for (inspection_kind, expected_manifests) in [
+        ("performance", &[][..]),
+        ("security", &[][..]),
+        ("quality", &[][..]),
+        ("upgrades", &package_manifests[..]),
+    ] {
+        let mut read_request = to_request(&stream_path, &build_paths);
+        read_request["inspectionKind"] = json!(inspection_kind);
+        let read_result = to_read_result_json(&run_reader(&read_request));
+        assert_eq!(read_result["unreadPaths"], json!([]), "{inspection_kind}");
+
+        // name each manifest by its path and its kind. the reader returns the manifests in path order
+        let package_manifests = read_result["packageManifests"].as_array().unwrap();
+        let to_path_and_kind =
+            |package_manifest: &Value| json!([package_manifest["path"], package_manifest["manifestKind"]]);
+        let read_manifests: Vec<_> = package_manifests.iter().map(to_path_and_kind).collect();
+        assert_eq!(read_manifests, expected_manifests, "{inspection_kind}");
     }
 }

@@ -6,8 +6,7 @@ import { PackageRegistryError } from "./packageRegistryFetch"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPackageReleaseNoteAvailable } from "./packageReleaseNotes"
 import { isLaterRelease } from "./packageReleaseSupport"
-import { isStableVersion } from "./packageVersions"
-import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
+import { toVersionRules } from "./packageVersions"
 
 // how a report names a registry, the metadata that was read from the registry and a response that holds no metadata
 type RegistryNames = { registryName: string; metadataName: string; toStatusReason: (status: number) => string }
@@ -33,6 +32,11 @@ const REGISTRY_NAMES: Record<PackageEcosystem, RegistryNames> = {
 		metadataName: "crates.io metadata",
 		toStatusReason: (status) =>
 			status === 404 ? "crates.io did not list this crate." : `crates.io returned HTTP ${status} for the crate.`,
+	},
+	maven: {
+		registryName: "Maven Central",
+		metadataName: "Maven Central metadata",
+		toStatusReason: toMavenStatusReason,
 	},
 }
 
@@ -89,6 +93,26 @@ export function unconfirmedPackageReason(ecosystem: PackageEcosystem, packageLab
 	return `Carl skipped the ${registryName} lookup because he couldn’t confirm this ${packageLabel} was public.`
 }
 
+// how many gaps one report lists. a build whose parent cannot be read has one for each package that the parent manages
+const MAX_LISTED_GAPS = 2_000
+
+/**
+ * Lists a report's distinct gaps, and ends a long list with the number of gaps that it leaves out.
+ */
+export function listReportedGaps(packageCoverageGaps: PackageCoverageGap[]): PackageCoverageGap[] {
+	const distinctGaps = [
+		...new Map(packageCoverageGaps.map((coverageGap) => [JSON.stringify(coverageGap), coverageGap])).values(),
+	]
+	const omittedCount = distinctGaps.length - MAX_LISTED_GAPS
+	if (omittedCount <= 0) {
+		return distinctGaps
+	}
+
+	// end the list with the count of the rest
+	const packageCoverageReason = `Incomplete package checks that are not listed: ${omittedCount.toLocaleString("en")}.`
+	return [...distinctGaps.slice(0, MAX_LISTED_GAPS), { packageCoverageReason }]
+}
+
 /**
  * Describes a failed registry lookup without its raw error.
  */
@@ -112,6 +136,16 @@ export function packageRegistryFailureReason(error: unknown, ecosystem: PackageE
 	return `Couldn’t read the package metadata from ${registryName}.`
 }
 
+function toMavenStatusReason(status: number): string {
+	// a package that Maven Central does not publish has no page to read
+	if (status === 404) {
+		return "Maven Central did not list this package."
+	}
+	return status === 429
+		? "Maven Central limited requests for this package."
+		: `Maven Central returned HTTP ${status} for the package.`
+}
+
 /**
  * Lists missing evidence between the installed version and the latest stable release.
  */
@@ -126,11 +160,14 @@ export function packageReleaseCoverageReasons(
 	if (source.incomplete && !reasons.length) {
 		reasons.push("Couldn’t verify the complete release history.")
 	}
+
+	// name a version that the registry doesn't list
 	if (!source.packageMetadataByVersion[dependency.installedPackageVersion]) {
-		reasons.push(`The installed version ${dependency.installedPackageVersion} is missing from ${registryName}.`)
+		const versionLabel = dependency.isDeclaredPackageVersion ? "declared" : "installed"
+		reasons.push(`The ${versionLabel} version ${dependency.installedPackageVersion} is missing from ${registryName}.`)
 	}
 	// require a stable release version for comparison
-	if (!(dependency.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(source.latestStablePackageVersion)) {
+	if (!toVersionRules(dependency.ecosystem).isStableVersion(source.latestStablePackageVersion)) {
 		reasons.push("Couldn’t identify a stable release.")
 		return reasons
 	}
@@ -154,14 +191,11 @@ function packageVersionsMissingEvidence(
 	)
 	// inspect stable versions in range
 	const missingPackageVersions: string[] = []
+	const { compareVersions } = toVersionRules(dependency.ecosystem)
 	for (const version of Object.keys(source.packageMetadataByVersion)) {
 		if (
-			!(dependency.ecosystem === "pypi" ? isStablePythonVersion : isStableVersion)(version) ||
 			!isLaterRelease(dependency, source, version) ||
-			(dependency.ecosystem === "pypi" ? comparePythonVersions : Bun.semver.order)(
-				version,
-				source.latestStablePackageVersion,
-			) > 0
+			compareVersions(version, source.latestStablePackageVersion) > 0
 		) {
 			// skip versions outside the comparison
 			continue

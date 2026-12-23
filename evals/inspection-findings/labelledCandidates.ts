@@ -1,3 +1,4 @@
+import { readSymbolRanges } from "@carlnotes/pipeline/inspections/inspectionSymbolRanges"
 import { collectPerformanceCandidates } from "@carlnotes/pipeline/inspections/performanceCandidates"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import type { InspectionFixture } from "./inspectionFixtures"
@@ -25,19 +26,16 @@ export async function checkLabelledCandidates(
 	const inspectionFindingCandidatesBySubject = collectPerformanceCandidates({ sourceCandidates, repositoryMap })
 	const selectedInspectionFindingCandidates = [...inspectionFindingCandidatesBySubject.values()].flat()
 	function listSymbolCandidates(filePath: string, symbolName: string): typeof selectedInspectionFindingCandidates {
-		// Locate each label in its own source range.
-		const labelledSymbol = repositoryMap.files
-			.find((mapFile) => mapFile.path === filePath)
-			?.symbols.find((mapSymbol) => mapSymbol.name === symbolName)
-		if (!labelledSymbol) {
+		// Locate each label in its own source range. A label can name a method with its class.
+		const labelledFile = repositoryMap.files.find((mapFile) => mapFile.path === filePath)
+		const symbolRanges = readSymbolRanges({ mapFile: labelledFile, symbolName })
+		if (!symbolRanges.length) {
 			throw new Error(`Missing ${shortFixtureName} symbol ${symbolName}`)
 		}
 		// Limit each planted match to the named operation.
 		return selectedInspectionFindingCandidates.filter(
-			(inspectionFindingCandidate) =>
-				inspectionFindingCandidate.path === filePath &&
-				inspectionFindingCandidate.line >= labelledSymbol.line &&
-				inspectionFindingCandidate.line <= labelledSymbol.endLine,
+			({ path, line }) =>
+				path === filePath && symbolRanges.some(({ startLine, endLine }) => startLine <= line && line <= endLine),
 		)
 	}
 	// Check the planted and clean label counts before matching the static candidates.

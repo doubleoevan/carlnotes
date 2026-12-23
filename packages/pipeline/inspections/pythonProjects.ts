@@ -306,7 +306,7 @@ export function readPythonProject(
 			return
 		}
 		// Read standardized metadata and Poetry's dependency tables.
-		applyProject(projectSchema.parse(parseRepositoryToml(text)), declare, filePath)
+		applyProject(projectSchema.parse(parseRepositoryToml(text, files)), declare, filePath)
 	}
 	function applyProject(
 		data: z.infer<typeof projectSchema>,

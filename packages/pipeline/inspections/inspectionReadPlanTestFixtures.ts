@@ -1,12 +1,15 @@
-// the read plan tests' shared baseline: the files of a last read and of the next commit, the last read's evidence and
-// a Performance read of the next commit that is planned against a stored baseline
+// the read plan tests' shared baseline: the files of a last read and of the next commit, the last read's evidence, a
+// baseline from before Java and Kotlin support, a Performance read of the next commit that is planned against a stored
+// baseline, and the read evidence that a finished pass stores
 import { spyOn } from "bun:test"
-import { stubConnectionPool, toSelectionRow } from "@carlnotes/db/connectionPoolStub"
+import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
+import { type SentQuery, stubConnectionPool, toSelectionRow, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import { planInspectionRead } from "./inspectionReadEvidence"
-import type { InspectionReadEvidence, InspectionReadPlan } from "./inspectionReadHistory"
+import { decodeReadEvidence, type InspectionReadEvidence, type InspectionReadPlan } from "./inspectionReadHistory"
 import { toStoredInspectionMap } from "./inspectionRepositoryMap"
+import { inspectionPolicyKey } from "./inspectionScopes"
 import type { RepositoryReader } from "./repositoryReader"
 import { readTestMap, toTestReadEvidence } from "./sourceReadTestFixtures"
 
@@ -53,35 +56,60 @@ export function toLastRead(lastReadFiles: Map<string, string> = LAST_READ_FILES)
 	return toTestReadEvidence(toStoredInspectionMap(readTestMap(lastReadFiles)), LAST_COMMIT_SHA)
 }
 
-/**
- * Plans a Performance read of the next commit against a read baseline. Read evidence is packed as the column stores it,
- * and a stored value is returned as the driver reads it.
- */
-export async function planAgainstBaseline(readBaseline: {
-	readEvidence?: unknown
-	storedReadEvidence?: unknown
-	snapshotFiles?: Map<string, string>
-}): Promise<InspectionReadPlan> {
-	// the connection pool returns the repository's row with the stored baseline
-	stubConnectionPool(({ text }) => {
-		if (!text.includes('from "topic_repositories"')) {
-			return []
-		}
-		const repositoryRow = toSelectionRow(REPOSITORY_SELECTION, {
-			ownerId: "owner-1",
-			readBaseline: readBaseline.readEvidence,
-			inspectedCommitSha: LAST_COMMIT_SHA,
-		})
-		return [
-			readBaseline.readEvidence === undefined ? repositoryRow.with(1, readBaseline.storedReadEvidence) : repositoryRow,
-		]
-	})
+// the Performance policy key of the release before the Java and Kotlin selection rules
+const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey("performance").split(".")
+export const EARLIER_POLICY_KEY = [scopeVersion, Number(fileRulesVersion) - 1, ...otherVersions].join(".")
 
+/**
+ * Returns a complete read at the last commit whose reader took Java and Kotlin as lines and parsed every other
+ * language.
+ */
+export function toBaselineWithoutJvmSyntax(lastReadFiles: Map<string, string>): InspectionReadEvidence {
+	const syntaxLanguages = SYNTAX_LANGUAGES.filter((syntaxLanguage) => !["java", "kotlin"].includes(syntaxLanguage))
+	return { ...toLastRead(lastReadFiles), policyKey: EARLIER_POLICY_KEY, syntaxLanguages }
+}
+
+// a read baseline of the last commit. read evidence is packed as the column stores it, and a stored value is returned
+// as the driver reads it
+type TestReadBaseline = { readEvidence?: unknown; storedReadEvidence?: unknown }
+
+/**
+ * Returns the repository's row with its read baseline, as the read plan selects the row.
+ */
+export function toRepositoryRowWithBaseline({ readEvidence, storedReadEvidence }: TestReadBaseline): unknown[] {
+	const repositoryRow = toSelectionRow(REPOSITORY_SELECTION, {
+		ownerId: "owner-1",
+		readBaseline: readEvidence,
+		inspectedCommitSha: LAST_COMMIT_SHA,
+	})
+	return readEvidence === undefined ? repositoryRow.with(1, storedReadEvidence) : repositoryRow
+}
+
+/**
+ * Plans a Performance read of the next commit against a read baseline.
+ */
+export function planAgainstBaseline(
+	readBaseline: TestReadBaseline & { snapshotFiles?: Map<string, string>; aiModelIdentity?: string },
+): Promise<InspectionReadPlan> {
+	// the connection pool returns the repository's row with the stored baseline
+	stubConnectionPool(({ text }) =>
+		text.includes('from "topic_repositories"') ? [toRepositoryRowWithBaseline(readBaseline)] : [],
+	)
+	return planNextCommitRead(readBaseline.snapshotFiles, readBaseline.aiModelIdentity)
+}
+
+/**
+ * Plans a Performance read of the next commit with the repository row that the test stubbed.
+ */
+export function planNextCommitRead(
+	snapshotFiles: Map<string, string> = NEXT_COMMIT_FILES,
+	aiModelIdentity = "fixture",
+): Promise<InspectionReadPlan> {
 	// the model's identity and a next commit that follows the last commit
-	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
+	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue(aiModelIdentity)
 	const repositoryReader = {
 		compareCommits: async () => ({ isAncestor: true, commitCount: 1 }),
-		listTree: async () => [...NEXT_COMMIT_FILES.keys()].map((filePath) => ({ path: filePath, size: 1 })),
+		listTree: async () => [...snapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 1 })),
 	}
 	return planInspectionRead({
 		topicId: "topic-1",
@@ -90,8 +118,25 @@ export async function planAgainstBaseline(readBaseline: {
 		modulePaths: null,
 		repository: { githubOwner: "acme", githubName: "shop" },
 		reader: repositoryReader as unknown as RepositoryReader,
-		snapshotFiles: readBaseline.snapshotFiles ?? NEXT_COMMIT_FILES,
+		snapshotFiles,
 		ownerFull: false,
 		inspectionPayer: "platform",
 	})
+}
+
+/**
+ * Returns the read evidence that the last update of the inspections table stores.
+ */
+export function toStagedEvidence(sentQueries: SentQuery[]): InspectionReadEvidence {
+	// decode the one sent value that the read evidence column wrote, which is a ciphertext's json text
+	const sentValues = toTableUpdates(sentQueries, "inspections").at(-1)?.values ?? []
+	const stagedEvidence = sentValues
+		.filter((sentValue) => typeof sentValue === "string" && sentValue.startsWith('"'))
+		.map((sentValue) => decodeReadEvidence(sentValue, "topic-1"))
+		.find((decodedValue) => decodedValue.state === "usable")?.evidence
+	// fail the test if the update stores none
+	if (!stagedEvidence) {
+		throw new Error("the last update stores no read evidence")
+	}
+	return stagedEvidence
 }

@@ -10,7 +10,7 @@ use super::names::ValueOrigin;
 use super::operation_rules::RustRule;
 use super::path_resolution::PathResolution;
 use super::values::holds_shell_flag;
-use crate::file_reader::OperationCandidateOptions;
+use crate::file_reading::OperationCandidateOptions;
 use crate::syntax_tree::{MAXIMUM_VALUE_BYTES, to_syntax_child, to_text};
 
 /// Lists the request paths of the model providers' apis.

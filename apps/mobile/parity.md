@@ -361,6 +361,22 @@ web, and native shows the picker in a sheet with switches. Not verified: Android
 native source link through to the browser, and a signed-in Topic page of a real Go Inspection on either client. The
 native story reads Teams from the api, which was not running, so its Teams field showed its load error.
 
+## Declared versions of Maven and Gradle packages
+
+The web reference is `inspection/InspectionTopicSection.tsx` with its `TechStack` story. A Gradle project with no
+lockfile only asks for a version, so the popup's version line starts with **Declared** where every other package's
+line starts with **Installed**. Core's `InspectionPackageChangeInfo` writes the line, and both apps render it through
+their `inspectionFindingElements` adapters. The story's Gradle row comes from
+`packages/core/lib/inspectionTopicPageStories.ts`, which both Storybooks read. No component was added for either app.
+
+Compared on 2026-12-22 in the web Storybook at 375 px and in the code of both adapters. The web popup shows
+**Declared 2.19.0 · Recommended 2.23.1 · Latest at inspection 2.23.1**, then the workspace, the evidence link and the
+call site. Both adapters draw the line in the same small muted text and the links in the link color. The row's package
+link opens the build file at the line that declares the version, through the same `href` from core.
+
+Not verified: the row and its popup on a device or a simulator, the largest text size, and a signed-in Topic page of a
+real Maven or Gradle Inspection on either client.
+
 ## Rendered comparisons to run
 
 The new states to compare with carlnotes.com at 375 pixels, in light and dark, with the result or the gap. Each state

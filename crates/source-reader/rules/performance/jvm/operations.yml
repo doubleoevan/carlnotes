@@ -1,0 +1,313 @@
+# names the types and the operations of the Java and Kotlin Performance checks. both languages read these lists.
+# a type counts only through an import or a declaration, never by its name alone.
+# an entry of operations names a type and the operations on a value or on the name of that type. its chains list the
+# calls that can stand between the value and the operation. an entry with no chains allows none, and "*" allows any
+# number of calls.
+# `isConstructed` counts a construction of the type as an operation
+
+loopQuery:
+  checkName: loopQuery
+  subject: databaseQueries
+  # a lambda of one of these calls runs once for each element
+  perElementOperations:
+    - forEach
+    - forEachIndexed
+    - forEachOrdered
+    - onEach
+    - peek
+    - mapIndexed
+    - mapToInt
+    - mapToLong
+    - mapToDouble
+    - mapToObj
+    - filterNot
+    - associate
+    - associateBy
+    - associateWith
+    - groupBy
+    - sumOf
+    - maxOf
+    - minOf
+    - any
+    - all
+    - none
+    - anyMatch
+    - allMatch
+    - noneMatch
+    - removeIf
+  # a value that holds one result has these calls too. their lambda runs once for each element only on a value
+  # whose type holds many elements
+  manyValueOperations: [map, mapNotNull, flatMap, filter]
+  # a value of one of these types holds one result
+  singleValueTypes:
+    - java.util.Optional
+    - reactor.core.publisher.Mono
+    - java.util.concurrent.CompletableFuture
+    - java.util.concurrent.CompletionStage
+    - kotlin.Result
+    - arrow.core.Either
+    - arrow.core.Option
+    - io.vavr.control.Either
+    - io.vavr.control.Option
+    - io.vavr.control.Try
+  # the repository operations that take every element in one call
+  batchOperations:
+    - findAllById
+    - saveAll
+    - saveAllAndFlush
+    - deleteAll
+    - deleteAllById
+    - deleteAllInBatch
+    - deleteAllByIdInBatch
+    - flush
+  # a call of one of these operations runs a query
+  queryOperations:
+    - type: jakarta.persistence.EntityManager
+      operations: [find, createQuery, createNativeQuery, createNamedQuery, persist, merge, remove, refresh]
+    - type: javax.persistence.EntityManager
+      operations: [find, createQuery, createNativeQuery, createNamedQuery, persist, merge, remove, refresh]
+    - type: org.hibernate.Session
+      operations:
+        - get
+        - load
+        - find
+        - byId
+        - createQuery
+        - createNativeQuery
+        - createNamedQuery
+        - save
+        - persist
+        - merge
+        - update
+        - saveOrUpdate
+        - delete
+        - remove
+        - refresh
+    - type: org.springframework.jdbc.core.JdbcTemplate
+      operations: [query, queryForObject, queryForList, queryForMap, queryForRowSet, queryForStream, update, execute]
+    - type: org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+      operations: [query, queryForObject, queryForList, queryForMap, queryForRowSet, queryForStream, update, execute]
+    - type: org.springframework.jdbc.core.simple.JdbcClient
+      operations: [sql]
+  # a type with one of these annotations maps to database rows
+  entityTypes:
+    - jakarta.persistence.Entity
+    - jakarta.persistence.MappedSuperclass
+    - jakarta.persistence.Embeddable
+    - javax.persistence.Entity
+    - javax.persistence.MappedSuperclass
+    - javax.persistence.Embeddable
+  # a relation with one of these annotations loads on its first read, unless the annotation fetches eagerly
+  lazyRelationTypes:
+    - jakarta.persistence.OneToMany
+    - jakarta.persistence.ManyToMany
+    - jakarta.persistence.ElementCollection
+    - javax.persistence.OneToMany
+    - javax.persistence.ManyToMany
+    - javax.persistence.ElementCollection
+  # a relation with one of these annotations loads with its owner, unless the annotation fetches lazily
+  eagerRelationTypes:
+    - jakarta.persistence.ManyToOne
+    - jakarta.persistence.OneToOne
+    - javax.persistence.ManyToOne
+    - javax.persistence.OneToOne
+  # a relation with one of these annotations loads for many owners in one query
+  batchedRelationTypes: [org.hibernate.annotations.BatchSize]
+  # a repository method with one of these annotations fetches relations with its rows
+  fetchingTypes: [org.springframework.data.jpa.repository.EntityGraph]
+  # a repository method with one of these annotations fetches relations if its query text joins and fetches
+  queryTextTypes: [org.springframework.data.jpa.repository.Query]
+
+databaseRead:
+  checkName: unboundedRead
+  subject: databaseQueries
+  # the repository operations that read every row
+  finderOperations: [findAll]
+  # a repository method whose name starts with one of these words and names `By` is a derived query
+  derivedPrefixes: [find, read, get, query, search, stream]
+  # a derived query with one of these words before `By` returns a limited number of rows
+  limitingWords: [Top, First]
+  # an argument or a parameter of one of these types limits the rows
+  boundTypes:
+    - org.springframework.data.domain.Pageable
+    - org.springframework.data.domain.PageRequest
+    - org.springframework.data.domain.Limit
+    - org.springframework.data.domain.ScrollPosition
+  # a result of one of these types holds every row in memory
+  collectionTypes:
+    - java.util.List
+    - java.util.Collection
+    - java.util.Set
+    - java.lang.Iterable
+    - kotlin.collections.List
+    - kotlin.collections.Collection
+    - kotlin.collections.Set
+    - kotlin.collections.Iterable
+    - kotlin.collections.MutableList
+    - kotlin.collections.MutableSet
+  # a result of one of these types reads row by row until the code collects it
+  streamTypes:
+    - reactor.core.publisher.Flux
+    - kotlinx.coroutines.flow.Flow
+    - java.util.stream.Stream
+  # a call of one of these operations holds every row of a stream in memory. `performance/kotlin/operations.yml`
+  # names the operations of a Kotlin file
+  collectOperations: [collectList, collect, toList, toSet]
+  # a call of one of these operations makes a query
+  queryCreateOperations:
+    - type: jakarta.persistence.EntityManager
+      operations: [createQuery, createNativeQuery, createNamedQuery]
+    - type: javax.persistence.EntityManager
+      operations: [createQuery, createNativeQuery, createNamedQuery]
+    - type: org.hibernate.Session
+      operations: [createQuery, createNativeQuery, createNamedQuery, createSQLQuery, createCriteria]
+  # a value of one of these types is a query
+  queryTypes:
+    - jakarta.persistence.Query
+    - jakarta.persistence.TypedQuery
+    - javax.persistence.Query
+    - javax.persistence.TypedQuery
+    - org.hibernate.query.Query
+    - org.hibernate.query.NativeQuery
+    - org.hibernate.Query
+  # a call of one of these operations on a query reads every row
+  queryReadOperations: [getResultList, list]
+  # a call of one of these operations on a query limits the rows
+  queryLimitOperations: [setMaxResults]
+
+blockingRequest:
+  checkName: blockingRequest
+  subject: hotPathIo
+  # a function that returns one of these types must not block its thread
+  reactiveTypes:
+    - reactor.core.publisher.Mono
+    - reactor.core.publisher.Flux
+    - kotlinx.coroutines.flow.Flow
+  # a call of one of these operations blocks its thread
+  blockingOperations:
+    - { type: reactor.core.publisher.Mono, operations: [block, blockOptional], chains: ["*"] }
+    - { type: reactor.core.publisher.Flux, operations: [blockFirst, blockLast, toIterable, toStream], chains: ["*"] }
+    - type: org.springframework.web.reactive.function.client.WebClient
+      operations: [block, blockOptional, blockFirst, blockLast]
+      chains: ["*"]
+    - type: org.springframework.data.repository.reactive.ReactiveCrudRepository
+      operations: [block, blockOptional, blockFirst, blockLast]
+      chains: ["*"]
+    - type: org.springframework.data.r2dbc.repository.R2dbcRepository
+      operations: [block, blockOptional, blockFirst, blockLast]
+      chains: ["*"]
+    - type: org.springframework.data.mongodb.repository.ReactiveMongoRepository
+      operations: [block, blockOptional, blockFirst, blockLast]
+      chains: ["*"]
+    - { type: java.lang.Thread, operations: [sleep] }
+    - type: org.springframework.web.client.RestTemplate
+      operations:
+        - getForObject
+        - getForEntity
+        - postForObject
+        - postForEntity
+        - postForLocation
+        - patchForObject
+        - exchange
+        - execute
+        - put
+        - delete
+    - type: org.springframework.jdbc.core.JdbcTemplate
+      operations: [query, queryForObject, queryForList, queryForMap, queryForRowSet, queryForStream, update, execute]
+    - type: org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+      operations: [query, queryForObject, queryForList, queryForMap, queryForRowSet, queryForStream, update, execute]
+    - { type: javax.sql.DataSource, operations: [getConnection] }
+    - { type: java.sql.Connection, operations: [prepareStatement, prepareCall, createStatement, commit, rollback] }
+    - { type: java.sql.Statement, operations: [execute, executeQuery, executeUpdate, executeBatch] }
+    - { type: java.sql.PreparedStatement, operations: [execute, executeQuery, executeUpdate, executeBatch] }
+    - type: java.nio.file.Files
+      operations:
+        [readAllBytes, readAllLines, readString, lines, newBufferedReader, newInputStream, write, writeString, copy]
+    - type: java.io.File
+      operations: [readText, readLines, readBytes, writeText, writeBytes, appendText, forEachLine, useLines]
+    - { type: java.io.FileInputStream, isConstructed: true }
+    - { type: java.io.FileOutputStream, isConstructed: true }
+    - { type: java.io.FileReader, isConstructed: true }
+    - { type: java.io.FileWriter, isConstructed: true }
+
+fanOut:
+  checkName: unboundedRead
+  subject: concurrencyAndJobs
+  # a call of one of these operations starts a task. an argument after the task can name an executor
+  startOperations:
+    - { type: java.util.concurrent.CompletableFuture, operations: [supplyAsync, runAsync] }
+  # a call of one of these operations gives a task to an executor
+  submitOperations: [submit, execute, invokeAll]
+  # an executor that one of these operations makes starts a thread for every task
+  unlimitedExecutorOperations:
+    - type: java.util.concurrent.Executors
+      operations: [newCachedThreadPool, newVirtualThreadPerTaskExecutor, newThreadPerTaskExecutor]
+  # a call of one of these operations starts a thread with no limit
+  threadOperations:
+    - { type: java.lang.Thread, operations: [startVirtualThread] }
+    - { type: java.lang.Thread, operations: [start, unstarted], chains: [ofVirtual, ofVirtual.name] }
+  # a use of a value of one of these types around the work limits the tasks in flight
+  semaphoreTypes:
+    - java.util.concurrent.Semaphore
+    - kotlinx.coroutines.sync.Semaphore
+  # a call of one of these operations splits a collection into chunks
+  chunkOperations: [chunked, windowed, partition]
+  # a call of one of these operations makes a collection from the elements that the call writes
+  literalCollectionOperations: [listOf, setOf, arrayOf, mutableListOf, of, asList]
+
+modelCall:
+  checkName: modelCall
+  subject: aiCalls
+  # a call of one of these operations asks a model
+  operations:
+    # Spring AI
+    - { type: org.springframework.ai.chat.client.ChatClient, operations: [call, stream], chains: ["*"] }
+    - { type: org.springframework.ai.chat.model.ChatModel, operations: [call, stream] }
+    - { type: org.springframework.ai.chat.model.StreamingChatModel, operations: [stream] }
+    - { type: org.springframework.ai.embedding.EmbeddingModel, operations: [embed, embedForResponse, call] }
+    # LangChain4j, under both names of its chat model
+    - { type: dev.langchain4j.model.chat.ChatLanguageModel, operations: [chat, generate] }
+    - { type: dev.langchain4j.model.chat.ChatModel, operations: [chat, doChat] }
+    - { type: dev.langchain4j.model.chat.StreamingChatLanguageModel, operations: [chat, generate] }
+    - { type: dev.langchain4j.model.chat.StreamingChatModel, operations: [chat, doChat] }
+    - { type: dev.langchain4j.model.embedding.EmbeddingModel, operations: [embed, embedAll] }
+    - { type: dev.langchain4j.service.AiServices, operations: [create, builder] }
+    # the OpenAI Java SDK
+    - type: com.openai.client.OpenAIClient
+      operations: [create, createStreaming]
+      chains: [chat.completions, responses, embeddings]
+    - type: com.openai.client.OpenAIClientAsync
+      operations: [create, createStreaming]
+      chains: [chat.completions, responses, embeddings]
+    # the Anthropic Java SDK
+    - type: com.anthropic.client.AnthropicClient
+      operations: [create, createStreaming]
+      chains: [messages, beta.messages]
+    - type: com.anthropic.client.AnthropicClientAsync
+      operations: [create, createStreaming]
+      chains: [messages, beta.messages]
+    # the AWS Bedrock runtime client
+    - type: software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeClient
+      operations: [converse, converseStream, invokeModel, invokeModelWithResponseStream]
+    - type: software.amazon.awssdk.services.bedrockruntime.BedrockRuntimeAsyncClient
+      operations: [converse, converseStream, invokeModel, invokeModelWithResponseStream]
+
+workerQueue:
+  checkName: workerQueue
+  subject: capacityAndDeploys
+  # a function or a type with one of these annotations is a registered worker
+  annotationTypes:
+    - org.springframework.scheduling.annotation.Scheduled
+    - org.springframework.kafka.annotation.KafkaListener
+    - org.springframework.amqp.rabbit.annotation.RabbitListener
+    - io.awspring.cloud.sqs.annotation.SqsListener
+    - org.springframework.cloud.aws.messaging.listener.annotation.SqsListener
+    - org.springframework.jms.annotation.JmsListener
+  # a call of one of these operations registers a worker
+  operations:
+    - { type: io.temporal.worker.WorkerFactory, operations: [newWorker] }
+    - type: io.temporal.worker.WorkerFactory
+      operations: [registerWorkflowImplementationTypes, registerActivitiesImplementations]
+      chains: [newWorker]
+    - type: io.temporal.worker.Worker
+      operations: [registerWorkflowImplementationTypes, registerActivitiesImplementations]

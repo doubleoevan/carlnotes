@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, watch } from "node:fs"
 import { readFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readInspectionSource, readSourceBatch } from "./inspectionSourceReader"
+import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
+import { readInspectionSource, readSourceBatch, toOutputBudget } from "./inspectionSourceReader"
 import { toPeakResidentBytes } from "./readerTreeMemory"
 import { ReaderLimitError } from "./sourceReader"
 import {
@@ -275,6 +276,19 @@ async function helperState(helperProcessId: number): Promise<string> {
 		throw statusReadError
 	}
 }
+
+test("a selection may return twice its text and never more than the size limit", () => {
+	// repeat one file's text, so that the selection takes no more memory than the file
+	const fileText = "a".repeat(1_000_000)
+	const toSelection = (fileCount: number): Map<string, string> =>
+		new Map(Array.from({ length: fileCount }, (_, i) => [`src/file-${i}.ts`, fileText]))
+
+	// a small selection has the minimum, and a selection over half the size limit has the size limit
+	expect(toOutputBudget(toSelection(1)).remainingBytes).toBe(16 * 1024 * 1024)
+	expect(toOutputBudget(toSelection(40)).remainingBytes).toBe(80_000_000)
+	expect(toOutputBudget(toSelection(173)).remainingBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
+	expect(toOutputBudget(toSelection(345)).remainingBytes).toBe(INSPECTION_SIZE_LIMIT_BYTES)
+})
 
 test("a read returns no more result text than its output budget holds", async () => {
 	const files = new Map([["a.ts", "export const a = 1"]])

@@ -19,6 +19,12 @@ rustRoute: '\.(?:route|route_service|nest|nest_service|at|mount)\s*\(\s*"/|\b(?:
 rustJob: '(?i:\b(?:cron|schedule|workflow)\b)|\b(?:interval(?:_at)?|enqueue\w*|perform_async|perform_in)\s*\('
 rustQueryCall: '\.(?:select|query(?:_\w+)?|execute(?:_\w+)?|batch_execute|simple_query|exec_(?:drop|first|fold|iter|map)|fetch_(?:all|many|one|optional)|get_results?|(?:delete|find|insert|replace|update)_(?:one|many)\w*|count_documents)\s*(?:::<[^()]*>\s*)?\(\s*(?:[^)\s]|$)|\bquery\w*!\s*\('
 
+# the same signals in Java and Kotlin. a route's path starts with a slash, as in `app.get("/orders", list)` and
+# `route(GET("/orders"), list)`. `headers.get("Accept")` and `Paths.get("/etc/hosts")` read a value, and
+# `@GET("/orders")` marks a client. `placeOrder.execute(order)` runs no query
+jvmRoute: '(?:(?:\s|\)|\b[a-z_]\w*)\.(?i:get|post|put|patch|delete|route)|(?:^|[^@\w])(?:GET|POST|PUT|PATCH|DELETE))\s*\(\s*"/'
+jvmQueryCall: '\.(?:select(?:From|All)?|query(?:For\w+)?|execute(?:Query|Update)|rawQuery|execSQL)\s*\('
+
 # a declaration and a quoted import in a language without a grammar
 declaration: '^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(class|type|interface|enum|const|let|var|function|def|func|struct|fn|trait)\s+([A-Za-z_$][\w$]*)'
 exportedDeclaration: '^\s*(?:export |pub |def |class )'
@@ -32,12 +38,12 @@ quotedQueueName: '["'']([\w.-]{1,128})["'']'
 # documentation paths, comment lines and settings files
 documentationPath: '(?i)(?:\.(?:md|mdx|txt|rst)$|(?:^|/)readme(?:\.[^./]+)?$|(?:^|/)(?:docs?|documentation)(?:/|$))'
 commentLine: '^\s*(?://|#|\*)'
-settingsPath: '(?i)\.(?:jsonc?|ya?ml|toml)$'
+settingsPath: '(?i)\.(?:jsonc?|ya?ml|toml|properties)$'
 
 # files and settings that control a model call or a worker without a source import
-modelControlPath: '(?i)(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|[cm]?[jt]sx?|py|rb|go|rs|sh)$'
+modelControlPath: '(?i)(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|sh)$'
 modelSetting: '(?i)\b(?:budget|token_limit|model_timeout|retry_policy)["'']?\s*[:=]'
-workerControlPath: '(?i)(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|[cm]?[jt]sx?|py|rb|go|rs|sh)$'
+workerControlPath: '(?i)(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|sh)$'
 workerSetting: '(?i)\b(?:workers?|queues?|replicas|autoscaling)["'']?\s*[:=]'
 
 # a call that blocks the thread, and a database call with what surrounds it

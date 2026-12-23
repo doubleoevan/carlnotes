@@ -6,6 +6,7 @@ import { holdsSymbolName, toFileLines } from "./inspectionFindingFingerprint"
 import type { PerformanceFindingReport } from "./inspectionFindingReports"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { readSymbolRanges } from "./inspectionSymbolRanges"
+import { isJvmBuildFile } from "./packageManifestPaths"
 import { isFileFindingType } from "./verifyQualityInspectionFinding"
 
 const MAX_FINDING_RANGE_LINES = 200
@@ -43,7 +44,7 @@ export function verifyFindingLocations({
 			fileLines,
 			mapFile,
 			report,
-			isNamingGroup: site === report && findingType === "moduleNamingAndComments",
+			canOmitName: site === report && canOmitSymbolName(filePath, findingType),
 		})
 		if (reason) {
 			return { reason }
@@ -74,15 +75,22 @@ export function verifyFindingLocations({
 	return { corrections }
 }
 
+// a naming group cites several declarations of a module. a Maven or Gradle build can decide a package's version on a
+// line that names no package, such as a property. the source reader found that line
+function canOmitSymbolName(filePath: string, findingType: InspectionFindingType): boolean {
+	const isPackageDeclaration = findingType === "reviewPackageChange" || findingType === "replacePackage"
+	return findingType === "moduleNamingAndComments" || (isPackageDeclaration && isJvmBuildFile(filePath))
+}
+
 type Location = {
 	site: Site
 	fileLines: string[]
 	mapFile: InspectionRepositoryMapFile | undefined
 	report: PerformanceFindingReport
-	isNamingGroup: boolean
+	canOmitName: boolean
 }
 
-function lineRangeError({ site, fileLines, mapFile, report, isNamingGroup }: Location): string | null {
+function lineRangeError({ site, fileLines, mapFile, report, canOmitName }: Location): string | null {
 	// never repair a reversed, oversized or displaced citation
 	const { filePath, startLine, focusLine, symbolName } = site
 	const submitted = `lines ${startLine} to ${site.endLine}`
@@ -97,8 +105,8 @@ function lineRangeError({ site, fileLines, mapFile, report, isNamingGroup }: Loc
 	if (startLine > endLine || focusLine < startLine || focusLine > endLine) {
 		return `focusLine ${focusLine} is outside ${submitted} in ${filePath} (${fileLines.length} lines)`
 	}
-	// a module can cite several declarations. a clipped citation must still identify real source text
-	if (endLine === site.endLine && isNamingGroup) {
+	// a citation with no name must still identify real source text if its range is clipped
+	if (endLine === site.endLine && canOmitName) {
 		return null
 	}
 	// verify the cited focus against the retained text

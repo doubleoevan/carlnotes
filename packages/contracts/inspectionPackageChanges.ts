@@ -11,7 +11,7 @@ const exclusions: [string, RegExp][] = [
 	["editor", /(^|\/)\.(claude|codex|cursor|vscode|idea|worktrees?)\//i],
 	[
 		"generated",
-		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache)|[^/]+\.egg-info|\.next|\.cache)\/|\.(?:min|gen|generated|pb)\.|_pb2\./i,
+		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.cache)\/|\.(?:min|gen|generated|pb)\.|_pb2\./i,
 	],
 	[
 		"data",
@@ -19,29 +19,56 @@ const exclusions: [string, RegExp][] = [
 	],
 	["docs", /(^|\/)(docs?|documentation)\/.*\.(?:mdx?|rst|txt|adoc)$/i],
 ]
+
+// a Java or Kotlin source root, which is src, then a source set, then the language's folder
+const SOURCE_ROOT_PATTERN = /(^|\/)src\/[^/]+\/(?:java|kotlin)\//
+// the folders of generated source and of Gradle's cache. the folder rules still read these names below a source root
+const GENERATED_FOLDER_PATTERN = /^(?:__generated__|generated(?:-(?:test-)?sources)?|\.gradle)$/i
+
+/**
+ * Returns a path as the folder rules read it, without the package folders below a Java or Kotlin source root.
+ */
+export function toSourceRootPath(path: string): string {
+	const sourceRootMatch = SOURCE_ROOT_PATTERN.exec(path)
+	if (!sourceRootMatch) {
+		return path
+	}
+	// split the package folders from the file name below the source root
+	const sourceRootEnd = sourceRootMatch.index + sourceRootMatch[0].length
+	const packageFolderNames = path.slice(sourceRootEnd).split("/")
+	const fileName = packageFolderNames.pop() ?? ""
+	// keep a generated folder because it holds no written source
+	const generatedFolderNames = packageFolderNames.filter((folderName) => GENERATED_FOLDER_PATTERN.test(folderName))
+	return path.slice(0, sourceRootEnd) + [...generatedFolderNames, fileName].join("/")
+}
+
 /**
  * Returns the selection rule that excludes a package path.
  */
 export function inspectionPathExclusion(path: string): string | undefined {
-	return exclusions.find(([, pattern]) => pattern.test(path))?.[0]
+	const sourceRootPath = toSourceRootPath(path)
+	return exclusions.find(([, exclusionPattern]) => exclusionPattern.test(sourceRootPath))?.[0]
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands
-export const packageEcosystems = ["npm", "go", "pypi", "cargo"] as const
+export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven"] as const
 export type PackageEcosystem = (typeof packageEcosystems)[number]
 
-// the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site
+// the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site.
+// a Gradle workspace names its own build file as the declaration path
 const ECOSYSTEM_MANIFEST_NAMES = {
 	npm: "package.json",
 	go: "go.mod",
 	pypi: "pyproject.toml",
 	cargo: "Cargo.toml",
+	maven: "pom.xml",
 } as const
 export const PACKAGE_PAGE_URL_PREFIXES = {
 	npm: "https://www.npmjs.com/package/",
 	go: "https://pkg.go.dev/",
 	pypi: "https://pypi.org/project/",
 	cargo: "https://crates.io/crates/",
+	maven: "https://central.sonatype.com/artifact/",
 } as const
 
 /**
@@ -55,7 +82,9 @@ export function toEcosystemManifestName(ecosystem: PackageEcosystem = "npm"): st
  * Returns the url of a package's page on its registry's site.
  */
 export function toPackagePageUrl(ecosystem: PackageEcosystem, packageName: string): string {
-	return `${PACKAGE_PAGE_URL_PREFIXES[ecosystem]}${packageName}`
+	// a Maven package is named group:artifact and its page is at group/artifact
+	const pagePath = ecosystem === "maven" ? packageName.replace(":", "/") : packageName
+	return `${PACKAGE_PAGE_URL_PREFIXES[ecosystem]}${pagePath}`
 }
 
 // a failed check can identify a package, a file, or both
@@ -84,6 +113,8 @@ export const inspectionPackageChange = z.object({
 	ecosystem: z.enum(packageEcosystems).optional(),
 	packageName: z.string(),
 	installedPackageVersion: z.string(),
+	// set if the build only asks for the version and no lockfile confirms what it installs
+	isDeclaredPackageVersion: z.boolean().optional(),
 	latestStablePackageVersion: z.string(),
 	targetPackageVersion: z.string().optional(),
 	replacementPackageName: z.string().optional(),
@@ -92,6 +123,9 @@ export const inspectionPackageChange = z.object({
 	packageVersionPublishedAt: z.string(),
 	declaringWorkspacePaths: z.array(z.string()),
 	declarationPath: z.string().optional(),
+	// the first line of the declaration that decides the version. set for a Maven package, whose version can come from a
+	// declaration that names no package
+	declarationLine: z.number().optional(),
 	packageCallSites: z.array(packageCallSite),
 	packageChangeKinds: z.array(z.enum(packageChangeKinds)),
 	packageChangeReason: z.string(),
@@ -107,6 +141,16 @@ export const inspectionPackageChange = z.object({
 // Only the encrypted publication needs the old manifest reviews covered by a rename.
 export type InspectionPackageChange = z.infer<typeof inspectionPackageChange> & {
 	replacedReviewFingerprints?: string[]
+}
+
+/**
+ * Returns the current version's label, which says declared if no lockfile confirms what the build installs.
+ */
+export function toCurrentPackageVersionLabel({
+	installedPackageVersion,
+	isDeclaredPackageVersion,
+}: Pick<InspectionPackageChange, "installedPackageVersion" | "isDeclaredPackageVersion">): string {
+	return `${isDeclaredPackageVersion ? "Declared" : "Installed"} ${installedPackageVersion}`
 }
 
 /**

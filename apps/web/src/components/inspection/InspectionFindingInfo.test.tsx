@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { toTestTopicResponse } from "@carlnotes/contracts/topicFeedTestFixtures"
 import { FixPromptPanel } from "@carlnotes/core/components/FixPromptDialog"
 import { InspectionFindingInfo } from "@carlnotes/core/components/InspectionFindingInfo"
+import { InspectionPackageChangeInfo } from "@carlnotes/core/components/InspectionPackageChangeInfo"
 import { FIX_PROMPT_STORY_STATES, FIX_PROMPT_STORY_SUBJECT } from "@carlnotes/core/lib/fixPromptDialogStories"
 import { INSPECTION_STORY_TOPIC_FIELDS, toStoryFindingsState } from "@carlnotes/core/lib/inspectionTopicPageStories"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -67,3 +68,47 @@ for (const canReadFixPrompts of [true, false]) {
 		}
 	})
 }
+
+test("a package change says declared if no lockfile confirms its version and calls a package page evidence", async () => {
+	// one Maven release on GitHub with notes
+	const packageChange = {
+		ecosystem: "maven" as const,
+		packageName: "com.example.orders:order-kit",
+		installedPackageVersion: "2.19.0",
+		targetPackageVersion: "2.23.1",
+		latestStablePackageVersion: "2.23.1",
+		packageVersionPublishedAt: "2026-12-13",
+		declaringWorkspacePaths: ["services/worker"],
+		packageCallSites: [],
+		packageChangeKinds: ["New features" as const],
+		packageChangeReason: "The worker can stream an order file.",
+		packageChangeSummary: "Stream a large order file with readTree()",
+		packageEvidenceUrl: "https://github.com/example/order-kit/releases/tag/2.23.1",
+		packageChangeImpactScore: 1,
+		isPackageMigrationPlanRequired: false,
+	}
+	const renderPackageChange = (
+		packageChangeFields: Partial<typeof packageChange> & { isDeclaredPackageVersion?: boolean },
+	) =>
+		renderWithRouter(
+			<InspectionPackageChangeInfo
+				packageChange={{ ...packageChange, ...packageChangeFields }}
+				elements={INSPECTION_FINDING_INFO_ELEMENTS}
+			/>,
+		)
+
+	// a version that a lockfile or Maven itself settles is installed
+	const installedHtml = await renderPackageChange({})
+	expect(installedHtml).toContain("Installed 2.19.0")
+	expect(installedHtml).toContain("Release notes for 2.23.1")
+
+	// a Gradle project with no lockfile, and a release that only Maven Central describes
+	const declaredHtml = await renderPackageChange({
+		isDeclaredPackageVersion: true,
+		packageEvidenceUrl: "https://central.sonatype.com/artifact/com.example.orders/order-kit/2.23.1",
+	})
+	expect(declaredHtml).toContain("Declared 2.19.0")
+	expect(declaredHtml).not.toContain("Installed")
+	expect(declaredHtml).toContain("Evidence")
+	expect(declaredHtml).not.toContain("Release notes")
+})

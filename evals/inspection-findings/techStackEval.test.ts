@@ -39,6 +39,7 @@ test.each<[TechStackFixtureName, number, number]>([
 	["tech-stack", 10, 10],
 	["tech-stack-go", 7, 6],
 	["tech-stack-rust", 3, 4],
+	["tech-stack-jvm", 3, 5],
 ])("the %s fixture scores every label with no request", async (fixtureName, plantedCount, cleanCount) => {
 	refuseRankingAlone()
 	const { report } = await readOffline(fixtureName)
@@ -81,6 +82,36 @@ test("the Rust fixture reports its three actions in order and a gap for the crat
 		{ packageName: "parcel-check", packageCoverageReason: "Couldn’t identify a stable release." },
 		{ packageName: "parcel-legacy", packageCoverageReason: "Couldn’t identify a stable release." },
 	])
+})
+
+test("the JVM fixture reports its three actions in order, two in the Maven build and one in the Gradle project", async () => {
+	refuseRankingAlone()
+	const { report, result } = await readOffline("tech-stack-jvm")
+
+	// the adoption and the review cite their call, and the replacement cites the declaration of the moved artifact
+	expect(
+		result.inspectionFindings.map(({ filePath, findingType, focusLine, symbolName }) => [
+			filePath,
+			findingType,
+			focusLine,
+			symbolName,
+		]),
+	).toEqual([
+		[
+			"orders/src/main/java/com/example/stock/orders/OrderReader.java",
+			"adoptPackageFeature",
+			11,
+			"ObjectMapper.readTree",
+		],
+		["orders/pom.xml", "replacePackage", 29, "mysql:mysql-connector-java"],
+		[
+			"labels/src/main/kotlin/com/example/stock/labels/LabelClient.kt",
+			"reviewPackageChange",
+			9,
+			"OkHttpClient.newCall",
+		],
+	])
+	expect(report.packageCoverageGaps).toEqual([])
 })
 
 test("a fixture whose digest differs from the pinned digest is refused before any model call", async () => {

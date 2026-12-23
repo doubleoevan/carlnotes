@@ -1,5 +1,7 @@
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import { INSPECTION_TASK_QUEUE, INSPECTION_WRITE_TASK_QUEUE } from "@carlnotes/contracts/inspectionWork"
+import { inspectionCallContext } from "@carlnotes/models/inspectionCallContext"
+import { isFindingDecision } from "@carlnotes/models/inspectionDecisionModel"
 import {
 	inspectionFetch,
 	withInspectionCalls,
@@ -84,6 +86,15 @@ async function storeFixtureSnapshot(scope: InspectionChaosScope): Promise<void> 
 	await saveInspectionCommitPages(pin, { snapshotFiles, treeEntries: entries })
 }
 
+/**
+ * Returns the model that serves the current call. Outside Security only Fable may judge a finding.
+ */
+export function toFixtureModelId(): string {
+	const callContext = inspectionCallContext.getStore()
+	const needsFable = !!callContext && callContext.inspectionKind !== "security" && isFindingDecision(callContext.role)
+	return needsFable ? "claude-fable-5-2" : "claude-opus-5-5"
+}
+
 // exercise real pre-dispatch holds and token receipts with an offline provider.
 async function simulateProviderCall(): Promise<void> {
 	const send = inspectionFetch(
@@ -92,7 +103,7 @@ async function simulateProviderCall(): Promise<void> {
 		async () =>
 			Response.json({
 				id: crypto.randomUUID(),
-				model: "claude-opus-5-5",
+				model: toFixtureModelId(),
 				usage: { input_tokens: 100, output_tokens: 1 },
 			}),
 		"inspection",

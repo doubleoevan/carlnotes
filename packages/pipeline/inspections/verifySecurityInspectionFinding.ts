@@ -2,6 +2,7 @@
 // weakness, every control on it read, a committed credential's value, the secret values no stored text may hold, and
 // each Security finding type's severity limit
 import { type InspectionFindingSeverity, inspectionFindingSeverities } from "@carlnotes/contracts/inspectionFindings"
+import { toSourceRootPath } from "@carlnotes/contracts/inspectionPackageChanges"
 import {
 	FINDING_TYPE_SUBJECTS,
 	type InspectionFindingType,
@@ -78,20 +79,26 @@ export function verifySecurityInspectionFinding(
 		return { status: "refused", reason: "Cite nonempty lines in the snapshot" }
 	}
 
-	// a committed credential needs a value in its lines
-	const linesText = toFileLines(snapshotFiles.get(filePath) ?? "")
-		.slice(startLine - 1, endLine)
-		.join("\n")
-	if (findingType === "hardcodedSecret" && !findSecretValues(linesText).length) {
-		const refusalReason = `lines ${startLine} to ${endLine} hold no credential value. A placeholder, an example value or an environment variable is no finding`
-		return { status: "refused", reason: refusalReason }
-	}
-
 	// the secret values of every cited file, which no stored text or symbol name may hold
 	const secretValues = findFileSecretValues(
 		snapshotFiles,
 		citedSites.map(({ path: citedPath }) => citedPath),
 	)
+
+	// a committed credential needs a value in its lines. some values count only in a file of their type
+	const linesText = toFileLines(snapshotFiles.get(filePath) ?? "")
+		.slice(startLine - 1, endLine)
+		.join("\n")
+	const hasCredential =
+		secretValues.some((secretValue) => linesText.includes(secretValue)) || findSecretValues(linesText).length > 0
+
+	// refuse a report of a committed credential whose lines hold none
+	if (findingType === "hardcodedSecret" && !hasCredential) {
+		const refusalReason = `lines ${startLine} to ${endLine} hold no credential value. A placeholder, an example value or an environment variable is no finding`
+		return { status: "refused", reason: refusalReason }
+	}
+
+	// name the variable and never the value
 	if (secretValues.some((secretValue) => symbolName.includes(secretValue))) {
 		return { status: "refused", reason: "Name the variable or the function as symbolName, never the value" }
 	}
@@ -177,11 +184,11 @@ function toSecuritySeverityLimit(
 }
 
 // whether a credential is a test or example one: in a test, fixture, example or sample path, or every value its lines
-// hold in a provider's test mode
+// hold in a provider's test mode. a package below a Java or Kotlin source root is no such path
 function isTestCredential({ filePath, linesText }: { filePath: string; linesText: string }): boolean {
-	const secretValues = findSecretValues(linesText)
+	const secretValues = findSecretValues(linesText, filePath)
 	return (
-		TEST_CREDENTIAL_PATH_PATTERN.test(filePath) ||
+		TEST_CREDENTIAL_PATH_PATTERN.test(toSourceRootPath(filePath)) ||
 		(secretValues.length > 0 && secretValues.every((secretValue) => TEST_MODE_SECRET_PATTERN.test(secretValue)))
 	)
 }

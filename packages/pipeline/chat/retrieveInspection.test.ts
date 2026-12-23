@@ -156,9 +156,15 @@ test("Tech Stack chat includes partial coverage and package evidence without pri
 		packageChangeImpactScore: 1,
 		isPackageMigrationPlanRequired: false,
 	}
+	const declaredPackageChange = {
+		...packageChange,
+		ecosystem: "maven",
+		packageName: "com.example:order-kit",
+		isDeclaredPackageVersion: true,
+	}
 	stubInspection("upgrades", {
 		packageChanges: {
-			rows: [packageChange],
+			rows: [packageChange, declaredPackageChange],
 			incomplete: true,
 			fixGuidanceByPackageChangeActionId: { first: "private guidance" },
 		},
@@ -166,7 +172,10 @@ test("Tech Stack chat includes partial coverage and package evidence without pri
 	const context = await retrieveChatContext("inspection-1", "Which ESLint version?", "reader", false)
 	expect(context?.inspectionBlock).toContain("Tech Stack inspection")
 	expect(context?.inspectionBlock).toContain("Partial coverage")
-	expect(context?.inspectionBlock).toContain("eslint 8.47.0")
+
+	// a version with no lockfile to confirm it reads as declared
+	expect(context?.inspectionBlock).toContain("eslint 8.47.0 · Deprecations")
+	expect(context?.inspectionBlock).toContain("com.example:order-kit 8.47.0 (declared, with no lockfile) · Deprecations")
 	expect(context?.inspectionBlock).toContain(packageChange.packageEvidenceUrl)
 	expect(context?.inspectionBlock).not.toContain("private guidance")
 })

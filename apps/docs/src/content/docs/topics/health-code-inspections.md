@@ -40,12 +40,13 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
 Each package change has a row in **Issues**. Select the package name to open its repository or its page on PyPI or
-crates.io. Older reports may link to the manifest at the inspected commit or the original release evidence. Select the
-issue title for versions, affected workspaces, code links and evidence. The line under the title shows the issue type
-and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in
-`package.json`, `go.mod`, `Cargo.toml` or a Python dependency file even if no file imports it. If you have prompt
-access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can rate the issue at the
-bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
+crates.io. For a Java or Kotlin package with no GitHub repository, the name opens the build file declaration that
+decides the version. Older reports may link to the manifest at the inspected commit or the original release evidence.
+Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the
+issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in
+`package.json`, `go.mod`, `Cargo.toml`, a Python dependency file or a Maven or Gradle build file even if no file imports
+it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can
+rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
 
 Open **Report** for Stack health. If Carl couldn’t verify every dependency or release, the report explains the limits of the inspection.
 
@@ -126,6 +127,52 @@ Tech Stack has these limits for Rust:
 - crates.io asks for at most one request a second, and all inspections share it. A workspace with 300 direct crates
   spends about five minutes on lookups, or longer if other inspections look up crates at the same time.
 - If crates.io stays down, the report keeps the changes Carl could verify.
+
+### Java and Kotlin packages
+
+Select a workspace with Java or Kotlin source and a Maven or Gradle build file. Carl reads `pom.xml`, `build.gradle`,
+`build.gradle.kts`, the version catalog in `gradle/libs.versions.toml` and `gradle.lockfile`. He follows parent POMs
+and BOMs to the version your build uses, so he knows the version of a package that Spring Boot manages for you. If you
+pick one module, he still reads the build files in the folders above it. Then he looks up newer stable releases on
+Maven Central and reads their release notes on GitHub.
+
+For example, if you call `ObjectMapper.readTree`, Carl can link a Jackson release to that line. A release that needs a
+newer Java than your build sets gets no recommendation. If an author moved a package to a new artifact, Carl names the
+new one. A new major version of a parent or a BOM is a change to review, because it changes every version you leave to
+it.
+
+A Fix Prompt names the declaration that decides the version: the dependency, a property, an entry in the version
+catalog, or the parent or BOM. If a parent or BOM decides it, the prompt gives you both ways forward: raise the parent
+or BOM, or set the version yourself. It ends with your build's own check, such as `./mvnw -q verify` or
+`./gradlew build`. Carl never runs Maven, Gradle or your code.
+
+In a private repository, Carl looks up a package only if he has already seen that exact version on Maven Central while
+reading a public repository. Few packages pass that test, so expect most of a private repository's packages under
+**Show incomplete checks**. He never contacts a repository that your build declares.
+
+Before a model reads your Maven and Gradle files, Carl masks their passwords and tokens. He also masks every address in
+them except those of Maven Central, Google's Maven repository and Gradle. In a public repository, `github.com`
+repository addresses stay too.
+
+Tech Stack has these limits for Java and Kotlin:
+
+- **A Gradle project with no lockfile shows declared versions.** You see **Declared** in place of **Installed**, because
+  Gradle can pick a higher version than your build asks for. The Fix Prompt gives you the command that shows the version
+  Gradle picks.
+- **A package outside Carl's reviewed list gets no feature recommendation.** The list says which library each Java
+  package belongs to. It covers common libraries such as Spring, Jackson, Hibernate, Kafka, OkHttp and Reactor. For any
+  other library Carl can't tie a call to a release, but he still reports a package that its author moved.
+- **A class behind a star import gets no feature recommendation.** `import okhttp3.*` names no class, so Carl can't be
+  sure which library a call belongs to. Import the class by name and he can.
+- **A library's Kotlin extension function, such as OkHttp's `toMediaType()`, counts only in a file that calls it once.**
+  If a file calls the name more than once, a call can belong to another class, so Carl counts none of them.
+- **Libraries on Google's Maven repository are skipped.** `androidx` and `com.google.android` libraries are published
+  there and not on Maven Central.
+- **A build that needs more than 350 parents and BOMs leaves some versions unknown.** Most builds need far fewer. A
+  Spring Boot build that also imports Google Cloud's `libraries-bom` needs about 300. If your build passes the limit,
+  name the missing version in your build file and Carl uses it.
+- Carl reads no test dependencies and no annotation processors. He reads no version that a build script computes.
+- If Maven Central stays down, the report keeps the changes Carl could verify.
 
 ### How Carl checks a replacement
 
@@ -325,6 +372,12 @@ For Rust, Carl recognizes `tests/`, `benches/`, `tests.rs`, `*_test.rs` and `*_t
 Tech Stack skip those files. Inside any other file the local checks treat code marked `#[cfg(test)]` or `#[test]` as
 test code. Only Code Quality takes leads from it. Every inspection skips `target` and `vendor`.
 
+For Java and Kotlin, Carl recognizes `src/test`, `src/androidTest`, `src/testFixtures`, every folder below `src` whose
+name ends in `Test`, and classes named like `OrderTest`, `OrderTests`, `OrderTestCase` or `OrderIT` as tests.
+Performance and Tech Stack skip that code. Every inspection skips `build`, `target`, `out`, `.gradle` and
+`generated-sources`. Below a source root such as `src/main/java` a folder is a package, so Carl reads a package there
+even if its name is `build`, `out` or `demo`.
+
 - A repo at or under 345.0 MB is inspected whole unless you switch on workspaces. If the workspaces you pick fit, Carl
   reads every eligible file in them.
 - For a larger repo, you can still start right away, or switch on fewer workspaces. Carl reads whole files up to
@@ -358,13 +411,18 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript, Go, Python and Rust, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI and Rust crates on crates.io. |
-| Read-only | Java, Kotlin, Scala, C, C++, C#, F#, Objective-C, Swift, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
+| Full | TypeScript, JavaScript, Go, Python, Rust, Java and Kotlin, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, and Java and Kotlin packages on Maven Central. |
+| Read-only | Scala, C, C++, C#, F#, Objective-C, Swift, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
 belong to the function or type the issue names. Code Quality also reads source files in languages outside this table,
 such as Perl and R.
+
+In Go, Python, Rust, Java and Kotlin a file counts as frontend code only if it uses a library that draws a page or a
+screen, such as `templ`, Streamlit, Leptos, Yew, Dioxus, egui, Compose or JavaFX. An `.html` template and an Android
+layout file count too. So does a whole HTML page inside a code file, if the page has a script or the file is in a folder
+such as `web`. A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
 
 If the local checks can't read a file, Carl inspects the rest. **Report** lists the file with **Files Carl could not
 read**.
@@ -383,9 +441,6 @@ point each inspection at different code.
 
 Each match is a lead. Carl reads the code and reports an issue only if the code supports it.
 
-A Rust file counts as frontend code only if it draws a page or a screen, for example with Leptos, Yew, Dioxus or egui.
-A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
-
 The checks parse Rust and never compile it, so they have limits:
 
 - They know no types and resolve no traits. A method call on a value of unknown type links to no function.
@@ -398,14 +453,43 @@ The checks parse Rust and never compile it, so they have limits:
 - If the checks have to read a selection in batches, they can miss a renamed `pub use` or a module that only tests
   declare. That happens if the two files involved land in different batches.
 
+### Java and Kotlin
+
+The local checks follow Java and Kotlin calls between files, including classes of one package that need no import. They
+also follow calls between the modules of a Maven or Gradle build and between Java and Kotlin. They point each inspection
+at different code.
+
+| Inspection | What the local checks look for in Java and Kotlin |
+| --- | --- |
+| Performance | Repository, `EntityManager` and JDBC queries in a loop, lazy JPA relations read once per row, `findAll()` with no page, blocking calls in WebFlux and coroutine code, batches of tasks with no limit, model calls through Spring AI, LangChain4j and the OpenAI, Anthropic and Bedrock SDKs, and scheduled jobs, message listeners and Temporal workers |
+| Security | Shell commands, raw SQL, raw HTML, file paths, request URLs and code loaded at run time, each only if it takes a changing value. Passwords, keys and tokens in code, in `.properties`, YAML and XML files and in Gradle scripts. |
+| Code Quality | Repeated code, code in the wrong module, files over 400 lines and functions over 80 lines or nested four levels deep |
+| Tech Stack | The packages your build files declare and the calls that use them. See [Java and Kotlin packages](#java-and-kotlin-packages). |
+
+Each match is a lead. Carl reads the code and reports an issue only if the code supports it.
+
+The checks parse your code and never compile it, so they have limits:
+
+- They take a value's type from your declarations. A call on a value of unknown type links to no function.
+- They can't see code that your build generates, such as MapStruct, QueryDSL and protobuf classes.
+- They look for no unused code and no unused dependencies, because Spring, Android and reflection load classes that no
+  code names.
+- They don't look for unsafe Java deserialization or XML external entities. A clean Security report says nothing about
+  either one.
+- They find a password in a settings file or in a call such as `setPassword("…")` only if it holds a digit, because
+  settings files also hold translated text.
+- Java and Kotlin get no import cycle check, because classes of one package use each other by design.
+- They read a Gradle build script only for its packages and for passwords, keys and tokens.
+
 ## When an inspection starts
 
 Carl follows Python calls through packages, including names exported from `__init__.py`. He checks for repeated
 Django or SQLAlchemy queries, blocking work in an async handler and unbounded batches of tasks. If an earlier
 inspection read Python as plain text, Carl reads the selected code in full once to learn these connections.
 
-If an earlier inspection read Rust as plain text, Carl also reads the selected code in full once. [Rust](#rust) lists
-what the local checks look for.
+If an earlier inspection read Rust, Java or Kotlin as plain text, Carl also reads the selected code in full once. A
+Gradle build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust) and
+[Java and Kotlin](#java-and-kotlin) list what the local checks look for.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete read. A change of model needs one new full read. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
 

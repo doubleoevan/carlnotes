@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { performanceControlSubjects } from "@carlnotes/contracts/inspections"
 import { toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
+import { toInspectionReportCard } from "./inspectionReportCard"
 import { inspectionSubjectPaths } from "./inspectionScopes"
 import { toDegradedSourceRead } from "./inspectionSourceRead"
 import { readTestSource } from "./sourceReadTestFixtures"
@@ -45,4 +46,29 @@ test("a subject with a static candidate is never empty", () => {
 	const { emptySubjects } = toInspectionApplicableSubjects({ inspectionKind: "performance", snapshotFiles, sourceRead })
 	expect(emptySubjects).not.toContain("aiCalls")
 	expect(emptySubjects).toContain("databaseQueries")
+})
+
+test.each([
+	["src/main/java/com/acme/web/Orders.java", "@RestController class Orders {}"],
+	["internal/web/orders.go", 'package web\n\nimport "net/http"\n'],
+	["src/web/orders.rs", "use axum::Json;\npub async fn list() {}\n"],
+	["app/client/models.py", 'from sqlalchemy.orm import relationship\n\nitems = relationship("Item", lazy="select")\n'],
+])("a backend with a folder named web or client gets no frontend grade: %s", (filePath, fileText) => {
+	// find the empty subjects of a service that draws no screen
+	const snapshotFiles = new Map([[filePath, fileText]])
+	const { emptySubjects } = toInspectionApplicableSubjects({
+		inspectionKind: "performance",
+		snapshotFiles,
+		sourceRead: readTestSource(snapshotFiles),
+	})
+
+	// grade the read
+	const { ungradedSubjects } = toInspectionReportCard({
+		inspectionKind: "performance",
+		findings: [],
+		inspectedLineCount: 1000,
+		fixedCount: 0,
+		emptySubjects,
+	})
+	expect(ungradedSubjects).toContainEqual({ subject: "frontendRenderingAndBundle", reason: "noEvidence" })
 })

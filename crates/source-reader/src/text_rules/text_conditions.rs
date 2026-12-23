@@ -1,6 +1,7 @@
 //! Checks one condition of a line rule: a pattern over one text of the line, or a function for what a pattern cannot
 //! express.
 
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 
 use regex::Regex;
@@ -59,16 +60,53 @@ pub enum TextCondition {
     Evaluator(TextEvaluator),
 }
 
-/// Holds what a condition reads about one line.
-pub struct LineContext<'line> {
+/// Holds what a condition reads about one line. The rules and the file's text outlive the line.
+pub struct LineContext<'file, 'line> {
     /// Holds the file's path.
     pub path: &'line str,
+    /// Keeps whether the file's path matched each path pattern so far.
+    pub path_matches: &'line RefCell<Vec<(&'file Regex, bool)>>,
     /// Holds the line's texts.
     pub line_texts: &'line LineTexts<'line>,
-    /// Holds the file's local names for a model call.
-    pub model_call_aliases: &'line HashSet<&'line str>,
+    /// Holds the file's text with its comments blanked.
+    pub source_text: &'file str,
+    /// Finds the local names of a file for a model call.
+    pub model_call_alias: &'file Regex,
+    /// Keeps the file's local names for a model call once a condition reads them.
+    pub model_call_aliases: &'line OnceCell<HashSet<&'file str>>,
     /// Finds the name that each call goes through.
     pub named_call: &'line Regex,
+}
+
+impl<'file> LineContext<'file, '_> {
+    /// Says whether the file's path matches a pattern. The path is matched once for each pattern.
+    fn is_path_match(&self, path_pattern: &'file Regex) -> bool {
+        // return what an earlier condition found for the pattern
+        let mut path_matches = self.path_matches.borrow_mut();
+        let known_match = path_matches
+            .iter()
+            .find(|(known_pattern, _)| std::ptr::eq(*known_pattern, path_pattern));
+        if let Some((_, is_match)) = known_match {
+            return *is_match;
+        }
+
+        // match the path and keep the result for the conditions that follow
+        let is_match = path_pattern.is_match(self.path);
+        path_matches.push((path_pattern, is_match));
+        is_match
+    }
+
+    /// Returns the file's local names for a model call.
+    fn model_call_aliases(&self) -> &HashSet<&'file str> {
+        self.model_call_aliases.get_or_init(|| {
+            // take the name that an import gives after `as` or the name that an assignment gives
+            self.model_call_alias
+                .captures_iter(self.source_text)
+                .filter_map(|captures| captures.get(1).or_else(|| captures.get(2)))
+                .map(|alias| alias.as_str())
+                .collect()
+        })
+    }
 }
 
 impl TextCondition {
@@ -91,7 +129,7 @@ impl TextCondition {
     }
 
     /// Says whether a line meets the condition.
-    pub fn is_met(&self, line_context: &LineContext<'_>) -> bool {
+    pub fn is_met<'file>(&'file self, line_context: &LineContext<'file, '_>) -> bool {
         match self {
             Self::Pattern {
                 line_text,
@@ -100,20 +138,21 @@ impl TextCondition {
             } => {
                 path_pattern
                     .as_ref()
-                    .is_none_or(|path_pattern| path_pattern.is_match(line_context.path))
+                    .is_none_or(|path_pattern| line_context.is_path_match(path_pattern))
                     && pattern.is_match(line_context.line_texts.get(*line_text))
             }
             // find a shell command that replaces a running deployment
             Self::Evaluator(TextEvaluator::RolloutCommand) => has_rollout_command(line_context.line_texts.whole_line()),
             // find a model call through a name of the file's own
             Self::Evaluator(TextEvaluator::ModelCallAlias) => {
-                !line_context.model_call_aliases.is_empty()
+                let model_call_aliases = line_context.model_call_aliases();
+                !model_call_aliases.is_empty()
                     && line_context
                         .named_call
                         .captures_iter(line_context.line_texts.get(LineText::Code))
                         .filter_map(|call_captures| call_captures.get(1))
                         // look for a name that the file's imports and constants gave a model call
-                        .any(|called_name| line_context.model_call_aliases.contains(called_name.as_str()))
+                        .any(|called_name| model_call_aliases.contains(called_name.as_str()))
             }
         }
     }

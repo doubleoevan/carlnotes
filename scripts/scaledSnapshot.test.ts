@@ -1,5 +1,5 @@
-// the scaled snapshot tests: Python projects and Cargo workspaces scale by whole modules, each copy of a workspace
-// resolves its own calls, and a tree of neither scales file by file
+// the scaled snapshot tests: Python projects, Cargo workspaces and Gradle builds scale by whole modules, each copy of a
+// workspace or a build resolves its own calls, and a tree of none of them scales file by file
 import { expect, test } from "bun:test"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { measureSnapshotSize, scaleSnapshot } from "./inspectionReaderBenchmark"
@@ -176,6 +176,93 @@ test("each scaled copy resolves its own calls through its facade and its path de
 		])
 	}
 	// Leave no name unresolved in any copy.
+	expect(sourceFiles.flatMap((file) => file.unresolved)).toEqual([])
+})
+
+// a Gradle build whose Kotlin project calls a class of its Java project. each file is its header and its body
+const orderFile = {
+	header: "package com.example.api;\n\nimport java.util.List;\nimport java.util.\n        Map;\n",
+	body: "\npublic class Orders {\n    public List<String> load() {\n        return List.of();\n    }\n}\n",
+}
+const reportFile = {
+	header: '@file:JvmName("Reports")\n\npackage com.example.worker\n\nimport com.example.api.Orders\n',
+	body: "\nclass Report(private val orders: Orders) {\n    fun print() {\n        orders.load()\n    }\n}\n",
+}
+const gradleBuild = new Map([
+	["api/build.gradle.kts", 'plugins {\n    id("java-library")\n}\n'],
+	["api/src/main/java/com/example/api/Orders.java", orderFile.header + orderFile.body],
+	["settings.gradle.kts", 'include("api", "worker")\n'],
+	["worker/build.gradle.kts", 'dependencies {\n    implementation(project(":api"))\n}\n'],
+	["worker/src/main/kotlin/com/example/worker/Report.kt", reportFile.header + reportFile.body],
+])
+
+test("scale Java and Kotlin projects with one package and import header above the repeated types", () => {
+	const scaledSnapshot = scaleSnapshot(gradleBuild, 30_000_000)
+	const snapshotSize = measureSnapshotSize(scaledSnapshot)
+	// require the full byte count under the archive's entry limit
+	expect(snapshotSize.inspectableBytes).toBeGreaterThanOrEqual(30_000_000)
+	expect(snapshotSize.filesRead).toBeLessThan(200_000)
+	// keep each header once and repeat the types below it
+	expect(scaledSnapshot.get("copy-0/api/src/main/java/com/example/api/Orders.java")).toBe(
+		orderFile.header + orderFile.body.repeat(16),
+	)
+	expect(scaledSnapshot.get("copy-1/worker/src/main/kotlin/com/example/worker/Report.kt")).toBe(
+		reportFile.header + reportFile.body.repeat(16),
+	)
+	// keep each build file as written and finish the last copy of the build
+	for (const buildPath of ["settings.gradle.kts", "api/build.gradle.kts", "worker/build.gradle.kts"]) {
+		expect(scaledSnapshot.get(`copy-1/${buildPath}`)).toBe(gradleBuild.get(buildPath))
+	}
+	expect(scaledSnapshot.size % gradleBuild.size).toBe(0)
+	expect([...scaleSnapshot(gradleBuild, 1).keys()]).toEqual([...gradleBuild.keys()].map((path) => `copy-0/${path}`))
+})
+
+test("a header with Windows line ends stays once above the repeated types", () => {
+	const toWindowsText = (fileText: string): string => fileText.replaceAll("\n", "\r\n")
+	const windowsBuild = new Map([...gradleBuild].map(([path, fileText]) => [path, toWindowsText(fileText)] as const))
+	const scaledSnapshot = scaleSnapshot(windowsBuild, 30_000_000)
+	expect(scaledSnapshot.get("copy-0/api/src/main/java/com/example/api/Orders.java")).toBe(
+		toWindowsText(orderFile.header + orderFile.body.repeat(16)),
+	)
+})
+
+test.each([
+	['@file:JvmName("Totals")\n', "\nfun total(): Int = 42\n"],
+	['@file:Suppress(\n    "unused"\n) // generated\n', "\nfun total(): Int = 42\n"],
+	[
+		"package totals\n\nimport kotlin.math.max\n",
+		'\nval sample = """\nimport totals.Total\n"""\nfun total(): Int = 42\n',
+	],
+])(
+	"a header ends at its last annotation, package or import and stays once above the repeated body",
+	(fileHeader, fileBody) => {
+		const scaledSnapshot = scaleSnapshot(new Map([["src/main/kotlin/Totals.kt", fileHeader + fileBody]]), 30_000_000)
+		expect(scaledSnapshot.get("copy-0/src/main/kotlin/Totals.kt")).toBe(fileHeader + fileBody.repeat(16))
+	},
+)
+
+test("each scaled copy of a build resolves the call from its Kotlin project to its Java project", async () => {
+	// repeat each body 16 times by hand, then end the target inside the third copy, which is finished whole
+	const repeatedBuild = new Map([
+		...gradleBuild,
+		["api/src/main/java/com/example/api/Orders.java", orderFile.header + orderFile.body.repeat(16)],
+		["worker/src/main/kotlin/com/example/worker/Report.kt", reportFile.header + reportFile.body.repeat(16)],
+	])
+	const scaledSnapshot = scaleSnapshot(repeatedBuild, measureSnapshotSize(repeatedBuild).inspectableBytes * 2 + 1)
+	expect(scaledSnapshot.size).toBe(15)
+	// read all three copies in one source reader run
+	const sourceRead = await readSnapshotSource({ snapshotFiles: scaledSnapshot, inspectionKind: "performance" })
+	expect(sourceRead.readerFailure).toBeUndefined()
+	const sourceFiles = sourceRead.map.files
+	for (const copyFolder of ["copy-0", "copy-1", "copy-2"]) {
+		// resolve every repeated call to the class of the same copy
+		const reportPath = `${copyFolder}/worker/src/main/kotlin/com/example/worker/Report.kt`
+		const calledPaths =
+			sourceFiles.find((sourceFile) => sourceFile.path === reportPath)?.calls.map((sourceCall) => sourceCall.path) ?? []
+		expect(calledPaths.length).toBeGreaterThanOrEqual(16)
+		expect([...new Set(calledPaths)]).toEqual([`${copyFolder}/api/src/main/java/com/example/api/Orders.java`])
+	}
+	// leave no name unresolved in any copy
 	expect(sourceFiles.flatMap((file) => file.unresolved)).toEqual([])
 })
 

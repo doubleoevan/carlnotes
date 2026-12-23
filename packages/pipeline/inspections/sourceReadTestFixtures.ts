@@ -1,9 +1,15 @@
-// the tests' shared reads. the real source reader runs on files in memory with no reader child
+// the tests' shared reads. the real source reader runs on files in memory with no reader child. a test that needs
+// an exact map writes the source reader's result by hand
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { extname, join } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import type { SourceReaderResult } from "@carlnotes/contracts/sourceReader"
+import {
+	SOURCE_READER_RULES_VERSION,
+	type SourceReaderFile,
+	type SourceReaderResult,
+	sourceReaderResult,
+} from "@carlnotes/contracts/sourceReader"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { createCloneFinder, type InspectionClones, toCloneSearchOrder } from "./inspectionClonePairs"
 import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
@@ -71,6 +77,85 @@ export function readTestMap(files: Map<string, string>): InspectionRepositoryMap
 	return readTestSource(files).map
 }
 
+type TestSourceReaderFileFields = Partial<
+	Pick<SourceReaderFile, "symbols" | "references" | "unresolved" | "calls" | "bytes" | "lines">
+>
+
+// the language that the source reader names for the extensions of the entries that tests write by hand
+const TEST_LANGUAGE_BY_EXTENSION: Record<string, string> = {
+	".java": "java",
+	".kt": "kotlin",
+	".kts": "kotlin",
+	".ts": "typescript",
+}
+
+/**
+ * Returns the hash of a file that a test writes by hand. Another revision is the hash of the file after a change.
+ */
+export function toTestFileHash(filePath: string, fileRevision = 1): string {
+	return new Bun.CryptoHasher("sha256").update(`${filePath}#${fileRevision}`).digest("hex")
+}
+
+/**
+ * Returns a file's map entry, which has no symbols, imports or calls unless the fields name them.
+ */
+export function toTestSourceReaderFile(filePath: string, mapFields: TestSourceReaderFileFields = {}): SourceReaderFile {
+	const emptyEdges = { symbols: [], references: [], unresolved: [], calls: [], routes: [], jobs: [], queries: [] }
+	const fileExtension = extname(filePath)
+	const language = TEST_LANGUAGE_BY_EXTENSION[fileExtension] ?? fileExtension.slice(1)
+	return {
+		path: filePath,
+		hash: toTestFileHash(filePath),
+		bytes: 400,
+		lines: 40,
+		language,
+		...emptyEdges,
+		...mapFields,
+	}
+}
+
+/**
+ * Returns the symbols of a class and its methods as the source reader returns them for Java and Kotlin.
+ */
+export function toTestClassSymbols(
+	className: string,
+	methodNames: string[] = [],
+	// the source reader exports every declaration that is not private
+	isExported = true,
+): SourceReaderFile["symbols"] {
+	const methodSymbols = methodNames.map((methodName, methodIndex) => ({
+		name: methodName,
+		kind: "method" as const,
+		container: className,
+		line: 5 + methodIndex * 4,
+		endLine: 7 + methodIndex * 4,
+		exported: isExported,
+	}))
+	return [{ name: className, kind: "class", line: 3, endLine: 38, exported: isExported }, ...methodSymbols]
+}
+
+/**
+ * Returns the read that the pipeline joins from a source reader result written by hand.
+ */
+export function toTestSourceRead(
+	readerResult: Pick<SourceReaderResult, "files"> &
+		Partial<Pick<SourceReaderResult, "candidates" | "packageManifests">>,
+): InspectionSourceRead {
+	// check the result against the source reader's contract
+	const checkedResult = sourceReaderResult.parse({
+		version: 1,
+		rulesVersion: SOURCE_READER_RULES_VERSION,
+		candidates: [],
+		packageCallSites: [],
+		incompletePackages: [],
+		packageManifests: [],
+		unreadPaths: [],
+		peakResidentBytes: 0,
+		...readerResult,
+	})
+	return joinSourceReads([checkedResult], [])
+}
+
 // the fields that a stored read shares with the read that plans against it
 export const TEST_READ_FIELDS = { selection: "all", rules: "1", alias: "one", lastFullAt: "2026-01-01T00:00:00Z" }
 
@@ -132,12 +217,13 @@ export function runTestSecurityChecks(files: Map<string, string>): ReturnType<ty
 }
 
 /**
- * Returns the Quality candidates of the files.
+ * Returns the Quality candidates of the files, from the source reader's read or one that a test wrote by hand.
  */
 export async function runTestQualityChecks(
 	files: Map<string, string>,
+	sourceRead: InspectionSourceRead = readTestSource(files, "quality"),
 ): Promise<InspectionFindingCandidate<"quality">[]> {
-	const { request, files: orderedFiles } = toQualityStaticChecksInput(files, readTestSource(files, "quality"))
+	const { request, files: orderedFiles } = toQualityStaticChecksInput(files, sourceRead)
 	return (await runQualityStaticChecks(request, orderedFiles)).inspectionFindingCandidates
 }
 

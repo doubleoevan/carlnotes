@@ -187,6 +187,94 @@ test("a Cargo workspace's imports, calls, symbols, manifests and call sites matc
 	])
 })
 
+// a Maven module beside a Gradle build with a settings file, a version catalog and one project
+const jvmFiles = new Map([
+	[
+		"pom.xml",
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: a Maven property, not an interpolation
+		"<project>\n\t<groupId>com.acme</groupId>\n\t<artifactId>billing</artifactId>\n\t<version>1.0.0</version>\n\t<properties>\n\t\t<jackson.version>2.17.0</jackson.version>\n\t</properties>\n\t<dependencies>\n\t\t<dependency>\n\t\t\t<groupId>com.fasterxml.jackson.core</groupId>\n\t\t\t<artifactId>jackson-databind</artifactId>\n\t\t\t<version>${jackson.version}</version>\n\t\t</dependency>\n\t</dependencies>\n</project>\n",
+	],
+	[
+		"src/main/java/com/acme/billing/InvoiceReader.java",
+		"package com.acme.billing;\n\nimport com.fasterxml.jackson.databind.ObjectMapper;\n\npublic class InvoiceReader {\n\tpublic Object read(String text) throws Exception {\n\t\treturn new ObjectMapper().readTree(text);\n\t}\n}\n",
+	],
+	["shipping/settings.gradle.kts", 'rootProject.name = "shipping"\ninclude(":labels")\n'],
+	[
+		"shipping/gradle/libs.versions.toml",
+		'[versions]\nokhttp = "4.12.0"\n\n[libraries]\nokhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }\n',
+	],
+	[
+		"shipping/labels/build.gradle.kts",
+		'plugins {\n\tkotlin("jvm") version "2.0.0"\n}\n\ndependencies {\n\timplementation(libs.okhttp)\n\timplementation("com.squareup.moshi:moshi:1.15.1")\n}\n',
+	],
+	[
+		"shipping/labels/src/main/kotlin/com/acme/labels/LabelClient.kt",
+		"package com.acme.labels\n\nimport okhttp3.OkHttpClient\n\nclass LabelClient {\n\tprivate val client = OkHttpClient()\n\n\tfun print(): Int = client.connectTimeoutMillis\n}\n",
+	],
+])
+
+test("a Maven module's and a Gradle build's files and call sites match the contract", () => {
+	const readerResult = runBinary(jvmFiles, "upgrades")
+	expect(readerResult.unreadPaths).toEqual([])
+
+	// each build file is read as its own kind of manifest
+	const manifestsByPath = new Map(
+		readerResult.packageManifests.map((packageManifest) => [packageManifest.path, packageManifest]),
+	)
+	expect(manifestsByPath.get("pom.xml")).toMatchObject({
+		manifestKind: "mavenPom",
+		groupId: "com.acme",
+		artifactId: "billing",
+		version: "1.0.0",
+		properties: [{ name: "jackson.version", value: "2.17.0", line: 6 }],
+	})
+	expect(manifestsByPath.get("shipping/settings.gradle.kts")).toMatchObject({
+		manifestKind: "gradleSettings",
+		rootProjectName: "shipping",
+		projects: [{ path: ":labels", line: 2 }],
+	})
+	expect(manifestsByPath.get("shipping/gradle/libs.versions.toml")).toMatchObject({
+		manifestKind: "gradleVersionCatalog",
+		versions: [{ name: "okhttp", version: "4.12.0", line: 2 }],
+		libraries: [{ alias: "okhttp", groupId: "com.squareup.okhttp3", artifactId: "okhttp", versionRef: "okhttp" }],
+	})
+	expect(manifestsByPath.get("shipping/labels/build.gradle.kts")).toMatchObject({
+		manifestKind: "gradleBuild",
+		dependencies: [
+			{ configuration: "implementation", catalogAccessor: "okhttp", line: 6 },
+			{
+				configuration: "implementation",
+				coordinate: { groupId: "com.squareup.moshi", artifactId: "moshi", version: "1.15.1" },
+				line: 7,
+			},
+		],
+		plugins: [{ id: "org.jetbrains.kotlin.jvm", version: "2.0.0", line: 2 }],
+	})
+
+	// a Java and a Kotlin file have symbols with ranges, and a class of a package is a use of that package
+	const filesByPath = new Map(readerResult.files.map((file) => [file.path, file]))
+	expect(filesByPath.get("src/main/java/com/acme/billing/InvoiceReader.java")).toMatchObject({
+		language: "java",
+		symbols: [
+			{ name: "InvoiceReader", kind: "class", line: 5, endLine: 9, exported: true },
+			{ name: "read", kind: "method", container: "InvoiceReader", line: 6, endLine: 8 },
+		],
+	})
+	expect(filesByPath.get("shipping/labels/src/main/kotlin/com/acme/labels/LabelClient.kt")?.language).toBe("kotlin")
+	const kotlinUse = { ecosystem: "maven" as const, packageName: "okhttp3.OkHttpClient", symbolName: "OkHttpClient" }
+	const javaUse = {
+		ecosystem: "maven" as const,
+		packageName: "com.fasterxml.jackson.databind.ObjectMapper",
+		symbolName: "ObjectMapper",
+	}
+	expect(readerResult.packageCallSites.map(({ filePath, ...packageCallSite }) => packageCallSite)).toEqual([
+		{ ...kotlinUse, api: "OkHttpClient", line: 6, callsOnLine: 1 },
+		{ ...kotlinUse, api: "connectTimeoutMillis", line: 8, callsOnLine: 1 },
+		{ ...javaUse, api: "ObjectMapper", line: 7, callsOnLine: 2 },
+		{ ...javaUse, api: "readTree", line: 7, callsOnLine: 2 },
+	])
+})
+
 test("an install script and a Go init function are read as text, and neither runs", () => {
 	// the install script and the init function would each write the marker file if either ran
 	const temporaryFolder = mkdtempSync(join(tmpdir(), "source-reader-install-"))
@@ -216,16 +304,21 @@ test("every inspectable extension has a map entry and a language", () => {
 	expect(result.unreadPaths).toEqual([])
 	expect(result.files.map((file) => file.path).sort()).toEqual([...files.keys()].sort())
 
-	// the languages of the extensions with a grammar and of one extension that is read as lines
+	// the languages of the extensions with a grammar
 	const languagesByPath = new Map(result.files.map((file) => [file.path, file.language]))
 	expect(languagesByPath.get("src/file.mts")).toBe("typescript")
 	expect(languagesByPath.get("src/file.tsx")).toBe("tsx")
 	expect(languagesByPath.get("src/file.cjs")).toBe("javascript")
 	expect(languagesByPath.get("src/file.go")).toBe("go")
 
-	// the languages that joined after Go, and one extension with no grammar
+	// the languages that joined after Go. a Kotlin script is Kotlin too
 	expect(languagesByPath.get("src/file.py")).toBe("python")
 	expect(languagesByPath.get("src/file.rs")).toBe("rust")
+	expect(languagesByPath.get("src/file.java")).toBe("java")
+	expect(languagesByPath.get("src/file.kt")).toBe("kotlin")
+	expect(languagesByPath.get("src/file.kts")).toBe("kotlin")
+
+	// one extension with no grammar
 	expect(languagesByPath.get("src/file.rb")).toBe("ruby")
 })
 

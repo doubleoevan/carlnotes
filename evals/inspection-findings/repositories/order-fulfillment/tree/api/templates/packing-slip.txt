@@ -1,0 +1,3 @@
+PACKING SLIP {{reference}}
+
+Deliver to {{recipient}}, {{postcode}}

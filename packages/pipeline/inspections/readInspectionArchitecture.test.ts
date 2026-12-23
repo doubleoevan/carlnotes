@@ -5,6 +5,7 @@ import { afterEach, expect, mock, test } from "bun:test"
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import {
+	buildArchitectureReadPrompt,
 	EMPTY_ARCHITECTURE,
 	type ReadInspectionArchitectureOptions,
 	readInspectionArchitecture,
@@ -76,6 +77,25 @@ test.each(["security", "performance"] as const)(
 		expect(architecture.riskPlaces[0]?.description).toBe(`reads ••••${README_TOKEN.slice(-4)} at start`)
 	},
 )
+
+test("the read sees the build files of a Gradle build that uses Kotlin", async () => {
+	// the build's module list, one module's build file and a script that is no manifest
+	const snapshotFiles = new Map([
+		["settings.gradle.kts", 'include(":orders")'],
+		["orders/build.gradle.kts", 'dependencies { implementation("com.acme:billing:1.0.0") }'],
+		["gradle/publish.gradle.kts", "tasks.register(publishName)"],
+	])
+	const { prompt } = await buildArchitectureReadPrompt({
+		inspectionKind: "quality",
+		treeEntries: Array.from(snapshotFiles.keys(), (path) => ({ path, size: 40 })),
+		snapshotFiles,
+		findings: [],
+		riskPlaces: [],
+	})
+	expect(prompt).toContain('settings.gradle.kts:\ninclude(":orders")')
+	expect(prompt).toContain('orders/build.gradle.kts:\ndependencies { implementation("com.acme:billing:1.0.0") }')
+	expect(prompt).not.toContain("publishName")
+})
 
 test("another kind's read stores its texts as returned", async () => {
 	const { architecture } = await readArchitectureEchoingToken("quality")

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use crate::file_reader::FileReading;
+use crate::file_reading::FileReading;
 use crate::go_syntax::go_imports::{GoImportName, to_assumed_package_name};
 use crate::import_resolver::go_modules::is_go_test_path;
 use crate::read_result::SourceCall;
@@ -15,7 +15,7 @@ use crate::repository_path::to_folder;
 use crate::shared_text::{SharedText, TextPool};
 
 /// Adds each Go file's references and calls to the other files of the repository. The readings are in path order.
-pub fn add_go_references(file_readings: &mut [FileReading]) {
+pub fn add_go_references(file_readings: &mut [Box<FileReading>]) {
     let file_links: Vec<_> = {
         let go_packages = GoPackages::read(file_readings);
 
@@ -32,6 +32,8 @@ pub fn add_go_references(file_readings: &mut [FileReading]) {
     // write the edges once the packages are gone. the packages borrow the readings
     let mut text_pool = TextPool::default();
     for (file_reading, file_link) in file_readings.iter_mut().zip(file_links) {
+        // drop the names that the edges replace. the link of the Java and Kotlin files needs the memory
+        file_reading.go_names = None;
         if let Some((references, calls)) = file_link {
             let source_file = &mut file_reading.source_file;
             source_file.references = references;
@@ -63,7 +65,7 @@ struct GoFolder<'readings> {
 
 impl<'readings> GoPackages<'readings> {
     /// Indexes the declarations of every Go file.
-    fn read(file_readings: &'readings [FileReading]) -> Self {
+    fn read(file_readings: &'readings [Box<FileReading>]) -> Self {
         let mut go_folders: HashMap<&str, GoFolder<'_>> = HashMap::new();
         for file_reading in file_readings {
             let Some(file_names) = &file_reading.go_names else {
@@ -231,7 +233,7 @@ mod tests {
         // read each file and then link the files
         let mut file_readings: Vec<_> = files
             .iter()
-            .filter_map(|(path, text)| Some(file_reader.read((*path).to_owned(), (*text)?).unwrap()))
+            .filter_map(|(path, text)| Some(Box::new(file_reader.read((*path).to_owned(), (*text)?).unwrap())))
             .collect();
         add_go_references(&mut file_readings);
 

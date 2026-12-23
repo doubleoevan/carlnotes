@@ -2,8 +2,9 @@
 
 use tree_sitter::Node;
 
-use crate::read_result::{SourceSymbol, SymbolKind, to_start_line};
+use crate::read_result::{SourceSymbol, SymbolKind, to_line_number, to_start_line};
 use crate::repository_map::leading_lines::LeadingLines;
+use crate::shared_text::SharedText;
 use crate::syntax_tree::{first_syntax_child, to_end_line, to_line, to_text};
 
 /// Lists a file's symbols in source order.
@@ -108,12 +109,12 @@ fn to_symbol(
 ) -> SourceSymbol {
     let line = to_line(node);
     SourceSymbol {
-        name: name.to_owned(),
+        name: name.into(),
         kind,
-        container,
+        container: container.as_deref().map(SharedText::from),
         start_line: to_start_line(start_line, line),
-        line,
-        end_line: to_end_line(node),
+        line: to_line_number(line),
+        end_line: to_line_number(to_end_line(node)),
         exported: is_exported_name(name),
     }
 }
@@ -130,7 +131,9 @@ mod tests {
         list_go_symbols(to_tree(&syntax_root).root_node(), source_text)
             .into_iter()
             .map(|symbol| {
-                let container = symbol.container.map_or(String::new(), |container| container + ".");
+                let container = symbol
+                    .container
+                    .map_or(String::new(), |container| format!("{container}."));
 
                 // mark the names that other packages can use
                 let exported_marker = if symbol.exported {
@@ -142,7 +145,7 @@ mod tests {
                     "{:?} {container}{} {}-{}{exported_marker}",
                     symbol.kind,
                     symbol.name,
-                    symbol.start_line.unwrap_or(symbol.line),
+                    symbol.start_line.map_or(symbol.line, u32::from),
                     symbol.end_line
                 )
             })

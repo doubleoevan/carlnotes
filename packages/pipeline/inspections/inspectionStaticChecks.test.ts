@@ -97,10 +97,21 @@ test("the line and path checks agree with the source reader's rules", () => {
 		["jobs.go", "var queue, err = channel.QueueDeclare(name, true, false, false, false, nil)"],
 		["jobs.go", "var server = http.NewServeMux()"],
 		["jobs.go", "// asynq.NewServer(redis, config)"],
+		["Jobs.java", '@KafkaListener(topics = "orders") void place(String order) {}'],
+		["Jobs.java", 'void start(WorkerFactory factory) { factory.newWorker("orders"); }'],
+		["Jobs.java", "// factory.newWorker(name)"],
+		["Jobs.java", 'String text = "@KafkaListener";'],
 	] as const
+	// a Go file needs its package clause to parse, and a Java name needs its import to count
+	const fileStarts = new Map([
+		["jobs.go", "package jobs\n"],
+		[
+			"Jobs.java",
+			"import io.temporal.worker.WorkerFactory;\nimport org.springframework.kafka.annotation.KafkaListener;\nclass Jobs {\n",
+		],
+	])
 	for (const [fileName, line] of queueLines) {
-		// a Go file needs its package clause to parse
-		const fileText = fileName === "jobs.go" ? `package jobs\n${line}` : line
+		const fileText = `${fileStarts.get(fileName) ?? ""}${line}${fileName === "Jobs.java" ? "\n}" : ""}`
 		const { candidates } = runSourceReader(new Map([[fileName, fileText]]), "performance")
 		const hasQueueCandidate = candidates.some((candidate) => candidate.checkName === "workerQueue")
 		expect({ line, isQueue: isWorkerQueueLine(line) }).toEqual({ line, isQueue: hasQueueCandidate })
@@ -113,6 +124,8 @@ test("the line and path checks agree with the source reader's rules", () => {
 		["config/worker.json", "{}"],
 		["config/site.json", '{"title":"Orders"}'],
 		["docs/worker.yaml", "queues: 2"],
+		["config/application.properties", "orders.queues=2"],
+		["config/retry.properties", "attempts=3"],
 	])
 	for (const mapFile of runSourceReader(settingsFiles, "performance").files) {
 		const { path, performanceControls } = mapFile
@@ -123,4 +136,10 @@ test("the line and path checks agree with the source reader's rules", () => {
 	}
 	const [codeFile] = runSourceReader(new Map([["cmd/worker/main.go", "package main"]]), "performance").files
 	expect(codeFile?.performanceControls).toBeUndefined()
+
+	// a code file controls model calls or workers by its name in every language with syntax support
+	for (const fileName of ["retryConfig.ts", "retry_config.py", "retry.go", "RetryConfig.java", "RetryConfig.kt"]) {
+		expect([fileName, isPerformanceControlPath(`src/${fileName}`, "aiCalls")]).toEqual([fileName, true])
+		expect([fileName, isPerformanceControlPath(`worker/${fileName}`, "capacityAndDeploys")]).toEqual([fileName, true])
+	}
 })

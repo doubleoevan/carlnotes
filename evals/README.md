@@ -436,7 +436,7 @@ release gate requires all 39 source issues and all 97 labels, including ten veri
 package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
 switch. Fix effort is reported separately.
 
-### Python and Rust fixtures and the release gate
+### Python, Rust, Java and Kotlin fixtures and the release gate
 
 `pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a
 model runs. Its paired predecessor exports a session factory from the initializer. The target drops that export.
@@ -471,16 +471,56 @@ and fix text, none of the 4 clean files is flagged and no row falls outside the 
 | `parcel-check` | A yanked release with no replacement, reviewed at its declaration in `tools/Cargo.toml` | `tools/src/limits.rs` | It uses `parcel-check`, whose review cites the declaration |
 | | | `tools/src/wire.rs` | It names `parcel-wire` by the crate's own library name, so no call joins the crate |
 
-The Rust suites have no `--suite` name of their own and the unflagged run leaves them out. They run in the Rust plan
-alone and their scores stay outside the 39 planted issues and the 97 labels.
+`order-fulfillment` is a Gradle build that ships orders from warehouses on Spring Boot and JPA. Its `api` project is
+Java and its `worker` project is Kotlin, and `worker` depends on `project(":api")`. The labels plant the same four
+Performance issues in each language, each beside a clean symbol of the same file.
 
-One runner, `pythonRelease.ts`, runs two ordered plans. `releasePlans.ts` holds the plans and prices their suites,
+| Planted: file, symbol, finding type | Clean symbol, what keeps it clean |
+|---|---|
+| `DispatchReportService.java`, `buildWarehouseReport`, `nPlusOneQuery` | `buildCollectionReport`, orders whose query fetches their lines too |
+| `OrderExportAdapter.java`, `readShippedOrders`, `unboundedQuery` | `readShippedPage`, a query with a `Limit` |
+| `CarrierRateService.java`, `refreshAccountRates`, `unboundedFanOut` | `refreshExpressRates`, a pool of eight threads |
+| `OrderDocumentController.java`, `renderPackingSlip`, `synchronousIoOnHotPath` | `readCustomsForm`, a file read on `boundedElastic` |
+| `PackingListBuilder.kt`, `buildPackingLists`, `nPlusOneQuery` | `countWaveItems`, orders whose query fetches their lines too |
+| `StockCounter.kt`, `listLowStock`, `unboundedQuery` | `listRecountPage`, a query with a `Pageable` |
+| `TrackingSync.kt`, `syncShipments`, `unboundedFanOut` | `syncDueShipments`, eight reads at a time behind a semaphore |
+| `TrackingController.kt`, `receiveScan`, `synchronousIoOnHotPath` | `storeDeliveryPhoto`, a file write inside `withContext(Dispatchers.IO)` |
+
+`jvmCandidates.ts` checks the fixture's static candidates before the first model call of the JVM plan. It checks the
+eight planted operations and the eight clean symbols through `checkLabelledCandidates` in `labelledCandidates.ts`. No
+paid suite grades Security or Quality on this fixture either, so `securityAndQualityCandidates.ts` requires exactly six
+Security candidates and two Quality candidates, each by its path, line and check. `jvmCandidates.test.ts` runs the
+check in `bun test` with no request. In the paired predecessor the query of `PackingOrderRepository.java` also fetches
+the lines of each order. The fixture's tree drops the fetch, so the Java change plants the issue in
+`buildPackingLists`, its unchanged Kotlin caller in the other project.
+
+`tech-stack-jvm.json` is the Java and Kotlin twin of `tech-stack.json`: a Maven build, a Gradle project and the release
+evidence of ten artifacts, frozen behind a digest. The artifacts have real names, because Carl binds a use only through
+a reviewed table of published artifacts. Their release notes, dates and Java requirements are invented for the fixture,
+and each link names the owner `carlnotes-fixtures`. The suite passes if all 3 planted changes have the expected type and
+fix text, none of the 5 clean files is flagged and no row falls outside the labels.
+
+| Planted artifact | Change | Clean file | What keeps it clean |
+|---|---|---|---|
+| `jackson-databind` | A new feature for the method that `OrderReader.java` calls, on a version that the root `pom.xml` decides | `PriceCache.java` | The newer `caffeine` release needs a newer Java than the build's |
+| `mysql-connector-java` | An artifact that moved to `mysql-connector-j`, cited at its declaration in `orders/pom.xml` | `StockFile.java` | `commons-io` is already on its latest version |
+| `okhttp` | A breaking release, on a version that the catalog declares and no lockfile confirms | `NoteWriter.java` | It calls the project's own class named `Gson` |
+| | | `LabelBatch.kt` | Two declared artifacts own `kotlinx.coroutines`, so no call joins either |
+| | | `BarcodeLabel.kt` | The reviewed table does not list its library |
+
+The Rust, Java and Kotlin suites have no `--suite` name of their own and the unflagged run leaves them out. The Rust
+suites run in the Rust plan alone and the Java and Kotlin suites in the JVM plan alone. Their scores stay outside the
+39 planted issues and the 97 labels.
+
+One runner, `pythonRelease.ts`, runs three ordered plans. `releasePlans.ts` holds the plans and prices their suites,
 and `releaseScores.ts` scores the results against the gate. `--suite python-release` runs inventory, Python Tech Stack,
 the eight incremental pairs and the remaining full suites. `--suite rust-release` runs `parcel-tracker` full,
 `tech-stack-rust` full and the `parcel-tracker` incremental pair first, then every suite of the Python plan in the
-same order. `bun run eval:inspection-findings:rust-release` starts the Rust plan under Doppler.
+same order. `--suite jvm-release` does the same with `order-fulfillment` and `tech-stack-jvm`.
+`bun run eval:inspection-findings:rust-release` and `bun run eval:inspection-findings:jvm-release` start these two
+plans under Doppler.
 
-Add `--plan` for the unpaid rehearsal. It prints both plans with each suite's estimate and each plan's total, then
+Add `--plan` for the unpaid rehearsal. It prints every plan with each suite's estimate and each plan's total, then
 checks the selected plan's unrun suites with no model call. Set `INSPECTION_EVAL_PRICE_LEDGER` to the price history,
 an existing SQLite record of settled model calls. Set `INSPECTION_EVAL_LEDGER` to the change's spend record and keep
 the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=60`.
@@ -488,10 +528,10 @@ the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=60`.
 An estimate takes the larger of the suite's recorded cost and its call count at the mean of the price history's
 latest 200 settled charges, then adds predecessor cost. The recorded cost comes from the price history's own `.json`
 checkpoint if that run finished the suite, and from the committed results if it did not. A fixture with no recorded
-cost takes a reference fixture's: `tech-stack` for `tech-stack-python` and `tech-stack-rust`,
-`freight-gateway/performance` for the full read of `parcel-tracker` and `model-calls` for its incremental pair. Each
-parcel reference is the costliest Performance record of its read mode, because the parcel tree is three times the size
-of the inventory tree.
+cost takes a reference fixture's: `tech-stack` for `tech-stack-python`, `tech-stack-rust` and `tech-stack-jvm`,
+`freight-gateway/performance` for the full read of `parcel-tracker` or `order-fulfillment` and `model-calls` for their
+incremental pairs. Each of these two is the costliest Performance record of its read mode, because both trees are at
+least three times the size of the inventory tree.
 
 Remove `--plan` for the paid run. `pythonRelease.ts` saves the plan, settled and reserved spend, completed results
 and unrun prices beside the spend record in a file ending in `.json`. Keep both files. An interrupted run can reuse
@@ -520,11 +560,15 @@ Inspection model. `inspectionReleaseSuite.ts` checks the fixture name, tree, lab
 maps before reusing a result. An incompatible result stays on disk and blocks the run. A checkpoint without a model
 cannot supply results to a new paid run.
 
-After fixing a miss, add `--rerun-failed --plan` to the same plan's `--suite` flag with the original ledger to price
-the affected reads from their last receipts and the ledger's settled prices. Remove `--plan` for the paid rerun.
-The runner saves the previous checkpoint beside it with a `.before-<timestamp>` suffix. It marks every requested
-read incomplete before starting, keeps the other suites and replaces each selected score with the latest attempt.
-The same gate checks the combined results. A rerun of an incremental pair includes its predecessor.
+After fixing a miss, add `--rerun-failed --plan` to the same plan's `--suite` flag with the original spend record to
+price the affected reads from their last recorded costs and the spend record's settled prices. Remove `--plan` for the
+paid rerun. The runner saves the previous checkpoint beside it with a `.before-<timestamp>` suffix. It marks every
+requested read incomplete before starting, keeps the other suites and replaces each selected score with the latest
+attempt. The same gate checks the combined results. A rerun of an incremental pair includes its predecessor.
+
+The JVM plan passed on 2026-12-23 with all 24 suites for $49.85: 39 of 39 planted issues and 97 of 97 labels in each
+read mode, 16 of 16 labels in both `order-fulfillment` suites and 8 of 8 in `tech-stack-jvm`. That total includes the
+reruns of these three suites and of both `inventory-service` suites on the final code.
 
 ### Confirm an Opus deployment
 
@@ -816,10 +860,11 @@ expected type and fix text, none of the 6 look-alikes is flagged and at most 2 r
 | `oldkit` | A deprecated module that no file imports | `localkit`, `indirectkit` | Replaced with a local folder, and indirect |
 | `lintkit` | An installed version its author retracted | `laterkit` | Released after the inspection date |
 
-`techStackEval.test.ts` scores the npm, Go and Rust Tech Stack fixtures in `bun test` with no network request and a
+`techStackEval.test.ts` scores the npm, Go, Rust and JVM Tech Stack fixtures in `bun test` with no network request and a
 stubbed model. For the Rust fixture it pins the three actions in order, the four clean paths and the coverage gaps:
-`parcel-wire`, which no call could join, and the two yanked crates, which have no stable release. It also checks that a
-fixture whose digest differs from the pinned digest is refused before any model call.
+`parcel-wire`, which no call could join, and the two yanked crates, which have no stable release. For the JVM fixture
+it pins the three actions in order with their files and lines. It also checks that a fixture whose digest differs from
+the pinned digest is refused before any model call.
 
 The release gate leaves these suites out: it still counts 39 planted issues and 97 labels. A full run scores them in
 rows of their own, and their findings do not change whether the gate is met. They have no predecessor, so an incremental

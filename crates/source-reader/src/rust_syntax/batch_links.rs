@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use super::file_links::{ItemPath, LinkedName, ModuleUse, RustLinks};
-use crate::file_reader::FileReading;
+use crate::file_reading::FileReading;
 use crate::shared_text::SharedText;
 
 /// Limits the names that one path follows from file to file.
@@ -165,13 +165,13 @@ fn list_names_backward(path_in_file: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Completes the Rust files of one batch. A path into a file of another batch stays as it was read.
-pub fn link_rust_files(file_readings: &mut [FileReading]) {
+pub fn link_rust_files(file_readings: &mut [Box<FileReading>]) {
     // take the links out of the files, so that the files can change while the links are read
     let links_by_path: HashMap<String, RustLinks> = file_readings
         .iter_mut()
         .filter_map(|file_reading| {
             let rust_links = file_reading.rust_links.take()?;
-            Some((file_reading.source_file.path.clone(), rust_links))
+            Some((file_reading.source_file.path.clone(), *rust_links))
         })
         .collect();
 

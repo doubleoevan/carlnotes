@@ -4,11 +4,13 @@ import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { distributionForImport } from "./pythonProjects"
 
+type PackageReleaseNote = PackageReleaseEvidence["changes"][number]
+
 /**
  * Checks whether a release note was published by the time given, which can differ from the registry's release time.
  */
-export function isPackageReleaseNoteAvailable(note: PackageReleaseEvidence["changes"][number], asOf: Date): boolean {
-	return note.publishedAt === undefined || Date.parse(note.publishedAt ?? "") <= asOf.getTime()
+export function isPackageReleaseNoteAvailable(releaseNote: PackageReleaseNote, asOf: Date): boolean {
+	return releaseNote.publishedAt === undefined || Date.parse(releaseNote.publishedAt ?? "") <= asOf.getTime()
 }
 
 // Match the reader's qualified Python API after removing only the distribution's import name.
@@ -76,17 +78,23 @@ type ReleaseNoteClause = {
 	packageChangeKinds: InspectionPackageChange["packageChangeKinds"]
 }
 
+// the clauses of each note. every workspace that uses a package reads the same notes
+const clausesByNote = new WeakMap<PackageReleaseNote, ReleaseNoteClause[]>()
+
 /**
- * Splits a release note into clauses, each with the package API that it names and the kinds of change that it reports.
+ * Lists a release note's clauses, each with the package API that it names and the kinds of change that it reports.
  */
-export function parseReleaseNote(
-	text: string,
-	dependency: Pick<PackageDependency, "ecosystem" | "packageName">,
-): ReleaseNoteClause[] {
+export function listReleaseNoteClauses(releaseNote: PackageReleaseNote, dependency: NotedPackage): ReleaseNoteClause[] {
+	return clausesByNote.getOrInsertComputed(releaseNote, () => splitReleaseNote(releaseNote.text, dependency))
+}
+
+type NotedPackage = Pick<PackageDependency, "ecosystem" | "packageName">
+
+function splitReleaseNote(noteText: string, dependency: NotedPackage): ReleaseNoteClause[] {
 	const pythonDistribution = dependency.ecosystem === "pypi" ? dependency.packageName : undefined
 	const crateName = dependency.ecosystem === "cargo" ? dependency.packageName : undefined
 	let sectionKind: "Breaking changes" | "New features" | undefined
-	return text.split(/\r?\n/).flatMap((entry) => {
+	return noteText.split(/\r?\n/).flatMap((entry) => {
 		// stop applying a heading as soon as the next section starts
 		if (/^#{1,6}\s/.test(entry)) {
 			sectionKind = /^#{1,6}\s+breaking( changes)?\s*$/i.test(entry)

@@ -1,0 +1,80 @@
+# names what the repository map of every inspection kind reads from Java and Kotlin files.
+# a name counts only through an import or a declaration, never by the name alone
+
+# the packages whose names a file uses with no import
+javaDefaultPackages: [java.lang]
+kotlinDefaultPackages:
+  - kotlin
+  - kotlin.annotation
+  - kotlin.collections
+  - kotlin.comparisons
+  - kotlin.io
+  - kotlin.ranges
+  - kotlin.sequences
+  - kotlin.text
+  - kotlin.jvm
+  - java.lang
+
+# the platform's own packages. a name below one of them is no package use
+platformPrefixes: [java., jdk., kotlin.]
+
+# the calls that keep a collection's element type. any other call ends the element type
+keptElementOperations: [stream, filter, sorted, distinct, limit, sortedBy, take, asSequence]
+
+# a type that extends one of these reads and writes the entity that its first type argument names.
+# a call on one of these repositories waits for its rows
+repositoryTypes:
+  - org.springframework.data.repository.Repository
+  - org.springframework.data.repository.CrudRepository
+  - org.springframework.data.repository.ListCrudRepository
+  - org.springframework.data.repository.PagingAndSortingRepository
+  - org.springframework.data.repository.ListPagingAndSortingRepository
+  - org.springframework.data.jpa.repository.JpaRepository
+  - org.springframework.data.mongodb.repository.MongoRepository
+# the same for a repository that returns its rows as a stream
+streamRepositoryTypes:
+  - org.springframework.data.repository.reactive.ReactiveCrudRepository
+  - org.springframework.data.repository.reactive.ReactiveSortingRepository
+  - org.springframework.data.r2dbc.repository.R2dbcRepository
+  - org.springframework.data.mongodb.repository.ReactiveMongoRepository
+  - org.springframework.data.repository.kotlin.CoroutineCrudRepository
+  - org.springframework.data.repository.kotlin.CoroutineSortingRepository
+# the repository operations that return the entity
+entityResults: [getReferenceById, getById, getOne, save, saveAndFlush]
+# the repository operations that return every entity they read, as a collection of the type below or as a stream
+entityListResults: [findAll, findAllById, saveAll, saveAllAndFlush]
+entityListType: java.util.List
+
+# an annotation of one of these types registers a route
+routeAnnotationTypes:
+  - org.springframework.web.bind.annotation.RequestMapping
+  - org.springframework.web.bind.annotation.GetMapping
+  - org.springframework.web.bind.annotation.PostMapping
+  - org.springframework.web.bind.annotation.PutMapping
+  - org.springframework.web.bind.annotation.PatchMapping
+  - org.springframework.web.bind.annotation.DeleteMapping
+  - jakarta.ws.rs.Path
+  - jakarta.ws.rs.GET
+  - jakarta.ws.rs.POST
+  - jakarta.ws.rs.PUT
+  - jakarta.ws.rs.PATCH
+  - jakarta.ws.rs.DELETE
+  - javax.ws.rs.Path
+  - javax.ws.rs.GET
+  - javax.ws.rs.POST
+  - javax.ws.rs.PUT
+  - javax.ws.rs.PATCH
+  - javax.ws.rs.DELETE
+  - io.micronaut.http.annotation.Get
+  - io.micronaut.http.annotation.Post
+  - io.micronaut.http.annotation.Put
+  - io.micronaut.http.annotation.Patch
+  - io.micronaut.http.annotation.Delete
+# a call of one of these Kotlin functions registers a route
+routeFunctions:
+  - io.ktor.server.routing.get
+  - io.ktor.server.routing.post
+  - io.ktor.server.routing.put
+  - io.ktor.server.routing.patch
+  - io.ktor.server.routing.delete
+  - io.ktor.server.routing.route

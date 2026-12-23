@@ -1,18 +1,26 @@
 //! Resolves each import against the selected files.
-//! Follows relative paths, workspace packages, `tsconfig` aliases and Go modules.
+//! Follows relative paths, workspace packages, `tsconfig` aliases, Go modules, Cargo packages and the Maven and Gradle
+//! builds.
 
+// read the modules and the builds of each compiled language
 pub mod cargo_packages;
-pub mod glob_pattern;
 pub mod go_modules;
+pub mod jvm_builds;
+pub mod jvm_workspaces;
+pub mod rust_modules;
+
+// resolve the paths, the aliases and the workspaces of a script
+pub mod glob_pattern;
 pub mod node_builtins;
 pub mod path_aliases;
-pub mod rust_modules;
 pub mod selected_paths;
 pub mod workspaces;
 
 use crate::import_resolver::cargo_packages::CargoPackages;
 pub use crate::import_resolver::go_modules::GoImport;
 use crate::import_resolver::go_modules::GoModules;
+use crate::import_resolver::jvm_builds::JvmBuilds;
+use crate::import_resolver::jvm_workspaces::list_jvm_workspaces;
 use crate::import_resolver::node_builtins::is_platform_module;
 use crate::import_resolver::path_aliases::PathAliases;
 use crate::import_resolver::selected_paths::SelectedPaths;
@@ -46,6 +54,8 @@ pub struct ImportResolver {
     pub python: PythonProjects,
     /// Holds the Cargo packages with their roots and their dependencies.
     pub cargo_packages: CargoPackages,
+    /// Holds the Maven modules and Gradle projects with what each one depends on.
+    pub jvm_builds: JvmBuilds,
 }
 
 impl ImportResolver {
@@ -58,6 +68,7 @@ impl ImportResolver {
             python: PythonProjects::read(manifest_texts),
             go_modules: GoModules::read(manifest_texts, paths),
             cargo_packages: CargoPackages::read(manifest_texts, paths, &selected_paths),
+            jvm_builds: JvmBuilds::new(&list_jvm_workspaces(manifest_texts)),
             selected_paths,
             workspaces,
         }
@@ -118,6 +129,11 @@ pub fn is_resolver_manifest(path: &str) -> bool {
             | "pyproject.toml"
             | "__init__.py"
             | "Cargo.toml"
+            | "pom.xml"
+            | "settings.gradle"
+            | "settings.gradle.kts"
+            | "build.gradle"
+            | "build.gradle.kts"
     ) || is_typescript_settings(file_name)
 }
 

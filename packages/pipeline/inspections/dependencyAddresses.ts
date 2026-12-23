@@ -11,11 +11,25 @@ export const CARGO_PUBLIC_HOSTS = [
 	"github.com/rust-lang/crates.io-index",
 ] as const
 
+// the public hosts of a Maven or Gradle build: Maven Central, Google's Maven repository, Gradle's plugin portal and
+// distributions, and the two hosts that a Maven file's schema names are on
+export const MAVEN_PUBLIC_HOSTS = [
+	"repo.maven.apache.org/maven2",
+	"repo1.maven.org/maven2",
+	"maven.google.com",
+	"dl.google.com/android/maven2",
+	"dl.google.com/dl/android/maven2",
+	"plugins.gradle.org",
+	"services.gradle.org/distributions",
+	"maven.apache.org",
+	"www.w3.org",
+] as const
+
 // a url of any scheme with its source prefixes, or an ssh style user@host:path. a colon, a slash and an at sign count
-// as TOML's escape for the character too. an address starts only where a run of its first characters starts, so a long
-// run is read once
+// as TOML's escape for the character too, and a colon and a slash count after a backslash, as a properties file writes
+// them. an address starts only where a run of its first characters starts, so a long run is read once
 const ADDRESS_PATTERN = toAddressPattern(
-	/(?:(?<![a-z0-9+.-])[a-z0-9+.-]+(?::|\\u(?:0000)?003a)(?:\/|\\u(?:0000)?002f){2}|(?<![\w.-])[\w.-]+(?:@|\\u(?:0000)?0040)[\w.-]+(?::|\\u(?:0000)?003a))/,
+	/(?:(?<![a-z0-9+.-])[a-z0-9+.-]+(?:\\?:|\\u(?:0000)?003a)(?:\\?\/|\\u(?:0000)?002f){2}|(?<![\w.-])[\w.-]+(?:@|\\u(?:0000)?0040)[\w.-]+(?:\\?:|\\u(?:0000)?003a))/,
 )
 
 // the source prefixes that a package manager writes before a scheme, as in registry+https
@@ -34,15 +48,19 @@ type MaskDependencyAddressesOptions = PublicAddressOptions & { unmaskedText: str
 
 /**
  * Masks every address in a text. An http or https address with no credential stays if it is on a public host, or if it
- * names a github.com repository and GitHub addresses stay. Every line stays, so each line keeps its line number.
+ * names a github.com repository and GitHub addresses stay. A quoted value of several addresses stays only if each of
+ * them does. Every line stays, so each line keeps its line number.
  */
 export function maskDependencyAddresses({
 	unmaskedText,
 	...publicAddressOptions
 }: MaskDependencyAddressesOptions): string {
 	return maskAcrossContinuedLines(unmaskedText, (searchedText) =>
-		searchedText.replace(ADDRESS_PATTERN, (dependencyAddress) =>
-			isPublicAddress(dependencyAddress, publicAddressOptions) ? dependencyAddress : ADDRESS_MASK,
+		searchedText.replace(ADDRESS_PATTERN, (matchedText) =>
+			// one pair of quotes can hold several addresses, as a pom.xml's schemaLocation does
+			matchedText.split(/\s+/).every((dependencyAddress) => isPublicAddress(dependencyAddress, publicAddressOptions))
+				? matchedText
+				: ADDRESS_MASK,
 		),
 	)
 }
@@ -80,12 +98,12 @@ function isPublicAddress(
 	dependencyAddress: string,
 	{ publicHosts, shouldKeepGitHubAddresses }: PublicAddressOptions,
 ): boolean {
-	// accept only the characters of a plain path after the scheme. a user name, a port, a query, a fragment, an escape
-	// and a second address in the same text each need another character.
+	// accept only the characters of a plain path after the scheme, once the backslash before a colon or a slash is gone.
+	// a user name, a port, a query, a fragment, an escape and a second address each need another character.
 	// ponytail: a commit id and a token look alike, so every query and fragment counts as a credential. a lockfile's
 	// pinned git source is masked for a public repository too. accept Cargo's rev, branch and tag keys with a commit
 	// fragment if a model needs that source
-	const addressUrl = dependencyAddress.replace(SOURCE_PREFIX_PATTERN, "")
+	const addressUrl = dependencyAddress.replace(SOURCE_PREFIX_PATTERN, "").replace(/\\(?=[:/])/g, "")
 	if (!/^https?:\/\/[\w./~%{}+-]+$/i.test(addressUrl) || !URL.canParse(addressUrl)) {
 		return false
 	}

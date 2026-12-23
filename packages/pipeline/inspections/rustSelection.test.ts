@@ -1,7 +1,8 @@
 // Rust selection tests: test code by name and by folder, Cargo's build output, the toolchain file and other languages
 import { describe, expect, test } from "bun:test"
 import { inspectionKinds } from "@carlnotes/contracts/enums"
-import { isInspectionSupportPath, toInspectableFiles } from "./inspectableFiles"
+import { toInspectableFiles } from "./inspectableFiles"
+import { isInspectionSupportPath } from "./inspectionFilePriority"
 
 // list the paths that one kind selects from a few entries of one size, or that a selection with no kind selects
 function toKindPaths(treePaths: string[], inspectionKind?: (typeof inspectionKinds)[number]): string[] {

@@ -1,0 +1,132 @@
+# names the operations of the Java and Kotlin Security checks. both languages read these lists.
+# a check reads an operation only if an operand can change. a literal and a compile-time constant cannot.
+# an entry of operations names a type and the operations on a value or on the name of that type. its chains list the
+# calls that can stand between the value and the operation. an entry with no chains allows none, and "*" allows any
+# number of calls.
+# `isConstructed` counts a construction of the type as an operation
+- checkName: shellCommand
+  subject: injection
+  operations:
+    - { type: java.lang.Runtime, operations: [exec] }
+    - { type: java.lang.Runtime, operations: [exec], chains: [getRuntime] }
+    - { type: java.lang.ProcessBuilder, operations: [command], isConstructed: true }
+
+- checkName: dynamicCode
+  subject: injection
+  operations:
+    - { type: javax.script.ScriptEngine, operations: [eval] }
+    - { type: groovy.lang.GroovyShell, operations: [evaluate, parse] }
+    - { type: java.lang.Class, operations: [forName] }
+    - { type: org.springframework.expression.ExpressionParser, operations: [parseExpression] }
+    - { type: org.springframework.expression.spel.standard.SpelExpressionParser, operations: [parseExpression] }
+
+# only the query's text counts. the values after it are bound parameters
+- checkName: rawQuery
+  subject: injection
+  isFirstOperandOnly: true
+  operations:
+    - { type: jakarta.persistence.EntityManager, operations: [createQuery, createNativeQuery] }
+    - { type: javax.persistence.EntityManager, operations: [createQuery, createNativeQuery] }
+    - { type: org.hibernate.Session, operations: [createQuery, createNativeQuery, createSQLQuery] }
+    - type: org.springframework.jdbc.core.JdbcTemplate
+      operations:
+        - query
+        - queryForObject
+        - queryForList
+        - queryForMap
+        - queryForRowSet
+        - queryForStream
+        - update
+        - execute
+        - batchUpdate
+    - type: org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
+      operations:
+        - query
+        - queryForObject
+        - queryForList
+        - queryForMap
+        - queryForRowSet
+        - queryForStream
+        - update
+        - execute
+        - batchUpdate
+    - { type: org.springframework.jdbc.core.simple.JdbcClient, operations: [sql] }
+    - { type: java.sql.Statement, operations: [execute, executeQuery, executeUpdate, addBatch] }
+    - { type: java.sql.Connection, operations: [prepareStatement, prepareCall, nativeSQL] }
+    - type: java.sql.Connection
+      operations: [execute, executeQuery, executeUpdate, addBatch]
+      chains: [createStatement]
+    - { type: android.database.sqlite.SQLiteDatabase, operations: [rawQuery, execSQL] }
+
+- checkName: rawHtml
+  subject: injection
+  operations:
+    - type: jakarta.servlet.http.HttpServletResponse
+      operations: [write, print, println, printf, append]
+      chains: [getWriter]
+    - type: javax.servlet.http.HttpServletResponse
+      operations: [write, print, println, printf, append]
+      chains: [getWriter]
+  # a call of one of these Kotlin functions writes markup with no escaping
+  functions: [kotlinx.html.unsafe]
+
+- checkName: fileSystemPath
+  subject: inputHandling
+  operations:
+    - { type: java.io.File, isConstructed: true }
+    - { type: java.nio.file.Paths, operations: [get] }
+    - { type: java.nio.file.Path, operations: [of, resolve, resolveSibling] }
+    - type: java.nio.file.Files
+      operations:
+        - readAllBytes
+        - readAllLines
+        - readString
+        - lines
+        - newBufferedReader
+        - newBufferedWriter
+        - newInputStream
+        - newOutputStream
+        - write
+        - writeString
+        - copy
+        - move
+        - delete
+        - deleteIfExists
+        - createFile
+        - createDirectories
+    - { type: java.io.FileInputStream, isConstructed: true }
+    - { type: java.io.FileOutputStream, isConstructed: true }
+    - { type: java.io.FileReader, isConstructed: true }
+    - { type: java.io.FileWriter, isConstructed: true }
+    - { type: java.io.RandomAccessFile, isConstructed: true }
+
+# only the address counts. the values after it fill the address's placeholders
+- checkName: requestUrl
+  subject: inputHandling
+  isFirstOperandOnly: true
+  operations:
+    - { type: java.net.URL, isConstructed: true }
+    - { type: java.net.URI, operations: [create], isConstructed: true }
+    - type: org.springframework.web.client.RestTemplate
+      operations:
+        - getForObject
+        - getForEntity
+        - postForObject
+        - postForEntity
+        - postForLocation
+        - patchForObject
+        - exchange
+        - execute
+        - put
+        - delete
+    - type: org.springframework.web.reactive.function.client.WebClient
+      operations: [create]
+    - type: org.springframework.web.reactive.function.client.WebClient
+      operations: [uri, baseUrl]
+      chains: ["*"]
+    - { type: org.springframework.web.client.RestClient, operations: [create] }
+    - { type: org.springframework.web.client.RestClient, operations: [uri, baseUrl], chains: ["*"] }
+    - { type: java.net.http.HttpRequest, operations: [newBuilder] }
+    - { type: java.net.http.HttpRequest, operations: [uri], chains: ["*"] }
+    - { type: okhttp3.Request.Builder, operations: [url], chains: ["*"] }
+    - { type: okhttp3.HttpUrl, operations: [parse, get] }

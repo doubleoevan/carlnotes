@@ -49,6 +49,21 @@ test("a Go workspace's guide is read beside its go.work and its modules", () => 
 	).toEqual(new Set(["AGENTS.md", "go.work", "gateway/go.mod"]))
 })
 
+test.each([
+	[["pom.xml", "orders/pom.xml"]],
+	[["settings.gradle", "orders/build.gradle"]],
+	[["settings.gradle.kts", "orders/build.gradle.kts"]],
+])("a Java build's guide is read beside its build files %p", (buildPaths) => {
+	const buildFiles = new Map([
+		["AGENTS.md", "Build with the wrapper"],
+		...buildPaths.map((path): [string, string] => [path, ""]),
+		["orders/src/main/java/com/acme/Order.java", "package com.acme;\n\nclass Order {}"],
+	])
+	expect(
+		inspectionSubjectPaths({ files: buildFiles, map: readTestMap(buildFiles), subject: "agentReadiness" }),
+	).toEqual(new Set(["AGENTS.md", ...buildPaths]))
+})
+
 test("standalone manifest commands count toward the same Agent readiness threshold as imports", () => {
 	// List the same script twice and declare a second independent entry point.
 	const moduleFiles = new Map([

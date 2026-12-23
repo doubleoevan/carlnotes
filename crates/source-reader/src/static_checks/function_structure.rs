@@ -8,6 +8,7 @@ use tree_sitter::Node;
 use crate::language::SyntaxLanguage;
 use crate::read_result::SourceCandidate;
 use crate::rules::{RuleError, parse_rule_file};
+use crate::shared_text::SharedText;
 use crate::static_checks::ParsedFile;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_end_line, to_line, to_tree};
 
@@ -76,6 +77,10 @@ pub struct FunctionStructure {
     python_structure: Option<LanguageStructure>,
     /// Holds the rule of Rust.
     rust_structure: Option<LanguageStructure>,
+    /// Holds the rule of Java.
+    java_structure: Option<LanguageStructure>,
+    /// Holds the rule of Kotlin.
+    kotlin_structure: Option<LanguageStructure>,
 }
 
 impl FunctionStructure {
@@ -90,6 +95,8 @@ impl FunctionStructure {
             go_structure: load_structure("go")?,
             python_structure: load_structure("python")?,
             rust_structure: load_structure("rust")?,
+            java_structure: load_structure("java")?,
+            kotlin_structure: load_structure("kotlin")?,
         })
     }
 
@@ -99,6 +106,8 @@ impl FunctionStructure {
             SyntaxLanguage::Go => &self.go_structure,
             SyntaxLanguage::Python => &self.python_structure,
             SyntaxLanguage::Rust => &self.rust_structure,
+            SyntaxLanguage::Java => &self.java_structure,
+            SyntaxLanguage::Kotlin => &self.kotlin_structure,
             _ => &self.script_structure,
         };
         let root_node = to_tree(parsed_file.syntax_root).root_node();
@@ -167,11 +176,11 @@ impl LanguageStructure {
             let is_deeply_nested = is_nested_statement && nesting_depth == self.rule.nesting_limit;
             if is_long_function || is_deeply_nested {
                 candidates.push(SourceCandidate {
-                    path: path.to_owned(),
+                    path: path.into(),
                     line: to_line(node),
-                    check_name: self.rule.check_name.clone(),
-                    check_observation: self.to_syntax_name(node, parent_kind),
-                    subject: self.rule.subject.clone(),
+                    check_name: self.rule.check_name.as_str().into(),
+                    check_observation: self.to_syntax_name(node, parent_kind).as_deref().map(SharedText::from),
+                    subject: self.rule.subject.as_str().into(),
                 });
             }
             open_kinds_and_depths.push((node.kind(), nesting_depth));
@@ -217,7 +226,7 @@ mod tests {
             .unwrap()
             .list_candidates("src/index.tsx", parsed_file)
             .into_iter()
-            .map(|candidate| (candidate.check_observation.unwrap(), candidate.line))
+            .map(|candidate| (candidate.check_observation.unwrap().to_string(), candidate.line))
             .collect()
     }
 

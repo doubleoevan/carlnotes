@@ -31,7 +31,7 @@ impl FileCallSites {
         }
     }
 
-    /// Keeps one record for each repeated Python or Rust call with the place of every other use.
+    /// Keeps one record for each repeated call with the place of every other use.
     pub fn group_repeated_calls(&mut self) {
         if self.package_call_sites.len() < 8 {
             return;

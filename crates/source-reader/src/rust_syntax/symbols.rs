@@ -5,7 +5,8 @@ use tree_sitter::Node;
 
 use super::Reader;
 use super::scopes::Scope;
-use crate::read_result::{SourceSymbol, SymbolKind, to_start_line};
+use crate::read_result::{SourceSymbol, SymbolKind, to_line_number, to_start_line};
+use crate::shared_text::SharedText;
 use crate::syntax_tree::{to_end_line, to_line, to_text};
 
 /// Limits the text of a type that names an `impl` block. A longer type is cut.
@@ -209,12 +210,12 @@ impl Reader<'_> {
             .children(&mut cursor)
             .any(|child_node| child_node.kind() == "visibility_modifier");
         self.file_reading.source_file.symbols.push(SourceSymbol {
-            name: symbol_name,
+            name: symbol_name.as_str().into(),
             kind: symbol_kind,
-            container: container_name,
+            container: container_name.as_deref().map(SharedText::from),
             start_line: to_start_line(start_line, line),
-            line,
-            end_line: to_end_line(node),
+            line: to_line_number(line),
+            end_line: to_line_number(to_end_line(node)),
             exported: has_visibility && symbol_kind != SymbolKind::Impl,
         });
     }

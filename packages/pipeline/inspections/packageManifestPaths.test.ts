@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { findPackageManifestPath, findRootManifestPaths } from "./packageManifestPaths"
+import { findPackageManifestPath, findRootManifestPaths, isBuildWrapper } from "./packageManifestPaths"
 
 const treeEntries = ["package.json", "go.mod", "web/package.json", "gateway/go.mod"].map((path) => ({ path, size: 10 }))
 
@@ -68,4 +68,9 @@ test("a Rust file belongs to the nearest Cargo.toml and reads the manifest of ea
 		"services/api/Cargo.toml",
 		"services/Cargo.toml",
 	])
+})
+
+test("a build wrapper is the script of either build tool in any folder", () => {
+	const filePaths = ["mvnw", "services/orders/gradlew", "mvnw.cmd", "docs/gradlew.md", "scripts/run-gradlew"]
+	expect(filePaths.filter(isBuildWrapper)).toEqual(["mvnw", "services/orders/gradlew"])
 })

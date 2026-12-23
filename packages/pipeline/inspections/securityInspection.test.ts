@@ -15,6 +15,7 @@ import { toRedactedSecret } from "./secretValues"
 import { readSecurityInspectionFindingCandidates } from "./securityReader"
 import { readTestSource, runTestSecurityChecks } from "./sourceReadTestFixtures"
 import { limitedSeverity, type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
+import { toLimitedSecuritySeverity } from "./verifySecurityInspectionFinding"
 
 // a unique live key and a test-mode key, joined at run time so the source holds no key-shaped literal
 const KEY_MARKER = ["sk", "live", "Q7xMarker9Zk2Lw5Pv8"].join("_")
@@ -39,6 +40,7 @@ const SNAPSHOT_FILES = new Map([
 	["api/passwords.ts", "export function hashPassword(password) {\n  return md5(password)\n}"],
 	["api/server.ts", 'export const corsOptions = { origin: "*", credentials: true }'],
 	["api/validate.ts", "export function isEmail(text) {\n  return /^(a+)+$/.test(text)\n}"],
+	["config/application.properties", "spring.datasource.username=orders\nspring.datasource.password=Tr0ub4dor"],
 ])
 
 // a report of the route's query, which reaches it from a public request past one control
@@ -126,8 +128,33 @@ test("Configuration and Cryptography are high at most, a backtracking pattern me
 	// a key in an example path or in a provider's test mode
 	expect(toVerifiedFinding({ ...KEY_REPORT, filePath: "examples/billing.ts" }).severity).toBe("low")
 	expect(toVerifiedFinding({ ...KEY_REPORT, filePath: "api/testBilling.ts" }).severity).toBe("low")
+
+	// a test mode key beside a password that counts only in a properties file
+	const settingLines = [`stripe.api-key=${TEST_KEY}`, "spring.datasource.password=Tr0ub4dor"]
+	const toSettingSeverity = (sourceLines: string[]): string =>
+		toLimitedSecuritySeverity("hardcodedSecret", "critical", {
+			filePath: "config/application.properties",
+			linesText: sourceLines.join("\n"),
+		})
+	expect(toSettingSeverity(settingLines.slice(0, 1))).toBe("low")
+	expect(toSettingSeverity(settingLines)).toBe("critical")
+
+	// a finding type with no lines, and a severity below its limit
 	expect(limitedSeverity("security", "hardcodedSecret", "critical")).toBe("critical")
 	expect(limitedSeverity("security", "insecureCookie", "low")).toBe("low")
+})
+
+test("a committed credential in a package below a Java source root is no test or example credential", () => {
+	// a package named example or test keeps the credential's severity
+	const linesText = `String apiKey = "${KEY_MARKER}";`
+	const toCredentialSeverity = (filePath: string): string =>
+		toLimitedSecuritySeverity("hardcodedSecret", "critical", { filePath, linesText })
+	expect(toCredentialSeverity("src/main/java/com/example/demo/BillingConfig.java")).toBe("critical")
+	expect(toCredentialSeverity("src/main/kotlin/com/acme/test/Probe.kt")).toBe("critical")
+
+	// a test source set and an examples folder above the source root still limit it
+	expect(toCredentialSeverity("src/test/java/com/example/demo/BillingConfigTest.java")).toBe("low")
+	expect(toCredentialSeverity("examples/billing/src/main/java/com/acme/Billing.java")).toBe("low")
 })
 
 test("an unknown reach, an unread control, a missing source, and another kind's type each yield no finding", () => {
@@ -183,6 +210,19 @@ test("a committed credential needs a value in its lines and a symbol name that i
 		"no credential value",
 	)
 	expect(toRefusalReason({ ...KEY_REPORT, symbolName: KEY_MARKER })).toContain("never the value")
+
+	// a value that counts only in a properties file is still a credential, and no stored text keeps it
+	const settingReport = {
+		...KEY_REPORT,
+		filePath: "config/application.properties",
+		symbolName: "spring.datasource.password",
+		startLine: 2,
+		endLine: 2,
+		mechanism: "Commits the database password Tr0ub4dor.",
+	}
+	expect(toVerifiedFinding(settingReport).mechanism).toBe("Commits the database password ••••.")
+	const usernameLines = { startLine: 1, endLine: 1, focusLine: 1, symbolName: "spring.datasource.username" }
+	expect(toRefusalReason({ ...settingReport, ...usernameLines })).toContain("no credential value")
 })
 
 test("a key appears in no stored field of a finding and in none of its guidance", async () => {
@@ -337,6 +377,12 @@ test("the secret text pass reports keys by prefix and by entropy, shown redacted
 	for (const secretValue of [KEY_MARKER, randomValue, "hunter22"]) {
 		expect(candidatesJson).not.toContain(secretValue)
 	}
+
+	// a password that counts only in a properties file is at its own line
+	const settingLines = ["spring.datasource.username=app", "spring.datasource.password=Tr0ub4dor"]
+	const settingCandidates = await runTestSecurityChecks(new Map([["application.properties", settingLines.join("\n")]]))
+	expect(settingCandidates.map(({ line, checkName }) => [line, checkName])).toEqual([[2, "secretShapedValue"]])
+	expect(JSON.stringify(settingCandidates)).not.toContain("Tr0ub4dor")
 })
 
 test("the isolated Security pre-pass never loads a config and survives syntax outside its parser", async () => {
