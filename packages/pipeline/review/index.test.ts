@@ -1,6 +1,5 @@
-// the review's order around the paid stage, with every stage but the gate and the rank stubbed: a page's filtered
-// finding is deleted just before the page goes to the model, and the max-results filter runs after the scores are in.
-// a page that a Scan scored against the same context before passes the gate
+// the review's order around the paid stage, with every stage but the gate and the rank stubbed: the max-results filter
+// runs after the scores are in. a page that a Scan scored against the same context before passes the gate
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import type { scans } from "@carlnotes/db/schema/scans"
@@ -11,7 +10,6 @@ import * as linkQueue from "../personalSources/linkQueue"
 import * as topicMemoryPrompt from "../topicMemoryPrompt"
 import * as dedupe from "./dedupe"
 import * as filter from "./filter"
-import * as filteredFindings from "./filteredFindings"
 import { reviewScan } from "./index"
 import * as maxTopicFindings from "./maxTopicFindings"
 import { toTestResource } from "./reviewTestFixtures"
@@ -80,10 +78,7 @@ function stubReviewStages(
 		relevantResources.map((relevantResource) => relevantResource.resource),
 	)
 
-	// the three steps whose order the tests read
-	spyOn(filteredFindings, "deleteFilteredFindings").mockImplementation(async (_topicId, deletedResourceIds) => {
-		steps.push(`delete the filtered findings of ${deletedResourceIds.join(", ")}`)
-	})
+	// the two steps whose order the tests read
 	spyOn(score, "fetchAndScoreResources").mockImplementation(async (resourcesToScore) => {
 		steps.push("score")
 		return resourcesToScore.map((resource) => resource.id)
@@ -98,11 +93,10 @@ function stubReviewStages(
 	return steps
 }
 
-// a page judged again that ends with no Finding must leave no filtered finding, so the row goes before the paid stage
-test("a page's filtered finding is deleted just before the paid stage, and the filter closes the review", async () => {
-	const steps = stubReviewStages(["held-page", "new-page"])
+test("the max-results filter closes the review after the scores are in", async () => {
+	const steps = stubReviewStages(["first-page", "second-page"])
 	const scan = { id: "scan-1" } as typeof scans.$inferSelect
-	const discoveredResources = [{ url: "https://example.com/held-page" }, { url: "https://example.com/new-page" }]
+	const discoveredResources = [{ url: "https://example.com/first-page" }, { url: "https://example.com/second-page" }]
 
 	// both pages reach the paid stage
 	const reviewSummary = await reviewScan(
@@ -112,8 +106,8 @@ test("a page's filtered finding is deleted just before the paid stage, and the f
 		[],
 		newBudget(),
 	)
-	expect(steps).toEqual(["delete the filtered findings of held-page, new-page", "score", "filter"])
-	expect(reviewSummary.scoredResourceIds).toEqual(["held-page", "new-page"])
+	expect(steps).toEqual(["score", "filter"])
+	expect(reviewSummary.scoredResourceIds).toEqual(["first-page", "second-page"])
 })
 
 // two pages measure below the relevance threshold. the one that a Scan scored against this same context goes back to the

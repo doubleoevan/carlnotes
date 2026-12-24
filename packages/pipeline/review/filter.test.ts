@@ -54,6 +54,24 @@ test("rankBySimilarity orders relevant resources best-first and the limit takes 
 	expect(ranked.slice(0, 1).map((relevantResource) => relevantResource.resource.id)).toEqual(["high"])
 })
 
+// a page that is in the feed, or that a url Source names, is scored before a new page that matches the context better
+test("rankBySimilarity puts priority resources ahead of closer matches, each group best-first", () => {
+	// two new pages and two priority ones in the arbitrary order the database returned them
+	const relevantResources = [
+		{ resource: toTestResource("new-low"), embedding: [1, 1], similarity: 0.4 },
+		{ resource: toTestResource("priority-low"), embedding: [1, 0], similarity: 0.1 },
+		{ resource: toTestResource("new-high"), embedding: [0, 1], similarity: 0.98 },
+		{ resource: toTestResource("priority-high"), embedding: [1, 1], similarity: 0.3 },
+	]
+	const ranked = rankBySimilarity(relevantResources, new Set(["priority-low", "priority-high"]))
+	expect(ranked.map((relevantResource) => relevantResource.resource.id)).toEqual([
+		"priority-high",
+		"priority-low",
+		"new-high",
+		"new-low",
+	])
+})
+
 // a Resource the Topic already holds a Finding for is in the feed, so a changed context scores it again instead of
 // gating it out, while a new Resource measuring the same is dropped at the bar
 test("the gate lets a resource the topic holds through below the bar and drops a new one", async () => {

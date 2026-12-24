@@ -23,6 +23,7 @@ import { settleFaviconFetches } from "../favicons"
 import { toPrivateReviewError } from "../personalSources/reviewContext"
 import { fetchResourceContent } from "./fetch"
 import type { Resource } from "./filter"
+import { deleteFilteredFinding } from "./filteredFindings"
 import {
 	MAX_SCORE_OUTPUT_TOKENS,
 	MAX_SCORE_PROMPT_CHARS,
@@ -128,6 +129,10 @@ async function fetchAndScoreResource(
 
 	let reviewStage: "fetch" | "score" | "save" = "fetch"
 	try {
+		// delete the page's filtered finding as its paid work starts, so a page that ends with no Finding holds no place on
+		// a later Scan. a deferred page keeps the row, which lets it pass the relevance gate again
+		await deleteFilteredFinding(topicId, resource.id)
+
 		// get the content by reuse, revalidation, or a paid fetch, then increment the FetchOutcome
 		const { content, fetchOutcome, isPageReadAgain } = await fetchResourceContent(resource, budget)
 		budget.fetchCounts[toFetchCountField(fetchOutcome)]++

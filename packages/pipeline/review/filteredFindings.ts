@@ -155,16 +155,13 @@ export async function saveFilteredFindings(
 }
 
 /**
- * Deletes a Topic's filtered findings of the Resources that are about to go to the model, so a page that is judged
- * again and ends with no Finding holds no place on a later Scan. Deleting again after a retry changes nothing.
+ * Deletes a Topic's filtered finding of a Resource that is about to go to the model, so a page that is judged again
+ * and ends with no Finding holds no place on a later Scan. Deleting again after a retry changes nothing.
  */
-export async function deleteFilteredFindings(topicId: string, resourceIds: string[]): Promise<void> {
-	if (resourceIds.length === 0) {
-		return
-	}
+export async function deleteFilteredFinding(topicId: string, resourceId: string): Promise<void> {
 	await db
 		.delete(filteredFindings)
-		.where(and(eq(filteredFindings.topicId, topicId), inArray(filteredFindings.resourceId, resourceIds)))
+		.where(and(eq(filteredFindings.topicId, topicId), eq(filteredFindings.resourceId, resourceId)))
 }
 
 /**

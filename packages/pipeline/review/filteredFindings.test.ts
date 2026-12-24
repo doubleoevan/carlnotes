@@ -5,7 +5,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { resources } from "@carlnotes/db/schema/scans"
 import { loadResourcesToReview } from "./filter"
-import { deleteFilteredFindings, loadFilteredResourceIdsForContext } from "./filteredFindings"
+import { deleteFilteredFinding, loadFilteredResourceIdsForContext } from "./filteredFindings"
 import * as reactionSignals from "./reactionSignals"
 import * as scoreExamplePages from "./scoreExamplePages"
 
@@ -154,16 +154,11 @@ test("the pages scored against a context are read by its hash alone, whatever el
 	expect(sentQueries[0]?.values).toEqual(["topic-1", "context-1", "resource-1", "resource-2"])
 })
 
-test("a page that goes to the model loses its filtered finding, and no page deletes nothing", async () => {
+test("a page that goes to the model loses its filtered finding", async () => {
 	const sentQueries = stubConnectionPool()
-	await deleteFilteredFindings("topic-1", ["resource-1", "resource-2"])
+	await deleteFilteredFinding("topic-1", "resource-1")
 	expect(sentQueries.map((sentQuery) => sentQuery.text)).toEqual([
-		'delete from "filtered_findings" where ("filtered_findings"."topic_id" = $1 and "filtered_findings"."resource_id" in ($2, $3))',
+		'delete from "filtered_findings" where ("filtered_findings"."topic_id" = $1 and "filtered_findings"."resource_id" = $2)',
 	])
-	expect(sentQueries[0]?.values).toEqual(["topic-1", "resource-1", "resource-2"])
-
-	// nothing to delete sends nothing
-	sentQueries.length = 0
-	await deleteFilteredFindings("topic-1", [])
-	expect(sentQueries).toEqual([])
+	expect(sentQueries[0]?.values).toEqual(["topic-1", "resource-1"])
 })

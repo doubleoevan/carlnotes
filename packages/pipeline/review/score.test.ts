@@ -1,4 +1,5 @@
-// score tests: score policy, model requests, a rate-limited scoring call, bounded concurrency, and paid review
+// score tests: score policy, model requests, a rate-limited scoring call, bounded concurrency, paid review, and the
+// filtered finding that a page loses as its paid work starts
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { PERSONAL_SOURCE_SCORE_BONUS } from "@carlnotes/contracts/sourceScoring"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
@@ -192,6 +193,8 @@ const scoringScan = { id: "scan-1" } as typeof scans.$inferSelect
 const topicContext = { name: "t", text: "t", embedding: [], contextHash: "context-hash", scoreText: "topic" }
 
 test("a Resource reserves every sender's scoring cost before another Resource starts", async () => {
+	stubConnectionPool()
+
 	// two senders require more than the ordinary single-Resource allowance
 	const budget = { ...newBudget(), limitDollars: MAX_SCORED_RESOURCE_DOLLARS * 1.5 }
 	const personalSources = ["alice", "bob"].map((userId) => ({
@@ -218,6 +221,32 @@ test("a Resource reserves every sender's scoring cost before another Resource st
 	expect(budget.fetchCounts.reusedCount).toBe(1)
 	expect(budget.reservedDollars).toBe(0)
 	expect(scoringCallCount).toBe(0)
+})
+
+// a page judged again that ends with no Finding must leave no filtered finding, so its row goes first. a page that the
+// Scan has no room for was not judged again, so its row stays
+test("a page loses its filtered finding as its paid work starts, and a deferred page keeps it", async () => {
+	// the scoring model judges the page unsafe, so the page gets no Finding
+	stubScoringReplies([{ score: 0.9, isUnsafe: true }])
+	const sentQueries = stubConnectionPool()
+
+	// the budget has room for the first page alone
+	const pages = ["scored-page", "deferred-page"].map((id) => ({ ...tweetResource, id }))
+	const scoredIds = await fetchAndScoreResources(
+		pages,
+		scoringScan,
+		"topic-1",
+		topicContext,
+		emptyReviewOutcome(),
+		{ ...newBudget(), limitDollars: MAX_SCORED_RESOURCE_DOLLARS / 2 },
+		new Set(),
+	)
+	expect(scoredIds).toEqual(["scored-page"])
+
+	// the scored page's row is deleted before any other query, and no other row is
+	expect(sentQueries[0]?.text).toStartWith('delete from "filtered_findings"')
+	expect(sentQueries[0]?.values).toEqual(["topic-1", "scored-page"])
+	expect(sentQueries.filter(({ text }) => text.includes('"filtered_findings"'))).toHaveLength(1)
 })
 
 // scores the tweet through the whole paid path and returns what the review counted and the queries sent

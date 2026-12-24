@@ -12,7 +12,7 @@ import { considerReviewLinks, loadPersonalSourcesReviewLinks } from "../personal
 import { loadTopicMemoryPrompt } from "../topicMemoryPrompt"
 import { dedupeResources } from "./dedupe"
 import { gateResources, loadResourcesToReview, loadUrlSourcePageUrls, rankBySimilarity } from "./filter"
-import { deleteFilteredFindings, loadFilteredResourceIdsForContext } from "./filteredFindings"
+import { loadFilteredResourceIdsForContext } from "./filteredFindings"
 import { filterTopicFindings } from "./maxTopicFindings"
 import { isCarlNotesGeneratedContentUrl, isOwnTopicPageUrl } from "./ownTopicPages"
 import { fetchAndScoreResources } from "./score"
@@ -184,13 +184,6 @@ export async function reviewScan(
 				urlSourcePageIds,
 			}),
 		(toScore) => ({ relevantCount: relevantResources.length, toScoreCount: toScore.length }),
-	)
-
-	// a page that goes to the model holds its place no longer: one that ends with no Finding leaves no filtered finding,
-	// and the filter writes a new one for a Finding that it removes again
-	await deleteFilteredFindings(
-		topicId,
-		resourcesToScore.map((resource) => resource.id),
 	)
 
 	// the paid stage: fetch each of those Resources and score it under the Scan's limits.
