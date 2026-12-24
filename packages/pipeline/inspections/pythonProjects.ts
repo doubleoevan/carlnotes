@@ -108,8 +108,8 @@ function* logicalRequirements(text: string): Generator<{ line: number; entry: st
 		}
 		// Strip trailing comments and hash options after joining continuations.
 		entry = entry
-			.replace(/(?:^|\s+)#.*$/, "")
-			.replace(/\s+--hash[= ].*$/, "")
+			.replace(/(?:^|\s)#.*$/s, "")
+			.replace(/\s--hash[= ].*$/s, "")
 			.trim()
 		// keep source-changing options for the project safety check
 		if (entry && !localInstallOption.test(entry)) {
@@ -352,7 +352,7 @@ export function readPythonProject(
 	// Treat a constraint include as a constraint even when selected independently.
 	const constraints = new Set<string>()
 	for (const path of paths) {
-		for (const match of (files.get(path) ?? "").matchAll(/^\s*(?:-c|--constraint)(?:\s+|=)(\S+)/gm)) {
+		for (const match of (files.get(path) ?? "").matchAll(/^[ \t]*(?:-c|--constraint)(?:[ \t]+|=)(\S+)/gm)) {
 			if (match[1]) {
 				constraints.add(posix.join(posix.dirname(path), match[1]))
 			}

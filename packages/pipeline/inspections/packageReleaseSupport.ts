@@ -1,4 +1,5 @@
-import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
+import { type PackageEcosystem, toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
+import { satisfiesComposerConstraint } from "./composerVersions"
 import { matchesMavenFlavor } from "./mavenVersions"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
@@ -71,6 +72,14 @@ function monthsBefore(now: Date, months: number): number {
 }
 
 /**
+ * Checks whether the registry itself names a package's replacement, as a POM that moved its artifact and Packagist's
+ * mark of an abandoned package do. A missed use or a gap in the release notes does not rule out such a replacement.
+ */
+export function isReplacementNamedByRegistry(packageDependency: Pick<PackageDependency, "ecosystem">): boolean {
+	return packageDependency.ecosystem === "maven" || packageDependency.ecosystem === "composer"
+}
+
+/**
  * Returns a stable supported version of the named package if the package shows maintenance at the time of the read.
  */
 export function selectMaintainedPackageVersion(
@@ -85,8 +94,7 @@ export function selectMaintainedPackageVersion(
 		replacementEvidence.url !== toPackagePageUrl(dependency.ecosystem ?? "npm", replacementPackageName) ||
 		replacementPackageName === dependency.packageName ||
 		replacementEvidence.archived ||
-		// a Maven author names the new artifact in a POM. a gap in its release notes takes nothing from that
-		(replacementEvidence.incomplete && dependency.ecosystem !== "maven")
+		(replacementEvidence.incomplete && !isReplacementNamedByRegistry(dependency))
 	) {
 		// discard an unsupported replacement
 		return
@@ -174,6 +182,18 @@ export function toPackageReplacementReason(
 	return null
 }
 
+// a Python release names the versions that run it. check the earliest runtime and each other environment with its pin
+function supportsPythonVersion(
+	{ pythonVersion, coversPythonRuntimes }: PackageDependency,
+	requiredPythonVersions?: string,
+): boolean {
+	if (!requiredPythonVersions) {
+		return true
+	}
+	const isPythonVersionSupported = !!pythonVersion && satisfiesPython(pythonVersion, requiredPythonVersions)
+	return isPythonVersionSupported && (coversPythonRuntimes?.(requiredPythonVersions) ?? true)
+}
+
 // a module's release names the earliest Go version that builds it. a module with no Go version supports no release
 function supportsGoVersion({ goVersion }: PackageDependency, requiredGoVersion?: string): boolean {
 	return !!goVersion && (!requiredGoVersion || compareGoVersions(goVersion, requiredGoVersion) >= 0)
@@ -189,32 +209,28 @@ function supportsJavaRelease({ javaRelease }: PackageDependency, requiredJavaRel
 	return !javaRelease || !requiredJavaRelease || javaRelease >= requiredJavaRelease
 }
 
-function supportsRuntime(
-	dependency: PackageDependency,
-	engines: PackageReleaseEvidence["packageMetadataByVersion"][string]["engines"],
-): boolean {
-	// Require the selected Python runtime to satisfy the release metadata.
-	if (dependency.ecosystem === "pypi") {
-		if (!engines?.python) {
-			return true
-		}
-		// Check the earliest runtime and every other environment sharing its pin.
-		return (
-			!!dependency.pythonVersion &&
-			satisfiesPython(dependency.pythonVersion, engines.python) &&
-			(dependency.coversPythonRuntimes?.(engines.python) ?? true)
-		)
-	}
-	// Check the earliest Go or Rust version that builds the release.
-	if (dependency.ecosystem === "go") {
-		return supportsGoVersion(dependency, engines?.go)
-	}
-	if (dependency.ecosystem === "cargo") {
-		return supportsRustVersion(dependency, engines?.rust)
-	}
-	// check the earliest Java release that runs the release
-	if (dependency.ecosystem === "maven") {
-		return supportsJavaRelease(dependency, engines?.java)
+// a Composer release names the PHP versions that it allows. a project or a release that names none excludes nothing
+function supportsPhpVersion({ phpVersion }: PackageDependency, requiredPhpVersions?: string): boolean {
+	return !phpVersion || !requiredPhpVersions || satisfiesComposerConstraint(phpVersion, requiredPhpVersions) === true
+}
+
+type ReleaseEngines = PackageReleaseEvidence["packageMetadataByVersion"][string]["engines"]
+
+// the runtime rule of every ecosystem but npm
+const RUNTIME_RULES: Partial<
+	Record<PackageEcosystem, (dependency: PackageDependency, engines: ReleaseEngines) => boolean>
+> = {
+	pypi: (packageDependency, releaseEngines) => supportsPythonVersion(packageDependency, releaseEngines?.python),
+	go: (packageDependency, releaseEngines) => supportsGoVersion(packageDependency, releaseEngines?.go),
+	cargo: (packageDependency, releaseEngines) => supportsRustVersion(packageDependency, releaseEngines?.rust),
+	maven: (packageDependency, releaseEngines) => supportsJavaRelease(packageDependency, releaseEngines?.java),
+	composer: (packageDependency, releaseEngines) => supportsPhpVersion(packageDependency, releaseEngines?.php),
+}
+
+function supportsRuntime(dependency: PackageDependency, engines: ReleaseEngines): boolean {
+	const runtimeRule = RUNTIME_RULES[dependency.ecosystem ?? "npm"]
+	if (runtimeRule) {
+		return runtimeRule(dependency, engines)
 	}
 	// check compatibility with bun
 	if (dependency.bun) {

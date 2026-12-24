@@ -15,6 +15,7 @@ import {
 	type SentQuery,
 	stubConnectionPool,
 	toPlainSentValue,
+	toStoredJson,
 	toStoredText,
 } from "@carlnotes/db/connectionPoolStub"
 import type { topics } from "@carlnotes/db/schema/topics"
@@ -39,6 +40,10 @@ type StoredFinding = {
 	// its title, null until a model writes it, and Carl's rank of it, null if he did not rank it
 	title: string | null
 	severityRank: number | null
+	// its mechanism and its fix, and the real name of each private package server in its texts, null for none
+	mechanism: string
+	fix: string
+	serverNames: Record<string, string> | null
 }
 
 // a reader's stored thumbs and the note beside them
@@ -82,6 +87,9 @@ export function toStoredFinding(id: string, fields: Partial<StoredFinding> = {})
 		focusLine: 44,
 		title: "Each order runs its own query",
 		severityRank: null,
+		mechanism: "One query runs for each order.",
+		fix: "Read the customers in one query.",
+		serverNames: null,
 		...fields,
 	}
 }
@@ -90,13 +98,13 @@ export function toStoredFinding(id: string, fields: Partial<StoredFinding> = {})
 function toFindingRow(finding: StoredFinding, readerId: string | null): unknown[] {
 	const { id, status, impact, issueDismissalReason, lastSeenEpoch, firstInspectionId, title, severityRank } = finding
 	const lastSeenAt = new Date(Number(lastSeenEpoch) * 1000).toISOString()
-	const { startLine, endLine, focusLine } = finding
+	const { startLine, endLine, focusLine, serverNames } = finding
 	const storedRating = readerId ? fakeTables.storedRatings.get(`${id}:${readerId}`) : undefined
 	const { rating = null, note = null } = storedRating ?? {}
 	return [
 		...[id, "nPlusOneQuery", "databaseQueries", toStoredText("src/orders.ts"), toStoredText("OrderService.listOrders")],
 		...[startLine, endLine, focusLine],
-		...[toStoredText("One query runs for each order."), toStoredText("Read the customers in one query.")],
+		...[toStoredText(finding.mechanism), toStoredText(finding.fix)],
 		...[impact, status, issueDismissalReason],
 		...[
 			null,
@@ -116,6 +124,7 @@ function toFindingRow(finding: StoredFinding, readerId: string | null): unknown[
 					JSON.stringify({ sites: [{ path: "private.md", line: 2 }], relatedSubjects: finding.relatedSubjects }),
 				)
 			: null,
+		toStoredJson(serverNames),
 	]
 }
 

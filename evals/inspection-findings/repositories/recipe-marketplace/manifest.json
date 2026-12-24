@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910061,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "recipe-marketplace",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Cooks sell recipe bundles to buyers, on Laravel",
+	"commitSha": "e4ec978130b6ddc84cc5b3fdad955e881ae2c5013e5221504dc6bde3c5aeab47",
+	"releases": [],
+	"contextPages": []
+}

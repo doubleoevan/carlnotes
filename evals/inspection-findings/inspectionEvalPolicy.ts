@@ -45,6 +45,11 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 		"order by price_cents, carrier limit 1",
 		"order by price_cents limit 1",
 	],
+	"recipe-marketplace": [
+		"app/Evaluation/ReviewDigest.php",
+		"foreach (Review::all() as $review) {",
+		"foreach (Review::latest()->limit(500)->get() as $review) {",
+	],
 }
 
 /**

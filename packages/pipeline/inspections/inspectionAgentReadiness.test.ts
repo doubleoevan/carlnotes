@@ -49,6 +49,18 @@ test("a Go workspace's guide is read beside its go.work and its modules", () => 
 	).toEqual(new Set(["AGENTS.md", "go.work", "gateway/go.mod"]))
 })
 
+test("the guide of a PHP application is read beside its composer.json", () => {
+	const applicationFiles = new Map([
+		["AGENTS.md", "Run `composer test`"],
+		["README.md", "# Orders"],
+		["composer.json", '{ "scripts": { "test": "phpunit" } }'],
+		["app/Order.php", "<?php\nclass Order {}\n"],
+	])
+	expect(
+		inspectionSubjectPaths({ files: applicationFiles, map: readTestMap(applicationFiles), subject: "agentReadiness" }),
+	).toEqual(new Set(["AGENTS.md", "README.md", "composer.json"]))
+})
+
 test.each([
 	[["pom.xml", "orders/pom.xml"]],
 	[["settings.gradle", "orders/build.gradle"]],

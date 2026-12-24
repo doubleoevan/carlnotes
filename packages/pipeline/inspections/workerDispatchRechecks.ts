@@ -10,7 +10,7 @@ import type { InspectionCheckpoint } from "./inspectionCheckpoint"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import type { InspectionGuidanceInput, SnapshotEvidence } from "./inspectionGuidanceEvidence"
-import { MAX_PERFORMANCE_SUBJECT_CANDIDATES } from "./performanceCandidates"
+import { MAX_PROMPT_CANDIDATES } from "./inspectionStaticChecks"
 import type { RecheckableInspectionFinding } from "./recheckInspectionFindings"
 import { type VerifiedInspectionFinding, verifyInspectionFinding } from "./verifyInspectionFinding"
 
@@ -61,7 +61,7 @@ export function unreportedWorkerDispatches(
 			knownFingerprints.add(candidate.fingerprint)
 			candidates.push(candidate)
 			// Stop at the same candidate limit as the finder.
-			if (candidates.length === MAX_PERFORMANCE_SUBJECT_CANDIDATES) {
+			if (candidates.length === MAX_PROMPT_CANDIDATES) {
 				return candidates
 			}
 		}

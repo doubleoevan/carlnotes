@@ -15,6 +15,7 @@ import { toReadableTopicFilter } from "@carlnotes/db/topicViewAccess"
 import { embedPrivateVectors } from "@carlnotes/models/models"
 import { cosineSimilarity } from "ai"
 import { and, asc, desc, eq, isNotNull, or } from "drizzle-orm"
+import { toSpokenServerNames } from "../inspections/serverPlaceholders"
 import { MAX_RESOURCE_CHARS, MAX_RETRIEVED_FINDINGS } from "./chatRetrievalLimits"
 
 // Repository text stays encrypted at rest. Shortlist by identifiers before embedding a bounded batch in memory.
@@ -89,8 +90,8 @@ export async function retrieveInspectionContext(query: InspectionChatQuery): Pro
 		issues.push(...packageChanges.map(toPackageChangeText))
 	}
 
-	// Keep the report totals separate from the question's sample of issues.
-	const rankedIssues = await rankInspectionIssues(issues, query)
+	// Keep the report totals separate from the question's sample of issues. A reply names no private package server.
+	const rankedIssues = await rankInspectionIssues(issues.map(toSpokenServerNames), query)
 	return [
 		`${INSPECTION_KIND_NAMES[inspectionKind]} inspection of ${repository.githubOwner}/${repository.githubName}`,
 		publication

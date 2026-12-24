@@ -1,8 +1,9 @@
 // a season's podcast episodes: each says whether it has a ready film and whether its film is rendering, and the films
 // filter keeps only those with a ready film. a topic page's podcast lists every ready film's card, newest first
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as podcastEpisodeSettings from "@carlnotes/server/podcastEpisodeSettings"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import * as topicCards from "../home/topicCards"
 import { loadSeasonPodcastEpisodes, loadTopicPodcast } from "./helpers"
 import type { PodcastEpisodeRow, TopicRow } from "./podcastEpisodeRows"
@@ -29,11 +30,12 @@ const toPodcastEpisodeRow = (id: string, episodeNumber: number): PodcastEpisodeR
 	imageHash: null,
 })
 
-// put the pool and every spy back after each test
+// put the pool and every spy back after each test, and the signing secret back after the file
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
 })
+afterAll(saveEnvSettings(["BETTER_AUTH_SECRET"]))
 
 test("the films filter keeps the season's podcast episodes with a ready film", async () => {
 	// two podcast episodes. episode-2 has a ready film, and the film of episode-1 is rendering. the secret signs their

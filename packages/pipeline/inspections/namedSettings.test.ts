@@ -135,9 +135,28 @@ test.each([
 	["long.ts", `"${"password=a1b2c3".repeat(13_000)}`],
 	["long.yml", `\${a.b-c:`.repeat(25_000)],
 	["long.rb", "password => ".repeat(17_000)],
+	["long.php", `'key' =>${" ".repeat(200_000)}x`],
+	["long.php", `$salts['salt'${" ".repeat(100_000)}]${" ".repeat(100_000)}x`],
+	["long.php", `'key' => env('APP_KEY'${" ".repeat(200_000)}x`],
+	["long.php", `'${"api_".repeat(50_000)}`],
+	["wp-config.php", `define('AUTH_KEY',${" ".repeat(200_000)}x`],
+	["long.php", "password='$abcde';".repeat(11_000)],
+	["long.php", "'mysql://a:$abc@b' ".repeat(11_000)],
 ])("reads a long run of characters in linear time: %s", (filePath, craftedText) => {
 	// 200 KB of each crafted run, which a nested search would read in quadratic time
 	const startedAt = performance.now()
 	findSecretValues(craftedText, filePath)
 	expect(performance.now() - startedAt).toBeLessThan(500)
+})
+
+test.each([
+	["logo.php", '"', "a"],
+	["logo.php", '"', "a\\n"],
+	["logo.php", "'", "a"],
+	["logo.ts", "`", "a"],
+	["logo.json", '"', "a"],
+])("finds a password in %s after a text of 190,000 characters between %s", (filePath, quoteMark, textPart) => {
+	const longText = textPart.repeat(190_000 / textPart.length)
+	const fileText = `logo = ${quoteMark}${longText}${quoteMark}; password = "Tr0ub4dor";`
+	expect(findSecretValues(fileText, filePath)).toEqual(["Tr0ub4dor"])
 })

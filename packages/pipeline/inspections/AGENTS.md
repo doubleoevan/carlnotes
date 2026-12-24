@@ -17,7 +17,19 @@
 
 - Lower the cost by reading less. Keep every finding type covered. If a scope loses a finding, restore that subject’s whole eligible selection. Run the affected suites and keep the version 19 gate at 39/39 planted issues and 97/97 labels.
 - Share the groups in `inspectableFiles.ts`. Apply shared exclusions and Git attributes before measurement and snapshots. Reserve tests for Quality and the Security secret scan. Keep test-only package manifests and configuration for Tech Stack. Keep the per-kind snapshot identity independent of the coverage a previous complete read proves. Read only additions to a compatible baseline. Changing the model requires a new full baseline.
-- `inspectionScopes.ts` owns the versioned subject paths. `inspectionSubjectPatterns.ts` holds the words and the libraries that say which subject a file's code belongs to. Its `rustOperationPatternsBySubject` and `jvmOperationPatternsBySubject` name what only Rust, or only Java and Kotlin, calls an operation. `findScreenLibraryPattern` returns the libraries that draw a page or a screen in Rust, Go, Python, Java and Kotlin. They decide whether a file of these languages is frontend code, because a folder named `web` or `client` usually holds server code. A template counts by its own ending, an Android layout file by its `res/layout` folder, and `hasInlinePage` finds a whole page that a file holds as text. It asks for a script or a page folder, because an HTML email holds the same markup. Settings, schemas and scripts in a page folder count only beside frontend code. `inspectionAgentReadiness.ts` counts distinct manifest targets and repository roots for both scope selection and the layout. Use those paths for the prompt, tools, evidence verification, continuation and recovery. Empty scopes receive no grade or Budget share. Keep scanner inputs as inert text in the isolated reader. Never load repository configs, plugins or tools.
+- `inspectionScopes.ts` owns the versioned subject paths. `inspectionSubjectPatterns.ts` holds the words and the
+  libraries that say which subject a file's code belongs to. Its `rustOperationPatternsBySubject`,
+  `jvmOperationPatternsBySubject` and `phpOperationPatternsBySubject` name what only Rust, only Java and Kotlin, or only
+  PHP calls an operation. `findScreenLibraryPattern` returns the libraries that draw a page or a screen in Rust, Go,
+  Python, Java, Kotlin and PHP. They decide whether a file of these languages is frontend code, because a folder named
+  `web` or `client` usually holds server code. A template counts by its own ending, an Android layout file by its
+  `res/layout` folder, and `hasInlinePage` finds a whole page that a file holds as text. It asks for a script or a page
+  folder, because an HTML email holds the same markup. In a PHP file a tag that follows a block of code is enough.
+  Settings, schemas and scripts in a page folder count only beside frontend code. So do a mail or error template of any
+  language and the page files of a new Laravel project (`isProjectFileWithoutScreen`). `inspectionAgentReadiness.ts` counts
+  distinct manifest targets and repository roots for both scope selection and the layout. Use those paths for the
+  prompt, tools, evidence verification, continuation and recovery. Empty scopes receive no grade or Budget share. Keep
+  scanner inputs as inert text in the isolated reader. Never load repository configs, plugins or tools.
 - The source reader in `crates/source-reader/` is the only parser. Take syntax from its `InspectionSourceRead` and never parse a file or guess at a declaration in TypeScript. A map of fewer files is `limitInspectionMap` of the read's map, never a new read. Raise `INSPECTION_MAP_VERSION` if a map entry changes its meaning, which gives every Topic one full read.
 - A file that the source reader cannot read is split off on every attempt of a durable Inspection, recorded as unread
   and named in the report. An estimate and an Inspection on the older workflow make one read. A time limit or a killed
@@ -42,9 +54,10 @@
   `inspectionReadHistory.ts` counts a baseline as missing if a selected path is of a language that the list lacks.
   `planInspectionRead` and `unchangedInspectionEvidence` both call it, so the preview, the read and the rechecks agree.
   Its table names the extensions of each language that gained syntax support after map version 2: `.py`, `.rs`, `.java`,
-  `.kt` and `.kts`. A lone `build.gradle.kts` therefore counts as Kotlin. Evidence stored before the list reads as
-  TypeScript, TSX, JavaScript and Go, and as Python too if it holds `hasPythonSyntax`. A pass that started under an
-  earlier policy key stores those four alone, so its Topic's next read with a later language is full.
+  `.kt`, `.kts` and the PHP and Drupal endings of `PHP_PATH_PATTERN`. A lone `build.gradle.kts` therefore counts as
+  Kotlin, and a Blade or Twig template as no language. Evidence stored before the list reads as TypeScript, TSX,
+  JavaScript and Go, and as Python too if it holds `hasPythonSyntax`. A pass that started under an earlier policy key
+  stores those four alone, so its Topic's next read with a later language is full.
 - Bump `SOURCE_READER_RULES_VERSION` when changing a rule of the source reader. Bump the corresponding scanner version
   when changing credential recognition, reachability and dependencies, cycle and boundary rules, or clone matching.
   `qualityInspectionFindingCandidates.ts` uses the map, manifests, rulebook and literal Knip JSON or JSONC.
@@ -61,19 +74,25 @@
 - Allocate finding work by scope bytes, preserve verification funds and carry unspent shares forward. Subtract inherited work and pending charges once.
 - Stop closes finder dispatch. Settle the current turn, finish the report and continue into recording and single email delivery. Publish coverage and open issues. Grade only finished applicable areas on the card and badge. Keep the complete baseline.
 
-`inspectionCandidates.ts` groups the scanner leads for the quote and the finding pass. `inspectionFileRules.ts`
-classifies paths. Its `isRustTest` matches a Rust file under a `benches/` folder, a `tests.rs` module file and a file
-named with a `_test` or `_tests` suffix. `test.rs` is production code. `readInspectionTree.ts` lists a commit's tree
-and applies the Linguist attributes of its `.gitattributes` files. Once its limit of 4,000,000 checks is spent, it keeps
-each checked file and names each other file as omitted. `inspectionReadDependencies.ts` adds an incremental read's
-Performance and Security dependencies from the old and new edges and settings. `pythonJobDispatch.ts` links Python
-handlers to their dispatchers and producers. `inspectionReadBinding.ts` saves the model binding and an incremental
-read's pinned selection, and `inspectionReadHistory.ts` saves coverage and the baseline. Its read evidence lists the
-`syntaxLanguages` that the read's reader parsed as syntax. The list replaced
-the Python marker `hasPythonSyntax`, which a read never writes. Evidence stored before the list has the base
-languages, and Python too if it has the marker. `needsSyntaxBaseline` checks whether a selected path, such as a `.py`,
-`.rs`, `.java` or `.kt` file, is of a language that the list lacks. The plan then makes a full read with reason
-`baseline`.
+`inspectionCandidates.ts` groups the scanner leads for the quote and the finding pass. A prompt lists the first 100
+leads of a subject (`MAX_PROMPT_CANDIDATES`). Up to 100 leads keep the source reader's order. Above it
+`performanceCandidates.ts` puts the files that a request reaches first, then queries in loops, then the first lead of
+each file. `securityStaticChecks.ts` puts a value straight from the request first (`hasRequestData`), then the first
+lead of each file, and lets the checks take turns. Both use `takeCandidatesInTurns`. A `blockingRequest` counts only in
+a file that a request reaches: one with `routes` in the map, or one that such a file references. The path of a request
+ends at a queued job of PHP, because no visitor waits for the job.
+
+`inspectionFileRules.ts` classifies paths. Its `isRustTest` matches a Rust file under a `benches/` folder, a `tests.rs`
+module file and a file named with a `_test` or `_tests` suffix. `test.rs` is production code. `readInspectionTree.ts`
+lists a commit's tree and applies the Linguist attributes of its `.gitattributes` files. Once its limit of 4,000,000
+checks is spent, it keeps each checked file and names each other file as omitted. `inspectionReadDependencies.ts` adds
+an incremental read's Performance and Security dependencies from the old and new edges and settings.
+`pythonJobDispatch.ts` links Python handlers to their dispatchers and producers. `inspectionReadBinding.ts` saves the
+model binding and an incremental read's pinned selection, and `inspectionReadHistory.ts` saves coverage and the
+baseline. Its read evidence lists the `syntaxLanguages` that the read's reader parsed as syntax. The list replaced the
+Python marker `hasPythonSyntax`, which a read never writes. Evidence stored before the list has the base languages, and
+Python too if it has the marker. `needsSyntaxBaseline` checks whether a selected path, such as a `.py`, `.rs`, `.java`,
+`.kt` or `.php` file, is of a language that the list lacks. The plan then makes a full read with reason `baseline`.
 `inspectionRollout.ts` recognizes rollout commands as text.
 
 `inspectionReadDecision.ts` chooses the read mode and widens an incremental read with the neighbors that
@@ -112,7 +131,7 @@ Follow Go, Python and Rust through one complete read before enabling incremental
    CI builds the crate and publishes the binary image. The service images copy it. Then teach the language to the
    code that reads text beside the reader: the operation patterns and the screen libraries in
    `inspectionSubjectPatterns.ts`, the control paths in `inspectionStaticChecks.ts`, the declaration lines in
-   `verifyInspectionFinding.ts`, the syntax words in `inspectionFindingLocations.ts` and the declaration forms in
+   `inspectionFocusLines.ts`, the syntax words in `inspectionFindingLocations.ts` and the declaration forms in
    `namedSettings.ts`. Run one ordinary file for each subject through `inspectionSubjectPaths`. A file outside every
    scope is never read, however good its map is.
 3. Emit imports and calls against the whole selected tree even in a split batch. Only a link that needs another file's
@@ -123,15 +142,17 @@ Follow Go, Python and Rust through one complete read before enabling incremental
    Rebuild obsolete evidence for affected selections with reason `baseline`. Keep the map version for compatible
    languages. With a lost baseline, finish a pinned selection with a gap. Rebind an unpinned read to full before spend.
 4. Add direct declarations, compatible lock resolutions, version rules and verified package uses. Keep registry reads
-   behind `readRegistryDocument` and the public-name check, and look packages up through `createRegistryLookup`.
+   behind `readRegistryDocument` and the public-name check. Look packages up through `loadRegistryPackageChanges` if the
+   registry has one document for each package, and through `createRegistryLookup` if it has not.
    Isolate failures by dependency, publish verified work and cite each action in a Fix Prompt. Never install
    dependencies, apply patches or verify patches.
 5. Check controls and planted candidates, malformed input, split reads, caller changes, outages and report delivery.
    Update the expected source-reader results, run the release fixtures on one priced ledger and measure all kinds at the
    current byte limit in two worker slots. Measure the language's own fixture and then every fixture repository
-   together, because that tree has more than twice the files and each file takes memory. In a check child, collect the
-   garbage of each step that visits every path with `createMemoryCollection`. Update the language table and
-   measurements. Leave real repository Inspections to the owner.
+   together, because that tree has at least 60% more files and each file takes memory. In a check child, collect the
+   garbage of each step that visits every path with `createMemoryCollection`. Update the language table, the
+   measurements and every list that names the language before it, such as the messages for an unsupported selection and
+   the privacy page. Leave real repository Inspections to the owner.
 
 Use `pythonLockfiles.ts` for uv, Poetry and Pipenv pins. Preserve each Poetry group’s marker separately.
 `pythonProjects.ts` keeps interpreter constraints and environment markers separate for `pythonDependencies.ts`.
@@ -143,11 +164,13 @@ that many short files made to be slow share one limit.
 The source reader parses the repository's `Cargo.toml` files. `rustDependencies.ts` takes their facts from the read
 and parses the toolchain files itself, and `cargoLock.ts` parses `Cargo.lock`. `rustPackageFacts.ts` gives the Quality
 checks and the Tech Stack dependency read each Cargo package's root files, the crates that its files name and what
-stayed unknown. `rustRegistry.ts` reads crates.io, and each of its requests takes the Redis slot that every worker
-process shares. `rustReleaseTags.ts` decides which release tags name a crate's versions and `rustPackageChanges.ts`
-finds the changes with one lookup for each crate.
-`redactInspectionModelFiles.ts` builds a model's view of the files. For the Cargo files, `dependencyAddresses.ts`
-masks every registry and git address except on Cargo's public hosts and, for a public repository, on `github.com`.
+stayed unknown. `rustRegistry.ts` reads crates.io, and `rustReleaseTags.ts` decides which release tags name a crate's
+versions. crates.io and Packagist share three modules. `registryPackageChanges.ts` finds the changes with one lookup
+for each package. `publicPackageRecord.ts` holds the packages that a registry proved public, and for a private
+repository the lookup asks it right before each request. `registryRequestPace.ts` gives each request a turn in the Redis
+slot that every worker process shares. One Inspection looks up at most `MAX_CHECKED_PACKAGES` packages on each of the
+two, because every other Inspection waits for the same slot. A stopped Inspection looks up no further package. A later
+registry with one document for each package adds a `PackageRegistry` and no loop of its own.
 `rustPackageTestFixtures.ts` shares the Cargo files, a written `Cargo.lock`, a crates.io stub and the saved report
 of one finder run with the Tech Stack tests. `rustQualityChecks.test.ts` covers the Rust Cleanup and structure leads.
 `rustUsedCode.test.ts` holds programs that use their every function and crate in a way which no plain import or call
@@ -180,12 +203,7 @@ selected Gradle script, within the metadata size limit. `stackSelection` in `mea
 `hasSupportedWorkspace` in `pinnedPackageChangeRead.ts` apply one rule to the estimate and the pinned read: Java or
 Kotlin source below a readable build file.
 
-`redactInspectionModelFiles` masks the Maven and Gradle files for every kind and keeps each line: the build files, every
-other Gradle script, a version catalog of any name, a wrapper's properties and a Maven settings file under any name. It
-masks each address outside `MAVEN_PUBLIC_HOSTS`, as it does for Cargo's files, and the value of each setting whose name
-says that it is a credential. A reference such as `${env.NEXUS_PASSWORD}` stays, because it holds no secret. A
-properties file can escape the colons of an address. An address in Java or Kotlin source stays as written, because it
-is the code that Carl reads. `jvmSelection.test.ts` covers the selection for all four kinds.
+`jvmSelection.test.ts` covers the selection for all four kinds.
 
 `FILE_SETTING_PATTERNS` in `namedSettings.ts` holds the forms in which only one type of file holds a password or a key:
 dotted and dashed names in properties and YAML files, and XML elements and named properties. Pass the file's path to
@@ -196,8 +214,55 @@ in every language. It needs a digit there, because a field's name or a translate
 Kotlin files. An operation that a static check finds needs no name there.
 
 `jvmReadEdges.test.ts` covers the imports and calls of Java and Kotlin in both maps, `jvmReadBaseline.test.ts` the first
-read after an older baseline and `jvmReadResume.test.ts` a resumed pass. `jvmStructure.test.ts` and
-`jvmCleanup.test.ts` cover the Quality leads through `jvmQualityTestFixtures.ts`.
+read after an older baseline and `inspectionSyntaxBaselineResume.test.ts` a resumed pass, for Java, Kotlin and PHP from
+one table. `jvmStructure.test.ts` and `jvmCleanup.test.ts` cover the Quality leads through `jvmQualityTestFixtures.ts`.
+
+### PHP selection
+
+`isPhpPath` in `inspectionFileRules.ts` matches the files that the source reader parses as PHP. The reader takes a Blade
+or Twig template as text. It checks the template's loops and raw output, but the template has no symbols, no package
+uses and no place in `syntaxLanguages`.
+
+In a PHP path a folder that starts with a capital letter is part of a namespace and never a category, so `app/Build/`,
+`src/Vendor/` and `app/Docs/` are production source. `NAMESPACE_LANGUAGES` in
+`packages/contracts/inspectionPackageChanges.ts` lists the names that stay categories in any letter case: `Generated`,
+`Fixtures`, `Snapshots` and `Tests`. The rule is one function for every language with such folders, so a new one adds a
+row.
+
+`phpTreeRules.ts` reads the rules that depend on the files beside a folder. It needs the whole tree, so pass the rules
+of the tree to a selection of one module.
+
+| Left out | Only if |
+| --- | --- |
+| `storage/` | `artisan` is beside it |
+| `var/cache/` and `auth.json` | `composer.json` is beside it |
+| the folders that WordPress, CodeIgniter 2 to 4, Yii 1, CakePHP 2 or Drupal ships | the framework's marker file is there and the repository holds code that the framework does not ship |
+| `.module`, `.install`, `.theme`, `.profile`, `.engine` and `.inc` files | no `*.info.yml` file is in the folder or above it |
+
+`COMMITTED_FRAMEWORKS` has a row for each such framework: its marker file, its folders and the pattern of an app's own
+code. A path can have 4,096 characters, so write each pattern to read one in linear time. `phpSelection.test.ts` times
+them.
+
+`isPhpTest` matches a PHP file in a `test` or `tests` folder and a class that ends in `Test`, `TestCase`, `Cest` or
+`Cept`. A class named `Test` alone is production code.
+
+`composerLoadedFiles.ts` adds the files that Composer loads for every request to each batch of a split read, because no
+autoload rule leads from a function to its file. `phpReadEdges.test.ts` covers the references and calls of PHP in both
+maps.
+
+A PHP controller, listener, component or page script has a line under `routes` in the map even if no route names it. A
+queued listener and a console command have none. Laravel's `routes/web.php` names every controller, so `phpRouteList.ts`
+keeps an incremental read from following it. If only controllers or templates led the read to an unchanged route list,
+the read takes the list's middleware and none of its other controllers.
+
+PHP loads a class by its name, so `isLoadedByClassName` keeps PHP, Java and Kotlin out of every claim that a file, a
+class or a package is unused and out of the import cycle check. A PHP file gets a `fileStructure` lead from more than
+400 lines or from three types, and its functions never count. The duplicate search skips PHP's `use` lines
+(`withoutPhpImports`).
+
+`phpSelection.test.ts` covers the selection for all four kinds, `phpInspectionScopes.test.ts` the scopes,
+`phpSecurityChecks.test.ts` the secrets and the templates, `phpFindingLocations.test.ts` the lines that a finding can
+cite and `phpQualityChecks.test.ts` the Quality leads.
 
 ### Maven and Gradle packages
 
@@ -251,7 +316,79 @@ what nobody has confirmed. `fixPromptLabels.ts` writes a line, a command or a fo
 `mavenPomTestFixtures.ts` writes a `pom.xml` and decides the versions that it leaves to its parents and BOMs.
 `packageReportTestFixtures.ts` runs the finder over a test's files and returns the report, and
 `gradleBuildTestFixtures.ts` reads a Gradle build that a test writes as lists of lines.
-`packageRegistryTestFixtures.ts` stubs a registry and GitHub for the Go and Maven tests.
+`packageRegistryTestFixtures.ts` stubs a registry and GitHub for the Go, Maven and Composer tests.
+
+### Composer packages
+
+The source reader returns the rows of each `composer.json` and the uses of outside classes and functions. Tech Stack
+parses `composer.lock` itself.
+
+**The version.** `phpDependencies.ts` returns a row for each requirement of a `composer.json` with one installed release
+and a gap for each other one. PHP itself, an extension and a package that only this repository holds get neither. If the
+lock takes a package from Packagist and the repository also holds a copy of it, the package keeps its row and its call
+coverage is incomplete. `composerLock.ts` indexes each lock once and finds a requirement's release. A `composer.json`
+with no lock, such as a Laravel module's, takes the nearest lock above it, its PHP version and its check commands.
+`listComposerManifestPaths` in `packageManifestPaths.ts` walks that chain for the selection, the rows and the call
+sites, so change it in one place. With no lock at all, only a requirement of one exact version names a release, and only
+if `composer.json` lists no repositories. A branch, a package from another source and a requirement that the lock does
+not meet each leave a gap that holds no address.
+
+**The call sites.** `phpCallSites.ts` binds a use only through the autoload prefixes that the lock records for each
+package. A prefix covers a name only at a `\` or `_` or at its end, and a name that two packages cover binds to neither.
+`composerAddedClasses.ts` lists the classes that nine packages add to a namespace of another package, such as Laravel's
+Slack channel. List a package there only after you read its class names in every release line. Never bind a use by a
+similar name. A package with no prefix of its own gets a gap if `require` names it, and none from `require-dev`. A name
+with other characters than letters, digits and underscores is no use, because a model reads each name.
+
+**Packagist.** `packagistRegistry.ts` is the only caller. A request holds a package's name and no credential or address,
+and a name that Packagist cannot list sends none. For a private repository the public-version check passes only for the
+name, version and commit that Packagist returned in this process for a public repository. Packagist allows ten requests
+at once, so one request starts every 1.2 seconds across all workers.
+
+**The releases.** `composerVersions.ts` orders versions and reads constraints by Composer's rules. A constraint that it
+cannot read returns `undefined`, never a guess, and so does a version of more than 100 characters.
+`packageReleaseSupport.ts` drops a release that does not allow the project's PHP version. `packageReleaseNotes.ts`
+matches a class with its member, such as `Client::send`, and never one name alone. `composerUpgradeSteps.ts` writes the
+steps of a Fix Prompt: the requirement's line, the Composer commands and what nobody has confirmed. Try a changed
+command with Composer itself first, because `composer update` exits with 0 even if a requirement blocks it.
+
+**The tests.** `phpPackageTestFixtures.ts` holds one project with a call into Guzzle, writes a `composer.lock` from a
+list of packages and stubs Packagist from `packages/pipeline/fixtures/packagist-recording.json`, which holds real lists
+cut to a few releases. `phpPackageChanges.test.ts` covers the report, `phpPackagePrivacy.test.ts` what never leaves the
+worker and `phpPackageCoverageGaps.test.ts` an outage.
+
+## Private package servers
+
+No model reads the name of a private package server from a package file. It reads a placeholder, and a person who may
+read the code reads the real name.
+
+| In a package file | What a model reads | What a person reads |
+| --- | --- | --- |
+| `https://ci:s3cret@nexus.acme.example/nuget` | `https://[hidden]@private-server-4f2a9c1b/path-0c77d1e2` | `https://[hidden]@nexus.acme.example/nuget` |
+
+- **One way in.** `redactInspectionModelFiles` returns a model's view of the files and takes the repository's GitHub id
+  and visibility. Pass them from the pinned Inspection to each new step that sends a file. Only a public repository gets
+  no placeholders. `serverPlaceholders.ts` signs the id and the name with `BETTER_AUTH_SECRET`, so every step gives one
+  server one placeholder and a list of names finds none.
+- **A new ecosystem** adds its files to `packageServerFiles.ts` and its public hosts to `packageServerAddress.ts`. It
+  writes no masking of its own. `packageServerSettings.ts` finds a host that a setting names without a scheme, and
+  `dependencyAddresses.ts` reads a snapshot's package files together, so a host in one file is hidden in all.
+- **Stored text keeps the placeholder**, because titles, rankings, rechecks and field notes send it to a model again.
+  `keepServerNames` puts the real names on the finding, and the comparison stores them encrypted in
+  `private_server_placeholders`. Call it where a step accepts new text for a finding.
+- **A person's read** goes through `restoreFindingServerNames`. The api, the full email and the film use it. A read for
+  someone who gets no code, a script and the chat go through `toSpokenServerNames` or `toSpokenEvidence`, which say
+  "your private package server". A field note says it for a placeholder that no finding holds.
+- **A request with a placeholder explains it once.** `loadServerPlaceholderExplanation` in `serverPlaceholderPrompt.ts`
+  returns the sentence or nothing, so a request with no placeholder stays the same byte for byte.
+- **A film shows the pinned file**, so `hidePackageFileCredentials` takes the credentials out of its lines.
+
+`serverPlaceholderModelRequests.test.ts` runs each step that calls a model and checks its request. Add a step there with
+the step's file, or the test that lists them fails. `privateFeedTestFixtures.ts` holds one finding about a private feed
+for those tests and the api's, and `packageRepositoryTestFixtures.ts` a private and a public repository.
+`packageServerFiles.test.ts` covers the files of each package manager and `composerServerFiles.test.ts` those of
+Composer. The placeholders cover package files alone. An address in code, a workflow or a Dockerfile, a Go module path
+and a name that a person types reach a model as written.
 
 ## Shared evidence
 
@@ -308,14 +445,14 @@ and returns the inspectable files, their total size, the omitted paths and the t
 exclusions as stored package evidence and applies Git attributes before measuring. Include only the kind’s relevant
 production code, manifests, configuration, rulebooks and tests. `inspectionFilePriority.ts` puts manifests, rules,
 runtime paths and relevant tests in that order, sorts by UTF-8 path order inside a group and keeps the files that fit
-the size limit. A file selection change raises the affected kind’s entry in `INSPECTABLE_FILE_RULES_VERSION`. The Java
-and Kotlin rules raised Performance, Security and Quality to 8 and Tech Stack to 11, one above the Rust rules.
-Performance and Tech Stack leave out the files that `isRustTest` matches, and Quality and Security keep them behind
-production code. For Tech Stack a picked Cargo member also reads the `Cargo.toml` of each folder above it, because
-any of them can be its workspace root. Performance v2 adds Dockerfiles, Procfiles, Jenkinsfiles and Terraform to the
-source and config selection, with worker setup, CI and releases, Northflank, Kubernetes, Fly and Render within the
-same module, file and inspection size limits. Mask config with the shared secret redaction before caching it. The
-quote and the pinned snapshot use the same selection.
+the size limit. A file selection change raises the affected kind’s entry in `INSPECTABLE_FILE_RULES_VERSION`.
+Performance, Security and Quality are at 9 and Tech Stack at 12.
+Performance and Tech Stack leave out the files that a language's test rule matches, such as `isRustTest`, and Quality
+and Security keep them behind production code. For Tech Stack a picked Cargo member also reads the `Cargo.toml` of each
+folder above it, because any of them can be its workspace root. Performance v2 adds Dockerfiles, Procfiles,
+Jenkinsfiles and Terraform to the source and config selection, with worker setup, CI and releases, Northflank,
+Kubernetes, Fly and Render within the same module, file and inspection size limits. Mask config with the shared secret
+redaction before caching it. The quote and the pinned snapshot use the same selection.
 
 `inspectionProgress.ts` commits the pass cursor, reports, tool measurements and charge together, with the active
 conversation in the latest encrypted Postgres cursor. In a sequential read the next subject replaces that context. Keep

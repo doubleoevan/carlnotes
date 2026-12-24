@@ -72,6 +72,16 @@ export function describeDeprecation(
 		}
 	}
 
+	// name the package and no release, because Packagist marks only the package
+	if (ecosystem === "composer") {
+		return {
+			packageChangeSummary: `${packageName} is abandoned.`,
+			packageChangeReason:
+				"Packagist marks this package as abandoned. Check the migration guidance before choosing a replacement.",
+			packageEvidenceUrl: releaseEvidence.url,
+		}
+	}
+
 	// every other registry marks the release itself
 	const isRetracted = releaseEvidence.packageMetadataByVersion[installedPackageVersion]?.isRetracted
 	const retractedStatus = ecosystem === "cargo" ? "yanked" : "retracted"

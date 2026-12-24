@@ -101,16 +101,20 @@ impl MapSignals {
     /// Adds a file's signals to its map entry.
     pub fn add_signals(&self, source_text: &str, source_file: &mut SourceFile) {
         let line_patterns = match to_file_language(&source_file.path).name {
-            "go" => &self.go_patterns,
-            "rust" => &self.rust_patterns,
-            "java" | "kotlin" => &self.jvm_patterns,
-            _ => &self.line_patterns,
+            "go" => Some(&self.go_patterns),
+            "rust" => Some(&self.rust_patterns),
+            "java" | "kotlin" => Some(&self.jvm_patterns),
+            // the walk of a PHP file lists its lines, and a template starts no work
+            "php" | "blade" | "twig" => None,
+            _ => Some(&self.line_patterns),
         };
 
         // list the lines that start work
-        source_file.routes = list_matching_lines(&line_patterns.route, source_text);
-        source_file.jobs = list_matching_lines(&line_patterns.job, source_text);
-        source_file.queries = list_matching_lines(&line_patterns.query_call, source_text);
+        if let Some(line_patterns) = line_patterns {
+            source_file.routes = list_matching_lines(&line_patterns.route, source_text);
+            source_file.jobs = list_matching_lines(&line_patterns.job, source_text);
+            source_file.queries = list_matching_lines(&line_patterns.query_call, source_text);
+        }
 
         // list the watched queues and the Performance controls of a file in any language
         source_file.watched_queues = self.queue_patterns.list_watched_queues(source_text);

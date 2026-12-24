@@ -9,6 +9,7 @@ import type {
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { db } from "@carlnotes/db"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
+import { restoreFindingServerNames } from "@carlnotes/pipeline/inspections/serverPlaceholders"
 import { and, eq, inArray } from "drizzle-orm"
 import {
 	type InspectionFindingsOrder,
@@ -25,6 +26,14 @@ export type FixPromptFinding = {
 	fixSketch: string | null
 	fixGuidance?: string | null
 	fixEffort: InspectionFixEffort | null
+}
+
+// the columns that only a Fix Prompt reads, and the real names of the private package servers in their text
+export const fixFieldColumns = {
+	fixSketch: inspectionFindings.fixSketch,
+	fixEffort: inspectionFindings.fixEffort,
+	fixGuidance: inspectionFindings.fixGuidance,
+	privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
 }
 
 // what an export's read asks for: the Topic and the reader, then the statuses and the subject, every one if none
@@ -69,13 +78,10 @@ export async function readFixPromptFindings({
 	if (!findingRows.length) {
 		return []
 	}
+
+	// read the fields that only a Fix Prompt shows
 	const fixFieldRows = await db
-		.select({
-			id: inspectionFindings.id,
-			fixSketch: inspectionFindings.fixSketch,
-			fixEffort: inspectionFindings.fixEffort,
-			fixGuidance: inspectionFindings.fixGuidance,
-		})
+		.select({ id: inspectionFindings.id, ...fixFieldColumns })
 		.from(inspectionFindings)
 		.where(
 			and(
@@ -88,7 +94,9 @@ export async function readFixPromptFindings({
 		)
 
 	// each finding with its fix sketch and fix effort
-	const fixFieldsById = new Map(fixFieldRows.map((fixFieldRow) => [fixFieldRow.id, fixFieldRow]))
+	const fixFieldsById = new Map(
+		fixFieldRows.map((fixFieldRow) => [fixFieldRow.id, restoreFindingServerNames(fixFieldRow)]),
+	)
 	return findingRows.map((findingRow) => ({
 		finding: toInspectionFinding(findingRow, findingContext),
 		fixSketch: fixFieldsById.get(findingRow.id)?.fixSketch ?? null,

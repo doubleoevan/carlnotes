@@ -73,6 +73,28 @@ test("a path below a Java or Kotlin source root keeps its source root, a generat
 	expect(pathsWithoutSourceRoot.map(toSourceRootPath)).toEqual(pathsWithoutSourceRoot)
 })
 
+test("a PHP path drops its namespace folders and keeps each folder that names a category", () => {
+	// drop a folder that starts with a capital letter
+	expect(toSourceRootPath("app/Evaluation/Score.php")).toBe("app/Score.php")
+	expect(toSourceRootPath("src/Build/Output/Plan.phtml")).toBe("src/Plan.phtml")
+
+	// keep generated code, fixtures, snapshots and tests in any letter case, a folder in lower case and the file name
+	const keptPaths = [
+		"app/Generated/OrderClient.php",
+		"Tests/Fixtures/BrokenOrder.php",
+		"tests/Snapshots/order.php",
+		"build/tools.php",
+		"Vendor.php",
+	]
+	expect(keptPaths.map(toSourceRootPath)).toEqual(keptPaths)
+	// keep a file of another language whole
+	expect(toSourceRootPath("src/Build/plan.ts")).toBe("src/Build/plan.ts")
+
+	// keep a stored finding below a namespace folder, and drop one of another language
+	expect(inspectionPathExclusion("app/Evaluation/Score.php")).toBeUndefined()
+	expect(inspectionPathExclusion("src/Build/plan.ts")).toBe("generated")
+})
+
 test("the path filter reads a folder below a source root as a package and keeps every other rule", () => {
 	// keep the packages named like build output, an example, a vendored folder and a fixture
 	const packagePaths = [

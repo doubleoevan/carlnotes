@@ -1,6 +1,6 @@
 // the read plan tests' shared baseline: the files of a last read and of the next commit, the last read's evidence, a
-// baseline from before Java and Kotlin support, a Performance read of the next commit that is planned against a stored
-// baseline, and the read evidence that a finished pass stores
+// baseline from before the support of a later language, a Performance read of the next commit that is planned against a
+// stored baseline, and the read evidence that a finished pass stores
 import { spyOn } from "bun:test"
 import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { type SentQuery, stubConnectionPool, toSelectionRow, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
@@ -56,7 +56,7 @@ export function toLastRead(lastReadFiles: Map<string, string> = LAST_READ_FILES)
 	return toTestReadEvidence(toStoredInspectionMap(readTestMap(lastReadFiles)), LAST_COMMIT_SHA)
 }
 
-// the Performance policy key of the release before the Java and Kotlin selection rules
+// the Performance policy key of the release before the current selection rules
 const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey("performance").split(".")
 export const EARLIER_POLICY_KEY = [scopeVersion, Number(fileRulesVersion) - 1, ...otherVersions].join(".")
 
@@ -65,7 +65,21 @@ export const EARLIER_POLICY_KEY = [scopeVersion, Number(fileRulesVersion) - 1, .
  * language.
  */
 export function toBaselineWithoutJvmSyntax(lastReadFiles: Map<string, string>): InspectionReadEvidence {
-	const syntaxLanguages = SYNTAX_LANGUAGES.filter((syntaxLanguage) => !["java", "kotlin"].includes(syntaxLanguage))
+	return toBaselineWithoutSyntax(lastReadFiles, ["java", "kotlin"])
+}
+
+/**
+ * Returns a complete read at the last commit whose reader took PHP as lines and parsed every other language.
+ */
+export function toBaselineWithoutPhpSyntax(lastReadFiles: Map<string, string>): InspectionReadEvidence {
+	return toBaselineWithoutSyntax(lastReadFiles, ["php"])
+}
+
+function toBaselineWithoutSyntax(
+	lastReadFiles: Map<string, string>,
+	lineBasedLanguages: string[],
+): InspectionReadEvidence {
+	const syntaxLanguages = SYNTAX_LANGUAGES.filter((syntaxLanguage) => !lineBasedLanguages.includes(syntaxLanguage))
 	return { ...toLastRead(lastReadFiles), policyKey: EARLIER_POLICY_KEY, syntaxLanguages }
 }
 

@@ -23,6 +23,7 @@ import {
 	createSuiteStub,
 	createTemporaryFolder,
 	JVM_SUITE_KEYS,
+	PHP_SUITE_KEYS,
 	RUST_SUITE_KEYS,
 	runStubRelease,
 	toFinishedReport,
@@ -68,6 +69,7 @@ async function toPassingResults(releasePlan: ReleaseSuite[]): Promise<SuiteResul
 const languagePlans: [ReleasePlanName, string[]][] = [
 	["rust-release", RUST_SUITE_KEYS],
 	["jvm-release", JVM_SUITE_KEYS],
+	["php-release", PHP_SUITE_KEYS],
 ]
 
 test.each(languagePlans)(
@@ -143,9 +145,14 @@ test("recent prices: a suite takes a later run's charges and each call counts th
 	expect([suiteEstimates["incremental/inventory-service"]]).toEqual(estimateCommittedCost("inventory-service"))
 	// Price the Rust pair from the costliest committed Performance pair, with that pair's predecessor.
 	expect([suiteEstimates["incremental/parcel-tracker"]]).toEqual(estimateCommittedCost("model-calls"))
-	// Price the JVM suites from the same references.
-	const [orderRead, , orderPair] = await priceReleasePlan("jvm-release", priceHistoryPath)
-	expect([orderRead?.estimate, orderPair?.estimate]).toEqual([4.5, suiteEstimates["incremental/parcel-tracker"]])
+	// Price the JVM and the PHP suites from the same references.
+	for (const planName of ["jvm-release", "php-release"] as const) {
+		const [fullReadSuite, , incrementalPairSuite] = await priceReleasePlan(planName, priceHistoryPath)
+		expect([fullReadSuite?.estimate, incrementalPairSuite?.estimate]).toEqual([
+			4.5,
+			suiteEstimates["incremental/parcel-tracker"],
+		])
+	}
 })
 
 test.each(languagePlans)(
@@ -216,35 +223,43 @@ test("a Rust suite that misses an issue or an action fails apart from the releas
 	expect(releaseCheckpoint.results[techStackKey]).toMatchObject({ found: 2, isBarMet: false })
 })
 
-test("a Java and Kotlin suite that misses an issue or an action fails apart from the release gate's counts", async () => {
-	const releaseRunPaths = await createReleaseRunPaths()
-	const releasePlan = await priceReleasePlan("jvm-release", releaseRunPaths.priceHistoryPath)
-	const noSpend = { refused: false, microdollars: 0 }
-	const saveProgress = (suiteResults: SuiteResults): ReturnType<typeof saveReleaseProgress> =>
-		saveReleaseProgress(releaseRunPaths.progressPath, suiteResults, releasePlan, [], noSpend, "anthropicPremium")
-	// Start from a run that passes every bar.
-	const passingResults = await toPassingResults(releasePlan)
-	const passingProgress = await saveProgress(passingResults)
-	expect(passingProgress.isBarMet).toBe(true)
-	// Miss one planted issue or one action in one Java and Kotlin suite at a time.
-	const missedIssue = { passedUnitCount: 2, missedSymbols: ["StockCounter.listLowStock"] }
-	const missedAction = { passedUnitCount: 2, found: 2, isBarMet: false }
-	for (const suiteKey of JVM_SUITE_KEYS) {
-		const missedCounts = suiteKey === "full/tech-stack-jvm" ? missedAction : missedIssue
-		const missedReport = { ...passingResults[suiteKey], ...missedCounts } as ReleaseSuiteResult
-		const failedProgress = await saveProgress({ ...passingResults, [suiteKey]: missedReport })
-		// Fail the whole run for that suite alone, with the release gate's counts of both read modes unchanged.
-		expect(failedProgress.isBarMet).toBe(false)
-		expect(failedProgress.independent.filter(({ passed }) => !passed).map(({ key }) => key)).toEqual([suiteKey])
-		expect([failedProgress.full, failedProgress.incremental]).toEqual([
-			passingProgress.full,
-			passingProgress.incremental,
-		])
-		// Show the failed suite's counts in the result file.
-		const releaseCheckpoint = await Bun.file(releaseRunPaths.progressPath).json()
-		expect(releaseCheckpoint.results[suiteKey]).toMatchObject(missedCounts)
-	}
-})
+// the test above checks the Rust plan
+test.each(languagePlans.slice(1))(
+	"a suite of the %s plan that misses an issue or an action fails apart from the release gate's counts",
+	async (planName, planSuiteKeys) => {
+		const releaseRunPaths = await createReleaseRunPaths()
+		const releasePlan = await priceReleasePlan(planName, releaseRunPaths.priceHistoryPath)
+		const noSpend = { refused: false, microdollars: 0 }
+		const saveProgress = (suiteResults: SuiteResults): ReturnType<typeof saveReleaseProgress> =>
+			saveReleaseProgress(releaseRunPaths.progressPath, suiteResults, releasePlan, [], noSpend, "anthropicPremium")
+		// Start from a run that passes every bar.
+		const passingResults = await toPassingResults(releasePlan)
+		const passingProgress = await saveProgress(passingResults)
+		expect(passingProgress.isBarMet).toBe(true)
+		// Miss one planted issue or one action in one suite of the language at a time.
+		const missedIssue = { passedUnitCount: 2, missedSymbols: ["StockCounter.listLowStock"] }
+		const missedAction = { passedUnitCount: 2, found: 2, isBarMet: false }
+		for (const suiteKey of planSuiteKeys) {
+			const missedCounts = suiteKey.startsWith("full/tech-stack") ? missedAction : missedIssue
+			const missedReport = { ...passingResults[suiteKey], ...missedCounts } as ReleaseSuiteResult
+			const failedProgress = await saveProgress({ ...passingResults, [suiteKey]: missedReport })
+			// Fail the whole run for that suite alone, with the release gate's counts of both read modes unchanged.
+			expect(failedProgress.isBarMet).toBe(false)
+			expect(
+				failedProgress.independent
+					.filter((independentSuite) => !independentSuite.passed)
+					.map((independentSuite) => independentSuite.key),
+			).toEqual([suiteKey])
+			expect([failedProgress.full, failedProgress.incremental]).toEqual([
+				passingProgress.full,
+				passingProgress.incremental,
+			])
+			// Show the failed suite's counts in the result file.
+			const releaseCheckpoint = await Bun.file(releaseRunPaths.progressPath).json()
+			expect(releaseCheckpoint.results[suiteKey]).toMatchObject(missedCounts)
+		}
+	},
+)
 
 test("a rehearsal prints every plan with its estimates and makes no paid call", async () => {
 	const fetchSpy = refuseRequests()
@@ -253,13 +268,15 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 	const suiteStub = createSuiteStub(releaseRunPaths.spendRecordPath, 60)
 	expect(await runStubRelease({ releaseRunPaths, limitSetting: "60", suiteStub, isPlanOnly: true })).toBe(0)
 	// Print the Python plan's 21 suites and the 24 of each other plan, each plan with its total.
-	const [pythonPlan, rustPlan, jvmPlan] = printedOutput.loggedTables as ReleaseSuite[][]
-	expect(printedOutput.loggedLines.slice(0, 6)).toEqual([
+	const [pythonPlan, rustPlan, jvmPlan, phpPlan] = printedOutput.loggedTables as ReleaseSuite[][]
+	expect(printedOutput.loggedLines.slice(0, 8)).toEqual([
 		"Plan python-release",
 		"Estimated total 21.00",
 		"Plan rust-release",
 		"Estimated total 24.00",
 		"Plan jvm-release",
+		"Estimated total 24.00",
+		"Plan php-release",
 		"Estimated total 24.00",
 	])
 	expect(pythonPlan).toHaveLength(21)
@@ -267,6 +284,8 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 	expect(rustPlan?.slice(3)).toEqual(pythonPlan ?? [])
 	expect(jvmPlan?.slice(0, 3).map((releaseSuite) => releaseSuite.key)).toEqual(JVM_SUITE_KEYS)
 	expect(jvmPlan?.slice(3)).toEqual(pythonPlan ?? [])
+	expect(phpPlan?.slice(0, 3).map((releaseSuite) => releaseSuite.key)).toEqual(PHP_SUITE_KEYS)
+	expect(phpPlan?.slice(3)).toEqual(pythonPlan ?? [])
 	// Rehearse every suite of the selected plan with no paid read, no request, no charge and no checkpoint.
 	expect(suiteStub.plannedSuiteKeys).toEqual(rustPlan?.map((releaseSuite) => releaseSuite.key) ?? [])
 	expect(suiteStub.paidSuiteKeys).toEqual([])

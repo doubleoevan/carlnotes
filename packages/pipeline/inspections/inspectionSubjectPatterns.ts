@@ -1,6 +1,7 @@
 // The words and the libraries that say which subject a file's code belongs to.
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { isGoPath } from "./goModules"
+import { isPhpPath } from "./inspectionFileRules"
 import { isJvmSourcePath, isRustPath } from "./packageManifestPaths"
 
 // Detect subject operations in inert file text.
@@ -8,11 +9,11 @@ const operationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
 	databaseQueries:
 		/\b(?:db|database|prisma|sequelize|knex|drizzle|mongoose|redis|typeorm|sql|query|execute|findMany|selectFrom|connection|pool|cursor|session|entityManager|repository|jdbc|objects)\s*(?:[.(`]|->)/i,
 	aiCalls:
-		/\b(?:generateText|streamText|generateObject|streamObject|embed(?:Many)?|generateContent|invokeModel|invokeAgent|callModel|completeChat|chatCompletion|createMessage|askModel|runModel|generateImage|doGenerate|doStream|completion|acompletion|modelCall|bedrock\.send)\s*(?:<[^>]*>)?\s*\(|\b(?:messages|completions|embeddings|responses|images)\.(?:create|stream|parse|generate)\s*\((?!\s*\))|\/v\d+\/(?:chat\/completions|messages|responses|embeddings)|\b(?:llm|model|anthropic|openai|genai)\.(?:invoke|generate|chat|stream|call|complete)\s*\(/i,
+		/\b(?:generateText|streamText|generateObject|streamObject|embed(?:Many)?|generateContent|invokeModel|invokeAgent|callModel|completeChat|chatCompletion|createMessage|askModel|runModel|generateImage|doGenerate|doStream|completion|acompletion|modelCall|bedrock\.send)\s*(?:<[^<>]*>\s*)?\(|\b(?:messages|completions|embeddings|responses|images)\.(?:create|stream|parse|generate)\s*\((?!\s*\))|\/v\d+\/(?:chat\/completions|messages|responses|embeddings)|\b(?:llm|model|anthropic|openai|genai)\.(?:invoke|generate|chat|stream|call|complete)\s*\(/i,
 	capacityAndDeploys:
 		/\b(?:Worker|WorkerPool|BullMQ|Queue|FlowProducer|CronJob|taskQueue|concurrency|setInterval|gracefulShutdown|SIGTERM|autoscaling|replicas|scaleToZero|drain|shutdown|preStop|rollout|enqueue|processJob|cron|cronSchedule|scheduleJob|subscribeToQueue|runWorker)\b/i,
 	concurrencyAndJobs:
-		/\b(?:Worker|Queue|enqueue|schedule|fanout|thread|parallel|asyncio|gather|fork|spawn|goroutine|setInterval|forEach|flatMap|concurrent|TaskGroup|Task\.WhenAll|Promise\.(?:all|allSettled|any|race))\b|\bmap\s*\(\s*async\b|\bgo\s+[\w.]+\(/i,
+		/\b(?:Worker|Queue|enqueue|schedule|fanout|thread|parallel|asyncio|gather|fork|spawn|goroutine|setInterval|(?-i:forEach)|flatMap|concurrent|TaskGroup|Task\.WhenAll|Promise\.(?:all|allSettled|any|race))\b|\bmap\s*\(\s*async\b|\bgo\s+[\w.]+\(/i,
 	frontendRenderingAndBundle:
 		/\b(?:React|ReactDOM|document|window|useEffect|createRoot|renderToString|useState|createElement|hydrateRoot|createApp|use client|defineComponent|lazy|import\s*\()\b/i,
 	injection:
@@ -53,10 +54,29 @@ const jvmOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> 
 	cryptography: /\b(?:hostnameVerifier|Jwt\w*|MessageDigest)\b/,
 	configuration: /\b(?:CrossOrigin|\w*[aA]llowedOrigin\w*|setWebContentsDebuggingEnabled)\b/,
 }
-// Name the libraries whose code draws a page or a screen. In Rust, Go, Python, Java and Kotlin a folder named web or
-// client usually holds server code. A template counts by its own ending and an inline page by its text, so no template
-// engine is listed. The Rust pattern also names the crates that call the browser and the macros that hold markup, in any
-// line but a comment.
+// Detect operations by the names that only PHP and its libraries use, in any letter case as PHP reads them.
+// The static checks and the source reader find the others.
+const phpOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
+	databaseQueries:
+		/\b(?:DB|Redis|Schema)::|\b(?:(?:Document|Entity|Object)Manager\w*|memcached?|mysqli\w*|PDO|pg_\w+|wpdb)\b/i,
+	aiCalls:
+		/\b(?:Anthropic|Bedrock\w*|Gemini(?:API)?|LLPhant|NeuronAI|OpenAI|Prism)(?:\\|::)|\b(?:Laravel\\Ai|Symfony\\AI|WordPress\\AiClient)\\|\bwp_ai_client_prompt\b/i,
+	capacityAndDeploys:
+		/\b(?:basic_qos|Horizon|pcntl_\w+|RateLimited\w*|retryUntil|ShouldBeUnique\w*|ThrottlesExceptions\w*|WithoutOverlapping)\b|->(?:onConnection|onOneServer|onQueue)\(/i,
+	concurrencyAndJobs:
+		/\b(?:Bus|Concurrency|Queue)::|\b(?:curl_multi_\w+|Dispatchable|Fiber|MessageBusInterface|pcntl_fork)\b|(?:->|::)(?:batch|dispatch\w*|pool)\(|\bdispatch(?:_sync)?\(|\bPromise\\/i,
+	injection:
+		/\b(?:call_user_func\w*|curl_\w+|DOMDocument|file_\w+|fopen|move_uploaded_file|passthru|proc_open|simplexml_\w+|unserialize|wp_remote_\w+)\b|\b(?:Blade|Http|Process|Storage)::/i,
+	cryptography:
+		/\b(?:crypt|CURLOPT_SSL_VERIFY\w+|lcg_value|mt_rand|openssl_\w+|sodium_\w+|uniqid|verify_peer\w*|withoutVerifying|wp_(?:check_password|create_nonce|generate_password|hash|verify_nonce)\w*)\b/i,
+	configuration:
+		/\b(?:allow_url_\w+|DISALLOW_\w+|display_errors|error_reporting|ini_set|phpinfo|session_\w+|setrawcookie|trustProxies|validateCsrfTokens|withoutMiddleware|WP_DEBUG\w*)\b|(?<!->|::)\bheader\(/i,
+	secrets: /\b(?:dd|dump|error_log|print_r|report|syslog|trigger_error|var_dump|var_export|wp_send_json\w*)\s*\(/i,
+}
+// Name the libraries whose code draws a page or a screen. In Rust, Go, Python, Java, Kotlin and PHP a folder named web
+// or client usually holds server code. A template counts by its own ending and an inline page by its text, so no
+// template engine is listed. The Rust pattern also names the crates that call the browser and the macros that hold
+// markup, in any line but a comment.
 const rustScreenLibraryPattern =
 	/^(?![ \t]*(?:\/\/|\/?\*)).*\b(?:(?:adw|dioxus|eframe|egui|floem|fltk|freya|gloo|gpui|gtk4?|hypertext|iced|imgui|leptos|makepad_widgets|maud|relm4|slint|sycamore|vizia|wasm_bindgen|web_sys|xilem|yew)(?:_\w+)?::|(?:html|rsx|slint|view)!(?!=))/m
 const goScreenLibraryPattern =
@@ -65,6 +85,9 @@ const pythonScreenLibraryPattern =
 	/^[ \t]*(?:from[ \t]+|import[ \t]+(?:[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,[ \t]*)*)(?:dash|dominate|fasthtml|flet|gradio|htpy|js|kivy(?:md)?|nicegui|PyQt\d|PySide\d|pyscript|reflex|shiny|streamlit|(?:custom)?tkinter|wx)\b/m
 const jvmScreenLibraryPattern =
 	/\b(?:android\.(?:app\.Activity|view|webkit|widget)|androidx\.(?:activity|appcompat|compose|fragment|recyclerview|viewpager2?|webkit)|com\.(?:google\.android\.material|vaadin)|kotlinx\.(?:browser|html)|org\.jetbrains\.compose|javafx|javax\.swing)\b/
+// a model that implements one of Filament's contracts draws nothing
+const phpScreenLibraryPattern =
+	/\b(?:Backpack\\CRUD|EasyCorp\\Bundle\\EasyAdminBundle|Filament\\(?!Models\b)\w+|Laravel\\Nova|Livewire|MoonShine|Orchid\\Screen|Sonata\\AdminBundle|Symfony\\UX)\\/
 
 /**
  * Says whether a file's code names an operation of a subject in shared words or in the words of its own language.
@@ -77,7 +100,8 @@ export function hasSubjectOperation(
 	return (
 		!!operationPatternsBySubject[inspectionSubject]?.test(sourceCode) ||
 		(isRustPath(filePath) && !!rustOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
-		(isJvmSourcePath(filePath) && !!jvmOperationPatternsBySubject[inspectionSubject]?.test(sourceCode))
+		(isJvmSourcePath(filePath) && !!jvmOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
+		(isPhpPath(filePath) && !!phpOperationPatternsBySubject[inspectionSubject]?.test(sourceCode))
 	)
 }
 
@@ -90,6 +114,10 @@ export function findScreenLibraryPattern(filePath: string): RegExp | undefined {
 	}
 	if (isJvmSourcePath(filePath)) {
 		return jvmScreenLibraryPattern
+	}
+	// Leave out a .phtml template, which counts by its ending.
+	if (isPhpPath(filePath) && !/\.phtml$/i.test(filePath)) {
+		return phpScreenLibraryPattern
 	}
 	// Leave a file of any other language but Go and Python to its path and its operations.
 	if (isGoPath(filePath)) {

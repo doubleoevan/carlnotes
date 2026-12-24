@@ -131,7 +131,7 @@ function citesModuleText(focus: string, report: PerformanceFindingReport): boole
 	return cited.some(
 		(word) =>
 			terms.has(word) &&
-			!/^(?:export|default|const|let|var|function|return|async|await|class|def|func|if|else|for|from|import|the|and|this|true|false|null|pub|fn|use|mod|impl|struct|enum|trait|mut|match|self|super|crate)$/.test(
+			!/^(?:export|default|const|let|var|function|return|async|await|class|def|func|if|else|for|from|import|the|and|this|true|false|null|pub|fn|use|mod|impl|struct|enum|trait|mut|match|self|super|crate|abstract|echo|extends|final|foreach|implements|interface|namespace|new|php|private|protected|public|readonly|require|require_once|static|void)$/.test(
 				word,
 			),
 	)

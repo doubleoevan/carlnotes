@@ -65,16 +65,16 @@ function yarnVersions(text: string): Map<string, PackageResolution> {
 	const packageMetadataByVersion = new Map<string, PackageResolution>()
 	for (const block of text.split(/\n(?=\S)/)) {
 		// A prerelease is a readable lock entry even though it cannot supply a stable version.
-		const lockedPackageVersion = block.match(/\n\s+version:?\s+"?([^\s"]+)/)?.[1]
+		const lockedPackageVersion = block.match(/\n[ \t]+version:?[ \t]+"?([^\s"]+)/)?.[1]
 		const installedPackageVersion = parseExactVersion(lockedPackageVersion)
-		const local = /\n\s+resolution:\s*"?[^\s"]+@(?:workspace|link|portal|file):/.test(block)
+		const local = /\n[ \t]+resolution:[ \t]*"?[^\s"]+@(?:workspace|link|portal|file):/.test(block)
 		// skip unresolved registry entries
 		if (!local && !lockedPackageVersion) {
 			continue
 		}
 		// read the selectors and resolved archive
 		const header = block.slice(0, block.indexOf("\n")).replaceAll('"', "").replace(/:$/, "")
-		const resolved = block.match(/\n\s+resolved\s+"?([^\s"]+)/)?.[1]
+		const resolved = block.match(/\n[ \t]+resolved[ \t]+"?([^\s"]+)/)?.[1]
 		for (const key of header.split(", ")) {
 			const name = key.slice(0, key.indexOf("@", 1))
 			packageMetadataByVersion.set(key, {

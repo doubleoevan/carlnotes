@@ -22,8 +22,8 @@ import {
 	storeInspectionSnapshot,
 	toModulePathsHash,
 } from "./inspectionSnapshot"
+import { readTestModelFiles } from "./packageRepositoryTestFixtures"
 import { prepareInspectionSnapshot, redactPerformanceConfigSecrets } from "./prepareInspectionSnapshot"
-import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { toSnapshotFrame } from "./snapshotStream"
 
 // the fixture repository, its GitHub id, and the child process's script that reads its archive
@@ -152,7 +152,7 @@ test("Quality retains Python requirements and constraints while hiding private i
 	const declarations = new Map([
 		["requirements.txt", "-c constraints.txt\nrequests"],
 		["constraints.txt", "requests==2.31.0"],
-		["requirements-dev.in", "--index-url https://user:hidden@local.invalid/simple/"],
+		["requirements-dev.in", "--index-url https://user:kettle@local.invalid/simple/"],
 		["Pipfile", '[[source]]\nurl = "https://private-token@local.invalid/simple/"'],
 	])
 	// Recover each file at the original pin and run the real guide filter.
@@ -162,12 +162,12 @@ test("Quality retains Python requirements and constraints while hiding private i
 		inspectionKind: "quality",
 		selectedPaths: [...declarations.keys()],
 	})
-	const visible = redactInspectionModelFiles("quality", files)
+	const visible = readTestModelFiles("quality", files)
 	expect(files).toEqual(declarations)
 	expect(visible.get("requirements.txt")).toContain("requests")
 	expect(visible.get("constraints.txt")).toBe("requests==2.31.0")
 	expect(visible.get("Pipfile")).not.toContain("private-token")
-	expect(visible.get("requirements-dev.in")).not.toContain("hidden")
+	expect(visible.get("requirements-dev.in")).not.toMatch(/user|kettle|local\.invalid/)
 })
 
 test("redact credentials and queries across requirements continuations without moving the next declaration", () => {
@@ -176,7 +176,7 @@ test("redact credentials and queries across requirements continuations without m
 		"ht\\\r\n  tps://name:secret\\\n   value@local.invalid/simple\nhttps://local.invalid/simple\\\n?token=hidden\n--extra-index-url\\\nhttps://account\\\n@local.invalid/simple\nrequests==2.31.0"
 	const files = new Map([["requirements.txt", source]])
 	for (const kind of ["quality", "security", "upgrades", "performance"] as const) {
-		const masked = redactInspectionModelFiles(kind, files).get("requirements.txt")
+		const masked = readTestModelFiles(kind, files).get("requirements.txt")
 		// preserve the pinned original and the physical source coordinates
 		expect(masked).not.toMatch(/name|secret|value|local\.invalid|hidden|account/)
 		expect(masked?.match(/\r?\n/g)).toEqual(source.match(/\r?\n/g))

@@ -47,7 +47,7 @@ struct OpenQuery<'text> {
 
 /// Returns the query of a literal in lower case, from its first word on. Quoted values and comments are left out, because
 /// their words and brackets are no part of the query. A quoted name starts with `QUOTED_NAME_MARK`.
-pub(super) fn to_bare_query(literal_text: &str) -> String {
+pub(crate) fn to_bare_query(literal_text: &str) -> String {
     // read the escapes of a literal. a backslash at the end of a line continues it on the next one
     let query_text = literal_text
         .replace("\\n", "\n")
@@ -100,7 +100,7 @@ pub(super) fn to_bare_query(literal_text: &str) -> String {
 }
 
 /// Says whether a bare text starts the way a query does. A union can start with a query in brackets.
-pub(super) fn is_query_text(bare_text: &str) -> bool {
+pub(crate) fn is_query_text(bare_text: &str) -> bool {
     let query_text = bare_text.strip_prefix('(').unwrap_or(bare_text);
     let first_word = query_text.split(is_word_end).next();
     first_word.is_some_and(|word| QUERY_VERBS.contains(&word))
@@ -109,7 +109,7 @@ pub(super) fn is_query_text(bare_text: &str) -> bool {
 /// Says whether a bare query reads rows with no limit. A write and a query for one value are no read of rows. The check
 /// replaces each query in brackets with one word for its rows, from the inside out, because the words of a subquery say
 /// nothing about how many rows the query around it returns.
-pub(super) fn is_unlimited_select(bare_query: &str) -> bool {
+pub(crate) fn is_unlimited_select(bare_query: &str) -> bool {
     // a limited subquery counts in the place of a table: by the word that replaces it, or by the name from its WITH
     let mut limited_tables = HashSet::from([LIMITED_ROWS]);
     let mut outer_queries = Vec::new();

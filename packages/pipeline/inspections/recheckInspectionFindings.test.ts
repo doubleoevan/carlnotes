@@ -12,6 +12,7 @@ import {
 	toCheckpointStore,
 	toStoredInspectionFinding,
 } from "./inspectionRecheckTestFixtures"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import * as readAvailableSource from "./readAvailableSource"
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
 import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
@@ -25,6 +26,7 @@ test("at the spending limit a recheck reuses saved guidance but never starts a p
 		reservedCents: 53000,
 		inspectionKind: "performance" as const,
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 		storedFindings: [{ ...inspectionFinding, evidenceDigest }],
 	}
@@ -62,6 +64,7 @@ test("an identical signed-off issue is checked locally, while stale evidence and
 		reservedCents: 53000,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 		unchangedFiles: new Set([inspectionFinding.filePath]),
 		checkpointStore: await toCheckpointStore(),
@@ -164,6 +167,7 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 			checkpointStore,
 			reservedCents: 53000,
 			snapshotFiles: SNAPSHOT_FILES,
+			repository: PRIVATE_REPOSITORY,
 			treeEntries: TREE_ENTRIES,
 		}
 		stubInspectModel(async (request) => {
@@ -225,6 +229,7 @@ for (const inspectionKind of ["performance", "quality"] as const) {
 			checkpointStore,
 			reservedCents: 53000,
 			snapshotFiles: SNAPSHOT_FILES,
+			repository: PRIVATE_REPOSITORY,
 			treeEntries: TREE_ENTRIES,
 		}
 
@@ -318,6 +323,7 @@ test("Tech Stack does not require a model decision for a previously verified pac
 		checkpointStore,
 		reservedCents: 53000,
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 	}
 	expect(await recheckInspectionFindings(options)).toEqual({})
@@ -336,6 +342,7 @@ test("the rechecks and the guidance read the snapshot for their Inspection", asy
 			reservedCents: 53000,
 			inspectionKind: "performance" as const,
 			snapshotFiles: SNAPSHOT_FILES,
+			repository: PRIVATE_REPOSITORY,
 			treeEntries: TREE_ENTRIES,
 			storedFindings: [{ ...inspectionFinding, evidenceDigest: "stale" }],
 			checkpointStore: await toCheckpointStore(),

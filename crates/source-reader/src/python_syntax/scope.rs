@@ -3,8 +3,7 @@
 use super::bindings::Import;
 use super::expressions::qualified_name;
 use super::{Binding, Reader, Scope};
-use crate::read_result::{SourceSymbol, SymbolKind, to_line_number, to_start_line};
-use crate::shared_text::SharedText;
+use crate::read_result::{SourceSymbol, SymbolKind, to_container_text, to_line_number, to_start_line};
 use crate::syntax_tree::{list_syntax_children, to_end_line, to_line, to_text};
 use tree_sitter::Node;
 
@@ -176,7 +175,7 @@ impl Reader<'_> {
         self.reading.source_file.symbols.push(SourceSymbol {
             name: name.into(),
             kind,
-            container: container.as_deref().map(SharedText::from),
+            container: to_container_text(container.as_deref()),
             start_line: to_start_line(to_line(first).saturating_sub(comments), line),
             line: to_line_number(line),
             end_line: to_line_number(to_end_line(node)),

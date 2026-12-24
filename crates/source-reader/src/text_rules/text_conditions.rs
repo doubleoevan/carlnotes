@@ -27,6 +27,9 @@ pub enum TextConditionFile {
         /// Names a pattern for the file's path.
         #[serde(rename = "path")]
         path_pattern_name: Option<String>,
+        /// Names a pattern for the paths of the files that the condition skips.
+        #[serde(rename = "unlessPath")]
+        skipped_path_pattern_name: Option<String>,
     },
     /// Calls a function for what a pattern cannot express.
     Evaluator {
@@ -55,6 +58,8 @@ pub enum TextCondition {
         pattern: Regex,
         /// Holds a pattern for the file's path.
         path_pattern: Option<Regex>,
+        /// Holds a pattern for the paths of the files that the condition skips.
+        skipped_path_pattern: Option<Regex>,
     },
     /// Calls a function.
     Evaluator(TextEvaluator),
@@ -112,17 +117,22 @@ impl<'file> LineContext<'file, '_> {
 impl TextCondition {
     /// Compiles one condition.
     pub fn compile(condition: TextConditionFile, text_patterns: &TextPatterns) -> Result<Self, RuleError> {
+        let compile_path = |path_pattern_name: Option<String>| {
+            path_pattern_name
+                .map(|path_pattern_name| text_patterns.get(&path_pattern_name))
+                .transpose()
+        };
         Ok(match condition {
             TextConditionFile::Pattern {
                 line_text,
                 pattern_name,
                 path_pattern_name,
+                skipped_path_pattern_name,
             } => Self::Pattern {
                 line_text,
                 pattern: text_patterns.get(&pattern_name)?,
-                path_pattern: path_pattern_name
-                    .map(|path_pattern_name| text_patterns.get(&path_pattern_name))
-                    .transpose()?,
+                path_pattern: compile_path(path_pattern_name)?,
+                skipped_path_pattern: compile_path(skipped_path_pattern_name)?,
             },
             TextConditionFile::Evaluator { evaluator } => Self::Evaluator(evaluator),
         })
@@ -135,10 +145,15 @@ impl TextCondition {
                 line_text,
                 pattern,
                 path_pattern,
+                skipped_path_pattern,
             } => {
                 path_pattern
                     .as_ref()
                     .is_none_or(|path_pattern| line_context.is_path_match(path_pattern))
+                    // leave out the files that the condition skips
+                    && !skipped_path_pattern
+                        .as_ref()
+                        .is_some_and(|skipped_path_pattern| line_context.is_path_match(skipped_path_pattern))
                     && pattern.is_match(line_context.line_texts.get(*line_text))
             }
             // find a shell command that replaces a running deployment

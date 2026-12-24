@@ -7,7 +7,6 @@ pub mod fact_builder;
 pub mod facts;
 pub mod java_reader;
 pub mod kotlin_reader;
-pub mod names;
 pub mod packed_facts;
 pub mod symbols;
 
@@ -38,8 +37,8 @@ use crate::jvm_syntax::fact_builder::FactBuilder;
 use crate::jvm_syntax::facts::{FactId, FetchMode, JvmAnnotation, JvmFileFacts, NO_FACT, to_fact_id};
 use crate::jvm_syntax::java_reader::read_java;
 use crate::jvm_syntax::kotlin_reader::read_kotlin;
-use crate::jvm_syntax::names::JvmNames;
 use crate::language::SyntaxLanguage;
+use crate::name_table::SharedNames;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_line, to_text};
 
 /// Limits the nodes that a search below one node visits.
@@ -56,7 +55,7 @@ pub fn read_jvm_facts(
     root_node: Node<'_>,
     source_text: &str,
     language: SyntaxLanguage,
-    jvm_names: &JvmNames,
+    jvm_names: &SharedNames,
 ) -> JvmFileFacts {
     if language == SyntaxLanguage::Kotlin {
         read_kotlin(root_node, source_text, jvm_names)

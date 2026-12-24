@@ -1,6 +1,6 @@
-//! Compares the built binary with the golden files. A Go, Python or Rust fixture's golden file holds the binary's
-//! reviewed output.
+//! Compares the built binary with the golden files.
 //! A TypeScript fixture's golden file holds what the TypeScript reader before the source reader found.
+//! The golden file of a fixture in another language holds the binary's reviewed output.
 //! A fixture is the `tests/fixtures` folder of its name, or else the eval repository of its name.
 
 mod common;

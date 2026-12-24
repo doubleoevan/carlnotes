@@ -28,7 +28,7 @@ const recheckOutput = z.strictObject({
 
 type SendModelRecheckOptions = Pick<
 	RecheckInspectionFindingsOptions,
-	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal" | "checkpointStore" | "isPrivateRepository"
+	"inspectionKind" | "litellmApiKey" | "unchangedFiles" | "signal" | "checkpointStore" | "repository"
 > & { inspectionFinding: RecheckableInspectionFinding; snapshotEvidence: SnapshotEvidence }
 
 /**
@@ -42,7 +42,7 @@ export async function sendModelRecheck({
 	unchangedFiles,
 	litellmApiKey,
 	signal,
-	isPrivateRepository,
+	repository,
 }: SendModelRecheckOptions): Promise<{
 	dollars: number
 	result?: InspectionRecheckResult
@@ -50,7 +50,12 @@ export async function sendModelRecheck({
 }> {
 	// Fence the cited symbol and its dependencies.
 	const { snapshotFiles } = snapshotEvidence
-	const safeFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, { isPrivateRepository })
+	const safeFiles = redactInspectionModelFiles({
+		inspectionKind,
+		selectionFiles: snapshotFiles,
+		snapshotFiles,
+		repository,
+	})
 	const excerpts: { path: string; source?: string; fromLine?: number }[] = []
 	const symbolLines = toRecheckSymbolLines({
 		excerpts,

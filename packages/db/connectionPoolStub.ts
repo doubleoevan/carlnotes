@@ -115,6 +115,32 @@ export function toSelectionRow(selection: Record<string, unknown>, fieldValues: 
 }
 
 /**
+ * Returns a row for a select: the stored value of each selected column, found by the column's name in the database, and
+ * null for a column with no stored value.
+ */
+export function toNamedRow(selectText: string, storedValues: Record<string, unknown>): unknown[] {
+	const columnNames: string[] = []
+	let bracketDepth = 0
+	let columnText = ""
+	for (const textPart of selectText.slice("select ".length).split(/([(),]| from )/)) {
+		// keep a comma or a `from` inside brackets in the column's text
+		bracketDepth += textPart === "(" ? 1 : textPart === ")" ? -1 : 0
+		if (bracketDepth > 0 || (textPart !== "," && textPart !== " from ")) {
+			columnText += textPart
+			continue
+		}
+
+		// keep the last quoted name of each column, and stop after the select list
+		columnNames.push(columnText.match(/"(\w+)"\s*$/)?.[1] ?? "")
+		columnText = ""
+		if (textPart === " from ") {
+			break
+		}
+	}
+	return columnNames.map((columnName) => storedValues[columnName] ?? null)
+}
+
+/**
  * Returns text as an encryptedText column stores it, or null for null, for a row that a test builds by hand.
  */
 export function toStoredText(plainText: string | null): string | null {

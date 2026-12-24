@@ -8,6 +8,7 @@ import * as monitoring from "@carlnotes/server/monitoring"
 import { findInspectionFindings } from "./findInspectionFindings"
 import { createMemoryCheckpointStore } from "./inspectionCheckpoint"
 import { stubInspectModel, toStubTextTurn, toStubUsage } from "./inspectionModelTestStub"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { readTestSource } from "./sourceReadTestFixtures"
 
 // a scripted turn of the stubbed model
@@ -133,6 +134,7 @@ export function findFixtureInspectionFindings(
 		readerVersion: 1,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(SNAPSHOT_FILES),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
@@ -153,6 +155,7 @@ export function readInspectionSubjects(
 	return findInspectionFindings({
 		inspectionKind,
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(SNAPSHOT_FILES, inspectionKind),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },

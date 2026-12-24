@@ -7,11 +7,7 @@ import type { InspectionFinderOptions } from "./inspectionFinder"
 import { buildInspectionFindingPassPrompts, toFindingPass } from "./inspectionFindingPrompts"
 import { limitInspectionMap } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
-import {
-	type InspectionSessionEvidence,
-	limitSessionMapIfEnabled,
-	resolveInspectionModelFiles,
-} from "./inspectionSubjectSessions"
+import { type InspectionSessionEvidence, limitSessionMapIfEnabled } from "./inspectionSubjectSessions"
 
 /**
  * Checks whether this scoped read can run concurrent subject sessions.
@@ -40,8 +36,7 @@ export function canPoolInspectionSubjects(
 export async function buildSharedInspectionPromptPrefix(
 	options: InspectionFinderOptions,
 ): Promise<InspectionSessionEvidence["prompts"]["system"]> {
-	const maskedFiles = resolveInspectionModelFiles(options)
-	const map = limitInspectionMap(options.sourceRead.map, maskedFiles)
+	const map = limitInspectionMap(options.sourceRead.map, options.modelFiles)
 	const prompts = await buildInspectionFindingPassPrompts({
 		...options,
 		snapshotFiles: new Map(),

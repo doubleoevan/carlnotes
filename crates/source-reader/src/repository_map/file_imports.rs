@@ -14,6 +14,9 @@ use crate::shared_text::SharedText;
 /// Limits the calls that one file lists.
 pub const MAXIMUM_CALLS: usize = 200;
 
+/// Says why an import below a selected package or namespace leads to no selected file.
+pub const MISSING_TYPE_REASON: &str = " (generated or missing type)";
+
 /// Resolves a file's imports into its map entry and returns the file that each import stands for.
 pub fn add_imports(
     source_file: &mut SourceFile,

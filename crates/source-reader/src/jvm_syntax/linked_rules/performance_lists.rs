@@ -1,8 +1,8 @@
 //! Holds the lists of the Java and Kotlin Performance checks with the place of each name.
 
 use crate::jvm_syntax::linked_rules::{CheckName, ListedNames, NameSet, OperationList, to_name_set};
-use crate::jvm_syntax::names::NameTable;
 use crate::jvm_syntax::rule_files::{CoroutineRule, PerformanceRule};
+use crate::name_table::NameTable;
 
 /// Holds the Performance checks with the place of each name.
 #[derive(Debug)]
@@ -124,7 +124,7 @@ impl PerformanceLists {
             worker_queue,
         } = performance_rule;
         let mut add_functions = |function_names: fn(&CoroutineRule) -> &Vec<String>| {
-            coroutine_rule.map_or_else(NameSet::new, |coroutine_rule| {
+            coroutine_rule.map_or_else(NameSet::default, |coroutine_rule| {
                 listed_names.add_names(name_table, function_names(coroutine_rule))
             })
         };
@@ -137,7 +137,7 @@ impl PerformanceLists {
         let start_functions = add_functions(|coroutine_rule| &coroutine_rule.start_functions);
 
         // read the operations that collect a flow by their names alone
-        let kotlin_collect_operations = coroutine_rule.map_or_else(NameSet::new, |coroutine_rule| {
+        let kotlin_collect_operations = coroutine_rule.map_or_else(NameSet::default, |coroutine_rule| {
             to_name_set(name_table, &coroutine_rule.collect_operations)
         });
         Self {

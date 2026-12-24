@@ -1,0 +1,134 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "app/Services/SalesReport.php",
+			"symbolName": "SalesReport.buildSalesRows",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "cdcc4a9000c7e125723912abc0817e77ccb354eff29191dd5080b7180346cd69",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/Queries/OrderQueries.php",
+					"symbolName": "OrderQueries.latestForCook"
+				}
+			]
+		},
+		{
+			"filePath": "app/Services/KitchenBoard.php",
+			"symbolName": "KitchenBoard.buildOrderRows",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "medium",
+			"fingerprint": "2e79df0fad513ff6fa37b2313adffb89cebe0baa6fe3676b1d02129cbe503572",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/Queries/OrderQueries.php",
+					"symbolName": "OrderQueries.countOpen"
+				}
+			]
+		},
+		{
+			"filePath": "app/Http/Resources/OrderResource.php",
+			"symbolName": "OrderResource.toArray",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "f9abd061fe527bca108fed96e5d18eea992c2b2fcd175c74a1ded545bf9b4cf4",
+			"otherIssueSymbols": [
+				{
+					"filePath": "app/Http/Controllers/Api/OrderController.php",
+					"symbolName": "OrderController.index"
+				}
+			]
+		},
+		{
+			"filePath": "resources/views/recipes/index.blade.php",
+			"symbolName": "<module>",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "23355e437edbeaf8c7d660252935a8d7379775cc7c8b5056214b72634b2247ab",
+			"otherIssueSymbols": [
+				{
+					"filePath": "resources/views/recipes/index.blade.php",
+					"symbolName": "<module>"
+				},
+				{
+					"filePath": "app/Http/Controllers/RecipePageController.php",
+					"symbolName": "RecipePageController.index"
+				}
+			]
+		},
+		{
+			"filePath": "app/Evaluation/ReviewDigest.php",
+			"symbolName": "ReviewDigest.countStars",
+			"findingType": "unboundedQuery",
+			"fixEffort": "small",
+			"fingerprint": "317f1285e9c6952004d2c775204e73e8f8086b5df6e288d4376c95b546284a41"
+		},
+		{
+			"filePath": "app/Services/OrderExport.php",
+			"symbolName": "OrderExport.writePaidOrders",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "3033a15cee5d6b0244d1332cc865689a2db8a961e0614b632275c1f4a5f2b912"
+		},
+		{
+			"filePath": "app/Services/IngredientPrices.php",
+			"symbolName": "IngredientPrices.refreshSuppliers",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "7c156ea3776e6e78a3e285f6b5bb7fa2cba21150c1791258b12bdd725ee8a84b"
+		},
+		{
+			"filePath": "app/Http/Controllers/OrderPageController.php",
+			"symbolName": "OrderPageController.ship",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "b85dbac7a2f238638892a3c26a1dae66386ea8335dbe364a424c092be3e4b2dc"
+		},
+		{
+			"filePath": "app/Http/Controllers/CurrencyController.php",
+			"symbolName": "CurrencyController.show",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "2226ce03dc9ef75f7a71d76000a8df48227a5ab607aeb8565bb0c246aa9fa1f9"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "app/Services/SalesReport.php",
+			"symbolName": "SalesReport.buildShippingRows"
+		},
+		{
+			"filePath": "app/Services/KitchenBoard.php",
+			"symbolName": "KitchenBoard.buildRecipeRows"
+		},
+		{
+			"filePath": "app/Http/Resources/BundleResource.php",
+			"symbolName": "BundleResource.toArray"
+		},
+		{
+			"filePath": "resources/views/orders/index.blade.php",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "app/Evaluation/ReviewDigest.php",
+			"symbolName": "ReviewDigest.listLatest"
+		},
+		{
+			"filePath": "app/Services/OrderExport.php",
+			"symbolName": "OrderExport.writePaidPage"
+		},
+		{
+			"filePath": "app/Services/IngredientPrices.php",
+			"symbolName": "IngredientPrices.refreshPrioritySuppliers"
+		},
+		{
+			"filePath": "app/Jobs/NotifyKitchen.php",
+			"symbolName": "NotifyKitchen.handle"
+		},
+		{
+			"filePath": "app/Http/Controllers/CurrencyController.php",
+			"symbolName": "CurrencyController.preview"
+		}
+	]
+}

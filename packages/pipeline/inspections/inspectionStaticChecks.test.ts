@@ -76,11 +76,16 @@ test("a worker can invoke a model and keep a database hint on the same line", ()
 	expect([...checks.keys()].sort()).toEqual(["aiCalls", "capacityAndDeploys", "databaseQueries"])
 })
 
-test("a Rust file named after a model or worker control can hold its limits", () => {
-	expect(isPerformanceControlPath("src/llm/retry.rs", "aiCalls")).toBe(true)
-	expect(isPerformanceControlPath("src/bin/worker.rs", "capacityAndDeploys")).toBe(true)
-	expect(isPerformanceControlPath("src/parcels.rs", "aiCalls")).toBe(false)
-	expect(isPerformanceControlPath("src/parcels.rs", "capacityAndDeploys")).toBe(false)
+test("a Rust or PHP file named after a model or worker control can hold its limits", () => {
+	for (const [modelControlPath, workerControlPath, plainFilePath] of [
+		["src/llm/retry.rs", "src/bin/worker.rs", "src/parcels.rs"],
+		["app/Support/RetryConfig.php", "config/horizon.php", "app/Models/Order.php"],
+	] as const) {
+		expect(isPerformanceControlPath(modelControlPath, "aiCalls")).toBe(true)
+		expect(isPerformanceControlPath(workerControlPath, "capacityAndDeploys")).toBe(true)
+		expect(isPerformanceControlPath(plainFilePath, "aiCalls")).toBe(false)
+		expect(isPerformanceControlPath(plainFilePath, "capacityAndDeploys")).toBe(false)
+	}
 })
 
 test("the line and path checks agree with the source reader's rules", () => {
@@ -101,10 +106,22 @@ test("the line and path checks agree with the source reader's rules", () => {
 		["Jobs.java", 'void start(WorkerFactory factory) { factory.newWorker("orders"); }'],
 		["Jobs.java", "// factory.newWorker(name)"],
 		["Jobs.java", 'String text = "@KafkaListener";'],
+		["jobs.php", "#[AsMessageHandler] class SendReceipt {}"],
+		["jobs.php", "#[AsCronTask('0 6 * * *')] class CleanUp {}"],
+		["jobs.php", "class SendReceipt implements ShouldQueue {}"],
+		["jobs.php", "Schedule::command('orders:close')->daily();"],
+		["jobs.php", "wp_schedule_event(time(), 'daily', 'orders_close');"],
+		["jobs.php", "# AsMessageHandler, ShouldQueue"],
+		["jobs.php", "$text = 'implements ShouldQueue';"],
+		["jobs.php", "#[Route('/orders')] class ListOrders {}"],
 	] as const
-	// a Go file needs its package clause to parse, and a Java name needs its import to count
+	// give each file what its language needs: the package clause of Go, and the import behind a Java or PHP name
 	const fileStarts = new Map([
 		["jobs.go", "package jobs\n"],
+		[
+			"jobs.php",
+			"<?php\nuse Illuminate\\Contracts\\Queue\\ShouldQueue;\nuse Illuminate\\Support\\Facades\\Schedule;\nuse Symfony\\Component\\Messenger\\Attribute\\AsMessageHandler;\nuse Symfony\\Component\\Scheduler\\Attribute\\AsCronTask;\n",
+		],
 		[
 			"Jobs.java",
 			"import io.temporal.worker.WorkerFactory;\nimport org.springframework.kafka.annotation.KafkaListener;\nclass Jobs {\n",

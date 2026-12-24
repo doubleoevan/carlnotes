@@ -3,6 +3,7 @@ import { MAX_FINDING_FIX_CHARS } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { toEcosystemManifestName } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import { toComposerUpgradeSteps } from "./composerUpgradeSteps"
 import { toCodeLabel, toFolderLabel } from "./fixPromptLabels"
 import { toGoModulePath } from "./goModules"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
@@ -118,16 +119,15 @@ function packageRefusal(
 }
 
 // an installed release can be deprecated even if no application code imports the release. a linter is an example.
-// a Go module, a Python distribution, a crate or a Maven package with no call is cited where its manifest declares it
+// a package with no call is cited where its manifest declares it
 function isPackageDeclarationChange(row: InspectionPackageChange): boolean {
 	const hasCallSites = row.packageCallSites.length > 0
-	const isCitedByDeclaration =
-		row.ecosystem === "go" || row.ecosystem === "pypi" || row.ecosystem === "cargo" || row.ecosystem === "maven"
-	if (isCitedByDeclaration && !hasCallSites) {
+	const isNpmPackage = (row.ecosystem ?? "npm") === "npm"
+	if (!isNpmPackage && !hasCallSites) {
 		return true
 	}
-	// cite the declaration of any other package only if no target version exists, for a deprecation or an uncalled package
-	// with a replacement
+	// cite the declaration of an npm package or of a called package only if no target version exists, for a deprecation
+	// or an uncalled package with a replacement
 	const isReplacementWithoutCalls = !!row.replacementPackageName && !hasCallSites
 	return !row.targetPackageVersion && (row.packageChangeKinds.includes("Deprecations") || isReplacementWithoutCalls)
 }
@@ -211,12 +211,12 @@ function toDeclarationFix(row: InspectionPackageChange, dependency: PackageDepen
 		return [row.packageChangeSummary, row.packageEvidenceUrl, pythonChecks(dependency)].join("\n")
 	}
 	// Keep the replacement and its release in the migration guidance.
+	const upgradeSteps = toUpgradeSteps(row, dependency)
 	if (row.replacementPackageName) {
 		const replacementVersion = row.replacementPackageVersion ? ` ${row.replacementPackageVersion}` : ""
-		const workspaceSteps =
-			row.ecosystem === "maven"
-				? `Check the migration guide. ${toMavenUpgradeSteps(row, dependency)}`
-				: "Check the migration guide and verify the workspace checks."
+		const workspaceSteps = upgradeSteps
+			? `Check the migration guide. ${upgradeSteps}`
+			: "Check the migration guide and verify the workspace checks."
 		return `${row.packageChangeSummary}${replacementVersion}. ${workspaceSteps}`
 	}
 	// a next major version can change every use of the package
@@ -224,13 +224,15 @@ function toDeclarationFix(row: InspectionPackageChange, dependency: PackageDepen
 		return `${row.packageChangeSummary} Plan the migration before you upgrade. ${checkGuidance(row, dependency)}`
 	}
 
-	// a deprecation names no version to move to
+	// ask for a maintained replacement of an abandoned Composer package, which has no supported version at all. a
+	// deprecation names no version to move to
+	const supportedPackage = row.ecosystem === "composer" ? "maintained replacement" : "supported version"
 	const runtimeLabel = RUNTIME_LABELS[row.ecosystem ?? "npm"] ?? "runtime and peer dependencies"
 	const tidyCommand = row.ecosystem === "go" ? `${GO_TIDY_COMMAND}, ` : ""
 	const hasOwnChecks = row.ecosystem === "go" || row.ecosystem === "cargo"
 	const ownChecks = hasOwnChecks ? ` Run ${tidyCommand}${toCheckCommands(dependency)}.` : ""
-	const workspaceChecks = row.ecosystem === "maven" ? ` ${toMavenUpgradeSteps(row, dependency)}` : ownChecks
-	return `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a supported version that fits the repository’s ${runtimeLabel}. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.${workspaceChecks}`
+	const workspaceChecks = upgradeSteps ? ` ${upgradeSteps}` : ownChecks
+	return `Check the maintainer’s migration guide for ${row.packageName} ${row.installedPackageVersion}. Identify a ${supportedPackage} that fits the repository’s ${runtimeLabel}. Verify the configuration and checks before proposing a package upgrade. If none is compatible, explain the blocker and leave the dependency unchanged.${workspaceChecks}`
 }
 
 const GO_TIDY_COMMAND = "`go mod tidy`"
@@ -240,6 +242,18 @@ const RUNTIME_LABELS: Partial<Record<NonNullable<InspectionPackageChange["ecosys
 	go: "Go version",
 	cargo: "Rust version",
 	maven: "Java release",
+	composer: "PHP version",
+}
+
+// the steps of an ecosystem that has its own file of steps, or undefined for any other ecosystem
+function toUpgradeSteps(
+	packageChange: InspectionPackageChange,
+	packageDependency: PackageDependency,
+): string | undefined {
+	if (packageChange.ecosystem === "maven") {
+		return toMavenUpgradeSteps(packageChange, packageDependency)
+	}
+	return packageChange.ecosystem === "composer" ? toComposerUpgradeSteps(packageChange, packageDependency) : undefined
 }
 
 // name the module path of the version. a new major version changes the module path and every import of the module
@@ -269,7 +283,7 @@ function toCargoUpgradeSteps(row: InspectionPackageChange, dependency: PackageDe
 		: `The ${toRequirementLabel(cargoDeclarations)} ${cargoDeclarations.length > 1 ? "allow" : "allows"} ${targetCrateVersion}.`
 
 	// a release can need a newer Rust than the project is known to build on
-	const requiredRustVersion = dependency.readRequiredRustVersion?.(targetCrateVersion)
+	const requiredRustVersion = dependency.readReleaseEngines?.(row)?.rust
 	const rustVersionNote =
 		requiredRustVersion && !dependency.rustVersion
 			? ` ${row.packageName} ${targetCrateVersion} needs Rust ${requiredRustVersion} or later, and this package names no Rust version.`
@@ -287,12 +301,10 @@ function checkGuidance(row: InspectionPackageChange, dependency: PackageDependen
 		return pythonChecks(dependency)
 	}
 
-	// name the commands that move a Go module or the line that moves a Maven package
-	if (row.ecosystem === "go") {
-		return toGoUpgradeSteps(row, dependency)
-	}
-	if (row.ecosystem === "maven") {
-		return toMavenUpgradeSteps(row, dependency)
+	// name the commands or the line that moves the package
+	const upgradeSteps = row.ecosystem === "go" ? toGoUpgradeSteps(row, dependency) : toUpgradeSteps(row, dependency)
+	if (upgradeSteps) {
+		return upgradeSteps
 	}
 	// a replacement crate has no version of this crate to move to
 	if (row.ecosystem === "cargo") {

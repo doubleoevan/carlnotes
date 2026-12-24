@@ -3,7 +3,7 @@
 use crate::jvm_syntax::facts::{
     CoroutineDispatcher, FactId, JvmContext, JvmContextKind, JvmExpression, JvmFileFacts, JvmUse, JvmUseKind, NameUse,
 };
-use crate::jvm_syntax::packed_facts::packed_numbers::{FactReader, FactWriter};
+use crate::packed_numbers::{FactReader, FactWriter};
 
 /// Writes an expression as its kind and the ids that the kind holds.
 pub(super) fn write_expression(fact_writer: &mut FactWriter, jvm_expression: &JvmExpression) {

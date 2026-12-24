@@ -2,21 +2,18 @@
 //!
 //! The link compares places, never texts. A listed name that no file of the read wrote still gets a place.
 
-// the operations of one rule list and the lists of the Performance checks
-mod operation_lists;
+// the lists of the Performance checks
 mod performance_lists;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::jvm_syntax::fact_builder::starts_with_uppercase;
 use crate::jvm_syntax::facts::FactId;
-pub use crate::jvm_syntax::linked_rules::operation_lists::OperationList;
 pub use crate::jvm_syntax::linked_rules::performance_lists::PerformanceLists;
-use crate::jvm_syntax::names::NameTable;
 use crate::jvm_syntax::rule_files::{JvmRuleFiles, OperandRule, RepositoryMapRule};
-
-/// Holds the places of the names of one list.
-pub type NameSet = HashSet<FactId>;
+use crate::linked_checks::RuleNames;
+pub use crate::linked_checks::{CheckName, NameSet, OperationList};
+use crate::name_table::NameTable;
 
 /// Finds a listed class or function by its package and its own name. A wildcard import and a default package supply
 /// only listed names.
@@ -61,6 +58,12 @@ impl ListedNames {
     /// Finds the full name of a listed class or function of a package.
     pub fn find(&self, package_name: FactId, own_name: FactId) -> Option<FactId> {
         self.full_names.get(&(package_name, own_name)).copied()
+    }
+}
+
+impl RuleNames for ListedNames {
+    fn add_type(&mut self, name_table: &mut NameTable, full_name: &str) -> FactId {
+        self.add_name(name_table, full_name)
     }
 }
 
@@ -165,25 +168,6 @@ impl LinkedRules {
     /// Says whether a type is a repository of either kind.
     pub fn is_repository_type(&self, type_name: FactId) -> bool {
         self.repository_types.contains(&type_name) || self.stream_repository_types.contains(&type_name)
-    }
-}
-
-/// Names a check and the subject that its candidates belong to.
-#[derive(Clone, Debug)]
-pub struct CheckName {
-    /// Names the check.
-    pub check_name: String,
-    /// Names the subject.
-    pub subject: String,
-}
-
-impl CheckName {
-    /// Copies the names of a rule.
-    fn new(check_name: &str, check_subject: &str) -> Self {
-        Self {
-            check_name: check_name.to_owned(),
-            subject: check_subject.to_owned(),
-        }
     }
 }
 

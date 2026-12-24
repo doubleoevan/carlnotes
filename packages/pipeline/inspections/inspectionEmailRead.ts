@@ -6,6 +6,7 @@ import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, asc, desc, eq, inArray, type SQL } from "drizzle-orm"
 import type { EmailInspectionFindingRow, ToInspectionEmailPropsOptions } from "./inspectionEmailContent"
+import { restoreFindingServerNames, toSpokenServerNames } from "./serverPlaceholders"
 
 export type EmailInspection = Omit<ToInspectionEmailPropsOptions, "inspectionFindings"> & {
 	isPublicRepository: boolean
@@ -113,14 +114,16 @@ const inspectionFindingTitleColumns = {
 /**
  * Loads the finding titles permitted in restricted report emails.
  */
-export function loadEmailInspectionFindingTitles(
+export async function loadEmailInspectionFindingTitles(
 	topicId: string,
 ): Promise<Pick<EmailInspectionFindingRow, keyof typeof inspectionFindingTitleColumns>[]> {
-	return db
+	const titleRows = await db
 		.select(inspectionFindingTitleColumns)
 		.from(inspectionFindings)
 		.where(toEmailInspectionFindingFilter(topicId))
 		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
+	// name no private package server to a recipient who may not read the code
+	return titleRows.map((titleRow) => ({ ...titleRow, title: titleRow.title && toSpokenServerNames(titleRow.title) }))
 }
 // Omit resolved issues from the open count.
 function toEmailInspectionFindingFilter(topicId: string): SQL | undefined {
@@ -130,8 +133,8 @@ function toEmailInspectionFindingFilter(topicId: string): SQL | undefined {
 /**
  * Loads open findings in report order, breaking ties by the most recent evidence.
  */
-export function loadEmailInspectionFindings(topicId: string): Promise<EmailInspectionFindingRow[]> {
-	return db
+export async function loadEmailInspectionFindings(topicId: string): Promise<EmailInspectionFindingRow[]> {
+	const findingRows = await db
 		.select({
 			...inspectionFindingTitleColumns,
 			filePath: inspectionFindings.filePath,
@@ -140,8 +143,10 @@ export function loadEmailInspectionFindings(topicId: string): Promise<EmailInspe
 			startLine: inspectionFindings.startLine,
 			endLine: inspectionFindings.endLine,
 			lastSeenCommitSha: inspectionFindings.lastSeenCommitSha,
+			privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
 		})
 		.from(inspectionFindings)
 		.where(toEmailInspectionFindingFilter(topicId))
 		.orderBy(desc(inspectionFindings.lastSeenAt), asc(inspectionFindings.id))
+	return findingRows.map(restoreFindingServerNames)
 }

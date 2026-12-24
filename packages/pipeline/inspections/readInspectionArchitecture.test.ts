@@ -4,6 +4,7 @@
 import { afterEach, expect, mock, test } from "bun:test"
 import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { PRIVATE_REPOSITORY, PUBLIC_REPOSITORY } from "./packageRepositoryTestFixtures"
 import {
 	buildArchitectureReadPrompt,
 	EMPTY_ARCHITECTURE,
@@ -61,6 +62,7 @@ async function readArchitectureEchoingToken(
 		inspectionKind,
 		treeEntries,
 		snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		findings: [],
 		riskPlaces: [],
 		limitCents: 500,
@@ -89,6 +91,7 @@ test("the read sees the build files of a Gradle build that uses Kotlin", async (
 		inspectionKind: "quality",
 		treeEntries: Array.from(snapshotFiles.keys(), (path) => ({ path, size: 40 })),
 		snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		findings: [],
 		riskPlaces: [],
 	})
@@ -97,27 +100,45 @@ test("the read sees the build files of a Gradle build that uses Kotlin", async (
 	expect(prompt).not.toContain("publishName")
 })
 
+test.each(inspectionKinds)("%s reads the composer.json of a PHP application", async (inspectionKind) => {
+	const composerText = '{ "name": "acme/orders", "scripts": { "test": "pest" } }'
+	const { prompt: architecturePrompt } = await buildArchitectureReadPrompt({
+		inspectionKind,
+		treeEntries: [
+			{ path: "app/Order.php", size: 40 },
+			{ path: "composer.json", size: 40 },
+		],
+		snapshotFiles: new Map([
+			["app/Order.php", "<?php\nclass Order {}\n"],
+			["composer.json", composerText],
+		]),
+		repository: PRIVATE_REPOSITORY,
+		findings: [],
+		riskPlaces: [],
+	})
+	expect(architecturePrompt).toContain(`composer.json:\n${composerText}`)
+})
+
 test("another kind's read stores its texts as returned", async () => {
 	const { architecture } = await readArchitectureEchoingToken("quality")
 	expect(architecture.components[0]?.role).toBe(`Serves orders with ${README_TOKEN}`)
 })
 
-test.each(inspectionKinds)("%s sends a Cargo manifest with its private addresses masked", async (inspectionKind) => {
-	// hide the git address too if the caller does not know the visibility
-	const unknownVisibilityRequest = await sendCargoArchitectureRequest({ inspectionKind })
-	expect(unknownVisibilityRequest).toContain("parcel-kit = { git = ")
-	expect(unknownVisibilityRequest).not.toContain("crates.acme.example")
-	expect(unknownVisibilityRequest).not.toContain("github.com")
+test.each(inspectionKinds)("%s sends a private Cargo manifest with server placeholders", async (inspectionKind) => {
+	const privateRequest = await sendCargoArchitectureRequest({ inspectionKind, repository: PRIVATE_REPOSITORY })
+	expect(privateRequest).toMatch(/https:\/\/github\.com\/path-[\da-f]{8}/)
+	expect(privateRequest).toMatch(/private-server-[\da-f]{8}/)
+	expect(privateRequest).not.toContain("acme")
 
-	// keep the github.com address for a public repository alone
-	const publicRequest = await sendCargoArchitectureRequest({ inspectionKind, isPrivateRepository: false })
+	// keep each address of a public repository
+	const publicRequest = await sendCargoArchitectureRequest({ inspectionKind, repository: PUBLIC_REPOSITORY })
 	expect(publicRequest).toContain("https://github.com/acme/parcel-kit")
-	expect(publicRequest).not.toContain("crates.acme.example")
+	expect(publicRequest).toContain("crates.acme.example")
 })
 
 // make the architecture read of a repository with the Cargo manifest and return the request that the model received
 async function sendCargoArchitectureRequest(
-	visibilityOptions: Pick<ReadInspectionArchitectureOptions, "inspectionKind" | "isPrivateRepository">,
+	repositoryOptions: Pick<ReadInspectionArchitectureOptions, "inspectionKind" | "repository">,
 ): Promise<string> {
 	// keep the request and return an empty map
 	let architectureRequest = ""
@@ -136,7 +157,7 @@ async function sendCargoArchitectureRequest(
 		size: fileText.length,
 	}))
 	await readInspectionArchitecture({
-		...visibilityOptions,
+		...repositoryOptions,
 		treeEntries,
 		snapshotFiles,
 		findings: [],

@@ -161,18 +161,24 @@ impl<'file> Reader<'file> {
     }
 
     /// Remembers that a name of one of the file's modules leads to another file or to another name of the file. A path
-    /// of any file can go on from it.
+    /// of any file can go on from it. A name past the limit of the file's paths leads nowhere.
     pub(super) fn link_name(&mut self, linked_name: &str, item_path: ItemPath) {
         // an item of this file under its own name leads nowhere else
         let is_own_item =
             *item_path.file_path == *self.file_path && split_item_path(&item_path.path_in_file).1 == linked_name;
-        if self.exports_names() && !self.is_in_skipped_test() && !is_own_item {
-            let linked_name = linked_name.into();
-            self.rust_links.linked_names.push(LinkedName {
-                name: linked_name,
-                item_path,
-            });
+        if !self.exports_names() || self.is_in_skipped_test() || is_own_item {
+            return;
         }
+
+        // one `use` can give thousands of names the same long path
+        let Some(remaining_bytes) = self.remaining_path_bytes.checked_sub(item_path.path_in_file.len()) else {
+            return;
+        };
+        self.remaining_path_bytes = remaining_bytes;
+        self.rust_links.linked_names.push(LinkedName {
+            name: linked_name.into(),
+            item_path,
+        });
     }
 
     /// Remembers a glob import of a module of another file. A path of any file can go on from the names that it takes.

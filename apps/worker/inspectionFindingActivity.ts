@@ -219,7 +219,7 @@ export async function findInspectionFindingsActivity({
 							activityAbortSignal.throwIfAborted()
 							return findInspectionFindings({
 								packageChangeRead,
-								isPrivateRepository: pinnedInspection.repository.visibility !== "public",
+								repository: pinnedInspection.repository,
 								chargedDollars: Number(pinnedInspection.cost),
 								scopedReads: pinnedInspection.findingBudgetCents != null,
 								findingBudgetCents: pinnedInspection.findingBudgetCents,

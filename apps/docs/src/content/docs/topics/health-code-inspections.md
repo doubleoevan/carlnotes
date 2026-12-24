@@ -39,14 +39,15 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
-Each package change has a row in **Issues**. Select the package name to open its repository or its page on PyPI or
-crates.io. For a Java or Kotlin package with no GitHub repository, the name opens the build file declaration that
-decides the version. Older reports may link to the manifest at the inspected commit or the original release evidence.
-Select the issue title for versions, affected workspaces, code links and evidence. The line under the title shows the
-issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to its declaration in
-`package.json`, `go.mod`, `Cargo.toml`, a Python dependency file or a Maven or Gradle build file even if no file imports
-it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check compatibility. You can
-rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue yourself.
+Each package change has a row in **Issues**. Select the package name to open its repository or its page on PyPI,
+crates.io or Packagist. For a Java or Kotlin package with no GitHub repository, the name opens the build file
+declaration that decides the version. Older reports may link to the manifest at the inspected commit or the original
+release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the
+title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to
+its declaration in `package.json`, `go.mod`, `Cargo.toml`, `composer.json`, a Python dependency file or a Maven or
+Gradle build file even if no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or
+a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and
+file an issue yourself.
 
 Open **Report** for Stack health. If Carl couldn’t verify every dependency or release, the report explains the limits of the inspection.
 
@@ -108,9 +109,8 @@ the prompt says so. Carl never runs Cargo, a build script or your code.
 
 Carl never looks up a crate from a git repository, another registry or a `[patch]` or `[replace]` section. He also
 skips a crate if `Cargo.lock` doesn’t settle its installed version. **Show incomplete checks** lists each of these
-crates with the reason. A crate from a local path is local code, so Carl leaves it out with no note. Before a model
-reads your Cargo files, Carl masks every address in them except crates.io’s own. In a public repository, `github.com`
-repository addresses stay too.
+crates with the reason. A crate from a local path is local code, so Carl leaves it out with no note.
+[Private package servers](#private-package-servers) shows what a model reads of an address in your Cargo files.
 
 In a private repository Carl looks up a crate only if he has already seen that exact version on crates.io while
 reading a public repository. He matches the name, the version and the checksum in your `Cargo.lock`. Few crates pass
@@ -125,7 +125,8 @@ Tech Stack has these limits for Rust:
 - A crate that sets its own library name can’t be matched to its calls. `md-5` is one, because code calls it `md5`.
   Carl lists such a crate under **Show incomplete checks**.
 - crates.io asks for at most one request a second, and all inspections share it. A workspace with 300 direct crates
-  spends about five minutes on lookups, or longer if other inspections look up crates at the same time.
+  spends about five minutes on lookups, or longer if other inspections look up crates at the same time. One inspection
+  looks up at most 1,000 crates.
 - If crates.io stays down, the report keeps the changes Carl could verify.
 
 ### Java and Kotlin packages
@@ -150,9 +151,8 @@ In a private repository, Carl looks up a package only if he has already seen tha
 reading a public repository. Few packages pass that test, so expect most of a private repository's packages under
 **Show incomplete checks**. He never contacts a repository that your build declares.
 
-Before a model reads your Maven and Gradle files, Carl masks their passwords and tokens. He also masks every address in
-them except those of Maven Central, Google's Maven repository and Gradle. In a public repository, `github.com`
-repository addresses stay too.
+Before a model reads your Maven and Gradle files, Carl hides their passwords and tokens. In a private repository he also
+hides the names of your own servers, as [Private package servers](#private-package-servers) shows.
 
 Tech Stack has these limits for Java and Kotlin:
 
@@ -173,6 +173,59 @@ Tech Stack has these limits for Java and Kotlin:
   name the missing version in your build file and Carl uses it.
 - Carl reads no test dependencies and no annotation processors. He reads no version that a build script computes.
 - If Maven Central stays down, the report keeps the changes Carl could verify.
+
+### PHP packages
+
+Select a workspace with PHP source and a `composer.json`. Carl checks each package that `require` and `require-dev` name
+and reads its installed version in `composer.lock`. If you pick one folder of a larger project, he still reads the
+`composer.json` and `composer.lock` in the folders above it. He takes your PHP version from `config.platform.php` or
+from the lowest version that your `php` requirement allows.
+
+For example, if you call `sendRequest` on a Guzzle client, Carl can link a Guzzle release to that line. He looks up the
+package’s tagged releases on Packagist and reads their release notes on GitHub, in the repository that Packagist names.
+A release that needs a newer PHP than your project gets no recommendation. If an author abandoned a package and named
+another one in its place, Carl reports the replacement. If the author named none, he reports the abandoned package as a
+change to review.
+
+A Fix Prompt names the requirement’s line in `composer.json` and gives your coding agent the commands to run. It gives
+`composer update` if your requirement allows the release and `composer require` if it doesn’t. Then come
+`composer validate --no-check-publish` and your own test script. If the release or your project names no PHP version,
+the prompt says so. Carl never runs Composer or your code.
+
+Carl never looks up a package that comes from a local path, a git repository or your own Composer server. He also skips:
+
+- a package installed from a branch, such as `dev-main`
+- a locked version that your requirement doesn’t allow
+- a package that another one replaces, such as `illuminate/support` in a Laravel project
+
+With no `composer.lock` he checks only a requirement of one exact version, and none if your `composer.json` lists
+`repositories`. **Show incomplete checks** lists each package he skipped, with the reason. It leaves out a package that
+your own repository holds.
+
+In a private repository Carl looks up a package only if he has already seen that exact version on Packagist while
+reading a public repository. He matches the name, the version and the commit in your `composer.lock`. Few packages pass
+that test, so expect most of a private repository’s packages under **Show incomplete checks**. No inspection reads an
+`auth.json` beside your `composer.json`. [Private package servers](#private-package-servers) shows what a model reads of
+an address in your Composer files.
+
+Tech Stack has these limits for PHP:
+
+- **A package with only a class map gets no feature recommendation.** Carl ties a call to a package by the namespace
+  that `composer.lock` lists for it, and a class map lists none. PHPUnit is one. Carl still reports an abandoned
+  package.
+- **Two packages with one namespace get none either.** Carl can’t tell which of them a call belongs to. He knows the
+  classes of nine packages that add to another one’s namespace, such as Laravel’s Slack channel and Filament’s Spatie
+  plugins, so calls to those count.
+- **If your repository holds a copy of a package’s class, a call to that class counts as your own code.** Carl still
+  looks up the installed package and reports it if its author abandoned it.
+- **A method that your class inherits doesn’t count as a call to the package.** `$this->hasMany()` in a Laravel model is
+  an example. A helper function with no namespace, such as `collect()`, doesn’t count either.
+- It reads no test code and no Blade or Twig templates, so it can’t link a release to a call there.
+- It checks no advisory database. `composer audit` does.
+- Packagist allows ten requests at once, and all inspections share them. Carl starts one every 1.2 seconds, so a project
+  with 100 direct packages spends about two minutes on lookups, or longer if other inspections look up packages at the
+  same time. One inspection looks up at most 1,000 packages.
+- If Packagist stays down, the report keeps the changes Carl could verify.
 
 ### How Carl checks a replacement
 
@@ -378,6 +431,12 @@ Performance and Tech Stack skip that code. Every inspection skips `build`, `targ
 `generated-sources`. Below a source root such as `src/main/java` a folder is a package, so Carl reads a package there
 even if its name is `build`, `out` or `demo`.
 
+For PHP, Carl recognizes `test` and `tests` folders in any letter case, and classes named like `OrderTest`,
+`OrderTestCase` or `OrderCest` as tests. Performance and Tech Stack skip that code. Every inspection skips `vendor`,
+`bootstrap/cache`, `public/build`, Laravel’s `storage` and Symfony’s `var/cache`. If your repo holds WordPress,
+CodeIgniter, Yii 1, CakePHP 2 or Drupal beside your own code, Carl also skips the framework’s folders, such as
+`wp-admin` and `wp-includes`. A folder that starts with a capital letter is a namespace, so he reads `app/Build`.
+
 - A repo at or under 345.0 MB is inspected whole unless you switch on workspaces. If the workspaces you pick fit, Carl
   reads every eligible file in them.
 - For a larger repo, you can still start right away, or switch on fewer workspaces. Carl reads whole files up to
@@ -411,18 +470,21 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript, Go, Python, Rust, Java and Kotlin, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, and Java and Kotlin packages on Maven Central. |
-| Read-only | Scala, C, C++, C#, F#, Objective-C, Swift, Ruby, PHP, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn't check these languages' packages. |
+| Full | TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin and PHP, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, and PHP packages on Packagist. |
+| Read-only | Scala, C, C++, C#, F#, Objective-C, Swift, Ruby, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, Blade and Twig templates, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
 belong to the function or type the issue names. Code Quality also reads source files in languages outside this table,
 such as Perl and R.
 
-In Go, Python, Rust, Java and Kotlin a file counts as frontend code only if it uses a library that draws a page or a
-screen, such as `templ`, Streamlit, Leptos, Yew, Dioxus, egui, Compose or JavaFX. An `.html` template and an Android
-layout file count too. So does a whole HTML page inside a code file, if the page has a script or the file is in a folder
-such as `web`. A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
+In Go, Python, Rust, Java, Kotlin and PHP a file counts as frontend code only if it uses a library that draws a page or
+a screen, such as `templ`, Streamlit, Leptos, Yew, Dioxus, egui, Compose, JavaFX, Livewire or Filament. An `.html`,
+Blade, Twig or `.phtml` template and an Android layout file count too. So does a PHP file with HTML between its code. A
+whole HTML page inside a code file counts if the page has a script or the file is in a folder such as `web`.
+
+Mail templates, error pages and the unchanged frontend files of a new Laravel project count only beside other frontend
+code. A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
 
 If the local checks can't read a file, Carl inspects the rest. **Report** lists the file with **Files Carl could not
 read**.
@@ -481,15 +543,42 @@ The checks parse your code and never compile it, so they have limits:
 - Java and Kotlin get no import cycle check, because classes of one package use each other by design.
 - They read a Gradle build script only for its packages and for passwords, keys and tokens.
 
+### PHP
+
+The local checks follow PHP calls between files. They find a class through Composer’s autoload rules, a `require` path,
+a Laravel facade or a class alias. They point each inspection at different code.
+
+| Inspection | What the local checks look for in PHP |
+| --- | --- |
+| Performance | Eloquent and Doctrine relations read once per row, also in Blade and Twig templates and API resources. Queries in a loop, also one method down, reads with no limit, web requests and `sleep` calls while a visitor waits, and queue workers, in Laravel, Symfony, WordPress, Drupal and other PHP frameworks. `Http::pool` and promises with no limit. Model calls through openai-php, Prism, LLPhant, Laravel AI, Symfony AI, Neuron and the Anthropic, Gemini, Bedrock and WordPress AI clients. |
+| Security | Shell commands, code built from text, `unserialize`, raw SQL, raw HTML, file paths and request URLs, each only if it takes a changing value. Passwords, keys and tokens in code and settings. |
+| Code Quality | Repeated code, code in the wrong module, files over 400 lines or with three or more types, and functions over 80 lines or nested four levels deep |
+| Tech Stack | The packages your `composer.json` files require and the calls that use them. See [PHP packages](#php-packages). |
+
+Each match is a lead. Carl reads the code and reports an issue only if the code supports it.
+
+The checks parse your code and never run it, so they have limits:
+
+- They take a value’s type from your declarations, your doc comments and the code around it. A call on a value of
+  unknown type links to no function.
+- They read a Blade or Twig template as text. They follow its loops and parse no PHP inside it.
+- They look for no unused code and no unused packages, because routes, containers and templates load classes that no
+  code names.
+- They read no routes or services from Symfony’s YAML files, and no alias that a package registers for itself.
+- They don’t look for XML external entities. A clean Security report says nothing about them.
+- They check what `echo` prints only for PHP’s own request variables, such as `$_GET`. A script that prints
+  `$request->input('name')` or a database row without escaping it gets no lead.
+- PHP gets no import cycle check, because PHP loads a class only when code uses it.
+
 ## When an inspection starts
 
 Carl follows Python calls through packages, including names exported from `__init__.py`. He checks for repeated
 Django or SQLAlchemy queries, blocking work in an async handler and unbounded batches of tasks. If an earlier
 inspection read Python as plain text, Carl reads the selected code in full once to learn these connections.
 
-If an earlier inspection read Rust, Java or Kotlin as plain text, Carl also reads the selected code in full once. A
-Gradle build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust) and
-[Java and Kotlin](#java-and-kotlin) list what the local checks look for.
+If an earlier inspection read Rust, Java, Kotlin or PHP as plain text, Carl also reads the selected code in full once. A
+Gradle build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust),
+[Java and Kotlin](#java-and-kotlin) and [PHP](#php) list what the local checks look for.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete read. A change of model needs one new full read. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
 
@@ -724,6 +813,30 @@ Each provider’s data retention terms apply. CarlNotes keeps encrypted inspecti
 include details from your code. Consider who can access the topic before inviting anyone.
 
 See the [Security FAQ](/docs/topics/security-faq/) for who can read your code and how long CarlNotes keeps it.
+
+### Private package servers
+
+Your package files can name a server that only your company uses, such as a Nexus, an Artifactory or your own NuGet
+feed. In a private repository no model reads that name from a package file. It reads a placeholder, and you read the
+real name.
+
+| In your package file | What a model reads | What an issue shows you |
+| --- | --- | --- |
+| `https://ci:s3cret@nexus.acme.example/nuget` | `https://[hidden]@private-server-4f2a9c1b/path-0c77d1e2` | `https://[hidden]@nexus.acme.example/nuget` |
+
+A server keeps one placeholder in every inspection of the repository. So Carl can tell two servers apart, notice
+`http://` and see that an address holds a password. Nobody gets the password back, because an issue never stores it.
+
+- **Issues, fix prompts, full report emails, films and the MCP tools show the real address.** The podcast, the chat and
+  an email that lists only titles say “your private package server”.
+- **Public servers keep their names.** npm, PyPI, crates.io, Maven Central, nuget.org and Packagist are examples. An
+  address on `github.com` keeps the host and gets a placeholder for its path.
+- **A public repository keeps its addresses.** Only user names, passwords and tokens become `[hidden]`.
+- **Only package files get placeholders.** They are the files of npm, Python, Cargo, Maven, Gradle, .NET and Composer. A
+  model reads an address in your code, a workflow or a Dockerfile as you wrote it. The same goes for a Go module path
+  and for a name that you type in a note or in the chat.
+- **`[redacted URL]` hides a whole address from everyone.** Carl uses it if an address runs over several lines or if he
+  can’t tell where its password ends. An older issue can show it for any private address.
 
 ## Use your own model key
 

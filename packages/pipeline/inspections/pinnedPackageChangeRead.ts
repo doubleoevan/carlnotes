@@ -183,6 +183,12 @@ export async function readPackageMetadata(
 			packageMetadataGaps.push({ filePath: path, packageCoverageReason: packageMetadataFailureReason(error) })
 		}
 	}
+
+	// add an unread composer.lock as an empty text, so its project takes no version from a lock in a folder above
+	const unreadPaths = packageMetadataGaps.flatMap(({ filePath }) => filePath ?? [])
+	for (const unreadPath of unreadPaths.filter((path) => posix.basename(path) === "composer.lock")) {
+		metadata.set(unreadPath, "")
+	}
 	return metadata
 }
 
@@ -230,6 +236,7 @@ const METADATA_FILE_NAMES: Record<string, string[]> = {
 	"package.json": [...packageLockfileNames, ".nvmrc", ".bun-version"],
 	"go.mod": ["go.sum", "go.work", "go.work.sum"],
 	"Cargo.toml": ["Cargo.lock", ...rustToolchainFileNames],
+	"composer.json": ["composer.lock"],
 }
 
 // Apply the shared byte limit to inherited declarations before reading supplemental locks.
@@ -264,9 +271,11 @@ function selectRootMetadata(
 }
 
 // check for a manifest in the folder among the selected manifests and the inherited ones. a Cargo workspace root is
-// inherited from any folder above its member, and its lock sits beside it
+// inherited from any folder above its member, and its lock sits beside it. a Composer project below the root has no use
+// for the root's lock unless it inherits the root's composer.json
 function hasLocalManifest(manifestPaths: ReadonlySet<string>, directory: string, manifest?: string): boolean {
-	return !!manifest && (directory === "." || manifestPaths.has(posix.join(directory, manifest)))
+	const isInheritedRootManifest = directory === "." && manifest !== "composer.json"
+	return !!manifest && (isInheritedRootManifest || manifestPaths.has(posix.join(directory, manifest)))
 }
 export function selectPackageMetadata(
 	entries: RepositoryTreeEntry[],

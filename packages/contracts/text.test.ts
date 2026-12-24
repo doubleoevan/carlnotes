@@ -18,6 +18,13 @@ test("toHtmlText reads a body with an image as the same text as the body without
 	expect(toHtmlText(`<p>one</p>${imageHtml}<p>three</p>`)).toBe(toHtmlText("<p>one</p><p>three</p>"))
 })
 
+test("toHtmlText reads a long run of opening brackets in linear time", () => {
+	const openBrackets = "<".repeat(200_000)
+	const startedAt = performance.now()
+	expect(toHtmlText(`<p>one</p>${openBrackets}`)).toBe(`one ${openBrackets}`)
+	expect(performance.now() - startedAt).toBeLessThan(500)
+})
+
 test("toOneLineText puts text on one line", () => {
 	expect(toOneLineText("  a\n b \t")).toBe("a b")
 	expect(toOneLineText(" \n ")).toBe("")

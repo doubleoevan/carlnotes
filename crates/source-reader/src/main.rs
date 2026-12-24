@@ -8,6 +8,7 @@ use std::os::fd::AsFd;
 use std::panic;
 use std::process;
 
+use source_reader::parser_allocator::use_parser_allocator;
 use source_reader::read_limits::{INVALID_REQUEST_EXIT_CODE, read_peak_resident_bytes, start_watchdog};
 use source_reader::read_request::ReadRequest;
 use source_reader::rules::RULES_VERSION;
@@ -21,6 +22,9 @@ const STREAM_BUFFER_BYTES: usize = 256 * 1024;
 const STANDARD_INPUT_PATH: &str = "-";
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // SAFETY: this is the first line of the program, so no other thread runs and the parser holds nothing yet
+    unsafe { use_parser_allocator() };
+
     if std::env::args().nth(1).as_deref() == Some("--version") {
         println!("source-reader {} rules {RULES_VERSION}", env!("CARGO_PKG_VERSION"));
         return Ok(());

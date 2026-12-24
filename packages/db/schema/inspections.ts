@@ -429,6 +429,8 @@ export const inspectionFindings = pgTable(
 			responsibilities?: string[]
 			namingEvidence?: string
 		}>(),
+		// the real name of each server and path placeholder in the finding's text, null if the text has none
+		privateServerPlaceholders: encryptedJson("private_server_placeholders").$type<Record<string, string>>(),
 		affectedModules: integer("affected_modules").notNull().default(1),
 		affectedSites: integer("affected_sites").notNull().default(1),
 		// the rank of up to 30 open or reopened Performance issues and of every open or reopened Quality and Security issue.
@@ -476,6 +478,7 @@ export const inspectionFindings = pgTable(
 				table.note,
 			),
 		),
+		check("inspection_findings_placeholders_ciphertext", toJsonCiphertextCheckSql(table.privateServerPlaceholders)),
 	],
 )
 

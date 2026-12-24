@@ -307,12 +307,11 @@ in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with t
   if its output is stored. The finding pass has 8 hours an attempt and 3 attempts, and an attempt that a worker's
   shutdown cut short is scheduled again without counting through `runThroughShutdowns`. The finding pass reads the files
   as syntax through `crates/source-reader/`, which the worker image holds and `SOURCE_READER_PATH` can replace.
-  `inspectionFindingActivity.ts` and the recheck activity in `workflows/runInspectionActivities.ts` pass
-  `isPrivateRepository` from the Inspection Repository's visibility. A model's view of the Cargo files masks the
-  registry and git addresses outside Cargo's public hosts, and only a public repository's view keeps a `github.com`
-  repository address. An incremental read pins its selection before its first finding step. If its baseline is later
-  outdated or unreadable, or lacks the syntax language of a selected Python or Rust file, it finishes every subject
-  on that selection, records the `baseline` gap and stores no read evidence. With no pinned selection it binds a
+  `inspectionFindingActivity.ts` and the recheck activity in `workflows/runInspectionActivities.ts` pass the pinned
+  repository's visibility, which decides whether a model reads placeholders for its private package servers, and its
+  GitHub id, which goes into each placeholder. An incremental read pins its selection before its first finding step. If
+  its baseline is later outdated or unreadable, or lacks the syntax language of a selected file, it finishes every
+  subject on that selection, records the `baseline` gap and stores no read evidence. With no pinned selection it binds a
   full read with reason `baseline` before charging the first step. If a legacy checkpoint has an earlier cursor, the
   `full-replan` step records its position so every subject covers the full selection once.
   The pass keeps its verified findings and prior spend. `inspectionFindingActivity.integration.test.ts`

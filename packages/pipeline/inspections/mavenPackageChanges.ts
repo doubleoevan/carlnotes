@@ -12,7 +12,7 @@ import { packageChangeCandidates } from "./packageChangeCandidates"
 import type { PackageChangeRead } from "./packageChangeFinder"
 import { packageReleaseCoverageReasons } from "./packageCoverage"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
-import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { createReleaseEnginesReader, type PackageReleaseEvidence } from "./packageReleaseEvidence"
 
 type LoadMavenPackageChangesOptions = {
 	files: Map<string, string>
@@ -172,12 +172,9 @@ async function findVersionChanges({
 		: null
 
 	// each workspace's own uses decide which changes matter to it
-	const successorMetadataByVersion = successorEvidence?.packageMetadataByVersion ?? {}
+	const readReleaseEngines = createReleaseEnginesReader(releaseEvidence, successorEvidence)
 	return versionDependencies.flatMap((dependency) => {
-		dependency.readRequiredJavaRelease = ({ replacementPackageVersion, targetPackageVersion = "" }) =>
-			replacementPackageVersion
-				? successorMetadataByVersion[replacementPackageVersion]?.engines?.java
-				: packageMetadataByVersion[targetPackageVersion]?.engines?.java
+		dependency.readReleaseEngines = readReleaseEngines
 		return packageChangeCandidates(
 			dependency,
 			releaseEvidence,

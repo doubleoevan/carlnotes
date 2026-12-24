@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use ast_grep_core::AstGrep;
-use ast_grep_core::tree_sitter::{LanguageExt, StrDoc};
+use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_language::SupportLang;
 use tree_sitter::{Node, ParseOptions, ParseState, Parser, Tree, TreeCursor};
 
@@ -23,6 +23,10 @@ pub const PARSE_TIME_LIMIT: Duration = Duration::from_secs(10);
 /// Limits the text of a value that the checks of a Python or a Rust file read. A longer value says nothing.
 pub const MAXIMUM_VALUE_BYTES: usize = 8192;
 
+/// Limits the bytes of the texts that a reader builds for one file, as a multiple of the file's own bytes. One import
+/// can give thousands of names the same long start, and one constant can stand in thousands of calls.
+pub const BUILT_TEXT_RATIO: usize = 10;
+
 /// Limits the calls of one chain and the values that one check of a Python or a Rust file follows.
 pub const MAXIMUM_LINKS: usize = 64;
 
@@ -32,10 +36,9 @@ pub fn parse_source(
     language: SyntaxLanguage,
     time_limit: Duration,
 ) -> Result<AstGrep<SyntaxDocument>, UnreadReason> {
-    let grammar = language.to_grammar();
     let mut parser = Parser::new();
     parser
-        .set_language(&grammar.get_ts_language())
+        .set_language(&language.to_parser_language())
         .map_err(|_| UnreadReason::ParseFailure)?;
 
     // stop past the time limit. the parser asks whether to continue every few thousand steps
@@ -59,7 +62,7 @@ pub fn parse_source(
         .ok_or(UnreadReason::ParseTimeLimit)?;
     Ok(AstGrep::doc(StrDoc {
         src: source_text.to_owned(),
-        lang: grammar,
+        lang: language.to_grammar(),
         tree,
     }))
 }
@@ -136,6 +139,12 @@ impl<'tree> SyntaxWalk<'tree> {
         let node = self.cursor.node();
         self.next_move = WalkMove::Descend(node);
         WalkStep::Enter(node)
+    }
+
+    /// Passes over the node that the walk just went into. The walk returns no step for its children and none that
+    /// leaves it.
+    pub fn skip_node(&mut self) {
+        self.next_move = WalkMove::Advance;
     }
 }
 
@@ -239,11 +248,16 @@ mod tests {
     fn to_steps(source_text: &str) -> Vec<String> {
         let syntax_root = parse_source(source_text, SyntaxLanguage::JavaScript, PARSE_TIME_LIMIT).unwrap();
         SyntaxWalk::new(to_tree(&syntax_root).root_node())
-            .map(|walk_step| match walk_step {
-                WalkStep::Enter(node) => format!("+{}", node.kind()),
-                WalkStep::Leave(node) => format!("-{}", node.kind()),
-            })
+            .map(to_step_text)
             .collect()
+    }
+
+    /// Writes one step of a walk with the kind of its node.
+    fn to_step_text(walk_step: WalkStep<'_>) -> String {
+        match walk_step {
+            WalkStep::Enter(syntax_node) => format!("+{}", syntax_node.kind()),
+            WalkStep::Leave(syntax_node) => format!("-{}", syntax_node.kind()),
+        }
     }
 
     #[test]
@@ -258,6 +272,25 @@ mod tests {
                 "-expression_statement",
                 "-program"
             ]
+        );
+    }
+
+    #[test]
+    fn passes_over_a_node_with_its_children() {
+        let syntax_root = parse_source("run()\nstop", SyntaxLanguage::JavaScript, PARSE_TIME_LIMIT).unwrap();
+        let mut syntax_walk = SyntaxWalk::new(to_tree(&syntax_root).root_node());
+
+        // pass over each statement and go into nothing below one
+        let mut step_texts = Vec::new();
+        while let Some(walk_step) = syntax_walk.next() {
+            if matches!(walk_step, WalkStep::Enter(syntax_node) if syntax_node.kind() == "expression_statement") {
+                syntax_walk.skip_node();
+            }
+            step_texts.push(to_step_text(walk_step));
+        }
+        assert_eq!(
+            step_texts,
+            ["+program", "+expression_statement", "+expression_statement", "-program"]
         );
     }
 
@@ -295,6 +328,18 @@ mod tests {
         ] {
             let syntax_root = parse_source(source_text, language, PARSE_TIME_LIMIT).unwrap();
             assert!(!to_tree(&syntax_root).root_node().has_error(), "{language:?}");
+        }
+    }
+
+    #[test]
+    fn parses_php_with_no_error() {
+        for source_text in [
+            "<?php\nnamespace App;\n#[Route('/orders', name: 'orders')]\nfinal readonly class OrderPage extends Page\n{\n    public function __construct(private ?Order $order = null) {}\n}\n",
+            // a page opens a loop in one block of code and closes it in another
+            "<ul>\n<?php foreach ($orders as $order): ?>\n  <li><?= $order->total ?></li>\n<?php endforeach ?>\n</ul>\n",
+        ] {
+            let syntax_root = parse_source(source_text, SyntaxLanguage::Php, PARSE_TIME_LIMIT).unwrap();
+            assert!(!to_tree(&syntax_root).root_node().has_error(), "{source_text}");
         }
     }
 

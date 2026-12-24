@@ -2,12 +2,18 @@
 // form.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
-import { findNamedSettings } from "./namedSettings"
+import { isPhpPath } from "./inspectionFileRules"
+import { findNamedSettings, findOpenQuote, type NamedSetting } from "./namedSettings"
 
 // provider key prefixes whose values are credentials wherever they appear, and a JSON web token's three parts. a token
 // starts only where a run of token characters starts, so a long run is read once
 const PROVIDER_SECRET_PATTERN =
 	/\b(?:sk_live_|rk_live_|sk_test_|sk-ant-|sk-proj-|sk-|ghp_|gho_|ghs_|ghu_|github_pat_|xox[abposr]-|glpat-|whsec_|AKIA|ASIA|AIza)[A-Za-z0-9_\-.]{12,}|(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g
+
+// the keys and salts of a WordPress site, which hold spaces and any sign but a quote. the text that WordPress puts in
+// their place until a site has its own is shorter
+const WORDPRESS_KEY_PATTERN =
+	/\bdefine\(\s*["'](?:(?:SECURE_)?AUTH|LOGGED_IN|NONCE)_(?:KEY|SALT)["']\s*,\s*["']([^"'\r\n]{40,200})["']/g
 
 // the token after Bearer, as an Authorization header writes it
 const BEARER_TOKEN_PATTERN = /\bBearer[ \t]+([A-Za-z0-9._~+/-]{8,}=*)/g
@@ -57,11 +63,16 @@ const PASSWORD_NAME_PATTERN = /passw|passphrase|pwd/i
 // password can follow a shell's dollar sign. a value is hidden in every file, so the word password as a value would hide
 // the code that checks passwords
 const PLACEHOLDER_PATTERN =
-	/placeholder|example|changeme|change_me|your[_-]|xxxx|dummy|redacted|\*{3,}|•|[$#]\{|\{\{|\[\^?[a-z0-9]-[a-z0-9]|^\{[\w.:?!]*\}$|^<.*>$|:\/\/|^(?:(?:current|new)-)?password$|^\$?(?:password|passw?d?|pwd)$/i
+	/placeholder|example|changeme|change_me|your[_-]|xxxx|dummy|redacted|\*{3,}|•|[$#]\{|\{\{|\[\^?[a-z0-9]-[a-z0-9]|^\{[\w.:?!]*\}$|^\{\$[\w>-]+\}$|^<.*>$|:\/\/|^(?:(?:current|new)-)?password$|^\$?(?:password|passw?d?|pwd)$/i
+// the hash of the word password, which the user factory of older Laravel projects gives every user
+const LARAVEL_PASSWORD_HASH_PATTERN = /^\$2y\$10\$92IXUNpkjO0rOQ5byMi\./
+// the variables that PHP fills into a text, as in {$user} and $user->id, and a whole text that is a variable whose name
+// says that it holds a password, as in $dbPassword and $db_pass. a dollar sign after a backslash starts no variable
+const PHP_VARIABLE_PATTERN = /\{\$\w|(?<!\\)\$\w+\??->|^\$\w*(?:[a-z]P|_p)(?:ass(?:phrase|w(?:or)?d)?|wd)$/
 // a value that is code: a property path such as env.DATABASE_PASSWORD
 const PROPERTY_PATH_PATTERN = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)+$/
 const ENVIRONMENT_NAME_PATTERN = /^\$?(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]+)$/
-const STORAGE_KEY_PATTERN = /^[a-z]+(?:[-_.:][a-z0-9]+)+$/
+const STORAGE_KEY_PATTERN = /^_?[a-z]+(?:[-_.:][a-z0-9]+)+$/
 
 // a sentence or a title, and a word that says what a secret is. a value with both is a message for people, as in
 // errors["password"] = "Password is required". a sentence alone can be a passphrase
@@ -102,37 +113,48 @@ export function redactInspectionSecretValues(
 /**
  * Returns each distinct secret-shaped value in a text, placeholders left out.
  */
-export function findSecretValues(searchedText: string, filePath?: string): string[] {
-	// provider keys, web tokens and private key blocks count wherever they appear
+export function findSecretValues(searchedText: string, filePath = ""): string[] {
+	// count provider keys, web tokens, private key blocks and the keys of WordPress wherever they appear
 	const matchedValues = [
 		...Array.from(searchedText.matchAll(PROVIDER_SECRET_PATTERN), ([providerSecret]) => providerSecret),
 		...findPrivateKeyBlocks(searchedText),
 	].filter((matchedValue) => !PLACEHOLDER_PATTERN.test(matchedValue))
+	const wordPressKeys = Array.from(
+		searchedText.matchAll(WORDPRESS_KEY_PATTERN),
+		([, wordPressKey = ""]) => wordPressKey,
+	)
 
-	// a bearer token, and a connection string's password unless it only names one
+	// list each bearer token that is no placeholder
 	const bearerTokens = Array.from(
 		searchedText.matchAll(BEARER_TOKEN_PATTERN),
 		([, bearerToken = ""]) => bearerToken,
 	).filter((bearerToken) => !isPlaceholder(bearerToken))
-	const connectionPasswords = Array.from(
-		searchedText.matchAll(CONNECTION_PASSWORD_PATTERN),
-		({ groups }) => groups?.password ?? "",
-	).filter(
-		(connectionPassword) => !isPlaceholder(connectionPassword) && !FILLED_PASSWORD_PATTERN.test(connectionPassword),
-	)
+
+	// list each password of a connection string. PHP fills a variable into it unless single quotes hold the string
+	const isPhpText = isPhpPath(filePath)
+	const connectionPasswords = Array.from(searchedText.matchAll(CONNECTION_PASSWORD_PATTERN))
+		.filter(({ groups, index: connectionStart }) => {
+			const connectionPassword = groups?.password ?? ""
+
+			// leave out a variable, a placeholder and a part that a program fills in
+			const canHoldVariables = isPhpText && findOpenQuote(searchedText, connectionStart) !== "'"
+			const isPhpVariable = canHoldVariables && PHP_VARIABLE_PATTERN.test(connectionPassword)
+			return !isPhpVariable && !isPlaceholder(connectionPassword) && !FILLED_PASSWORD_PATTERN.test(connectionPassword)
+		})
+		.map(({ groups }) => groups?.password ?? "")
 
 	// the value of each setting whose name and value say that it is a secret
 	const namedValues = findNamedSettings(searchedText, filePath)
-		.filter(({ settingName, settingValue }) => isNamedSecret(settingName, settingValue))
+		.filter((namedSetting) => isNamedSecret(namedSetting, isPhpText && !namedSetting.isSingleQuoted))
 		.map(({ settingValue }) => settingValue)
 
 	// each value once
-	return [...new Set([...matchedValues, ...bearerTokens, ...namedValues, ...connectionPasswords])]
+	return [...new Set([...matchedValues, ...wordPressKeys, ...bearerTokens, ...namedValues, ...connectionPasswords])]
 }
 
-// whether a value under a name is a secret: the name says key, token, secret, password or credential, the value is no
-// placeholder, message or property path, and it is a password or long and varied enough to be a key or token
-function isNamedSecret(settingName: string, settingValue: string): boolean {
+// whether a value is a secret by its name, such as a password, or a key or token that is long and varied enough.
+// a placeholder, a message, a property path and a text that PHP fills in are none
+function isNamedSecret({ settingName, settingValue }: NamedSetting, canHoldVariables: boolean): boolean {
 	// a name that names no secret and a value that only repeats its name are none
 	if (!SECRET_NAME_PATTERN.test(settingName) || settingValue === settingName) {
 		return false
@@ -142,13 +164,16 @@ function isNamedSecret(settingName: string, settingValue: string): boolean {
 	// message, but a long word with a digit or with mixed case is a token
 	const hasToken = settingValue.split(" ").some((word) => word.length >= 16 && /\d|[a-z][A-Z]/.test(word))
 	const isMessage = !hasToken && SENTENCE_PATTERN.test(settingValue) && SECRET_WORD_PATTERN.test(settingValue)
-	if (isPlaceholder(settingValue) || isMessage || PROPERTY_PATH_PATTERN.test(settingValue)) {
+	const isCodeReference =
+		PROPERTY_PATH_PATTERN.test(settingValue) || (canHoldVariables && PHP_VARIABLE_PATTERN.test(settingValue))
+	if (isPlaceholder(settingValue) || isMessage || isCodeReference) {
 		return false
 	}
 
-	// a password by its name, or a key or token by its length and variety
-	const isKeyOrToken =
-		settingValue.length >= 16 && toEntropyBits(settingValue) >= 3 && !STORAGE_KEY_PATTERN.test(settingValue)
+	// count a password by its name, and a key or token by its length and variety. a storage key of PHP can have a
+	// variable in it, as in orders-$userId
+	const isStorageKey = STORAGE_KEY_PATTERN.test(canHoldVariables ? settingValue.replace(/\$\w+/g, "id") : settingValue)
+	const isKeyOrToken = settingValue.length >= 16 && toEntropyBits(settingValue) >= 3 && !isStorageKey
 	return PASSWORD_NAME_PATTERN.test(settingName) || isKeyOrToken
 }
 
@@ -156,7 +181,9 @@ function isNamedSecret(settingName: string, settingValue: string): boolean {
  * Checks whether a value only shows where a secret goes.
  */
 export function isPlaceholder(candidateSecret: string): boolean {
-	return PLACEHOLDER_PATTERN.test(candidateSecret) || ENVIRONMENT_NAME_PATTERN.test(candidateSecret)
+	return [PLACEHOLDER_PATTERN, LARAVEL_PASSWORD_HASH_PATTERN, ENVIRONMENT_NAME_PATTERN].some((placeholderPattern) =>
+		placeholderPattern.test(candidateSecret),
+	)
 }
 
 /**
@@ -188,7 +215,8 @@ export function redactSecretValues(unredactedText: string, knownSecretValues: re
  * Returns a secret's redacted form on each of the secret's lines, so the text after it keeps its line numbers.
  */
 export function maskSourceSecret(secretValue: string): string {
-	const redactedValue = toRedactedSecret(secretValue)
+	// leave out a line break among the last four characters, which would add a line
+	const redactedValue = toRedactedSecret(secretValue).replace(/[\r\n]/g, "")
 	return secretValue.replace(/[^\r\n]+/g, () => redactedValue)
 }
 

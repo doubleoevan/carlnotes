@@ -9,6 +9,7 @@ import {
 	matchingTokens,
 	tokenWindowKey,
 	toVerifiedClonePair,
+	withoutPhpImports,
 } from "./inspectionClonePairs"
 import type { SnapshotFile } from "./snapshotStream"
 
@@ -166,7 +167,7 @@ function findCloneStarts({ tokenNumbers, tokenPairs }: ChangedFilesSearch, fileT
 	let previousNumber: number | undefined
 
 	// check each token as a pair with the previous token
-	for (const [tokenText] of fileText.matchAll(CLONE_TOKEN)) {
+	for (const [tokenText] of withoutPhpImports(fileText).matchAll(CLONE_TOKEN)) {
 		const tokenNumber = tokenNumbers.get(tokenText)
 		const isChangedPair =
 			tokenNumber !== undefined &&

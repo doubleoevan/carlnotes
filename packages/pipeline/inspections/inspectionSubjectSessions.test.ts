@@ -21,6 +21,7 @@ import { createMemoryCheckpointStore, toFreshInspectionFindingPass } from "./ins
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { handleTurnFailure } from "./inspectionPassEnding"
 import { countReadLines, initializeSubjectUsage, recordSubjectTurn } from "./inspectionSubjectUsage"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { readTestSource } from "./sourceReadTestFixtures"
 
 // Script one response per turn followed by the architecture read.
@@ -36,6 +37,7 @@ test("one small incremental read covers all seven subjects without a compaction 
 		readMode: "incremental",
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(SNAPSHOT_FILES),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
@@ -73,6 +75,7 @@ test("a failed combined read restarts with one subject in the prompt", async () 
 			readMode: "incremental",
 			inspectionKind: "performance",
 			snapshotFiles: SNAPSHOT_FILES,
+			repository: PRIVATE_REPOSITORY,
 			sourceRead: readTestSource(SNAPSHOT_FILES),
 			treeEntries: TREE_ENTRIES,
 			context: { releases: [], pages: [], costDollars: 0 },
@@ -95,6 +98,7 @@ test("an incremental read under 64 KiB shares one session, and a larger one read
 			readMode: "incremental",
 			inspectionKind: "performance",
 			snapshotFiles: new Map([["apps/api/padding.ts", fileText]]),
+			repository: PRIVATE_REPOSITORY,
 			sourceRead: readTestSource(new Map([["apps/api/padding.ts", fileText]])),
 			treeEntries: [{ path: "apps/api/padding.ts", size: fileText.length }],
 			context: { releases: [], pages: [], costDollars: 0 },
@@ -125,6 +129,7 @@ test("seven independent subject histories share one prefix without compaction", 
 		readerVersion: 2,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(SNAPSHOT_FILES),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
@@ -177,6 +182,7 @@ test("each subject session stops at its share of the Budget, and the next subjec
 	const findInspectionFindingsResult = await findInspectionFindings({
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(SNAPSHOT_FILES),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },

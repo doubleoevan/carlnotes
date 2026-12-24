@@ -1,0 +1,219 @@
+{
+	"swiftmailer/swiftmailer": {
+		"minified": "composer/2.0",
+		"packages": {
+			"swiftmailer/swiftmailer": [
+				{
+					"name": "swiftmailer/swiftmailer",
+					"version": "v6.3.0",
+					"version_normalized": "6.3.0.0",
+					"source": {
+						"url": "https://github.com/swiftmailer/swiftmailer.git",
+						"type": "git",
+						"reference": "8a5d5072dca8f48460fce2f4131fcc495eec654c"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "8a5d5072dca8f48460fce2f4131fcc495eec654c" },
+					"type": "library",
+					"time": "2021-10-18T15:26:12+00:00",
+					"published-time": "2021-10-18T15:26:28+00:00",
+					"extra": { "branch-alias": { "dev-master": "6.2-dev" } },
+					"require": {
+						"php": ">=7.0.0",
+						"egulias/email-validator": "^2.0|^3.1",
+						"symfony/polyfill-iconv": "^1.0",
+						"symfony/polyfill-mbstring": "^1.0",
+						"symfony/polyfill-intl-idn": "^1.10"
+					},
+					"suggest": { "ext-intl": "Needed to support internationalized email addresses" },
+					"abandoned": "symfony/mailer"
+				},
+				{
+					"version": "v6.2.7",
+					"version_normalized": "6.2.7.0",
+					"source": {
+						"url": "https://github.com/swiftmailer/swiftmailer.git",
+						"type": "git",
+						"reference": "15f7faf8508e04471f666633addacf54c0ab5933"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "15f7faf8508e04471f666633addacf54c0ab5933" },
+					"time": "2021-03-09T12:30:35+00:00",
+					"published-time": "2021-03-09T12:32:51+00:00"
+				},
+				{
+					"version": "v6.2.6",
+					"version_normalized": "6.2.6.0",
+					"source": {
+						"url": "https://github.com/swiftmailer/swiftmailer.git",
+						"type": "git",
+						"reference": "d2791ff0b73247cdc2096b14f5580aba40c12bff"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "d2791ff0b73247cdc2096b14f5580aba40c12bff" },
+					"time": "2021-03-05T12:08:49+00:00",
+					"published-time": "2021-03-05T12:09:35+00:00",
+					"require": {
+						"php": ">=7.0.0",
+						"egulias/email-validator": "^2.0",
+						"symfony/polyfill-iconv": "^1.0",
+						"symfony/polyfill-mbstring": "^1.0",
+						"symfony/polyfill-intl-idn": "^1.10"
+					}
+				},
+				{
+					"version": "v6.2.5",
+					"version_normalized": "6.2.5.0",
+					"source": {
+						"url": "https://github.com/swiftmailer/swiftmailer.git",
+						"type": "git",
+						"reference": "698a6a9f54d7eb321274de3ad19863802c879fb7"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "698a6a9f54d7eb321274de3ad19863802c879fb7" },
+					"time": "2021-01-12T09:35:59+00:00",
+					"published-time": "2021-01-12T09:37:03+00:00"
+				},
+				{
+					"version": "v6.2.4",
+					"version_normalized": "6.2.4.0",
+					"source": {
+						"url": "https://github.com/swiftmailer/swiftmailer.git",
+						"type": "git",
+						"reference": "56f0ab23f54c4ccbb0d5dcc67ff8552e0c98d59e"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "56f0ab23f54c4ccbb0d5dcc67ff8552e0c98d59e" },
+					"time": "2020-12-08T18:02:06+00:00",
+					"published-time": "2020-12-08T18:02:52+00:00"
+				},
+				{
+					"version": "v6.2.3",
+					"version_normalized": "6.2.3.0",
+					"source": {
+						"url": "https://github.com/swiftmailer/swiftmailer.git",
+						"type": "git",
+						"reference": "149cfdf118b169f7840bbe3ef0d4bc795d1780c9"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "149cfdf118b169f7840bbe3ef0d4bc795d1780c9" },
+					"time": "2019-11-12T09:31:26+00:00",
+					"published-time": "2019-11-12T09:35:00+00:00",
+					"require": {
+						"php": ">=7.0.0",
+						"egulias/email-validator": "~2.0",
+						"symfony/polyfill-iconv": "^1.0",
+						"symfony/polyfill-mbstring": "^1.0",
+						"symfony/polyfill-intl-idn": "^1.10"
+					},
+					"suggest": {
+						"ext-intl": "Needed to support internationalized email addresses",
+						"true/punycode": "Needed to support internationalized email addresses, if ext-intl is not installed"
+					},
+					"funding": "__unset"
+				}
+			]
+		}
+	},
+	"psr/http-client": {
+		"minified": "composer/2.0",
+		"packages": {
+			"psr/http-client": [
+				{
+					"name": "psr/http-client",
+					"version": "1.0.3",
+					"version_normalized": "1.0.3.0",
+					"source": {
+						"url": "https://github.com/php-fig/http-client.git",
+						"type": "git",
+						"reference": "bb5906edc1c324c9a05aa0873d40117941e5fa90"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "bb5906edc1c324c9a05aa0873d40117941e5fa90" },
+					"type": "library",
+					"time": "2023-09-23T14:17:50+00:00",
+					"published-time": "2023-09-23T14:18:12+00:00",
+					"require": { "php": "^7.0 || ^8.0", "psr/http-message": "^1.0 || ^2.0" }
+				},
+				{
+					"version": "1.0.2",
+					"version_normalized": "1.0.2.0",
+					"source": {
+						"url": "https://github.com/php-fig/http-client.git",
+						"type": "git",
+						"reference": "0955afe48220520692d2d09f7ab7e0f93ffd6a31"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "0955afe48220520692d2d09f7ab7e0f93ffd6a31" },
+					"time": "2023-04-10T20:12:12+00:00",
+					"published-time": "2023-04-10T20:12:54+00:00"
+				},
+				{
+					"version": "1.0.1",
+					"version_normalized": "1.0.1.0",
+					"source": {
+						"url": "https://github.com/php-fig/http-client.git",
+						"type": "git",
+						"reference": "2dfb5f6c5eff0e91e20e913f8c5452ed95b86621"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "2dfb5f6c5eff0e91e20e913f8c5452ed95b86621" },
+					"time": "2020-06-29T06:28:15+00:00",
+					"published-time": "2020-06-29T06:28:42+00:00",
+					"require": { "php": "^7.0 || ^8.0", "psr/http-message": "^1.0" }
+				},
+				{
+					"version": "1.0.0",
+					"version_normalized": "1.0.0.0",
+					"source": {
+						"url": "https://github.com/php-fig/http-client.git",
+						"type": "git",
+						"reference": "496a823ef742b632934724bf769560c2a5c7c44e"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "496a823ef742b632934724bf769560c2a5c7c44e" },
+					"time": "2018-10-30T23:29:13+00:00",
+					"published-time": "2018-10-31T09:07:44+00:00",
+					"require": { "php": "^7.0", "psr/http-message": "^1.0" },
+					"funding": "__unset"
+				}
+			]
+		}
+	},
+	"fruitcake/laravel-cors": {
+		"minified": "composer/2.0",
+		"packages": {
+			"fruitcake/laravel-cors": [
+				{
+					"name": "fruitcake/laravel-cors",
+					"version": "v3.0.0",
+					"version_normalized": "3.0.0.0",
+					"source": {
+						"url": "https://github.com/fruitcake/laravel-cors.git",
+						"type": "git",
+						"reference": "7c036ec08972d8d5d9db637e772af6887828faf5"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "7c036ec08972d8d5d9db637e772af6887828faf5" },
+					"type": "library",
+					"time": "2022-02-23T14:53:22+00:00",
+					"published-time": "2022-02-23T14:54:01+00:00",
+					"require": {
+						"php": "^7.4|^8.0",
+						"illuminate/support": "^6|^7|^8|^9",
+						"illuminate/contracts": "^6|^7|^8|^9",
+						"fruitcake/php-cors": "^1.2"
+					},
+					"abandoned": true
+				},
+				{
+					"version": "v2.2.0",
+					"version_normalized": "2.2.0.0",
+					"source": {
+						"url": "https://github.com/fruitcake/laravel-cors.git",
+						"type": "git",
+						"reference": "783a74f5e3431d7b9805be8afb60fd0a8f743534"
+					},
+					"dist": { "type": "zip", "shasum": "", "reference": "783a74f5e3431d7b9805be8afb60fd0a8f743534" },
+					"time": "2022-02-23T14:25:13+00:00",
+					"published-time": "2022-02-23T14:33:28+00:00",
+					"require": {
+						"php": ">=7.2",
+						"illuminate/support": "^6|^7|^8|^9",
+						"illuminate/contracts": "^6|^7|^8|^9",
+						"asm89/stack-cors": "^2.0.1"
+					}
+				}
+			]
+		}
+	}
+}

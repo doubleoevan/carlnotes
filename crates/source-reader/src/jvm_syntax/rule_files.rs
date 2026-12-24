@@ -2,6 +2,7 @@
 
 use serde::Deserialize;
 
+use crate::linked_checks::TypeOperations;
 use crate::read_request::InspectionKind;
 use crate::rules::{RuleError, parse_rule_file};
 
@@ -39,25 +40,6 @@ impl JvmRuleFiles {
             security_rules: security_rules.filter(|_| is_security).unwrap_or_default(),
         })
     }
-}
-
-/// Names a type, its operations and the chains of calls between a value of the type and an operation.
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TypeOperations {
-    /// Holds the type's full name.
-    #[serde(rename = "type")]
-    pub type_name: String,
-    /// Lists the operations.
-    #[serde(default)]
-    pub operations: Vec<String>,
-    /// Lists the chains as dotted call names. No chain stands for a call on the value itself, `*` for any number
-    /// of calls.
-    #[serde(default)]
-    pub chains: Vec<String>,
-    /// Counts a construction of the type as an operation.
-    #[serde(default)]
-    pub is_constructed: bool,
 }
 
 /// Holds what every inspection kind's repository map reads from Java and Kotlin files.

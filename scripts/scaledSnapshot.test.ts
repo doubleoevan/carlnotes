@@ -1,5 +1,5 @@
-// the scaled snapshot tests: Python projects, Cargo workspaces and Gradle builds scale by whole modules, each copy of a
-// workspace or a build resolves its own calls, and a tree of none of them scales file by file
+// the scaled snapshot tests: Python projects, Cargo workspaces, Gradle builds and Composer projects scale by whole
+// modules, each copy of a workspace or a build resolves its own calls, and a tree of none of them scales file by file
 import { expect, test } from "bun:test"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { measureSnapshotSize, scaleSnapshot } from "./inspectionReaderBenchmark"
@@ -264,6 +264,93 @@ test("each scaled copy of a build resolves the call from its Kotlin project to i
 	}
 	// leave no name unresolved in any copy
 	expect(sourceFiles.flatMap((file) => file.unresolved)).toEqual([])
+})
+
+// a Composer project with two classes, a page of HTML, a page that opens with code and a Blade template. the
+// controller's file is its header and its body
+const orderControllerFile = {
+	header:
+		"<?php\n\ndeclare(strict_types=1);\n\n/* the orders */\nnamespace App\\Http;\n\nuse App\\Models\\{\n    Order,\n    Item\n};\nuse function App\\money;\n",
+	body: "\n// lists the orders\nclass OrderController\n{\n    public function index(): array\n    {\n        return Order::open();\n    }\n}\n",
+}
+const orderPage =
+	"<ul>\n<?php foreach ($orders as $order): ?>\n  <li><?= $order->total ?></li>\n<?php endforeach ?>\n</ul>\n"
+const mixedPage = "<?php $title = 'Orders'; ?>\n<h1><?= $title ?></h1>\n"
+const composerProject = new Map([
+	["composer.json", '{"autoload":{"psr-4":{"App\\\\":"app/"}}}\n'],
+	["app/Http/OrderController.php", orderControllerFile.header + orderControllerFile.body],
+	["app/Models/Order.php", "<?php\nnamespace App\\Models;\nclass Order {}\n"],
+	["public/orders.phtml", orderPage],
+	["public/title.php", mixedPage],
+	["resources/views/orders.blade.php", "@foreach ($orders as $order)\n{{ $order->total }}\n@endforeach\n"],
+])
+
+test("scale PHP projects with one opening tag, namespace and import header above the repeated classes", async () => {
+	const scaledSnapshot = scaleSnapshot(composerProject, 30_000_000)
+	const snapshotSize = measureSnapshotSize(scaledSnapshot)
+	// require the full byte count under the archive's entry limit
+	expect(snapshotSize.inspectableBytes).toBeGreaterThanOrEqual(30_000_000)
+	expect(snapshotSize.filesRead).toBeLessThan(200_000)
+	// keep each header once, repeat the classes below it and repeat a page of HTML whole
+	expect(scaledSnapshot.get("copy-0/app/Http/OrderController.php")).toBe(
+		orderControllerFile.header + orderControllerFile.body.repeat(16),
+	)
+	expect(scaledSnapshot.get("copy-1/app/Models/Order.php")).toBe(
+		`<?php\nnamespace App\\Models;\n${"class Order {}\n".repeat(16)}`,
+	)
+	expect(scaledSnapshot.get("copy-1/public/orders.phtml")).toBe(orderPage.repeat(16))
+	// keep the manifest, a page that opens with code and a template as written
+	for (const keptPath of ["composer.json", "public/title.php", "resources/views/orders.blade.php"]) {
+		expect(scaledSnapshot.get(`copy-1/${keptPath}`)).toBe(composerProject.get(keptPath))
+	}
+	// finish the last copy of the project
+	expect(scaledSnapshot.size % composerProject.size).toBe(0)
+	expect(scaleSnapshot(composerProject, 1).size).toBe(composerProject.size)
+})
+
+test("each repeated PHP class keeps its symbols", async () => {
+	const repeatedFile = orderControllerFile.header + orderControllerFile.body.repeat(16)
+	const repeatedProject = new Map([...composerProject, ["app/Http/OrderController.php", repeatedFile]])
+	const scaledSnapshot = scaleSnapshot(repeatedProject, measureSnapshotSize(repeatedProject).inspectableBytes + 1)
+	const sourceRead = await readSnapshotSource({ snapshotFiles: scaledSnapshot, inspectionKind: "performance" })
+	expect(sourceRead.readerFailure).toBeUndefined()
+	// find a class and a method for each repetition in both copies
+	for (const copyFolder of ["copy-0", "copy-1"]) {
+		const controllerPath = `${copyFolder}/app/Http/OrderController.php`
+		const controllerFile = sourceRead.map.files.find((sourceFile) => sourceFile.path === controllerPath)
+		expect(controllerFile?.symbols.filter((fileSymbol) => fileSymbol.name === "OrderController")).toHaveLength(16)
+		expect(controllerFile?.symbols.filter((fileSymbol) => fileSymbol.container === "OrderController")).toHaveLength(16)
+	}
+})
+
+test("each scaled copy of a Composer project resolves its own class, facade and calls", async () => {
+	// call the order book from a page through its facade and then through a new object
+	const facadeProject = new Map([
+		["composer.json", composerProject.get("composer.json") ?? ""],
+		[
+			"app/Books/OrderBook.php",
+			"<?php\nnamespace App\\Books;\n\nclass OrderBook\n{\n    public function open(): array\n    {\n        return [];\n    }\n}\n",
+		],
+		[
+			"app/Facades/Orders.php",
+			"<?php\nnamespace App\\Facades;\n\nuse App\\Books\\OrderBook;\nuse Illuminate\\Support\\Facades\\Facade;\n\nclass Orders extends Facade\n{\n    protected static function getFacadeAccessor(): string\n    {\n        return OrderBook::class;\n    }\n}\n",
+		],
+		[
+			"public/orders.php",
+			"<?php\nuse App\\Books\\OrderBook;\nuse App\\Facades\\Orders;\n\n$open = Orders::open();\n$book = new OrderBook();\n$all = $book->open();\n",
+		],
+	])
+	const scaledSnapshot = scaleSnapshot(facadeProject, measureSnapshotSize(facadeProject).inspectableBytes + 1)
+	const sourceRead = await readSnapshotSource({ snapshotFiles: scaledSnapshot, inspectionKind: "performance" })
+	expect(sourceRead.readerFailure).toBeUndefined()
+	for (const copyFolder of ["copy-0", "copy-1"]) {
+		expect(toResolvedCalls(sourceRead.map.files, `${copyFolder}/public/orders.php`)).toEqual([
+			`open in ${copyFolder}/app/Facades/Orders.php`,
+			`OrderBook in ${copyFolder}/app/Books/OrderBook.php`,
+			`open in ${copyFolder}/app/Books/OrderBook.php`,
+		])
+	}
+	expect(sourceRead.map.files.flatMap((sourceFile) => sourceFile.unresolved)).toEqual([])
 })
 
 test("a scaled read without Rust prepares the same files as before", () => {

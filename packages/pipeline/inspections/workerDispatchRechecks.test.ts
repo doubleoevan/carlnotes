@@ -3,9 +3,9 @@ import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import type { RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
-
 import * as verification from "./verifyInspectionFinding"
 
 afterEach(() => mock.restore())
@@ -54,6 +54,7 @@ async function workerRead(
 		options: {
 			inspectionKind: "performance" as const,
 			snapshotFiles,
+			repository: PRIVATE_REPOSITORY,
 			treeEntries: [],
 			checkpointStore,
 			storedFindings: [],

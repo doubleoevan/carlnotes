@@ -26,7 +26,9 @@ import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { loadPinnedInspection, type PinnedInspectionRow, toPinnedCheckpointStore } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
+import { hidePackageFileCredentials } from "./redactInspectionModelFiles"
 import { redactInspectionSecretValues } from "./secretValues"
+import { restoreFindingServerNames, toSpokenEvidence } from "./serverPlaceholders"
 
 // a publish of an inspection podcast episode: the Scan publish's options without the Findings, with the Inspection and
 // each narrated finding's highlight that the save returned
@@ -90,7 +92,7 @@ export async function publishInspectionPodcastEpisode({
 		return original
 			? [
 					{
-						...original,
+						...restoreFindingServerNames(original),
 						inspectionFindingId: row.inspectionFindingId,
 						findingType: row.findingType,
 						focusSourceLine: original.focusLine,
@@ -106,14 +108,15 @@ export async function publishInspectionPodcastEpisode({
 				: await readPinnedSnapshot(pinned).catch(() => new Map<string, string>())
 			: new Map<string, string>()
 
-	// each chapter's url, and the visuals drawn from the architecture read and the findings' stills
+	// build each chapter's url and the visuals. the graph says "your private package server" as the script does, and the
+	// findings' stills show each server's real name
 	const inspectionChapterSources = toInspectionChapterSources(pinned, findingLinesRows)
 	const inspectionVisuals: InspectionVisuals = toInspectionVisuals({
-		graph: toInspectionGraph(checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE),
+		graph: toInspectionGraph(toSpokenEvidence(checkpoint?.architecture?.read ?? EMPTY_ARCHITECTURE)),
 		chapters: inspectionChapters,
 		hostForScope: pinned.inspectionKind === "upgrades",
 		findingHighlights,
-		findingStills: toFindingStills(findingLinesRows, snapshotFiles, pinned.inspectionKind),
+		findingStills: toFindingStills(findingLinesRows, hidePackageFileCredentials(snapshotFiles), pinned.inspectionKind),
 	})
 	const episode = await publishPodcastEpisode({
 		...publishOptions,
@@ -175,7 +178,7 @@ async function loadFindingLinesRows(
 	if (inspectionFindingIds.length === 0) {
 		return []
 	}
-	return db
+	const findingLinesRows = await db
 		.select({
 			inspectionFindingId: inspectionFindings.id,
 			fingerprint: inspectionFindings.fingerprint,
@@ -186,9 +189,11 @@ async function loadFindingLinesRows(
 			focusSourceLine: inspectionFindings.focusLine,
 			fixSketch: inspectionFindings.fixSketch,
 			findingType: inspectionFindings.findingType,
+			privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
 		})
 		.from(inspectionFindings)
 		.where(and(eq(inspectionFindings.topicId, topicId), inArray(inspectionFindings.id, inspectionFindingIds)))
+	return findingLinesRows.map(restoreFindingServerNames)
 }
 
 // the pinned commit's stored snapshot of inspectable files
@@ -210,7 +215,7 @@ async function readPinnedSnapshot({
 }
 
 // each narrated finding's still by its id: its code lines from the snapshot, none if the snapshot lacks the file, and
-// its fix sketch. a Security still stores and shows each secret value redacted
+// its fix sketch. a Security or Performance still stores and shows each secret value redacted
 function toFindingStills(
 	findingLinesRows: FindingLinesRow[],
 	snapshotFiles: Map<string, string>,

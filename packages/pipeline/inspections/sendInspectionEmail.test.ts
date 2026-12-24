@@ -6,6 +6,7 @@ import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientSt
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
 import { inspectionAttempt } from "@carlnotes/server/inspectionRetry"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { PRIVATE_FEED_PATTERN, SERVER_PLACEHOLDER_PATTERN, stubFeedFindingRows } from "./privateFeedTestFixtures"
 import { sendInspectionEmail } from "./sendInspectionEmail"
 
 // the rows each query gets, picked by a pattern in its SQL, and each insert or update the stub saw
@@ -255,6 +256,38 @@ test("a lost acknowledgement keeps the key and downgrades a detailed copy when t
 	expect(requestBodies.at(-1)).not.toContain("shop")
 	expect(requestBodies.at(-1)).toContain("Health Code inspection")
 	expect(requestBodies.at(-1)).toContain("Two")
+})
+
+// send the report email of a finding about a private package feed, and return the posted body
+async function sendFeedFindingEmail(currentVisibility: "public" | "private"): Promise<string> {
+	stubFeedFindingRows((queryText) => {
+		if (queryText.includes('from "inspections"')) {
+			return [[...SUCCEEDED_ROW, "public", currentVisibility]]
+		}
+		return queryText.includes('from "subscriptions"') ? toSubscriberRows(1) : []
+	})
+
+	// one email to the one subscriber
+	const requestBodies: string[] = []
+	stubResend([], requestBodies)
+	expect(await sendInspectionEmail("inspection-1")).toBe(1)
+	return requestBodies.join("\n")
+}
+
+test("a full email shows a private feed's real address, and a restricted email calls it a private package server", async () => {
+	// a repository that was private when Carl found the issue and is public now. an email writes each address with
+	// brackets, so that no mail app links it
+	const fullEmail = await sendFeedFindingEmail("public")
+	expect(fullEmail).toContain("nuget[.]acme[.]example/v3/index[.]json")
+	expect(fullEmail).not.toMatch(SERVER_PLACEHOLDER_PATTERN)
+
+	// a repository that is still private, whose email shows titles alone
+	restoreRedisClient()
+	stubRedisClient()
+	const restrictedEmail = await sendFeedFindingEmail("private")
+	expect(restrictedEmail).toContain("Pin your private package server")
+	expect(restrictedEmail).not.toMatch(SERVER_PLACEHOLDER_PATTERN)
+	expect(restrictedEmail).not.toMatch(PRIVATE_FEED_PATTERN)
 })
 
 test("a report waits for release and sends once without a comparison even when an episode arrives later", async () => {

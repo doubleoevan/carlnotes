@@ -133,6 +133,8 @@ test("a go.mod names its Go version, its deprecation and the releases its author
 test("a go.mod of many unclosed blocks, comment lines and retractions parses at once, with its ranges limited", () => {
 	// lines that a pattern over the whole text would scan again from the start of each line
 	const goModText = [
+		`retract${" ".repeat(100_000)}x(`,
+		`module ${"/".repeat(100_000)}\u2028x`,
 		..."//\n".repeat(40_000).split("\n"),
 		"module example.com/router",
 		..."retract v1.0.0\n".repeat(40_000).split("\n"),

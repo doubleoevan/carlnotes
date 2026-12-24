@@ -6,10 +6,10 @@ import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageC
 import { toInspectableFiles } from "./inspectableFiles"
 import { isInspectionSupportPath, selectInspectionFiles } from "./inspectionFilePriority"
 import { isJvmTest } from "./inspectionFileRules"
-import { measureRepository, type RepositoryMeasure } from "./measureRepository"
 import { findPackageManifestPath, findRootManifestPaths, isJvmBuildFile } from "./packageManifestPaths"
 import { hasSupportedWorkspace, selectPackageMetadata } from "./pinnedPackageChangeRead"
-import type { RepositoryReader, RepositoryTreeEntry } from "./repositoryReader"
+import type { RepositoryTreeEntry } from "./repositoryReader"
+import { measureTestTree, toTestTreeEntries } from "./repositoryTreeTestFixtures"
 
 // the packages below a source root whose names match a folder rule, and a package named test
 const PACKAGE_PATHS = [
@@ -66,11 +66,6 @@ const PRODUCTION_PATHS = [
 	"src/main/java/com/acme/test/Probe.java",
 ]
 
-// list tree entries of one small size
-function toTreeEntries(filePaths: string[]): RepositoryTreeEntry[] {
-	return filePaths.map((path) => ({ path, size: 10 }))
-}
-
 // list the sorted paths that a kind selects from a tree, for the whole repository
 function toSelectedPaths(
 	inspectionKind: (typeof inspectionKinds)[number],
@@ -80,34 +75,24 @@ function toSelectedPaths(
 	return files.map((selectedFile) => selectedFile.path).sort()
 }
 
-// measure a tree for Tech Stack as the preview and the creation check do
-async function measureStack(filePaths: string[], modulePaths: string[] | null = null): Promise<RepositoryMeasure> {
-	const reader = {
-		listTree: async () => toTreeEntries(filePaths),
-		readFiles: async () => new Map<string, string>(),
-	} as unknown as RepositoryReader
-	const repository = { githubOwner: "acme", githubName: "orders" }
-	return measureRepository({ reader, inspectionKind: "upgrades", repository, commitSha: "abc", modulePaths })
-}
-
 for (const inspectionKind of inspectionKinds) {
 	test(`${inspectionKind} reads a package below a Java or Kotlin source root and keeps the other folder rules`, () => {
 		// select the packages named like build output, an example, a vendored folder and a test folder
-		const treeEntries = toTreeEntries(["pom.xml", ...PACKAGE_PATHS, ...FOLDER_RULE_PATHS])
+		const treeEntries = toTestTreeEntries(["pom.xml", ...PACKAGE_PATHS, ...FOLDER_RULE_PATHS])
 		expect(toSelectedPaths(inspectionKind, treeEntries)).toEqual(["pom.xml", ...PACKAGE_PATHS].sort())
 		// read every package in the ordinary reading order
 		expect(PACKAGE_PATHS.filter(isInspectionSupportPath)).toEqual([])
 	})
 
 	test(`${inspectionKind} leaves out Maven and Gradle build output, the Gradle cache and generated sources`, () => {
-		const treeEntries = toTreeEntries([...BUILD_OUTPUT_PATHS, "src/main/java/com/acme/Order.java"])
+		const treeEntries = toTestTreeEntries([...BUILD_OUTPUT_PATHS, "src/main/java/com/acme/Order.java"])
 		expect(toSelectedPaths(inspectionKind, treeEntries)).toEqual(["src/main/java/com/acme/Order.java"])
 	})
 
 	test(`${inspectionKind} applies its test rule to the Java and Kotlin test source sets and test names`, () => {
 		// Performance and Tech Stack leave tests out. Quality and Security read them
 		const testPaths = [...TEST_SOURCE_SET_PATHS, ...TEST_NAME_PATHS]
-		const treeEntries = toTreeEntries([...testPaths, ...PRODUCTION_PATHS])
+		const treeEntries = toTestTreeEntries([...testPaths, ...PRODUCTION_PATHS])
 		const shouldReadTests = inspectionKind === "quality" || inspectionKind === "security"
 		const expectedPaths = shouldReadTests ? [...testPaths, ...PRODUCTION_PATHS] : PRODUCTION_PATHS
 		expect(toSelectedPaths(inspectionKind, treeEntries)).toEqual([...expectedPaths].sort())
@@ -133,7 +118,7 @@ test("the stored path filter reads a package below a source root and keeps the g
 test("a file name rule applies below a source root", () => {
 	const generatedByName = "src/main/java/com/acme/proto/Order.pb.java"
 	expect(inspectionPathExclusion(generatedByName)).toBe("generated")
-	expect(toSelectedPaths("quality", toTreeEntries([generatedByName]))).toEqual([])
+	expect(toSelectedPaths("quality", toTestTreeEntries([generatedByName]))).toEqual([])
 })
 
 test("a package named like an example, a build folder or a test reads before real support code", () => {
@@ -145,7 +130,7 @@ test("a package named like an example, a build folder or a test reads before rea
 		"src/main/java/com/example/demo/DemoApplication.java",
 	]
 	const supportPaths = ["src/test/java/com/acme/OrderSupport.java", "examples/shop/Shop.java"]
-	const { files } = selectInspectionFiles(toTreeEntries([...supportPaths, ...productionPaths].reverse()), 1_000)
+	const { files } = selectInspectionFiles(toTestTreeEntries([...supportPaths, ...productionPaths].reverse()), 1_000)
 	expect(files.map((selectedFile) => selectedFile.path)).toEqual([...productionPaths, ...supportPaths])
 })
 
@@ -153,7 +138,7 @@ test("the Gradle settings files read first with the other project manifests", ()
 	// rank the build and settings files ahead of the source that they govern
 	const manifestPaths = ["build.gradle", "build.gradle.kts", "pom.xml", "settings.gradle", "settings.gradle.kts"]
 	const sourcePath = "app/src/main/java/com/acme/Order.java"
-	const { files } = selectInspectionFiles(toTreeEntries([sourcePath, ...manifestPaths]), 1_000)
+	const { files } = selectInspectionFiles(toTestTreeEntries([sourcePath, ...manifestPaths]), 1_000)
 	expect(files.map((selectedFile) => selectedFile.path)).toEqual([...manifestPaths, sourcePath])
 })
 
@@ -173,17 +158,20 @@ test("a Java or Kotlin test is a test source set or one of five name endings", (
 
 test("Tech Stack keeps a build file with test dependencies and leaves out the test calls", () => {
 	const filePaths = ["build.gradle.kts", "src/main/kotlin/com/acme/App.kt", "src/test/kotlin/com/acme/AppTest.kt"]
-	expect(toSelectedPaths("upgrades", toTreeEntries(filePaths))).toEqual(filePaths.slice(0, 2))
+	expect(toSelectedPaths("upgrades", toTestTreeEntries(filePaths))).toEqual(filePaths.slice(0, 2))
 })
 
 test("Tech Stack is offered for a Maven module and for a Gradle project", async () => {
 	// offer a single module, a module below a parent and a project that the root build file governs
 	const mavenPaths = ["pom.xml", "orders/pom.xml", "orders/src/main/java/com/acme/Order.java"]
-	expect(await measureStack(["pom.xml", "src/main/java/com/acme/Order.java"])).toMatchObject({
+	expect(await measureTestTree("upgrades", ["pom.xml", "src/main/java/com/acme/Order.java"])).toMatchObject({
 		supportsPackageChanges: true,
 		unsupportedWorkspaces: [],
 	})
-	expect(await measureStack(mavenPaths)).toMatchObject({ supportsPackageChanges: true, unsupportedWorkspaces: [] })
+	expect(await measureTestTree("upgrades", mavenPaths)).toMatchObject({
+		supportsPackageChanges: true,
+		unsupportedWorkspaces: [],
+	})
 	const gradlePaths = [
 		"settings.gradle.kts",
 		"build.gradle.kts",
@@ -191,16 +179,19 @@ test("Tech Stack is offered for a Maven module and for a Gradle project", async 
 		"app/src/main/kotlin/com/acme/App.kt",
 		"lib/src/main/java/com/acme/Lib.java",
 	]
-	expect(await measureStack(gradlePaths)).toMatchObject({ supportsPackageChanges: true, unsupportedWorkspaces: [] })
-	expect(await measureStack(["build.gradle", "src/main/java/com/acme/Order.java"])).toMatchObject({
+	expect(await measureTestTree("upgrades", gradlePaths)).toMatchObject({
+		supportsPackageChanges: true,
+		unsupportedWorkspaces: [],
+	})
+	expect(await measureTestTree("upgrades", ["build.gradle", "src/main/java/com/acme/Order.java"])).toMatchObject({
 		supportsPackageChanges: true,
 		unsupportedWorkspaces: [],
 	})
 
 	// apply the same rule to a picked module and to the pinned read
-	expect(await measureStack(gradlePaths, ["lib"])).toMatchObject({ supportsPackageChanges: true })
+	expect(await measureTestTree("upgrades", gradlePaths, ["lib"])).toMatchObject({ supportsPackageChanges: true })
 	for (const filePaths of [mavenPaths, gradlePaths]) {
-		const treeEntries = toTreeEntries(filePaths)
+		const treeEntries = toTestTreeEntries(filePaths)
 		expect(hasSupportedWorkspace(filePaths, findRootManifestPaths(filePaths, treeEntries), treeEntries)).toBe(true)
 	}
 })
@@ -210,24 +201,24 @@ test("Tech Stack is refused for Java or Kotlin source that no build file governs
 	const sourcePaths = ["service/src/main/java/com/acme/Order.java", "service/src/main/kotlin/com/acme/Cart.kt"]
 	const metadataPaths = ["settings.gradle", "gradle/libs.versions.toml", "gradle.lockfile", "gradle.properties"]
 	for (const filePaths of [sourcePaths, [...metadataPaths, ...sourcePaths]]) {
-		expect(await measureStack(filePaths)).toMatchObject({
+		expect(await measureTestTree("upgrades", filePaths)).toMatchObject({
 			supportsPackageChanges: false,
 			unsupportedWorkspaces: ["service"],
 		})
-		const treeEntries = toTreeEntries(filePaths)
+		const treeEntries = toTestTreeEntries(filePaths)
 		expect(hasSupportedWorkspace(filePaths, findRootManifestPaths(filePaths, treeEntries), treeEntries)).toBe(false)
 	}
 
 	// a build file with no source, a sibling's build file and an oversized build file qualify none either
-	expect(await measureStack(["build.gradle.kts", "settings.gradle.kts"])).toMatchObject({
+	expect(await measureTestTree("upgrades", ["build.gradle.kts", "settings.gradle.kts"])).toMatchObject({
 		supportsPackageChanges: false,
 	})
-	expect(await measureStack(["billing/pom.xml", ...sourcePaths])).toMatchObject({
+	expect(await measureTestTree("upgrades", ["billing/pom.xml", ...sourcePaths])).toMatchObject({
 		supportsPackageChanges: false,
 		unsupportedWorkspaces: ["service"],
 	})
 	const oversizedBuildFile = { path: "service/pom.xml", size: 300_000 }
-	expect(findRootManifestPaths(sourcePaths, [oversizedBuildFile, ...toTreeEntries(sourcePaths)])).toEqual([])
+	expect(findRootManifestPaths(sourcePaths, [oversizedBuildFile, ...toTestTreeEntries(sourcePaths)])).toEqual([])
 })
 
 test("a Java or Kotlin file belongs to the nearest Maven or Gradle build file above it", () => {
@@ -268,7 +259,7 @@ test("a picked module keeps the Maven and Gradle files of the folders above it",
 		"services/orders/src/main/java/com/acme/Order.java",
 	]
 	const otherPaths = ["gradle.lockfile", "billing/pom.xml", "billing/src/main/java/com/acme/Bill.java"]
-	const treeEntries = toTreeEntries([...inheritedPaths, ...modulePaths, ...otherPaths])
+	const treeEntries = toTestTreeEntries([...inheritedPaths, ...modulePaths, ...otherPaths])
 	const pickedSelection = toInspectableFiles({
 		inspectionKind: "upgrades",
 		modulePaths: ["services"],
@@ -306,7 +297,7 @@ for (const inspectionKind of inspectionKinds) {
 	test(`${inspectionKind} leaves the Gradle lock out of ordinary source`, () => {
 		// Tech Stack alone admits the lock, as dependency metadata
 		const buildPaths = ["build.gradle.kts", "gradle.properties", "gradle/libs.versions.toml", "settings.gradle.kts"]
-		const treeEntries = toTreeEntries([...buildPaths, "gradle.lockfile", "src/main/kotlin/com/acme/App.kt"])
+		const treeEntries = toTestTreeEntries([...buildPaths, "gradle.lockfile", "src/main/kotlin/com/acme/App.kt"])
 		const expectedPaths = [...buildPaths, "src/main/kotlin/com/acme/App.kt"]
 		expect(toSelectedPaths(inspectionKind, treeEntries)).toEqual(
 			(inspectionKind === "upgrades" ? [...expectedPaths, "gradle.lockfile"] : expectedPaths).sort(),

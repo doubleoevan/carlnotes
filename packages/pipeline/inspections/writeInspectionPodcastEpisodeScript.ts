@@ -30,6 +30,7 @@ import {
 } from "./inspectionScriptInput"
 import { loadPinnedInspection } from "./inspectionStages"
 import { type InspectionPodcastEpisodePlan, readReportChapters } from "./planInspectionPodcastEpisode"
+import { toSpokenEvidence } from "./serverPlaceholders"
 
 export type { InspectionScriptCallOptions } from "./inspectionScriptInput"
 
@@ -293,9 +294,11 @@ export async function narrateStoredInspection({
 	}
 	// Prefer the wording saved with the report. Older receipts only recorded membership.
 	const publishedFindings = await readReportChapters(inspectionId)
-	const findings = publishedFindings?.every((finding) => finding.mechanism && finding.fix && finding.title)
-		? publishedFindings
-		: await loadScriptInspectionFindings(pinned, plan, true)
+	const findings = toSpokenEvidence(
+		publishedFindings?.every((finding) => finding.mechanism && finding.fix && finding.title)
+			? publishedFindings
+			: await loadScriptInspectionFindings(pinned, plan, true),
+	)
 	// Name the episode for its lead finding, including before enrichment is available.
 	const lead = plan.chapters[0]
 	const inspectionFinding =

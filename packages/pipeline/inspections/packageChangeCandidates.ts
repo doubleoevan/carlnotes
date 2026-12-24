@@ -2,12 +2,14 @@ import {
 	type InspectionPackageChange,
 	selectInspectionPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
+import { satisfiesComposerConstraint, toCaretConstraint } from "./composerVersions"
 import { describeDeprecation, describeNextMajor, usageReason } from "./packageChangeText"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPackageReleaseNoteAvailable, listReleaseNoteClauses, toCallSiteFinder } from "./packageReleaseNotes"
 import {
 	isLaterRelease,
+	isReplacementNamedByRegistry,
 	selectMaintainedPackageVersion,
 	supportsPackageRelease,
 	toPackageReplacementReason,
@@ -35,7 +37,9 @@ export function packageChangeCandidates(
 		latestStablePackageVersion,
 		declaringWorkspacePaths: [workspace],
 		...(dependency.declarationPath ? { declarationPath: dependency.declarationPath } : {}),
-		...(dependency.ecosystem === "maven" ? { declarationLine: dependency.declarationLine } : {}),
+		...(dependency.ecosystem === "maven" || dependency.ecosystem === "composer"
+			? { declarationLine: dependency.declarationLine }
+			: {}),
 	}
 	// A prerelease tag cannot establish an adoption target.
 	if (toVersionRules(dependency.ecosystem).isStableVersion(latestStablePackageVersion)) {
@@ -184,15 +188,20 @@ function appendFeatures(
 	}
 }
 
-// whether a release can break the code that uses the installed version. Cargo counts a 0.x crate by its first number
-// that is not zero, and every other ecosystem counts by the major number
+// whether a release can break the code that uses the installed version. Cargo and Composer count a 0.x version by its
+// first number that is not zero, and every other ecosystem counts by the major number
 function isBreakingRelease(
 	{ ecosystem, installedPackageVersion }: PackageDependency,
 	targetPackageVersion: string,
 ): boolean {
-	return ecosystem === "cargo"
-		? isBreakingCrateRelease(installedPackageVersion, targetPackageVersion)
-		: toMajorVersion(installedPackageVersion) !== toMajorVersion(targetPackageVersion)
+	if (ecosystem === "cargo") {
+		return isBreakingCrateRelease(installedPackageVersion, targetPackageVersion)
+	}
+	// read Composer's compatible versions from the caret constraint of the installed version
+	if (ecosystem === "composer") {
+		return !satisfiesComposerConstraint(targetPackageVersion, toCaretConstraint(installedPackageVersion))
+	}
+	return toMajorVersion(installedPackageVersion) !== toMajorVersion(targetPackageVersion)
 }
 
 // add the next major of a package whose major version changes more than the package
@@ -259,8 +268,8 @@ function selectReplacementPackageVersion(
 	if (!packageName || !successor) {
 		return
 	}
-	// a use that was missed can rule a replacement out. a Maven artifact that its author moved needs no list of uses
-	if (dependency.isPackageCallCoverageIncomplete && dependency.ecosystem !== "maven") {
+	// drop a replacement if a use was missed, because that use can rule it out
+	if (dependency.isPackageCallCoverageIncomplete && !isReplacementNamedByRegistry(dependency)) {
 		return
 	}
 	// validate its reviewed version

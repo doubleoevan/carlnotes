@@ -1,6 +1,6 @@
 // order a selection's files by what an Inspection needs first, and keep the ones that fit the size limit
 import { toSourceRootPath } from "@carlnotes/contracts/inspectionPackageChanges"
-import { isJvmTest, isProjectManifest, isPythonTest, isReadmePath, isRustTest } from "./inspectionFileRules"
+import { isJvmTest, isPhpTest, isProjectManifest, isPythonTest, isReadmePath, isRustTest } from "./inspectionFileRules"
 import { isRulebookPath } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
@@ -40,7 +40,7 @@ function selectionPriority(path: string): number {
 	if (isRulebookPath(path) || isProjectManifest(path)) {
 		return 0
 	}
-	// Rank generated and documentation files last, with no package below a source root read as their folder.
+	// Rank generated and documentation files last. A source root's package or a PHP namespace is no such folder.
 	const sourceRootPath = toSourceRootPath(path)
 	if (/(^|\/)(generated|gen|dist)\/|\.(generated|gen|pb)\./i.test(sourceRootPath)) {
 		return 6
@@ -54,7 +54,7 @@ function selectionPriority(path: string): number {
 
 // Keep applicability independent of a manifest's or rulebook's sorting priority.
 function supportGroup(filePath: string): number {
-	// Read a package below a Java or Kotlin source root as production code and never as a category.
+	// Read a package below a Java or Kotlin source root and a PHP namespace as production code and never as a category.
 	const sourceRootPath = toSourceRootPath(filePath)
 	if (/(^|\/)(examples?|samples?|demos?)\//i.test(sourceRootPath)) {
 		return 4
@@ -63,12 +63,10 @@ function supportGroup(filePath: string): number {
 		return 3
 	}
 	// Keep unit and integration tests behind production code.
-	if (
-		/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\./i.test(sourceRootPath) ||
-		isPythonTest(sourceRootPath) ||
-		isRustTest(sourceRootPath) ||
-		isJvmTest(sourceRootPath)
-	) {
+	const isLanguageTest = [isPythonTest, isRustTest, isJvmTest, isPhpTest].some((isTestPath) =>
+		isTestPath(sourceRootPath),
+	)
+	if (isLanguageTest || /(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\./i.test(sourceRootPath)) {
 		return 2
 	}
 	// Read every other file as production code.

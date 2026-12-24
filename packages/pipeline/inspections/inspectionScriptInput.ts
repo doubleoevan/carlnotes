@@ -15,6 +15,7 @@ import {
 } from "./planInspectionPodcastEpisode"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import { scriptJournalBackground } from "./repositoryJournalReads"
+import { toSpokenEvidence } from "./serverPlaceholders"
 
 // what a script call needs: the Inspection, its podcast episode, the user the call bills, and the plan
 export type InspectionScriptCallOptions = {
@@ -49,10 +50,11 @@ export async function loadInspectionScriptInput({
 		loadOrProvisionUserLiteLLMKey(billedUserId),
 	])
 
-	// the repository as owner/name, and an empty read if the pass stored none
+	// the repository as owner/name, and an empty read if the pass stored none. a host says "your private package server",
+	// never a placeholder
 	const { githubOwner, githubName } = pinned.repository
 	const scopeOnly = pinned.inspectionKind === "upgrades" && !inspectionFindings.length
-	const evidence = {
+	const evidence = toSpokenEvidence({
 		inspectionKind: pinned.inspectionKind,
 		repositoryName: `${githubOwner}/${githubName}`,
 		inspectionUpdate: scopeOnly ? undefined : checkpoint?.inspectionUpdate,
@@ -61,7 +63,7 @@ export async function loadInspectionScriptInput({
 		plan,
 		inspectionFindings,
 		fieldNotes: [...fieldNotes, ...journal],
-	}
+	})
 	// Reuse paid drafts across recovery runs until the evidence or edition changes.
 	const scriptEvidenceHash = scriptEdition
 		? new Bun.CryptoHasher("sha256").update(scriptEdition).update(JSON.stringify(evidence)).digest("hex")

@@ -24,12 +24,13 @@ import { type PackageDependency, readDependencies } from "./packageDependencies"
 import { isCargoManifest, isJvmBuildFile, isPackageManifestPath } from "./packageManifestPaths"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PerformanceSite } from "./packageReplacementReviews"
+import { createPackagistRegistry, type PackagistEvidenceReader } from "./packagistRegistry"
 import { loadPythonPackageChanges } from "./pythonPackageChanges"
 import type { PythonEvidenceReader } from "./pythonRegistry"
 import { rankPackageFeatureAdoptions, readSavedRanking } from "./rankPackageFeatureAdoptions"
+import { loadRegistryPackageChanges } from "./registryPackageChanges"
 import { UNVERIFIED_CRATE_REASON } from "./rustDependencies"
-import { loadRustPackageChanges } from "./rustPackageChanges"
-import type { RustEvidenceReader } from "./rustRegistry"
+import { createCratesIoRegistry, type RustEvidenceReader } from "./rustRegistry"
 import { addCandidates } from "./staticCheckCounts"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 import { verifyPackageChanges } from "./verifyPackageChanges"
@@ -47,6 +48,7 @@ export type PackageChangeRead = {
 	loadGoModuleEvidence?: GoModuleEvidenceReader
 	loadPythonEvidence?: PythonEvidenceReader
 	loadRustEvidence?: RustEvidenceReader
+	loadPackagistEvidence?: PackagistEvidenceReader
 	// a Maven or Gradle build needs published POMs to decide its versions before any release is read
 	mavenCentralReader?: MavenCentralReader
 	loadMavenEvidence?: MavenEvidenceReader
@@ -63,13 +65,14 @@ const UNVERIFIED_ACTION_REASONS: Partial<Record<PackageEcosystem, string>> = {
 	pypi: "Couldn’t verify the Python declaration or call site.",
 	cargo: UNVERIFIED_CRATE_REASON,
 	maven: "Couldn’t verify the line that declares this package or its call site.",
+	composer: "Couldn’t verify the line that requires this package or its call site.",
 }
 
 /**
  * Builds the cited list of package changes before a paid ranking of the first twenty adoptions.
  */
 export async function findPackageChangeFindings(
-	options: InspectionFinderOptions,
+	options: Omit<InspectionFinderOptions, "modelFiles">,
 ): Promise<InspectionFindingPassCheckpoint> {
 	const { packageChangeRead, snapshotFiles, sourceRead, pass, savePass, signal } = options
 	if (!packageChangeRead) {
@@ -100,13 +103,19 @@ export async function findPackageChangeFindings(
 		signal,
 	)
 	packageChanges.push(...pythonPackageChanges.changes)
-	const rustPackageChanges = await loadRustPackageChanges({
-		cargoDependencies: dependencies.filter(({ ecosystem }) => ecosystem === "cargo"),
-		packageChangeRead,
-		packageCoverageGaps,
-		signal,
-	})
-	packageChanges.push(...rustPackageChanges.packageChanges)
+	let hasRegistryEvidence = pythonPackageChanges.hasEvidence
+	for (const createPackageRegistry of [createCratesIoRegistry, createPackagistRegistry]) {
+		const registryPackageChanges = await loadRegistryPackageChanges({
+			packageRegistry: createPackageRegistry(packageChangeRead, signal),
+			dependencies,
+			packageChangeRead,
+			packageCoverageGaps,
+			stopRequested: options.stopRequested,
+			signal,
+		})
+		packageChanges.push(...registryPackageChanges.packageChanges)
+		hasRegistryEvidence ||= registryPackageChanges.hasEvidence
+	}
 
 	// a parent or a BOM on Maven Central can decide a version, so these dependencies are read with their changes
 	const mavenPackageChanges = await loadMavenPackageChanges({
@@ -123,12 +132,11 @@ export async function findPackageChangeFindings(
 		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
 	}
 
-	// Keep an exhausted Python, Rust or Maven lookup ungraded through publication and recovery.
+	// Keep an exhausted Python, Rust, Composer or Maven lookup ungraded through publication and recovery.
 	const isStackHealthUngraded = isUngradedStack({
 		dependencies: allDependencies,
 		hasUnknownPackages: mavenPackageChanges.hasUnknownPackages,
-		hasRegistryEvidence:
-			pythonPackageChanges.hasEvidence || rustPackageChanges.hasEvidence || mavenPackageChanges.hasEvidence,
+		hasRegistryEvidence: hasRegistryEvidence || mavenPackageChanges.hasEvidence,
 	})
 	const rankedPackageChanges = groupPackageChanges(allPackageChanges, allDependencies)
 	// Deterministic package evidence remains publishable even if the optional ranking cannot start.
@@ -168,7 +176,7 @@ export async function findPackageChangeFindings(
 		snapshotFiles: packageFiles,
 		packageManifests,
 	})
-	// Publish a Python, Rust or Maven action only with verified Fix Prompt evidence.
+	// Publish a Python, Rust, Composer or Maven action only with verified Fix Prompt evidence.
 	const publishablePackageChanges = orderedPackageChanges.filter((row) => {
 		const unverifiedReason = row.ecosystem && UNVERIFIED_ACTION_REASONS[row.ecosystem]
 		if (!unverifiedReason || row.inspectionFindingFingerprint) {
@@ -203,11 +211,11 @@ type IsUngradedStackOptions = {
 	dependencies: PackageDependency[]
 	// A Maven or Gradle build file left a package or its version unknown.
 	hasUnknownPackages: boolean
-	// PyPI, crates.io or Maven Central listed the version of at least one package.
+	// PyPI, crates.io, Packagist or Maven Central listed the version of at least one package.
 	hasRegistryEvidence: boolean
 }
 
-// An npm or Go dependency always grades the stack. A Python, Rust or Maven package needs evidence from its registry.
+// An npm or Go dependency always grades the stack. Any other package needs evidence from its registry.
 function isUngradedStack({ dependencies, hasUnknownPackages, hasRegistryEvidence }: IsUngradedStackOptions): boolean {
 	const hasPackages = dependencies.length > 0 || hasUnknownPackages
 	const hasNpmOrGoPackage = dependencies.some(({ ecosystem = "npm" }) => ecosystem === "npm" || ecosystem === "go")

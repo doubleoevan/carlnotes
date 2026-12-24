@@ -6,12 +6,20 @@ import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { InspectionChapterKind, PodcastEpisodeChapterScript } from "@carlnotes/contracts/payloads"
 import type { PodcastEpisodeScript } from "@carlnotes/contracts/podcast"
-import { restoreConnectionPool, stubConnectionPool, toStoredText } from "@carlnotes/db/connectionPoolStub"
+import {
+	restoreConnectionPool,
+	stubConnectionPool,
+	toNamedRow,
+	toStoredJson,
+	toStoredText,
+} from "@carlnotes/db/connectionPoolStub"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as publishPodcastEpisode from "../podcast/publishPodcastEpisode"
 import * as writePodcastEpisodeScript from "../podcast/writePodcastEpisodeScript"
 import * as inspectionSnapshot from "./inspectionSnapshot"
 import * as inspectionStages from "./inspectionStages"
+import { toPinnedInspection } from "./pinnedInspectionTestFixtures"
+import { PRIVATE_FEED, SERVER_PLACEHOLDER_PATTERN } from "./privateFeedTestFixtures"
 import { publishInspectionPodcastEpisode } from "./publishInspectionPodcastEpisode"
 import type { InspectionArchitecture } from "./readInspectionArchitecture"
 
@@ -22,17 +30,7 @@ afterEach(() => {
 })
 
 // the pinned Inspection of acme/shop at one commit
-const PINNED_INSPECTION: inspectionStages.PinnedInspectionRow = {
-	cost: "0",
-	inspectionId: "inspection-1",
-	topicId: "topic-1",
-	ownerId: "owner-1",
-	inspectionKind: "performance",
-	commitSha: "abc1234",
-	modulePaths: null,
-	startedAt: new Date("2026-12-01T00:00:00Z"),
-	repository: { githubRepositoryId: 7, githubOwner: "acme", githubName: "shop", visibility: "public" },
-}
+const PINNED_INSPECTION = toPinnedInspection()
 
 // an architecture of two components in one group
 const ARCHITECTURE: InspectionArchitecture = {
@@ -77,12 +75,16 @@ const PUBLISH_OPTIONS = {
 // a file of 200 lines, each its own line number
 const FILE_TEXT = Array.from({ length: 200 }, (_, i) => `line ${i + 1}`).join("\n")
 
-// what a stubbed publish varies: the kind, the first finding's file text, type, and sketch
+// what a stubbed publish varies: the kind, the architecture read, and the first finding's file, type, sketch and the
+// real names of its server placeholders
 type StubPublishOptions = {
 	inspectionKind?: InspectionKind
+	inspectionArchitecture?: InspectionArchitecture
+	filePath?: string
 	fileText?: string
 	findingType?: InspectionFindingType
 	fixSketch?: string
+	serverNames?: Record<string, string>
 }
 
 // stub the Inspection, its architecture read, its saved script, the narrated findings' rows, and the snapshot, and
@@ -91,9 +93,12 @@ function stubPublish(
 	savedScript: PodcastEpisodeScript,
 	{
 		inspectionKind = "performance",
+		inspectionArchitecture = ARCHITECTURE,
+		filePath = "src/orders.ts",
 		fileText = FILE_TEXT,
 		findingType = "nPlusOneQuery",
 		fixSketch,
+		serverNames,
 	}: StubPublishOptions = {},
 ): {
 	publishSpy: ReturnType<typeof spyOn>
@@ -103,7 +108,7 @@ function stubPublish(
 	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({ ...PINNED_INSPECTION, inspectionKind })
 	spyOn(inspectionStages, "toPinnedCheckpointStore").mockReturnValue({
 		read: async () => ({
-			architecture: { read: ARCHITECTURE },
+			architecture: { read: inspectionArchitecture },
 			pass: {
 				findings: [
 					{
@@ -125,39 +130,45 @@ function stubPublish(
 	})
 
 	// a finding in a 40 line range around line 150, and one in a file the snapshot lacks, with its sketch
-	const firstFixSketch = fixSketch ? toStoredText(fixSketch) : null
-	stubConnectionPool(({ text }) =>
-		text.includes('from "topic_repositories"')
-			? [["owner-1", null, "public", 7]]
-			: text.includes('from "inspection_findings"')
-				? [
-						[
-							"finding-1",
-							"order",
-							"inspection-2",
-							toStoredText("src/orders.ts"),
-							130,
-							169,
-							150,
-							firstFixSketch,
-							findingType,
-						],
-						[
-							"finding-2",
-							"other",
-							"inspection-1",
-							toStoredText("src/gone.ts"),
-							1,
-							3,
-							2,
-							toStoredText("batch the reads"),
-							findingType,
-						],
-					]
-				: [],
-	)
+	const storedFindings = [
+		{
+			id: "finding-1",
+			fingerprint: "order",
+			last_seen_inspection_id: "inspection-2",
+			file_path: toStoredText(filePath),
+			start_line: 130,
+			end_line: 169,
+			focus_line: 150,
+			fix_sketch: toStoredText(fixSketch ?? null),
+			finding_type: findingType,
+			private_server_placeholders: toStoredJson(serverNames ?? null),
+		},
+		{
+			id: "finding-2",
+			fingerprint: "other",
+			last_seen_inspection_id: "inspection-1",
+			file_path: toStoredText("src/gone.ts"),
+			start_line: 1,
+			end_line: 3,
+			focus_line: 2,
+			fix_sketch: toStoredText("batch the reads"),
+			finding_type: findingType,
+		},
+	]
+
+	// return each row with the columns that the select names
+	stubConnectionPool(({ text }) => {
+		if (text.includes('from "topic_repositories"')) {
+			return [["owner-1", null, "public", 7]]
+		}
+		return text.includes('from "inspection_findings"')
+			? storedFindings.map((storedFinding) => toNamedRow(text, storedFinding))
+			: []
+	})
+
+	// stub the snapshot of the first finding's file and the publish
 	const snapshotSpy = spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(
-		new Map([["src/orders.ts", fileText]]),
+		new Map([[filePath, fileText]]),
 	)
 	const publishPodcastEpisodeSpy = spyOn(publishPodcastEpisode, "publishPodcastEpisode").mockResolvedValue("published")
 	return { publishSpy: publishPodcastEpisodeSpy, snapshotSpy }
@@ -257,6 +268,49 @@ test.each(["security", "performance"] as const)(
 		expect(keyChapter?.codeLines?.lines[6]).toBe("line 149")
 		expect(keyChapter?.fixSketch).toBe('// remove "••••RcY4" and read the key from the environment')
 		expect(JSON.stringify(publishOptions)).not.toContain(paymentKey)
+	},
+)
+
+test.each(["quality", "performance"] as const)(
+	"a %s film shows a private feed's real address without its credential, and its diagram names no server",
+	async (inspectionKind) => {
+		// the feed at line 150 of a package file, its placeholder in the sketch, and its placeholder in a component's
+		// name
+		const fileLines = FILE_TEXT.split("\n")
+		fileLines[149] = `<add key="acme" value="${PRIVATE_FEED.writtenAddress}" />`
+		const feedComponent = {
+			name: `Packages at ${PRIVATE_FEED.placeholderAddress}`,
+			role: "serves packages",
+			filePaths: [],
+		}
+		const savedScript = toSavedScript([toScriptChapter("finding", "finding-1")])
+		const { publishSpy } = stubPublish(savedScript, {
+			inspectionKind,
+			inspectionArchitecture: { ...ARCHITECTURE, components: [...ARCHITECTURE.components, feedComponent] },
+			filePath: "nuget.config",
+			fileText: fileLines.join("\n"),
+			fixSketch: `<add key="acme" value="${PRIVATE_FEED.placeholderAddress}" />`,
+			serverNames: PRIVATE_FEED.serverNames,
+		})
+		await publishInspectionPodcastEpisode({
+			inspectionId: "inspection-1",
+			findingHighlights: {},
+			...PUBLISH_OPTIONS,
+			recordedChapterPositions: [0],
+		})
+
+		// the still and the sketch show the real address, and the diagram says "your private package server"
+		const publishOptions = publishSpy.mock.calls[0]?.[0] as publishPodcastEpisode.PublishPodcastEpisodeOptions
+		const [feedChapter] = publishOptions.inspectionVisuals?.chapters ?? []
+		expect(feedChapter?.codeLines?.lines[7]).toBe(
+			'<add key="acme" value="https://[hidden]@nuget.acme.example/v3/index.json" />',
+		)
+		expect(feedChapter?.fixSketch).toBe(`<add key="acme" value="${PRIVATE_FEED.realAddress}" />`)
+		expect(feedChapter?.d2Texts.join("\n")).toContain("Packages at your private package server")
+
+		// nothing stored holds the credential or a placeholder
+		expect(JSON.stringify(publishOptions)).not.toContain("kettle")
+		expect(JSON.stringify(publishOptions)).not.toMatch(SERVER_PLACEHOLDER_PATTERN)
 	},
 )
 

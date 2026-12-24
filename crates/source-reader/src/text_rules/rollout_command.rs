@@ -280,6 +280,16 @@ fn is_compose_rollout(words: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_rules::text_patterns::TextPatterns;
+
+    #[test]
+    fn names_only_tools_that_the_deployment_word_finds() {
+        // the release rule skips a file without a deployment word, so a new tool belongs in that pattern too
+        let deployment_word = TextPatterns::load().unwrap().get("deploymentWord").unwrap();
+        for deployment_tool in DEPLOYMENT_TOOLS {
+            assert!(deployment_word.is_match(deployment_tool), "{deployment_tool}");
+        }
+    }
 
     #[test]
     fn finds_commands_that_replace_a_deployment() {

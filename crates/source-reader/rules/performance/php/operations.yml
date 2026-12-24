@@ -1,0 +1,431 @@
+# names the types, the operations and the functions of the PHP Performance checks. `php/repositoryMap.yml` names the
+# queries, the rows and their relations, because the map of every kind reads them.
+# a type counts only through a declaration, an import or its full name, never by its name alone. PHP ignores the letter
+# case of all of these names.
+# an entry of operations names a type and the operations on a value or on the name of that type. its chains list the
+# calls that can stand between the value and the operation. an entry with no chains allows none, and "*" allows any
+# number of calls. `isConstructed` counts a new object of the type as an operation
+
+# the closure of one of these calls runs outside a request. `php/backgroundCode.yml` names the classes that do
+backgroundOperations:
+  - { type: Illuminate\Support\Facades\Schedule, operations: [call] }
+  - { type: Illuminate\Console\Scheduling\Schedule, operations: [call] }
+  - { type: Illuminate\Support\Facades\Artisan, operations: [command] }
+  - { type: Illuminate\Support\Facades\Queue, operations: [push, pushOn, later, laterOn, bulk] }
+  - { type: Illuminate\Support\Facades\Bus, operations: [dispatch, dispatchAfterResponse, batch, chain] }
+backgroundFunctions: [dispatch, defer, Illuminate\Support\defer]
+
+loopQuery:
+  checkName: loopQuery
+  subject: databaseQueries
+  # a read of one of these members of a related entity runs no query, because the row before it holds the key
+  keyMembers: [getId, id]
+  # a call of one of these runs a query only for the relations that the rows do not bring yet
+  missingRelationMethods: [loadMissing]
+  # after a call of one of these, the function knows whether the row brings the relation
+  relationCheckMethods: [relationLoaded]
+  # a loop around one of these calls runs no query for each element: the closure runs only if its result is not stored
+  # yet, or, for `whenLoaded`, only if the row brings the relation
+  storingMethods: [remember, rememberForever, flexible, sear, whenLoaded]
+  storingFunctions: [once]
+  # these functions split a list into batches. a loop over the batches runs no query for each element
+  batchFunctions: [array_chunk]
+
+databaseRead:
+  checkName: unboundedRead
+  subject: databaseQueries
+  # the calls that run the text of a query and return every row
+  rowsOperations:
+    - select
+    - selectFromWriteConnection
+    - selectResultSets
+    - query
+    - real_query
+    - multi_query
+    - execute_query
+    - execute
+    - executeQuery
+    - executeCacheQuery
+    - fetchAll
+    - fetchAllAssociative
+    - fetchAllAssociativeIndexed
+    - fetchAllKeyValue
+    - fetchAllNumeric
+    - fetchFirstColumn
+    - get_results
+    - get_col
+    - getAll
+    - getCol
+    - executeS
+  rowsFunctions:
+    - mysqli_query
+    - mysqli_real_query
+    - mysqli_multi_query
+    - mysqli_execute_query
+    - mysql_query
+    - pg_query
+    - pg_query_params
+    - pg_send_query
+    - db_query
+  # the reads of a framework's own query. `returnsRows` names the methods that return every row that the query finds and
+  # `returnsRow` the ones that return one row, so `toArray` reads no table after one of them. `limitArgumentCounts`
+  # names the methods that limit the rows, each with the number of arguments from which it does so. 0 needs no argument
+  tableReadMethods:
+    - types: [CodeIgniter\Model]
+      returnsRows: [findAll, findColumn]
+      limitArgumentCounts: { findAll: 1 }
+    - types:
+        - CodeIgniter\Model
+        - CodeIgniter\Database\BaseBuilder
+        - CodeIgniter\Database\BaseConnection
+        - CodeIgniter\Database\Config
+        - CodeIgniter\Database\ConnectionInterface
+      returnsRows: [getResult, getResultArray, getResultObject, getCustomResultObject]
+      limitArgumentCounts: { get: 1, getWhere: 2 }
+    - types: [CI_DB_query_builder]
+      returnsRows: [result, result_array, result_object, custom_result_object]
+      limitArgumentCounts: { get: 2, get_where: 3 }
+    - types: [Cake\ORM\Query, Cake\ORM\Query\SelectQuery, Cake\ORM\Table]
+      returnsRows: [all, toArray, toList]
+      returnsRow: [first, firstOrFail, get]
+    - types:
+        - Drupal\Core\Entity\ContentEntityBase
+        - Drupal\Core\Entity\ContentEntityStorageInterface
+        - Drupal\Core\Entity\EntityStorageInterface
+        - Drupal\Core\Entity\EntityTypeManagerInterface
+        - Drupal\Core\Entity\Sql\SqlContentEntityStorage
+        - Drupal\Core\Entity\Sql\SqlEntityStorageInterface
+        - Drupal\node\NodeStorageInterface
+        - Drupal\taxonomy\TermStorageInterface
+        - Drupal\user\UserStorageInterface
+        - Drupal\comment\Entity\Comment
+        - Drupal\commerce_order\Entity\Order
+        - Drupal\commerce_product\Entity\Product
+        - Drupal\commerce_product\Entity\ProductVariation
+        - Drupal\file\Entity\File
+        - Drupal\media\Entity\Media
+        - Drupal\node\Entity\Node
+        - Drupal\taxonomy\Entity\Term
+        - Drupal\user\Entity\User
+        - Drupal\webform\Entity\WebformSubmission
+      returnsRows: [loadMultiple, execute]
+      limitArgumentCounts: { loadMultiple: 1, count: 0 }
+    - types: [Drupal]
+      returnsRows: [execute]
+      limitArgumentCounts: { count: 0 }
+    - types: [Drupal\Core\Database\Connection]
+      returnsRows: [fetchAll, fetchAllAssoc, fetchAllKeyed, fetchCol]
+      limitArgumentCounts: { queryRange: 0, countQuery: 0 }
+    - types: [Joomla\Database\DatabaseInterface, Joomla\Database\DatabaseDriver, JDatabaseDriver]
+      returnsRows: [loadAssocList, loadColumn, loadObjectList, loadRowList]
+      limitArgumentCounts: { setQuery: 3 }
+    - types: [OCP\IDBConnection, OCP\DB\QueryBuilder\IQueryBuilder, OCP\AppFramework\Db\QBMapper]
+      returnsRows: [fetchAll, fetchAllAssociative, fetchAllNumeric, fetchFirstColumn, findEntities]
+    - types:
+        - TYPO3\CMS\Core\Database\Connection
+        - TYPO3\CMS\Core\Database\ConnectionPool
+        - TYPO3\CMS\Core\Database\Query\QueryBuilder
+      returnsRows:
+        [fetchAllAssociative, fetchAllAssociativeIndexed, fetchAllKeyValue, fetchAllNumeric, fetchFirstColumn]
+      limitArgumentCounts: { select: 6 }
+    - types:
+        - TYPO3\CMS\Extbase\Persistence\Generic\Query
+        - TYPO3\CMS\Extbase\Persistence\QueryInterface
+        - TYPO3\CMS\Extbase\Persistence\Repository
+      returnsRows: [findAll, findBy, toArray]
+      limitArgumentCounts: { findBy: 3 }
+    - types:
+        - Magento\Eav\Model\Entity\Collection\AbstractCollection
+        - Magento\Framework\Data\Collection\AbstractDb
+        - Magento\Framework\Model\ResourceModel\Db\Collection\AbstractCollection
+      returnsRows: [getData, getItems, load, toOptionArray]
+    - types:
+        - Laminas\Db\TableGateway\AbstractTableGateway
+        - Laminas\Db\TableGateway\TableGateway
+        - Laminas\Db\TableGateway\TableGatewayInterface
+      returnsRows: [select]
+      limitArgumentCounts: { select: 1 }
+    - types: [Zend_Db_Table_Abstract]
+      returnsRows: [fetchAll]
+      limitArgumentCounts: { fetchAll: 1 }
+    - types: [moodle_database]
+      returnsRows:
+        - get_fieldset
+        - get_fieldset_select
+        - get_fieldset_sql
+        - get_records
+        - get_records_menu
+        - get_records_select
+        - get_records_select_menu
+        - get_records_sql
+        - get_records_sql_menu
+      limitArgumentCounts:
+        get_records: 6
+        get_records_menu: 6
+        get_records_select: 7
+        get_records_select_menu: 7
+        get_records_sql: 4
+        get_records_sql_menu: 4
+    - types: [think\Db, think\Model, think\facade\Db]
+      returnsRows: [select, column]
+      limitArgumentCounts: { select: 1 }
+    - types: [MongoDB\Client, MongoDB\Collection, MongoDB\Database]
+      returnsRows: [toArray]
+      limitArgumentCounts: { find: 2, aggregate: 0 }
+    - types: [Medoo\Medoo]
+      returnsRows: [select]
+      limitArgumentCounts: { select: 3 }
+    - types: [Nette\Database\Connection, Nette\Database\Context, Nette\Database\Explorer]
+      returnsRows: [fetchAll, fetchAssoc, fetchPairs]
+  # a call of one of these limits the rows of every such query in its function
+  rowLimits: [limit, limitPage, page, pager, paginate, range, setLimit, setMaxResults, setPageSize, take]
+  # the text that one of these gets says by itself whether the query returns every row
+  textQueries: [query, executeQuery]
+
+blockingRequest:
+  checkName: blockingRequest
+  subject: hotPathIo
+  # a call of one of these waits for the response of another server
+  blockingOperations:
+    - type: GuzzleHttp\ClientInterface
+      operations: &guzzleRequests [request, send, get, post, put, patch, delete, head, options]
+    - type: GuzzleHttp\Client
+      operations: *guzzleRequests
+    - type: Illuminate\Support\Facades\Http
+      operations: &laravelRequests [get, post, put, patch, delete, head, send, pool]
+      chains: ["*"]
+    - type: Illuminate\Http\Client\Factory
+      operations: *laravelRequests
+      chains: ["*"]
+    - type: Illuminate\Http\Client\PendingRequest
+      operations: *laravelRequests
+      chains: ["*"]
+    - type: Symfony\Contracts\HttpClient\HttpClientInterface
+      operations: [request]
+      chains: ["", withOptions]
+    - type: Symfony\Component\HttpClient\HttpClient
+      operations: [request]
+      chains: [create, createForBaseUri]
+    - type: Psr\Http\Client\ClientInterface
+      operations: [sendRequest]
+    # the clients of other frameworks
+    - { type: yii\httpclient\Client, operations: [send, batchSend], chains: ["*"] }
+    - type: CodeIgniter\HTTP\CURLRequest
+      operations: &codeIgniterRequests [request, get, post, put, patch, delete, head, options]
+    - { type: CodeIgniter\Config\Services, operations: *codeIgniterRequests, chains: [curlrequest] }
+    - { type: CodeIgniter\Config\BaseService, operations: *codeIgniterRequests, chains: [curlrequest] }
+    - { type: Config\Services, operations: *codeIgniterRequests, chains: [curlrequest] }
+    - type: Cake\Http\Client
+      operations: [get, post, put, patch, delete, head, options, trace, send, sendRequest]
+    - { type: Drupal, operations: *guzzleRequests, chains: [httpClient] }
+    - type: Joomla\Http\Http
+      operations: &joomlaRequests [get, post, put, patch, delete, head, options, trace, sendRequest]
+    - { type: Joomla\CMS\Http\Http, operations: *joomlaRequests }
+    - { type: Joomla\Http\HttpFactory, operations: *joomlaRequests, chains: [getHttp] }
+    - { type: Joomla\CMS\Http\HttpFactory, operations: *joomlaRequests, chains: [getHttp] }
+    - { type: OCP\Http\Client\IClient, operations: *guzzleRequests }
+    - { type: OCP\Http\Client\IClientService, operations: *guzzleRequests, chains: [newClient] }
+    - { type: TYPO3\CMS\Core\Http\RequestFactory, operations: [request] }
+    - { type: Laminas\Http\Client, operations: [send, dispatch] }
+    - { type: Zend_Http_Client, operations: [request] }
+    - { type: Magento\Framework\HTTP\ClientInterface, operations: [get, post] }
+    - { type: Magento\Framework\HTTP\Client\Curl, operations: [get, post] }
+    - { type: Hyperf\Guzzle\ClientFactory, operations: *guzzleRequests, chains: [create] }
+    - { type: curl, operations: [get, post, put, patch, delete, head, options, trace, download, download_one] }
+    - { type: SoapClient, operations: [__soapCall, __doRequest] }
+  # a request after one of these calls waits for nothing
+  asyncMethods: [async]
+  blockingFunctions:
+    - curl_exec
+    - sleep
+    - usleep
+    - time_nanosleep
+    - wp_remote_get
+    - wp_remote_post
+    - wp_remote_head
+    - wp_remote_request
+    - wp_safe_remote_get
+    - wp_safe_remote_post
+    - wp_safe_remote_head
+    - wp_safe_remote_request
+  # these functions read a file, or a web page if their first argument is a web address
+  addressFunctions: [file_get_contents, fopen, file, readfile, copy, get_headers, getimagesize, simplexml_load_file]
+
+fanOut:
+  checkName: unboundedRead
+  subject: concurrencyAndJobs
+  # a call of one of these starts everything in its list at once. its second argument can limit what runs together
+  poolOperations:
+    - { type: Illuminate\Support\Facades\Http, operations: [pool], chains: ["*"] }
+    - { type: Illuminate\Http\Client\Factory, operations: [pool], chains: ["*"] }
+  # a call of one of these starts everything that an earlier call of its chain took
+  sendOperations:
+    - { type: Illuminate\Support\Facades\Http, operations: [send, defer], chains: ["*"] }
+    - { type: Illuminate\Http\Client\Factory, operations: [send, defer], chains: ["*"] }
+  collectingMethods: [batch]
+  # the argument or the later call of this name limits what runs together
+  limitName: concurrency
+  # nothing limits what a call of one of these starts or waits for
+  startOperations:
+    - { type: GuzzleHttp\Promise\Utils, operations: [all, any, settle, unwrap] }
+    - { type: GuzzleHttp\Promise\Each, operations: [of] }
+    - { type: Illuminate\Support\Facades\Concurrency, operations: [run], chains: ["", driver] }
+  startFunctions:
+    - GuzzleHttp\Promise\all
+    - GuzzleHttp\Promise\any
+    - GuzzleHttp\Promise\settle
+    - GuzzleHttp\Promise\unwrap
+    - GuzzleHttp\Promise\each
+    - React\Promise\all
+    - React\Promise\any
+    - Amp\Future\await
+    - Amp\Future\awaitAll
+    - Amp\Future\awaitAny
+    - Amp\Promise\all
+  # a list after one of these calls has a limited length
+  limitingMethods: [take, limit, forPage, slice, splice, paginate, simplePaginate, cursorPaginate, setMaxResults]
+  limitingFunctions: [array_slice]
+
+modelCall:
+  checkName: modelCall
+  subject: aiCalls
+  # a call of one of these operations asks a model
+  operations:
+    # openai-php, through its client, its facade and its global class
+    - type: OpenAI\Client
+      operations: &openAiRequests [create, createStreamed, speech, speechStreamed, transcribe, transcribeStreamed]
+      chains: &openAiResources [chat, completions, responses, embeddings, images, audio, moderations]
+    - type: OpenAI\Contracts\ClientContract
+      operations: *openAiRequests
+      chains: *openAiResources
+    - type: OpenAI\Laravel\Facades\OpenAI
+      operations: *openAiRequests
+      chains: *openAiResources
+    - type: OpenAI
+      operations: *openAiRequests
+      chains: [client.chat, client.completions, client.responses, client.embeddings, client.images, client.audio]
+    # Prism, with the namespace of its first releases
+    - type: Prism\Prism\Facades\Prism
+      operations: &prismRequests
+        - asText
+        - asStructured
+        - asStream
+        - asEventStreamResponse
+        - asDataStreamResponse
+        - asBroadcast
+        - asEmbeddings
+        - asAudio
+        - generate
+      chains: ["*"]
+    - { type: Prism\Prism\Prism, operations: *prismRequests, chains: ["*"] }
+    - { type: EchoLabs\Prism\Prism, operations: *prismRequests, chains: ["*"] }
+    - { type: EchoLabs\Prism\Facades\Prism, operations: *prismRequests, chains: ["*"] }
+    - { type: prism, operations: *prismRequests, chains: ["*"] }
+    # LLPhant
+    - type: LLPhant\Chat\ChatInterface
+      operations: &llphantRequests
+        - generateText
+        - generateTextOrReturnFunctionCalled
+        - generateStreamOfText
+        - generateChat
+        - generateChatOrReturnFunctionCalled
+        - generateChatStream
+    - { type: LLPhant\Chat\OpenAIChat, operations: *llphantRequests }
+    - { type: LLPhant\Chat\AnthropicChat, operations: *llphantRequests }
+    - { type: LLPhant\Chat\MistralAIChat, operations: *llphantRequests }
+    - { type: LLPhant\Chat\OllamaChat, operations: *llphantRequests }
+    - type: LLPhant\Embeddings\EmbeddingGenerator\EmbeddingGeneratorInterface
+      operations: [embedText, embedDocument, embedDocuments]
+    # Laravel's AI SDK. an agent is a class of the project
+    - type: Laravel\Ai\Contracts\Agent
+      operations: &agentRequests [prompt, stream, queue, broadcast, broadcastNow, broadcastOnQueue]
+      chains: ["", make]
+    - { type: Laravel\Ai\Promptable, operations: *agentRequests, chains: ["", make] }
+    - { type: Laravel\Ai\agent, operations: *agentRequests, chains: ["*"] }
+    - { type: Laravel\Ai\Embeddings, operations: [generate], chains: ["*"] }
+    - { type: Laravel\Ai\Image, operations: [generate, queue], chains: ["*"] }
+    - { type: Laravel\Ai\Audio, operations: [generate, queue], chains: ["*"] }
+    - { type: Laravel\Ai\Transcription, operations: [generate, queue], chains: ["*"] }
+    # the Anthropic SDK and the client of its community
+    - type: Anthropic\Client
+      operations: &anthropicRequests [create, createStream, createStreamed]
+      chains: [messages, beta.messages]
+    - { type: Anthropic\Laravel\Facades\Anthropic, operations: *anthropicRequests, chains: [messages] }
+    - { type: Anthropic, operations: *anthropicRequests, chains: [client.messages] }
+    # the Gemini clients
+    - type: Gemini\Client
+      operations: &geminiRequests [generateContent, streamGenerateContent, embedContent, batchEmbedContents]
+      chains: ["*"]
+    - { type: Gemini\Contracts\ClientContract, operations: *geminiRequests, chains: ["*"] }
+    - { type: Gemini\Laravel\Facades\Gemini, operations: *geminiRequests, chains: ["*"] }
+    - { type: Gemini, operations: *geminiRequests, chains: ["*"] }
+    - { type: GeminiAPI\Client, operations: [generateContent, generateContentStream, embedContent], chains: ["*"] }
+    # WordPress's AI client and the package that it is built on
+    - type: wp_ai_client_prompt
+      operations: &wordPressRequests
+        - generate_result
+        - generate_text
+        - generate_texts
+        - generate_text_result
+        - generate_image
+        - generate_images
+        - generate_image_result
+        - generate_speech
+        - generate_speeches
+        - generate_speech_result
+        - convert_text_to_speech
+        - convert_text_to_speeches
+        - convert_text_to_speech_result
+        - generate_video
+        - generate_videos
+        - generate_video_result
+      chains: ["*"]
+    - { type: WP_AI_Client_Prompt_Builder, operations: *wordPressRequests, chains: ["*"] }
+    - type: WordPress\AiClient\AiClient
+      operations:
+        - generateResult
+        - generateText
+        - generateTexts
+        - generateTextResult
+        - generateImage
+        - generateImages
+        - generateImageResult
+        - generateSpeech
+        - generateSpeeches
+        - generateSpeechResult
+        - convertTextToSpeech
+        - convertTextToSpeeches
+        - convertTextToSpeechResult
+        - generateVideo
+        - generateVideos
+        - generateVideoResult
+        - generateEmbedding
+        - generateEmbeddings
+        - generateEmbeddingResult
+      chains: ["*"]
+    # the AWS Bedrock runtime
+    - type: Aws\BedrockRuntime\BedrockRuntimeClient
+      operations:
+        - converse
+        - converseAsync
+        - converseStream
+        - converseStreamAsync
+        - invokeModel
+        - invokeModelAsync
+        - invokeModelWithResponseStream
+        - invokeModelWithResponseStreamAsync
+    # Symfony AI
+    - { type: Symfony\AI\Platform\PlatformInterface, operations: [invoke] }
+    - { type: Symfony\AI\Agent\AgentInterface, operations: [call] }
+    - { type: Symfony\AI\Agent\Agent, operations: [call] }
+    - { type: Symfony\AI\Chat\ChatInterface, operations: [submit] }
+    # Neuron. an agent is a class of the project
+    - type: NeuronAI\Agent
+      operations: &neuronRequests [chat, chatAsync, stream, structured]
+      chains: ["", make]
+    - { type: NeuronAI\Agent\Agent, operations: *neuronRequests, chains: ["", make] }
+    - { type: NeuronAI\AgentInterface, operations: *neuronRequests }
+
+workerQueue:
+  checkName: workerQueue
+  subject: capacityAndDeploys

@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { stubInspectModel, toStubTextTurn } from "@carlnotes/pipeline/inspections/inspectionModelTestStub"
+import { UNKNOWN_CLASSES_REASON } from "@carlnotes/pipeline/inspections/phpDependencies"
 import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
 import { UNVERIFIED_CRATE_REASON } from "@carlnotes/pipeline/inspections/rustDependencies"
 import * as inspectionEvalSpend from "./inspectionEvalSpend"
@@ -40,6 +41,7 @@ test.each<[TechStackFixtureName, number, number]>([
 	["tech-stack-go", 7, 6],
 	["tech-stack-rust", 3, 4],
 	["tech-stack-jvm", 3, 5],
+	["tech-stack-php", 3, 5],
 ])("the %s fixture scores every label with no request", async (fixtureName, plantedCount, cleanCount) => {
 	refuseRankingAlone()
 	const { report } = await readOffline(fixtureName)
@@ -112,6 +114,39 @@ test("the JVM fixture reports its three actions in order, two in the Maven build
 		],
 	])
 	expect(report.packageCoverageGaps).toEqual([])
+})
+
+test("the PHP fixture reports its three actions in order, two in the app and one in the label project", async () => {
+	refuseRankingAlone()
+	const { report: techStackReport, result: techStackResult } = await readOffline("tech-stack-php")
+
+	// expect the adoption and the review at their call, and the replacement where the code creates the old class
+	expect(
+		techStackResult.inspectionFindings.map(({ filePath, findingType, focusLine, symbolName }) => [
+			filePath,
+			findingType,
+			focusLine,
+			symbolName,
+		]),
+	).toEqual([
+		["app/Services/SupplierPrices.php", "adoptPackageFeature", 15, "Client::request"],
+		["app/Exports/StockSheet.php", "replacePackage", 11, "PHPExcel"],
+		["labels/src/LabelFiles.php", "reviewPackageChange", 16, "Filesystem::listContents"],
+	])
+
+	// expect no use of the first package, which has a class map and no prefix, or of the other two, which share one
+	// prefix
+	expect(techStackReport.packageCoverageGaps).toEqual(
+		[
+			["setasign/fpdf", "composer.json"],
+			["example/barcode-writer", "labels/composer.json"],
+			["example/barcode-writer-legacy", "labels/composer.json"],
+		].map(([packageName, filePath]) => ({
+			packageName,
+			filePath,
+			packageCoverageReason: UNKNOWN_CLASSES_REASON,
+		})),
+	)
 })
 
 test("a fixture whose digest differs from the pinned digest is refused before any model call", async () => {

@@ -3,20 +3,12 @@ import { finderEvidence } from "./findInspectionFindings"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
 import { limitSourceRead } from "./inspectionSourceRead"
-import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
 import { readQualityFileFacts } from "./qualityFileFacts"
 import { isTraceableRustPackage, readRustPackageFacts } from "./rustPackageFacts"
 import { toCargoManifest } from "./rustPackageTestFixtures"
-import { readTestSource, runTestQualityChecks } from "./sourceReadTestFixtures"
+import { listTestQualityLeads, readTestSource, runTestQualityChecks } from "./sourceReadTestFixtures"
 
 const UNREACHED_OBSERVATION = "No static path from a known entry. Verify dynamic consumers."
-
-// each lead as its check, its place and what the check observed
-async function readLeadLabels(files: Map<string, string>): Promise<string[]> {
-	const toLeadLabel = ({ checkName, path, line, checkObservation }: InspectionFindingCandidate<"quality">): string =>
-		`${checkName} ${path}:${line} ${checkObservation}`
-	return (await runTestQualityChecks(files)).map(toLeadLabel)
-}
 
 // a program, a library that stays off every registry and a library that a registry can receive
 function toParcelWorkspace(): Map<string, string> {
@@ -105,7 +97,7 @@ test("Cleanup traces a Cargo workspace from the root files of its packages", asy
 
 	// a file under src that no module declares is unreached in a program and in a library. a file outside src is not a
 	// lead, because a tool can read it by its path. a file that an include! names is reached
-	const leadLabels = await readLeadLabels(workspaceFiles)
+	const leadLabels = await listTestQualityLeads(workspaceFiles)
 	expect(leadLabels.filter((leadLabel) => leadLabel.startsWith("noStaticCallers"))).toEqual([
 		`noStaticCallers api/src/legacy.rs:1 ${UNREACHED_OBSERVATION}`,
 		`noStaticCallers codec/src/orphan.rs:1 ${UNREACHED_OBSERVATION}`,
@@ -134,7 +126,7 @@ test("a private library with no program beside it reports no unused export", asy
 	for (const path of [...workspaceFiles.keys()].filter((filePath) => filePath.startsWith("api/"))) {
 		workspaceFiles.delete(path)
 	}
-	expect(await readLeadLabels(workspaceFiles)).toEqual([
+	expect(await listTestQualityLeads(workspaceFiles)).toEqual([
 		`noStaticCallers codec/src/orphan.rs:1 ${UNREACHED_OBSERVATION}`,
 	])
 })
@@ -268,7 +260,7 @@ test("a package with a use that the map cannot name reports no unused dependency
 		]),
 	}
 	for (const files of Object.values(packageFilesByGap)) {
-		expect(await readLeadLabels(files)).toEqual([])
+		expect(await listTestQualityLeads(files)).toEqual([])
 	}
 
 	// a crate that the features table names can exist only to turn a feature on. its neighbor is still a lead
@@ -277,7 +269,7 @@ test("a package with a use that the map cannot name reports no unused dependency
 		["Cargo.toml", toCargoManifest("tls", ...featureLines)],
 		["src/main.rs", emptyMain],
 	])
-	expect(await readLeadLabels(featureFiles)).toEqual(["declaredDependency Cargo.toml:7 rustls"])
+	expect(await listTestQualityLeads(featureFiles)).toEqual(["declaredDependency Cargo.toml:7 rustls"])
 })
 
 test("an unresolved import withholds every Cleanup lead of its package alone", async () => {
@@ -293,7 +285,7 @@ test("an unresolved import withholds every Cleanup lead of its package alone", a
 	])
 
 	// the module with no selected file can declare any file, name any item and use any crate of its package
-	expect(await readLeadLabels(files)).toEqual([
+	expect(await listTestQualityLeads(files)).toEqual([
 		`noStaticCallers whole/src/legacy.rs:1 ${UNREACHED_OBSERVATION}`,
 		"declaredDependency whole/Cargo.toml:7 hex",
 	])
@@ -308,7 +300,7 @@ test("a glob import or re-export takes every name of its file", async () => {
 		["src/units.rs", "pub mod weights;\n\npub fn unused_units() {}\n"],
 		["src/units/weights.rs", "pub fn unused_weights() {}\n"],
 	])
-	expect(await readLeadLabels(files)).toEqual([])
+	expect(await listTestQualityLeads(files)).toEqual([])
 })
 
 test("a glob is found across lines, and a file of many use words with no semicolon is read once", async () => {
@@ -320,16 +312,16 @@ test("a glob is found across lines, and a file of many use words with no semicol
 		])
 
 	// a glob on a later line of the declaration hides the names that the file uses
-	expect(await readLeadLabels(toGlobCrateFiles("use rows::{", "    counts::{", "        *", "    },", "};"))).toEqual(
-		[],
-	)
-	expect(await readLeadLabels(toGlobCrateFiles("use rows::{", "    counts,", "};"))).toEqual([
+	expect(
+		await listTestQualityLeads(toGlobCrateFiles("use rows::{", "    counts::{", "        *", "    },", "};")),
+	).toEqual([])
+	expect(await listTestQualityLeads(toGlobCrateFiles("use rows::{", "    counts,", "};"))).toEqual([
 		"unusedExport src/rows.rs:1 total",
 	])
 
 	// each use word of the comment starts a declaration that no semicolon ends. a search that starts again at each word
 	// outlasts the test's time limit
-	expect(await readLeadLabels(toGlobCrateFiles(`// ${"use ".repeat(60_000)}`))).toEqual([
+	expect(await listTestQualityLeads(toGlobCrateFiles(`// ${"use ".repeat(60_000)}`))).toEqual([
 		"unusedExport src/rows.rs:1 total",
 	])
 })
@@ -357,7 +349,7 @@ test("a public type, enum, trait or type alias that no file names is no lead, an
 	])
 
 	// a public signature in the same file can need a type that no importer names, so only the function is reported
-	expect(await readLeadLabels(files)).toEqual(["unusedExport src/shapes.rs:11 unused_weight"])
+	expect(await listTestQualityLeads(files)).toEqual(["unusedExport src/shapes.rs:11 unused_weight"])
 })
 
 test("Rust structure leads use a file's length and a function's nesting, never its count of public items", async () => {

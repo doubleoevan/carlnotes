@@ -16,10 +16,10 @@ use tree_sitter::Node;
 use crate::jvm_syntax::both_readers::{OpenNode, SyntaxReader, read_syntax_tree};
 use crate::jvm_syntax::fact_builder::FactBuilder;
 use crate::jvm_syntax::facts::{JvmFileFacts, JvmImport, NO_FACT};
-use crate::jvm_syntax::names::JvmNames;
 use crate::jvm_syntax::symbols::first_child_of_kind;
 use crate::jvm_syntax::{find_literal_text, strip_whitespace, to_line_id};
 use crate::language::SyntaxLanguage;
+use crate::name_table::SharedNames;
 use crate::syntax_tree::{list_syntax_children, to_text};
 
 /// Reads one Kotlin file.
@@ -40,7 +40,7 @@ struct KotlinReader<'source, 'tree> {
 pub fn read_kotlin<'source>(
     root_node: Node<'_>,
     source_text: &'source str,
-    jvm_names: &'source JvmNames,
+    jvm_names: &'source SharedNames,
 ) -> JvmFileFacts {
     let mut kotlin_reader = KotlinReader {
         fact_builder: FactBuilder::new(SyntaxLanguage::Kotlin, jvm_names),

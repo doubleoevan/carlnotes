@@ -1,7 +1,9 @@
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { INSPECTION_ARCHIVE_LIMITS } from "@carlnotes/pipeline/inspections/inspectionArchive"
+import { isPhpPath } from "@carlnotes/pipeline/inspections/inspectionFileRules"
 import {
 	isCargoManifest,
+	isComposerManifest,
 	isJvmManifest,
 	isJvmSourcePath,
 	isRustPath,
@@ -58,13 +60,24 @@ const RUST_DECLARING_PATH = /(?:^|\/)(?:src\/(?:lib|main)\.rs|src\/bin\/[^/]+\.r
 // a declaration of a module that another file holds, which any other Rust file may make too
 const RUST_MODULE_DECLARATION = /^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+[\w#]+\s*;/m
 
-// check whether a module's body can be repeated in its file. a Python initializer and a Rust file that declares modules
-// stay as written
-function isRepeatableModule(filePath: string): boolean {
+// check whether a module's body can be repeated in its file. a Python initializer, a Rust file that declares modules
+// and a PHP file that opens with code and ends with HTML, or the reverse, stay as written
+function isRepeatableModule(filePath: string, sourceText: string): boolean {
 	if (filePath.endsWith(".py")) {
 		return !filePath.endsWith("__init__.py")
 	}
-	return isJvmSourcePath(filePath) || (isRustPath(filePath) && !RUST_DECLARING_PATH.test(filePath))
+
+	// open a repeated PHP file in the mode that the copy before it ends in
+	if (isPhpPath(filePath)) {
+		const isPhpTagOpen = sourceText.lastIndexOf("<?") > sourceText.lastIndexOf("?>")
+		return PHP_OPENING_TAG.test(sourceText) === isPhpTagOpen
+	}
+
+	// repeat a Rust file that declares no module, and every Java and Kotlin file below its header
+	if (isRustPath(filePath)) {
+		return !RUST_DECLARING_PATH.test(filePath) && !RUST_MODULE_DECLARATION.test(sourceText)
+	}
+	return isJvmSourcePath(filePath)
 }
 
 // the file annotations, package and imports at the top of a Java or Kotlin file, with the comments between them. an
@@ -72,27 +85,33 @@ function isRepeatableModule(filePath: string): boolean {
 const JVM_FILE_HEADER =
 	/^(?:(?:\s|\/\/.*\r?\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:@file:[^\r\n(]*(?:\([^)]*\))?|(?:package|import)\s.*(?:\r?\n[ \t]+\S.*)*).*\r?\n)*/
 
-// split a Java or Kotlin file below its header, which a file holds once above its types. a Python or Rust module
-// repeats whole
+// the tag that opens a PHP file with code. an HTML page opens with text
+const PHP_OPENING_TAG = /^(?:#!.*\r?\n)?<\?php/i
+// the opening tag, `declare`, `namespace` and `use` at the top of a PHP file, with the comments between them. a `use`
+// can name a group over several lines, and a `namespace` with a block belongs to the body
+const PHP_FILE_HEADER =
+	/^(?:#!.*\r?\n)?<\?php(?:(?:\s|\/\/.*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:(?:declare|namespace)\b[^;{]*|use\b[^;{]*(?:\{[^}]*\}[ \t]*)?);[ \t]*\r?\n)*/i
+
+// split a Java, Kotlin or PHP file below its header, which a file holds once above its types. a Python or Rust module
+// and an HTML page repeat whole
 function splitModule(path: string, sourceText: string): { fileHeader: string; fileBody: string } {
-	const fileHeader = (isJvmSourcePath(path) && JVM_FILE_HEADER.exec(sourceText)?.[0]) || ""
+	const headerPattern = isPhpPath(path) ? PHP_FILE_HEADER : isJvmSourcePath(path) ? JVM_FILE_HEADER : undefined
+	const fileHeader = headerPattern?.exec(sourceText)?.[0] ?? ""
 	return { fileHeader, fileBody: sourceText.slice(fileHeader.length) }
 }
 
-// Keep tiny Python, Rust, Java and Kotlin projects inside the archive's entry limit at 345 MB.
+// Keep tiny Python, Rust, Java, Kotlin and PHP projects inside the archive's entry limit at 345 MB.
 // Repeat complete module bodies within one file so the grammar still parses every operation.
 function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles {
 	const { inspectableBytes } = measureSnapshotSize(files)
 	const copies = Math.ceil(targetBytes / Math.max(1, inspectableBytes))
-	if (copies * files.size <= INSPECTION_ARCHIVE_LIMITS.maxEntryCount || !files.keys().some(isRepeatableModule)) {
+	if (copies * files.size <= INSPECTION_ARCHIVE_LIMITS.maxEntryCount) {
 		return files
 	}
 	// Keep declarations and initializers once per project and preserve relative import paths.
 	return new Map(
 		[...files].map(([path, source]) => {
-			// keep a Rust file that declares a module in another file as written too, no matter what its path is
-			const hasRustModuleDeclaration = isRustPath(path) && RUST_MODULE_DECLARATION.test(source)
-			if (!isRepeatableModule(path) || !source.trim() || hasRustModuleDeclaration) {
+			if (!source.trim() || !isRepeatableModule(path, source)) {
 				return [path, source]
 			}
 			const { fileHeader, fileBody } = splitModule(path, source.endsWith("\n") ? source : `${source}\n`)
@@ -145,8 +164,10 @@ export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number,
 		scaledFiles.set(`copy-${copyIndex}/${sourceFile.path}`, sourceFile.sourceText)
 	}
 
-	// finish the last copy of a Maven or Gradle build. one module's imports can need another module's files
-	const mustFinishLastCopy = sourceFiles.some((sourceFile) => isJvmManifest(sourceFile.path))
+	// finish the last copy of a Maven, Gradle or Composer project. one module's imports can need another module's files
+	const mustFinishLastCopy = sourceFiles.some(
+		(sourceFile) => isJvmManifest(sourceFile.path) || isComposerManifest(sourceFile.path),
+	)
 
 	// add complete copies in input order until the target is reached
 	let scaledBytes = 0

@@ -54,6 +54,18 @@ adds the full-read reason `baseline`, and a resumed pass follows the Python rule
 the registry retry counter. A persistent outage lowers package coverage and retains the report. Keep Maven
 coordinates, source lines, repository addresses and response bodies out of PostHog, spans, Sentry and logs.
 
+PHP uses the same client events, worker outcomes and reader measurements and adds no event, span or metric. A selected
+`.php` or `.phtml` file, or a Drupal file with PHP in it, adds the full-read reason `baseline` if the baseline lists no
+PHP among its syntax languages, and a resumed pass follows the Python rules. A Blade or Twig template adds no reason,
+because the reader never counts it as parsed PHP. A failed Packagist request uses the registry retry counter. A
+persistent outage lowers package coverage and retains the report. The wait for the shared Packagist slot counts in the
+stage's duration and in no retry counter. Keep Composer package names, source lines, repository addresses and response
+bodies out of PostHog, spans, Sentry and logs.
+
+The placeholders for private package servers add no event, span or metric. A model request and its trace hold the
+placeholder alone. A finding keeps the real names in one encrypted column, so keep those names out of PostHog, spans,
+Sentry and logs too.
+
 The fixture runner keeps the subject and focus line in its local result file for matching against the planted
 issues. It records pre-guidance and predecessor fingerprints, earlier recheck decisions and coverage gaps locally.
 A rerun preserves the previous file and adds actual charges to the same ledger. It sends no client event.
@@ -131,7 +143,7 @@ too: the repeated bodies hold more than four times the package calls of Rust cod
 On 2026-12-22, before Java and Kotlin support, two slots read the Rust tree at 345 MB three times for each kind. The
 runs used the worker image with the Linux reader built from the crate, a fresh 8 GiB container for each kind, no network
 and amd64 emulation on an Apple silicon Mac. Each value is the highest of the three runs, and no run left a measurement
-out. The table of 2026-12-23 further down has the same tree with the current reader.
+out. The table of 2026-12-24 further down has the same tree with the current reader.
 
 - Performance read 345,246,585 bytes in 30,290 files in 37.6 s. The reader tree held 394.3 MB and the container
   2,747 MB. The highest share was 0.49, the reader tree's memory.
@@ -170,57 +182,70 @@ Gradle build files, so `upgrades` needs no temporary tree. The benchmark keeps e
 once and repeats the bodies below them. It finishes the last copy, because one project's imports can need another
 project's files.
 
-For every language together, run it on `evals/inspection-findings/repositories`, which holds the fixture repositories of
-each language with full support. At 345 MB that tree is about 83,000 small files, more than twice as many as one
-language's, so it comes closest to the memory limits. Measure it after a change to the reader and after each new
-language, even if each language alone has headroom.
+For a PHP measurement, run the same command on `evals/inspection-findings/repositories/recipe-marketplace/tree` for each
+of the four kinds. The tree holds its own `composer.json`, so `upgrades` needs no temporary tree. The benchmark keeps
+each file's opening tag, namespace and `use` lines once and repeats the code below them. It repeats a page of HTML whole
+and finishes the last copy. A Blade or Twig template stays as written, and so does a PHP file that opens with code and
+ends with HTML, or the reverse.
 
-On 2026-12-23 two slots read the three trees at 345 MB three times for each kind. The runs used the worker image with
+For every language together, run it on `evals/inspection-findings/repositories`, which holds the fixture repositories of
+each language with full support. At 345 MB that tree is about 74,000 small files, 60% more than the PHP tree's. Measure
+it after a change to the reader and after each new language, even if each language alone has headroom.
+
+On 2026-12-24 two slots read the four trees at 345 MB three times for each kind. The runs used the worker image with
 the Linux reader of all these languages, a fresh 8 GiB container for each kind, no network and amd64 emulation on an
 Apple silicon Mac that other work also loaded. Each value is the highest of the three runs. Every run met every limit,
 and no run left a measurement out.
 
 ```text
 Tree             Kind          Files    Time  Reader tree  Reader binary  Static check child  Container  Highest share
-Every language   Performance  82,818  41.0 s     371.1 MB       290.8 MB       in the worker   3,457 MB          0.461
-Every language   Security     82,998  33.4 s     368.3 MB       285.7 MB    187.3 MB, 27.5 s   2,903 MB          0.457
-Every language   Quality      84,056  35.2 s     372.4 MB       291.8 MB     350.3 MB, 8.2 s   3,797 MB          0.463
-Every language   Tech Stack   74,683  33.1 s     385.0 MB       303.4 MB                none   3,749 MB          0.478
-Rust             Performance  29,200  32.8 s     222.4 MB       141.1 MB       in the worker   2,416 MB          0.365
-Rust             Security     28,104  25.5 s     217.5 MB       136.5 MB    178.5 MB, 20.8 s   2,705 MB          0.315
-Rust             Quality      30,264  31.7 s     226.8 MB       144.5 MB     312.0 MB, 5.8 s   2,783 MB          0.388
-Rust             Tech Stack   28,104  28.8 s     240.9 MB       158.9 MB                none   3,525 MB          0.410
-Java and Kotlin  Performance  35,100  42.5 s     343.6 MB       263.9 MB       in the worker   3,282 MB          0.473
-Java and Kotlin  Security     35,088  33.2 s     345.4 MB       265.9 MB    175.7 MB, 24.6 s   2,808 MB          0.429
-Java and Kotlin  Quality      36,305  38.1 s     340.5 MB       260.4 MB     253.7 MB, 8.1 s   2,925 MB          0.424
-Java and Kotlin  Tech Stack   32,430  35.0 s     360.3 MB       281.0 MB                none   3,185 MB          0.448
+Every language   Performance  73,085  39.6 s     373.5 MB       293.6 MB       in the worker   3,376 MB          0.464
+Every language   Security     73,395  29.8 s     371.0 MB       288.9 MB    204.8 MB, 26.9 s   3,373 MB          0.461
+Every language   Quality      74,472  31.8 s     375.5 MB       293.2 MB     334.7 MB, 8.9 s   3,779 MB          0.466
+Every language   Tech Stack   65,311  32.4 s     378.0 MB       297.6 MB                none   3,650 MB          0.470
+Rust             Performance  30,290  31.2 s     240.5 MB       158.2 MB       in the worker   2,928 MB          0.346
+Rust             Security     29,175  23.8 s     237.3 MB       155.3 MB    202.6 MB, 21.6 s   2,710 MB          0.315
+Rust             Quality      31,347  26.6 s     242.5 MB       160.3 MB     321.4 MB, 6.4 s   3,428 MB          0.399
+Rust             Tech Stack   28,104  26.9 s     252.6 MB       172.7 MB                none   3,878 MB          0.451
+Java and Kotlin  Performance  35,100  41.7 s     369.8 MB       287.6 MB       in the worker   3,720 MB          0.463
+Java and Kotlin  Security     35,088  30.9 s     368.7 MB       286.8 MB    190.9 MB, 27.2 s   3,415 MB          0.458
+Java and Kotlin  Quality      36,305  34.0 s     361.4 MB       280.1 MB     250.1 MB, 8.2 s   3,517 MB          0.449
+Java and Kotlin  Tech Stack   32,430  31.2 s     378.3 MB       297.2 MB                none   3,214 MB          0.470
+PHP              Performance  45,084  37.7 s     369.0 MB       287.1 MB       in the worker   3,115 MB          0.458
+PHP              Security     44,880  27.3 s     350.4 MB       269.8 MB    177.8 MB, 22.0 s   3,161 MB          0.435
+PHP              Quality      46,428  30.5 s     346.6 MB       266.7 MB     299.7 MB, 8.3 s   3,580 MB          0.431
+PHP              Tech Stack   39,204  30.4 s     365.9 MB       285.2 MB                none   3,241 MB          0.454
 ```
 
 The time has to stay below 45 s, the reader tree and the static check child below 402.7 MB each and the container below
-4,295 MB. Quality's clone search child peaked at 253.9 MB for 8.9 s, and every snapshot child stayed under 185 MB.
+4,295 MB. Quality's clone search child peaked at 256.1 MB for 9.8 s, and every snapshot child stayed under 185 MB.
 
 Each read parsed and mapped every file and did the work below. "Kept" counts the candidates that the static checks
-kept. For Tech Stack it counts the npm, Go and Python packages that the build files declare. A crate's version needs
-`Cargo.lock`, which the benchmark leaves out, and a Java or Kotlin package's needs Maven Central. The unresolved imports
-are packages that two of the fixtures import and declare nowhere.
+kept. For Tech Stack it counts the npm, Go and Python packages that the build files declare. The version of a crate and
+of a Composer package needs `Cargo.lock` or `composer.lock`, which the benchmark leaves out, and a Java or Kotlin
+package's needs Maven Central. The unresolved imports are packages that two of the fixtures import and declare nowhere.
 
 ```text
-Tree             Kind               Bytes    Symbols  Imports  Unresolved  Source calls  Package calls  Candidates    Kept
-Every language   Performance  345,690,999  1,233,603   85,727       1,605       408,004              0     103,927     500
-Every language   Security     346,065,726  1,242,744   86,138       1,590       425,014              0     101,124   2,636
-Every language   Quality      345,117,820  1,234,928   85,556       1,580       422,444         47,716      15,168   2,097
-Every language   Tech Stack   345,189,761  1,264,347   88,023       1,645       417,764        818,552           0  12,502
-Rust             Performance  345,016,688  1,071,056   40,880           0       162,352              0      74,752     300
-Rust             Security     345,241,246  1,073,807   40,985           0       162,769              0     112,416   2,000
-Rust             Quality      345,003,780  1,067,388   40,740           0       161,796         59,364      18,624   2,065
-Rust             Tech Stack   345,241,246  1,073,807   40,985           0       162,769      1,059,755           0       0
-Java and Kotlin  Performance  345,435,246  1,594,944   52,568           0       577,984              0      93,952     400
-Java and Kotlin  Security     345,418,656  1,607,168   53,456           0       610,816              0      99,072   2,000
-Java and Kotlin  Quality      345,203,695  1,600,160   53,195           0       608,224              0      21,920   1,139
-Java and Kotlin  Tech Stack   345,153,900  1,601,760   52,820           0       580,384        575,280           0       0
+Tree             Kind               Bytes    Symbols  Imports  Unresolved  Source calls  Package calls  Candidates   Kept
+Every language   Performance  345,905,430  1,286,625   77,785       1,175       376,940              0     126,195    500
+Every language   Security     346,210,506  1,298,276   77,589       1,165       392,605              0      89,239  2,466
+Every language   Quality      345,843,792  1,292,704   77,256       1,160       390,920         35,032      14,848  2,097
+Every language   Tech Stack   346,266,631  1,319,475   77,843       1,205       386,564        856,032           0  9,158
+Rust             Performance  345,246,585  1,068,305   40,775           0       161,935              0      74,560    300
+Rust             Security     345,179,928  1,070,139   40,845           0       162,213              0     112,032  2,000
+Rust             Quality      345,226,833  1,064,637   40,635           0       161,379         59,211      18,576  2,065
+Rust             Tech Stack   345,241,246  1,073,807   40,985           0       162,769      1,059,755           0      0
+Java and Kotlin  Performance  345,435,246  1,594,944   52,568           0       577,984              0      93,952    400
+Java and Kotlin  Security     345,418,656  1,607,168   53,456           0       610,816              0      99,072  2,000
+Java and Kotlin  Quality      345,203,695  1,600,160   53,195           0       608,224              0      21,920  1,139
+Java and Kotlin  Tech Stack   345,153,900  1,601,760   52,820           0       580,384        575,280           0      0
+PHP              Performance  345,023,432  1,442,688   60,996           0       282,880              0     185,640    400
+PHP              Security     345,247,760  1,464,320   58,960           0       295,680              0      57,200  2,000
+PHP              Quality      345,003,840  1,457,664   58,692           0       294,336              0      14,016  1,158
+PHP              Tech Stack   345,335,562  1,454,112   54,351           0       285,120        948,024           0      0
 ```
 
-Seven earlier runs missed a limit and stay on record.
+Eight earlier runs missed a limit and stay on record.
 
 - Performance's reader tree held 416.2 MB, a share of 0.517, until each map entry took fewer bytes in the reader.
 - Quality's static check child held 406.4 MB, a share of 0.505, until its request left out the symbols of Java and
@@ -237,18 +262,22 @@ Seven earlier runs missed a limit and stay on record.
   files need.
 - On the same tree Quality's static check child held 461.0 MB, a share of 0.573, until all files shared one empty list
   and the garbage of each step was collected before the next one.
+- With PHP in that tree and mimalloc for the whole reader, Performance's reader tree held 429.7 MB, a share of 0.534.
+  So only the parser takes its memory from mimalloc.
 
-The other languages lost nothing. The reader with Rust support and the one with Java and Kotlin gave the same result
-for this repository's 9,552 committed text files in every kind. At 345 MB of those files both took about 25 s on macOS,
-and the reader binary's peak fell from 400 MB to 156 MB.
+The other languages lost nothing. The reader with Java and Kotlin support and the one with PHP gave the same result for
+this repository's 10,370 committed text files of up to 1 MB in every kind. At 345 MB of those files both took about 24 s
+on macOS, and the reader binary's peak was 154 MB and 158 MB.
 
 The next Inspection compares against the read evidence, which is packed and encrypted. For the 345 MB Java and Kotlin
 tree it took 36.1 MB for Performance, 36.3 MB for Security, 36.3 MB for Quality and 35.6 MB for Tech Stack. It stored no
-source call, because every call in the tree names the file that declares its method or function. With every language
-together it took 35.1 to 35.7 MB with at most 2,632 stored calls. This repository's TypeScript at the same size took
-27.8 MB with 7,624 stored calls. The Java and Kotlin source of React Native, Expo and their community modules,
-11,493,526 bytes in 3,026 files, took 1.4 MB, which is 42 MB for 345 MB. Symbols take the most space: Java and Kotlin
-hold more than twice as many bytes of symbols as TypeScript of the same size.
+source call, because every call in the tree names the file that declares its method or function. The PHP tree took 29.4
+to 30.5 MB with at most 1,782 stored calls, which go through a Laravel facade. With every language together it took 33.9
+to 34.5 MB with at most 2,410 stored calls. This repository's TypeScript at the same size took 27.8 MB with 7,624 stored
+calls. The Java and Kotlin source of React Native, Expo and their community modules, 11,493,526 bytes in 3,026 files,
+took 1.4 MB, which is 42 MB for 345 MB. Composer's own PHP code, 2,418,402 bytes in 614 files, took 0.22 MB, which is
+32 MB for 345 MB. Symbols take the most space: Java and Kotlin hold more than twice as many bytes of symbols as
+TypeScript of the same size.
 
 An ordinary run stops after the static candidates. It runs no eval, model call, enrichment or database write.
 

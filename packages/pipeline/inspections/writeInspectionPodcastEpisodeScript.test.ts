@@ -17,6 +17,7 @@ import {
 	toScriptReply,
 } from "./inspectionPodcastEpisodeScriptTestFixtures"
 import * as inspectionStages from "./inspectionStages"
+import { toPinnedInspection } from "./pinnedInspectionTestFixtures"
 import * as repositoryJournalReads from "./repositoryJournalReads"
 import { outlineInspectionPodcastEpisode } from "./writeInspectionPodcastEpisodeScript"
 
@@ -66,17 +67,7 @@ function stubOutlineInput(): void {
 	// the podcast episode's row, its pinned Inspection, and an empty checkpoint
 	spyOn(writePodcastEpisodeScript, "loadSavedPodcastEpisodeScript").mockResolvedValue(null)
 	spyOn(writePodcastEpisodeScript, "addPodcastEpisodeCost").mockResolvedValue(undefined)
-	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({
-		cost: "0",
-		inspectionId: "inspection-1",
-		topicId: "topic-1",
-		ownerId: "owner-1",
-		inspectionKind: "performance",
-		commitSha: "abc1234",
-		modulePaths: null,
-		startedAt: new Date("2026-12-01T00:00:00Z"),
-		repository: { githubRepositoryId: 7, githubOwner: "acme", githubName: "shop", visibility: "public" },
-	})
+	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue(toPinnedInspection())
 	spyOn(inspectionStages, "toPinnedCheckpointStore").mockReturnValue({ read: async () => undefined } as never)
 
 	// the field notes, the repository Journal, the owner's key, and the title's save

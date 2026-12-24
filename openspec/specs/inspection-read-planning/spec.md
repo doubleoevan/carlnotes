@@ -463,6 +463,27 @@ read with reason `baseline`, or `first` for a Topic never inspected. An unreadab
 - **WHEN** its selected snapshot holds `build.gradle.kts` and no other `.java`, `.kt` or `.kts` file
 - **THEN** the plan is a full read with reason `baseline`, because a `.kts` file counts as Kotlin
 
+#### Scenario: A line-based PHP baseline
+
+- **GIVEN** an inspected Topic with a valid version 2 baseline whose read took PHP files as lines
+- **WHEN** its selected snapshot includes a `.php` or `.phtml` file or a Drupal file such as `shop.module`, even one
+  with no imports or calls
+- **THEN** both preview and execution choose full with reason `baseline`, retaining any other applicable reasons
+- **AND** the earlier baseline supplies no shortcut for rechecks
+- **AND** the map version stays 2
+
+#### Scenario: A partial PHP refresh
+
+- **WHEN** the refresh is partial
+- **THEN** the last complete baseline stays in place and the next read with PHP source is full again
+- **AND** after a complete refresh an unchanged PHP file with zero calls can support incremental planning
+
+#### Scenario: No selected PHP
+
+- **WHEN** an otherwise compatible Topic has no PHP source, has PHP only under excluded paths or holds only
+  `.blade.php` files
+- **THEN** releasing PHP support alone causes no full read and the existing map version remains usable
+
 ### Requirement: A pinned incremental read keeps going without its baseline
 
 Each attempt that plans an incremental read SHALL pin its selection before its first finding step. A read pinned as
@@ -549,7 +570,7 @@ Python if it has the Python marker.
 #### Scenario: A read under the current policy
 
 - **WHEN** a read completes under the current policy key
-- **THEN** its evidence lists TypeScript, TSX, JavaScript, Go, Python, Rust, Java and Kotlin
+- **THEN** its evidence lists TypeScript, TSX, JavaScript, Go, Python, Rust, Java, Kotlin and PHP
 - **AND** it has no separate Python marker
 
 #### Scenario: Evidence from before the list
@@ -562,7 +583,7 @@ Python if it has the Python marker.
 
 - **WHEN** a pass whose files were read under an older policy key completes after the release
 - **THEN** its evidence lists TypeScript, TSX, JavaScript and Go alone
-- **AND** the next read of a selection with Python, Rust, Java or Kotlin source is full with reason `baseline`
+- **AND** the next read of a selection with Python, Rust, Java, Kotlin or PHP source is full with reason `baseline`
 
 #### Scenario: A Rust file added to a repository later
 
@@ -575,6 +596,12 @@ Python if it has the Python marker.
 - **GIVEN** a TypeScript Topic whose last read completed under the current policy and held no Kotlin file
 - **WHEN** a commit adds the first Kotlin file
 - **THEN** the next read can be incremental and reads the Kotlin file as a changed file
+
+#### Scenario: A PHP file added to a repository later
+
+- **GIVEN** a TypeScript Topic whose last read completed under the current policy and held no PHP file
+- **WHEN** a commit adds the first PHP file
+- **THEN** the next read can be incremental and reads the PHP file as a changed file
 
 ### Requirement: Rust operations keep their files in a subject's scope
 
@@ -697,6 +724,98 @@ existing lost-baseline behavior.
 #### Scenario: An older incremental pass resumes
 
 - **WHEN** an interrupted incremental pass has pinned its selection and its baseline read Java or Kotlin as lines
+- **THEN** finish on the pinned selection, record the baseline gap, preserve completed charges and publish without
+  replacing the baseline
+- **AND** if no attempt pinned a selection, re-plan a full read with reason `baseline` and continue without closing
+  early
+
+### Requirement: Incremental reads follow PHP edges
+
+An incremental read SHALL follow the class references, `require` paths, template references and calls of PHP files in
+both maps, under the existing limits. A call through an application facade, a `class_alias` or an alias of
+`config/app.php` SHALL count as a call through a re-export.
+
+#### Scenario: A changed class brings in its callers
+
+- **GIVEN** `OrderController.php` calls `total` on an injected `OrderService`, and `routes/web.php` names the
+  controller
+- **WHEN** only `OrderService.php` changes
+- **THEN** the incremental read selects `OrderService.php`, `OrderController.php` and, as the caller of a direct caller,
+  `routes/web.php`
+- **AND** a file of the same folder that references none of the three, and that none of them references, is not
+  selected for that change
+
+#### Scenario: A changed class behind a facade
+
+- **GIVEN** `Totals.php` is a facade of `OrderTotals`, and `ReportController.php` calls `Totals::forOrder($order)`
+- **WHEN** only `OrderTotals.php` changes
+- **THEN** the incremental read selects `OrderTotals.php`, `Totals.php` and `ReportController.php`
+
+#### Scenario: A changed class behind an alias
+
+- **GIVEN** `config/app.php` lists `'Orders' => App\Services\OrderService::class` under `aliases`, and a script calls
+  `Orders::total($id)`
+- **WHEN** only `OrderService.php` changes
+- **THEN** the incremental read selects `OrderService.php`, `config/app.php` and the script
+
+#### Scenario: A changed parent class or trait
+
+- **GIVEN** `InvoiceJob.php` calls `markPaid` on an `Order`, and only the trait `Payable` declares `markPaid`
+- **WHEN** only `Payable.php` changes
+- **THEN** the incremental read selects `InvoiceJob.php`
+
+#### Scenario: A deleted or renamed class
+
+- **GIVEN** an unchanged PHP file used a class at the last complete read
+- **WHEN** the class is deleted or renamed, or the file that declared it is deleted or renamed
+- **THEN** the incremental read selects the unchanged file from the previous map's references and calls
+
+#### Scenario: The template of a changed controller
+
+- **GIVEN** a controller renders `orders/index.blade.php` with rows of `Order`
+- **WHEN** only the controller changes
+- **THEN** the incremental read selects the template with the controller
+
+#### Scenario: A changed query that a loop runs
+
+- **GIVEN** a loop in `InvoiceReport.php` calls `CustomerRepository::find`, and its candidate names the query in
+  `CustomerRepository.php`
+- **WHEN** only `CustomerRepository.php` changes
+- **THEN** the incremental read selects `InvoiceReport.php` too
+
+#### Scenario: Two controllers in one routes file
+
+- **GIVEN** `routes/web.php` names two controllers and a middleware, and each controller dispatches a job of its own
+- **WHEN** only the first controller changes
+- **THEN** the incremental Performance read adds the job of the first controller and not the job of the second
+- **AND** the incremental Security read adds the middleware and not the second controller
+- **AND** a change of the middleware or of `routes/web.php` adds both controllers
+
+#### Scenario: A caller in a test folder
+
+- **GIVEN** `tests/Feature/OrderTest.php` calls a changed class
+- **WHEN** a Performance read widens
+- **THEN** it does not select the test
+
+### Requirement: PHP keeps the compact read baseline
+
+A completed PHP read SHALL store its references and only the calls that every language stores: each call through a
+re-export, once per file, as a name and a path. For PHP files those are the calls through a facade or an alias alone. A
+version change during a paid read SHALL preserve the pinned work and the existing lost-baseline behavior.
+
+#### Scenario: Direct calls
+
+- **WHEN** a file calls a method of a class it imports and a method of a parent class
+- **THEN** the stored file keeps both references and stores neither call
+
+#### Scenario: A call through a facade
+
+- **WHEN** a file calls `Totals::forOrder` twice through an application facade
+- **THEN** the stored file holds `forOrder` and the path of the facade's file once, with no line
+
+#### Scenario: An older incremental pass resumes
+
+- **WHEN** an interrupted incremental pass has pinned its selection and its baseline read PHP as lines
 - **THEN** finish on the pinned selection, record the baseline gap, preserve completed charges and publish without
   replacing the baseline
 - **AND** if no attempt pinned a selection, re-plan a full read with reason `baseline` and continue without closing

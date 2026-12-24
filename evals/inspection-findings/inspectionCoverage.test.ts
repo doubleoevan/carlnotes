@@ -4,6 +4,7 @@ import {
 	toFreshInspectionFindingPass,
 } from "@carlnotes/pipeline/inspections/inspectionCheckpoint"
 import { toStoredInspectionFinding } from "@carlnotes/pipeline/inspections/inspectionRecheckTestFixtures"
+import { PRIVATE_REPOSITORY } from "@carlnotes/pipeline/inspections/packageRepositoryTestFixtures"
 import { EMPTY_ARCHITECTURE } from "@carlnotes/pipeline/inspections/readInspectionArchitecture"
 import { hasUnverifiedEarlierFindings } from "@carlnotes/pipeline/inspections/recheckInspectionFindings"
 import { toTestCheckpointStore } from "@carlnotes/pipeline/inspections/repositoryReaderTestFixtures"
@@ -25,6 +26,7 @@ test("retain the recheck reason when every subject finished", async () => {
 		{
 			inspectionKind: "performance",
 			snapshotFiles: new Map(),
+			repository: PRIVATE_REPOSITORY,
 			treeEntries: [],
 			checkpointStore,
 			reservedCents: 53000,

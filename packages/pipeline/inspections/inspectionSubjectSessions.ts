@@ -10,7 +10,6 @@ import type { buildInspectionFindingPassPrompts } from "./inspectionFindingPromp
 import { type InspectionRepositoryMap, limitInspectionMap, readModuleIndex } from "./inspectionRepositoryMap"
 import { toInspectionScopePaths } from "./inspectionSubjectContinuation"
 import { initializeSubjectUsage } from "./inspectionSubjectUsage"
-import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { type InspectionTool, toInspectionTool } from "./snapshotReadTools"
 
 // Limit shared sessions to small incremental reads.
@@ -130,15 +129,6 @@ export function planInspectionSubjectSessions({
 		!findingPass.resumedSubjects
 
 	return { scopes: scopePathsBySubject, inspectionSubjects, firstScope: firstSubjectPaths, isCombinedSubjectRead }
-}
-
-/**
- * Reuses a masked selection when the caller already prepared one.
- */
-export function resolveInspectionModelFiles(finderOptions: InspectionFinderOptions): Map<string, string> {
-	return (
-		finderOptions.modelFiles ?? redactInspectionModelFiles(finderOptions.inspectionKind, finderOptions.snapshotFiles)
-	)
 }
 
 /**

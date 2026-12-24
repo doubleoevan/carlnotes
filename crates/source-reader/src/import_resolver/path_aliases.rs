@@ -15,6 +15,12 @@ const MAXIMUM_EXTENDED_FILES: usize = 16;
 /// Limits the settings files that one chain of `extends` reaches.
 const MAXIMUM_CHAIN_FILES: usize = 32;
 
+/// Limits the aliases of one settings file. An import compares its name with each of them.
+const MAXIMUM_ALIASES: usize = 4096;
+
+/// Limits the paths that one alias stands for. An import tries each of them.
+const MAXIMUM_ALIAS_PATHS: usize = 64;
+
 /// Holds the aliases of every settings file.
 #[derive(Default)]
 pub struct PathAliases {
@@ -230,14 +236,16 @@ impl SettingsChain<'_> {
     }
 }
 
-/// Moves each alias's paths from their folder to the repository's root.
+/// Moves each alias's paths from their folder to the repository's root, up to the limits.
 fn to_path_aliases(paths: &[(String, Vec<String>)], alias_folder: &str) -> Vec<PathAlias> {
     paths
         .iter()
+        .take(MAXIMUM_ALIASES)
         .map(|(pattern, module_patterns)| PathAlias {
             pattern: pattern.clone(),
             module_patterns: module_patterns
                 .iter()
+                .take(MAXIMUM_ALIAS_PATHS)
                 .filter_map(|module_pattern| join_path(alias_folder, module_pattern))
                 .collect(),
         })

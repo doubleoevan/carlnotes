@@ -12,11 +12,8 @@ use crate::jvm_syntax::file_scope::ResolutionKind;
 use crate::jvm_syntax::file_scope::full_names::to_package_text;
 use crate::jvm_syntax::selected_files::{MAXIMUM_CANDIDATE_FILES, MAXIMUM_FOLDER_FILES};
 use crate::jvm_syntax::value_typing::FileTyping;
-use crate::repository_map::file_imports::MAXIMUM_CALLS;
+use crate::repository_map::file_imports::{MAXIMUM_CALLS, MISSING_TYPE_REASON};
 use crate::repository_path::to_folder;
-
-/// Says why an import of a selected package resolves to no file.
-const MISSING_TYPE_REASON: &str = " (generated or missing type)";
 
 /// Holds one call to a symbol that another file of the read declares.
 #[derive(Clone, Copy, Debug)]

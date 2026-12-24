@@ -1695,6 +1695,13 @@
       "when": 1797504576337,
       "tag": "0241_inspection_finder_commitment",
       "breakpoints": true
+    },
+    {
+      "idx": 242,
+      "version": "7",
+      "when": 1798146392870,
+      "tag": "0242_inspection_server_placeholders",
+      "breakpoints": true
     }
   ]
 }

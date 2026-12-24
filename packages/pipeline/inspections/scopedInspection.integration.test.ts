@@ -25,6 +25,7 @@ import {
 	withInspectionFixture,
 } from "./inspectionRecoveryTestFixtures"
 import { findInspectionResumeSource } from "./inspectionResumeSource"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { loadPinnedInspection } from "./pinnedInspection"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import { restartInspection } from "./restartInspection"
@@ -200,6 +201,7 @@ test.skipIf(!isIsolatedInspectionDatabase)(
 						chargedDollars: 10,
 						reservedCents,
 						snapshotFiles: snapshotFiles,
+						repository: PRIVATE_REPOSITORY,
 						sourceRead: readTestSource(snapshotFiles),
 						treeEntries,
 						context: { releases: [], pages: [], costDollars: 0 },

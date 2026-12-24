@@ -8,6 +8,7 @@ import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { SNAPSHOT_FILES, TREE_ENTRIES, toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { recheckInspectionFindings } from "./recheckInspectionFindings"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import { unreportedWorkerDispatches, verifyWorkerDispatch } from "./workerDispatchRechecks"
@@ -46,6 +47,7 @@ test("remove a verified issue only for a concrete contradiction on the cited pin
 	await prepareInspectionGuidance({
 		inspectionKind: "performance",
 		snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		storedFindings: [],
 		checkpointStore,
@@ -112,6 +114,7 @@ test("retain the locally verified worker-deploys pool when guidance can cite no 
 	const options = {
 		inspectionKind: "performance" as const,
 		snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		storedFindings: [],
 		checkpointStore,
@@ -212,6 +215,7 @@ test("record why a customer model cannot judge either a verified report or an op
 	const options = {
 		inspectionKind: "performance" as const,
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 		checkpointStore,
 		storedFindings: [],
@@ -261,6 +265,7 @@ test("a recheck cannot retire an earlier issue on an uncited absence", async () 
 		checkpointStore,
 		reservedCents: 53000,
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 		storedFindings: [toStoredInspectionFinding("earlier")],
 	})

@@ -7,11 +7,10 @@ import {
 	ORDERS_FOLDER,
 	type ReadFields,
 	toDeclaredSymbol,
-	toLeadText,
 	toSourceText,
 } from "./jvmQualityTestFixtures"
 import { toQualityStaticChecksInput } from "./qualityStaticChecks"
-import { toTestSourceRead, toTestSourceReaderFile } from "./sourceReadTestFixtures"
+import { toLeadText, toTestSourceRead, toTestSourceReaderFile } from "./sourceReadTestFixtures"
 
 test("a long Java method and a deeply nested Kotlin function are Structure leads", async () => {
 	// a Java method of 91 lines and a Kotlin function with a statement at the fifth level of nesting

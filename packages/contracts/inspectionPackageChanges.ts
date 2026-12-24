@@ -11,7 +11,7 @@ const exclusions: [string, RegExp][] = [
 	["editor", /(^|\/)\.(claude|codex|cursor|vscode|idea|worktrees?)\//i],
 	[
 		"generated",
-		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.cache)\/|\.(?:min|gen|generated|pb)\.|_pb2\./i,
+		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.cache|bootstrap\/cache|\.phpstorm\.meta\.php)\/|\.(?:min|gen|generated|pb)\.|_pb2\.|(^|\/)(?:_ide_helper[^/]*|\.phpstorm\.meta)\.php$/i,
 	],
 	[
 		"data",
@@ -25,13 +25,38 @@ const SOURCE_ROOT_PATTERN = /(^|\/)src\/[^/]+\/(?:java|kotlin)\//
 // the folders of generated source and of Gradle's cache. the folder rules still read these names below a source root
 const GENERATED_FOLDER_PATTERN = /^(?:__generated__|generated(?:-(?:test-)?sources)?|\.gradle)$/i
 
+// each language whose namespaces are folders that start with a capital letter: its files, and the folder names that
+// the folder rules still read in any letter case
+const NAMESPACE_LANGUAGES: { filePattern: RegExp; categoryFolderPattern: RegExp }[] = [
+	{ filePattern: /\.(?:php|phtml)$/i, categoryFolderPattern: /^(?:generated|fixtures?|snapshots?|tests?)$/i },
+]
+
+// leave the namespace folders out of a path if the file's language names a folder after each part of a namespace
+function withoutNamespaceFolders(filePath: string): string {
+	const namespaceLanguage = NAMESPACE_LANGUAGES.find(({ filePattern }) => filePattern.test(filePath))
+	if (!namespaceLanguage) {
+		return filePath
+	}
+	// keep each folder in lower case and each one that names a category
+	const pathParts = filePath.split("/")
+	return pathParts
+		.filter(
+			(pathPart, partIndex) =>
+				partIndex === pathParts.length - 1 ||
+				!/^[A-Z]/.test(pathPart) ||
+				namespaceLanguage.categoryFolderPattern.test(pathPart),
+		)
+		.join("/")
+}
+
 /**
- * Returns a path as the folder rules read it, without the package folders below a Java or Kotlin source root.
+ * Returns a path as the folder rules read it, without the package folders below a Java or Kotlin source root and
+ * without the namespace folders of a PHP file.
  */
 export function toSourceRootPath(path: string): string {
 	const sourceRootMatch = SOURCE_ROOT_PATTERN.exec(path)
 	if (!sourceRootMatch) {
-		return path
+		return withoutNamespaceFolders(path)
 	}
 	// split the package folders from the file name below the source root
 	const sourceRootEnd = sourceRootMatch.index + sourceRootMatch[0].length
@@ -51,7 +76,7 @@ export function inspectionPathExclusion(path: string): string | undefined {
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands
-export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven"] as const
+export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven", "composer"] as const
 export type PackageEcosystem = (typeof packageEcosystems)[number]
 
 // the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site.
@@ -62,6 +87,7 @@ const ECOSYSTEM_MANIFEST_NAMES = {
 	pypi: "pyproject.toml",
 	cargo: "Cargo.toml",
 	maven: "pom.xml",
+	composer: "composer.json",
 } as const
 export const PACKAGE_PAGE_URL_PREFIXES = {
 	npm: "https://www.npmjs.com/package/",
@@ -69,6 +95,7 @@ export const PACKAGE_PAGE_URL_PREFIXES = {
 	pypi: "https://pypi.org/project/",
 	cargo: "https://crates.io/crates/",
 	maven: "https://central.sonatype.com/artifact/",
+	composer: "https://packagist.org/packages/",
 } as const
 
 /**
@@ -123,8 +150,8 @@ export const inspectionPackageChange = z.object({
 	packageVersionPublishedAt: z.string(),
 	declaringWorkspacePaths: z.array(z.string()),
 	declarationPath: z.string().optional(),
-	// the first line of the declaration that decides the version. set for a Maven package, whose version can come from a
-	// declaration that names no package
+	// the first line of the declaration that decides the version. set for a Composer package and for a Maven package,
+	// whose version can come from a declaration that names no package
 	declarationLine: z.number().optional(),
 	packageCallSites: z.array(packageCallSite),
 	packageChangeKinds: z.array(z.enum(packageChangeKinds)),

@@ -7,10 +7,10 @@ use crate::import_resolver::jvm_builds::{FileSite, JvmBuilds, NO_WORKSPACE, is_t
 use crate::jvm_syntax::declared_names::{DeclaredNames, FileId};
 use crate::jvm_syntax::facts::{FactId, JvmFileFacts, NO_FACT};
 use crate::jvm_syntax::linked_rules::LinkedRules;
-use crate::jvm_syntax::names::NameTable;
 use crate::jvm_syntax::project_types::ProjectTypes;
 use crate::jvm_syntax::selected_files::{SelectedFiles, to_stem};
 use crate::jvm_syntax::value_types::{TypeRef, ValueType};
+use crate::name_table::NameTable;
 
 /// Ends the name of the class that Java code reaches a Kotlin file's top-level declarations through.
 const FACADE_SUFFIX: &str = "Kt";

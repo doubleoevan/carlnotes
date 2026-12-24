@@ -51,10 +51,10 @@ import {
 	limitSessionMapIfEnabled,
 	planInspectionSubjectSessions,
 	remainingInspectionSubjects,
-	resolveInspectionModelFiles,
 } from "./inspectionSubjectSessions"
 import { recordSubjectTurn } from "./inspectionSubjectUsage"
 import type { InspectionContext } from "./readInspectionContext"
+import { keepServerNames } from "./serverPlaceholders"
 import { createSnapshotReadTools, runToolUses } from "./snapshotReadTools"
 import { toUniqueInspectionFindings } from "./verifyInspectionFinding"
 
@@ -67,7 +67,9 @@ export type InspectionFinderOptions = {
 		inspectionFindingCandidatesBySubject: Awaited<ReturnType<typeof collectInspectionFindingCandidates>> | undefined
 		sharedPromptPrefix: InspectionSessionEvidence["prompts"]["system"]
 	}
-	modelFiles?: Map<string, string>
+	// the snapshot's files as a model may read them, and the real name of each server placeholder in them
+	modelFiles: Map<string, string>
+	realNames?: ReadonlyMap<string, string>
 	dependencyFiles?: Map<string, string>
 	excerpts?: ReadonlyMap<string, string>
 	stopRequested?: () => Promise<boolean>
@@ -162,10 +164,10 @@ export async function runInspectionFindingPass(
 	}
 	const continueSession = (endedPass: InspectionFindingPassCheckpoint): Promise<InspectionFindingPassCheckpoint> =>
 		continueInspectionSession({ ...sessionScope, pass: endedPass })
-	// Mask secrets before constructing either prompt.
-	const maskedSnapshotFiles = resolveInspectionModelFiles(options)
+	// Build the shared prompts from the snapshot's files as a model may read them.
+	const { modelFiles } = options
 	const mapFilesByPath = new Map(map?.files.map((mapFile) => [mapFile.path, mapFile]))
-	const sharedPrompts = await buildUnscopedInspectionPrompts(options, hasScopedReads, maskedSnapshotFiles, map)
+	const sharedPrompts = await buildUnscopedInspectionPrompts(options, hasScopedReads, modelFiles, map)
 	const { decisions: previousDecisions = [] } = pass
 	const decisions = [...previousDecisions]
 	let reportedInspectionFindings = pass.findings
@@ -199,8 +201,8 @@ export async function runInspectionFindingPass(
 			? new Map([...snapshotFiles].filter(([filePath]) => allowedPaths.has(filePath)))
 			: snapshotFiles
 		const sessionFiles = hasScopedReads
-			? new Map([...maskedSnapshotFiles].filter(([filePath]) => allowedPaths.has(filePath)))
-			: maskedSnapshotFiles
+			? new Map([...modelFiles].filter(([filePath]) => allowedPaths.has(filePath)))
+			: modelFiles
 		// limit the tool map to the same redacted files
 		const sessionMap = limitSessionMapIfEnabled(map, sessionFiles)
 		const sessionPrompts =
@@ -224,6 +226,8 @@ export async function runInspectionFindingPass(
 			mapFilesByPath,
 			onDecision: (decision) => decisions.push(decision),
 			addInspectionFinding: (inspectionFinding) => {
+				// keep the real names with the finding, because a report can be published without its snapshot
+				keepServerNames(inspectionFinding, options.realNames)
 				if (
 					!reportedInspectionFindings.some(
 						(priorInspectionFinding) => priorInspectionFinding.fingerprint === inspectionFinding.fingerprint,

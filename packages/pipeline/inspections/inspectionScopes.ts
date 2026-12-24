@@ -6,7 +6,7 @@ import { SOURCE_READER_RULES_VERSION } from "@carlnotes/contracts/sourceReader"
 import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
 import { agentReadinessPaths } from "./inspectionAgentReadiness"
 import { isInspectionSupportPath } from "./inspectionFilePriority"
-import { isInspectableSource } from "./inspectionFileRules"
+import { isInspectableSource, isPhpPath } from "./inspectionFileRules"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRulebookPath } from "./inspectionRulebook"
 import {
@@ -17,7 +17,7 @@ import {
 import { findScreenLibraryPattern, hasSubjectOperation } from "./inspectionSubjectPatterns"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 8, duplication: 3, secrets: 9 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 9, duplication: 4, secrets: 10 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
@@ -55,7 +55,7 @@ const wholeSelectionSubjects = new Set<InspectionSubject>([
 const settingsPathPattern =
 	/(^|\/)(?:\.github\/|\.circleci\/|infra\/|deploy(?:ments?)?\/|(?:dockerfile|procfile|jenkinsfile|compose|docker-compose|fly|northflank|vercel|serverless|wrangler|\.env)\b)|\.(?:tf|dockerfile|toml|ini|conf|properties|ya?ml)$/i
 const frontendPathPattern =
-	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?|res\/layout[^/]*)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro)$/i
+	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?|res\/layout[^/]*)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro|blade\.php|phtml|twig)$/i
 const serverPathPattern =
 	/(?:^|\/)(?:server|api|routes?|handlers?|workers?|jobs?|middleware|auth|controllers?|services?|webhooks?)\/|(?:^|[./_-])(?:server|route|action|handler|worker|middleware|controller)[./_-]/i
 // Recognize source, guidance and worker entry points.
@@ -64,8 +64,13 @@ const serverEntryPattern =
 const webModulePattern = /\.[cm]?[jt]sx?$/i
 // recognize a server by its framework, browser code by its directive or its file type, and a worker by its path
 const serverRouterPattern = /['"](?:express|koa|@koa\/router|hono|fastify|node:http|@nestjs\/common)['"]/
-const clientDirectivePattern = /^\s*['"]use client['"]/m
+const clientDirectivePattern = /^[ \t]*['"]use client['"]/m
 const browserAssetPattern = /\.(?:css|scss|sass|less|html?|vue|svelte|astro)$/i
+// Mail templates, error pages and the frontend files of a new Laravel project are in projects with no screen of their
+// own.
+const mailOrErrorTemplatePattern =
+	/(?:^|\/)(?:(?:e?mails?|errors?)\/.+|error(?:[-_]?page|\d+)?(?:\.html)?)\.(?:blade\.php|html?|php|phtml|twig)$/i
+const newLaravelFilePattern = /(?:^|\/)resources\/(?:css\/app\.css|js\/bootstrap\.js)$/
 const workerPathPattern =
 	/(?:^|[./_-])(?:workers?|cron|jobs?|schedules?|queues?|consumers?|release|deploy(?:ments?)?)(?:[./_-]|$)/i
 type InspectionScopeOptions = {
@@ -126,8 +131,13 @@ function isServerSource(filePath: string, fileText: string, mapFile?: Inspection
 }
 
 // Find a whole page that a server file holds as text. An email has the same markup, so ask for a script or a folder.
+// PHP prints the markup between its blocks of code, so a tag after a block is enough.
 function hasInlinePage(filePath: string, fileText: string): boolean {
-	return /<!doctype html|<html\b/i.test(fileText) && (/<script\b/i.test(fileText) || frontendPathPattern.test(filePath))
+	const isWholePage = /<!doctype html|<html\b/i.test(fileText)
+	return (
+		(isWholePage && (/<script\b/i.test(fileText) || frontendPathPattern.test(filePath))) ||
+		(isPhpPath(filePath) && /(?:^|\?>)\s*<[a-z!]/i.test(fileText))
+	)
 }
 
 function isSubjectEvidence(
@@ -155,17 +165,42 @@ function isSubjectEvidence(
 	if (!isInspectableSource(filePath) && inspectionSubject !== "secrets" && inspectionSubject !== "configuration") {
 		return false
 	}
-	// Exclude comment-only lines and dependency prose from operation evidence.
-	const sourceCode = fileText.replace(/^\s*(?:\/\/|#|\/\*|\*).*$/gm, "")
+	// Exclude comment-only lines and dependency prose from operation evidence. In PHP a line can start with an attribute.
+	const commentLinePattern = isPhpPath(filePath)
+		? /^[ \t]*(?:\/\/|#(?!\[)|\/\*|\*).*$/gm
+		: /^[ \t]*(?:\/\/|#|\/\*|\*).*$/gm
+	const sourceCode = fileText.replace(commentLinePattern, "")
+
+	// count an SQL query for the database subject and for the injection subject
 	return (
 		hasSubjectOperation(inspectionSubject, filePath, sourceCode) ||
 		((inspectionSubject === "databaseQueries" || inspectionSubject === "injection") && hasSqlOperation(sourceCode))
 	)
 }
 
+// Say whether a project can have this file and no screen of its own. An unchanged entry script of Laravel draws
+// nothing, its welcome page links to a site with lessons, and its bundler's configuration names a plugin.
+function isProjectFileWithoutScreen(filePath: string, fileText: string): boolean {
+	if (mailOrErrorTemplatePattern.test(filePath) || newLaravelFilePattern.test(filePath)) {
+		return true
+	}
+
+	// count an entry script that draws something as a screen
+	const isEntryScript = /(?:^|\/)resources\/js\/app\.js$/.test(filePath)
+	return (
+		(isEntryScript && !hasSubjectOperation("frontendRenderingAndBundle", filePath, fileText)) ||
+		(/(?:^|\/)welcome\.blade\.php$/.test(filePath) && fileText.includes("laracasts.com")) ||
+		(/(?:^|\/)vite\.config\.\w+$/.test(filePath) && fileText.includes("laravel-vite-plugin"))
+	)
+}
+
 // Accept source that can draw a page or a screen, an Android layout, which draws one by itself, and a bundler's
 // configuration by the file's own name. A query or a shell script draws nothing.
-function isFrontendCodePath(filePath: string): boolean {
+function isFrontendCode(filePath: string, fileText: string): boolean {
+	if (isProjectFileWithoutScreen(filePath, fileText)) {
+		return false
+	}
+	// Check what the path can hold.
 	return (
 		(isInspectableSource(filePath) && !/\.(?:sql|(?:ba|z)?sh)$/i.test(filePath)) ||
 		/(?:^|\/)res\/layout[^/]*\/[^/]+\.xml$/i.test(filePath) ||
@@ -342,7 +377,10 @@ export function inspectionSubjectPaths({
 		return serverScope(snapshotFiles, filesByPath, eligiblePaths, applicablePaths)
 	}
 	// Settings, schemas and scripts in a folder named web or client are no frontend code of their own.
-	if (inspectionSubject === "frontendRenderingAndBundle" && !applicablePaths.some(isFrontendCodePath)) {
+	if (
+		inspectionSubject === "frontendRenderingAndBundle" &&
+		!applicablePaths.some((filePath) => isFrontendCode(filePath, snapshotFiles.get(filePath) ?? ""))
+	) {
 		return new Set()
 	}
 	return expandScope(

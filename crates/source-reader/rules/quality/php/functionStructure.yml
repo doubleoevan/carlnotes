@@ -1,0 +1,19 @@
+# finds a function over the line limit and a statement at the nesting limit. a candidate names the syntax that matched.
+# a closure counts toward the function around it, so a long route group is no candidate. an `if` right after an `else`
+# continues its chain and adds no level
+checkName: functionStructure
+subject: structure
+lineLimit: 80
+nestingLimit: 4
+functions:
+  - { kind: function_definition, name: FunctionDeclaration }
+  - { kind: method_declaration, name: MethodDeclaration }
+nestedStatements:
+  - { kind: if_statement, unlessParent: else_clause, name: IfStatement }
+  - { kind: for_statement, name: ForStatement }
+  - { kind: foreach_statement, name: ForeachStatement }
+  - { kind: while_statement, name: WhileStatement }
+  - { kind: do_statement, name: DoWhileStatement }
+  - { kind: switch_statement, name: SwitchStatement }
+  - { kind: match_expression, name: MatchExpression }
+  - { kind: try_statement, name: TryStatement }

@@ -6,11 +6,13 @@ import { evaluationSpend, withReleaseLedger } from "./inspectionEvalSpend"
 import { GO_FIXTURE_NAMES, loadNamedFixture } from "./inspectionFixtures"
 import { runSuite } from "./inspectionReleaseSuite"
 import { checkOrderCandidates } from "./jvmCandidates"
+import { checkRecipeCandidates } from "./phpCandidates"
 import { checkInventoryCandidates } from "./pythonCandidates"
 import { printExpectedStop, type ReleaseSpendLimit, readReleaseLimitDollars, stopsBeforeSuite } from "./releaseLimit"
 import {
 	applyEstimates,
 	JVM_SUITES,
+	PHP_SUITES,
 	priceReleasePlan,
 	RELEASE_PLAN_NAMES,
 	type ReleasePlanName,
@@ -54,11 +56,11 @@ export async function saveReleaseProgress(
 	)
 	const fullReadScore = scoreReadMode(suiteResults, "full")
 	const incrementalReadScore = scoreReadMode(suiteResults, "incremental")
-	// Keep the language fixtures outside the 97-unit denominator. Add the Rust or the JVM suites if the plan holds them.
+	// Keep the language fixtures outside the 97-unit denominator. Add the Rust, JVM or PHP suites if the plan holds them.
 	const languageSuiteKeys = [...GO_FIXTURE_NAMES, "tech-stack-go", "tech-stack-python"].map((fixtureName) =>
 		toSuiteKey(fixtureName, "full"),
 	)
-	const planSuiteKeys = [...RUST_SUITES, ...JVM_SUITES]
+	const planSuiteKeys = [...RUST_SUITES, ...JVM_SUITES, ...PHP_SUITES]
 		.map(([fixtureName, readMode]) => toSuiteKey(fixtureName, readMode))
 		.filter((suiteKey) => releasePlan.some((releaseSuite) => releaseSuite.key === suiteKey))
 	const independentSuites = [...languageSuiteKeys, ...planSuiteKeys].map((suiteKey) => {
@@ -240,7 +242,10 @@ async function checkPlanCandidates(planName: ReleasePlanName): Promise<void> {
 		await checkParcelCandidates(await loadNamedFixture("parcel-tracker"))
 	} else if (planName === "jvm-release") {
 		await checkOrderCandidates(await loadNamedFixture("order-fulfillment"))
+	} else if (planName === "php-release") {
+		await checkRecipeCandidates(await loadNamedFixture("recipe-marketplace"))
 	}
+	// Every plan reads the inventory fixture.
 	await checkInventoryCandidates(await loadNamedFixture("inventory-service"))
 }
 

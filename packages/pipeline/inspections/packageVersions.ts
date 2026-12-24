@@ -1,6 +1,7 @@
 // the version rules of every ecosystem, and the version forms of npm packages, Go modules, crates and Rust itself
 
 import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
+import { compareComposerVersions, isStableComposerVersion } from "./composerVersions"
 import { compareMavenVersions, isStableMavenVersion } from "./mavenVersions"
 import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
 
@@ -16,6 +17,7 @@ const VERSION_RULES: Record<PackageEcosystem, VersionRules> = {
 	pypi: { compareVersions: comparePythonVersions, isStableVersion: isStablePythonVersion },
 	cargo: SEMVER_RULES,
 	maven: { compareVersions: compareMavenVersions, isStableVersion: isStableMavenVersion },
+	composer: { compareVersions: compareComposerVersions, isStableVersion: isStableComposerVersion },
 }
 
 // a release with no prerelease: 1.2.3 on npm, and v1.2.3 or v2.0.0+incompatible for a Go module
@@ -149,7 +151,7 @@ export function satisfiesCargoRequirement(crateVersion: string, cargoRequirement
 
 // Cargo never compares the build part of a version or a comparator. Bun reads a hyphen in that part as a prerelease
 function removeBuildPart(versionText: string): string {
-	return versionText.replace(/\+.*$/, "")
+	return versionText.replace(/\+.*$/s, "")
 }
 
 /**

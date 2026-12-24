@@ -66,6 +66,12 @@ export const TECH_STACK_FIXTURES = {
 		maximumExtraCount: 0,
 		toExpectedFix: joinFixLines,
 	},
+	"tech-stack-php": {
+		digest: "e0b9e53e4f8d78a545f8c76c5fdd63539ac70b9e5c8c90bd0d9215eff68b4580",
+		minimumFoundCount: 3,
+		maximumExtraCount: 0,
+		toExpectedFix: joinFixLines,
+	},
 	"tech-stack": {
 		digest: "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
 		minimumFoundCount: 9,
@@ -386,8 +392,8 @@ async function findTechStackFindings({
 	return findInspectionFindings({
 		checkpointStore,
 		inspectionKind: "upgrades",
-		// the fixtures are public repositories, so a prompt keeps their public GitHub addresses
-		isPrivateRepository: false,
+		// the fixtures are public repositories, so a prompt keeps their addresses
+		repository: { githubRepositoryId: 1, visibility: "public" },
 		modulePaths: null,
 		readMode,
 		reservedCents: toInspectionReservationCents("upgrades"),
@@ -407,6 +413,7 @@ async function findTechStackFindings({
 			loadMavenEvidence: async (mavenCoordinate) => ({
 				releaseEvidence: await loadFrozenEvidence(toMavenPackageName(mavenCoordinate)),
 			}),
+			loadPackagistEvidence: loadFrozenEvidence,
 			save,
 		},
 	})

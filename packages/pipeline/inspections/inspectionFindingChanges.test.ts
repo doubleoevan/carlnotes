@@ -71,6 +71,53 @@ describe("an open or reopened finding", () => {
 	})
 })
 
+describe("the real names of a finding's server placeholders", () => {
+	// a name that an earlier Inspection stored, and one that this Inspection brings
+	const storedServerNames = { "private-server-0000000a": "nexus.acme.example" }
+	const newServerNames = { "path-0000000b": "v3/index.json" }
+	const storedFinding = toStored("open", { privateServerPlaceholders: storedServerNames })
+
+	test("are those of its earlier texts and of the new report", () => {
+		const findingChanges = toChanges({
+			storedFindings: [storedFinding],
+			reports: [toReport({ privateServerPlaceholders: newServerNames })],
+		})
+		expect(findingChanges.updates[0]?.fields.privateServerPlaceholders).toEqual({
+			...storedServerNames,
+			...newServerNames,
+		})
+
+		// a report that names no server leaves the stored names as they are
+		const changesWithoutNewNames = toChanges({ storedFindings: [storedFinding], reports: [toReport()] })
+		expect(changesWithoutNewNames.updates[0]?.fields).not.toHaveProperty("privateServerPlaceholders")
+	})
+
+	test("are those of its earlier texts and of the guidance that a recheck brings", () => {
+		// a present result with the severity and the hot path flag that its call returned
+		const recheckResult = {
+			...PRESENT["stored-1"],
+			severity: "high" as const,
+			isOnHotPath: true,
+			fixGuidance: "Pin the feed.",
+			evidenceDigest: "digest-1",
+			privateServerPlaceholders: newServerNames,
+		}
+		const findingChanges = toChanges({
+			storedFindings: [storedFinding],
+			recheckResults: { "stored-1": recheckResult },
+		})
+		expect(findingChanges.updates).toEqual([
+			{
+				id: "stored-1",
+				fields: expect.objectContaining({
+					fixGuidance: "Pin the feed.",
+					privateServerPlaceholders: { ...storedServerNames, ...newServerNames },
+				}),
+			},
+		])
+	})
+})
+
 describe("a fixed unverified finding", () => {
 	// the note of a mark fixed on December 1 that is still present at the Inspection's commit
 	const reason = "marked fixed on 2026-12-01, still present at abc1234"

@@ -8,9 +8,9 @@ import {
 	type QualityLead,
 	type ReadFields,
 	toDeclaredSymbol,
-	toLeadText,
 	toSourceText,
 } from "./jvmQualityTestFixtures"
+import { toLeadText } from "./sourceReadTestFixtures"
 
 test("a Java class with no caller and a name that no importer uses are no Cleanup leads", async () => {
 	// a bean that no selected file uses, a service that uses a repository, a second class of the repository's file

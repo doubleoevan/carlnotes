@@ -742,9 +742,10 @@ The existing guide SHALL describe the files each graded subject reads, scanner r
 
 ### Requirement: The Health Code Inspection page lists language support
 
-The guide SHALL list TypeScript, JavaScript, Go, Python, Rust, Java and Kotlin as fully supported and SHALL say that
-every other inspectable language is read-only. It SHALL say in customer language what each level covers: symbols and
-imports, static checks, verification by symbol and Tech Stack. It SHALL name the limits of Java and Kotlin support.
+The guide SHALL list TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin and PHP as fully supported and SHALL say
+that every other inspectable language is read-only. It SHALL say in customer language what each level covers: symbols
+and imports, static checks, verification by symbol and Tech Stack. It SHALL name the limits of Java and Kotlin support
+and of PHP support.
 
 #### Scenario: A reader has a Go service
 
@@ -781,6 +782,22 @@ imports, static checks, verification by symbol and Tech Stack. It SHALL name the
 - **AND** it says a password in a settings file or a call is found only if it holds a digit
 - **AND** it says Java deserialization and XML external entities are not checked
 
+#### Scenario: A reader has a PHP application
+
+- **WHEN** a reader checks whether PHP is supported
+- **THEN** the page lists PHP with full support and says Tech Stack reads `composer.json` and `composer.lock` and checks
+  Packagist
+
+#### Scenario: A reader wants the limits of PHP support
+
+- **WHEN** a reader looks for what PHP support leaves out
+- **THEN** the page says a Topic whose earlier Inspection read PHP as plain text gets one full read
+- **AND** it says Blade and Twig templates are read as text, with their loops and no PHP inside them
+- **AND** it says the local checks look for no unused code, no unused package and no import cycle
+- **AND** it says a package with only a class map, and two packages with one namespace, get no feature recommendation
+- **AND** it says that with no `composer.lock` only a requirement of one exact version is checked
+- **AND** it says routes and services in Symfony's YAML files are not read, and XML external entities are not checked
+
 ### Requirement: Docs pages state the current inspection size limit
 
 Every docs page that states the inspection size limit SHALL state the value of `INSPECTION_SIZE_LIMIT_BYTES` in
@@ -791,3 +808,16 @@ megabytes.
 - **WHEN** the limit changes
 - **THEN** the Health Code Inspection guide and the Add to AI guide state the new value
 - **AND** a test fails if either page states another value
+
+### Requirement: The docs say what a model reads of a private package server
+
+The guide's privacy section SHALL say that a model reads a placeholder in place of a private package server's name in a
+package file, that a reader who may see the code reads the real name, and that a credential in an address is never kept.
+It SHALL name what stays as written: package names, code, workflows and the text that people type. It SHALL promise
+nothing that no test shows.
+
+#### Scenario: A reader with a private feed
+
+- **WHEN** a reader wonders what Carl's models see of a private NuGet, npm, Python, Cargo, Maven or Composer server
+- **THEN** the page shows an address before and after
+- **AND** no page still says that a whole address is blanked, except for an address that can't be split safely

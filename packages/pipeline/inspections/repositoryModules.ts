@@ -3,6 +3,7 @@
 import { type RepositoryModule, ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
 import { z } from "zod"
 import { toFileModulePath, toInspectableFiles } from "./inspectableFiles"
+import { toPhpTreeRules } from "./phpTreeRules"
 import { RepositoryReadError, type RepositoryTreeEntry } from "./repositoryReader"
 
 // a root workspace manifest, the file that marks each member folder, and the reader of its member patterns
@@ -56,6 +57,7 @@ export function detectRepositoryModules({
 	// find the workspace members, then put every file in the one module it belongs to
 	const memberPaths = findWorkspaceMemberPaths({ treeEntries, manifestTexts })
 	const memberFolders = new Set(memberPaths)
+	const phpTreeRules = toPhpTreeRules(treeEntries)
 	const moduleTreeEntries = Map.groupBy(treeEntries, (treeEntry) =>
 		toFileModulePath({ path: treeEntry.path, memberFolders }),
 	)
@@ -69,6 +71,7 @@ export function detectRepositoryModules({
 			inspectionKind,
 			modulePaths: [modulePath],
 			memberPaths: memberPaths.length ? [modulePath] : [],
+			phpTreeRules,
 		}).inspectableBytes,
 	}))
 
@@ -200,7 +203,7 @@ function readPnpmWorkspacePackages(manifestText: string): string[] {
 	const followingLines = lines.slice(packagesLineIndex + 1)
 	const nextKeyOffset = followingLines.findIndex((line) => /^[^\s-]/.test(line))
 	const listLines = nextKeyOffset === -1 ? followingLines : followingLines.slice(0, nextKeyOffset)
-	return listLines.flatMap((line) => line.trim().match(/^-\s*(.+)$/)?.[1] ?? []).map(toUnquoted)
+	return listLines.flatMap((line) => line.trim().match(/^-\s*(\S.*)$/s)?.[1] ?? []).map(toUnquoted)
 }
 
 // read the use directives of a go.work, in the single form and the block form
@@ -211,11 +214,14 @@ function readGoWorkUses(manifestText: string): string[] {
 		.map((line) => toUncommentedLine({ line, commentMarker: "//" }))
 		.join("\n")
 
-	// read each block's paths, then each single directive's path
-	const blockPaths = [...goWorkText.matchAll(/^\s*use\s*\(([^)]*)\)/gm)].flatMap((blockMatch) =>
+	// read each block's paths, then each single directive's path. a block that nothing closes ends with the file, so a
+	// hostile file is read once
+	const blockPaths = [...goWorkText.matchAll(/^[ \t]*use[ \t]*\(([^)]*)/gm)].flatMap((blockMatch) =>
 		(blockMatch[1] ?? "").split(/\s+/).filter(Boolean),
 	)
-	const singlePaths = [...goWorkText.matchAll(/^\s*use\s+([^\s(]\S*)/gm)].map((singleMatch) => singleMatch[1] ?? "")
+	const singlePaths = [...goWorkText.matchAll(/^[ \t]*use[ \t]+([^\s(]\S*)/gm)].map(
+		(singleMatch) => singleMatch[1] ?? "",
+	)
 	return [...blockPaths, ...singlePaths]
 }
 
@@ -232,7 +238,7 @@ function readCargoWorkspaceMembers(manifestText: string): string[] {
 	const tableLines = lines.slice(workspaceLineIndex + 1)
 	const nextTableOffset = tableLines.findIndex((line) => line.trim().startsWith("["))
 	const workspaceTableText = (nextTableOffset === -1 ? tableLines : tableLines.slice(0, nextTableOffset)).join("\n")
-	const membersMatch = workspaceTableText.match(/^\s*members\s*=\s*\[([^\]]*)\]/m)
+	const membersMatch = workspaceTableText.match(/^[ \t]*members[ \t]*=[ \t]*\[([^\]]*)/m)
 	return [...(membersMatch?.[1] ?? "").matchAll(/"([^"]*)"|'([^']*)'/g)].map(
 		(memberMatch) => memberMatch[1] ?? memberMatch[2] ?? "",
 	)

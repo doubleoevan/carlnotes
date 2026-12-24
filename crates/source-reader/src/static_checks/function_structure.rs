@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use serde::Deserialize;
-use tree_sitter::Node;
+use tree_sitter::{Language, Node};
 
 use crate::language::SyntaxLanguage;
 use crate::read_result::SourceCandidate;
@@ -11,6 +11,19 @@ use crate::rules::{RuleError, parse_rule_file};
 use crate::shared_text::SharedText;
 use crate::static_checks::ParsedFile;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_end_line, to_line, to_tree};
+
+/// Names the rule folder of each language that has the check.
+const RULE_FOLDERS: [(SyntaxLanguage, &str); 9] = [
+    (SyntaxLanguage::TypeScript, "typescript"),
+    (SyntaxLanguage::Tsx, "typescript"),
+    (SyntaxLanguage::JavaScript, "typescript"),
+    (SyntaxLanguage::Go, "go"),
+    (SyntaxLanguage::Python, "python"),
+    (SyntaxLanguage::Rust, "rust"),
+    (SyntaxLanguage::Java, "java"),
+    (SyntaxLanguage::Kotlin, "kotlin"),
+    (SyntaxLanguage::Php, "php"),
+];
 
 /// Holds the rule of one language as its file writes it.
 #[derive(Debug, Deserialize)]
@@ -57,70 +70,55 @@ enum SyntaxRole {
     NestedStatement,
 }
 
-/// Holds one language's rule with its syntax by kind.
+/// Holds one language's rule with its syntax by the numbers that the grammar gives the kinds. The check looks at every
+/// node of a file, and a number is found faster than a kind's name.
 struct LanguageStructure {
     /// Holds the rule.
     rule: FunctionStructureRule,
-    /// Holds the role of each kind that the rule names.
-    roles_by_kind: HashMap<String, SyntaxRole>,
+    /// Holds the role of each kind by the kind's number.
+    syntax_roles: Vec<Option<SyntaxRole>>,
     /// Holds the parent kind under which a kind adds no nesting level.
-    chain_parents_by_kind: HashMap<String, String>,
+    chain_parents: HashMap<u16, u16>,
 }
 
 /// Holds the check for every language that has it.
 pub struct FunctionStructure {
-    /// Holds the rule of TypeScript and JavaScript.
-    script_structure: Option<LanguageStructure>,
-    /// Holds the rule of Go.
-    go_structure: Option<LanguageStructure>,
-    /// Measure Python functions and methods.
-    python_structure: Option<LanguageStructure>,
-    /// Holds the rule of Rust.
-    rust_structure: Option<LanguageStructure>,
-    /// Holds the rule of Java.
-    java_structure: Option<LanguageStructure>,
-    /// Holds the rule of Kotlin.
-    kotlin_structure: Option<LanguageStructure>,
+    /// Holds the rule of each language. An inspection kind without the check has none.
+    language_structures: HashMap<SyntaxLanguage, LanguageStructure>,
 }
 
 impl FunctionStructure {
-    /// Loads the rules of an inspection kind's folder. A kind without the check has none.
+    /// Loads the rules of an inspection kind's folder.
     pub fn load(rules_folder: &str) -> Result<Self, RuleError> {
-        let load_structure = |language_folder: &str| {
-            parse_rule_file(&format!("{rules_folder}/{language_folder}/functionStructure.yml"))
-                .map(|structure_rule| structure_rule.map(LanguageStructure::new))
-        };
-        Ok(Self {
-            script_structure: load_structure("typescript")?,
-            go_structure: load_structure("go")?,
-            python_structure: load_structure("python")?,
-            rust_structure: load_structure("rust")?,
-            java_structure: load_structure("java")?,
-            kotlin_structure: load_structure("kotlin")?,
-        })
+        let mut language_structures = HashMap::new();
+        for (syntax_language, language_folder) in RULE_FOLDERS {
+            let rule_path = format!("{rules_folder}/{language_folder}/functionStructure.yml");
+
+            // keep a rule for each of TypeScript, TSX and JavaScript, because their grammars give one kind different
+            // numbers
+            if let Some(structure_rule) = parse_rule_file(&rule_path)? {
+                let language_structure = LanguageStructure::new(structure_rule, &syntax_language.to_parser_language());
+                language_structures.insert(syntax_language, language_structure);
+            }
+        }
+        Ok(Self { language_structures })
     }
 
     /// Lists a file's long functions and deeply nested statements.
     pub fn list_candidates(&self, path: &str, parsed_file: ParsedFile<'_>) -> Vec<SourceCandidate> {
-        let language_structure = match parsed_file.language {
-            SyntaxLanguage::Go => &self.go_structure,
-            SyntaxLanguage::Python => &self.python_structure,
-            SyntaxLanguage::Rust => &self.rust_structure,
-            SyntaxLanguage::Java => &self.java_structure,
-            SyntaxLanguage::Kotlin => &self.kotlin_structure,
-            _ => &self.script_structure,
-        };
         let root_node = to_tree(parsed_file.syntax_root).root_node();
-        language_structure
-            .as_ref()
+        self.language_structures
+            .get(&parsed_file.language)
             .map(|language_structure| language_structure.list_candidates(path, root_node))
             .unwrap_or_default()
     }
 }
 
 impl LanguageStructure {
-    /// Indexes a rule's syntax by kind.
-    fn new(rule: FunctionStructureRule) -> Self {
+    /// Indexes a rule's syntax by the numbers of its kinds.
+    fn new(rule: FunctionStructureRule, parser_language: &Language) -> Self {
+        let to_kind_number = |kind_name: &str| parser_language.id_for_node_kind(kind_name, true);
+
         // pair each syntax entry with its role
         let functions = rule
             .functions
@@ -132,66 +130,76 @@ impl LanguageStructure {
             .map(|syntax_entry| (syntax_entry, SyntaxRole::NestedStatement));
 
         // keep one role for each kind. a kind has one role no matter how many names the kind can show
-        let roles_by_kind = functions
-            .chain(nested_statements)
-            .map(|(syntax, syntax_role)| (syntax.kind.clone(), syntax_role))
-            .collect();
+        let mut syntax_roles = vec![None; parser_language.node_kind_count()];
+        for (named_syntax, syntax_role) in functions.chain(nested_statements) {
+            syntax_roles[usize::from(to_kind_number(&named_syntax.kind))] = Some(syntax_role);
+        }
 
         // keep the parent that makes a statement continue a chain, as `else` does for an `if`
-        let chain_parents_by_kind = rule
-            .nested_statements
-            .iter()
-            .filter_map(|syntax| Some((syntax.kind.clone(), syntax.unless_parent.clone()?)))
-            .collect();
+        let to_chain_parent = |named_syntax: &NamedSyntax| {
+            let chain_parent = named_syntax.unless_parent.as_deref()?;
+            Some((to_kind_number(&named_syntax.kind), to_kind_number(chain_parent)))
+        };
+        let chain_parents = rule.nested_statements.iter().filter_map(to_chain_parent).collect();
         Self {
             rule,
-            roles_by_kind,
-            chain_parents_by_kind,
+            syntax_roles,
+            chain_parents,
         }
     }
 
     /// Lists the long functions and deeply nested statements of a tree.
     fn list_candidates(&self, path: &str, root_node: Node<'_>) -> Vec<SourceCandidate> {
         let mut candidates = Vec::new();
-        let mut open_kinds_and_depths: Vec<(&str, usize)> = Vec::new();
+        let mut open_nodes: Vec<(Node<'_>, usize)> = Vec::new();
 
         // keep the depth of each open node
         for walk_step in SyntaxWalk::new(root_node) {
             let WalkStep::Enter(node) = walk_step else {
-                open_kinds_and_depths.pop();
+                open_nodes.pop();
                 continue;
             };
-            let (parent_kind, parent_depth) = open_kinds_and_depths.last().copied().unwrap_or(("", 0));
-            let syntax_role = self.roles_by_kind.get(node.kind()).copied().filter(|_| node.is_named());
+            let parent_node = open_nodes.last().map(|(parent_node, _)| *parent_node);
+            let parent_depth = open_nodes.last().map_or(0, |(_, nesting_depth)| *nesting_depth);
+
+            // skip a node with no role, as most nodes are
+            let Some(syntax_role) = self.syntax_roles.get(usize::from(node.kind_id())).copied().flatten() else {
+                open_nodes.push((node, parent_depth));
+                continue;
+            };
 
             // a statement that continues a chain nests no deeper than the statement before it
-            let chain_parent = self.chain_parents_by_kind.get(node.kind());
-            let continues_chain = chain_parent.is_some_and(|chain_parent| chain_parent == parent_kind);
-            let is_nested_statement = syntax_role == Some(SyntaxRole::NestedStatement) && !continues_chain;
+            let chain_parent = self.chain_parents.get(&node.kind_id()).copied();
+            let parent_kind = parent_node.map(|parent_node| parent_node.kind_id());
+            let continues_chain = chain_parent.is_some() && chain_parent == parent_kind;
+            let is_nested_statement = syntax_role == SyntaxRole::NestedStatement && !continues_chain;
             let nesting_depth = parent_depth + usize::from(is_nested_statement);
 
             // count the lines of a function and the nested statements around a statement
-            let is_long_function = syntax_role == Some(SyntaxRole::Function)
-                && to_end_line(node) - to_line(node) + 1 > self.rule.line_limit;
+            let is_long_function =
+                syntax_role == SyntaxRole::Function && to_end_line(node) - to_line(node) + 1 > self.rule.line_limit;
             let is_deeply_nested = is_nested_statement && nesting_depth == self.rule.nesting_limit;
             if is_long_function || is_deeply_nested {
                 candidates.push(SourceCandidate {
                     path: path.into(),
                     line: to_line(node),
                     check_name: self.rule.check_name.as_str().into(),
-                    check_observation: self.to_syntax_name(node, parent_kind).as_deref().map(SharedText::from),
+                    check_observation: self.to_syntax_name(node, parent_node).as_deref().map(SharedText::from),
                     subject: self.rule.subject.as_str().into(),
+                    query_location: None,
+                    has_request_data: false,
                 });
             }
-            open_kinds_and_depths.push((node.kind(), nesting_depth));
+            open_nodes.push((node, nesting_depth));
         }
         candidates
     }
 
     /// Names a node by the first entry that fits it.
-    fn to_syntax_name(&self, node: Node<'_>, parent_kind: &str) -> Option<String> {
+    fn to_syntax_name(&self, node: Node<'_>, parent_node: Option<Node<'_>>) -> Option<String> {
         let to_field_kind = |field_name| node.child_by_field_name(field_name).map(|field_node| field_node.kind());
         let (operator_kind, name_kind) = (to_field_kind("operator"), to_field_kind("name"));
+        let parent_kind = parent_node.map(|parent_node| parent_node.kind());
 
         // take the first entry that fits. the entries are in order and a narrower entry comes first
         self.rule
@@ -201,7 +209,7 @@ impl LanguageStructure {
             // every condition that the entry names has to hold
             .find(|syntax_entry| {
                 syntax_entry.kind == node.kind()
-                    && syntax_entry.parent.as_ref().is_none_or(|parent| parent == parent_kind)
+                    && (syntax_entry.parent.is_none() || syntax_entry.parent.as_deref() == parent_kind)
                     && (syntax_entry.operator.is_none() || syntax_entry.operator.as_deref() == operator_kind)
                     && (syntax_entry.name_kind.is_none() || syntax_entry.name_kind.as_deref() == name_kind)
             })

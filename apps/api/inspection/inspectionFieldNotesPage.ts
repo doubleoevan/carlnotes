@@ -8,10 +8,21 @@ import {
 import { db } from "@carlnotes/db"
 import { toActivatedAfterFilter } from "@carlnotes/db/contentFilters"
 import { inspectionFieldNoteCorrection } from "@carlnotes/db/inspectionFieldNoteFeedback"
-import { inspectionFieldNoteFeedback, inspectionFieldNotes, inspections } from "@carlnotes/db/schema/inspections"
+import {
+	inspectionFieldNoteFeedback,
+	inspectionFieldNotes,
+	inspectionFindings,
+	inspections,
+} from "@carlnotes/db/schema/inspections"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, count, desc, eq, sql } from "drizzle-orm"
+import {
+	hasServerPlaceholder,
+	restoreServerNames,
+	type ServerNames,
+	toSpokenServerNames,
+} from "@carlnotes/pipeline/inspections/serverPlaceholders"
+import { and, count, desc, eq, isNotNull, sql } from "drizzle-orm"
 
 // the reader, null for a visitor, the inspection Topic, and the one-based page
 type LoadInspectionFieldNotesPageOptions = { topicId: string; userId: string | null; page: number }
@@ -50,12 +61,17 @@ export async function loadInspectionFieldNotesPage({
 		.limit(TOPIC_MEMORY_PAGE_SIZE)
 		.offset((toTopicMemoryPageNumber(page, pageCount) - 1) * TOPIC_MEMORY_PAGE_SIZE)
 
-	// each field note as a topic memory with the reader's own thumb
+	// load the real names of private servers only for a page that holds a placeholder. most Topics have none
+	const hasNoteWithPlaceholder = fieldNoteRows.some(({ text }) => hasServerPlaceholder(text))
+	const serverNames = hasNoteWithPlaceholder ? await loadTopicServerNames(topicId) : null
+
+	// each field note as a topic memory with the reader's own thumb. the text says "your private package server" for an
+	// placeholder that no finding holds, such as one from the architecture
 	const items = fieldNoteRows.map(
 		({ id, text, correction, firstInspectionStartedAt, episodeNumber, rating, note }) => ({
 			id,
 			kind: correction === null ? ("fact" as const) : ("correction" as const),
-			text,
+			text: toSpokenServerNames(restoreServerNames(text, serverNames)),
 			factDate: null,
 			person: null,
 			firstScanAt: firstInspectionStartedAt.toISOString(),
@@ -65,6 +81,15 @@ export async function loadInspectionFieldNotesPage({
 		}),
 	)
 	return { items, pageCount }
+}
+
+// the real name of each server placeholder in the Topic's findings. a reader of the Topic may read every finding
+async function loadTopicServerNames(topicId: string): Promise<ServerNames> {
+	const findingRows = await db
+		.select({ serverNames: inspectionFindings.privateServerPlaceholders })
+		.from(inspectionFindings)
+		.where(and(eq(inspectionFindings.topicId, topicId), isNotNull(inspectionFindings.privateServerPlaceholders)))
+	return Object.assign({}, ...findingRows.map(({ serverNames }) => serverNames))
 }
 
 // a Topic's active field notes that the reader may read, those whose first Inspection started after the reader's

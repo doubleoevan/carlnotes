@@ -1,9 +1,11 @@
+import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import { readSymbolRanges } from "@carlnotes/pipeline/inspections/inspectionSymbolRanges"
 import { collectPerformanceCandidates } from "@carlnotes/pipeline/inspections/performanceCandidates"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import type { InspectionFixture } from "./inspectionFixtures"
 
-// the candidate of a planted finding type: its subject, its check and the line of its operation
+// the candidate of a planted finding: its subject, its check and the line of its operation. a map of them is keyed by
+// the label's finding type, or by the label's symbol name if a fixture plants a type twice
 export type ExpectedCandidate = [subject: string, checkName: string, line: number]
 
 /**
@@ -26,6 +28,10 @@ export async function checkLabelledCandidates(
 	const inspectionFindingCandidatesBySubject = collectPerformanceCandidates({ sourceCandidates, repositoryMap })
 	const selectedInspectionFindingCandidates = [...inspectionFindingCandidatesBySubject.values()].flat()
 	function listSymbolCandidates(filePath: string, symbolName: string): typeof selectedInspectionFindingCandidates {
+		// A label of a template names the whole file.
+		if (symbolName === MODULE_SYMBOL_NAME) {
+			return selectedInspectionFindingCandidates.filter(({ path }) => path === filePath)
+		}
 		// Locate each label in its own source range. A label can name a method with its class.
 		const labelledFile = repositoryMap.files.find((mapFile) => mapFile.path === filePath)
 		const symbolRanges = readSymbolRanges({ mapFile: labelledFile, symbolName })
@@ -43,18 +49,19 @@ export async function checkLabelledCandidates(
 		throw new Error(`The ${shortFixtureName} labels changed`)
 	}
 	for (const plantedFinding of labels.plantedFindings) {
-		const expectedCandidate = expectedCandidates.get(plantedFinding.findingType)
+		const { symbolName, findingType } = plantedFinding
+		const expectedCandidate = expectedCandidates.get(symbolName) ?? expectedCandidates.get(findingType)
 		// Match both the subject and the original operation line.
 		if (
 			!expectedCandidate ||
-			!listSymbolCandidates(plantedFinding.filePath, plantedFinding.symbolName).some(
+			!listSymbolCandidates(plantedFinding.filePath, symbolName).some(
 				(inspectionFindingCandidate) =>
 					inspectionFindingCandidate.subject === expectedCandidate[0] &&
 					inspectionFindingCandidate.checkName === expectedCandidate[1] &&
 					inspectionFindingCandidate.line === expectedCandidate[2],
 			)
 		) {
-			throw new Error(`Missing ${shortFixtureName} candidate for ${plantedFinding.findingType}`)
+			throw new Error(`Missing ${shortFixtureName} candidate for ${findingType} in ${symbolName}`)
 		}
 	}
 	// Reject candidates on the bounded controls.

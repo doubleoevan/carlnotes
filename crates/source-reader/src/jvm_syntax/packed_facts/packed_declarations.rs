@@ -3,7 +3,7 @@
 use crate::jvm_syntax::facts::{
     FetchMode, JvmAnnotation, JvmField, JvmFunction, JvmImport, JvmType, JvmTypeAlias, WrittenType,
 };
-use crate::jvm_syntax::packed_facts::packed_numbers::{FactReader, FactWriter};
+use crate::packed_numbers::{FactReader, FactWriter};
 
 /// Writes an import.
 pub(super) fn write_import(fact_writer: &mut FactWriter, jvm_import: &JvmImport) {

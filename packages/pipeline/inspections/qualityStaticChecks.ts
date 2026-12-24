@@ -3,12 +3,13 @@ import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { isGoPath } from "./goModules"
 import { toCloneSearchOrder } from "./inspectionClonePairs"
-import { limitInspectionMap } from "./inspectionRepositoryMap"
+import { isPhpPath } from "./inspectionFileRules"
+import { type InspectionRepositoryMapFile, limitInspectionMap } from "./inspectionRepositoryMap"
 import { type InspectionRulebook, readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import { isJvmPath, isJvmSourcePath, isRustPath } from "./packageManifestPaths"
-import { readQualityFileFacts } from "./qualityFileFacts"
+import { isLoadedByClassName, readQualityFileFacts } from "./qualityFileFacts"
 import { collectQualityInspectionFindingCandidates } from "./qualityInspectionFindingCandidates"
 import type { SnapshotFile, SnapshotFileSource } from "./snapshotStream"
 
@@ -44,16 +45,22 @@ function hasNoExportLimit(filePath: string): boolean {
 	return isGoPath(filePath) || isRustPath(filePath) || isJvmPath(filePath)
 }
 
-// whether a symbol is one of the file's own public declarations. a member of a class is left out
-function isPublicDeclaration(symbol: InspectionSourceRead["map"]["files"][number]["symbols"][number]): boolean {
-	return symbol.exported && !symbol.container && /^(?:[A-Z]|use[A-Z])/.test(symbol.name)
+// the file's own public declarations. a member of a class is left out, and so is a function of a PHP file
+function listPublicDeclarations(mapFile: InspectionRepositoryMapFile): typeof mapFile.symbols {
+	const isPhpFile = isPhpPath(mapFile.path)
+	return mapFile.symbols.filter(
+		(fileSymbol) =>
+			fileSymbol.exported &&
+			!fileSymbol.container &&
+			(isPhpFile ? fileSymbol.kind !== "function" : /^(?:[A-Z]|use[A-Z])/.test(fileSymbol.name)),
+	)
 }
 
 // the symbols of a file that a check reads
-function importableSymbols(file: InspectionSourceRead["map"]["files"][number]): typeof file.symbols {
-	// the checks only count the public declarations of a long Java or Kotlin file
-	if (isJvmPath(file.path)) {
-		return file.lines > LONG_FILE_LINES ? file.symbols.filter(isPublicDeclaration) : []
+function importableSymbols(file: InspectionRepositoryMapFile): typeof file.symbols {
+	// list only what the checks count, the public declarations of a PHP file and of a long Java or Kotlin file
+	if (isLoadedByClassName(file.path)) {
+		return isPhpPath(file.path) || file.lines > LONG_FILE_LINES ? listPublicDeclarations(file) : []
 	}
 	const exported = file.symbols.filter((symbol) => symbol.exported && symbol.kind !== "method")
 	if (!file.path.endsWith(".py")) {
@@ -75,7 +82,7 @@ export function toQualityStaticChecksInput(
 	files: Map<string, string>,
 	sourceRead: InspectionSourceRead,
 ): { request: QualityStaticChecksRequest; files: SnapshotFile[] } {
-	// keep the map entries of the script, Python, Go, Rust, Java and Kotlin files alone. the checks read the imports
+	// keep the map entries of the script, Python, Go, Rust, Java, Kotlin and PHP files alone. the checks read the imports
 	// between these files. a Gradle build script is a manifest, so its entry is left out
 	const mappedSourceFiles = new Map(
 		[...files].filter(
@@ -84,7 +91,8 @@ export function toQualityStaticChecksInput(
 				isGoPath(filePath) ||
 				filePath.endsWith(".py") ||
 				isRustPath(filePath) ||
-				isJvmSourcePath(filePath),
+				isJvmSourcePath(filePath) ||
+				isPhpPath(filePath),
 		),
 	)
 	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, mappedSourceFiles)
@@ -102,10 +110,10 @@ export function toQualityStaticChecksInput(
 		routes: EMPTY_LIST,
 		jobs: EMPTY_LIST,
 		queries: EMPTY_LIST,
-		// drop the imports that a Java or Kotlin file resolves to no selected file. the dependency checks compare
-		// imports with npm, Go and Python declarations, and a Java or Kotlin import names none of those packages
-		unresolved: isJvmPath(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.unresolved),
-		resolvedPackages: isJvmPath(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.resolvedPackages ?? []),
+		// drop the imports that a Java, Kotlin or PHP file resolves to no selected file. the dependency checks compare
+		// imports with npm, Go and Python declarations, and an import of these languages names none of those packages
+		unresolved: isLoadedByClassName(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.unresolved),
+		resolvedPackages: isLoadedByClassName(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.resolvedPackages ?? []),
 	}))
 
 	// keep one call site for each package and folder. one call site proves that the folder's workspace uses the package
@@ -215,7 +223,7 @@ export async function runQualityStaticChecks(
 	for (const mapFile of repositoryMap.files) {
 		// count the file's own public declarations
 		const path = mapFile.path
-		const declaredSymbols = mapFile.symbols.filter(isPublicDeclaration)
+		const declaredSymbols = listPublicDeclarations(mapFile)
 		if (mapFile.lines > LONG_FILE_LINES || (declaredSymbols.length >= 3 && !hasNoExportLimit(path))) {
 			reportInspectionFindingCandidate(
 				"structure",
@@ -231,12 +239,11 @@ export async function runQualityStaticChecks(
 			reportInspectionFindingCandidate("structure", path, line, "functionStructure", checkObservation)
 		}
 	}
-	// visit each edge once and identify back edges on the active path. leave Go, Rust, Java and Kotlin files out.
-	// Go and Cargo refuse a cycle between packages. the files of one Go, Java or Kotlin package and the modules of one
-	// Rust crate use each other freely
+	// visit each edge once and identify back edges on the active path. leave Go, Rust, Java, Kotlin and PHP files out,
+	// because their compilers refuse a cycle of packages or their files can use each other without harm
 	const importEdges = new Map(
 		repositoryMap.files
-			.filter(({ path }) => !isGoPath(path) && !isRustPath(path) && !isJvmPath(path))
+			.filter(({ path }) => !isGoPath(path) && !isRustPath(path) && !isLoadedByClassName(path))
 			.map((mapFile) => [mapFile.path, mapFile.references]),
 	)
 	const seen = new Set<string>()

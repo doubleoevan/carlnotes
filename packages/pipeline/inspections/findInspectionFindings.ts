@@ -5,6 +5,7 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingUsage } from "@carlnotes/contracts/inspectionFindings"
 import { currentInspectionModel, withInspectionStep } from "@carlnotes/models/inspectionModelCalls"
+import type { PackageRepository } from "./dependencyAddresses"
 import { toInspectionApplicableSubjects } from "./inspectionApplicableSubjects"
 import {
 	createMemoryCheckpointStore,
@@ -28,7 +29,7 @@ import {
 	readInspectionArchitecture,
 } from "./readInspectionArchitecture"
 import type { InspectionContext } from "./readInspectionContext"
-import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
+import { readServerNames, redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
@@ -46,8 +47,8 @@ const INSPECTION_FINDERS: Record<InspectionKind, InspectionFinder> = {
 // the snapshot, its source read, the commit's tree, the context, the reserved cents and the store of the finding work
 export type FindInspectionFindingsOptions = {
 	packageChangeRead?: PackageChangeRead
-	// whether the repository is private, which decides the addresses that a model may read. left out means private
-	isPrivateRepository?: boolean
+	// the repository that the files belong to, which decides the server names that a model may read
+	repository: PackageRepository
 	inspectionKind: InspectionKind
 	readerVersion?: 1 | 2
 	scopedReads?: boolean
@@ -123,9 +124,13 @@ export async function findInspectionFindings({
 			...options,
 			stopRequested: options.stopRequested,
 			dependencyFiles,
-			modelFiles: redactInspectionModelFiles(inspectionKind, selectedFiles, snapshotFiles, {
-				isPrivateRepository: options.isPrivateRepository,
+			modelFiles: redactInspectionModelFiles({
+				inspectionKind,
+				selectionFiles: selectedFiles,
+				snapshotFiles,
+				repository: options.repository,
 			}),
+			realNames: readServerNames(snapshotFiles, options.repository),
 			snapshotFiles: selectedFiles,
 			pass,
 			savePass,
@@ -318,7 +323,7 @@ async function loadArchitecture(
 			treeEntries: treeEntries.filter((entry) => snapshotFiles.has(entry.path)),
 			snapshotFiles,
 			fieldNotes,
-			isPrivateRepository: options.isPrivateRepository,
+			repository: options.repository,
 			limitCents: Math.floor(limitCents / 3),
 		}
 		const {

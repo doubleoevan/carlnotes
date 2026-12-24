@@ -12,6 +12,7 @@ ast-grep-language = { version = "=0.51.4", default-features = false, features = 
     "tree-sitter-go",
     "tree-sitter-java",
     "tree-sitter-kotlin",
+    "tree-sitter-php",
     "tree-sitter-python",
     "tree-sitter-rust",
     "tree-sitter-javascript",
@@ -19,12 +20,15 @@ ast-grep-language = { version = "=0.51.4", default-features = false, features = 
 ] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 quick-xml = { version = "=0.43.0", default-features = false }
+# mimalloc gives the parser its memory. parser_allocator.rs says why
+libmimalloc-sys = { version = "=0.1.49", features = ["extended"] }
 regex = "=1.13.2"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = "=0.11.3"
 thiserror = "=2.0.21"
 tree-sitter = "=0.27.3"
+tree-sitter-php = "=0.25.2"
 
 # macOS reports a process's peak memory only through getrusage. on Linux the source reader reads /proc
 [target.'cfg(target_os = "macos")'.dependencies]

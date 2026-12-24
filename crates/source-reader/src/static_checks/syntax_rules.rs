@@ -124,6 +124,8 @@ impl SyntaxRules {
                     check_name: syntax_rule.check_name.as_str().into(),
                     check_observation: syntax_rule.to_observation(&node_match).as_deref().map(SharedText::from),
                     subject: syntax_rule.subject.as_str().into(),
+                    query_location: None,
+                    has_request_data: false,
                 });
             }
         }

@@ -12,8 +12,8 @@ const SYMBOL_LINES_LIMIT = 600
 const WINDOW_LINES_BEFORE = 50
 const WINDOW_LINES_AFTER = 49
 
-// the separators between a symbol name's segments: a dot, two colons, or a hash
-const SYMBOL_SEGMENT_SEPARATOR = /\.|::|#/
+// the separators between a symbol name's segments: a dot, two colons, a hash, or the arrow and the backslash of PHP
+const SYMBOL_SEGMENT_SEPARATOR = /\.|::|#|->|\\/
 
 // what a fingerprint is of
 export type InspectionFindingFingerprintParts = {

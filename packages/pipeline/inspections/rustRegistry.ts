@@ -1,32 +1,30 @@
 // read a crate's public metadata from crates.io and build the crate's release evidence
 
 import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
-import type { TakeRateLimitSlotOptions } from "@carlnotes/db/redisRateLimits"
-import { waitForRateLimitSlot } from "@carlnotes/db/waitForRateLimitSlot"
 import { z } from "zod"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
-import { PackageRegistryError, type RegistryDocumentCache, readRegistryDocument } from "./packageRegistryFetch"
+import type { PackageChangeRead } from "./packageChangeFinder"
+import {
+	PackageRegistryError,
+	REGISTRY_CLIENT_HEADERS,
+	type RegistryDocumentCache,
+	readRegistryDocument,
+} from "./packageRegistryFetch"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { createUpstreamEvidenceReader, type PackageUpstream } from "./packageUpstreamEvidence"
 import { isCrateVersion, isStableVersion } from "./packageVersions"
+import { createPublicPackageRecord } from "./publicPackageRecord"
+import type { PackageRegistry } from "./registryPackageChanges"
+import { createRegistryRequestPace } from "./registryRequestPace"
 import type { RepositoryReader } from "./repositoryReader"
 import { isCrateName } from "./rustDependencies"
-import { setNewestEntry } from "./setNewestEntry"
 
-// where crates.io serves a crate's metadata, and how the client names itself to crates.io
+// where crates.io serves a crate's metadata, and the most bytes of metadata read
 const CRATE_METADATA_URL_PREFIX = "https://crates.io/api/v1/crates/"
-const USER_AGENT = "CarlNotes (https://carlnotes.com)"
-
-// the most bytes of metadata read, and the least time between two requests that crates.io asks of an API client
 const MAX_METADATA_BYTES = 8_000_000
-const REQUEST_INTERVAL_MS = 1000
 
-// the slot that each request to crates.io takes. every process shares the slot, because each replica of the worker can
-// read crates at the same time
-const CRATES_IO_SLOT: TakeRateLimitSlotOptions = { key: "rate-limit:crates-io-requests", slotMs: REQUEST_INTERVAL_MS }
-
-// how many crates have the checksums of their public versions kept
-const MAX_PUBLIC_CRATE_NAMES = 64
+// crates.io asks an API client for at most one request a second
+const cratesIoPace = createRegistryRequestPace({ key: "rate-limit:crates-io-requests", slotMs: 1000 })
 
 // what a yanked release shows as its deprecation message
 const YANKED_RELEASE_MESSAGE = "Release yanked on crates.io"
@@ -57,13 +55,10 @@ type CrateMetadata = z.infer<typeof crateMetadataSchema>
 // the public metadata of the crates that crates.io returned last
 const crateMetadataCache: RegistryDocumentCache<CrateMetadata> = new Map()
 
-// the checksum of each version that crates.io returned during a public repository's read, by crate name
-const publicCrateChecksums = new Map<string, Map<string, string>>()
-
-// the timer that paces this process's requests while Redis cannot be reached: the earliest time for the next request, on
-// the clock of performance.now, and whether the last try for the shared slot found no Redis
-let nextRequestTimeMs = 0
-let isTimerPacingRequests = false
+/**
+ * The crates that crates.io returned during a public repository's read, each version with the checksum of its file.
+ */
+export const publicCrates = createPublicPackageRecord()
 
 /**
  * Reads a crate's releases. A bare version tag is checked only for a release after the lowest installed version.
@@ -92,7 +87,11 @@ export function createRustEvidenceReader({
 		// read the crate's public metadata. only a public repository's read records the crate's versions as public
 		const crateMetadata = await readCrateMetadata(packageName, signal)
 		if (isPublicRepository) {
-			recordPublicCrateVersions(packageName, crateMetadata)
+			const crateVersions = crateMetadata.versions.map((crateVersion): [string, string] => [
+				crateVersion.num,
+				crateVersion.checksum,
+			])
+			publicCrates.recordVersions(packageName, new Map(crateVersions))
 		}
 		const releaseEvidence = toReleaseEvidence({ packageName, crateMetadata, asOf })
 
@@ -113,31 +112,22 @@ export function createRustEvidenceReader({
 	}
 }
 
-type IsPublicCrateVersionOptions = {
-	packageName: string
-	crateVersion: string
-	// the sha256 of the version's crate file, as Cargo.lock records it
-	crateChecksum: string
-}
-
 /**
- * Checks the record of public crate versions without sending a request. Only the same name, version and checksum
- * that crates.io returned during a public repository's read proves a crate version public.
+ * Returns crates.io as the registry that package changes are read from.
  */
-export function isPublicCrateVersion({
-	packageName,
-	crateVersion,
-	crateChecksum,
-}: IsPublicCrateVersionOptions): boolean {
-	return crateChecksum !== "" && publicCrateChecksums.get(packageName)?.get(crateVersion) === crateChecksum
-}
-
-/**
- * Checks the record for a crate that crates.io returned during a public repository's read, without sending a request.
- * A replacement crate has no lock entry to match, so only the crate's name can be on record.
- */
-export function isPublicCrateName(packageName: string): boolean {
-	return publicCrateChecksums.has(packageName)
+export function createCratesIoRegistry(
+	{ isPrivate, asOf, loadRustEvidence }: PackageChangeRead,
+	signal?: AbortSignal,
+): PackageRegistry {
+	return {
+		ecosystem: "cargo",
+		versionLabel: "crate version",
+		replacementLabel: "replacement crate",
+		isPublicVersion: ({ packageName, installedPackageVersion: packageVersion, lockChecksum: lockedHash = "" }) =>
+			publicCrates.hasVersion({ packageName, packageVersion, lockedHash }),
+		isPublicName: publicCrates.hasName,
+		readEvidence: loadRustEvidence ?? createRustEvidenceReader({ isPublicRepository: !isPrivate, asOf, signal }),
+	}
 }
 
 /**
@@ -145,9 +135,8 @@ export function isPublicCrateName(packageName: string): boolean {
  */
 export function clearRustRegistryReads(): void {
 	crateMetadataCache.clear()
-	publicCrateChecksums.clear()
-	nextRequestTimeMs = 0
-	isTimerPacingRequests = false
+	publicCrates.clearRecord()
+	cratesIoPace.clearRequestPace()
 }
 
 // read a crate's metadata from crates.io
@@ -161,13 +150,13 @@ async function readCrateMetadata(packageName: string, signal?: AbortSignal): Pro
 	// name the client and send no credential. every request waits for its turn, a retry included
 	return readRegistryDocument({
 		documentUrl: `${CRATE_METADATA_URL_PREFIX}${packageName}`,
-		requestHeaders: { "User-Agent": USER_AGENT },
+		requestHeaders: REGISTRY_CLIENT_HEADERS,
 		parseDocument: (metadataText) => parseCrateMetadata(packageName, metadataText),
 		maxBytes: MAX_METADATA_BYTES,
 		documentCache: crateMetadataCache,
 		signal,
-		waitForRequestTurn,
-	}).finally(delayNextRequest)
+		waitForRequestTurn: cratesIoPace.waitForRequestTurn,
+	}).finally(cratesIoPace.delayNextRequest)
 }
 
 // parse the metadata of the crate that was asked about. crates.io also finds a crate whose name has a hyphen for an
@@ -178,45 +167,6 @@ function parseCrateMetadata(packageName: string, metadataText: string): CrateMet
 		throw new PackageRegistryError(404)
 	}
 	return crateMetadata
-}
-
-// wait for the request's turn. crates.io asks an API client for at most one request a second
-async function waitForRequestTurn(signal?: AbortSignal): Promise<void> {
-	let hasRequestTurn = false
-	while (!hasRequestTurn) {
-		// a request without Redis left the shared slot free, so wait for the timer before asking for the slot
-		if (isTimerPacingRequests) {
-			await Bun.sleep(Math.max(0, nextRequestTimeMs - performance.now()))
-		}
-
-		// a request that has the slot goes out now. without Redis, it waits again if another request of this process went
-		// out in the meantime
-		const isSlotTaken = await waitForRateLimitSlot({ ...CRATES_IO_SLOT, signal })
-		isTimerPacingRequests = !isSlotTaken
-		hasRequestTurn = isSlotTaken || performance.now() >= nextRequestTimeMs
-	}
-
-	// set the timer for the next request, which may find no Redis
-	nextRequestTimeMs = performance.now() + REQUEST_INTERVAL_MS
-	signal?.throwIfAborted()
-}
-
-// without Redis, keep a full interval between the end of a read and the next request
-function delayNextRequest(): void {
-	if (isTimerPacingRequests) {
-		nextRequestTimeMs = performance.now() + REQUEST_INTERVAL_MS
-	}
-}
-
-// record as public every version that crates.io returned, with the checksum of its crate file
-function recordPublicCrateVersions(packageName: string, { versions }: CrateMetadata): void {
-	const checksumByVersion = new Map(versions.map(({ num: crateVersion, checksum }) => [crateVersion, checksum]))
-	setNewestEntry({
-		entries: publicCrateChecksums,
-		maxEntries: MAX_PUBLIC_CRATE_NAMES,
-		key: packageName,
-		value: checksumByVersion,
-	})
 }
 
 // build the evidence that crates.io alone gives. a version published after the Inspection's time is left out

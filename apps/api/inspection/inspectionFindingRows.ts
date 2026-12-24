@@ -8,6 +8,9 @@ import {
 	type InspectionFindingStatus,
 	type InspectionFindingsResponse,
 	type InspectionIssueType,
+	MAX_FINDING_FIX_CHARS,
+	MAX_FINDING_MECHANISM_CHARS,
+	MAX_FINDING_TITLE_CHARS,
 	toGitHubPermalink,
 	toShownLines,
 } from "@carlnotes/contracts/inspectionFindings"
@@ -25,6 +28,8 @@ import {
 	inspectionRepositories,
 	inspections,
 } from "@carlnotes/db/schema/inspections"
+import { restoreFindingServerNames, type ServerNames } from "@carlnotes/pipeline/inspections/serverPlaceholders"
+import { toClippedText } from "@carlnotes/pipeline/podcast/podcastEpisodeScript"
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
@@ -79,6 +84,7 @@ const findingColumns = {
 	ratingNote: inspectionFindingRatings.note,
 	isUnverified: sql<boolean>`coalesce((${lastSeenInspections.recoveryMetrics}->>'partial_recheck')='1' and ${inspectionFindings.evidenceDigest} is null,false)`,
 	qualityEvidence: inspectionFindings.qualityEvidence,
+	privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
 }
 
 // the read's order: the status key, Carl's ranks with the unranked after them, impact from high to low, the newest last
@@ -119,12 +125,14 @@ export type InspectionFindingRow = Omit<
 	| "lastSeenInspectionId"
 	| "symbolLinesHash"
 	| "qualityEvidence"
+	| "privateServerPlaceholders"
 	| "affectedModules"
 	| "affectedSites"
 	| "createdAt"
 	| "updatedAt"
 > & {
 	qualityEvidence?: (typeof inspectionFindings.$inferSelect)["qualityEvidence"]
+	privateServerPlaceholders?: ServerNames | null
 	// the joined commit subject, the cursor's epoch, and the reader's rating
 	lastSeenCommitSubject: string | null
 	lastSeenEpoch: string
@@ -261,8 +269,8 @@ export async function readFindingContext(topicId: string): Promise<FindingContex
 }
 
 /**
- * Returns a finding as every read returns it: new if the latest compared Inspection first reported it, and its
- * permalink at the commit of the Inspection that last saw it.
+ * Returns a finding as every read returns it: new if the latest compared Inspection first reported it, its permalink at
+ * the commit of the Inspection that last saw it, and the real name of each private package server in its text.
  */
 export function toInspectionFinding(
 	findingRow: InspectionFindingRow,
@@ -279,7 +287,7 @@ export function toInspectionFinding(
 		severityRank: _severityRank,
 		lastSeenAt,
 		...finding
-	} = findingRow
+	} = restoreFindingServerNames(findingRow)
 	const permalink = toGitHubPermalink({
 		...repository,
 		commitSha: findingRow.lastSeenCommitSha,
@@ -288,6 +296,10 @@ export function toInspectionFinding(
 	})
 	return {
 		...finding,
+		// a real name can be longer than its placeholder, so keep each text inside the length that the apps accept
+		title: finding.title && toClippedText(finding.title, MAX_FINDING_TITLE_CHARS),
+		mechanism: toClippedText(finding.mechanism, MAX_FINDING_MECHANISM_CHARS),
+		fix: toClippedText(finding.fix, MAX_FINDING_FIX_CHARS),
 		...(qualityEvidence?.relatedSubjects?.length ? { relatedSubjects: qualityEvidence.relatedSubjects } : {}),
 		isNew: firstInspectionId !== null && firstInspectionId === latestInspectionId,
 		lastSeenAt: lastSeenAt.toISOString(),

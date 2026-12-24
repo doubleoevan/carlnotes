@@ -17,6 +17,7 @@ use crate::import_resolver::{ImportResolver, is_resolver_manifest};
 use crate::read_request::ReadRequest;
 use crate::read_result::{ReadResult, UnreadPath, UnreadReason};
 use crate::repository_map::go_references::add_go_references;
+use crate::repository_map::linked_results::remove_failed_readings;
 use crate::rules::RuleError;
 use crate::rust_syntax::batch_links::link_rust_files;
 use crate::shared_text::TextPool;
@@ -211,15 +212,10 @@ fn to_read_result(
     add_go_references(&mut file_readings);
     link_rust_files(&mut file_readings);
 
-    // link each Java and Kotlin file. a file whose link failed counts as a file that could not be parsed
-    let failed_places = file_reader.add_jvm_references(request_paths, &mut file_readings);
-    for failed_place in failed_places.into_iter().rev() {
-        let failed_reading = file_readings.remove(failed_place);
-        unread_paths.push(UnreadPath {
-            path: failed_reading.source_file.path.clone(),
-            reason: UnreadReason::ParseFailure,
-        });
-    }
+    // link the PHP, Java and Kotlin files. a file whose link failed counts as a file that could not be parsed
+    let reading_linker = file_reader.into_reading_linker();
+    let failed_indexes = reading_linker.link_readings(request_paths, &mut file_readings);
+    unread_paths.extend(remove_failed_readings(&mut file_readings, failed_indexes));
     unread_paths.sort_by(|first, second| first.path.cmp(&second.path));
 
     // gather each file's incomplete packages once and in order

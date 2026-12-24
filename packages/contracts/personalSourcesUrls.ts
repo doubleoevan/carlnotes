@@ -60,7 +60,10 @@ export const personalSourcesCandidateUrl = personalSourcesReferenceUrl
  * Returns each url written in free text, in order, without the punctuation that closes its sentence.
  */
 export function toTextUrls(text: string): string[] {
-	return [...text.matchAll(/https?:\/\/[^\s<>"']+/g)].map((match) => match[0].replace(/[.,;:!?)\]}]+$/, ""))
+	// look for the closing punctuation from its first character alone, so a long run of it is read once
+	return [...text.matchAll(/https?:\/\/[^\s<>"']+/g)].map((match) =>
+		match[0].replace(/(?<![.,;:!?)\]}])[.,;:!?)\]}]+$/, ""),
+	)
 }
 
 /**

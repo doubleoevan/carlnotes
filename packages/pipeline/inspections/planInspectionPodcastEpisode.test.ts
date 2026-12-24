@@ -7,6 +7,7 @@ import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carl
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
 import * as inspectionStages from "./inspectionStages"
 import * as measureRepository from "./measureRepository"
+import { toPinnedInspection } from "./pinnedInspectionTestFixtures"
 import {
 	type InspectionPodcastEpisodePlan,
 	type PlanInspectionFinding,
@@ -133,17 +134,9 @@ describe("the plan's chapters", () => {
 // finding this Inspection saw
 function stubPlanReads(publishedCount: number): SentQuery[] {
 	// the pinned Inspection reads one of two modules
-	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({
-		cost: "0",
-		inspectionId: "inspection-2",
-		topicId: "topic-1",
-		ownerId: "owner-1",
-		inspectionKind: "performance",
-		commitSha: "a".repeat(40),
-		modulePaths: ["apps/api"],
-		startedAt: new Date(),
-		repository: { githubRepositoryId: 1, githubOwner: "acme", githubName: "shop", visibility: "public" },
-	})
+	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue(
+		toPinnedInspection({ inspectionId: "inspection-2", commitSha: "a".repeat(40), modulePaths: ["apps/api"] }),
+	)
 	spyOn(measureRepository, "measureRepository").mockResolvedValue({
 		modules: [
 			{ path: "apps/api", inspectableBytes: 10 },

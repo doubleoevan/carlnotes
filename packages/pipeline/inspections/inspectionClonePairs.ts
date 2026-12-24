@@ -8,6 +8,10 @@ export const MAX_CLONE_WINDOWS = 100_000
 const MAX_CLONE_PAIRS = 1000
 export const CLONE_TOKEN = /[\p{L}_$][\p{L}\p{N}_$]*|\d+(?:\.\d+)?|[^\s]/gu
 
+// a use statement with its list of names up to its semicolon, or up to the end of a line if it has none. PHP alone
+// writes one with a backslash
+const USE_STATEMENT_PATTERN = /^[ \t]*use\s[\w\s\\,{}]*(?:;|$)/gm
+
 type CloneSpan = { path: string; line: number; endLine: number }
 type ClonePair = { left: CloneSpan; right: CloneSpan }
 export type InspectionClones = { pairs: ClonePair[]; complete: boolean }
@@ -15,11 +19,21 @@ type SourceToken = { text: string; line: number }
 export type TokenOccurrence = { path: string; start: number; tokens: SourceToken[] }
 
 /**
+ * Returns a text with no use statement of PHP and with its lines at their numbers. The classes of one application
+ * import the same names in the same order and share no logic.
+ */
+export function withoutPhpImports(fileText: string): string {
+	return fileText.replace(USE_STATEMENT_PATTERN, (useStatement) =>
+		useStatement.includes("\\") && useStatement.endsWith(";") ? useStatement.replace(/[^\n]+/g, "") : useStatement,
+	)
+}
+
+/**
  * Returns the tokens of a text with their lines and stops one token past the most that the search can index.
  */
 export function lexicalTokens(fileText: string): SourceToken[] {
 	const tokens: SourceToken[] = []
-	for (const [lineIndex, sourceLine] of fileText.split("\n").entries()) {
+	for (const [lineIndex, sourceLine] of withoutPhpImports(fileText).split("\n").entries()) {
 		for (const [tokenText] of sourceLine.matchAll(CLONE_TOKEN)) {
 			tokens.push({ text: tokenText, line: lineIndex + 1 })
 			// Stop tokenizing once the bounded index cannot consume more.

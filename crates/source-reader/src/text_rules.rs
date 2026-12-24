@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use crate::read_result::SourceCandidate;
 use crate::rules::{RuleError, list_rule_files};
+use crate::shared_text::SharedText;
 use crate::text_rules::line_texts::{CodePatterns, LineTexts, blank_comments};
 use crate::text_rules::text_conditions::{LineContext, TextCondition, TextConditionFile};
 use crate::text_rules::text_patterns::TextPatterns;
@@ -25,9 +26,13 @@ struct TextRuleFile {
     check_name: String,
     /// Names the subject that the check belongs to.
     subject: String,
+    /// Says what the check saw. The Security checks reject a candidate that has no observation.
+    observation: Option<String>,
     /// Names an earlier check. This rule skips a line that the earlier check matched.
     #[serde(rename = "unless")]
     unless_check_name: Option<String>,
+    /// Names the patterns of the files that the rule reads. A rule without a filter reads every file.
+    file_filter: Option<FileFilterFile>,
     /// Lists conditions that all have to match.
     #[serde(default)]
     all: Vec<TextConditionFile>,
@@ -39,20 +44,44 @@ struct TextRuleFile {
     none: Vec<TextConditionFile>,
 }
 
+/// Holds a file filter as its rule file writes it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileFilterFile {
+    /// Names the pattern of the path.
+    #[serde(rename = "path")]
+    path_pattern_name: String,
+    /// Names the pattern of the text. A filter without one reads a file only for its path.
+    #[serde(rename = "text")]
+    text_pattern_name: Option<String>,
+}
+
 /// Holds one rule with its patterns compiled.
 struct TextRule {
     /// Names the check.
     check_name: String,
     /// Names the subject.
     subject: String,
+    /// Says what the check saw.
+    observation: Option<SharedText>,
     /// Names an earlier check. This rule skips a line that the earlier check matched.
     unless_check_name: Option<String>,
+    /// Holds the filter of the files that the rule reads.
+    file_filter: Option<FileFilter>,
     /// Lists conditions that all have to match.
     all: Vec<TextCondition>,
     /// Lists conditions of which one has to match.
     any: Vec<TextCondition>,
     /// Lists conditions of which none can match.
     none: Vec<TextCondition>,
+}
+
+/// Lets a file in if the file's path or its text matches. The text is searched once, before it is cut into lines.
+struct FileFilter {
+    /// Holds the pattern of the path.
+    path_pattern: Regex,
+    /// Holds the pattern of the text.
+    text_pattern: Option<Regex>,
 }
 
 /// Holds the text rules of one inspection kind.
@@ -94,8 +123,16 @@ impl TextRules {
         source_text: &str,
         only_check_name: Option<&str>,
     ) -> Vec<SourceCandidate> {
-        let is_wanted = |rule: &&TextRule| only_check_name.is_none_or(|check_name| rule.check_name == check_name);
-        if !self.rules.iter().any(|rule| is_wanted(&rule)) || self.documentation_path.is_match(path) {
+        if self.documentation_path.is_match(path) {
+            return Vec::new();
+        }
+
+        // keep the wanted rules that read this file
+        let is_wanted = |rule: &&TextRule| {
+            only_check_name.is_none_or(|check_name| rule.check_name == check_name) && rule.reads_file(path, source_text)
+        };
+        let wanted_rules: Vec<&TextRule> = self.rules.iter().filter(is_wanted).collect();
+        if wanted_rules.is_empty() {
             return Vec::new();
         }
 
@@ -122,14 +159,16 @@ impl TextRules {
                 model_call_aliases: &model_call_aliases,
                 named_call: &self.named_call,
             };
-            for rule in self.rules.iter().filter(is_wanted) {
+            for rule in &wanted_rules {
                 if self.takes_line(rule, &line_context) {
                     candidates.push(SourceCandidate {
                         path: path.into(),
                         line: line_index + 1,
                         check_name: rule.check_name.as_str().into(),
-                        check_observation: None,
+                        check_observation: rule.observation.clone(),
                         subject: rule.subject.as_str().into(),
+                        query_location: None,
+                        has_request_data: false,
                     });
                 }
             }
@@ -160,13 +199,35 @@ impl TextRule {
                 .map(|condition| TextCondition::compile(condition, text_patterns))
                 .collect::<Result<Vec<_>, _>>()
         };
+
+        // compile the filter of the files that the rule reads
+        let compile_filter = |file_filter: FileFilterFile| {
+            Ok(FileFilter {
+                path_pattern: text_patterns.get(&file_filter.path_pattern_name)?,
+                text_pattern: file_filter
+                    .text_pattern_name
+                    .map(|text_name| text_patterns.get(&text_name))
+                    .transpose()?,
+            })
+        };
         Ok(Self {
             check_name: rule_file.check_name,
             subject: rule_file.subject,
+            observation: rule_file.observation.as_deref().map(SharedText::from),
             unless_check_name: rule_file.unless_check_name,
+            file_filter: rule_file.file_filter.map(compile_filter).transpose()?,
             all: compile_conditions(rule_file.all)?,
             any: compile_conditions(rule_file.any)?,
             none: compile_conditions(rule_file.none)?,
+        })
+    }
+
+    /// Says whether the rule reads a file.
+    fn reads_file(&self, file_path: &str, source_text: &str) -> bool {
+        self.file_filter.as_ref().is_none_or(|file_filter| {
+            let text_pattern = file_filter.text_pattern.as_ref();
+            file_filter.path_pattern.is_match(file_path)
+                || text_pattern.is_some_and(|text_pattern| text_pattern.is_match(source_text))
         })
     }
 
@@ -297,8 +358,39 @@ mod tests {
             ("src/index.ts", "web: bin/start", &[]),
             ("settings/service.yml", "kind: Deployment", &[("release", 1)]),
             ("docs/deploy.yml", "kind: Deployment", &[]),
+            // the folders of a PHP class repeat its namespace, so only a command counts there
+            ("app/Deployment/PlanStore.php", "namespace App\\Deployment;", &[]),
+            ("src/release/Services/Planner.php", "$this->deploy($plan);", &[]),
+            (
+                "app/Deployment/Rollout.php",
+                "$script = <<<SH\n    kubectl apply -f api.yml\n    SH;",
+                &[("release", 2)],
+            ),
+            ("deploy/hosts.php", "$host->deploy('production');", &[("release", 1)]),
+            ("deploy.php", "task('deploy', ['deploy:prepare']);", &[("release", 1)]),
         ] {
             assert_checks(path, source_text, expected_checks);
+        }
+    }
+
+    #[test]
+    fn finds_a_release_through_each_deployment_word() {
+        // `scripts/ship.sh` is no deployment path, so the rule reads the file only for the word
+        for source_text in [
+            "kubectl apply -f service.yml",
+            "KUBECTL apply -f service.yml",
+            "helm upgrade shop ./chart",
+            "flyctl deploy",
+            "aws ecs update-service --service shop",
+            "docker service update shop",
+            "docker-compose up --force-recreate",
+            "northflank deploy service",
+            "kind: Deployment",
+            "KIND : Job",
+            "kind /* note */: Deployment",
+            "kind <!-- note -->: Deployment",
+        ] {
+            assert_checks("scripts/ship.sh", source_text, &[("release", 1)]);
         }
     }
 

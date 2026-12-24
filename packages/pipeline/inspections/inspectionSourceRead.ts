@@ -83,7 +83,8 @@ export function toDegradedSourceRead(files: ReadonlyMap<string, string>, readerF
 }
 
 /**
- * Returns the read limited to the map entries of the visible files and the candidates on the files' visible lines.
+ * Returns the read limited to the map entries of the visible files and the candidates on the files' visible lines. A
+ * candidate names the query behind its call only if the query's line is visible too.
  */
 export function limitSourceRead<SourceRead extends Pick<InspectionSourceRead, "map" | "candidates">>(
 	sourceRead: SourceRead,
@@ -96,10 +97,19 @@ export function limitSourceRead<SourceRead extends Pick<InspectionSourceRead, "m
 			return visibleText === undefined ? [] : [[mapFile.path, toLineVisibility(mapFile, visibleText)] as const]
 		}),
 	)
+	const isLineVisible = (filePath: string, lineNumber: number): boolean =>
+		!!lineVisibilityByPath.get(filePath)?.(lineNumber)
 	return {
 		...sourceRead,
 		map: limitInspectionMap(sourceRead.map, visibleFiles),
-		candidates: sourceRead.candidates.filter(({ path, line }) => lineVisibilityByPath.get(path)?.(line)),
+		candidates: sourceRead.candidates.flatMap(({ queryPath, queryLine, ...sourceCandidate }) => {
+			if (!isLineVisible(sourceCandidate.path, sourceCandidate.line)) {
+				return []
+			}
+			return queryPath && queryLine && isLineVisible(queryPath, queryLine)
+				? [{ ...sourceCandidate, queryPath, queryLine }]
+				: [sourceCandidate]
+		}),
 	}
 }
 

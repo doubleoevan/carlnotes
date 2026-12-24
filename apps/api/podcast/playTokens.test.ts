@@ -1,6 +1,7 @@
 // a podcast episode's play token: it names its caller for its own episode until it expires, and the audio route reads
 // it in place of a session
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { PLAY_TOKEN_LIFETIME_MS, readPlayToken, toPlayToken } from "./playTokens"
 import * as podcastEpisodeRows from "./podcastEpisodeRows"
 import { podcastEpisodesRoute } from "./podcastEpisodes"
@@ -10,10 +11,11 @@ beforeEach(() => {
 	Bun.env.BETTER_AUTH_SECRET = "test-secret"
 })
 
-// put the spies back after each test
+// put the spies back after each test, and the signing secret back after the file
 afterEach(() => {
 	mock.restore()
 })
+afterAll(saveEnvSettings(["BETTER_AUTH_SECRET"]))
 
 test("a token names its user for its own episode, and a visitor's names none", () => {
 	const playToken = toPlayToken({ podcastEpisodeId: "episode-1", userId: "user-1" })

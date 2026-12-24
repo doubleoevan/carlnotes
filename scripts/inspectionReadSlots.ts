@@ -236,13 +236,17 @@ async function runSlot({
 			slotMetrics.staticCheckCandidates = [...(inspectionFindingCandidatesBySubject?.values() ?? [])].flat().length
 
 			// the redacted copy and one session's repository map and prompts
-			const modelFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, {
-				isPrivateRepository: BENCHMARK_REPOSITORY.visibility !== "public",
+			const modelFiles = redactInspectionModelFiles({
+				inspectionKind,
+				selectionFiles: snapshotFiles,
+				snapshotFiles,
+				repository: BENCHMARK_REPOSITORY,
 			})
 			const sessionMap = limitSessionMapIfEnabled(sourceRead.map, modelFiles)
 			const sessionPrompts = await buildInspectionFindingPassPrompts({
 				inspectionKind,
 				snapshotFiles: modelFiles,
+				modelFiles,
 				context: { releases: [], pages: [], costDollars: 0 },
 				modulePaths: null,
 				map: sessionMap,

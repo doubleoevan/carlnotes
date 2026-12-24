@@ -24,9 +24,10 @@ import {
 } from "./inspectionGuidanceEvidence"
 import { inspectionWriteQueue } from "./inspectionSubjectPool"
 import type { RecheckableInspectionFinding, RecheckInspectionFindingsOptions } from "./recheckInspectionFindings"
-import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
+import { readServerNames, redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { sendSchemaLockedInspectionCall } from "./schemaLockedInspectionCall"
 import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
+import { keepServerNames } from "./serverPlaceholders"
 import { unreportedWorkerDispatches, verifyWorkerDispatch, workerAssessment } from "./workerDispatchRechecks"
 
 // the guidance prompt of a kind with its own, and Performance's for the rest
@@ -54,7 +55,7 @@ async function judge(
 	priorInspectionGuidanceInput?: InspectionGuidanceInput,
 	shouldAssessDispatch = false,
 ): Promise<Judgment> {
-	const { snapshotFiles, signal, inspectionKind, litellmApiKey, pinnedInspection, isPrivateRepository } = options
+	const { snapshotFiles, signal, inspectionKind, litellmApiKey, pinnedInspection, repository } = options
 	const snapshotEvidence = await readSnapshotEvidence({ snapshotFiles, inspectionKind, signal, pinnedInspection })
 	const guidanceEvidence = currentGuidanceEvidence(snapshotEvidence, inspectionGuidanceInput)
 	const { digest: evidenceDigest, quotedControlPaths } = guidanceEvidence
@@ -83,8 +84,11 @@ async function judge(
 		loadPerformanceControlsBlock(inspectionKind),
 		loadPromptFragment("inspection-fix-guidance"),
 	])
-	const maskedSnapshotFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, {
-		isPrivateRepository,
+	const maskedSnapshotFiles = redactInspectionModelFiles({
+		inspectionKind,
+		selectionFiles: snapshotFiles,
+		snapshotFiles,
+		repository,
 	})
 	const { lines, dependencies, inspectionGuidanceEvidence, excerpts } =
 		maskedSnapshotFiles === snapshotFiles
@@ -255,6 +259,7 @@ async function refreshRecheck(
 			// Save confirmed guidance with its evidence digest.
 			result.fixGuidance = judgment.guidance
 			result.evidenceDigest = judgment.digest
+			keepServerNames(result, readServerNames(options.snapshotFiles, options.repository))
 		} else if (
 			judgment.decision?.contradiction ||
 			(isPerformanceControlSubject(subject) && (finding.status === "fixedUnverified" || judgment.confirmed === null))
@@ -301,6 +306,7 @@ export async function prepareInspectionGuidance(options: RecheckInspectionFindin
 				const guidanceDecision = await judge(options, checkpoint, findingReport, stored.get(findingReport.fingerprint))
 				await queueCheckpointWrite(async () => {
 					applyJudgment(checkpoint, findingReport, guidanceDecision, excludedFingerprints)
+					keepServerNames(findingReport, readServerNames(options.snapshotFiles, options.repository))
 					await saveJudgment(options, checkpoint, guidanceDecision)
 				})
 			}),
@@ -381,7 +387,9 @@ async function checkWorkerDispatches(
 				: undefined
 		// Commit the decision and its charge together. An unanswered candidate remains unpublished.
 		if (finding) {
-			checkpoint.pass.findings.push({ ...finding, fixGuidance: judgment.guidance, evidenceDigest: judgment.digest })
+			const findingWithGuidance = { ...finding, fixGuidance: judgment.guidance, evidenceDigest: judgment.digest }
+			keepServerNames(findingWithGuidance, readServerNames(options.snapshotFiles, options.repository))
+			checkpoint.pass.findings.push(findingWithGuidance)
 		} else if (judgment.confirmed === false || judgment.decision?.outcome === "rejected") {
 			checkpoint.excludedFindingFingerprints ??= []
 			checkpoint.excludedFindingFingerprints.push(candidate.fingerprint)

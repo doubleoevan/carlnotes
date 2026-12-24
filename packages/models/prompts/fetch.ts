@@ -48,6 +48,7 @@ import inspectionSecurityConductTemplate from "./inspection-security-conduct.md"
 import inspectionSecurityFindingsTemplate from "./inspection-security-findings.md" with { type: "text" }
 import inspectionSecurityRecheckTemplate from "./inspection-security-recheck.md" with { type: "text" }
 import inspectionSecurityTaskTemplate from "./inspection-security-task.md" with { type: "text" }
+import inspectionServerPlaceholdersTemplate from "./inspection-server-placeholders.md" with { type: "text" }
 import inspectionSessionEndTemplate from "./inspection-session-end.md" with { type: "text" }
 import judgeTopicMemoryDuplicatesTemplate from "./judge-topic-memory-duplicates.md" with { type: "text" }
 import moderateUserTextTemplate from "./moderate-user-text.md" with { type: "text" }
@@ -188,6 +189,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"inspection-security-task": inspectionSecurityTaskTemplate,
 	"read-security-subject": readSecuritySubjectTemplate,
 	"continue-inspection-subject": continueInspectionSubjectTemplate,
+	"inspection-server-placeholders": inspectionServerPlaceholdersTemplate,
 	"inspection-session-end": inspectionSessionEndTemplate,
 	"inspection-security-findings": inspectionSecurityFindingsTemplate,
 	"prepare-security-guidance": prepareSecurityGuidanceTemplate,

@@ -5,7 +5,7 @@ const PRERELEASE_WORDS = "alpha|beta|milestone|rc|cr|snapshot|pre|pr|preview|pre
 const PRERELEASE_PATTERN = new RegExp(`(?<![a-z])(?:${PRERELEASE_WORDS})(?![a-z])`, "i")
 
 // the first word that names neither a pre-release nor a release, with the text after it
-const FLAVOR_PATTERN = new RegExp(`(?<![a-z])(?!(?:${PRERELEASE_WORDS}|release|final|ga|sp)(?![a-z]))[a-z].*$`, "i")
+const FLAVOR_PATTERN = new RegExp(`(?<![a-z])(?!(?:${PRERELEASE_WORDS}|release|final|ga|sp)(?![a-z]))[a-z].*$`, "is")
 
 // a build's date with the letters before it and the numbers after it, such as `v20210927` in `9.4.44.v20210927`
 const BUILD_DATE_PATTERN = /[.-]?(?<![a-z])[a-z]*(?:19|20)\d{6,12}(?:[.-]\d+)*/gi

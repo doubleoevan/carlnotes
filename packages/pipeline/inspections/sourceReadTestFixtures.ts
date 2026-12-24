@@ -228,6 +228,20 @@ export async function runTestQualityChecks(
 }
 
 /**
+ * Returns the Quality leads of the files with one line for each.
+ */
+export async function listTestQualityLeads(snapshotFiles: Map<string, string>): Promise<string[]> {
+	return (await runTestQualityChecks(snapshotFiles)).map(toLeadText)
+}
+
+/**
+ * Returns one line for a Quality lead with its check, its place and what the check saw.
+ */
+export function toLeadText(qualityCandidate: InspectionFindingCandidate<"quality">): string {
+	return `${qualityCandidate.checkName} ${qualityCandidate.path}:${qualityCandidate.line} ${qualityCandidate.checkObservation}`
+}
+
+/**
  * Returns the copies among the files.
  */
 export function findTestClones(files: Map<string, string>): InspectionClones {

@@ -1,0 +1,228 @@
+# names the PHP code that handles requests for the repository map of every inspection kind: routes, controllers, the hooks
+# that a page view runs and the types that hold what a visitor sent
+
+# a call of one of these registers a route
+routeOperations:
+  - type: Illuminate\Support\Facades\Route
+    operations:
+      - get
+      - post
+      - put
+      - patch
+      - delete
+      - options
+      - any
+      - match
+      - view
+      - resource
+      - resources
+      - apiResource
+      - apiResources
+      - singleton
+      - apiSingleton
+      - fallback
+      - livewire
+    chains: ["*"]
+  - type: Illuminate\Routing\Router
+    operations: [get, post, put, patch, delete, options, any, match, view, resource, apiResource, fallback]
+  - type: Laravel\Lumen\Routing\Router
+    operations: [get, post, put, patch, delete, options]
+  - type: Livewire\Volt\Volt
+    operations: [route]
+  - type: Slim\App
+    operations: &slimRoutes [get, post, put, patch, delete, options, any, map]
+  - type: Slim\Factory\AppFactory
+    operations: *slimRoutes
+    chains: [create, createFromContainer]
+  - type: Slim\Routing\RouteCollectorProxy
+    operations: *slimRoutes
+  - type: Slim\Interfaces\RouteCollectorProxyInterface
+    operations: *slimRoutes
+  - type: Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator
+    operations: [add]
+  - type: FastRoute\RouteCollector
+    operations: [addRoute, get, post, put, patch, delete]
+routeFunctions:
+  - register_rest_route
+  - add_shortcode
+  - add_menu_page
+  - add_submenu_page
+  - add_options_page
+  - add_meta_box
+  - wp_add_dashboard_widget
+# a call of one of these adds code to a hook, and a page view or another request runs the listed hooks. a hook that
+# ends in `*` stands for every hook with that start
+hookFunctions: [add_action, add_filter]
+pageHooks:
+  - admin_*
+  - after_setup_theme
+  - current_screen
+  - init
+  - load-*
+  - login_*
+  - parse_request
+  - plugins_loaded
+  - pre_get_posts
+  - rest_*
+  - save_post*
+  - send_headers
+  - template_*
+  - the_*
+  - user_register
+  - widgets_init
+  - woocommerce_*
+  - wp
+  - wp_ajax_*
+  - wp_body_open
+  - wp_dashboard_setup
+  - wp_enqueue_scripts
+  - wp_footer
+  - wp_head
+  - wp_loaded
+  - wp_login
+# a class that is or extends one of these handles requests with no route in the code, or it runs while one waits. so
+# does a class whose own or whose parent's name ends in `Controller`
+controllerTypes:
+  # Laravel, Filament and Symfony
+  - Illuminate\View\Component
+  - Laravel\Mcp\Server\Tool
+  - Filament\Resources\Resource
+  - ApiPlatform\State\ProcessorInterface
+  - ApiPlatform\State\ProviderInterface
+  - Symfony\Component\EventDispatcher\EventSubscriberInterface
+  - Psr\Http\Server\MiddlewareInterface
+  - Psr\Http\Server\RequestHandlerInterface
+  # WordPress and WooCommerce
+  - WP_List_Table
+  - WP_Widget
+  - WC_Payment_Gateway
+  - WC_Shipping_Method
+  # Drupal, Joomla, Nextcloud, October, Grav, Matomo, Roundcube, Moodle and MediaWiki
+  - Drupal\Core\Block\BlockBase
+  - Drupal\Core\Entity\ContentEntityForm
+  - Drupal\Core\Entity\EntityForm
+  - Drupal\Core\Form\ConfigFormBase
+  - Drupal\Core\Form\FormBase
+  - Joomla\CMS\MVC\View\HtmlView
+  - Joomla\CMS\Plugin\CMSPlugin
+  - JPlugin
+  - OCP\EventDispatcher\IEventListener
+  - Cms\Classes\ComponentBase
+  - Grav\Common\Plugin
+  - Piwik\Plugin\API
+  - rcube_plugin
+  - block_base
+  - external_api
+  - core_external\external_api
+  - ApiBase
+  - MediaWiki\Api\ApiBase
+  - SpecialPage
+  - MediaWiki\SpecialPage\SpecialPage
+  # Magento and PrestaShop
+  - Magento\Framework\Event\ObserverInterface
+  - Magento\Framework\View\Element\AbstractBlock
+  - Magento\Framework\View\Element\Template
+  - Module
+  - CarrierModule
+  - PaymentModule
+  # CodeIgniter 3
+  - CI_Controller
+  - MX_Controller
+  # the actions and the widgets of Yii, from version 2 on and before it
+  - yii\base\Action
+  - yii\base\Widget
+  - yii\bootstrap\Widget
+  - yii\bootstrap4\Widget
+  - yii\bootstrap5\Widget
+  - yii\captcha\CaptchaAction
+  - yii\grid\GridView
+  - yii\jui\Widget
+  - yii\rest\Action
+  - yii\web\ErrorAction
+  - yii\widgets\ActiveForm
+  - yii\widgets\BaseListView
+  - yii\widgets\DetailView
+  - yii\widgets\InputWidget
+  - yii\widgets\LinkPager
+  - yii\widgets\ListView
+  - yii\widgets\Menu
+  - CAction
+  - CActiveForm
+  - CBaseListView
+  - CBasePager
+  - CCaptcha
+  - CCaptchaAction
+  - CDetailView
+  - CGridView
+  - CInputWidget
+  - CJuiInputWidget
+  - CJuiWidget
+  - CLinkPager
+  - CListView
+  - CMenu
+  - CPortlet
+  - CWidget
+# so does a class that is or extends one of these. a browser can also set its public properties
+browserComponentTypes:
+  - Livewire\Component
+  - Livewire\Form
+  - Livewire\Volt\Component
+  - Filament\Pages\Page
+  - Filament\Resources\Pages\CreateRecord
+  - Filament\Resources\Pages\EditRecord
+  - Filament\Resources\Pages\ListRecords
+  - Filament\Resources\Pages\ManageRecords
+  - Filament\Resources\Pages\ManageRelatedRecords
+  - Filament\Resources\Pages\Page
+  - Filament\Resources\Pages\ViewRecord
+  - Filament\Resources\RelationManagers\RelationManager
+  - Filament\Widgets\ChartWidget
+  - Filament\Widgets\StatsOverviewWidget
+  - Filament\Widgets\TableWidget
+  - Filament\Widgets\Widget
+# so does a class below a namespace with one of these parts
+requestNamespaces:
+  - Action
+  - Controller
+  - Controllers
+  - EventListener
+  - EventListeners
+  - EventSubscriber
+  - EventSubscribers
+  - Listener
+  - Listeners
+  - Middleware
+  - Observer
+  - Observers
+# a controller of a command line handles none
+consoleControllerTypes: [yii\console\Controller]
+routeAttributes:
+  - Symfony\Component\Routing\Attribute\Route
+  - Symfony\Component\Routing\Annotation\Route
+  - Sensio\Bundle\FrameworkExtraBundle\Configuration\Route
+# a route names a controller of this namespace by its short name
+controllerNamespace: App\Http\Controllers
+# these types and functions hold what a visitor sent
+requestTypes:
+  - Illuminate\Http\Request
+  - Illuminate\Foundation\Http\FormRequest
+  - Illuminate\Support\Facades\Request
+  - Symfony\Component\HttpFoundation\Request
+  - Psr\Http\Message\ServerRequestInterface
+  - Psr\Http\Message\RequestInterface
+  - CodeIgniter\HTTP\IncomingRequest
+  - CodeIgniter\HTTP\RequestInterface
+  - Cake\Http\ServerRequest
+  - CakeRequest
+  - yii\web\Request
+  - CHttpRequest
+  - Laminas\Http\Request
+  - CI_Input
+  - Joomla\Input\Input
+  - WP_REST_Request
+  - filter_input
+  - filter_input_array
+  - get_query_var
+  - optional_param
+  - request
+  - required_param

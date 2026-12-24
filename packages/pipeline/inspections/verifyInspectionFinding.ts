@@ -21,11 +21,13 @@ import {
 	toCitedSites,
 	toFindingReportSchema,
 } from "./inspectionFindingReports"
+import { isActionableLine, toCitedLine } from "./inspectionFocusLines"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRolloutInstruction } from "./inspectionRollout"
 import { isWorkerQueueLine } from "./inspectionStaticChecks"
 import { readSymbolRanges } from "./inspectionSymbolRanges"
 import { findFileSecretValues, redactInspectionSecretValues } from "./secretValues"
+import type { ServerNames } from "./serverPlaceholders"
 import { toLimitedQualitySeverity, verifyQualityInspectionFinding } from "./verifyQualityInspectionFinding"
 import { toLimitedSecuritySeverity, verifySecurityInspectionFinding } from "./verifySecurityInspectionFinding"
 
@@ -64,6 +66,8 @@ export type VerifiedInspectionFinding = Omit<InspectionFindingReport, "findingTy
 	fixSketch: string | null
 	fixGuidance?: string | null
 	evidenceDigest?: string | null
+	// the real name of each server placeholder in the finding's text. absent if the text holds none
+	privateServerPlaceholders?: ServerNames | null
 	fingerprint: string
 	// Match a merged report to an earlier interim without publishing these identities.
 	mergedFingerprints?: string[]
@@ -169,7 +173,7 @@ function verifyReleaseLocation(performanceOptions: VerifyPerformanceOptions): In
 	// use only lines explicitly submitted as evidence.
 	const primary = { filePath, symbolName, startLine, endLine, focusLine }
 	const line = (site: typeof primary): string =>
-		(toFileLines(snapshotFiles.get(site.filePath) ?? "")[site.focusLine - 1] ?? "").trim()
+		toCitedLine(toFileLines(snapshotFiles.get(site.filePath) ?? ""), site.focusLine)
 
 	// Prefer an explicitly cited replacement over a registration, duration, or grace period.
 	const isRollout = (site: typeof primary): boolean => isRolloutInstruction(line(site))
@@ -215,29 +219,6 @@ function verifyReleaseLocation(performanceOptions: VerifyPerformanceOptions): In
 	return performanceVerification
 }
 
-function isActionableLine(focusLineText: string): boolean {
-	const functionDeclarationPattern =
-		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/
-	// match a Rust declaration with its visibility, generics and return type, up to the start of its body. a name follows
-	// `fn`, so a JavaScript variable of that name is no declaration
-	const rustDeclarationPattern =
-		/^(?:(?:pub(?:\([^)]*\))?|const|async|unsafe|extern(?:\s+"[^"]*")?)\s+)*fn\s+(?:r#)?\w+\s*[<(][^{}]*(?:\{\s*)?$/
-	// match a Kotlin declaration with its modifiers, receiver and return type, up to the start of its body. a line with an
-	// equals sign can hold the body itself
-	const kotlinDeclarationPattern = /^(?:[a-z]+\s+)*fun\s[^(){}=]+\([^{}=]*(?:\{\s*)?$/
-	if (kotlinDeclarationPattern.test(focusLineText)) {
-		return false
-	}
-	// Reject bare declarations, empty delimiters and comments.
-	return (
-		Boolean(focusLineText) &&
-		!functionDeclarationPattern.test(focusLineText) &&
-		!rustDeclarationPattern.test(focusLineText) &&
-		!/^[{}()[\],;]+$/.test(focusLineText) &&
-		!/^\s*(?:\/\/|#|\/\*|\*|(?:export\s+)?(?:const|let|class|function|import)\s+\w+\s*(?:[;{]|$))/.test(focusLineText)
-	)
-}
-
 // Anchor a control on the single model call the reader located in the verified span.
 // Leave wrappers, clipped excerpts and ambiguous dispatches at the reviewer's cited line.
 function performanceFocusLine(
@@ -262,7 +243,7 @@ function performanceFocusLine(
 			continue
 		}
 		// Exclude candidates hidden by the selection.
-		if (line >= startLine && line <= endLine && isActionableLine(lines[line - 1]?.trim() ?? "")) {
+		if (line >= startLine && line <= endLine && isActionableLine(toCitedLine(lines, line), filePath)) {
 			calls.add(line)
 		}
 	}
@@ -315,9 +296,9 @@ function verifyPerformance({
 		snapshotFiles,
 	)
 	// inspect the cited source line
-	const focusLineText = (fileLines[report.focusLine - 1] ?? "").trim()
+	const focusLineText = toCitedLine(fileLines, report.focusLine)
 	// require an actionable performance location
-	if (requiresPerformanceControlEvidence && (!sites || !isActionableLine(focusLineText))) {
+	if (requiresPerformanceControlEvidence && (!sites || !isActionableLine(focusLineText, filePath))) {
 		// refuse a declaration or empty site
 		return {
 			status: "refused",

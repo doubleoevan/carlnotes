@@ -80,7 +80,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   episode's listeners), `topicPosts.ts` (a topic's Topic Posts and the recorded discussions of them), `inspections.ts`
   (each inspection Topic's `topic_repositories` row, its `inspections`, its `inspection_findings` unique on the Topic
   and the fingerprint with a nullable title of at most 80 characters and a nullable `severity_rank`, Carl's place for
-  it among the Topic's 30 most severe, their `inspection_finding_events`, each reader's
+  it among the Topic's 30 most severe, and in `private_server_placeholders` the real name of each private package server
+  that its text names by a placeholder, their `inspection_finding_events`, each reader's
   thumbs in `inspection_finding_ratings`, one per user and finding, and the Topic's `inspection_field_notes`, active or
   outdated, each with the Inspections that first and last saw it, with one partial unique index that holds a Topic to
   one running Inspection), `fixPrompts.ts` (`fix_prompt_model_recommendations`, the admin-edited tested model lines of a
@@ -364,8 +365,9 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `connectionPoolStub.ts` — the connection pool stub that the tests share. `stubConnectionPool` returns the rows that
   a test picks for each query, records each query sent, counts each one toward the running request, and runs a
   transaction's callback on the stubbed client. `restoreConnectionPool` puts the pool's own query and the client's own
-  transaction back, `toTableRow` builds a row in a table's column order, and `toTableUpdates` picks one table's
-  updates among the queries sent. The free, plus, and admin access rows
+  transaction back, `toTableRow` builds a row in a table's column order, `toNamedRow` builds one in the order of the
+  columns that a query selects, from values under their database names, and `toTableUpdates` picks one table's updates
+  among the queries sent. The free, plus, and admin access rows
   and `toSpendSumRows`, a spend sum's row from the dollars given for each table, are what the spend tests return.
   `toAdminGateRows` returns the access row for the admin gate's users read, `toAccessRows` returns admin-1's row as an
   admin's and anyone else's as a free user's, and `toSqliteRows` runs a stubbed query on an in-memory SQLite database.

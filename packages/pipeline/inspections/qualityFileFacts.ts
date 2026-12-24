@@ -3,6 +3,7 @@
 import { posix } from "node:path"
 import { isGoPath, isGoProgramFile } from "./goModules"
 import { createCloneFinder, type InspectionClones } from "./inspectionClonePairs"
+import { isPhpPath } from "./inspectionFileRules"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { packageLockfileNames } from "./packageLockfiles"
@@ -79,6 +80,14 @@ const WORD_PATTERN = /\w+/g
 const UNKNOWN_LOADER_PATTERN = /\b(?:import|require)\s*\(\s*[^'"\s]/
 
 /**
+ * Checks whether a path names a Java, Kotlin or PHP file. These languages load a class by its name, so a framework can
+ * use a class that no selected file imports.
+ */
+export function isLoadedByClassName(filePath: string): boolean {
+	return isJvmPath(filePath) || isPhpPath(filePath)
+}
+
+/**
  * Reads every file once in the clone search's order and returns the facts that the Quality checks need.
  */
 export async function readQualityFileFacts({
@@ -119,10 +128,10 @@ export async function readQualityFileFacts({
 			fileFacts.packageFiles.set(filePath, fileText)
 		}
 
-		// add the facts of a source file. a file outside the map is not a source file. a Java or Kotlin file adds none: the
-		// map cannot see what loads a class, and Kotlin's `require(condition)` checks a value and loads no module
+		// add the facts of a source file. a file outside the map is not a source file. a Java, Kotlin or PHP file adds
+		// none, because the map cannot see what loads a class. their `require` loads no JavaScript or TypeScript file
 		const mapFile = mapFilesByPath.get(filePath)
-		if (mapFile && !isJvmPath(filePath)) {
+		if (mapFile && !isLoadedByClassName(filePath)) {
 			addSourceFacts({ fileFacts, mapFile, fileText, rustPathsByExportName })
 		}
 	}

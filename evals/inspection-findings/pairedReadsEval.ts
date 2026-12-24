@@ -81,6 +81,7 @@ async function measureInspectionRead(
 	const sourceRead = await readSnapshotSource({ snapshotFiles, inspectionKind })
 	const input = {
 		inspectionKind,
+		repository: { githubRepositoryId: 1, visibility: "private" },
 		readMode: stage === "incremental" ? ("incremental" as const) : ("full" as const),
 		context: { releases: [], pages: [], costDollars: 0 },
 		modulePaths: isClientEvaluation ? ["packages/client"] : null,

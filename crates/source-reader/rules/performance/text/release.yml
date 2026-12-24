@@ -2,12 +2,19 @@
 checkName: release
 subject: capacityAndDeploys
 unless: workerQueue
+# skip a file whose path and text match neither pattern. such a file holds no line that the rule finds
+fileFilter:
+  path: deploymentPath
+  text: deploymentWord
+# a folder of a namespace deploys nothing, as in `app/Deployment/PlanStore.php`, so only a command counts there
 any:
   - evaluator: rolloutCommand
   - path: deploymentPath
+    unlessPath: namespacePath
     text: wholeLine
     pattern: releaseInstruction
   - path: deploymentPath
+    unlessPath: namespacePath
     text: wholeLine
     pattern: processEntry
   - text: wholeLine

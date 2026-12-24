@@ -35,6 +35,10 @@ export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<R
 	if (upstream.ecosystem === "maven") {
 		return toMavenReleaseNaming(options)
 	}
+	// name the releases of a Composer package by its versions alone
+	if (upstream.ecosystem === "composer") {
+		return toComposerReleaseNaming(releaseEvidence)
+	}
 	return toPackageReleaseNaming(releaseEvidence, upstream, sharedReleases)
 }
 
@@ -107,6 +111,29 @@ async function toMavenReleaseNaming({
 		isChangelogShared: !isOnlyArtifact,
 		packageCoverageReason: hasFailedRead ? "Couldn’t read the root build file at every release tag." : undefined,
 	}
+}
+
+// a repository on Packagist holds one package, so each tag that names a listed version is a release of the package
+function toComposerReleaseNaming({
+	latestStablePackageVersion,
+	packageMetadataByVersion,
+}: PackageReleaseEvidence): ReleaseNaming {
+	const listedVersionByNumbers = new Map(
+		Object.keys(packageMetadataByVersion).map((listedVersion) => [toVersionNumbers(listedVersion), listedVersion]),
+	)
+	const toListedVersion = (versionText: string): string =>
+		listedVersionByNumbers.get(toVersionNumbers(versionText)) ?? ""
+	return {
+		toTagVersion: toListedVersion,
+		toHeadingVersion: toListedVersion,
+		latestTagName: latestStablePackageVersion,
+		isChangelogShared: false,
+	}
+}
+
+// Packagist can list the tag v7.4.0 or release-7.4.0 as 7.4.0, and a heading can name the release 7.4
+function toVersionNumbers(versionText: string): string {
+	return versionText.replace(/^(?:release-)?v?/i, "").replace(/(?<!\.0)(?:\.0)+$/, "")
 }
 
 // Require complete evidence before assigning bare tags to an npm or PyPI package.

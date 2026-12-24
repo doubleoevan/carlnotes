@@ -9,6 +9,7 @@ import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { withInspectionBatch } from "@carlnotes/models/inspectionModelCalls"
 import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { and, eq, inArray } from "drizzle-orm"
+import type { PackageRepository } from "./dependencyAddresses"
 import type {
 	InspectionCheckpoint,
 	InspectionCheckpointStore,
@@ -56,8 +57,8 @@ export type RecheckInspectionFindingsOptions = {
 	signal?: AbortSignal
 	// the Inspection that a degraded read of the snapshot is recorded on
 	pinnedInspection?: Pick<PinnedInspectionRow, "inspectionId" | "topicId">
-	// whether the repository is private, which decides the addresses that a model may read. left out means private
-	isPrivateRepository?: boolean
+	// the repository that the files belong to, which decides the server names that a model may read
+	repository: PackageRepository
 	reservedCents: number
 	inspectionKind: InspectionKind
 	litellmApiKey?: string
@@ -83,7 +84,7 @@ export async function recheckInspectionFindings({
 	signal,
 	reservedCents,
 	pinnedInspection,
-	isPrivateRepository,
+	repository,
 }: RecheckInspectionFindingsOptions): Promise<Record<string, InspectionRecheckResult>> {
 	// the checkpoint holds the pass's reports and the limit that the architecture read shares with the rechecks
 	const checkpoint = await checkpointStore.read()
@@ -166,7 +167,7 @@ export async function recheckInspectionFindings({
 						unchangedFiles,
 						litellmApiKey,
 						signal,
-						isPrivateRepository,
+						repository,
 					}).catch((error) => skipRecheck(error, checkpointStore, signal))
 					if (!modelRecheck) {
 						return

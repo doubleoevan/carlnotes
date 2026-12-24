@@ -407,12 +407,14 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   one's published podcast episode that the reader may listen to), the reader's count of Inspection field notes as
   `topicMemoryCount` with `canRateTopicMemories` from `topicMemory:rate`, and for a signed-in user alone whether they
   pass `fixPrompt:read` and `inspectionFinding:update`. `inspectionFieldNotesPage.ts` reads a page of an inspection
-  Topic's active field notes, newest first, as the Journal's facts and corrections with the reader's own thumbs.
+  Topic's active field notes, newest first, as the Journal's facts and corrections with the reader's own thumbs, and
+  with the real names of the private package servers that the Topic's findings keep.
   `inspectionFindingsRoute.ts` serves `GET /api/topics/:id/inspection-findings` and
   `GET /api/topics/:id/inspection-findings/:findingId` and `GET /api/topics/:id/inspection-findings/by-id`, up to 50
   findings by id in one read, to whoever may view the Topic, each finding with its title and
   the reader's own thumbs and kept by no cache, through `inspectionFindingsRead.ts` over the row select, filters, and
-  finding shape in `inspectionFindingRows.ts`, a page with whether a signed-in
+  finding shape in `inspectionFindingRows.ts`, which shows a private package server's real name in place of its
+  placeholder and keeps each text inside the contract's length, a page with whether a signed-in
   reader may read Fix Prompts and update the findings, which the Topics page's list reads, mark fixed, dismiss, and
   restore through `inspectionFindingUpdates.ts`, and `POST /api/topics/:id/inspection-findings/:findingId/rating`, any
   signed-in viewer's thumbs or null to clear them, through `inspectionFindingRatings.ts`, which stores them and nothing

@@ -209,8 +209,9 @@ the subject noun, post or article, and the limits before they splice it.
 The Performance finder, recheck and confirmation share `inspection-performance-controls.md` through
 `loadPerformanceControlsBlock`. The three guidance prompts share `inspection-fix-guidance.md`: the function the fix
 changes, one default fix with an alternative only as "Only if <condition>, <alternative> instead.", and a measurement
-taken on a local fixture. Both use the existing fragment loader. The episode hosts fragment holds the shared update and
-Quality rules.
+taken on a local fixture. `inspection-server-placeholders.md` tells a model what a placeholder of a private package
+server stands for, and only a request that holds a placeholder gets it. All three use the existing fragment loader. The
+podcast episode hosts fragment holds the shared update and Quality rules.
 
 ## Inspection reports
 

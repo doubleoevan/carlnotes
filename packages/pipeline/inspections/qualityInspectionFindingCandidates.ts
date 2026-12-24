@@ -6,9 +6,9 @@ import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./ins
 import { applicableRulebookEntries, type InspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
-import { isJvmPath, isRustPath } from "./packageManifestPaths"
+import { isRustPath } from "./packageManifestPaths"
 import { addDependencyCandidates } from "./qualityDependencyCandidates"
-import type { QualityFileFacts } from "./qualityFileFacts"
+import { isLoadedByClassName, type QualityFileFacts } from "./qualityFileFacts"
 import { isTraceableRustPackage } from "./rustPackageFacts"
 
 type QualityInspectionFindingCandidate = InspectionFindingCandidate<"quality">
@@ -216,9 +216,9 @@ function listEntryPaths(
 		if (isRustPath(path)) {
 			return rustRootPaths.has(path)
 		}
-		// a Java or Kotlin file is never an entry. the map cannot see what loads a class, so a test or a script of these
-		// languages starts no trace
-		if (isJvmPath(path)) {
+		// start no trace at a Java, Kotlin or PHP file, even a test, a script or a file of routes. the map cannot see what
+		// loads a class
+		if (isLoadedByClassName(path)) {
 			return false
 		}
 		// a Go program or test starts itself no matter what its file is called
@@ -253,9 +253,8 @@ function createTraceCheck({
 	rustPackagesByFolder,
 	packageFoldersByRustPath,
 }: QualityFileFacts): (filePath: string) => boolean {
-	// a Go module with no program is a library. other repositories import the packages of a library.
-	// an unknown dynamic loader can use any script. no script is reported with an unknown loader.
-	// a Java or Kotlin file is no script. a framework loads its classes by annotation scan, manifest or reflection
+	// leave out a file that code outside the map can use. other repositories import the packages of a Go module with no
+	// program, an unknown loader can use any script, and a framework finds a Java, Kotlin or PHP class by itself
 	const hasGoProgram = [...goProgramPaths].some((filePath) => !isGoTestPath(filePath))
 	const hasPythonProgram = !!pythonEntryPaths?.size && !hasUnknownPythonLoader
 	return (filePath) => {
@@ -291,7 +290,7 @@ function readModuleBoundaryRules(rulebook: InspectionRulebook): ModuleBoundaryRu
 		text.split("\n").flatMap((lineText, lineIndex) => {
 			// require two named modules and an explicit direction. leave other prose to the reviewer
 			const boundaryMatch =
-				/^\s*[-*]?\s*`?([\w./-]+)`?\s+(must not|cannot|may not|may only)\s+import(?: from)?\s+`?([\w./-]+?)`?\.?\s*$/i.exec(
+				/^\s*(?:[-*]\s*)?`?([\w./-]+)`?\s+(must not|cannot|may not|may only)\s+import(?: from)?\s+`?([\w./-]+?)`?\.?\s*$/i.exec(
 					lineText,
 				)
 			if (!boundaryMatch) {

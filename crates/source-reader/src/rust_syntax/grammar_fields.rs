@@ -3,8 +3,6 @@
 
 use std::sync::LazyLock;
 
-use ast_grep_core::tree_sitter::LanguageExt;
-
 use crate::language::SyntaxLanguage;
 
 /// Holds the number of the arguments of a call.
@@ -27,6 +25,6 @@ pub(super) static VALUE: LazyLock<u16> = LazyLock::new(|| to_field_id("value"));
 
 /// Finds a field's number. Zero numbers no field, so a lookup with it finds no child.
 fn to_field_id(field_name: &str) -> u16 {
-    let language = SyntaxLanguage::Rust.to_grammar().get_ts_language();
+    let language = SyntaxLanguage::Rust.to_parser_language();
     language.field_id_for_name(field_name).map_or(0, Into::into)
 }

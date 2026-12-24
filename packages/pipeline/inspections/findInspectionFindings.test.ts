@@ -7,7 +7,8 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import * as store from "@carlnotes/db/store"
 import * as spendReservations from "@carlnotes/models/spendReservations"
-import { type FindInspectionFindingsOptions, findInspectionFindings } from "./findInspectionFindings"
+import type { PackageRepository } from "./dependencyAddresses"
+import { findInspectionFindings } from "./findInspectionFindings"
 import {
 	findFixtureInspectionFindings,
 	ORDERS_REPORT,
@@ -33,6 +34,7 @@ import {
 import { toArchitectureAndRecheckLimitCents, toInspectionFindingPassBudgetCents } from "./inspectionCost"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { joinSourceReads } from "./inspectionSourceRead"
+import { PRIVATE_REPOSITORY, PUBLIC_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { hasCompleteRechecks } from "./recheckInspectionFindings"
 import { toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { readTestSource } from "./sourceReadTestFixtures"
@@ -164,6 +166,7 @@ test("a paid turn missing from storage still counts against the pass budget", as
 	const findInspectionFindingsResult = await findInspectionFindings({
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(SNAPSHOT_FILES),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0.25 },
@@ -306,30 +309,29 @@ test("a missing architecture response leaves a retryable partial read even when 
 			checkpointStore,
 			reservedCents: 53000,
 			snapshotFiles: SNAPSHOT_FILES,
+			repository: PRIVATE_REPOSITORY,
 			treeEntries: TREE_ENTRIES,
 		}),
 	).toBe(false)
 })
 
-test("the read tools and the architecture read mask a Cargo manifest by the repository's visibility", async () => {
-	// hide the git address too if the caller passes no visibility
-	for (const unknownVisibilityRequest of await sendCargoManifestRequests({})) {
-		expect(unknownVisibilityRequest).toContain("parcel-kit = { git = ")
-		expect(unknownVisibilityRequest).not.toMatch(/github\.com|crates\.acme\.example/)
+test("the read tools and the architecture read show a private repository's Cargo servers as placeholders", async () => {
+	for (const privateRequest of await sendCargoManifestRequests(PRIVATE_REPOSITORY)) {
+		expect(privateRequest).toMatch(/https:\/\/github\.com\/path-[\da-f]{8}/)
+		expect(privateRequest).toMatch(/https:\/\/private-server-[\da-f]{8}\/path-[\da-f]{8}/)
+		expect(privateRequest).not.toMatch(/acme/)
 	}
 
-	// keep the github.com address for a public repository
-	for (const publicRequest of await sendCargoManifestRequests({ isPrivateRepository: false })) {
+	// keep each address of a public repository
+	for (const publicRequest of await sendCargoManifestRequests(PUBLIC_REPOSITORY)) {
 		expect(publicRequest).toContain("https://github.com/acme/parcel-kit")
-		expect(publicRequest).not.toContain("crates.acme.example")
+		expect(publicRequest).toContain("https://crates.acme.example/index")
 	}
 })
 
 // run the finding work over a Cargo manifest alone, with no source reader's map. return the request that follows the
 // pass's read of the manifest and the architecture read's request
-async function sendCargoManifestRequests(
-	visibilityOptions: Pick<FindInspectionFindingsOptions, "isPrivateRepository">,
-): Promise<string[]> {
+async function sendCargoManifestRequests(packageRepository: PackageRepository): Promise<string[]> {
 	// a manifest with a git dependency on github.com and a private registry, neither with a credential
 	const manifestText = [
 		"[dependencies]",
@@ -342,7 +344,7 @@ async function sendCargoManifestRequests(
 	sentRequests.length = 0
 	scriptTurns([toReadFileTurn("Cargo.toml"), toStubTextTurn('{"riskPlaces": []}')])
 	await findInspectionFindings({
-		...visibilityOptions,
+		repository: packageRepository,
 		readerVersion: 1,
 		inspectionKind: "performance",
 		snapshotFiles,

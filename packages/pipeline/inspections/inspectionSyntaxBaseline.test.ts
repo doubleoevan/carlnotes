@@ -32,46 +32,55 @@ test("only selected Python files require a syntax-capable baseline, even with ze
 	expect(pythonSyntaxPlan.decision.mode).toBe("incremental")
 })
 
-// a Rust file with no imports or calls, and the last read's and the next commit's files with it
-const RUST_FILE_PATH = "src/lib.rs"
-const RUST_FILE = [RUST_FILE_PATH, "pub fn fetch_parcel() -> u32 {\n\t1\n}\n"] as const
-const LAST_READ_FILES_WITH_RUST = new Map([...LAST_READ_FILES, RUST_FILE])
-const NEXT_COMMIT_FILES_WITH_RUST = new Map([...NEXT_COMMIT_FILES, RUST_FILE])
+// a Rust and a PHP file with no imports or calls, each with paths of its language that no read selects
+const LATER_LANGUAGES = [
+	{
+		languageName: "Rust",
+		laterLanguageFile: ["src/lib.rs", "pub fn fetch_parcel() -> u32 {\n\t1\n}\n"] as const,
+		unselectedPaths: ["vendor/parcel-kit/src/lib.rs", "target/debug/build/main.rs"],
+	},
+	{
+		languageName: "PHP",
+		laterLanguageFile: ["app/Support/Price.php", "<?php\n\nfinal class Price\n{\n}\n"] as const,
+		unselectedPaths: ["vendor/acme/kit/src/Kit.php", "bootstrap/cache/services.php"],
+	},
+]
 
 // the languages that a read parsed as syntax before Python, which a read staged under an older policy lists
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
 
-test("a line-based Rust baseline plans a full read with reason baseline and any other reason, on map version 2", async () => {
-	// baselines whose reads took the Rust file as lines. they are evidence from before the list, with and without the
-	// Python marker, and evidence staged under an older policy
-	const lastRead = toLastRead(LAST_READ_FILES_WITH_RUST)
-	const lineBasedReads = [
-		lastRead,
-		{ ...lastRead, hasPythonSyntax: true },
-		{ ...lastRead, syntaxLanguages: BASE_SYNTAX_LANGUAGES },
-	]
+test.each(LATER_LANGUAGES)(
+	"a line-based $languageName baseline plans a full read with reason baseline and any other reason, on map version 2",
+	async ({ laterLanguageFile }) => {
+		// baselines whose reads took the file as lines. they are evidence from before the list, with and without the Python
+		// marker, and evidence staged under an older policy
+		const lastRead = toLastRead(new Map([...LAST_READ_FILES, laterLanguageFile]))
+		const snapshotFiles = new Map([...NEXT_COMMIT_FILES, laterLanguageFile])
+		const lineBasedReads = [
+			lastRead,
+			{ ...lastRead, hasPythonSyntax: true },
+			{ ...lastRead, syntaxLanguages: BASE_SYNTAX_LANGUAGES },
+		]
 
-	// each baseline plans a full read of the selection with the Rust file
-	for (const lineBasedRead of lineBasedReads) {
-		const lineBasedPlan = await planAgainstBaseline({
-			readEvidence: lineBasedRead,
-			snapshotFiles: NEXT_COMMIT_FILES_WITH_RUST,
+		// expect a full read of the selection with the file against each baseline
+		for (const lineBasedRead of lineBasedReads) {
+			const lineBasedPlan = await planAgainstBaseline({ readEvidence: lineBasedRead, snapshotFiles })
+			expect(lineBasedPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
+			expect(lineBasedPlan.prior).toBeUndefined()
+			expect(lineBasedPlan.isBaselineUnusable).toBe(true)
+			expect(lineBasedPlan.map.version).toBe(2)
+		}
+
+		// keep the reason of a baseline that another model read beside the baseline reason
+		const otherModelPlan = await planAgainstBaseline({
+			readEvidence: { ...lastRead, alias: "earlier-model" },
+			snapshotFiles,
 		})
-		expect(lineBasedPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
-		expect(lineBasedPlan.prior).toBeUndefined()
-		expect(lineBasedPlan.isBaselineUnusable).toBe(true)
-		expect(lineBasedPlan.map.version).toBe(2)
-	}
+		expect(otherModelPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline", "model"] })
+	},
+)
 
-	// a baseline that another model read keeps its own reason beside the baseline reason
-	const otherModelPlan = await planAgainstBaseline({
-		readEvidence: { ...lastRead, alias: "earlier-model" },
-		snapshotFiles: NEXT_COMMIT_FILES_WITH_RUST,
-	})
-	expect(otherModelPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline", "model"] })
-})
-
-test("a read staged under an older policy makes the next read of a Python or Rust selection full with reason baseline", async () => {
+test("a read staged under an older policy makes the next read of a Python, Rust or PHP selection full with reason baseline", async () => {
 	// the last read's evidence as a pass that started under an older policy key staged it
 	const lastRead = {
 		...toLastRead(),
@@ -79,8 +88,9 @@ test("a read staged under an older policy makes the next read of a Python or Rus
 		syntaxLanguages: BASE_SYNTAX_LANGUAGES,
 	}
 
-	// a selection with a Python file and a selection with a Rust file each plan a full read
-	for (const laterLanguageFile of [["src/__init__.py", ""], RUST_FILE] as const) {
+	// expect a full read of a selection with a file of each language
+	const laterLanguageFiles = LATER_LANGUAGES.map(({ laterLanguageFile }) => laterLanguageFile)
+	for (const laterLanguageFile of [["src/__init__.py", ""] as const, ...laterLanguageFiles]) {
 		const snapshotFiles = new Map([...NEXT_COMMIT_FILES, laterLanguageFile])
 		const laterLanguagePlan = await planAgainstBaseline({ readEvidence: lastRead, snapshotFiles })
 		expect(laterLanguagePlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
@@ -93,50 +103,71 @@ test("a read staged under an older policy makes the next read of a Python or Rus
 	expect(baseLanguagePlan.isBaselineUnusable).toBe(false)
 })
 
-test("one full read restores Rust eligibility, and a line-based baseline still plans a full read", async () => {
-	// a line-based baseline plans a full read
-	const lineBasedRead = toLastRead(LAST_READ_FILES_WITH_RUST)
-	const snapshotFiles = NEXT_COMMIT_FILES_WITH_RUST
-	const lineBasedRustPlan = await planAgainstBaseline({ readEvidence: lineBasedRead, snapshotFiles })
-	expect(lineBasedRustPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
+test.each(LATER_LANGUAGES)(
+	"one full read restores $languageName eligibility, and a line-based baseline still plans a full read",
+	async ({ laterLanguageFile }) => {
+		// expect a full read against a line-based baseline
+		const lineBasedRead = toLastRead(new Map([...LAST_READ_FILES, laterLanguageFile]))
+		const snapshotFiles = new Map([...NEXT_COMMIT_FILES, laterLanguageFile])
+		const lineBasedPlan = await planAgainstBaseline({ readEvidence: lineBasedRead, snapshotFiles })
+		expect(lineBasedPlan.decision).toMatchObject({ mode: "full", reasons: ["baseline"] })
 
-	// the evidence of a completed full read lists Rust, so the next read compares with it
-	const completeRead = { ...lineBasedRead, syntaxLanguages: [...SYNTAX_LANGUAGES] }
-	const planAfterCompleteRead = await planAgainstBaseline({ readEvidence: completeRead, snapshotFiles })
-	expect(planAfterCompleteRead.decision.mode).toBe("incremental")
-	expect(planAfterCompleteRead.isBaselineUnusable).toBe(false)
-	expect(planAfterCompleteRead.map.version).toBe(2)
+		// expect an incremental read after a full read whose evidence lists the language
+		const completeRead = { ...lineBasedRead, syntaxLanguages: [...SYNTAX_LANGUAGES] }
+		const planAfterCompleteRead = await planAgainstBaseline({ readEvidence: completeRead, snapshotFiles })
+		expect(planAfterCompleteRead.decision.mode).toBe("incremental")
+		expect(planAfterCompleteRead.isBaselineUnusable).toBe(false)
+		expect(planAfterCompleteRead.map.version).toBe(2)
 
-	// the unchanged Rust file with no calls is in both maps and outside the selection
-	expect(completeRead.map.files.map((mapFile) => mapFile.path)).toContain(RUST_FILE_PATH)
-	expect(planAfterCompleteRead.decision.paths).not.toContain(RUST_FILE_PATH)
-})
+		// expect the unchanged file with no calls in both maps and outside the selection
+		const [laterLanguagePath] = laterLanguageFile
+		expect(completeRead.map.files.map((mapFile) => mapFile.path)).toContain(laterLanguagePath)
+		expect(planAfterCompleteRead.decision.paths).not.toContain(laterLanguagePath)
+	},
+)
 
-test("no selected Rust: Rust under excluded paths alone forces no full read of a line-based baseline", async () => {
-	// the commit's tree holds Rust only under a dependency folder and a build output folder
-	const excludedRustPaths = ["vendor/parcel-kit/src/lib.rs", "target/debug/build/main.rs"]
-	const treeEntries = [...NEXT_COMMIT_FILES.keys(), ...excludedRustPaths].map((filePath) => ({
-		path: filePath,
-		size: 1,
-	}))
-	const selectedFiles = toInspectableFiles({ treeEntries, modulePaths: null, inspectionKind: "performance" }).files
-	expect(selectedFiles.map((selectedFile) => selectedFile.path)).toEqual([...NEXT_COMMIT_FILES.keys()])
+test.each(LATER_LANGUAGES)(
+	"$languageName under excluded paths alone forces no full read of a line-based baseline",
+	async ({ unselectedPaths }) => {
+		// list the language in the commit's tree only below a dependency folder and a build output or cache folder
+		const treeEntries = [...NEXT_COMMIT_FILES.keys(), ...unselectedPaths].map((filePath) => ({
+			path: filePath,
+			size: 1,
+		}))
+		const selectedFiles = toInspectableFiles({ treeEntries, modulePaths: null, inspectionKind: "performance" }).files
+		expect(selectedFiles.map((selectedFile) => selectedFile.path)).toEqual([...NEXT_COMMIT_FILES.keys()])
 
-	// the selection holds no Rust file, so the baseline from before the list still compares on map version 2
-	const inspectionReadPlan = await planAgainstBaseline({ readEvidence: toLastRead() })
+		// compare on map version 2 with the baseline from before the list, because the selection holds no file of the
+		// language
+		const inspectionReadPlan = await planAgainstBaseline({ readEvidence: toLastRead() })
+		expect(inspectionReadPlan.decision).toMatchObject({ mode: "incremental", reasons: [] })
+		expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
+		expect(inspectionReadPlan.map.version).toBe(2)
+	},
+)
+
+test("a selection whose only PHP is a Blade template keeps its line-based baseline", async () => {
+	const templateFile = ["resources/views/orders/index.blade.php", "<ul>{{ $orders }}</ul>\n"] as const
+	const inspectionReadPlan = await planAgainstBaseline({
+		readEvidence: toLastRead(new Map([...LAST_READ_FILES, templateFile])),
+		snapshotFiles: new Map([...NEXT_COMMIT_FILES, templateFile]),
+	})
 	expect(inspectionReadPlan.decision).toMatchObject({ mode: "incremental", reasons: [] })
 	expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
 	expect(inspectionReadPlan.map.version).toBe(2)
 })
 
-test("a Rust file added to a repository later is a changed file of an incremental read", async () => {
-	// the last read completed under the current policy and held no Rust file
-	const lastRead = { ...toLastRead(), syntaxLanguages: [...SYNTAX_LANGUAGES] }
-	const inspectionReadPlan = await planAgainstBaseline({
-		readEvidence: lastRead,
-		snapshotFiles: NEXT_COMMIT_FILES_WITH_RUST,
-	})
-	expect(inspectionReadPlan.decision.mode).toBe("incremental")
-	expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
-	expect(inspectionReadPlan.decision.paths).toContain(RUST_FILE_PATH)
-})
+test.each(LATER_LANGUAGES)(
+	"a $languageName file added to a repository later is a changed file of an incremental read",
+	async ({ laterLanguageFile }) => {
+		// end the last read under the current policy with no file of the language
+		const lastRead = { ...toLastRead(), syntaxLanguages: [...SYNTAX_LANGUAGES] }
+		const inspectionReadPlan = await planAgainstBaseline({
+			readEvidence: lastRead,
+			snapshotFiles: new Map([...NEXT_COMMIT_FILES, laterLanguageFile]),
+		})
+		expect(inspectionReadPlan.decision.mode).toBe("incremental")
+		expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
+		expect(inspectionReadPlan.decision.paths).toContain(laterLanguageFile[0])
+	},
+)

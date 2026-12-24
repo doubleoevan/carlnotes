@@ -248,6 +248,7 @@ bun run eval:topic-memories snapshot /tmp/journal-eval.json # copy public Findin
 bun run eval:topic-memories:labels <local-ip> <dataset-path> <review-id> # serve a blinded phone review on port 3102
 bun run eval:inspection-findings:rust-release --plan # rehearse the Rust release plan with no paid call: print every release plan with each suite's estimate. drop --plan for the paid run. evals/README.md has its spend record, price history and limit settings
 bun run eval:inspection-findings:jvm-release --plan # rehearse the Java and Kotlin release plan with no paid call: print every release plan with each suite's estimate. drop --plan for the paid run. evals/README.md has its spend record, price history and limit settings
+bun run eval:inspection-findings:php-release --plan # rehearse the PHP release plan with no paid call: print every release plan with each suite's estimate. drop --plan for the paid run. evals/README.md has its spend record, price history and limit settings
 bun run smoke:topic-memories # verify the Journal write and MCP membership paths on a migrated disposable journal_test_* Postgres database with pgvector
 doppler run --project carlnotes --config dev -- bun run topic-memories:backfill # apply the Journal migration and start the worker first
 doppler run --project carlnotes --config dev -- bun run topic-memories:repair-dev # check stored topic memories, split compound claims and preserve feedback before replaying the dev brews

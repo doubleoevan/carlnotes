@@ -10,6 +10,7 @@ import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { matchStoredInspectionFindings, readSymbolLines, toSymbolLinesHash } from "./inspectionFindingFingerprint"
 import { mergeInspectionEvidence } from "./mergeInspectionEvidence"
+import type { ServerNames } from "./serverPlaceholders"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // the characters of a commit SHA that a note shows
@@ -29,6 +30,8 @@ export type StoredInspectionFinding = {
 	endLine: number
 	symbolLinesHash: string
 	isNotInspected: boolean
+	// the real name of each server placeholder in its text
+	privateServerPlaceholders?: ServerNames | null
 }
 
 // a stored finding's latest mark fixed and latest confirmed fix, which the notes and the mark's time read
@@ -192,7 +195,10 @@ function applyReport({
 
 	// preserve an existing mark and its evidence when comparison is unavailable.
 	const { fingerprint, ...details } = publishedReport
-	const reportFields = storedFinding.fingerprint === fingerprint ? details : publishedReport
+	const reportFields = {
+		...(storedFinding.fingerprint === fingerprint ? details : publishedReport),
+		...toServerNameFields(storedFinding, publishedReport),
+	}
 	if (options.withoutComparison) {
 		if (isOpenFinding(storedFinding)) {
 			changes.updates.push({ id: storedFinding.id, fields: { ...reportFields, isLastSeen: true } })
@@ -269,7 +275,7 @@ function applyUnreported({
 	}
 
 	// a present fixed unverified finding is reopened, and any other open or reopened finding is still open
-	const checkedFields = toCheckedFields(recheckResult)
+	const checkedFields = toCheckedFields(storedFinding, recheckResult)
 	if (storedFinding.status === "fixedUnverified") {
 		if (recheckResult?.mechanismStatus === "present") {
 			reopen({ options, changes, storedFinding, fields: checkedFields })
@@ -285,10 +291,29 @@ function applyUnreported({
 }
 
 // the severity and hot path flag of a present result that a call returned, and none for any other result
-function toCheckedFields(recheckResult: InspectionRecheckResult | undefined): InspectionFindingUpdate["fields"] {
+function toCheckedFields(
+	storedFinding: StoredInspectionFinding,
+	recheckResult: InspectionRecheckResult | undefined,
+): InspectionFindingUpdate["fields"] {
 	const { mechanismStatus, severity, isOnHotPath, fixGuidance, evidenceDigest } = recheckResult ?? {}
-	return mechanismStatus === "present" && severity && isOnHotPath !== undefined
-		? { severity, isOnHotPath, ...(evidenceDigest ? { fixGuidance, evidenceDigest } : {}) }
+	if (mechanismStatus !== "present" || !severity || isOnHotPath === undefined) {
+		return {}
+	}
+	return {
+		severity,
+		isOnHotPath,
+		...(evidenceDigest ? { fixGuidance, evidenceDigest, ...toServerNameFields(storedFinding, recheckResult) } : {}),
+	}
+}
+
+// the real names of a new text beside the stored ones, because an update can leave a title or guidance in place
+function toServerNameFields(
+	storedFinding: StoredInspectionFinding,
+	reportOrRecheck: Pick<InspectionRecheckResult, "privateServerPlaceholders"> | undefined,
+): Pick<InspectionRecheckResult, "privateServerPlaceholders"> {
+	const serverNames = reportOrRecheck?.privateServerPlaceholders
+	return serverNames
+		? { privateServerPlaceholders: { ...storedFinding.privateServerPlaceholders, ...serverNames } }
 		: {}
 }
 

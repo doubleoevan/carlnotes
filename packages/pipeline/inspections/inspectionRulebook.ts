@@ -75,7 +75,7 @@ function includeLinkedGuides(files: Map<string, string>, rulebookEntries: Inspec
 	const seen = new Set<string>()
 	const linkedGuides = new Map<string, InspectionRulebook[number]>()
 	for (const source of [...rulebookEntries]) {
-		for (const match of files.get(source.path)?.matchAll(/\]\(([^\s#():]+\.(?:md|mdx|txt|rst))(?:#[^)]*)?\)/gi) ?? []) {
+		for (const match of files.get(source.path)?.matchAll(/\]\(([^\s#():]+\.(?:md|mdx|txt|rst))(?=[#)])/gi) ?? []) {
 			// extract local guide links
 			const link = match[1]
 			if (!link || link.startsWith("/")) {
@@ -105,7 +105,7 @@ function indexGuide(path: string, directoryPath: string, text: string): Inspecti
 	const sections = [{ heading: "", firstLine: 1, lastLine: lines.length }]
 	for (const [i, line] of lines.entries()) {
 		// look for markdown headings
-		const heading = line.match(/^#{1,6}\s+(.+)$/)?.[1]
+		const heading = line.match(/^#{1,6}\s+(\S.*)$/s)?.[1]
 		if (!heading) {
 			continue
 		}

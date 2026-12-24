@@ -229,6 +229,30 @@ test("a Maven module and a Gradle project preview and start, and Java source wit
 	expect(refusal).toMatchObject({ refusal: "unsupportedStack" })
 })
 
+test("a Composer project previews and starts, and PHP source with no composer.json is refused", async () => {
+	// a project with its installed packages and its credentials, which are no source
+	const inspectionRequest = { inspectionKind: "upgrades" }
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "composer.json", size: 100 },
+		{ path: "composer.lock", size: 90_000 },
+		{ path: "auth.json", size: 80 },
+		{ path: "app/Models/Order.php", size: 200 },
+		{ path: "vendor/acme/tools/src/Tool.php", size: 7_000 },
+	]
+	const [responseStatus, inspectionPreview] = await postInspectionTopic("/inspection-topics/preview", inspectionRequest)
+	expect(responseStatus).toBe(200)
+	expect(inspectionPreview).toMatchObject({ inspectableBytes: 300 })
+	expect((await postInspectionTopic("/inspection-topics", inspectionRequest))[0]).toBe(200)
+
+	// PHP source with a lock and no composer.json declares no packages
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "composer.lock", size: 90_000 },
+		{ path: "app/Models/Order.php", size: 200 },
+	]
+	const [, inspectionRefusal] = await postInspectionTopic("/inspection-topics/preview", inspectionRequest)
+	expect(inspectionRefusal).toMatchObject({ refusal: "unsupportedStack" })
+})
+
 test("a repository with npm workspaces and a Go module starts one Inspection of both", async () => {
 	// the Go module is outside every npm workspace. the module belongs to the rest of the repository
 	stubbedInspectionTopicCreate.tree = [

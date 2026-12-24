@@ -436,7 +436,7 @@ release gate requires all 39 source issues and all 97 labels, including ten veri
 package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
 switch. Fix effort is reported separately.
 
-### Python, Rust, Java and Kotlin fixtures and the release gate
+### Python, Rust, Java, Kotlin and PHP fixtures and the release gate
 
 `pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a
 model runs. Its paired predecessor exports a session factory from the initializer. The target drops that export.
@@ -508,17 +508,56 @@ fix text, none of the 5 clean files is flagged and no row falls outside the labe
 | | | `LabelBatch.kt` | Two declared artifacts own `kotlinx.coroutines`, so no call joins either |
 | | | `BarcodeLabel.kt` | The reviewed table does not list its library |
 
-The Rust, Java and Kotlin suites have no `--suite` name of their own and the unflagged run leaves them out. The Rust
-suites run in the Rust plan alone and the Java and Kotlin suites in the JVM plan alone. Their scores stay outside the
-39 planted issues and the 97 labels.
+`recipe-marketplace` is a Laravel app where cooks sell recipe bundles. Its labels plant nine Performance issues,
+each beside a clean symbol that does the same work the right way.
 
-One runner, `pythonRelease.ts`, runs three ordered plans. `releasePlans.ts` holds the plans and prices their suites,
+| Planted: file, symbol, finding type | Clean symbol, what keeps it clean |
+|---|---|
+| `SalesReport.php`, `buildSalesRows`, `nPlusOneQuery` | `buildShippingRows`, orders whose query loads the relation |
+| `KitchenBoard.php`, `buildOrderRows`, `nPlusOneQuery` in the method that its loop calls | `buildRecipeRows`, a count that the cooks' own query loads |
+| `OrderResource.php`, `toArray`, `nPlusOneQuery` for each row that the controller passes | `BundleResource.php`, `toArray`, a relation read through `whenLoaded` |
+| `recipes/index.blade.php`, the template, `nPlusOneQuery` in a `@foreach` | `orders/index.blade.php`, rows that the controller loads with both relations |
+| `ReviewDigest.php`, `countStars`, `unboundedQuery` behind a facade | `listLatest`, a query with a limit |
+| `OrderExport.php`, `writePaidOrders`, `unboundedQuery` | `writePaidPage`, a page of rows |
+| `IngredientPrices.php`, `refreshSuppliers`, `unboundedFanOut` | `refreshPrioritySuppliers`, a pool with `concurrency` |
+| `OrderPageController.php`, `ship`, `synchronousIoOnHotPath` | `NotifyKitchen.php`, `handle`, the same request in a queued job |
+| `CurrencyController.php`, `show`, `synchronousIoOnHotPath` | `preview`, rates from the cache |
+
+`phpCandidates.ts` checks the fixture's static candidates before the first model call of the PHP plan, the nine planted
+operations and the nine clean symbols through `checkLabelledCandidates` in `labelledCandidates.ts`. No paid suite grades
+Security or Quality on this fixture either, so `securityAndQualityCandidates.ts` requires exactly five Security
+candidates and one Quality candidate, each by its path, line and check. `phpCandidates.test.ts` runs the check in
+`bun test` with no request. The paired predecessor limits the rows that `ReviewDigest::countStars` reads. The fixture's
+tree reads every row, and the incremental read has to reach the controller that calls the class through its facade.
+
+A relation read in a loop can also be reported at the query that leaves it out. A label lists those symbols in
+`otherIssueSymbols`, and a report on one of them counts as the label's issue. A second report of the same issue counts as
+unlabelled.
+
+`tech-stack-php.json` is the PHP twin of `tech-stack.json`: an app and a label tool, each with its `composer.json` and
+`composer.lock`, and the release evidence of eleven packages, frozen behind a digest. As in the Java and Kotlin fixture,
+real package names have invented releases and each GitHub link names the owner `carlnotes-fixtures`. The suite passes if
+all 3 planted changes have the expected type and fix text, none of the 5 clean files is flagged and no row falls outside
+the labels.
+
+| Planted package | Change | Clean file | What keeps it clean |
+|---|---|---|---|
+| `guzzlehttp/guzzle` | A new feature for the method that `SupplierPrices.php` calls, on a release that the requirement allows | `PriceList.php` | `moneyphp/money` is already on its latest version |
+| `phpoffice/phpexcel` | An abandoned package that names `phpoffice/phpspreadsheet`, cited where `StockSheet.php` creates its class | `StockFile.php` | The newer `league/csv` release needs a newer PHP than the project's |
+| `league/flysystem` | A breaking release for the method that `LabelFiles.php` calls, which the label tool's requirement does not allow | `StockWeek.php` | It calls the project's own class named `Carbon` |
+| | | `LabelPrinter.php` | `setasign/fpdf` has a class map and no prefix, so no use binds to it |
+| | | `BarcodeLabel.php` | Two installed packages share the prefix `Barcodes\`, so no use binds to either |
+
+The Rust, Java, Kotlin and PHP suites have no `--suite` name of their own and the unflagged run leaves them out. Each
+language's suites run in its own plan alone. Their scores stay outside the 39 planted issues and the 97 labels.
+
+One runner, `pythonRelease.ts`, runs four ordered plans. `releasePlans.ts` holds the plans and prices their suites,
 and `releaseScores.ts` scores the results against the gate. `--suite python-release` runs inventory, Python Tech Stack,
 the eight incremental pairs and the remaining full suites. `--suite rust-release` runs `parcel-tracker` full,
 `tech-stack-rust` full and the `parcel-tracker` incremental pair first, then every suite of the Python plan in the
-same order. `--suite jvm-release` does the same with `order-fulfillment` and `tech-stack-jvm`.
-`bun run eval:inspection-findings:rust-release` and `bun run eval:inspection-findings:jvm-release` start these two
-plans under Doppler.
+same order. `--suite jvm-release` does the same with `order-fulfillment` and `tech-stack-jvm`, and `--suite php-release`
+with `recipe-marketplace` and `tech-stack-php`. `bun run eval:inspection-findings:rust-release` starts the Rust plan
+under Doppler, and the scripts that end in `jvm-release` and `php-release` start the other two.
 
 Add `--plan` for the unpaid rehearsal. It prints every plan with each suite's estimate and each plan's total, then
 checks the selected plan's unrun suites with no model call. Set `INSPECTION_EVAL_PRICE_LEDGER` to the price history,
@@ -528,10 +567,10 @@ the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=60`.
 An estimate takes the larger of the suite's recorded cost and its call count at the mean of the price history's
 latest 200 settled charges, then adds predecessor cost. The recorded cost comes from the price history's own `.json`
 checkpoint if that run finished the suite, and from the committed results if it did not. A fixture with no recorded
-cost takes a reference fixture's: `tech-stack` for `tech-stack-python`, `tech-stack-rust` and `tech-stack-jvm`,
-`freight-gateway/performance` for the full read of `parcel-tracker` or `order-fulfillment` and `model-calls` for their
-incremental pairs. Each of these two is the costliest Performance record of its read mode, because both trees are at
-least three times the size of the inventory tree.
+cost takes a reference fixture's: `tech-stack` for the Python, Rust, JVM and PHP Tech Stack fixtures,
+`freight-gateway/performance` for the full read of `parcel-tracker`, `order-fulfillment` or `recipe-marketplace` and
+`model-calls` for their incremental pairs. Each of these two is the costliest Performance record of its read mode,
+because the three trees are at least three times the size of the inventory tree.
 
 Remove `--plan` for the paid run. `pythonRelease.ts` saves the plan, settled and reserved spend, completed results
 and unrun prices beside the spend record in a file ending in `.json`. Keep both files. An interrupted run can reuse
@@ -569,6 +608,10 @@ attempt. The same gate checks the combined results. A rerun of an incremental pa
 The JVM plan passed on 2026-12-23 with all 24 suites for $49.85: 39 of 39 planted issues and 97 of 97 labels in each
 read mode, 16 of 16 labels in both `order-fulfillment` suites and 8 of 8 in `tech-stack-jvm`. That total includes the
 reruns of these three suites and of both `inventory-service` suites on the final code.
+
+The PHP plan passed on 2026-12-24 with all 24 suites for $39.55: 39 of 39 planted issues and 97 of 97 labels in each
+read mode, 18 of 18 labels in both `recipe-marketplace` suites and 8 of 8 in `tech-stack-php`. That total includes two
+reruns of `tech-stack-php`, the last one on the final code.
 
 ### Confirm an Opus deployment
 
@@ -887,9 +930,9 @@ does not count. Add `--dry-run` to list each fixture and the model it binds with
 bun run eval:inspection-findings -- --inspection-model openaiPremium --dry-run
 ```
 `inspection-findings/inspectionFixtures.test.ts` runs in `bun test` with no model: it checks that every fixture matches
-its manifest, that every label names a real symbol by its fingerprint, that a changed tree is refused, and how findings
-are scored. A changed fixture fails that test, whose message names the tree's new hash and each label's fingerprint to
-write.
+its manifest, that every label names a real symbol by its fingerprint and that a changed tree is refused. A changed
+fixture fails that test, whose message names the tree's new hash and each label's fingerprint to write.
+`inspection-findings/inspectionFixtureScores.test.ts` checks how findings are scored.
 
 ## Topic post discussion eval
 

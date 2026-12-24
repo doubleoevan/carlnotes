@@ -4,14 +4,10 @@ import { mock, spyOn } from "bun:test"
 import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import * as redisRateLimits from "@carlnotes/db/redisRateLimits"
 import * as publicFetch from "@carlnotes/server/publicFetch"
-import { runWithoutBackoff } from "./goModuleTestFixtures"
-import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
-import { findPackageChangeFindings } from "./packageChangeFinder"
-import { source as npmSource } from "./packageChangeTestFixtures"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
+import { readPackageReport } from "./packageReportTestFixtures"
 import { clearRustRegistryReads, type RustEvidenceReader } from "./rustRegistry"
-import { readTestSource } from "./sourceReadTestFixtures"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // how a lock names the crates.io index
@@ -316,43 +312,20 @@ export async function readRustPackageReport({
 	loadRustEvidence,
 	loadOtherEvidence,
 }: ReadRustPackageReportOptions = {}): Promise<RustPackageReport> {
-	const savedReport = {
-		packageChanges: [] as InspectionPackageChange[],
-		packageCoverageGaps: [] as PackageCoverageGap[],
-		fixGuidanceByActionId: {} as Record<string, string>,
-	}
-	const findingPass = await runWithoutBackoff(() =>
-		findPackageChangeFindings({
-			inspectionKind: "upgrades",
-			snapshotFiles,
-			sourceRead: readTestSource(snapshotFiles, "upgrades"),
-			modulePaths: null,
-			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshInspectionFindingPass(10),
-			savePass: async () => {},
-			// the ranking is a model call. a requested Stop skips the ranking
-			stopRequested: async () => true,
-			packageChangeRead: {
-				isPrivate,
-				asOf: AS_OF,
-				metadata: new Map(packageMetadata),
-				loadRustEvidence,
-				loadGoModuleEvidence: loadOtherEvidence,
-				loadPythonEvidence: loadOtherEvidence,
-				loadPackageEvidence: async () => ({ ...npmSource, publishedAtByPackageVersion: { "1.2.0": "2026-05-01" } }),
-				save: async (packageChangeRows, _, fixGuidanceByPackageChangeActionId, packageCoverageGaps) => {
-					savedReport.packageChanges = packageChangeRows
-					savedReport.packageCoverageGaps = packageCoverageGaps
-					savedReport.fixGuidanceByActionId = fixGuidanceByPackageChangeActionId
-				},
-			},
-		}),
-	)
-	return {
-		...savedReport,
-		inspectionFindings: findingPass.findings,
-		unfinishedSubjects: findingPass.unfinishedSubjects ?? [],
-	}
+	const {
+		fixes: fixGuidanceByActionId,
+		findings: inspectionFindings,
+		...packageReport
+	} = await readPackageReport({
+		snapshotFiles,
+		packageMetadata,
+		isPrivate,
+		asOf: AS_OF,
+		loadRustEvidence,
+		loadGoModuleEvidence: loadOtherEvidence,
+		loadPythonEvidence: loadOtherEvidence,
+	})
+	return { ...packageReport, fixGuidanceByActionId, inspectionFindings }
 }
 
 /**

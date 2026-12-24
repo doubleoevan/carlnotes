@@ -5,6 +5,7 @@
 //! connection.
 
 // the request, the stream and the result
+pub mod parser_allocator;
 pub mod read_limits;
 pub mod read_request;
 pub mod read_result;
@@ -12,17 +13,24 @@ pub mod shared_text;
 pub mod snapshot_reader;
 pub mod snapshot_stream;
 
-// one file and its syntax tree
+// one file, its syntax tree and the links between files
 pub mod content_hash;
 pub mod file_reader;
 pub mod file_reading;
 pub mod language;
+pub mod reading_linker;
+
+// hold what several languages share
+pub mod name_table;
+pub mod packed_numbers;
 pub mod repository_path;
 pub mod syntax_tree;
+pub mod type_ref;
 
 // the syntax of each language
 pub mod go_syntax;
 pub mod jvm_syntax;
+pub mod php_syntax;
 pub mod python_syntax;
 pub mod rust_syntax;
 pub mod script_syntax;
@@ -37,6 +45,8 @@ pub mod package_manifests;
 pub mod repository_map;
 
 // the static checks
+pub mod called_queries;
+pub mod linked_checks;
 pub mod rules;
 pub mod static_checks;
 pub mod text_rules;

@@ -1,0 +1,16 @@
+# finds a line of a Blade or a Twig template that writes a value with no escape
+checkName: rawHtml
+subject: injection
+observation: template output that is not escaped
+fileFilter:
+  path: templatePath
+any:
+  - text: wholeLine
+    pattern: bladeRawOutput
+  - text: wholeLine
+    pattern: twigRawOutput
+none:
+  - text: wholeLine
+    pattern: safeTemplateOutput
+  - text: wholeLine
+    pattern: templateComment

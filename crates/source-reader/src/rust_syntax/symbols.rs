@@ -5,8 +5,7 @@ use tree_sitter::Node;
 
 use super::Reader;
 use super::scopes::Scope;
-use crate::read_result::{SourceSymbol, SymbolKind, to_line_number, to_start_line};
-use crate::shared_text::SharedText;
+use crate::read_result::{SourceSymbol, SymbolKind, to_container_text, to_line_number, to_start_line};
 use crate::syntax_tree::{to_end_line, to_line, to_text};
 
 /// Limits the text of a type that names an `impl` block. A longer type is cut.
@@ -212,7 +211,7 @@ impl Reader<'_> {
         self.file_reading.source_file.symbols.push(SourceSymbol {
             name: symbol_name.as_str().into(),
             kind: symbol_kind,
-            container: container_name.as_deref().map(SharedText::from),
+            container: to_container_text(container_name.as_deref()),
             start_line: to_start_line(start_line, line),
             line: to_line_number(line),
             end_line: to_line_number(to_end_line(node)),

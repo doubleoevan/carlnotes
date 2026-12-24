@@ -6,7 +6,7 @@ import { inspectionSubjects, performanceControlSubjects } from "./inspectionKind
 import { packageEcosystems } from "./inspectionPackageChanges"
 
 // the version of the static check rules that the source reader embeds
-export const SOURCE_READER_RULES_VERSION = 4
+export const SOURCE_READER_RULES_VERSION = 5
 
 // the exit codes that say why the source reader ended with no result. any other exit is a crash
 export const SOURCE_READER_EXIT_CODES = { invalidRequest: 2, timeLimit: 3, memoryLimit: 4 } as const
@@ -35,6 +35,7 @@ export const SYNTAX_LANGUAGES: readonly string[] = [
 	"rust",
 	"java",
 	"kotlin",
+	"php",
 ]
 
 // where a Cargo dependency comes from. a workspace dependency that the workspace root does not declare is unresolved
@@ -112,6 +113,11 @@ const sourceReaderCandidate = z.strictObject({
 	line: lineNumber,
 	checkName: z.string().min(1),
 	checkObservation: z.string().optional(),
+	// the first query of the method that a call in a loop runs
+	queryPath: z.string().optional(),
+	queryLine: lineNumber.optional(),
+	// the value of a Security check comes straight from a request
+	hasRequestData: z.boolean().optional(),
 })
 export type SourceReaderCandidate = z.infer<typeof sourceReaderCandidate>
 
@@ -323,6 +329,25 @@ const sourceReaderPackageManifest = z.discriminatedUnion("manifestKind", [
 				isOptional: z.boolean(),
 				// whether the declaration or a features table names features of the dependency
 				hasFeatures: z.boolean(),
+			}),
+		),
+	}),
+	// a composer.json as written. its requirements for PHP and for extensions are rows too
+	z.strictObject({
+		manifestKind: z.literal("composer"),
+		path: z.string(),
+		packageName: z.string().optional(),
+		// the PHP version that the file tells Composer to choose releases for
+		platformPhpVersion: z.string().optional(),
+		// whether the file lists repositories. Packagist is then not the only source of a package
+		hasRepositories: z.boolean(),
+		hasTestScript: z.boolean(),
+		requires: z.array(
+			z.strictObject({
+				packageName: z.string(),
+				versionConstraint: z.string(),
+				group: z.enum(["require", "require-dev"]),
+				line: lineNumber,
 			}),
 		),
 	}),

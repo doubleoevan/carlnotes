@@ -127,6 +127,27 @@ fn ends_every_hostile_file_read_or_named_unread() {
             "build.gradle.kts",
             format!("val name = {}a{}", "\"${".repeat(5_000), "}\"".repeat(5_000)),
         ),
+        (
+            "nested.php",
+            format!("<?php {}{}", "if ($ready) {".repeat(20_000), "}".repeat(20_000)),
+        ),
+        (
+            "chain.php",
+            format!("<?php $last = $first{};", "->next()".repeat(50_000)),
+        ),
+        (
+            "closures.php",
+            format!("<?php $run = {}1{};", "fn () => [".repeat(20_000), "]".repeat(20_000)),
+        ),
+        (
+            "nested.blade.php",
+            format!(
+                "{}{}",
+                "@foreach ($rows as $row)\n".repeat(20_000),
+                "@endforeach\n".repeat(20_000)
+            ),
+        ),
+        ("composer.json", "{\"autoload\":".repeat(50_000)),
     ];
     let mut stream_bytes = Vec::new();
     for (path, source_text) in &hostile_files {
@@ -158,6 +179,66 @@ fn ends_every_hostile_file_read_or_named_unread() {
 }
 
 #[test]
+fn writes_a_very_long_name_once() {
+    let long_name = "Name".repeat(20_000);
+    let list_members = |to_member: fn(usize) -> String| (0..1_000).map(to_member).collect::<String>();
+
+    // give each class one long name and a thousand members
+    let java_members = list_members(|member_index| format!("void run{member_index}() {{}}\n"));
+    let kotlin_members = list_members(|member_index| format!("fun run{member_index}() {{}}\n"));
+    let python_members = list_members(|member_index| format!("    def run{member_index}(self): pass\n"));
+    let script_members = list_members(|member_index| format!("run{member_index}() {{}}\n"));
+
+    // write the methods of a PHP class, and the ones of Rust and Go, which stand outside the type
+    let php_members = list_members(|member_index| format!("function run{member_index}() {{}}\n"));
+    let rust_members = list_members(|member_index| format!("fn run{member_index}() {{}}\n"));
+    let go_members = list_members(|member_index| format!("func (n NAME) Run{member_index}() {{}}\n"));
+
+    // a namespace and the type of an object repeat a name too
+    let php_classes = list_members(|class_index| format!("class Order{class_index} {{}}\n"));
+    let php_queries = "$row->save();\n".repeat(1_000);
+    let source_files = [
+        ("long.java", format!("class {long_name} {{\n{java_members}}}")),
+        ("long.kt", format!("class {long_name} {{\n{kotlin_members}}}")),
+        ("long.py", format!("class {long_name}:\n{python_members}")),
+        ("long.ts", format!("class {long_name} {{\n{script_members}}}")),
+        ("long.php", format!("<?php\nclass {long_name} {{\n{php_members}}}")),
+        (
+            "long.rs",
+            format!("struct {long_name};\nimpl {long_name} {{\n{rust_members}}}"),
+        ),
+        (
+            "long.go",
+            format!("package long\n{}", go_members.replacen("NAME", &long_name, 1)),
+        ),
+        ("namespace.php", format!("<?php\nnamespace {long_name};\n{php_classes}")),
+        (
+            "objects.php",
+            format!(
+                "<?php\nclass {long_name} extends Illuminate\\Database\\Eloquent\\Model {{}}\n$row = new {long_name};\nforeach ($ids as $id) {{\n{php_queries}}}"
+            ),
+        ),
+    ];
+
+    // expect a result below twice the size of the files and less than 100 MB of memory
+    let stream_bytes: Vec<u8> = source_files
+        .iter()
+        .flat_map(|(file_path, source_text)| to_snapshot_frame(file_path, source_text))
+        .collect();
+    let mut read_request = to_request(&write_stream("long-names", &stream_bytes), &["long.php"]);
+    read_request["inspectionKind"] = json!("performance");
+    let reader_output = run_reader(&read_request);
+    assert!(
+        reader_output.stdout.len() < 2 * stream_bytes.len(),
+        "{} bytes",
+        reader_output.stdout.len()
+    );
+    let read_result = to_read_result_json(&reader_output);
+    assert_eq!(read_result["files"].as_array().unwrap().len(), source_files.len());
+    assert!(read_result["peakResidentBytes"].as_u64().unwrap() < 100_000_000);
+}
+
+#[test]
 fn reads_build_files_for_tech_stack_reads_alone() {
     // write a build file of each name that the reader reads, in path order, with the kind of its manifest
     let build_files = [
@@ -165,6 +246,11 @@ fn reads_build_files_for_tech_stack_reads_alone() {
             "build.gradle.kts",
             "gradleBuild",
             "dependencies {\n    implementation(\"com.acme:freight-core:1.4.0\")\n}\n",
+        ),
+        (
+            "composer.json",
+            "composer",
+            "{ \"require\": { \"acme/freight-core\": \"^1.4\" } }\n",
         ),
         (
             "gradle/libs.versions.toml",

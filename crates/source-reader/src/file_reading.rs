@@ -23,6 +23,8 @@ pub struct FileReading {
     pub rust_links: Option<Box<RustLinks>>,
     /// Holds a Java or Kotlin file's packed facts. The facts link the file to other files once every file is read.
     pub jvm_facts: Option<Box<[u8]>>,
+    /// Holds the packed facts of a PHP file or a template, which link the file the same way.
+    pub php_facts: Option<Box<[u8]>>,
     /// Holds the file's own declarations if it is a manifest.
     pub package_manifest: Option<Box<PackageManifest>>,
 }
@@ -58,6 +60,8 @@ impl FileReading {
             check_name: options.check_name.into(),
             check_observation: Some(check_observation.as_str().into()),
             subject: options.subject.into(),
+            query_location: None,
+            has_request_data: false,
         });
     }
 

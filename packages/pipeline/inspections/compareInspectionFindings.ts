@@ -142,6 +142,7 @@ export async function compareInspectionFindings(
 				endLine: inspectionFindings.endLine,
 				symbolLinesHash: inspectionFindings.symbolLinesHash,
 				isNotInspected: inspectionFindings.isNotInspected,
+				privateServerPlaceholders: inspectionFindings.privateServerPlaceholders,
 				// and the fields the report card grades
 				subject: inspectionFindings.subject,
 				severity: inspectionFindings.severity,

@@ -1187,3 +1187,15 @@
   `namedSettings.ts`), `usageReason` in `packageChangeCandidates.ts` (now `packageChangeText.ts`), `parseReleaseNote`
   in `packageReleaseNotes.ts` (now `listReleaseNoteClauses`), and the `StubRepository` type in
   `goModuleTestFixtures.ts` (now `packageRegistryTestFixtures.ts`)
+- `maskDependencyAddresses`, `maskAcrossContinuedLines` and `toAddressPattern` in
+  `packages/pipeline/inspections/dependencyAddresses.ts` (now `toModelPackageTexts`), `CARGO_PUBLIC_HOSTS` and
+  `MAVEN_PUBLIC_HOSTS` (now one list in `packageServerAddress.ts`), and the `isPrivateRepository` option of the finder,
+  the guidance, the rechecks and the architecture read (now `repository`)
+- `packages/pipeline/inspections/rustPackageChanges.ts` with `loadRustPackageChanges` (now
+  `loadRegistryPackageChanges` in `registryPackageChanges.ts`), `jvmReadResume.test.ts` (now
+  `inspectionSyntaxBaselineResume.test.ts`), and `MAX_PERFORMANCE_SUBJECT_CANDIDATES` in `performanceCandidates.ts`
+  (now `MAX_PROMPT_CANDIDATES` in `inspectionStaticChecks.ts`)
+- `names.rs` with `JvmNames`, `packed_facts/packed_numbers.rs` and `linked_rules/operation_lists.rs` in
+  `crates/source-reader/src/jvm_syntax/` (now `name_table.rs` with `SharedNames`, `packed_numbers.rs` and
+  `linked_checks.rs` in `crates/source-reader/src/`), and `crates/source-reader/tests/jvm_files/support.rs` (now
+  `crates/source-reader/tests/common/file_reads.rs`)

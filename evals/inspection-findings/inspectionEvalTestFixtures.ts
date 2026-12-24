@@ -15,6 +15,15 @@ export function refuseRequests(): ReturnType<typeof spyOn> {
 }
 
 /**
+ * Lists the files whose text differs from their text in the predecessor of a changed read.
+ */
+export function listChangedPaths(snapshotFiles: Map<string, string>, predecessorFiles: Map<string, string>): string[] {
+	return [...snapshotFiles.keys()].filter(
+		(snapshotPath) => predecessorFiles.get(snapshotPath) !== snapshotFiles.get(snapshotPath),
+	)
+}
+
+/**
  * Returns a verified finding of a file's symbol, with a fingerprint of its own and a small fix unless given others.
  */
 export function toTestInspectionFinding(

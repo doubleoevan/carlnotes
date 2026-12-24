@@ -35,13 +35,6 @@ export function findQualityLeads(
 }
 
 /**
- * Returns one line for a lead with its check, its place and what the check saw.
- */
-export function toLeadText({ checkName, path, line, checkObservation }: QualityLead): string {
-	return `${checkName} ${path}:${line} ${checkObservation}`
-}
-
-/**
  * Returns a source text of an exact number of lines, with blank lines between the opening and the closing lines.
  */
 export function toSourceText({ openingLines, closingLines = [], lineCount }: SourceText): string {

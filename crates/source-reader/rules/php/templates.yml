@@ -1,0 +1,74 @@
+# names the PHP calls that render a template and the places where a project keeps its templates, for the repository map
+# of every inspection kind
+
+# a call of one of these renders a template. the template's name and its data are arguments with an index or a label. a
+# function such as `response` names the type of its result
+templateCalls:
+  - functions: [view]
+    operations:
+      - type: Illuminate\Support\Facades\View
+        operations: [make]
+      - type: Illuminate\Contracts\View\Factory
+        operations: [make]
+      - type: view
+        operations: [make]
+      - type: Illuminate\Support\Facades\Response
+        operations: [view]
+      - type: Illuminate\Contracts\Routing\ResponseFactory
+        operations: [view]
+      - type: response
+        operations: [view]
+      - type: Illuminate\Mail\Mailable
+        operations: &messageTemplates [view, markdown, text]
+        chains: ["*"]
+      - type: Illuminate\Notifications\Messages\MailMessage
+        operations: *messageTemplates
+        chains: ["*"]
+      - type: Symfony\Bundle\FrameworkBundle\Controller\AbstractController
+        operations: &controllerTemplates [render, renderView, renderForm]
+      - type: Symfony\Bundle\FrameworkBundle\Controller\Controller
+        operations: *controllerTemplates
+      - type: Symfony\Bridge\Twig\Mime\TemplatedEmail
+        operations: [htmlTemplate, textTemplate]
+        chains: ["*"]
+      - type: Twig\Environment
+        operations: [render, display]
+      - type: Slim\Views\Twig
+        operations: [fetch]
+    nameLabels: [view, name, template, textView]
+    nameArgumentIndex: 0
+    dataLabels: [data, parameters, context]
+    dataArgumentIndex: 1
+  - operations:
+      - type: Illuminate\Support\Facades\Route
+        operations: [view]
+        chains: ["*"]
+      - type: Slim\Views\Twig
+        operations: [render]
+    nameLabels: [view, template]
+    nameArgumentIndex: 1
+    dataLabels: [data]
+    dataArgumentIndex: 2
+  - operations:
+      - type: Symfony\Bundle\FrameworkBundle\Controller\AbstractController
+        operations: [renderBlock, renderBlockView]
+    nameLabels: [view]
+    nameArgumentIndex: 0
+    dataLabels: [parameters]
+    dataArgumentIndex: 2
+  - operations:
+      - type: Illuminate\Mail\Mailables\Content
+        isConstructed: true
+    nameLabels: [view, html, text, markdown]
+    nameArgumentIndex: 0
+    dataLabels: [with]
+    dataArgumentIndex: 4
+# a call of one of these later in the chain passes more data to the template
+templateDataMethods: [with, context]
+# a method with one of these attributes returns the data of the template that the attribute names
+templateAttributes:
+  - Symfony\Bridge\Twig\Attribute\Template
+  - Sensio\Bundle\FrameworkExtraBundle\Configuration\Template
+# the folders of a project that hold its templates, and the endings that a template's name can leave out
+templateFolders: [resources/views, templates, app/Resources/views, app/Views, views]
+templateEndings: [.blade.php, .php, .html.twig, .twig, .phtml]

@@ -1,0 +1,680 @@
+# names the operations of the PHP Security checks. `security/php/changingValues.yml` says which values can change.
+# a check reads one argument of an operation, by its index or by the label of its parameter, and only if its value can
+# change. a literal, a constant and a number cannot.
+# an entry of operations names a type and the methods on a value or on the name of that type. its chains list the calls
+# that can stand between the value and the method. an entry with no chains allows none, and "*" allows any number of
+# calls. a function can stand in the type's place, as `request` does for `request()->ip()`. `isConstructed` counts a new
+# object of the type
+
+# `unsafeValue` says which value of the argument counts, and any that can change counts without it:
+#   command       a text that can change. a list of arguments starts no shell
+#   builtText     a text that the code builds from a value that can change. an array and an object bind their values
+#   builtTexts    the same, or such a text in an array with no key beside it
+#   request       a value of the request, such as `$_GET['name']` or `$request->input('name')`
+#   stored        the same, or a value that a row of the database holds
+#   path          a path that can change and is no web address. a folder that a property of an object holds counts as
+#                 fixed if fixed texts follow it
+#   storedPath    the same, but only a path with a value of the request or of a row
+#   host          an address whose host can change. a property with a fixed text after it counts as fixed here too
+#   addressHost   the same, but a value that is no web address does not count
+#   storedHost    an address whose host the request or a row of the database holds
+# `optionName` narrows the argument to the value of one option. `safeOption` clears a call with that option unless the
+# option is `true`. `typeOption` clears a response whose content type is no page.
+# `escapingCalls` name what makes a value safe for one check, and `decodingFunctions` what undoes such an escape
+checks:
+  - checkName: shellCommand
+    subject: injection
+    escapingCalls:
+      functions: [escapeshellarg]
+    decodingFunctions: [stripslashes, wp_unslash]
+    checkedArguments:
+      - argumentIndex: 0
+        labels: [command, process]
+        unsafeValue: command
+        functions: [exec, passthru, pcntl_exec, popen, proc_open, shell_exec, system]
+        operations:
+          - type: Illuminate\Support\Facades\Process
+            operations: &laravelCommands [command, run, start]
+            chains: ["*"]
+          - { type: Illuminate\Process\Factory, operations: *laravelCommands, chains: ["*"] }
+          - { type: Illuminate\Process\PendingProcess, operations: *laravelCommands, chains: ["*"] }
+          - { type: Symfony\Component\Process\Process, operations: [fromShellCommandline] }
+          - { type: phpseclib3\Net\SSH2, operations: [exec] }
+          - { type: phpseclib\Net\SSH2, operations: [exec] }
+          - { type: Spatie\Ssh\Ssh, operations: [execute, executeAsync], chains: ["*"] }
+      - { argumentIndex: 1, labels: [command], functions: [ssh2_exec] }
+      # a new process of Symfony before version 5 took a text for the shell
+      - argumentIndex: 0
+        labels: [command]
+        unsafeValue: builtText
+        operations:
+          - { type: Symfony\Component\Process\Process, isConstructed: true }
+
+  # the last argument of `mail` holds options of the command that sends it. PHP escapes the text itself, and no escape
+  # keeps a visitor from adding an option
+  - checkName: shellCommand
+    subject: injection
+    checkedArguments:
+      - { argumentIndex: 4, labels: [additional_params], unsafeValue: request, functions: [mail] }
+
+  # an `include`, a `require` and their `_once` forms run the file at a path or at a web address
+  - checkName: dynamicCode
+    subject: injection
+    escapingCalls:
+      # an `include` of one of these reads a file of the folder that the code names
+      functions: [basename, sanitize_file_name, sanitize_key]
+    checkedArguments:
+      - { argumentIndex: 0, unsafeValue: path, functions: [include] }
+      - { argumentIndex: 0, unsafeValue: addressHost, functions: [include] }
+
+  - checkName: dynamicCode
+    subject: injection
+    checkedArguments:
+      - argumentIndex: 0
+        labels: [expression, string, template]
+        functions: [eval]
+        operations:
+          - { type: Illuminate\Support\Facades\Blade, operations: [compileString, render] }
+          - { type: Twig\Environment, operations: [createTemplate] }
+          - type: Symfony\Component\ExpressionLanguage\ExpressionLanguage
+            operations: [compile, evaluate]
+      - { argumentIndex: 1, functions: [create_function] }
+      - { argumentIndex: 0, labels: [data], safeOption: allowed_classes, functions: [unserialize] }
+      - argumentIndex: 0
+        labels: [array, callback]
+        unsafeValue: request
+        functions: [call_user_func, call_user_func_array, extract, maybe_unserialize]
+
+  # only the text of a query counts. the values after it are bound
+  - checkName: rawQuery
+    subject: injection
+    shouldReadQueryTexts: true
+    escapingNameWords: [escape, quote]
+    safeNameWords: [table, prefix]
+    decodingFunctions: [stripslashes, wp_unslash]
+    escapingCalls:
+      functions:
+        - bqSQL
+        - esc_sql
+        - mysql_real_escape_string
+        - mysqli_escape_string
+        - mysqli_real_escape_string
+        - pg_escape_identifier
+        - pg_escape_literal
+        - pg_escape_string
+        - pSQL
+      operations:
+        - { type: PDO, operations: [quote] }
+        - { type: mysqli, operations: [escape_string, real_escape_string] }
+        - { type: SQLite3, operations: [escapeString] }
+        - { type: wpdb, operations: [prepare] }
+        - { type: Illuminate\Support\Facades\DB, operations: [escape], chains: ["", connection] }
+        - { type: Illuminate\Database\Connection, operations: [escape] }
+        - { type: Doctrine\DBAL\Connection, operations: [quote, quoteIdentifier, quoteSingleIdentifier] }
+        # a condition of Doctrine's ORM quotes each value of a list
+        - { type: Doctrine\ORM\EntityManagerInterface, operations: &quotedLists [in, notIn], chains: ["*"] }
+        - { type: Doctrine\ORM\EntityRepository, operations: *quotedLists, chains: ["*"] }
+        - { type: Doctrine\ORM\QueryBuilder, operations: *quotedLists, chains: ["*"] }
+        - type: Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository
+          operations: *quotedLists
+          chains: ["*"]
+        - { type: yii\db\Connection, operations: &yiiQuotes [quoteColumnName, quoteTableName, quoteValue] }
+        - { type: CDbConnection, operations: *yiiQuotes }
+        - { type: CI_DB_query_builder, operations: [dbprefix, escape, escape_identifiers, escape_like_str, escape_str] }
+        - { type: Joomla\Database\DatabaseInterface, operations: [bindArray, q, qn, quote, quoteName], chains: ["*"] }
+        - type: OCP\IDBConnection
+          operations: [createNamedParameter, createParameter, createPositionalParameter, escapeLikeParameter, quote]
+          chains: ["*"]
+        - type: OCP\DB\QueryBuilder\IQueryBuilder
+          operations: [createNamedParameter, createParameter, createPositionalParameter]
+          chains: ["*"]
+        - { type: Laminas\Db\Adapter\Platform\PlatformInterface, operations: [quoteIdentifier, quoteValue] }
+        - type: CodeIgniter\Database\BaseConnection
+          operations: [escape, escapeIdentifiers, escapeLikeString, escapeString, prefixTable, protectIdentifiers]
+        - { type: Drupal\Core\Database\Connection, operations: [escapeField, escapeTable, quote] }
+    checkedArguments:
+      - argumentIndex: 0
+        labels: [dql, expression, query, sql, statement, value]
+        functions: [db_query, mysql_query]
+        operations:
+          - type: Illuminate\Support\Facades\DB
+            operations: &laravelStatements
+              - affectingStatement
+              - cursor
+              - delete
+              - insert
+              - raw
+              - scalar
+              - select
+              - selectFromWriteConnection
+              - selectOne
+              - selectResultSets
+              - statement
+              - unprepared
+              - update
+            chains: ["", connection]
+          - { type: Illuminate\Database\Connection, operations: *laravelStatements }
+          - { type: Illuminate\Database\ConnectionInterface, operations: *laravelStatements }
+          - { type: Illuminate\Database\Capsule\Manager, operations: *laravelStatements, chains: ["", connection] }
+          - { type: Hyperf\DbConnection\Db, operations: *laravelStatements, chains: ["", connection] }
+          - { type: WHMCS\Database\Capsule, operations: *laravelStatements, chains: ["", connection] }
+          - { type: PDO, operations: [exec, prepare, query] }
+          - { type: mysqli, operations: [execute_query, multi_query, prepare, query, real_query] }
+          - { type: SQLite3, operations: [exec, prepare, query, querySingle] }
+          - type: Doctrine\DBAL\Connection
+            operations:
+              - exec
+              - executeCacheQuery
+              - executeQuery
+              - executeStatement
+              - executeUpdate
+              - fetchAllAssociative
+              - fetchAllAssociativeIndexed
+              - fetchAllKeyValue
+              - fetchAllNumeric
+              - fetchAssociative
+              - fetchFirstColumn
+              - fetchNumeric
+              - fetchOne
+              - iterateAssociative
+              - iterateColumn
+              - iterateNumeric
+              - prepare
+              - query
+          - { type: Doctrine\ORM\EntityManager, operations: &entityQueries [createNativeQuery, createQuery] }
+          - { type: Doctrine\ORM\EntityManagerInterface, operations: *entityQueries }
+          - { type: wpdb, operations: [get_col, get_results, get_row, get_var, prepare, query] }
+          - { type: CodeIgniter\Database\BaseConnection, operations: [query, simpleQuery] }
+          - { type: CodeIgniter\Database\ConnectionInterface, operations: [query, simpleQuery] }
+          - { type: CI_DB_query_builder, operations: [query, simple_query] }
+          - { type: yii\db\Connection, operations: [createCommand] }
+          - { type: yii\db\Command, operations: [setRawSql, setSql], chains: ["*"] }
+          - { type: yii\db\ActiveRecord, operations: [findBySql] }
+          - { type: yii\db\Expression, isConstructed: true }
+          - { type: CDbConnection, operations: [createCommand] }
+          - { type: CDbCommand, operations: [setText], chains: ["*"] }
+          - { type: CDbExpression, isConstructed: true }
+          - { type: CActiveRecord, operations: [countBySql, findAllBySql, findBySql] }
+          - { type: AppModel, operations: [query] }
+          - { type: Cake\Database\Connection, operations: [execute, query] }
+          - { type: Cake\Datasource\ConnectionManager, operations: [execute, query], chains: [get] }
+          - { type: Drupal\Core\Database\Connection, operations: [query, queryRange] }
+          - { type: Laminas\Db\Adapter\Adapter, operations: [createStatement, query] }
+          - { type: Laminas\Db\Adapter\AdapterInterface, operations: [query] }
+          - { type: Laminas\Db\Sql\Expression, isConstructed: true }
+          - { type: Laminas\Db\Sql\Literal, isConstructed: true }
+          - { type: Medoo\Medoo, operations: [query, raw] }
+          - { type: Magento\Framework\DB\Sql\Expression, isConstructed: true }
+          - { type: Zend_Db_Expr, isConstructed: true }
+          - { type: OCP\IDBConnection, operations: [executeQuery, executeStatement, executeUpdate, prepare] }
+          - type: think\facade\Db
+            operations: &thinkTexts [execute, fieldRaw, orderRaw, query, raw, whereOrRaw, whereRaw]
+            chains: ["*"]
+          - { type: think\Model, operations: *thinkTexts, chains: ["*"] }
+          - type: moodle_database
+            operations:
+              - count_records_sql
+              - execute
+              - get_field_sql
+              - get_fieldset_sql
+              - get_record_sql
+              - get_records_sql
+              - get_records_sql_menu
+              - get_recordset_sql
+              - record_exists_sql
+        # a query of Laravel takes these as they are and quotes the arguments of its other methods
+        queryMethods:
+          - fromRaw
+          - groupByRaw
+          - havingRaw
+          - orHavingRaw
+          - orWhereRaw
+          - orderByRaw
+          - selectRaw
+          - whereRaw
+      # a query of Doctrine takes each condition as text
+      - argumentIndex: 0
+        labels: [groupBy, having, predicates, sort, where]
+        entityQueryMethods: &doctrineConditions
+          - addGroupBy
+          - addOrderBy
+          - andHaving
+          - andWhere
+          - groupBy
+          - having
+          - orHaving
+          - orWhere
+          - orderBy
+          - where
+        operations:
+          - { type: Doctrine\ORM\QueryBuilder, operations: *doctrineConditions, chains: ["*"] }
+          - { type: Doctrine\DBAL\Query\QueryBuilder, operations: *doctrineConditions, chains: ["*"] }
+          - { type: Doctrine\DBAL\Connection, operations: *doctrineConditions, chains: ["*"] }
+          - { type: Doctrine\ORM\EntityManagerInterface, operations: *doctrineConditions, chains: ["*"] }
+          - { type: Doctrine\ORM\EntityRepository, operations: *doctrineConditions, chains: ["*"] }
+          - type: Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository
+            operations: *doctrineConditions
+            chains: ["*"]
+      # these take a condition as text too, beside an array or an object that binds its values
+      - argumentIndex: 0
+        labels: [condition, conditions]
+        unsafeValue: builtText
+        operations:
+          - { type: OCP\DB\QueryBuilder\IQueryBuilder, operations: *doctrineConditions, chains: ["*"] }
+          - { type: OCP\IDBConnection, operations: *doctrineConditions, chains: ["*"] }
+          - { type: TYPO3\CMS\Core\Database\ConnectionPool, operations: *doctrineConditions, chains: ["*"] }
+          - { type: TYPO3\CMS\Core\Database\Query\QueryBuilder, operations: *doctrineConditions, chains: ["*"] }
+          - type: yii\db\ActiveRecord
+            operations: &yiiConditions
+              - andHaving
+              - andOnCondition
+              - andWhere
+              - having
+              - onCondition
+              - orHaving
+              - orOnCondition
+              - orWhere
+              - where
+            chains: ["*"]
+          - { type: yii\db\ActiveQuery, operations: *yiiConditions, chains: ["*"] }
+          - { type: yii\db\Query, operations: *yiiConditions, chains: ["*"] }
+          - { type: yii\db\Connection, operations: *yiiConditions, chains: ["*"] }
+          # Yii before version 2
+          - { type: CDbConnection, operations: *yiiConditions, chains: ["*"] }
+          - { type: CDbCommand, operations: *yiiConditions, chains: ["*"] }
+          - { type: CDbCriteria, operations: [addCondition], chains: ["*"] }
+          - { type: CActiveRecord, operations: [count, deleteAll, exists, find, findAll], chains: ["*"] }
+          - { type: Joomla\Database\DatabaseInterface, operations: [setQuery] }
+          - type: Joomla\Database\DatabaseInterface
+            operations: &joomlaConditions
+              - andWhere
+              - group
+              - having
+              - innerJoin
+              - leftJoin
+              - orWhere
+              - order
+              - set
+              - values
+              - where
+            chains: ["*"]
+          - { type: Joomla\Database\DatabaseQuery, operations: *joomlaConditions, chains: ["*"] }
+          - { type: Joomla\Database\QueryInterface, operations: *joomlaConditions, chains: ["*"] }
+          - type: Drupal\Core\Database\Connection
+            operations: [addExpression, having, where]
+            chains: ["*"]
+      # and these read each text of an array as a condition of its own if the text has no key
+      - argumentIndex: 0
+        labels: [conditions, fields]
+        unsafeValue: builtTexts
+        operations:
+          - type: Cake\ORM\Table
+            operations: &cakeConditions
+              - andWhere
+              - deleteAll
+              - exists
+              - groupBy
+              - having
+              - order
+              - orderBy
+              - where
+            chains: ["*"]
+          - { type: Cake\ORM\Locator\LocatorInterface, operations: *cakeConditions, chains: ["*"] }
+          - { type: Cake\ORM\TableRegistry, operations: *cakeConditions, chains: ["*"] }
+          - { type: Cake\ORM\Query, operations: *cakeConditions, chains: ["*"] }
+          - { type: Cake\ORM\Query\SelectQuery, operations: *cakeConditions, chains: ["*"] }
+      - argumentIndex: 1
+        labels: [query]
+        functions:
+          - mysqli_execute_query
+          - mysqli_multi_query
+          - mysqli_prepare
+          - mysqli_query
+          - mysqli_real_query
+          - oci_parse
+          - odbc_exec
+          - odbc_prepare
+          - pg_query
+          - pg_query_params
+          - pg_send_query
+          - sqlsrv_query
+
+  - checkName: rawHtml
+    subject: injection
+    escapingCalls:
+      functions:
+        - base64_encode
+        - clean
+        - e
+        - esc_attr
+        - esc_html
+        - esc_js
+        - esc_textarea
+        - esc_url
+        - htmlentities
+        - htmlspecialchars
+        - http_build_query
+        - rawurlencode
+        - strip_tags
+        - urlencode
+        - view
+        - wp_kses
+        - wp_kses_data
+        - wp_kses_post
+      operations:
+        - { type: HTMLPurifier, operations: [purify] }
+        - { type: Mews\Purifier\Facades\Purifier, operations: [clean] }
+        - { type: Symfony\Component\HtmlSanitizer\HtmlSanitizerInterface, operations: [sanitize, sanitizeFor] }
+        - { type: view, operations: [render] }
+    checkedArguments:
+      # the reader writes down an `echo`, a `<?=` and a call that prints, such as `die` and `printf`, only with a value
+      # of the request
+      - { argumentIndex: 0, unsafeValue: stored, functions: [echo] }
+      # a response is a page unless its headers name another type
+      - argumentIndex: 0
+        labels: [content]
+        unsafeValue: stored
+        typeOption: Content-Type
+        functions: [response]
+        operations:
+          - { type: response, operations: [make, setContent], chains: ["", make] }
+          - { type: Illuminate\Http\Response, operations: [setContent], isConstructed: true }
+          - { type: Illuminate\Support\Facades\Response, operations: [make] }
+          - { type: Illuminate\Contracts\Routing\ResponseFactory, operations: [make] }
+          - { type: Symfony\Component\HttpFoundation\Response, operations: [setContent], isConstructed: true }
+          - { type: Laminas\Diactoros\Response\HtmlResponse, isConstructed: true }
+          - { type: Psr\Http\Message\ResponseInterface, operations: [write], chains: ["", getBody] }
+          - { type: Psr\Http\Message\StreamInterface, operations: [write] }
+      - argumentIndex: 0
+        labels: [content, html]
+        operations:
+          - { type: Illuminate\Support\HtmlString, isConstructed: true }
+          - { type: Twig\Markup, isConstructed: true }
+
+  - checkName: fileSystemPath
+    subject: inputHandling
+    escapingCalls:
+      functions: [basename, pathinfo, sanitize_file_name, sanitize_key, sanitize_title]
+      operations:
+        # the name and the path that the server gives an uploaded file
+        - type: Illuminate\Http\UploadedFile
+          operations: &uploadedPaths [extension, getPathname, getRealPath, guessExtension, hashName, path]
+        - { type: Symfony\Component\HttpFoundation\File\UploadedFile, operations: *uploadedPaths }
+        - { type: Illuminate\Http\Request, operations: *uploadedPaths, chains: [file] }
+        - { type: Illuminate\Foundation\Http\FormRequest, operations: *uploadedPaths, chains: [file] }
+        - { type: request, operations: *uploadedPaths, chains: [file] }
+    checkedArguments:
+      - argumentIndex: 0
+        labels: [directory, file, filename, from, path, paths]
+        unsafeValue: path
+        functions:
+          - chmod
+          - copy
+          - file
+          - file_get_contents
+          - file_put_contents
+          - fopen
+          - gzopen
+          - highlight_file
+          - link
+          - mkdir
+          - opendir
+          - parse_ini_file
+          - readfile
+          - rename
+          - rmdir
+          - scandir
+          - show_source
+          - simplexml_load_file
+          - symlink
+          - touch
+          - unlink
+          - unzip_file
+          - wp_delete_file
+        operations:
+          - type: Illuminate\Support\Facades\Storage
+            operations: &laravelDiskFiles
+              - append
+              - copy
+              - delete
+              - deleteDirectory
+              - download
+              - get
+              - json
+              - makeDirectory
+              - move
+              - path
+              - prepend
+              - put
+              - putFile
+              - putFileAs
+              - readStream
+              - response
+              - writeStream
+            chains: ["", build, cloud, disk, drive]
+          - { type: Illuminate\Contracts\Filesystem\Filesystem, operations: *laravelDiskFiles }
+          - { type: Illuminate\Filesystem\FilesystemAdapter, operations: *laravelDiskFiles }
+          - { type: Illuminate\Filesystem\FilesystemManager, operations: *laravelDiskFiles, chains: ["", disk, drive] }
+          - { type: Illuminate\Contracts\Filesystem\Factory, operations: *laravelDiskFiles, chains: [disk] }
+          - type: Illuminate\Support\Facades\File
+            operations: &laravelFiles
+              - allFiles
+              - append
+              - cleanDirectory
+              - copy
+              - copyDirectory
+              - delete
+              - deleteDirectory
+              - files
+              - get
+              - getRequire
+              - json
+              - lines
+              - makeDirectory
+              - move
+              - prepend
+              - put
+              - replace
+              - requireOnce
+              - sharedGet
+          - { type: Illuminate\Filesystem\Filesystem, operations: *laravelFiles }
+          - type: League\Flysystem\FilesystemOperator
+            operations: &flysystemFiles
+              - copy
+              - createDirectory
+              - delete
+              - deleteDirectory
+              - listContents
+              - move
+              - read
+              - readStream
+              - write
+              - writeStream
+          - { type: League\Flysystem\Filesystem, operations: *flysystemFiles }
+          - type: Symfony\Component\Filesystem\Filesystem
+            operations: [appendToFile, chmod, copy, dumpFile, mirror, mkdir, readFile, remove, rename, symlink, touch]
+          # a response that sends a file
+          - { type: response, operations: &sentFiles [download, file] }
+          - { type: Illuminate\Support\Facades\Response, operations: *sentFiles }
+          - { type: Illuminate\Contracts\Routing\ResponseFactory, operations: *sentFiles }
+          - { type: Symfony\Bundle\FrameworkBundle\Controller\AbstractController, operations: [file] }
+          - { type: Symfony\Component\HttpFoundation\BinaryFileResponse, isConstructed: true }
+          - { type: SplFileObject, isConstructed: true }
+          # a file that a visitor sent
+          - { type: Psr\Http\Message\UploadedFileInterface, operations: [moveTo] }
+          - { type: yii\web\UploadedFile, operations: [saveAs], chains: ["", getInstance, getInstanceByName] }
+          - { type: yii\web\Response, operations: [sendFile] }
+      # code reads most pictures, archives and XML files from a path of its own, so only a path with a value of the
+      # request or of a row counts
+      - argumentIndex: 0
+        labels: [archive, directory, file, filename, files, pathto, uri]
+        unsafeValue: storedPath
+        functions:
+          - bzopen
+          - exif_read_data
+          - getimagesize
+          - gzfile
+          - imagecreatefromavif
+          - imagecreatefrombmp
+          - imagecreatefromgif
+          - imagecreatefromjpeg
+          - imagecreatefrompng
+          - imagecreatefromwebp
+          - readgzfile
+        operations:
+          - { type: DirectoryIterator, isConstructed: true }
+          - { type: DOMDocument, operations: [load, loadHTMLFile, save, saveHTMLFile] }
+          - { type: FilesystemIterator, isConstructed: true }
+          - { type: Imagick, operations: [pingImage, readImage, writeImage], isConstructed: true }
+          - { type: PharData, operations: [extractTo], isConstructed: true }
+          - { type: PhpOffice\PhpSpreadsheet\IOFactory, operations: [load] }
+          - { type: RecursiveDirectoryIterator, isConstructed: true }
+          - { type: XMLReader, operations: [open] }
+          - { type: XMLWriter, operations: [openUri] }
+          - { type: ZipArchive, operations: [addFile, extractTo, open] }
+      - argumentIndex: 1
+        labels: [file, filename]
+        unsafeValue: storedPath
+        functions: [imageavif, imagebmp, imagegif, imagejpeg, imagepng, imagewebp]
+      # the second path of a call
+      - argumentIndex: 1
+        labels: [name, target, to]
+        unsafeValue: path
+        functions: [copy, link, move_uploaded_file, rename, symlink, unzip_file]
+        operations:
+          - { type: Illuminate\Http\UploadedFile, operations: &storedNames [move, storeAs, storePubliclyAs] }
+          - { type: Illuminate\Http\Request, operations: *storedNames, chains: [file] }
+          - { type: Illuminate\Foundation\Http\FormRequest, operations: *storedNames, chains: [file] }
+          - { type: request, operations: *storedNames, chains: [file] }
+          - { type: Symfony\Component\HttpFoundation\File\UploadedFile, operations: [move] }
+
+  # `basename` keeps the end of the name that a visitor gives a file, and the end decides whether the server runs it
+  - checkName: fileSystemPath
+    subject: inputHandling
+    escapingCalls: {}
+    checkedArguments:
+      - { argumentIndex: 1, labels: [to], unsafeValue: request, functions: [move_uploaded_file] }
+
+  - checkName: requestUrl
+    subject: inputHandling
+    escapingCalls:
+      # an address of the application itself
+      functions: [admin_url, home_url, plugins_url, rest_url, route, site_url]
+    checkedArguments:
+      - argumentIndex: 0
+        labels: [uri, url, wsdl]
+        unsafeValue: host
+        # `wp_safe_remote_get` and its kind stay out, because they check the host themselves
+        functions:
+          - curl_init
+          - download_url
+          - get_headers
+          - wp_remote_get
+          - wp_remote_head
+          - wp_remote_post
+          - wp_remote_request
+        operations:
+          - type: Illuminate\Support\Facades\Http
+            operations: &laravelRequests [delete, get, head, patch, post, put]
+            chains: ["*"]
+          - { type: Illuminate\Http\Client\Factory, operations: *laravelRequests, chains: ["*"] }
+          - { type: Illuminate\Http\Client\PendingRequest, operations: *laravelRequests, chains: ["*"] }
+          - type: GuzzleHttp\Client
+            operations: &guzzleRequests
+              - delete
+              - deleteAsync
+              - get
+              - getAsync
+              - head
+              - headAsync
+              - patch
+              - patchAsync
+              - post
+              - postAsync
+              - put
+              - putAsync
+          - { type: GuzzleHttp\ClientInterface, operations: *guzzleRequests }
+          - { type: SoapClient, isConstructed: true }
+          - { type: Cake\Http\Client, operations: *laravelRequests }
+          - { type: CodeIgniter\HTTP\CURLRequest, operations: *laravelRequests }
+          - { type: Drupal, operations: *guzzleRequests, chains: [httpClient] }
+          - { type: Joomla\CMS\Http\Http, operations: *laravelRequests }
+          - { type: Joomla\CMS\Http\HttpFactory, operations: *laravelRequests, chains: [getHttp] }
+          - { type: Joomla\Http\Http, operations: *laravelRequests }
+          - { type: Laminas\Http\Client, operations: [setUri], isConstructed: true }
+          - { type: OCP\Http\Client\IClient, operations: *laravelRequests }
+          - { type: OCP\Http\Client\IClientService, operations: *laravelRequests, chains: [newClient] }
+          - { type: TYPO3\CMS\Core\Http\RequestFactory, operations: [request] }
+          - { type: WpOrg\Requests\Requests, operations: *laravelRequests }
+          - { type: yii\httpclient\Client, operations: [setUrl], chains: ["*"] }
+      # the address of a client is a setting most of the time, so only one that a row or the request holds counts
+      - argumentIndex: 0
+        labels: [address, baseUri, hostname, url]
+        unsafeValue: storedHost
+        functions: [fsockopen, pfsockopen, stream_socket_client]
+        operations:
+          - { type: Illuminate\Support\Facades\Http, operations: [baseUrl], chains: ["*"] }
+          - { type: Illuminate\Http\Client\Factory, operations: [baseUrl], chains: ["*"] }
+          - { type: Illuminate\Http\Client\PendingRequest, operations: [baseUrl], chains: ["*"] }
+          - { type: Symfony\Component\HttpClient\HttpClient, operations: [createForBaseUri] }
+      - argumentIndex: 0
+        labels: [config, defaultOptions, options]
+        unsafeValue: storedHost
+        optionName: base_uri
+        operations:
+          - { type: GuzzleHttp\Client, isConstructed: true }
+          - { type: Symfony\Component\HttpClient\HttpClient, operations: [create] }
+          - { type: Symfony\Contracts\HttpClient\HttpClientInterface, operations: [withOptions] }
+      - argumentIndex: 1
+        labels: [uri, url]
+        unsafeValue: host
+        operations:
+          - { type: Illuminate\Support\Facades\Http, operations: [send], chains: ["*"] }
+          - { type: Illuminate\Http\Client\Factory, operations: [send], chains: ["*"] }
+          - { type: Illuminate\Http\Client\PendingRequest, operations: [send], chains: ["*"] }
+          - { type: GuzzleHttp\Client, operations: [request, requestAsync] }
+          - { type: GuzzleHttp\ClientInterface, operations: [request, requestAsync] }
+          - { type: CodeIgniter\HTTP\CURLRequest, operations: [request] }
+          - { type: Drupal, operations: [request, requestAsync], chains: [httpClient] }
+          - { type: OCP\Http\Client\IClient, operations: [request] }
+          - { type: OCP\Http\Client\IClientService, operations: [request], chains: [newClient] }
+          - { type: GuzzleHttp\Psr7\Request, isConstructed: true }
+          - { type: Psr\Http\Message\RequestFactoryInterface, operations: [createRequest] }
+          - type: Symfony\Contracts\HttpClient\HttpClientInterface
+            operations: [request]
+            chains: ["", withOptions]
+          - type: Symfony\Component\HttpClient\HttpClient
+            operations: [request]
+            chains: [create, createForBaseUri]
+      - { argumentIndex: 2, unsafeValue: host, optionName: CURLOPT_URL, functions: [curl_setopt] }
+      - { argumentIndex: 1, unsafeValue: host, optionName: CURLOPT_URL, functions: [curl_setopt_array] }
+      # these read a path or a web address
+      - argumentIndex: 0
+        labels: [file, filename, files, from, uri]
+        unsafeValue: addressHost
+        functions:
+          - copy
+          - exif_read_data
+          - file
+          - file_get_contents
+          - fopen
+          - getimagesize
+          - gzfile
+          - gzopen
+          - highlight_file
+          - imagecreatefromavif
+          - imagecreatefrombmp
+          - imagecreatefromgif
+          - imagecreatefromjpeg
+          - imagecreatefrompng
+          - imagecreatefromwebp
+          - parse_ini_file
+          - readfile
+          - readgzfile
+          - show_source
+          - simplexml_load_file
+        operations:
+          - { type: DOMDocument, operations: [load, loadHTMLFile] }
+          - { type: Imagick, operations: [pingImage, readImage], isConstructed: true }
+          - { type: SplFileObject, isConstructed: true }
+          - { type: XMLReader, operations: [open] }

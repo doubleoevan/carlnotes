@@ -1,9 +1,10 @@
 //! Resolves each import against the selected files.
-//! Follows relative paths, workspace packages, `tsconfig` aliases, Go modules, Cargo packages and the Maven and Gradle
-//! builds.
+//! Follows relative paths, workspace packages, `tsconfig` aliases, Go modules, Cargo packages, the Maven and Gradle
+//! builds and the autoload rules of Composer.
 
-// read the modules and the builds of each compiled language
+// read the modules, the builds and the autoload rules of the languages with manifests of their own
 pub mod cargo_packages;
+pub mod composer_projects;
 pub mod go_modules;
 pub mod jvm_builds;
 pub mod jvm_workspaces;
@@ -17,6 +18,7 @@ pub mod selected_paths;
 pub mod workspaces;
 
 use crate::import_resolver::cargo_packages::CargoPackages;
+use crate::import_resolver::composer_projects::ComposerProjects;
 pub use crate::import_resolver::go_modules::GoImport;
 use crate::import_resolver::go_modules::GoModules;
 use crate::import_resolver::jvm_builds::JvmBuilds;
@@ -56,6 +58,8 @@ pub struct ImportResolver {
     pub cargo_packages: CargoPackages,
     /// Holds the Maven modules and Gradle projects with what each one depends on.
     pub jvm_builds: JvmBuilds,
+    /// Holds the Composer projects with their autoload rules.
+    pub composer_projects: ComposerProjects,
 }
 
 impl ImportResolver {
@@ -69,6 +73,7 @@ impl ImportResolver {
             go_modules: GoModules::read(manifest_texts, paths),
             cargo_packages: CargoPackages::read(manifest_texts, paths, &selected_paths),
             jvm_builds: JvmBuilds::new(&list_jvm_workspaces(manifest_texts)),
+            composer_projects: ComposerProjects::read(manifest_texts),
             selected_paths,
             workspaces,
         }
@@ -129,6 +134,7 @@ pub fn is_resolver_manifest(path: &str) -> bool {
             | "pyproject.toml"
             | "__init__.py"
             | "Cargo.toml"
+            | "composer.json"
             | "pom.xml"
             | "settings.gradle"
             | "settings.gradle.kts"
@@ -373,6 +379,36 @@ mod tests {
         ]);
         assert_imports(&resolver, "app/index.ts", &[("@/item", "?")]);
         assert_imports(&resolver, "index.ts", &[("@/item", "shared/item.ts")]);
+    }
+
+    #[test]
+    fn reads_a_limited_number_of_aliases_and_of_their_paths() {
+        // the last alias of the first file and the last path of the second one are past the limits
+        let alias_texts: Vec<String> = (0..4096)
+            .map(|alias_index| format!(r#""alias{alias_index}": []"#))
+            .collect();
+        let many_aliases = format!(
+            r#"{{ "compilerOptions": {{ "paths": {{ {}, "@/*": ["src/*"] }} }} }}"#,
+            alias_texts.join(", ")
+        );
+        let many_paths = format!(
+            r#"{{ "compilerOptions": {{ "paths": {{ "@/*": [{}"src/*"] }} }} }}"#,
+            r#""missing/*", "#.repeat(64)
+        );
+        let import_resolver = to_resolver(&[
+            (
+                "tsconfig.json",
+                r#"{ "compilerOptions": { "paths": { "@/*": ["missing/*", "src/*"] } } }"#,
+            ),
+            ("many-aliases/tsconfig.json", &many_aliases),
+            ("many-aliases/src/store.ts", ""),
+            ("many-paths/tsconfig.json", &many_paths),
+            ("many-paths/src/store.ts", ""),
+            ("src/store.ts", ""),
+        ]);
+        assert_imports(&import_resolver, "index.ts", &[("@/store", "src/store.ts")]);
+        assert_imports(&import_resolver, "many-aliases/index.ts", &[("@/store", "?")]);
+        assert_imports(&import_resolver, "many-paths/index.ts", &[("@/store", "?")]);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 // what the tests share
 mod entities;
+#[path = "../common/file_reads.rs"]
 mod support;
 
 // the names, the imports and the builds of the repository map

@@ -1,4 +1,4 @@
-// Fetch a public package document from npm, the Go module proxy, PyPI, crates.io or Maven Central.
+// Fetch a public package document from npm, the Go module proxy, PyPI, crates.io, Maven Central or Packagist.
 import { retryOperation, throwIfTransientResponse } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
 import { setNewestEntry } from "./setNewestEntry"
@@ -8,6 +8,11 @@ const REGISTRY_REQUEST_TIMEOUT_MS = 12_000
 
 // how many documents of one registry are cached for their next read
 const MAX_CACHED_DOCUMENTS = 32
+
+/**
+ * The headers that name the client to a registry that asks each client for its name.
+ */
+export const REGISTRY_CLIENT_HEADERS = { "User-Agent": "CarlNotes (https://carlnotes.com)" }
 
 /**
  * A response from a registry that holds no document. The status says why.

@@ -27,7 +27,7 @@ const rankScores = new Map<string, z.infer<typeof scores>["scores"]>()
  */
 export async function rankPackageFeatureAdoptions(
 	rankedPackageChanges: InspectionPackageChange[],
-	options: InspectionFinderOptions,
+	options: Omit<InspectionFinderOptions, "modelFiles">,
 ): Promise<{
 	packageRankingCostDollars: number
 	ranking?: PackageFeatureAdoptionRanking

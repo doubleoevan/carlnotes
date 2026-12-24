@@ -1,0 +1,62 @@
+# names the PHP code that runs outside a request for the repository map of every inspection kind: commands, the workers of
+# a queue and schedules. the Performance checks also report the workers and the schedules
+
+# the code of a class that is or extends one of these runs outside a request
+backgroundTypes:
+  - Illuminate\Console\Command
+  - Symfony\Component\Console\Command\Command
+  - WP_CLI_Command
+  - yii\console\Controller
+  - CodeIgniter\CLI\BaseCommand
+  - Cake\Console\BaseCommand
+  - Cake\Command\Command
+  - Cake\Console\Shell
+  - AppShell
+  - CConsoleCommand
+  - Drush\Commands\DrushCommands
+  - Hyperf\Command\Command
+  - Joomla\Console\Command\AbstractCommand
+  - think\console\Command
+# the code of a class with one of these attributes runs outside a request too
+backgroundAttributes: [Symfony\Component\Console\Attribute\AsCommand]
+# a class that is or extends one of these runs on a queue, and its code runs outside a request
+workerTypes:
+  - Illuminate\Contracts\Queue\ShouldQueue
+  - Illuminate\Contracts\Queue\ShouldQueueAfterCommit
+  - Symfony\Component\Messenger\Handler\MessageHandlerInterface
+  - Symfony\Component\Messenger\Handler\MessageSubscriberInterface
+  - Interop\Queue\Processor
+  - yii\queue\JobInterface
+  - CodeIgniter\Queue\BaseJob
+  - Cake\Queue\Job\JobInterface
+  - Drupal\Core\Queue\QueueWorkerBase
+  - Drupal\Core\Queue\QueueWorkerInterface
+  - OCP\BackgroundJob\IJob
+  - OCP\BackgroundJob\Job
+  - OCP\BackgroundJob\QueuedJob
+  - OCP\BackgroundJob\TimedJob
+  - TYPO3\CMS\Scheduler\Task\AbstractTask
+  - Hyperf\AsyncQueue\Job
+  - core\task\adhoc_task
+  - core\task\scheduled_task
+# a class or a method with one of these attributes does too
+workerAttributes:
+  - Symfony\Component\Messenger\Attribute\AsMessageHandler
+  - Symfony\Component\Scheduler\Attribute\AsCronTask
+  - Symfony\Component\Scheduler\Attribute\AsPeriodicTask
+# a call of one of these operations registers a schedule or a consumer
+workerOperations:
+  - { type: Illuminate\Support\Facades\Schedule, operations: &scheduledWork [job, command, call, exec] }
+  - { type: Illuminate\Console\Scheduling\Schedule, operations: *scheduledWork }
+  - { type: PhpAmqpLib\Channel\AMQPChannel, operations: [basic_consume] }
+  - { type: PhpAmqpLib\Connection\AMQPStreamConnection, operations: [basic_consume], chains: [channel] }
+  - { type: AMQPQueue, operations: [consume] }
+  - { type: RdKafka\KafkaConsumer, operations: [subscribe] }
+# so does a call of one of these functions, of WordPress itself or of its Action Scheduler
+workerFunctions:
+  - wp_schedule_event
+  - wp_schedule_single_event
+  - as_enqueue_async_action
+  - as_schedule_single_action
+  - as_schedule_recurring_action
+  - as_schedule_cron_action

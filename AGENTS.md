@@ -111,13 +111,13 @@ Beside them at the root:
 - `evals/` — the evals that measure the model-facing prompts, their graders, and the review pipeline, one folder each,
   the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
   `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
-  `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, and the
-  Go `freight-gateway`.
-  The eval has the ordered `python-release`, `rust-release` and `jvm-release` plans in `releasePlans.ts`, their runner
-  in `pythonRelease.ts`, their scores in `releaseScores.ts`, fixture revision checks in `inspectionReleaseSuite.ts`,
-  repeated fixture checks in `inspectionReliability.ts`, the guidance gate in `decisionRelease.ts`,
-  the fresh Opus gate in `opusRelease.ts`, a pinned
-  `--dogfood-carlnotes` check and model and read-mode comparisons in `evals/results/scoped-reads/`.
+  `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, the PHP
+  `recipe-marketplace` and `tech-stack-php.json` fixtures, and the Go `freight-gateway`.
+  The eval has the ordered `python-release`, `rust-release`, `jvm-release` and `php-release` plans in `releasePlans.ts`,
+  their runner in `pythonRelease.ts`, their scores in `releaseScores.ts`, fixture revision checks in
+  `inspectionReleaseSuite.ts`, repeated fixture checks in `inspectionReliability.ts`, the guidance gate in
+  `decisionRelease.ts`, the fresh Opus gate in `opusRelease.ts`, a pinned `--dogfood-carlnotes` check and model and
+  read-mode comparisons in `evals/results/scoped-reads/`.
   The promptfoo evals share `evalHarness.ts`. Evals make real model calls, so none runs in `bun test`.
   The Evals workflow runs the promptfoo evals in CI, report-only.
 - `contracts/` — the frozen api contracts: `<app-version>.json`, every route the mobile app reaches at that version as

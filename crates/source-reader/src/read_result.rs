@@ -2,15 +2,19 @@
 //! `packages/contracts/sourceReader.ts` defines the same shapes.
 
 pub mod build_files;
+mod candidates;
 mod package_manifests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
-pub use package_manifests::{GoReplace, GoRequire, PackageDependencyDeclaration, PackageManifest};
+pub use candidates::{QueryLocation, SourceCandidate, remove_repeated_candidates};
+pub use package_manifests::{
+    ComposerManifest, ComposerRequirement, GoReplace, GoRequire, PackageDependencyDeclaration, PackageManifest,
+};
 
 use crate::file_reading::FileReading;
 use crate::read_request::CONTRACT_VERSION;
@@ -201,6 +205,37 @@ pub struct SourceSymbol {
     pub exported: bool,
 }
 
+#[cfg(test)]
+impl SourceSymbol {
+    /// Writes the symbol as its kind, its container, its name, its range and whether it is private. The range has the
+    /// first line, the declaration's own line and the last line.
+    pub fn describe_symbol(&self) -> String {
+        let container_text = self.container.as_deref();
+        let container_text = container_text.map_or_else(String::new, |container_name| format!("{container_name}."));
+        let start_line = self.start_line.map_or(self.line, u32::from);
+
+        // only a private symbol says so
+        let privacy_text = if self.exported {
+            ""
+        } else {
+            " private"
+        };
+        format!(
+            "{:?} {container_text}{} {start_line}-{}-{}{privacy_text}",
+            self.kind, self.name, self.line, self.end_line
+        )
+    }
+}
+
+/// Limits the name of a container. Each member of a class repeats it, so one long name could fill the whole result.
+const MAXIMUM_CONTAINER_BYTES: usize = 128;
+
+/// Names the symbol that contains another symbol, or nothing for a name past the limit.
+pub fn to_container_text(container_name: Option<&str>) -> Option<SharedText> {
+    let short_name = container_name.filter(|container_name| container_name.len() <= MAXIMUM_CONTAINER_BYTES);
+    short_name.map(SharedText::from)
+}
+
 /// Keeps a symbol's start line only if the start line comes before the declaration's own line.
 pub fn to_start_line(start_line: usize, line: usize) -> Option<NonZeroU32> {
     NonZeroU32::new(to_line_number(start_line)).filter(|_| start_line < line)
@@ -248,48 +283,6 @@ pub struct SourceCall {
     pub line: usize,
 }
 
-/// Holds a line that a rule matched.
-#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceCandidate {
-    /// Holds the repository path.
-    pub path: SharedText,
-    /// Holds the matched line.
-    pub line: usize,
-    /// Names the check.
-    pub check_name: SharedText,
-    /// Says what the check saw.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check_observation: Option<SharedText>,
-    /// Names the subject that the check belongs to.
-    pub subject: SharedText,
-}
-
-impl SourceCandidate {
-    /// Shares the candidate's texts. The candidates of a file repeat its path, and those of a check repeat its names.
-    pub fn share_texts(&mut self, text_pool: &mut TextPool) {
-        let texts = [&mut self.path, &mut self.check_name, &mut self.subject];
-        for text in texts.into_iter().chain(&mut self.check_observation) {
-            text_pool.share(text);
-        }
-    }
-}
-
-/// Puts a file's candidates in line order and removes each repeat. Candidates of one line keep their reading order.
-pub fn remove_repeated_candidates(source_candidates: &mut Vec<SourceCandidate>) {
-    // find the first of each candidate. a repeat can follow another candidate of its line
-    source_candidates.sort_by_key(|source_candidate| source_candidate.line);
-    let mut seen_candidates = HashSet::new();
-    let first_marks: Vec<bool> = source_candidates
-        .iter()
-        .map(|source_candidate| seen_candidates.insert(source_candidate))
-        .collect();
-
-    // keep the first of each candidate
-    let mut first_marks = first_marks.into_iter();
-    source_candidates.retain(|_| first_marks.next() == Some(true));
-}
-
 /// Names the package registry that an import belongs to.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,6 +297,8 @@ pub enum PackageEcosystem {
     Cargo,
     /// Marks a Maven artifact that a Java or Kotlin file uses by a package name.
     Maven,
+    /// Marks a Composer package that a PHP file uses by a class or a function.
+    Composer,
 }
 
 /// Holds one use of an imported package.
@@ -423,28 +418,4 @@ pub enum UnreadReason {
     InvalidText,
     /// Marks a file that the stream cut short.
     TruncatedStream,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn removes_a_repeat_behind_another_candidate_of_its_line() {
-        // name a check at a line
-        let to_candidate = |(line, check_name): (usize, &str)| SourceCandidate {
-            path: "src/orders.py".into(),
-            line,
-            check_name: check_name.into(),
-            check_observation: None,
-            subject: "injection".into(),
-        };
-
-        // repeat the first check of line 2 behind another check
-        let found_checks = [(4, "modelCall"), (2, "rawQuery"), (2, "requestUrl"), (2, "rawQuery")];
-        let mut source_candidates = found_checks.map(to_candidate).to_vec();
-        remove_repeated_candidates(&mut source_candidates);
-        let listed_checks = [(2, "rawQuery"), (2, "requestUrl"), (4, "modelCall")];
-        assert_eq!(source_candidates, listed_checks.map(to_candidate));
-    }
 }

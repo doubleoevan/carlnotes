@@ -10,6 +10,7 @@ import {
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { isPerformanceControlPath, SETTINGS_PATH_PATTERN } from "./inspectionStaticChecks"
 import { collectPerformanceCandidates, isWorkerDispatch } from "./performanceCandidates"
+import { listFollowedReferences } from "./phpRouteList"
 import { findHandlerPathsToSkip, securityJobPaths } from "./pythonJobDispatch"
 
 /**
@@ -33,9 +34,14 @@ export function expandSecurityReadPaths(
 	const previousHashes = new Map(previous?.files.map((file) => [file.path, file.hash]))
 	for (const filePath of selectedPaths) {
 		const file = filesByPath.get(filePath)
+		const isFileChanged = file?.hash !== previousHashes.get(filePath)
 		const handlerPathsToSkip = findHandlerPathsToSkip(file, previousHashes.get(filePath), expandedPaths)
 		// Keep imports unless the unchanged dispatcher proves they belong to a different job.
-		for (const referencedPath of file?.references ?? []) {
+		for (const referencedPath of listFollowedReferences({
+			mapFile: file,
+			isFileChanged,
+			reachedPaths: expandedPaths,
+		})) {
 			if (handlerPathsToSkip?.has(referencedPath)) {
 				continue
 			}
@@ -154,7 +160,7 @@ function consumerExcerpt(
 	// Keep the affected consumer intact. Use the adjacent declaration instead of the generic worker import when present.
 	return fileLines
 		.map((sourceLine, i) =>
-			visibleLines.has(i + 1) || (!registrations.size && /^import\s+.*\bWorker\b/.test(sourceLine))
+			visibleLines.has(i + 1) || (!registrations.size && /^import\s.*\bWorker\b/.test(sourceLine))
 				? sourceLine
 				: (registrations.get(i + 1) ?? ""),
 		)
@@ -205,19 +211,36 @@ export function collectPerformanceCallPaths(
 	filesByPath: ReadonlyMap<string, StoredInspectionMapFile>,
 	previousFilesByPath?: ReadonlyMap<string, StoredInspectionMapFile>,
 ): Set<string> {
-	const relatedPaths = new Set(startingPaths)
+	const startingPathSet = new Set(startingPaths)
+	const relatedPaths = new Set(startingPathSet)
 	for (const direction of ["callers", "references"] as const) {
 		// Each pass follows one direction across both revisions, including removed edges.
+		const reachedPaths = new Set(relatedPaths)
 		for (const filePath of relatedPaths) {
 			for (const mapFile of [filesByPath.get(filePath), previousFilesByPath?.get(filePath)]) {
+				// Leave a route list's unrelated controllers out.
+				const followedPaths =
+					direction === "callers"
+						? (mapFile?.callers ?? [])
+						: listFollowedReferences({ mapFile, isFileChanged: startingPathSet.has(filePath), reachedPaths })
 				// Include related paths within the same selection.
-				for (const relatedPath of mapFile?.[direction] ?? []) {
+				for (const relatedPath of followedPaths) {
 					relatedPaths.add(relatedPath)
 				}
 			}
 		}
 	}
 	return relatedPaths
+}
+
+// Follow a changed query to the loops that run it. A loop can call it through an interface, and no edge of the map
+// joins the interface to the class behind it.
+function collectQueryCallers(
+	sourceCandidates: InspectionSourceRead["candidates"],
+	changedFilePaths: ReadonlySet<string>,
+): Set<string> {
+	const queryCandidates = sourceCandidates.filter(({ queryPath }) => queryPath && changedFilePaths.has(queryPath))
+	return new Set(queryCandidates.map((queryCandidate) => queryCandidate.path))
 }
 
 /**
@@ -249,8 +272,8 @@ export function expandPerformanceReadPaths(
 		candidatePathsBySubject: inspectionFindingCandidatePathsBySubject,
 	})
 
-	// Revisit all operations when a shared control changes.
-	const relatedPaths = new Set<string>()
+	// Revisit the loops that run a changed query, and all operations when a shared control changes.
+	const relatedPaths = collectQueryCallers(sourceCandidates, changedFilePaths)
 	for (const inspectionSubject of performanceControlSubjects) {
 		const inspectionFindingCandidatePaths = inspectionFindingCandidatePathsBySubject.get(inspectionSubject)
 		if (!inspectionFindingCandidatePaths?.size) {

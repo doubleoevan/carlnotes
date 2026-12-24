@@ -34,7 +34,7 @@ mod values;
 mod operation_rules;
 mod operations;
 mod query_checks;
-mod query_text;
+pub(crate) mod query_text;
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -44,7 +44,7 @@ use tree_sitter::Node;
 use crate::file_reading::FileReading;
 use crate::import_resolver::ImportResolver;
 use crate::import_resolver::rust_modules::{RustFile, RustModule};
-use crate::syntax_tree::{SyntaxWalk, WalkStep, to_line};
+use crate::syntax_tree::{BUILT_TEXT_RATIO, SyntaxWalk, WalkStep, to_line};
 use file_links::{ItemPath, RustLinks};
 use items::ItemFacts;
 use names::ValueOrigin;
@@ -135,6 +135,8 @@ struct Reader<'file> {
     call_counts: HashMap<usize, usize>,
     /// Counts the bytes of text that the file's names may still give to its checks.
     remaining_text_bytes: Cell<usize>,
+    /// Counts the bytes of the paths that the file's names may still give to the other files.
+    remaining_path_bytes: usize,
     /// Holds the node whose children the walk skips.
     skipped_node_id: Option<usize>,
     /// Holds where the path that was read last starts. The shorter paths inside it start at the same byte.
@@ -179,7 +181,8 @@ pub fn read_rust(
         module_uses: BTreeMap::new(),
         candidate_keys: HashSet::new(),
         call_counts: HashMap::new(),
-        remaining_text_bytes: Cell::new(source_text.len() * values::NAMED_TEXT_RATIO),
+        remaining_text_bytes: Cell::new(source_text.len() * BUILT_TEXT_RATIO),
+        remaining_path_bytes: source_text.len() * BUILT_TEXT_RATIO,
         skipped_node_id: None,
         last_path_start_byte: None,
         rust_links: RustLinks::default(),

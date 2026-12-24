@@ -88,7 +88,7 @@ function toProjectCommand(
 // a release can need a newer Java than the build is known to run on
 function toJavaReleaseNote(
 	packageChange: InspectionPackageChange,
-	{ javaRelease, readRequiredJavaRelease }: PackageDependency,
+	{ javaRelease, readReleaseEngines }: PackageDependency,
 ): string {
 	const releaseVersion = packageChange.replacementPackageVersion ?? packageChange.targetPackageVersion
 	if (!releaseVersion) {
@@ -96,7 +96,7 @@ function toJavaReleaseNote(
 	}
 
 	// say that the release's own requirement is unknown
-	const requiredJavaRelease = readRequiredJavaRelease?.(packageChange)
+	const requiredJavaRelease = readReleaseEngines?.(packageChange)?.java
 	if (requiredJavaRelease === undefined) {
 		const buildNote = javaRelease ? `Confirm that it runs on Java ${javaRelease}.` : "This build sets no Java release."
 		return `The Java requirement of ${releaseVersion} is unknown. ${buildNote}`

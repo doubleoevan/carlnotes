@@ -8,7 +8,7 @@ import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import { PackageRegistryError } from "./packageRegistryFetch"
 import { SHOP_REPOSITORY } from "./repositoryReaderTestFixtures"
 import { endRustRegistryTest, startRustRegistryTest, stubCratesIo } from "./rustPackageTestFixtures"
-import { createRustEvidenceReader, isPublicCrateName, isPublicCrateVersion } from "./rustRegistry"
+import { createRustEvidenceReader, publicCrates } from "./rustRegistry"
 
 beforeEach(startRustRegistryTest)
 afterEach(endRustRegistryTest)
@@ -172,9 +172,9 @@ test("a crate that crates.io does not list throws its status and is not asked fo
 
 	// a 404 is no transient failure, so one request is sent and nothing is recorded
 	expect(cratesIoRequests).toHaveLength(1)
-	expect(isPublicCrateVersion({ packageName: "kettle", crateVersion: "1.10.0", crateChecksum: toChecksum("d") })).toBe(
-		false,
-	)
+	expect(
+		publicCrates.hasVersion({ packageName: "kettle", packageVersion: "1.10.0", lockedHash: toChecksum("d") }),
+	).toBe(false)
 })
 
 test("a crate that crates.io lists under another spelling is not the crate that was asked about", async () => {
@@ -182,11 +182,11 @@ test("a crate that crates.io lists under another spelling is not the crate that 
 	stubCratesIo(() => toKettleResponse("kettle_core"))
 	const readCrateEvidence = createRustEvidenceReader({ isPublicRepository: true, asOf: AS_OF })
 	await expect(readCrateEvidence("kettle-core", [])).rejects.toMatchObject({ status: 404 })
-	expect(isPublicCrateName("kettle-core")).toBe(false)
+	expect(publicCrates.hasName("kettle-core")).toBe(false)
 
 	// the exact name is read and put on record
 	await readCrateEvidence("kettle_core", [])
-	expect(isPublicCrateName("kettle_core")).toBe(true)
+	expect(publicCrates.hasName("kettle_core")).toBe(true)
 })
 
 test("a response in another shape and a response past the size limit each fail the read", async () => {
@@ -203,9 +203,9 @@ test("a response in another shape and a response past the size limit each fail t
 	await expect(readCrateEvidence("kettle", [])).rejects.toBeInstanceOf(OversizedBodyError)
 
 	// a failed read records nothing as public
-	expect(isPublicCrateVersion({ packageName: "kettle", crateVersion: "1.10.0", crateChecksum: toChecksum("d") })).toBe(
-		false,
-	)
+	expect(
+		publicCrates.hasVersion({ packageName: "kettle", packageVersion: "1.10.0", lockedHash: toChecksum("d") }),
+	).toBe(false)
 })
 
 test("a read recovers after one transient failure", async () => {
@@ -248,45 +248,45 @@ test("cached metadata is used only after crates.io confirms its entity tag", asy
 	])
 
 	// metadata cached by a private repository's read proves nothing. a public repository's confirmed read records it
-	const kettleRelease = { packageName: "kettle", crateVersion: "1.10.0", crateChecksum: toChecksum("d") }
-	expect(isPublicCrateVersion(kettleRelease)).toBe(false)
+	const kettleRelease = { packageName: "kettle", packageVersion: "1.10.0", lockedHash: toChecksum("d") }
+	expect(publicCrates.hasVersion(kettleRelease)).toBe(false)
 	await createRustEvidenceReader({ isPublicRepository: true, asOf: AS_OF })("kettle", [])
-	expect(isPublicCrateVersion(kettleRelease)).toBe(true)
+	expect(publicCrates.hasVersion(kettleRelease)).toBe(true)
 })
 
 test("only a public repository's read records a crate's versions as public", async () => {
 	stubCratesIo(toKettleResponse)
-	const kettleRelease = { packageName: "kettle", crateVersion: "1.10.0", crateChecksum: toChecksum("d") }
+	const kettleRelease = { packageName: "kettle", packageVersion: "1.10.0", lockedHash: toChecksum("d") }
 	await createRustEvidenceReader({ isPublicRepository: false, asOf: AS_OF })("kettle", [])
-	expect(isPublicCrateVersion(kettleRelease)).toBe(false)
-	expect(isPublicCrateName("kettle")).toBe(false)
+	expect(publicCrates.hasVersion(kettleRelease)).toBe(false)
+	expect(publicCrates.hasName("kettle")).toBe(false)
 
 	// a public repository's read records every version that crates.io returned, the yanked and the later ones too
 	await createRustEvidenceReader({ isPublicRepository: true, asOf: AS_OF })("kettle", [])
-	expect(isPublicCrateVersion(kettleRelease)).toBe(true)
-	expect(isPublicCrateVersion({ packageName: "kettle", crateVersion: "1.11.0", crateChecksum: toChecksum("c") })).toBe(
-		true,
-	)
-	expect(isPublicCrateVersion({ packageName: "kettle", crateVersion: "2.0.0", crateChecksum: toChecksum("a") })).toBe(
+	expect(publicCrates.hasVersion(kettleRelease)).toBe(true)
+	expect(
+		publicCrates.hasVersion({ packageName: "kettle", packageVersion: "1.11.0", lockedHash: toChecksum("c") }),
+	).toBe(true)
+	expect(publicCrates.hasVersion({ packageName: "kettle", packageVersion: "2.0.0", lockedHash: toChecksum("a") })).toBe(
 		true,
 	)
 
 	// another name, version or checksum is no match
-	expect(isPublicCrateVersion({ ...kettleRelease, packageName: "teapot" })).toBe(false)
-	expect(isPublicCrateVersion({ ...kettleRelease, crateVersion: "1.10.1" })).toBe(false)
-	expect(isPublicCrateVersion({ ...kettleRelease, crateChecksum: toChecksum("e") })).toBe(false)
-	expect(isPublicCrateVersion({ ...kettleRelease, crateChecksum: "" })).toBe(false)
+	expect(publicCrates.hasVersion({ ...kettleRelease, packageName: "teapot" })).toBe(false)
+	expect(publicCrates.hasVersion({ ...kettleRelease, packageVersion: "1.10.1" })).toBe(false)
+	expect(publicCrates.hasVersion({ ...kettleRelease, lockedHash: toChecksum("e") })).toBe(false)
+	expect(publicCrates.hasVersion({ ...kettleRelease, lockedHash: "" })).toBe(false)
 
 	// a replacement crate has only its name to match
-	expect(isPublicCrateName("kettle")).toBe(true)
-	expect(isPublicCrateName("teapot")).toBe(false)
+	expect(publicCrates.hasName("kettle")).toBe(true)
+	expect(publicCrates.hasName("teapot")).toBe(false)
 })
 
 test("the public record holds 64 crate names and drops the name that was read longest ago", async () => {
 	stubCratesIo(toKettleResponse)
 	const readCrateEvidence = createRustEvidenceReader({ isPublicRepository: true, asOf: AS_OF })
 	const isOnRecord = (packageName: string): boolean =>
-		isPublicCrateVersion({ packageName, crateVersion: "1.10.0", crateChecksum: toChecksum("d") })
+		publicCrates.hasVersion({ packageName, packageVersion: "1.10.0", lockedHash: toChecksum("d") })
 
 	// fill the record with 64 names
 	for (let i = 0; i < 64; i++) {

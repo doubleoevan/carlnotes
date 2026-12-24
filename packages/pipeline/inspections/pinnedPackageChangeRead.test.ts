@@ -43,6 +43,21 @@ test("a temporary failure keeps metadata on both sides, but losing repository ac
 	])
 	expect(packageCoverageGaps).toMatchObject([{ filePath: "app/package-lock.json" }])
 
+	// give an unread composer.lock an empty text, so its project takes no version from a lock in a folder above
+	const lockPaths = ["composer.lock", "apps/shop/composer.lock"]
+	const composerGaps = [{ filePath: "apps/api/composer.lock", packageCoverageReason: "The file exceeds the limit." }]
+	const lockReader = {
+		readFiles: async (_: unknown, _sha: string, files: string[]) =>
+			new Map(files.filter((path) => path === "composer.lock").map((path) => [path, "{}"])),
+	}
+	expect(Object.fromEntries(await readPackageMetadata(lockReader, repository, "abc", lockPaths, composerGaps))).toEqual(
+		{
+			"composer.lock": "{}",
+			"apps/api/composer.lock": "",
+			"apps/shop/composer.lock": "",
+		},
+	)
+
 	// losing the grant still stops the read
 	const revoked = {
 		readFiles: async () => {

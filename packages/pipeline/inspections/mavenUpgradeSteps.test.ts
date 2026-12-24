@@ -13,7 +13,7 @@ const dependency: PackageDependency = {
 	declarationPath: "api/pom.xml",
 	declarationLine: 14,
 	javaRelease: 17,
-	readRequiredJavaRelease: () => 8,
+	readReleaseEngines: () => ({ java: 8 }),
 	buildRootFolder: ".",
 	node: null,
 	packageManager: "maven",
@@ -86,11 +86,11 @@ test("a declared version names the command that shows what Gradle resolves, and 
 
 test("the steps say which side of the Java requirement is unknown and nothing if both are known", () => {
 	expect(toSteps()).not.toContain("Java")
-	const readRequiredJavaRelease = (): undefined => undefined
-	expect(toSteps({ readRequiredJavaRelease })).toEndWith(
+	const readReleaseEngines = (): undefined => undefined
+	expect(toSteps({ readReleaseEngines })).toEndWith(
 		" The Java requirement of 2.23.1 is unknown. Confirm that it runs on Java 17.",
 	)
-	expect(toSteps({ readRequiredJavaRelease, javaRelease: undefined })).toEndWith(
+	expect(toSteps({ readReleaseEngines, javaRelease: undefined })).toEndWith(
 		" The Java requirement of 2.23.1 is unknown. This build sets no Java release.",
 	)
 	expect(toSteps({ javaRelease: undefined })).toEndWith(

@@ -9,7 +9,7 @@ import { buildInspectionFindingsPrompt } from "./inspectionFindingPrompts"
 import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { buildInspectionFindingRecheckPrompt } from "./inspectionRecheckModel"
-import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
+import { PRIVATE_REPOSITORY, readTestModelFiles } from "./packageRepositoryTestFixtures"
 import { toRunMarkerConfig, toTestCheckpointStore, toVerifiedTestFinding } from "./repositoryReaderTestFixtures"
 import { toRedactedSecret } from "./secretValues"
 import { readSecurityInspectionFindingCandidates } from "./securityReader"
@@ -237,6 +237,7 @@ test("a key appears in no stored field of a finding and in none of its guidance"
 	await prepareInspectionGuidance({
 		inspectionKind: "security",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		storedFindings: [],
 		checkpointStore,
@@ -265,6 +266,7 @@ test("the guidance prompt names one default fix and a local measurement", async 
 	await prepareInspectionGuidance({
 		inspectionKind: "security",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		storedFindings: [],
 		checkpointStore,
@@ -289,7 +291,7 @@ test("a credential in a Rust constant gives a lead, stays out of the model's fil
 	expect(securityLeads.map(({ checkName, path, line }) => ({ checkName, path, line }))).toEqual([
 		{ checkName: "secretShapedValue", path: filePath, line: 2 },
 	])
-	expect(redactInspectionModelFiles("security", snapshotFiles).get(filePath)).not.toContain(credential)
+	expect(readTestModelFiles("security", snapshotFiles).get(filePath)).not.toContain(credential)
 
 	// the verifier accepts a report of that line
 	const keyReport = { ...KEY_REPORT, filePath, symbolName: "PAYMENT_KEY", startLine: 2, endLine: 2 }

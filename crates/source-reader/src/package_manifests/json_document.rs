@@ -53,9 +53,14 @@ impl JsonDocument {
 }
 
 impl<'document> JsonValue<'document> {
+    /// Says whether the value is an object.
+    pub fn is_object(self) -> bool {
+        self.node.kind() == "object"
+    }
+
     /// Lists an object's keys in file order. Returns an empty list for any other value.
     pub fn list_entries(self) -> Vec<JsonEntry<'document>> {
-        if self.node.kind() != "object" {
+        if !self.is_object() {
             return Vec::new();
         }
 

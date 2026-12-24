@@ -8,7 +8,10 @@ import { readGoDependencies } from "./goDependencies"
 import type { VersionManager } from "./mavenPomVersions"
 import { readNpmDependencies } from "./npmDependencies"
 import { bindPackageCallSites, type PackageUsage, toWorkspacePackageKey } from "./packageCallSites"
+import type { ReleaseEnginesReader } from "./packageReleaseEvidence"
 import type { PackageReplacementReview } from "./packageReplacementReviews"
+import { bindPhpCallSites } from "./phpCallSites"
+import { readPhpDependencies } from "./phpDependencies"
 import { readPythonDependencies } from "./pythonDependencies"
 import { readRustDependencies } from "./rustDependencies"
 import { countCandidates } from "./staticCheckCounts"
@@ -35,8 +38,8 @@ export type PackageDependency = {
 	hasPythonLock?: boolean
 	// the Rust version that a Cargo package promises to build on, or undefined if the project names none
 	rustVersion?: string
-	// the Rust version that a release of the crate needs, read from the crate's registry metadata
-	readRequiredRustVersion?: (packageVersion: string) => string | undefined
+	// returns the runtimes that a change's new version supports. set for a crate, a Composer package and a Maven package
+	readReleaseEngines?: ReleaseEnginesReader
 	declarationPath?: string
 	declarationLine?: number
 	// each line that declares the crate at this version. an inherited declaration is cited in the workspace root
@@ -44,19 +47,22 @@ export type PackageDependency = {
 	// the sha256 that Cargo.lock records for the crate file of the installed version
 	lockChecksum?: string
 
+	// describe a Composer package by its requirement and by the commit that composer.lock records for the release
+	composerRequirement?: { versionConstraint: string; isForDevelopment: boolean }
+	lockCommit?: string
+	// the lowest PHP version that the project runs on, or undefined if the project names none
+	phpVersion?: string
+
 	// describe a Maven package's declaration by the parent or BOM that manages its version, by whether the package is one
 	// itself, and by whether the version is only what a Gradle build asks for
 	versionManager?: VersionManager
 	isParentOrBom?: boolean
 	isDeclaredPackageVersion?: boolean
-	// record the Java release that the workspace builds for and the folder that its build commands run in
+	// record the Java release that the workspace builds for
 	javaRelease?: number
 	hasGradleLock?: boolean
+	// the folder that a Maven, Gradle or Composer command runs in, if it is not the workspace
 	buildRootFolder?: string
-	// returns the earliest Java release that runs the version a change moves to, or undefined if none is known
-	readRequiredJavaRelease?: (
-		packageChange: Pick<InspectionPackageChange, "targetPackageVersion" | "replacementPackageVersion">,
-	) => number | undefined
 
 	// record the runtime and the checks of the workspace
 	node: string | null
@@ -104,6 +110,15 @@ export function readDependencies(
 		// a crate that one package uses at more than one version has a row for each, and its calls join no row
 		const versionKey = dependency.isPackageCallCoverageIncomplete ? `:${dependency.installedPackageVersion}` : ""
 		dependencies.set(`${toWorkspacePackageKey(dependency)}${versionKey}`, dependency)
+	}
+	collectMemory()
+
+	// add the Composer packages with the uses that their autoload rules bind
+	const phpDependencies = readPhpDependencies({ snapshotFiles: files, packageManifests: packageUsage.packageManifests })
+	bindPhpCallSites({ snapshotFiles: files, packageUsage, phpDependencies })
+	packageCoverageGaps.push(...phpDependencies.packageCoverageGaps)
+	for (const [dependencyKey, dependency] of phpDependencies.dependenciesByPackageKey) {
+		dependencies.set(dependencyKey, dependency)
 	}
 	collectMemory()
 

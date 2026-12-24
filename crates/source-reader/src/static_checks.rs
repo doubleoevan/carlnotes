@@ -57,8 +57,11 @@ impl StaticChecks {
     ) -> Vec<SourceCandidate> {
         // take only the release check from the text of a language with its own walk. the walk supplies every other check
         let has_own_walk = parsed_file.is_some_and(|parsed_file| {
-            matches!(parsed_file.language, SyntaxLanguage::Python | SyntaxLanguage::Rust)
-                || parsed_file.language.is_jvm()
+            let is_walked_language = matches!(
+                parsed_file.language,
+                SyntaxLanguage::Python | SyntaxLanguage::Rust | SyntaxLanguage::Php
+            );
+            is_walked_language || parsed_file.language.is_jvm()
         });
         let only_check_name = has_own_walk.then_some("release");
         let mut candidates = self.text_rules.list_candidates(path, source_text, only_check_name);

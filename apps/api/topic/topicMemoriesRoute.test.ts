@@ -5,12 +5,15 @@ import {
 	restoreConnectionPool,
 	stubConnectionPool,
 	toPlainSentValue,
+	toStoredJson,
 	toStoredText,
 	toTableRow,
 } from "@carlnotes/db/connectionPoolStub"
 import { canRateTopicMemories } from "@carlnotes/db/findingPermissions"
 import { restoreRedisClient, stubRedisClient } from "@carlnotes/db/redisClientStub"
 import { topics } from "@carlnotes/db/schema/topics"
+import { PRIVATE_FEED } from "@carlnotes/pipeline/inspections/privateFeedTestFixtures"
+import { createServerPlaceholders } from "@carlnotes/pipeline/inspections/serverPlaceholders"
 import type { Hono } from "hono"
 import type { AppEnv } from "../currentUser"
 import { toJsonRequest, toSignedInApp } from "../testSession"
@@ -177,40 +180,56 @@ const INSPECTION_TOPIC = {
 	inspectionKind: "performance",
 } as const
 
-test("an inspection Topic's Journal is its Binder's field notes, with no rating controls for a visitor", async () => {
-	// one active field note that a rater corrected, first written by an Inspection whose podcast episode is number 2
-	const queries = stubConnectionPool(({ text }) => {
+// the start of the query for the names of private servers that a Topic's findings store
+const SERVER_NAMES_QUERY = 'select "private_server_placeholders" from "inspection_findings"'
+
+// stub an inspection Topic with one active field note that a rater corrected
+function stubFieldNote(fieldNoteText: string): ReturnType<typeof stubConnectionPool> {
+	return stubConnectionPool(({ text }) => {
 		if (text.startsWith('select "id", "owner_id", "visibility"')) {
 			return [INSPECTION_TOPIC_ROW]
 		}
 
 		// the field note and its count, and the owner's access
 		if (text.includes('"readable_field_notes"')) {
-			return text.includes("count(")
-				? [[1]]
-				: [
-						[
-							"field-note-1",
-							toStoredText("Jobs run through worker/jobs.ts."),
-							toStoredText("Jobs run through worker/queue.ts."),
-							"2026-12-02T00:00:00Z",
-							"2026-12-01T00:00:00Z",
-							2,
-							null,
-							null,
-						],
-					]
+			const fieldNoteRow = [
+				"field-note-1",
+				toStoredText(fieldNoteText),
+				toStoredText("Jobs run through worker/queue.ts."),
+				"2026-12-02T00:00:00Z",
+				"2026-12-01T00:00:00Z",
+				2,
+				null,
+				null,
+			]
+			return text.includes("count(") ? [[1]] : [fieldNoteRow]
+		}
+
+		// the names that two findings of the Topic store, one for each part of the feed's address
+		if (text.startsWith(SERVER_NAMES_QUERY)) {
+			return Object.entries(PRIVATE_FEED.serverNames).map(([serverPlaceholder, serverName]) => [
+				toStoredJson({ [serverPlaceholder]: serverName }),
+			])
 		}
 		return text.includes('"budget_override_cents" from "users"') ? [FREE_USER_ACCESS_ROW] : []
 	})
+}
 
-	// the corrected field note as a correction, which a visitor reads without rating controls
+test("an inspection Topic's Journal is its Binder's field notes, with no rating controls for a visitor", async () => {
+	// one active field note about a private feed that a rater corrected, first written by an Inspection whose podcast
+	// episode is number 2. the text also names a server that no finding holds
+	const npmServerPlaceholder = createServerPlaceholders(1).toServerPlaceholder("private-server", "npm.acme.example")
+	const queries = stubFieldNote(
+		`Jobs restore from ${PRIVATE_FEED.placeholderAddress} and https://${npmServerPlaceholder}/jobs in worker/jobs.ts.`,
+	)
+
+	// read the corrected field note with the feed's real address. a visitor gets no rating controls
 	expect(await readTopicMemories({ topicId: "topic-1", userId: null, page: 1 })).toEqual({
 		items: [
 			{
 				id: "field-note-1",
 				kind: "correction",
-				text: "Jobs run through worker/jobs.ts.",
+				text: `Jobs restore from ${PRIVATE_FEED.realAddress} and your private package server in worker/jobs.ts.`,
 				factDate: null,
 				person: null,
 				firstScanAt: "2026-12-01T00:00:00.000Z",
@@ -228,6 +247,13 @@ test("an inspection Topic's Journal is its Binder's field notes, with no rating 
 	const fieldNotesQuery = queries.find(({ text }) => text.includes('"readable_field_notes"'))
 	expect(fieldNotesQuery?.values).toEqual(expect.arrayContaining(["topic-1", "active"]))
 	expect(queries.some(({ text }) => text.includes('from "topic_memories"'))).toBe(false)
+})
+
+test("a page of field notes that names no private server reads no server names", async () => {
+	const poolQueries = stubFieldNote("Jobs run in worker/jobs.ts.")
+	const memoriesPage = await readTopicMemories({ topicId: "topic-1", userId: null, page: 1 })
+	expect(memoriesPage?.items).toMatchObject([{ id: "field-note-1", text: "Jobs run in worker/jobs.ts." }])
+	expect(poolQueries.some((poolQuery) => poolQuery.text.includes(SERVER_NAMES_QUERY))).toBe(false)
 })
 
 test("the owner's thumbs on a field note save to its feedback, and a bare thumbs-down rejects it", async () => {

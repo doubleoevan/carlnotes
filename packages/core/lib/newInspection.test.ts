@@ -233,9 +233,9 @@ test("Tech Stack previews preserve the selected type and identify unsupported wo
 	const state = { ...EMPTY_NEW_INSPECTION, inspectionKind: "upgrades" as const }
 	expect(toInspectionPreviewPayload(state)).toEqual({ repositoryUrl: "", inspectionKind: "upgrades" })
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack" })).toBe(
-		"Choose a JavaScript, TypeScript, Go, Python, Rust, Java or Kotlin workspace with a package.json, go.mod, " +
-			"pyproject.toml, Pipfile, requirements file, Cargo.toml, pom.xml, build.gradle or build.gradle.kts no larger " +
-			"than 200 KB.",
+		"Choose a JavaScript, TypeScript, Go, Python, Rust, Java, Kotlin or PHP workspace with a package.json, go.mod, " +
+			"pyproject.toml, Pipfile, requirements file, Cargo.toml, pom.xml, build.gradle, build.gradle.kts or " +
+			"composer.json no larger than 200 KB.",
 	)
 	expect(toInspectionRefusalLine({ refusal: "unsupportedStack", unsupportedWorkspaces: ["apps/legacy"] })).toContain(
 		"apps/legacy",

@@ -2,7 +2,7 @@
 // Kotlin with no request, and a planted line or a control that changes fails the check before any model call
 import { expect, test } from "bun:test"
 import { fixtureReadPlan } from "./inspectionEvalPolicy"
-import { refuseRequests } from "./inspectionEvalTestFixtures"
+import { listChangedPaths, refuseRequests } from "./inspectionEvalTestFixtures"
 import { loadNamedFixture } from "./inspectionFixtures"
 import { checkOrderCandidates } from "./jvmCandidates"
 
@@ -110,8 +110,7 @@ test("the order pair reads the changed Java repository, its entity and its Kotli
 	])
 
 	// the two revisions differ in the repository alone. the changed query plants the loop query of its Kotlin caller
-	const changedPaths = [...fixture.snapshotFiles].filter(([path, fileText]) => predecessorFiles.get(path) !== fileText)
-	expect(changedPaths.map(([path]) => path)).toEqual([PACKING_REPOSITORY_PATH])
+	expect(listChangedPaths(fixture.snapshotFiles, predecessorFiles)).toEqual([PACKING_REPOSITORY_PATH])
 	const predecessorCheck = checkOrderCandidates({ ...fixture, snapshotFiles: predecessorFiles })
 	await expect(predecessorCheck).rejects.toThrow("Missing order Kotlin candidate for nPlusOneQuery")
 })

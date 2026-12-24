@@ -1,0 +1,283 @@
+# names the class of the object that PHP code gets from a library or a framework, for the repository map of every
+# inspection kind: through a member, a function, a loaded name, a container, a facade or the signed-in user.
+# repositoryMap.yml names what such an object can do
+
+# the class of the object that a method of a library returns, no matter what object the code calls it on
+returnedTypes:
+  getDoctrine: Doctrine\Persistence\ManagerRegistry
+  getEntityManager: Doctrine\ORM\EntityManagerInterface
+  getPdo: PDO
+  getReadPdo: PDO
+  # the tables of CakePHP and the database of Joomla
+  fetchTable: Cake\ORM\Table
+  getTableLocator: Cake\ORM\Locator\LocatorInterface
+  getDatabase: Joomla\Database\DatabaseInterface
+  getDbo: Joomla\Database\DatabaseInterface
+# the class of the object that a function of a framework returns
+functionReturnedTypes:
+  db: think\facade\Db
+  db_connect: CodeIgniter\Database\BaseConnection
+  get_instance: CI_Controller
+  model: think\Model
+# the class of the object that a property holds, if nothing else types it. most classes of Drupal have this property
+propertyTypes: { entityTypeManager: Drupal\Core\Entity\EntityTypeManagerInterface }
+# the class of the object that a property or a method of a library's class gives, with `[]` for a list of such objects.
+# `static` stands for the class of the object that has the member. a class of the project inherits the member
+memberTypes:
+  # the models of Yii before version 2
+  - types: [CActiveRecord]
+    members:
+      find: static
+      findAll: static[]
+      findAllByAttributes: static[]
+      findAllByPk: static[]
+      findAllBySql: static[]
+      findByAttributes: static
+      findByPk: static
+      findBySql: static
+      model: static
+      with: static
+  # Yii and Craft CMS, which is built on it
+  - types:
+      - craft\base\Element
+      - craft\base\ElementInterface
+      - craft\elements\Address
+      - craft\elements\Asset
+      - craft\elements\Category
+      - craft\elements\Entry
+      - craft\elements\GlobalSet
+      - craft\elements\Tag
+      - craft\elements\User
+    members: { find: craft\elements\db\ElementQuery }
+  - types: [Craft, Yii]
+    members: { app: yii\base\Application }
+  - types:
+      - yii\base\Application
+      - yii\console\Application
+      - yii\web\Application
+      - CApplication
+      - CConsoleApplication
+      - CWebApplication
+    members:
+      db: yii\db\Connection
+      elements: craft\services\Elements
+      getDb: yii\db\Connection
+      getElements: craft\services\Elements
+      getRequest: yii\web\Request
+      request: yii\web\Request
+  # CodeIgniter, from version 4 on and before it
+  - types: [CodeIgniter\Model]
+    members: { db: CodeIgniter\Database\BaseConnection }
+  - types: [CodeIgniter\Controller, CodeIgniter\RESTful\ResourceController, CodeIgniter\RESTful\ResourcePresenter]
+    members: { request: CodeIgniter\HTTP\IncomingRequest }
+  - types: [CI_Controller, CI_Model, MX_Controller]
+    members: { db: CI_DB_query_builder, input: CI_Input, load: CI_Loader }
+  - types: [CI_Loader]
+    members: { database: CI_DB_query_builder }
+  # CakePHP, from version 3 on and before it
+  - types: [ClassRegistry]
+    members: { init: AppModel }
+  - types: [AppController]
+    members: { data: CakeRequest, params: CakeRequest, passedArgs: CakeRequest, request: CakeRequest }
+  - types: [Cake\Controller\Controller]
+    members: { request: Cake\Http\ServerRequest, getRequest: Cake\Http\ServerRequest }
+  - types: [Cake\Command\Command, Cake\Console\Command, Cake\Console\Shell, Cake\Controller\Controller, Cake\View\Cell]
+    members: { loadModel: Cake\ORM\Table }
+  - types: [Cake\ORM\Behavior]
+    members: { _table: Cake\ORM\Table, table: Cake\ORM\Table, getTable: Cake\ORM\Table }
+  - types: [Cake\ORM\Locator\LocatorInterface, Cake\ORM\Locator\TableLocator, Cake\ORM\TableRegistry]
+    members: { get: Cake\ORM\Table }
+  # Drupal
+  - types: [Drupal]
+    members:
+      database: Drupal\Core\Database\Connection
+      entityTypeManager: Drupal\Core\Entity\EntityTypeManagerInterface
+      request: Symfony\Component\HttpFoundation\Request
+  - types:
+      - Drupal\Core\Block\BlockBase
+      - Drupal\Core\Controller\ControllerBase
+      - Drupal\Core\Entity\ContentEntityForm
+      - Drupal\Core\Entity\EntityForm
+      - Drupal\Core\Form\ConfigFormBase
+      - Drupal\Core\Form\FormBase
+    members:
+      entityTypeManager: Drupal\Core\Entity\EntityTypeManagerInterface
+      getRequest: Symfony\Component\HttpFoundation\Request
+  - types:
+      - Drupal\Core\Entity\BundleEntityFormBase
+      - Drupal\Core\Entity\ContentEntityConfirmFormBase
+      - Drupal\Core\Entity\ContentEntityForm
+      - Drupal\Core\Entity\EntityConfirmFormBase
+      - Drupal\Core\Entity\EntityForm
+    members: { entity: Drupal\Core\Entity\EntityInterface, getEntity: Drupal\Core\Entity\EntityInterface }
+  - types: [Drupal\Core\Config\Entity\ConfigEntityListBuilder, Drupal\Core\Entity\EntityListBuilder]
+    members:
+      { storage: Drupal\Core\Entity\EntityStorageInterface, getStorage: Drupal\Core\Entity\EntityStorageInterface }
+  - types: [Drupal\Core\Entity\EntityTypeManagerInterface]
+    members: { getStorage: Drupal\Core\Entity\EntityStorageInterface }
+  - types:
+      - Drupal\Core\Config\Entity\ConfigEntityStorage
+      - Drupal\Core\Config\Entity\ConfigEntityStorageInterface
+      - Drupal\Core\Entity\ContentEntityStorageInterface
+      - Drupal\Core\Entity\EntityStorageInterface
+      - Drupal\Core\Entity\Sql\SqlContentEntityStorage
+      - Drupal\Core\Entity\Sql\SqlEntityStorageInterface
+      - Drupal\Core\Entity\ContentEntityBase
+      - Drupal\block_content\Entity\BlockContent
+      - Drupal\comment\Entity\Comment
+      - Drupal\commerce_order\Entity\Order
+      - Drupal\commerce_product\Entity\Product
+      - Drupal\commerce_product\Entity\ProductVariation
+      - Drupal\file\Entity\File
+      - Drupal\media\Entity\Media
+      - Drupal\menu_link_content\Entity\MenuLinkContent
+      - Drupal\node\Entity\Node
+      - Drupal\paragraphs\Entity\Paragraph
+      - Drupal\taxonomy\Entity\Term
+      - Drupal\user\Entity\User
+      - Drupal\webform\Entity\WebformSubmission
+    members:
+      load: Drupal\Core\Entity\EntityInterface
+      loadByProperties: Drupal\Core\Entity\EntityInterface[]
+      loadMultiple: Drupal\Core\Entity\EntityInterface[]
+  # a setter of an entity returns the entity
+  - types:
+      - Drupal\Core\Entity\ContentEntityInterface
+      - Drupal\Core\Entity\EntityInterface
+      - Drupal\node\NodeInterface
+      - Drupal\user\UserInterface
+    members:
+      activate: static
+      block: static
+      set: static
+      setName: static
+      setOwner: static
+      setOwnerId: static
+      setPublished: static
+      setTitle: static
+      setUnpublished: static
+  # Joomla
+  - types:
+      - Joomla\CMS\MVC\Model\AdminModel
+      - Joomla\CMS\MVC\Model\BaseDatabaseModel
+      - Joomla\CMS\MVC\Model\FormModel
+      - Joomla\CMS\MVC\Model\ItemModel
+      - Joomla\CMS\MVC\Model\ListModel
+      - Joomla\CMS\Plugin\CMSPlugin
+      - Joomla\CMS\Table\Table
+    members:
+      _db: Joomla\Database\DatabaseInterface
+      db: Joomla\Database\DatabaseInterface
+      getDatabase: Joomla\Database\DatabaseInterface
+  - types: [Joomla\CMS\Application\CMSApplicationInterface, Joomla\CMS\Application\CMSApplication]
+    members: { input: Joomla\Input\Input, getInput: Joomla\Input\Input }
+  - types: [Joomla\CMS\MVC\Controller\BaseController]
+    members: { input: Joomla\Input\Input }
+  # Nextcloud
+  - types: [OCP\AppFramework\Db\QBMapper]
+    members: { db: OCP\IDBConnection }
+  # Magento
+  - types: [Magento\Framework\App\ResourceConnection, Magento\Framework\Model\ResourceModel\Db\AbstractDb]
+    members: { getConnection: Magento\Framework\DB\Adapter\AdapterInterface }
+  - types: [Magento\Framework\Model\AbstractModel]
+    members:
+      getCollection: Magento\Framework\Data\Collection\AbstractDb
+      getResource: Magento\Framework\Model\ResourceModel\Db\AbstractDb
+      getResourceCollection: Magento\Framework\Data\Collection\AbstractDb
+  - types:
+      - Magento\Catalog\Model\ResourceModel\Category\CollectionFactory
+      - Magento\Catalog\Model\ResourceModel\Product\CollectionFactory
+      - Magento\Customer\Model\ResourceModel\Customer\CollectionFactory
+      - Magento\Quote\Model\ResourceModel\Quote\CollectionFactory
+      - Magento\Sales\Model\ResourceModel\Order\CollectionFactory
+      - Magento\Sales\Model\ResourceModel\Order\Item\CollectionFactory
+    members:
+      create: Magento\Framework\Model\AbstractModel[]
+# the class that October and Winter register with a global name, for the classes of their plugins to extend. a class
+# with no namespace is no such plugin
+registeredParents: { Model: October\Rain\Database\Model }
+# the classes that keep each loaded model in a property with the model's name. CodeIgniter 3 and CakePHP 2 use the name
+# of the model's class, and `$this->Orders` of a newer CakePHP holds an object of `OrdersTable`
+modelLoadingTypes:
+  - CI_Controller
+  - CI_Model
+  - MX_Controller
+  - AppController
+  - AppModel
+  - AppShell
+  # a plugin of CakePHP extends the controller of the app that it is installed in
+  - App\Controller\AppController
+  - Cake\Command\Command
+  - Cake\Console\Command
+  - Cake\Console\Shell
+  - Cake\Controller\Controller
+  - Cake\Mailer\Mailer
+  - Cake\ORM\Table
+  - Cake\View\Cell
+# a class that extends one of these reads the rows of one table and has its name, with or without `Table` after it
+tableClassTypes: [AppModel, Cake\ORM\Table]
+
+# a call that asks a container for a class returns an object of it
+containerFunctions: [app, resolve, model]
+containerMethods: [make, makeWith, makeInstance, get, resolve]
+# Laravel's facades. the global names stand for them in a file with no import of that name
+facadeTypes: [Illuminate\Support\Facades\Facade]
+facadeNamespace: Illuminate\Support\Facades
+facadeNames:
+  - App
+  - Artisan
+  - Auth
+  - Blade
+  - Broadcast
+  - Bus
+  - Cache
+  - Concurrency
+  - Config
+  - Context
+  - Cookie
+  - Crypt
+  - DB
+  - Date
+  - Event
+  - Exceptions
+  - File
+  - Gate
+  - Hash
+  - Http
+  - Lang
+  - Log
+  - Mail
+  - MaintenanceMode
+  - Notification
+  - ParallelTesting
+  - Password
+  - Pipeline
+  - Process
+  - Queue
+  - RateLimiter
+  - Redirect
+  - Redis
+  - Request
+  - Response
+  - Route
+  - Schedule
+  - Schema
+  - Session
+  - Storage
+  - URL
+  - Validator
+  - View
+  - Vite
+# `user()` of one of these types and functions returns the signed-in user, a row of the first listed class that the
+# project declares
+signedInUserTypes:
+  - Illuminate\Http\Request
+  - Illuminate\Foundation\Http\FormRequest
+  - Illuminate\Support\Facades\Auth
+  - Illuminate\Support\Facades\Request
+  - Illuminate\Contracts\Auth\Guard
+  - Illuminate\Contracts\Auth\Factory
+  - request
+  - auth
+signedInUserMethods: [user]
+userTypes: [App\Models\User, App\User]

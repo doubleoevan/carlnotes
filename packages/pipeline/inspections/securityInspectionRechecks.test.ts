@@ -8,6 +8,7 @@ import {
 	toCheckpointStore,
 	toStoredInspectionFinding,
 } from "./inspectionRecheckTestFixtures"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { hasCompleteRechecks, recheckInspectionFindings } from "./recheckInspectionFindings"
 import { toTestSnapshotEvidence } from "./sourceReadTestFixtures"
 
@@ -23,6 +24,7 @@ test("a Security finding in an unchanged file keeps its local result, and a chan
 		reservedCents: 53000,
 		inspectionKind: "security" as const,
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 		storedFindings: [{ ...inspectionFinding, evidenceDigest }],
 	}
@@ -66,6 +68,7 @@ test("a Security recheck of an incremental read also reads the changed files bes
 		reservedCents: 53000,
 		inspectionKind: "security" as const,
 		snapshotFiles: securitySnapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [...securitySnapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 10 })),
 		storedFindings: [inspectionFinding],
 	}
@@ -103,6 +106,7 @@ test("Security rechecks keep half the allowance for new reports, and go to findi
 		reservedCents: 53000,
 		inspectionKind: "security",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 		unchangedFiles: new Set(["api/long.ts"]),
 		storedFindings: [unchangedFinding, changedFinding],
@@ -171,6 +175,7 @@ test("a config-only guard update rechecks unchanged work and an uncertain verdic
 			const recheckOptions = {
 				storedFindings: [storedInspectionFinding],
 				snapshotFiles,
+				repository: PRIVATE_REPOSITORY,
 				treeEntries: [...snapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 10 })),
 				checkpointStore,
 				inspectionKind: "performance" as const,

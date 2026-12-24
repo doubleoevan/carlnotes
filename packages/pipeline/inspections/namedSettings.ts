@@ -2,16 +2,24 @@
 // setting lines, and the settings that only a properties, YAML or XML file writes. secretValues.ts decides which of
 // them are secrets
 import { posix } from "node:path"
+import { isPhpPath } from "./inspectionFileRules"
 
-type NamedSetting = { settingName: string; settingValue: string }
+export type NamedSetting = {
+	settingName: string
+	settingValue: string
+	// whether the value is in single quotes that no double quotes surround. PHP fills no variable into such a text
+	isSingleQuoted?: boolean
+}
 
 // a string literal of six characters or more. String::from(…), Some(…) and a type for secrets, as in
 // SecretString::new(…), leave its text as it is, and so does a sign before its quote, as in Rust's *b"…" and C#'s @"…".
 // a single quote takes no sign, because &'a starts a lifetime. a raw string ends at a quote with as many hashes as its
 // first quote, and a literal inside another one ends at a quote with the same backslashes before it, as in a string of
-// JSON. the length of these two has a limit, so a line of literals that never end is read in linear time
+// JSON. the length of these two has a limit, so a line of literals that never end is read in linear time. the others
+// repeat a group for each backslash and not for each character, because a pattern that repeats one 100,000 times runs out
+// of memory and finds nothing in the rest of the file
 const STRING_LITERAL_PATTERN =
-	/(?:(?:\w*String::from|Secret\w*::(?:from|new)|Secret(?:Bytes|Str)|Some)\(\s*){0,2}(?:[&*@]{0,2}b?(?:r(?<hashes>#*)"(?<rawText>(?:(?!"\k<hashes>)[^\r\n]){6,200})"|"(?<doubleQuotedText>(?:[^"\\\r\n]|\\.){6,})")|b?'(?<singleQuotedText>(?:[^'\\\r\n]|\\.){6,})'|`(?<templateText>(?:[^`\\\r\n]|\\.){6,})`|(?<escapedQuote>\\+["'])(?<escapedText>(?:(?!(?<!\\)\k<escapedQuote>)[^\r\n]){6,200})\k<escapedQuote>)/
+	/(?:(?:\w*String::from|Secret\w*::(?:from|new)|Secret(?:Bytes|Str)|Some)\(\s*){0,2}(?:[&*@]{0,2}b?(?:r(?<hashes>#*)"(?<rawText>(?:(?!"\k<hashes>)[^\r\n]){6,200})"|"(?<doubleQuotedText>(?=(?:[^"\\\r\n]|\\.){6})[^"\\\r\n]*(?:\\.[^"\\\r\n]*)*)")|b?'(?<singleQuotedText>(?=(?:[^'\\\r\n]|\\.){6})[^'\\\r\n]*(?:\\.[^'\\\r\n]*)*)'|`(?<templateText>(?=(?:[^`\\\r\n]|\\.){6})[^`\\\r\n]*(?:\\.[^`\\\r\n]*)*)`|(?<escapedQuote>\\+["'])(?<escapedText>(?:(?!(?<!\\)\k<escapedQuote>)[^\r\n]){6,200})\k<escapedQuote>)/
 
 // a Windows path, which starts at a drive or has three parts or more, or a regular expression with a class such as \d,
 // as a raw string holds it
@@ -80,6 +88,14 @@ const SECOND_NAME_PATTERN = new RegExp(`${CREDENTIAL_WORD_PATTERN.source}_?\\d$`
 // the default of a placeholder, as in Spring's ${db.password:…} and a shell's ${DB_PASSWORD:-…}
 const PLACEHOLDER_DEFAULT_PATTERN = /\$\{(?:[\w.-]*[.-])?(\w+):[-=]?([^\s"'${}?+][^\s"'${}]{5,})\}/g
 
+// a key or a salt that a PHP file writes after a quoted name, as in 'key' => env('APP_KEY', '…') and
+// $settings['hash_salt'] = '…'
+const PHP_KEY_PATTERN =
+	/["'](?:\w*_)?(?:key|salt)["']\s*(?:,|\]\s*=|=>(?:\s*env\(\s*["']\w+["']\s*,)?)\s*(["'])([^"'\r\n]{16,200})["']/gi
+
+// a property or a constant of a PHP class, as in $user->password, $this->config?->token and self::TOKEN
+const PHP_MEMBER_PATTERN = /^(?:\$\w+|\\?\w+(?:\\\w+)*(?=::))(?:(?:\??->|::)\$?\w+)+$/
+
 // the settings that only one file type writes, by the file's extension. a properties or YAML file can join the words of
 // a name with dots and dashes, as in client-secret, and an XML file has elements and named properties. the last word of
 // a name says what the value is
@@ -101,7 +117,7 @@ const embeddedTextPattern =
 	/(?<![^\n])[ \t]*(?:\/\/|#(?=\s))[^\r\n]*|`(?:\\[\s\S]|[^`\\])*(?:`|$)|"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\])*(?:"|$)|'(?:\\[\s\S]|[^'\\])*(?:'|$)|<<[-~]?[ \t]*["']?(\w+)["']?[ \t]*\r?\n[\s\S]*?(?:(?<=\n)[ \t]*\1[ \t]*;?(?=\r?\n|$)|$)/g
 const sourceReferencePattern = /^(?:[A-Za-z_$][\w$]*(?:\.[\w$]+)*!?(?:<[\w$.<>[\]|]+>)?|[\w$]+(?:\[\])+)$/
 
-// the files whose unquoted values can be names of variables
+// the endings of source files. PHP has a few more, which isPhpPath knows
 const SOURCE_PATH_PATTERN =
 	/\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|gradle|groovy|scala|swift|dart|exs?|php|cs|c|cc|cpp|h|hpp|astro|vue|svelte)$/i
 
@@ -114,6 +130,7 @@ export function findNamedSettings(searchedText: string, filePath = ""): NamedSet
 		...findCredentialSettings(searchedText, filePath),
 		...toNamedSettings(searchedText.matchAll(PLACEHOLDER_DEFAULT_PATTERN)),
 		...findFileSettings(searchedText, filePath),
+		...(isPhpPath(filePath) ? findPhpKeys(searchedText) : []),
 	]
 	return [
 		...findAssignedLiterals(searchedText),
@@ -130,15 +147,20 @@ function isCredentialShaped(settingValue: string): boolean {
 
 // the literals that a text assigns to a name, and the ones inside each of them, as in config = "password='…'"
 function findAssignedLiterals(searchedText: string): NamedSetting[] {
-	return Array.from(searchedText.matchAll(ASSIGNED_LITERAL_PATTERN)).flatMap(({ groups }) => {
+	return Array.from(searchedText.matchAll(ASSIGNED_LITERAL_PATTERN)).flatMap(({ groups, index: nameOffset }) => {
 		const literalText = toLiteralText(groups)
-		const nestedLiterals = findAssignedLiterals(literalText)
+		const isSingleQuoted = isSingleQuotedLiteral(groups?.singleQuotedText, { searchedText, nameOffset })
+		// keep the quotes around the whole text, which decide how PHP reads a literal inside it
+		const nestedLiterals = findAssignedLiterals(literalText).map((nestedLiteral) => ({
+			...nestedLiteral,
+			isSingleQuoted,
+		}))
 
 		// a path or a regular expression is no credential, but one can stand inside it
 		if (groups?.rawText && PATH_OR_REGEX_PATTERN.test(literalText)) {
 			return nestedLiterals
 		}
-		return [{ settingName: groups?.settingName ?? "", settingValue: literalText }, ...nestedLiterals]
+		return [{ settingName: groups?.settingName ?? "", settingValue: literalText, isSingleQuoted }, ...nestedLiterals]
 	})
 }
 
@@ -148,9 +170,42 @@ function toLiteralText(literalGroups: Record<string, string | undefined> = {}): 
 	return rawText ?? doubleQuotedText ?? singleQuotedText ?? templateText ?? escapedText ?? ""
 }
 
+// whether a literal is in single quotes that no double quotes surround
+function isSingleQuotedLiteral(
+	singleQuotedText: string | undefined,
+	{ searchedText, nameOffset }: { searchedText: string; nameOffset: number },
+): boolean {
+	// look for double quotes around the literal only if the literal can hold a variable
+	if (!singleQuotedText?.includes("$")) {
+		return singleQuotedText !== undefined
+	}
+	return findOpenQuote(searchedText, searchedText.indexOf(singleQuotedText, nameOffset) - 1) !== '"'
+}
+
+/**
+ * Returns the quote that opens the text around an offset, or undefined outside a text. It reads only the offset's line.
+ */
+export function findOpenQuote(searchedText: string, textOffset: number): string | undefined {
+	// limit the characters before the offset, so a long line of literals is read in linear time
+	const textBefore = searchedText.slice(Math.max(0, textOffset - 500), textOffset)
+	const lineTextBefore = textBefore.slice(textBefore.lastIndexOf("\n") + 1)
+
+	// open a text at its first quote and close it at the next one of the same kind
+	let openQuote: string | undefined
+	for (const [quoteOrEscape] of lineTextBefore.matchAll(/\\.|["']/g)) {
+		// open nothing at an escape, which is two characters long
+		if (openQuote === undefined && quoteOrEscape.length === 1) {
+			openQuote = quoteOrEscape
+		} else if (openQuote === quoteOrEscape) {
+			openQuote = undefined
+		}
+	}
+	return openQuote
+}
+
 // the credentials in calls, after quoted names and arrows, and in pairs
 function findCredentialSettings(searchedText: string, filePath: string): NamedSetting[] {
-	const isSourceFile = SOURCE_PATH_PATTERN.test(filePath)
+	const isSourceFile = isSourcePath(filePath)
 	const isInsideLiteral = createLiteralRangeReader(searchedText)
 	return Array.from(searchedText.matchAll(CREDENTIAL_SETTING_PATTERN)).flatMap(({ groups = {}, index }) => {
 		// add the start of the name to its last word
@@ -164,11 +219,14 @@ function findCredentialSettings(searchedText: string, filePath: string): NamedSe
 		}
 
 		// a login call has a user before its password
-		const settingValue = toLiteralText(groups)
-		if (loginCall && earlierArguments) {
-			return [{ settingName: "password", settingValue }]
+		const literalSetting = {
+			settingValue: toLiteralText(groups),
+			isSingleQuoted: isSingleQuotedLiteral(groups.singleQuotedText, { searchedText, nameOffset: index }),
 		}
-		return isCredentialLiteral({ settingName, textBefore, ...groups }) ? [{ settingName, settingValue }] : []
+		if (loginCall && earlierArguments) {
+			return [{ settingName: "password", ...literalSetting }]
+		}
+		return isCredentialLiteral({ settingName, textBefore, ...groups }) ? [{ settingName, ...literalSetting }] : []
 	})
 }
 
@@ -198,9 +256,12 @@ function findSettingLines(searchedText: string, filePath: string): NamedSetting[
 	const lineMatches = Array.from(searchedText.matchAll(SETTING_LINE_PATTERN)).filter((lineMatch) => {
 		const [settingLine, , settingValue = ""] = lineMatch
 		const isQuoted = /["']/.test(settingLine)
+		if (isPhpPath(filePath) && !isQuoted && PHP_MEMBER_PATTERN.test(settingValue)) {
+			return false
+		}
 		// keep bare source references outside embedded configuration readable
 		const isBareReference = sourceReferencePattern.test(settingValue) && !isQuoted
-		if (SOURCE_PATH_PATTERN.test(filePath) && isBareReference && !isInsideLiteral(lineMatch.index)) {
+		if (isSourcePath(filePath) && isBareReference && !isInsideLiteral(lineMatch.index)) {
 			return false
 		}
 		// Keep type examples in documentation without exempting arbitrary credentials in prose.
@@ -211,9 +272,23 @@ function findSettingLines(searchedText: string, filePath: string): NamedSetting[
 	return toNamedSettings(lineMatches)
 }
 
+// whether a file's unquoted values can be names of variables
+function isSourcePath(filePath: string): boolean {
+	return SOURCE_PATH_PATTERN.test(filePath) || isPhpPath(filePath)
+}
+
 // each match's first group as the name and its second group as the value
 function toNamedSettings(settingMatches: Iterable<RegExpMatchArray>): NamedSetting[] {
 	return Array.from(settingMatches, ([, settingName = "", settingValue = ""]) => ({ settingName, settingValue }))
+}
+
+// the keys and salts of a PHP text. a salt is as secret as a key
+function findPhpKeys(phpText: string): NamedSetting[] {
+	return Array.from(phpText.matchAll(PHP_KEY_PATTERN), ([, quoteMark, settingValue = ""]) => ({
+		settingName: "key",
+		settingValue,
+		isSingleQuoted: quoteMark === "'",
+	}))
 }
 
 // a reader that says whether an offset is inside a literal or a comment. the offsets must rise from call to call, so

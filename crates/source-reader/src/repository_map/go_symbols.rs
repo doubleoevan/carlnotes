@@ -2,9 +2,8 @@
 
 use tree_sitter::Node;
 
-use crate::read_result::{SourceSymbol, SymbolKind, to_line_number, to_start_line};
+use crate::read_result::{SourceSymbol, SymbolKind, to_container_text, to_line_number, to_start_line};
 use crate::repository_map::leading_lines::LeadingLines;
-use crate::shared_text::SharedText;
 use crate::syntax_tree::{first_syntax_child, to_end_line, to_line, to_text};
 
 /// Lists a file's symbols in source order.
@@ -111,7 +110,7 @@ fn to_symbol(
     SourceSymbol {
         name: name.into(),
         kind,
-        container: container.as_deref().map(SharedText::from),
+        container: to_container_text(container.as_deref()),
         start_line: to_start_line(start_line, line),
         line: to_line_number(line),
         end_line: to_line_number(to_end_line(node)),

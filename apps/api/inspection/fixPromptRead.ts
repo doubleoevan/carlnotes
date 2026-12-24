@@ -14,12 +14,13 @@ import { db } from "@carlnotes/db"
 import { loadFixPromptModelLines } from "@carlnotes/db/fixPromptModelRecommendations"
 import { inspectionFindings } from "@carlnotes/db/schema/inspections"
 import { isRankedInCode } from "@carlnotes/pipeline/inspections/rankInspectionFindings"
+import { restoreFindingServerNames } from "@carlnotes/pipeline/inspections/serverPlaceholders"
 import { and, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { loadViewableTopic } from "../topic/accessibleFindings"
 import { assembleFixPrompt } from "./assembleFixPrompt"
 import { assembleFixPromptExport, countFixGroups } from "./assembleFixPromptExport"
-import { type FixPromptFinding, readFixPromptFindings } from "./fixPromptFindingsRead"
+import { type FixPromptFinding, fixFieldColumns, readFixPromptFindings } from "./fixPromptFindingsRead"
 import { toFixPromptExportFixEffort, toFixPromptFixEffort } from "./fixPromptFixEffort"
 import type { InspectionFindingsOrder } from "./inspectionFindingRows"
 import { readInspectionFinding } from "./inspectionFindingsRead"
@@ -83,11 +84,7 @@ export async function readFixPrompt({
 	const [finding, [fixFieldRow]] = await Promise.all([
 		readInspectionFinding({ topicId, findingId: inspectionFindingId, userId }),
 		db
-			.select({
-				fixSketch: inspectionFindings.fixSketch,
-				fixEffort: inspectionFindings.fixEffort,
-				fixGuidance: inspectionFindings.fixGuidance,
-			})
+			.select(fixFieldColumns)
 			.from(inspectionFindings)
 			.where(and(eq(inspectionFindings.id, inspectionFindingId), eq(inspectionFindings.topicId, topicId))),
 	])
@@ -96,7 +93,7 @@ export async function readFixPrompt({
 	}
 
 	// A published action must still belong to this issue and Topic after the permission check.
-	let promptFinding: FixPromptFinding = { finding, ...fixFieldRow }
+	let promptFinding: FixPromptFinding = { finding, ...restoreFindingServerNames(fixFieldRow) }
 	if (packageChangeActionId !== undefined) {
 		if (inspectionKind !== "upgrades") {
 			return { outcome: "notFound" }

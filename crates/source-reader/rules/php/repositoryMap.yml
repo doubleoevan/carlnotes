@@ -1,0 +1,545 @@
+# names the PHP models, queries, rows and lists that the repository map of every inspection kind reads, and the functions
+# that return a path. the Performance checks also read from here which rows a value holds. databaseCalls.yml names the
+# calls that run a query, libraryTypes.yml the class of an object that a library gives, templates.yml the calls that
+# render a template, requestCode.yml the code that handles requests, backgroundCode.yml the code that runs outside a
+# request and platformNames.yml the names of PHP itself.
+# a class counts only through a declaration or its full name, and a method only on a value of a listed type
+
+# a class that extends one of these is a model of Eloquent or of Yii. an object of it is a database row
+modelTypes:
+  - Illuminate\Database\Eloquent\Model
+  - Illuminate\Database\Eloquent\Relations\Pivot
+  - Illuminate\Database\Eloquent\Relations\MorphPivot
+  - Illuminate\Foundation\Auth\User
+  - MongoDB\Laravel\Eloquent\Model
+  - Jenssegers\Mongodb\Eloquent\Model
+  - Hyperf\Database\Model\Model
+  - Hyperf\DbConnection\Model\Model
+  - yii\db\ActiveRecord
+  - yii\mongodb\ActiveRecord
+  - craft\db\ActiveRecord
+  - October\Rain\Database\Model
+  - October\Rain\Database\Pivot
+  - Winter\Storm\Database\Model
+  - Winter\Storm\Database\Pivot
+  # the models of packages that most applications use as they are
+  - Spatie\Permission\Models\Role
+  - Spatie\Permission\Models\Permission
+  - Spatie\Activitylog\Models\Activity
+  - Spatie\MediaLibrary\MediaCollections\Models\Media
+  - Illuminate\Notifications\DatabaseNotification
+  - Laravel\Sanctum\PersonalAccessToken
+# a class with one of these attributes is an entity of Doctrine. an object of it is a database row too
+entityAttributes:
+  - Doctrine\ORM\Mapping\Entity
+  - Doctrine\ODM\MongoDB\Mapping\Annotations\Document
+  - Doctrine\ODM\MongoDB\Mapping\Attribute\Document
+# a property with one of these attributes leads to one row or to many rows of another entity
+oneRelationAttributes: [Doctrine\ORM\Mapping\ManyToOne, Doctrine\ORM\Mapping\OneToOne]
+manyRelationAttributes: [Doctrine\ORM\Mapping\OneToMany, Doctrine\ORM\Mapping\ManyToMany]
+# a query calls a method with one of these attributes as if the method were its own
+scopeAttributes: [Illuminate\Database\Eloquent\Attributes\Scope]
+# a method of a model that starts with one of these calls is a relation to one row or to many rows
+oneRelationMethods: [hasOne, belongsTo, morphOne, morphTo, hasOneThrough]
+manyRelationMethods: [hasMany, belongsToMany, hasManyThrough, morphMany, morphToMany, morphedByMany]
+
+# a value of one of these types is a query, the query of a relation, or many rows
+queryTypes:
+  - Illuminate\Database\Eloquent\Builder
+  - Illuminate\Contracts\Database\Eloquent\Builder
+  - Illuminate\Database\Query\Builder
+  - Illuminate\Contracts\Database\Query\Builder
+  - Hyperf\Database\Model\Builder
+  - Hyperf\Database\Query\Builder
+  - yii\db\ActiveQuery
+  - yii\db\Query
+  - craft\db\Query
+  - craft\elements\db\ElementQuery
+  - craft\elements\db\ElementQueryInterface
+  - Doctrine\ORM\Query
+  - Doctrine\ORM\AbstractQuery
+  - Doctrine\ORM\QueryBuilder
+  - Spatie\QueryBuilder\QueryBuilder
+  # a repository of the package `prettus/l5-repository`. it passes every other call on to a query of its model
+  - Prettus\Repository\Eloquent\BaseRepository
+  - Prettus\Repository\Contracts\RepositoryInterface
+oneRelationTypes:
+  - Illuminate\Database\Eloquent\Relations\HasOne
+  - Illuminate\Database\Eloquent\Relations\BelongsTo
+  - Illuminate\Database\Eloquent\Relations\MorphOne
+  - Illuminate\Database\Eloquent\Relations\MorphTo
+  - Illuminate\Database\Eloquent\Relations\HasOneThrough
+manyRelationTypes:
+  - Illuminate\Database\Eloquent\Relations\HasMany
+  - Illuminate\Database\Eloquent\Relations\BelongsToMany
+  - Illuminate\Database\Eloquent\Relations\HasManyThrough
+  - Illuminate\Database\Eloquent\Relations\MorphMany
+  - Illuminate\Database\Eloquent\Relations\MorphToMany
+# a collection of models. its elements are rows even if nothing names their class
+modelCollectionTypes: [Illuminate\Database\Eloquent\Collection]
+collectionTypes:
+  - Illuminate\Support\Collection
+  - Illuminate\Support\Enumerable
+  - Illuminate\Support\LazyCollection
+  - Illuminate\Database\Eloquent\Collection
+  - Illuminate\Contracts\Pagination\Paginator
+  - Illuminate\Contracts\Pagination\LengthAwarePaginator
+  - Illuminate\Contracts\Pagination\CursorPaginator
+  - Illuminate\Pagination\Paginator
+  - Illuminate\Pagination\LengthAwarePaginator
+  - Illuminate\Pagination\CursorPaginator
+  - Doctrine\Common\Collections\Collection
+  - Doctrine\Common\Collections\ArrayCollection
+  - Doctrine\ORM\PersistentCollection
+  - Doctrine\ORM\Tools\Pagination\Paginator
+  - Traversable
+  - Iterator
+  - IteratorAggregate
+  - ArrayIterator
+  - Generator
+
+# what a method of a query or of a model's class returns. any other method keeps the query
+queryMethods:
+  loadsRelations:
+    - with
+    - withOnly
+    - withWhereHas
+    - load
+    - loadMissing
+    - loadMorph
+    - allowedIncludes
+    - joinWith
+    - innerJoinWith
+  # a method after which each row of a relation brings the row that the relation starts at
+  loadsParent: [chaperone, inverse, inverseOf]
+  # a method that loads the relation of a join, once a select names the alias of the join
+  joinsRelation: [join, innerJoin, leftJoin]
+  selectsAlias: [select, addSelect]
+  # a method whose first argument names the entity or holds a query of it
+  namesEntity: [from, for]
+  limitsRows:
+    - limit
+    - take
+    - forPage
+    - forPageBeforeId
+    - forPageAfterId
+    - whereKey
+    - whereIn
+    - whereIntegerInRaw
+    - setMaxResults
+  returnsRows:
+    - get
+    - all
+    - getModels
+    - fromQuery
+    - getResult
+    - execute
+    - getArrayResult
+    - getScalarResult
+    - findAll
+    - findByField
+    - findWhere
+    - findWhereNotIn
+    - findWhereBetween
+  returnsLimitedRows:
+    - paginate
+    - simplePaginate
+    - cursorPaginate
+    - lazy
+    - lazyById
+    - lazyByIdDesc
+    - findMany
+    - findWhereIn
+    - hydrate
+    - toIterable
+    - iterate
+  # `cursor` reads one row after another and loads no relation
+  returnsRowsWithoutRelations: [cursor]
+  returnsRow:
+    - first
+    - firstOrFail
+    - firstWhere
+    - firstOr
+    - firstOrCreate
+    - firstOrNew
+    - createOrFirst
+    - updateOrCreate
+    - find
+    - findOrFail
+    - findOrNew
+    - findOr
+    - findSole
+    - sole
+    - create
+    - createQuietly
+    - forceCreate
+    - forceCreateQuietly
+    - make
+    - newModelInstance
+    - getOneOrNullResult
+    - getSingleResult
+    - findOne
+    - one
+  returnsValue:
+    - count
+    - exists
+    - existsOr
+    - doesntExist
+    - doesntExistOr
+    - sum
+    - avg
+    - average
+    - max
+    - min
+    - aggregate
+    - value
+    - valueOrFail
+    - rawValue
+    - soleValue
+    - pluck
+    - implode
+    - insert
+    - insertOrIgnore
+    - insertGetId
+    - insertUsing
+    - update
+    - updateOrInsert
+    - upsert
+    - increment
+    - incrementEach
+    - decrement
+    - decrementEach
+    - delete
+    - forceDelete
+    - restore
+    - truncate
+    - deleteWhere
+    - touch
+    - attach
+    - detach
+    - sync
+    - syncWithoutDetaching
+    - syncWithPivotValues
+    - toggle
+    - updateExistingPivot
+    - save
+    - saveQuietly
+    - saveMany
+    - saveManyQuietly
+    - createMany
+    - createManyQuietly
+    - chunk
+    - chunkById
+    - chunkByIdDesc
+    - chunkMap
+    - each
+    - eachById
+    - getSingleScalarResult
+    - getSingleColumnResult
+    - toSql
+    - toRawSql
+    - getDQL
+    - getSQL
+    - explain
+    - destroy
+    - column
+    - scalar
+    - updateAll
+    - updateAllCounters
+    - deleteAll
+  # a method above that only builds a row or describes the query
+  runsNoQuery: [make, newModelInstance, toSql, toRawSql, getDQL, getSQL]
+  # a method above that only starts a query if it gets no argument, as `Order::find()` of Yii does
+  startsQueryWithoutArguments: [find]
+# a method whose closure can change the query that it gets
+queryClosureMethods: [when, unless, tap, scopeQuery]
+
+# what a method of one row returns. any other method that the model does not declare has no known result
+rowMethods:
+  keepsRow:
+    - load
+    - loadMissing
+    - loadCount
+    - loadSum
+    - loadAvg
+    - loadMax
+    - loadMin
+    - loadExists
+    - loadMorph
+    - fresh
+    - refresh
+    - replicate
+    - fill
+    - forceFill
+    - setAttribute
+    - setRelation
+    - unsetRelation
+    - withoutRelations
+    - makeHidden
+    - makeVisible
+    - append
+  # an object of a model passes these on to a new query, as `$this->latest()` does. it also passes on a method that
+  # `queryMethods` names and `rowMethods` does not, and one whose name starts with `where`
+  startsQuery:
+    - newQuery
+    - newModelQuery
+    - newQueryWithoutScopes
+    - query
+    - with
+    - withCount
+    - withSum
+    - withExists
+    - withTrashed
+    - onlyTrashed
+    - withoutGlobalScope
+    - withoutGlobalScopes
+    - select
+    - selectRaw
+    - distinct
+    - orWhere
+    - has
+    - doesntHave
+    - join
+    - leftJoin
+    - groupBy
+    - orderBy
+    - orderByDesc
+    - orderByRaw
+    - inRandomOrder
+    - latest
+    - oldest
+    - lockForUpdate
+    - when
+    - unless
+  runsQuery:
+    - save
+    - saveQuietly
+    - saveOrFail
+    - update
+    - updateQuietly
+    - updateOrFail
+    - delete
+    - deleteQuietly
+    - deleteOrFail
+    - forceDelete
+    - forceDeleteQuietly
+    - restore
+    - restoreQuietly
+    - push
+    - pushQuietly
+    - refresh
+    - fresh
+    - touch
+    - touchQuietly
+    - increment
+    - incrementQuietly
+    - decrement
+    - decrementQuietly
+    - load
+    - loadMissing
+    - loadCount
+    - loadSum
+    - loadAvg
+    - loadMax
+    - loadMin
+    - loadExists
+    - loadMorph
+# what a method of many rows or of a list returns. any other method has no known result
+rowsMethods:
+  keepsRows:
+    - load
+    - loadMissing
+    - loadCount
+    - loadSum
+    - loadAvg
+    - loadMax
+    - loadMin
+    - loadExists
+    - loadMorph
+    - fresh
+    - all
+    - collect
+    - toArray
+    - items
+    - getCollection
+    - lazy
+    - filter
+    - reject
+    - where
+    - whereStrict
+    - whereBetween
+    - whereNotBetween
+    - whereIn
+    - whereNotIn
+    - whereInstanceOf
+    - whereNull
+    - whereNotNull
+    - sort
+    - sortDesc
+    - sortBy
+    - sortByDesc
+    - reverse
+    - shuffle
+    - values
+    - getValues
+    - keyBy
+    - unique
+    - merge
+    - concat
+    - union
+    - diff
+    - intersect
+    - only
+    - except
+    - take
+    - takeUntil
+    - takeWhile
+    - skip
+    - skipUntil
+    - skipWhile
+    - slice
+    - nth
+    - forPage
+    - each
+    - tap
+    - makeHidden
+    - makeVisible
+    - append
+    - withQueryString
+    - appends
+    - onEachSide
+    - setPath
+    - fragment
+    - matching
+  returnsRow: [first, firstOrFail, firstWhere, last, sole, find, findOrFail, get, pull, pop, shift, random, current]
+  runsQuery: [load, loadMissing, loadCount, loadSum, loadAvg, loadMax, loadMin, loadExists, loadMorph, fresh]
+# the types of a repository, and what their methods return. a method that starts with `findBy` or `findOneBy` reads
+# rows too
+repositoryTypes:
+  - Doctrine\ORM\EntityRepository
+  - Doctrine\Persistence\ObjectRepository
+  - Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository
+  - Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepositoryInterface
+  - Doctrine\ODM\MongoDB\Repository\DocumentRepository
+  - Doctrine\Bundle\MongoDBBundle\Repository\ServiceDocumentRepository
+  - Sylius\Component\Resource\Repository\RepositoryInterface
+  - Sylius\Resource\Doctrine\Persistence\RepositoryInterface
+  - Sylius\Bundle\ResourceBundle\Doctrine\ORM\EntityRepository
+repositoryMethods:
+  returnsRows: [findAll, findBy]
+  returnsRow: [find, findOneBy]
+  startsQuery: [createQueryBuilder]
+  runsQuery: [findAll, findBy, find, findOneBy, count]
+# the types of an entity manager and what its methods return for an entity
+entityManagerTypes:
+  - Doctrine\ORM\EntityManager
+  - Doctrine\ORM\EntityManagerInterface
+  - Doctrine\Persistence\ObjectManager
+  - Doctrine\Persistence\ManagerRegistry
+  - Doctrine\Bundle\DoctrineBundle\Registry
+  - Doctrine\ODM\MongoDB\DocumentManager
+entityManagerMethods:
+  returnsRepository: [getRepository]
+  returnsRow: [find, getReference]
+  startsQuery: [createQuery, createQueryBuilder, createNamedQuery]
+  runsQuery: [find, flush, refresh]
+  returnedTypes:
+    getConnection: Doctrine\DBAL\Connection
+    getManager: Doctrine\ORM\EntityManagerInterface
+    getManagerForClass: Doctrine\ORM\EntityManagerInterface
+# Laravel's facade for a table with no model, and the same class for code outside Laravel
+tableTypes:
+  - Illuminate\Support\Facades\DB
+  - Illuminate\Database\Connection
+  - Illuminate\Database\ConnectionInterface
+  - Illuminate\Database\Capsule\Manager
+  - Hyperf\DbConnection\Db
+  - WHMCS\Database\Capsule
+tableMethods: [table, query]
+
+# the closure of one of these calls runs once for each element. the second list gives it the result so far first
+perElementMethods:
+  - each
+  - eachById
+  - map
+  - mapWithKeys
+  - mapToGroups
+  - mapToDictionary
+  - flatMap
+  - chunkMap
+  - transform
+  - through
+  - filter
+  - reject
+  - partition
+  - groupBy
+  - keyBy
+  - countBy
+  - unique
+  - sum
+  - avg
+  - average
+  - max
+  - min
+  - sortBy
+  - sortByDesc
+  - every
+  - some
+  - contains
+  - doesntContain
+  - search
+  - first
+  - last
+  - sole
+  - takeUntil
+  - takeWhile
+  - skipUntil
+  - skipWhile
+  - exists
+reduceMethods: [reduce, reduceSpread, foldLeft, foldRight]
+# the closure of one of these calls gets many rows at a time
+batchMethods: [chunk, chunkById, chunkByIdDesc, orderedChunkById]
+# the functions that call a closure for each element of a list. the closure of the first ones comes before the list
+closureFirstFunctions: [array_map]
+listFirstFunctions: [array_filter, array_walk, array_reduce, array_find, array_any, array_all, usort, uasort, uksort]
+# the functions that return the elements of their first argument, or one of them
+keptListFunctions:
+  - collect
+  - array_filter
+  - array_values
+  - array_reverse
+  - array_slice
+  - array_merge
+  - array_unique
+  - iterator_to_array
+itemFunctions: [current, reset, end, next, prev, head, last, array_pop, array_shift, array_first, array_last]
+
+# a class that extends one of these writes a row as JSON. it passes each member that it does not declare on to the row
+resourceTypes: [Illuminate\Http\Resources\Json\JsonResource, Illuminate\Http\Resources\Json\Resource]
+
+# the functions that name a folder of the project
+projectFolderFunctions:
+  base_path: ""
+  app_path: app
+  config_path: config
+  database_path: database
+  lang_path: lang
+  public_path: public
+  resource_path: resources
+  storage_path: storage
+# the functions that name the folder of a file, each with the end that its path has
+fileFolderFunctions:
+  dirname: ""
+  plugin_dir_path: "/"
+# the functions that name the folder of the WordPress theme around a file
+themeFolderFunctions:
+  - get_parent_theme_file_path
+  - get_stylesheet_directory
+  - get_template_directory
+  - get_theme_file_path
+# the functions that return the path that they get, each with the end that the path has in place of a slash
+samePathFunctions:
+  trailingslashit: "/"
+  untrailingslashit: ""
+  realpath: ""
+  wp_normalize_path: ""

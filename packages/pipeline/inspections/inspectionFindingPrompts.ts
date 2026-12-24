@@ -16,7 +16,7 @@ import type { InspectionFindingPassPrompts } from "./inspectionFindingTurn"
 import { type InspectionRepositoryMap, inspectionDirectory } from "./inspectionRepositoryMap"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
-import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import { type InspectionFindingCandidate, MAX_PROMPT_CANDIDATES } from "./inspectionStaticChecks"
 import {
 	toInspectionSessionSubjectNames,
 	toInspectionSessionSubjects,
@@ -25,6 +25,7 @@ import {
 import { readQualityInspectionFindingCandidates } from "./qualityReader"
 import { type InspectionContext, toInspectionContextText } from "./readInspectionContext"
 import { readSecurityInspectionFindingCandidates } from "./securityReader"
+import { loadServerPlaceholderExplanation } from "./serverPlaceholderPrompt"
 
 // a kind's finding pass: its system prompt, its task line, its subject read, and the isolated reader of its candidates
 export type InspectionFindingPass = {
@@ -67,6 +68,8 @@ const FINDING_PASSES: Partial<Record<InspectionKind, InspectionFindingPass>> = {
 type InspectionFindingPassPromptsOptions = {
 	inspectionKind: InspectionKind
 	snapshotFiles: Map<string, string>
+	// every file that the pass may read, as a model reads it. any of them can hold a placeholder
+	modelFiles: ReadonlyMap<string, string>
 	context: InspectionContext
 	modulePaths: string[] | null
 	// the Topic's active field notes, the repository map if the pass reads by subject, and the pass's nonce
@@ -101,12 +104,13 @@ export function toFindingPass(inspectionKind: InspectionKind): InspectionFinding
 }
 
 /**
- * Builds the system prompt, then the context and the field notes fenced under the pass's nonce with the cache
- * breakpoint, the task line, and the compaction's instructions.
+ * Builds the system prompt, which explains the placeholders if a file holds one, then the context and the field notes
+ * fenced under the pass's nonce with the cache breakpoint, the task line, and the compaction's instructions.
  */
 export async function buildInspectionFindingPassPrompts({
 	inspectionKind,
 	snapshotFiles,
+	modelFiles,
 	context,
 	modulePaths,
 	fieldNotes = [],
@@ -115,11 +119,12 @@ export async function buildInspectionFindingPassPrompts({
 	pass,
 }: InspectionFindingPassPromptsOptions): Promise<InspectionFindingPassPrompts> {
 	// the fragments, the system prompt, and the field notes block, empty for a Topic with none
-	const [taskLine, compaction, { prompt: systemPrompt }, fieldNotesBlock] = await Promise.all([
+	const [taskLine, compaction, { prompt: systemPrompt }, fieldNotesBlock, placeholderExplanation] = await Promise.all([
 		loadPromptFragment(toFindingPass(inspectionKind).taskPromptName),
 		loadPromptFragment("inspection-finding-pass-compaction"),
 		buildInspectionFindingsPrompt(modulePaths, inspectionKind),
 		writeInspectionFieldNotesBlock(fieldNotes, pass.nonce),
+		loadServerPlaceholderExplanation(modelFiles.values()),
 	])
 
 	// the context with the field notes as its own block, which the breakpoint closes with the system prompt before it
@@ -134,8 +139,10 @@ export async function buildInspectionFindingPassPrompts({
 		taskLine,
 	]
 	const contextText = contextBlocks.filter(Boolean).join("\n\n")
+
+	// explain the placeholders in the first block, because every subject session shares that block
 	const system: Anthropic.Beta.BetaTextBlockParam[] = [
-		{ type: "text", text: systemPrompt },
+		{ type: "text", text: [systemPrompt, placeholderExplanation].filter(Boolean).join("\n\n") },
 		{ type: "text", text: contextText, cache_control: { type: "ephemeral" } },
 	]
 	return { system, taskLine, compaction }
@@ -220,12 +227,8 @@ export function writeInspectionSubjectTask({
 										!inspectionFindingCandidate.matchingFilePath ||
 										allowedPaths.has(inspectionFindingCandidate.matchingFilePath)),
 							)
-							.slice(0, 100)
-							.map((inspectionFindingCandidate) =>
-								"entry" in inspectionFindingCandidate && !allowedPaths.has(inspectionFindingCandidate.entry)
-									? { ...inspectionFindingCandidate, entry: inspectionFindingCandidate.path }
-									: inspectionFindingCandidate,
-							) ?? [],
+							.slice(0, MAX_PROMPT_CANDIDATES)
+							.map((inspectionFindingCandidate) => toScopeCandidate(inspectionFindingCandidate, allowedPaths)) ?? [],
 				),
 				partition: pass.partition ?? 0,
 				previousLookups: pass.indexLookups ?? [],
@@ -253,4 +256,21 @@ export function writeInspectionSubjectTask({
 		},
 		{ subject: toInspectionSessionSubjectNames(sessionSubjects), sessionEndRule },
 	)
+}
+
+// the candidate with only the files in the session's scope. the route that reaches it and the query behind its call can
+// be outside the scope
+function toScopeCandidate(
+	inspectionFindingCandidate: InspectionFindingCandidate,
+	allowedPaths: ReadonlySet<string>,
+): InspectionFindingCandidate {
+	if (!("entry" in inspectionFindingCandidate)) {
+		return inspectionFindingCandidate
+	}
+	const { queryPath, queryLine, ...scopeCandidate } = inspectionFindingCandidate
+	return {
+		...scopeCandidate,
+		entry: allowedPaths.has(scopeCandidate.entry) ? scopeCandidate.entry : scopeCandidate.path,
+		...(queryPath && allowedPaths.has(queryPath) ? { queryPath, queryLine } : {}),
+	}
 }

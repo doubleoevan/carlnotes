@@ -133,7 +133,7 @@ function supportedRuntimes(
 	}
 	// Start with the lower bounds that the project declares.
 	const versions = new Set<string>()
-	for (const match of range.matchAll(/(?:^|,|\|\|)\s*(>=|>|==|~=|\^|~)?\s*(\d+\.\d+(?:\.\d+)?)/g)) {
+	for (const match of range.matchAll(/(?:^|,|\|\|)\s*(?:(>=|>|==|~=|\^|~)\s*)?(\d+\.\d+(?:\.\d+)?)/g)) {
 		const lowerBoundVersion = match[2]
 		if (lowerBoundVersion && match[1] === ">") {
 			// Probe the first allowed patch as well as the next minor series.

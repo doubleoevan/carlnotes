@@ -11,6 +11,7 @@ type ReadPackageReportOptions = Partial<Omit<PackageChangeRead, "metadata" | "sa
 	snapshotFiles: Map<string, string>
 	// the files beside the selection, such as a lockfile
 	packageMetadata?: [string, string][]
+	stopRequested?: () => Promise<boolean>
 }
 
 type PackageReport = {
@@ -28,6 +29,7 @@ type PackageReport = {
 export async function readPackageReport({
 	snapshotFiles,
 	packageMetadata = [],
+	stopRequested,
 	...packageChangeRead
 }: ReadPackageReportOptions): Promise<PackageReport> {
 	const savedReport = {
@@ -42,10 +44,13 @@ export async function readPackageReport({
 			sourceRead: readTestSource(snapshotFiles, "upgrades"),
 			modulePaths: null,
 			context: { releases: [], pages: [], costDollars: 0 },
-			pass: toFreshInspectionFindingPass(10),
+			// the ranking is a model call. a pass that paid for another shortlist buys no second one
+			pass: {
+				...toFreshInspectionFindingPass(10),
+				packageFeatureAdoptionRanking: { packageRankingInputDigest: "another shortlist", scores: [] },
+			},
 			savePass: async () => {},
-			// the ranking is a model call. a requested Stop skips the ranking
-			stopRequested: async () => true,
+			stopRequested,
 			packageChangeRead: {
 				isPrivate: false,
 				loadPackageEvidence: async () => ({ ...npmSource, publishedAtByPackageVersion: { "1.2.0": "2026-05-01" } }),

@@ -6,6 +6,7 @@ import {
 	toFreshInspectionFindingPass,
 } from "./inspectionCheckpoint"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { type RecheckableInspectionFinding, recheckInspectionFindings } from "./recheckInspectionFindings"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 
@@ -102,6 +103,7 @@ export function recheckStoredInspectionFindings(
 		reservedCents: 52500,
 		inspectionKind: "performance",
 		snapshotFiles: SNAPSHOT_FILES,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: TREE_ENTRIES,
 		storedFindings,
 		checkpointStore,

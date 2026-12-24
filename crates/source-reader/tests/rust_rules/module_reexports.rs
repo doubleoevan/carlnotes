@@ -55,6 +55,28 @@ fn names_the_module_file_in_a_call_through_a_facade() {
 }
 
 #[test]
+fn follows_a_limited_number_of_bytes_of_the_names_that_a_facade_exports() {
+    // the module with the long name exports the orders module again
+    let long_name = "a".repeat(400);
+    let main_text = "mod services;\nfn main() {\n    services::orders::run();\n}\n";
+    let inner_text = format!("pub mod orders;\npub mod {long_name} {{\n    pub use super::orders;\n}}\n");
+    for (name_count, called_path) in [(10, ORDERS_PATH), (10_000, FACADE_PATH)] {
+        let exported_names: Vec<String> = (0..name_count).map(|name_index| format!("name{name_index}")).collect();
+        let facade_text = format!(
+            "mod inner;\npub use inner::{long_name}::{{orders, {}}};\n",
+            exported_names.join(", ")
+        );
+
+        // each exported name takes the bytes of its whole path, and the reader starts with the last name
+        let mut selected_files = to_selected_files(main_text, &facade_text);
+        selected_files[3].1 = &inner_text;
+        let batch_reading = read_files(InspectionKind::Performance, &selected_files);
+        let expected_calls = [format!("run {called_path}:3")];
+        assert_eq!(batch_reading.list_calls("src/main.rs"), expected_calls, "{name_count}");
+    }
+}
+
+#[test]
 fn imports_the_module_file_of_a_value_that_is_not_called() {
     let facade_text = "mod inner;\npub use inner::orders;\n";
     for value_path in ["services::orders::run", "services::orders::LIMIT"] {

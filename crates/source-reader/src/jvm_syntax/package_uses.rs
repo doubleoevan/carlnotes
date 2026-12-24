@@ -8,21 +8,7 @@ use std::collections::HashMap;
 use crate::jvm_syntax::check_candidates::to_own_name;
 use crate::jvm_syntax::facts::{FactId, JvmFileFacts, JvmUse, JvmUseKind, NO_FACT};
 use crate::jvm_syntax::value_typing::{FileTyping, UseResolution};
-
-/// Holds one use of a class or a function from a package outside the selection.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PackageUse<'link> {
-    /// Names the class or the function in full, as an import writes it.
-    pub imported_name: &'link str,
-    /// Holds the name that the file's code writes for the class or the function.
-    pub bound_name: &'link str,
-    /// Names the member that the use calls or reads, or the class that the use constructs.
-    pub api_name: &'link str,
-    /// Holds the line of the called or read name.
-    pub line: u32,
-    /// Counts the calls and constructions with their name on the line.
-    pub calls_on_line: usize,
-}
+use crate::repository_map::linked_results::PackageUse;
 
 /// Lists the package uses of one file in the order of its uses.
 pub fn list_package_uses<'link>(file_typing: &mut FileTyping<'link, '_>) -> Vec<PackageUse<'link>> {

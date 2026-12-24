@@ -26,6 +26,9 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 		checkName: "loopQuery" | "blockingRequest" | "unboundedRead" | "modelCall" | "workerQueue" | "release"
 		entry: string
 		checkObservation?: string
+		// the first query of the method that a call in a loop runs
+		queryPath?: string
+		queryLine?: number
 	}
 	// a Quality check
 	quality: {
@@ -45,7 +48,12 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 		hasDynamicLoader?: boolean
 	}
 	// a Security sink's call or a secret-shaped value, whose observation shows a secret only redacted
-	security: { checkName: SecurityCheckName; checkObservation: string }
+	security: {
+		checkName: SecurityCheckName
+		checkObservation: string
+		// the value comes straight from a request
+		hasRequestData?: boolean
+	}
 }[Kind]
 
 // a JavaScript or TypeScript file
@@ -56,6 +64,40 @@ export const SETTINGS_PATH_PATTERN = /\.(?:jsonc?|ya?ml|toml|properties)$/i
 
 // the most candidates the Quality and Security checks keep for one subject
 export const MAX_SUBJECT_CANDIDATES = 1000
+
+// the most candidates that one subject's prompt holds
+export const MAX_PROMPT_CANDIDATES = 100
+
+/**
+ * Lets the groups of a list of candidates take turns: the first candidate of each group, then the second one of each
+ * group, and so on. The candidates of one turn keep their order.
+ */
+export function takeCandidatesInTurns<Candidate>(
+	staticCheckCandidates: readonly Candidate[],
+	toGroupName: (staticCheckCandidate: Candidate) => string,
+): Candidate[] {
+	// number each candidate within its group
+	const groupCounts = new Map<string, number>()
+	const numberedCandidates = staticCheckCandidates.map((staticCheckCandidate) => {
+		const groupName = toGroupName(staticCheckCandidate)
+		const groupTurn = groupCounts.get(groupName) ?? 0
+		groupCounts.set(groupName, groupTurn + 1)
+		return { staticCheckCandidate, groupTurn }
+	})
+
+	// sort by turn. equal turns keep their order
+	return numberedCandidates
+		.sort((firstCandidate, secondCandidate) => firstCandidate.groupTurn - secondCandidate.groupTurn)
+		.map(({ staticCheckCandidate }) => staticCheckCandidate)
+}
+
+/**
+ * Names the group of a candidate's file and check. When these groups take turns, every file shows its first candidate
+ * of a check before another file shows its second one.
+ */
+export function toFileCheckName(staticCheckCandidate: { checkName: string; path: string }): string {
+	return `${staticCheckCandidate.checkName}:${staticCheckCandidate.path}`
+}
 
 /**
  * Rejects malformed candidates so a subject can use its ordinary scope.
@@ -111,13 +153,16 @@ const goWorkerRegistration =
 // the Java and Kotlin annotations and calls that the same rule finds
 const jvmWorkerRegistration =
 	/@(?:Scheduled|(?:Kafka|Rabbit|Sqs|Jms)Listener)\b|\.(?:newWorker|registerWorkflowImplementationTypes|registerActivitiesImplementations)\(/
+// the PHP attributes, interfaces and calls that the same rule finds
+const phpWorkerRegistration =
+	/#\[[^\]]*\bAs(?:CronTask|MessageHandler|PeriodicTask)\b|\bimplements\b.*\bShouldQueue|(?:\bSchedule::|\$schedule->)(?:call|command|exec|job)\(|->basic_consume\(|\b(?:as_(?:enqueue_async|schedule_(?:cron|recurring|single))_action|wp_schedule_(?:single_)?event)\(/
 
 /**
  * Checks whether a line registers a worker or a queue outside quoted strings and comments.
  */
 export function isWorkerQueueLine(line: string): boolean {
 	const codeLine = line.replace(quotedStringsAndComments, " ").replace(/`[^`]*`/g, " ")
-	return [workerQueue, goWorkerRegistration, jvmWorkerRegistration].some((workerPattern) =>
+	return [workerQueue, goWorkerRegistration, jvmWorkerRegistration, phpWorkerRegistration].some((workerPattern) =>
 		workerPattern.test(codeLine),
 	)
 }
@@ -131,9 +176,9 @@ const deploymentFile =
 
 // Config and operational helpers can change an invocation even without a source import.
 const modelControlPath =
-	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|sh)$/i
+	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|sh)$/i
 const workerControlPath =
-	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|sh)$/i
+	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|sh)$|(?:^|\/)config\/horizon\.php$/i
 
 /**
  * Checks for external settings that can affect a model call or worker without a source import.
@@ -167,9 +212,10 @@ export function isPerformanceControlPath(
 	)
 }
 
-// Preserve line numbers when skipping block comments and ignore end-of-line comments outside quoted strings.
+// Preserve line numbers when skipping block comments and ignore end-of-line comments outside quoted strings. `#[` opens
+// an attribute in PHP and in Rust.
 const quotedStringsAndComments =
-	/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*|<!--[\s\S]*?-->/g
+	/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/[^\n]*|#(?!\[)[^\n]*|<!--[\s\S]*?-->/g
 
 function isPerformanceDocumentation(path: string): boolean {
 	return isGuideCandidate(path) || isReadmePath(path) || /(?:^|\/)(?:docs?|documentation)(?:\/|$)/i.test(path)

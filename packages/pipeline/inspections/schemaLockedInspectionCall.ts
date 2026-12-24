@@ -19,6 +19,7 @@ import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { reportErrorName } from "@carlnotes/server/monitoring"
 import type { z } from "zod"
 import { InspectionOutage } from "./inspectionPassEnding"
+import { loadServerPlaceholderExplanation } from "./serverPlaceholderPrompt"
 import { toJsonSchema } from "./snapshotReadTools"
 
 // the call's kind, role, key, prompt with the system prompt before it if it has one, and output schema
@@ -93,8 +94,12 @@ export async function sendSchemaLockedInspectionCall<Output>(
 ): Promise<SchemaLockedInspectionCallResult<Output>> {
 	// reuse validated results across interrupted attempts with identical inputs.
 	options.signal?.throwIfAborted()
-	const { inspectionKind, role, system, prompt, outputSchema } = options
+	const { inspectionKind, role, prompt, outputSchema } = options
 	const schema = toStructuredOutputSchema(toJsonSchema(outputSchema))
+	// explain the placeholders of private package servers if the call's text holds one. a call without one keeps its
+	// identity
+	const placeholderExplanation = await loadServerPlaceholderExplanation([prompt])
+	const system = [options.system, placeholderExplanation].filter(Boolean).join("\n\n") || undefined
 	// compare stable identities and send the original randomly fenced request
 	const requestIdentity = {
 		inspectionKind,
@@ -103,7 +108,7 @@ export async function sendSchemaLockedInspectionCall<Output>(
 		prompt: toStablePromptIdentity(prompt),
 		schema,
 	}
-	return withInspectionResult(requestIdentity, () => requestStructuredOutput(options, schema))
+	return withInspectionResult(requestIdentity, () => requestStructuredOutput({ ...options, system }, schema))
 }
 
 async function requestStructuredOutput<Output>(

@@ -1,6 +1,7 @@
 //! Names each file's language and says how the source reader supports the language.
 
-use ast_grep_language::SupportLang;
+use ast_grep_language::{LanguageExt, SupportLang};
+use tree_sitter::Language;
 
 use crate::repository_path::to_file_name;
 
@@ -35,6 +36,8 @@ pub enum SyntaxLanguage {
     Java,
     /// Reads `.kt` and `.kts`.
     Kotlin,
+    /// Reads `.php`, `.phtml` and the endings of Drupal's PHP files, such as `.module`.
+    Php,
 }
 
 impl SyntaxLanguage {
@@ -49,6 +52,16 @@ impl SyntaxLanguage {
             Self::Rust => SupportLang::Rust,
             Self::Java => SupportLang::Java,
             Self::Kotlin => SupportLang::Kotlin,
+            Self::Php => SupportLang::Php,
+        }
+    }
+
+    /// Returns the grammar's own language, which the parser and the field numbers come from. The PHP grammar of
+    /// ast-grep reads no HTML outside `<?php`, so a PHP page needs the other grammar of the same crate.
+    pub fn to_parser_language(self) -> Language {
+        match self {
+            Self::Php => tree_sitter_php::LANGUAGE_PHP.into(),
+            _ => self.to_grammar().get_ts_language(),
         }
     }
 
@@ -78,6 +91,14 @@ pub fn to_file_language(path: &str) -> FileLanguage {
         };
     }
 
+    // read a Blade template as lines. the PHP grammar reads one as a single text and reports no error
+    if file_name.ends_with(".blade.php") {
+        return FileLanguage {
+            name: "blade",
+            support: LanguageSupport::Lines,
+        };
+    }
+
     // pick a language with a grammar by the file's extension
     let extension = file_name.rsplit_once('.').map_or("", |(_, extension)| extension);
     let syntax_language = match extension {
@@ -89,6 +110,9 @@ pub fn to_file_language(path: &str) -> FileLanguage {
         "rs" => Some(("rust", SyntaxLanguage::Rust)),
         "java" => Some(("java", SyntaxLanguage::Java)),
         "kt" | "kts" => Some(("kotlin", SyntaxLanguage::Kotlin)),
+        "php" | "phtml" | "module" | "install" | "theme" | "profile" | "engine" | "inc" => {
+            Some(("php", SyntaxLanguage::Php))
+        }
         _ => None,
     };
     if let Some((language_name, language)) = syntax_language {
@@ -117,7 +141,6 @@ fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
         "cc" | "cpp" | "cxx" | "hpp" => "cpp",
         "cs" => "csharp",
         "fs" => "fsharp",
-        "php" => "php",
         "ex" | "exs" => "elixir",
         "erl" => "erlang",
         "clj" => "clojure",
@@ -131,6 +154,7 @@ fn to_line_language_name(file_name: &str, extension: &str) -> &'static str {
         "vue" => "vue",
         "svelte" => "svelte",
         "astro" => "astro",
+        "twig" => "twig",
         "html" => "html",
         "css" => "css",
         "scss" => "scss",
@@ -174,6 +198,11 @@ mod tests {
             ("src/main/java/com/acme/Order.java", SyntaxLanguage::Java),
             ("src/main/kotlin/com/acme/Order.kt", SyntaxLanguage::Kotlin),
             ("scripts/release.main.kts", SyntaxLanguage::Kotlin),
+            ("app/Models/Order.php", SyntaxLanguage::Php),
+            ("views/order/list.phtml", SyntaxLanguage::Php),
+            ("modules/shop/shop.module", SyntaxLanguage::Php),
+            ("modules/shop/shop.install", SyntaxLanguage::Php),
+            ("themes/shop/shop.theme", SyntaxLanguage::Php),
         ] {
             assert_eq!(
                 to_file_language(path).support,
@@ -200,6 +229,8 @@ mod tests {
             ("api.Dockerfile", "dockerfile"),
             ("Procfile", "procfile"),
             ("go.mod", "go-module"),
+            ("resources/views/orders/Index.Blade.php", "blade"),
+            ("templates/order/index.html.twig", "twig"),
             ("LICENSE", "text"),
         ] {
             let file_language = to_file_language(path);

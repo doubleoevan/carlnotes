@@ -244,7 +244,7 @@ test("incremental reads include unchanged copies, linked guides and workspace co
 		["a.ts", source],
 		["b.ts", source],
 		["other.ts", "export const unrelated=0"],
-		["AGENTS.md", "[terms](docs/terms.md)"],
+		["AGENTS.md", "[terms](docs/terms.md#names-(old))"],
 		["docs/terms.md", "vocabulary"],
 		["package.json", "{}"],
 	])

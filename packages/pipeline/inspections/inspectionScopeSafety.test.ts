@@ -5,8 +5,8 @@ import { INSPECTABLE_FILE_RULES_VERSION, toInspectableFiles } from "./inspectabl
 import { INSPECTION_MAP_VERSION } from "./inspectionRepositoryMap"
 import { INSPECTION_SCANNER_VERSIONS, inspectionPolicyKey, inspectionSubjectPaths } from "./inspectionScopes"
 import { MAX_SUBJECT_CANDIDATES } from "./inspectionStaticChecks"
+import { readTestModelFiles } from "./packageRepositoryTestFixtures"
 import { expandQualityReadPaths } from "./qualityReader"
-import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
 import { findSecretValues } from "./secretValues"
 import { findTestClones, readTestMap, runTestQualityChecks, runTestSecurityChecks } from "./sourceReadTestFixtures"
 
@@ -38,7 +38,7 @@ test("mask commented passwords and copies in other files before quoting any sour
 	])
 	expect(findSecretValues(settings)).toEqual([credential])
 	// check the masked view without changing the original snapshot
-	const maskedFiles = redactInspectionModelFiles("security", snapshotFiles)
+	const maskedFiles = readTestModelFiles("security", snapshotFiles)
 	expect([...maskedFiles.values()].join("\n")).not.toContain(credential)
 	expect(maskedFiles.get("README.md")?.split("\n")[1]).toBe("Next line")
 	expect(snapshotFiles.get(".env.sample")).toBe(settings)
@@ -112,10 +112,10 @@ test("every kind's policy key holds the source reader's rules version", () => {
 	}
 })
 
-test("the Java and Kotlin selection rules change every kind's policy key and keep the map version", () => {
+test("the PHP selection rules change every kind's policy key and keep the map version", () => {
 	// compare each key with the key that the file rules version before these rules gives
-	const earlierFileRulesVersions = { performance: 7, security: 7, quality: 7, upgrades: 10 }
-	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 8, security: 8, quality: 8, upgrades: 11 })
+	const earlierFileRulesVersions = { performance: 8, security: 8, quality: 8, upgrades: 11 }
+	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 9, security: 9, quality: 9, upgrades: 12 })
 	for (const inspectionKind of inspectionKinds) {
 		const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey(inspectionKind).split(".")
 		const earlierPolicyKey = [scopeVersion, earlierFileRulesVersions[inspectionKind], ...otherVersions].join(".")
@@ -235,7 +235,7 @@ test.each([
 	const hits = await runTestSecurityChecks(snapshotFiles)
 	expect(hits.some((hit) => hit.checkName === "secretShapedValue" && hit.path === filePath)).toBe(true)
 	// require every copy to be masked before the model sees the files
-	const maskedFiles = redactInspectionModelFiles("security", snapshotFiles)
+	const maskedFiles = readTestModelFiles("security", snapshotFiles)
 	expect(maskedFiles.get(filePath)).not.toContain(credential)
 	expect(maskedFiles.get("copy.txt")).not.toContain(credential)
 })

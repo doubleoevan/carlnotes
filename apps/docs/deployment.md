@@ -99,28 +99,27 @@ built and published by CI:
    worker runs the binary with `--version` at its start and stops if the binary is missing or its rules version differs
    from the code's.
 
-Java and Kotlin support adds about eleven seconds to a release build of the reader and at most 440 MiB to the tests'
-peak memory. Kotlin's generated parser is a 33.7 MB C file, 13 times Java's. Both crates were measured on 2026-12-23
-with four jobs: `main`'s crate with Rust support, and the same crate with Java and Kotlin. Each value is the higher of
-two runs.
+PHP support adds about 20 seconds to a release build of the reader and 380 MiB to its peak memory. Both crates were
+measured on 2026-12-24, side by side with four jobs each: `main`'s crate with Java and Kotlin support, and the same
+crate with PHP. Each value is the higher of two runs.
 
-| Measure | With Rust | With Java and Kotlin |
+| Measure | With Java and Kotlin | With PHP |
 | --- | ---: | ---: |
-| `cargo test --locked` from a clean build directory | 50.5 s, 1,078 MiB peak | 41.7 s, 1,514 MiB peak |
-| `cargo build --release --locked` from a clean build directory | 33.1 s, 1,073 MiB peak | 44.2 s, 1,086 MiB peak |
-| Both commands with the dependencies built | 65.8 s | 65.8 s |
-| The Dockerfile's fallback compile in the runtime base image, four cores and 7 GB, one run | 41 s, 1.86 GB peak | 51 s, 1.91 GB peak |
-| Release binary on macOS | 9.9 MB | 17.0 MB |
-| The reader's own peak memory at 345 MB of TypeScript | 400 MB | 156 MB |
+| `cargo test --locked` from a clean build directory | 54.6 s, 777 MiB peak | 77.4 s, 1,039 MiB peak |
+| `cargo build --release --locked` from a clean build directory | 50.8 s, 877 MiB peak | 71.1 s, 1,257 MiB peak |
+| Both commands with the dependencies built | 78.8 s | 107.8 s |
+| A release build in a linux/amd64 container on the same Mac, four cores and 7 GB, one run | 85 s, 1.45 GB peak | 110 s, 1.72 GB peak |
+| Release binary on macOS | 17.0 MB | 20.8 MB |
+| The reader's own peak memory at 345 MB of TypeScript | 154 MB | 158 MB |
 
-The binary takes 18.2 MB for linux/amd64. The tests end sooner because the reader loads its rules faster: the same 122
-Rust rule tests run in 1.9 seconds instead of 10. The reader's own peak fell because each entry of its repository map
-takes fewer bytes.
+The binary takes 22.4 MB for linux/amd64, 4.2 MB more than before. The first two rows give the largest process, and the
+container row the whole container. The container compiled the crates that the Mac already held, so its time leaves out
+the downloads of the Dockerfile's fallback compile.
 
-The first three rows are from an 18-core laptop. CI's `source-reader` job took three and a half minutes for the Rust
-change, 148 seconds of them for both commands. The clean builds of both crates take about as long on the laptop, so the
-job needs about four minutes with Java and Kotlin. Its limit is 30 minutes and its runner has 7 GB. The first push that
-changes the crate is the proof, so read the job's duration in that run.
+The first three rows are from an 18-core laptop. CI's `source-reader` job took 3 minutes and 43 seconds for Java and
+Kotlin, 182 seconds of them for both commands. With PHP the clean builds take 41% longer on the laptop, so the job needs
+about five minutes. Its limit is 30 minutes and its runner has 7 GB. The first push that changes the crate is the proof,
+so read the job's duration in that run.
 
 A reader change reaches production in one push: CI publishes the new tag before it starts the release, and the release
 builds the `worker` image that pulls it. Because the tag is a hash of the crate's files, a Dockerfile that builds a
@@ -808,6 +807,8 @@ filled in by hand.
    - GitHub: the REST api's rate limit on `GITHUB_PUBLIC_TOKEN`, 5,000 requests an hour, shared by every inspection.
    - crates.io: one request a second, shared by every inspection. It has no key and no plan. More worker replicas do not
      make the lookups of Rust crates faster.
+   - Packagist: one request every 1.2 seconds, shared by every inspection. It allows ten requests at once and has no
+     key and no plan. More worker replicas do not make the lookups of Composer packages faster.
    - Exa and Firecrawl: the plan's monthly searches and scrapes. A spent Firecrawl credit warns once an hour as
      `firecrawl-credit-spent`, and until it is topped up every new page is scored on its snippet and read again by
      the next Scan that finds it.
@@ -1051,9 +1052,9 @@ apart from them, 1 fallback publication at once, so a fallback never waits behin
 1.4 GB of its 4 GB at most, and the rest wait. If `temporal-worker` is killed for memory while large Inspections finish,
 lower `COMPARISON_CONCURRENCY` in `apps/worker/workflows/runInspectionActivities.ts` or give the service more
 memory. Each Inspection stores its selection as encrypted pages in `inspection_steps`, about 1.33 times its size, so
-about 460 MB at the limit. Its read evidence at the limit is under 30 MB for TypeScript and about 42 MB for Java and
-Kotlin, in the Inspection's row and again in the repository's. The
-[measurement record](telemetry-coverage.md#comparing-readers) has both.
+about 460 MB at the limit. Its read evidence at the limit is under 30 MB for TypeScript, about 32 MB for PHP and about
+42 MB for Java and Kotlin, in the Inspection's row and again in the repository's. The
+[measurement record](telemetry-coverage.md#comparing-readers) has all three.
 
 An Inspection's podcast episode records as a child workflow on `inspections`, and its activities run on the podcast
 episode queues: its script and publish on `episode-recordings`, a scheduled Inspection's chapters on
@@ -1239,9 +1240,10 @@ Doppler holds two secrets that cannot be made again without losing data. Keep a 
   and Temporal payloads. Each value names the key that encrypted it, and without
   that key the row, object, or running workflow is unreadable for good. It replaced `CHAT_TEXT_KEY`, whose key is key
   `1`. Keep a retired key in the ring and in the copy until no backup needs it.
-- **`BETTER_AUTH_SECRET`** signs session cookies, unsubscribe links, podcast cover keys, sign-up tokens, and the
-  person hashes in the daily counts. A new secret signs everyone out, breaks every unsubscribe link already sent,
-  and makes each person count as new in the daily counts.
+- **`BETTER_AUTH_SECRET`** signs session cookies, unsubscribe links, podcast cover keys, sign-up tokens, the
+  person hashes in the daily counts, and the placeholders that a model reads in place of a private repository's package
+  servers. A new secret signs everyone out, breaks every unsubscribe link already sent, makes each person count as new
+  in the daily counts, and gives each package server a new placeholder.
 
 Cloudflare's rules, Northflank's cron schedules and service sizes, and the Sentry alerts live in no config file. The
 [Edge cache](#edge-cache) section, the Services table above, and the Deploy alerts section are their only record.

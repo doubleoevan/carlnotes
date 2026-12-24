@@ -49,6 +49,22 @@ test("personal-forward preference requires receiver authentication and the verif
 	)
 })
 
+test("a mail with long runs of punctuation and open tags is read in linear time", () => {
+	const startedAt = performance.now()
+	for (const mailText of [
+		{ text: `https://example.org/a${".".repeat(200_000)}b`, html: null },
+		{ text: null, html: "<br ".repeat(50_000) },
+		{ text: null, html: "<".repeat(200_000) },
+	]) {
+		normalizePersonalSourcesEmail({
+			email: personalSourcesEmailFixture(mailText),
+			ownerEmail: "owner@example.com",
+			isOwnerEmailVerified: true,
+		})
+	}
+	expect(performance.now() - startedAt).toBeLessThan(1_000)
+})
+
 test("long mail text and candidate links remain bounded with visible omitted-link counts", () => {
 	const text = `${Array.from({ length: 103 }, (_, i) => `https://example.org/${i}`).join("\n")}\n${"x".repeat(90_000)}`
 	const normalized = normalizePersonalSourcesEmail({

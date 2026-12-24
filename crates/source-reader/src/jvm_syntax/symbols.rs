@@ -2,9 +2,8 @@
 
 use tree_sitter::Node;
 
-use crate::read_result::{SourceSymbol, SymbolKind, to_line_number, to_start_line};
+use crate::read_result::{SourceSymbol, SymbolKind, to_container_text, to_line_number, to_start_line};
 use crate::repository_map::leading_lines::LeadingLines;
-use crate::shared_text::SharedText;
 use crate::syntax_tree::{to_end_line, to_line, to_text};
 
 /// Holds a file's top level or the members of one type until the walk lists their symbols.
@@ -83,7 +82,7 @@ fn add_declaration<'tree>(
     source_symbols.push(SourceSymbol {
         name: declared_name.as_str().into(),
         kind: symbol_kind,
-        container: container_name.map(SharedText::from),
+        container: to_container_text(container_name),
         start_line: to_start_line(start_line, line),
         line: to_line_number(line),
         end_line: to_line_number(to_end_line(declaration_node)),
@@ -232,28 +231,8 @@ mod tests {
     /// exported.
     fn list_symbol_lines(source_text: &str, language: SyntaxLanguage) -> Vec<String> {
         let syntax_root = parse_source(source_text, language, PARSE_TIME_LIMIT).ok().unwrap();
-        list_jvm_symbols(to_tree(&syntax_root).root_node(), source_text)
-            .iter()
-            .map(|source_symbol| {
-                format!(
-                    "{:?} {}{} {}-{}-{}{}",
-                    source_symbol.kind,
-                    source_symbol
-                        .container
-                        .as_ref()
-                        .map_or_else(String::new, |container| format!("{container}.")),
-                    source_symbol.name,
-                    source_symbol.start_line.map_or(source_symbol.line, u32::from),
-                    source_symbol.line,
-                    source_symbol.end_line,
-                    if source_symbol.exported {
-                        ""
-                    } else {
-                        " private"
-                    },
-                )
-            })
-            .collect()
+        let source_symbols = list_jvm_symbols(to_tree(&syntax_root).root_node(), source_text);
+        source_symbols.iter().map(SourceSymbol::describe_symbol).collect()
     }
 
     #[test]

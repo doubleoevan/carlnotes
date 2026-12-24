@@ -1,0 +1,636 @@
+# names the PHP calls that run a database query for the repository map of every inspection kind. the methods of a model,
+# of a query and of its rows are in repositoryMap.yml
+
+# a call whose name holds one of these words runs the query that it gets as a text, no matter what its object is. older
+# code reaches its database through a variable of another file or through functions of its own. the word also tells a
+# query from a label such as `Select a page from the list`
+queryCallWords:
+  - cursor
+  - db_
+  - delete
+  - exec
+  - fetch
+  - get_col
+  - get_one
+  - get_results
+  - get_row
+  - get_var
+  - getall
+  - getcol
+  - getone
+  - getrow
+  - getvalue
+  - insert
+  - query
+  - record
+  - scalar
+  - select
+  - sql
+  - statement
+  - update
+# a call whose name holds one of these words gets the query ready, and a later call runs it
+preparingCallWords: [prepare]
+# a call of one of these runs a database query. a chain names the calls between the value and the operation
+databaseOperations:
+  - type: Illuminate\Support\Facades\DB
+    operations: &laravelStatements
+      - select
+      - selectOne
+      - selectFromWriteConnection
+      - selectResultSets
+      - scalar
+      - cursor
+      - insert
+      - update
+      - delete
+      - statement
+      - affectingStatement
+      - unprepared
+    chains: ["", connection]
+  - type: Illuminate\Database\Connection
+    operations: *laravelStatements
+  - type: Illuminate\Database\ConnectionInterface
+    operations: *laravelStatements
+  - type: Illuminate\Database\Capsule\Manager
+    operations: *laravelStatements
+    chains: ["", connection]
+  - type: Hyperf\DbConnection\Db
+    operations: *laravelStatements
+    chains: ["", connection]
+  - type: WHMCS\Database\Capsule
+    operations: *laravelStatements
+    chains: ["", connection]
+  - type: PDO
+    operations: [query, exec]
+  - type: PDO
+    operations: [execute]
+    chains: [prepare]
+  - type: PDOStatement
+    operations: [execute]
+  - type: mysqli
+    operations: [query, real_query, multi_query, execute_query]
+  - type: mysqli
+    operations: [execute]
+    chains: [prepare]
+  - type: mysqli_stmt
+    operations: [execute]
+  - type: Doctrine\DBAL\Connection
+    operations: &dbalStatements
+      - executeQuery
+      - executeStatement
+      - executeCacheQuery
+      - executeUpdate
+      - fetchOne
+      - fetchAssociative
+      - fetchNumeric
+      - fetchFirstColumn
+      - fetchAllAssociative
+      - fetchAllAssociativeIndexed
+      - fetchAllKeyValue
+      - fetchAllNumeric
+      - iterateAssociative
+      - iterateAssociativeIndexed
+      - iterateKeyValue
+      - iterateNumeric
+      - iterateColumn
+      - fetchAssoc
+      - fetchArray
+      - fetchColumn
+      - fetchAll
+      - query
+      - exec
+      - insert
+      - update
+      - delete
+  - type: Doctrine\DBAL\Connection
+    operations: [execute, executeQuery, executeStatement]
+    chains: [prepare]
+  - type: Doctrine\DBAL\Statement
+    operations: [execute, executeQuery, executeStatement]
+  - type: Doctrine\DBAL\Connection
+    operations: &dbalBuilderStatements
+      - executeQuery
+      - executeStatement
+      - execute
+      - fetchOne
+      - fetchAssociative
+      - fetchNumeric
+      - fetchFirstColumn
+      - fetchAllAssociative
+      - fetchAllAssociativeIndexed
+      - fetchAllKeyValue
+      - fetchAllNumeric
+    chains: ["*"]
+  - type: Doctrine\DBAL\Query\QueryBuilder
+    operations: *dbalBuilderStatements
+    chains: ["*"]
+  - type: wpdb
+    operations: [query, get_results, get_row, get_col, get_var, insert, update, delete, replace]
+  - type: WP_Query
+    operations: [query]
+    isConstructed: true
+  # Yii, from version 2 on
+  - type: yii\db\ActiveRecord
+    operations:
+      - findOne
+      - findAll
+      - updateAll
+      - updateAllCounters
+      - deleteAll
+      - save
+      - insert
+      - update
+      - updateAttributes
+      - updateCounters
+      - delete
+      - refresh
+      - link
+      - unlink
+      - unlinkAll
+    chains: ["*"]
+  - type: yii\db\ActiveRecord
+    operations: &yiiReads [all, one, count, exists, scalar, column, sum, average, max, min]
+    chains: ["*"]
+  - { type: yii\db\ActiveQuery, operations: *yiiReads, chains: ["*"] }
+  - { type: yii\db\Query, operations: *yiiReads, chains: ["*"] }
+  - type: yii\db\Connection
+    operations: &yiiCommands [execute, query, queryAll, queryColumn, queryOne, queryRow, queryScalar]
+    chains: ["*"]
+  - { type: yii\db\Command, operations: *yiiCommands, chains: ["*"] }
+  # Yii before version 2
+  - type: CActiveRecord
+    operations:
+      - find
+      - findAll
+      - findByPk
+      - findAllByPk
+      - findByAttributes
+      - findAllByAttributes
+      - findBySql
+      - findAllBySql
+      - count
+      - countByAttributes
+      - countBySql
+      - exists
+      - refresh
+      - save
+      - saveAttributes
+      - saveCounters
+      - insert
+      - update
+      - updateByPk
+      - updateAll
+      - updateCounters
+      - delete
+      - deleteByPk
+      - deleteAll
+      - deleteAllByAttributes
+    chains: ["*"]
+  - { type: CDbConnection, operations: *yiiCommands, chains: ["*"] }
+  - { type: CDbCommand, operations: *yiiCommands, chains: ["*"] }
+  # Craft CMS
+  - { type: craft\db\ActiveRecord, operations: *yiiReads, chains: ["*"] }
+  - { type: craft\db\Query, operations: *yiiReads, chains: ["*"] }
+  - { type: craft\elements\db\ElementQuery, operations: *yiiReads, chains: ["*"] }
+  - { type: craft\elements\db\ElementQueryInterface, operations: *yiiReads, chains: ["*"] }
+  - type: craft\services\Elements
+    operations:
+      - deleteElement
+      - deleteElementById
+      - duplicateElement
+      - getElementById
+      - getElementByUri
+      - restoreElement
+      - saveElement
+  # CodeIgniter
+  - type: CodeIgniter\Model
+    operations:
+      - find
+      - findAll
+      - findColumn
+      - first
+      - paginate
+      - get
+      - getWhere
+      - countAll
+      - countAllResults
+      - insert
+      - insertBatch
+      - update
+      - updateBatch
+      - save
+      - replace
+      - delete
+      - purgeDeleted
+    chains: ["*"]
+  - type: CodeIgniter\Database\BaseConnection
+    operations: &codeIgniterCalls
+      - query
+      - simpleQuery
+      - get
+      - getWhere
+      - countAll
+      - countAllResults
+      - insert
+      - insertBatch
+      - update
+      - updateBatch
+      - upsert
+      - upsertBatch
+      - replace
+      - increment
+      - decrement
+      - delete
+      - deleteBatch
+      - emptyTable
+      - truncate
+    chains: ["*"]
+  - { type: CodeIgniter\Database\BaseBuilder, operations: *codeIgniterCalls, chains: ["*"] }
+  - { type: CodeIgniter\Database\Config, operations: *codeIgniterCalls, chains: ["*"] }
+  - { type: CodeIgniter\Database\ConnectionInterface, operations: *codeIgniterCalls, chains: ["*"] }
+  - type: CI_DB_query_builder
+    operations:
+      - query
+      - simple_query
+      - get
+      - get_where
+      - count_all
+      - count_all_results
+      - insert
+      - insert_batch
+      - update
+      - update_batch
+      - replace
+      - delete
+      - empty_table
+      - truncate
+    chains: ["*"]
+  # CakePHP before version 3
+  - type: AppModel
+    operations:
+      - find
+      - field
+      - read
+      - exists
+      - hasAny
+      - query
+      - save
+      - saveAll
+      - saveAssociated
+      - saveField
+      - saveMany
+      - updateAll
+      - delete
+      - deleteAll
+    chains: ["*"]
+  # CakePHP from version 3 on
+  - type: Cake\ORM\Table
+    operations:
+      - get
+      - all
+      - first
+      - firstOrFail
+      - toArray
+      - count
+      - exists
+      - findOrCreate
+      - loadInto
+      - save
+      - saveOrFail
+      - saveMany
+      - saveManyOrFail
+      - updateAll
+      - delete
+      - deleteOrFail
+      - deleteMany
+      - deleteManyOrFail
+      - deleteAll
+      - execute
+    chains: ["*"]
+  - type: Cake\ORM\Query
+    operations: &cakeReads [all, first, firstOrFail, toArray, toList, count, execute]
+    chains: ["*"]
+  - { type: Cake\ORM\Query\SelectQuery, operations: *cakeReads, chains: ["*"] }
+  - type: Cake\Database\Connection
+    operations: [execute, insert, update, delete]
+    chains: ["*"]
+  # Drupal
+  - type: Drupal\Core\Entity\EntityTypeManagerInterface
+    operations: &drupalEntities [load, loadMultiple, loadByProperties, loadUnchanged, save, delete, execute]
+    chains: ["*"]
+  - { type: Drupal\Core\Entity\EntityStorageInterface, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\Core\Config\Entity\ConfigEntityStorage, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\Core\Config\Entity\ConfigEntityStorageInterface, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\Core\Entity\ContentEntityStorageInterface, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\Core\Entity\Sql\SqlContentEntityStorage, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\Core\Entity\Sql\SqlEntityStorageInterface, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\node\NodeStorageInterface, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\user\UserStorageInterface, operations: *drupalEntities, chains: ["*"] }
+  - { type: Drupal\taxonomy\TermStorageInterface, operations: *drupalEntities, chains: ["*"] }
+  - type: Drupal
+    operations: [execute]
+    chains: ["*"]
+  - type: Drupal\Core\Database\Connection
+    operations: [query, queryRange]
+  - type: Drupal\Core\Database\Connection
+    operations: [execute]
+    chains: ["*"]
+  - {
+      type: Drupal\Core\Entity\ContentEntityBase,
+      operations: &drupalEntity [load, loadMultiple, save, delete],
+      chains: ["*"],
+    }
+  - { type: Drupal\block_content\Entity\BlockContent, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\comment\Entity\Comment, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\commerce_order\Entity\Order, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\commerce_product\Entity\Product, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\commerce_product\Entity\ProductVariation, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\file\Entity\File, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\media\Entity\Media, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\menu_link_content\Entity\MenuLinkContent, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\node\Entity\Node, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\paragraphs\Entity\Paragraph, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\taxonomy\Entity\Term, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\user\Entity\User, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\webform\Entity\WebformSubmission, operations: *drupalEntity, chains: ["*"] }
+  - { type: Drupal\Core\Entity\EntityInterface, operations: [save, delete] }
+  - { type: Drupal\Core\Entity\ContentEntityInterface, operations: [save, delete] }
+  - { type: Drupal\node\NodeInterface, operations: [save, delete] }
+  - { type: Drupal\user\UserInterface, operations: [save, delete] }
+  # Joomla
+  - type: Joomla\Database\DatabaseInterface
+    operations: &joomlaCalls
+      - execute
+      - loadAssoc
+      - loadAssocList
+      - loadColumn
+      - loadObject
+      - loadObjectList
+      - loadResult
+      - loadRow
+      - loadRowList
+      - insertObject
+      - updateObject
+    chains: ["*"]
+  - { type: Joomla\Database\DatabaseDriver, operations: *joomlaCalls, chains: ["*"] }
+  - { type: JDatabaseDriver, operations: *joomlaCalls, chains: ["*"] }
+  # Nextcloud
+  - type: OCP\IDBConnection
+    operations:
+      [executeQuery, executeStatement, executeUpdate, execute, insertIfNotExist, insertIgnoreConflict, setValues]
+    chains: ["*"]
+  - { type: OCP\DB\QueryBuilder\IQueryBuilder, operations: [executeQuery, executeStatement, execute], chains: ["*"] }
+  - type: OCP\AppFramework\Db\QBMapper
+    operations: [findEntity, findEntities, yieldEntities, insert, insertOrUpdate, insertIgnoreConflict, update, delete]
+  # TYPO3
+  - type: TYPO3\CMS\Core\Database\ConnectionPool
+    operations: &typo3Calls
+      - select
+      - insert
+      - bulkInsert
+      - update
+      - delete
+      - truncate
+      - count
+      - executeQuery
+      - executeStatement
+    chains: [getConnectionForTable, getConnectionByName]
+  - { type: TYPO3\CMS\Core\Database\Connection, operations: *typo3Calls }
+  - type: TYPO3\CMS\Core\Database\ConnectionPool
+    operations: [executeQuery, executeStatement]
+    chains: ["*"]
+  - { type: TYPO3\CMS\Core\Database\Query\QueryBuilder, operations: [executeQuery, executeStatement], chains: ["*"] }
+  - type: TYPO3\CMS\Extbase\Persistence\Repository
+    operations: [findAll, findByUid, findByIdentifier, findBy, findOneBy, count, countAll, removeAll]
+  - { type: TYPO3\CMS\Extbase\Persistence\Repository, operations: [execute], chains: ["*"] }
+  - { type: TYPO3\CMS\Extbase\Persistence\QueryInterface, operations: [execute, count], chains: ["*"] }
+  - { type: TYPO3\CMS\Extbase\Persistence\Generic\Query, operations: [execute, count], chains: ["*"] }
+  # Laminas and the older Zend
+  - type: Laminas\Db\TableGateway\AbstractTableGateway
+    operations: &laminasCalls [select, selectWith, insert, insertWith, update, updateWith, delete, deleteWith]
+  - { type: Laminas\Db\TableGateway\TableGateway, operations: *laminasCalls }
+  - { type: Laminas\Db\TableGateway\TableGatewayInterface, operations: *laminasCalls }
+  - { type: Laminas\Db\Adapter\Adapter, operations: [query] }
+  - { type: Laminas\Db\Adapter\AdapterInterface, operations: [query] }
+  - { type: Laminas\Db\Sql\Sql, operations: [execute], chains: ["*"] }
+  - type: Zend_Db_Table_Abstract
+    operations: [fetchAll, fetchRow, find, insert, update, delete]
+  - type: Zend_Db_Adapter_Abstract
+    operations: [query, fetchAll, fetchAssoc, fetchCol, fetchOne, fetchPairs, fetchRow, insert, update, delete]
+  # Magento
+  - type: Magento\Framework\DB\Adapter\AdapterInterface
+    operations:
+      - query
+      - fetchAll
+      - fetchAssoc
+      - fetchCol
+      - fetchOne
+      - fetchPairs
+      - fetchRow
+      - insert
+      - insertArray
+      - insertMultiple
+      - insertOnDuplicate
+      - update
+      - delete
+  - { type: Magento\Framework\Model\AbstractModel, operations: &magentoModel [load, save, delete], chains: ["*"] }
+  - { type: Magento\Framework\Model\ResourceModel\Db\AbstractDb, operations: *magentoModel }
+  - type: Magento\Framework\Data\Collection\AbstractDb
+    operations:
+      &magentoCollection [load, loadData, getItems, getSize, getFirstItem, getAllIds, getData, toOptionArray, count]
+    chains: ["*"]
+  - {
+      type: Magento\Framework\Model\ResourceModel\Db\Collection\AbstractCollection,
+      operations: *magentoCollection,
+      chains: ["*"],
+    }
+  - { type: Magento\Eav\Model\Entity\Collection\AbstractCollection, operations: *magentoCollection, chains: ["*"] }
+  - { type: Magento\Catalog\Model\CategoryFactory, operations: *magentoModel, chains: ["*"] }
+  - { type: Magento\Catalog\Model\ProductFactory, operations: *magentoModel, chains: ["*"] }
+  - { type: Magento\Customer\Model\CustomerFactory, operations: *magentoModel, chains: ["*"] }
+  - { type: Magento\Quote\Model\QuoteFactory, operations: *magentoModel, chains: ["*"] }
+  - { type: Magento\Sales\Model\OrderFactory, operations: *magentoModel, chains: ["*"] }
+  - type: Magento\Catalog\Api\ProductRepositoryInterface
+    operations: &magentoRepository [get, getById, getList, save, delete, deleteById]
+  - { type: Magento\Catalog\Api\CategoryRepositoryInterface, operations: *magentoRepository }
+  - { type: Magento\Customer\Api\AddressRepositoryInterface, operations: *magentoRepository }
+  - { type: Magento\Customer\Api\CustomerRepositoryInterface, operations: *magentoRepository }
+  - { type: Magento\Quote\Api\CartRepositoryInterface, operations: *magentoRepository }
+  - { type: Magento\Sales\Api\InvoiceRepositoryInterface, operations: *magentoRepository }
+  - { type: Magento\Sales\Api\OrderItemRepositoryInterface, operations: *magentoRepository }
+  - { type: Magento\Sales\Api\OrderRepositoryInterface, operations: *magentoRepository }
+  - { type: Magento\Sales\Api\ShipmentRepositoryInterface, operations: *magentoRepository }
+  - type: Magento\CatalogInventory\Api\StockRegistryInterface
+    operations: [getStockItem, getStockItemBySku, getStockStatus, getStockStatusBySku, updateStockItemBySku]
+  # Shopware
+  - type: Shopware\Core\Framework\DataAbstractionLayer\EntityRepository
+    operations: &shopwareCalls [search, searchIds, aggregate, create, update, upsert, delete, clone]
+  - { type: Shopware\Core\Framework\DataAbstractionLayer\EntityRepositoryInterface, operations: *shopwareCalls }
+  # Moodle
+  - type: moodle_database
+    operations:
+      - count_records
+      - count_records_select
+      - count_records_sql
+      - delete_records
+      - delete_records_list
+      - delete_records_select
+      - execute
+      - get_field
+      - get_field_select
+      - get_field_sql
+      - get_fieldset
+      - get_fieldset_select
+      - get_fieldset_sql
+      - get_record
+      - get_record_select
+      - get_record_sql
+      - get_records
+      - get_records_list
+      - get_records_menu
+      - get_records_select
+      - get_records_select_menu
+      - get_records_sql
+      - get_records_sql_menu
+      - get_recordset
+      - get_recordset_list
+      - get_recordset_select
+      - get_recordset_sql
+      - insert_record
+      - insert_record_raw
+      - insert_records
+      - record_exists
+      - record_exists_select
+      - record_exists_sql
+      - set_field
+      - set_field_select
+      - update_record
+      - update_record_raw
+  # ThinkPHP
+  - type: think\Model
+    operations: &thinkCalls
+      - find
+      - findOrEmpty
+      - findOrFail
+      - select
+      - value
+      - column
+      - count
+      - sum
+      - max
+      - min
+      - avg
+      - insert
+      - insertAll
+      - insertGetId
+      - update
+      - delete
+      - save
+      - saveAll
+      - query
+      - execute
+      - paginate
+    chains: ["*"]
+  - { type: think\Model, operations: [all, create, destroy, get] }
+  - { type: think\Model, operations: [setDec, setInc], chains: ["*"] }
+  - { type: think\facade\Db, operations: *thinkCalls, chains: ["*"] }
+  - { type: think\Db, operations: *thinkCalls, chains: ["*"] }
+  # the driver of MongoDB
+  - type: MongoDB\Collection
+    operations: &mongoCalls
+      - aggregate
+      - bulkWrite
+      - count
+      - countDocuments
+      - deleteMany
+      - deleteOne
+      - distinct
+      - estimatedDocumentCount
+      - find
+      - findOne
+      - findOneAndDelete
+      - findOneAndReplace
+      - findOneAndUpdate
+      - insertMany
+      - insertOne
+      - replaceOne
+      - updateMany
+      - updateOne
+  - { type: MongoDB\Database, operations: *mongoCalls, chains: ["*"] }
+  - { type: MongoDB\Client, operations: *mongoCalls, chains: ["*"] }
+  # small database libraries
+  - type: Medoo\Medoo
+    operations: [query, select, get, rand, has, count, avg, max, min, sum, insert, update, replace, delete]
+  - type: Nette\Database\Explorer
+    operations: &netteCalls
+      - query
+      - fetch
+      - fetchAll
+      - fetchAssoc
+      - fetchField
+      - fetchPairs
+      - get
+      - count
+      - insert
+      - update
+      - delete
+    chains: ["*"]
+  - { type: Nette\Database\Connection, operations: *netteCalls, chains: ["*"] }
+  - { type: Nette\Database\Context, operations: *netteCalls, chains: ["*"] }
+databaseFunctions:
+  - mysqli_query
+  - mysqli_real_query
+  - mysqli_multi_query
+  - mysqli_execute_query
+  - mysqli_execute
+  - mysqli_stmt_execute
+  - mysql_query
+  - pg_query
+  - pg_query_params
+  - pg_execute
+  - pg_send_query
+  - pg_send_query_params
+  - db_query
+  - get_posts
+  - get_pages
+
+# the code of a class that is or extends one of these changes the tables of a database once, or fills them for
+# development or for tests. it gets no candidate, because a migration that has run cannot be changed
+databaseSetupTypes:
+  - Illuminate\Database\Migrations\Migration
+  - Illuminate\Database\Seeder
+  - Illuminate\Database\Eloquent\Factories\Factory
+  - Doctrine\Migrations\AbstractMigration
+  - Doctrine\Common\DataFixtures\FixtureInterface
+  - Doctrine\Bundle\FixturesBundle\Fixture
+  - Phinx\Migration\AbstractMigration
+  - Phinx\Seed\AbstractSeed
+  - Spatie\LaravelSettings\Migrations\SettingsMigration
+  - October\Rain\Database\Updates\Migration
+  - October\Rain\Database\Updates\Seeder
+  - Winter\Storm\Database\Updates\Migration
+  - Winter\Storm\Database\Updates\Seeder
+  - yii\db\Migration
+  - craft\db\Migration
+  - CDbMigration
+  - CodeIgniter\Database\Migration
+  - CodeIgniter\Database\Seeder
+  - CI_Migration
+  - Migrations\AbstractMigration
+  - Migrations\AbstractSeed
+  - Migrations\BaseMigration
+  - Migrations\BaseSeed
+  - Hyperf\Database\Migrations\Migration
+  - Hyperf\Database\Seeders\Seeder
+  - OCP\Migration\IMigrationStep
+  - OCP\Migration\IRepairStep
+  - OCP\Migration\SimpleMigrationStep
+  - TYPO3\CMS\Core\Upgrades\UpgradeWizardInterface
+  - TYPO3\CMS\Install\Updates\UpgradeWizardInterface
+  - Magento\Framework\Setup\InstallDataInterface
+  - Magento\Framework\Setup\InstallSchemaInterface
+  - Magento\Framework\Setup\Patch\DataPatchInterface
+  - Magento\Framework\Setup\Patch\SchemaPatchInterface
+  - Magento\Framework\Setup\UpgradeDataInterface
+  - Magento\Framework\Setup\UpgradeSchemaInterface
+  - Shopware\Core\Framework\Migration\MigrationStep

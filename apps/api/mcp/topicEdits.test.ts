@@ -1,8 +1,9 @@
 // the mcp edit_topic flow: an edit saves each field through the chat's save path, and making a topic public or removing
 // a source waits for a confirmation issued for that edit over the topic as it stands
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import type { ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import * as teams from "../team/teams"
 import * as topicSourceTools from "../tool/topicSourceTools"
 import * as topicTools from "../tool/topicTools"
@@ -73,10 +74,11 @@ beforeEach(() => {
 	})
 })
 
-// put the spies back after each test
+// put the spies back after each test, and the signing secret back after the file
 afterEach(() => {
 	mock.restore()
 })
+afterAll(saveEnvSettings(["BETTER_AUTH_SECRET"]))
 
 // an edit as the user who may edit the topic
 function toEditTopicOptions(topicEdit: ProposeTopicEditPayload, confirmation: string | null = null): EditTopicOptions {

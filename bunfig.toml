@@ -5,8 +5,9 @@ minimumReleaseAge = 259200
 
 # test coverage settings. coverage itself stays opt-in: the preflight gate passes --coverage per invocation
 [test]
-# a run without Doppler gets a test key ring and stays off this machine's Redis
-preload = ["./scripts/testPreload.ts"]
+# a run without Doppler gets a test key ring and stays off this machine's Redis. a run fails if a test file leaves
+# another signing secret behind
+preload = ["./scripts/testPreload.ts", "./scripts/checkTestSecret.ts"]
 # no text table. bun fails to write one this large to a pipe, and CI's output is a pipe
 coverageReporter = ["lcov"]
 coverageDir = "coverage"

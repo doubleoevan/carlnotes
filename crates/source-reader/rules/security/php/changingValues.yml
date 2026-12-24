@@ -1,0 +1,281 @@
+# says which values the PHP Security checks count as fixed. a value can change unless one of these lists names it or the
+# code writes it. an entry of operations has the form that `security/php/operations.yml` describes
+
+# the result of these calls holds no text that a visitor can choose: a number, a date, a hash, a random text, a setting
+# or a folder of the server
+safeCalls:
+  functions:
+    # numbers
+    - abs
+    - absint
+    - array_product
+    - array_sum
+    - boolval
+    - ceil
+    - count
+    - crc32
+    - doubleval
+    - filemtime
+    - filesize
+    - floatval
+    - floor
+    - get_current_blog_id
+    - get_current_user_id
+    - get_the_ID
+    - getmypid
+    - hexdec
+    - intval
+    - mb_strlen
+    - memory_get_usage
+    - mt_rand
+    - number_format
+    - ord
+    - rand
+    - random_int
+    - round
+    - sizeof
+    - strlen
+    - wp_rand
+    # dates
+    - current_time
+    - date
+    - date_create
+    - gmdate
+    - hrtime
+    - microtime
+    - mktime
+    - now
+    - strtotime
+    - time
+    - today
+    - wp_date
+    # hashes and random texts
+    - bin2hex
+    - csrf_token
+    - dechex
+    - hash
+    - hash_file
+    - hash_hmac
+    - md5
+    - md5_file
+    - random_bytes
+    - session_id
+    - sha1
+    - sha1_file
+    - uniqid
+    - wp_generate_password
+    - wp_generate_uuid4
+    - wp_hash
+    # settings, and folders of the server
+    - config
+    - constant
+    - env
+    - get_option
+    - get_site_option
+    - get_temp_dir
+    - getcwd
+    - getenv
+    - gethostname
+    - ini_get
+    - php_uname
+    - phpversion
+    - sys_get_temp_dir
+    - tempnam
+    - wp_tempnam
+    - wp_upload_dir
+  operations:
+    - { type: Illuminate\Support\Str, operations: [orderedUuid, random, slug, ulid, uuid, uuid7] }
+    - { type: Ramsey\Uuid\Uuid, operations: [uuid1, uuid4, uuid6, uuid7] }
+    - { type: Symfony\Component\Uid\Uuid, operations: [v1, v4, v6, v7] }
+    - { type: Joomla\Utilities\ArrayHelper, operations: [toInteger] }
+    - type: Illuminate\Http\Request
+      operations: &requestNumbers [boolean, date, enum, float, integer, ip, method]
+    - { type: Illuminate\Foundation\Http\FormRequest, operations: *requestNumbers }
+    - { type: request, operations: *requestNumbers }
+    - { type: Illuminate\Support\Facades\Auth, operations: [id], chains: ["", guard] }
+    - { type: auth, operations: [id], chains: ["", guard] }
+    - { type: Illuminate\Support\Facades\Config, operations: &settings [boolean, float, get, integer, string] }
+    - { type: Illuminate\Contracts\Config\Repository, operations: *settings }
+    - { type: config, operations: *settings }
+    - { type: Symfony\Bundle\FrameworkBundle\Controller\AbstractController, operations: [getParameter] }
+    - { type: Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface, operations: [get] }
+    - { type: Symfony\Component\DependencyInjection\ParameterBag\ContainerBagInterface, operations: [get] }
+# the methods that return the text of a query or the name of one of its entities. another call runs that text with the
+# bound values. `createNamedParameter` binds its value and returns the name of its place, and `literal` quotes its value
+safeQueryMethods:
+  - createNamedParameter
+  - createPositionalParameter
+  - getDQL
+  - getRootAlias
+  - getRootAliases
+  - getSQL
+  - literal
+  - toRawSql
+  - toSql
+# the methods that return a builder of conditions. `$query->expr()->eq('post.id', $id)` writes both arguments into the
+# text of the condition, so the condition can change if one of them can
+conditionBuilders: [expr]
+# the key of a row is a number or a generated text
+safeRowProperties: [id]
+# what these methods return can change only if one of their arguments can, no matter what the object is: a date in the
+# written format, a number, a key, or the name of a table or of a column
+passThroughMethods:
+  - affected_rows
+  - affectedRows
+  - castAs
+  - count
+  - dateAdd
+  - expr
+  - format
+  - get_blog_prefix
+  - get_charset_collate
+  - getColumnName
+  - getConnectionName
+  - getCreatedAtColumn
+  - getDatabaseName
+  - getDriverName
+  - getForeignKey
+  - getForeignKeyName
+  - getId
+  - getInsertID
+  - getKey
+  - getKeyName
+  - getMorphClass
+  - getMorphType
+  - getNumRows
+  - getQualifiedForeignKeyName
+  - getQualifiedKeyName
+  - getQualifiedParentKeyName
+  - getTable
+  - getTableName
+  - getTablePrefix
+  - getTimestamp
+  - getUpdatedAtColumn
+  - insert_id
+  - insertID
+  - isoFormat
+  - lastInsertId
+  - num_rows
+  - qualifyColumn
+  - rowCount
+  - toAtomString
+  - toDateString
+  - toDateTimeString
+  - toIso8601String
+  - toTimeString
+# the same is true for these functions, and for the functions of `php/repositoryMap.yml` that return a list, one of its
+# items, a folder or a path
+passThroughFunctions:
+  - _
+  - __
+  - addcslashes
+  - addslashes
+  - array_column
+  - array_combine
+  - array_diff
+  - array_fill
+  - array_fill_keys
+  - array_flip
+  - array_intersect
+  - array_pad
+  - array_replace
+  - array_replace_recursive
+  - asset
+  - base64_decode
+  - base64_encode
+  - basename
+  - chunk_split
+  - dirname
+  - escapeshellarg
+  - escapeshellcmd
+  - explode
+  - gettext
+  - glob
+  - hex2bin
+  - html_entity_decode
+  - htmlentities
+  - htmlspecialchars
+  - htmlspecialchars_decode
+  - http_build_query
+  - iconv
+  - implode
+  - join
+  - json_decode
+  - json_encode
+  - lcfirst
+  - ltrim
+  - max
+  - mb_convert_case
+  - mb_convert_encoding
+  - mb_strimwidth
+  - mb_strtolower
+  - mb_strtoupper
+  - mb_substr
+  - min
+  - nl2br
+  - parse_url
+  - pathinfo
+  - preg_quote
+  - preg_replace
+  - preg_split
+  - print_r
+  - range
+  - rawurldecode
+  - rawurlencode
+  - rtrim
+  - sanitize_text_field
+  - scandir
+  - serialize
+  - sprintf
+  - str_ireplace
+  - str_pad
+  - str_repeat
+  - str_replace
+  - strip_tags
+  - stripcslashes
+  - stripslashes
+  - stristr
+  - strrchr
+  - strrev
+  - strstr
+  - strtok
+  - strtolower
+  - strtoupper
+  - strtr
+  - strval
+  - substr
+  - substr_replace
+  - trans
+  - trans_choice
+  - trim
+  - ucfirst
+  - ucwords
+  - url
+  - urldecode
+  - urlencode
+  - utf8_decode
+  - utf8_encode
+  - var_export
+  - vsprintf
+  - wordwrap
+  - wp_json_encode
+  - wp_unslash
+# these bring back what an escape in their argument took out, for every check. `urldecode` turns `..%2F` back into a
+# path, so a `basename` inside it makes nothing safe
+decodingFunctions:
+  - base64_decode
+  - hex2bin
+  - html_entity_decode
+  - htmlspecialchars_decode
+  - iconv
+  - json_decode
+  - mb_convert_encoding
+  - rawurldecode
+  - stripcslashes
+  - urldecode
+# these calls return what a closure or a named function returns for each element of a list
+mappingCalls: [array_map, flatMap, map, mapWithKeys, transform]
+# these return the keys of an array and none of its values
+keyFunctions: [array_key_first, array_key_last, array_keys, key]
+# these put the address of the application before a path, and return a whole address as it is
+addressFunctions: [asset, url]

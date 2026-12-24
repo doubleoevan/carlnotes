@@ -1,9 +1,8 @@
 //! Packs a file's facts into one run of bytes. A read keeps the facts of every Java and Kotlin file until it links
 //! the files, and the packed facts take a fraction of the lists' memory.
 
-// the number writer and reader, then what a file declares and what its code uses
+// what a file declares, then what its code uses
 mod packed_declarations;
-mod packed_numbers;
 mod packed_uses;
 
 use crate::jvm_syntax::facts::JvmFileFacts;
@@ -11,11 +10,11 @@ use crate::jvm_syntax::packed_facts::packed_declarations::{
     read_field, read_function, read_import, read_type, read_type_alias, read_written_type, write_field, write_function,
     write_import, write_type, write_type_alias, write_written_type,
 };
-use crate::jvm_syntax::packed_facts::packed_numbers::{FactReader, FactWriter};
 use crate::jvm_syntax::packed_facts::packed_uses::{
     read_context, read_expression, read_name_use, read_use, write_context, write_expression, write_name_use, write_use,
 };
 use crate::language::SyntaxLanguage;
+use crate::packed_numbers::{FactReader, FactWriter};
 
 /// Says how much of a file's packed facts a caller needs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -103,8 +102,8 @@ pub fn unpack_facts(packed_facts: &[u8], fact_scope: FactScope) -> JvmFileFacts 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::jvm_syntax::names::JvmNames;
     use crate::jvm_syntax::read_jvm_facts;
+    use crate::name_table::SharedNames;
     use crate::syntax_tree::{PARSE_TIME_LIMIT, parse_source, to_tree};
 
     /// Holds a Java class with each kind of declaration and use that the facts keep.
@@ -171,7 +170,7 @@ fun Order.toDto(): String = "$TABLE ${this.id}"
             to_tree(&syntax_root).root_node(),
             source_text,
             language,
-            &JvmNames::default(),
+            &SharedNames::default(),
         )
     }
 

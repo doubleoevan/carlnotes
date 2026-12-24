@@ -25,6 +25,7 @@ import {
 	prepareResume,
 	resumeFindingDeadline,
 } from "./restoreInspectionCheckpoint"
+import type { ServerNames } from "./serverPlaceholders"
 import type { VerifiedInspectionFinding } from "./verifyInspectionFinding"
 
 // A pass that finishes after skipping a subject or a preliminary check stays partial.
@@ -83,6 +84,8 @@ export type InspectionRecheckResult = {
 	mechanismStatus: "present" | "absent"
 	fixGuidance?: string | null
 	evidenceDigest?: string | null
+	// the real name of each server placeholder in the new guidance. absent if it holds none
+	privateServerPlaceholders?: ServerNames | null
 	isCut: boolean
 	severity?: InspectionFindingSeverity
 	isOnHotPath?: boolean

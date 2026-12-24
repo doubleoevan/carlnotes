@@ -142,7 +142,8 @@ must use `openProtectedFile` in `packages/db/protectedFiles.ts`. It requires a f
 object before serving or processing its bytes. Every private write fails without a ring. A process with `CHAT_TEXT_KEY` but no
 `ENCRYPTION_KEYS` fails and says to move that key in as key `1`. Keep every key that encrypted a stored row, object, or
 backup in the ring. Chat's compatibility wrapper retains its keyless-development behavior. `scripts/testPreload.ts`
-gives every `bun test` run a test ring. Literal network address classification lives in
+gives every `bun test` run a test ring and a `BETTER_AUTH_SECRET`. A test file that changes the secret restores it with
+`saveEnvSettings`, or `scripts/checkTestSecret.ts` fails the run. Literal network address classification lives in
 `@carlnotes/contracts/networkAddress`; `publicFetch.ts` still pins DNS and redirects.
 
 `monitoringRedaction.ts` re-exports the universal redaction from contracts. `withRequestTelemetry` puts device descriptions on a request-specific Sentry isolation scope when monitoring is enabled, including unsampled errors. Concurrent requests retain separate tags.

@@ -1,8 +1,9 @@
 // the Topic Post MCP views' data: a post's discussion plays with a play token for its caller, and offers no Regenerate
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { EMPTY_COMMENT_THREAD } from "@carlnotes/contracts/social"
 import type { TopicPostResponse } from "@carlnotes/contracts/topicPosts"
 import { appUrl } from "@carlnotes/server/appUrl"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { readPlayToken } from "../podcast/playTokens"
 import * as topicPostResponse from "../topicPost/topicPostResponse"
 import type { TopicPostRow } from "../topicPost/topicPosts"
@@ -16,10 +17,11 @@ beforeEach(() => {
 	Bun.env.BETTER_AUTH_SECRET = "test-secret"
 })
 
-// put the spies back after each test
+// put the spies back after each test, and the signing secret back after the file
 afterEach(() => {
 	mock.restore()
 })
+afterAll(saveEnvSettings(["BETTER_AUTH_SECRET"]))
 
 // a published post as an editor of its Topic reads it, with a recording and a regeneration quota, and its row
 const TOPIC_POST = {

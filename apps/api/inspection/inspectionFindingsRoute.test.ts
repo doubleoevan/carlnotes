@@ -9,7 +9,9 @@ import {
 	type InspectionFindingsResponse,
 	inspectionFindingImpacts,
 	inspectionFindingStatuses,
+	inspectionFindingsResponse,
 } from "@carlnotes/contracts/inspectionFindings"
+import { PRIVATE_FEED } from "@carlnotes/pipeline/inspections/privateFeedTestFixtures"
 
 // the signed-in app, the fake tables, and the routes
 import { toSignedInApp } from "../testSession"
@@ -68,6 +70,55 @@ test("a related subject reaches the finding without exposing its private citatio
 	expect(status).toBe(200)
 	expect(page.findings[0]?.relatedSubjects).toEqual(["memoryAndAllocation"])
 	expect(JSON.stringify(page)).not.toContain("private.md")
+})
+
+test("each read shows a private package server's real name in every text of a finding, and no list of names", async () => {
+	// store an address with a placeholder in each text, once in capital letters, and a placeholder with no stored name
+	const unknownPlaceholder = "private-server-00000000"
+	fakeTables.storedFindings = [
+		toStoredFinding("feed", {
+			title: `Pin ${PRIVATE_FEED.placeholderAddress}`,
+			mechanism: `${PRIVATE_FEED.placeholderAddress.toUpperCase()} serves any version, and ${unknownPlaceholder} serves none.`,
+			fix: `Restore from ${PRIVATE_FEED.placeholderAddress} alone.`,
+			serverNames: PRIVATE_FEED.serverNames,
+		}),
+	]
+
+	// read the finding in a page, in a list of ids and by its own id
+	const [, findingsPage] = await readFindings("member-1")
+	const [, { findings: listedFindings }] = await readFindingsById("member-1", "feed")
+	const [, { finding: feedFinding }] = await readFinding("member-1", "feed")
+	for (const shownFinding of [findingsPage.findings[0], listedFindings?.[0], feedFinding]) {
+		expect(shownFinding).toMatchObject({
+			title: `Pin ${PRIVATE_FEED.realAddress}`,
+			mechanism: `HTTPS://nuget.acme.example/v3/index.json serves any version, and ${unknownPlaceholder} serves none.`,
+			fix: `Restore from ${PRIVATE_FEED.realAddress} alone.`,
+		})
+		expect(shownFinding).not.toHaveProperty("privateServerPlaceholders")
+	}
+})
+
+test("a text that a real name makes longer than the contract allows is cut at a word", async () => {
+	// fill each text to its limit around a placeholder that is shorter than its name
+	const longName = `packages.${"build-tools.".repeat(4)}acme.example`
+	const toTextWithPlaceholder = (maxLength: number): string =>
+		`private-server-1a2b3c4d ${"word ".repeat(200)}`.slice(0, maxLength)
+	fakeTables.storedFindings = [
+		toStoredFinding("long", {
+			title: toTextWithPlaceholder(80),
+			mechanism: toTextWithPlaceholder(300),
+			fix: toTextWithPlaceholder(1000),
+			serverNames: { "private-server-1a2b3c4d": longName },
+		}),
+	]
+
+	// the response still parses, and each text ends after a whole word
+	const [, findingsPage] = await readFindings("member-1")
+	const [longFinding] = inspectionFindingsResponse.parse(findingsPage).findings
+	for (const findingText of [longFinding?.title, longFinding?.mechanism, longFinding?.fix]) {
+		expect(findingText).toStartWith(`${longName} word`)
+		expect(findingText).toEndWith("word…")
+	}
 })
 
 test("following the cursors returns each of 120 findings once in their order, with the counts on every page", async () => {

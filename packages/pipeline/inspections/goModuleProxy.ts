@@ -103,7 +103,7 @@ function toEscaped(text: string): string {
 }
 
 // the module line with the comment beside it
-const MODULE_LINE_PATTERN = /^module\s+\S+[ \t]*(\/\/.*)?$/
+const MODULE_LINE_PATTERN = /^module\s+\S+[ \t]*(\/\/.*)?$/s
 
 // the most retracted ranges kept from one go.mod. a lookup compares a version with each kept range
 const MAX_RETRACTED_RANGES = 1_000
@@ -131,7 +131,7 @@ export function parseGoModFile(goModText: string): GoModFile {
 
 		// a line outside a block opens a block or is a retraction of its own
 		const [, blockStart] = goModLine.match(/^retract\s*\((.*)$/) ?? []
-		const [, retractLine] = goModLine.match(/^retract\s+([^(]+)$/) ?? []
+		const [, retractLine] = goModLine.match(/^retract\s+([^\s(][^(]*)$/) ?? []
 		retractBlockLines = blockStart === undefined ? undefined : [blockStart]
 		retractLines.push(...(retractLine === undefined ? [] : [retractLine]))
 	}

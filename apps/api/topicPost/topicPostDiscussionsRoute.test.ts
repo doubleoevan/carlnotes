@@ -1,11 +1,12 @@
 // Topic Post Discussion route tests: the audio of a post its caller may read, who may regenerate and who is billed,
 // the month's limit, a recording already on its way, a flagged note, and the event with ids and no note
-import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { clearMemoryRateLimitWindows } from "@carlnotes/db/memoryRateLimitWindows"
 import * as quotas from "@carlnotes/db/quotas"
 import * as discussionRecordings from "@carlnotes/pipeline/topicPosts/topicPostDiscussions"
 import * as analytics from "@carlnotes/server/analytics"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import * as authorization from "../authorization"
 import * as moderation from "../moderation"
 import { toPlayToken } from "../podcast/playTokens"
@@ -18,11 +19,12 @@ import * as topicPosts from "./topicPosts"
 // other route suites use the same member IDs and can exhaust their shared rate limit
 beforeEach(clearMemoryRateLimitWindows)
 
-// put the pool and every spy back after each test
+// put the pool and every spy back after each test, and the signing secret back after the file
 afterEach(() => {
 	restoreConnectionPool()
 	mock.restore()
 })
+afterAll(saveEnvSettings(["BETTER_AUTH_SECRET"]))
 
 // a member's published post on a team's Topic
 const TOPIC_POST_ROW = {

@@ -1,6 +1,6 @@
 //! Checks that Java and Kotlin imports resolve from the selected paths, the declared packages and the builds.
 
-use crate::support::{list_calls, list_references, list_resolved_packages, list_unresolved, read_files, read_selected};
+use crate::support::{find_reading, list_calls, list_references, list_unresolved, read_files, read_selected};
 
 /// Names a Java service.
 const SERVICE_PATH: &str = "src/main/java/com/acme/orders/OrderService.java";
@@ -184,9 +184,12 @@ fn records_a_package_outside_the_selection_as_a_package_use() {
     let controller_path = "src/main/java/com/acme/api/OrderController.java";
     let controller_text = "package com.acme.api;\n\nimport org.springframework.web.bind.annotation.GetMapping;\n\npublic class OrderController {\n    @GetMapping(\"/orders\")\n    public String list() { return \"\"; }\n}\n";
     let read_result = read_files("performance", &[(controller_path, controller_text)]);
-    assert_eq!(
-        list_resolved_packages(&read_result, controller_path),
-        ["org.springframework.web.bind.annotation.GetMapping"]
-    );
+
+    // list the packages that the file uses
+    let resolved_packages = &find_reading(&read_result, controller_path)
+        .source_file
+        .resolved_packages;
+    let package_names: Vec<&str> = resolved_packages.iter().map(|package_name| &**package_name).collect();
+    assert_eq!(package_names, ["org.springframework.web.bind.annotation.GetMapping"]);
     assert!(list_unresolved(&read_result, controller_path).is_empty());
 }

@@ -174,11 +174,24 @@ test("a recheck compares a usable baseline and treats an outdated or unreadable 
 })
 
 // the languages that a read under the current policy lists, and the languages that a read parsed before Python
-const CURRENT_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin"]
+const CURRENT_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin", "php"]
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
 
 // a path of each language that joined after the base languages. a Gradle Kotlin build script is Kotlin too
-const LATER_LANGUAGE_PATHS = ["app/main.py", "src/lib.rs", "src/Orders.java", "src/Report.kt", "build.gradle.kts"]
+const LATER_LANGUAGE_PATHS = [
+	"app/main.py",
+	"src/lib.rs",
+	"src/Orders.java",
+	"src/Report.kt",
+	"build.gradle.kts",
+	"app/Order.php",
+	"modules/shop/shop.module",
+]
+
+// the languages of the current list that joined before a language
+function listSyntaxLanguagesBefore(syntaxLanguage: string): string[] {
+	return CURRENT_SYNTAX_LANGUAGES.slice(0, CURRENT_SYNTAX_LANGUAGES.indexOf(syntaxLanguage))
+}
 
 // the fields of a read's evidence that say which languages its reader parsed as syntax
 type SyntaxFields = Pick<InspectionReadEvidence, "syntaxLanguages" | "hasPythonSyntax">
@@ -266,8 +279,8 @@ test("a Java or Kotlin path needs a baseline unless the evidence lists its langu
 	const readEvidence = toReadEvidence(LAST_COMMIT_SHA)
 	const evidenceByName: Record<string, InspectionReadEvidence> = {
 		pythonMarker: { ...readEvidence, hasPythonSyntax: true },
-		rustList: { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES.slice(0, -2) },
-		javaList: { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES.slice(0, -1) },
+		rustList: { ...readEvidence, syntaxLanguages: listSyntaxLanguagesBefore("java") },
+		javaList: { ...readEvidence, syntaxLanguages: listSyntaxLanguagesBefore("kotlin") },
 		currentList: { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES },
 	}
 	// the names of the evidence whose baseline counts as missing for the paths
@@ -287,6 +300,35 @@ test("a Java or Kotlin path needs a baseline unless the evidence lists its langu
 	expect(toEvidenceNamesWithoutBaseline(pathsOfOtherLanguages)).toEqual([])
 })
 
+test("a PHP path needs a baseline unless the evidence lists PHP, and a template path never does", () => {
+	// evidence from before the list, evidence whose list ends before PHP and evidence with the current list
+	const readEvidence = toReadEvidence(LAST_COMMIT_SHA)
+	const evidenceFromBeforePhp = [readEvidence, { ...readEvidence, syntaxLanguages: listSyntaxLanguagesBefore("php") }]
+	const currentEvidence = { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES }
+
+	// count each ending that the source reader parses as PHP, in any letter case
+	for (const phpPath of [
+		"app/Order.php",
+		"views/order.phtml",
+		"modules/shop/shop.module",
+		"LEGACY.PHP",
+		"lib/db.inc",
+	]) {
+		expect(evidenceFromBeforePhp.map((earlierEvidence) => needsSyntaxBaseline(earlierEvidence, [phpPath]))).toEqual([
+			true,
+			true,
+		])
+		expect(needsSyntaxBaseline(currentEvidence, [phpPath])).toBe(false)
+	}
+
+	// expect no new read for a Blade or Twig template, which is read as lines before and after PHP support, or for a file
+	// with a longer ending
+	const templatePaths = ["resources/views/orders/index.blade.php", "templates/order.html.twig", "app/Order.php.txt"]
+	for (const earlierEvidence of evidenceFromBeforePhp) {
+		expect(needsSyntaxBaseline(earlierEvidence, templatePaths)).toBe(false)
+	}
+})
+
 // a read's evidence whose map also holds a file of a later language, with the syntax fields of the read
 function toLaterLanguageEvidence(
 	commitSha: string,
@@ -304,6 +346,7 @@ function toLaterLanguageEvidence(
 test.each([
 	{ path: "src/lib.rs", language: "rust" },
 	{ path: "src/main/kotlin/com/acme/Report.kt", language: "kotlin" },
+	{ path: "app/Models/Order.php", language: "php" },
 ])(
 	"a line-based $language baseline supplies no shortcut for rechecks, and a baseline that lists $language compares again",
 	async (laterLanguageFile) => {

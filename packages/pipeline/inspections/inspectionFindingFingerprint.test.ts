@@ -45,6 +45,18 @@ describe("the fingerprint and the match", () => {
 		expect(matchStoredInspectionFindings({ storedFindings: [storedFinding], reports })).toEqual([storedFinding])
 	})
 
+	// match every way in which PHP writes one method
+	test.each(["App\\Services\\OrderService::listOrders", "OrderService->listOrders", "OrderService.listOrders"])(
+		"matches a report under the PHP name %s to the stored row",
+		(symbolName) => {
+			const storedFinding = toIdentity("OrderService::listOrders")
+			const reportIdentities = [toIdentity(symbolName)]
+			expect(matchStoredInspectionFindings({ storedFindings: [storedFinding], reports: reportIdentities })).toEqual([
+				storedFinding,
+			])
+		},
+	)
+
 	// two classes' methods of one name are two findings, because neither name is the end of the other
 	test("keeps two classes' methods of one name apart", () => {
 		const storedFinding = toIdentity("OrderViewSet.get_queryset")

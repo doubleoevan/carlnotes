@@ -29,15 +29,16 @@ type BindPackageCallSitesOptions = {
 }
 
 /**
- * Returns the key of a workspace's dependency. The key of a crate or a Python distribution starts with its ecosystem,
- * so it stays apart from an npm package or a Go module of the same name in the same folder.
+ * Returns the key of a workspace's dependency. The key of a crate, a Composer package or a Python distribution starts
+ * with its ecosystem, so it stays apart from an npm package or a Go module of the same name in the same folder.
  */
 export function toWorkspacePackageKey({
 	ecosystem,
 	workspace,
 	packageName,
 }: Pick<PackageDependency, "ecosystem" | "workspace" | "packageName">): string {
-	const ecosystemPrefix = ecosystem === "pypi" || ecosystem === "cargo" ? `${ecosystem}:` : ""
+	const hasEcosystemPrefix = ecosystem === "pypi" || ecosystem === "cargo" || ecosystem === "composer"
+	const ecosystemPrefix = hasEcosystemPrefix ? `${ecosystem}:` : ""
 	return `${ecosystemPrefix}${workspace}:${packageName}`
 }
 
@@ -55,9 +56,9 @@ export function bindPackageCallSites({
 	const requiredModulePaths = toRequiredModulePaths(packageUsage.packageManifests)
 	// Bind verified uses to the declaring project.
 	for (const packageCallSite of packageUsage.packageCallSites) {
-		// a use in Java or Kotlin code is bound with the Maven packages
+		// leave a use in Java, Kotlin or PHP code to the packages of its own registry
 		const { ecosystem, packageName: importedName, filePath } = packageCallSite
-		if (ecosystem === "maven" || !files.has(filePath)) {
+		if (ecosystem === "maven" || ecosystem === "composer" || !files.has(filePath)) {
 			continue
 		}
 		// look the package up where the file's workspace declares it

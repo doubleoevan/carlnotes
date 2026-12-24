@@ -5,29 +5,31 @@ use crate::file_reading::FileReading;
 use crate::go_syntax::go_imports::{list_go_imports, to_package_name};
 use crate::go_syntax::go_names::GoNames;
 use crate::import_resolver::ImportResolver;
-use crate::import_resolver::jvm_builds::JvmBuilds;
-use crate::jvm_syntax::names::JvmNames;
 use crate::jvm_syntax::packed_facts::pack_facts;
 use crate::jvm_syntax::read_jvm_facts;
 use crate::jvm_syntax::rule_files::JvmRuleFiles;
 use crate::jvm_syntax::symbols::list_jvm_symbols;
 use crate::language::{FileLanguage, LanguageSupport, SyntaxLanguage, to_file_language};
+use crate::name_table::SharedNames;
 use crate::package_call_sites::go_call_sites::{GoSyntax, list_go_call_sites};
 use crate::package_call_sites::imported_calls::{ScriptSyntax, list_imported_calls};
 use crate::package_call_sites::script_call_sites::list_script_call_sites;
+use crate::package_manifests::composer_json::read_composer_json;
 use crate::package_manifests::go_mod::{read_go_mod, read_go_work};
 use crate::package_manifests::gradle_build::read_gradle_build;
 use crate::package_manifests::gradle_settings::read_gradle_settings;
 use crate::package_manifests::gradle_version_catalog::read_gradle_version_catalog;
 use crate::package_manifests::maven_pom::read_maven_pom;
 use crate::package_manifests::package_json::PackageJson;
+use crate::php_syntax::php_file_reader::PhpFileReader;
+use crate::php_syntax::template_reader::is_template_language;
 use crate::python_syntax::{PythonChecks, manifests::python_manifest, read_python};
 use crate::read_request::InspectionKind;
 use crate::read_result::{PackageManifest, SourceFile, UnreadReason, remove_repeated_candidates};
+use crate::reading_linker::ReadingLinker;
 use crate::repository_map::file_imports::{add_calls, add_go_imports, add_imports};
 use crate::repository_map::go_file_names::GoFileNames;
 use crate::repository_map::go_symbols::list_go_symbols;
-use crate::repository_map::jvm_references::{JvmLinkInput, add_jvm_references};
 use crate::repository_map::line_symbols::LineSymbols;
 use crate::repository_map::map_signals::MapSignals;
 use crate::repository_map::script_symbols::list_script_symbols;
@@ -54,13 +56,15 @@ pub struct FileReader {
     /// Resolves imports against the selection.
     import_resolver: ImportResolver,
     /// Holds each name of the Java and Kotlin files once.
-    jvm_names: JvmNames,
+    jvm_names: SharedNames,
     /// Holds the rule files that the link of the Java and Kotlin files reads.
     jvm_rule_files: JvmRuleFiles,
+    /// Reads the PHP files and the templates.
+    php_file_reader: PhpFileReader,
     /// Says whether the inspection kind uses package calls and manifests.
     should_read_packages: bool,
-    /// Says whether the inspection kind uses Java and Kotlin package uses and the Maven and Gradle build files.
-    should_read_jvm_packages: bool,
+    /// Says whether the inspection kind reads Java and Kotlin package uses and the Composer, Maven and Gradle files.
+    should_read_build_files: bool,
     /// Quality checks package use once per file, while Tech Stack needs every location.
     is_quality: bool,
 }
@@ -76,11 +80,12 @@ impl FileReader {
             map_signals: MapSignals::load(&text_patterns)?,
             line_symbols: LineSymbols::load(&text_patterns)?,
             import_resolver,
-            jvm_names: JvmNames::default(),
+            jvm_names: SharedNames::default(),
             jvm_rule_files: JvmRuleFiles::load(inspection_kind)?,
+            php_file_reader: PhpFileReader::load(inspection_kind)?,
             is_quality: inspection_kind == InspectionKind::Quality,
             should_read_packages: matches!(inspection_kind, InspectionKind::Quality | InspectionKind::Upgrades),
-            should_read_jvm_packages: inspection_kind == InspectionKind::Upgrades,
+            should_read_build_files: inspection_kind == InspectionKind::Upgrades,
         })
     }
 
@@ -93,26 +98,16 @@ impl FileReader {
         file_reading.jvm_facts = Some(pack_facts(&jvm_facts));
     }
 
-    /// Links the Java and Kotlin files to each other once every file is read. The link ends the reader. The rules and
-    /// the selected paths are gone before the link holds every file's declarations. Returns the places of the readings
-    /// whose link failed, in rising order.
-    pub fn add_jvm_references(self, request_paths: &[String], file_readings: &mut [Box<FileReading>]) -> Vec<usize> {
-        let should_read_packages = self.should_read_jvm_packages;
-        let name_table = self.jvm_names.take_name_table();
-        let (rule_files, jvm_builds) = self.into_link_parts();
-        let link_input = JvmLinkInput {
-            request_paths,
-            name_table,
-            rule_files: &rule_files,
-            jvm_builds: &jvm_builds,
-            should_read_packages,
-        };
-        add_jvm_references(link_input, file_readings)
-    }
-
-    /// Returns what the link of the Java and Kotlin files reads and drops the rest of the reader.
-    fn into_link_parts(self) -> (JvmRuleFiles, JvmBuilds) {
-        (self.jvm_rule_files, self.import_resolver.jvm_builds)
+    /// Returns what the links read once every file is read, and drops the rest of the reader.
+    pub fn into_reading_linker(self) -> ReadingLinker {
+        ReadingLinker {
+            php_file_reader: self.php_file_reader,
+            composer_projects: self.import_resolver.composer_projects,
+            jvm_names: self.jvm_names,
+            jvm_rule_files: self.jvm_rule_files,
+            jvm_builds: self.import_resolver.jvm_builds,
+            should_read_packages: self.should_read_build_files,
+        }
     }
 
     /// Reads one file or says why the file cannot be read.
@@ -131,14 +126,14 @@ impl FileReader {
         };
         self.map_signals.add_signals(source_text, &mut file_reading.source_file);
 
-        // read what a manifest declares. a Maven or Gradle build file is read only for a kind that uses its rows
+        // read what a manifest declares. a Composer, Maven or Gradle file is read only for a kind that uses its rows
         let path = &file_reading.source_file.path;
         let package_manifest = self
             .should_read_packages
             .then(|| self.read_package_manifest(path, source_text));
         let build_file = self
-            .should_read_jvm_packages
-            .then(|| read_jvm_build_file(path, source_text));
+            .should_read_build_files
+            .then(|| read_jvm_build_file(path, source_text).or_else(|| read_composer_json(path, source_text)));
         file_reading.package_manifest = package_manifest.flatten().or(build_file.flatten()).map(Box::new);
 
         // read a language with a grammar as syntax and any other language as lines. a manifest alone ends here
@@ -179,11 +174,24 @@ impl FileReader {
             Some(parsed_file) if parsed_file.language.is_jvm() => {
                 self.read_jvm(source_text, parsed_file, &mut file_reading);
             }
+            // read a PHP file, then a script and then the lines of a file with no grammar
+            Some(parsed_file) if parsed_file.language == SyntaxLanguage::Php => {
+                let root_node = to_tree(parsed_file.syntax_root).root_node();
+                self.php_file_reader
+                    .read_file(root_node, source_text, &mut file_reading);
+            }
             Some(parsed_file) => self.read_script(source_text, parsed_file, &mut file_reading),
             None => {
                 file_reading.source_file.symbols = self.line_symbols.list_symbols(source_text);
-                let import_specifiers = self.line_symbols.list_specifiers(source_text);
-                add_imports(&mut file_reading.source_file, &import_specifiers, &self.import_resolver);
+
+                // read no import from a template, because a text such as `trans('entities.import')` only looks like one
+                // of a script
+                if is_template_language(name) {
+                    self.php_file_reader.read_template(name, source_text, &mut file_reading);
+                } else {
+                    let import_specifiers = self.line_symbols.list_specifiers(source_text);
+                    add_imports(&mut file_reading.source_file, &import_specifiers, &self.import_resolver);
+                }
             }
         }
 
@@ -200,8 +208,10 @@ impl FileReader {
                 .package_call_sites
                 .retain(|site| seen.insert((site.package_name.clone(), site.api.clone())));
         }
-        // Trace literal job submissions in parsed code only. The trace reads no Java or Kotlin call.
-        if let Some(parsed) = parsed_file.filter(|parsed| !parsed.language.is_jvm()) {
+        // Trace literal job submissions in parsed code only. The trace reads no Java, Kotlin or PHP call.
+        let has_traced_jobs =
+            |parsed: &ParsedFile<'_>| !parsed.language.is_jvm() && parsed.language != SyntaxLanguage::Php;
+        if let Some(parsed) = parsed_file.filter(has_traced_jobs) {
             file_reading.source_file.submitted_jobs =
                 crate::job_dispatch::submitted_jobs(to_tree(parsed.syntax_root).root_node(), source_text);
         }
@@ -359,6 +369,55 @@ mod tests {
         let source_text = format!("import {{ find }} from './store'\n{call_lines}");
         let file_reading = read_file(&["src/index.ts", "src/store.ts"], &source_text);
         assert_eq!(file_reading.source_file.calls.len(), MAXIMUM_CALLS);
+    }
+
+    #[test]
+    fn reads_a_blade_template_as_lines() {
+        let template_path = "resources/views/orders/index.blade.php";
+        let source_text = "@php\n$rows = Order::all();\n@endphp\n@foreach ($orders as $order)\n{{ $order->total }}\n@endforeach\n\
+                           <?php foreach ($rows as $row) { DB::select('select 1'); } ?>\n";
+        let template_file = read_file(&[template_path, "app/Models/Order.php"], source_text).source_file;
+
+        // expect no symbols, no calls and no signals of the map
+        assert_eq!(&*template_file.language, "blade");
+        assert_eq!(to_file_language(template_path).support, LanguageSupport::Lines);
+        assert_eq!((template_file.symbols.len(), template_file.calls.len()), (0, 0));
+        assert!(template_file.routes.is_empty() && template_file.jobs.is_empty() && template_file.queries.is_empty());
+    }
+
+    #[test]
+    fn reads_a_drupal_module_as_php() {
+        let module_path = "modules/shop/shop.module";
+        let module_file = read_file(&[module_path], "<?php\n\nfunction shop_theme() {}\n").source_file;
+        assert_eq!(&*module_file.language, "php");
+        assert!(matches!(
+            to_file_language(module_path).support,
+            LanguageSupport::Syntax(SyntaxLanguage::Php)
+        ));
+        assert_eq!(module_file.symbols[0].describe_symbol(), "Function shop_theme 3-3-3");
+    }
+
+    #[test]
+    fn reads_no_script_import_from_a_template() {
+        for template_path in ["resources/views/import.blade.php", "templates/import.html.twig"] {
+            let source_text = "<h1>{{ trans('entities.import') }}</h1>\n<p>{{ trans('entities.import_desc') }}</p>\n";
+            let template_file = read_file(&[template_path], source_text).source_file;
+            assert!(
+                template_file.unresolved.is_empty(),
+                "{template_path}: {:?}",
+                template_file.unresolved
+            );
+        }
+    }
+
+    #[test]
+    fn reads_a_php_file_as_syntax() {
+        let source_text =
+            "<?php\nclass OrderController\n{\n    public function index() { return Cache::get('orders'); }\n}\n";
+        let source_file = read_file(&["app/Http/Controllers/OrderController.php"], source_text).source_file;
+        assert_eq!((source_file.lines, &*source_file.language), (6, "php"));
+        assert_eq!(source_file.symbols.len(), 2);
+        assert!(source_file.routes.is_empty());
     }
 
     #[test]

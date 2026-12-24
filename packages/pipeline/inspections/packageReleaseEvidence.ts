@@ -1,4 +1,4 @@
-import { toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
+import { type InspectionPackageChange, toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
 import { type NpmPackageMetadata, readNpmMetadata } from "./npmRegistry"
 import { createUpstreamEvidenceReader, type PackageUpstream } from "./packageUpstreamEvidence"
@@ -6,9 +6,8 @@ import { isStableVersion } from "./packageVersions"
 
 // what a registry says about one version. a field that an ecosystem does not have is left out
 type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engines"> & {
-	// the runtimes that the release supports. a Go release names the earliest Go version that builds it, a crate's release
-	// the earliest Rust version, and a Maven release the earliest Java release that runs it
-	engines?: { node?: string; bun?: string; go?: string; python?: string; rust?: string; java?: number }
+	// the runtimes that the release supports. Go, Rust and Java name the earliest version, and Composer names a range
+	engines?: { node?: string; bun?: string; go?: string; python?: string; rust?: string; java?: number; php?: string }
 	// the author took this release back. the rest of the package stays supported
 	isRetracted?: boolean
 	// Bind a maintainer's successor to the release that advertised it.
@@ -19,7 +18,7 @@ type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engi
 
 export type PackageReleaseEvidence = {
 	// the ecosystem whose version rules order the releases. an npm package and a Go module share one set of rules
-	ecosystem?: "pypi" | "maven"
+	ecosystem?: "pypi" | "maven" | "composer"
 	// describe release history and coverage
 	packageRepositoryUrl?: string
 	latestStablePackageVersion: string
@@ -37,6 +36,32 @@ export type PackageReleaseEvidence = {
 	packageReplacementReviewUrl?: string
 	measurement?: { installedPackageMeasurement: number; replacementPackageMeasurement: number; benchmarkMetric: string }
 	replacementPackageName?: string
+}
+
+/**
+ * Returns the runtimes that a change's new version supports, or undefined if none is known.
+ */
+export type ReleaseEnginesReader = (
+	packageChange: Pick<InspectionPackageChange, "targetPackageVersion" | "replacementPackageVersion">,
+) => PackageVersionMetadata["engines"]
+
+/**
+ * Creates the reader of the runtimes that a package's releases and its replacement's releases support. The reader keeps
+ * their metadata alone, so the release notes are freed once the package's changes are collected.
+ */
+export function createReleaseEnginesReader(
+	{ packageMetadataByVersion }: PackageReleaseEvidence,
+	replacementEvidence: PackageReleaseEvidence | null,
+): ReleaseEnginesReader {
+	const replacementMetadataByVersion = replacementEvidence?.packageMetadataByVersion ?? {}
+
+	// read the release that the change moves to, one of the replacement or one of the package itself
+	return ({ replacementPackageVersion, targetPackageVersion = "" }) => {
+		const versionMetadata = replacementPackageVersion
+			? replacementMetadataByVersion[replacementPackageVersion]
+			: packageMetadataByVersion[targetPackageVersion]
+		return versionMetadata?.engines
+	}
 }
 
 /**

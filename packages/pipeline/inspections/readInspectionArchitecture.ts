@@ -12,6 +12,7 @@ import { type BuiltPrompt, fetchPromptTemplate } from "@carlnotes/models/prompts
 import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
+import type { PackageRepository } from "./dependencyAddresses"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import { isReadmePath } from "./inspectionFileRules"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
@@ -71,8 +72,8 @@ export type ReadInspectionArchitectureOptions = {
 	riskPlaces: RiskPlace[]
 	// the Topic's active field notes, newest first, as background
 	fieldNotes?: string[]
-	// whether the repository is private. a private repository's manifests hide every git address. left out means private
-	isPrivateRepository?: boolean
+	// the repository that the files belong to, which decides the server names that a model may read
+	repository: PackageRepository
 	limitCents: number
 }
 
@@ -187,7 +188,7 @@ export async function buildArchitectureReadPrompt({
 	findings,
 	riskPlaces,
 	fieldNotes = [],
-	isPrivateRepository,
+	repository,
 }: Omit<ReadInspectionArchitectureOptions, "limitCents" | "litellmApiKey">): Promise<BuiltPrompt> {
 	// the tree listing in path order, limited, with each file's size
 	const sortedEntries = treeEntries.toSorted((a, b) => a.path.localeCompare(b.path))
@@ -212,7 +213,12 @@ export async function buildArchitectureReadPrompt({
 	])
 
 	// the files as a model may read them
-	const modelFiles = redactInspectionModelFiles(inspectionKind, snapshotFiles, snapshotFiles, { isPrivateRepository })
+	const modelFiles = redactInspectionModelFiles({
+		inspectionKind,
+		selectionFiles: snapshotFiles,
+		snapshotFiles,
+		repository,
+	})
 
 	// every repository and model value fenced, and the block fenced by its own writer
 	const untrustedValues = {

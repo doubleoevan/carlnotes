@@ -36,7 +36,12 @@ const REGISTRY_NAMES: Record<PackageEcosystem, RegistryNames> = {
 	maven: {
 		registryName: "Maven Central",
 		metadataName: "Maven Central metadata",
-		toStatusReason: toMavenStatusReason,
+		toStatusReason: (status) => toRegistryStatusReason("Maven Central", status),
+	},
+	composer: {
+		registryName: "Packagist",
+		metadataName: "Packagist metadata",
+		toStatusReason: (status) => toRegistryStatusReason("Packagist", status),
 	},
 }
 
@@ -93,6 +98,26 @@ export function unconfirmedPackageReason(ecosystem: PackageEcosystem, packageLab
 	return `Carl skipped the ${registryName} lookup because he couldn’t confirm this ${packageLabel} was public.`
 }
 
+/**
+ * Explains how many packages were left out because a repository requires more of them than one Inspection looks up.
+ */
+export function skippedPackagesReason(
+	packageEcosystem: PackageEcosystem,
+	checkedPackageCount: number,
+	packageCount: number,
+): string {
+	const { registryName } = REGISTRY_NAMES[packageEcosystem]
+	const skippedPackageCount = (packageCount - checkedPackageCount).toLocaleString("en")
+	return `Carl looks up at most ${checkedPackageCount.toLocaleString("en")} packages on ${registryName}, so he skipped ${skippedPackageCount}.`
+}
+
+/**
+ * Explains why the rest of a registry's packages were not looked up in a stopped Inspection.
+ */
+export function stoppedLookupsReason(packageEcosystem: PackageEcosystem): string {
+	return `The Inspection was stopped before Carl looked up every package on ${REGISTRY_NAMES[packageEcosystem].registryName}.`
+}
+
 // how many gaps one report lists. a build whose parent cannot be read has one for each package that the parent manages
 const MAX_LISTED_GAPS = 2_000
 
@@ -136,14 +161,15 @@ export function packageRegistryFailureReason(error: unknown, ecosystem: PackageE
 	return `Couldn’t read the package metadata from ${registryName}.`
 }
 
-function toMavenStatusReason(status: number): string {
-	// a package that Maven Central does not publish has no page to read
+// explain a failed request to Maven Central or Packagist. both registries refuse a request after too many others
+function toRegistryStatusReason(registryName: string, status: number): string {
+	// name no page for a package that the registry does not publish
 	if (status === 404) {
-		return "Maven Central did not list this package."
+		return `${registryName} did not list this package.`
 	}
 	return status === 429
-		? "Maven Central limited requests for this package."
-		: `Maven Central returned HTTP ${status} for the package.`
+		? `${registryName} limited requests for this package.`
+		: `${registryName} returned HTTP ${status} for the package.`
 }
 
 /**

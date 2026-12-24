@@ -32,10 +32,6 @@ pub(super) const PASS_THROUGH_METHODS: [&str; 17] = [
     "separated",
 ];
 
-/// Limits the text that the names of one file give to its checks, as a multiple of the file's length. Without the limit
-/// a file whose calls all name one long query takes minutes.
-pub(super) const NAMED_TEXT_RATIO: usize = 10;
-
 /// Lists the calls that wrap their one argument: a constructor of a wrapper type or a variant of the prelude.
 const WRAPPER_CALLS: [&str; 10] = [
     "Arc::new",

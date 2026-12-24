@@ -18,6 +18,7 @@ import * as inspectionCost from "./inspectionCost"
 import * as inspectionFieldNotes from "./inspectionFieldNotes"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import * as inspectionStages from "./inspectionStages"
+import { toPinnedInspection } from "./pinnedInspectionTestFixtures"
 import { EMPTY_ARCHITECTURE } from "./readInspectionArchitecture"
 import {
 	buildInspectionFieldNotesPrompt,
@@ -77,17 +78,7 @@ async function runFieldNotesStep({
 	)
 
 	// the pinned Inspection, its checkpoint, the Topic's field notes, the charge, and the page copies' clear
-	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue({
-		cost: "0",
-		inspectionId: "inspection-1",
-		topicId: "topic-1",
-		ownerId: "owner-1",
-		inspectionKind,
-		commitSha: "abc1234",
-		modulePaths: null,
-		startedAt: new Date("2026-12-04T00:00:00Z"),
-		repository: { githubRepositoryId: 1, githubOwner: "acme", githubName: "shop", visibility: "public" },
-	})
+	spyOn(inspectionStages, "loadPinnedInspection").mockResolvedValue(toPinnedInspection({ inspectionKind }))
 	spyOn(inspectionStages, "toPinnedCheckpointStore").mockReturnValue({ read: async () => checkpoint, write: mock() })
 	spyOn(inspectionFieldNotes, "loadActiveInspectionFieldNotes").mockResolvedValue(FIELD_NOTES)
 	spyOn(inspectionFieldNotes, "loadRejectedInspectionFieldNoteTexts").mockResolvedValue(REJECTED_FIELD_NOTES)

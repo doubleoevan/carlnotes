@@ -1,0 +1,341 @@
+{
+	"files": {
+		"composer.json": "{\n    \"name\": \"carlnotes-fixtures/stock-desk\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.2\",\n        \"guzzlehttp/guzzle\": \"^7.9\",\n        \"league/csv\": \"^9.18\",\n        \"moneyphp/money\": \"^4.6\",\n        \"nesbot/carbon\": \"^3.8\",\n        \"phpoffice/phpexcel\": \"^1.8\",\n        \"setasign/fpdf\": \"^1.8\"\n    },\n    \"require-dev\": {\n        \"phpunit/phpunit\": \"^11.5\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"App\\\\\": \"app/\"\n        }\n    },\n    \"scripts\": {\n        \"test\": \"phpunit\"\n    }\n}\n",
+		"app/Services/SupplierPrices.php": "<?php\n\nnamespace App\\Services;\n\nuse GuzzleHttp\\Client;\n\nclass SupplierPrices\n{\n    public function __construct(private Client $client)\n    {\n    }\n\n    public function load(string $supplierUrl): string\n    {\n        return (string) $this->client->request('GET', $supplierUrl)->getBody();\n    }\n}\n",
+		"app/Services/PriceList.php": "<?php\n\nnamespace App\\Services;\n\nuse Money\\Money;\n\nclass PriceList\n{\n    public function total(Money $price, int $count): Money\n    {\n        return $price->multiply($count);\n    }\n}\n",
+		"app/Services/LabelPrinter.php": "<?php\n\nnamespace App\\Services;\n\nuse FPDF;\n\nclass LabelPrinter\n{\n    public function print(string $sku): string\n    {\n        $page = new FPDF();\n        $page->AddPage();\n        $page->Write(10, $sku);\n\n        return $page->Output('S');\n    }\n}\n",
+		"app/Exports/StockSheet.php": "<?php\n\nnamespace App\\Exports;\n\nuse PHPExcel;\n\nclass StockSheet\n{\n    public function build(string $title): PHPExcel\n    {\n        $workbook = new PHPExcel();\n        $workbook->getProperties()->setTitle($title);\n\n        return $workbook;\n    }\n}\n",
+		"app/Imports/StockFile.php": "<?php\n\nnamespace App\\Imports;\n\nuse League\\Csv\\Reader;\n\nclass StockFile\n{\n    public function rows(string $path): iterable\n    {\n        return Reader::createFromPath($path)->getRecords();\n    }\n}\n",
+		"app/Calendar/Carbon.php": "<?php\n\nnamespace App\\Calendar;\n\nclass Carbon\n{\n    public static function parse(string $week): int\n    {\n        return (int) substr($week, -2);\n    }\n}\n",
+		"app/Calendar/StockWeek.php": "<?php\n\nnamespace App\\Calendar;\n\nclass StockWeek\n{\n    public function number(string $week): int\n    {\n        return Carbon::parse($week);\n    }\n}\n",
+		"labels/composer.json": "{\n    \"name\": \"carlnotes-fixtures/labels\",\n    \"type\": \"project\",\n    \"require\": {\n        \"php\": \"^8.2\",\n        \"example/barcode-writer\": \"^1.0\",\n        \"example/barcode-writer-legacy\": \"^1.0\",\n        \"league/flysystem\": \"^2.5\"\n    },\n    \"require-dev\": {\n        \"phpunit/phpunit\": \"^11.5\"\n    },\n    \"autoload\": {\n        \"psr-4\": {\n            \"Labels\\\\\": \"src/\"\n        }\n    }\n}\n",
+		"labels/src/LabelFiles.php": "<?php\n\nnamespace Labels;\n\nuse League\\Flysystem\\Filesystem;\n\nclass LabelFiles\n{\n    public function __construct(private Filesystem $files)\n    {\n    }\n\n    public function names(): array\n    {\n        $names = [];\n        foreach ($this->files->listContents('labels') as $file) {\n            $names[] = $file->path();\n        }\n\n        return $names;\n    }\n}\n",
+		"labels/src/BarcodeLabel.php": "<?php\n\nnamespace Labels;\n\nuse Barcodes\\BarcodeWriter;\n\nclass BarcodeLabel\n{\n    public function __construct(private BarcodeWriter $writer)\n    {\n    }\n\n    public function draw(string $sku): string\n    {\n        return $this->writer->write($sku);\n    }\n}\n"
+	},
+	"metadata": {
+		"composer.lock": "{\n    \"content-hash\": \"453f8aaec62696ac61c5b08ff65b5e49\",\n    \"packages\": [\n        {\n            \"name\": \"guzzlehttp/guzzle\",\n            \"version\": \"7.9.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/guzzle.git\",\n                \"reference\": \"83a4af94ebb966b7d3a4e8cb6d7b7b2768af29f2\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-4\": {\n                    \"GuzzleHttp\\\\\": \"src/\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        },\n        {\n            \"name\": \"league/csv\",\n            \"version\": \"9.18.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/csv.git\",\n                \"reference\": \"c3755bfb819bac1b782a99f15d77e6f2a6b1d48a\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-4\": {\n                    \"League\\\\Csv\\\\\": \"src\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        },\n        {\n            \"name\": \"moneyphp/money\",\n            \"version\": \"v4.6.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/money.git\",\n                \"reference\": \"03d5fdfa4aace2a5ac523cb30192a9c676b7c79c\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-4\": {\n                    \"Money\\\\\": \"src/\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        },\n        {\n            \"name\": \"nesbot/carbon\",\n            \"version\": \"3.8.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/carbon.git\",\n                \"reference\": \"e92a5885f859aad75dee9bb6094d68f25fccab3d\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-4\": {\n                    \"Carbon\\\\\": \"src/Carbon/\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        },\n        {\n            \"name\": \"phpoffice/phpexcel\",\n            \"version\": \"1.8.1\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/phpexcel.git\",\n                \"reference\": \"8205d304512cd10bd760b63fa40a6eaaac98e9d4\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-0\": {\n                    \"PHPExcel\": \"Classes/\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        },\n        {\n            \"name\": \"setasign/fpdf\",\n            \"version\": \"1.8.5\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/fpdf.git\",\n                \"reference\": \"3193480be1bfc20beaa23e0fa4e4d8b182659b8d\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"classmap\": [\n                    \"fpdf.php\"\n                ]\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        }\n    ],\n    \"packages-dev\": [\n        {\n            \"name\": \"phpunit/phpunit\",\n            \"version\": \"11.5.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/phpunit.git\",\n                \"reference\": \"b028f23c04022f7315378a8cc3a5a6d7f83ee4d8\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"classmap\": [\n                    \"src/\"\n                ]\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        }\n    ],\n    \"platform\": {\n        \"php\": \"^8.2\"\n    },\n    \"platform-dev\": {}\n}\n",
+		"labels/composer.lock": "{\n    \"content-hash\": \"8f89c3a8749d22555e0210e5164c342b\",\n    \"packages\": [\n        {\n            \"name\": \"example/barcode-writer\",\n            \"version\": \"1.0.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/barcode-writer.git\",\n                \"reference\": \"bf4ed26eba068299d582fdaba8b848b9441f5274\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-4\": {\n                    \"Barcodes\\\\\": \"src/\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        },\n        {\n            \"name\": \"example/barcode-writer-legacy\",\n            \"version\": \"1.0.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/barcode-writer-legacy.git\",\n                \"reference\": \"a5618c794e439b54164f5c6f3c7e6a860bc19194\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-4\": {\n                    \"Barcodes\\\\\": \"lib/\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        },\n        {\n            \"name\": \"league/flysystem\",\n            \"version\": \"2.5.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/flysystem.git\",\n                \"reference\": \"c369603eb3360aafb58dc87ce1618d5ea91ec634\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"psr-4\": {\n                    \"League\\\\Flysystem\\\\\": \"src\"\n                }\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        }\n    ],\n    \"packages-dev\": [\n        {\n            \"name\": \"phpunit/phpunit\",\n            \"version\": \"11.5.0\",\n            \"source\": {\n                \"type\": \"git\",\n                \"url\": \"https://github.com/carlnotes-fixtures/phpunit.git\",\n                \"reference\": \"b028f23c04022f7315378a8cc3a5a6d7f83ee4d8\"\n            },\n            \"type\": \"library\",\n            \"autoload\": {\n                \"classmap\": [\n                    \"src/\"\n                ]\n            },\n            \"notification-url\": \"https://packagist.org/downloads/\"\n        }\n    ],\n    \"platform\": {\n        \"php\": \"^8.2\"\n    },\n    \"platform-dev\": {}\n}\n"
+	},
+	"sources": {
+		"guzzlehttp/guzzle": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/guzzlehttp/guzzle",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/guzzle",
+			"latest": "7.10.0",
+			"versions": {
+				"7.9.0": {
+					"engines": {
+						"php": "^7.2.5 || ^8.0"
+					}
+				},
+				"7.10.0": {
+					"engines": {
+						"php": "^7.2.5 || ^8.0"
+					}
+				}
+			},
+			"dates": {
+				"7.9.0": "2026-08-11T00:00:00Z",
+				"7.10.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "7.10.0",
+					"text": "## New features\n- `Client::request()` now supports a deadline.",
+					"url": "https://github.com/carlnotes-fixtures/guzzle/releases/tag/7.10.0"
+				}
+			],
+			"archived": false
+		},
+		"league/csv": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/league/csv",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/csv",
+			"latest": "9.21.0",
+			"versions": {
+				"9.18.0": {
+					"engines": {
+						"php": "^8.1.2"
+					}
+				},
+				"9.21.0": {
+					"engines": {
+						"php": "^8.4"
+					}
+				}
+			},
+			"dates": {
+				"9.18.0": "2026-08-11T00:00:00Z",
+				"9.21.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "9.21.0",
+					"text": "## New features\n- `Reader::createFromPath()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/csv/releases/tag/9.21.0"
+				}
+			],
+			"archived": false
+		},
+		"moneyphp/money": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/moneyphp/money",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/money",
+			"latest": "v4.6.0",
+			"versions": {
+				"v4.6.0": {
+					"engines": {
+						"php": "~8.1.0 || ~8.2.0 || ~8.3.0 || ~8.4.0"
+					}
+				}
+			},
+			"dates": {
+				"v4.6.0": "2026-08-11T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "v4.6.0",
+					"text": "## New features\n- `Money::multiply()` now supports a rounding mode.",
+					"url": "https://github.com/carlnotes-fixtures/money/releases/tag/v4.6.0"
+				}
+			],
+			"archived": false
+		},
+		"nesbot/carbon": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/nesbot/carbon",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/carbon",
+			"latest": "3.9.0",
+			"versions": {
+				"3.8.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				},
+				"3.9.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				}
+			},
+			"dates": {
+				"3.8.0": "2026-08-11T00:00:00Z",
+				"3.9.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "3.9.0",
+					"text": "## New features\n- `Carbon::parse()` now supports week numbers.",
+					"url": "https://github.com/carlnotes-fixtures/carbon/releases/tag/3.9.0"
+				}
+			],
+			"archived": false
+		},
+		"phpoffice/phpexcel": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/phpoffice/phpexcel",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/phpexcel",
+			"latest": "1.8.1",
+			"versions": {
+				"1.8.1": {
+					"engines": {
+						"php": "^5.2 || ^7.0 || ^8.0"
+					},
+					"deprecated": "Package marked as abandoned on Packagist",
+					"replacementPackageName": "phpoffice/phpspreadsheet"
+				}
+			},
+			"dates": {
+				"1.8.1": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"phpoffice/phpspreadsheet": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/phpoffice/phpspreadsheet",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/phpspreadsheet",
+			"latest": "4.2.0",
+			"versions": {
+				"3.9.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				},
+				"4.2.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				}
+			},
+			"dates": {
+				"3.9.0": "2026-08-11T00:00:00Z",
+				"4.2.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"setasign/fpdf": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/setasign/fpdf",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/fpdf",
+			"latest": "1.8.6",
+			"versions": {
+				"1.8.5": {},
+				"1.8.6": {}
+			},
+			"dates": {
+				"1.8.5": "2026-08-11T00:00:00Z",
+				"1.8.6": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.8.6",
+					"text": "## New features\n- `FPDF::Output()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/fpdf/releases/tag/1.8.6"
+				}
+			],
+			"archived": false
+		},
+		"example/barcode-writer": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/example/barcode-writer",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/barcode-writer",
+			"latest": "1.1.0",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				},
+				"1.1.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z",
+				"1.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.1.0",
+					"text": "## New features\n- `BarcodeWriter::write()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/barcode-writer/releases/tag/1.1.0"
+				}
+			],
+			"archived": false
+		},
+		"example/barcode-writer-legacy": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/example/barcode-writer-legacy",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/barcode-writer-legacy",
+			"latest": "1.1.0",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				},
+				"1.1.0": {
+					"engines": {
+						"php": "^8.1"
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z",
+				"1.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.1.0",
+					"text": "## New features\n- `BarcodeWriter::write()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/barcode-writer-legacy/releases/tag/1.1.0"
+				}
+			],
+			"archived": false
+		},
+		"league/flysystem": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/league/flysystem",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/flysystem",
+			"latest": "3.0.0",
+			"versions": {
+				"2.5.0": {
+					"engines": {
+						"php": "^7.2 || ^8.0"
+					}
+				},
+				"3.0.0": {
+					"engines": {
+						"php": "^8.0.2"
+					}
+				}
+			},
+			"dates": {
+				"2.5.0": "2026-08-11T00:00:00Z",
+				"3.0.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "3.0.0",
+					"text": "Breaking: `Filesystem::listContents()` now returns a generator.",
+					"url": "https://github.com/carlnotes-fixtures/flysystem/releases/tag/3.0.0"
+				}
+			],
+			"archived": false
+		},
+		"phpunit/phpunit": {
+			"ecosystem": "composer",
+			"url": "https://packagist.org/packages/phpunit/phpunit",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/phpunit",
+			"latest": "11.5.0",
+			"versions": {
+				"11.5.0": {
+					"engines": {
+						"php": ">=8.2"
+					}
+				}
+			},
+			"dates": {
+				"11.5.0": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		}
+	},
+	"planted": ["app/Services/SupplierPrices.php", "app/Exports/StockSheet.php", "labels/src/LabelFiles.php"],
+	"clean": [
+		"app/Services/PriceList.php",
+		"app/Services/LabelPrinter.php",
+		"app/Imports/StockFile.php",
+		"app/Calendar/StockWeek.php",
+		"labels/src/BarcodeLabel.php"
+	],
+	"expected": {
+		"app/Services/SupplierPrices.php": [
+			"adopt",
+			"Move guzzlehttp/guzzle to 7.10.0",
+			"- `Client::request()` now supports a deadline.",
+			"https://github.com/carlnotes-fixtures/guzzle/releases/tag/7.10.0",
+			"The requirement at `composer.json:6` allows 7.10.0. In the repository root, run `composer update guzzlehttp/guzzle --with-dependencies`, `composer validate --no-check-publish` and `composer test`. If Composer reports a conflict or keeps the old version, `composer why-not guzzlehttp/guzzle 7.10.0 --locked` names the packages that hold it back. Upgrade them too, with `--with-all-dependencies` instead of `--with-dependencies`.",
+			"app/Services/SupplierPrices.php:15"
+		],
+		"app/Exports/StockSheet.php": [
+			"replace",
+			"Replace phpoffice/phpexcel with phpoffice/phpspreadsheet",
+			"https://packagist.org/packages/phpoffice/phpexcel",
+			"Change each use of phpoffice/phpexcel. In the repository root, run `composer remove phpoffice/phpexcel --no-update`, `composer require \"phpoffice/phpspreadsheet:^4.2\" --with-dependencies`, `composer validate --no-check-publish` and `composer test`. If Composer reports a conflict, upgrade the packages that cause it too, with `--with-all-dependencies` instead of `--with-dependencies`.",
+			"app/Exports/StockSheet.php:11, app/Exports/StockSheet.php:12"
+		],
+		"labels/src/LabelFiles.php": [
+			"review",
+			"Check league/flysystem 3.0.0 for compatibility with the affected uses. Plan the necessary changes before upgrading.",
+			"https://github.com/carlnotes-fixtures/flysystem/releases/tag/3.0.0",
+			"The requirement at `labels/composer.json:8` does not allow 3.0.0. In `labels`, run `composer require \"league/flysystem:^3.0\" --with-dependencies`, `composer validate --no-check-publish` and `vendor/bin/phpunit`. If Composer reports a conflict or keeps the old version, `composer why-not league/flysystem 3.0.0 --locked` names the packages that hold it back. Upgrade them too, with `--with-all-dependencies` instead of `--with-dependencies`.",
+			"labels/src/LabelFiles.php:16"
+		]
+	}
+}

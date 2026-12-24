@@ -72,7 +72,7 @@ export const stubbedFixPromptRead: StubbedFixPromptRead = { finding: null, sentQ
 export function stubFixPromptRoute(): void {
 	// the finding, and a pool that returns its fix sketch
 	stubbedFixPromptRead.finding = FINDING
-	const fixSketchRow = [toStoredText("const customers = await loadCustomers(customerIds)"), "small", null]
+	const fixSketchRow = [toStoredText("const customers = await loadCustomers(customerIds)"), "small", null, null]
 	stubbedFixPromptRead.sentQueries = stubConnectionPool(({ text }) =>
 		text.startsWith('select "fix_sketch"') ? [fixSketchRow] : [],
 	)

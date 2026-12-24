@@ -4,6 +4,7 @@ import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { files, source } from "./packageChangeTestFixtures"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
 
 test("unproven private names never leave the reader", async () => {
@@ -83,6 +84,7 @@ test("the Performance guidance step cannot remove a verified Tech Stack adoption
 		inspectionKind: "upgrades",
 		reservedCents: 100,
 		snapshotFiles: files,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		storedFindings: [],
 		checkpointStore: {

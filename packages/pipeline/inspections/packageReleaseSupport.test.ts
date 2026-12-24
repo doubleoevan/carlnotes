@@ -20,6 +20,10 @@ test.each<[PackageEcosystem, string, string, boolean]>([
 	["maven", "33.4.0-jre", "33.5.0-android", false],
 	["maven", "33.4.0", "33.5.0-jre", false],
 	["maven", "2.0.0-incubating", "2.1.0", true],
+	// Composer writes a release with and without a `v`
+	["composer", "7.8.1", "v7.10.0", true],
+	["composer", "v7.10.0", "7.10.0", false],
+	["composer", "1.0.0", "2.0.0-RC1", false],
 ])("%s %s then %s", (ecosystem, installedPackageVersion, packageVersion, isLater) => {
 	const releaseEvidence = { publishedAtByPackageVersion: {} }
 	expect(isLaterRelease({ ecosystem, installedPackageVersion }, releaseEvidence, packageVersion)).toBe(isLater)

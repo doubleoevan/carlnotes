@@ -70,7 +70,10 @@ function toEntityCharacter(entityName: string): string | null {
  * whitespace collapsed. A link keeps its text and loses its url.
  */
 export function toHtmlText(html: string): string {
-	return toOneLineText(toDecodedHtmlEntities(html.replace(/<[^>]*>/g, " ")))
+	// stop at the last closing bracket, so a long run of opening ones is read once
+	const lastTagEnd = html.lastIndexOf(">") + 1
+	const textWithoutTags = html.slice(0, lastTagEnd).replace(/<[^>]*>/g, " ") + html.slice(lastTagEnd)
+	return toOneLineText(toDecodedHtmlEntities(textWithoutTags))
 }
 
 /**

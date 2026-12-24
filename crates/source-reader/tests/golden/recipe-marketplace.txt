@@ -1,0 +1,580 @@
+performance candidate app/Evaluation/ReviewDigest.php:20 unboundedRead PHP Review::all
+performance candidate app/Http/Controllers/CurrencyController.php:14 blockingRequest PHP file_get_contents
+performance candidate app/Http/Controllers/OrderPageController.php:28 blockingRequest PHP Http::timeout->post
+performance candidate app/Http/Resources/OrderResource.php:19 loopQuery PHP Order->cook
+performance candidate app/Jobs/CheckWebhook.php:10 workerQueue PHP CheckWebhook implements ShouldQueue
+performance candidate app/Jobs/NotifyKitchen.php:10 workerQueue PHP NotifyKitchen implements ShouldQueue
+performance candidate app/Jobs/RefreshIngredientPrices.php:9 workerQueue PHP RefreshIngredientPrices implements ShouldQueue
+performance candidate app/Jobs/ResizePhoto.php:10 workerQueue PHP ResizePhoto implements ShouldQueue
+performance candidate app/Services/IngredientPrices.php:22 blockingRequest PHP Http::pool
+performance candidate app/Services/IngredientPrices.php:22 unboundedRead PHP Http::pool
+performance candidate app/Services/IngredientPrices.php:37 blockingRequest PHP Http::pool
+performance candidate app/Services/KitchenBoard.php:21 loopQuery PHP OrderQueries->countOpen
+performance candidate app/Services/OrderExport.php:21 unboundedRead PHP Order::where->orderBy->get
+performance candidate app/Services/SalesReport.php:24 loopQuery PHP Order->bundle
+performance candidate resources/views/recipes/index.blade.php:5 loopQuery PHP Recipe->cook
+performance file README.md 15340a977451335ccba14a14b98a9a9b91d89eee8d03f8ee401e4e59be741e2e 16
+performance file app/Enums/OrderStatus.php 4b88bf9703bc98f02af4075fa627d4c22eeeaaf3280d7d0070de9928c998af86 16
+performance file app/Evaluation/ReviewDigest.php 9788c5d32b9c59723129ef0eda1906d2bea47c209a27845514680ba7685a8dad 37
+performance file app/Facades/Reviews.php d9c4f0002175541b96f79b1c60160666dfebbe60700a5e93063170c665765944 20
+performance file app/Http/Controllers/Api/BundleController.php 79bef1eb703960dac1bca5b240377bee351b79c1a9bfe79d81e837192c72f2eb 16
+performance file app/Http/Controllers/Api/ExportController.php 42e3d4610eb87c7a0fe94c75162b021520fef67f016fe032fe00c470788adc79 27
+performance file app/Http/Controllers/Api/KitchenController.php 36e5fa51c0aa1b02265b876e8ca69c03e6442ac9bfddf023917f629dbec3ee10 18
+performance file app/Http/Controllers/Api/OrderController.php ef1c8aafe24a343ce79423a8ae5fd9491150238b27cf15fad30315bfc913b0a7 27
+performance file app/Http/Controllers/Api/RecipeController.php 2e63deabf174169bd57d8314f34d5fa5d864a4253558d7aa148f28fdd4f2293d 31
+performance file app/Http/Controllers/Api/SupplierController.php 57b96b0cd95637472c8e3929118492dd5c6d7316c0e943ce87e743b7f24cdf9c 26
+performance file app/Http/Controllers/CurrencyController.php 854d8b53010a9f6b21a1eaad517f085685fd1d66e1c35100463d1e10946b4a9d 26
+performance file app/Http/Controllers/OrderPageController.php a9f73173f1b8cc0ac2bac86008521bc4ffaaa2df5ddafe2d615957aa69336efc 46
+performance file app/Http/Controllers/RecipePageController.php fac61daa4b3227081cd99462f95bd9570fdb562a97141daf2b8c881fbf40231a 22
+performance file app/Http/Controllers/SalesReportController.php aa9cd3a1729e720379fa551c31a17f9ac845261284509d6a81e70a05b671eea7 23
+performance file app/Http/Resources/BundleResource.php a51a66a9e77ea6c4826ec5298ee47747bf863d7868f8a32818a3d5551b11c6a9 23
+performance file app/Http/Resources/OrderResource.php 0fa3c012b1e120084c3b4de0894f78245ddbec8106a9a9e9f7c4114bb601a4cb 24
+performance file app/Jobs/CheckWebhook.php 30ee6232b04629a3eb475b432902140dee3d007bc3581730c7306da57fe901e6 24
+performance file app/Jobs/NotifyKitchen.php e130a51165e37465373fc1850f4398cd92915e55bd87192cc2ad0a3cb81cd18b 24
+performance file app/Jobs/RefreshIngredientPrices.php 3315186e4614eecdefe77161324ae51b216a3df58642d0431c7a3d647d1475fe 32
+performance file app/Jobs/ResizePhoto.php 8de18ef7f64dba742f78094b57db168938b366a47a051a592273f5ab6afe5a60 32
+performance file app/Models/Bundle.php 595d919c391026d85dce7640626be7fa8b2544cd8bd78b1bc4517257239f3ca3 17
+performance file app/Models/Cook.php 05dde6aac8ae0da95e2902c65ce996df9ceced3cb657f3fd0b7f295466ef8dfb 24
+performance file app/Models/Order.php 0ed5c5156da7e028ebac5de9ed761ee8f9d35225a167c109c63d269ff1c609ed 33
+performance file app/Models/Recipe.php af7fbe7eeb0f295d6e832094756683ba1c1abbf6076882107b79a7a59fab373d 23
+performance file app/Models/Review.php 4ce07e6fb57ac77ab8703a367d63208d49adaf335e08afdefacbf5ae8dfce1af 17
+performance file app/Models/Supplier.php 22a0ead66b39900a496de36bb10274404433d7b04bbfb7ff8ad7708fb15bb23c 13
+performance file app/Models/User.php 813a519752c5f2bd01d971f3f34b19869fd1ff7f172604a643499d530ba2fab8 22
+performance file app/Providers/HorizonServiceProvider.php 75b208cda6abb35cb7d95c04bc649f112d8fdb0caf4524fa2e74d9432e3ca66d 18
+performance file app/Queries/OrderQueries.php c93d44b2bdaadfde1d5636482b469548f4afedb84e84231463b4b193b700fab6 51
+performance file app/Services/IngredientPrices.php 5308e9586369cfe429a9821f7c8cb178aed6b95c0a824b4b40f6b6986241bc55 57
+performance file app/Services/KitchenBoard.php b1ecc90a9156221786e396b76eee6fd5c3cf8873de2928ebc8a47548f8bb753e 40
+performance file app/Services/OrderExport.php 472f883dbe92ba19cde8cc6aad9db50182df2c5b2cfff12490ca80cc3f442a38 51
+performance file app/Services/PayoutCalculator.php 0137d09372b2dbaa268d478fa4ebadd98c789ea8d4f1c2377b2e63ddf1b437d9 33
+performance file app/Services/RecipeSearch.php 35789494e8e3ef659c238f390772185e2f3868f7f45663b6c80fb3f9d03e471e 26
+performance file app/Services/SalesReport.php 1e73d94aec9909a781315fc3668396cc536d0ff6ab9abee5e5a7c8307bb1cdc5 50
+performance file app/Support/money.php 438490259abd3f50ba2dab21d4e13b477d74b360856846fe22911e16e05b91dc 12
+performance file bootstrap/app.php 15fce00eeee4e784d8b75c5e92d2db99a159a0e04a51ff728dca06cdc0263267 20
+performance file bootstrap/providers.php ec68511d7b5edb335abff23de7e262e068a732669085afef21f758c6b32ce0c0 6
+performance file composer.json cbfd9b1e7bab5d7007a477003f1a93b391639879a15c0dd8951355c4c4dee995 31
+performance file config/horizon.php 657a84a0770eed26e2b86df87aa4532f549f2a050482fd1fee4d40b7cef343c4 34
+performance file config/services.php 2b3459f8d64b1acf685b40959207c454c9b3ef312530426ee311a5369b951035 8
+performance file database/migrations/2026_01_10_000000_create_marketplace_tables.php ea1251c25c0bcf6a8a024de3438cf49d51fcd06bdf1774543fa399a32f3e8ddd 67
+performance file database/seeders/DemoSeeder.php 2509b2b7f70b52c21bcd723edc71583e1fdf6182733f8655484e05a29215b596 18
+performance file resources/views/components/layout.blade.php 73f1f94d8d3bbf13dabbd5a0e8958100749f89d324a25282af57cb4cd06de56a 12
+performance file resources/views/cooks/report.blade.php e04f11fbf696109d8b0ad5948f06ad5ea010c3c47955eb83c4a2e58c094ba68c 22
+performance file resources/views/orders/index.blade.php 36ba7dade845448f0a719289024ddaa72cae636767f7c6c9da0a4c8a02dd1204 15
+performance file resources/views/recipes/index.blade.php e634c034b0ea38b9a9a74d7eaf3eee8a9dfd562f471b952a10d3663275b39b78 11
+performance file resources/views/recipes/show.blade.php 6e3cf65d1c027c624c122d7567eaba4b70d450199d92757c573074431969825f 11
+performance file resources/views/welcome.blade.php 478032da26f57799d33d55cbc2339db11269a9bd01a66a8d947f78cc4d4ab7ef 5
+performance file routes/api.php 7a0d98714585d043e242cfe1d87dfa665085bc45fa304aad3e73b31e9dbcf0b2 23
+performance file routes/web.php 988061ac53eb6419b5d8a34ad2b18575a2caf9cac38c760b889a334388bfe721 21
+performance reference app/Evaluation/ReviewDigest.php app/Models/Review.php
+performance reference app/Facades/Reviews.php app/Evaluation/ReviewDigest.php
+performance reference app/Http/Controllers/Api/BundleController.php app/Http/Resources/BundleResource.php
+performance reference app/Http/Controllers/Api/BundleController.php app/Models/Bundle.php
+performance reference app/Http/Controllers/Api/ExportController.php app/Services/OrderExport.php
+performance reference app/Http/Controllers/Api/KitchenController.php app/Services/KitchenBoard.php
+performance reference app/Http/Controllers/Api/OrderController.php app/Http/Resources/OrderResource.php
+performance reference app/Http/Controllers/Api/OrderController.php app/Models/Order.php
+performance reference app/Http/Controllers/Api/RecipeController.php app/Jobs/ResizePhoto.php
+performance reference app/Http/Controllers/Api/RecipeController.php app/Models/Cook.php
+performance reference app/Http/Controllers/Api/RecipeController.php app/Models/Recipe.php
+performance reference app/Http/Controllers/Api/RecipeController.php app/Services/RecipeSearch.php
+performance reference app/Http/Controllers/Api/SupplierController.php app/Jobs/CheckWebhook.php
+performance reference app/Http/Controllers/Api/SupplierController.php app/Jobs/RefreshIngredientPrices.php
+performance reference app/Http/Controllers/OrderPageController.php app/Enums/OrderStatus.php
+performance reference app/Http/Controllers/OrderPageController.php app/Jobs/NotifyKitchen.php
+performance reference app/Http/Controllers/OrderPageController.php app/Models/Order.php
+performance reference app/Http/Controllers/OrderPageController.php app/Models/User.php
+performance reference app/Http/Controllers/OrderPageController.php resources/views/orders/index.blade.php
+performance reference app/Http/Controllers/RecipePageController.php app/Models/Recipe.php
+performance reference app/Http/Controllers/RecipePageController.php resources/views/recipes/index.blade.php
+performance reference app/Http/Controllers/RecipePageController.php resources/views/recipes/show.blade.php
+performance reference app/Http/Controllers/SalesReportController.php app/Facades/Reviews.php
+performance reference app/Http/Controllers/SalesReportController.php app/Models/Cook.php
+performance reference app/Http/Controllers/SalesReportController.php app/Services/SalesReport.php
+performance reference app/Http/Controllers/SalesReportController.php resources/views/cooks/report.blade.php
+performance reference app/Jobs/NotifyKitchen.php app/Models/Order.php
+performance reference app/Jobs/RefreshIngredientPrices.php app/Services/IngredientPrices.php
+performance reference app/Models/Bundle.php app/Models/Cook.php
+performance reference app/Models/Cook.php app/Models/Order.php
+performance reference app/Models/Cook.php app/Models/Recipe.php
+performance reference app/Models/Order.php app/Enums/OrderStatus.php
+performance reference app/Models/Order.php app/Models/Bundle.php
+performance reference app/Models/Order.php app/Models/Cook.php
+performance reference app/Models/Order.php app/Models/User.php
+performance reference app/Models/Recipe.php app/Models/Cook.php
+performance reference app/Models/Recipe.php app/Models/Review.php
+performance reference app/Models/Review.php app/Models/Recipe.php
+performance reference app/Models/User.php app/Models/Order.php
+performance reference app/Queries/OrderQueries.php app/Enums/OrderStatus.php
+performance reference app/Queries/OrderQueries.php app/Models/Cook.php
+performance reference app/Queries/OrderQueries.php app/Models/Order.php
+performance reference app/Services/IngredientPrices.php app/Models/Supplier.php
+performance reference app/Services/KitchenBoard.php app/Models/Cook.php
+performance reference app/Services/KitchenBoard.php app/Queries/OrderQueries.php
+performance reference app/Services/OrderExport.php app/Enums/OrderStatus.php
+performance reference app/Services/OrderExport.php app/Models/Order.php
+performance reference app/Services/OrderExport.php app/Support/money.php
+performance reference app/Services/RecipeSearch.php app/Models/Cook.php
+performance reference app/Services/SalesReport.php app/Models/Bundle.php
+performance reference app/Services/SalesReport.php app/Models/Cook.php
+performance reference app/Services/SalesReport.php app/Models/Order.php
+performance reference app/Services/SalesReport.php app/Models/User.php
+performance reference app/Services/SalesReport.php app/Queries/OrderQueries.php
+performance reference app/Services/SalesReport.php app/Services/PayoutCalculator.php
+performance reference app/Services/SalesReport.php app/Support/money.php
+performance reference bootstrap/providers.php app/Providers/HorizonServiceProvider.php
+performance reference database/seeders/DemoSeeder.php app/Models/Cook.php
+performance reference routes/api.php app/Http/Controllers/Api/BundleController.php
+performance reference routes/api.php app/Http/Controllers/Api/ExportController.php
+performance reference routes/api.php app/Http/Controllers/Api/KitchenController.php
+performance reference routes/api.php app/Http/Controllers/Api/OrderController.php
+performance reference routes/api.php app/Http/Controllers/Api/RecipeController.php
+performance reference routes/api.php app/Http/Controllers/Api/SupplierController.php
+performance reference routes/web.php app/Http/Controllers/CurrencyController.php
+performance reference routes/web.php app/Http/Controllers/OrderPageController.php
+performance reference routes/web.php app/Http/Controllers/RecipePageController.php
+performance reference routes/web.php app/Http/Controllers/SalesReportController.php
+performance reference routes/web.php resources/views/welcome.blade.php
+quality candidate app/Services/PayoutCalculator.php:15 functionStructure IfStatement
+quality file AGENTS.md b1732402d4763a0a1ac519ad50ff1272edeff8046bf9cebdb403a67a458bb4b1 29
+quality file README.md 15340a977451335ccba14a14b98a9a9b91d89eee8d03f8ee401e4e59be741e2e 16
+quality file app/Enums/OrderStatus.php 4b88bf9703bc98f02af4075fa627d4c22eeeaaf3280d7d0070de9928c998af86 16
+quality file app/Evaluation/ReviewDigest.php 9788c5d32b9c59723129ef0eda1906d2bea47c209a27845514680ba7685a8dad 37
+quality file app/Facades/Reviews.php d9c4f0002175541b96f79b1c60160666dfebbe60700a5e93063170c665765944 20
+quality file app/Http/Controllers/Api/BundleController.php 79bef1eb703960dac1bca5b240377bee351b79c1a9bfe79d81e837192c72f2eb 16
+quality file app/Http/Controllers/Api/ExportController.php 42e3d4610eb87c7a0fe94c75162b021520fef67f016fe032fe00c470788adc79 27
+quality file app/Http/Controllers/Api/KitchenController.php 36e5fa51c0aa1b02265b876e8ca69c03e6442ac9bfddf023917f629dbec3ee10 18
+quality file app/Http/Controllers/Api/OrderController.php ef1c8aafe24a343ce79423a8ae5fd9491150238b27cf15fad30315bfc913b0a7 27
+quality file app/Http/Controllers/Api/RecipeController.php 2e63deabf174169bd57d8314f34d5fa5d864a4253558d7aa148f28fdd4f2293d 31
+quality file app/Http/Controllers/Api/SupplierController.php 57b96b0cd95637472c8e3929118492dd5c6d7316c0e943ce87e743b7f24cdf9c 26
+quality file app/Http/Controllers/CurrencyController.php 854d8b53010a9f6b21a1eaad517f085685fd1d66e1c35100463d1e10946b4a9d 26
+quality file app/Http/Controllers/OrderPageController.php a9f73173f1b8cc0ac2bac86008521bc4ffaaa2df5ddafe2d615957aa69336efc 46
+quality file app/Http/Controllers/RecipePageController.php fac61daa4b3227081cd99462f95bd9570fdb562a97141daf2b8c881fbf40231a 22
+quality file app/Http/Controllers/SalesReportController.php aa9cd3a1729e720379fa551c31a17f9ac845261284509d6a81e70a05b671eea7 23
+quality file app/Http/Resources/BundleResource.php a51a66a9e77ea6c4826ec5298ee47747bf863d7868f8a32818a3d5551b11c6a9 23
+quality file app/Http/Resources/OrderResource.php 0fa3c012b1e120084c3b4de0894f78245ddbec8106a9a9e9f7c4114bb601a4cb 24
+quality file app/Jobs/CheckWebhook.php 30ee6232b04629a3eb475b432902140dee3d007bc3581730c7306da57fe901e6 24
+quality file app/Jobs/NotifyKitchen.php e130a51165e37465373fc1850f4398cd92915e55bd87192cc2ad0a3cb81cd18b 24
+quality file app/Jobs/RefreshIngredientPrices.php 3315186e4614eecdefe77161324ae51b216a3df58642d0431c7a3d647d1475fe 32
+quality file app/Jobs/ResizePhoto.php 8de18ef7f64dba742f78094b57db168938b366a47a051a592273f5ab6afe5a60 32
+quality file app/Models/Bundle.php 595d919c391026d85dce7640626be7fa8b2544cd8bd78b1bc4517257239f3ca3 17
+quality file app/Models/Cook.php 05dde6aac8ae0da95e2902c65ce996df9ceced3cb657f3fd0b7f295466ef8dfb 24
+quality file app/Models/Order.php 0ed5c5156da7e028ebac5de9ed761ee8f9d35225a167c109c63d269ff1c609ed 33
+quality file app/Models/Recipe.php af7fbe7eeb0f295d6e832094756683ba1c1abbf6076882107b79a7a59fab373d 23
+quality file app/Models/Review.php 4ce07e6fb57ac77ab8703a367d63208d49adaf335e08afdefacbf5ae8dfce1af 17
+quality file app/Models/Supplier.php 22a0ead66b39900a496de36bb10274404433d7b04bbfb7ff8ad7708fb15bb23c 13
+quality file app/Models/User.php 813a519752c5f2bd01d971f3f34b19869fd1ff7f172604a643499d530ba2fab8 22
+quality file app/Providers/HorizonServiceProvider.php 75b208cda6abb35cb7d95c04bc649f112d8fdb0caf4524fa2e74d9432e3ca66d 18
+quality file app/Queries/OrderQueries.php c93d44b2bdaadfde1d5636482b469548f4afedb84e84231463b4b193b700fab6 51
+quality file app/Services/IngredientPrices.php 5308e9586369cfe429a9821f7c8cb178aed6b95c0a824b4b40f6b6986241bc55 57
+quality file app/Services/KitchenBoard.php b1ecc90a9156221786e396b76eee6fd5c3cf8873de2928ebc8a47548f8bb753e 40
+quality file app/Services/OrderExport.php 472f883dbe92ba19cde8cc6aad9db50182df2c5b2cfff12490ca80cc3f442a38 51
+quality file app/Services/PayoutCalculator.php 0137d09372b2dbaa268d478fa4ebadd98c789ea8d4f1c2377b2e63ddf1b437d9 33
+quality file app/Services/RecipeSearch.php 35789494e8e3ef659c238f390772185e2f3868f7f45663b6c80fb3f9d03e471e 26
+quality file app/Services/SalesReport.php 1e73d94aec9909a781315fc3668396cc536d0ff6ab9abee5e5a7c8307bb1cdc5 50
+quality file app/Support/money.php 438490259abd3f50ba2dab21d4e13b477d74b360856846fe22911e16e05b91dc 12
+quality file bootstrap/app.php 15fce00eeee4e784d8b75c5e92d2db99a159a0e04a51ff728dca06cdc0263267 20
+quality file bootstrap/providers.php ec68511d7b5edb335abff23de7e262e068a732669085afef21f758c6b32ce0c0 6
+quality file composer.json cbfd9b1e7bab5d7007a477003f1a93b391639879a15c0dd8951355c4c4dee995 31
+quality file config/horizon.php 657a84a0770eed26e2b86df87aa4532f549f2a050482fd1fee4d40b7cef343c4 34
+quality file config/services.php 2b3459f8d64b1acf685b40959207c454c9b3ef312530426ee311a5369b951035 8
+quality file database/migrations/2026_01_10_000000_create_marketplace_tables.php ea1251c25c0bcf6a8a024de3438cf49d51fcd06bdf1774543fa399a32f3e8ddd 67
+quality file database/seeders/DemoSeeder.php 2509b2b7f70b52c21bcd723edc71583e1fdf6182733f8655484e05a29215b596 18
+quality file resources/views/components/layout.blade.php 73f1f94d8d3bbf13dabbd5a0e8958100749f89d324a25282af57cb4cd06de56a 12
+quality file resources/views/cooks/report.blade.php e04f11fbf696109d8b0ad5948f06ad5ea010c3c47955eb83c4a2e58c094ba68c 22
+quality file resources/views/orders/index.blade.php 36ba7dade845448f0a719289024ddaa72cae636767f7c6c9da0a4c8a02dd1204 15
+quality file resources/views/recipes/index.blade.php e634c034b0ea38b9a9a74d7eaf3eee8a9dfd562f471b952a10d3663275b39b78 11
+quality file resources/views/recipes/show.blade.php 6e3cf65d1c027c624c122d7567eaba4b70d450199d92757c573074431969825f 11
+quality file resources/views/welcome.blade.php 478032da26f57799d33d55cbc2339db11269a9bd01a66a8d947f78cc4d4ab7ef 5
+quality file routes/api.php 7a0d98714585d043e242cfe1d87dfa665085bc45fa304aad3e73b31e9dbcf0b2 23
+quality file routes/web.php 988061ac53eb6419b5d8a34ad2b18575a2caf9cac38c760b889a334388bfe721 21
+quality file tests/Unit/MoneyTest.php a39cacf119d0db3e825fafacfd49622d95bf1187e9388367ea8317eec3bfd959 14
+quality reference app/Evaluation/ReviewDigest.php app/Models/Review.php
+quality reference app/Facades/Reviews.php app/Evaluation/ReviewDigest.php
+quality reference app/Http/Controllers/Api/BundleController.php app/Http/Resources/BundleResource.php
+quality reference app/Http/Controllers/Api/BundleController.php app/Models/Bundle.php
+quality reference app/Http/Controllers/Api/ExportController.php app/Services/OrderExport.php
+quality reference app/Http/Controllers/Api/KitchenController.php app/Services/KitchenBoard.php
+quality reference app/Http/Controllers/Api/OrderController.php app/Http/Resources/OrderResource.php
+quality reference app/Http/Controllers/Api/OrderController.php app/Models/Order.php
+quality reference app/Http/Controllers/Api/RecipeController.php app/Jobs/ResizePhoto.php
+quality reference app/Http/Controllers/Api/RecipeController.php app/Models/Cook.php
+quality reference app/Http/Controllers/Api/RecipeController.php app/Models/Recipe.php
+quality reference app/Http/Controllers/Api/RecipeController.php app/Services/RecipeSearch.php
+quality reference app/Http/Controllers/Api/SupplierController.php app/Jobs/CheckWebhook.php
+quality reference app/Http/Controllers/Api/SupplierController.php app/Jobs/RefreshIngredientPrices.php
+quality reference app/Http/Controllers/OrderPageController.php app/Enums/OrderStatus.php
+quality reference app/Http/Controllers/OrderPageController.php app/Jobs/NotifyKitchen.php
+quality reference app/Http/Controllers/OrderPageController.php app/Models/Order.php
+quality reference app/Http/Controllers/OrderPageController.php app/Models/User.php
+quality reference app/Http/Controllers/OrderPageController.php resources/views/orders/index.blade.php
+quality reference app/Http/Controllers/RecipePageController.php app/Models/Recipe.php
+quality reference app/Http/Controllers/RecipePageController.php resources/views/recipes/index.blade.php
+quality reference app/Http/Controllers/RecipePageController.php resources/views/recipes/show.blade.php
+quality reference app/Http/Controllers/SalesReportController.php app/Facades/Reviews.php
+quality reference app/Http/Controllers/SalesReportController.php app/Models/Cook.php
+quality reference app/Http/Controllers/SalesReportController.php app/Services/SalesReport.php
+quality reference app/Http/Controllers/SalesReportController.php resources/views/cooks/report.blade.php
+quality reference app/Jobs/NotifyKitchen.php app/Models/Order.php
+quality reference app/Jobs/RefreshIngredientPrices.php app/Services/IngredientPrices.php
+quality reference app/Models/Bundle.php app/Models/Cook.php
+quality reference app/Models/Cook.php app/Models/Order.php
+quality reference app/Models/Cook.php app/Models/Recipe.php
+quality reference app/Models/Order.php app/Enums/OrderStatus.php
+quality reference app/Models/Order.php app/Models/Bundle.php
+quality reference app/Models/Order.php app/Models/Cook.php
+quality reference app/Models/Order.php app/Models/User.php
+quality reference app/Models/Recipe.php app/Models/Cook.php
+quality reference app/Models/Recipe.php app/Models/Review.php
+quality reference app/Models/Review.php app/Models/Recipe.php
+quality reference app/Models/User.php app/Models/Order.php
+quality reference app/Queries/OrderQueries.php app/Enums/OrderStatus.php
+quality reference app/Queries/OrderQueries.php app/Models/Cook.php
+quality reference app/Queries/OrderQueries.php app/Models/Order.php
+quality reference app/Services/IngredientPrices.php app/Models/Supplier.php
+quality reference app/Services/KitchenBoard.php app/Models/Cook.php
+quality reference app/Services/KitchenBoard.php app/Queries/OrderQueries.php
+quality reference app/Services/OrderExport.php app/Enums/OrderStatus.php
+quality reference app/Services/OrderExport.php app/Models/Order.php
+quality reference app/Services/OrderExport.php app/Support/money.php
+quality reference app/Services/RecipeSearch.php app/Models/Cook.php
+quality reference app/Services/SalesReport.php app/Models/Cook.php
+quality reference app/Services/SalesReport.php app/Queries/OrderQueries.php
+quality reference app/Services/SalesReport.php app/Services/PayoutCalculator.php
+quality reference app/Services/SalesReport.php app/Support/money.php
+quality reference bootstrap/providers.php app/Providers/HorizonServiceProvider.php
+quality reference database/seeders/DemoSeeder.php app/Models/Cook.php
+quality reference routes/api.php app/Http/Controllers/Api/BundleController.php
+quality reference routes/api.php app/Http/Controllers/Api/ExportController.php
+quality reference routes/api.php app/Http/Controllers/Api/KitchenController.php
+quality reference routes/api.php app/Http/Controllers/Api/OrderController.php
+quality reference routes/api.php app/Http/Controllers/Api/RecipeController.php
+quality reference routes/api.php app/Http/Controllers/Api/SupplierController.php
+quality reference routes/web.php app/Http/Controllers/CurrencyController.php
+quality reference routes/web.php app/Http/Controllers/OrderPageController.php
+quality reference routes/web.php app/Http/Controllers/RecipePageController.php
+quality reference routes/web.php app/Http/Controllers/SalesReportController.php
+quality reference routes/web.php resources/views/welcome.blade.php
+quality reference tests/Unit/MoneyTest.php app/Support/money.php
+security candidate app/Jobs/CheckWebhook.php:18 requestUrl PHP Http::timeout->get
+security candidate app/Jobs/ResizePhoto.php:24 fileSystemPath PHP Storage::disk->get
+security candidate app/Jobs/ResizePhoto.php:28 shellCommand PHP Process::path->run
+security candidate app/Services/RecipeSearch.php:15 rawQuery PHP DB::select
+security candidate resources/views/recipes/show.blade.php:5 rawHtml template output that is not escaped
+security file app/Enums/OrderStatus.php 4b88bf9703bc98f02af4075fa627d4c22eeeaaf3280d7d0070de9928c998af86 16
+security file app/Evaluation/ReviewDigest.php 9788c5d32b9c59723129ef0eda1906d2bea47c209a27845514680ba7685a8dad 37
+security file app/Facades/Reviews.php d9c4f0002175541b96f79b1c60160666dfebbe60700a5e93063170c665765944 20
+security file app/Http/Controllers/Api/BundleController.php 79bef1eb703960dac1bca5b240377bee351b79c1a9bfe79d81e837192c72f2eb 16
+security file app/Http/Controllers/Api/ExportController.php 42e3d4610eb87c7a0fe94c75162b021520fef67f016fe032fe00c470788adc79 27
+security file app/Http/Controllers/Api/KitchenController.php 36e5fa51c0aa1b02265b876e8ca69c03e6442ac9bfddf023917f629dbec3ee10 18
+security file app/Http/Controllers/Api/OrderController.php ef1c8aafe24a343ce79423a8ae5fd9491150238b27cf15fad30315bfc913b0a7 27
+security file app/Http/Controllers/Api/RecipeController.php 2e63deabf174169bd57d8314f34d5fa5d864a4253558d7aa148f28fdd4f2293d 31
+security file app/Http/Controllers/Api/SupplierController.php 57b96b0cd95637472c8e3929118492dd5c6d7316c0e943ce87e743b7f24cdf9c 26
+security file app/Http/Controllers/CurrencyController.php 854d8b53010a9f6b21a1eaad517f085685fd1d66e1c35100463d1e10946b4a9d 26
+security file app/Http/Controllers/OrderPageController.php a9f73173f1b8cc0ac2bac86008521bc4ffaaa2df5ddafe2d615957aa69336efc 46
+security file app/Http/Controllers/RecipePageController.php fac61daa4b3227081cd99462f95bd9570fdb562a97141daf2b8c881fbf40231a 22
+security file app/Http/Controllers/SalesReportController.php aa9cd3a1729e720379fa551c31a17f9ac845261284509d6a81e70a05b671eea7 23
+security file app/Http/Resources/BundleResource.php a51a66a9e77ea6c4826ec5298ee47747bf863d7868f8a32818a3d5551b11c6a9 23
+security file app/Http/Resources/OrderResource.php 0fa3c012b1e120084c3b4de0894f78245ddbec8106a9a9e9f7c4114bb601a4cb 24
+security file app/Jobs/CheckWebhook.php 30ee6232b04629a3eb475b432902140dee3d007bc3581730c7306da57fe901e6 24
+security file app/Jobs/NotifyKitchen.php e130a51165e37465373fc1850f4398cd92915e55bd87192cc2ad0a3cb81cd18b 24
+security file app/Jobs/RefreshIngredientPrices.php 3315186e4614eecdefe77161324ae51b216a3df58642d0431c7a3d647d1475fe 32
+security file app/Jobs/ResizePhoto.php 8de18ef7f64dba742f78094b57db168938b366a47a051a592273f5ab6afe5a60 32
+security file app/Models/Bundle.php 595d919c391026d85dce7640626be7fa8b2544cd8bd78b1bc4517257239f3ca3 17
+security file app/Models/Cook.php 05dde6aac8ae0da95e2902c65ce996df9ceced3cb657f3fd0b7f295466ef8dfb 24
+security file app/Models/Order.php 0ed5c5156da7e028ebac5de9ed761ee8f9d35225a167c109c63d269ff1c609ed 33
+security file app/Models/Recipe.php af7fbe7eeb0f295d6e832094756683ba1c1abbf6076882107b79a7a59fab373d 23
+security file app/Models/Review.php 4ce07e6fb57ac77ab8703a367d63208d49adaf335e08afdefacbf5ae8dfce1af 17
+security file app/Models/Supplier.php 22a0ead66b39900a496de36bb10274404433d7b04bbfb7ff8ad7708fb15bb23c 13
+security file app/Models/User.php 813a519752c5f2bd01d971f3f34b19869fd1ff7f172604a643499d530ba2fab8 22
+security file app/Providers/HorizonServiceProvider.php 75b208cda6abb35cb7d95c04bc649f112d8fdb0caf4524fa2e74d9432e3ca66d 18
+security file app/Queries/OrderQueries.php c93d44b2bdaadfde1d5636482b469548f4afedb84e84231463b4b193b700fab6 51
+security file app/Services/IngredientPrices.php 5308e9586369cfe429a9821f7c8cb178aed6b95c0a824b4b40f6b6986241bc55 57
+security file app/Services/KitchenBoard.php b1ecc90a9156221786e396b76eee6fd5c3cf8873de2928ebc8a47548f8bb753e 40
+security file app/Services/OrderExport.php 472f883dbe92ba19cde8cc6aad9db50182df2c5b2cfff12490ca80cc3f442a38 51
+security file app/Services/PayoutCalculator.php 0137d09372b2dbaa268d478fa4ebadd98c789ea8d4f1c2377b2e63ddf1b437d9 33
+security file app/Services/RecipeSearch.php 35789494e8e3ef659c238f390772185e2f3868f7f45663b6c80fb3f9d03e471e 26
+security file app/Services/SalesReport.php 1e73d94aec9909a781315fc3668396cc536d0ff6ab9abee5e5a7c8307bb1cdc5 50
+security file app/Support/money.php 438490259abd3f50ba2dab21d4e13b477d74b360856846fe22911e16e05b91dc 12
+security file bootstrap/app.php 15fce00eeee4e784d8b75c5e92d2db99a159a0e04a51ff728dca06cdc0263267 20
+security file bootstrap/providers.php ec68511d7b5edb335abff23de7e262e068a732669085afef21f758c6b32ce0c0 6
+security file composer.json cbfd9b1e7bab5d7007a477003f1a93b391639879a15c0dd8951355c4c4dee995 31
+security file config/horizon.php 657a84a0770eed26e2b86df87aa4532f549f2a050482fd1fee4d40b7cef343c4 34
+security file config/services.php 2b3459f8d64b1acf685b40959207c454c9b3ef312530426ee311a5369b951035 8
+security file database/migrations/2026_01_10_000000_create_marketplace_tables.php ea1251c25c0bcf6a8a024de3438cf49d51fcd06bdf1774543fa399a32f3e8ddd 67
+security file database/seeders/DemoSeeder.php 2509b2b7f70b52c21bcd723edc71583e1fdf6182733f8655484e05a29215b596 18
+security file resources/views/components/layout.blade.php 73f1f94d8d3bbf13dabbd5a0e8958100749f89d324a25282af57cb4cd06de56a 12
+security file resources/views/cooks/report.blade.php e04f11fbf696109d8b0ad5948f06ad5ea010c3c47955eb83c4a2e58c094ba68c 22
+security file resources/views/orders/index.blade.php 36ba7dade845448f0a719289024ddaa72cae636767f7c6c9da0a4c8a02dd1204 15
+security file resources/views/recipes/index.blade.php e634c034b0ea38b9a9a74d7eaf3eee8a9dfd562f471b952a10d3663275b39b78 11
+security file resources/views/recipes/show.blade.php 6e3cf65d1c027c624c122d7567eaba4b70d450199d92757c573074431969825f 11
+security file resources/views/welcome.blade.php 478032da26f57799d33d55cbc2339db11269a9bd01a66a8d947f78cc4d4ab7ef 5
+security file routes/api.php 7a0d98714585d043e242cfe1d87dfa665085bc45fa304aad3e73b31e9dbcf0b2 23
+security file routes/web.php 988061ac53eb6419b5d8a34ad2b18575a2caf9cac38c760b889a334388bfe721 21
+security file tests/Unit/MoneyTest.php a39cacf119d0db3e825fafacfd49622d95bf1187e9388367ea8317eec3bfd959 14
+security reference app/Evaluation/ReviewDigest.php app/Models/Review.php
+security reference app/Facades/Reviews.php app/Evaluation/ReviewDigest.php
+security reference app/Http/Controllers/Api/BundleController.php app/Http/Resources/BundleResource.php
+security reference app/Http/Controllers/Api/BundleController.php app/Models/Bundle.php
+security reference app/Http/Controllers/Api/ExportController.php app/Services/OrderExport.php
+security reference app/Http/Controllers/Api/KitchenController.php app/Services/KitchenBoard.php
+security reference app/Http/Controllers/Api/OrderController.php app/Http/Resources/OrderResource.php
+security reference app/Http/Controllers/Api/OrderController.php app/Models/Order.php
+security reference app/Http/Controllers/Api/RecipeController.php app/Jobs/ResizePhoto.php
+security reference app/Http/Controllers/Api/RecipeController.php app/Models/Cook.php
+security reference app/Http/Controllers/Api/RecipeController.php app/Models/Recipe.php
+security reference app/Http/Controllers/Api/RecipeController.php app/Services/RecipeSearch.php
+security reference app/Http/Controllers/Api/SupplierController.php app/Jobs/CheckWebhook.php
+security reference app/Http/Controllers/Api/SupplierController.php app/Jobs/RefreshIngredientPrices.php
+security reference app/Http/Controllers/OrderPageController.php app/Enums/OrderStatus.php
+security reference app/Http/Controllers/OrderPageController.php app/Jobs/NotifyKitchen.php
+security reference app/Http/Controllers/OrderPageController.php app/Models/Order.php
+security reference app/Http/Controllers/OrderPageController.php app/Models/User.php
+security reference app/Http/Controllers/OrderPageController.php resources/views/orders/index.blade.php
+security reference app/Http/Controllers/RecipePageController.php app/Models/Recipe.php
+security reference app/Http/Controllers/RecipePageController.php resources/views/recipes/index.blade.php
+security reference app/Http/Controllers/RecipePageController.php resources/views/recipes/show.blade.php
+security reference app/Http/Controllers/SalesReportController.php app/Facades/Reviews.php
+security reference app/Http/Controllers/SalesReportController.php app/Models/Cook.php
+security reference app/Http/Controllers/SalesReportController.php app/Services/SalesReport.php
+security reference app/Http/Controllers/SalesReportController.php resources/views/cooks/report.blade.php
+security reference app/Jobs/NotifyKitchen.php app/Models/Order.php
+security reference app/Jobs/RefreshIngredientPrices.php app/Services/IngredientPrices.php
+security reference app/Models/Bundle.php app/Models/Cook.php
+security reference app/Models/Cook.php app/Models/Order.php
+security reference app/Models/Cook.php app/Models/Recipe.php
+security reference app/Models/Order.php app/Enums/OrderStatus.php
+security reference app/Models/Order.php app/Models/Bundle.php
+security reference app/Models/Order.php app/Models/Cook.php
+security reference app/Models/Order.php app/Models/User.php
+security reference app/Models/Recipe.php app/Models/Cook.php
+security reference app/Models/Recipe.php app/Models/Review.php
+security reference app/Models/Review.php app/Models/Recipe.php
+security reference app/Models/User.php app/Models/Order.php
+security reference app/Queries/OrderQueries.php app/Enums/OrderStatus.php
+security reference app/Queries/OrderQueries.php app/Models/Cook.php
+security reference app/Queries/OrderQueries.php app/Models/Order.php
+security reference app/Services/IngredientPrices.php app/Models/Supplier.php
+security reference app/Services/KitchenBoard.php app/Models/Cook.php
+security reference app/Services/KitchenBoard.php app/Queries/OrderQueries.php
+security reference app/Services/OrderExport.php app/Enums/OrderStatus.php
+security reference app/Services/OrderExport.php app/Models/Order.php
+security reference app/Services/OrderExport.php app/Support/money.php
+security reference app/Services/RecipeSearch.php app/Models/Cook.php
+security reference app/Services/SalesReport.php app/Models/Cook.php
+security reference app/Services/SalesReport.php app/Queries/OrderQueries.php
+security reference app/Services/SalesReport.php app/Services/PayoutCalculator.php
+security reference app/Services/SalesReport.php app/Support/money.php
+security reference bootstrap/providers.php app/Providers/HorizonServiceProvider.php
+security reference database/seeders/DemoSeeder.php app/Models/Cook.php
+security reference routes/api.php app/Http/Controllers/Api/BundleController.php
+security reference routes/api.php app/Http/Controllers/Api/ExportController.php
+security reference routes/api.php app/Http/Controllers/Api/KitchenController.php
+security reference routes/api.php app/Http/Controllers/Api/OrderController.php
+security reference routes/api.php app/Http/Controllers/Api/RecipeController.php
+security reference routes/api.php app/Http/Controllers/Api/SupplierController.php
+security reference routes/web.php app/Http/Controllers/CurrencyController.php
+security reference routes/web.php app/Http/Controllers/OrderPageController.php
+security reference routes/web.php app/Http/Controllers/RecipePageController.php
+security reference routes/web.php app/Http/Controllers/SalesReportController.php
+security reference routes/web.php resources/views/welcome.blade.php
+security reference tests/Unit/MoneyTest.php app/Support/money.php
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:12 Blueprint id
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:13 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:14 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:15 Blueprint boolean
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:16 Blueprint timestamps
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:20 Blueprint id
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:21 Blueprint foreignId
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:22 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:23 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:24 Blueprint text
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:25 Blueprint timestamp
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:26 Blueprint timestamp
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:30 Blueprint id
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:31 Blueprint foreignId
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:32 Blueprint unsignedTinyInteger
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:33 Blueprint text
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:34 Blueprint timestamp
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:35 Blueprint timestamp
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:39 Blueprint id
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:40 Blueprint foreignId
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:41 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:42 Blueprint unsignedInteger
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:43 Blueprint timestamps
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:47 Blueprint id
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:48 Blueprint foreignId
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:49 Blueprint foreignId
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:50 Blueprint foreignId
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:51 Blueprint unsignedInteger
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:52 Blueprint boolean
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:53 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:54 Blueprint timestamps
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:55 Blueprint index
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:59 Blueprint id
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:60 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:61 Blueprint string
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:62 Blueprint json
+upgrades call Illuminate\Database\Schema\Blueprint database/migrations/2026_01_10_000000_create_marketplace_tables.php:63 Blueprint timestamps
+upgrades call Illuminate\Foundation\Application bootstrap/app.php:7 Application configure
+upgrades call Illuminate\Foundation\Configuration\Middleware bootstrap/app.php:14 Middleware throttleApi
+upgrades call Illuminate\Http\Client\Pool app/Services/IngredientPrices.php:23 Pool as
+upgrades call Illuminate\Http\Client\Pool app/Services/IngredientPrices.php:40 Pool as
+upgrades call Illuminate\Http\Request app/Http/Controllers/Api/OrderController.php:15 Request user
+upgrades call Illuminate\Http\Request app/Http/Controllers/Api/RecipeController.php:18 Request query
+upgrades call Illuminate\Http\Request app/Http/Controllers/Api/RecipeController.php:26 Request input
+upgrades call Illuminate\Http\Request app/Http/Controllers/Api/SupplierController.php:14 Request array
+upgrades call Illuminate\Http\Request app/Http/Controllers/Api/SupplierController.php:14 Request boolean
+upgrades call Illuminate\Http\Request app/Http/Controllers/Api/SupplierController.php:21 Request input
+upgrades call Illuminate\Http\Request app/Http/Controllers/Api/SupplierController.php:21 Request user
+upgrades call Illuminate\Http\Request app/Http/Controllers/OrderPageController.php:18 Request user
+upgrades call Illuminate\Support\Collection app/Services/IngredientPrices.php:49 Collection map
+upgrades call Illuminate\Support\Facades\Cache app/Http/Controllers/CurrencyController.php:21 Cache get
+upgrades call Illuminate\Support\Facades\Cache app/Jobs/CheckWebhook.php:19 Cache put
+upgrades call Illuminate\Support\Facades\DB app/Services/RecipeSearch.php:15 DB select
+upgrades call Illuminate\Support\Facades\DB app/Services/RecipeSearch.php:23 DB select
+upgrades call Illuminate\Support\Facades\Gate app/Http/Controllers/Api/OrderController.php:22 Gate authorize
+upgrades call Illuminate\Support\Facades\Gate app/Http/Controllers/Api/RecipeController.php:25 Gate authorize
+upgrades call Illuminate\Support\Facades\Gate app/Http/Controllers/OrderPageController.php:25 Gate authorize
+upgrades call Illuminate\Support\Facades\Gate app/Http/Controllers/OrderPageController.php:38 Gate authorize
+upgrades call Illuminate\Support\Facades\Http app/Http/Controllers/OrderPageController.php:28 Http timeout
+upgrades call Illuminate\Support\Facades\Http app/Jobs/CheckWebhook.php:18 Http timeout
+upgrades call Illuminate\Support\Facades\Http app/Jobs/CheckWebhook.php:21 Http timeout
+upgrades call Illuminate\Support\Facades\Http app/Jobs/NotifyKitchen.php:18 Http timeout
+upgrades call Illuminate\Support\Facades\Http app/Services/IngredientPrices.php:22 Http pool
+upgrades call Illuminate\Support\Facades\Http app/Services/IngredientPrices.php:37 Http pool
+upgrades call Illuminate\Support\Facades\Process app/Jobs/ResizePhoto.php:27 Process path
+upgrades call Illuminate\Support\Facades\Route routes/api.php:11 Route middleware
+upgrades call Illuminate\Support\Facades\Route routes/api.php:12 Route get
+upgrades call Illuminate\Support\Facades\Route routes/api.php:13 Route get
+upgrades call Illuminate\Support\Facades\Route routes/api.php:14 Route get
+upgrades call Illuminate\Support\Facades\Route routes/api.php:15 Route get
+upgrades call Illuminate\Support\Facades\Route routes/api.php:16 Route get
+upgrades call Illuminate\Support\Facades\Route routes/api.php:17 Route post
+upgrades call Illuminate\Support\Facades\Route routes/api.php:18 Route get
+upgrades call Illuminate\Support\Facades\Route routes/api.php:19 Route get
+upgrades call Illuminate\Support\Facades\Route routes/api.php:20 Route post
+upgrades call Illuminate\Support\Facades\Route routes/api.php:21 Route post
+upgrades call Illuminate\Support\Facades\Route routes/web.php:10 Route get
+upgrades call Illuminate\Support\Facades\Route routes/web.php:11 Route get
+upgrades call Illuminate\Support\Facades\Route routes/web.php:12 Route get
+upgrades call Illuminate\Support\Facades\Route routes/web.php:13 Route get
+upgrades call Illuminate\Support\Facades\Route routes/web.php:15 Route middleware
+upgrades call Illuminate\Support\Facades\Route routes/web.php:16 Route get
+upgrades call Illuminate\Support\Facades\Route routes/web.php:17 Route post
+upgrades call Illuminate\Support\Facades\Route routes/web.php:18 Route post
+upgrades call Illuminate\Support\Facades\Route routes/web.php:19 Route get
+upgrades call Illuminate\Support\Facades\Route routes/web.php:9 Route view
+upgrades call Illuminate\Support\Facades\Schema database/migrations/2026_01_10_000000_create_marketplace_tables.php:11 Schema create
+upgrades call Illuminate\Support\Facades\Schema database/migrations/2026_01_10_000000_create_marketplace_tables.php:19 Schema create
+upgrades call Illuminate\Support\Facades\Schema database/migrations/2026_01_10_000000_create_marketplace_tables.php:29 Schema create
+upgrades call Illuminate\Support\Facades\Schema database/migrations/2026_01_10_000000_create_marketplace_tables.php:38 Schema create
+upgrades call Illuminate\Support\Facades\Schema database/migrations/2026_01_10_000000_create_marketplace_tables.php:46 Schema create
+upgrades call Illuminate\Support\Facades\Schema database/migrations/2026_01_10_000000_create_marketplace_tables.php:58 Schema create
+upgrades call Illuminate\Support\Facades\Storage app/Jobs/ResizePhoto.php:24 Storage disk
+upgrades call Illuminate\Support\Facades\Storage app/Jobs/ResizePhoto.php:25 Storage disk
+upgrades call Laravel\Horizon\Horizon app/Providers/HorizonServiceProvider.php:15 Horizon routeMailNotificationsTo
+upgrades call League\Csv\Writer app/Services/OrderExport.php:42 Writer createFromString
+upgrades file app/Enums/OrderStatus.php 4b88bf9703bc98f02af4075fa627d4c22eeeaaf3280d7d0070de9928c998af86 16
+upgrades file app/Evaluation/ReviewDigest.php 9788c5d32b9c59723129ef0eda1906d2bea47c209a27845514680ba7685a8dad 37
+upgrades file app/Facades/Reviews.php d9c4f0002175541b96f79b1c60160666dfebbe60700a5e93063170c665765944 20
+upgrades file app/Http/Controllers/Api/BundleController.php 79bef1eb703960dac1bca5b240377bee351b79c1a9bfe79d81e837192c72f2eb 16
+upgrades file app/Http/Controllers/Api/ExportController.php 42e3d4610eb87c7a0fe94c75162b021520fef67f016fe032fe00c470788adc79 27
+upgrades file app/Http/Controllers/Api/KitchenController.php 36e5fa51c0aa1b02265b876e8ca69c03e6442ac9bfddf023917f629dbec3ee10 18
+upgrades file app/Http/Controllers/Api/OrderController.php ef1c8aafe24a343ce79423a8ae5fd9491150238b27cf15fad30315bfc913b0a7 27
+upgrades file app/Http/Controllers/Api/RecipeController.php 2e63deabf174169bd57d8314f34d5fa5d864a4253558d7aa148f28fdd4f2293d 31
+upgrades file app/Http/Controllers/Api/SupplierController.php 57b96b0cd95637472c8e3929118492dd5c6d7316c0e943ce87e743b7f24cdf9c 26
+upgrades file app/Http/Controllers/CurrencyController.php 854d8b53010a9f6b21a1eaad517f085685fd1d66e1c35100463d1e10946b4a9d 26
+upgrades file app/Http/Controllers/OrderPageController.php a9f73173f1b8cc0ac2bac86008521bc4ffaaa2df5ddafe2d615957aa69336efc 46
+upgrades file app/Http/Controllers/RecipePageController.php fac61daa4b3227081cd99462f95bd9570fdb562a97141daf2b8c881fbf40231a 22
+upgrades file app/Http/Controllers/SalesReportController.php aa9cd3a1729e720379fa551c31a17f9ac845261284509d6a81e70a05b671eea7 23
+upgrades file app/Http/Resources/BundleResource.php a51a66a9e77ea6c4826ec5298ee47747bf863d7868f8a32818a3d5551b11c6a9 23
+upgrades file app/Http/Resources/OrderResource.php 0fa3c012b1e120084c3b4de0894f78245ddbec8106a9a9e9f7c4114bb601a4cb 24
+upgrades file app/Jobs/CheckWebhook.php 30ee6232b04629a3eb475b432902140dee3d007bc3581730c7306da57fe901e6 24
+upgrades file app/Jobs/NotifyKitchen.php e130a51165e37465373fc1850f4398cd92915e55bd87192cc2ad0a3cb81cd18b 24
+upgrades file app/Jobs/RefreshIngredientPrices.php 3315186e4614eecdefe77161324ae51b216a3df58642d0431c7a3d647d1475fe 32
+upgrades file app/Jobs/ResizePhoto.php 8de18ef7f64dba742f78094b57db168938b366a47a051a592273f5ab6afe5a60 32
+upgrades file app/Models/Bundle.php 595d919c391026d85dce7640626be7fa8b2544cd8bd78b1bc4517257239f3ca3 17
+upgrades file app/Models/Cook.php 05dde6aac8ae0da95e2902c65ce996df9ceced3cb657f3fd0b7f295466ef8dfb 24
+upgrades file app/Models/Order.php 0ed5c5156da7e028ebac5de9ed761ee8f9d35225a167c109c63d269ff1c609ed 33
+upgrades file app/Models/Recipe.php af7fbe7eeb0f295d6e832094756683ba1c1abbf6076882107b79a7a59fab373d 23
+upgrades file app/Models/Review.php 4ce07e6fb57ac77ab8703a367d63208d49adaf335e08afdefacbf5ae8dfce1af 17
+upgrades file app/Models/Supplier.php 22a0ead66b39900a496de36bb10274404433d7b04bbfb7ff8ad7708fb15bb23c 13
+upgrades file app/Models/User.php 813a519752c5f2bd01d971f3f34b19869fd1ff7f172604a643499d530ba2fab8 22
+upgrades file app/Providers/HorizonServiceProvider.php 75b208cda6abb35cb7d95c04bc649f112d8fdb0caf4524fa2e74d9432e3ca66d 18
+upgrades file app/Queries/OrderQueries.php c93d44b2bdaadfde1d5636482b469548f4afedb84e84231463b4b193b700fab6 51
+upgrades file app/Services/IngredientPrices.php 5308e9586369cfe429a9821f7c8cb178aed6b95c0a824b4b40f6b6986241bc55 57
+upgrades file app/Services/KitchenBoard.php b1ecc90a9156221786e396b76eee6fd5c3cf8873de2928ebc8a47548f8bb753e 40
+upgrades file app/Services/OrderExport.php 472f883dbe92ba19cde8cc6aad9db50182df2c5b2cfff12490ca80cc3f442a38 51
+upgrades file app/Services/PayoutCalculator.php 0137d09372b2dbaa268d478fa4ebadd98c789ea8d4f1c2377b2e63ddf1b437d9 33
+upgrades file app/Services/RecipeSearch.php 35789494e8e3ef659c238f390772185e2f3868f7f45663b6c80fb3f9d03e471e 26
+upgrades file app/Services/SalesReport.php 1e73d94aec9909a781315fc3668396cc536d0ff6ab9abee5e5a7c8307bb1cdc5 50
+upgrades file app/Support/money.php 438490259abd3f50ba2dab21d4e13b477d74b360856846fe22911e16e05b91dc 12
+upgrades file bootstrap/app.php 15fce00eeee4e784d8b75c5e92d2db99a159a0e04a51ff728dca06cdc0263267 20
+upgrades file bootstrap/providers.php ec68511d7b5edb335abff23de7e262e068a732669085afef21f758c6b32ce0c0 6
+upgrades file composer.json cbfd9b1e7bab5d7007a477003f1a93b391639879a15c0dd8951355c4c4dee995 31
+upgrades file config/horizon.php 657a84a0770eed26e2b86df87aa4532f549f2a050482fd1fee4d40b7cef343c4 34
+upgrades file config/services.php 2b3459f8d64b1acf685b40959207c454c9b3ef312530426ee311a5369b951035 8
+upgrades file database/migrations/2026_01_10_000000_create_marketplace_tables.php ea1251c25c0bcf6a8a024de3438cf49d51fcd06bdf1774543fa399a32f3e8ddd 67
+upgrades file database/seeders/DemoSeeder.php 2509b2b7f70b52c21bcd723edc71583e1fdf6182733f8655484e05a29215b596 18
+upgrades file routes/api.php 7a0d98714585d043e242cfe1d87dfa665085bc45fa304aad3e73b31e9dbcf0b2 23
+upgrades file routes/web.php 988061ac53eb6419b5d8a34ad2b18575a2caf9cac38c760b889a334388bfe721 21
+upgrades reference app/Evaluation/ReviewDigest.php app/Models/Review.php
+upgrades reference app/Facades/Reviews.php app/Evaluation/ReviewDigest.php
+upgrades reference app/Http/Controllers/Api/BundleController.php app/Http/Resources/BundleResource.php
+upgrades reference app/Http/Controllers/Api/BundleController.php app/Models/Bundle.php
+upgrades reference app/Http/Controllers/Api/ExportController.php app/Services/OrderExport.php
+upgrades reference app/Http/Controllers/Api/KitchenController.php app/Services/KitchenBoard.php
+upgrades reference app/Http/Controllers/Api/OrderController.php app/Http/Resources/OrderResource.php
+upgrades reference app/Http/Controllers/Api/OrderController.php app/Models/Order.php
+upgrades reference app/Http/Controllers/Api/RecipeController.php app/Jobs/ResizePhoto.php
+upgrades reference app/Http/Controllers/Api/RecipeController.php app/Models/Cook.php
+upgrades reference app/Http/Controllers/Api/RecipeController.php app/Models/Recipe.php
+upgrades reference app/Http/Controllers/Api/RecipeController.php app/Services/RecipeSearch.php
+upgrades reference app/Http/Controllers/Api/SupplierController.php app/Jobs/CheckWebhook.php
+upgrades reference app/Http/Controllers/Api/SupplierController.php app/Jobs/RefreshIngredientPrices.php
+upgrades reference app/Http/Controllers/OrderPageController.php app/Enums/OrderStatus.php
+upgrades reference app/Http/Controllers/OrderPageController.php app/Jobs/NotifyKitchen.php
+upgrades reference app/Http/Controllers/OrderPageController.php app/Models/Order.php
+upgrades reference app/Http/Controllers/OrderPageController.php app/Models/User.php
+upgrades reference app/Http/Controllers/RecipePageController.php app/Models/Recipe.php
+upgrades reference app/Http/Controllers/SalesReportController.php app/Facades/Reviews.php
+upgrades reference app/Http/Controllers/SalesReportController.php app/Models/Cook.php
+upgrades reference app/Http/Controllers/SalesReportController.php app/Services/SalesReport.php
+upgrades reference app/Jobs/NotifyKitchen.php app/Models/Order.php
+upgrades reference app/Jobs/RefreshIngredientPrices.php app/Services/IngredientPrices.php
+upgrades reference app/Models/Bundle.php app/Models/Cook.php
+upgrades reference app/Models/Cook.php app/Models/Order.php
+upgrades reference app/Models/Cook.php app/Models/Recipe.php
+upgrades reference app/Models/Order.php app/Enums/OrderStatus.php
+upgrades reference app/Models/Order.php app/Models/Bundle.php
+upgrades reference app/Models/Order.php app/Models/Cook.php
+upgrades reference app/Models/Order.php app/Models/User.php
+upgrades reference app/Models/Recipe.php app/Models/Cook.php
+upgrades reference app/Models/Recipe.php app/Models/Review.php
+upgrades reference app/Models/Review.php app/Models/Recipe.php
+upgrades reference app/Models/User.php app/Models/Order.php
+upgrades reference app/Queries/OrderQueries.php app/Enums/OrderStatus.php
+upgrades reference app/Queries/OrderQueries.php app/Models/Cook.php
+upgrades reference app/Queries/OrderQueries.php app/Models/Order.php
+upgrades reference app/Services/IngredientPrices.php app/Models/Supplier.php
+upgrades reference app/Services/KitchenBoard.php app/Models/Cook.php
+upgrades reference app/Services/KitchenBoard.php app/Queries/OrderQueries.php
+upgrades reference app/Services/OrderExport.php app/Enums/OrderStatus.php
+upgrades reference app/Services/OrderExport.php app/Models/Order.php
+upgrades reference app/Services/OrderExport.php app/Support/money.php
+upgrades reference app/Services/RecipeSearch.php app/Models/Cook.php
+upgrades reference app/Services/SalesReport.php app/Models/Cook.php
+upgrades reference app/Services/SalesReport.php app/Queries/OrderQueries.php
+upgrades reference app/Services/SalesReport.php app/Services/PayoutCalculator.php
+upgrades reference app/Services/SalesReport.php app/Support/money.php
+upgrades reference bootstrap/providers.php app/Providers/HorizonServiceProvider.php
+upgrades reference database/seeders/DemoSeeder.php app/Models/Cook.php
+upgrades reference routes/api.php app/Http/Controllers/Api/BundleController.php
+upgrades reference routes/api.php app/Http/Controllers/Api/ExportController.php
+upgrades reference routes/api.php app/Http/Controllers/Api/KitchenController.php
+upgrades reference routes/api.php app/Http/Controllers/Api/OrderController.php
+upgrades reference routes/api.php app/Http/Controllers/Api/RecipeController.php
+upgrades reference routes/api.php app/Http/Controllers/Api/SupplierController.php
+upgrades reference routes/web.php app/Http/Controllers/CurrencyController.php
+upgrades reference routes/web.php app/Http/Controllers/OrderPageController.php
+upgrades reference routes/web.php app/Http/Controllers/RecipePageController.php
+upgrades reference routes/web.php app/Http/Controllers/SalesReportController.php

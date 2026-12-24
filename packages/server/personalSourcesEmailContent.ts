@@ -74,7 +74,7 @@ export function hasAuthenticatedPersonalSourcesSender(email: ReceivedPersonalSou
 // preserve paragraph boundaries so a first-line Topic hint cannot swallow the message's content
 function toEmailHtmlText(html: string): string {
 	return html
-		.replace(/<\/(?:p|div|li|h[1-6]|tr|section|article|blockquote)\s*>|<br\b[^>]*>/gi, "\n")
+		.replace(/<\/(?:p|div|li|h[1-6]|tr|section|article|blockquote)\s*>|<br\b[^<>]*>/gi, "\n")
 		.split("\n")
 		.map(toHtmlText)
 		.filter(Boolean)

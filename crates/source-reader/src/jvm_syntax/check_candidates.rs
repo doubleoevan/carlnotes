@@ -2,20 +2,10 @@
 //! Kotlin checks share both.
 
 use crate::jvm_syntax::facts::{FactId, JvmUse, JvmUseKind, NO_FACT};
-use crate::jvm_syntax::linked_rules::{CheckName, OperationList};
 use crate::jvm_syntax::value_types::ValueType;
 use crate::jvm_syntax::value_typing::{FileTyping, UseResolution};
-
-/// Holds one line that a check found, with the operation that the check saw there.
-#[derive(Debug)]
-pub struct FoundCandidate<'rules> {
-    /// Holds the line.
-    pub line: u32,
-    /// Names the check and its subject.
-    pub check_name: &'rules CheckName,
-    /// Names the operation by a type and its member, by a function or by an annotation. Never holds an argument's text.
-    pub operation_text: String,
-}
+pub use crate::linked_checks::FoundCandidate;
+use crate::linked_checks::{CheckName, OperationList};
 
 /// Holds one use with what the link knows about it.
 #[derive(Debug)]
@@ -82,11 +72,9 @@ impl UsedOperation {
         } else {
             describe_operation(file_typing, self.root_type, &self.call_chain, self.jvm_use.name)
         };
-        FoundCandidate {
-            line: self.jvm_use.line,
-            check_name,
-            operation_text,
-        }
+
+        // the candidate cuts a text that is too long
+        FoundCandidate::new(self.jvm_use.line, check_name, operation_text)
     }
 }
 

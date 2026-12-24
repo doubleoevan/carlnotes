@@ -27,6 +27,7 @@ import {
 import { createMemoryCheckpointStore, toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { InspectionOutage } from "./inspectionPassEnding"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import * as qualityReader from "./qualityReader"
 import * as securityReader from "./securityReader"
 import { readTestSource } from "./sourceReadTestFixtures"
@@ -244,6 +245,7 @@ test("the AI guardrails and Worker reliability sessions receive their own pre-pa
 		readerVersion: 2,
 		inspectionKind: "performance",
 		snapshotFiles: new Map([["apps/api/orders.ts", source]]),
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(new Map([["apps/api/orders.ts", source]])),
 		treeEntries: TREE_ENTRIES,
 		context: { releases: [], pages: [], costDollars: 0 },
@@ -350,6 +352,7 @@ test("only the active subject sees its tools, reminders and evidence, even after
 	const findInspectionFindingsResult = await findInspectionFindings({
 		inspectionKind: "performance",
 		snapshotFiles: snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		sourceRead: readTestSource(snapshotFiles),
 		readerVersion: 2,
 		scopedReads: true,

@@ -8,6 +8,7 @@ import {
 	type SourceReaderResult,
 } from "@carlnotes/contracts/sourceReader"
 import { sourceReaderPath } from "@carlnotes/server/inspectionSettings"
+import { listComposerLoadedFiles } from "./composerLoadedFiles"
 
 // the binary that cargo builds, at the same path in the repository and in the image
 const BUILT_SOURCE_READER_URL = new URL("../../../crates/source-reader/target/release/source-reader", import.meta.url)
@@ -20,7 +21,7 @@ const STANDARD_INPUT_PATH = "-"
 
 // the files that imports resolve against. these files lead every stream
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?)$/
+	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?)$/
 
 // the share of each limit that the binary keeps, so that it stops on its own and the reader child reads its exit
 const BINARY_LIMIT_SHARE = 0.9
@@ -87,14 +88,15 @@ export function toSourceReaderRequest({
 }
 
 /**
- * Returns the files that one run reads. Every manifest of the selection leads and the batch's other files follow.
+ * Returns the files that one run reads. Every manifest of the selection leads. The files that Composer loads for every
+ * request and the batch's other files follow.
  */
 export function toStreamFiles(
 	batchFiles: Map<string, string>,
 	selectedFiles: Map<string, string>,
 ): Map<string, string> {
 	const manifestFiles = [...selectedFiles].filter(([filePath]) => isResolverManifestPath(filePath))
-	return new Map([...manifestFiles, ...batchFiles])
+	return new Map([...manifestFiles, ...listComposerLoadedFiles(selectedFiles), ...batchFiles])
 }
 
 /**

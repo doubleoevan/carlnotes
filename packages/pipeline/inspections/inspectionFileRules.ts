@@ -31,6 +31,15 @@ const sourceExtensions = new Set([
 	"cs",
 	"fs",
 	"php",
+	"phtml",
+	"twig",
+	// the PHP files of a Drupal extension. a selection reads them only in or below the extension's folder
+	"module",
+	"install",
+	"theme",
+	"profile",
+	"engine",
+	"inc",
 	"ex",
 	"exs",
 	"erl",
@@ -137,6 +146,8 @@ const JVM_TEST_SOURCE_SET_PATTERN = /(?:^|\/)src\/(?:test|androidTest|testFixtur
 // a Java or Kotlin test class by the end of its base name. IT counts only after a lowercase letter or a digit, so
 // OrderIT is a test and KIT is not
 const JVM_TEST_NAME_PATTERN = /(?:^|\/)[^/]*(?:Tests?|TestCase|(?<=[a-z0-9])IT(?:Case)?)\.(?:java|kt)$/
+// a PHPUnit or Codeception class by the end of its name. a class that is named Test alone is production code
+const PHP_TEST_NAME_PATTERN = /(?:[^/]Test|TestCase|[^/]Ce[sp]t)\.php$/
 
 export type SplitPath = { folderNames: string[]; folderPath: string; fileName: string }
 
@@ -150,8 +161,9 @@ export function toSplitPath(filePath: string): SplitPath {
 }
 
 export function isExcludedByFolder({ folderNames, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
-	// Read the folders through a Java or Kotlin source root and no package below it.
-	const sourceRootFolderPath = toSourceRootPath(folderNames.join("/").concat("/"))
+	// Read the folders of the path without the packages of Java or Kotlin and the namespaces of PHP.
+	const sourceRootPath = toSourceRootPath([...folderNames, fileName].join("/"))
+	const sourceRootFolderPath = sourceRootPath.slice(0, sourceRootPath.lastIndexOf("/") + 1)
 	const sourceRootFolderNames = sourceRootFolderPath.split("/").slice(0, -1)
 	// Reject excluded ancestors anywhere in the path.
 	const isUnderExcludedFolder = sourceRootFolderNames.some(
@@ -190,6 +202,23 @@ export function isJvmTest(filePath: string): boolean {
 	return JVM_TEST_SOURCE_SET_PATTERN.test(filePath) || JVM_TEST_NAME_PATTERN.test(filePath)
 }
 
+// the endings of the files that the source reader parses as PHP, Drupal's among them. a Blade template is no PHP source
+export const PHP_PATH_PATTERN = /(?<!\.blade)\.(?:php|phtml|module|install|theme|profile|engine|inc)$/i
+
+/**
+ * Checks whether a path names PHP source that the source reader parses.
+ */
+export function isPhpPath(filePath: string): boolean {
+	return PHP_PATH_PATTERN.test(filePath)
+}
+
+/**
+ * Matches a PHP file in a test or tests folder in any letter case, and a PHPUnit or Codeception class by its name.
+ */
+export function isPhpTest(filePath: string): boolean {
+	return isPhpPath(filePath) && (/(?:^|\/)tests?\//i.test(filePath) || PHP_TEST_NAME_PATTERN.test(filePath))
+}
+
 export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
 	// Exclude lockfiles, minified files and snapshots.
 	if (LOCKFILE_NAMES.has(fileName) || fileName.includes(MINIFIED_NAME_PART) || fileName.endsWith(".snap")) {
@@ -197,7 +226,8 @@ export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncl
 	}
 
 	// Respect the kind’s test and generated file policy.
-	const isTestByName = isPythonTest(fileName) || isRustTest(`${folderPath}/${fileName}`) || isJvmTest(fileName)
+	const filePath = `${folderPath}/${fileName}`
+	const isTestByName = isPythonTest(fileName) || isRustTest(filePath) || isJvmTest(fileName) || isPhpTest(filePath)
 	if (!shouldIncludeTests && isTestByName) {
 		return true
 	}
@@ -228,7 +258,7 @@ export function sharedExclusion(entry: RepositoryTreeEntry): string | undefined 
 	if (
 		entry.size > 256_000 &&
 		/\.json$/i.test(entry.path) &&
-		!/(^|\/)(package|package-lock|npm-shrinkwrap)\.json$/.test(entry.path)
+		!/(^|\/)(package|package-lock|npm-shrinkwrap|composer)\.json$/.test(entry.path)
 	) {
 		return "data"
 	}

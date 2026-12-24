@@ -240,12 +240,10 @@ async function readUpstreamReleases({
 	const upstreamRepository = await reader.readRepository(repositoryUrl)
 	const coverage: Pick<UpstreamReleases, "incomplete" | "packageCoverageReasons"> = { incomplete: false }
 	const releases = await readReleasePages(reader, repository, coverage)
-	// bare version tags and root changelogs need a matching single-package manifest. a Go tag names its module's folder,
-	// and a crate's manifest and a Maven repository's root build file are read at each tag
+	// a bare version tag or a root changelog of an npm or PyPI package counts only in a repository of that one package.
+	// the other ecosystems prove the package at each tag or publish one package from a repository
 	const needsRoot =
-		ecosystem !== "go" &&
-		ecosystem !== "cargo" &&
-		ecosystem !== "maven" &&
+		(ecosystem === "npm" || ecosystem === "pypi") &&
 		!coverage.incomplete &&
 		(releases.length === 0 || releases.some((release) => !release.tagName.includes("@")))
 	// load root metadata only if needed
@@ -377,8 +375,8 @@ async function addChangelog({
 	if (!changelog) {
 		return
 	}
-	// let the version rules and the published index decide which headings of a PyPI or Maven package qualify
-	const isAnyVersionForm = releaseEvidence.ecosystem === "pypi" || releaseEvidence.ecosystem === "maven"
+	// let the version rules and the published index decide which headings of a PyPI, Maven or Composer package qualify
+	const isAnyVersionForm = ["pypi", "maven", "composer"].includes(releaseEvidence.ecosystem ?? "")
 	const headingPattern = isAnyVersionForm ? /^#{1,3}\s+(?=\[?v?\d)/m : /^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m
 	const versionPattern = isAnyVersionForm ? /^\[?v?(\d[^\]\s]*)(?:\]|\s|$)/ : /^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/
 	for (const section of changelog.text.slice(0, 300000).split(headingPattern)) {

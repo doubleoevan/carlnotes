@@ -1,6 +1,7 @@
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test"
 import * as storage from "@carlnotes/db/store"
 import * as analytics from "@carlnotes/server/analytics"
+import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { Hono } from "hono"
 import * as viewerCounts from "../counts/viewerCounts"
 import { toSignedInApp } from "../testSession"
@@ -29,7 +30,10 @@ const episode: PodcastEpisodeRow = {
 	imageHash: null,
 }
 const audioUrl = "https://media.example/audio.mp3?X-Amz-Signature=private"
+
+// put the spies back after each test, and the signing secret back after the file
 afterEach(() => mock.restore())
+afterAll(saveEnvSettings(["BETTER_AUTH_SECRET"]))
 
 test("audio JSON is no-store while GET redirects and HEAD retains range metadata", async () => {
 	// the JSON form is no-store and varies by Accept

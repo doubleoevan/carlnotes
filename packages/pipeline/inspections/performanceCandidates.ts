@@ -2,12 +2,15 @@
 // the candidate names the route file that reaches the line, or the line's own file
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { SourceReaderCandidate } from "@carlnotes/contracts/sourceReader"
+import { isPhpPath } from "./inspectionFileRules"
 import type { InspectionRepositoryMap } from "./inspectionRepositoryMap"
-import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
+import {
+	type InspectionFindingCandidate,
+	MAX_PROMPT_CANDIDATES,
+	takeCandidatesInTurns,
+	toFileCheckName,
+} from "./inspectionStaticChecks"
 import { countCandidates } from "./staticCheckCounts"
-
-// the most candidates that one subject's prompt holds
-export const MAX_PERFORMANCE_SUBJECT_CANDIDATES = 100
 
 /**
  * Matches a JavaScript or TypeScript worker registration with dispatch evidence.
@@ -44,33 +47,58 @@ export function collectPerformanceCandidates({
 }: CollectPerformanceCandidatesOptions): Map<InspectionSubject, InspectionFindingCandidate<"performance">[]> {
 	// keep the blocking calls on a request path and the other candidates that no blocking call replaces
 	const staticChecksStartedAtMs = performance.now()
-	const requestRoots = repositoryMap ? toRequestRoots(repositoryMap) : new Map<string, string>()
+	const queuedJobPaths = new Set(sourceCandidates.filter(isQueuedJob).map(({ path }) => path))
+	const requestRoots = repositoryMap ? toRequestRoots(repositoryMap, queuedJobPaths) : new Map<string, string>()
 	const keptCandidates = keepRequestCandidates(sourceCandidates, requestRoots)
 
 	// list each subject's candidates up to the limit of its prompt
 	const candidatesBySubject = new Map<InspectionSubject, InspectionFindingCandidate<"performance">[]>()
 	let candidateCount = 0
-	for (const { subject, path, line, checkName, checkObservation } of keptCandidates) {
+	for (const [subject, subjectCandidates] of Map.groupBy(
+		keptCandidates,
+		(sourceCandidate) => sourceCandidate.subject,
+	)) {
 		// record every candidate's path for incremental planning, even past the limit of the subject's prompt
-		candidatePathsBySubject?.get(subject)?.add(path)
-		const subjectCandidates = candidatesBySubject.getOrInsertComputed(subject, () => [])
-		if (subjectCandidates.length === MAX_PERFORMANCE_SUBJECT_CANDIDATES) {
-			continue
+		for (const { path } of subjectCandidates) {
+			candidatePathsBySubject?.get(subject)?.add(path)
 		}
 
-		// name the route file that the candidate is reached from, or the candidate's own file
-		candidateCount += 1
-		subjectCandidates.push({
+		// name the route file that each candidate is reached from, or the candidate's own file
+		const promptCandidates = pickPromptCandidates(subjectCandidates, requestRoots)
+		candidateCount += promptCandidates.length
+		candidatesBySubject.set(
 			subject,
-			path,
-			line,
-			checkName: checkName as InspectionFindingCandidate<"performance">["checkName"],
-			entry: requestRoots.get(path) ?? path,
-			...(checkName === "workerQueue" && checkObservation ? { checkObservation } : {}),
-		})
+			promptCandidates.map(({ path, line, checkName, checkObservation, queryPath, queryLine }) => ({
+				subject,
+				path,
+				line,
+				checkName: checkName as InspectionFindingCandidate<"performance">["checkName"],
+				entry: requestRoots.get(path) ?? path,
+				...(checkName === "workerQueue" && checkObservation ? { checkObservation } : {}),
+				...(queryPath ? { queryPath, queryLine } : {}),
+			})),
+		)
 	}
 	countCandidates(candidateCount, staticChecksStartedAtMs)
 	return candidatesBySubject
+}
+
+// the candidates that a subject's prompt holds. all of them keep the reader's order unless there are more than the
+// prompt holds. then the ones that matter most come first
+function pickPromptCandidates(
+	subjectCandidates: SourceReaderCandidate[],
+	requestRoots: Map<string, string>,
+): SourceReaderCandidate[] {
+	if (subjectCandidates.length <= MAX_PROMPT_CANDIDATES) {
+		return subjectCandidates
+	}
+
+	// put code that a request reaches first, then a query in a loop, and then the first candidate of each file
+	const toCandidateRank = (sourceCandidate: SourceReaderCandidate): number =>
+		(requestRoots.has(sourceCandidate.path) ? 0 : 2) + (sourceCandidate.checkName === "loopQuery" ? 0 : 1)
+	return takeCandidatesInTurns(subjectCandidates, toFileCheckName)
+		.sort((firstCandidate, secondCandidate) => toCandidateRank(firstCandidate) - toCandidateRank(secondCandidate))
+		.slice(0, MAX_PROMPT_CANDIDATES)
 }
 
 // a blocking call counts on a request path alone, where it replaces a database check on its line
@@ -94,8 +122,22 @@ function keepRequestCandidates(
 	})
 }
 
-// each file that a request reaches and the route file that the file is reached from. only the map is read
-function toRequestRoots(repositoryMap: InspectionRepositoryMap): Map<string, string> {
+// check whether a candidate is the class of a queued job in PHP. its observation names the queue type that the class
+// implements
+function isQueuedJob(sourceCandidate: SourceReaderCandidate): boolean {
+	return (
+		sourceCandidate.checkName === "workerQueue" &&
+		isPhpPath(sourceCandidate.path) &&
+		!!sourceCandidate.checkObservation?.includes(" implements ")
+	)
+}
+
+// each file that a request reaches and the route file that the file is reached from. a request never waits for a job
+// that it puts on a queue, so the job and the code that only the job uses are not reached
+function toRequestRoots(
+	repositoryMap: InspectionRepositoryMap,
+	queuedJobPaths: ReadonlySet<string>,
+): Map<string, string> {
 	// start from the files with a route. each route file is its own root
 	const requestRoots = new Map<string, string>()
 	const filesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
@@ -108,7 +150,7 @@ function toRequestRoots(repositoryMap: InspectionRepositoryMap): Map<string, str
 	// a file that a reached file references is reached from the same root
 	for (const [reachedPath, requestRoot] of requestRoots) {
 		for (const referencedPath of filesByPath.get(reachedPath)?.references ?? []) {
-			if (!requestRoots.has(referencedPath)) {
+			if (!requestRoots.has(referencedPath) && !queuedJobPaths.has(referencedPath)) {
 				requestRoots.set(referencedPath, requestRoot)
 			}
 		}

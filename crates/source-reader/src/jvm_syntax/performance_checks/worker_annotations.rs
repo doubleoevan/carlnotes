@@ -33,11 +33,11 @@ impl PerformanceReader<'_, '_, '_> {
             } else {
                 format!("@{annotation_name}")
             };
-            self.found_candidates.push(FoundCandidate {
-                line: jvm_annotation.line,
-                check_name: &performance_lists.worker_queue,
+            self.found_candidates.push(FoundCandidate::new(
+                jvm_annotation.line,
+                &performance_lists.worker_queue,
                 operation_text,
-            });
+            ));
         }
     }
 }

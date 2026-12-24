@@ -83,7 +83,9 @@ pub enum PackageManifest {
         /// Lists the dependency declarations in line order, each resolved through the workspace root.
         requires: Vec<CargoDependency>,
     },
-    /// Holds a `pom.xml`. The rows of a build file are in a box, so a manifest stays small for every other file.
+    /// Holds a `composer.json`. The larger rows are in a box, so a manifest stays small for every other file.
+    Composer(Box<ComposerManifest>),
+    /// Holds a `pom.xml`.
     MavenPom(Box<MavenPom>),
     /// Holds a `build.gradle` or a `build.gradle.kts`.
     GradleBuild(Box<GradleBuild>),
@@ -102,6 +104,40 @@ pub struct PackageDependencyDeclaration {
     /// Names the dependency group.
     pub group: String,
     /// Holds the declaration's line.
+    pub line: usize,
+}
+
+/// Holds what a `composer.json` declares for Tech Stack.
+#[derive(Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComposerManifest {
+    /// Holds the manifest's path.
+    pub path: String,
+    /// Holds the project's own name as the file writes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package_name: Option<String>,
+    /// Holds the PHP version that the file tells Composer to choose releases for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub platform_php_version: Option<String>,
+    /// Says whether the file lists repositories. Packagist is then not the only source of a package.
+    pub has_repositories: bool,
+    /// Says whether the file has a `test` script.
+    pub has_test_script: bool,
+    /// Lists the requirements in line order. PHP and its extensions are among them.
+    pub requires: Vec<ComposerRequirement>,
+}
+
+/// Holds one requirement of a `composer.json`.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComposerRequirement {
+    /// Names the package, PHP or an extension as the file writes it.
+    pub package_name: String,
+    /// Holds the constraint for the version.
+    pub version_constraint: String,
+    /// Names the group: `require` or `require-dev`.
+    pub group: String,
+    /// Holds the requirement's line.
     pub line: usize,
 }
 

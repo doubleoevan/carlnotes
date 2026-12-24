@@ -21,6 +21,12 @@ Anthropic and OpenAI keep it up to 30 days for safety and abuse checks. Firework
 
 Yes. Your account owner adds an Anthropic, OpenAI, AWS Bedrock or Google Vertex key. Every AI call that reads your code, Carl's chat included, then runs and bills on your account.
 
+## Does a model see the names of my private package servers?
+
+Not from your package files. In a private repository a model reads a placeholder there, such as
+`private-server-4f2a9c1b`, and you read the real name. [Private package
+servers](/docs/topics/health-code-inspections/#private-package-servers) lists what the placeholders cover.
+
 ## What does the GitHub App ask for?
 
 Read-only access to code and metadata for the repositories you pick, plus push events. It can't write to your repository.

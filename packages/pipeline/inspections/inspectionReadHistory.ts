@@ -5,6 +5,7 @@ import { reportWarning } from "@carlnotes/server/monitoring"
 import { and, eq, sql } from "drizzle-orm"
 import type { InspectionFindingsResult } from "./findInspectionFindings"
 import type { InspectionCheckpointStore } from "./inspectionCheckpoint"
+import { PHP_PATH_PATTERN } from "./inspectionFileRules"
 import type { decideInspectionRead } from "./inspectionReadDecision"
 import {
 	INSPECTION_MAP_VERSION,
@@ -74,6 +75,7 @@ const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = {
 	rust: /\.rs$/i,
 	java: /\.java$/i,
 	kotlin: /\.kts?$/i,
+	php: PHP_PATH_PATTERN,
 }
 
 // the base list of languages, which every reader of map version 2 parsed as syntax

@@ -53,6 +53,7 @@ test.each([
 	["internal/web/orders.go", 'package web\n\nimport "net/http"\n'],
 	["src/web/orders.rs", "use axum::Json;\npub async fn list() {}\n"],
 	["app/client/models.py", 'from sqlalchemy.orm import relationship\n\nitems = relationship("Item", lazy="select")\n'],
+	["client/src/Web/OrderController.php", "<?php\nnamespace App\\Web;\n\nclass OrderController {}\n"],
 ])("a backend with a folder named web or client gets no frontend grade: %s", (filePath, fileText) => {
 	// find the empty subjects of a service that draws no screen
 	const snapshotFiles = new Map([[filePath, fileText]])

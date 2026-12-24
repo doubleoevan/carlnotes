@@ -219,6 +219,7 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 	const sampleFieldNote = "Order lists are read in apps/api/orders.ts through one query per page."
 	const architectureReadResult = await buildArchitectureReadPrompt({
 		inspectionKind: "performance",
+		repository: { githubRepositoryId: 1, visibility: "public" },
 		treeEntries: [{ path: "apps/api/orders.ts", size: 120 }],
 		snapshotFiles: new Map([["apps/api/package.json", '{ "name": "api" }']]),
 		findings: [sampleInspectionFinding],
@@ -324,13 +325,19 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		inspectionKind: "security",
 		inspectionFindings: [{ ...sampleSecurityInspectionFinding, id: "finding-1" }],
 	})
-	const [securityConductBlock, performanceControlsBlock, performanceSeverityBlock, fixGuidanceBlock] =
-		await Promise.all([
-			loadSecurityConductBlock("security"),
-			loadPerformanceControlsBlock("performance"),
-			loadPromptFragment("inspection-performance-severity"),
-			loadPromptFragment("inspection-fix-guidance"),
-		])
+	const [
+		securityConductBlock,
+		performanceControlsBlock,
+		performanceSeverityBlock,
+		fixGuidanceBlock,
+		serverPlaceholderExplanation,
+	] = await Promise.all([
+		loadSecurityConductBlock("security"),
+		loadPerformanceControlsBlock("performance"),
+		loadPromptFragment("inspection-performance-severity"),
+		loadPromptFragment("inspection-fix-guidance"),
+		loadPromptFragment("inspection-server-placeholders"),
+	])
 
 	// the reminder a finding pass session gets when it ends with a sample file unread
 	const inspectionSubjectContinuationResult = await buildInspectionSubjectContinuationPrompt({
@@ -446,6 +453,12 @@ export async function writeSamplePrompts(): Promise<[string, boolean][]> {
 		[
 			"the fix guidance fragment has no unresolved placeholders",
 			fixGuidanceBlock.length > 0 && !fixGuidanceBlock.includes("{{"),
+		],
+		[
+			"the explanation of the server placeholders names both kinds of placeholder",
+			["`private-server-`", "`path-`"].every((placeholderStart) =>
+				serverPlaceholderExplanation.includes(placeholderStart),
+			),
 		],
 		[
 			"episode guide excerpts render",

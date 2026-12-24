@@ -40,7 +40,7 @@ export function scoreInspectionFindings(
 	// the report to a stored row. a label with a bare name is found by its exact fingerprint alone
 	const inspectionFindings = matchStoredInspectionFindings({
 		storedFindings: labels.plantedFindings.filter(({ symbolName }) => symbolName.includes(".")),
-		reports: reportedInspectionFindings,
+		reports: toLabelledFindings(labels, reportedInspectionFindings),
 	})
 
 	// the planted issues found by fingerprint and the findings that match the planted issues
@@ -116,6 +116,32 @@ export function scoreInspectionFindings(
 		passedUnitCount: foundPlantedFindings.length + labels.cleanSymbols.length - flaggedClean.length,
 		unitCount: labels.plantedFindings.length + labels.cleanSymbols.length,
 	}
+}
+
+// the verified findings, where a finding of a planted issue at another of its symbols gets the issue's identity. a
+// second finding of one issue keeps its own identity
+function toLabelledFindings(
+	{ plantedFindings }: InspectionFixtureLabels,
+	verifiedFindings: VerifiedInspectionFinding[],
+): VerifiedInspectionFinding[] {
+	const reportedFingerprints = new Set(verifiedFindings.map(({ fingerprint }) => fingerprint))
+	return verifiedFindings.map((verifiedFinding) => {
+		// find the planted issue that has no finding yet and lists the finding's symbol
+		const plantedFinding = plantedFindings.find(
+			({ fingerprint, findingType, otherIssueSymbols = [] }) =>
+				!reportedFingerprints.has(fingerprint) &&
+				findingType === verifiedFinding.findingType &&
+				otherIssueSymbols.some((otherIssueSymbol) => isLabelledSymbolFlagged(otherIssueSymbol, verifiedFinding)),
+		)
+		if (!plantedFinding) {
+			return verifiedFinding
+		}
+
+		// count the issue once
+		const { filePath, symbolName, fingerprint } = plantedFinding
+		reportedFingerprints.add(fingerprint)
+		return { ...verifiedFinding, filePath, symbolName, fingerprint }
+	})
 }
 
 // a finding flags a labelled symbol if the finding is in the symbol's file under the symbol's name.

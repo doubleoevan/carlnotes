@@ -1,6 +1,6 @@
 // the Inspection Findings fixtures: each loads with no request and matches its manifest, its 20 labels name real symbols
-// by their fingerprints, a changed tree is refused, and a pass's findings are scored against the labels. the Security
-// fixture's one secret-shaped value is its planted fake key
+// by their fingerprints, and a changed tree is refused. the Security fixture's one secret-shaped value is its planted
+// fake key
 import { expect, test } from "bun:test"
 import { cpSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -15,14 +15,12 @@ import {
 import { readSymbolRanges } from "@carlnotes/pipeline/inspections/inspectionSymbolRanges"
 import { findSecretValues, redactSecretValues } from "@carlnotes/pipeline/inspections/secretValues"
 import { readTestMap } from "@carlnotes/pipeline/inspections/sourceReadTestFixtures"
-import { refuseRequests, toTestInspectionFinding } from "./inspectionEvalTestFixtures"
-import { scoreInspectionFindings } from "./inspectionFixtureScores"
+import { refuseRequests } from "./inspectionEvalTestFixtures"
 import {
 	BASELINE_PERFORMANCE_FIXTURE_NAMES,
 	FIXTURE_REPOSITORIES_PATH,
 	GO_FIXTURE_NAMES,
 	type InspectionFixture,
-	type InspectionFixtureLabels,
 	loadInspectionFixture,
 	loadNamedFixture,
 	refuseRepositoryRequests,
@@ -69,110 +67,7 @@ test("a fixture whose tree changed after its manifest was written is refused", a
 
 	// the load rejects before the pass could read it
 	refuseRequests()
-	expect(loadInspectionFixture(folderPath)).rejects.toThrow("hashes to")
-})
-
-// a fixture's labels: one planted issue in a picked module, a clean symbol beside it, and a clean module-level read
-const LABELS: InspectionFixtureLabels = {
-	modulePaths: ["packages/cart"],
-	plantedFindings: [
-		{
-			filePath: "packages/cart/src/cartLines.ts",
-			symbolName: "loadCartLines",
-			findingType: "nPlusOneQuery",
-			fixEffort: "small",
-			fingerprint: "planted",
-		},
-	],
-	cleanSymbols: [
-		{ filePath: "packages/cart/src/cartLines.ts", symbolName: "loadWishlistLines" },
-		{ filePath: "packages/cart/src/startupKeys.ts", symbolName: MODULE_SYMBOL_NAME },
-	],
-}
-
-test("a planted issue is found by its fingerprint, and a clean or left-out flag fails the score", () => {
-	// the planted issue found, nothing else reported: every unit passes
-	const cleanRun = scoreInspectionFindings(LABELS, [
-		toTestInspectionFinding("packages/cart/src/cartLines.ts", "loadCartLines", "planted"),
-	])
-	expect(cleanRun).toMatchObject({
-		passedUnitCount: 3,
-		unitCount: 3,
-		missedSymbols: [],
-		flaggedCleanSymbols: [],
-		fixEffortMisses: [],
-	})
-
-	// the planted symbol under another fingerprint is missed and unlabelled, a clean method and the module file are
-	// flagged, and a finding outside the picked module is left out
-	const flaggedRun = scoreInspectionFindings(LABELS, [
-		toTestInspectionFinding("packages/cart/src/cartLines.ts", "loadCartLines"),
-		toTestInspectionFinding("packages/cart/src/cartLines.ts", "CartStore.loadWishlistLines"),
-		toTestInspectionFinding("packages/cart/src/startupKeys.ts", "WEBHOOK_KEY"),
-		toTestInspectionFinding("packages/admin/src/reports.ts", "listOrderAuthors"),
-	])
-	expect(flaggedRun.missedSymbols).toEqual(["packages/cart/src/cartLines.ts loadCartLines"])
-	expect(flaggedRun.flaggedCleanSymbols).toHaveLength(2)
-	expect(flaggedRun.leftOutFindings.map(({ filePath }) => filePath)).toEqual(["packages/admin/src/reports.ts"])
-	expect(flaggedRun.unlabelledFindings.map(({ symbolName }) => symbolName)).toEqual(["loadCartLines"])
-	expect(flaggedRun.passedUnitCount).toBe(0)
-})
-
-test("a report of a planted method with or without its class is the label that names both", () => {
-	// a Java method that the label names with its class
-	const filePath = "orders/src/main/java/com/acme/orders/OrderService.java"
-	const classLabels: InspectionFixtureLabels = {
-		modulePaths: null,
-		plantedFindings: [
-			{
-				filePath,
-				symbolName: "OrderService.listOrders",
-				findingType: "nPlusOneQuery",
-				fixEffort: "small",
-				fingerprint: "planted",
-			},
-		],
-		cleanSymbols: [],
-	}
-
-	// the bare name and the qualified name are both found, and a method of another class is not
-	for (const symbolName of ["listOrders", "orders.OrderService.listOrders"]) {
-		const namedRun = scoreInspectionFindings(classLabels, [toTestInspectionFinding(filePath, symbolName)])
-		expect(namedRun).toMatchObject({ passedUnitCount: 1, missedSymbols: [], unlabelledFindings: [] })
-	}
-	const otherClassRun = scoreInspectionFindings(classLabels, [
-		toTestInspectionFinding(filePath, "InvoiceService.listOrders"),
-	])
-	expect(otherClassRun.missedSymbols).toEqual([`${filePath} OrderService.listOrders`])
-	expect(otherClassRun.unlabelledFindings).toHaveLength(1)
-
-	// a label with a bare name is found by its exact fingerprint alone
-	const bareNameRun = scoreInspectionFindings(LABELS, [
-		toTestInspectionFinding("packages/cart/src/cartLines.ts", "CartStore.loadCartLines"),
-	])
-	expect(bareNameRun.missedSymbols).toEqual(["packages/cart/src/cartLines.ts loadCartLines"])
-})
-
-test("a finding on a symbol that the fixture plants for another kind counts neither way", () => {
-	const labels = { ...LABELS, otherKindSymbols: [{ filePath: "packages/cart/src/search.ts", symbolName: "findCarts" }] }
-	const sharedRun = scoreInspectionFindings(labels, [
-		toTestInspectionFinding("packages/cart/src/search.ts", "findCarts"),
-		toTestInspectionFinding("packages/cart/src/search.ts", "countCarts"),
-	])
-
-	// a neighbour in the same file still counts
-	expect(sharedRun.otherKindFindings.map(({ symbolName }) => symbolName)).toEqual(["findCarts"])
-	expect(sharedRun.unlabelledFindings.map(({ symbolName }) => symbolName)).toEqual(["countCarts"])
-})
-
-test("a found issue whose fix effort differs from its label's is listed with both, and its unit still passes", () => {
-	const fixEffortRun = scoreInspectionFindings(LABELS, [
-		toTestInspectionFinding("packages/cart/src/cartLines.ts", "loadCartLines", "planted", "medium"),
-	])
-	expect(fixEffortRun.fixEffortMisses).toEqual([
-		"packages/cart/src/cartLines.ts loadCartLines nPlusOneQuery: labelled small, reported medium",
-	])
-	expect(fixEffortRun.passedUnitCount).toBe(3)
+	await expect(loadInspectionFixture(folderPath)).rejects.toThrow("hashes to")
 })
 
 test("the locked Quality repository covers all seven subjects and excludes the unselected module", async () => {
@@ -333,7 +228,34 @@ test("the JVM repository plants four Performance issues beside four controls in 
 	expect(fetchSpy).not.toHaveBeenCalled()
 })
 
-test("a fixture run refuses a request to GitHub, crates.io, Maven Central and each other registry, and passes any other on", async () => {
+test("the PHP repository plants nine Performance issues beside nine controls, and needs no request", async () => {
+	const fetchSpy = refuseRequests()
+	const recipeFixture = await loadNamedFixture("recipe-marketplace")
+	const { labels: fixtureLabels, snapshotFiles } = recipeFixture
+	expect(fixtureLabels.cleanSymbols).toHaveLength(9)
+	expect(
+		Object.fromEntries(Map.groupBy(fixtureLabels.plantedFindings, ({ findingType }) => findingType)),
+	).toMatchObject({
+		nPlusOneQuery: { length: 4 },
+		unboundedQuery: { length: 2 },
+		unboundedFanOut: { length: 1 },
+		synchronousIoOnHotPath: { length: 2 },
+	})
+
+	// name the whole file in a template's labels, because a template has no symbol
+	const templateLabels = [...fixtureLabels.plantedFindings, ...fixtureLabels.cleanSymbols].filter(({ filePath }) =>
+		filePath.endsWith(".blade.php"),
+	)
+	expect(templateLabels.map(({ symbolName }) => symbolName)).toEqual([MODULE_SYMBOL_NAME, MODULE_SYMBOL_NAME])
+
+	// expect the project's settings and its evaluation folder in the snapshot, and none of the tests
+	const appPaths = ["composer.json", "config/horizon.php", "app/Evaluation/ReviewDigest.php", "routes/web.php"]
+	expect([...snapshotFiles.keys()]).toEqual(expect.arrayContaining(appPaths))
+	expect([...snapshotFiles.keys()].filter((snapshotPath) => snapshotPath.startsWith("tests/"))).toEqual([])
+	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+test("a fixture run refuses a request to GitHub, Packagist, crates.io, Maven Central and each other registry, and passes any other on", async () => {
 	const savedFetch = globalThis.fetch
 	// Replace fetch with a stub that keeps each address that the refusal passes on.
 	const passedAddresses: string[] = []
@@ -344,11 +266,12 @@ test("a fixture run refuses a request to GitHub, crates.io, Maven Central and ea
 	globalThis.fetch = Object.assign(stubFetch, { preconnect: savedFetch.preconnect })
 	try {
 		refuseRepositoryRequests()
-		// Refuse every host of crates.io and Maven Central, two GitHub hosts and one registry of each other language by name.
+		// Refuse each host of crates.io, Maven Central and Packagist, two of GitHub and a registry of each other language.
 		const refusedHosts = ["crates.io", "index.crates.io", "static.crates.io", "github.com", "api.github.com"]
 		const mavenHosts = ["repo1.maven.org", "repo.maven.apache.org"]
+		const packagistHosts = ["packagist.org", "repo.packagist.org"]
 		const otherRegistryHosts = ["pypi.org", "registry.npmjs.org", "proxy.golang.org"]
-		for (const hostname of [...refusedHosts, ...mavenHosts, ...otherRegistryHosts]) {
+		for (const hostname of [...refusedHosts, ...mavenHosts, ...packagistHosts, ...otherRegistryHosts]) {
 			const sendRequest = (): Promise<Response> => fetch(`https://${hostname}/api/v1/crates/serde`)
 			expect(sendRequest).toThrow(`an inspection eval sent a request to ${hostname}`)
 		}
@@ -364,7 +287,7 @@ test("a fixture run refuses a request to GitHub, crates.io, Maven Central and ea
 test("each label in a fully supported language names a symbol whose lines the map holds", async () => {
 	refuseRequests()
 	const labelsPaths = [...new Bun.Glob("*/labels*.json").scanSync(FIXTURE_REPOSITORIES_PATH)]
-	expect(labelsPaths).toHaveLength(12)
+	expect(labelsPaths).toHaveLength(13)
 	for (const labelsPath of labelsPaths) {
 		// a fixture is named by its folder and by its inspection kind if each kind has labels of its own
 		const fixtureName = labelsPath.replace(/\/labels-?/, "/").replace(/\/?\.json$/, "")

@@ -1,12 +1,7 @@
 //! Holds what a Java or Kotlin file declares and uses until every file of the read is known.
 
 use crate::language::SyntaxLanguage;
-
-/// Marks a place in one of a file's lists, or a name of the read.
-pub type FactId = u32;
-
-/// Marks a missing place in a list.
-pub const NO_FACT: FactId = u32::MAX;
+pub use crate::name_table::{FactId, NO_FACT};
 
 /// Marks the expression that has no known type. Every file holds that expression first.
 pub const UNKNOWN_EXPRESSION: FactId = 0;

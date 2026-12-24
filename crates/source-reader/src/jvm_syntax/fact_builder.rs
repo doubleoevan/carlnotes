@@ -14,9 +14,9 @@ use crate::jvm_syntax::facts::{
     FactId, JvmExpression, JvmFileFacts, JvmUse, JvmUseKind, MAXIMUM_EXPRESSIONS, MAXIMUM_USES, NO_FACT, NameUse,
     UNKNOWN_EXPRESSION, USE_RESULT, WrittenType, to_fact_id, to_use_place,
 };
-use crate::jvm_syntax::names::JvmNames;
 use crate::jvm_syntax::to_line_id;
 use crate::language::SyntaxLanguage;
+use crate::name_table::SharedNames;
 use crate::syntax_tree::to_end_line;
 
 /// Limits the arguments that a use keeps.
@@ -47,7 +47,7 @@ pub struct FactBuilder<'names> {
     /// Marks the loop or lambda around the walk's position.
     pub current_context: FactId,
     /// Holds the names of every Java and Kotlin file of the read.
-    jvm_names: &'names JvmNames,
+    jvm_names: &'names SharedNames,
     /// Finds the place of a name that the file already wrote, without the lock on the read's names.
     name_ids: HashMap<String, FactId>,
     /// Finds the expression of a node that the walk left.
@@ -78,7 +78,7 @@ pub struct FactBuilder<'names> {
 
 impl<'names> FactBuilder<'names> {
     /// Starts a file's facts.
-    pub fn new(language: SyntaxLanguage, jvm_names: &'names JvmNames) -> Self {
+    pub fn new(language: SyntaxLanguage, jvm_names: &'names SharedNames) -> Self {
         Self {
             file_facts: JvmFileFacts::new(language),
             current_type: NO_FACT,

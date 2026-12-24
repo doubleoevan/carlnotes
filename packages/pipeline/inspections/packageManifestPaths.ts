@@ -2,11 +2,11 @@
 import { posix } from "node:path"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { isGoPath } from "./goModules"
-import { sharedExclusion } from "./inspectionFileRules"
+import { isPhpPath, sharedExclusion } from "./inspectionFileRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // pom.xml names the build file of a Maven module or a Gradle project, whose own file is one of three
-type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml" | "Cargo.toml" | "pom.xml"
+type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml" | "Cargo.toml" | "pom.xml" | "composer.json"
 
 export const pythonLockfileNames = ["uv.lock", "poetry.lock", "Pipfile.lock"]
 
@@ -136,7 +136,11 @@ export function findPythonManifestPaths(path: string, projects: ReadonlyMap<stri
  * Checks whether a path names a manifest that Tech Stack reads packages from.
  */
 export function isPackageManifestPath(path: string): boolean {
-	return isPythonManifest(path) || isJvmManifest(path) || /(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml)$/.test(path)
+	return (
+		isPythonManifest(path) ||
+		isJvmManifest(path) ||
+		/(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml|composer\.json)$/.test(path)
+	)
 }
 
 /**
@@ -151,6 +155,23 @@ export function isCargoManifest(path: string): boolean {
  */
 export function isRustPath(path: string): boolean {
 	return /\.rs$/i.test(path)
+}
+
+/**
+ * Checks whether a path names a Composer manifest.
+ */
+export function isComposerManifest(filePath: string): boolean {
+	return /(?:^|\/)composer\.json$/.test(filePath)
+}
+
+/**
+ * Checks whether a path names a manifest that governs the source files of the folders below it, even if a folder
+ * between them is a workspace member. A root package.json or go.mod governs no member.
+ */
+export function isInheritedManifest(filePath: string): boolean {
+	return (
+		isPythonManifest(filePath) || isCargoManifest(filePath) || isJvmBuildFile(filePath) || isComposerManifest(filePath)
+	)
 }
 
 /**
@@ -170,6 +191,9 @@ export function toPackageManifestName(filePath: string): PackageManifestName | u
 	// Read a Gradle script as a build file and never as the source that a build file governs.
 	if (isJvmSourcePath(filePath)) {
 		return "pom.xml"
+	}
+	if (isPhpPath(filePath)) {
+		return "composer.json"
 	}
 	return isGoPath(filePath) ? "go.mod" : undefined
 }
@@ -199,18 +223,30 @@ export function findPackageManifestPath(
 }
 
 /**
- * Finds the folder of the nearest manifest for a Go, Rust, Java, Kotlin or npm file. An invalid manifest is a boundary
- * too.
+ * Finds the folder of the nearest manifest for a Go, Rust, Java, Kotlin, PHP or npm file. An invalid manifest is a
+ * boundary too.
  */
 export function workspaceForFile(files: ReadonlySet<string> | ReadonlyMap<string, string>, path: string): string {
 	// take the manifest names of the file's language. a Maven or a Gradle build file governs a Java or Kotlin file
-	const singleManifestName = isGoPath(path) ? "go.mod" : isRustPath(path) ? "Cargo.toml" : "package.json"
-	const manifestNames = isJvmPath(path) ? JVM_MANIFEST_NAMES : [singleManifestName]
+	const manifestNames = isJvmPath(path) ? JVM_MANIFEST_NAMES : [toSingleManifestName(path)]
 
 	// find the nearest folder that holds one of them
 	const holdsManifest = (folder: string): boolean =>
 		manifestNames.some((manifestName) => files.has(posix.join(folder, manifestName)))
 	return listFolderChain(posix.dirname(path)).find(holdsManifest) ?? "."
+}
+
+// the manifest of a file whose language has one manifest name
+function toSingleManifestName(filePath: string): PackageManifestName {
+	if (isGoPath(filePath)) {
+		return "go.mod"
+	}
+	if (isRustPath(filePath)) {
+		return "Cargo.toml"
+	}
+
+	// give a file of any other language to an npm workspace
+	return isPhpPath(filePath) ? "composer.json" : "package.json"
 }
 
 /**
@@ -234,6 +270,38 @@ function listCargoRootCandidates(selectedPaths: string[]): string[] {
 }
 
 /**
+ * Lists the composer.json files whose packages the PHP files of a folder can use, nearest first. A nested composer.json
+ * with no lock, such as a Laravel module's, shares the packages of each one above it up to the first with a lock.
+ */
+export function listComposerManifestPaths(
+	fileFolder: string,
+	filePaths: ReadonlySet<string> | ReadonlyMap<string, string>,
+): string[] {
+	const projectFolders = listFolderChain(fileFolder).filter((projectFolder) =>
+		filePaths.has(posix.join(projectFolder, "composer.json")),
+	)
+
+	// return the nearest composer.json alone if no folder above has a lock
+	const lockedFolderIndex = projectFolders.findIndex((projectFolder) =>
+		filePaths.has(posix.join(projectFolder, "composer.lock")),
+	)
+	return projectFolders
+		.slice(0, Math.max(lockedFolderIndex, 0) + 1)
+		.map((projectFolder) => posix.join(projectFolder, "composer.json"))
+}
+
+// a PHP file reads the composer.json files of its project, which can sit above a picked folder
+function listComposerCandidates(selectedPaths: string[], treeEntries: RepositoryTreeEntry[]): string[] {
+	const phpFolders = new Set(selectedPaths.filter(isPhpPath).map((selectedPath) => posix.dirname(selectedPath)))
+	const composerPaths = new Set(
+		treeEntries
+			.map((treeEntry) => treeEntry.path)
+			.filter((filePath) => /(?:^|\/)composer\.(?:json|lock)$/.test(filePath)),
+	)
+	return [...phpFolders].flatMap((phpFolder) => listComposerManifestPaths(phpFolder, composerPaths))
+}
+
+/**
  * Returns the root manifests that the selected files read, so a picked folder keeps the packages that it inherits.
  * A Rust file reads the `Cargo.toml` of each folder above it, because any of them can be its workspace root.
  */
@@ -245,7 +313,10 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 			.map((treeEntry) => [treeEntry.path, treeEntry]),
 	)
 	const manifestPaths = new Set(entries.keys())
-	const rootManifestPaths = new Set(listCargoRootCandidates(selectedPaths))
+	const rootManifestPaths = new Set([
+		...listCargoRootCandidates(selectedPaths),
+		...listComposerCandidates(selectedPaths, treeEntries),
+	])
 	const projects = pythonManifestPathsByProject(manifestPaths)
 	const rootDeclarations = projects.get(".")
 	let hasRootPython = false

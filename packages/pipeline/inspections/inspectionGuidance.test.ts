@@ -4,6 +4,7 @@ import { prepareInspectionGuidance } from "./inspectionGuidance"
 import { currentGuidanceEvidence, guidanceEvidence, readSnapshotEvidence } from "./inspectionGuidanceEvidence"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
 import { toStoredInspectionFinding } from "./inspectionRecheckTestFixtures"
+import { PRIVATE_REPOSITORY } from "./packageRepositoryTestFixtures"
 import { toTestCheckpointStore } from "./repositoryReaderTestFixtures"
 import { inheritedFinderCents } from "./restoreInspectionCheckpoint"
 import { restoreReaderTestSettings, toTestSnapshotEvidence, useMissingReaderBinary } from "./sourceReadTestFixtures"
@@ -170,6 +171,7 @@ test("independent guidance sees inherited guards and a bypass, and keeps a findi
 	await prepareInspectionGuidance({
 		inspectionKind: "performance",
 		snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		checkpointStore,
 		storedFindings: [],
 		reservedCents: 53000,
@@ -230,6 +232,7 @@ test("a marked fix stays unverified on a rejected, missing or cut confirmation",
 	await prepareInspectionGuidance({
 		inspectionKind: "performance",
 		snapshotFiles: new Map([["call.ts", "function ask(){return generateText({})}"]]),
+		repository: PRIVATE_REPOSITORY,
 		checkpointStore,
 		storedFindings,
 		reservedCents: 53000,
@@ -272,6 +275,7 @@ test("recovery persists a rematched fingerprint even when guidance is complete",
 	await prepareInspectionGuidance({
 		inspectionKind: "performance",
 		snapshotFiles: new Map(),
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		reservedCents: 100,
 		storedFindings: [{ ...inspectionFinding, symbolName: "Orders.listOrders" }],
@@ -305,6 +309,7 @@ test("flush skipped guidance decisions together when no allowance remains", asyn
 	await prepareInspectionGuidance({
 		inspectionKind: "performance",
 		snapshotFiles,
+		repository: PRIVATE_REPOSITORY,
 		treeEntries: [],
 		storedFindings: [],
 		checkpointStore,

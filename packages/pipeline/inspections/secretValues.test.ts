@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { findSecretValues, redactSecretValues, toRedactedSecret } from "./secretValues"
+import { findSecretValues, maskSourceSecret, redactSecretValues, toRedactedSecret } from "./secretValues"
 
 // a provider key shaped like a live payment key, joined at run time so no key-shaped literal is in the source
 const LIVE_PAYMENT_KEY = ["sk", "live", "51Hq8ZtLkPq2Vb7XmN3wRcY4"].join("_")
@@ -383,6 +383,11 @@ describe("redactSecretValues", () => {
 		// a token shaped like a GitHub one, joined at run time too
 		const sourceText = `Rotate abcdefghijklmnop and ${["ghp", "Zx8Lq2Wv9Rt4Yp7Nm3Kb"].join("_")}`
 		expect(redactSecretValues(sourceText, ["abcdefghijklmnop"])).toBe("Rotate ••••mnop and ••••m3Kb")
+	})
+
+	test("adds no line for a value that ends with a line break", () => {
+		const tokenValue = "a8Fq2LpX9vRt\nZ3mWkQ7\n"
+		expect(maskSourceSecret(tokenValue)).toBe("••••kQ7\n••••kQ7\n")
 	})
 
 	test("shows the mark alone for short values and key blocks", () => {
