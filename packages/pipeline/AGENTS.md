@@ -599,7 +599,9 @@ the film illustration with bare mugs. An operator may supply additional
 reviewed loops in `TOPIC_VIDEO_REVIEWED_ANIMATION_DIR`, named by the original artwork’s SHA-256 followed by `.webm`.
 For eligible public chapter pictures without a loop, `pictureAnimationChoices.ts` prepares numbered crops and
 `planPictureAnimation.ts` asks the vision model to confirm one crop per picture or leave it still. The chapter owns one
-planning reservation. Retries reuse the validated regions. `pictureAnimation.ts` renders each effect inside its crop
+planning reservation. Retries reuse the validated regions. If a picture in the saved plan is no longer approved, as
+after a Scan deletes the chapter's Finding, `resolveSavedVideoScenePlan` returns a plan of the pictures approved now,
+and the retry makes no second planner call. `pictureAnimation.ts` renders each effect inside its crop
 before `videoEncode.ts` applies the camera move and transition. `storedChapterImages.ts` recovers the same generated pictures on retry. The Three.js page and its
 supervised offline browser capture are tools for reviewing visual treatments. A published film uses FFmpeg.
 

@@ -94,7 +94,7 @@ export function reserveChapterAnimation(
 	canSelect: boolean,
 	now: number,
 ): { result: PlanDecision; save?: VideoScenePlan | Reservation } {
-	// A reservation records the original scene images so a retry still detects a removed source.
+	// A reservation includes the plan it was made for, which a retry compares with today's pictures.
 	let bytes = stored
 	let reservation: Partial<Reservation> | null = null
 	try {
@@ -108,7 +108,7 @@ export function reserveChapterAnimation(
 	} catch {
 		// Replace unreadable plans from the authorized scene images.
 	}
-	const plan = bytes ? resolveSavedVideoScenePlan(bytes, expected, isRetry) : expected
+	const plan = bytes ? resolveSavedVideoScenePlan(bytes, expected) : expected
 	// check the chapter identity and reservation window
 	if (
 		reservation?.plan?.episode === expected.episode &&

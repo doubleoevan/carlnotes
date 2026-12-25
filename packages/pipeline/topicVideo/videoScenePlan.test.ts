@@ -35,7 +35,7 @@ test("only matching reviewed animation survives in the scene images", () => {
 	const withAnimation = planVideoScenes({ ...input, videoSceneImages: [rig] })
 	const without = planVideoScenes({ ...input, videoSceneImages: [{ ...rig, animationFileHash: undefined }] })
 	expect(withAnimation.videoSceneImages[0]?.animationFileHash).toBe(animationFileHash)
-	expect(() => resolveSavedVideoScenePlan(JSON.stringify(withAnimation), without, true)).toThrow("missing")
+	expect(resolveSavedVideoScenePlan(JSON.stringify(withAnimation), without)).toEqual(without)
 	expect(() => planVideoScenes({ ...input, videoSceneImages: [{ ...rig, animationFileHash: "../../file" }] })).toThrow()
 	expect(() => planVideoScenes({ ...input, sourceImageHashes: ["../page"] })).toThrow()
 })
@@ -49,7 +49,7 @@ test("the renamed scene images preserve the published plan bytes and chapter has
 	const stored = toStoredVideoScenePlan(plan)
 	const hash = "302f6d797ebeac929166051de56bc93aaafb4b981347aa611f2a0d734538195d"
 	expect(sha256Hash(JSON.stringify(stored))).toBe(hash)
-	expect(resolveSavedVideoScenePlan(JSON.stringify(stored), plan, true)).toEqual(plan)
+	expect(resolveSavedVideoScenePlan(JSON.stringify(stored), plan)).toEqual(plan)
 	expect(checkRetainedScenePictures(stored, plan.episode, plan.position, new Set([sourceImageHash]))).toBe(hash)
 })
 
@@ -115,22 +115,21 @@ test("Finding frame counts use both rounded endpoints and stop at the Comment bo
 	expect(timeline.reduce((sum, item) => sum + item.frameCount, 0)).toBe(Math.round(14.03 * 24))
 })
 
-test("saved scene images survive a restart and a retry fails visibly on a missing approved picture", () => {
+test("saved scene images survive a restart, and a missing approved picture plans the chapter again", () => {
 	const expected = planVideoScenes({
 		...input,
 		videoSceneImages: [{ sourceImageHash: sourceImageHash, width: 600, height: 400, origin: "resource" }],
 	})
 	const saved = JSON.stringify(expected)
-	expect(resolveSavedVideoScenePlan(saved, expected, true)).toEqual(expected)
+	expect(resolveSavedVideoScenePlan(saved, expected)).toEqual(expected)
 	const another = sha256Hash("changed picture")
 	const replacement = planVideoScenes({
 		...input,
 		sourceImageHashes: [another],
 		videoSceneImages: [{ sourceImageHash: another, width: 600, height: 400, origin: "resource" }],
 	})
-	expect(() => resolveSavedVideoScenePlan(saved, replacement, true)).toThrow("missing or no longer approved")
-	expect(resolveSavedVideoScenePlan(saved, replacement, false)).toEqual(replacement)
-	expect(resolveSavedVideoScenePlan("{", expected, true)).toEqual(expected)
+	expect(resolveSavedVideoScenePlan(saved, replacement)).toEqual(replacement)
+	expect(resolveSavedVideoScenePlan("{", expected)).toEqual(expected)
 })
 
 test("a poster change cannot republish a withdrawn chapter picture or borrow another episode's plan", () => {

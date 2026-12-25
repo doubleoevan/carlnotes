@@ -5,8 +5,10 @@ animation of that same artwork. Use `TOPIC_VIDEO_REVIEWED_ANIMATION_DIR` for add
 Name the file after the SHA-256 of the original source bytes. In the bundled host illustration only the steam moves.
 For eligible public Finding pictures without a loop, the worker sends up to ten thumbnails with numbered close-ups
 in one vision request per chapter. Selection has a 75-second model deadline. A failed request keeps the original
-montage. The private video scene plan saves confirmed regions for retries. These requests add model usage beyond the
-reviewed-loop benchmark below. The worker screens frames from each second before caching a generated animation.
+montage. The private video scene plan saves confirmed regions for retries. If a picture in that plan is no longer
+approved, a retry plans the chapter again from the pictures approved now and sends no second vision request. The
+vision requests add model usage beyond the reviewed-loop benchmark below. The worker screens frames from each second
+before caching a generated animation.
 The Three.js software-graphics smoke checks the tools used to review reusable scenes.
 
 ## Animation pilot limits

@@ -1,5 +1,5 @@
 // Approved pixels, bounds and the saved chapter decision govern animation on a retry.
-import { expect, spyOn, test } from "bun:test"
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -43,6 +43,33 @@ const input = {
 	videoSceneImages,
 }
 const expected = planVideoScenes(input)
+
+afterEach(() => {
+	mock.restore()
+})
+
+// the caller's steps, which run at each read of the saved plan and after each write
+type StubSavedPlanOptions = { onRead?: () => void; onWrite?: () => void }
+
+// save one chapter's plan in memory without the film's lock, and return a function that reads it
+function stubSavedPlan({ onRead, onWrite }: StubSavedPlanOptions = {}): () => unknown {
+	let savedBytes: Uint8Array = new Uint8Array()
+	spyOn(filmLock, "withTopicVideoLock").mockImplementation((_episode, action) => action())
+	spyOn(storage, "attachmentExists").mockImplementation(async () => savedBytes.byteLength > 0)
+
+	// run the caller's step before each read
+	spyOn(storage, "getAttachmentBytes").mockImplementation(async () => {
+		onRead?.()
+		return savedBytes
+	})
+
+	// keep the bytes of each write, then run the caller's step
+	spyOn(storage, "uploadAttachment").mockImplementation(async (_key, bytes) => {
+		savedBytes = bytes
+		onWrite?.()
+	})
+	return () => JSON.parse(new TextDecoder().decode(savedBytes))
+}
 
 test("dating the animation charge reuses the published renderer's saved plans", async () => {
 	expect(await videoSceneBuild()).toBe("bc35731dab1550e02a3b9d560aa35b7d654663a709539c69d03c267ed339812e")
@@ -98,7 +125,10 @@ test("a retry reuses a first-format selection only for the same approved scene i
 	const pending = JSON.stringify({ plan: JSON.parse(saved), until: 10_100, attempt: "first-worker" })
 	expect(reserveChapterAnimation(pending, expected, false, true, 100).result).toEqual({ status: "wait" })
 	const removed = planVideoScenes({ ...input, videoSceneImages: [] })
-	expect(() => reserveChapterAnimation(saved, removed, true, true, 100)).toThrow("no longer approved")
+	expect(reserveChapterAnimation(saved, removed, true, true, 100).result).toEqual({
+		status: "ready",
+		plan: removed,
+	})
 })
 
 test.skipIf(!Bun.which("ffmpeg"))(
@@ -178,7 +208,7 @@ test.skipIf(!Bun.which("ffmpeg") || !Bun.which("ffprobe"))(
 
 test("replays the same region and refuses changed image bytes, borders, origins and untrusted effects", () => {
 	const planned = verifyVideoScenePlan({ ...expected, pictureAnimations: [region] }, expected)
-	expect(resolveSavedVideoScenePlan(JSON.stringify(planned), expected, true)).toEqual(planned)
+	expect(resolveSavedVideoScenePlan(JSON.stringify(planned), expected)).toEqual(planned)
 	for (const invalid of [
 		{ ...region, effect: "paper" },
 		{ ...region, sourceImageHash: sha256Hash("other") },
@@ -215,7 +245,7 @@ test("a chapter can save and replay ten moving pictures and rejects an eleventh"
 		plan,
 	)
 	expect(selected.pictureAnimations).toHaveLength(10)
-	expect(resolveSavedVideoScenePlan(JSON.stringify(selected), plan, true)).toEqual(selected)
+	expect(resolveSavedVideoScenePlan(JSON.stringify(selected), plan)).toEqual(selected)
 	expect(() => verifyVideoScenePlan({ ...plan, pictureAnimations: regions }, plan)).toThrow()
 })
 
@@ -231,60 +261,66 @@ test("concurrent renders join the reservation and a crashed planner consumes onl
 	).toEqual({
 		result: { status: "ready", plan: expected },
 	})
+
+	// a retry whose pictures changed waits for the same reservation, then plans the chapter again
 	const replaced = planVideoScenes({ ...input, videoSceneImages: [] })
-	expect(() => reserveChapterAnimation(bytes, replaced, true, true, 200)).toThrow("no longer approved")
+	expect(reserveChapterAnimation(bytes, replaced, true, true, 200).result).toEqual({ status: "wait" })
+	expect(reserveChapterAnimation(bytes, replaced, true, true, 1000000)).toEqual({
+		result: { status: "ready", plan: replaced },
+		save: replaced,
+	})
 })
 
 test.each(["reservation", "selection", "commit"] as const)(
 	"a failure during %s frees the next render",
 	async (stage) => {
-		// prepare cancellation and simulated storage
+		// cancel the film once its reservation is saved, or as its selection is about to be saved
 		const stop = new AbortController()
-		let stored: Uint8Array = new Uint8Array()
-		const lock = spyOn(filmLock, "withTopicVideoLock").mockImplementation((_episode, action) => action())
-		const exists = spyOn(storage, "attachmentExists").mockImplementation(async () => stored.byteLength > 0)
-		// interrupt a read during commit
-		const read = spyOn(storage, "getAttachmentBytes").mockImplementation(async () => {
-			if (stage === "commit") {
-				stop.abort(Error("Film cancelled"))
-			}
-			return stored
+		const cancelFilm = (): void => stop.abort(Error("Film cancelled"))
+		const readSavedPlan = stubSavedPlan({
+			onRead: stage === "commit" ? cancelFilm : undefined,
+			onWrite: stage === "reservation" ? cancelFilm : undefined,
 		})
-		// save the reservation and simulate cancellation
-		const write = spyOn(storage, "uploadAttachment").mockImplementation(async (_key, bytes) => {
-			stored = bytes
-			if (stage === "reservation") {
-				stop.abort(Error("Film cancelled"))
+
+		// check the interrupted save
+		const selectAnimation = mock(async () => {
+			if (stage === "selection") {
+				throw Error("Selection failed")
 			}
+			return [region]
 		})
-		try {
-			// count region selections
-			let calls = 0
-			const select = async (): Promise<(typeof region)[]> => {
-				calls++
-				// simulate a selection failure
-				if (stage === "selection") {
-					throw Error("Selection failed")
-				}
-				return [region]
-			}
-			// check the interrupted save
-			await expect(saveVideoScenePlan(expected, false, select, stop.signal)).rejects.toThrow(
-				stage === "selection" ? "Selection failed" : "Film cancelled",
-			)
-			// verify persisted state and retry behavior
-			expect(JSON.parse(new TextDecoder().decode(stored))).toEqual(toStoredVideoScenePlan(expected))
-			expect(await saveVideoScenePlan(expected, true, select)).toEqual(expected)
-			expect(calls).toBe(stage === "reservation" ? 0 : 1)
-		} finally {
-			// restore storage and lock methods
-			write.mockRestore()
-			read.mockRestore()
-			exists.mockRestore()
-			lock.mockRestore()
-		}
+		await expect(saveVideoScenePlan(expected, false, selectAnimation, stop.signal)).rejects.toThrow(
+			stage === "selection" ? "Selection failed" : "Film cancelled",
+		)
+
+		// verify persisted state and retry behavior
+		expect(readSavedPlan()).toEqual(toStoredVideoScenePlan(expected))
+		expect(await saveVideoScenePlan(expected, true, selectAnimation)).toEqual(expected)
+		expect(selectAnimation).toHaveBeenCalledTimes(stage === "reservation" ? 0 : 1)
 	},
 )
+
+test("a retry plans a chapter again after a Scan deletes its Finding, with no second planner call", async () => {
+	// the first attempt animates the Resource's picture
+	const readSavedPlan = stubSavedPlan()
+	const selectAnimation = mock(async () => [region])
+	const firstPlan = await saveVideoScenePlan(expected, false, selectAnimation)
+	expect(firstPlan.pictureAnimations).toEqual([region])
+
+	// without its Finding the chapter may show the podcast card alone
+	const podcastCardHash = sha256Hash("podcast card")
+	const podcastCardPlan = planVideoScenes({
+		...input,
+		title: "",
+		sourceImageHashes: [podcastCardHash],
+		videoSceneImages: [{ sourceImageHash: podcastCardHash, width: 1280, height: 720, origin: "house" }],
+	})
+
+	// the retry returns and saves the new plan, and only the first attempt called the planner
+	expect(await saveVideoScenePlan(podcastCardPlan, true, selectAnimation)).toEqual(podcastCardPlan)
+	expect(readSavedPlan()).toEqual(toStoredVideoScenePlan(podcastCardPlan))
+	expect(selectAnimation).toHaveBeenCalledTimes(1)
+})
 
 test("a flat sky offers no water animation and a textured lower surface offers an identified crop", async () => {
 	const width = 512,

@@ -254,45 +254,19 @@ export function verifyVideoScenePlan(value: unknown, expected: VideoScenePlan): 
 	return parsed.data
 }
 
-/** Resolves an episode-owned plan against today's approved inputs before a render or retry. */
-export function resolveSavedVideoScenePlan(bytes: string, expected: VideoScenePlan, isRetry: boolean): VideoScenePlan {
-	// Malformed bytes get one staged recovery. Valid saved scene images must survive a retry in full.
-	let previous: VideoScenePlan
-	let firstFormat: boolean
+/**
+ * Returns the saved plan if the chapter's inputs, such as its approved pictures and its captions, have not changed
+ * since. Otherwise returns the expected plan.
+ */
+export function resolveSavedVideoScenePlan(bytes: string, expected: VideoScenePlan): VideoScenePlan {
 	try {
-		// parse the stored plan and detect the original format
-		const stored = JSON.parse(bytes)
-		previous = storedScenePlan.parse(stored)
-		firstFormat = stored.version === 1
+		// compare a first-format plan by its pictures and shots alone, because it hashed its inputs in another way
+		const storedJson = JSON.parse(bytes)
+		const savedPlan = storedScenePlan.parse(storedJson)
+		const inputHash = storedJson.version === 1 ? expected.inputHash : savedPlan.inputHash
+		return verifyVideoScenePlan({ ...savedPlan, inputHash }, expected)
 	} catch {
-		// fall back to the expected plan
-		return expected
-	}
-	if (
-		// check retry eligibility and image availability
-		isRetry &&
-		previous.episode === expected.episode &&
-		previous.position === expected.position &&
-		previous.videoSceneImages.some(
-			(image) =>
-				!expected.videoSceneImages.some(
-					(current) =>
-						current.sourceImageHash === image.sourceImageHash && current.animationFileHash === image.animationFileHash,
-				),
-		)
-	) {
-		throw new Error("A saved chapter image is missing or no longer approved")
-	}
-	// Region choices belong to the exact pictures. Validate them against every shot when upgrading the stored format.
-	if (firstFormat) {
-		previous = { ...previous, inputHash: expected.inputHash }
-	} else if (previous.inputHash !== expected.inputHash) {
-		return expected
-	}
-	// validate the saved plan before reuse
-	try {
-		return verifyVideoScenePlan(previous, expected)
-	} catch {
+		// plan the chapter again if an input changed or the saved plan cannot be read
 		return expected
 	}
 }
