@@ -168,8 +168,9 @@ function CalendarEventBox({
 	)
 }
 
-// super-calendar's theme from a Nightshift palette: its text, grid, today, now line and selection colors, the app's
-// sans font on every label, and an event chip with no fill of its own. the entry draws its look
+// super-calendar's theme from a Nightshift palette: its text, grid, today, time line and selection colors, the app's
+// sans font on every label, an event chip with no fill of its own, and the time line behind the entries, so it never
+// strikes through a title. the entry draws its look
 function toCalendarTheme(palette: Palette): PartialCalendarTheme {
 	const fontFamily = fontFamilies.sans.name
 	return {
@@ -199,6 +200,10 @@ function toCalendarTheme(palette: Palette): PartialCalendarTheme {
 			more: { fontFamily, fontSize: 11 },
 			eventTitle: { fontFamily, fontSize: 12, lineHeight: 16 },
 		},
-		containers: { monthEvent: { backgroundColor: "transparent" }, timeGridEvent: { backgroundColor: "transparent" } },
+		containers: {
+			monthEvent: { backgroundColor: "transparent" },
+			timeGridEvent: { backgroundColor: "transparent" },
+			nowIndicator: { zIndex: -1 },
+		},
 	}
 }

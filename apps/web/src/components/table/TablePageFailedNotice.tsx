@@ -15,7 +15,7 @@ export function TablePageFailedNotice({
 	return (
 		<p role="alert">
 			{message}{" "}
-			<Button variant="link" aria-label={retryLabel} onClick={onRetry}>
+			<Button variant="link" className="ml-1 h-auto p-0" aria-label={retryLabel} onClick={onRetry}>
 				Try again
 			</Button>
 		</p>

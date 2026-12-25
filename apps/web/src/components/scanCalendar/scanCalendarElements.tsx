@@ -29,6 +29,7 @@ import {
 	PLAIN_PAGE_SELECT_CLASS,
 	ROW_METADATA_LINE_CLASS,
 } from "@/lib/styleClasses"
+import { TABLE_COMPACT_ON_PHONE_CLASS } from "@/lib/tableClasses"
 import { ScanCalendarScanNote } from "./ScanCalendarScanNote"
 import { ScanCalendarScheduleFields } from "./ScanCalendarScheduleFields"
 
@@ -138,13 +139,13 @@ export const WEB_SCAN_CALENDAR_ELEMENTS: ScanCalendarElements = {
 		),
 		Breakdown: ({ title, onClose, children }) => (
 			<Dialog open onOpenChange={(isOpen) => !isOpen && onClose()}>
-				<DialogContent className="sm:max-w-xl">
+				<DialogContent className="max-sm:p-4 sm:max-w-xl [&>*]:min-w-0">
 					<DialogTitle>{title}</DialogTitle>
 					{children}
 				</DialogContent>
 			</Dialog>
 		),
-		Table: DataTable,
+		Table: (props) => <DataTable {...props} className={TABLE_COMPACT_ON_PHONE_CLASS} />,
 	},
 }
 

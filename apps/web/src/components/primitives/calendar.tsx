@@ -136,6 +136,7 @@ export function Calendar({
 				scrollTime={{ minutes: toCalendarScrollMinutes(now ?? new Date()) }}
 				allDaySlot={false}
 				nowIndicator
+				nowIndicatorLineClass="nightshift-calendar-time-line"
 				dayMaxEvents
 				fixedWeekCount={false}
 				navLinks={!isCompact}

@@ -124,7 +124,7 @@ export const MOBILE_SCAN_CALENDAR_ELEMENTS: ScanCalendarElements = {
 				{children}
 			</Sheet>
 		),
-		Table: DataTable,
+		Table: (props) => <DataTable {...props} isCompact />,
 	},
 }
 

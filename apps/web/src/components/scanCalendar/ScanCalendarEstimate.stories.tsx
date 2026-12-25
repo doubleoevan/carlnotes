@@ -2,7 +2,8 @@
 import { ScanCalendarEstimate } from "@carlnotes/core/components/ScanCalendarEstimate"
 import { SCAN_CALENDAR_STORY_RESPONSE } from "@carlnotes/core/lib/scanCalendarStories"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
-import { expect, screen } from "storybook/test"
+import { expect, screen, waitFor } from "storybook/test"
+import { PHONE_VIEWPORT_GLOBALS } from "../../../.storybook/viewports"
 import { WEB_SCAN_CALENDAR_ELEMENTS } from "./scanCalendarElements"
 
 const meta = {
@@ -24,6 +25,16 @@ export const Header: Story = {}
 export const Breakdown: Story = {
 	play: async ({ userEvent }) => {
 		await userEvent.click(await screen.findByRole("button", { name: "$44.36 this month" }))
-		await expect(await screen.findByText("Coffee science")).toBeVisible()
+		await waitFor(() => expect(screen.getByText("Coffee science")).toBeVisible())
+	},
+}
+
+// the breakdown on a phone, with all four columns in view
+export const PhoneBreakdown: Story = {
+	globals: PHONE_VIEWPORT_GLOBALS,
+	play: async (context) => {
+		await Breakdown.play?.(context)
+		const tableScrollRegion = screen.getByRole("table").parentElement as HTMLElement
+		await expect(tableScrollRegion.scrollWidth).toBeLessThanOrEqual(tableScrollRegion.clientWidth)
 	},
 }

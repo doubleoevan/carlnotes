@@ -120,6 +120,9 @@ export function ScanCalendar({
 		}
 	}
 
+	// a phone's seven day columns fit an entry's image and not its title
+	const isEntryImageOnly = isPhone && view !== "day"
+
 	// the entries the filters leave, as the calendar draws them, each with its Topic's image and title, and a drop the
 	// dialog asks about at its drop
 	const { pendingMove } = actions
@@ -135,6 +138,7 @@ export function ScanCalendar({
 					variant={event.variant}
 					isFailed={event.isFailed}
 					isPast={event.isPast}
+					isImageOnly={isEntryImageOnly}
 					elements={elements.Entry}
 				/>
 			)
@@ -201,7 +205,13 @@ export function ScanCalendar({
 					month={month}
 					elements={elements}
 				/>
-				<ScanCalendarScheduleCard scanCalendar={scanCalendar} actions={actions} now={now} elements={elements} />
+				<ScanCalendarScheduleCard
+					scanCalendar={scanCalendar}
+					actions={actions}
+					isPhone={isPhone}
+					now={now}
+					elements={elements}
+				/>
 			</Group>
 			<ScanCalendarViewRow
 				view={view}

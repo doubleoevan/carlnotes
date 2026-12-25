@@ -89,7 +89,8 @@ export const CALENDAR_HOUR_HEIGHT = 96
 
 /**
  * The classes both apps draw on an entry's box: a row of the image and the title, a slight corner, and each look's
- * border and fill. A failed entry keeps its fill and takes the destructive border.
+ * border and fill. A failed entry keeps its fill and takes the destructive border. An entry in a column too narrow for
+ * its title holds its image alone, centered.
  */
 export const calendarEntryBoxVariants = cva(
 	"min-w-0 flex-row items-center gap-1.5 overflow-hidden rounded-xs border px-1 py-0.5",
@@ -107,10 +108,20 @@ export const calendarEntryBoxVariants = cva(
 			isFailed: { true: "border-destructive", false: "" },
 			// an entry whose time has ended, muted
 			isPast: { true: "opacity-60", false: "" },
+			// an entry with its image and no title. a column stretches the image's box to the entry's width in both apps
+			isImageOnly: { true: "w-full flex-col items-stretch justify-center p-0", false: "" },
 		},
-		defaultVariants: { variant: "outlined", isFailed: false, isPast: false },
+		// a skipped entry with no title to strike through, more muted than a past one
+		compoundVariants: [{ variant: "struckThrough", isImageOnly: true, className: "opacity-40" }],
+		defaultVariants: { variant: "outlined", isFailed: false, isPast: false, isImageOnly: false },
 	},
 )
+
+/**
+ * The classes both apps add to the image of an entry with no title: its whole 3:2 picture at the entry's width, with the
+ * thumbnail's corners scaled down to match, so it keeps the thumbnail's shape.
+ */
+export const calendarImageOnlyEntryImageClassName = "aspect-[3/2] h-auto w-full max-w-12 self-center rounded-[5px]"
 
 /** The classes both apps draw on an entry's title: one line, and each look's text color. */
 export const calendarEntryTitleVariants = cva("min-w-0 flex-1 text-xs font-medium", {

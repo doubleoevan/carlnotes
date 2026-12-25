@@ -76,14 +76,14 @@ export function ScanCalendarEstimate({
 	)
 }
 
-// the breakdown's columns, each with its part of the total
+// the breakdown's columns, each with its part of the total. the widths fit a 375-point phone's sheet
 function toBreakdownColumns(estimate: Estimate): TableColumn<ScanCalendarEstimateRow>[] {
 	const scheduledLeftCount = estimate.topics.reduce((total, row) => total + row.scheduledLeftCount, 0)
 	return [
 		{
 			key: "topic",
 			label: SCAN_CALENDAR_BREAKDOWN_COLUMNS.topic,
-			width: 200,
+			width: 96,
 			isSortable: true,
 			render: (row) => row.topicName,
 			footer: SCAN_CALENDAR_BREAKDOWN_TOTAL_LABEL,
@@ -91,7 +91,7 @@ function toBreakdownColumns(estimate: Estimate): TableColumn<ScanCalendarEstimat
 		{
 			key: "spent",
 			label: SCAN_CALENDAR_BREAKDOWN_COLUMNS.spent,
-			width: 90,
+			width: 76,
 			isSortable: true,
 			render: (row) => toCentsLabel(row.monthCostCents),
 			footer: toCentsLabel(estimate.monthCostCents),
@@ -99,7 +99,7 @@ function toBreakdownColumns(estimate: Estimate): TableColumn<ScanCalendarEstimat
 		{
 			key: "scheduledLeft",
 			label: SCAN_CALENDAR_BREAKDOWN_COLUMNS.scheduledLeft,
-			width: 100,
+			width: 76,
 			isSortable: true,
 			render: (row) => String(row.scheduledLeftCount),
 			footer: String(scheduledLeftCount),
@@ -107,7 +107,7 @@ function toBreakdownColumns(estimate: Estimate): TableColumn<ScanCalendarEstimat
 		{
 			key: "estimate",
 			label: SCAN_CALENDAR_BREAKDOWN_COLUMNS.estimate,
-			width: 100,
+			width: 92,
 			isSortable: true,
 			render: (row) => toCentsLabel(row.monthEstimateCents),
 			footer: toCentsLabel(estimate.monthEstimateCents),

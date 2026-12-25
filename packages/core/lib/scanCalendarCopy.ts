@@ -16,6 +16,9 @@ export const SCAN_CALENDAR_TITLE = "Calendar"
 // the heading of the card beside the month
 export const SCAN_CALENDAR_SCHEDULE_CARD_HEADING = "Edit Carl's Schedule"
 
+// the hint in that card at desktop width until a press loads a Topic. a follower's press shows the schedule alone
+export const SCAN_CALENDAR_SCHEDULE_CARD_HINT = "Pick anything on the calendar to see or change its schedule."
+
 // the view switcher, and the header's Today and arrows
 export const SCAN_CALENDAR_VIEW_LABELS: Record<CalendarView, string> = { day: "Day", week: "Week", month: "Month" }
 export const SCAN_CALENDAR_TODAY_LABEL = "Today"

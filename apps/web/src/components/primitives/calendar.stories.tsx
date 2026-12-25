@@ -14,6 +14,7 @@ import {
 } from "@carlnotes/nightshift/components/calendar"
 import type { Meta, StoryObj } from "@storybook/tanstack-react"
 import { useState } from "react"
+import { expect } from "storybook/test"
 import { DESKTOP_VIEWPORT_GLOBALS, PHONE_VIEWPORT_GLOBALS } from "../../../.storybook/viewports"
 import { Calendar, type CalendarProps } from "./calendar"
 
@@ -79,8 +80,15 @@ export const Week: Story = {}
 // the week in dark mode
 export const WeekDark: Story = { globals: { ...DESKTOP_VIEWPORT_GLOBALS, theme: "dark" } }
 
-// one day on a phone, the view a phone opens in
-export const Day: Story = { args: { view: "day" }, globals: PHONE_VIEWPORT_GLOBALS }
+// one day on a phone, the view a phone opens in, with the current time line behind the running entry
+export const Day: Story = {
+	args: { view: "day" },
+	globals: PHONE_VIEWPORT_GLOBALS,
+	play: async ({ canvasElement }) => {
+		const timeLine = canvasElement.querySelector(".nightshift-calendar-time-line")
+		await expect(timeLine?.parentElement).toHaveStyle({ zIndex: "0" })
+	},
+}
 
 // one day on a phone in dark mode
 export const DayDark: Story = { args: { view: "day" }, globals: { ...PHONE_VIEWPORT_GLOBALS, theme: "dark" } }

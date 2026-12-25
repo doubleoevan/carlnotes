@@ -23,6 +23,7 @@ export function DataTable<Row>({
 	getRowId,
 	initialSort,
 	initialPageSize,
+	isCompact = false,
 }: {
 	rows: Row[]
 	columns: TableColumn<Row>[]
@@ -30,6 +31,8 @@ export function DataTable<Row>({
 	getRowId: (row: Row) => string
 	initialSort?: RowSortOptions<Row>["initialSort"]
 	initialPageSize?: number
+	// half the gap between the columns, for a table whose columns all fit a phone
+	isCompact?: boolean
 }) {
 	const { pageRows, sort, pagination } = usePaginatedRowSort({ rows, valueByKey, initialSort, initialPageSize })
 	return (
@@ -39,7 +42,7 @@ export function DataTable<Row>({
 				renderedRows={pageRows.map((row) => ({ row }))}
 				getRowId={getRowId}
 				sort={sort}
-				elements={DATA_TABLE_ELEMENTS}
+				elements={isCompact ? COMPACT_DATA_TABLE_ELEMENTS : DATA_TABLE_ELEMENTS}
 			/>
 			<View className="px-4">
 				<TablePagination pagination={pagination} />
@@ -65,16 +68,25 @@ export const DATA_TABLE_ELEMENTS: DataTableElements = {
 	Header: TableColumnHeader,
 }
 
+// the same elements with half the gap between the columns
+const COMPACT_DATA_TABLE_ELEMENTS: DataTableElements = {
+	...DATA_TABLE_ELEMENTS,
+	Cell: (props) => <TableCell {...props} className="px-2" />,
+	Header: (props) => <TableColumnHeader {...props} className="px-2" />,
+}
+
 // non-sortable action columns keep their heading without pretending to be controls
 function TableColumnHeader({
 	column,
 	sort,
+	className,
 }: {
 	column: { key: string; label: string; tooltip?: string; isSortable?: boolean }
 	sort: RowSort
+	className?: string
 }) {
 	return (
-		<TableCell column={column.key}>
+		<TableCell column={column.key} className={className}>
 			{column.isSortable === false ? (
 				<Text className="text-sm text-muted-foreground">{column.label}</Text>
 			) : (

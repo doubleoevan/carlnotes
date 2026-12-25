@@ -68,7 +68,8 @@ export function TableCell({
 	column: string
 	className?: string
 }) {
-	// translate the first cell back by the table's scroll distance
+	// translate the first cell back by the table's scroll distance. every cell keeps a transform, because React Native's
+	// development build throws an error if an update removes one
 	const table = useContext(TableScrollContext)
 	if (!table) {
 		throw new Error("TableCell requires TableScroll")
@@ -77,7 +78,7 @@ export function TableCell({
 	return (
 		<Animated.View
 			className={cn("justify-center px-4 py-2", isFixed && "z-10 border-r border-separator bg-card", className)}
-			style={{ width: table.widths[column], transform: isFixed ? [{ translateX: table.scrollOffset }] : undefined }}
+			style={{ width: table.widths[column], transform: [{ translateX: isFixed ? table.scrollOffset : 0 }] }}
 		>
 			{typeof children === "string" || typeof children === "number" ? (
 				<Text className="text-sm">{children}</Text>

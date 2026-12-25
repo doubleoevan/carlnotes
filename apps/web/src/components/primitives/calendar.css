@@ -35,3 +35,9 @@
 	--fc-classic-background: transparent;
 	--fc-classic-today: transparent;
 }
+
+/* the current time line runs behind the entries, so it never strikes through a title. FullCalendar layers the line's
+   parent above them with an important rule */
+.nightshift-calendar :has(> .nightshift-calendar-time-line) {
+	z-index: 0 !important;
+}

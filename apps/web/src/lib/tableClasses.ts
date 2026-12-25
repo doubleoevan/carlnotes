@@ -95,6 +95,16 @@ export const TABLE_WIDE_FIRST_COLUMN_CLASS = "min-w-64! max-w-64!"
 export const TABLE_NARROW_FIRST_COLUMN_CLASS =
 	"[&_tr>:first-child:not([colspan])]:min-w-32! [&_tr>:first-child:not([colspan])]:max-w-32!"
 
+// a table whose columns all fit a phone's dialog: a narrow first column and half the gap between the columns.
+// the important modifiers override the table's own width and gaps
+export const TABLE_COMPACT_ON_PHONE_CLASS = [
+	"max-sm:[&_tr>:first-child:not([colspan])]:min-w-20!",
+	"max-sm:[&_tr>:first-child:not([colspan])]:max-w-20!",
+	"max-sm:[&_tr>:not([colspan])]:pr-2!",
+	"max-sm:[&_tr>:first-child:not([colspan])]:pl-2!",
+	"max-sm:[&_tr>:nth-child(2):not([colspan])]:pl-2!",
+].join(" ")
+
 // the card of a table with no pagination under it. the card ends at the last row, which draws no rule, and the card's
 // rounded corners clip that row
 export const ONE_PAGE_TABLE_CARD_CLASS = "overflow-hidden pb-0 [&_tbody>tr:last-child>*]:border-b-0"

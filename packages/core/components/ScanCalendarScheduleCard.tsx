@@ -16,6 +16,7 @@ import type { ScanCalendarActions } from "../hooks/useScanCalendarActions"
 import {
 	SCAN_CALENDAR_OPEN_SCAN_NOTE_LABEL,
 	SCAN_CALENDAR_SCHEDULE_CARD_HEADING,
+	SCAN_CALENDAR_SCHEDULE_CARD_HINT,
 	toMonthEstimateLabel,
 	toPausedText,
 	toRemainingCountTexts,
@@ -63,16 +64,19 @@ const SCHEDULE_CARD_CLASS =
 
 /**
  * Shows the schedule card's heading with the counts and the estimate once the calendar is read, and the Topic a press
- * loaded: its row, then its form and its next slot for a user who may edit it, or its schedule's sentence.
+ * loaded: its row, then its form and its next slot for a user who may edit it, or its schedule's sentence. With no
+ * Topic loaded, the card beside the month says what a press does, and the short card on a phone shows no hint.
  */
 export function ScanCalendarScheduleCard({
 	scanCalendar,
 	actions,
+	isPhone,
 	now = new Date(),
 	elements,
 }: {
 	scanCalendar: ScanCalendarResponse | null
 	actions: ScanCalendarActions
+	isPhone: boolean
 	now?: Date
 	elements: ScanCalendarElements
 }) {
@@ -94,6 +98,9 @@ export function ScanCalendarScheduleCard({
 				{SCAN_CALENDAR_OPEN_SCAN_NOTE_LABEL}
 			</Button>
 		) : null
+
+	// the hint waits for an entry to press
+	const isScheduleCardHintShown = !isPhone && !scheduleTopic && scanCalendar !== null && scanCalendar.entries.length > 0
 	return (
 		<Group className={SCHEDULE_CARD_CLASS}>
 			{/* the heading and the counts, with the estimate across from them and a dashed line under them once a Topic is loaded */}
@@ -122,6 +129,11 @@ export function ScanCalendarScheduleCard({
 					/>
 				)}
 			</Group>
+
+			{/* what a press on the calendar does */}
+			{isScheduleCardHintShown && (
+				<Text className="text-muted-foreground text-sm">{SCAN_CALENDAR_SCHEDULE_CARD_HINT}</Text>
+			)}
 
 			{/* the loaded Topic's row, then what its user may change or read */}
 			{scheduleTopic && (

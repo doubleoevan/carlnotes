@@ -9,17 +9,25 @@ use crate::projects::COMPOSER_PATH;
 use crate::support::{list_checks, list_references, list_unresolved, read_files};
 
 /// Limits the time of one read in the slow build of the tests.
-const TIME_LIMIT: Duration = Duration::from_secs(5);
+const READ_TIME_LIMIT: Duration = Duration::from_secs(5);
+
+/// Limits the time of the read with the most declarations and calls. A slow CI machine needs 5.4 seconds for it.
+const MANY_DECLARATIONS_READ_TIME_LIMIT: Duration = Duration::from_secs(8);
 
 /// Declares a model of Laravel.
 const MODEL_TEXT: &str = r"class Order extends \Illuminate\Database\Eloquent\Model {}";
 
 /// Reads files for one inspection kind and checks the time.
 fn read_in_time(inspection_kind: &str, source_files: &[(&str, &str)]) -> ReadResult {
+    read_within_time_limit(inspection_kind, source_files, READ_TIME_LIMIT)
+}
+
+/// Reads files for one inspection kind and checks the time against a limit.
+fn read_within_time_limit(inspection_kind: &str, source_files: &[(&str, &str)], time_limit: Duration) -> ReadResult {
     let started_at = Instant::now();
     let read_result = read_files(inspection_kind, source_files);
     let read_time = started_at.elapsed();
-    assert!(read_time < TIME_LIMIT, "{read_time:?}");
+    assert!(read_time < time_limit, "{read_time:?}");
     read_result
 }
 
@@ -253,6 +261,6 @@ fn finds_a_function_that_files_declare_many_times() {
         source_files.push((helper_path.as_str(), helper_text.as_str()));
         source_files.push((page_path.as_str(), page_text.as_str()));
     }
-    let read_result = read_in_time("security", &source_files);
+    let read_result = read_within_time_limit("security", &source_files, MANY_DECLARATIONS_READ_TIME_LIMIT);
     assert_eq!(list_references(&read_result, "page0.php").len(), 8);
 }

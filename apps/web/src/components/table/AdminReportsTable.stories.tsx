@@ -189,7 +189,14 @@ type Story = StoryObj<typeof meta>
 export const Default: Story = {}
 
 // the report the email linked to, highlighted
-export const Focused: Story = { args: { focusedReportId: "report-topic" } }
+export const Focused: Story = {
+	args: {
+		reports: ADMIN_REPORT_FIXTURES.toSorted(
+			(report, nextReport) => Number(nextReport.id === "report-topic") - Number(report.id === "report-topic"),
+		),
+		focusedReportId: "report-topic",
+	},
+}
 
 // Clear asks first, then closes the report and reloads the list
 export const ClearReportedContent: Story = {

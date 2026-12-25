@@ -34,7 +34,8 @@ const meta: Meta<typeof ScanCalendar> = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-// a phone opens on the Day view under the month
+// a phone opens on the Day view under the month, and its Week and Month views show each entry's whole image alone,
+// with a skipped one muted
 export const PhoneDay: Story = {}
 export const PhoneWeek: Story = { args: { initialView: "week" } }
 export const Month: Story = { args: { initialView: "month" } }

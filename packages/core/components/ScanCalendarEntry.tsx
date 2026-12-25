@@ -1,10 +1,12 @@
 // one Scan Calendar Entry inside the calendar: its Topic's image at the thumbnail size and its title, in its state's
-// look. The calendar's own press opens the entry, so neither the image nor the title is a button
+// look, or the image alone in a narrow column. The calendar's own press opens the entry, so neither the image nor the
+// title is a button
 import type { ScanCalendarEntry as ScanCalendarEntryRow, ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
 import {
 	type CalendarEntryVariant,
 	calendarEntryBoxVariants,
 	calendarEntryTitleVariants,
+	calendarImageOnlyEntryImageClassName,
 } from "@carlnotes/nightshift/components/calendar"
 import type { ComponentType, ReactNode } from "react"
 import { SCAN_CALENDAR_ENTRY_STATE_LABELS, toScheduleChangeAuthorLabel } from "../lib/scanCalendarCopy"
@@ -18,7 +20,8 @@ export type ScanCalendarEntryElements = {
 }
 
 /**
- * Draws an entry with its Topic's image and title in its state's look, muted once its time has ended.
+ * Draws an entry with its Topic's image and title in its state's look, muted once its time has ended. An entry with its
+ * image alone keeps its Topic's name for a screen reader.
  */
 export function ScanCalendarEntry({
 	entry,
@@ -26,6 +29,7 @@ export function ScanCalendarEntry({
 	variant,
 	isFailed,
 	isPast,
+	isImageOnly,
 	elements: { Box, Title, TopicImage },
 }: {
 	entry: ScanCalendarEntryRow
@@ -33,6 +37,7 @@ export function ScanCalendarEntry({
 	variant: CalendarEntryVariant
 	isFailed: boolean
 	isPast: boolean
+	isImageOnly: boolean
 	elements: ScanCalendarEntryElements
 }) {
 	// the entry's name for a screen reader: its Topic, its state, and who moved or skipped it
@@ -42,9 +47,14 @@ export function ScanCalendarEntry({
 		: ""
 	const label = `${topic.name}, ${SCAN_CALENDAR_ENTRY_STATE_LABELS[entry.state]}${authorLabel}`
 	return (
-		<Box className={calendarEntryBoxVariants({ variant, isFailed, isPast })} label={label}>
-			<TopicImage image={topic.image} size="thumbnail" name={topic.name} />
-			<Title className={calendarEntryTitleVariants({ variant })}>{topic.name}</Title>
+		<Box className={calendarEntryBoxVariants({ variant, isFailed, isPast, isImageOnly })} label={label}>
+			<TopicImage
+				image={topic.image}
+				size="thumbnail"
+				name={topic.name}
+				className={isImageOnly ? calendarImageOnlyEntryImageClassName : undefined}
+			/>
+			{!isImageOnly && <Title className={calendarEntryTitleVariants({ variant })}>{topic.name}</Title>}
 		</Box>
 	)
 }

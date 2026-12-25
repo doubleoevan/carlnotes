@@ -29,14 +29,15 @@ dates, and the month jumps to any day. **Filters**, at the left above the calend
 **Inspections**, **Followed topics**, and each of your topics. Under **Frequency**, **Daily** also covers weekday
 topics, **Weekly** covers topics every 2 weeks, and **Monthly** covers the rest.
 
-Each entry shows its topic's image and name:
+Each entry shows its topic's image and name. In the **Week** and **Month** views on a phone, an entry shows its image
+alone, and a tap shows the topic's name in the **Edit Carl's Schedule** card:
 
 - A filled entry is a past brew. Click it and choose **Open brew** in the **Edit Carl's Schedule** card to open that
   brew's note.
 - An outlined entry is an upcoming brew.
 - A dashed entry is a retry Carl scheduled after a failed brew.
 - A brew that is running is marked **Carl is Brewing…** and stays put until it finishes.
-- A skipped brew is struck through until you put it back.
+- A skipped brew is struck through, or faded where only its image shows, until you put it back.
 - A paused topic shows its past brews and no upcoming ones.
 
 The calendar updates on its own. An upcoming brew turns into a past one when Carl finishes it. If a daily topic runs
