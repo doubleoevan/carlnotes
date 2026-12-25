@@ -60,6 +60,8 @@ const REFUSED_HOSTS = [
 	"repo.maven.apache.org",
 	"packagist.org",
 	"repo.packagist.org",
+	"api.nuget.org",
+	"www.nuget.org",
 	"github.com",
 	"api.github.com",
 	"codeload.github.com",
@@ -68,13 +70,14 @@ const REFUSED_HOSTS = [
 
 // a fixture's labels.json: the module paths the evaluation picks, each planted issue by its fingerprint with the fix
 // effort its fix takes, and each clean symbol by its file and name. a clean symbol has no finding type, so a finding of
-// any type there flags it. a fixture with a fake key names the part of the key that no stored text may hold
-const inspectionFixtureLabels = z.object({
+// any type there flags it. a fixture with a fake key names the part of the key that no stored text may hold. an unknown
+// key fails, because a misspelled one would change the score with no sign of it
+const inspectionFixtureLabels = z.strictObject({
 	inspectionKind: z.enum(["performance", "quality", "security"]).optional(),
 	modulePaths: z.array(z.string()).nullable(),
 	secretMarker: z.string().optional(),
 	plantedFindings: z.array(
-		z.object({
+		z.strictObject({
 			filePath: z.string(),
 			symbolName: z.string(),
 			findingType: z.enum(inspectionFindingTypes),
@@ -83,10 +86,10 @@ const inspectionFixtureLabels = z.object({
 			subject: z.enum(inspectionSubjects).optional(),
 			fingerprint: z.string(),
 			// the other symbols where a report of this finding type names the same issue, such as the query of a planted loop
-			otherIssueSymbols: z.array(z.object({ filePath: z.string(), symbolName: z.string() })).optional(),
+			otherIssueSymbols: z.array(z.strictObject({ filePath: z.string(), symbolName: z.string() })).optional(),
 		}),
 	),
-	cleanSymbols: z.array(z.object({ filePath: z.string(), symbolName: z.string() })),
+	cleanSymbols: z.array(z.strictObject({ filePath: z.string(), symbolName: z.string() })),
 })
 export type InspectionFixtureLabels = z.infer<typeof inspectionFixtureLabels> & {
 	// the symbols that the labels of the fixture's other kinds plant

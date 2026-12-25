@@ -50,6 +50,11 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 		"foreach (Review::all() as $review) {",
 		"foreach (Review::latest()->limit(500)->get() as $review) {",
 	],
+	"clinic-scheduling": [
+		"src/ClinicScheduling.Domain/Billing/PaidInvoices.cs",
+		".OrderBy(invoice => invoice.Id)\n            .ToListAsync(",
+		".OrderBy(invoice => invoice.Id)\n            .Take(PageRows)\n            .ToListAsync(",
+	],
 }
 
 /**

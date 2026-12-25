@@ -5,8 +5,9 @@ import { join } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { runChildProcessRequest, toChildProcessEnvironment } from "@carlnotes/server/childProcessRequest"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
-import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, isGuideCandidate, toInspectableFiles } from "./inspectableFiles"
+import { isGuideCandidate, toInspectableFiles } from "./inspectableFiles"
 import { type ArchiveReadLimits, ArchiveTooLargeError, INSPECTION_ARCHIVE_LIMITS } from "./inspectionArchive"
+import { toFileSizeLimitBytes } from "./inspectionFileRules"
 import { readInspectionRulebook } from "./inspectionRulebook"
 import { isPythonDeclarationFile } from "./packageManifestPaths"
 import { readInspectionTree } from "./readInspectionTree"
@@ -17,7 +18,7 @@ import { readSnapshotStream } from "./snapshotStream"
 
 // identify configuration files that may supply excerpts to prompts and films
 const PERFORMANCE_CONFIG_PATH =
-	/(?:\.(?:jsonc?|ya?ml|toml|tf|ini|conf|cfg|properties|xml)|(?:Dockerfile|Procfile|Jenkinsfile)(?:\.[^/]*)?)$/i
+	/(?:\.(?:jsonc?|ya?ml|toml|tf|ini|conf|cfg|properties|xml|config|props|targets|\w+proj)|(?:Dockerfile|Procfile|Jenkinsfile)(?:\.[^/]*)?)$/i
 
 /**
  * Redacts configuration secrets before the snapshot supplies excerpts.
@@ -141,7 +142,8 @@ export function prepareSourceFiles(
 	return snapshotFiles
 }
 /**
- * Returns the paths of the inspectable files at the commit, in the module paths if any are picked.
+ * Returns the paths of the inspectable files at the commit, in the module paths if any are picked, and of the designer
+ * files that link their code.
  */
 export async function listSnapshotFilePaths({
 	reader: repositoryReader,
@@ -169,7 +171,7 @@ export async function listSnapshotFilePaths({
 	if (selection.omittedPaths?.length) {
 		onMissing?.(selection.omittedPaths)
 	}
-	return selection.files.map((file) => file.path)
+	return [...selection.files, ...selection.designerFiles].map((file) => file.path)
 }
 
 // isolate the archive reader from parent credentials and enforce its memory and time limits
@@ -225,7 +227,7 @@ async function keepSelectedFiles({
 	try {
 		for await (const [path, text] of readSnapshotStream(output)) {
 			// enforce the per-file limit before accepting a path from the child
-			if (Buffer.byteLength(text) <= INSPECTABLE_FILE_SIZE_LIMIT_BYTES && selectedPaths.delete(path)) {
+			if (Buffer.byteLength(text) <= toFileSizeLimitBytes(path) && selectedPaths.delete(path)) {
 				files.set(path, text)
 			}
 

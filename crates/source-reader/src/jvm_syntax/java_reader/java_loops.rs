@@ -3,8 +3,8 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{LOOP_CONTEXT, declare_local, parent_of_kind};
-use crate::jvm_syntax::facts::JvmContext;
 use crate::jvm_syntax::java_reader::JavaReader;
+use crate::typed_languages::facts::ContextFact;
 
 impl<'tree> JavaReader<'_, 'tree> {
     /// Opens a loop. A counting loop up to a literal number has a literal source.
@@ -14,11 +14,11 @@ impl<'tree> JavaReader<'_, 'tree> {
             .filter(|_| loop_node.kind() == "for_statement")
             .and_then(|condition_node| condition_node.child_by_field_name("right"))
             .is_some_and(|limit_node| limit_node.kind().ends_with("_literal"));
-        let jvm_context = JvmContext {
+        let context_fact = ContextFact {
             has_literal_source,
             ..LOOP_CONTEXT
         };
-        self.fact_builder.enter_context(loop_node, jvm_context);
+        self.fact_builder.enter_context(loop_node, context_fact);
     }
 
     /// Declares the variable of a `for` loop over a collection, once the walk read the collection.

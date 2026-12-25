@@ -18,6 +18,7 @@ import {
 } from "./releasePlans"
 import {
 	addSettledCharges,
+	CSHARP_SUITE_KEYS,
 	captureOutput,
 	createReleaseRunPaths,
 	createSuiteStub,
@@ -70,6 +71,7 @@ const languagePlans: [ReleasePlanName, string[]][] = [
 	["rust-release", RUST_SUITE_KEYS],
 	["jvm-release", JVM_SUITE_KEYS],
 	["php-release", PHP_SUITE_KEYS],
+	["csharp-release", CSHARP_SUITE_KEYS],
 ]
 
 test.each(languagePlans)(
@@ -145,8 +147,8 @@ test("recent prices: a suite takes a later run's charges and each call counts th
 	expect([suiteEstimates["incremental/inventory-service"]]).toEqual(estimateCommittedCost("inventory-service"))
 	// Price the Rust pair from the costliest committed Performance pair, with that pair's predecessor.
 	expect([suiteEstimates["incremental/parcel-tracker"]]).toEqual(estimateCommittedCost("model-calls"))
-	// Price the JVM and the PHP suites from the same references.
-	for (const planName of ["jvm-release", "php-release"] as const) {
+	// Price the suites of the other languages from the same references.
+	for (const planName of ["jvm-release", "php-release", "csharp-release"] as const) {
 		const [fullReadSuite, , incrementalPairSuite] = await priceReleasePlan(planName, priceHistoryPath)
 		expect([fullReadSuite?.estimate, incrementalPairSuite?.estimate]).toEqual([
 			4.5,
@@ -268,8 +270,8 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 	const suiteStub = createSuiteStub(releaseRunPaths.spendRecordPath, 60)
 	expect(await runStubRelease({ releaseRunPaths, limitSetting: "60", suiteStub, isPlanOnly: true })).toBe(0)
 	// Print the Python plan's 21 suites and the 24 of each other plan, each plan with its total.
-	const [pythonPlan, rustPlan, jvmPlan, phpPlan] = printedOutput.loggedTables as ReleaseSuite[][]
-	expect(printedOutput.loggedLines.slice(0, 8)).toEqual([
+	const [pythonPlan, ...printedLanguagePlans] = printedOutput.loggedTables as ReleaseSuite[][]
+	expect(printedOutput.loggedLines.slice(0, 10)).toEqual([
 		"Plan python-release",
 		"Estimated total 21.00",
 		"Plan rust-release",
@@ -278,16 +280,17 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 		"Estimated total 24.00",
 		"Plan php-release",
 		"Estimated total 24.00",
+		"Plan csharp-release",
+		"Estimated total 24.00",
 	])
 	expect(pythonPlan).toHaveLength(21)
-	expect(rustPlan?.slice(0, 3).map((releaseSuite) => releaseSuite.key)).toEqual(RUST_SUITE_KEYS)
-	expect(rustPlan?.slice(3)).toEqual(pythonPlan ?? [])
-	expect(jvmPlan?.slice(0, 3).map((releaseSuite) => releaseSuite.key)).toEqual(JVM_SUITE_KEYS)
-	expect(jvmPlan?.slice(3)).toEqual(pythonPlan ?? [])
-	expect(phpPlan?.slice(0, 3).map((releaseSuite) => releaseSuite.key)).toEqual(PHP_SUITE_KEYS)
-	expect(phpPlan?.slice(3)).toEqual(pythonPlan ?? [])
-	// Rehearse every suite of the selected plan with no paid read, no request, no charge and no checkpoint.
-	expect(suiteStub.plannedSuiteKeys).toEqual(rustPlan?.map((releaseSuite) => releaseSuite.key) ?? [])
+	for (const [planIndex, [, planSuiteKeys]] of languagePlans.entries()) {
+		const printedPlan = printedLanguagePlans[planIndex]
+		expect(printedPlan?.slice(0, 3).map((releaseSuite) => releaseSuite.key)).toEqual(planSuiteKeys)
+		expect(printedPlan?.slice(3)).toEqual(pythonPlan ?? [])
+	}
+	// Rehearse every suite of the selected Rust plan with no paid read, no request, no charge and no checkpoint.
+	expect(suiteStub.plannedSuiteKeys).toEqual(printedLanguagePlans[0]?.map((releaseSuite) => releaseSuite.key) ?? [])
 	expect(suiteStub.paidSuiteKeys).toEqual([])
 	expect(fetchSpy).not.toHaveBeenCalled()
 	expect(readEvalSpendRecord(releaseRunPaths.spendRecordPath).microdollars).toBe(0)

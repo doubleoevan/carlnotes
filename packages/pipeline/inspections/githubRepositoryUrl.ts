@@ -35,6 +35,18 @@ export function parseGitHubRepositoryUrl(url: string): RepositoryName {
 	return repositoryName
 }
 
+/**
+ * Returns the web address of a repository whose package lists it with a git prefix, scheme or suffix or with no
+ * encryption.
+ */
+export function toHttpsRepositoryUrl(listedUrl: string): string {
+	return listedUrl
+		.trim()
+		.replace(/^git\+/, "")
+		.replace(/^(?:git|http):\/\//, "https://")
+		.replace(/\.git$/, "")
+}
+
 // the error for a url that names no repository on github.com
 function toNotGitHubRepositoryUrlError(url: string): RepositoryReadError {
 	return new RepositoryReadError("notGitHubRepositoryUrl", `not a GitHub repository url: ${url}`)

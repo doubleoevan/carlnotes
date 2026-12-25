@@ -14,13 +14,14 @@ use std::collections::HashSet;
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{OpenNode, SyntaxReader, read_syntax_tree};
-use crate::jvm_syntax::fact_builder::FactBuilder;
-use crate::jvm_syntax::facts::{JvmFileFacts, JvmImport, NO_FACT};
+use crate::jvm_syntax::find_literal_text;
 use crate::jvm_syntax::symbols::first_child_of_kind;
-use crate::jvm_syntax::{find_literal_text, strip_whitespace, to_line_id};
 use crate::language::SyntaxLanguage;
 use crate::name_table::SharedNames;
 use crate::syntax_tree::{list_syntax_children, to_text};
+use crate::typed_languages::fact_builder::FactBuilder;
+use crate::typed_languages::facts::{FileFacts, ImportFact, NO_FACT};
+use crate::typed_languages::{strip_whitespace, to_line_id};
 
 /// Reads one Kotlin file.
 struct KotlinReader<'source, 'tree> {
@@ -41,7 +42,7 @@ pub fn read_kotlin<'source>(
     root_node: Node<'_>,
     source_text: &'source str,
     jvm_names: &'source SharedNames,
-) -> JvmFileFacts {
+) -> FileFacts {
     let mut kotlin_reader = KotlinReader {
         fact_builder: FactBuilder::new(SyntaxLanguage::Kotlin, jvm_names),
         source_text,
@@ -145,11 +146,13 @@ impl<'source> KotlinReader<'source, '_> {
             .and_then(|alias_node| list_syntax_children(alias_node).into_iter().last())
             .map_or(NO_FACT, |alias_node| self.fact_builder.intern(self.text(alias_node)));
         let import_name = self.fact_builder.intern(&strip_whitespace(self.text(name_node)));
-        self.fact_builder.file_facts.imports.push(JvmImport {
+        self.fact_builder.file_facts.imports.push(ImportFact {
             name: import_name,
             alias: alias_name,
             is_wildcard: first_child_of_kind(import_node, "wildcard_import").is_some(),
             is_static: false,
+            is_global: false,
+            is_inside_namespace: false,
             line: to_line_id(import_node),
         });
     }

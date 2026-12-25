@@ -1,0 +1,987 @@
+{
+	"v3/registration5-gz-semver2/windowsazure.storage/index.json": {
+		"@id": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/index.json",
+		"count": 2,
+		"items": [
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/index.json#page/1.0.0/8.2.0",
+				"@type": "catalog:CatalogPage",
+				"count": 64,
+				"parent": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/index.json",
+				"lower": "1.0.0",
+				"upper": "8.2.0",
+				"items": []
+			},
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/index.json#page/8.2.1/9.3.3",
+				"@type": "catalog:CatalogPage",
+				"count": 14,
+				"parent": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/index.json",
+				"lower": "8.2.1",
+				"upper": "9.3.3",
+				"items": [
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/8.7.0.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2024.05.12.16.08.35/windowsazure.storage.8.7.0.json",
+							"@type": "PackageDetails",
+							"deprecation": {
+								"@type": "deprecation",
+								"alternatePackage": {
+									"@id": "https://api.nuget.org/v3/catalog0/data/2024.05.12.16.08.35/windowsazure.storage.8.7.0.json#deprecation/alternatePackage",
+									"@type": "alternatePackage",
+									"id": "Azure.Storage.Common",
+									"range": "*"
+								},
+								"message": "Please note, this package is obsolete as of 3/31/2023 and is no longer maintained or monitored. Microsoft encourages you to upgrade to the replacement package, Azure.Storage.Common, to continue receiving updates. Refer to our deprecation policy (https://aka.ms/azsdk/support-policies) for more details.",
+								"reasons": ["Legacy"]
+							},
+							"id": "WindowsAzure.Storage",
+							"listed": true,
+							"projectUrl": "http://go.microsoft.com/fwlink/?LinkId=235168",
+							"published": "2017-12-14T23:02:50.537+00:00",
+							"version": "8.7.0",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "NETStandard.Library",
+											"range": "[1.6.0, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.OData",
+											"range": "[5.8.2, )"
+										}
+									],
+									"targetFramework": ".NETStandard1.0"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "NETStandard.Library",
+											"range": "[1.6.0, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.OData",
+											"range": "[5.8.2, )"
+										}
+									],
+									"targetFramework": ".NETStandard1.3"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.OData",
+											"range": "[5.8.2, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Newtonsoft.Json",
+											"range": "[6.0.8, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.5"
+								}
+							]
+						}
+					},
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/9.3.2.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2024.05.12.16.08.35/windowsazure.storage.9.3.2.json",
+							"@type": "PackageDetails",
+							"deprecation": {
+								"@type": "deprecation",
+								"alternatePackage": {
+									"@id": "https://api.nuget.org/v3/catalog0/data/2024.05.12.16.08.35/windowsazure.storage.9.3.2.json#deprecation/alternatePackage",
+									"@type": "alternatePackage",
+									"id": "Azure.Storage.Common",
+									"range": "*"
+								},
+								"message": "Please note, this package is obsolete as of 3/31/2023 and is no longer maintained or monitored. Microsoft encourages you to upgrade to the replacement package, Azure.Storage.Common, to continue receiving updates. Refer to our deprecation policy (https://aka.ms/azsdk/support-policies) for more details.",
+								"reasons": ["Legacy"]
+							},
+							"id": "WindowsAzure.Storage",
+							"listed": true,
+							"projectUrl": "https://github.com/Azure/azure-storage-net",
+							"published": "2018-09-15T05:38:27.443+00:00",
+							"version": "9.3.2",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "NETStandard.Library",
+											"range": "[1.6.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Newtonsoft.Json",
+											"range": "[10.0.2, )"
+										}
+									],
+									"targetFramework": ".NETStandard1.0"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "NETStandard.Library",
+											"range": "[1.6.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Newtonsoft.Json",
+											"range": "[10.0.2, )"
+										}
+									],
+									"targetFramework": ".NETStandard1.3"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Newtonsoft.Json",
+											"range": "[10.0.2, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Azure.KeyVault.Core",
+											"range": "[1.0.0, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.5"
+								}
+							]
+						}
+					},
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/windowsazure.storage/9.3.3.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2026.04.10.00.25.46/windowsazure.storage.9.3.3.json",
+							"@type": "PackageDetails",
+							"deprecation": {
+								"@type": "deprecation",
+								"alternatePackage": {
+									"@id": "https://api.nuget.org/v3/catalog0/data/2026.04.10.00.25.46/windowsazure.storage.9.3.3.json#deprecation/alternatePackage",
+									"@type": "alternatePackage",
+									"id": "Azure.Storage.Common",
+									"range": "*"
+								},
+								"message": "Please note, this package is obsolete as of 3/31/2023 and is no longer maintained or monitored. Microsoft encourages you to upgrade to the replacement package, Azure.Storage.Common, to continue receiving updates. Refer to our deprecation policy (https://aka.ms/azsdk/support-policies) for more details.",
+								"reasons": ["Legacy"]
+							},
+							"id": "WindowsAzure.Storage",
+							"listed": true,
+							"projectUrl": "https://github.com/Azure/azure-storage-net",
+							"published": "2018-11-27T00:08:28.04+00:00",
+							"version": "9.3.3",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "NETStandard.Library",
+											"range": "[1.6.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Newtonsoft.Json",
+											"range": "[10.0.2, )"
+										}
+									],
+									"targetFramework": ".NETStandard1.0"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "NETStandard.Library",
+											"range": "[1.6.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Newtonsoft.Json",
+											"range": "[10.0.2, )"
+										}
+									],
+									"targetFramework": ".NETStandard1.3"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Newtonsoft.Json",
+											"range": "[10.0.2, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Azure.KeyVault.Core",
+											"range": "[1.0.0, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.5"
+								}
+							]
+						}
+					}
+				]
+			}
+		]
+	},
+	"v3-flatcontainer/windowsazure.storage/9.3.3/windowsazure.storage.nuspec": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\">\n  <metadata minClientVersion=\"2.12\">\n    <id>WindowsAzure.Storage</id>\n    <version>9.3.3</version>\n    <title>Windows Azure Storage</title>\n    <authors>Microsoft</authors>\n    <owners>Microsoft</owners>\n    <requireLicenseAcceptance>true</requireLicenseAcceptance>\n    <licenseUrl>https://github.com/Azure/azure-storage-net/blob/master/LICENSE.txt</licenseUrl>\n    <projectUrl>https://github.com/Azure/azure-storage-net</projectUrl>\n    <iconUrl>http://go.microsoft.com/fwlink/?LinkID=288890</iconUrl>\n    <description>NOTE: As of version 9.4.0, this library has been split into multiple parts and replaced:  See https://www.nuget.org/packages/Microsoft.Azure.Storage.Blob/, https://www.nuget.org/packages/Microsoft.Azure.Storage.File/, https://www.nuget.org/packages/Microsoft.Azure.Storage.Queue/, and https://www.nuget.org/packages/Microsoft.Azure.Storage.Common/.\n      For table support, see https://www.nuget.org/packages/Microsoft.Azure.CosmosDB.Table/.\n      This client library enables working with the Microsoft Azure storage services which include the blob and file service for storing binary and text data, the table service for storing structured non-relational data, and the queue service for storing messages that may be accessed by a client.\n      For this release see notes - https://github.com/Azure/azure-storage-net/blob/master/README.md and https://github.com/Azure/azure-storage-net/blob/master/changelog.txt\n      Microsoft Azure Storage team's blog - http://blogs.msdn.com/b/windowsazurestorage/</description>\n    <summary>A client library for working with Microsoft Azure storage services including blobs, files, tables, and queues.</summary>\n    <copyright>© Microsoft Corporation. All rights reserved.</copyright>\n    <tags>Microsoft, Azure, Storage, Table, Blob, File, Queue, Scalable, windowsazureofficial</tags>\n    <repository type=\"git\" url=\"https://github.com/Azure/azure-storage-net.git\" />\n    <dependencies>\n      <group targetFramework=\".NETStandard1.0\">\n        <dependency id=\"NETStandard.Library\" version=\"1.6.1\" />\n        <dependency id=\"Newtonsoft.Json\" version=\"10.0.2\" />\n      </group>\n      <group targetFramework=\".NETStandard1.3\">\n        <dependency id=\"NETStandard.Library\" version=\"1.6.1\" />\n        <dependency id=\"Newtonsoft.Json\" version=\"10.0.2\" />\n      </group>\n      <group targetFramework=\".NETFramework4.5\">\n        <dependency id=\"Newtonsoft.Json\" version=\"10.0.2\" />\n        <dependency id=\"Microsoft.Azure.KeyVault.Core\" version=\"1.0.0\" />\n      </group>\n      <group targetFramework=\"Windows8.0\">\n        <dependency id=\"Newtonsoft.Json\" version=\"10.0.2\" />\n      </group>\n      <group targetFramework=\"WindowsPhoneApp0.0\">\n        <dependency id=\"Newtonsoft.Json\" version=\"10.0.2\" />\n      </group>\n      <group targetFramework=\"WindowsPhone8.0\">\n        <dependency id=\"Newtonsoft.Json\" version=\"10.0.2\" />\n        <dependency id=\"Microsoft.Azure.KeyVault.Core\" version=\"1.0.0\" />\n      </group>\n    </dependencies>\n    <references>\n      <reference file=\"Microsoft.WindowsAzure.Storage.dll\" />\n    </references>\n    <frameworkAssemblies>\n      <frameworkAssembly assemblyName=\"System.Data\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"System.Data.DataSetExtensions\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"System.Runtime\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"System.Runtime.Serialization.Xml\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"System.Net.Http\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"mscorlib\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"System\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"System.Core\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"Microsoft.CSharp\" targetFramework=\"ASP.NET5.0\" />\n      <frameworkAssembly assemblyName=\"System.Data\" targetFramework=\".NETFramework4.0-Client\" />\n      <frameworkAssembly assemblyName=\"System.Xml\" targetFramework=\"\" />\n      <frameworkAssembly assemblyName=\"System.Xml.Linq\" targetFramework=\"\" />\n    </frameworkAssemblies>\n  </metadata>\n</package>",
+	"v3/registration5-gz-semver2/microsoft.data.sqlclient/index.json": {
+		"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/index.json",
+		"count": 2,
+		"items": [
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/index.json#page/1.0.19123.2-preview/5.1.0",
+				"@type": "catalog:CatalogPage",
+				"count": 64,
+				"parent": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/index.json",
+				"lower": "1.0.19123.2-Preview",
+				"upper": "5.1.0",
+				"items": [
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/5.0.1.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2024.01.16.19.14.01/microsoft.data.sqlclient.5.0.1.json",
+							"@type": "PackageDetails",
+							"deprecation": {
+								"@type": "deprecation",
+								"alternatePackage": {
+									"@id": "https://api.nuget.org/v3/catalog0/data/2024.01.16.19.14.01/microsoft.data.sqlclient.5.0.1.json#deprecation/alternatePackage",
+									"@type": "alternatePackage",
+									"id": "Microsoft.Data.SqlClient",
+									"range": "[5.0.2, )"
+								},
+								"message": "An important security issue exists in this version of the package. It is recommended to update to a newer version.\nhttps://msrc.microsoft.com/update-guide/vulnerability/CVE-2024-0056\n\nA regression was introduced in 5.0.1 that resulted in a memory leak during certain async operations. It's recommended to update to at least 5.0.2 to avoid the issue.",
+								"reasons": ["CriticalBugs"]
+							},
+							"id": "Microsoft.Data.SqlClient",
+							"listed": true,
+							"projectUrl": "https://aka.ms/sqlclientproject",
+							"published": "2022-10-08T03:31:40.347+00:00",
+							"version": "5.0.1",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI",
+											"range": "[5.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.6.0, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.6.2"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI.runtime",
+											"range": "[5.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.6.0, )"
+										}
+									],
+									"targetFramework": ".NETCoreApp3.1"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI.runtime",
+											"range": "[5.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.6.0, )"
+										}
+									],
+									"targetFramework": ".NETStandard2.0"
+								}
+							]
+						}
+					},
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/5.0.2.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2025.04.25.20.53.34/microsoft.data.sqlclient.5.0.2.json",
+							"@type": "PackageDetails",
+							"deprecation": {
+								"@type": "deprecation",
+								"message": "This version is out of support.",
+								"reasons": ["Other"]
+							},
+							"id": "Microsoft.Data.SqlClient",
+							"listed": true,
+							"projectUrl": "https://aka.ms/sqlclientproject",
+							"published": "2023-03-31T22:00:08.03+00:00",
+							"version": "5.0.2",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI",
+											"range": "[5.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.6.0, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.6.2"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI.runtime",
+											"range": "[5.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.6.0, )"
+										}
+									],
+									"targetFramework": ".NETCoreApp3.1"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI.runtime",
+											"range": "[5.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.6.0, )"
+										}
+									],
+									"targetFramework": ".NETStandard2.0"
+								}
+							]
+						}
+					}
+				]
+			},
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/index.json#page/5.1.1/8.0.0",
+				"@type": "catalog:CatalogPage",
+				"count": 58,
+				"parent": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/index.json",
+				"lower": "5.1.1",
+				"upper": "8.0.0",
+				"items": [
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/6.0.0.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2025.01.17.17.16.15/microsoft.data.sqlclient.6.0.0.json",
+							"@type": "PackageDetails",
+							"id": "Microsoft.Data.SqlClient",
+							"listed": false,
+							"projectUrl": "https://aka.ms/sqlclientproject",
+							"published": "1900-01-01T00:00:00+00:00",
+							"version": "6.0.0",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI",
+											"range": "[6.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.11.4, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.6.2"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI.runtime",
+											"range": "[6.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.11.4, )"
+										}
+									],
+									"targetFramework": "net8.0"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.SNI.runtime",
+											"range": "[6.0.1, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Azure.Identity",
+											"range": "[1.11.4, )"
+										}
+									],
+									"targetFramework": "net9.0"
+								}
+							]
+						}
+					},
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/8.0.0-preview1.26313.4.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2026.11.09.18.58.33/microsoft.data.sqlclient.8.0.0-preview1.26313.4.json",
+							"@type": "PackageDetails",
+							"id": "Microsoft.Data.SqlClient",
+							"listed": true,
+							"projectUrl": "https://aka.ms/sqlclientproject",
+							"published": "2026-11-09T18:53:07.99+00:00",
+							"version": "8.0.0-preview1.26313.4",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.Cryptography",
+											"range": "[10.0.13, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.TimeProvider",
+											"range": "[10.0.13, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.6.2"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.Cryptography",
+											"range": "[10.0.13, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.Extensions.Abstractions",
+											"range": "[8.0.0-preview1.26313.4, 9.0.0)"
+										}
+									],
+									"targetFramework": "net10.0"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.Cryptography",
+											"range": "[10.0.13, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.TimeProvider",
+											"range": "[10.0.13, )"
+										}
+									],
+									"targetFramework": ".NETStandard2.0"
+								}
+							]
+						}
+					},
+					{
+						"@id": "https://api.nuget.org/v3/registration5-gz-semver2/microsoft.data.sqlclient/8.0.0.json",
+						"@type": "Package",
+						"catalogEntry": {
+							"@id": "https://api.nuget.org/v3/catalog0/data/2026.11.26.19.39.42/microsoft.data.sqlclient.8.0.0.json",
+							"@type": "PackageDetails",
+							"id": "Microsoft.Data.SqlClient",
+							"listed": true,
+							"projectUrl": "https://aka.ms/sqlclientproject",
+							"published": "2026-11-26T19:24:23.957+00:00",
+							"version": "8.0.0",
+							"dependencyGroups": [
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.Cryptography",
+											"range": "[10.0.15, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.TimeProvider",
+											"range": "[10.0.15, )"
+										}
+									],
+									"targetFramework": ".NETFramework4.6.2"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.Cryptography",
+											"range": "[10.0.15, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Data.SqlClient.Extensions.Abstractions",
+											"range": "[8.0.0, 9.0.0)"
+										}
+									],
+									"targetFramework": "net10.0"
+								},
+								{
+									"@type": "PackageDependencyGroup",
+									"dependencies": [
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.Cryptography",
+											"range": "[10.0.15, )"
+										},
+										{
+											"@type": "PackageDependency",
+											"id": "Microsoft.Bcl.TimeProvider",
+											"range": "[10.0.15, )"
+										}
+									],
+									"targetFramework": ".NETStandard2.0"
+								}
+							]
+						}
+					}
+				]
+			}
+		]
+	},
+	"v3/registration5-gz-semver2/masstransit/index.json": {
+		"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/index.json",
+		"count": 26,
+		"items": [
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/page/8.4.1-develop.2250/8.5.5-develop.2390.json",
+				"@type": "catalog:CatalogPage",
+				"count": 64,
+				"lower": "8.4.1-develop.2250",
+				"upper": "8.5.5-develop.2390"
+			},
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/page/8.5.5/9.1.0-develop.99.json",
+				"@type": "catalog:CatalogPage",
+				"count": 64,
+				"lower": "8.5.5",
+				"upper": "9.1.0-develop.99"
+			},
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/page/9.1.0-develop.100/9.2.4-develop.197.json",
+				"@type": "catalog:CatalogPage",
+				"count": 64,
+				"lower": "9.1.0-develop.100",
+				"upper": "9.2.4-develop.197"
+			},
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/page/9.2.4-develop.198/9.3.1.json",
+				"@type": "catalog:CatalogPage",
+				"count": 41,
+				"lower": "9.2.4-develop.198",
+				"upper": "9.3.1"
+			}
+		]
+	},
+	"v3/registration5-gz-semver2/masstransit/page/8.5.5/9.1.0-develop.99.json": {
+		"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/page/8.5.5/9.1.0-develop.99.json",
+		"@type": "catalog:CatalogPage",
+		"count": 64,
+		"parent": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/index.json",
+		"lower": "8.5.5",
+		"upper": "9.1.0-develop.99",
+		"items": [
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/8.5.5.json",
+				"@type": "Package",
+				"catalogEntry": {
+					"@id": "https://api.nuget.org/v3/catalog0/data/2025.10.22.17.02.10/masstransit.8.5.5.json",
+					"@type": "PackageDetails",
+					"id": "MassTransit",
+					"listed": true,
+					"projectUrl": "https://masstransit.io/",
+					"published": "2025-10-22T16:58:45.85+00:00",
+					"version": "8.5.5",
+					"dependencyGroups": [
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[8.5.5, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Bcl.AsyncInterfaces",
+									"range": "[8.0.0, )"
+								}
+							],
+							"targetFramework": ".NETFramework4.7.2"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[8.5.5, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[8.0.0, )"
+								}
+							],
+							"targetFramework": "net8.0"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[8.5.5, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[9.0.0, )"
+								}
+							],
+							"targetFramework": "net9.0"
+						}
+					]
+				}
+			},
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/9.0.1.json",
+				"@type": "Package",
+				"catalogEntry": {
+					"@id": "https://api.nuget.org/v3/catalog0/data/2026.02.07.18.33.21/masstransit.9.0.1.json",
+					"@type": "PackageDetails",
+					"id": "MassTransit",
+					"listed": true,
+					"projectUrl": "https://massient.com/",
+					"published": "2026-02-07T18:30:12.327+00:00",
+					"version": "9.0.1",
+					"dependencyGroups": [
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.0.1, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Bcl.AsyncInterfaces",
+									"range": "[8.0.0, )"
+								}
+							],
+							"targetFramework": ".NETFramework4.7.2"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.0.1, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[8.0.0, )"
+								}
+							],
+							"targetFramework": "net8.0"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.0.1, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[9.0.0, )"
+								}
+							],
+							"targetFramework": "net9.0"
+						}
+					]
+				}
+			}
+		]
+	},
+	"v3/registration5-gz-semver2/masstransit/page/9.1.0-develop.100/9.2.4-develop.197.json": {
+		"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/page/9.1.0-develop.100/9.2.4-develop.197.json",
+		"@type": "catalog:CatalogPage",
+		"count": 64,
+		"parent": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/index.json",
+		"lower": "9.1.0-develop.100",
+		"upper": "9.2.4-develop.197",
+		"items": [
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/9.1.0.json",
+				"@type": "Package",
+				"catalogEntry": {
+					"@id": "https://api.nuget.org/v3/catalog0/data/2026.04.10.00.35.06/masstransit.9.1.0.json",
+					"@type": "PackageDetails",
+					"id": "MassTransit",
+					"listed": true,
+					"projectUrl": "https://massient.com/",
+					"published": "2026-03-30T21:52:27.083+00:00",
+					"version": "9.1.0",
+					"dependencyGroups": [
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.1.0, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Bcl.AsyncInterfaces",
+									"range": "[8.0.0, )"
+								}
+							],
+							"targetFramework": ".NETFramework4.7.2"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.1.0, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[8.0.0, )"
+								}
+							],
+							"targetFramework": "net8.0"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.1.0, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[9.0.0, )"
+								}
+							],
+							"targetFramework": "net9.0"
+						}
+					]
+				}
+			}
+		]
+	},
+	"v3/registration5-gz-semver2/masstransit/page/9.2.4-develop.198/9.3.1.json": {
+		"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/page/9.2.4-develop.198/9.3.1.json",
+		"@type": "catalog:CatalogPage",
+		"count": 41,
+		"parent": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/index.json",
+		"lower": "9.2.4-develop.198",
+		"upper": "9.3.1",
+		"items": [
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/9.3.1-develop.258.json",
+				"@type": "Package",
+				"catalogEntry": {
+					"@id": "https://api.nuget.org/v3/catalog0/data/2026.12.16.18.07.20/masstransit.9.3.1-develop.258.json",
+					"@type": "PackageDetails",
+					"id": "MassTransit",
+					"listed": false,
+					"projectUrl": "https://massient.com/",
+					"published": "1900-01-01T00:00:00+00:00",
+					"version": "9.3.1-develop.258",
+					"dependencyGroups": [
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.3.1-develop.258, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[10.0.15, )"
+								}
+							],
+							"targetFramework": "net10.0"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.3.1-develop.258, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.Diagnostics.HealthChecks",
+									"range": "[11.0.0, )"
+								}
+							],
+							"targetFramework": "net11.0"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.3.1-develop.258, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Bcl.AsyncInterfaces",
+									"range": "[10.0.16, )"
+								}
+							],
+							"targetFramework": ".NETFramework4.7.2"
+						}
+					]
+				}
+			},
+			{
+				"@id": "https://api.nuget.org/v3/registration5-gz-semver2/masstransit/9.3.1.json",
+				"@type": "Package",
+				"catalogEntry": {
+					"@id": "https://api.nuget.org/v3/catalog0/data/2026.12.16.17.21.32/masstransit.9.3.1.json",
+					"@type": "PackageDetails",
+					"id": "MassTransit",
+					"listed": true,
+					"projectUrl": "https://massient.com/",
+					"published": "2026-12-16T17:13:27.453+00:00",
+					"version": "9.3.1",
+					"dependencyGroups": [
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.3.1, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.DependencyInjection.Abstractions",
+									"range": "[10.0.15, )"
+								}
+							],
+							"targetFramework": "net10.0"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.3.1, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Extensions.Diagnostics.HealthChecks",
+									"range": "[11.0.0, )"
+								}
+							],
+							"targetFramework": "net11.0"
+						},
+						{
+							"@type": "PackageDependencyGroup",
+							"dependencies": [
+								{
+									"@type": "PackageDependency",
+									"id": "MassTransit.Abstractions",
+									"range": "[9.3.1, )"
+								},
+								{
+									"@type": "PackageDependency",
+									"id": "Microsoft.Bcl.AsyncInterfaces",
+									"range": "[10.0.16, )"
+								}
+							],
+							"targetFramework": ".NETFramework4.7.2"
+						}
+					]
+				}
+			}
+		]
+	},
+	"v3-flatcontainer/newtonsoft.json/13.0.3/newtonsoft.json.nuspec": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<package xmlns=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\">\n  <metadata minClientVersion=\"2.12\">\n    <id>Newtonsoft.Json</id>\n    <version>13.0.3</version>\n    <title>Json.NET</title>\n    <authors>James Newton-King</authors>\n    <license type=\"expression\">MIT</license>\n    <licenseUrl>https://licenses.nuget.org/MIT</licenseUrl>\n    <icon>packageIcon.png</icon>\n    <readme>README.md</readme>\n    <projectUrl>https://www.newtonsoft.com/json</projectUrl>\n    <iconUrl>https://www.newtonsoft.com/content/images/nugeticon.png</iconUrl>\n    <description>Json.NET is a popular high-performance JSON framework for .NET</description>\n    <copyright>Copyright © James Newton-King 2008</copyright>\n    <tags>json</tags>\n    <repository type=\"git\" url=\"https://github.com/JamesNK/Newtonsoft.Json\" commit=\"0a2e291c0d9c0c7675d445703e51750363a549ef\" />\n    <dependencies>\n      <group targetFramework=\".NETFramework2.0\" />\n      <group targetFramework=\".NETFramework3.5\" />\n      <group targetFramework=\".NETFramework4.0\" />\n      <group targetFramework=\".NETFramework4.5\" />\n      <group targetFramework=\".NETStandard1.0\">\n        <dependency id=\"Microsoft.CSharp\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"NETStandard.Library\" version=\"1.6.1\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"System.ComponentModel.TypeConverter\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"System.Runtime.Serialization.Primitives\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n      </group>\n      <group targetFramework=\".NETStandard1.3\">\n        <dependency id=\"Microsoft.CSharp\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"NETStandard.Library\" version=\"1.6.1\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"System.ComponentModel.TypeConverter\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"System.Runtime.Serialization.Formatters\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"System.Runtime.Serialization.Primitives\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n        <dependency id=\"System.Xml.XmlDocument\" version=\"4.3.0\" exclude=\"Build,Analyzers\" />\n      </group>\n      <group targetFramework=\"net6.0\" />\n      <group targetFramework=\".NETStandard2.0\" />\n    </dependencies>\n  </metadata>\n</package>"
+}

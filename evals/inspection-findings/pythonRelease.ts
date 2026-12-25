@@ -2,6 +2,7 @@
 import { copyFile, rename } from "node:fs/promises"
 import type { InspectionModel } from "@carlnotes/contracts/enums"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { checkClinicCandidates } from "./dotnetCandidates"
 import { evaluationSpend, withReleaseLedger } from "./inspectionEvalSpend"
 import { GO_FIXTURE_NAMES, loadNamedFixture } from "./inspectionFixtures"
 import { runSuite } from "./inspectionReleaseSuite"
@@ -11,6 +12,7 @@ import { checkInventoryCandidates } from "./pythonCandidates"
 import { printExpectedStop, type ReleaseSpendLimit, readReleaseLimitDollars, stopsBeforeSuite } from "./releaseLimit"
 import {
 	applyEstimates,
+	CSHARP_SUITES,
 	JVM_SUITES,
 	PHP_SUITES,
 	priceReleasePlan,
@@ -56,11 +58,11 @@ export async function saveReleaseProgress(
 	)
 	const fullReadScore = scoreReadMode(suiteResults, "full")
 	const incrementalReadScore = scoreReadMode(suiteResults, "incremental")
-	// Keep the language fixtures outside the 97-unit denominator. Add the Rust, JVM or PHP suites if the plan holds them.
+	// Keep the language fixtures outside the 97-unit denominator. Add the suites of another language if the plan holds them.
 	const languageSuiteKeys = [...GO_FIXTURE_NAMES, "tech-stack-go", "tech-stack-python"].map((fixtureName) =>
 		toSuiteKey(fixtureName, "full"),
 	)
-	const planSuiteKeys = [...RUST_SUITES, ...JVM_SUITES, ...PHP_SUITES]
+	const planSuiteKeys = [...RUST_SUITES, ...JVM_SUITES, ...PHP_SUITES, ...CSHARP_SUITES]
 		.map(([fixtureName, readMode]) => toSuiteKey(fixtureName, readMode))
 		.filter((suiteKey) => releasePlan.some((releaseSuite) => releaseSuite.key === suiteKey))
 	const independentSuites = [...languageSuiteKeys, ...planSuiteKeys].map((suiteKey) => {
@@ -238,13 +240,14 @@ function printSuites(heading: string, releaseSuites: ReleaseSuite[]): void {
 // Check a plan's planted candidates and clean controls with no model call.
 async function checkPlanCandidates(planName: ReleasePlanName): Promise<void> {
 	// Check the fixture of a language's own plan first because the plan runs that language's suites first.
-	if (planName === "rust-release") {
-		await checkParcelCandidates(await loadNamedFixture("parcel-tracker"))
-	} else if (planName === "jvm-release") {
-		await checkOrderCandidates(await loadNamedFixture("order-fulfillment"))
-	} else if (planName === "php-release") {
-		await checkRecipeCandidates(await loadNamedFixture("recipe-marketplace"))
-	}
+	const languageCheck = {
+		"python-release": undefined,
+		"rust-release": { fixtureName: "parcel-tracker", checkCandidates: checkParcelCandidates },
+		"jvm-release": { fixtureName: "order-fulfillment", checkCandidates: checkOrderCandidates },
+		"php-release": { fixtureName: "recipe-marketplace", checkCandidates: checkRecipeCandidates },
+		"csharp-release": { fixtureName: "clinic-scheduling", checkCandidates: checkClinicCandidates },
+	}[planName]
+	await languageCheck?.checkCandidates(await loadNamedFixture(languageCheck.fixtureName))
 	// Every plan reads the inventory fixture.
 	await checkInventoryCandidates(await loadNamedFixture("inventory-service"))
 }

@@ -1,4 +1,5 @@
 // find the package changes of one registry's packages with one lookup for each package
+import { setImmediate as waitForOtherJobs } from "node:timers/promises"
 import type {
 	InspectionPackageChange,
 	PackageCoverageGap,
@@ -6,9 +7,10 @@ import type {
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import type { PackageChangeRead } from "./packageChangeFinder"
+import { addPackageChanges, createPackageChangeList } from "./packageChangeList"
 import {
 	createRegistryLookup,
-	packageReleaseCoverageReasons,
+	recordReleaseGaps,
 	skippedPackagesReason,
 	stoppedLookupsReason,
 	unconfirmedPackageReason,
@@ -70,7 +72,8 @@ export async function loadRegistryPackageChanges({
 	const { ecosystem: packageEcosystem, versionLabel, isPublicVersion } = packageRegistry
 	const { asOf, isPrivate } = packageChangeRead
 	const loadPackageEvidence = createPackageEvidenceLoader({ packageRegistry, packageCoverageGaps, signal })
-	const registryPackageChanges: RegistryPackageChanges = { packageChanges: [], hasEvidence: false }
+	const packageChangeList = createPackageChangeList(packageCoverageGaps)
+	const registryPackageChanges = { packageChanges: packageChangeList.packageChanges, hasEvidence: false }
 
 	// look each package up once no matter how many workspaces require it
 	const checkedPackages = listCheckedPackages({
@@ -107,11 +110,10 @@ export async function loadRegistryPackageChanges({
 		}
 
 		// add the coverage reasons and the changes of each workspace that requires the package
+		await nameListedVersions(dependenciesToCheck, releaseEvidence)
+		await recordReleaseGaps({ packageCoverageGaps, dependencies: dependenciesToCheck, releaseEvidence, asOf })
+		const { packageRepositoryUrl } = releaseEvidence
 		for (const packageDependency of dependenciesToCheck) {
-			packageDependency.installedPackageVersion = toListedVersion(packageDependency, releaseEvidence)
-			for (const packageCoverageReason of packageReleaseCoverageReasons(packageDependency, releaseEvidence, asOf)) {
-				packageCoverageGaps.push({ packageName, packageCoverageReason })
-			}
 			const packageChanges = await findPackageChanges({
 				packageRegistry,
 				packageDependency,
@@ -121,7 +123,11 @@ export async function loadRegistryPackageChanges({
 				packageCoverageGaps,
 			})
 			registryPackageChanges.hasEvidence ||= packageChanges !== null
-			registryPackageChanges.packageChanges.push(...(packageChanges ?? []))
+
+			// stop once the list is full
+			if (packageChanges && !(await addPackageChanges({ packageChangeList, packageChanges, packageRepositoryUrl }))) {
+				return registryPackageChanges
+			}
 		}
 	}
 	return registryPackageChanges
@@ -148,6 +154,25 @@ function listCheckedPackages({
 		packageCoverageGaps.push({ packageCoverageReason })
 	}
 	return [...dependenciesByName].slice(0, MAX_CHECKED_PACKAGES)
+}
+
+// name each installed version as the registry lists it. the workspaces on one version share the search
+async function nameListedVersions(
+	packageDependencies: PackageDependency[],
+	releaseEvidence: PackageReleaseEvidence,
+): Promise<void> {
+	const dependenciesByVersion = Map.groupBy(
+		packageDependencies,
+		({ installedPackageVersion }) => installedPackageVersion,
+	)
+	for (const versionDependencies of dependenciesByVersion.values()) {
+		// let the worker's other jobs run. a version that the registry does not list is compared with every release
+		await waitForOtherJobs()
+		const listedVersion = versionDependencies[0] && toListedVersion(versionDependencies[0], releaseEvidence)
+		for (const versionDependency of versionDependencies) {
+			versionDependency.installedPackageVersion = listedVersion ?? versionDependency.installedPackageVersion
+		}
+	}
 }
 
 // a version that no lock confirms can have another form than the registry's, as 7.4.0 has for the release v7.4.0
@@ -204,7 +229,6 @@ async function findPackageChanges({
 
 	// keep the review of the installed release if the replacement cannot be read. the replacement leaves its own gap
 	const replacementEvidence = replacementPackageName ? await loadPackageEvidence(replacementPackageName, []) : null
-	packageDependency.readReleaseEngines = createReleaseEnginesReader(releaseEvidence, replacementEvidence)
 	const packageChanges = packageChangeCandidates(
 		packageDependency,
 		releaseEvidence,
@@ -212,8 +236,12 @@ async function findPackageChanges({
 		replacementEvidence ?? undefined,
 		asOf,
 	)
-	const { packageRepositoryUrl } = releaseEvidence
-	return packageChanges.map((packageChange) => ({ ...packageChange, packageRepositoryUrl }))
+	packageDependency.readReleaseEngines = createReleaseEnginesReader({
+		packageChanges,
+		releaseEvidence,
+		replacementEvidence,
+	})
+	return packageChanges
 }
 
 function createPackageEvidenceLoader({

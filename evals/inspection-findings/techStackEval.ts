@@ -72,6 +72,12 @@ export const TECH_STACK_FIXTURES = {
 		maximumExtraCount: 0,
 		toExpectedFix: joinFixLines,
 	},
+	"tech-stack-dotnet": {
+		digest: "0e9c9d13d8ac98b61361b8ebd8261827fa80c467d3da730d9e525d6df036b3b2",
+		minimumFoundCount: 3,
+		maximumExtraCount: 0,
+		toExpectedFix: joinFixLines,
+	},
 	"tech-stack": {
 		digest: "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
 		minimumFoundCount: 9,
@@ -414,6 +420,7 @@ async function findTechStackFindings({
 				releaseEvidence: await loadFrozenEvidence(toMavenPackageName(mavenCoordinate)),
 			}),
 			loadPackagistEvidence: loadFrozenEvidence,
+			loadNugetEvidence: loadFrozenEvidence,
 			save,
 		},
 	})

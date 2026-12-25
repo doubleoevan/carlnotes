@@ -4,11 +4,11 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::is_type_private;
-use crate::jvm_syntax::facts::{FactId, JvmType, JvmTypeAlias, NO_FACT};
 use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::kotlin_reader::kotlin_written_types::first_type_child;
 use crate::jvm_syntax::symbols::{first_child_of_kind, has_modifier, to_declared_name, to_type_body};
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::{FactId, NO_FACT, TypeAliasFact, TypeFact};
 
 impl<'tree> KotlinReader<'_, 'tree> {
     /// Adds a class, an object or a companion with its supertypes and its properties.
@@ -31,17 +31,19 @@ impl<'tree> KotlinReader<'_, 'tree> {
         let is_private = is_anonymous
             || has_modifier(type_node, self.source_text, "private")
             || is_type_private(&self.fact_builder, container_id);
-        let jvm_type = JvmType {
+        let type_fact = TypeFact {
             name: type_name,
             container: container_id,
+            package_name: self.fact_builder.file_facts.package_name,
             supertypes: supertype_ids,
             annotations: self.list_annotations(type_node),
             is_private,
             is_companion: type_node.kind() == "companion_object",
+            is_partial: false,
         };
 
         // open the type and add its properties before the walk reads its functions
-        let type_id = self.fact_builder.enter_type(type_node, jvm_type);
+        let type_id = self.fact_builder.enter_type(type_node, type_fact);
         self.add_constructor_properties(type_node, type_id);
         if let Some(body_node) = to_type_body(type_node) {
             self.add_properties(body_node, type_id);
@@ -57,10 +59,11 @@ impl<'tree> KotlinReader<'_, 'tree> {
         };
         let written_type = self.read_optional_type(first_type_child(alias_node));
         let alias_name_id = self.fact_builder.intern(&alias_name);
-        self.fact_builder.file_facts.type_aliases.push(JvmTypeAlias {
+        self.fact_builder.file_facts.type_aliases.push(TypeAliasFact {
             name: alias_name_id,
             written_type,
             is_private: has_modifier(alias_node, self.source_text, "private"),
+            is_inside_namespace: false,
         });
     }
 

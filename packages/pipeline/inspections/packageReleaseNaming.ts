@@ -1,6 +1,7 @@
 // decide how a repository's tags and changelog name one package's versions, by the rule of the package's ecosystem
 
 import { readArtifactReleaseTags } from "./mavenReleaseTags"
+import { readNugetReleaseTags } from "./nugetReleaseTags"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import type { PackageUpstream, SharedEvidenceOptions, UpstreamReleases } from "./packageUpstreamEvidence"
 import { isStableVersion, toVersionRules } from "./packageVersions"
@@ -28,12 +29,16 @@ export async function toReleaseNaming(options: SharedEvidenceOptions): Promise<R
 	if (upstream.ecosystem === "go") {
 		return toGoReleaseNaming(releaseEvidence, upstream, sharedReleases)
 	}
-	// a crate's naming and a Maven artifact's naming need reads
+	// the naming of a crate, a Maven artifact and a NuGet package can need reads
 	if (upstream.ecosystem === "cargo") {
 		return toCrateReleaseNaming(options)
 	}
 	if (upstream.ecosystem === "maven") {
 		return toMavenReleaseNaming(options)
+	}
+	// find the tags of a NuGet package by its name, its commits and its changelog
+	if (upstream.ecosystem === "nuget") {
+		return toNugetReleaseNaming(options)
 	}
 	// name the releases of a Composer package by its versions alone
 	if (upstream.ecosystem === "composer") {
@@ -110,6 +115,42 @@ async function toMavenReleaseNaming({
 		latestTagName,
 		isChangelogShared: !isOnlyArtifact,
 		packageCoverageReason: hasFailedRead ? "Couldn’t read the root build file at every release tag." : undefined,
+	}
+}
+
+// one repository often builds dozens of NuGet packages. a tag counts only with evidence that names this package
+async function toNugetReleaseNaming({
+	releaseEvidence: { latestStablePackageVersion, packageMetadataByVersion },
+	upstream: { packageName, changelog, earliestInstalledVersion, readReleaseCommit },
+	sharedReleases,
+	reader: repositoryReader,
+	repository,
+	asOf,
+}: SharedEvidenceOptions): Promise<ReleaseNaming> {
+	// the repository's packages share the commits of its tags. a package that links its changelog needs none of them
+	sharedReleases.tagCommitCache ??= new Map()
+	const { versionByTagName, toListedVersion, isNamedRepository, hasFailedRead } = await readNugetReleaseTags({
+		reader: repositoryReader,
+		repository,
+		packageName,
+		releases: sharedReleases.releases,
+		tagCommitCache: sharedReleases.tagCommitCache,
+		readReleaseCommit: changelog ? undefined : readReleaseCommit,
+		asOf,
+		listedVersions: Object.keys(packageMetadataByVersion),
+		earliestInstalledVersion,
+	})
+
+	// a changelog at the root is the package's if the package links it, or if the plain tags are the package's too
+	const [latestTagName = ""] =
+		versionByTagName.entries().find(([, releaseVersion]) => releaseVersion === latestStablePackageVersion) ?? []
+	const hasPlainTags = isNamedRepository || /^v?\d/i.test(latestTagName)
+	return {
+		toTagVersion: (tagName) => versionByTagName.get(tagName) ?? "",
+		toHeadingVersion: toListedVersion,
+		latestTagName: latestTagName || (changelog?.commitOrTag ?? ""),
+		isChangelogShared: !changelog && !hasPlainTags,
+		packageCoverageReason: hasFailedRead ? "Couldn’t read the commit of every release tag." : undefined,
 	}
 }
 

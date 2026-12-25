@@ -163,6 +163,85 @@ test("a finding in Kotlin has to focus on the call, not on the declaration of it
 	expect([2, 7, 9].map(toStatus)).toEqual(["verified", "verified", "verified"])
 })
 
+test("a finding in C# has to focus on code, not on a declaration, a directive or a comment", () => {
+	// each line of code ends with a mark that the file leaves out
+	const markedLines = [
+		"using Acme.Orders;",
+		"global using static System.Math;",
+		"namespace Acme.Digests;",
+		"#region Digests",
+		"/// <summary>Sends one digest for each order.</summary>",
+		"public sealed partial class OrderDigest",
+		"{",
+		"private readonly Dictionary<int, Order> orders;",
+		"public int Size { get; private set; }",
+		"public int Rows { get; set; } = 50; // code",
+		"public string Title",
+		"public async Task<Dictionary<int, string>> SendAsync(int id, CancellationToken token = default)",
+		"static Task Load(Order order) {",
+		"public IActionResult Show() { // the page of one digest",
+		"internal static class Digests /* the shop's */ {",
+		'Task Open(string start = "{ // ") {',
+		'Task Open(string address = "https://acme.example") { return client.GetAsync(address); } // code',
+		'Task Open(string address = "https://acme.example") => client.GetAsync(address); // code',
+		"void Close();",
+		"public delegate void Sent(Order order);",
+		"public record Row(int Id, string Name);",
+		"public class DigestQueue : BackgroundService // code",
+		"public class DigestWorker(IServiceProvider services) : BackgroundService // code",
+		'[QueueTrigger("digests")] string order) // code',
+		"public Task Send(Order order) => chat.CompleteChatAsync(order.Notes); // code",
+		"await chat.CompleteChatAsync(order.Notes, token); // code",
+		"return Task.WhenAll(orders.Select(Send)); // code",
+		"services.AddScoped<IDigestStore, DigestStore>(); // code",
+		"using var scope = services.CreateScope(); // code",
+		"lock (gate) // code",
+		"order.Size < limit && IsOpen(order) // code",
+		"from order in db.Orders // code",
+		"foreach (var order in orders) { // code",
+		'Console.WriteLine("one digest"); // code',
+		"}",
+	]
+	const codeMark = / \/\/ code$/
+	const snapshotFiles = new Map([["Digest.cs", markedLines.map((line) => line.replace(codeMark, "")).join("\n")]])
+	const digestReport = {
+		...REPORT,
+		filePath: "Digest.cs",
+		symbolName: "OrderDigest",
+		startLine: 1,
+		endLine: markedLines.length,
+		findingType: "longModelWorkWithoutCheckpoint",
+		subject: "aiCalls",
+		controlCheckExplanation: "No digest is saved before the last one is ready.",
+	}
+
+	// name the lines that pass by their text
+	const codeLines = markedLines.filter(
+		(_line, lineIndex) =>
+			verifyPerformanceReport({ ...digestReport, focusLine: lineIndex + 1 }, snapshotFiles).status === "verified",
+	)
+	expect(codeLines).toEqual(markedLines.filter((line) => codeMark.test(line)))
+})
+
+test("a C# finding that ends past the last line has to name a word of the code, and a keyword of C# does not count", () => {
+	const programText = "foreach (var order in orders) await chat.Send(order);\n"
+	const programReport = {
+		...REPORT,
+		filePath: "Program.cs",
+		symbolName: MODULE_SYMBOL_NAME,
+		startLine: 1,
+		endLine: 4,
+		focusLine: 1,
+	}
+	const verifyMechanism = (mechanism: string): ReturnType<typeof verifyPerformanceReport> =>
+		verifyPerformanceReport({ ...programReport, mechanism }, new Map([["Program.cs", programText]]))
+	expect(verifyMechanism("All jobs wait in one loop.")).toMatchObject({
+		status: "refused",
+		reason: expect.stringContaining("No matching cited text"),
+	})
+	expect(verifyMechanism("All orders wait in one loop.").status).toBe("verified")
+})
+
 test("a finding can focus on a call whose result a variable named fn takes", () => {
 	// `fn` starts a function in Rust and is an ordinary name in JavaScript
 	const storeLines = [

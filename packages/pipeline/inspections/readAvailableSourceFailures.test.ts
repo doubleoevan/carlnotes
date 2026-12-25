@@ -10,7 +10,7 @@ import {
 import * as monitoring from "@carlnotes/server/monitoring"
 import { readSourceBatch } from "./inspectionSourceReader"
 import { readAvailableSource, readSnapshotSource } from "./readAvailableSource"
-import { ReaderLimitError, SourceReaderSetupError } from "./sourceReader"
+import { READER_TIME_LIMIT_MS, ReaderLimitError, SourceReaderSetupError } from "./sourceReader"
 import { restoreReaderTestSettings, useFixtureBinary, useMissingReaderBinary } from "./sourceReadTestFixtures"
 
 // restore the settings, the pool and the spies that a test changed
@@ -86,6 +86,60 @@ for (const [limitReason, limitName, expectedWholeSelectionReadCount] of [
 	})
 }
 
+for (const [resultName, maximumFileCount] of [
+	["are read together once more", 4],
+	["stay in their batches if they cannot be read together", 2],
+] as const) {
+	test(`the files beside a file that fails ${resultName}`, async () => {
+		const readablePaths = ["a.ts", "b.ts", "c.ts", "d.ts"]
+		const files = new Map([...readablePaths, "failing.ts"].map((path) => [path, "export const value = 1\n"]))
+
+		// end each read of the failing file or of too many files, and keep the paths and the output budget of each read
+		const readerRuns: { paths: string[]; outputBytes?: number }[] = []
+		const readBatch: Parameters<typeof readAvailableSource>[1] = async (readerOptions) => {
+			const batchPaths = [...readerOptions.files.keys()]
+			readerRuns.push({ paths: batchPaths, outputBytes: readerOptions.outputBudget?.remainingBytes })
+
+			// both limits end a read the same way
+			if (batchPaths.includes("failing.ts") || batchPaths.length > maximumFileCount) {
+				throw new ReaderLimitError("memory")
+			}
+			return readSourceBatch(readerOptions)
+		}
+
+		// the last run holds every file that a batch could read, with an output budget of its own
+		const unreadPaths: string[] = []
+		const sourceRead = await readAvailableSource(
+			{ files, inspectionKind: "performance", metrics: {}, onFailed: (paths) => unreadPaths.push(...paths) },
+			readBatch,
+		)
+		expect(readerRuns.at(-1)).toEqual({ paths: readablePaths, outputBytes: readerRuns[0]?.outputBytes })
+
+		// each file has one entry whether that run fails or not
+		expect(unreadPaths).toEqual(["failing.ts"])
+		expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual(readablePaths)
+	})
+}
+
+test("a selection that the reader can only read in parts is not read whole again after the split", async () => {
+	const files = new Map(["a.ts", "b.ts"].map((path) => [path, "export const value = 1\n"]))
+
+	// end the read of both files at the memory limit
+	const readerRunPaths: string[][] = []
+	const sourceRead = await readAvailableSource(
+		{ files, inspectionKind: "performance", metrics: {} },
+		async (readerOptions) => {
+			readerRunPaths.push([...readerOptions.files.keys()])
+			if (readerOptions.files.size > 1) {
+				throw new ReaderLimitError("memory")
+			}
+			return readSourceBatch(readerOptions)
+		},
+	)
+	expect(readerRunPaths).toEqual([["a.ts", "b.ts"], ["source-reader-check.ts"], ["a.ts"], ["b.ts"]])
+	expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual(["a.ts", "b.ts"])
+})
+
 test("a spent output budget ends the split, so the rest of a selection is not read file by file", async () => {
 	const files = new Map(
 		Array.from({ length: 256 }, (_, index) => [`src/file${index}.ts`, `export const value${index} = 1\n`]),
@@ -139,6 +193,38 @@ test("a file that fits is still read after eight files have passed the output bu
 	)
 	expect(unreadPaths).toEqual(largePaths)
 	expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual(["src/small.ts"])
+})
+
+test("a split ends once its failed reads have taken an hour, and the files that still wait are read or named", async () => {
+	const slowPaths = Array.from({ length: 512 }, (_, index) => `src/slow${index}.ts`)
+	const readablePaths = Array.from({ length: 512 }, (_, index) => `src/readable${index}.ts`)
+	const files = new Map([...slowPaths, ...readablePaths].map((path) => [path, "export const value = 1\n"]))
+
+	// stop the clock, so that only a failed read moves it
+	let clockMs = 0
+	spyOn(performance, "now").mockImplementation(() => clockMs)
+
+	// end each read that holds a slow file at the reader's time limit
+	const readBatch: Parameters<typeof readAvailableSource>[1] = async (readerOptions) => {
+		if (slowPaths.some((path) => readerOptions.files.has(path))) {
+			clockMs += READER_TIME_LIMIT_MS
+			throw new ReaderLimitError("time")
+		}
+		return readSourceBatch(readerOptions)
+	}
+
+	// the slow files come first and fill the hour. each of their batches that still waits then takes one more read
+	const unreadPaths: string[] = []
+	const sourceRead = await readAvailableSource(
+		{ files, inspectionKind: "performance", metrics: {}, onFailed: (paths) => unreadPaths.push(...paths) },
+		readBatch,
+	)
+	expect(clockMs).toBeGreaterThanOrEqual(60 * 60_000)
+	expect(clockMs).toBeLessThan(75 * 60_000)
+
+	// every file is mapped or named once
+	expect(unreadPaths.toSorted()).toEqual(slowPaths.toSorted())
+	expect(sourceRead.map.files.map((mapFile) => mapFile.path)).toEqual(readablePaths.toSorted())
 })
 
 test("a source reader that crashes on every run degrades after three check reads and never splits", async () => {

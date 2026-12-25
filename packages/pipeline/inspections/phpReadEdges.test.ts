@@ -1,15 +1,17 @@
 // what an incremental read follows between PHP files: their references, their calls and the queries that their loops
 // run. the source reader maps every file of these tests
 import { expect, test } from "bun:test"
-import { toInspectableFiles } from "./inspectableFiles"
-import { decideInspectionRead } from "./inspectionReadDecision"
+import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { expandPerformanceReadPaths, expandSecurityReadPaths } from "./inspectionReadDependencies"
+import { type StoredInspectionMap, toStoredInspectionMap } from "./inspectionRepositoryMap"
 import {
-	type StoredInspectionMap,
-	type StoredInspectionMapFile,
-	toStoredInspectionMap,
-} from "./inspectionRepositoryMap"
-import { readTestMap, readTestSource, TEST_READ_FIELDS, TEST_READ_INPUT } from "./sourceReadTestFixtures"
+	findStoredFile,
+	listPathsSelectedForChange,
+	listSelectedPaths,
+	readTestMap,
+	readTestSource,
+	selectFilesOfKind,
+} from "./sourceReadTestFixtures"
 
 // a repository whose classes Composer loads from app/. a large file keeps a change small beside the snapshot
 function toRepositoryFiles(phpTextsByPath: Record<string, string>): Map<string, string> {
@@ -21,25 +23,6 @@ function toRepositoryFiles(phpTextsByPath: Record<string, string>): Map<string, 
 		["src/catalog.ts", `export const catalog = "${"x".repeat(100_000)}"\n`],
 		...phpFiles,
 	])
-}
-
-// the paths that a read of the current files selects after a complete read of the previous files, in path order
-function listSelectedPaths(previousFiles: Map<string, string>, currentFiles: Map<string, string>): string[] {
-	const readDecision = decideInspectionRead({
-		...TEST_READ_INPUT,
-		previous: { ...TEST_READ_FIELDS, map: toStoredInspectionMap(readTestMap(previousFiles)) },
-		current: readTestMap(currentFiles),
-	})
-	expect(readDecision).toMatchObject({ mode: "incremental", reasons: [] })
-	return [...readDecision.paths].sort()
-}
-
-// the paths that a read selects if one file has a new comment
-function listPathsSelectedForChange(snapshotFiles: Map<string, string>, changedPath: string): string[] {
-	return listSelectedPaths(
-		snapshotFiles,
-		new Map(snapshotFiles).set(changedPath, `${snapshotFiles.get(changedPath)}// changed\n`),
-	)
 }
 
 // a service, the controller that gets the service from Laravel, the controller's route and a class that no file uses
@@ -121,14 +104,18 @@ test("a deleted or renamed class brings in the unchanged files that used it at t
 	const filesAfterClassRename = new Map(previousFiles)
 	const renamedClassText = previousFiles.get(SERVICE_PATH)?.replace("class OrderService", "class OrderDesk") ?? ""
 	filesAfterClassRename.set(SERVICE_PATH, renamedClassText)
-	expect(listSelectedPaths(previousFiles, filesAfterClassRename)).toEqual([CONTROLLER_PATH, SERVICE_PATH, ROUTES_PATH])
+	expect(listSelectedPaths({ previousFiles, currentFiles: filesAfterClassRename })).toEqual([
+		CONTROLLER_PATH,
+		SERVICE_PATH,
+		ROUTES_PATH,
+	])
 
 	// delete the file, or move it with the class
 	const filesAfterDeletion = new Map(previousFiles)
 	filesAfterDeletion.delete(SERVICE_PATH)
-	expect(listSelectedPaths(previousFiles, filesAfterDeletion)).toEqual([CONTROLLER_PATH, ROUTES_PATH])
+	expect(listSelectedPaths({ previousFiles, currentFiles: filesAfterDeletion })).toEqual([CONTROLLER_PATH, ROUTES_PATH])
 	const filesAfterMove = new Map(filesAfterDeletion).set("app/Services/OrderDesk.php", renamedClassText)
-	expect(listSelectedPaths(previousFiles, filesAfterMove)).toEqual([
+	expect(listSelectedPaths({ previousFiles, currentFiles: filesAfterMove })).toEqual([
 		CONTROLLER_PATH,
 		"app/Services/OrderDesk.php",
 		ROUTES_PATH,
@@ -154,13 +141,8 @@ test("a Performance read leaves out a test that calls a changed class, and a Qua
 	})
 
 	// read the files that each kind selects from the tree
-	const listPathsOfKind = (inspectionKind: "performance" | "quality"): string[] => {
-		const treeEntries = [...snapshotFiles].map(([filePath, fileText]) => ({ path: filePath, size: fileText.length }))
-		const selectedFiles = toInspectableFiles({ treeEntries, modulePaths: null, inspectionKind }).files
-		const selectedPaths = new Set(selectedFiles.map((selectedFile) => selectedFile.path))
-		const filesOfKind = new Map([...snapshotFiles].filter(([filePath]) => selectedPaths.has(filePath)))
-		return listPathsSelectedForChange(filesOfKind, SERVICE_PATH)
-	}
+	const listPathsOfKind = (inspectionKind: InspectionKind): string[] =>
+		listPathsSelectedForChange(selectFilesOfKind(snapshotFiles, inspectionKind), SERVICE_PATH)
 
 	// expect no entry for the test in the map of Performance, which selects no test, so no widened read can add it
 	expect(listPathsOfKind("performance")).toEqual([CONTROLLER_PATH, SERVICE_PATH, ROUTES_PATH])
@@ -172,11 +154,6 @@ test("the baseline keeps the references of direct calls and stores no direct cal
 	expect(storedController?.references).toEqual([SERVICE_PATH])
 	expect(storedController?.calls).toEqual([])
 })
-
-// a file of the map that a read's evidence stores
-function findStoredFile(snapshotFiles: Map<string, string>, filePath: string): StoredInspectionMapFile | undefined {
-	return toStoredInspectionMap(readTestMap(snapshotFiles)).files.find((mapFile) => mapFile.path === filePath)
-}
 
 // a routes file with a page, a middleware and two controllers that each dispatch a job of their own
 const TEMPLATE_PATH = "resources/views/welcome.blade.php"

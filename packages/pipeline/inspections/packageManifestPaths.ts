@@ -1,12 +1,22 @@
 // Resolve declarations within the nearest workspace of the same ecosystem.
 import { posix } from "node:path"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
+import { findDotnetProjectPath, isDotnetBuildFile, isDotnetProject, listDotnetCandidates } from "./dotnetManifestPaths"
+import { listFolderChain } from "./folderChain"
 import { isGoPath } from "./goModules"
-import { isPhpPath, sharedExclusion } from "./inspectionFileRules"
+import { isCsharpPath, isPhpPath, sharedExclusion } from "./inspectionFileRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
-// pom.xml names the build file of a Maven module or a Gradle project, whose own file is one of three
-type PackageManifestName = "package.json" | "go.mod" | "pyproject.toml" | "Cargo.toml" | "pom.xml" | "composer.json"
+// pom.xml names the build file of a Maven module or a Gradle project, whose own file is one of three. a .NET project
+// file has the name of its project
+type PackageManifestName =
+	| "package.json"
+	| "go.mod"
+	| "pyproject.toml"
+	| "Cargo.toml"
+	| "pom.xml"
+	| "composer.json"
+	| "*.csproj"
 
 export const pythonLockfileNames = ["uv.lock", "poetry.lock", "Pipfile.lock"]
 
@@ -139,6 +149,7 @@ export function isPackageManifestPath(path: string): boolean {
 	return (
 		isPythonManifest(path) ||
 		isJvmManifest(path) ||
+		isDotnetProject(path) ||
 		/(?:^|\/)(?:package\.json|go\.mod|Cargo\.toml|composer\.json)$/.test(path)
 	)
 }
@@ -169,8 +180,8 @@ export function isComposerManifest(filePath: string): boolean {
  * between them is a workspace member. A root package.json or go.mod governs no member.
  */
 export function isInheritedManifest(filePath: string): boolean {
-	return (
-		isPythonManifest(filePath) || isCargoManifest(filePath) || isJvmBuildFile(filePath) || isComposerManifest(filePath)
+	return [isPythonManifest, isCargoManifest, isJvmBuildFile, isComposerManifest, isDotnetBuildFile].some((isManifest) =>
+		isManifest(filePath),
 	)
 }
 
@@ -192,8 +203,12 @@ export function toPackageManifestName(filePath: string): PackageManifestName | u
 	if (isJvmSourcePath(filePath)) {
 		return "pom.xml"
 	}
+	// Return the manifest of each remaining language.
 	if (isPhpPath(filePath)) {
 		return "composer.json"
+	}
+	if (isCsharpPath(filePath)) {
+		return "*.csproj"
 	}
 	return isGoPath(filePath) ? "go.mod" : undefined
 }
@@ -209,9 +224,14 @@ export function findPackageManifestPath(
 	if (/\.py$/i.test(filePath)) {
 		return findPythonManifestPaths(filePath, projects)[0]
 	}
+
+	// a .NET project file has a name of its own
 	const manifestName = toPackageManifestName(filePath)
 	if (!manifestName) {
 		return undefined
+	}
+	if (manifestName === "*.csproj") {
+		return findDotnetProjectPath(filePath, manifestPaths)
 	}
 
 	// use the nearest folder with a manifest of the file's language if any folder has that manifest
@@ -223,10 +243,14 @@ export function findPackageManifestPath(
 }
 
 /**
- * Finds the folder of the nearest manifest for a Go, Rust, Java, Kotlin, PHP or npm file. An invalid manifest is a
+ * Finds the folder of the nearest manifest for a Go, Rust, Java, Kotlin, PHP, C# or npm file. An invalid manifest is a
  * boundary too.
  */
 export function workspaceForFile(files: ReadonlySet<string> | ReadonlyMap<string, string>, path: string): string {
+	if (isCsharpPath(path)) {
+		return posix.dirname(findDotnetProjectPath(path, files) ?? ".")
+	}
+
 	// take the manifest names of the file's language. a Maven or a Gradle build file governs a Java or Kotlin file
 	const manifestNames = isJvmPath(path) ? JVM_MANIFEST_NAMES : [toSingleManifestName(path)]
 
@@ -247,18 +271,6 @@ function toSingleManifestName(filePath: string): PackageManifestName {
 
 	// give a file of any other language to an npm workspace
 	return isPhpPath(filePath) ? "composer.json" : "package.json"
-}
-
-/**
- * Lists a folder and each folder above it, the folder itself first and the repository root last.
- */
-export function listFolderChain(folder: string): string[] {
-	const folderChain = [folder]
-	while (folder !== ".") {
-		folder = posix.dirname(folder)
-		folderChain.push(folder)
-	}
-	return folderChain
 }
 
 // a Cargo member inherits from its workspace root, which can be the Cargo.toml of any folder above the member
@@ -309,13 +321,14 @@ export function findRootManifestPaths(selectedPaths: string[], treeEntries: Repo
 	// Keep unread manifests as ownership boundaries without fetching excluded paths.
 	const entries = new Map(
 		treeEntries
-			.filter((treeEntry) => isPackageManifestPath(treeEntry.path) || isJvmBuildFile(treeEntry.path))
+			.filter(({ path }) => isPackageManifestPath(path) || isJvmBuildFile(path) || isDotnetBuildFile(path))
 			.map((treeEntry) => [treeEntry.path, treeEntry]),
 	)
 	const manifestPaths = new Set(entries.keys())
 	const rootManifestPaths = new Set([
 		...listCargoRootCandidates(selectedPaths),
 		...listComposerCandidates(selectedPaths, treeEntries),
+		...listDotnetCandidates(selectedPaths, manifestPaths),
 	])
 	const projects = pythonManifestPathsByProject(manifestPaths)
 	const rootDeclarations = projects.get(".")

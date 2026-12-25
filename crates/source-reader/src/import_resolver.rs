@@ -1,14 +1,15 @@
 //! Resolves each import against the selected files.
 //! Follows relative paths, workspace packages, `tsconfig` aliases, Go modules, Cargo packages, the Maven and Gradle
-//! builds and the autoload rules of Composer.
+//! builds, the autoload rules of Composer and the projects of .NET.
 
 // read the modules, the builds and the autoload rules of the languages with manifests of their own
 pub mod cargo_packages;
 pub mod composer_projects;
+pub mod dotnet_projects;
 pub mod go_modules;
-pub mod jvm_builds;
 pub mod jvm_workspaces;
 pub mod rust_modules;
+pub mod workspace_builds;
 
 // resolve the paths, the aliases and the workspaces of a script
 pub mod glob_pattern;
@@ -19,13 +20,14 @@ pub mod workspaces;
 
 use crate::import_resolver::cargo_packages::CargoPackages;
 use crate::import_resolver::composer_projects::ComposerProjects;
+use crate::import_resolver::dotnet_projects::{DotnetProjects, is_dotnet_manifest};
 pub use crate::import_resolver::go_modules::GoImport;
 use crate::import_resolver::go_modules::GoModules;
-use crate::import_resolver::jvm_builds::JvmBuilds;
 use crate::import_resolver::jvm_workspaces::list_jvm_workspaces;
 use crate::import_resolver::node_builtins::is_platform_module;
 use crate::import_resolver::path_aliases::PathAliases;
 use crate::import_resolver::selected_paths::SelectedPaths;
+use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 use crate::import_resolver::workspaces::Workspaces;
 use crate::python_syntax::projects::PythonProjects;
 use crate::repository_path::{join_path, to_file_name, to_folder};
@@ -56,8 +58,10 @@ pub struct ImportResolver {
     pub python: PythonProjects,
     /// Holds the Cargo packages with their roots and their dependencies.
     pub cargo_packages: CargoPackages,
+    /// Holds the projects of .NET with what each one references and which usings it has.
+    pub dotnet_projects: DotnetProjects,
     /// Holds the Maven modules and Gradle projects with what each one depends on.
-    pub jvm_builds: JvmBuilds,
+    pub jvm_workspace_builds: WorkspaceBuilds,
     /// Holds the Composer projects with their autoload rules.
     pub composer_projects: ComposerProjects,
 }
@@ -72,7 +76,8 @@ impl ImportResolver {
             python: PythonProjects::read(manifest_texts),
             go_modules: GoModules::read(manifest_texts, paths),
             cargo_packages: CargoPackages::read(manifest_texts, paths, &selected_paths),
-            jvm_builds: JvmBuilds::new(&list_jvm_workspaces(manifest_texts)),
+            dotnet_projects: DotnetProjects::read(manifest_texts),
+            jvm_workspace_builds: WorkspaceBuilds::new(&list_jvm_workspaces(manifest_texts)),
             composer_projects: ComposerProjects::read(manifest_texts),
             selected_paths,
             workspaces,
@@ -141,6 +146,7 @@ pub fn is_resolver_manifest(path: &str) -> bool {
             | "build.gradle"
             | "build.gradle.kts"
     ) || is_typescript_settings(file_name)
+        || is_dotnet_manifest(file_name)
 }
 
 /// Says whether a file holds TypeScript's path aliases.

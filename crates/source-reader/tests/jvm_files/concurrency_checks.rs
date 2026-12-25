@@ -112,7 +112,7 @@ fun publish(): java.util.concurrent.Flow.Publisher<Int>? {
 
 #[test]
 fn clears_a_blocking_call_moved_off_the_thread() {
-    let declarations_text = r"class Loader(private val ioDispatcher: CoroutineDispatcher) {
+    let declarations_text = r"class Loader(private val ioDispatcher: CoroutineDispatcher, private val otherScope: CoroutineScope) {
     suspend fun load() {
         withContext(Dispatchers.IO) { Thread.sleep(5) }
         withContext(ioDispatcher) { Thread.sleep(5) }
@@ -120,6 +120,8 @@ fn clears_a_blocking_call_moved_off_the_thread() {
             launch(Dispatchers.IO) { Thread.sleep(5) }
             async(Dispatchers.IO) { Thread.sleep(5) }
         }
+        withContext(Dispatchers.IO) { coroutineScope { launch { Thread.sleep(5) } } }
+        withContext(Dispatchers.IO) { this.launch { Thread.sleep(5) } }
         runInterruptible { Thread.sleep(5) }
     }
 
@@ -130,11 +132,17 @@ fn clears_a_blocking_call_moved_off_the_thread() {
 
     suspend fun wait() {
         withContext(Dispatchers.Default) { Thread.sleep(5) }
+        withContext(Dispatchers.Default) { launch { Thread.sleep(5) } }
+        withContext(Dispatchers.IO) { otherScope.launch { Thread.sleep(5) } }
     }
 }";
     assert_eq!(
         list_kotlin_checks(declarations_text),
-        ["blockingRequest:34 Kotlin Thread.sleep"]
+        [
+            "blockingRequest:36 Kotlin Thread.sleep",
+            "blockingRequest:37 Kotlin Thread.sleep",
+            "blockingRequest:38 Kotlin Thread.sleep"
+        ]
     );
 
     // a callable that subscribes on the pool for blocking work

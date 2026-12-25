@@ -99,7 +99,8 @@ impl SyntaxRules {
 
     /// Lists a file's candidates in source order.
     pub fn list_candidates(&self, path: &str, parsed_file: ParsedFile<'_>) -> Vec<SourceCandidate> {
-        let Some(grammar_rules) = self.rules_by_grammar.get(&parsed_file.language.to_grammar()) else {
+        let grammar = parsed_file.language.to_ast_grep_language();
+        let Some(grammar_rules) = grammar.and_then(|grammar| self.rules_by_grammar.get(&grammar)) else {
             return Vec::new();
         };
         let mut candidates = Vec::new();

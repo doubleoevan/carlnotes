@@ -4,8 +4,8 @@
 use std::cell::LazyCell;
 use std::collections::HashMap;
 
-use crate::import_resolver::jvm_builds::WorkspaceDependency;
 use crate::import_resolver::jvm_workspaces::WorkspaceDependencies;
+use crate::import_resolver::workspace_builds::WorkspaceDependency;
 use crate::read_result::build_files::gradle_build_rows::{GradleBuild, GradleProjectGroup};
 use crate::read_result::build_files::gradle_settings_rows::GradleSettings;
 use crate::repository_path::{join_path, to_folder_chain};
@@ -164,9 +164,9 @@ fn to_default_folder(root_folder: &str, project_path: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use crate::import_resolver::jvm_builds::JvmBuilds;
     use crate::import_resolver::jvm_workspaces::list_jvm_workspaces;
     use crate::import_resolver::jvm_workspaces::tests::{CONFIG_PATHS, list_dependency_folders, to_manifest_texts};
+    use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 
     #[test]
     fn follows_gradle_project_dependencies_in_both_notations() {
@@ -194,13 +194,13 @@ mod tests {
             ),
         ]);
         for manifest_texts in [kotlin_files, groovy_files] {
-            let jvm_builds = JvmBuilds::new(&list_jvm_workspaces(&manifest_texts));
+            let workspace_builds = WorkspaceBuilds::new(&list_jvm_workspaces(&manifest_texts));
             assert_eq!(
-                jvm_builds.choose_paths("worker/src/main/kotlin/com/acme/Worker.kt", &CONFIG_PATHS),
+                workspace_builds.choose_paths("worker/src/main/kotlin/com/acme/Worker.kt", &CONFIG_PATHS),
                 [0]
             );
             assert_eq!(
-                jvm_builds.choose_paths("tools/src/main/kotlin/com/acme/Cli.kt", &CONFIG_PATHS),
+                workspace_builds.choose_paths("tools/src/main/kotlin/com/acme/Cli.kt", &CONFIG_PATHS),
                 [1]
             );
         }

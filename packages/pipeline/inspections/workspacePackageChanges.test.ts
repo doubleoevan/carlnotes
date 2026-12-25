@@ -1,10 +1,13 @@
 import { expect, spyOn, test } from "bun:test"
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import * as publicFetch from "@carlnotes/server/publicFetch"
+import { groupPackageChanges } from "./groupPackageChanges"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { readNpmMetadata } from "./npmRegistry"
-import { groupPackageChanges, packageChangeCandidates } from "./packageChangeCandidates"
+import { packageChangeCandidates } from "./packageChangeCandidates"
 import { findPackageChangeFindings } from "./packageChangeFinder"
 import { dependency, source } from "./packageChangeTestFixtures"
+import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { readTestDependencies, readTestSource } from "./sourceReadTestFixtures"
 
@@ -75,12 +78,13 @@ test("a partial Node selector intersects the engines range and each installed ve
 		...source,
 		packageMetadataByVersion: { "1.25.1": { deprecated: "Retired" }, "2.5.1": { deprecated: "Retired" } },
 	}
-	const packageChanges = groupPackageChanges(
-		dependencyRead.dependencies.flatMap((packageDependency) =>
+	const packageChanges = groupPackageChanges({
+		packageChanges: dependencyRead.dependencies.flatMap((packageDependency) =>
 			packageChangeCandidates(packageDependency, deprecationEvidence),
 		),
-		dependencyRead.dependencies,
-	)
+		dependencies: dependencyRead.dependencies,
+		snapshotFiles: workspaceFiles,
+	})
 	expect(new Set(packageChanges.map((packageChange) => packageChange.installedPackageVersion))).toEqual(
 		new Set(["1.25.1", "2.5.1"]),
 	)
@@ -166,6 +170,37 @@ test.each([true, false])(
 		}
 	},
 )
+
+test("a workspace without a call of the package adds no second row for the same change", () => {
+	const calledDependency = { ...dependency, workspace: "apps/web" }
+	const uncalledDependency = { ...dependency, workspace: "apps/worker", packageCallSites: [] }
+	const groupDeprecations = (dependencies: PackageDependency[]): InspectionPackageChange[] =>
+		groupPackageChanges({
+			packageChanges: dependencies.flatMap((packageDependency) =>
+				packageChangeCandidates(packageDependency, {
+					...source,
+					changes: [],
+					packageMetadataByVersion: { "1.0.0": { deprecated: "Retired" } },
+				}),
+			),
+			dependencies,
+			snapshotFiles: new Map(),
+		})
+
+	// the row with the calls names both workspaces, whichever comes first
+	for (const dependencies of [
+		[calledDependency, uncalledDependency],
+		[uncalledDependency, calledDependency],
+	]) {
+		const packageChanges = groupDeprecations(dependencies)
+		expect(packageChanges).toHaveLength(1)
+		expect(packageChanges[0]?.packageCallSites).toEqual(calledDependency.packageCallSites)
+		expect(packageChanges[0]?.declaringWorkspacePaths).toEqual(["apps/web", "apps/worker"])
+	}
+
+	// a change without any call keeps its row
+	expect(groupDeprecations([uncalledDependency])).toHaveLength(1)
+})
 
 test("a pnpm prerelease and a registry alias keep their exact installed versions", () => {
 	// A prerelease is an installed version even though only stable releases are targets.

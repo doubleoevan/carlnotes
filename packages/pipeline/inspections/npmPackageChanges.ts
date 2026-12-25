@@ -4,7 +4,8 @@ import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { isKnownPublicPackageVersion } from "./npmRegistry"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import type { PackageChangeRead } from "./packageChangeFinder"
-import { packageRegistryFailureReason, packageReleaseCoverageReasons } from "./packageCoverage"
+import { addPackageChanges, createPackageChangeList, type PackageChangeList } from "./packageChangeList"
+import { packageRegistryFailureReason, recordReleaseGaps } from "./packageCoverage"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import { createPackageReleaseEvidenceReader, type PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { toPackageReplacementReason } from "./packageReleaseSupport"
@@ -42,7 +43,7 @@ export async function loadNpmPackageChanges({
 			)
 			.map((dependency) => dependency.packageName),
 	)
-	const otherPackageChanges: InspectionPackageChange[] = []
+	const packageChangeList = createPackageChangeList(packageCoverageGaps)
 	const packageRenames: InspectionPackageChange[] = []
 	const loadPackageEvidence = toPackageEvidenceLoader(packageChangeRead, packageCoverageGaps, signal)
 	const checkedPackageVersions = new Set<string>()
@@ -69,13 +70,12 @@ export async function loadNpmPackageChanges({
 		const packageVersionKey = toPackageVersionKey(dependency)
 		if (!checkedPackageVersions.has(packageVersionKey)) {
 			checkedPackageVersions.add(packageVersionKey)
-			for (const packageCoverageReason of packageReleaseCoverageReasons(
-				dependency,
-				upstreamEvidence,
-				packageChangeRead.asOf,
-			)) {
-				packageCoverageGaps.push({ packageName: dependency.packageName, packageCoverageReason })
-			}
+			await recordReleaseGaps({
+				packageCoverageGaps,
+				dependencies: [dependency],
+				releaseEvidence: upstreamEvidence,
+				asOf: packageChangeRead.asOf,
+			})
 		}
 		const replacementPackageName = await loadAlternative(
 			dependency,
@@ -94,17 +94,19 @@ export async function loadNpmPackageChanges({
 			replacementEvidence ?? undefined,
 			packageChangeRead.asOf,
 		)
-		const replacementFromNotice = readReplacementPackageName(dependency, releaseEvidence)
-		appendPackageChanges(
-			otherPackageChanges,
+		const hasListRoom = await addChangesAndRenames({
+			packageChangeList,
 			packageRenames,
 			packageChanges,
-			replacementFromNotice,
-			upstreamEvidence.packageRepositoryUrl,
-		)
+			replacementFromNotice: readReplacementPackageName(dependency, releaseEvidence),
+			packageRepositoryUrl: upstreamEvidence.packageRepositoryUrl,
+		})
+		if (!hasListRoom) {
+			break
+		}
 	}
 	signal?.throwIfAborted()
-	return [...otherPackageChanges, ...groupPackageRenames(packageRenames)]
+	return [...packageChangeList.packageChanges, ...groupPackageRenames(packageRenames)]
 }
 
 function toPackageEvidenceLoader(
@@ -169,22 +171,36 @@ function recordReplacementPackageGaps(
 	}
 }
 
-function appendPackageChanges(
-	otherChanges: InspectionPackageChange[],
-	packageRenames: InspectionPackageChange[],
-	packageChanges: InspectionPackageChange[],
-	replacementFromNotice?: string,
-	packageRepositoryUrl?: string,
-): void {
+type AddChangesAndRenamesOptions = {
+	packageChangeList: PackageChangeList
+	packageRenames: InspectionPackageChange[]
+	packageChanges: InspectionPackageChange[]
+	// the replacement that the author's deprecation notice names
+	replacementFromNotice: string | undefined
+	packageRepositoryUrl: string | undefined
+}
+
+// add the changes of one workspace, or return false once the list is full
+function addChangesAndRenames({
+	packageChangeList,
+	packageRenames,
+	packageChanges,
+	replacementFromNotice,
+	packageRepositoryUrl,
+}: AddChangesAndRenamesOptions): Promise<boolean> {
+	// keep a rename from the author's deprecation notice apart, because only such a rename can merge different installed
+	// releases
+	const otherChanges: InspectionPackageChange[] = []
 	for (const packageChange of packageChanges) {
-		// separate the renames. only a rename from the author's deprecation notice can merge different installed releases
-		packageChange.packageRepositoryUrl = packageRepositoryUrl
-		const destination =
-			replacementFromNotice && packageChange.replacementPackageName === replacementFromNotice
-				? packageRenames
-				: otherChanges
-		destination.push(packageChange)
+		if (replacementFromNotice && packageChange.replacementPackageName === replacementFromNotice) {
+			packageRenames.push({ ...packageChange, packageRepositoryUrl })
+		} else {
+			otherChanges.push(packageChange)
+		}
 	}
+
+	// the renames of a repository need no limit, because a workspace has one for each package
+	return addPackageChanges({ packageChangeList, packageChanges: otherChanges, packageRepositoryUrl })
 }
 
 // prefer a verified call, then the oldest affected release and the first workspace alphabetically

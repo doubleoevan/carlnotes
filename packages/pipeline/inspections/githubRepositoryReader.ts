@@ -71,6 +71,14 @@ export function createGitHubRepositoryReader({
 			}
 		},
 		readDefaultBranchCommit: (repository) => readDefaultBranchCommit({ fetchUrl, repository }),
+		readTagCommit: (repository, tag) =>
+			// GitHub refuses the name of a tag that a release still has and the repository does not
+			readRefCommit({ fetchUrl, repository, ref: `refs/tags/${tag}` }).catch((error: unknown) => {
+				if (error instanceof RepositoryReadError && error.httpStatus === 422) {
+					return undefined
+				}
+				throw error
+			}),
 		readCommitSubject: async (repository, commitSha) => {
 			// the git commit read returns the message without the diff that the commits read includes
 			const commitPath = `${toRepositoryPath(repository)}/git/commits/${toGitSha(commitSha)}`
@@ -138,8 +146,14 @@ async function readDefaultBranchCommit({
 		throw new RepositoryReadError("failed", "the default branch has no name")
 	}
 
-	// read the branch's SHA as text and check it. a branch name may hold a slash, so it is encoded whole
-	const commitPath = `${toRepositoryPath(repository)}/commits/${encodeURIComponent(repository.defaultBranch)}`
+	return readRefCommit({ fetchUrl, repository, ref: repository.defaultBranch })
+}
+
+type ReadRefCommitOptions = { fetchUrl: FetchUrl; repository: RepositoryName; ref: string }
+
+// read the SHA of a branch or a tag as text and check it. a name may hold a slash, so it is encoded whole
+async function readRefCommit({ fetchUrl, repository, ref }: ReadRefCommitOptions): Promise<string> {
+	const commitPath = `${toRepositoryPath(repository)}/commits/${encodeURIComponent(ref)}`
 	const response = await requestGitHub({ fetchUrl, path: commitPath, accept: "application/vnd.github.sha" })
 	await checkGitHubStatus(response, commitPath)
 	return toGitSha((await response.text()).trim())

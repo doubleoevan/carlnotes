@@ -1,5 +1,6 @@
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { RepositoryModule } from "@carlnotes/contracts/inspections"
+import { isDotnetProject } from "./dotnetManifestPaths"
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES, toFileModulePath, toInspectableFiles } from "./inspectableFiles"
 import {
 	findPackageManifestPath,
@@ -114,8 +115,8 @@ function stackSelection(
 	const selectedPaths = files.map(({ path }) => path)
 	const manifests = new Set<string>(selectedPaths.filter(isPackageManifestPath))
 
-	// add the root manifests. below selected folders only a Python, Cargo, Maven, Gradle or Composer root governs their
-	// files
+	// add the root manifests. in a repository with workspace members only a manifest that governs the folders below it
+	// counts
 	for (const rootManifestPath of findRootManifestPaths(selectedPaths, treeEntries)) {
 		if (!memberFolders.size || isInheritedManifest(rootManifestPath)) {
 			manifests.add(rootManifestPath)
@@ -147,7 +148,7 @@ function stackSelection(
 	const hasRootManifest =
 		["package.json", "go.mod", "Cargo.toml", "composer.json"].some((manifestName) => manifests.has(manifestName)) ||
 		projects.get(".")?.some((manifestName) => manifests.has(manifestName)) ||
-		[...manifests].some((path) => !path.includes("/") && isJvmManifest(path))
+		[...manifests].some((path) => !path.includes("/") && (isJvmManifest(path) || isDotnetProject(path)))
 	// list the workspaces whose source no readable manifest governs
 	const unsupportedWorkspaces = [...other]
 		.filter((path) => !supported.has(path) && !(path === "." && hasRootManifest && !memberFolders.size))

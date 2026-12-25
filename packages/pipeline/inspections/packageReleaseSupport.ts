@@ -1,6 +1,8 @@
 import { type PackageEcosystem, toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
 import { satisfiesComposerConstraint } from "./composerVersions"
+import { toDotnetFramework } from "./dotnetFrameworks"
 import { matchesMavenFlavor } from "./mavenVersions"
+import { findNugetDependencyGroup, type NugetDependencyGroup } from "./nugetDependencyGroups"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { compareGoVersions, compareRustVersions, isPseudoVersion, toVersionRules } from "./packageVersions"
@@ -72,11 +74,12 @@ function monthsBefore(now: Date, months: number): number {
 }
 
 /**
- * Checks whether the registry itself names a package's replacement, as a POM that moved its artifact and Packagist's
- * mark of an abandoned package do. A missed use or a gap in the release notes does not rule out such a replacement.
+ * Checks whether the registry itself names a package's replacement, as a POM that moved its artifact, Packagist's mark
+ * of an abandoned package and NuGet's deprecation do. A missed use or a gap in the release notes does not rule out such
+ * a replacement.
  */
 export function isReplacementNamedByRegistry(packageDependency: Pick<PackageDependency, "ecosystem">): boolean {
-	return packageDependency.ecosystem === "maven" || packageDependency.ecosystem === "composer"
+	return ["maven", "composer", "nuget"].includes(packageDependency.ecosystem ?? "npm")
 }
 
 /**
@@ -150,19 +153,19 @@ export function toPackageReplacementReason(
 	if (source.archived) {
 		return "The upstream repository is archived."
 	}
-	// collect stable release dates
-	const stablePackageReleaseTimes = Object.keys(source.packageMetadataByVersion)
+	// collect stable release dates. most packages have a recent commit, and then no release date matters
+	const hasOldMaintenance = !source.incomplete && Date.parse(source.maintenance ?? "") <= since(12)
+	const stablePackageReleaseTimes = (hasOldMaintenance ? Object.keys(source.packageMetadataByVersion) : [])
 		.filter(toVersionRules(source.ecosystem).isStableVersion)
 		.map((packageVersion) => Date.parse(source.publishedAtByPackageVersion[packageVersion] ?? ""))
 		.filter((date) => !(date > now.getTime()))
 	// require complete evidence of inactivity
+	const lastAllowedTime = since(24)
 	if (
-		!source.incomplete &&
+		source.maintenance &&
 		stablePackageReleaseTimes.length &&
 		Object.hasOwn(source.packageMetadataByVersion, source.latestStablePackageVersion) &&
-		stablePackageReleaseTimes.every((date) => date <= since(24)) &&
-		source.maintenance &&
-		Date.parse(source.maintenance) <= since(12)
+		stablePackageReleaseTimes.every((date) => date <= lastAllowedTime)
 	) {
 		// describe the stale release history
 		return `No stable release in 24 months (last released ${new Date(Math.max(...stablePackageReleaseTimes)).toISOString().slice(0, 10)}) and no maintenance commit in 12 months (last commit ${source.maintenance.slice(0, 10)}).`
@@ -214,6 +217,21 @@ function supportsPhpVersion({ phpVersion }: PackageDependency, requiredPhpVersio
 	return !phpVersion || !requiredPhpVersions || satisfiesComposerConstraint(phpVersion, requiredPhpVersions) === true
 }
 
+// a NuGet release names the target frameworks that it supports, and a project needs every one of its own. a project or a
+// release that names none excludes nothing
+function supportsDotnetFrameworks(
+	{ dotnetProject }: PackageDependency,
+	dependencyGroups: NugetDependencyGroup[] = [],
+): boolean {
+	const projectFrameworks = dotnetProject?.targetFrameworks.map(toDotnetFramework) ?? []
+	return projectFrameworks.every(
+		(projectFramework) =>
+			!projectFramework ||
+			!dependencyGroups.length ||
+			findNugetDependencyGroup(dependencyGroups, projectFramework) !== undefined,
+	)
+}
+
 type ReleaseEngines = PackageReleaseEvidence["packageMetadataByVersion"][string]["engines"]
 
 // the runtime rule of every ecosystem but npm
@@ -225,6 +243,7 @@ const RUNTIME_RULES: Partial<
 	cargo: (packageDependency, releaseEngines) => supportsRustVersion(packageDependency, releaseEngines?.rust),
 	maven: (packageDependency, releaseEngines) => supportsJavaRelease(packageDependency, releaseEngines?.java),
 	composer: (packageDependency, releaseEngines) => supportsPhpVersion(packageDependency, releaseEngines?.php),
+	nuget: (packageDependency, releaseEngines) => supportsDotnetFrameworks(packageDependency, releaseEngines?.dotnet),
 }
 
 function supportsRuntime(dependency: PackageDependency, engines: ReleaseEngines): boolean {

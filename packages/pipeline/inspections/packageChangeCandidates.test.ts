@@ -5,6 +5,7 @@ import {
 	selectInspectionPackageChanges,
 	toStoredPackageChanges,
 } from "@carlnotes/contracts/inspectionPackageChanges"
+import { groupPackageChanges } from "./groupPackageChanges"
 import { toFreshInspectionFindingPass } from "./inspectionCheckpoint"
 import { toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { stubInspectModel, toStubTextTurn } from "./inspectionModelTestStub"
@@ -26,6 +27,54 @@ test("only cited compatible features survive", () => {
 	expect(packageChangeCandidates({ ...dependency, node: "16.0.0" }, source)).toEqual([])
 	expect(packageChangeCandidates({ ...dependency, installedPackageVersion: "1.2.0" }, source)).toEqual([])
 	expect(packageChangeCandidates({ ...dependency, packageCallSites: [] }, source)).toEqual([])
+})
+
+test.each([
+	["many notes", 5_000, 10],
+	["one note with many lines", 1, 5_000],
+])("a workspace takes 1,000 changes from %s, and they share the list of an API's calls", (_, noteCount, lineCount) => {
+	const [releaseNote] = source.changes
+	const noteText = Array.from({ length: lineCount }, (_, lineIndex) => `- Add option ${lineIndex} to page`).join("\n")
+	const releaseNotes = Array.from({ length: noteCount }, () => ({
+		...releaseNote,
+		version: "1.2.0",
+		text: noteText,
+		url: "",
+	}))
+	const packageChanges = packageChangeCandidates(dependency, { ...source, changes: releaseNotes })
+
+	// expect one list of calls for every change of an API
+	expect(packageChanges).toHaveLength(1_000)
+	expect(packageChanges[0]?.packageCallSites).toEqual(dependency.packageCallSites)
+	expect(packageChanges[1]?.packageCallSites).toBe(packageChanges[0]?.packageCallSites as never)
+})
+
+test("a change that two workspaces share adds no call to another change of the first workspace", () => {
+	// both workspaces get the note of 1.2.0. only the first workspace gets the note of 1.1.0
+	const secondCallSite = { filePath: "ui/list.ts", symbolName: "list", api: "page", line: 5 }
+	const secondDependency = { ...dependency, workspace: "ui", packageCallSites: [secondCallSite] }
+	const changes = [
+		{ version: "1.2.0", text: "Add iteration to page", url: "https://github.com/example/pages/releases/tag/v1.2.0" },
+		{ version: "1.1.0", text: "Add a limit to page", url: "https://github.com/example/pages/releases/tag/v1.1.0" },
+	]
+	const releaseEvidence = {
+		...source,
+		changes,
+		packageMetadataByVersion: { ...source.packageMetadataByVersion, "1.1.0": {} },
+		publishedAtByPackageVersion: { ...source.publishedAtByPackageVersion, "1.1.0": "2026-01-01" },
+	}
+	const firstChanges = packageChangeCandidates(dependency, releaseEvidence)
+	const secondChanges = packageChangeCandidates(secondDependency, { ...releaseEvidence, changes: changes.slice(0, 1) })
+	const groupedChanges = groupPackageChanges({
+		packageChanges: [...firstChanges, ...secondChanges],
+		dependencies: [dependency, secondDependency],
+		snapshotFiles: files,
+	})
+	const callSitesByVersion = groupedChanges.map((row) => [row.targetPackageVersion, row.packageCallSites] as const)
+	expect(Object.fromEntries(callSitesByVersion)).toEqual({
+		"1.2.0": [...dependency.packageCallSites, secondCallSite],
+		"1.1.0": dependency.packageCallSites,
+	})
 })
 
 test("the four release filters rank adoptions before replacements and informational changes", () => {
@@ -264,9 +313,11 @@ test("a call site's report needs the imported name in its own lines, no matter w
 	const toVerifiedFindings = (callLine: number): ReturnType<typeof verifyPackageChanges>["inspectionFindings"] => {
 		const callSite = { filePath: "src/export.ts", symbolName: "page", api: "page", line: callLine }
 		const calledDependency = { ...dependency, packageCallSites: [callSite] }
+		const dependencies = [calledDependency]
+		const packageChanges = packageChangeCandidates(calledDependency, source)
 		return verifyPackageChanges({
-			orderedPackageChanges: packageChangeCandidates(calledDependency, source),
-			dependencies: [calledDependency],
+			orderedPackageChanges: groupPackageChanges({ packageChanges, dependencies, snapshotFiles: callFiles }),
+			dependencies,
 			packageManifests: [],
 			snapshotFiles: callFiles,
 		}).inspectionFindings

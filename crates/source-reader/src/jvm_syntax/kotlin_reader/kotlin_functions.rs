@@ -4,12 +4,12 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{declare_local, declare_parameters, is_type_private};
-use crate::jvm_syntax::facts::{FactId, JvmFunction, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::kotlin_reader::kotlin_written_types::{first_type_child, is_type_node};
 use crate::jvm_syntax::symbols::{first_child_of_kind, has_modifier, to_declared_name};
-use crate::jvm_syntax::to_line_id;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::{FactId, FunctionFact, UNKNOWN_EXPRESSION};
+use crate::typed_languages::to_line_id;
 
 impl<'tree> KotlinReader<'_, 'tree> {
     /// Adds a function or a constructor and declares its parameters. A function inside a body is only a scope.
@@ -19,8 +19,8 @@ impl<'tree> KotlinReader<'_, 'tree> {
         match function_name {
             // add a function that a type or the file declares. callers in other files can name it
             Some(function_name) if self.is_member_or_top_level() => {
-                let jvm_function = self.read_function(function_node, function_name, &jvm_parameters);
-                self.fact_builder.enter_function(function_node, jvm_function);
+                let function_fact = self.read_function(function_node, function_name, &jvm_parameters);
+                self.fact_builder.enter_function(function_node, function_fact);
             }
             // declare a local function's name to the scope around it. a call of the name stays in the file
             Some(function_name) => {
@@ -58,7 +58,7 @@ impl<'tree> KotlinReader<'_, 'tree> {
                 .file_facts
                 .types
                 .get(self.fact_builder.current_type as usize)
-                .map(|jvm_type| jvm_type.name),
+                .map(|type_fact| type_fact.name),
             _ => to_declared_name(function_node, self.source_text, None)
                 .map(|function_name| self.fact_builder.intern(&function_name)),
         }
@@ -70,12 +70,12 @@ impl<'tree> KotlinReader<'_, 'tree> {
         function_node: Node<'_>,
         function_name: FactId,
         jvm_parameters: &[(FactId, FactId)],
-    ) -> JvmFunction {
+    ) -> FunctionFact {
         let return_type = self.read_return_type(function_node);
         let extension_receiver = self.read_extension_receiver(function_node);
         let owner_id = self.fact_builder.current_type;
         let name_node = first_child_of_kind(function_node, "simple_identifier").unwrap_or(function_node);
-        JvmFunction {
+        FunctionFact {
             name: function_name,
             owner: owner_id,
             extension_receiver,
@@ -86,6 +86,12 @@ impl<'tree> KotlinReader<'_, 'tree> {
             is_private: has_modifier(function_node, self.source_text, "private")
                 || is_type_private(&self.fact_builder, owner_id),
             is_suspend: has_modifier(function_node, self.source_text, "suspend"),
+            is_local: false,
+            required_count: 0,
+            has_variable_arguments: false,
+            has_no_code: false,
+            is_public: false,
+            has_fixed_result: false,
         }
     }
 

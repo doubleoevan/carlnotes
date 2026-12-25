@@ -5,6 +5,16 @@ import { isGradleScript, isJvmBuildFile, isPythonPackageFile } from "./packageMa
 import { findSecretValues, isPlaceholder, maskSourceSecret, redactSecretValues } from "./secretValues"
 import { HIDDEN_CREDENTIAL } from "./serverPlaceholders"
 
+// a value that only says where the credential comes from: a variable of a shell, of PowerShell or of MSBuild, a function
+// of MSBuild, and a flag that says that the credential is needed
+const CREDENTIAL_REFERENCE_PATTERN = /^(?:%\w+%|\$[A-Z_][A-Z\d_]*|\$env:\w+|(?:[$@%]\([\w.]+\))+|\$\(\[.*|true|false)$/
+
+// a text with a digit and no sign of a path, as a function of MSBuild gets it
+const LITERAL_CREDENTIAL_PATTERN = /["'](?=[^"'\d]*\d)[^"'/\\.$\s]{6,}["']/
+
+// a part of a value that a shell, a build or a template fills in, as in ${NEXUS_PASSWORD}, $(NuGetApiKey) and <your key>
+const FILLED_PART_PATTERN = /\$?\{[^{}]*\}|[$@%]\([^()]*\)|%\w+%|__\w+__|<[^<>]*>|\$(?:env:)?[A-Za-z_]\w*/g
+
 // the files of npm, pnpm, Yarn and Bun
 const NPM_FILE_PATTERN =
 	/(?:^|\/)(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|\.yarnrc\.yml|bun\.lock|bunfig\.toml)$/
@@ -23,9 +33,14 @@ const JVM_FILE_PATTERN = /(?:-wrapper\.properties|(?:^|\/)local\.properties|\.ve
 const JVM_ROOT_ELEMENT_PATTERN =
 	/^\s*(?:<\?(?:(?!\?>)[\s\S])*\?>\s*|<!--(?:(?!-->)[\s\S])*-->\s*|<!DOCTYPE[^>]*>\s*)*<(?:project|settings|settingsSecurity|extensions|ivysettings|ivy-module|verification-metadata)[\s>]/
 
-// the project files, the shared build files and the package files of .NET. Windows reads a name in any letter case
+// the solutions, the project files, the shared build files and the package files of .NET. Windows reads a name in any
+// letter case
 const DOTNET_FILE_PATTERN =
-	/(?:(?:^|\/)(?:nuget\.config|packages\.config|packages\.lock\.json|global\.json)|\.(?:cs|fs|vb|sql)proj|\.(?:props|targets|projitems))$/i
+	/(?:(?:^|\/)(?:nuget\.config|packages\.config|packages\.lock\.json|global\.json)|\.(?:slnx?|(?:cs|fs|vb|sql)proj|props|targets|projitems))$/i
+
+// a nuget.config file, and the sections that tell a NuGet config of any other name, such as NuGet.Release.config
+const NUGET_CONFIG_PATH_PATTERN = /(?:^|\/)nuget\.config$/i
+const NUGET_SECTION_PATTERN = /<(?:packageSources|packageSourceCredentials|apikeys|clientCertificates)[\s>]/i
 
 // the tables of Composer that hold the credential of each host
 const COMPOSER_HOST_TABLES = [
@@ -103,12 +118,17 @@ const YARN_CREDENTIAL_PATTERN =
 const NPM_CREDENTIAL_PATTERN =
 	/(:_(?:authToken|auth|password)(?:\\*["'])?(?:[ \t]*[:=][ \t]*|[ \t]+)(?:\\*["'])?)([^\s"'\\]+)/g
 
+// the end of a name that says that its setting holds a credential
+const CREDENTIAL_NAME_END = String.raw`(?:pass(?:w(?:or)?d|phrase)?|pwd|secret|(?<!publickey)token|(?:access|api|private|secret|signing)[\w.-]{0,40}key)`
+
 // a credential's setting in the properties of a build and a credential's element in a Maven file, as the text up to the
 // value and the value. a header of a Maven server holds its token in the value element after its name. the name alone
 // says that the value is a credential, so a value of any length counts. each name has a length limit, so a hostile file
 // is read in linear time
-const GRADLE_CREDENTIAL_PATTERN =
-	/^([ \t]*[\w.-]*(?:pass(?:w(?:or)?d|phrase)?|pwd|secret|token|(?:access|api|private|secret|signing)[\w.-]{0,40}key)(?:[ \t]*[=:][ \t]*|[ \t]+))((?:\\\r?\n|\S)(?:\\\r?\n|[^\r\n])*)/gim
+const GRADLE_CREDENTIAL_PATTERN = new RegExp(
+	String.raw`^([ \t]*[\w.-]*${CREDENTIAL_NAME_END}(?:[ \t]*[=:][ \t]*|[ \t]+))((?:\\\r?\n|\S)(?:\\\r?\n|[^\r\n])*)`,
+	"gim",
+)
 const MAVEN_CREDENTIAL_PATTERN =
 	/((?:<(?:password|passphrase|master)>|<name>[^<]{0,80}?(?:authorization|token|key|art-api)[^<]{0,80}<\/name>\s*<value>)\s*(?:<!\[CDATA\[)?)((?<=CDATA\[)(?:(?!\]\]>)[\s\S])+|[^<\s][^<]*)/gi
 
@@ -121,6 +141,40 @@ const NUGET_API_KEYS_PATTERN = /<apikeys(?![^<>]*\/>)[\s>](?:(?!<\/?apikeys)[\s\
 
 // an entry's value, which can hold the other kind of quote
 const NUGET_VALUE_PATTERN = /(\svalue\s*=\s*["'])((?<=")[^"<]+|(?<=')[^'<]+)/gi
+
+// a project file or a shared build file of .NET, which can run any command
+const DOTNET_BUILD_FILE_PATTERN = /\.(?:(?:cs|fs|vb|sql)proj|props|targets|projitems)$/i
+
+// the quote before a value in a build file, and a value up to its closing quote. a value with no quote ends at a space
+const XML_QUOTE = `(?:&quot;|["'])`
+const XML_VALUE = String.raw`(?<=&quot;)[^"<\r\n&]+(?:&(?!quot;)[^"<\r\n&]*)*|(?<=")[^"<]+|(?<=')[^'<]+|[^\s"'<;&]+(?:&(?!quot;)(?:#?\w+;)?[^\s"'<;&]*)*`
+
+// an element of a build file whose name says that it holds a credential
+const DOTNET_ELEMENT_PATTERN = new RegExp(
+	String.raw`(<[\w.-]*${CREDENTIAL_NAME_END}(?:\s[^<>]*)?>\s*(?:<!\[CDATA\[)?)((?<=CDATA\[)(?:(?!\]\]>)[\s\S])+|[^<\s](?:[^<]*[^<\s])?)`,
+	"gi",
+)
+
+// an attribute, a variable, a command's option or a header with such a name, as in ApiKey="…", NUGET_API_KEY=…,
+// --password … and X-NuGet-ApiKey: …
+const DOTNET_SETTING_PATTERN = new RegExp(
+	String.raw`((?<![\w.-])(?:[\w.-]*${CREDENTIAL_NAME_END}(?:\s*=\s*|${XML_QUOTE}\s*:\s*)|(?:-|x-)[\w.-]*${CREDENTIAL_NAME_END}(?::[ \t]*|[ \t]+))${XML_QUOTE}?)(${XML_VALUE})`,
+	"gi",
+)
+
+// a command that can get a credential with no such name before it. it ends with its line
+const CREDENTIAL_COMMAND_PATTERN = /\b(?:nuget|signtool|sqlcmd|bcp|curl)(?:\.exe)?\b[^<\r\n]*/gi
+
+// what stands before such a credential: a short option such as -p and -k, the name of a user, the command setapikey, and
+// the package that nuget.exe pushes. -p:Version=1.0 sets a property
+const SHORT_OPTION = String.raw`\s[-/](?:p|s?k)(?:[ \t]+|[:=](?![\w.]+=))${XML_QUOTE}?`
+const USER_NAME = String.raw`\s(?:-u|--user)[ \t]+${XML_QUOTE}?[^\s:"'&]+:`
+const KEY_COMMAND = String.raw`\bsetapikey[ \t]+${XML_QUOTE}?`
+const PUSHED_PACKAGE = String.raw`\bpush[ \t]+(?:&quot;[^&]*&quot;|"[^"]*"|'[^']*'|[^\s"'&]+)[ \t]+(?![-/|>&]|\S+\.s?nupkg)${XML_QUOTE}?`
+const COMMAND_CREDENTIAL_PATTERN = new RegExp(
+	`(${SHORT_OPTION}|${USER_NAME}|${KEY_COMMAND}|${PUSHED_PACKAGE})(${XML_VALUE})`,
+	"gi",
+)
 
 // the package files of one ecosystem
 type PackageFileKind = {
@@ -138,7 +192,10 @@ const PACKAGE_FILE_KINDS: PackageFileKind[] = [
 		maskCredentials: maskPythonCredentials,
 	},
 	{ isPackageFile: (filePath) => CARGO_FILE_PATTERN.test(filePath), maskCredentials: maskCargoCredentials },
-	{ isPackageFile: (filePath) => DOTNET_FILE_PATTERN.test(filePath), maskCredentials: maskNuGetCredentials },
+	{
+		isPackageFile: (filePath, fileText) => DOTNET_FILE_PATTERN.test(filePath) || isNugetConfig(filePath, fileText),
+		maskCredentials: maskNuGetCredentials,
+	},
 	{ isPackageFile: isJvmPackageFile, maskCredentials: maskJvmCredentials },
 	{
 		isPackageFile: isComposerFile,
@@ -163,6 +220,13 @@ export function readPackageText(filePath: string, fileText: string): PackageText
 	return /\.properties$/i.test(filePath)
 		? { packageText: fileText, settingPattern: PACKAGE_SETTING_PATTERN }
 		: undefined
+}
+
+// a command such as dotnet restore --configfile can name a NuGet config of any name
+function isNugetConfig(filePath: string, fileText: string): boolean {
+	return (
+		NUGET_CONFIG_PATH_PATTERN.test(filePath) || (/\.config$/i.test(filePath) && NUGET_SECTION_PATTERN.test(fileText))
+	)
 }
 
 function isJvmPackageFile(filePath: string, fileText: string): boolean {
@@ -227,14 +291,26 @@ function maskCargoCredentials(filePath: string, fileText: string): string {
 		: fileText
 }
 
+// mask the passwords and api keys of a NuGet config, and those that a project file gives a command or a property
 function maskNuGetCredentials(filePath: string, fileText: string): string {
-	if (!/(?:^|\/)nuget\.config$/i.test(filePath)) {
+	if (DOTNET_BUILD_FILE_PATTERN.test(filePath)) {
+		const textWithMaskedSettings = [DOTNET_ELEMENT_PATTERN, DOTNET_SETTING_PATTERN].reduce(
+			maskCredentialValues,
+			fileText,
+		)
+		return textWithMaskedSettings.replace(CREDENTIAL_COMMAND_PATTERN, (commandText) =>
+			maskCredentialValues(commandText, COMMAND_CREDENTIAL_PATTERN),
+		)
+	}
+	if (!isNugetConfig(filePath, fileText)) {
 		return fileText
 	}
 
-	// an entry can write its name and its value in any order
-	const textWithoutPasswords = fileText.replace(NUGET_ENTRY_PATTERN, (entryText) =>
-		NUGET_PASSWORD_NAME_PATTERN.test(entryText) ? maskCredentialValues(entryText, NUGET_VALUE_PATTERN) : entryText,
+	// a client certificate has its password in an attribute. an entry can write its name and its value in any order
+	const textWithoutPasswords = maskCredentialValues(fileText, DOTNET_SETTING_PATTERN).replace(
+		NUGET_ENTRY_PATTERN,
+		(entryText) =>
+			NUGET_PASSWORD_NAME_PATTERN.test(entryText) ? maskCredentialValues(entryText, NUGET_VALUE_PATTERN) : entryText,
 	)
 	return textWithoutPasswords.replace(NUGET_API_KEYS_PATTERN, (apiKeysText) =>
 		maskCredentialValues(apiKeysText, NUGET_VALUE_PATTERN),
@@ -289,8 +365,17 @@ function maskJvmCredentials(filePath: string, fileText: string): string {
 // ${env.NEXUS_PASSWORD}, $NPM_TOKEN or %NUGET_TOKEN% stays
 function maskCredentialValues(fileText: string, credentialPattern: RegExp): string {
 	return fileText.replace(credentialPattern, (settingText: string, settingStart: string, credentialText: string) =>
-		isPlaceholder(credentialText) || /^(?:%\w+%|\$[A-Z_][A-Z\d_]*)$/.test(credentialText)
-			? settingText
-			: `${settingStart}${maskSourceSecret(credentialText)}`,
+		hasNoCredential(credentialText) ? settingText : `${settingStart}${maskSourceSecret(credentialText)}`,
 	)
+}
+
+// whether a credential's setting holds only a reference or a placeholder. a password can have the word example or a sign
+// of a variable in it, so a placeholder with a digit of its own counts as a credential
+function hasNoCredential(credentialText: string): boolean {
+	// a function of MSBuild can get the credential itself as a text
+	if (credentialText.startsWith("$([") && LITERAL_CREDENTIAL_PATTERN.test(credentialText)) {
+		return false
+	}
+	const hasOwnDigit = /\d/.test(credentialText.replace(FILLED_PART_PATTERN, ""))
+	return CREDENTIAL_REFERENCE_PATTERN.test(credentialText) || (isPlaceholder(credentialText) && !hasOwnDigit)
 }

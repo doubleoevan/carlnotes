@@ -60,9 +60,11 @@ pub fn parse_source(
     let tree = parser
         .parse_with_options(&mut read_chunk, None, Some(parse_options))
         .ok_or(UnreadReason::ParseTimeLimit)?;
+
+    // C# has no name in ast-grep. no ast-grep rule reads a C# file, so any name works here
     Ok(AstGrep::doc(StrDoc {
         src: source_text.to_owned(),
-        lang: language.to_grammar(),
+        lang: language.to_ast_grep_language().unwrap_or(SupportLang::Java),
         tree,
     }))
 }
@@ -139,6 +141,11 @@ impl<'tree> SyntaxWalk<'tree> {
         let node = self.cursor.node();
         self.next_move = WalkMove::Descend(node);
         WalkStep::Enter(node)
+    }
+
+    /// Returns the number of the field that the node at the cursor has in its parent, or zero for a node with no field.
+    pub fn field_number(&self) -> u16 {
+        self.cursor.field_id().map_or(0, u16::from)
     }
 
     /// Passes over the node that the walk just went into. The walk returns no step for its children and none that
@@ -341,6 +348,58 @@ mod tests {
             let syntax_root = parse_source(source_text, SyntaxLanguage::Php, PARSE_TIME_LIMIT).unwrap();
             assert!(!to_tree(&syntax_root).root_node().has_error(), "{source_text}");
         }
+    }
+
+    #[test]
+    fn parses_csharp_14_with_no_error() {
+        let source_text = r##"global using Books = System.Collections.Generic.List<Library.Book>;
+using static System.Math;
+namespace Library;
+
+public sealed partial class Shelf<T>(Reader reader, ILogger<Shelf<T>>? logger = null) : Room, ICount where T : class, new()
+{
+    public required string Name { get; init => field = value.Trim(); }
+    public partial event EventHandler? Changed;
+    public partial Shelf(int size);
+    public static implicit operator string(Shelf<T> shelf) => shelf.Name;
+    public void operator +=(int count) => Size += count;
+    public void operator ++() => Size++;
+    private readonly int[] _sizes = [1, 2, .. Sizes, 3];
+
+    public async Task<int> CountAsync(params ReadOnlySpan<int> sizes)
+    {
+        reader?.Visits += 1;
+        reader?.Shelf?.Name = nameof(List<>);
+        var text = $"""
+            {{literal}} {reader.Name:N0}
+            """;
+        TryParse parse = (text, out result) => int.TryParse(text, out result);
+        ReadOnlySpan<byte> bytes = "total"u8;
+        return sizes switch
+        {
+            [] => 0,
+            [> 0 and < 9, .., var last] when last is not 3 => last,
+            { Length: > 5 } => await reader.CountAsync().ConfigureAwait(false),
+            _ => throw new InvalidOperationException("\e[31m"),
+        };
+    }
+}
+
+public static class Shelves
+{
+    extension<T>(IEnumerable<T> source) where T : Book
+    {
+        public bool IsEmpty => !source.Any();
+        public IEnumerable<T> Longer(int pages) => source.Where(book => book.Pages > pages);
+        public static IEnumerable<T> operator +(IEnumerable<T> first, IEnumerable<T> second) => first.Concat(second);
+    }
+}
+
+public readonly record struct Page(int Number, ref readonly int Next);
+file interface IHidden { static abstract int Count { get; } }
+"##;
+        let syntax_root = parse_source(source_text, SyntaxLanguage::CSharp, PARSE_TIME_LIMIT).unwrap();
+        assert!(!to_tree(&syntax_root).root_node().has_error());
     }
 
     #[test]

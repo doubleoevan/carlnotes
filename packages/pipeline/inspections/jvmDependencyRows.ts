@@ -4,8 +4,8 @@ import { posix } from "node:path"
 import type { PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
 import type { MavenCentralReader } from "./mavenCentralReader"
-import type { DeclarationLine } from "./mavenPomModel"
 import { INEXACT_VERSION_REASON, type VersionDecision } from "./mavenPomVersions"
+import { type GapLocation, toDeclarationGap } from "./packageCoverage"
 import type { PackageDependency } from "./packageDependencies"
 
 export type ReadJvmDependenciesOptions = {
@@ -198,21 +198,4 @@ export function findNearestDependencyKey(
 // the prefix keeps a Maven package apart from an npm or Go package of the same folder
 function toJvmDependencyKey(workspace: string, packageName: string): string {
 	return `maven:${workspace}:${packageName}`
-}
-
-// a build file that changes an inherited package has no line that names it
-type GapLocation = Pick<DeclarationLine, "filePath"> & { line?: number }
-
-type DeclarationGapOptions = { packageName?: string; declaredAt: GapLocation; packageCoverageReason: string }
-
-/**
- * Returns the gap of one declaration. The reason names the line if there is one.
- */
-export function toDeclarationGap({
-	packageName,
-	declaredAt: { filePath, line },
-	packageCoverageReason,
-}: DeclarationGapOptions): PackageCoverageGap {
-	const lineReason = line ? `Line ${line}: ${packageCoverageReason}` : packageCoverageReason
-	return { packageName, filePath, packageCoverageReason: lineReason }
 }

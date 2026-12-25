@@ -6,7 +6,7 @@ import { readGradleDependencies } from "./gradleDependencies"
 import { createMavenCentralReader } from "./mavenCentralReader"
 import { restoreMavenCentral, type StubPom, stubMavenCentral } from "./mavenCentralTestFixtures"
 import { readMavenDependencies } from "./mavenDependencies"
-import { MAX_PUBLISHED_POMS, ROW_LIMIT_REASON } from "./mavenPomReader"
+import { MAX_PUBLISHED_POMS } from "./mavenPomReader"
 import {
 	decideVersions,
 	KETTLE,
@@ -16,6 +16,7 @@ import {
 	toManagement,
 	toPomText,
 } from "./mavenPomTestFixtures"
+import { ROW_LIMIT_REASON } from "./packageCoverage"
 import type { PackageRegistryStub } from "./packageRegistryTestFixtures"
 import { readTestSource } from "./sourceReadTestFixtures"
 

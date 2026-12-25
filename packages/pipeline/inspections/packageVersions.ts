@@ -1,8 +1,10 @@
-// the version rules of every ecosystem, and the version forms of npm packages, Go modules, crates and Rust itself
+// the version rules of every ecosystem, the version forms of npm packages, Go modules, crates and Rust itself, and the
+// version that a release tag ends in
 
 import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
 import { compareComposerVersions, isStableComposerVersion } from "./composerVersions"
 import { compareMavenVersions, isStableMavenVersion } from "./mavenVersions"
+import { compareNugetVersions, isStableNugetVersion } from "./nugetVersions"
 import { comparePythonVersions, isStablePythonVersion } from "./pythonVersions"
 
 // how an ecosystem orders its versions and tells a release from a pre-release
@@ -18,6 +20,7 @@ const VERSION_RULES: Record<PackageEcosystem, VersionRules> = {
 	cargo: SEMVER_RULES,
 	maven: { compareVersions: compareMavenVersions, isStableVersion: isStableMavenVersion },
 	composer: { compareVersions: compareComposerVersions, isStableVersion: isStableComposerVersion },
+	nuget: { compareVersions: compareNugetVersions, isStableVersion: isStableNugetVersion },
 }
 
 // a release with no prerelease: 1.2.3 on npm, and v1.2.3 or v2.0.0+incompatible for a Go module
@@ -162,4 +165,24 @@ function removeBuildPart(versionText: string): string {
 export function isBreakingCrateRelease(installedCrateVersion: string, laterCrateVersion: string): boolean {
 	// the installed version with no operator is the caret requirement that names Cargo's compatible versions
 	return !satisfiesCargoRequirement(laterCrateVersion, installedCrateVersion)
+}
+
+// a tag with the listed version that it ends in and the text in front of the version
+export type VersionTag = { tagName: string; tagPrefix: string; releaseVersion: string }
+
+/**
+ * Returns a tag with the listed version that it ends in, or undefined for a tag that ends in none.
+ */
+export function toVersionTag(
+	tagName: string,
+	toListedVersion: (versionText: string) => string,
+): VersionTag | undefined {
+	// try each place where a version can start. the package's name can hold a number too, and a dot can join the two
+	for (const { index: digitIndex } of tagName.matchAll(/(?<!\d\.?|^\.)\d/g)) {
+		const releaseVersion = toListedVersion(tagName.slice(digitIndex))
+		if (releaseVersion) {
+			return { tagName, tagPrefix: tagName.slice(0, digitIndex), releaseVersion }
+		}
+	}
+	return undefined
 }

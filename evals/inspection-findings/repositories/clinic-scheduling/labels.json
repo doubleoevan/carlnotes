@@ -1,0 +1,102 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/DaySheet.cs",
+			"symbolName": "DaySheet.BuildPatientRowsAsync",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "08e702e6f43c534abab819e23c1e733ee4b32e66dc15da25650bf69b17d9683c",
+			"otherIssueSymbols": [
+				{
+					"filePath": "src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs",
+					"symbolName": "AppointmentQueries.ListForPractitionerAsync"
+				}
+			]
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/WaitingRoom.cs",
+			"symbolName": "WaitingRoom.BuildPractitionerRowsAsync",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "medium",
+			"fingerprint": "e0fe9294f7de73b7566b3687e3d95d80a6c9cd3fb169bfa874a483560fe32be4",
+			"otherIssueSymbols": [
+				{
+					"filePath": "src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs",
+					"symbolName": "AppointmentQueries.CountWaitingAsync"
+				}
+			]
+		},
+		{
+			"filePath": "src/ClinicScheduling.Domain/Billing/PaidInvoices.cs",
+			"symbolName": "PaidInvoices.ListPaidAsync",
+			"findingType": "unboundedQuery",
+			"fixEffort": "medium",
+			"fingerprint": "ed50ef02a86dfedab2e5853f8d1dbcf2cb00615d9d07c33cd39ebaf985e12264",
+			"otherIssueSymbols": [
+				{
+					"filePath": "src/ClinicScheduling.Api/Controllers/ExportsController.cs",
+					"symbolName": "ExportsController.ExportPaid"
+				}
+			]
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/ReminderSender.cs",
+			"symbolName": "ReminderSender.SendRemindersAsync",
+			"findingType": "unboundedFanOut",
+			"fixEffort": "small",
+			"fingerprint": "c4a8db51791ca51dbf5dfb5b848056e5d0d56e0b02c192082a669baa698003c2"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs",
+			"symbolName": "AppointmentsController.CheckCover",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "a1fa2243ad63c85468820f8fd5b5b5053e72502487c9441fcf359450d726681f"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Controllers/TravelController.cs",
+			"symbolName": "TravelController.EstimateDrive",
+			"findingType": "synchronousIoOnHotPath",
+			"fixEffort": "small",
+			"fingerprint": "1e1759217267ab7de37592945b50f0ee856b7be469c2c21053fb1b3e9287696e"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/VisitSummaries.cs",
+			"symbolName": "VisitSummaries.SummarizeVisitAsync",
+			"findingType": "unboundedModelSpend",
+			"fixEffort": "small",
+			"fingerprint": "54ab59223d9d35010538d4d2aaedaa66bc915d88ba0d3324eed6843978d74d98"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/DaySheet.cs",
+			"symbolName": "DaySheet.BuildRoomRowsAsync"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/WaitingRoom.cs",
+			"symbolName": "WaitingRoom.BuildRoomRowsAsync"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Domain/Billing/PaidInvoices.cs",
+			"symbolName": "PaidInvoices.ListPaidAfterAsync"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/ReminderSender.cs",
+			"symbolName": "ReminderSender.SendClosuresAsync"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Startup/HolidayStartup.cs",
+			"symbolName": "HolidayStartup.LoadHolidays"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Controllers/TravelController.cs",
+			"symbolName": "TravelController.EstimateTransit"
+		},
+		{
+			"filePath": "src/ClinicScheduling.Api/Services/VisitSummaries.cs",
+			"symbolName": "VisitSummaries.SummarizeReferralAsync"
+		}
+	]
+}

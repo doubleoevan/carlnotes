@@ -2,6 +2,9 @@
 
 use std::ops::Range;
 
+/// Lists the marks around a comment that can take several lines: in code, in HTML and in a page of the older ASP.NET.
+const BLOCK_COMMENT_MARKS: [(&str, &str); 3] = [("/*", "*/"), ("<!--", "-->"), ("<%--", "--%>")];
+
 /// Holds a quoted string or a comment.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TextSpan {
@@ -30,10 +33,8 @@ pub struct TextSpans<'text> {
     double_quote_search_end: usize,
     /// Holds where the search for a closing single quote last gave up.
     single_quote_search_end: usize,
-    /// Remembers that no block comment closes any more.
-    has_unclosed_block_comment: bool,
-    /// Remembers that no HTML comment closes any more.
-    has_unclosed_html_comment: bool,
+    /// Remembers, for each pair of marks, that no comment between them closes any more.
+    unclosed_block_comments: [bool; BLOCK_COMMENT_MARKS.len()],
 }
 
 impl<'text> TextSpans<'text> {
@@ -44,8 +45,7 @@ impl<'text> TextSpans<'text> {
             position: 0,
             double_quote_search_end: 0,
             single_quote_search_end: 0,
-            has_unclosed_block_comment: false,
-            has_unclosed_html_comment: false,
+            unclosed_block_comments: [false; BLOCK_COMMENT_MARKS.len()],
         }
     }
 
@@ -57,24 +57,21 @@ impl<'text> TextSpans<'text> {
             return Some((SpanKind::Quoted, self.find_quote_end(span_start, first_byte)?));
         }
 
-        // read a line comment to the end of its line
-        if first_byte == b'#' || span_text.starts_with("//") {
+        // read a line comment to the end of its line. `<%#` starts a value that a page of the older ASP.NET writes
+        let is_page_value = first_byte == b'#' && self.text[..span_start].ends_with("<%");
+        if (first_byte == b'#' && !is_page_value) || span_text.starts_with("//") {
             let comment_length = span_text.find('\n').unwrap_or(span_text.len());
             return Some((SpanKind::Comment, span_start + comment_length));
         }
 
         // read a block comment that has an end
-        if span_text.starts_with("/*") && !self.has_unclosed_block_comment {
-            let comment_end = find_end(self.text, span_start + 2, "*/");
-            self.has_unclosed_block_comment = comment_end.is_none();
-            return Some((SpanKind::Comment, comment_end?));
-        }
-
-        // read an HTML comment that has an end
-        if span_text.starts_with("<!--") && !self.has_unclosed_html_comment {
-            let comment_end = find_end(self.text, span_start + 4, "-->");
-            self.has_unclosed_html_comment = comment_end.is_none();
-            return Some((SpanKind::Comment, comment_end?));
+        for (place, (opening_mark, closing_mark)) in BLOCK_COMMENT_MARKS.into_iter().enumerate() {
+            if span_text.starts_with(opening_mark) && !self.unclosed_block_comments[place] {
+                // remember a mark with no end, so that no later one searches the text again
+                let comment_end = find_end(self.text, span_start + opening_mark.len(), closing_mark);
+                self.unclosed_block_comments[place] = comment_end.is_none();
+                return Some((SpanKind::Comment, comment_end?));
+            }
         }
         None
     }
@@ -149,6 +146,10 @@ mod tests {
             to_span_texts("a \"b // c\" 'd\\'e' // f\n# g\n/* h\ni */ j <!-- k --> don't"),
             ["\"b // c\"", "'d\\'e'", "// f", "# g", "/* h\ni */", "<!-- k -->"]
         );
+        assert_eq!(
+            to_span_texts("<%# a %> # b\n<%-- c\n<%= d %> --%> <%= e %>"),
+            ["# b", "<%-- c\n<%= d %> --%>"]
+        );
     }
 
     #[test]
@@ -161,7 +162,7 @@ mod tests {
     #[test]
     fn stays_linear_on_hostile_text() {
         let started_at = Instant::now();
-        for hostile_text in ["/*'a'", "\"\\\"'a'\\", "<!--\"a\""] {
+        for hostile_text in ["/*'a'", "\"\\\"'a'\\", "<!--\"a\"", "<%--'a'<%#"] {
             TextSpans::new(&hostile_text.repeat(200_000)).count();
         }
         assert!(started_at.elapsed().as_secs() < 5);

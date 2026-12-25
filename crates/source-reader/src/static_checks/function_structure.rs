@@ -13,7 +13,7 @@ use crate::static_checks::ParsedFile;
 use crate::syntax_tree::{SyntaxWalk, WalkStep, to_end_line, to_line, to_tree};
 
 /// Names the rule folder of each language that has the check.
-const RULE_FOLDERS: [(SyntaxLanguage, &str); 9] = [
+const RULE_FOLDERS: [(SyntaxLanguage, &str); 10] = [
     (SyntaxLanguage::TypeScript, "typescript"),
     (SyntaxLanguage::Tsx, "typescript"),
     (SyntaxLanguage::JavaScript, "typescript"),
@@ -23,6 +23,7 @@ const RULE_FOLDERS: [(SyntaxLanguage, &str); 9] = [
     (SyntaxLanguage::Java, "java"),
     (SyntaxLanguage::Kotlin, "kotlin"),
     (SyntaxLanguage::Php, "php"),
+    (SyntaxLanguage::CSharp, "csharp"),
 ];
 
 /// Holds the rule of one language as its file writes it.

@@ -6,6 +6,8 @@ import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	ROOT_MODULE_PATH,
 } from "@carlnotes/contracts/inspections"
+import { isDotnetBuildFile } from "./dotnetManifestPaths"
+import { isBuildOutput, isLinkedDesignerFile } from "./dotnetTreeRules"
 import { isInspectionSupportPath, selectInspectionFiles } from "./inspectionFilePriority"
 import {
 	hasInspectableExtension,
@@ -15,6 +17,7 @@ import {
 	isReadmePath,
 	type SplitPath,
 	sharedExclusion,
+	toFileSizeLimitBytes,
 	toSplitPath,
 } from "./inspectionFileRules"
 import { isRulebookPath, rulebookScope } from "./inspectionRulebook"
@@ -29,20 +32,24 @@ import {
 	isPythonPackageFile,
 	toPackageManifestName,
 } from "./packageManifestPaths"
-import { isExcludedByPhpTree, isFrameworkOutput, type PhpTreeRules, toPhpTreeRules } from "./phpTreeRules"
+import { isExcludedByPhpTree, isFrameworkOutput } from "./phpTreeRules"
 import type { RepositoryTreeEntry } from "./repositoryReader"
+import { type RepositoryTreeRules, toRepositoryTreeRules } from "./repositoryTreeRules"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 9, security: 9, quality: 9, upgrades: 12 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 10, security: 10, quality: 10, upgrades: 13 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
+// the designer files of one selection take at most this part of its size limit
+const DESIGNER_FILES_LIMIT_BYTES = 20_000_000
+
 // a tree listing, with null for the whole repository or with the picked modules and all workspace member paths.
-// a listing of one module comes with the PHP rules of the whole tree
+// a listing of one module comes with the path rules of the whole tree
 type ToInspectableFilesOptions = {
 	inspectionKind?: InspectionKind
 	measureOnly?: boolean
-	phpTreeRules?: PhpTreeRules
+	treeRules?: RepositoryTreeRules
 } & (
 	| { treeEntries: RepositoryTreeEntry[]; modulePaths: null }
 	| { treeEntries: RepositoryTreeEntry[]; modulePaths: string[]; memberPaths: string[] }
@@ -53,6 +60,8 @@ type InspectableFiles = {
 	skipCounts?: Record<string, number>
 	omittedPaths?: string[]
 	files: RepositoryTreeEntry[]
+	// the designer files that link the code of the inspectable files. no model reads them, and no price counts them
+	designerFiles: RepositoryTreeEntry[]
 	inspectableBytes: number
 	treeBytes: number
 }
@@ -65,8 +74,8 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 	const { treeEntries, modulePaths } = options
 	const isInPickedModule = toPickedModuleCheck(options)
 	const isQualityInspection = options.inspectionKind === "quality"
-	const phpTreeRules = options.phpTreeRules ?? toPhpTreeRules(treeEntries)
-	const rootManifestPaths = inheritedDeclarations(options, isInPickedModule, phpTreeRules)
+	const treeRules = options.treeRules ?? toRepositoryTreeRules(treeEntries)
+	const rootManifestPaths = inheritedDeclarations(options, isInPickedModule, treeRules)
 	// Record skips only for this selection.
 	const skipCounts: Record<string, number> = {}
 	const missingAttributePaths: string[] = []
@@ -85,41 +94,65 @@ export function toInspectableFiles(options: ToInspectableFilesOptions): Inspecta
 			return false
 		}
 		// Count only paths in the owner's selected modules.
-		const reason = skipReason({ treeEntry, modulePaths, phpTreeRules }, options.inspectionKind)
+		const reason = skipReason({ treeEntry, modulePaths, treeRules }, options.inspectionKind)
 		if (reason) {
 			skipCounts[reason] = (skipCounts[reason] ?? 0) + 1
 			return false
 		}
-		return isInspectableFile({ treeEntry, modulePaths, phpTreeRules }, options.inspectionKind)
+		return isInspectableFile({ treeEntry, modulePaths, treeRules }, options.inspectionKind)
 	})
 
-	// sum the kept files and every blob in the tree
+	// sum the kept files and every blob in the tree. the designer files take their part of the size limit first
 	const summary = Object.keys(skipCounts).length ? { skipCounts } : {}
 	const inspectableBytes = sumSizes(files)
 	const treeBytes = sumSizes(treeEntries)
-	if (options.measureOnly || inspectableBytes <= INSPECTION_SIZE_LIMIT_BYTES) {
+	const designerFiles = selectDesignerFiles(options, isInPickedModule, treeRules)
+	const sourceLimitBytes = INSPECTION_SIZE_LIMIT_BYTES - sumSizes(designerFiles)
+	if (options.measureOnly || inspectableBytes <= sourceLimitBytes) {
 		return {
 			files,
+			designerFiles,
 			inspectableBytes,
 			treeBytes,
 			...summary,
 			...(missingAttributePaths.length ? { omittedPaths: missingAttributePaths } : {}),
 		}
 	}
-	const selection = selectInspectionFiles(files, INSPECTION_SIZE_LIMIT_BYTES)
+	const selection = selectInspectionFiles(files, sourceLimitBytes)
 	return {
 		...selection,
+		designerFiles,
 		treeBytes,
 		...summary,
 		omittedPaths: [...missingAttributePaths, ...selection.omittedPaths],
 	}
 }
 
+// find the designer files of the picked modules that have their data model or page beside them. a designer file follows
+// the rules of the C# files in its folder and has a size limit of its own
+function selectDesignerFiles(
+	{ treeEntries, modulePaths, inspectionKind }: ToInspectableFilesOptions,
+	isPicked: (path: string) => boolean,
+	treeRules: RepositoryTreeRules,
+): RepositoryTreeEntry[] {
+	const designerFiles = treeEntries.filter(({ path, size, ...treeMarks }) => {
+		const isSelectable = isLinkedDesignerFile(path, treeRules) && isPicked(path) && !treeMarks.isAttributeScopeMissing
+		if (!isSelectable || size > toFileSizeLimitBytes(path)) {
+			return false
+		}
+		// check the path of a written C# file in the same folder
+		const treeEntry = { ...treeMarks, path: path.replace(/\.designer\.cs$/i, ".cs"), size: 0 }
+		const fileOptions = { treeEntry, modulePaths, treeRules }
+		return !skipReason(fileOptions, inspectionKind) && isInspectableFile(fileOptions, inspectionKind)
+	})
+	return selectInspectionFiles(designerFiles, DESIGNER_FILES_LIMIT_BYTES).files
+}
+
 // Inherit declarations only for source that would pass the kind’s selection rules.
 function inheritedDeclarations(
 	options: ToInspectableFilesOptions,
 	isPicked: (path: string) => boolean,
-	phpTreeRules: PhpTreeRules,
+	treeRules: RepositoryTreeRules,
 ): Set<string> {
 	if (options.inspectionKind !== "upgrades" || !options.modulePaths) {
 		return new Set()
@@ -130,12 +163,12 @@ function inheritedDeclarations(
 		.filter(
 			(treeEntry) =>
 				isPicked(treeEntry.path) &&
-				!skipReason({ treeEntry, modulePaths, phpTreeRules }, "upgrades") &&
-				isInspectableFile({ treeEntry, modulePaths, phpTreeRules }, "upgrades"),
+				!skipReason({ treeEntry, modulePaths, treeRules }, "upgrades") &&
+				isInspectableFile({ treeEntry, modulePaths, treeRules }, "upgrades"),
 		)
 		.map((treeEntry) => treeEntry.path)
-	// Preserve existing npm and Go member boundaries. A Cargo member reads its workspace root for inherited dependencies,
-	// and a PHP file reads the composer.json above it.
+	// Preserve existing npm and Go member boundaries. A workspace member in another language also reads the manifests
+	// above it, such as the root of a Cargo workspace.
 	const manifests = findRootManifestPaths(paths, options.treeEntries).filter(
 		(path) => !options.memberPaths.length || isInheritedManifest(path),
 	)
@@ -152,11 +185,12 @@ function inheritedDeclarations(
 }
 
 // Exclude non-evidence before the byte limit, file map and each area.
-function shouldSkipTestCode(kind: InspectionKind, path: string): boolean {
-	return (kind === "performance" || (kind === "upgrades" && !isManifestEvidence(path))) && isInspectionSupportPath(path)
+function shouldSkipTestCode(kind: InspectionKind, { path, isTestProject }: RepositoryTreeEntry): boolean {
+	const shouldSkipTests = kind === "performance" || (kind === "upgrades" && !isManifestEvidence(path))
+	return shouldSkipTests && (isTestProject || isInspectionSupportPath(path))
 }
 function skipReason(
-	{ treeEntry, modulePaths, phpTreeRules }: IsInspectableFileOptions,
+	{ treeEntry, modulePaths, treeRules }: IsInspectableFileOptions,
 	kind: InspectionKind | undefined,
 ): string | undefined {
 	if (!kind) {
@@ -164,7 +198,7 @@ function skipReason(
 	}
 	// Match repository-wide groups before kind-specific exceptions.
 	const path = treeEntry.path
-	const reason = repositoryExclusion(treeEntry, phpTreeRules)
+	const reason = repositoryExclusion(treeEntry, treeRules)
 	if (reason) {
 		return reason
 	}
@@ -173,7 +207,7 @@ function skipReason(
 		return "editor"
 	}
 	// Read test-only dependencies from their manifest and tool configuration.
-	if (shouldSkipTestCode(kind, path)) {
+	if (shouldSkipTestCode(kind, treeEntry)) {
 		return "tests"
 	}
 	// Admit dependency declarations before treating requirements as documentation.
@@ -196,13 +230,14 @@ function skipReason(
 }
 
 // find the group of a file that no kind reads, by its own path or by the files beside its folders
-function repositoryExclusion(treeEntry: RepositoryTreeEntry, phpTreeRules: PhpTreeRules): string | undefined {
-	return sharedExclusion(treeEntry) ?? (isFrameworkOutput(treeEntry.path, phpTreeRules) ? "generated" : undefined)
+function repositoryExclusion(treeEntry: RepositoryTreeEntry, treeRules: RepositoryTreeRules): string | undefined {
+	const isGeneratedOutput = isFrameworkOutput(treeEntry.path, treeRules) || isBuildOutput(treeEntry.path, treeRules)
+	return sharedExclusion(treeEntry) ?? (isGeneratedOutput ? "generated" : undefined)
 }
 
 function isManifestEvidence(path: string): boolean {
 	const name = toSplitPath(path).fileName
-	if (isPythonPackageFile(path) || isJvmBuildFile(path)) {
+	if (isPythonPackageFile(path) || isJvmBuildFile(path) || isDotnetBuildFile(path)) {
 		return true
 	}
 	// Keep existing package and test configuration evidence.
@@ -234,15 +269,15 @@ function isStackFile(split: SplitPath, path: string): boolean {
 	)
 }
 
-// one file, the picked module paths and the PHP rules of the whole tree
+// one file, the picked module paths and the path rules of the whole tree
 type IsInspectableFileOptions = {
 	treeEntry: RepositoryTreeEntry
 	modulePaths: string[] | null
-	phpTreeRules: PhpTreeRules
+	treeRules: RepositoryTreeRules
 }
 
 function isKindFile(
-	{ treeEntry, modulePaths }: Omit<IsInspectableFileOptions, "phpTreeRules">,
+	{ treeEntry, modulePaths }: Omit<IsInspectableFileOptions, "treeRules">,
 	inspectionKind?: InspectionKind,
 ): boolean {
 	const splitPath = toSplitPath(treeEntry.path)
@@ -296,13 +331,15 @@ export function isAdditionalPolicyPath(
 	)
 }
 
-// check one file against every rule but the module rule, by its path, its size and the PHP rules of its tree
+// check one file against every rule but the module rule, by its path, its size and the path rules of its tree
 function isInspectableFile(
-	{ treeEntry, modulePaths, phpTreeRules }: IsInspectableFileOptions,
+	{ treeEntry, modulePaths, treeRules }: IsInspectableFileOptions,
 	inspectionKind?: InspectionKind,
 ): boolean {
 	// leave out a file over the size limit and a file that its neighbors exclude
-	if (treeEntry.size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES || isExcludedByPhpTree(treeEntry.path, phpTreeRules)) {
+	const { path, size } = treeEntry
+	const isExcludedByTree = isBuildOutput(path, treeRules) || isExcludedByPhpTree(path, treeRules)
+	if (size > INSPECTABLE_FILE_SIZE_LIMIT_BYTES || isExcludedByTree) {
 		return false
 	}
 

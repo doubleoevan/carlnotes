@@ -1201,6 +1201,29 @@
   `crates/source-reader/src/jvm_syntax/` (now `name_table.rs` with `SharedNames`, `packed_numbers.rs` and
   `linked_checks.rs` in `crates/source-reader/src/`), and `crates/source-reader/tests/jvm_files/support.rs` (now
   `crates/source-reader/tests/common/file_reads.rs`)
+- `check_candidates.rs`, `declarations.rs`, `declared_names.rs`, `fact_builder.rs`, `facts.rs`, `file_links.rs`,
+  `file_scope.rs`, `link_index.rs`, `linked_rules.rs`, `package_uses.rs`, `packed_facts.rs`, `performance_checks.rs`,
+  `project_types.rs`, `security_checks.rs`, `value_types.rs` and `value_typing.rs` in
+  `crates/source-reader/src/jvm_syntax/` (now in `crates/source-reader/src/typed_languages/`, which C# shares),
+  `file_scope/callable_names.rs`, `file_scope/full_names.rs` and `file_scope/type_names.rs` in `jvm_syntax/` (now
+  `callable_names.rs`, `full_names.rs` and `type_names.rs` in `jvm_syntax/`), `repository_map/jvm_references.rs` with
+  `add_jvm_references` and `JvmLinkInput` (now `repository_map/typed_references.rs` with `add_typed_references` and
+  `TypedLinkInput`), `import_resolver/jvm_builds.rs` with `JvmBuilds`, `JvmWorkspace` and `choose_places` (now
+  `import_resolver/workspace_builds.rs` with `WorkspaceBuilds`, `BuildWorkspace` and `choose_indexes`),
+  `php_syntax/leading_comments.rs` (now `leading_comments.rs` in `crates/source-reader/src/`), and
+  `READING_THREAD_STACK_BYTES` in `snapshot_reader.rs` (now `THREAD_STACK_BYTES`)
+- `JvmFileFacts`, `JvmImport`, `JvmType`, `JvmAnnotation`, `JvmFunction`, `JvmField`, `JvmTypeAlias`, `JvmExpression`,
+  `JvmContextKind`, `JvmContext`, `JvmUseKind`, `JvmUse` and `to_use_place` in the source reader (now `FileFacts`,
+  `ImportFact`, `TypeFact`, `AnnotationFact`, `FunctionFact`, `FieldFact`, `TypeAliasFact`, `Expression`, `ContextKind`,
+  `ContextFact`, `OperationKind`, `OperationFact` and `to_operation_index` in `typed_languages/facts.rs`),
+  `MAXIMUM_USES` and `USE_RESULT` (now `MAXIMUM_OPERATIONS` and `OPERATION_RESULT` there), `NewUse` and
+  `FactBuilder.add_use` (now `NewOperation` and `add_operation` in `typed_languages/fact_builder.rs`), and
+  `UseResolution` and `resolve_use` (now `OperationResolution` and `resolve_operation` in
+  `typed_languages/value_typing.rs`)
+- `packages/pipeline/inspections/jvmReadBaseline.test.ts` (now `inspectionSyntaxBaselineRefresh.test.ts`),
+  `listFolderChain` and `isBelowFolder` in `packages/pipeline/inspections/packageManifestPaths.ts` (now in
+  `folderChain.ts`), and `groupPackageChanges` in `packages/pipeline/inspections/packageChangeCandidates.ts` (now in
+  `groupPackageChanges.ts`)
 - `api/topic/saveTopic.ts` (now `api/topic/createTopic.ts` and `api/topic/updateTopic.ts`); `loadAdminInspectionContext`
   and `loadAdminInspections` in `api/adminInspectionWeeks.ts` (now with `loadAdminInspectionsPage` in
   `api/adminInspections.ts`); `loadAdminUsers` and

@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
-import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
+import { parseGitHubRepositoryUrl, toHttpsRepositoryUrl } from "./githubRepositoryUrl"
 import { RepositoryReadError, type RepositoryReadFailure } from "./repositoryReader"
 
 // the token every test reads with, unless it removes it
@@ -73,6 +73,17 @@ test("parseGitHubRepositoryUrl reads one owner and name on github.com", async ()
 		"not a url",
 	]) {
 		expect(await readFailure(() => parseGitHubRepositoryUrl(url))).toBe("notGitHubRepositoryUrl")
+	}
+})
+
+test("toHttpsRepositoryUrl returns the web address of each way that a package lists its repository", () => {
+	for (const listedUrl of [
+		"git+https://github.com/acme/shop.git",
+		"git://github.com/acme/shop.git",
+		"http://github.com/acme/shop",
+		" https://github.com/acme/shop ",
+	]) {
+		expect(toHttpsRepositoryUrl(listedUrl)).toBe("https://github.com/acme/shop")
 	}
 })
 
@@ -385,6 +396,26 @@ test("a public release page needs fresh confirmation and cannot cross into an in
 	expect((await installed.readReleases(repo, 100))[0]?.body).toBe("installed")
 	expect((await reader.readReleases(repo, 100))[0]?.body).toBe("corrected")
 	expect(tags).toEqual([null, "first", "first", "corrected", null, "corrected"])
+})
+
+test("a tag's commit is read by the tag's full name, and a tag that is gone has none", async () => {
+	const toCommitUrl = (encodedTag: string): string =>
+		`https://api.github.com/repos/acme/shop/commits/refs%2Ftags%2F${encodedTag}`
+	const { fetchUrl, requests } = createRecordedFetch({
+		[toCommitUrl("Acme.Shop%2Fv2.0.0")]: () => new Response(COMMIT_SHA),
+		// GitHub's reply for a name that no commit has
+		[toCommitUrl("v1.0.0")]: () =>
+			Response.json({ message: "No commit found for SHA: refs/tags/v1.0.0", status: "422" }, { status: 422 }),
+		[toCommitUrl("v3.0.0")]: () => Response.json(recordedNotFound, { status: 404 }),
+	})
+	const reader = createGitHubRepositoryReader({ fetchUrl })
+	const repository = { githubOwner: "acme", githubName: "shop" }
+	expect(await reader.readTagCommit?.(repository, "Acme.Shop/v2.0.0")).toBe(COMMIT_SHA)
+	expect(await reader.readTagCommit?.(repository, "v1.0.0")).toBeUndefined()
+	expect(requests).toHaveLength(2)
+
+	// a repository that is gone is a failed read
+	expect(await readFailure(async () => reader.readTagCommit?.(repository, "v3.0.0"))).toBe("notFound")
 })
 
 test("exhausted GitHub service failures keep the status for a package coverage gap", async () => {

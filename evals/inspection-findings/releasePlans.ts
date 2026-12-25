@@ -10,9 +10,15 @@ export type TechStackReport = Awaited<ReturnType<typeof runTechStackEval>>["repo
 export type ReleaseSuiteResult = FixtureReport | TechStackReport
 type FixtureCostReference = { fixtureName: string; receiptCount?: number; receiptDollars: number; setupDollars: number }
 export type ReleaseSuite = { fixtureName: string; mode: InspectionReadMode; estimate: number; key: string }
-// the plans in the order that a rehearsal prints them. the Rust, JVM and PHP plans each run their own suites, then the
-// Python plan's suites
-export const RELEASE_PLAN_NAMES = ["python-release", "rust-release", "jvm-release", "php-release"] as const
+// the plans in the order that a rehearsal prints them. each plan of another language runs its own suites, then the Python
+// plan's suites
+export const RELEASE_PLAN_NAMES = [
+	"python-release",
+	"rust-release",
+	"jvm-release",
+	"php-release",
+	"csharp-release",
+] as const
 export type ReleasePlanName = (typeof RELEASE_PLAN_NAMES)[number]
 export const pairedFixtureNames = [
 	"inventory-service",
@@ -23,7 +29,8 @@ export const pairedFixtureNames = [
 	"security-portal",
 	"tech-stack",
 ]
-// the suites of the Rust, JVM and PHP plans in run order. each is scored apart from the 39 planted issues and 97 labels
+// the suites of the Rust, JVM, PHP and C# plans in run order. each is scored apart from the 39 planted issues and 97
+// labels
 export const RUST_SUITES: [fixtureName: string, readMode: InspectionReadMode][] = [
 	["parcel-tracker", "full"],
 	["tech-stack-rust", "full"],
@@ -39,20 +46,28 @@ export const PHP_SUITES: typeof RUST_SUITES = [
 	["tech-stack-php", "full"],
 	["recipe-marketplace", "incremental"],
 ]
+export const CSHARP_SUITES: typeof RUST_SUITES = [
+	["clinic-scheduling", "full"],
+	["tech-stack-dotnet", "full"],
+	["clinic-scheduling", "incremental"],
+]
 // the fixture whose recorded cost prices a newer suite until the newer suite has a recorded cost of its own, by the
-// newer suite's key. the trees of the parcel, order and recipe fixtures are at least three times the inventory
+// newer suite's key. the trees of the parcel, order, recipe and clinic fixtures are at least three times the inventory
 // fixture's, so each of their suites takes the costliest Performance record of its read mode
 const PRICE_REFERENCE_NAMES: Record<string, string> = {
 	"full/tech-stack-python": "tech-stack",
 	"full/tech-stack-rust": "tech-stack",
 	"full/tech-stack-jvm": "tech-stack",
 	"full/tech-stack-php": "tech-stack",
+	"full/tech-stack-dotnet": "tech-stack",
 	"full/parcel-tracker": "freight-gateway/performance",
 	"incremental/parcel-tracker": "model-calls",
 	"full/order-fulfillment": "freight-gateway/performance",
 	"incremental/order-fulfillment": "model-calls",
 	"full/recipe-marketplace": "freight-gateway/performance",
 	"incremental/recipe-marketplace": "model-calls",
+	"full/clinic-scheduling": "freight-gateway/performance",
+	"incremental/clinic-scheduling": "model-calls",
 }
 // how many of the latest settled charges give the mean price of one call
 const RECENT_CHARGE_COUNT = 200
@@ -87,12 +102,13 @@ export function priceSuites(
 		}
 		return { fixtureName, mode: readMode, key: suiteKey, estimate: estimateCost(costReference, meanCallPrice) }
 	}
-	// Give Rust, the JVM languages or PHP the first three reads of their own plan.
+	// Give each other language the first three reads of its own plan.
 	const languageSuites = {
 		"python-release": [],
 		"rust-release": RUST_SUITES,
 		"jvm-release": JVM_SUITES,
 		"php-release": PHP_SUITES,
+		"csharp-release": CSHARP_SUITES,
 	}[planName]
 	// Give Python the next three reads and reserve the original release bars for their original fixtures.
 	return [

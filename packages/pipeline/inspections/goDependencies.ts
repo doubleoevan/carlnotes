@@ -2,8 +2,8 @@
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON, type PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import { listFolderChain } from "./folderChain"
 import type { PackageDependency } from "./packageDependencies"
-import { listFolderChain } from "./packageManifestPaths"
 import { compareGoVersions } from "./packageVersions"
 
 type GoModManifest = Extract<SourceReaderPackageManifest, { manifestKind: "goMod" }>

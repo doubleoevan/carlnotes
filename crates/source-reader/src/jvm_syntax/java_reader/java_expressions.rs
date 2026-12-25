@@ -3,11 +3,11 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::add_member_read;
-use crate::jvm_syntax::fact_builder::{NewUse, starts_with_uppercase};
-use crate::jvm_syntax::facts::{FactId, JvmUseKind, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::java_reader::JavaReader;
-use crate::jvm_syntax::strip_whitespace;
 use crate::syntax_tree::{list_syntax_children, unwrap_parentheses};
+use crate::typed_languages::fact_builder::{NewOperation, starts_with_uppercase};
+use crate::typed_languages::facts::{FactId, OperationKind, UNKNOWN_EXPRESSION};
+use crate::typed_languages::strip_whitespace;
 
 impl<'source> JavaReader<'source, '_> {
     /// Returns the value of an expression that the walk already left, or of a name or a literal.
@@ -82,12 +82,12 @@ impl<'source> JavaReader<'source, '_> {
             return;
         }
         let argument_ids = self.list_arguments(call_node);
-        let expression_id = self.fact_builder.add_use(NewUse {
+        let expression_id = self.fact_builder.add_operation(NewOperation {
             name_node,
             kind: if is_bare {
-                JvmUseKind::BareCall
+                OperationKind::BareCall
             } else {
-                JvmUseKind::Call
+                OperationKind::Call
             },
             name: call_name,
             receiver: receiver_id,
@@ -114,9 +114,9 @@ impl<'source> JavaReader<'source, '_> {
 
         // keep the made value with its type arguments for the calls and the names that build on it
         let argument_ids = self.list_arguments(construction_node);
-        let construction_id = self.fact_builder.add_use(NewUse {
+        let construction_id = self.fact_builder.add_operation(NewOperation {
             name_node: type_node,
-            kind: JvmUseKind::Construct,
+            kind: OperationKind::Construct,
             name: type_name,
             receiver: UNKNOWN_EXPRESSION,
             arguments: argument_ids,

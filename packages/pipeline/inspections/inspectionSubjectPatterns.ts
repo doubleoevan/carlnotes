@@ -1,7 +1,7 @@
 // The words and the libraries that say which subject a file's code belongs to.
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { isGoPath } from "./goModules"
-import { isPhpPath } from "./inspectionFileRules"
+import { isCsharpPath, isDotnetPagePath, isPhpPath } from "./inspectionFileRules"
 import { isJvmSourcePath, isRustPath } from "./packageManifestPaths"
 
 // Detect subject operations in inert file text.
@@ -73,8 +73,30 @@ const phpOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> 
 		/\b(?:allow_url_\w+|DISALLOW_\w+|display_errors|error_reporting|ini_set|phpinfo|session_\w+|setrawcookie|trustProxies|validateCsrfTokens|withoutMiddleware|WP_DEBUG\w*)\b|(?<!->|::)\bheader\(/i,
 	secrets: /\b(?:dd|dump|error_log|print_r|report|syslog|trigger_error|var_dump|var_export|wp_send_json\w*)\s*\(/i,
 }
-// Name the libraries whose code draws a page or a screen. In Rust, Go, Python, Java, Kotlin and PHP a folder named web
-// or client usually holds server code. A template counts by its own ending and an inline page by its text, so no
+// Detect operations by the names that only .NET and its libraries use. An operation that a static check finds and a query
+// that the source reader lists need no name here. A repository counts where code declares a value of its type.
+const csharpOperationPatternsBySubject: Partial<Record<InspectionSubject, RegExp>> = {
+	databaseQueries:
+		/\b(?:\w*Db(?:Command|Connection|Context)|\w*Sql(?:Command|Connection)|CosmosClient|DbSet|I(?:Async)?(?:Document|Query)Session|IConnectionMultiplexer|IMongo(?:Client|Collection|Database)|IQueryable)\b|\b\w*Repository(?:<[\w.<>, ]{1,200}>)?\??\s{1,9}\w+\s{0,9}[,;)=]/,
+	aiCalls:
+		/\b(?:Amazon\.BedrockRuntime|Anthropic|Azure\.AI\.(?:Agents|Inference|OpenAI|Projects)|Google\.GenAI|LLama|Microsoft\.(?:Agents\.AI|Extensions\.AI|SemanticKernel)|OllamaSharp|OpenAI)[.;]|\b(?:AIAgent|ChatHistory|IAmazonBedrockRuntime|IChatCompletionService|IEmbeddingGenerator|(?:Add)?(?:Amazon|Azure)?(?:Anthropic|Bedrock|Ollama|OpenAI)\w*(?:ChatCompletion|Client|Service))\b/,
+	capacityAndDeploys:
+		/\b(?:BackgroundService|ConcurrentMessageLimit|Dis(?:able|allow)ConcurrentExecution|IHost(?:Application)?Lifetime|IHosted(?:Lifecycle)?Service|MaxConcurrent\w+|PrefetchCount|ShutdownTimeout|StopAsync|WorkerCount)\b/,
+	concurrencyAndJobs:
+		/\b(?:BackgroundService|Channel(?:\.Create\w+|(?:Reader|Writer)?<)|IHosted(?:Lifecycle)?Service|Monitor\.(?:Try)?Enter|Mutex|PeriodicTimer|ReaderWriterLockSlim|SemaphoreSlim|Task\.(?:Factory|Run|WaitAll|WhenAny)|ThreadPool)\b|\block\s*\(/,
+	injection:
+		/\b(?:Activator\.CreateInstance|Assembly\.Load\w*|DirectorySearcher|HtmlString|IHtmlContent|MarkupString|Process(?:StartInfo|\.Start)|SqlCommand|TagBuilder|XPath\w+)\b/,
+	cryptography:
+		/\b(?:Aes\w*|DangerousAccept\w+|HMAC\w+|IDataProtect\w+|IPasswordHasher|RC2|Rfc2898DeriveBytes|Rijndael\w*|RSA\w*|SslProtocols|TripleDES\w*|(?:Remote|Server|User)Certificate(?:Custom)?ValidationCallback|TrustServerCertificate)\b|\bDES\w*\.Create\(/,
+	configuration:
+		/\b(?:AddCors|AllowAnyOrigin|(?:Disable|Ignore)Antiforgery\w*|Enable(?:Cors|DetailedErrors|SensitiveDataLogging)|ForwardedHeaders|IApplicationBuilder|IncludeErrorDetails|RequireHttpsMetadata|SetIsOriginAllowed|Use(?:Cors|DeveloperExceptionPage|DirectoryBrowser|Hsts|HttpsRedirection)|WebApplication|WithOrigins)\b/,
+	secrets: /\b(?:ILogger|Log(?:Critical|Debug|Error|Information|Trace|Warning))\b/,
+}
+// Match the parts of C# code that a shared word would match by mistake. The namespace System is no `system` call, a
+// field's name can start with an underscore, and every Html helper but Raw escapes what it writes.
+const csharpNoisePattern = /\bSystem(?:\.Runtime)?(?=[.;])|\b_+(?=[a-z])|\bHtml\.(?!Raw\b)/g
+// Name the libraries whose code draws a page or a screen. In Rust, Go, Python, Java, Kotlin, PHP and C# a folder named
+// web or client usually holds server code. A template counts by its own ending and an inline page by its text, so no
 // template engine is listed. The Rust pattern also names the crates that call the browser and the macros that hold
 // markup, in any line but a comment.
 const rustScreenLibraryPattern =
@@ -88,6 +110,9 @@ const jvmScreenLibraryPattern =
 // a model that implements one of Filament's contracts draws nothing
 const phpScreenLibraryPattern =
 	/\b(?:Backpack\\CRUD|EasyCorp\\Bundle\\EasyAdminBundle|Filament\\(?!Models\b)\w+|Laravel\\Nova|Livewire|MoonShine|Orchid\\Screen|Sonata\\AdminBundle|Symfony\\UX)\\/
+// a project that imports a library for each of its files names none of them. there the call that builds a window tells
+const csharpScreenLibraryPattern =
+	/\b(?:Avalonia|Eto\.Forms|Microsoft\.(?:AspNetCore\.Components|JSInterop|Maui|UI\.Xaml)|System\.Windows|UnityEngine\.UI(?:Elements)?|Windows\.UI\.Xaml|Xamarin\.Forms)\b|\bInitializeComponent\(\)/
 
 /**
  * Says whether a file's code names an operation of a subject in shared words or in the words of its own language.
@@ -97,6 +122,14 @@ export function hasSubjectOperation(
 	filePath: string,
 	sourceCode: string,
 ): boolean {
+	// Leave out what misleads the shared words in C#.
+	if (isCsharpPath(filePath) || isDotnetPagePath(filePath)) {
+		const csharpCode = sourceCode.replace(csharpNoisePattern, "")
+		return [operationPatternsBySubject, csharpOperationPatternsBySubject].some((patternsBySubject) =>
+			patternsBySubject[inspectionSubject]?.test(csharpCode),
+		)
+	}
+	// Look for the shared words and for the names of the file's own language.
 	return (
 		!!operationPatternsBySubject[inspectionSubject]?.test(sourceCode) ||
 		(isRustPath(filePath) && !!rustOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
@@ -118,6 +151,10 @@ export function findScreenLibraryPattern(filePath: string): RegExp | undefined {
 	// Leave out a .phtml template, which counts by its ending.
 	if (isPhpPath(filePath) && !/\.phtml$/i.test(filePath)) {
 		return phpScreenLibraryPattern
+	}
+	// Ask for a library in C# source alone. A page of ASP.NET counts by its own ending.
+	if (isCsharpPath(filePath)) {
+		return csharpScreenLibraryPattern
 	}
 	// Leave a file of any other language but Go and Python to its path and its operations.
 	if (isGoPath(filePath)) {

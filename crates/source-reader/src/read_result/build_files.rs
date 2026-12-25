@@ -1,6 +1,7 @@
-//! Holds the rows of Maven and Gradle build files as the files write them. Each kind of build file has a module.
+//! Holds the rows of .NET, Maven and Gradle build files as the files write them. Each kind of build file has a module.
 //! `packages/contracts/sourceReader.ts` defines the same shapes.
 
+pub mod dotnet_build_file_rows;
 pub mod gradle_build_rows;
 pub mod gradle_settings_rows;
 pub mod gradle_version_catalog_rows;
@@ -25,6 +26,7 @@ mod tests {
 
     use super::*;
     use crate::read_result::PackageManifest;
+    use crate::read_result::build_files::dotnet_build_file_rows::{DotnetPackage, DotnetProperty};
     use crate::read_result::build_files::gradle_build_rows::{
         GradleBomImport, GradleCoordinate, GradleDependency, GradlePlugin,
     };
@@ -56,6 +58,21 @@ mod tests {
     #[test]
     fn leaves_out_every_field_that_a_build_file_does_not_set() {
         // serialize each kind of manifest with no row and no field
+        assert_eq!(
+            to_json(PackageManifest::DotnetBuildFile(Box::default())),
+            json!({
+                "manifestKind": "dotnetBuildFile",
+                "path": "",
+                "properties": [],
+                "packages": [],
+                "buildFileParts": [],
+                "projectPaths": [],
+            })
+        );
+        assert_eq!(
+            to_json(PackageManifest::DotnetSolution(Box::default())),
+            json!({ "manifestKind": "dotnetSolution", "path": "", "projectPaths": [] })
+        );
         assert_eq!(
             to_json(PackageManifest::MavenPom(Box::default())),
             json!({
@@ -98,6 +115,14 @@ mod tests {
         );
 
         // serialize each row with the fields alone that every row holds
+        assert_eq!(
+            json!(DotnetProperty::default()),
+            json!({ "name": "", "value": "", "line": 0 })
+        );
+        assert_eq!(
+            json!(DotnetPackage::default()),
+            json!({ "itemKind": "packageReference", "action": "include", "packageName": "", "line": 0 })
+        );
         assert_eq!(
             json!(MavenParent::default()),
             json!({ "groupId": "", "artifactId": "", "line": 0 })

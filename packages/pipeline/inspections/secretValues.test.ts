@@ -95,6 +95,25 @@ describe("findSecretValues", () => {
 		}
 	})
 
+	test("finds a connection string's password that ends in a brace and leaves a placeholder out", () => {
+		// join each connection string at run time so no password-shaped literal is in the source
+		const toConnectionText = (password: string): string =>
+			["DATABASE_URL=postgres://orders", `${password}@db/orders`].join(":")
+		expect(findSecretValues(toConnectionText("Tr0ub4dor}"))).toEqual(["Tr0ub4dor}"])
+		expect(findSecretValues(toConnectionText("Tr0{4}dor"))).toEqual(["Tr0{4}dor"])
+
+		// read the text of a C# string that takes its values between braces
+		expect(findSecretValues('$"mssql://{user:uri}:{password:uri}@{host}"')).toEqual([])
+		expect(findSecretValues(['$"mssql://{user:uri}', 'Tr0ub4dor@{host}"'].join(":"))).toEqual(["Tr0ub4dor"])
+	})
+
+	test("finds a SendGrid key and leaves a namespace that starts like one out", () => {
+		// join the key at run time so that no scanner takes the source for a leak
+		const sendGridKey = ["SG", "k9Jq2vLw8zRt4XbN6mPs1c", "Hd7fGy3aQek9Jq2vLw8zRt4XbN6mPs1cHd7fGy3aQe"].join(".")
+		expect(findSecretValues(`new SendGridClient("${sendGridKey}")`)).toEqual([sendGridKey])
+		expect(findSecretValues("using SG.Infrastructure.Services.Notifications;")).toEqual([])
+	})
+
 	test("finds no password in the code that joins two quoted parts of a connection string", () => {
 		// each password's place holds a closing quote, code and an opening quote. the last two lines are JSON inside a
 		// string and inside a string of that string, where an escaped quote ends a url with a port

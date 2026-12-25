@@ -3,13 +3,14 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{add_member_read, parent_of_kind};
-use crate::jvm_syntax::fact_builder::{NewUse, starts_with_uppercase};
-use crate::jvm_syntax::facts::{FactId, JvmUseKind, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::kotlin_reader::kotlin_written_types::first_type_child;
 use crate::jvm_syntax::symbols::first_child_of_kind;
-use crate::jvm_syntax::{strip_whitespace, to_literal_text};
+use crate::jvm_syntax::to_literal_text;
 use crate::syntax_tree::{list_syntax_children, unwrap_parentheses};
+use crate::typed_languages::fact_builder::{NewOperation, starts_with_uppercase};
+use crate::typed_languages::facts::{FactId, OperationKind, UNKNOWN_EXPRESSION};
+use crate::typed_languages::strip_whitespace;
 
 /// Limits the calls on a receiver with no known type that one file keeps. Only an extension function can declare them.
 const MAXIMUM_UNTYPED_CALLS: usize = 200;
@@ -122,12 +123,12 @@ impl<'source> KotlinReader<'source, '_> {
             }
         }
         let argument_ids = self.list_arguments(call_node);
-        let expression_id = self.fact_builder.add_use(NewUse {
+        let expression_id = self.fact_builder.add_operation(NewOperation {
             name_node: callee_node,
             kind: if is_bare {
-                JvmUseKind::BareCall
+                OperationKind::BareCall
             } else {
-                JvmUseKind::Call
+                OperationKind::Call
             },
             name: call_name,
             receiver: receiver_id,

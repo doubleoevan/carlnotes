@@ -4,6 +4,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import fs from "node:fs"
 import { Readable } from "node:stream"
 import { createGzip } from "node:zlib"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { runChildProcessRequest } from "@carlnotes/server/childProcessRequest"
 import { type Headers, pack } from "tar-stream"
 import {
@@ -103,7 +104,7 @@ test("writes no file to a disk", async () => {
 test("skips a listed file over the size limit and reads the one after it", async () => {
 	// a file can grow between the tree that measured it and the archive, such as by a checkout filter
 	const archive = toGzippedTar([
-		{ header: { name: `${TOP_FOLDER}/large.ts` }, content: "a".repeat(INSPECTION_ARCHIVE_LIMITS.maxFileBytes + 1) },
+		{ header: { name: `${TOP_FOLDER}/large.ts` }, content: "a".repeat(INSPECTABLE_FILE_SIZE_LIMIT_BYTES + 1) },
 		{ header: { name: `${TOP_FOLDER}/small.ts` }, content: "ok" },
 	])
 	expect(await readFiles(archive, { filePaths: ["large.ts", "small.ts"] })).toEqual([["small.ts", "ok"]])
@@ -111,7 +112,7 @@ test("skips a listed file over the size limit and reads the one after it", async
 
 test("the child's memory does not grow with the selection", async () => {
 	// 400 MB of files in a child that stops at 192 MB
-	const fileText = "a".repeat(INSPECTION_ARCHIVE_LIMITS.maxFileBytes)
+	const fileText = "a".repeat(INSPECTABLE_FILE_SIZE_LIMIT_BYTES)
 	const filePaths = Array.from({ length: 2000 }, (_, i) => `src/${i}.ts`)
 	const archive = toGzippedTar(
 		filePaths.map((filePath) => ({ header: { name: `${TOP_FOLDER}/${filePath}` }, content: fileText })),

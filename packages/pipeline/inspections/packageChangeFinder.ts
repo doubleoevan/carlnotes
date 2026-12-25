@@ -1,15 +1,17 @@
 import { posix } from "node:path"
-import {
-	type InspectionPackageChange,
-	type PackageCoverageGap,
-	type PackageEcosystem,
-	selectInspectionPackageChanges,
+import type {
+	InspectionPackageChange,
+	PackageCoverageGap,
+	PackageEcosystem,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
 import { closedInspectionPass } from "@carlnotes/db/inspectionDispatchLimits"
 import { reportErrorName } from "@carlnotes/server/monitoring"
+import { appendItems } from "./appendItems"
+import { isMsbuildFile } from "./dotnetManifestPaths"
 import type { GoModuleEvidenceReader } from "./goModuleEvidence"
 import { loadGoModuleChanges } from "./goPackageChanges"
+import { groupPackageChanges } from "./groupPackageChanges"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { recordDecision } from "./inspectionDecisions"
 import type { InspectionFinderOptions } from "./inspectionFinder"
@@ -18,7 +20,8 @@ import type { MavenCentralReader } from "./mavenCentralReader"
 import { loadMavenPackageChanges } from "./mavenPackageChanges"
 import type { MavenEvidenceReader } from "./mavenPackageEvidence"
 import { loadNpmPackageChanges } from "./npmPackageChanges"
-import { groupPackageChanges } from "./packageChangeCandidates"
+import { createNugetRegistry, type NugetEvidenceReader } from "./nugetPackageEvidence"
+import { listReportedChanges } from "./packageChangeList"
 import { listReportedGaps } from "./packageCoverage"
 import { type PackageDependency, readDependencies } from "./packageDependencies"
 import { isCargoManifest, isJvmBuildFile, isPackageManifestPath } from "./packageManifestPaths"
@@ -49,6 +52,7 @@ export type PackageChangeRead = {
 	loadPythonEvidence?: PythonEvidenceReader
 	loadRustEvidence?: RustEvidenceReader
 	loadPackagistEvidence?: PackagistEvidenceReader
+	loadNugetEvidence?: NugetEvidenceReader
 	// a Maven or Gradle build needs published POMs to decide its versions before any release is read
 	mavenCentralReader?: MavenCentralReader
 	loadMavenEvidence?: MavenEvidenceReader
@@ -66,6 +70,7 @@ const UNVERIFIED_ACTION_REASONS: Partial<Record<PackageEcosystem, string>> = {
 	cargo: UNVERIFIED_CRATE_REASON,
 	maven: "Couldn’t verify the line that declares this package or its call site.",
 	composer: "Couldn’t verify the line that requires this package or its call site.",
+	nuget: "Couldn’t verify the line that decides this package’s version or its call site.",
 }
 
 /**
@@ -93,8 +98,9 @@ export async function findPackageChangeFindings(
 		packageCoverageGaps,
 		signal,
 	})
-	packageChanges.push(
-		...(await loadGoModuleChanges({ dependencies: goDependencies, packageChangeRead, packageCoverageGaps, signal })),
+	appendItems(
+		packageChanges,
+		await loadGoModuleChanges({ dependencies: goDependencies, packageChangeRead, packageCoverageGaps, signal }),
 	)
 	const pythonPackageChanges = await loadPythonPackageChanges(
 		dependencies,
@@ -102,9 +108,9 @@ export async function findPackageChangeFindings(
 		packageCoverageGaps,
 		signal,
 	)
-	packageChanges.push(...pythonPackageChanges.changes)
+	appendItems(packageChanges, pythonPackageChanges.changes)
 	let hasRegistryEvidence = pythonPackageChanges.hasEvidence
-	for (const createPackageRegistry of [createCratesIoRegistry, createPackagistRegistry]) {
+	for (const createPackageRegistry of [createCratesIoRegistry, createPackagistRegistry, createNugetRegistry]) {
 		const registryPackageChanges = await loadRegistryPackageChanges({
 			packageRegistry: createPackageRegistry(packageChangeRead, signal),
 			dependencies,
@@ -113,7 +119,7 @@ export async function findPackageChangeFindings(
 			stopRequested: options.stopRequested,
 			signal,
 		})
-		packageChanges.push(...registryPackageChanges.packageChanges)
+		appendItems(packageChanges, registryPackageChanges.packageChanges)
 		hasRegistryEvidence ||= registryPackageChanges.hasEvidence
 	}
 
@@ -132,13 +138,17 @@ export async function findPackageChangeFindings(
 		packageCoverageGaps.push({ packageCoverageReason: "No direct registry dependencies could be checked." })
 	}
 
-	// Keep an exhausted Python, Rust, Composer or Maven lookup ungraded through publication and recovery.
+	// Keep an exhausted Python, Rust, Composer, NuGet or Maven lookup ungraded through publication and recovery.
 	const isStackHealthUngraded = isUngradedStack({
 		dependencies: allDependencies,
 		hasUnknownPackages: mavenPackageChanges.hasUnknownPackages,
 		hasRegistryEvidence: hasRegistryEvidence || mavenPackageChanges.hasEvidence,
 	})
-	const rankedPackageChanges = groupPackageChanges(allPackageChanges, allDependencies)
+	const rankedPackageChanges = groupPackageChanges({
+		packageChanges: allPackageChanges,
+		dependencies: allDependencies,
+		snapshotFiles,
+	})
 	// Deterministic package evidence remains publishable even if the optional ranking cannot start.
 	let ending: "finished" | "partial" | "stoppedAtBudget" = "finished"
 	let packageRankingResult: Awaited<ReturnType<typeof rankPackageFeatureAdoptions>> = { packageRankingCostDollars: 0 }
@@ -168,7 +178,7 @@ export async function findPackageChangeFindings(
 	}
 	cachePackageRankingScores?.()
 	// Attach verified Inspection Finding fingerprints to the ordered actions.
-	const orderedPackageChanges = selectInspectionPackageChanges(rankedPackageChanges)
+	const orderedPackageChanges = listReportedChanges(rankedPackageChanges, packageCoverageGaps)
 	const { inspectionFindings, fixGuidanceByPackageChangeActionId } = verifyPackageChanges({
 		orderedPackageChanges,
 		onRefusal: (decision) => recordDecision(pass, decision),
@@ -176,7 +186,7 @@ export async function findPackageChangeFindings(
 		snapshotFiles: packageFiles,
 		packageManifests,
 	})
-	// Publish a Python, Rust, Composer or Maven action only with verified Fix Prompt evidence.
+	// Publish a Python, Rust, Composer, NuGet or Maven action only with verified Fix Prompt evidence.
 	const publishablePackageChanges = orderedPackageChanges.filter((row) => {
 		const unverifiedReason = row.ecosystem && UNVERIFIED_ACTION_REASONS[row.ecosystem]
 		if (!unverifiedReason || row.inspectionFindingFingerprint) {
@@ -211,7 +221,7 @@ type IsUngradedStackOptions = {
 	dependencies: PackageDependency[]
 	// A Maven or Gradle build file left a package or its version unknown.
 	hasUnknownPackages: boolean
-	// PyPI, crates.io, Packagist or Maven Central listed the version of at least one package.
+	// PyPI, crates.io, Packagist, NuGet or Maven Central listed the version of at least one package.
 	hasRegistryEvidence: boolean
 }
 
@@ -230,15 +240,17 @@ async function readMetadataManifests(
 ): Promise<SourceReaderPackageManifest[]> {
 	// keep the manifests with text. an oversized manifest is listed with no text
 	const isManifest = (filePath: string): boolean =>
-		isPackageManifestPath(filePath) || isJvmBuildFile(filePath) || posix.basename(filePath) === "go.work"
+		[isPackageManifestPath, isJvmBuildFile, isMsbuildFile].some((isKnownManifest) => isKnownManifest(filePath)) ||
+		posix.basename(filePath) === "go.work"
 	const manifestFiles = new Map([...metadataFiles].filter(([filePath, fileText]) => fileText && isManifest(filePath)))
 	if (!manifestFiles.size) {
 		return []
 	}
-	// a Cargo workspace root resolves what its members inherit, so read the selected Cargo manifests again beside it
-	if (manifestFiles.keys().some(isCargoManifest)) {
-		for (const [filePath, fileText] of snapshotFiles) {
-			if (isCargoManifest(filePath)) {
+	// a Cargo workspace root and a shared file of .NET change what the manifests below them say, so read the selected
+	// manifests of their kind again beside them
+	for (const isSharedManifest of [isCargoManifest, isMsbuildFile]) {
+		if (manifestFiles.keys().some(isSharedManifest)) {
+			for (const [filePath, fileText] of snapshotFiles.entries().filter(([path]) => isSharedManifest(path))) {
 				manifestFiles.set(filePath, fileText)
 			}
 		}

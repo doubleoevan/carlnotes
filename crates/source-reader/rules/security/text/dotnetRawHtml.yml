@@ -1,0 +1,16 @@
+# finds a line of a Razor file or of an older ASP.NET page that writes a value with no escape
+checkName: rawHtml
+subject: injection
+observation: template output that is not escaped
+fileFilter:
+  path: dotnetPagePath
+any:
+  - text: wholeLine
+    pattern: razorRawOutput
+    unlessText: safeRazorOutput
+  - text: wholeLine
+    pattern: webFormsRawOutput
+    unlessText: safeWebFormsOutput
+    path: webFormsPath
+  - text: wholeLine
+    pattern: scriptTextInAttribute

@@ -1,5 +1,5 @@
-// Fetch a public package document from npm, the Go module proxy, PyPI, crates.io, Maven Central or Packagist.
-import { retryOperation, throwIfTransientResponse } from "@carlnotes/server/inspectionRetry"
+// Fetch a public package document from npm, the Go module proxy, PyPI, crates.io, Maven Central, Packagist or NuGet.
+import { isTransientDependency, retryOperation, throwIfTransientResponse } from "@carlnotes/server/inspectionRetry"
 import { fetchPublicUrl, readBoundedBody } from "@carlnotes/server/publicFetch"
 import { setNewestEntry } from "./setNewestEntry"
 
@@ -21,6 +21,20 @@ export class PackageRegistryError extends Error {
 	constructor(readonly status: number) {
 		super("Package registry document unavailable")
 	}
+}
+
+/**
+ * Checks whether a registry refused a request because of the number of requests.
+ */
+export function isRequestLimit(requestError: unknown): boolean {
+	return requestError instanceof Error && "status" in requestError && requestError.status === 429
+}
+
+/**
+ * Checks whether a read failed because the registry is down. A response about one package says nothing about the others.
+ */
+export function isRegistryOutage(readError: unknown): boolean {
+	return !(readError instanceof PackageRegistryError) && isTransientDependency(readError, "registry")
 }
 
 /**

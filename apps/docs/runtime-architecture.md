@@ -105,12 +105,13 @@ or a worker's restart resumes it and pays for no call twice.
 A repeat Inspection's estimate comes from a read of the repository. `previewInspectionReadWorkflow` runs every estimate
 that a person asks for on the inspections worker, so the api holds no source. A selection of 50,000,000 bytes or less
 runs on the `inspection-previews` queue, which has two slots of its own on a replica, and a larger one takes a slot
-beside the finding passes on `inspections`. The scheduled sweep reads a small selection itself and sends a larger one to
-the worker. The preview's one attempt has 5 minutes. The web and mobile apps poll: each request waits up to 4 seconds
-and returns a 202 while the preview runs, for up to 85 seconds. A client that does not poll waits up to 90 seconds, and
-the sweep waits the 5 minutes. If the wait ends first, the estimate is unavailable and nothing is charged, the preview
-keeps running, and a repeated request joins it. Redis keeps a person's quotes for 15 minutes, so the start that confirms
-an estimate reads no source. A scheduled Inspection whose preview fails waits for a later sweep.
+beside the finding passes on `inspections`. The scheduled sweep reads a small selection itself, one at a time and with
+45 seconds and 512 MiB for the source reader, and sends a larger one to the worker. The preview's one attempt has 5
+minutes. The web and mobile apps poll: each request waits up to 4 seconds and returns a 202 while the preview runs, for
+up to 85 seconds. A client that does not poll waits up to 90 seconds, and the sweep waits the 5 minutes. If the wait
+ends first, the estimate is unavailable and nothing is charged, the preview keeps running, and a repeated request joins
+it. Redis keeps a person's quotes for 15 minutes, so the start that confirms an estimate reads no source. A scheduled
+Inspection whose preview fails waits for a later sweep.
 
 The source reader, a Rust binary in `crates/source-reader/`, parses the files in a process of its own before the first
 model call. It returns the repository map, the static check candidates and the package call sites. It reads files as

@@ -3,9 +3,9 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{MAXIMUM_CHAIN_CALLS, OpenNode, declare_local};
-use crate::jvm_syntax::facts::{CoroutineDispatcher, FactId, JvmContext, JvmContextKind, NO_FACT, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::java_reader::JavaReader;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::{ContextFact, ContextKind, FactId, NO_FACT, UNKNOWN_EXPRESSION};
 
 impl<'tree> JavaReader<'_, 'tree> {
     /// Opens a lambda. A lambda that a call takes is a context with the call's name and receiver.
@@ -23,17 +23,13 @@ impl<'tree> JavaReader<'_, 'tree> {
         let call_name = call_node
             .child_by_field_name("name")
             .map_or(NO_FACT, |name_node| self.fact_builder.intern(self.text(name_node)));
-        let jvm_context = JvmContext {
-            parent: NO_FACT,
-            kind: JvmContextKind::Lambda,
+        let context_fact = ContextFact {
             name: call_name,
             receiver: receiver_id,
-            has_literal_source: false,
-            is_awaited: false,
-            dispatcher: CoroutineDispatcher::Unset,
             is_moved_by_chain: self.is_moved_by_chain(call_node),
+            ..ContextFact::new(ContextKind::Lambda)
         };
-        self.fact_builder.enter_context(lambda_node, jvm_context);
+        self.fact_builder.enter_context(lambda_node, context_fact);
         self.declare_lambda_parameters(lambda_node, receiver_id);
     }
 

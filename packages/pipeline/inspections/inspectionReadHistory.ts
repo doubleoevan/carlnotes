@@ -76,6 +76,7 @@ const LATER_SYNTAX_LANGUAGE_PATH_PATTERNS: Record<string, RegExp> = {
 	java: /\.java$/i,
 	kotlin: /\.kts?$/i,
 	php: PHP_PATH_PATTERN,
+	csharp: /\.cs$/i,
 }
 
 // the base list of languages, which every reader of map version 2 parsed as syntax

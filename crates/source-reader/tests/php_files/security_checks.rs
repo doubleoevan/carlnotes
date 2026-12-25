@@ -404,6 +404,8 @@ fn finds_raw_output_in_a_template() {
 {{-- {!! $order->note !!} --}}
 <script>const order = {!! json_encode($order) !!}</script>
 {!! !empty($note) ? $note : '' !!}
+<p>{!! e($order->name) !!} {!! $order->note !!}</p>
+<p>{!! e($order->name) !!} {!! e($order->note) !!}</p>
 "#;
     let twig_text = r#"<h1>{{ order.note }}</h1>
 <p>{{ order.note|raw }}</p>
@@ -419,15 +421,17 @@ fn finds_raw_output_in_a_template() {
   Note: {{ order.note | striptags() | raw }}
 {% set note = order.note|striptags|raw %}
   value="{{ order.note|striptags|raw }}"
+<p>{{ order.name|e|raw }} {{ order.note|raw }}</p>
+<p>{{ order.name|e|raw }} {{ order.note|e|raw }}</p>
 "#;
     let (blade_path, twig_path) = ("resources/views/order.blade.php", "templates/order.html.twig");
     let read_result = read_files("security", &[(blade_path, blade_text), (twig_path, twig_text)]);
 
     // expect what the rule saw in each candidate, because the Security checks reject one with no observation
     let to_check_text = |check_line| format!("rawHtml:{check_line} template output that is not escaped");
-    assert_eq!(list_checks(&read_result, blade_path), [2, 5, 11].map(to_check_text));
+    assert_eq!(list_checks(&read_result, blade_path), [2, 5, 11, 12].map(to_check_text));
     assert_eq!(
         list_checks(&read_result, twig_path),
-        [2, 3, 5, 9, 11, 14].map(to_check_text)
+        [2, 3, 5, 9, 11, 14, 15].map(to_check_text)
     );
 }

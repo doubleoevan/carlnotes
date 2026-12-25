@@ -99,27 +99,28 @@ built and published by CI:
    `SOURCE_READER_PATH` only to run another build. The inspections worker runs the binary with `--version` at its start
    and stops if the binary is missing or its rules version differs from the code's.
 
-PHP support adds about 20 seconds to a release build of the reader and 380 MiB to its peak memory. Both crates were
-measured on 2026-12-24, side by side with four jobs each: `main`'s crate with Java and Kotlin support, and the same
-crate with PHP. Each value is the higher of two runs.
+C# support adds about 14 seconds to a release build of the reader and 430 MiB to its peak memory. Both crates were
+measured on 2026-12-25, side by side with four jobs each: `main`'s crate with PHP support, and the same crate with C#.
+Each value is from one run.
 
-| Measure | With Java and Kotlin | With PHP |
+| Measure | With PHP | With C# |
 | --- | ---: | ---: |
-| `cargo test --locked` from a clean build directory | 54.6 s, 777 MiB peak | 77.4 s, 1,039 MiB peak |
-| `cargo build --release --locked` from a clean build directory | 50.8 s, 877 MiB peak | 71.1 s, 1,257 MiB peak |
-| Both commands with the dependencies built | 78.8 s | 107.8 s |
-| A release build in a linux/amd64 container on the same Mac, four cores and 7 GB, one run | 85 s, 1.45 GB peak | 110 s, 1.72 GB peak |
-| Release binary on macOS | 17.0 MB | 20.8 MB |
-| The reader's own peak memory at 345 MB of TypeScript | 154 MB | 158 MB |
+| `cargo test --locked` from a clean build directory | 63.9 s, 1,043 MiB peak | 85.8 s, 1,282 MiB peak |
+| `cargo build --release --locked` from a clean build directory | 72.8 s, 1,299 MiB peak | 86.8 s, 1,725 MiB peak |
+| Both commands with the dependencies built | 100.8 s | 128.1 s |
+| A release build in a linux/amd64 container on the same Mac, four cores and 7 GB | 116 s, 1.87 GB peak | 139 s, 2.38 GB peak |
+| Release binary on macOS | 21.0 MB | 46.7 MB |
+| The reader's own peak memory at 345 MB of this repository's files | 100 MB | 106 MB |
 
-The binary takes 22.4 MB for linux/amd64, 4.2 MB more than before. The first two rows give the largest process, and the
-container row the whole container. The container compiled the crates that the Mac already held, so its time leaves out
-the downloads of the Dockerfile's fallback compile.
+The binary takes 48.6 MB for linux/amd64, 25.9 MB more than before. 18.6 MB of that are the packed tables of the NuGet
+packages, which only a Tech Stack read opens. The first two rows give the largest process, and the container row the
+whole container. The container compiled the crates that the Mac already held, so its time leaves out the downloads of
+the Dockerfile's fallback compile.
 
-The first three rows are from an 18-core laptop. CI's `source-reader` job took 3 minutes and 43 seconds for Java and
-Kotlin, 182 seconds of them for both commands. With PHP the clean builds take 41% longer on the laptop, so the job needs
-about five minutes. Its limit is 30 minutes and its runner has 7 GB. The first push that changes the crate is the proof,
-so read the job's duration in that run.
+The first three rows are from an 18-core laptop. CI's `source-reader` job took 4 minutes and 42 seconds for PHP, 212
+seconds of them for both commands. With C# the clean builds take 26% longer on the laptop, so the job needs about six
+minutes. Its limit is 30 minutes and its runner has 7 GB. The first push that changes the crate is the proof, so read
+the job's duration in that run.
 
 A reader change reaches production in one push: CI publishes the new tag before it starts the release, and the release
 builds the `worker` image that pulls it. Because the tag is a hash of the crate's files, a Dockerfile that builds a
@@ -844,6 +845,8 @@ filled in by hand.
      make the lookups of Rust crates faster.
    - Packagist: one request every 1.2 seconds, shared by every inspection. It allows ten requests at once and has no
      key and no plan. More worker replicas do not make the lookups of Composer packages faster.
+   - nuget.org: it publishes no limit for reads, so no slot paces the lookups of .NET packages. An Inspection stops
+     asking after three packages in a row that nuget.org limits, and its report names the rest as not checked.
    - Exa and Firecrawl: the plan's monthly searches and scrapes. A spent Firecrawl credit warns once an hour as
      `firecrawl-credit-spent`, and until it is topped up every new page is scored on its snippet and read again by
      the next Scan that finds it.
@@ -1088,9 +1091,9 @@ apart from them, 1 fallback publication at once, so a fallback never waits behin
 1.4 GB of its 4 GB at most, and the rest wait. If `temporal-worker` is killed for memory while large Inspections finish,
 lower `COMPARISON_CONCURRENCY` in `apps/worker/workflows/runInspectionActivities.ts` or give the service more
 memory. Each Inspection stores its selection as encrypted pages in `inspection_steps`, about 1.33 times its size, so
-about 460 MB at the limit. Its read evidence at the limit is under 30 MB for TypeScript, about 32 MB for PHP and about
-42 MB for Java and Kotlin, in the Inspection's row and again in the repository's. The
-[measurement record](telemetry-coverage.md#comparing-readers) has all three.
+about 460 MB at the limit. Its read evidence at the limit is under 30 MB for TypeScript, about 27 MB for C#, about
+32 MB for PHP and about 42 MB for Java and Kotlin, in the Inspection's row and again in the repository's. The
+[measurement record](telemetry-coverage.md#comparing-readers) has all four.
 
 An Inspection's podcast episode records as a child workflow on `inspections`, and its activities run on the podcast
 episode queues: its script and publish on `episode-recordings`, a scheduled Inspection's chapters on

@@ -1,15 +1,19 @@
 // the read plan tests' shared baseline: the files of a last read and of the next commit, the last read's evidence, a
 // baseline from before the support of a later language, a Performance read of the next commit that is planned against a
-// stored baseline, and the read evidence that a finished pass stores
+// stored baseline, the repository of a preview, and the read evidence that a finished pass stores
 import { spyOn } from "bun:test"
+import { DEFAULT_INSPECTION_MODEL } from "@carlnotes/contracts/enums"
 import { SYNTAX_LANGUAGES } from "@carlnotes/contracts/sourceReader"
 import { type SentQuery, stubConnectionPool, toSelectionRow, toTableUpdates } from "@carlnotes/db/connectionPoolStub"
+import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import * as aliases from "@carlnotes/models/inspectionModelAliases"
 import { planInspectionRead } from "./inspectionReadEvidence"
 import { decodeReadEvidence, type InspectionReadEvidence, type InspectionReadPlan } from "./inspectionReadHistory"
 import { toStoredInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey } from "./inspectionScopes"
+import * as inspectionSnapshot from "./inspectionSnapshot"
+import * as installedRepositoryReader from "./installedRepositoryReader"
 import type { RepositoryReader } from "./repositoryReader"
 import { readTestMap, toTestReadEvidence } from "./sourceReadTestFixtures"
 
@@ -61,21 +65,10 @@ const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey("
 export const EARLIER_POLICY_KEY = [scopeVersion, Number(fileRulesVersion) - 1, ...otherVersions].join(".")
 
 /**
- * Returns a complete read at the last commit whose reader took Java and Kotlin as lines and parsed every other
+ * Returns a complete read at the last commit whose reader took the given languages as lines and parsed every other
  * language.
  */
-export function toBaselineWithoutJvmSyntax(lastReadFiles: Map<string, string>): InspectionReadEvidence {
-	return toBaselineWithoutSyntax(lastReadFiles, ["java", "kotlin"])
-}
-
-/**
- * Returns a complete read at the last commit whose reader took PHP as lines and parsed every other language.
- */
-export function toBaselineWithoutPhpSyntax(lastReadFiles: Map<string, string>): InspectionReadEvidence {
-	return toBaselineWithoutSyntax(lastReadFiles, ["php"])
-}
-
-function toBaselineWithoutSyntax(
+export function toBaselineWithoutSyntax(
 	lastReadFiles: Map<string, string>,
 	lineBasedLanguages: string[],
 ): InspectionReadEvidence {
@@ -136,6 +129,59 @@ export function planNextCommitRead(
 		ownerFull: false,
 		inspectionPayer: "platform",
 	})
+}
+
+/**
+ * Stubs a Topic's Performance repository for a preview: the model's identity, its row with the read baseline, and
+ * GitHub's repository with the snapshot at the next commit.
+ */
+export function stubPreviewedRepository(
+	readBaseline: InspectionReadEvidence,
+	snapshotFiles: Map<string, string>,
+): void {
+	spyOn(aliases, "readInspectionAliasIdentity").mockResolvedValue("fixture")
+
+	// the repository's row as the preview authorizes it, and its row with the read baseline for the plan
+	const authorizedRepository = {
+		topicId: "topic-1",
+		ownerId: "owner-1",
+		inspectionKind: "performance",
+		inspectionModel: DEFAULT_INSPECTION_MODEL,
+		githubRepositoryId: 42,
+		githubOwner: "acme",
+		githubName: "shop",
+		defaultBranch: "main",
+		repositoryVisibility: "public",
+		inspectedCommitSha: LAST_COMMIT_SHA,
+		hasReadBaseline: true,
+		inspectableBytes: 20_000,
+	}
+	stubConnectionPool((poolQuery) => {
+		if (!poolQuery.text.includes('from "topic_repositories"')) {
+			return []
+		}
+		// the authorization asks only whether a baseline is stored. the estimate of past reads selects no baseline
+		if (poolQuery.text.includes('"read_baseline" is not null')) {
+			return [toSelectionRow(authorizedRepositoryColumns, authorizedRepository)]
+		}
+		return poolQuery.text.includes('"read_baseline"')
+			? [toRepositoryRowWithBaseline({ readEvidence: readBaseline })]
+			: []
+	})
+
+	// GitHub's repository with its default branch at the next commit, and the stored snapshot
+	const repositoryMetadata = { githubOwner: "acme", githubName: "shop", githubRepositoryId: 42, defaultBranch: "main" }
+	const repositoryReader = {
+		readRepositoryById: async () => ({ ...repositoryMetadata, visibility: "public", isArchived: false }),
+		readDefaultBranchCommit: async () => NEXT_COMMIT_SHA,
+		compareCommits: async () => ({ isAncestor: true, commitCount: 1 }),
+		listTree: async () => [...snapshotFiles.keys()].map((filePath) => ({ path: filePath, size: 1 })),
+		readFiles: async () => new Map(),
+	}
+	spyOn(installedRepositoryReader, "inspectionRepositoryReader").mockResolvedValue(
+		repositoryReader as unknown as RepositoryReader,
+	)
+	spyOn(inspectionSnapshot, "readInspectionSnapshot").mockResolvedValue(snapshotFiles)
 }
 
 /**

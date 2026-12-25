@@ -1,5 +1,6 @@
-// the scaled snapshot tests: Python projects, Cargo workspaces, Gradle builds and Composer projects scale by whole
-// modules, each copy of a workspace or a build resolves its own calls, and a tree of none of them scales file by file
+// the scaled snapshot tests: Python projects, Cargo workspaces, Gradle builds, Composer projects and .NET solutions scale
+// by whole modules, each copy of a workspace or a build resolves its own calls, and a tree of none of them scales file by
+// file
 import { expect, test } from "bun:test"
 import { readSnapshotSource } from "@carlnotes/pipeline/inspections/readAvailableSource"
 import { measureSnapshotSize, scaleSnapshot } from "./inspectionReaderBenchmark"
@@ -349,6 +350,87 @@ test("each scaled copy of a Composer project resolves its own class, facade and 
 			`OrderBook in ${copyFolder}/app/Books/OrderBook.php`,
 			`open in ${copyFolder}/app/Books/OrderBook.php`,
 		])
+	}
+	expect(sourceRead.map.files.flatMap((sourceFile) => sourceFile.unresolved)).toEqual([])
+})
+
+// a .NET solution whose api calls a class of its other project. each file is its header and its body
+const visitsControllerFile = {
+	header:
+		"\uFEFF// the visits\n#nullable enable\nusing Acme.Clinic;\nusing static System.Math;\nusing Clock = System.TimeProvider; // the time\n\nnamespace Acme.Api;\n",
+	body: "\npublic class VisitsController\n{\n    public string Read(VisitStore store) => store.LoadNote();\n}\n",
+}
+const visitStoreFile = {
+	header: "using System.IO;\n",
+	body: 'namespace Acme.Clinic\n{\n    using System.Text;\n\n    public class VisitStore\n    {\n        public string LoadNote() => "note";\n    }\n}\n',
+}
+const programFile = {
+	header: "using Acme.Clinic;\n",
+	body: '\nusing var notes = File.OpenRead("notes.txt");\nusing (notes)\n{\n    new VisitStore().LoadNote();\n}\n',
+}
+const globalUsings = "global using System.Linq;\nglobal using Acme.Clinic;\n"
+const dotnetSolution = new Map([
+	["Acme.slnx", '<Solution>\n  <Project Path="api/Api.csproj" />\n</Solution>\n'],
+	[
+		"api/Api.csproj",
+		'<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup>\n    <ProjectReference Include="..\\clinic\\Clinic.csproj" />\n  </ItemGroup>\n</Project>\n',
+	],
+	["api/GlobalUsings.cs", globalUsings],
+	["api/Pages/Notes.cshtml", "@page\n<p>@Model.Note</p>\n"],
+	["api/Program.cs", programFile.header + programFile.body],
+	["api/VisitsController.cs", visitsControllerFile.header + visitsControllerFile.body],
+	["clinic/Clinic.csproj", '<Project Sdk="Microsoft.NET.Sdk" />\n'],
+	["clinic/VisitStore.cs", visitStoreFile.header + visitStoreFile.body],
+])
+
+test("scale C# projects with one header of usings and a namespace above the repeated types", () => {
+	const scaledSnapshot = scaleSnapshot(dotnetSolution, 30_000_000)
+	const snapshotSize = measureSnapshotSize(scaledSnapshot)
+	// require the full byte count under the archive's entry limit
+	expect(snapshotSize.inspectableBytes).toBeGreaterThanOrEqual(30_000_000)
+	expect(snapshotSize.filesRead).toBeLessThan(200_000)
+
+	// keep each header once. a namespace with a block and a using of a resource repeat with the body
+	for (const [filePath, { header: fileHeader, body: fileBody }] of [
+		["api/VisitsController.cs", visitsControllerFile],
+		["api/Program.cs", programFile],
+		["clinic/VisitStore.cs", visitStoreFile],
+	] as const) {
+		expect(scaledSnapshot.get(`copy-1/${filePath}`)).toBe(fileHeader + fileBody.repeat(16))
+	}
+
+	// keep the build files, a file of usings alone and a page as written
+	for (const keptPath of [
+		"Acme.slnx",
+		"api/Api.csproj",
+		"api/GlobalUsings.cs",
+		"api/Pages/Notes.cshtml",
+		"clinic/Clinic.csproj",
+	]) {
+		expect(scaledSnapshot.get(`copy-1/${keptPath}`)).toBe(dotnetSolution.get(keptPath))
+	}
+
+	// finish the last copy of the solution
+	expect(scaledSnapshot.size % dotnetSolution.size).toBe(0)
+	expect(scaleSnapshot(dotnetSolution, 1).size).toBe(dotnetSolution.size)
+})
+
+test("each scaled copy of a solution resolves the call from one project to the other", async () => {
+	// repeat the types that call by hand, then end the target inside the third copy, which is finished whole
+	const repeatedSolution = new Map([
+		...dotnetSolution,
+		["api/VisitsController.cs", visitsControllerFile.header + visitsControllerFile.body.repeat(16)],
+	])
+	const scaledSnapshot = scaleSnapshot(repeatedSolution, measureSnapshotSize(repeatedSolution).inspectableBytes * 2 + 1)
+	expect(scaledSnapshot.size).toBe(dotnetSolution.size * 3)
+	const sourceRead = await readSnapshotSource({ snapshotFiles: scaledSnapshot, inspectionKind: "performance" })
+	expect(sourceRead.readerFailure).toBeUndefined()
+
+	// resolve every repeated call to the class of the same copy
+	for (const copyFolder of ["copy-0", "copy-1", "copy-2"]) {
+		const storeCall = `LoadNote in ${copyFolder}/clinic/VisitStore.cs`
+		const controllerCalls = toResolvedCalls(sourceRead.map.files, `${copyFolder}/api/VisitsController.cs`)
+		expect(controllerCalls).toEqual(Array.from({ length: 16 }, () => storeCall))
 	}
 	expect(sourceRead.map.files.flatMap((sourceFile) => sourceFile.unresolved)).toEqual([])
 })

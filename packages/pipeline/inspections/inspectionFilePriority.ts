@@ -1,6 +1,15 @@
 // order a selection's files by what an Inspection needs first, and keep the ones that fit the size limit
 import { toSourceRootPath } from "@carlnotes/contracts/inspectionPackageChanges"
-import { isJvmTest, isPhpTest, isProjectManifest, isPythonTest, isReadmePath, isRustTest } from "./inspectionFileRules"
+import { isDotnetBuildFile } from "./dotnetManifestPaths"
+import {
+	isDotnetTest,
+	isJvmTest,
+	isPhpTest,
+	isProjectManifest,
+	isPythonTest,
+	isReadmePath,
+	isRustTest,
+} from "./inspectionFileRules"
 import { isRulebookPath } from "./inspectionRulebook"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
@@ -37,7 +46,7 @@ export function selectInspectionFiles(candidates: RepositoryTreeEntry[], limit: 
 
 // Keep governing files and production code ahead of supporting material.
 function selectionPriority(path: string): number {
-	if (isRulebookPath(path) || isProjectManifest(path)) {
+	if (isRulebookPath(path) || isProjectManifest(path) || isDotnetBuildFile(path)) {
 		return 0
 	}
 	// Rank generated and documentation files last. A source root's package or a PHP namespace is no such folder.
@@ -54,7 +63,8 @@ function selectionPriority(path: string): number {
 
 // Keep applicability independent of a manifest's or rulebook's sorting priority.
 function supportGroup(filePath: string): number {
-	// Read a package below a Java or Kotlin source root and a PHP namespace as production code and never as a category.
+	// Read a package below a Java or Kotlin source root and a PHP or .NET namespace as production code and never as a
+	// category.
 	const sourceRootPath = toSourceRootPath(filePath)
 	if (/(^|\/)(examples?|samples?|demos?)\//i.test(sourceRootPath)) {
 		return 4
@@ -63,9 +73,9 @@ function supportGroup(filePath: string): number {
 		return 3
 	}
 	// Keep unit and integration tests behind production code.
-	const isLanguageTest = [isPythonTest, isRustTest, isJvmTest, isPhpTest].some((isTestPath) =>
-		isTestPath(sourceRootPath),
-	)
+	const isLanguageTest =
+		isDotnetTest(filePath) ||
+		[isPythonTest, isRustTest, isJvmTest, isPhpTest].some((isTestPath) => isTestPath(sourceRootPath))
 	if (isLanguageTest || /(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\./i.test(sourceRootPath)) {
 		return 2
 	}

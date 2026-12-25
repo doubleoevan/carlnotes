@@ -59,7 +59,7 @@ impl StaticChecks {
         let has_own_walk = parsed_file.is_some_and(|parsed_file| {
             let is_walked_language = matches!(
                 parsed_file.language,
-                SyntaxLanguage::Python | SyntaxLanguage::Rust | SyntaxLanguage::Php
+                SyntaxLanguage::Python | SyntaxLanguage::Rust | SyntaxLanguage::Php | SyntaxLanguage::CSharp
             );
             is_walked_language || parsed_file.language.is_jvm()
         });

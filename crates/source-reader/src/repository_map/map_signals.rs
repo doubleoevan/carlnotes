@@ -104,8 +104,8 @@ impl MapSignals {
             "go" => Some(&self.go_patterns),
             "rust" => Some(&self.rust_patterns),
             "java" | "kotlin" => Some(&self.jvm_patterns),
-            // the walk of a PHP file lists its lines, and a template starts no work
-            "php" | "blade" | "twig" => None,
+            // the walk of a PHP or C# file lists its lines, and a template starts no work
+            "php" | "blade" | "twig" | "csharp" => None,
             _ => Some(&self.line_patterns),
         };
 

@@ -1,13 +1,25 @@
 import { type InspectionPackageChange, toPackagePageUrl } from "@carlnotes/contracts/inspectionPackageChanges"
 import { createGitHubRepositoryReader } from "./githubRepositoryReader"
+import { toHttpsRepositoryUrl } from "./githubRepositoryUrl"
 import { type NpmPackageMetadata, readNpmMetadata } from "./npmRegistry"
+import type { NugetDependencyGroup } from "./nugetDependencyGroups"
 import { createUpstreamEvidenceReader, type PackageUpstream } from "./packageUpstreamEvidence"
 import { isStableVersion } from "./packageVersions"
 
 // what a registry says about one version. a field that an ecosystem does not have is left out
 type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engines"> & {
 	// the runtimes that the release supports. Go, Rust and Java name the earliest version, and Composer names a range
-	engines?: { node?: string; bun?: string; go?: string; python?: string; rust?: string; java?: number; php?: string }
+	engines?: {
+		node?: string
+		bun?: string
+		go?: string
+		python?: string
+		rust?: string
+		java?: number
+		php?: string
+		// the target frameworks of a NuGet release, with the packages that it needs for each
+		dotnet?: NugetDependencyGroup[]
+	}
 	// the author took this release back. the rest of the package stays supported
 	isRetracted?: boolean
 	// Bind a maintainer's successor to the release that advertised it.
@@ -18,7 +30,7 @@ type PackageVersionMetadata = Omit<NpmPackageMetadata["versions"][string], "engi
 
 export type PackageReleaseEvidence = {
 	// the ecosystem whose version rules order the releases. an npm package and a Go module share one set of rules
-	ecosystem?: "pypi" | "maven" | "composer"
+	ecosystem?: "pypi" | "maven" | "composer" | "nuget"
 	// describe release history and coverage
 	packageRepositoryUrl?: string
 	latestStablePackageVersion: string
@@ -39,29 +51,46 @@ export type PackageReleaseEvidence = {
 }
 
 /**
- * Returns the runtimes that a change's new version supports, or undefined if none is known.
+ * Returns the runtimes that a change's new version supports, or undefined if the workspace has no such change.
  */
 export type ReleaseEnginesReader = (
 	packageChange: Pick<InspectionPackageChange, "targetPackageVersion" | "replacementPackageVersion">,
 ) => PackageVersionMetadata["engines"]
 
-/**
- * Creates the reader of the runtimes that a package's releases and its replacement's releases support. The reader keeps
- * their metadata alone, so the release notes are freed once the package's changes are collected.
- */
-export function createReleaseEnginesReader(
-	{ packageMetadataByVersion }: PackageReleaseEvidence,
-	replacementEvidence: PackageReleaseEvidence | null,
-): ReleaseEnginesReader {
-	const replacementMetadataByVersion = replacementEvidence?.packageMetadataByVersion ?? {}
+type CreateReleaseEnginesReaderOptions = {
+	// the changes that the reader is asked about
+	packageChanges: InspectionPackageChange[]
+	releaseEvidence: PackageReleaseEvidence
+	replacementEvidence: PackageReleaseEvidence | null
+}
 
-	// read the release that the change moves to, one of the replacement or one of the package itself
-	return ({ replacementPackageVersion, targetPackageVersion = "" }) => {
-		const versionMetadata = replacementPackageVersion
-			? replacementMetadataByVersion[replacementPackageVersion]
-			: packageMetadataByVersion[targetPackageVersion]
-		return versionMetadata?.engines
+/**
+ * Creates the reader of the runtimes that the new versions of a package's changes support. The reader keeps nothing of
+ * the other releases, so they are freed once the package's changes are collected.
+ */
+export function createReleaseEnginesReader({
+	packageChanges,
+	releaseEvidence: { packageMetadataByVersion },
+	replacementEvidence,
+}: CreateReleaseEnginesReaderOptions): ReleaseEnginesReader {
+	const enginesByVersion = new Map<string, PackageVersionMetadata["engines"]>()
+	const replacementEnginesByVersion = new Map<string, PackageVersionMetadata["engines"]>()
+
+	// a change moves to a release of the replacement or to one of the package itself. a release can name no runtime
+	for (const { replacementPackageVersion, targetPackageVersion = "" } of packageChanges) {
+		if (replacementPackageVersion) {
+			const replacementMetadata = replacementEvidence?.packageMetadataByVersion[replacementPackageVersion]
+			replacementEnginesByVersion.set(replacementPackageVersion, replacementMetadata?.engines ?? {})
+		} else {
+			enginesByVersion.set(targetPackageVersion, packageMetadataByVersion[targetPackageVersion]?.engines ?? {})
+		}
 	}
+
+	// a change is the same object or a copy with the same versions, so the versions find the release
+	return ({ replacementPackageVersion, targetPackageVersion = "" }) =>
+		replacementPackageVersion
+			? replacementEnginesByVersion.get(replacementPackageVersion)
+			: enginesByVersion.get(targetPackageVersion)
 }
 
 /**
@@ -109,11 +138,7 @@ function toPackageUpstream(packageName: string, { repository }: NpmPackageMetada
 		return undefined
 	}
 
-	// clean the listed url. npm lists a repository with a git prefix, scheme or suffix
-	const repositoryUrl = listedUrl
-		.replace(/^git\+/, "")
-		.replace(/^git:\/\//, "https://")
-		.replace(/\.git$/, "")
+	// a package of a larger repository names its folder
 	const directory = typeof repository === "object" ? repository.directory : undefined
-	return { ecosystem: "npm", packageName, repositoryUrl, directory }
+	return { ecosystem: "npm", packageName, repositoryUrl: toHttpsRepositoryUrl(listedUrl), directory }
 }

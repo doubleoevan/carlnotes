@@ -62,6 +62,13 @@ persistent outage lowers package coverage and retains the report. The wait for t
 stage's duration and in no retry counter. Keep Composer package names, source lines, repository addresses and response
 bodies out of PostHog, spans, Sentry and logs.
 
+C# uses the same client events, worker outcomes and reader measurements and adds no event, span or metric. A selected
+`.cs` file adds the full-read reason `baseline` if the baseline lists no C# among its syntax languages, and a resumed
+pass follows the Python rules. A Razor, WebForms or XAML page adds no reason, because the reader never counts it as
+parsed C#. A failed nuget.org request uses the registry retry counter. A persistent outage lowers package coverage and
+retains the report. Keep NuGet package names, source lines, feed addresses and response bodies out of PostHog, spans,
+Sentry and logs.
+
 The placeholders for private package servers add no event, span or metric. A model request and its trace hold the
 placeholder alone. A finding keeps the real names in one encrypted column, so keep those names out of PostHog, spans,
 Sentry and logs too.
@@ -188,21 +195,27 @@ each file's opening tag, namespace and `use` lines once and repeats the code bel
 and finishes the last copy. A Blade or Twig template stays as written, and so does a PHP file that opens with code and
 ends with HTML, or the reverse.
 
+For a C# measurement, run the same command on `evals/inspection-findings/repositories/clinic-scheduling/tree` for each
+of the four kinds. The tree holds its own project files, so `upgrades` needs no temporary tree. The benchmark keeps each
+file's usings and its file-scoped namespace once and repeats the types below them. A namespace with a block repeats with
+its types. A page and a project file stay as written, and the last copy is finished.
+
 For every language together, run it on `evals/inspection-findings/repositories`, which holds the fixture repositories of
-each language with full support. At 345 MB that tree is about 74,000 small files, 60% more than the PHP tree's. Measure
+each language with full support. At 345 MB that tree is about 63,000 small files, 40% more than the PHP tree's. Measure
 it after a change to the reader and after each new language, even if each language alone has headroom.
 
-On 2026-12-24 two slots read the four trees at 345 MB three times for each kind. The runs used the worker image with
-the Linux reader of all these languages, a fresh 8 GiB container for each kind, no network and amd64 emulation on an
-Apple silicon Mac that other work also loaded. Each value is the highest of the three runs. Every run met every limit,
-and no run left a measurement out.
+On 2026-12-24 two slots read the five trees at 345 MB three times for each kind. The runs used the worker image, a fresh
+8 GiB container for each kind, no network and amd64 emulation on an Apple silicon Mac that other work also loaded. The
+rows of C# and of every language together are from the Linux reader with C# support, and the other rows are from the
+reader before it. C#'s rows for Performance and Security are from its final version, which was measured on 2026-12-25.
+Each value is the highest of the three runs. Every run met every limit, and no run left a measurement out.
 
 ```text
 Tree             Kind          Files    Time  Reader tree  Reader binary  Static check child  Container  Highest share
-Every language   Performance  73,085  39.6 s     373.5 MB       293.6 MB       in the worker   3,376 MB          0.464
-Every language   Security     73,395  29.8 s     371.0 MB       288.9 MB    204.8 MB, 26.9 s   3,373 MB          0.461
-Every language   Quality      74,472  31.8 s     375.5 MB       293.2 MB     334.7 MB, 8.9 s   3,779 MB          0.466
-Every language   Tech Stack   65,311  32.4 s     378.0 MB       297.6 MB                none   3,650 MB          0.470
+Every language   Performance  62,730  42.9 s     374.2 MB       293.3 MB       in the worker   3,242 MB          0.476
+Every language   Security     63,000  33.3 s     373.3 MB       290.3 MB    192.7 MB, 20.3 s   3,016 MB          0.464
+Every language   Quality      63,794  34.4 s     368.3 MB       285.3 MB     351.2 MB, 9.3 s   3,561 MB          0.457
+Every language   Tech Stack   56,225  44.1 s     383.1 MB       299.8 MB                none   3,415 MB          0.489
 Rust             Performance  30,290  31.2 s     240.5 MB       158.2 MB       in the worker   2,928 MB          0.346
 Rust             Security     29,175  23.8 s     237.3 MB       155.3 MB    202.6 MB, 21.6 s   2,710 MB          0.315
 Rust             Quality      31,347  26.6 s     242.5 MB       160.3 MB     321.4 MB, 6.4 s   3,428 MB          0.399
@@ -215,22 +228,27 @@ PHP              Performance  45,084  37.7 s     369.0 MB       287.1 MB       i
 PHP              Security     44,880  27.3 s     350.4 MB       269.8 MB    177.8 MB, 22.0 s   3,161 MB          0.435
 PHP              Quality      46,428  30.5 s     346.6 MB       266.7 MB     299.7 MB, 8.3 s   3,580 MB          0.431
 PHP              Tech Stack   39,204  30.4 s     365.9 MB       285.2 MB                none   3,241 MB          0.454
+C#               Performance  34,770  39.2 s     375.4 MB       292.5 MB       in the worker   2,786 MB          0.466
+C#               Security     34,916  34.7 s     389.9 MB       307.8 MB    167.3 MB, 17.5 s   2,752 MB          0.484
+C#               Quality      36,000  37.6 s     367.3 MB       284.5 MB     325.1 MB, 7.1 s   2,683 MB          0.456
+C#               Tech Stack   32,994  40.8 s     378.3 MB       295.2 MB                none   3,877 MB          0.470
 ```
 
-The time has to stay below 45 s, the reader tree and the static check child below 402.7 MB each and the container below
-4,295 MB. Quality's clone search child peaked at 256.1 MB for 9.8 s, and every snapshot child stayed under 185 MB.
+The goal for the time is 45 s, half of what production allows a read, and up to 50 s is accepted while other work loads
+the Mac. The reader tree and the static check child have to stay below 402.7 MB each and the container below 4,295 MB.
+Quality's clone search child peaked at 257.4 MB for 11.3 s, and every snapshot child stayed under 185 MB.
 
-Each read parsed and mapped every file and did the work below. "Kept" counts the candidates that the static checks
-kept. For Tech Stack it counts the npm, Go and Python packages that the build files declare. The version of a crate and
+Each read parsed and mapped every file and did the work below. "Kept" counts the candidates that the static checks kept.
+For Tech Stack it counts the npm, Go, Python and NuGet packages that the build files declare. The version of a crate and
 of a Composer package needs `Cargo.lock` or `composer.lock`, which the benchmark leaves out, and a Java or Kotlin
 package's needs Maven Central. The unresolved imports are packages that two of the fixtures import and declare nowhere.
 
 ```text
 Tree             Kind               Bytes    Symbols  Imports  Unresolved  Source calls  Package calls  Candidates   Kept
-Every language   Performance  345,905,430  1,286,625   77,785       1,175       376,940              0     126,195    500
-Every language   Security     346,210,506  1,298,276   77,589       1,165       392,605              0      89,239  2,466
-Every language   Quality      345,843,792  1,292,704   77,256       1,160       390,920         35,032      14,848  2,097
-Every language   Tech Stack   346,266,631  1,319,475   77,843       1,205       386,564        856,032           0  9,158
+Every language   Performance  346,985,300  1,260,210   72,080         850       294,440              0     118,490    500
+Every language   Security     346,584,672  1,267,056   71,568         840       304,584              0      75,264  2,336
+Every language   Quality      345,535,692  1,259,514   71,142         835       302,771         25,217      13,360  2,159
+Every language   Tech Stack   346,327,316  1,282,449   71,795         865       299,636        895,967           0  7,439
 Rust             Performance  345,246,585  1,068,305   40,775           0       161,935              0      74,560    300
 Rust             Security     345,179,928  1,070,139   40,845           0       162,213              0     112,032  2,000
 Rust             Quality      345,226,833  1,064,637   40,635           0       161,379         59,211      18,576  2,065
@@ -243,9 +261,13 @@ PHP              Performance  345,023,432  1,442,688   60,996           0       
 PHP              Security     345,247,760  1,464,320   58,960           0       295,680              0      57,200  2,000
 PHP              Quality      345,003,840  1,457,664   58,692           0       294,336              0      14,016  1,158
 PHP              Tech Stack   345,335,562  1,454,112   54,351           0       285,120        948,024           0      0
+C#               Performance  345,396,640  1,182,180   56,730           0        78,080              0      97,600    500
+C#               Security     345,108,540  1,185,940   55,986           0        77,056              0      39,130  2,000
+C#               Quality      345,265,200  1,182,000   55,800           0        76,800              0       9,600  1,164
+C#               Tech Stack   345,276,711  1,184,118   56,212           0        78,208        994,097           0  3,055
 ```
 
-Eight earlier runs missed a limit and stay on record.
+Sixteen earlier runs missed a limit and stay on record.
 
 - Performance's reader tree held 416.2 MB, a share of 0.517, until each map entry took fewer bytes in the reader.
 - Quality's static check child held 406.4 MB, a share of 0.505, until its request left out the symbols of Java and
@@ -264,20 +286,46 @@ Eight earlier runs missed a limit and stay on record.
   and the garbage of each step was collected before the next one.
 - With PHP in that tree and mimalloc for the whole reader, Performance's reader tree held 429.7 MB, a share of 0.534.
   So only the parser takes its memory from mimalloc.
+- For C#, Tech Stack's reader tree held 407.2 MB, a share of 0.506, until the reader's lists took only the room that they
+  need and its link step ran on a thread of its own.
+- Performance took 45.1 s to 47.0 s for C# in five runs and 55.7 s for every language together, and Tech Stack took 48.2
+  s for every language together, while other programs also loaded the Mac. The second slot waits while the first one
+  hides the secrets in its files from the model. That search looks for the name of a secret first.
 
-The other languages lost nothing. The reader with Java and Kotlin support and the one with PHP gave the same result for
-this repository's 10,370 committed text files of up to 1 MB in every kind. At 345 MB of those files both took about 24 s
-on macOS, and the reader binary's peak was 154 MB and 158 MB.
+The other languages lost nothing. The reader with PHP support and the one with C# gave the same result for this
+repository's 10,167 committed text files of up to 1 MB in every kind. On 107 public repositories in PHP, Java, Kotlin
+and other languages the new reader finds one more raw HTML line and two more AI calls, and it lists more names of a file
+that uses packages over 200 times. At 345 MB of this repository's files they took 10.1 s and 10.2 s on macOS, and the
+reader binary's peak was 100 MB and 106 MB.
 
 The next Inspection compares against the read evidence, which is packed and encrypted. For the 345 MB Java and Kotlin
 tree it took 36.1 MB for Performance, 36.3 MB for Security, 36.3 MB for Quality and 35.6 MB for Tech Stack. It stored no
 source call, because every call in the tree names the file that declares its method or function. The PHP tree took 29.4
-to 30.5 MB with at most 1,782 stored calls, which go through a Laravel facade. With every language together it took 33.9
-to 34.5 MB with at most 2,410 stored calls. This repository's TypeScript at the same size took 27.8 MB with 7,624 stored
-calls. The Java and Kotlin source of React Native, Expo and their community modules, 11,493,526 bytes in 3,026 files,
-took 1.4 MB, which is 42 MB for 345 MB. Composer's own PHP code, 2,418,402 bytes in 614 files, took 0.22 MB, which is
-32 MB for 345 MB. Symbols take the most space: Java and Kotlin hold more than twice as many bytes of symbols as
-TypeScript of the same size.
+to 30.5 MB with at most 1,782 stored calls, which go through a Laravel facade. The C# tree took 26.2 to 26.5 MB and
+stored no call. With every language together it took 31.9 to 32.4 MB with at most 1,730 stored calls. This repository's
+TypeScript at the same size took 27.8 MB with 7,624 stored calls. The Java and Kotlin source of React Native, Expo and
+their community modules, 11,493,526 bytes in 3,026 files, took 1.4 MB, which is 42 MB for 345 MB. Composer's own PHP
+code, 2,418,402 bytes in 614 files, took 0.22 MB, which is 32 MB for 345 MB. Symbols take the most space: Java and
+Kotlin hold more than twice as many bytes of symbols as TypeScript of the same size.
+
+A read that fails is split until only the files that fail alone are left. One Performance slot read the C# tree in the
+same container, once with one file that fails at once in every batch that holds it:
+
+```text
+Read                                       Files     Time  Reader tree  Candidates  Container
+The whole tree, nothing fails             34,770   36.8 s     375.4 MB      97,600   646.7 MB
+One half of it as a batch                 17,385   19.3 s     289.5 MB      48,800   495.0 MB
+The split with the failing file           34,770  103.6 s     371.0 MB      97,600   813.1 MB
+  its last read of the other files        34,769   34.2 s     371.0 MB      97,600          -
+  a batch of 243 files or fewer                -    2.9 s     218.0 MB           -          -
+```
+
+Only the failing file stays unread. A file that fails late adds the time of each batch that holds it, and a split ends
+once its failed reads have taken an hour (`MAXIMUM_FAILED_READ_MS`).
+
+The scheduled sweep estimates a selection of up to 50 MB in its own job, which has one CPU and 1 GB. At 50 MB the reader
+took 5.7 to 6.8 s and 240 to 274 MB with 18 CPUs, and 11.1 to 14.0 s and 241 to 270 MB with one. Its limits there are
+45 s and 512 MiB.
 
 An ordinary run stops after the static candidates. It runs no eval, model call, enrichment or database write.
 

@@ -4,6 +4,7 @@ import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { z } from "zod"
 import { parseMavenXml } from "./mavenRegistry"
 import { compareMavenVersions, listFlavorReleases } from "./mavenVersions"
+import { toVersionTag, type VersionTag } from "./packageVersions"
 import type { RepositoryName, RepositoryReader, RepositoryRelease } from "./repositoryReader"
 
 // what a tag puts between an artifact's name and a version of the artifact
@@ -50,9 +51,6 @@ type ArtifactReleaseTags = {
 	// a root build file could not be read, so a bare version tag of the artifact may have been left out
 	hasFailedRead: boolean
 }
-
-// a tag with the listed version that it ends in and the text in front of the version
-type VersionTag = { tagName: string; tagPrefix: string; releaseVersion: string }
 
 // the root build file reads of one artifact's tags. a failed read ends the reads
 type ArtifactTagReads = { options: ArtifactReleaseTagsOptions; hasFailedRead: boolean }
@@ -133,17 +131,6 @@ function listNotedTags(
 		return isNewer ? [versionTag] : []
 	})
 	return notedTags.slice(0, MAX_NOTED_RELEASES)
-}
-
-function toVersionTag(tagName: string, toListedVersion: (versionText: string) => string): VersionTag | undefined {
-	// try each place where a number starts. the artifact's name can hold a number too
-	for (const { index: digitIndex } of tagName.matchAll(/(?<![\d.])\d/g)) {
-		const releaseVersion = toListedVersion(tagName.slice(digitIndex))
-		if (releaseVersion) {
-			return { tagName, tagPrefix: tagName.slice(0, digitIndex), releaseVersion }
-		}
-	}
-	return undefined
 }
 
 // keep the bare tags at which the root build file builds this artifact alone

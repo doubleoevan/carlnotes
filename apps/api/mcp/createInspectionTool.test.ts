@@ -169,7 +169,7 @@ test("create_inspection says what Tech Stack reads for an unsupported selection 
 	const unsupportedResult = await callTool("create_inspection", techStackArguments, ENTERPRISE_USER)
 	expect(unsupportedResult.isError).toBe(true)
 	expect(toResultText(unsupportedResult)).toContain(
-		"Select JavaScript or TypeScript with a package.json, Go with a go.mod, Python with a pyproject.toml, Pipfile or requirements file, Rust with a Cargo.toml, Java or Kotlin with a pom.xml, build.gradle or build.gradle.kts, or PHP with a composer.json.",
+		"Select JavaScript or TypeScript with a package.json, Go with a go.mod, Python with a pyproject.toml, Pipfile or requirements file, Rust with a Cargo.toml, Java or Kotlin with a pom.xml, build.gradle or build.gradle.kts, PHP with a composer.json, or C# with a .csproj file.",
 	)
 	expect(toStructured(unsupportedResult)).toMatchObject({ status: "refused", refusal: "unsupportedStack" })
 	expect(toStructured(unsupportedResult).confirmation).toBeUndefined()

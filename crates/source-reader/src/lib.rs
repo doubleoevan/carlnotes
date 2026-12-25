@@ -21,6 +21,7 @@ pub mod language;
 pub mod reading_linker;
 
 // hold what several languages share
+pub mod leading_comments;
 pub mod name_table;
 pub mod packed_numbers;
 pub mod repository_path;
@@ -28,12 +29,16 @@ pub mod syntax_tree;
 pub mod type_ref;
 
 // the syntax of each language
+pub mod csharp_syntax;
 pub mod go_syntax;
 pub mod jvm_syntax;
 pub mod php_syntax;
 pub mod python_syntax;
 pub mod rust_syntax;
 pub mod script_syntax;
+
+// what links the files of Java, Kotlin and C#
+pub mod typed_languages;
 
 // Follow dispatch keys between files.
 mod job_dispatch;

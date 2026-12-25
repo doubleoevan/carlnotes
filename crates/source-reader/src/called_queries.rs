@@ -46,8 +46,18 @@ impl CalledQueries {
         self.loop_calls.iter().map(|loop_call| loop_call.method_id).collect()
     }
 
+    /// Finds the first query among the methods with a body that can run for a called one, as the method and the line.
+    /// At least half of them have to run a query, as the methods of a repository for two databases do.
+    pub fn find_first_query(&self, running_methods: &[u32]) -> Option<(u32, u32)> {
+        let query_lines = running_methods
+            .iter()
+            .filter_map(|method_id| Some((*method_id, *self.query_lines.get(method_id)?)));
+        let is_enough = query_lines.clone().count() * 2 >= running_methods.len();
+        query_lines.min().filter(|_| is_enough)
+    }
+
     /// Lists the candidates of each file. `running_methods` holds the methods with a body that can run for each called
-    /// one. A call counts if at least half of them run a query, as the methods of a repository for two databases do.
+    /// one.
     pub fn list_candidates<'link>(
         &self,
         running_methods: &HashMap<u32, Vec<u32>>,
@@ -58,15 +68,7 @@ impl CalledQueries {
         // find the first method with a query for each called one
         let mut first_queries: HashMap<u32, (u32, u32)> = HashMap::new();
         for (called_method, method_ids) in running_methods {
-            let query_lines = method_ids.iter().filter_map(|method_id| {
-                let query_line = self.query_lines.get(method_id)?;
-                Some((*method_id, *query_line))
-            });
-
-            // count half of the methods as enough. the first of them names the query
-            if query_lines.clone().count() * 2 >= method_ids.len()
-                && let Some(first_query) = query_lines.min()
-            {
+            if let Some(first_query) = self.find_first_query(method_ids) {
                 first_queries.insert(*called_method, first_query);
             }
         }

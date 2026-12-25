@@ -2,7 +2,7 @@
 
 use tree_sitter::Node;
 
-use crate::php_syntax::leading_comments::LeadingComments;
+use crate::leading_comments::LeadingComments;
 use crate::read_result::{SourceSymbol, SymbolKind, to_container_text, to_line_number, to_start_line};
 use crate::syntax_tree::{to_end_line, to_line, to_text};
 

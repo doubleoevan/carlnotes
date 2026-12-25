@@ -7,10 +7,10 @@ fileFilter:
 any:
   - text: wholeLine
     pattern: bladeRawOutput
+    unlessText: safeTemplateOutput
   - text: wholeLine
     pattern: twigRawOutput
+    unlessText: safeTemplateOutput
 none:
-  - text: wholeLine
-    pattern: safeTemplateOutput
   - text: wholeLine
     pattern: templateComment

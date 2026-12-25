@@ -6,7 +6,7 @@ import { inspectionSubjects, performanceControlSubjects } from "./inspectionKind
 import { packageEcosystems } from "./inspectionPackageChanges"
 
 // the version of the static check rules that the source reader embeds
-export const SOURCE_READER_RULES_VERSION = 5
+export const SOURCE_READER_RULES_VERSION = 6
 
 // the exit codes that say why the source reader ended with no result. any other exit is a crash
 export const SOURCE_READER_EXIT_CODES = { invalidRequest: 2, timeLimit: 3, memoryLimit: 4 } as const
@@ -36,6 +36,7 @@ export const SYNTAX_LANGUAGES: readonly string[] = [
 	"java",
 	"kotlin",
 	"php",
+	"csharp",
 ]
 
 // where a Cargo dependency comes from. a workspace dependency that the workspace root does not declare is unresolved
@@ -55,6 +56,9 @@ export const sourceReaderRequest = z.strictObject({
 	inspectionKind: z.enum(inspectionKinds),
 	snapshotPath: z.string().min(1),
 	paths: z.array(z.string()),
+	// the C# files of the stream that the result does not name. the source reader takes only what they declare. a batch of
+	// a split read sends them, and a whole read never does
+	declarationPaths: z.array(z.string()).optional(),
 	limits: z.strictObject({
 		timeMs: z.int().min(1),
 		memoryBytes: z.int().min(1),
@@ -124,6 +128,8 @@ export type SourceReaderCandidate = z.infer<typeof sourceReaderCandidate>
 // one use of an imported package and how many calls share the use's line
 const sourceReaderPackageCallSite = z.strictObject({
 	ecosystem: z.enum(packageEcosystems),
+	// the package as the code imports it. a use in Java, Kotlin or PHP code has the full name of its class or function, and
+	// a use in C# code has every NuGet package that ships the used name, in lower case with a space between two
 	packageName: z.string().min(1),
 	subpath: z.string().optional(),
 	filePath: z.string(),
@@ -136,6 +142,47 @@ const sourceReaderPackageCallSite = z.strictObject({
 	additionalLines: z.array(z.tuple([z.int().nonnegative(), lineNumber])).optional(),
 })
 export type SourceReaderPackageCallSite = z.infer<typeof sourceReaderPackageCallSite>
+
+// a build file of .NET as written: a project file, a file that projects import or a packages.config. no property is
+// resolved and no condition is evaluated. a row holds its condition with those of the elements around it, and an empty
+// condition is one that the reader could not return
+const dotnetBuildFile = z.strictObject({
+	manifestKind: z.literal("dotnetBuildFile"),
+	path: z.string(),
+	sdk: z.string().optional(),
+	properties: z.array(
+		z.strictObject({
+			name: z.string(),
+			value: z.string(),
+			condition: z.string().optional(),
+			line: lineNumber,
+		}),
+	),
+	packages: z.array(
+		z.strictObject({
+			itemKind: z.enum(["packageReference", "globalPackageReference", "packageVersion"]),
+			action: z.enum(["include", "update", "remove"]),
+			packageName: z.string(),
+			// a version as written. it can hold a property such as $(SerilogVersion). a version that a condition of its own
+			// can leave out is an empty text
+			version: z.string().optional(),
+			versionOverride: z.string().optional(),
+			privateAssets: z.string().optional(),
+			condition: z.string().optional(),
+			line: lineNumber,
+		}),
+	),
+	// the line at which the rows end too early, because the XML is broken there or a list is full
+	firstUnreadLine: lineNumber.optional(),
+	// the lines of the selected build files that count for a project in the order in which the build reads them, the
+	// project's own lines among them. an import splits a file in two parts
+	buildFileParts: z.array(
+		z.strictObject({ path: z.string(), firstLine: lineNumber.optional(), lastLine: lineNumber.optional() }),
+	),
+	// the project files that the project references. both lists are empty for a file that is no project
+	projectPaths: z.array(z.string()),
+})
+export type DotnetBuildFile = z.infer<typeof dotnetBuildFile>
 
 // a Maven coordinate as a build file writes it. a version can hold a property such as ${jackson.version}
 const mavenDependency = z.strictObject({
@@ -350,6 +397,13 @@ const sourceReaderPackageManifest = z.discriminatedUnion("manifestKind", [
 				line: lineNumber,
 			}),
 		),
+	}),
+	dotnetBuildFile,
+	// a .sln or .slnx with the paths of its project files
+	z.strictObject({
+		manifestKind: z.literal("dotnetSolution"),
+		path: z.string(),
+		projectPaths: z.array(z.string()),
 	}),
 	mavenPom,
 	gradleBuild,

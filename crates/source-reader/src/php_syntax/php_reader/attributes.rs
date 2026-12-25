@@ -4,9 +4,9 @@ use tree_sitter::Node;
 
 use super::declarations::is_name_kind;
 use super::{ChildReading, PhpReader};
+use crate::leading_comments::LeadingComments;
 use crate::php_syntax::doc_comments::{DocAnnotation, find_annotation_value, read_doc_tags, to_first_annotation_text};
 use crate::php_syntax::facts::{AttributeTarget, EMPTY_LIST, FactId, NO_FACT, PhpAttribute, PhpExpression};
-use crate::php_syntax::leading_comments::LeadingComments;
 use crate::php_syntax::node_kinds::PhpKind;
 use crate::php_syntax::written_names::{NAME_SEPARATOR, to_last_part};
 use crate::read_result::to_line_number;

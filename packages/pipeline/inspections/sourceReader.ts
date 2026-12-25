@@ -9,6 +9,7 @@ import {
 } from "@carlnotes/contracts/sourceReader"
 import { sourceReaderPath } from "@carlnotes/server/inspectionSettings"
 import { listComposerLoadedFiles } from "./composerLoadedFiles"
+import { isCsharpPath } from "./inspectionFileRules"
 
 // the binary that cargo builds, at the same path in the repository and in the image
 const BUILT_SOURCE_READER_URL = new URL("../../../crates/source-reader/target/release/source-reader", import.meta.url)
@@ -19,9 +20,12 @@ const SOURCE_READER_THREADS = 2
 // the snapshot path that names the rest of standard input
 const STANDARD_INPUT_PATH = "-"
 
-// the files that imports resolve against. these files lead every stream
+// the files that imports and the names of packages resolve against. these files lead every stream
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?)$/
+	/(?:^|\/)(?:[Pp]ackages\.config|package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|[^/]+\.(?:csproj|props|targets|projitems|slnx?))$/
+
+// the files that can name a type of a C# file: C# code, and the pages and windows of .NET
+const CSHARP_TYPE_USER_PATTERN = /\.(?:ascx|aspx|axaml|cs|cshtml|master|razor|xaml)$/i
 
 // the share of each limit that the binary keeps, so that it stops on its own and the reader child reads its exit
 const BINARY_LIMIT_SHARE = 0.9
@@ -30,10 +34,12 @@ const BINARY_LIMIT_SHARE = 0.9
 export const READER_TIME_LIMIT_MS = 90_000
 export const READER_MEMORY_LIMIT_BYTES = 768 * 1024 * 1024
 
-// a run has the inspection kind whose rules the run uses, every selected path and the run's limits
+// a run has the inspection kind whose rules the run uses, every selected path, the files of other batches that the run
+// reads for their declared names alone, and the run's limits
 type SourceReaderRun = {
 	inspectionKind: InspectionKind
 	paths: string[]
+	declarationPaths?: string[]
 	timeLimitMs: number
 	memoryLimitBytes: number
 }
@@ -69,6 +75,7 @@ export function toSourceReaderPath(): string {
 export function toSourceReaderRequest({
 	inspectionKind,
 	paths,
+	declarationPaths = [],
 	timeLimitMs,
 	memoryLimitBytes,
 }: SourceReaderRun): SourceReaderRequest {
@@ -79,6 +86,7 @@ export function toSourceReaderRequest({
 		inspectionKind,
 		snapshotPath: STANDARD_INPUT_PATH,
 		paths,
+		...(declarationPaths.length > 0 && { declarationPaths }),
 		limits: {
 			timeMs: Math.floor(timeLimitMs * BINARY_LIMIT_SHARE),
 			memoryBytes: Math.floor(memoryLimitBytes * BINARY_LIMIT_SHARE),
@@ -97,6 +105,21 @@ export function toStreamFiles(
 ): Map<string, string> {
 	const manifestFiles = [...selectedFiles].filter(([filePath]) => isResolverManifestPath(filePath))
 	return new Map([...manifestFiles, ...listComposerLoadedFiles(selectedFiles), ...batchFiles])
+}
+
+/**
+ * Returns the C# files of the other batches. C# code and a page name no file that they use, so the reader needs the
+ * types that these files declare. It finds the types without a parse. A batch with neither needs none, and a read that
+ * is not split has none.
+ */
+export function toDeclarationFiles(
+	batchFiles: Map<string, string>,
+	selectedFiles: Map<string, string>,
+): Map<string, string> {
+	if (!batchFiles.keys().some((filePath) => CSHARP_TYPE_USER_PATTERN.test(filePath))) {
+		return new Map()
+	}
+	return new Map([...selectedFiles].filter(([filePath]) => isCsharpPath(filePath) && !batchFiles.has(filePath)))
 }
 
 /**

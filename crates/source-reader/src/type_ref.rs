@@ -5,7 +5,8 @@ use crate::name_table::{FactId, NO_FACT};
 /// Marks a type id that stands for a declared type of the read. The other bits hold the type's place.
 const PROJECT_TYPE: u32 = 1 << 31;
 
-/// Names a declared type of the read by its place, or a class outside the selection by its full name.
+/// Names a declared type of the read by its place, or a class outside the selection by its full name. A C# class that
+/// no file declares and no rule lists has the name that the code writes.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct TypeRef(u32);
 
@@ -13,12 +14,16 @@ impl TypeRef {
     /// Names no type.
     pub const NONE: Self = Self(NO_FACT);
 
+    /// Names the type of a value that only a file of another part of a split read declares. It counts as a class
+    /// outside the selection that no rule lists.
+    pub const UNREAD: Self = Self(PROJECT_TYPE - 1);
+
     /// Names a declared type of the read.
     pub fn project(type_id: u32) -> Self {
         Self(PROJECT_TYPE | type_id)
     }
 
-    /// Names a class outside the selection by its full name's place among the read's names.
+    /// Names a class outside the selection by the place of its name among the read's names.
     pub fn outside(outside_name: FactId) -> Self {
         if outside_name & PROJECT_TYPE == 0 {
             Self(outside_name)
@@ -37,7 +42,7 @@ impl TypeRef {
         (!self.is_none() && self.0 & PROJECT_TYPE != 0).then_some(self.0 & !PROJECT_TYPE)
     }
 
-    /// Returns the full name of a class outside the selection.
+    /// Returns the name of a class outside the selection.
     pub fn to_outside(self) -> Option<FactId> {
         (self.0 & PROJECT_TYPE == 0).then_some(self.0)
     }
@@ -58,5 +63,9 @@ mod tests {
         assert!(TypeRef::NONE.to_project().is_none());
         assert!(TypeRef::NONE.to_outside().is_none());
         assert!(TypeRef::outside(NO_FACT).is_none());
+
+        // an unread type is known to be some type
+        assert!(!TypeRef::UNREAD.is_none());
+        assert_eq!(TypeRef::UNREAD.to_project(), None);
     }
 }

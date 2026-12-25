@@ -1,8 +1,10 @@
 // bind each package use in PHP code to the Composer package whose autoload rules cover the class or the function
 import { posix } from "node:path"
+import { appendItems } from "./appendItems"
 import { findPackageNameOfClass } from "./composerLock"
 import { isPhpPath } from "./inspectionFileRules"
 import { type PackageUsage, toWorkspacePackageKey } from "./packageCallSites"
+import { UNREAD_FILE_REASON } from "./packageCoverage"
 import type { PackageDependency } from "./packageDependencies"
 import { listComposerManifestPaths } from "./packageManifestPaths"
 import type { PhpDependencies } from "./phpDependencies"
@@ -91,8 +93,10 @@ function markUnreadFiles(
 	}
 
 	// report each unread file
-	const packageCoverageReason = "Couldn’t parse this file to check package usage."
-	packageCoverageGaps.push(...unreadPaths.map((filePath) => ({ filePath, packageCoverageReason })))
+	appendItems(
+		packageCoverageGaps,
+		unreadPaths.map((filePath) => ({ filePath, packageCoverageReason: UNREAD_FILE_REASON })),
+	)
 }
 
 // list the folders of the composer.json files whose packages a file can use, nearest first. the last one has the lock

@@ -2,7 +2,7 @@
 import { isReviewedArtifact, listPackageArtifacts } from "./javaPackageArtifacts"
 import { findNearestDependencyKey, type JvmDependencies, type PackageWorkspace } from "./jvmDependencyRows"
 import type { PackageUsage } from "./packageCallSites"
-import type { PackageDependency } from "./packageDependencies"
+import { markCallsIncomplete, UNREAD_FILE_REASON } from "./packageCoverage"
 import { isJvmSourcePath, workspaceForFile } from "./packageManifestPaths"
 
 type BindJvmCallSitesOptions = {
@@ -33,7 +33,7 @@ export function bindJvmCallSites({ files, packageUsage, jvmDependencies }: BindJ
 		const ownerDependencies = ownerKeys.flatMap((ownerKey) => jvmDependencies.dependencies.get(ownerKey) ?? [])
 		const [ownerDependency] = ownerDependencies
 		if (!ownerDependency || ownerKeys.length > 1) {
-			markIncomplete(ownerDependencies)
+			markCallsIncomplete(ownerDependencies)
 			continue
 		}
 
@@ -55,24 +55,18 @@ export function bindJvmCallSites({ files, packageUsage, jvmDependencies }: BindJ
 		}
 		jvmDependencies.packageCoverageGaps.push({
 			filePath,
-			packageCoverageReason: "Couldn’t parse this file to check package usage.",
+			packageCoverageReason: UNREAD_FILE_REASON,
 		})
 	}
 
 	// the table names no package of the other artifacts. a parent and a BOM have none
 	const dependencies = [...jvmDependencies.dependencies.values()]
-	markIncomplete(
+	markCallsIncomplete(
 		dependencies.filter(
 			({ workspace, packageName, isParentOrBom }) =>
 				unreadWorkspaces.has(workspace) || (!isParentOrBom && !isReviewedArtifact(packageName)),
 		),
 	)
-}
-
-function markIncomplete(dependencies: PackageDependency[]): void {
-	for (const dependency of dependencies) {
-		dependency.isPackageCallCoverageIncomplete = true
-	}
 }
 
 // list the workspaces whose packages a file can use, nearest first. its own comes before the ones that pass packages on

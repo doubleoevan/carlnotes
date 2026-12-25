@@ -1,4 +1,5 @@
 import { ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
+import { isDotnetManifest } from "./dotnetManifestPaths"
 import { toFileModulePath } from "./inspectableFiles"
 import { isInspectableSource, isReadmePath } from "./inspectionFileRules"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
@@ -25,11 +26,18 @@ export function agentReadinessPaths(
 	// Keep ordinary reads narrow.
 	const scopePaths = new Set(folders.flatMap((folderSummary) => folderSummary.entryPoints))
 	for (const filePath of snapshotFiles.keys()) {
-		if (isReadmePath(filePath) || isRulebookPath(filePath) || guidePathPattern.test(filePath)) {
+		if (isGuideOrManifest(filePath)) {
 			scopePaths.add(filePath)
 		}
 	}
 	return scopePaths
+}
+
+// a guide, a README or a manifest that the build commands of a guide name
+function isGuideOrManifest(filePath: string): boolean {
+	return (
+		isReadmePath(filePath) || isRulebookPath(filePath) || guidePathPattern.test(filePath) || isDotnetManifest(filePath)
+	)
 }
 
 /**

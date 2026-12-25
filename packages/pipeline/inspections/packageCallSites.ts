@@ -28,17 +28,22 @@ type BindPackageCallSitesOptions = {
 	onUnreadableFile?: (path: string) => void
 }
 
+// the ecosystems with a module of their own for their package uses, such as dotnetCallSites.ts for NuGet
+const SEPARATELY_BOUND_ECOSYSTEMS: PackageEcosystem[] = ["maven", "composer", "nuget"]
+
+// the ecosystems whose packages have the ecosystem at the start of their key
+const PREFIXED_ECOSYSTEMS: (PackageEcosystem | undefined)[] = ["pypi", "cargo", "composer", "nuget"]
+
 /**
- * Returns the key of a workspace's dependency. The key of a crate, a Composer package or a Python distribution starts
- * with its ecosystem, so it stays apart from an npm package or a Go module of the same name in the same folder.
+ * Returns the key of a workspace's dependency. The key of a crate, a Composer or NuGet package or a Python distribution
+ * starts with its ecosystem, so it stays apart from an npm package or a Go module of the same name in the same folder.
  */
 export function toWorkspacePackageKey({
 	ecosystem,
 	workspace,
 	packageName,
 }: Pick<PackageDependency, "ecosystem" | "workspace" | "packageName">): string {
-	const hasEcosystemPrefix = ecosystem === "pypi" || ecosystem === "cargo" || ecosystem === "composer"
-	const ecosystemPrefix = hasEcosystemPrefix ? `${ecosystem}:` : ""
+	const ecosystemPrefix = PREFIXED_ECOSYSTEMS.includes(ecosystem) ? `${ecosystem}:` : ""
 	return `${ecosystemPrefix}${workspace}:${packageName}`
 }
 
@@ -56,9 +61,8 @@ export function bindPackageCallSites({
 	const requiredModulePaths = toRequiredModulePaths(packageUsage.packageManifests)
 	// Bind verified uses to the declaring project.
 	for (const packageCallSite of packageUsage.packageCallSites) {
-		// leave a use in Java, Kotlin or PHP code to the packages of its own registry
 		const { ecosystem, packageName: importedName, filePath } = packageCallSite
-		if (ecosystem === "maven" || ecosystem === "composer" || !files.has(filePath)) {
+		if (SEPARATELY_BOUND_ECOSYSTEMS.includes(ecosystem) || !files.has(filePath)) {
 			continue
 		}
 		// look the package up where the file's workspace declares it
@@ -115,7 +119,7 @@ function recordIncompleteCalls(
 	requiredModulePaths: Map<string, string[]>,
 ): void {
 	for (const { ecosystem, packageName: importedName, filePath } of packageUsage.incompletePackages) {
-		if (files.has(filePath)) {
+		if (files.has(filePath) && !SEPARATELY_BOUND_ECOSYSTEMS.includes(ecosystem)) {
 			const workspaceDirectory = workspace(filePath)
 			const packageName = toDeclaredName(ecosystem, importedName, requiredModulePaths.get(workspaceDirectory))
 			// Mark only the matching ecosystem's evidence as incomplete. Neither a distribution nor a crate is hoisted.

@@ -39,15 +39,15 @@ When an issue makes the episode, Carl explains which work slows down or repeats.
 
 Carl checks for new releases every week, even if your repository hasn’t changed. Inspections start invite-only and include a podcast and film.
 
-Each package change has a row in **Issues**. Select the package name to open its repository or its page on PyPI,
-crates.io or Packagist. For a Java or Kotlin package with no GitHub repository, the name opens the build file
-declaration that decides the version. Older reports may link to the manifest at the inspected commit or the original
-release evidence. Select the issue title for versions, affected workspaces, code links and evidence. The line under the
-title shows the issue type and links to any podcast or film chapter about it. For a deprecated tool, Carl can link to
-its declaration in `package.json`, `go.mod`, `Cargo.toml`, `composer.json`, a Python dependency file or a Maven or
-Gradle build file even if no file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or
-a plan to check compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and
-file an issue yourself.
+Each package change has a row in **Issues**. Select the package name to open its GitHub repository. If the package has
+none, the name opens the file in your repository that declares it. For a Java, Kotlin, PHP or .NET package it opens the
+line that decides the version. Older reports may link to the release evidence. Select the issue title for versions,
+affected workspaces, code links and evidence. The line under the title shows the issue type and links to any podcast or
+film chapter about it. For a deprecated tool, Carl can link to its declaration in `package.json`, `go.mod`,
+`Cargo.toml`, `composer.json`, a Python dependency file, a Maven or Gradle build file or a .NET project file even if no
+file imports it. If you have prompt access, **The prompt** gives your coding agent a fix or a plan to check
+compatibility. You can rate the issue at the bottom. Choose **GitHub issue text** to copy the text and file an issue
+yourself.
 
 Open **Report** for Stack health. If Carl couldn’t verify every dependency or release, the report explains the limits of the inspection.
 
@@ -226,6 +226,48 @@ Tech Stack has these limits for PHP:
   with 100 direct packages spends about two minutes on lookups, or longer if other inspections look up packages at the
   same time. One inspection looks up at most 1,000 packages.
 - If Packagist stays down, the report keeps the changes Carl could verify.
+
+### .NET packages
+
+Select a workspace with C# source and a `.csproj`. Carl reads the packages of each project in the project file, in the
+files that it imports, in `Directory.Packages.props` and in an older project’s `packages.config`. If you have a
+`packages.lock.json`, he takes the installed versions from there. If you pick one folder of a larger solution, he still
+reads the build files in the folders above it.
+
+For example, if you call `services.AddOpenTelemetry()`, Carl can link an OpenTelemetry release to that line. Many
+packages add methods to the same namespace, so he looks up which package ships the method. He finds the package’s stable
+releases on nuget.org and reads the release notes on GitHub or in the package itself. A release that your target
+framework can’t use gets no recommendation. If NuGet marks your version as deprecated and names another package, Carl
+reports the replacement. If it names none, he reports the deprecated package as a change to review.
+
+A Fix Prompt names the lines that set the version and the other packages that the release needs at a later version.
+Then it gives your coding agent the commands to run, such as `dotnet build` and `dotnet test` for your solution, with a
+restore first if you have a lockfile. For a `packages.config` it gives the `Update-Package` command of Visual Studio.
+Carl never runs `dotnet`, a build or your code.
+
+In a private repository Carl looks up a package only if he has already seen that exact version on nuget.org while
+reading a public repository. Few packages pass that test, so expect most of a private repository’s packages under
+**Show incomplete checks**. He never contacts a feed that your build names.
+[Private package servers](#private-package-servers) shows what a model reads of an address in your `nuget.config`.
+
+Tech Stack has these limits for .NET:
+
+- **A floating version needs a lockfile.** `9.*` can install any of several versions, and so can a package with no
+  version. With no `packages.lock.json` Carl lists the package under **Show incomplete checks**. For a range such as
+  `[8.0,9.0)` he takes the lowest version, as NuGet does.
+- **A package that Carl doesn’t know gets no feature recommendation.** He knows the types and methods of 4,808 packages.
+  They cover about four in five of the packages that a public C# repository declares. If NuGet marks any other package
+  as deprecated, he still reports it.
+- **A call that two of your packages could have counts for neither.** Some packages ship a type of the same full name.
+- **Many of Microsoft’s own packages have no release notes.** Since .NET 10 they come from one repository that publishes
+  no notes for a single package. Carl still reports a deprecated one.
+- **A package that `nuget.config` maps to another source isn’t compared.** nuget.org says nothing about its releases.
+- Carl leaves out test projects and tools of the build, such as an analyzer with `PrivateAssets="all"`.
+- He reads the packages of C# projects alone, not those of F# or Visual Basic. A Unity project’s
+  `Packages/manifest.json` and Paket’s `paket.dependencies` appear under **Show incomplete checks**.
+- He checks no advisory database. `dotnet list package --vulnerable` does.
+- One inspection looks up at most 1,000 packages. If nuget.org stays down, the report keeps the changes Carl could
+  verify.
 
 ### How Carl checks a replacement
 
@@ -450,6 +492,13 @@ For PHP, Carl recognizes `test` and `tests` folders in any letter case, and clas
 CodeIgniter, Yii 1, CakePHP 2 or Drupal beside your own code, Carl also skips the framework’s folders, such as
 `wp-admin` and `wp-includes`. A folder that starts with a capital letter is a namespace, so he reads `app/Build`.
 
+For .NET, Carl recognizes folders named like `Clinic.Api.Tests`, `UnitTests` or `Clinic.Specs` as tests. A project that
+uses a test runner such as `Microsoft.NET.Test.Sdk` counts as tests too. Performance and Tech Stack skip that code.
+Every inspection skips `bin` and `obj` beside a project file, `*.g.cs`, `*.generated.cs` and the model snapshots of
+Entity Framework. Carl inspects no `*.Designer.cs` file. He reads the one beside a `.dbml`, `.edmx`, `.xsd` or WebForms
+file only to link the code that uses its classes. A folder that starts with a capital letter is a namespace, so he reads
+`Build` and `Design`.
+
 - A repo at or under 345.0 MB is inspected whole unless you switch on workspaces. If the workspaces you pick fit, Carl
   reads every eligible file in them.
 - For a larger repo, you can still start right away, or switch on fewer workspaces. Carl reads whole files up to
@@ -483,18 +532,19 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin and PHP, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, and PHP packages on Packagist. |
-| Read-only | Scala, C, C++, C#, F#, Objective-C, Swift, Ruby, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, Blade and Twig templates, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
+| Full | TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP and C#, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, PHP packages on Packagist, and .NET packages on nuget.org. |
+| Read-only | Scala, C, C++, F#, Objective-C, Swift, Ruby, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, Blade and Twig templates, Razor, WebForms and XAML pages, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
 belong to the function or type the issue names. Code Quality also reads source files in languages outside this table,
 such as Perl and R.
 
-In Go, Python, Rust, Java, Kotlin and PHP a file counts as frontend code only if it uses a library that draws a page or
-a screen, such as `templ`, Streamlit, Leptos, Yew, Dioxus, egui, Compose, JavaFX, Livewire or Filament. An `.html`,
-Blade, Twig or `.phtml` template and an Android layout file count too. So does a PHP file with HTML between its code. A
-whole HTML page inside a code file counts if the page has a script or the file is in a folder such as `web`.
+In Go, Python, Rust, Java, Kotlin, PHP and C# a file counts as frontend code only if it uses a library that draws a page
+or a screen, such as `templ`, Streamlit, Leptos, Yew, Dioxus, egui, Compose, JavaFX, Livewire, Filament or Blazor. An
+`.html`, Blade, Twig or `.phtml` template, an Android layout file and a Razor, WebForms or XAML page count too. So does
+a PHP file with HTML between its code. A whole HTML page inside a code file counts if the page has a script or the file
+is in a folder such as `web`.
 
 Mail templates, error pages and the unchanged frontend files of a new Laravel project count only beside other frontend
 code. A backend with no frontend code gets no grade for **Frontend rendering and bundle**.
@@ -583,15 +633,45 @@ The checks parse your code and never run it, so they have limits:
   `$request->input('name')` or a database row without escaping it gets no lead.
 - PHP gets no import cycle check, because PHP loads a class only when code uses it.
 
+### C#
+
+The local checks follow C# calls between files. They find a type through its namespace, your `using` lines, global
+usings and the projects that yours references, and they join the parts of a partial class. A Razor, WebForms or XAML
+page links to the class behind it. They point each inspection at different code.
+
+| Inspection | What the local checks look for in C# |
+| --- | --- |
+| Performance | Queries in a loop, also one method down, and relations read once per row, with Entity Framework, Dapper, ADO.NET, NHibernate, MongoDB, Cosmos DB and other database libraries. `ToList` with no limit. `.Result`, `.Wait()` and other blocking calls while a visitor waits, and a new `HttpClient` for each request. `Task.WhenAll` and `Parallel.ForEach` with no limit. Model calls through Semantic Kernel, Microsoft.Extensions.AI and the OpenAI, Azure OpenAI, Anthropic, Bedrock and Google SDKs. Hosted services, Hangfire, MassTransit, Quartz, Azure Functions and Temporal workers. |
+| Security | Shell commands, code built from text, unsafe deserialization, raw SQL, raw HTML, file paths and request URLs, each only if it takes a changing value. Passwords, keys and tokens in code, `appsettings.json`, `web.config`, `nuget.config` and other settings. |
+| Code Quality | Repeated code, code in the wrong module, files over 400 lines and functions over 80 lines or nested four levels deep |
+| Tech Stack | The packages your project files declare and the calls that use them. See [.NET packages](#net-packages). |
+
+Each match is a lead. Carl reads the code and reports an issue only if the code supports it.
+
+The checks parse your code and never compile it, so they have limits:
+
+- They take a value’s type from your declarations, from .NET and from the packages that Carl knows. On a value of
+  unknown type a call links only to an extension method of your own code, and only if its name is not a common one such
+  as `Where`.
+- **An interface hides who calls a class.** If you change a class that other code reaches only through an interface, an
+  incremental read doesn’t add those callers. A full read has them.
+- They read a Razor, WebForms or XAML page as text. They find raw HTML there and parse no C# inside it.
+- They read none of the code that a tool wrote: `bin`, `obj`, `*.g.cs`, `*.generated.cs` and most `*.Designer.cs` files.
+- They look for no unused code and no unused packages, because containers, serializers and pages load classes that no
+  code names.
+- They don’t look for XML external entities, LDAP injection or XPath injection. A clean Security report says nothing
+  about them.
+- C# gets no import cycle check, because the files of one namespace use each other by design.
+
 ## When an inspection starts
 
 Carl follows Python calls through packages, including names exported from `__init__.py`. He checks for repeated
 Django or SQLAlchemy queries, blocking work in an async handler and unbounded batches of tasks. If an earlier
 inspection read Python as plain text, Carl reads the selected code in full once to learn these connections.
 
-If an earlier inspection read Rust, Java, Kotlin or PHP as plain text, Carl also reads the selected code in full once. A
-Gradle build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust),
-[Java and Kotlin](#java-and-kotlin) and [PHP](#php) list what the local checks look for.
+If an earlier inspection read Rust, Java, Kotlin, PHP or C# as plain text, Carl also reads the selected code in full
+once. A Gradle build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust),
+[Java and Kotlin](#java-and-kotlin), [PHP](#php) and [C#](#c) list what the local checks look for.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete
 read. A change of model needs one new full read. After that, a monthly inspection starts on the weekday of the week you

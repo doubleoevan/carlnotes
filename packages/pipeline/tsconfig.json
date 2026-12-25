@@ -20,5 +20,10 @@
 			"path": "../../packages/server"
 		}
 	],
-	"include": ["**/*.ts", "fixtures/*.json", "inspections/javaPackageArtifacts.json"]
+	"include": [
+		"**/*.ts",
+		"fixtures/*.json",
+		"inspections/javaPackageArtifacts.json",
+		"inspections/nugetPackageVersions.json"
+	]
 }

@@ -30,6 +30,9 @@ pub enum TextConditionFile {
         /// Names a pattern for the paths of the files that the condition skips.
         #[serde(rename = "unlessPath")]
         skipped_path_pattern_name: Option<String>,
+        /// Names a pattern for the parts of the text that the condition skips.
+        #[serde(rename = "unlessText")]
+        skipped_text_pattern_name: Option<String>,
     },
     /// Calls a function for what a pattern cannot express.
     Evaluator {
@@ -60,6 +63,8 @@ pub enum TextCondition {
         path_pattern: Option<Regex>,
         /// Holds a pattern for the paths of the files that the condition skips.
         skipped_path_pattern: Option<Regex>,
+        /// Holds a pattern for the parts of the text that the condition skips.
+        skipped_text_pattern: Option<Regex>,
     },
     /// Calls a function.
     Evaluator(TextEvaluator),
@@ -117,9 +122,9 @@ impl<'file> LineContext<'file, '_> {
 impl TextCondition {
     /// Compiles one condition.
     pub fn compile(condition: TextConditionFile, text_patterns: &TextPatterns) -> Result<Self, RuleError> {
-        let compile_path = |path_pattern_name: Option<String>| {
-            path_pattern_name
-                .map(|path_pattern_name| text_patterns.get(&path_pattern_name))
+        let compile_optional = |pattern_name: Option<String>| {
+            pattern_name
+                .map(|pattern_name| text_patterns.get(&pattern_name))
                 .transpose()
         };
         Ok(match condition {
@@ -128,11 +133,13 @@ impl TextCondition {
                 pattern_name,
                 path_pattern_name,
                 skipped_path_pattern_name,
+                skipped_text_pattern_name,
             } => Self::Pattern {
                 line_text,
                 pattern: text_patterns.get(&pattern_name)?,
-                path_pattern: compile_path(path_pattern_name)?,
-                skipped_path_pattern: compile_path(skipped_path_pattern_name)?,
+                path_pattern: compile_optional(path_pattern_name)?,
+                skipped_path_pattern: compile_optional(skipped_path_pattern_name)?,
+                skipped_text_pattern: compile_optional(skipped_text_pattern_name)?,
             },
             TextConditionFile::Evaluator { evaluator } => Self::Evaluator(evaluator),
         })
@@ -146,6 +153,7 @@ impl TextCondition {
                 pattern,
                 path_pattern,
                 skipped_path_pattern,
+                skipped_text_pattern,
             } => {
                 path_pattern
                     .as_ref()
@@ -154,7 +162,11 @@ impl TextCondition {
                     && !skipped_path_pattern
                         .as_ref()
                         .is_some_and(|skipped_path_pattern| line_context.is_path_match(skipped_path_pattern))
-                    && pattern.is_match(line_context.line_texts.get(*line_text))
+                    && is_text_match(
+                        line_context.line_texts.get(*line_text),
+                        pattern,
+                        skipped_text_pattern.as_ref(),
+                    )
             }
             // find a shell command that replaces a running deployment
             Self::Evaluator(TextEvaluator::RolloutCommand) => has_rollout_command(line_context.line_texts.whole_line()),
@@ -171,4 +183,13 @@ impl TextCondition {
             }
         }
     }
+}
+
+/// Says whether a text matches a pattern outside the parts that a condition skips.
+fn is_text_match(line_text: &str, pattern: &Regex, skipped_text_pattern: Option<&Regex>) -> bool {
+    pattern.is_match(line_text)
+        && skipped_text_pattern.is_none_or(|skipped_text_pattern| {
+            let read_text = skipped_text_pattern.replace_all(line_text, " ");
+            pattern.is_match(&read_text)
+        })
 }

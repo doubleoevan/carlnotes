@@ -40,9 +40,11 @@ async function verifyRecoveryWithoutCheckpoint(options: StoredCheckpointOptions,
 	} = options
 	const pin = await loadPinnedInspection(inspectionId)
 	const snapshotFiles = new Map([["src/work.ts", "sample".repeat(400000)]])
-	await saveInspectionCommitPages(pin, { snapshotFiles, treeEntries: [{ path: "src/work.ts", size: 2400000 }] })
+	const designerFiles = new Map([["src/Shop.designer.cs", "public partial class ShopDataContext { }"]])
+	const treeEntries = [{ path: "src/work.ts", size: 2400000 }]
+	await saveInspectionCommitPages(pin, { snapshotFiles, designerFiles, treeEntries })
 	const unavailable = spyOn(store, "getAttachmentBytes").mockRejectedValue(new Error("checkpoint lost"))
-	expect((await readInspectionCommitPages(pin))?.snapshotFiles.get("src/work.ts")?.length).toBe(2400000)
+	expect(await readInspectionCommitPages(pin)).toEqual({ snapshotFiles, designerFiles, treeEntries })
 
 	// exercise each injected boundary before accepting the same turn twice.
 	for (let step = 1; step <= 23; step++) {

@@ -3,10 +3,10 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{is_type_private, parent_of_kind};
-use crate::jvm_syntax::facts::{FactId, JvmType, NO_FACT};
 use crate::jvm_syntax::java_reader::JavaReader;
 use crate::jvm_syntax::symbols::{has_modifier, to_declared_name};
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::{FactId, NO_FACT, TypeFact};
 
 impl<'tree> JavaReader<'_, 'tree> {
     /// Adds a declared type with its supertypes and its fields.
@@ -17,17 +17,19 @@ impl<'tree> JavaReader<'_, 'tree> {
         let container_id = self.fact_builder.current_type;
         let is_private =
             has_modifier(type_node, self.source_text, "private") || is_type_private(&self.fact_builder, container_id);
-        let jvm_type = JvmType {
+        let type_fact = TypeFact {
             name: self.fact_builder.intern(&type_name),
             container: container_id,
+            package_name: self.fact_builder.file_facts.package_name,
             supertypes: self.list_supertypes(type_node),
             annotations: self.list_annotations(type_node),
             is_private,
             is_companion: false,
+            is_partial: false,
         };
 
         // open the type and add its fields before the walk reads its methods
-        let type_id = self.fact_builder.enter_type(type_node, jvm_type);
+        let type_id = self.fact_builder.enter_type(type_node, type_fact);
         self.add_members(type_node, type_id);
     }
 
@@ -39,15 +41,17 @@ impl<'tree> JavaReader<'_, 'tree> {
         let supertype_id = self.read_optional_type(creation_node.child_by_field_name("type"));
 
         // give the type no name. no code can name an anonymous class
-        let jvm_type = JvmType {
+        let type_fact = TypeFact {
             name: NO_FACT,
             container: self.fact_builder.current_type,
+            package_name: self.fact_builder.file_facts.package_name,
             supertypes: vec![supertype_id],
             annotations: Vec::new(),
             is_private: true,
             is_companion: false,
+            is_partial: false,
         };
-        let type_id = self.fact_builder.enter_type(body_node, jvm_type);
+        let type_id = self.fact_builder.enter_type(body_node, type_fact);
         self.add_fields(body_node, type_id);
     }
 

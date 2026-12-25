@@ -4,7 +4,7 @@ import { runWithConcurrency } from "@carlnotes/server/concurrency"
 import { z } from "zod"
 import { parseRepositoryToml } from "./parseRepositoryToml"
 import {
-	isRepositoryDirectory,
+	isRepositoryPath,
 	type RepositoryName,
 	type RepositoryReader,
 	type RepositoryRelease,
@@ -289,7 +289,7 @@ function toMemberDirectories(memberPatterns: string[], crateName: string): strin
 		return folderName === "*" || folderName === crateName ? [`${parentPath}${crateName}`] : []
 	})
 	// keep the paths that stay inside the repository. the manifest is the upstream repository's own text
-	const repositoryDirectories = memberDirectories.filter(isRepositoryDirectory)
+	const repositoryDirectories = memberDirectories.filter(isRepositoryPath)
 	return [...new Set(repositoryDirectories)].slice(0, MAX_MEMBER_DIRECTORIES)
 }
 

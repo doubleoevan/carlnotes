@@ -1,6 +1,6 @@
-//! Checks the calls that a request waits for, the work that starts at once and the calls to AI models.
+//! Checks the calls that a request waits for and the work that starts at once.
 
-use crate::projects::{list_page_checks, read_beside_models};
+use crate::projects::list_page_checks;
 use crate::support::{list_checks, read_files};
 
 #[test]
@@ -201,97 +201,6 @@ function page(Client $client, array $urls) {
             "unboundedRead:10 PHP Utils::unwrap",
             "unboundedRead:11 PHP Utils::settle",
             "unboundedRead:23 PHP Concurrency::run",
-        ]
-    );
-}
-
-#[test]
-fn finds_the_calls_to_an_ai_model() {
-    let page_text = r"<?php
-namespace App\Services;
-
-use Anthropic\Client as Anthropic;
-use Aws\BedrockRuntime\BedrockRuntimeClient;
-use Laravel\Ai\Contracts\Agent;
-use Laravel\Ai\Embeddings;
-use Laravel\Ai\Promptable;
-use LLPhant\Chat\OpenAIChat;
-use NeuronAI\Agent as NeuronAgent;
-use OpenAI\Client;
-use OpenAI\Laravel\Facades\OpenAI;
-use Prism\Prism\Facades\Prism;
-use Symfony\AI\Platform\PlatformInterface;
-use function Laravel\Ai\agent;
-
-class SalesCoach implements Agent { use Promptable; }
-class Reviewer extends NeuronAgent {}
-class Page {
-    public function show(Client $openai, Anthropic $anthropic, PlatformInterface $platform, BedrockRuntimeClient $bedrock) {
-        $openai->chat()->create($request);
-        \OpenAI::client($key)->responses()->create($request);
-        OpenAI::embeddings()->create($request);
-        Prism::text()->using('openai', 'gpt-5')->withPrompt($prompt)->asText();
-        (new OpenAIChat())->generateText($prompt);
-        (new SalesCoach)->prompt($prompt);
-        SalesCoach::make()->stream($prompt);
-        agent(instructions: 'Read')->prompt($prompt);
-        Embeddings::for([$prompt])->generate();
-        $anthropic->messages->create($request);
-        \Gemini::client($key)->generativeModel(model: 'pro')->generateContent($prompt);
-        $bedrock->converse($request);
-        $platform->invoke('gpt-5', $prompt);
-        Reviewer::make()->chat($prompt);
-        $openai->models()->list();
-        $order->chat()->create();
-    }
-}
-";
-    assert_eq!(
-        list_page_checks(page_text),
-        [
-            "modelCall:21 PHP Client->chat->create",
-            "modelCall:22 PHP OpenAI::client->responses->create",
-            "modelCall:23 PHP OpenAI::embeddings->create",
-            "modelCall:24 PHP Prism::text->using->withPrompt->asText",
-            "modelCall:25 PHP OpenAIChat->generateText",
-            "modelCall:26 PHP SalesCoach->prompt",
-            "modelCall:27 PHP SalesCoach::make->stream",
-            "modelCall:28 PHP agent->prompt",
-            "modelCall:29 PHP Embeddings::for->generate",
-            "modelCall:30 PHP Client->messages->create",
-            "modelCall:31 PHP Gemini::client->generativeModel->generateContent",
-            "modelCall:32 PHP BedrockRuntimeClient->converse",
-            "modelCall:33 PHP PlatformInterface->invoke",
-            "modelCall:34 PHP Reviewer::make->chat",
-        ]
-    );
-}
-
-#[test]
-fn finds_the_ai_model_calls_of_wordpress() {
-    let plugin_text = r"<?php
-namespace Shop\Reports;
-
-use WordPress\AiClient\AiClient;
-
-function write_summary(string $prompt) {
-    $builder = wp_ai_client_prompt($prompt)->using_temperature(0.2);
-    if (!$builder->is_supported_for_text_generation()) {
-        return null;
-    }
-    AiClient::prompt($prompt)->generateTexts(3);
-    AiClient::generateImageResult($prompt);
-    return wp_ai_client_prompt($prompt)->using_max_tokens(200)->generate_text();
-}
-";
-    let plugin_path = "wp-content/plugins/shop/reports.php";
-    let read_result = read_beside_models(&[(plugin_path, plugin_text)]);
-    assert_eq!(
-        list_checks(&read_result, plugin_path),
-        [
-            "modelCall:11 PHP AiClient::prompt->generateTexts",
-            "modelCall:12 PHP AiClient::generateImageResult",
-            "modelCall:13 PHP wp_ai_client_prompt->using_max_tokens->generate_text",
         ]
     );
 }

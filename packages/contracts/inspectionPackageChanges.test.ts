@@ -95,6 +95,72 @@ test("a PHP path drops its namespace folders and keeps each folder that names a 
 	expect(inspectionPathExclusion("src/Build/plan.ts")).toBe("generated")
 })
 
+test("a .NET path reads a namespace folder as nothing and keeps the category in a folder's name", () => {
+	// drop a folder that starts with a capital letter
+	expect(toSourceRootPath("src/Insurance/Coverage/Policy.cs")).toBe("src/Policy.cs")
+	expect(toSourceRootPath("src/Shop.Web/Views/Vendor/List.cshtml")).toBe("src/List.cshtml")
+	expect(toSourceRootPath("src/Design/Design.csproj")).toBe("src/Design.csproj")
+	expect(toSourceRootPath("src/Coverage/packages.lock.json")).toBe("src/packages.lock.json")
+
+	// keep the category that ends the name of a folder or a project, and a benchmark in any part of the name
+	expect(toSourceRootPath("src/Clinic.Api/Generated/Client.cs")).toBe("src/Generated/Client.cs")
+	expect(toSourceRootPath("src/Clinic.Samples/Startup.cs")).toBe("src/Samples/Startup.cs")
+	expect(toSourceRootPath("src/Clinic.Benchmarks.Core/Reads.cs")).toBe("src/Benchmarks/Reads.cs")
+	expect(toSourceRootPath("src/Demo.Api/Startup.cs")).toBe("src/Startup.cs")
+
+	// keep a folder in lower case, the file name and a file of another language
+	const keptPaths = [
+		"build/tools.cs",
+		"docs/samples/Basic.cs",
+		"Vendor.cs",
+		"src/Build/plan.ts",
+		"src/Vendor/notes.json",
+	]
+	expect(keptPaths.map(toSourceRootPath)).toEqual(keptPaths)
+	// read the settings that projects import from a build folder
+	expect(toSourceRootPath("build/Shared.props")).toBe("Shared.props")
+})
+
+test("the path filter leaves out .NET build output and generated files, and keeps namespaces named like categories", () => {
+	const generatedPaths = [
+		"src/Api/Resources.Designer.cs",
+		"src/Desktop/Form1.designer.cs",
+		"src/Api/Visit.g.cs",
+		"src/Desktop/App.g.i.cs",
+		"src/Api/Client.Generated.cs",
+		"src/Api/Data/ClinicContextModelSnapshot.cs",
+		"src/Api/Migrations/ShopModelSnapshot.cs",
+		"src/Api/obj/Release/Visit.cs",
+		"src/Api/bin/Release/Visit.cs",
+		"src/Api/Generated/Client.cs",
+	]
+	expect(generatedPaths.map(inspectionPathExclusion)).toEqual(generatedPaths.map(() => "generated"))
+
+	// leave out the folders and projects of samples, fixtures and benchmarks in any letter case
+	expect(inspectionPathExclusion("Samples/Basic/Startup.cs")).toBe("examples")
+	expect(inspectionPathExclusion("src/Clinic.Demo/Startup.cs")).toBe("examples")
+	expect(inspectionPathExclusion("tests/Api/Fixtures/Visit.cs")).toBe("evals")
+	expect(inspectionPathExclusion("src/Clinic.Benchmarks.Core/Reads.cs")).toBe("evals")
+	expect(inspectionPathExclusion("build/tools.cs")).toBe("generated")
+
+	// keep hand-written code, whatever its namespace is named
+	const writtenPaths = [
+		"src/Insurance/Coverage/Policy.cs",
+		"src/Orders/Vendor/VendorService.cs",
+		"src/Catalog/Design/Palette.cs",
+		"src/Projects/Build/BuildPlan.cs",
+		"src/Warehouse/Bin/Shelf.cs",
+		"src/Cars/CarModelSnapshot.cs",
+		"src/Data/ModelSnapshot.cs",
+		"src/Api/Migrations/AddVisits.cs",
+		"build/Shared.props",
+		"bin/release.ts",
+	]
+	expect(writtenPaths.map(inspectionPathExclusion)).toEqual(writtenPaths.map(() => undefined))
+	// another language keeps the folder rules in any letter case
+	expect(inspectionPathExclusion("src/Coverage/report.ts")).toBe("generated")
+})
+
 test("the path filter reads a folder below a source root as a package and keeps every other rule", () => {
 	// keep the packages named like build output, an example, a vendored folder and a fixture
 	const packagePaths = [

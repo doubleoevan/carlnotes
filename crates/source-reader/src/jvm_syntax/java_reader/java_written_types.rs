@@ -3,12 +3,13 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::parent_of_kind;
-use crate::jvm_syntax::fact_builder::starts_with_uppercase;
-use crate::jvm_syntax::facts::{ARRAY_TYPE_NAME, FactId, JvmAnnotation, NO_FACT};
 use crate::jvm_syntax::java_reader::JavaReader;
 use crate::jvm_syntax::symbols::{first_child_of_kind, is_annotation};
-use crate::jvm_syntax::{MAXIMUM_TYPE_DEPTH, strip_whitespace, to_annotation};
+use crate::jvm_syntax::to_annotation;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::fact_builder::starts_with_uppercase;
+use crate::typed_languages::facts::{ARRAY_TYPE_NAME, AnnotationFact, FactId, NO_FACT};
+use crate::typed_languages::{MAXIMUM_TYPE_DEPTH, strip_whitespace};
 
 impl JavaReader<'_, '_> {
     /// Lists a written type's name, once for a name with its qualifying names.
@@ -97,20 +98,20 @@ impl JavaReader<'_, '_> {
     }
 
     /// Lists the annotations of a declaration.
-    pub(super) fn list_annotations(&mut self, declaration_node: Node<'_>) -> Vec<JvmAnnotation> {
+    pub(super) fn list_annotations(&mut self, declaration_node: Node<'_>) -> Vec<AnnotationFact> {
         let Some(modifiers_node) = first_child_of_kind(declaration_node, "modifiers") else {
             return Vec::new();
         };
 
         // read each annotation among the modifiers, with its name and its arguments
-        let mut jvm_annotations = Vec::new();
+        let mut annotation_facts = Vec::new();
         for annotation_node in list_syntax_children(modifiers_node) {
             let name_node = annotation_node.child_by_field_name("name");
             let (true, Some(name_node)) = (is_annotation(annotation_node), name_node) else {
                 continue;
             };
             let annotation_name = self.text(name_node);
-            jvm_annotations.push(to_annotation(
+            annotation_facts.push(to_annotation(
                 &mut self.fact_builder,
                 annotation_node,
                 annotation_name,
@@ -118,6 +119,6 @@ impl JavaReader<'_, '_> {
                 self.source_text,
             ));
         }
-        jvm_annotations
+        annotation_facts
     }
 }

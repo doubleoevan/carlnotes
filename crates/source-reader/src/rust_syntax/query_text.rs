@@ -183,9 +183,26 @@ fn has_limited_rows(query_text: &str, limited_tables: &HashSet<&str>) -> bool {
         || query_text.split(" union ").all(|union_part| {
             // a query in brackets is one word by now
             let first_word = to_words(union_part).find(|word| !["all", "distinct"].contains(word));
-            let is_limited = reads_limited_table(union_part, limited_tables) || returns_one_row(union_part);
+            let is_limited = has_top_rows(union_part)
+                || reads_limited_table(union_part, limited_tables)
+                || returns_one_row(union_part);
             is_limited && first_word != Some(UNLIMITED_ROWS)
         })
+}
+
+/// Says whether a query names the number of its first rows, as `SELECT TOP (10)` does on SQL Server. A column can be
+/// named `top` too, so a number or a parameter has to follow the word.
+fn has_top_rows(query_text: &str) -> bool {
+    let mut selected_text = query_text.trim_start();
+    for word in ["select ", "distinct ", "all "] {
+        selected_text = selected_text.strip_prefix(word).unwrap_or(selected_text);
+    }
+
+    // look for the number after the word
+    selected_text.strip_prefix("top").is_some_and(|text_after_top| {
+        let row_count_text = text_after_top.trim_start();
+        row_count_text.starts_with(|character: char| character.is_ascii_digit() || ['(', '@'].contains(&character))
+    })
 }
 
 /// Says whether a query takes its rows from a limited subquery. A join with one leaves out most rows of the table before
@@ -257,6 +274,26 @@ mod tests {
             "WITH next AS (SELECT id FROM parcels LIMIT 1) UPDATE parcels SET state = $1 WHERE id IN (SELECT id FROM next)",
         ] {
             assert!(!is_unlimited(query_text), "{query_text}");
+        }
+    }
+
+    #[test]
+    fn reads_the_number_of_rows_that_sql_server_returns() {
+        for query_text in [
+            "SELECT TOP 10 * FROM parcels",
+            "SELECT TOP (@count) id FROM parcels",
+            "SELECT DISTINCT TOP(5) state FROM parcels",
+            "SELECT parcels.* FROM parcels JOIN (SELECT TOP 10 id FROM parcels) AS page ON page.id = parcels.id",
+        ] {
+            assert!(!is_unlimited(query_text), "{query_text}");
+        }
+        for query_text in [
+            "SELECT top FROM pages",
+            "SELECT top, bottom FROM pages",
+            "SELECT topic FROM pages",
+            "SELECT TOP 10 id FROM parcels UNION ALL SELECT id FROM depots",
+        ] {
+            assert!(is_unlimited(query_text), "{query_text}");
         }
     }
 

@@ -1,11 +1,15 @@
 //! Reads one file's map entry, its candidates, its package calls and what the file declares as a manifest.
 
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use crate::content_hash::to_content_hash;
+use crate::csharp_syntax::async_names::parse_csharp;
+use crate::csharp_syntax::csharp_file_reader::CSharpFileReader;
 use crate::file_reading::FileReading;
 use crate::go_syntax::go_imports::{list_go_imports, to_package_name};
 use crate::go_syntax::go_names::GoNames;
 use crate::import_resolver::ImportResolver;
-use crate::jvm_syntax::packed_facts::pack_facts;
 use crate::jvm_syntax::read_jvm_facts;
 use crate::jvm_syntax::rule_files::JvmRuleFiles;
 use crate::jvm_syntax::symbols::list_jvm_symbols;
@@ -40,6 +44,7 @@ use crate::rust_syntax::{RustChecks, RustReadOptions, read_rust};
 use crate::static_checks::{ParsedFile, StaticChecks};
 use crate::syntax_tree::{parse_file, to_tree};
 use crate::text_rules::text_patterns::TextPatterns;
+use crate::typed_languages::packed_facts::pack_facts;
 
 /// Holds what every file is read with.
 pub struct FileReader {
@@ -55,6 +60,8 @@ pub struct FileReader {
     line_symbols: LineSymbols,
     /// Resolves imports against the selection.
     import_resolver: ImportResolver,
+    /// Reads the C# files and the pages that name their types.
+    csharp_file_reader: CSharpFileReader,
     /// Holds each name of the Java and Kotlin files once.
     jvm_names: SharedNames,
     /// Holds the rule files that the link of the Java and Kotlin files reads.
@@ -63,15 +70,25 @@ pub struct FileReader {
     php_file_reader: PhpFileReader,
     /// Says whether the inspection kind uses package calls and manifests.
     should_read_packages: bool,
-    /// Says whether the inspection kind reads Java and Kotlin package uses and the Composer, Maven and Gradle files.
+    /// Says whether the inspection kind reads the package uses of C#, Java and Kotlin and the files of Composer, .NET,
+    /// Maven and Gradle.
     should_read_build_files: bool,
     /// Quality checks package use once per file, while Tech Stack needs every location.
     is_quality: bool,
+    /// Lists the files of the stream that belong to another part of a split read.
+    pub declaration_paths: HashSet<String>,
 }
 
 impl FileReader {
     /// Loads the rules of an inspection kind.
-    pub fn new(inspection_kind: InspectionKind, import_resolver: ImportResolver) -> Result<Self, RuleError> {
+    pub fn new(inspection_kind: InspectionKind, mut import_resolver: ImportResolver) -> Result<Self, RuleError> {
+        // keep the rows of the build files for Tech Stack alone
+        let should_read_build_files = inspection_kind == InspectionKind::Upgrades;
+        if !should_read_build_files {
+            import_resolver.dotnet_projects.drop_manifests();
+        }
+
+        // load the rules
         let text_patterns = TextPatterns::load()?;
         Ok(Self {
             static_checks: StaticChecks::load(inspection_kind, &text_patterns)?,
@@ -80,13 +97,33 @@ impl FileReader {
             map_signals: MapSignals::load(&text_patterns)?,
             line_symbols: LineSymbols::load(&text_patterns)?,
             import_resolver,
+            csharp_file_reader: CSharpFileReader::load(inspection_kind, &text_patterns)?,
             jvm_names: SharedNames::default(),
             jvm_rule_files: JvmRuleFiles::load(inspection_kind)?,
             php_file_reader: PhpFileReader::load(inspection_kind)?,
             is_quality: inspection_kind == InspectionKind::Quality,
+            declaration_paths: HashSet::new(),
             should_read_packages: matches!(inspection_kind, InspectionKind::Quality | InspectionKind::Upgrades),
-            should_read_build_files: inspection_kind == InspectionKind::Upgrades,
+            should_read_build_files,
         })
+    }
+
+    /// Keeps what a file of another part of a split read declares. Only the link of the C# files asks for it.
+    fn read_declarations(&self, path: String, source_text: &str) -> FileReading {
+        let is_csharp = to_file_language(&path).support == LanguageSupport::Syntax(SyntaxLanguage::CSharp);
+        let mut file_reading = FileReading {
+            source_file: SourceFile {
+                path,
+                ..SourceFile::default()
+            },
+            has_declared_names_only: true,
+            ..FileReading::default()
+        };
+        if is_csharp {
+            self.csharp_file_reader
+                .read_declarations(source_text, &mut file_reading);
+        }
+        file_reading
     }
 
     /// Reads a Java or Kotlin file's symbols and keeps its facts for the link.
@@ -103,15 +140,20 @@ impl FileReader {
         ReadingLinker {
             php_file_reader: self.php_file_reader,
             composer_projects: self.import_resolver.composer_projects,
+            csharp_file_reader: self.csharp_file_reader,
+            dotnet_projects: self.import_resolver.dotnet_projects,
             jvm_names: self.jvm_names,
             jvm_rule_files: self.jvm_rule_files,
-            jvm_builds: self.import_resolver.jvm_builds,
+            jvm_workspace_builds: self.import_resolver.jvm_workspace_builds,
             should_read_packages: self.should_read_build_files,
         }
     }
 
     /// Reads one file or says why the file cannot be read.
     pub fn read(&self, path: String, source_text: &str) -> Result<FileReading, UnreadReason> {
+        if self.declaration_paths.contains(&path) {
+            return Ok(self.read_declarations(path, source_text));
+        }
         let FileLanguage { name, support } = to_file_language(&path);
         let mut file_reading = FileReading {
             source_file: SourceFile {
@@ -126,20 +168,27 @@ impl FileReader {
         };
         self.map_signals.add_signals(source_text, &mut file_reading.source_file);
 
-        // read what a manifest declares. a Composer, Maven or Gradle file is read only for a kind that uses its rows
+        // read what a manifest declares. a build file is read only for a kind that uses its rows
         let path = &file_reading.source_file.path;
         let package_manifest = self
             .should_read_packages
             .then(|| self.read_package_manifest(path, source_text));
-        let build_file = self
-            .should_read_build_files
-            .then(|| read_jvm_build_file(path, source_text).or_else(|| read_composer_json(path, source_text)));
+        // read the rows of a PHP, .NET, Maven or Gradle build file
+        let build_file = self.should_read_build_files.then(|| {
+            let dotnet_projects = &self.import_resolver.dotnet_projects;
+            read_jvm_build_file(path, source_text)
+                .or_else(|| read_composer_json(path, source_text))
+                .or_else(|| dotnet_projects.take_manifest(path))
+        });
         file_reading.package_manifest = package_manifest.flatten().or(build_file.flatten()).map(Box::new);
 
         // read a language with a grammar as syntax and any other language as lines. a manifest alone ends here
         let parsed_root = match support {
+            LanguageSupport::Syntax(SyntaxLanguage::CSharp) => {
+                Some((SyntaxLanguage::CSharp, Rc::new(parse_csharp(source_text)?)))
+            }
             LanguageSupport::Syntax(language) => Some((language, parse_file(source_text, language)?)),
-            LanguageSupport::Lines => None,
+            LanguageSupport::Lines | LanguageSupport::Page(_) => None,
             LanguageSupport::ManifestRows => return Ok(file_reading),
         };
         let parsed_file = parsed_root.as_ref().map(|(language, syntax_root)| ParsedFile {
@@ -171,16 +220,26 @@ impl FileReader {
                 };
                 read_rust(root_node, source_text, &mut file_reading, &read_options);
             }
+            // read a Java, Kotlin or C# file, whose names are linked after the last file
             Some(parsed_file) if parsed_file.language.is_jvm() => {
                 self.read_jvm(source_text, parsed_file, &mut file_reading);
             }
-            // read a PHP file, then a script and then the lines of a file with no grammar
+            Some(parsed_file) if parsed_file.language == SyntaxLanguage::CSharp => {
+                let root_node = to_tree(parsed_file.syntax_root).root_node();
+                self.csharp_file_reader
+                    .read_file(root_node, source_text, &mut file_reading);
+            }
+            // read a PHP file, a script, a page that names C# types and then the lines of any other file
             Some(parsed_file) if parsed_file.language == SyntaxLanguage::Php => {
                 let root_node = to_tree(parsed_file.syntax_root).root_node();
                 self.php_file_reader
                     .read_file(root_node, source_text, &mut file_reading);
             }
             Some(parsed_file) => self.read_script(source_text, parsed_file, &mut file_reading),
+            None if let LanguageSupport::Page(page_language) = support => {
+                self.csharp_file_reader
+                    .read_page(page_language, source_text, &mut file_reading);
+            }
             None => {
                 file_reading.source_file.symbols = self.line_symbols.list_symbols(source_text);
 
@@ -208,9 +267,10 @@ impl FileReader {
                 .package_call_sites
                 .retain(|site| seen.insert((site.package_name.clone(), site.api.clone())));
         }
-        // Trace literal job submissions in parsed code only. The trace reads no Java, Kotlin or PHP call.
-        let has_traced_jobs =
-            |parsed: &ParsedFile<'_>| !parsed.language.is_jvm() && parsed.language != SyntaxLanguage::Php;
+        // Trace literal job submissions in parsed code only. The trace reads no Java, Kotlin, PHP or C# call.
+        let has_traced_jobs = |parsed: &ParsedFile<'_>| {
+            !parsed.language.is_jvm() && !matches!(parsed.language, SyntaxLanguage::Php | SyntaxLanguage::CSharp)
+        };
         if let Some(parsed) = parsed_file.filter(has_traced_jobs) {
             file_reading.source_file.submitted_jobs =
                 crate::job_dispatch::submitted_jobs(to_tree(parsed.syntax_root).root_node(), source_text);

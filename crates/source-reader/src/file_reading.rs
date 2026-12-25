@@ -7,6 +7,7 @@ use crate::read_result::{PackageManifest, SourceCandidate, SourceFile, to_calls_
 use crate::repository_map::go_file_names::GoFileNames;
 use crate::rust_syntax::file_links::RustLinks;
 use crate::shared_text::TextPool;
+use crate::typed_languages::facts::FactId;
 
 /// Holds what one file says.
 #[derive(Debug, Default)]
@@ -25,6 +26,13 @@ pub struct FileReading {
     pub jvm_facts: Option<Box<[u8]>>,
     /// Holds the packed facts of a PHP file or a template, which link the file the same way.
     pub php_facts: Option<Box<[u8]>>,
+    /// Holds a C# file's packed facts, which link the file the same way.
+    pub csharp_facts: Option<Box<[u8]>>,
+    /// Lists the names of the C# types that a page names, or nothing for any other file.
+    pub page_type_names: Option<Box<[FactId]>>,
+    /// Marks a file of another part of a split read. The link takes its declared names and the read returns nothing of
+    /// it.
+    pub has_declared_names_only: bool,
     /// Holds the file's own declarations if it is a manifest.
     pub package_manifest: Option<Box<PackageManifest>>,
 }

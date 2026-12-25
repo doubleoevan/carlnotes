@@ -10,6 +10,9 @@ type PackageChangeText = Pick<
 	"packageChangeSummary" | "packageChangeReason" | "packageEvidenceUrl"
 >
 
+// how many APIs a reason names. a clause that names a class matches the calls of all its members
+const MAX_NAMED_APIS = 20
+
 /**
  * Names the APIs that a release changes and counts the call sites that use them.
  */
@@ -21,7 +24,10 @@ export function usageReason(
 	const packageApiNames = [
 		...new Set(packageCallSites.map((site) => (site.subpath ? `${site.subpath} (${site.api})` : site.api))),
 	]
-	return `${packageName} ${targetPackageVersion} changes ${packageApiNames.join(", ")} at ${packageCallSites.length} call ${packageCallSites.length === 1 ? "site" : "sites"}.`
+	const otherApiCount = packageApiNames.length - MAX_NAMED_APIS
+	const apiList =
+		packageApiNames.slice(0, MAX_NAMED_APIS).join(", ") + (otherApiCount > 0 ? ` and ${otherApiCount} more` : "")
+	return `${packageName} ${targetPackageVersion} changes ${apiList} at ${packageCallSites.length} call ${packageCallSites.length === 1 ? "site" : "sites"}.`
 }
 
 /**
@@ -53,7 +59,7 @@ export function describeNextMajor(
 }
 
 // what each registry's site puts between a package's page and one of its versions
-const VERSION_URL_SEPARATORS = { npm: "/v/", go: "@", pypi: "/", cargo: "/" } as const
+const VERSION_URL_SEPARATORS = { npm: "/v/", go: "@", pypi: "/", cargo: "/", nuget: "/" } as const
 
 /**
  * Describes an installed release that its author deprecated, took back or moved to another artifact.
@@ -82,13 +88,23 @@ export function describeDeprecation(
 		}
 	}
 
+	// NuGet names the cause of a deprecation, and often what takes the place of the release
+	const { isRetracted, deprecated } = releaseEvidence.packageMetadataByVersion[installedPackageVersion] ?? {}
+	const versionPageUrl = `${releaseEvidence.url}${VERSION_URL_SEPARATORS[ecosystem]}${installedPackageVersion}`
+	if (ecosystem === "nuget") {
+		return {
+			packageChangeSummary: `${packageName} ${installedPackageVersion} is deprecated.`,
+			packageChangeReason: `${deprecated}. Check the migration guidance before you change the package.`,
+			packageEvidenceUrl: versionPageUrl,
+		}
+	}
+
 	// every other registry marks the release itself
-	const isRetracted = releaseEvidence.packageMetadataByVersion[installedPackageVersion]?.isRetracted
 	const retractedStatus = ecosystem === "cargo" ? "yanked" : "retracted"
 	const releaseStatus = isRetracted ? retractedStatus : "deprecated"
 	return {
 		packageChangeSummary: `${packageName} ${installedPackageVersion} is ${releaseStatus}.`,
 		packageChangeReason: `The author ${releaseStatus} this release. Check the migration guidance before choosing a replacement.`,
-		packageEvidenceUrl: `${releaseEvidence.url}${VERSION_URL_SEPARATORS[ecosystem]}${installedPackageVersion}`,
+		packageEvidenceUrl: versionPageUrl,
 	}
 }

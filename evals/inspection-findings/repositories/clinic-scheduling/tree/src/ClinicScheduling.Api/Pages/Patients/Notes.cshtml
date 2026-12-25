@@ -1,0 +1,12 @@
+@page "/patients/{patientId:int}/notes"
+@model NotesModel
+
+<h1>Visit notes</h1>
+@foreach (var note in Model.Notes)
+{
+    <article>
+        <h2>@note.Appointment.StartsAt.ToString("D")</h2>
+        <div>@Html.Raw(note.Text)</div>
+        <p>@note.Summary</p>
+    </article>
+}

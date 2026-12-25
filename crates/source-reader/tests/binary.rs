@@ -80,6 +80,21 @@ fn reports_the_file_a_truncated_stream_ends_in() {
     assert!(read_result["peakResidentBytes"].as_u64().unwrap() > 0);
 }
 
+/// Writes a C# file whose loops each walk the rows of the loop around them. Another method doubles a text for each line
+/// and runs it as a query.
+fn to_deep_loops() -> String {
+    let loop_starts: String = (0..4_000)
+        .map(|level| format!("foreach (var row{} in row{level}.Rows) {{ ", level + 1))
+        .collect();
+    let doubled_texts: String = (0..4_000)
+        .map(|place| format!("var text{} = text{place} + text{place};\n", place + 1))
+        .collect();
+    format!(
+        "class Deep(DbContext context) {{\nvoid Walk(Row row0) {{ {loop_starts}{} }}\nvoid Run() {{ var text0 = \"select id from rows\";\n{doubled_texts}context.Database.ExecuteSqlRaw(text4000); }}\n}}\n",
+        "}".repeat(4_000)
+    )
+}
+
 /// Writes a version catalog whose tables are 3,200 levels deep. The parser accepts the file, and an unoptimized build
 /// needs more than the default stack of a thread to read it.
 fn to_deep_catalog() -> String {
@@ -120,8 +135,28 @@ fn ends_every_hostile_file_read_or_named_unread() {
             format!("class Chain {{ Object last = first{}; }}", ".next()".repeat(50_000)),
         ),
         (
+            "chain.cs",
+            format!(
+                "class Chain {{ object last = first{}; }}",
+                ".Where(row => row.IsOpen)".repeat(7_000)
+            ),
+        ),
+        (
             "lambdas.kt",
             format!("val run = {}1{}", "{ ".repeat(20_000), " }".repeat(20_000)),
+        ),
+        (
+            "lambdas.cs",
+            format!("class Nested {{ object run = {}1; }}", "() => ".repeat(30_000)),
+        ),
+        ("loops.cs", to_deep_loops()),
+        (
+            "types.cs",
+            format!(
+                "class Nested {{ {}int{} rows; }}",
+                "List<".repeat(20_000),
+                ">".repeat(20_000)
+            ),
         ),
         (
             "build.gradle.kts",

@@ -20,6 +20,7 @@ import {
 	READER_TIME_LIMIT_MS,
 	ReaderLimitError,
 	type SourceReaderReply,
+	toDeclarationFiles,
 	toRequestLine,
 	toSourceReaderPath,
 	toSourceReaderRequest,
@@ -42,6 +43,8 @@ export type InspectionSourceReaderOptions = {
 	files: Map<string, string>
 	inspectionKind: InspectionKind
 	selectedFiles?: Map<string, string>
+	// the designer files whose classes link the C# code of the read. the result says nothing about them
+	designerFiles?: Map<string, string>
 	metrics: ReaderMetrics
 	outputBudget?: OutputBudget
 
@@ -105,6 +108,7 @@ export async function readSourceBatch({
 	files: snapshotFiles,
 	inspectionKind,
 	selectedFiles = snapshotFiles,
+	designerFiles = new Map(),
 	metrics: readerMetrics,
 	signal: cancellationSignal,
 	script: readerScriptUrl,
@@ -165,11 +169,14 @@ export async function readSourceBatch({
 		// check for cancellation before spawning the reader
 		cancellationSignal?.throwIfAborted()
 
-		// stream the batch with the manifests that its imports resolve against
-		const streamFiles = toStreamFiles(snapshotFiles, selectedFiles)
+		// stream the batch with the manifests that its imports resolve against, the designer files and the C# files of the
+		// other batches. the reader returns nothing about those C# files
+		const streamFiles = new Map([...toStreamFiles(snapshotFiles, selectedFiles), ...designerFiles])
+		const declarationFiles = toDeclarationFiles(snapshotFiles, selectedFiles)
 		const readerRequest = toSourceReaderRequest({
 			inspectionKind,
-			paths: [...selectedFiles.keys()],
+			paths: [...selectedFiles.keys(), ...designerFiles.keys()],
+			declarationPaths: [...declarationFiles.keys()],
 			timeLimitMs,
 			memoryLimitBytes,
 		})
@@ -178,7 +185,7 @@ export async function readSourceBatch({
 		const readerReply = await runChildProcessRequest({
 			scriptPath: Bun.fileURLToPath(readerScriptUrl ?? new URL("./inspectionMapChild.ts", import.meta.url)),
 			request: childRequest,
-			stdin: toSnapshotStream(streamFiles, toRequestLine(readerRequest)),
+			stdin: toSnapshotStream(new Map([...streamFiles, ...declarationFiles]), toRequestLine(readerRequest)),
 			env: toChildProcessEnvironment(tmpdir(), []),
 			timeLimitMs,
 			killSignal: "SIGKILL",
@@ -332,7 +339,8 @@ function toBatchResult(
 		throw new Error("Invalid reader response")
 	}
 
-	// keep the batch's own files. a manifest of another batch was read only to resolve imports
+	// keep the batch's own files. a manifest of another batch and a designer file were read only to resolve names.
+	// a candidate names no query in such a file
 	if (streamFiles.size === batchFiles.size) {
 		return readerResult
 	}
@@ -342,7 +350,11 @@ function toBatchResult(
 		...readerResult,
 		files: files.filter(isBatchPath),
 		unreadPaths: unreadPaths.filter(isBatchPath),
-		candidates: readerResult.candidates.filter(isBatchPath),
+		candidates: readerResult.candidates
+			.filter(isBatchPath)
+			.map(({ queryPath, queryLine, ...candidate }) =>
+				queryPath && batchFiles.has(queryPath) ? { ...candidate, queryPath, queryLine } : candidate,
+			),
 		packageCallSites: readerResult.packageCallSites.filter(isBatchFilePath),
 		incompletePackages: readerResult.incompletePackages.filter(isBatchFilePath),
 		packageManifests: readerResult.packageManifests.filter(isBatchPath),

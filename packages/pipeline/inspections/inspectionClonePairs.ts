@@ -8,6 +8,12 @@ export const MAX_CLONE_WINDOWS = 100_000
 const MAX_CLONE_PAIRS = 1000
 export const CLONE_TOKEN = /[\p{L}_$][\p{L}\p{N}_$]*|\d+(?:\.\d+)?|[^\s]/gu
 
+// the comments, the lines with a `#`, the opening tag of PHP and the blank lines before the first code of a file
+const LEADING_COMMENTS_PATTERN = /^(?:\s+|<\?php\b|\/\/[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)*/
+
+// a using directive of C# with a plain name. a using statement of another language has a value
+const USING_DIRECTIVE_PATTERN = /^[ \t]*(?:global[ \t]+)?using[ \t]+(?:static[ \t]+)?[\w.:]+[ \t]*;/gm
+
 // a use statement with its list of names up to its semicolon, or up to the end of a line if it has none. PHP alone
 // writes one with a backslash
 const USE_STATEMENT_PATTERN = /^[ \t]*use\s[\w\s\\,{}]*(?:;|$)/gm
@@ -19,13 +25,35 @@ type SourceToken = { text: string; line: number }
 export type TokenOccurrence = { path: string; start: number; tokens: SourceToken[] }
 
 /**
- * Returns a text with no use statement of PHP and with its lines at their numbers. The classes of one application
- * import the same names in the same order and share no logic.
+ * Returns the comments before the first code of a file, or an empty text.
+ */
+export function readLeadingComments(fileText: string): string {
+	return LEADING_COMMENTS_PATTERN.exec(fileText)?.[0] ?? ""
+}
+
+/**
+ * Returns the text that the search compares, with each line at its number. It leaves out the comments before the first
+ * code, which mostly hold a license, and the imports of C# and PHP. The classes of one application import the same names
+ * in the same order and share no logic.
+ */
+export function toComparedText(fileText: string): string {
+	const leadingComments = readLeadingComments(fileText)
+	const codeText = fileText.slice(leadingComments.length)
+	return keepLineBreaks(leadingComments) + withoutPhpImports(codeText.replace(USING_DIRECTIVE_PATTERN, ""))
+}
+
+/**
+ * Returns a text with no use statement of PHP and with its lines at their numbers.
  */
 export function withoutPhpImports(fileText: string): string {
 	return fileText.replace(USE_STATEMENT_PATTERN, (useStatement) =>
-		useStatement.includes("\\") && useStatement.endsWith(";") ? useStatement.replace(/[^\n]+/g, "") : useStatement,
+		useStatement.includes("\\") && useStatement.endsWith(";") ? keepLineBreaks(useStatement) : useStatement,
 	)
+}
+
+// drop the text of each line, so that the lines below keep their numbers
+function keepLineBreaks(removedText: string): string {
+	return removedText.replace(/[^\n]+/g, "")
 }
 
 /**
@@ -33,7 +61,7 @@ export function withoutPhpImports(fileText: string): string {
  */
 export function lexicalTokens(fileText: string): SourceToken[] {
 	const tokens: SourceToken[] = []
-	for (const [lineIndex, sourceLine] of withoutPhpImports(fileText).split("\n").entries()) {
+	for (const [lineIndex, sourceLine] of toComparedText(fileText).split("\n").entries()) {
 		for (const [tokenText] of sourceLine.matchAll(CLONE_TOKEN)) {
 			tokens.push({ text: tokenText, line: lineIndex + 1 })
 			// Stop tokenizing once the bounded index cannot consume more.

@@ -3,10 +3,11 @@ import { posix } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { type InspectionSubject, isPerformanceControlSubject } from "@carlnotes/contracts/inspections"
 import { SOURCE_READER_RULES_VERSION } from "@carlnotes/contracts/sourceReader"
+import { findDotnetTestFiles } from "./dotnetTestProjects"
 import { INSPECTABLE_FILE_RULES_VERSION } from "./inspectableFiles"
 import { agentReadinessPaths } from "./inspectionAgentReadiness"
 import { isInspectionSupportPath } from "./inspectionFilePriority"
-import { isInspectableSource, isPhpPath } from "./inspectionFileRules"
+import { isCsharpPath, isInspectableSource, isPhpPath } from "./inspectionFileRules"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import { isRulebookPath } from "./inspectionRulebook"
 import {
@@ -17,7 +18,7 @@ import {
 import { findScreenLibraryPattern, hasSubjectOperation } from "./inspectionSubjectPatterns"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 9, duplication: 4, secrets: 10 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 10, duplication: 5, secrets: 11 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
@@ -55,7 +56,7 @@ const wholeSelectionSubjects = new Set<InspectionSubject>([
 const settingsPathPattern =
 	/(^|\/)(?:\.github\/|\.circleci\/|infra\/|deploy(?:ments?)?\/|(?:dockerfile|procfile|jenkinsfile|compose|docker-compose|fly|northflank|vercel|serverless|wrangler|\.env)\b)|\.(?:tf|dockerfile|toml|ini|conf|properties|ya?ml)$/i
 const frontendPathPattern =
-	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?|res\/layout[^/]*)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro|blade\.php|phtml|twig)$/i
+	/(?:^|\/)(?:client|web|mobile|frontend|components?|views?|pages?|ui|browser|public|assets|styles?|res\/layout[^/]*)\/|(?:vite|rollup|esbuild|metro|webpack|next|rspack|parcel|bundler)\.config\.|\.(?:[jt]sx|css|scss|sass|less|vue|svelte|html?|astro|blade\.php|phtml|twig|cshtml|razor|a?xaml|aspx|ascx|master)$/i
 const serverPathPattern =
 	/(?:^|\/)(?:server|api|routes?|handlers?|workers?|jobs?|middleware|auth|controllers?|services?|webhooks?)\/|(?:^|[./_-])(?:server|route|action|handler|worker|middleware|controller)[./_-]/i
 // Recognize source, guidance and worker entry points.
@@ -65,12 +66,13 @@ const webModulePattern = /\.[cm]?[jt]sx?$/i
 // recognize a server by its framework, browser code by its directive or its file type, and a worker by its path
 const serverRouterPattern = /['"](?:express|koa|@koa\/router|hono|fastify|node:http|@nestjs\/common)['"]/
 const clientDirectivePattern = /^[ \t]*['"]use client['"]/m
-const browserAssetPattern = /\.(?:css|scss|sass|less|html?|vue|svelte|astro)$/i
+const browserAssetPattern = /\.(?:css|scss|sass|less|html?|vue|svelte|astro|a?xaml)$/i
 // Mail templates, error pages and the frontend files of a new Laravel project are in projects with no screen of their
-// own.
+// own, and so are the files that only name the imports and the layout of the Razor pages beside them.
 const mailOrErrorTemplatePattern =
-	/(?:^|\/)(?:(?:e?mails?|errors?)\/.+|error(?:[-_]?page|\d+)?(?:\.html)?)\.(?:blade\.php|html?|php|phtml|twig)$/i
+	/(?:^|\/)(?:(?:e?mails?|errors?)(?:[-_]?templates?)?\/.+|error(?:[-_]?page|\d+)?(?:\.html)?)\.(?:blade\.php|html?|php|phtml|twig|(?:cshtml|razor)(?:\.cs)?)$/i
 const newLaravelFilePattern = /(?:^|\/)resources\/(?:css\/app\.css|js\/bootstrap\.js)$/
+const razorDirectivesPattern = /(?:^|\/)_(?:Imports\.razor|View(?:Imports|Start)\.cshtml)$/i
 const workerPathPattern =
 	/(?:^|[./_-])(?:workers?|cron|jobs?|schedules?|queues?|consumers?|release|deploy(?:ments?)?)(?:[./_-]|$)/i
 type InspectionScopeOptions = {
@@ -140,6 +142,11 @@ function hasInlinePage(filePath: string, fileText: string): boolean {
 	)
 }
 
+// Find the C# file behind a page or a window by its name, such as Orders.cshtml.cs.
+function isCodeBehind(filePath: string): boolean {
+	return isCsharpPath(filePath) && frontendPathPattern.test(posix.basename(filePath, ".cs"))
+}
+
 function isSubjectEvidence(
 	inspectionSubject: InspectionSubject,
 	filePath: string,
@@ -156,7 +163,7 @@ function isSubjectEvidence(
 	// Decide by its libraries and its text whether a file of a server language draws a page or a screen.
 	const screenLibraryPattern = findScreenLibraryPattern(filePath)
 	if (inspectionSubject === "frontendRenderingAndBundle" && screenLibraryPattern) {
-		return screenLibraryPattern.test(fileText) || hasInlinePage(filePath, fileText)
+		return screenLibraryPattern.test(fileText) || hasInlinePage(filePath, fileText) || isCodeBehind(filePath)
 	}
 	// Accept a matching path, and then look for operations in source alone.
 	if (matchesSubjectPath(inspectionSubject, mapFile, fileText)) {
@@ -181,7 +188,9 @@ function isSubjectEvidence(
 // Say whether a project can have this file and no screen of its own. An unchanged entry script of Laravel draws
 // nothing, its welcome page links to a site with lessons, and its bundler's configuration names a plugin.
 function isProjectFileWithoutScreen(filePath: string, fileText: string): boolean {
-	if (mailOrErrorTemplatePattern.test(filePath) || newLaravelFilePattern.test(filePath)) {
+	// Accept a file whose path alone says so.
+	const nonScreenPathPatterns = [mailOrErrorTemplatePattern, razorDirectivesPattern, newLaravelFilePattern]
+	if (nonScreenPathPatterns.some((nonScreenPathPattern) => nonScreenPathPattern.test(filePath))) {
 		return true
 	}
 
@@ -320,6 +329,16 @@ function serverScope(
 	return scopePaths
 }
 
+// list the files that a subject can read. only the Quality subjects and the secrets subject read tests
+function listEligiblePaths(inspectionSubject: InspectionSubject, snapshotFiles: Map<string, string>): Set<string> {
+	const filePaths = [...snapshotFiles.keys()]
+	if (qualitySubjects.has(inspectionSubject) || inspectionSubject === "secrets") {
+		return new Set(filePaths)
+	}
+	const dotnetTestFiles = findDotnetTestFiles(snapshotFiles)
+	return new Set(filePaths.filter((filePath) => !dotnetTestFiles.has(filePath) && !isInspectionSupportPath(filePath)))
+}
+
 /**
  * Selects the files with a subject's evidence, their direct imports and their direct callers.
  */
@@ -329,12 +348,7 @@ export function inspectionSubjectPaths({
 	map: repositoryMap,
 	candidates: inspectionFindingCandidates,
 }: InspectionScopeOptions): Set<string> {
-	const eligiblePaths = new Set(
-		[...snapshotFiles.keys()].filter(
-			(filePath) =>
-				qualitySubjects.has(inspectionSubject) || inspectionSubject === "secrets" || !isInspectionSupportPath(filePath),
-		),
-	)
+	const eligiblePaths = listEligiblePaths(inspectionSubject, snapshotFiles)
 	// A failed collector cannot establish that a subject has no applicable files.
 	if (
 		wholeSelectionSubjects.has(inspectionSubject) ||

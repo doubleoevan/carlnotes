@@ -6,9 +6,6 @@ use std::cmp::Ordering;
 
 use crate::repository_path::{to_file_name, to_folder};
 
-/// Limits the files that one name with several candidates references.
-pub const MAXIMUM_CANDIDATE_FILES: usize = 8;
-
 /// Limits the Kotlin files of a file's own folder outside the read that the file references.
 pub const MAXIMUM_FOLDER_FILES: usize = 200;
 

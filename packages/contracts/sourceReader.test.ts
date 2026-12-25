@@ -1,6 +1,6 @@
 // the source reader contract tests. a request and a result parse, and anything outside a closed list is refused
 import { describe, expect, test } from "bun:test"
-import { SOURCE_READER_RULES_VERSION, sourceReaderRequest, sourceReaderResult } from "./sourceReader"
+import { isSyntaxLanguage, SOURCE_READER_RULES_VERSION, sourceReaderRequest, sourceReaderResult } from "./sourceReader"
 
 // one request as the worker writes it
 const READER_REQUEST = {
@@ -73,7 +73,21 @@ const READER_RESULT = {
 describe("the source reader's contract", () => {
 	test("accepts a request and a result", () => {
 		expect(sourceReaderRequest.parse(READER_REQUEST)).toEqual(READER_REQUEST as never)
+		const splitRequest = { ...READER_REQUEST, declarationPaths: ["src/Visits.cs"] }
+		expect(sourceReaderRequest.parse(splitRequest)).toEqual(splitRequest as never)
 		expect(sourceReaderResult.parse(READER_RESULT)).toEqual(READER_RESULT as never)
+	})
+
+	test("accepts a C# file and a use of a NuGet package", () => {
+		const [sourceReaderFile] = READER_RESULT.files
+		const [packageCallSite] = READER_RESULT.packageCallSites
+		const csharpResult = {
+			...READER_RESULT,
+			files: [{ ...sourceReaderFile, path: "src/Visits.cs", language: "csharp" }],
+			packageCallSites: [{ ...packageCallSite, ecosystem: "nuget", packageName: "Serilog", api: "Serilog.Log" }],
+		}
+		expect(sourceReaderResult.parse(csharpResult)).toEqual(csharpResult as never)
+		expect(isSyntaxLanguage("csharp")).toBe(true)
 	})
 
 	test("refuses an unknown symbol kind, unread reason and field", () => {
@@ -87,6 +101,47 @@ describe("the source reader's contract", () => {
 			{ ...READER_RESULT, version: 2 },
 		]
 		for (const invalidResult of invalidResults) {
+			expect(sourceReaderResult.safeParse(invalidResult).success).toBe(false)
+		}
+	})
+
+	test("accepts a .NET build file and a solution and refuses an unknown item", () => {
+		// one sample of each kind as the source reader writes it
+		const packageItem = { itemKind: "packageReference", action: "include", packageName: "Serilog", line: 12 }
+		const buildFile = {
+			manifestKind: "dotnetBuildFile",
+			path: "src/Clinic.Api/Clinic.Api.csproj",
+			sdk: "Microsoft.NET.Sdk.Web",
+			properties: [
+				{ name: "TargetFramework", value: "net10.0", line: 4 },
+				{ name: "SerilogVersion", value: "4.3.0", condition: "'$(SerilogVersion)' == ''", line: 5 },
+			],
+			packages: [
+				{ ...packageItem, version: "$(SerilogVersion)" },
+				{ ...packageItem, versionOverride: "4.2.0", privateAssets: "all", condition: "" },
+				{ ...packageItem, itemKind: "packageVersion", action: "update", version: "4.3.0" },
+				{ ...packageItem, itemKind: "globalPackageReference", action: "remove" },
+			],
+			buildFileParts: [
+				{ path: "src/Directory.Build.props", lastLine: 2 },
+				{ path: "Directory.Build.props" },
+				{ path: "src/Directory.Build.props", firstLine: 3 },
+				{ path: "src/Clinic.Api/Clinic.Api.csproj" },
+			],
+			projectPaths: ["src/Clinic.Data/Clinic.Data.csproj"],
+		}
+		const solutionFile = {
+			manifestKind: "dotnetSolution",
+			path: "Clinic.slnx",
+			projectPaths: ["src/Clinic.Api/Clinic.Api.csproj"],
+		}
+		const buildFileResult = { ...READER_RESULT, packageManifests: [buildFile, solutionFile] }
+		expect(sourceReaderResult.parse(buildFileResult)).toEqual(buildFileResult as never)
+
+		// refuse an item kind and an action outside their lists
+		for (const unknownValue of [{ itemKind: "packageDownload" }, { action: "exclude" }]) {
+			const unknownFile = { ...buildFile, packages: [{ ...packageItem, ...unknownValue }] }
+			const invalidResult = { ...READER_RESULT, packageManifests: [unknownFile] }
 			expect(sourceReaderResult.safeParse(invalidResult).success).toBe(false)
 		}
 	})

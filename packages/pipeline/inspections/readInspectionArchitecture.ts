@@ -13,6 +13,7 @@ import { writePrompt } from "@carlnotes/models/prompts/write"
 import { reportError } from "@carlnotes/server/monitoring"
 import { z } from "zod"
 import type { PackageRepository } from "./dependencyAddresses"
+import { isDotnetManifest } from "./dotnetManifestPaths"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import { isReadmePath } from "./inspectionFileRules"
 import { redactInspectionModelFiles } from "./redactInspectionModelFiles"
@@ -26,7 +27,7 @@ const MAX_TREE_ENTRIES = 5000
 const MAX_MANIFEST_FILES = 40
 const MAX_MANIFEST_CHARACTERS = 4000
 
-// the manifests that name a repository's packages and dependencies
+// the manifests that name a repository's packages and dependencies. a .NET project file has the name of its project
 const MANIFEST_FILE_NAMES = new Set([
 	"package.json",
 	"pnpm-workspace.yaml",
@@ -236,7 +237,9 @@ export async function buildArchitectureReadPrompt({
 function toManifestText(snapshotFiles: Map<string, string>): string {
 	// the manifest and README paths, root first
 	const manifestPaths = [...snapshotFiles.keys()]
-		.filter((path) => MANIFEST_FILE_NAMES.has(path.split("/").at(-1) ?? "") || isReadmePath(path))
+		.filter(
+			(path) => MANIFEST_FILE_NAMES.has(path.split("/").at(-1) ?? "") || isDotnetManifest(path) || isReadmePath(path),
+		)
 		.toSorted((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))
 		.slice(0, MAX_MANIFEST_FILES)
 

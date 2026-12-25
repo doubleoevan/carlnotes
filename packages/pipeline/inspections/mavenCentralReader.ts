@@ -1,6 +1,5 @@
 // read Maven Central for one Inspection. nothing about a private repository leaves without proof that it is public,
 // and a registry that stays down is asked once
-import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import {
 	type MavenArtifact,
 	type MavenCoordinate,
@@ -11,7 +10,7 @@ import {
 	toMavenPackageName,
 } from "./mavenRegistry"
 import { packageRegistryFailureReason, unconfirmedPackageReason } from "./packageCoverage"
-import { PackageRegistryError } from "./packageRegistryFetch"
+import { isRegistryOutage, PackageRegistryError } from "./packageRegistryFetch"
 import { setNewestEntry } from "./setNewestEntry"
 
 // how many packages one worker process remembers as public, each with the versions that Maven Central returned
@@ -72,8 +71,7 @@ export function createMavenCentralReader({
 			}
 
 			// every later read takes the reason of an outage
-			const isOutage = !(error instanceof PackageRegistryError) && isTransientDependency(error, "registry")
-			if (isOutage || limitedPackageNames.size >= MAX_LIMITED_PACKAGES) {
+			if (isRegistryOutage(error) || limitedPackageNames.size >= MAX_LIMITED_PACKAGES) {
 				registryStopReason = packageCoverageReason
 			}
 			return { packageCoverageReason }

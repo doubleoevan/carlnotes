@@ -255,7 +255,37 @@ test("the PHP repository plants nine Performance issues beside nine controls, an
 	expect(fetchSpy).not.toHaveBeenCalled()
 })
 
-test("a fixture run refuses a request to GitHub, Packagist, crates.io, Maven Central and each other registry, and passes any other on", async () => {
+test("the .NET repository plants seven Performance issues beside seven controls, and needs no request", async () => {
+	const fetchSpy = refuseRequests()
+	const clinicFixture = await loadNamedFixture("clinic-scheduling")
+	const { labels: fixtureLabels, snapshotFiles } = clinicFixture
+	expectLabelsInFiles(clinicFixture)
+	expect(fixtureLabels.cleanSymbols).toHaveLength(7)
+	expect(
+		Object.fromEntries(Map.groupBy(fixtureLabels.plantedFindings, ({ findingType }) => findingType)),
+	).toMatchObject({
+		nPlusOneQuery: { length: 2 },
+		unboundedQuery: { length: 1 },
+		unboundedFanOut: { length: 1 },
+		synchronousIoOnHotPath: { length: 2 },
+		unboundedModelSpend: { length: 1 },
+	})
+
+	// the solution, the projects below src and a page are in the snapshot. the test project is not
+	const projectNames = ["ClinicScheduling.Api", "ClinicScheduling.Domain", "ClinicScheduling.Kiosk"]
+	const projectPaths = projectNames.map((projectName) => `src/${projectName}/${projectName}.csproj`)
+	expect([...snapshotFiles.keys()]).toEqual(
+		expect.arrayContaining([
+			"ClinicScheduling.slnx",
+			...projectPaths,
+			"src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml",
+		]),
+	)
+	expect([...snapshotFiles.keys()].filter((snapshotPath) => snapshotPath.startsWith("tests/"))).toEqual([])
+	expect(fetchSpy).not.toHaveBeenCalled()
+})
+
+test("a fixture run refuses a request to GitHub and to each package registry, and passes any other on", async () => {
 	const savedFetch = globalThis.fetch
 	// Replace fetch with a stub that keeps each address that the refusal passes on.
 	const passedAddresses: string[] = []
@@ -266,12 +296,17 @@ test("a fixture run refuses a request to GitHub, Packagist, crates.io, Maven Cen
 	globalThis.fetch = Object.assign(stubFetch, { preconnect: savedFetch.preconnect })
 	try {
 		refuseRepositoryRequests()
-		// Refuse each host of crates.io, Maven Central and Packagist, two of GitHub and a registry of each other language.
-		const refusedHosts = ["crates.io", "index.crates.io", "static.crates.io", "github.com", "api.github.com"]
-		const mavenHosts = ["repo1.maven.org", "repo.maven.apache.org"]
-		const packagistHosts = ["packagist.org", "repo.packagist.org"]
-		const otherRegistryHosts = ["pypi.org", "registry.npmjs.org", "proxy.golang.org"]
-		for (const hostname of [...refusedHosts, ...mavenHosts, ...packagistHosts, ...otherRegistryHosts]) {
+		// Refuse each host of crates.io, Maven Central, Packagist and NuGet, two of GitHub and one registry of each other
+		// language.
+		const refusedHosts = [
+			["crates.io", "index.crates.io", "static.crates.io"],
+			["repo1.maven.org", "repo.maven.apache.org"],
+			["packagist.org", "repo.packagist.org", "api.nuget.org", "www.nuget.org"],
+			["github.com", "api.github.com"],
+			["pypi.org", "registry.npmjs.org", "proxy.golang.org"],
+		]
+		// Send one request to each host.
+		for (const hostname of refusedHosts.flat()) {
 			const sendRequest = (): Promise<Response> => fetch(`https://${hostname}/api/v1/crates/serde`)
 			expect(sendRequest).toThrow(`an inspection eval sent a request to ${hostname}`)
 		}
@@ -287,7 +322,7 @@ test("a fixture run refuses a request to GitHub, Packagist, crates.io, Maven Cen
 test("each label in a fully supported language names a symbol whose lines the map holds", async () => {
 	refuseRequests()
 	const labelsPaths = [...new Bun.Glob("*/labels*.json").scanSync(FIXTURE_REPOSITORIES_PATH)]
-	expect(labelsPaths).toHaveLength(13)
+	expect(labelsPaths).toHaveLength(14)
 	for (const labelsPath of labelsPaths) {
 		// a fixture is named by its folder and by its inspection kind if each kind has labels of its own
 		const fixtureName = labelsPath.replace(/\/labels-?/, "/").replace(/\/?\.json$/, "")

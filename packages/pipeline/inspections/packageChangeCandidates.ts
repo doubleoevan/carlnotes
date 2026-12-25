@@ -1,10 +1,7 @@
-import {
-	type InspectionPackageChange,
-	selectInspectionPackageChanges,
-} from "@carlnotes/contracts/inspectionPackageChanges"
+import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPackageChanges"
 import { satisfiesComposerConstraint, toCaretConstraint } from "./composerVersions"
-import { describeDeprecation, describeNextMajor, usageReason } from "./packageChangeText"
-import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
+import { describeDeprecation, describeNextMajor } from "./packageChangeText"
+import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPackageReleaseNoteAvailable, listReleaseNoteClauses, toCallSiteFinder } from "./packageReleaseNotes"
 import {
@@ -15,6 +12,10 @@ import {
 	toPackageReplacementReason,
 } from "./packageReleaseSupport"
 import { isBreakingCrateRelease, toMajorVersion, toVersionRules } from "./packageVersions"
+
+// how many changes a workspace takes from the release notes of a package. a crafted package can name a used API in a
+// million lines
+const MAX_NOTED_CHANGES = 1_000
 
 /**
  * Collects a dependency's release changes at its call sites, its next major version and its replacement or deprecation.
@@ -37,7 +38,7 @@ export function packageChangeCandidates(
 		latestStablePackageVersion,
 		declaringWorkspacePaths: [workspace],
 		...(dependency.declarationPath ? { declarationPath: dependency.declarationPath } : {}),
-		...(dependency.ecosystem === "maven" || dependency.ecosystem === "composer"
+		...(dependency.ecosystem && ["maven", "composer", "nuget"].includes(dependency.ecosystem)
 			? { declarationLine: dependency.declarationLine }
 			: {}),
 	}
@@ -51,94 +52,6 @@ export function packageChangeCandidates(
 	return rows
 }
 
-function groupingKey(packageChange: InspectionPackageChange, instructions: Map<string, string[]>): string {
-	return JSON.stringify([
-		packageChange.ecosystem ?? "npm",
-		packageChange.packageName,
-		packageChange.installedPackageVersion,
-		packageChange.targetPackageVersion,
-		packageChange.packageChangeSummary,
-		packageChange.packageEvidenceUrl,
-		// Keep workspace guidance with the calls it applies to.
-		packageChange.packageCallSites.length
-			? instructions.get(
-					JSON.stringify([
-						packageChange.ecosystem ?? "npm",
-						packageChange.packageName,
-						packageChange.declaringWorkspacePaths[0],
-					]),
-				)
-			: null,
-		// Distinguish replacements with different causes.
-		packageChange.packageChangeKinds.includes("Replacements") ? packageChange.packageChangeReason : null,
-	])
-}
-
-export function groupPackageChanges(
-	rows: InspectionPackageChange[],
-	dependencies: PackageDependency[],
-): InspectionPackageChange[] {
-	// combine matching changes across workspaces
-	const groupedChanges = new Map<string, InspectionPackageChange>()
-	const instructions = new Map(
-		dependencies.map((dependency) => [
-			JSON.stringify([dependency.ecosystem ?? "npm", dependency.packageName, dependency.workspace]),
-			[dependency.packageManager, ...dependency.workspaceCheckCommands],
-		]),
-	)
-	for (const packageChange of rows) {
-		// Different workspace comparisons need independent citations and Fix Prompts.
-		const key = groupingKey(packageChange, instructions)
-		const existingPackageChange = groupedChanges.get(key)
-		if (existingPackageChange) {
-			// a spread of many call sites can pass the limit on a call's arguments
-			for (const packageCallSite of packageChange.packageCallSites) {
-				existingPackageChange.packageCallSites.push(packageCallSite)
-			}
-		} else {
-			groupedChanges.set(key, packageChange)
-		}
-	}
-	// Keep each release's declarations separate, including workspaces without calls.
-	const declaringWorkspacesByPackageVersion = listDeclaringWorkspaces(dependencies)
-	for (const packageChange of groupedChanges.values()) {
-		Object.assign(packageChange, declaringWorkspacesByPackageVersion.get(toPackageVersionKey(packageChange)))
-		// One call object can appear in several release clauses. Two calls on the same line stay distinct.
-		packageChange.packageCallSites = [...new Set(packageChange.packageCallSites)]
-		if (
-			packageChange.targetPackageVersion &&
-			packageChange.targetPackageVersion !== packageChange.installedPackageVersion &&
-			packageChange.packageCallSites.length
-		) {
-			packageChange.packageChangeReason = usageReason(
-				packageChange.packageName,
-				packageChange.targetPackageVersion,
-				packageChange.packageCallSites,
-			)
-		}
-		packageChange.isPackageMigrationPlanRequired ||= packageChange.packageCallSites.length >= 10
-		packageChange.packageChangeImpactScore +=
-			Math.min(4, packageChange.packageCallSites.length) + Math.min(3, packageChange.declaringWorkspacePaths.length)
-	}
-	return selectInspectionPackageChanges([...groupedChanges.values()])
-}
-
-type DeclaringWorkspaces = Pick<InspectionPackageChange, "declaringWorkspacePaths" | "isDeclaredPackageVersion">
-
-// List the workspaces of each package version. The version is installed only if every one of them confirms it.
-function listDeclaringWorkspaces(dependencies: PackageDependency[]): Map<string, DeclaringWorkspaces> {
-	const declaringWorkspacesByPackageVersion = new Map<string, DeclaringWorkspaces>()
-	for (const [packageVersionKey, packageDependencies] of Map.groupBy(dependencies, toPackageVersionKey)) {
-		declaringWorkspacesByPackageVersion.set(packageVersionKey, {
-			declaringWorkspacePaths: [...new Set(packageDependencies.map(({ workspace }) => workspace))].sort(),
-			...(packageDependencies.some(({ isDeclaredPackageVersion }) => isDeclaredPackageVersion)
-				? { isDeclaredPackageVersion: true }
-				: {}),
-		})
-	}
-	return declaringWorkspacesByPackageVersion
-}
-
 function appendFeatures(
 	rows: InspectionPackageChange[],
 	base: PackageChangeBase,
@@ -146,43 +59,43 @@ function appendFeatures(
 	releaseEvidence: PackageReleaseEvidence,
 	asOf: Date,
 ): void {
-	const { packageName, packageCallSites } = dependency
-	if (!packageCallSites.length) {
+	if (!dependency.packageCallSites.length) {
 		return
 	}
+	// require evidence for a target release
+	const targetReleaseNotes = releaseEvidence.changes.filter(
+		(note) =>
+			isPackageReleaseNoteAvailable(note, asOf) &&
+			isTargetPackageVersionSupported(dependency, releaseEvidence, note.version, asOf),
+	)
 	// A release can describe the same API in several clauses.
 	const findCallSites = toCallSiteFinder(dependency)
-	for (const note of releaseEvidence.changes) {
-		// require evidence for a target release
-		const targetPackageVersion = note.version
-		if (
-			!isPackageReleaseNoteAvailable(note, asOf) ||
-			!isTargetPackageVersionSupported(dependency, releaseEvidence, targetPackageVersion, asOf)
-		) {
-			continue
-		}
+	for (const note of targetReleaseNotes) {
 		// match release notes to api usage
 		for (const { line, api: apiName, packageChangeKinds } of listReleaseNoteClauses(note, dependency)) {
+			// read no further line or note once the workspace has its limit
+			if (rows.length >= MAX_NOTED_CHANGES) {
+				return
+			}
+			// skip clauses without a used api or without a recognized change kind
 			const matchingCallSites = apiName && findCallSites(apiName)
-			if (!matchingCallSites) {
+			if (!matchingCallSites || !packageChangeKinds.length) {
 				continue
 			}
-			// skip clauses without a recognized change kind
-			if (!packageChangeKinds.length) {
-				continue
-			}
-			// add a candidate backed by a call site
+
+			// add a candidate backed by a call site. its reason names the calls of every workspace, so it is written once
+			// they are combined
 			rows.push({
 				...base,
-				packageCallSites: [...matchingCallSites],
-				targetPackageVersion,
-				packageVersionPublishedAt: releaseEvidence.publishedAtByPackageVersion[targetPackageVersion] ?? "",
+				packageCallSites: matchingCallSites,
+				targetPackageVersion: note.version,
+				packageVersionPublishedAt: releaseEvidence.publishedAtByPackageVersion[note.version] ?? "",
 				packageChangeSummary: line.trim().slice(0, 350),
-				packageChangeReason: usageReason(packageName, targetPackageVersion, matchingCallSites),
+				packageChangeReason: "",
 				packageChangeKinds,
 				packageChangeImpactScore: featurePoints(packageChangeKinds, line),
 				packageEvidenceUrl: note.url,
-				isPackageMigrationPlanRequired: isBreakingRelease(dependency, targetPackageVersion),
+				isPackageMigrationPlanRequired: isBreakingRelease(dependency, note.version),
 			})
 		}
 	}

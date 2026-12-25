@@ -7,6 +7,8 @@ import { inspections } from "@carlnotes/db/schema/inspections"
 import { readInspectionRankIdentity } from "@carlnotes/models/inspectionModelAliases"
 import { isRetryableHttpStatus, OversizedBodyError } from "@carlnotes/server/publicFetch"
 import { and, eq, isNull } from "drizzle-orm"
+import { isDotnetProject, isUnreadDotnetManifest, toDotnetLockPath } from "./dotnetManifestPaths"
+import { listFolderChain } from "./folderChain"
 import { sharedExclusion } from "./inspectionFileRules"
 import type { InspectionCommit, PinnedInspectionRow } from "./inspectionStages"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -62,18 +64,17 @@ export async function pinnedPackageChangeRead({
 	const { paths, packageMetadataGaps } = selectPackageMetadata(treeEntries, snapshotFiles, unselectedManifestPaths)
 	const metadata = await readPackageMetadata(reader, repository, commitSha, paths, packageMetadataGaps)
 	// Preserve unread package boundaries for the dependency parser without downloading the oversized file.
-	const oversized = oversizedPackageManifests(treeEntries)
-	for (const path of oversized) {
-		const directory = posix.dirname(path)
-		if (directory === "." || pathsInSnapshot.some((file) => file.startsWith(directory.concat("/")))) {
-			metadata.set(path, "")
-			packageMetadataGaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the file size limit." })
-		}
+	for (const path of listOversizedManifestsAbove(pathsInSnapshot, treeEntries)) {
+		metadata.set(path, "")
+		packageMetadataGaps.push({ filePath: path, packageCoverageReason: "The manifest exceeds the file size limit." })
 	}
 
-	// note each build wrapper by its path alone. a Fix Prompt names its command, and nothing reads its text
-	for (const { path } of treeEntries.filter((treeEntry) => isBuildWrapper(treeEntry.path))) {
-		metadata.set(path, "")
+	// note each build wrapper and each package file of Paket or Unity by its path alone. a Fix Prompt names the wrapper's
+	// command, a gap names the package file, and nothing reads their texts
+	for (const { path } of treeEntries) {
+		if (isBuildWrapper(path) || isUnreadDotnetManifest(path)) {
+			metadata.set(path, "")
+		}
 	}
 
 	// Scope cached scores to the model, permitted journal and pinned repository inputs.
@@ -134,6 +135,15 @@ export async function pinnedPackageChangeRead({
 				)
 		},
 	}
+}
+
+/**
+ * Lists the package manifests over the file size limit in the folders of the selected files and above them.
+ */
+export function listOversizedManifestsAbove(pathsInSnapshot: string[], treeEntries: RepositoryTreeEntry[]): string[] {
+	const fileFolders = new Set(pathsInSnapshot.map((path) => posix.dirname(path)))
+	const foldersInSnapshot = new Set([...fileFolders].flatMap(listFolderChain))
+	return [...oversizedPackageManifests(treeEntries)].filter((path) => foldersInSnapshot.has(posix.dirname(path)))
 }
 
 /**
@@ -293,8 +303,10 @@ export function selectPackageMetadata(
 	const projects = pythonManifestPathsByProject(manifestPaths)
 	const names = new Set([...manifestPaths].map((path) => posix.basename(path)))
 	const manifestNames = Object.keys(METADATA_FILE_NAMES).filter((name) => names.has(name))
-	// the folders of the Gradle scripts read, and the root manifests that the first pass has decided
+	// the folders of the Gradle scripts read, the lock of each .NET project read, and the root manifests that the first
+	// pass has decided
 	const gradleFolders = new Set(readPaths.filter(isGradleScript).map((path) => posix.dirname(path)))
+	const dotnetLockPaths = new Set(readPaths.filter(isDotnetProject).map(toDotnetLockPath))
 	const inheritedPaths = new Set(rootManifestPaths)
 
 	// a metadata file beside a picked workspace's manifest, within the limits
@@ -311,7 +323,12 @@ export function selectPackageMetadata(
 		const isGradleMetadata = gradleFolder !== undefined && gradleFolders.has(gradleFolder)
 
 		// skip a file already read and a file outside the picked workspaces
-		if (!isPythonLock && !isGradleMetadata && !hasLocalManifest(manifestPaths, directory, manifestName)) {
+		if (
+			!isPythonLock &&
+			!isGradleMetadata &&
+			!dotnetLockPaths.has(path) &&
+			!hasLocalManifest(manifestPaths, directory, manifestName)
+		) {
 			continue
 		}
 		// GitHub returns each file in a separate request.

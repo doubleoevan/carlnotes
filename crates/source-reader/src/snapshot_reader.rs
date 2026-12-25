@@ -23,9 +23,9 @@ use crate::rust_syntax::batch_links::link_rust_files;
 use crate::shared_text::TextPool;
 use crate::snapshot_stream::{SnapshotFile, SnapshotFrame, SnapshotStream, SnapshotStreamError};
 
-/// Sets the stack of a reading thread to the usual size of the main thread's stack. A spawned thread gets 2 MiB by
-/// default, and the deepest TOML file that the parser accepts takes more than half of that.
-const READING_THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
+/// Sets the stack of a thread to the usual size of the main thread's stack. A spawned thread gets 2 MiB by default, and
+/// the deepest TOML file that the parser accepts takes more than half of that.
+const THREAD_STACK_BYTES: usize = 8 * 1024 * 1024;
 
 /// Says why a whole read failed.
 #[derive(Debug, Error)]
@@ -36,8 +36,8 @@ pub enum SnapshotReadError {
     /// Reports a rule file that the source reader cannot load.
     #[error(transparent)]
     Rule(#[from] RuleError),
-    /// Reports a reading thread that ended early.
-    #[error("a reading thread ended early")]
+    /// Reports a thread that ended early.
+    #[error("a thread of the read ended early")]
     LostThread,
 }
 
@@ -53,15 +53,18 @@ struct ThreadReadings {
 /// Reads every file of a snapshot stream.
 pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> Result<ReadResult, SnapshotReadError> {
     let mut snapshot_stream = SnapshotStream::new(snapshot_input);
-    let mut waiting_files = Vec::new();
+    let mut manifest_texts = Vec::new();
     let mut unread_paths = Vec::new();
 
-    // collect the manifests that lead the stream. every import resolves against these manifests
+    // collect the manifests that lead the stream as text. every import resolves against these manifests
     let mut first_source_frame = None;
     for snapshot_frame in &mut snapshot_stream {
         match snapshot_frame? {
             SnapshotFrame::File(manifest_file) if is_resolver_manifest(&manifest_file.path) => {
-                waiting_files.push(manifest_file);
+                match String::from_utf8(manifest_file.content) {
+                    Ok(manifest_text) => manifest_texts.push((manifest_file.path, manifest_text)),
+                    Err(_) => unread_paths.push(to_invalid_path(manifest_file.path)),
+                }
             }
             // stop at the first source file and keep its frame
             source_frame => {
@@ -71,25 +74,20 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
         }
     }
 
-    // read the manifests as text
-    let manifest_texts: Vec<_> = waiting_files
-        .iter()
-        .map(|snapshot_file| {
-            (
-                snapshot_file.path.clone(),
-                String::from_utf8_lossy(&snapshot_file.content).into_owned(),
-            )
-        })
-        .collect();
-
     // build the resolver without the manifests if they make it panic
     let request_paths = &read_request.paths;
     let import_resolver = panic::catch_unwind(|| ImportResolver::new(request_paths, &manifest_texts))
         .unwrap_or_else(|_| ImportResolver::new(request_paths, &[]));
-    drop(manifest_texts);
+
+    // give the texts to the threads as files again
+    let waiting_files = manifest_texts.into_iter().map(|(path, manifest_text)| SnapshotFile {
+        path,
+        content: manifest_text.into_bytes(),
+    });
 
     // build the file reader and the channel of waiting files. every thread takes the next waiting file
-    let file_reader = FileReader::new(read_request.inspection_kind, import_resolver)?;
+    let mut file_reader = FileReader::new(read_request.inspection_kind, import_resolver)?;
+    file_reader.declaration_paths = read_request.declaration_paths.iter().cloned().collect();
     let thread_count = read_request.limits.threads;
     let (file_sender, file_receiver) = sync_channel(thread_count);
     let file_receiver = Arc::new(Mutex::new(file_receiver));
@@ -99,7 +97,7 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
         let start_thread = |_| {
             let file_receiver = Arc::clone(&file_receiver);
             let file_reader = &file_reader;
-            let thread_builder = thread::Builder::new().stack_size(READING_THREAD_STACK_BYTES);
+            let thread_builder = thread::Builder::new().stack_size(THREAD_STACK_BYTES);
             thread_builder.spawn_scoped(scope, move || read_waiting_files(file_reader, &file_receiver))
         };
         let reading_threads: Vec<_> = (0..thread_count).map(start_thread).collect();
@@ -119,19 +117,27 @@ pub fn read_snapshot(read_request: &ReadRequest, snapshot_input: impl Read) -> R
         thread_readings.ok_or(SnapshotReadError::LostThread)
     })?;
 
-    // join the threads' readings in path order
-    Ok(to_read_result(
-        file_reader,
-        request_paths,
-        thread_readings,
-        unread_paths,
-    ))
+    // join and link the readings on a new thread. on Linux it gets the memory that a reading thread has freed, which
+    // the main thread can't use
+    thread::scope(|scope| {
+        let linking_thread = thread::Builder::new()
+            .stack_size(THREAD_STACK_BYTES)
+            .spawn_scoped(scope, || {
+                to_read_result(file_reader, request_paths, thread_readings, unread_paths)
+            });
+
+        // wait for the result. a thread that never started or that panicked is lost
+        let read_result = linking_thread
+            .ok()
+            .and_then(|linking_thread| linking_thread.join().ok());
+        read_result.ok_or(SnapshotReadError::LostThread)
+    })
 }
 
 /// Gives every file to the threads and returns the file that a truncated stream ends in.
 fn send_files(
     file_sender: &SyncSender<SnapshotFile>,
-    waiting_files: Vec<SnapshotFile>,
+    waiting_files: impl Iterator<Item = SnapshotFile>,
     source_frames: impl Iterator<Item = Result<SnapshotFrame, SnapshotStreamError>>,
 ) -> Result<Option<UnreadPath>, SnapshotReadError> {
     for waiting_file in waiting_files {
@@ -168,10 +174,7 @@ fn read_waiting_files(file_reader: &FileReader, file_receiver: &Mutex<Receiver<S
             return thread_readings;
         };
         let Ok(source_text) = String::from_utf8(content) else {
-            thread_readings.unread_paths.push(UnreadPath {
-                path,
-                reason: UnreadReason::InvalidText,
-            });
+            thread_readings.unread_paths.push(to_invalid_path(path));
             continue;
         };
 
@@ -184,6 +187,14 @@ fn read_waiting_files(file_reader: &FileReader, file_receiver: &Mutex<Receiver<S
             }
             Err(reason) => thread_readings.unread_paths.push(UnreadPath { path, reason }),
         }
+    }
+}
+
+/// Names a file that is no text.
+fn to_invalid_path(path: String) -> UnreadPath {
+    UnreadPath {
+        path,
+        reason: UnreadReason::InvalidText,
     }
 }
 
@@ -200,11 +211,12 @@ fn to_read_result(
         .map(|thread_readings| thread_readings.file_readings.len())
         .sum();
 
-    // gather every thread's readings into one list
+    // gather every thread's readings into one list. a file of another part of a split read is reported by that part
     let mut file_readings = Vec::with_capacity(file_count);
     for thread_readings in all_thread_readings {
         file_readings.extend(thread_readings.file_readings);
-        unread_paths.extend(thread_readings.unread_paths);
+        let is_own_path = |unread_path: &UnreadPath| !file_reader.declaration_paths.contains(&unread_path.path);
+        unread_paths.extend(thread_readings.unread_paths.into_iter().filter(is_own_path));
     }
 
     // sort the readings by path. link each Go file to the files that declare its names
@@ -212,11 +224,12 @@ fn to_read_result(
     add_go_references(&mut file_readings);
     link_rust_files(&mut file_readings);
 
-    // link the PHP, Java and Kotlin files. a file whose link failed counts as a file that could not be parsed
+    // link the PHP, C#, Java and Kotlin files. a file whose link failed counts as a file that could not be parsed
     let reading_linker = file_reader.into_reading_linker();
     let failed_indexes = reading_linker.link_readings(request_paths, &mut file_readings);
     unread_paths.extend(remove_failed_readings(&mut file_readings, failed_indexes));
     unread_paths.sort_by(|first, second| first.path.cmp(&second.path));
+    file_readings.retain(|file_reading| !file_reading.has_declared_names_only);
 
     // gather each file's incomplete packages once and in order
     let mut incomplete_packages = BTreeSet::new();

@@ -2,8 +2,9 @@
 import type { MavenPom } from "@carlnotes/contracts/sourceReader"
 import { XMLParser } from "fast-xml-parser"
 import { z } from "zod"
-import { PackageRegistryError, readRegistryDocument } from "./packageRegistryFetch"
+import { isRequestLimit, PackageRegistryError, readRegistryDocument } from "./packageRegistryFetch"
 import { setNewestEntry } from "./setNewestEntry"
+import { parseXmlDocument } from "./xmlDocument"
 
 const MAVEN_CENTRAL_URL = "https://repo1.maven.org/maven2/"
 // the largest document that a read accepts, about twice the size of the largest BOM in common use
@@ -163,10 +164,6 @@ function toPublishedAt(responseHeaders: Headers): string | undefined {
 	return Number.isFinite(receivedAt) ? new Date(receivedAt).toISOString() : undefined
 }
 
-function isRequestLimit(requestError: unknown): boolean {
-	return requestError instanceof Error && "status" in requestError && requestError.status === 429
-}
-
 // a text element of a POM. an empty element is the same as none
 const optionalText = z.string().min(1).optional().catch(undefined)
 const optionalCoordinate = { groupId: optionalText, artifactId: optionalText, version: optionalText }
@@ -266,14 +263,5 @@ const xmlParser = new XMLParser({
  * Parses a POM or a version list, throwing a SyntaxError for a text that is no such document.
  */
 export function parseMavenXml(documentText: string): unknown {
-	// a document type can declare entities that expand without limit
-	if (/<!DOCTYPE/i.test(documentText)) {
-		throw new SyntaxError("Maven Central metadata has a document type")
-	}
-	// check that every element closes before the parse
-	try {
-		return xmlParser.parse(documentText, true)
-	} catch {
-		throw new SyntaxError("Maven Central metadata is not valid XML")
-	}
+	return parseXmlDocument(xmlParser, documentText)
 }

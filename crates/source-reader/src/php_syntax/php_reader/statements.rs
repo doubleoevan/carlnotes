@@ -3,9 +3,9 @@
 use std::num::NonZeroU16;
 
 use super::{ChildReading, OpenNode, PhpReader};
+use crate::leading_comments::LeadingComments;
 use crate::php_syntax::doc_comments::read_doc_tags;
 use crate::php_syntax::facts::{ContextKind, DeclaredType, FactId, NO_FACT, PhpExpression, UNKNOWN_EXPRESSION};
-use crate::php_syntax::leading_comments::LeadingComments;
 use crate::php_syntax::node_kinds::{PHP_FIELDS, PhpKind, to_field, to_php_kind};
 use crate::php_syntax::written_names::is_method_name;
 use crate::syntax_tree::MAXIMUM_LINKS;

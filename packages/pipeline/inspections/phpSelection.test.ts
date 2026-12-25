@@ -1,7 +1,7 @@
 // the PHP selection tests: the output of Composer, Laravel and Symfony, a framework in an app's own repository,
 // Drupal's file endings, namespace folders, the test rule of each kind, and the composer.json that Tech Stack needs
 import { describe, expect, test } from "bun:test"
-import { type InspectionKind, inspectionKinds } from "@carlnotes/contracts/enums"
+import { inspectionKinds } from "@carlnotes/contracts/enums"
 import { inspectionPathExclusion } from "@carlnotes/contracts/inspectionPackageChanges"
 import { toInspectableFiles } from "./inspectableFiles"
 import { isInspectionSupportPath, selectInspectionFiles } from "./inspectionFilePriority"
@@ -9,7 +9,13 @@ import { isPhpTest } from "./inspectionFileRules"
 import { findPackageManifestPath, findRootManifestPaths } from "./packageManifestPaths"
 import { toPhpTreeRules } from "./phpTreeRules"
 import { hasSupportedWorkspace, selectPackageMetadata } from "./pinnedPackageChangeRead"
-import { measureTestTree, toTestTreeEntries } from "./repositoryTreeTestFixtures"
+import {
+	expectSelectedPaths,
+	measureTestTree,
+	SOURCE_KINDS,
+	toSelectedPaths,
+	toTestTreeEntries,
+} from "./repositoryTreeTestFixtures"
 
 // PHP files in namespaces that are named like a folder rule
 const NAMESPACE_PATHS = [
@@ -39,21 +45,6 @@ const PRODUCTION_PATHS = [
 	"database/seeders/OrderSeeder.php",
 	"database/factories/OrderFactory.php",
 ]
-
-// list the paths that a kind selects from a tree in the tree's order, for the whole repository
-function toSelectedPaths(inspectionKind: InspectionKind, filePaths: string[]): string[] {
-	const treeEntries = toTestTreeEntries(filePaths)
-	return toInspectableFiles({ treeEntries, modulePaths: null, inspectionKind }).files.map(
-		(selectedFile) => selectedFile.path,
-	)
-}
-
-// check the paths that every kind selects from a tree
-function expectSelectedPaths(filePaths: string[], expectedPaths: string[]): void {
-	for (const inspectionKind of inspectionKinds) {
-		expect(toSelectedPaths(inspectionKind, filePaths)).toEqual(expectedPaths)
-	}
-}
 
 describe("the output of Composer and of the frameworks", () => {
 	test("leaves out installed packages, the bootstrap cache and built assets", () => {
@@ -96,9 +87,12 @@ describe("the output of Composer and of the frameworks", () => {
 	})
 
 	test("leaves out Composer's credentials and keeps a translation of the same name", () => {
-		for (const inspectionKind of ["performance", "security", "quality"] as const) {
+		for (const inspectionKind of SOURCE_KINDS) {
 			const filePaths = ["composer.json", "auth.json", "lang/de/auth.json"]
-			expect(toSelectedPaths(inspectionKind, filePaths)).toEqual(["composer.json", "lang/de/auth.json"])
+			expect(toSelectedPaths(inspectionKind, toTestTreeEntries(filePaths))).toEqual([
+				"composer.json",
+				"lang/de/auth.json",
+			])
 		}
 	})
 
@@ -130,8 +124,11 @@ describe("a committed WordPress core", () => {
 			"wp-content/plugins/recipe-cards.php",
 			"wp-content/mu-plugins/cache/cache.php",
 		]) {
-			for (const inspectionKind of ["performance", "security", "quality"] as const) {
-				const selectedPaths = toSelectedPaths(inspectionKind, [...corePaths, ...shippedPaths, ownCodePath])
+			for (const inspectionKind of SOURCE_KINDS) {
+				const selectedPaths = toSelectedPaths(
+					inspectionKind,
+					toTestTreeEntries([...corePaths, ...shippedPaths, ownCodePath]),
+				)
 				expect(selectedPaths).toEqual(["wp-load.php", ...shippedPaths, ownCodePath])
 			}
 			// expect the report to count the files that the rule leaves out
@@ -142,9 +139,9 @@ describe("a committed WordPress core", () => {
 
 	test("reads WordPress's own repository whole, and a folder of the same name with no core beside it", () => {
 		const filePaths = [...corePaths, ...shippedPaths]
-		expect(toSelectedPaths("performance", filePaths)).toEqual(filePaths)
+		expect(toSelectedPaths("performance", toTestTreeEntries(filePaths))).toEqual(filePaths)
 		const pathsWithoutCore = ["lib/wp-includes/post.php", "wp-content/plugins/recipe-cards.php"]
-		expect(toSelectedPaths("performance", pathsWithoutCore)).toEqual(pathsWithoutCore)
+		expect(toSelectedPaths("performance", toTestTreeEntries(pathsWithoutCore))).toEqual(pathsWithoutCore)
 	})
 })
 
@@ -186,8 +183,8 @@ describe("another framework that an app commits to its repository", () => {
 	test("leaves the framework out beside an app's own code, and reads its own repository whole", () => {
 		for (const { shippedPaths, entryPointPaths, ownCodePaths } of committedFrameworks) {
 			const frameworkPaths = [...shippedPaths, ...entryPointPaths]
-			expect(toSelectedPaths("performance", frameworkPaths)).toEqual(frameworkPaths)
-			expect(toSelectedPaths("performance", [...frameworkPaths, ...ownCodePaths])).toEqual([
+			expect(toSelectedPaths("performance", toTestTreeEntries(frameworkPaths))).toEqual(frameworkPaths)
+			expect(toSelectedPaths("performance", toTestTreeEntries([...frameworkPaths, ...ownCodePaths]))).toEqual([
 				...entryPointPaths,
 				...ownCodePaths,
 			])
@@ -200,7 +197,7 @@ describe("another framework that an app commits to its repository", () => {
 			"shop/ci/core/Loader.php",
 			"shop/application/controllers/Orders.php",
 		]
-		expect(toSelectedPaths("performance", filePaths)).toEqual(filePaths.slice(2))
+		expect(toSelectedPaths("performance", toTestTreeEntries(filePaths))).toEqual(filePaths.slice(2))
 	})
 
 	test("reads a tree of paths made to be slow in no time", () => {
@@ -258,26 +255,29 @@ describe("Drupal's PHP files", () => {
 	]
 
 	test("reads them in and below a folder with an info file", () => {
-		for (const inspectionKind of ["performance", "security", "quality"] as const) {
-			expect(toSelectedPaths(inspectionKind, modulePaths)).toEqual(modulePaths)
+		for (const inspectionKind of SOURCE_KINDS) {
+			expect(toSelectedPaths(inspectionKind, toTestTreeEntries(modulePaths))).toEqual(modulePaths)
 		}
 		// expect PHP source and no info file in a read of Tech Stack
-		expect(toSelectedPaths("upgrades", modulePaths)).toEqual(modulePaths.slice(1))
+		expect(toSelectedPaths("upgrades", toTestTreeEntries(modulePaths))).toEqual(modulePaths.slice(1))
 	})
 
 	test("leaves the same endings out anywhere else", () => {
 		expectSelectedPaths(["lib/tables.inc", "drivers/net.module", "lib/Order.php"], ["lib/Order.php"])
 		// admit no file beside the folder of an extension's info file
-		expect(toSelectedPaths("quality", ["modules/shop/shop.info.yml", "modules/tables.inc"])).toEqual([
-			"modules/shop/shop.info.yml",
-		])
+		expect(toSelectedPaths("quality", toTestTreeEntries(["modules/shop/shop.info.yml", "modules/tables.inc"]))).toEqual(
+			["modules/shop/shop.info.yml"],
+		)
 	})
 
 	test("applies the test rule of PHP", () => {
 		const testModulePath = "modules/shop/tests/modules/shop_test/shop_test.module"
 		expect(isPhpTest(testModulePath)).toBe(true)
-		expect(toSelectedPaths("performance", [...modulePaths, testModulePath])).toEqual(modulePaths)
-		expect(toSelectedPaths("security", [...modulePaths, testModulePath])).toEqual([...modulePaths, testModulePath])
+		expect(toSelectedPaths("performance", toTestTreeEntries([...modulePaths, testModulePath]))).toEqual(modulePaths)
+		expect(toSelectedPaths("security", toTestTreeEntries([...modulePaths, testModulePath]))).toEqual([
+			...modulePaths,
+			testModulePath,
+		])
 	})
 })
 
@@ -286,7 +286,9 @@ describe("PHP tests", () => {
 		const filePaths = [...PRODUCTION_PATHS, ...TEST_PATHS]
 		for (const inspectionKind of inspectionKinds) {
 			const shouldReadTests = inspectionKind === "quality" || inspectionKind === "security"
-			expect(toSelectedPaths(inspectionKind, filePaths)).toEqual(shouldReadTests ? filePaths : PRODUCTION_PATHS)
+			expect(toSelectedPaths(inspectionKind, toTestTreeEntries(filePaths))).toEqual(
+				shouldReadTests ? filePaths : PRODUCTION_PATHS,
+			)
 		}
 	})
 
@@ -300,7 +302,11 @@ describe("PHP tests", () => {
 
 	test("keeps the composer.json of a package that only tests use", () => {
 		const filePaths = ["composer.json", "src/Order.php", "tests/composer.json", "tests/OrderTest.php"]
-		expect(toSelectedPaths("upgrades", filePaths)).toEqual(["composer.json", "src/Order.php", "tests/composer.json"])
+		expect(toSelectedPaths("upgrades", toTestTreeEntries(filePaths))).toEqual([
+			"composer.json",
+			"src/Order.php",
+			"tests/composer.json",
+		])
 	})
 })
 
@@ -386,9 +392,12 @@ describe("Composer projects in Tech Stack", () => {
 	})
 
 	test("reads the lock as metadata beside a selected composer.json alone", () => {
-		expect(toSelectedPaths("upgrades", projectPaths)).toEqual(["shop/composer.json", "shop/src/Order.php"])
-		for (const inspectionKind of ["performance", "security", "quality"] as const) {
-			expect(toSelectedPaths(inspectionKind, projectPaths)).not.toContain("shop/composer.lock")
+		expect(toSelectedPaths("upgrades", toTestTreeEntries(projectPaths))).toEqual([
+			"shop/composer.json",
+			"shop/src/Order.php",
+		])
+		for (const inspectionKind of SOURCE_KINDS) {
+			expect(toSelectedPaths(inspectionKind, toTestTreeEntries(projectPaths))).not.toContain("shop/composer.lock")
 		}
 
 		// leave out a lock beside no selected composer.json, and count one over the metadata size limit as a gap

@@ -3,19 +3,18 @@
 // skipped, and the read stops past its limits of entries and unpacked bytes
 import { pipeline, type Readable } from "node:stream"
 import { createGunzip } from "node:zlib"
-import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import { extract } from "tar-stream"
+import { toFileSizeLimitBytes } from "./inspectionFileRules"
 import type { SnapshotFile } from "./snapshotStream"
 
-// the paths that a snapshot keeps of an archive, the largest kept file and the limits that stop the read
-export type ArchiveReadLimits = { maxEntryCount: number; maxUnpackedBytes: number; maxFileBytes: number }
+// the paths that a snapshot keeps of an archive and the limits that stop the read
+export type ArchiveReadLimits = { maxEntryCount: number; maxUnpackedBytes: number }
 export type ReadArchiveFilesOptions = ArchiveReadLimits & { filePaths: string[] }
 
 // bound decompression independently of the selected source size
 export const INSPECTION_ARCHIVE_LIMITS: ArchiveReadLimits = {
 	maxEntryCount: 200_000,
 	maxUnpackedBytes: 1024 ** 3,
-	maxFileBytes: INSPECTABLE_FILE_SIZE_LIMIT_BYTES,
 }
 
 // signal a limit before consuming the next entry
@@ -31,7 +30,7 @@ export class ArchiveTooLargeError extends Error {
  */
 export async function* readArchiveFiles(
 	archive: Readable,
-	{ filePaths, maxEntryCount, maxUnpackedBytes, maxFileBytes }: ReadArchiveFilesOptions,
+	{ filePaths, maxEntryCount, maxUnpackedBytes }: ReadArchiveFilesOptions,
 ): AsyncGenerator<SnapshotFile> {
 	// gunzip the archive into the extractor, whose iteration rejects with any error of the pipeline
 	const tarExtract = extract()
@@ -58,10 +57,10 @@ export async function* readArchiveFiles(
 				throw new ArchiveTooLargeError(`the archive unpacks to more than ${maxUnpackedBytes} bytes`)
 			}
 
-			// keep a regular file at a listed path, and drain every other entry unread
+			// keep a regular file at a listed path within its size limit, and drain every other entry unread
 			const repositoryPath = toRepositoryPath(archivePath)
-			const isKeptFile = entryType === "file" && entryBytes <= maxFileBytes
-			if (!isKeptFile || repositoryPath === null || !keptPaths.has(repositoryPath)) {
+			const isListedFile = entryType === "file" && repositoryPath !== null && keptPaths.has(repositoryPath)
+			if (!isListedFile || entryBytes > toFileSizeLimitBytes(repositoryPath)) {
 				archiveEntry.resume()
 				continue
 			}

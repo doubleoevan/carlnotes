@@ -2,6 +2,7 @@
 import { posix } from "node:path"
 import { MANIFEST_PARSE_FAILURE_REASON } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { MavenPom } from "@carlnotes/contracts/sourceReader"
+import { listFolderChain } from "./folderChain"
 import {
 	type AddJvmDependencyOptions,
 	addInheritedPackages,
@@ -11,7 +12,6 @@ import {
 	type JvmDependencyRead,
 	type JvmWorkspace,
 	type ReadJvmDependenciesOptions,
-	toDeclarationGap,
 	toJvmWorkspace,
 } from "./jvmDependencyRows"
 import {
@@ -22,10 +22,10 @@ import {
 	resolveModelText,
 	toManagementKey,
 } from "./mavenPomModel"
-import { createMavenPomReaders, type MavenPomReader, ROW_LIMIT_REASON } from "./mavenPomReader"
+import { createMavenPomReaders, type MavenPomReader } from "./mavenPomReader"
 import { decideModelVersions, decideWrittenVersion } from "./mavenPomVersions"
 import { toMavenPackageName } from "./mavenRegistry"
-import { listFolderChain } from "./packageManifestPaths"
+import { ROW_LIMIT_REASON, toDeclarationGap } from "./packageCoverage"
 
 // the scopes that put a package on no classpath that ships. a system package is a file on one machine
 const UNREAD_SCOPES = new Set(["test", "system"])

@@ -11,7 +11,7 @@ const exclusions: [string, RegExp][] = [
 	["editor", /(^|\/)\.(claude|codex|cursor|vscode|idea|worktrees?)\//i],
 	[
 		"generated",
-		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.cache|bootstrap\/cache|\.phpstorm\.meta\.php)\/|\.(?:min|gen|generated|pb)\.|_pb2\.|(^|\/)(?:_ide_helper[^/]*|\.phpstorm\.meta)\.php$/i,
+		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.cache|bootstrap\/cache|\.phpstorm\.meta\.php)\/|\.(?:min|gen|generated|pb)\.|_pb2\.|(^|\/)(?:_ide_helper[^/]*|\.phpstorm\.meta)\.php$|\.(?:designer|g(?:\.i)?)\.cs$|(?:(?:context|db)|(^|\/)migrations\/[^/]+)modelsnapshot\.cs$|(^|\/)(?:bin|obj)\/.*\.cs$/i,
 	],
 	[
 		"data",
@@ -25,33 +25,61 @@ const SOURCE_ROOT_PATTERN = /(^|\/)src\/[^/]+\/(?:java|kotlin)\//
 // the folders of generated source and of Gradle's cache. the folder rules still read these names below a source root
 const GENERATED_FOLDER_PATTERN = /^(?:__generated__|generated(?:-(?:test-)?sources)?|\.gradle)$/i
 
-// each language whose namespaces are folders that start with a capital letter: its files, and the folder names that
-// the folder rules still read in any letter case
-const NAMESPACE_LANGUAGES: { filePattern: RegExp; categoryFolderPattern: RegExp }[] = [
-	{ filePattern: /\.(?:php|phtml)$/i, categoryFolderPattern: /^(?:generated|fixtures?|snapshots?|tests?)$/i },
+// the files of .NET: C# code, pages and windows, and the files that build and set up a project
+const DOTNET_PATH_PATTERN =
+	/\.(?:cs|cshtml|razor|as[cp]x|master|a?xaml|csproj|props|targets|projitems|slnx?|config)$|(?:^|\/)(?:packages\.lock|appsettings(?:\.[^/]+)?)\.json$/i
+// the category in the name of a .NET folder. the folder of a project has the project's name, such as Clinic.Samples
+const DOTNET_CATEGORY_PATTERN =
+	/(?:^|\.)(?:(generated|fixtures?|mocks?|snapshots?|examples?|samples?|demos?|migrations)$|(bench(?:marks?)?s?)(?:\.|$))/i
+
+// the groups of files whose folders can be namespaces. namespacePattern matches a folder that is a namespace.
+// categoryPattern matches the part of its name that the folder rules still read
+const NAMESPACE_FOLDER_RULES: { filePattern: RegExp; namespacePattern: RegExp; categoryPattern: RegExp }[] = [
+	{
+		filePattern: /\.(?:php|phtml)$/i,
+		namespacePattern: /^[A-Z]/,
+		categoryPattern: /^(generated|fixtures?|snapshots?|tests?)$/i,
+	},
+	// a folder named build holds the settings that projects import, by the convention of .NET
+	{
+		filePattern: /\.(?:props|targets|projitems)$/i,
+		namespacePattern: /^(?:[A-Z]|build$)/,
+		categoryPattern: DOTNET_CATEGORY_PATTERN,
+	},
+	{ filePattern: DOTNET_PATH_PATTERN, namespacePattern: /^[A-Z]/, categoryPattern: DOTNET_CATEGORY_PATTERN },
 ]
 
-// leave the namespace folders out of a path if the file's language names a folder after each part of a namespace
+// replace each namespace folder of a path with the category in its name. leave out a namespace folder that names no
+// category
 function withoutNamespaceFolders(filePath: string): string {
-	const namespaceLanguage = NAMESPACE_LANGUAGES.find(({ filePattern }) => filePattern.test(filePath))
-	if (!namespaceLanguage) {
+	const folderRule = NAMESPACE_FOLDER_RULES.find(({ filePattern }) => filePattern.test(filePath))
+	if (!folderRule) {
 		return filePath
 	}
-	// keep each folder in lower case and each one that names a category
-	const pathParts = filePath.split("/")
-	return pathParts
-		.filter(
-			(pathPart, partIndex) =>
-				partIndex === pathParts.length - 1 ||
-				!/^[A-Z]/.test(pathPart) ||
-				namespaceLanguage.categoryFolderPattern.test(pathPart),
-		)
-		.join("/")
+	// keep the file name and each folder that is no namespace
+	const folderNames = filePath.split("/")
+	const fileName = folderNames.pop() ?? ""
+
+	// read a namespace folder as its category or as nothing
+	const keptFolderNames = folderNames.flatMap((folderName) => {
+		if (!folderRule.namespacePattern.test(folderName)) {
+			return [folderName]
+		}
+		return folderRule.categoryPattern.exec(folderName)?.slice(1).filter(Boolean) ?? []
+	})
+	return [...keptFolderNames, fileName].join("/")
+}
+
+/**
+ * Checks whether a path names a file of .NET: C# code, a page, a window, or a file that builds or sets up a project.
+ */
+export function isDotnetPath(filePath: string): boolean {
+	return DOTNET_PATH_PATTERN.test(filePath)
 }
 
 /**
  * Returns a path as the folder rules read it, without the package folders below a Java or Kotlin source root and
- * without the namespace folders of a PHP file.
+ * without the namespace folders of a PHP or .NET file.
  */
 export function toSourceRootPath(path: string): string {
 	const sourceRootMatch = SOURCE_ROOT_PATTERN.exec(path)
@@ -76,11 +104,11 @@ export function inspectionPathExclusion(path: string): string | undefined {
 }
 
 // where a package is published. the ecosystem decides the package's manifest, registry and commands
-export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven", "composer"] as const
+export const packageEcosystems = ["npm", "go", "pypi", "cargo", "maven", "composer", "nuget"] as const
 export type PackageEcosystem = (typeof packageEcosystems)[number]
 
 // the manifest that declares a package of each ecosystem and the start of each package's page on the registry's site.
-// a Gradle workspace names its own build file as the declaration path
+// a Gradle workspace names its own build file as the declaration path, and a .NET project its own project file
 const ECOSYSTEM_MANIFEST_NAMES = {
 	npm: "package.json",
 	go: "go.mod",
@@ -88,6 +116,7 @@ const ECOSYSTEM_MANIFEST_NAMES = {
 	cargo: "Cargo.toml",
 	maven: "pom.xml",
 	composer: "composer.json",
+	nuget: "Directory.Packages.props",
 } as const
 export const PACKAGE_PAGE_URL_PREFIXES = {
 	npm: "https://www.npmjs.com/package/",
@@ -96,6 +125,7 @@ export const PACKAGE_PAGE_URL_PREFIXES = {
 	cargo: "https://crates.io/crates/",
 	maven: "https://central.sonatype.com/artifact/",
 	composer: "https://packagist.org/packages/",
+	nuget: "https://www.nuget.org/packages/",
 } as const
 
 /**
@@ -150,8 +180,8 @@ export const inspectionPackageChange = z.object({
 	packageVersionPublishedAt: z.string(),
 	declaringWorkspacePaths: z.array(z.string()),
 	declarationPath: z.string().optional(),
-	// the first line of the declaration that decides the version. set for a Composer package and for a Maven package,
-	// whose version can come from a declaration that names no package
+	// the first line of the declaration that decides the version. set for a Composer, Maven or NuGet package. the
+	// version of a Maven or NuGet package can come from a declaration that names no package
 	declarationLine: z.number().optional(),
 	packageCallSites: z.array(packageCallSite),
 	packageChangeKinds: z.array(z.enum(packageChangeKinds)),

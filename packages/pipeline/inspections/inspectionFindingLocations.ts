@@ -1,6 +1,7 @@
 // validate each submitted range against the pinned source before deriving a finding's identity
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
 import type { InspectionFindingType } from "@carlnotes/contracts/inspections"
+import { isMsbuildFile } from "./dotnetManifestPaths"
 import { findingDecision, type InspectionDecision } from "./inspectionDecisions"
 import { holdsSymbolName, toFileLines } from "./inspectionFindingFingerprint"
 import type { PerformanceFindingReport } from "./inspectionFindingReports"
@@ -75,11 +76,12 @@ export function verifyFindingLocations({
 	return { corrections }
 }
 
-// a naming group cites several declarations of a module. a Maven or Gradle build can decide a package's version on a
-// line that names no package, such as a property. the source reader found that line
+// a naming group cites several declarations of a module. a Maven, Gradle or .NET build can decide a package's version on
+// a line that names no package, such as a property. the source reader found that line
 function canOmitSymbolName(filePath: string, findingType: InspectionFindingType): boolean {
 	const isPackageDeclaration = findingType === "reviewPackageChange" || findingType === "replacePackage"
-	return findingType === "moduleNamingAndComments" || (isPackageDeclaration && isJvmBuildFile(filePath))
+	const isBuildFile = isJvmBuildFile(filePath) || isMsbuildFile(filePath)
+	return findingType === "moduleNamingAndComments" || (isPackageDeclaration && isBuildFile)
 }
 
 type Location = {
@@ -131,7 +133,7 @@ function citesModuleText(focus: string, report: PerformanceFindingReport): boole
 	return cited.some(
 		(word) =>
 			terms.has(word) &&
-			!/^(?:export|default|const|let|var|function|return|async|await|class|def|func|if|else|for|from|import|the|and|this|true|false|null|pub|fn|use|mod|impl|struct|enum|trait|mut|match|self|super|crate|abstract|echo|extends|final|foreach|implements|interface|namespace|new|php|private|protected|public|readonly|require|require_once|static|void)$/.test(
+			!/^(?:export|default|const|let|var|function|return|async|await|class|def|func|if|else|for|from|import|the|and|this|true|false|null|pub|fn|use|mod|impl|struct|enum|trait|mut|match|self|super|crate|abstract|as|base|bool|case|catch|echo|extends|final|foreach|get|global|implements|in|int|interface|internal|is|lock|namespace|new|object|out|override|partial|php|private|protected|public|readonly|record|ref|require|require_once|sealed|set|static|string|switch|throw|try|using|virtual|void|where|while)$/.test(
 				word,
 			),
 	)

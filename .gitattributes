@@ -1,2 +1,6 @@
 # the UI tests' approved image captures, stored in Git LFS so that the history holds only their pointers
 ui-tests/baselines/**/*.png filter=lfs diff=lfs merge=lfs -text
+
+# the NuGet package tables that `bun run nuget:package-tables` writes. a diff of them says only that they changed
+crates/source-reader/data/nuget-package-tables.bin binary linguist-generated
+packages/pipeline/inspections/nugetPackageVersions.json -diff linguist-generated

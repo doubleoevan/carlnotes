@@ -6,7 +6,7 @@ pub mod node_fetch;
 pub mod script_call_sites;
 pub mod unread_packages;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::read_result::{IncompletePackage, PackageCallSite, PackageEcosystem};
 use crate::repository_map::file_imports::MAXIMUM_CALLS;
@@ -21,14 +21,33 @@ pub struct FileCallSites {
 }
 
 impl FileCallSites {
-    /// Keeps a file's first calls up to a map entry's limit and records each package of a later call as incomplete.
+    /// Keeps a file's calls up to a map entry's limit and records each package of a call that is left out as
+    /// incomplete. The first call of each name is kept before any repeated call, so a long file shows as many names as
+    /// the limit allows.
     pub fn limit_calls(&mut self, file_path: &str) {
         if self.package_call_sites.len() <= MAXIMUM_CALLS {
             return;
         }
-        for package_call_site in self.package_call_sites.split_off(MAXIMUM_CALLS) {
+        let mut called_names = HashSet::new();
+        let every_call = std::mem::take(&mut self.package_call_sites).into_iter().enumerate();
+        let (mut kept_calls, mut repeated_calls): (Vec<_>, Vec<_>) = every_call.partition(|(_, package_call_site)| {
+            called_names.insert((
+                package_call_site.package_name.clone(),
+                package_call_site.symbol_name.clone(),
+                package_call_site.api.clone(),
+            ))
+        });
+        kept_calls.append(&mut repeated_calls);
+        for (_, package_call_site) in kept_calls.split_off(MAXIMUM_CALLS) {
             self.add_incomplete_package(package_call_site.ecosystem, &package_call_site.package_name, file_path);
         }
+
+        // put the kept calls back in the order of the file
+        kept_calls.sort_unstable_by_key(|(call_place, _)| *call_place);
+        self.package_call_sites = kept_calls
+            .into_iter()
+            .map(|(_, package_call_site)| package_call_site)
+            .collect();
     }
 
     /// Keeps one record for each repeated call with the place of every other use.
@@ -122,6 +141,33 @@ mod tests {
             group_calls(9),
             [("pour".to_owned(), 1, pour_uses), ("boil".to_owned(), 2, boil_uses)]
         );
+    }
+
+    #[test]
+    fn keeps_the_first_call_of_each_name_in_a_long_file() {
+        // call one api on every line and another one behind the limit
+        let mut call_sites = FileCallSites::default();
+        let pour_calls = (1..=MAXIMUM_CALLS + 1).map(|line| to_call_site("pour", line));
+        call_sites.package_call_sites.extend(pour_calls);
+        call_sites
+            .package_call_sites
+            .push(to_call_site("boil", MAXIMUM_CALLS + 2));
+        call_sites.limit_calls("src/main.rs");
+
+        // the last repeated calls make room for the other api, and the package counts as incomplete
+        let kept_calls = call_sites.package_call_sites.iter();
+        let kept_calls: Vec<(String, usize)> = kept_calls
+            .map(|call_site| (call_site.api.to_string(), call_site.line))
+            .collect();
+        assert_eq!(kept_calls.len(), MAXIMUM_CALLS);
+        assert_eq!(
+            kept_calls[MAXIMUM_CALLS - 2..],
+            [
+                ("pour".to_owned(), MAXIMUM_CALLS - 1),
+                ("boil".to_owned(), MAXIMUM_CALLS + 2)
+            ]
+        );
+        assert_eq!(call_sites.incomplete_packages.len(), 1);
     }
 
     #[test]

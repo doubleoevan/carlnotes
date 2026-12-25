@@ -1,9 +1,11 @@
 // the tests' shared reads. the real source reader runs on files in memory with no reader child. a test that needs
 // an exact map writes the source reader's result by hand
+import { expect } from "bun:test"
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { extname, join } from "node:path"
 import type { InspectionKind } from "@carlnotes/contracts/enums"
+import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import {
 	SOURCE_READER_RULES_VERSION,
 	type SourceReaderFile,
@@ -11,11 +13,19 @@ import {
 	sourceReaderResult,
 } from "@carlnotes/contracts/sourceReader"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
+import { incrementalClonePaths } from "./incrementalClonePaths"
+import { toInspectableFiles } from "./inspectableFiles"
 import { createCloneFinder, type InspectionClones, toCloneSearchOrder } from "./inspectionClonePairs"
 import type { SnapshotEvidence } from "./inspectionGuidanceEvidence"
+import { decideInspectionRead } from "./inspectionReadDecision"
 import { INSPECTION_READ_RULES, type InspectionReadEvidence } from "./inspectionReadHistory"
-import type { InspectionRepositoryMap, StoredInspectionMap } from "./inspectionRepositoryMap"
-import { inspectionPolicyKey } from "./inspectionScopes"
+import {
+	type InspectionRepositoryMap,
+	type StoredInspectionMap,
+	type StoredInspectionMapFile,
+	toStoredInspectionMap,
+} from "./inspectionRepositoryMap"
+import { inspectionPolicyKey, inspectionSubjectPaths } from "./inspectionScopes"
 import { toModulePathsHash } from "./inspectionSnapshot"
 import { type InspectionSourceRead, joinSourceReads } from "./inspectionSourceRead"
 import type { InspectionFindingCandidate } from "./inspectionStaticChecks"
@@ -176,6 +186,69 @@ export const TEST_READ_INPUT = {
 	now: new Date("2026-03-31T00:00:00Z"),
 }
 
+type ListSelectedPathsOptions = { previousFiles: Map<string, string>; currentFiles: Map<string, string> }
+
+/**
+ * Returns the paths that an incremental read of the current files selects after a complete read of the previous files,
+ * in path order.
+ */
+export function listSelectedPaths({ previousFiles, currentFiles }: ListSelectedPathsOptions): string[] {
+	const readDecision = decideInspectionRead({
+		...TEST_READ_INPUT,
+		previous: { ...TEST_READ_FIELDS, map: toStoredInspectionMap(readTestMap(previousFiles)) },
+		current: readTestMap(currentFiles),
+	})
+	expect(readDecision).toMatchObject({ mode: "incremental", reasons: [] })
+	return [...readDecision.paths].sort()
+}
+
+/**
+ * Returns the paths that an incremental read selects if one source file has a new comment, in path order.
+ */
+export function listPathsSelectedForChange(snapshotFiles: Map<string, string>, changedPath: string): string[] {
+	const changedText = `${snapshotFiles.get(changedPath)}// changed\n`
+	return listSelectedPaths({
+		previousFiles: snapshotFiles,
+		currentFiles: new Map(snapshotFiles).set(changedPath, changedText),
+	})
+}
+
+/**
+ * Returns the files that an inspection kind selects from the tree of the files.
+ */
+export function selectFilesOfKind(
+	snapshotFiles: Map<string, string>,
+	inspectionKind: InspectionKind,
+): Map<string, string> {
+	const treeEntries = [...snapshotFiles].map(([filePath, fileText]) => ({ path: filePath, size: fileText.length }))
+	const { files: selectedFiles } = toInspectableFiles({ treeEntries, modulePaths: null, inspectionKind })
+	const selectedPaths = new Set(selectedFiles.map((selectedFile) => selectedFile.path))
+	return new Map([...snapshotFiles].filter(([filePath]) => selectedPaths.has(filePath)))
+}
+
+/**
+ * Returns a file of the map that a read's evidence stores.
+ */
+export function findStoredFile(
+	snapshotFiles: Map<string, string>,
+	filePath: string,
+): StoredInspectionMapFile | undefined {
+	return toStoredInspectionMap(readTestMap(snapshotFiles)).files.find((mapFile) => mapFile.path === filePath)
+}
+
+/**
+ * Returns the files that a subject reads of a selection with no static check candidate, in path order.
+ */
+export function listSubjectPaths(inspectionSubject: InspectionSubject, snapshotFiles: Map<string, string>): string[] {
+	const subjectPaths = inspectionSubjectPaths({
+		subject: inspectionSubject,
+		files: snapshotFiles,
+		map: readTestMap(snapshotFiles),
+		candidates: [],
+	})
+	return [...subjectPaths].sort()
+}
+
 /**
  * Returns a Performance read's evidence on a map at a commit, as the read stores it.
  */
@@ -250,6 +323,18 @@ export function findTestClones(files: Map<string, string>): InspectionClones {
 		cloneFinder.addFile(filePath, fileText)
 	}
 	return cloneFinder.finish()
+}
+
+/**
+ * Returns the changed file and the files that an incremental read adds because they hold a copy of it.
+ */
+export function listCopiesOf(changedPath: string, snapshotFiles: Map<string, string>): Promise<string[] | null> {
+	return incrementalClonePaths({ paths: [changedPath], remainingBytes: 10_000 }, streamFiles(snapshotFiles))
+}
+
+// the files one at a time, as the reader child receives them
+async function* streamFiles(snapshotFiles: Map<string, string>): AsyncGenerator<[string, string]> {
+	yield* snapshotFiles
 }
 
 /**

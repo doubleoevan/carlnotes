@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { toGoSum } from "./goModuleTestFixtures"
-import { groupPackageChanges, packageChangeCandidates } from "./packageChangeCandidates"
+import { groupPackageChanges } from "./groupPackageChanges"
+import { packageChangeCandidates } from "./packageChangeCandidates"
 import { files as npmFiles } from "./packageChangeTestFixtures"
 import { toPackageVersionKey } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
@@ -121,7 +122,7 @@ test("the frozen Python fixture verifies all three actions, their Fix Prompts an
 	expect(fallback).toMatchObject([{ packageChangeKinds: ["Deprecations"], declarationPath: "pyproject.toml" }])
 	expect(fallback[0]?.replacementPackageName).toBeUndefined()
 	// Check every verified path and the precise prompt guidance.
-	const changes = groupPackageChanges(rows, dependencies)
+	const changes = groupPackageChanges({ packageChanges: rows, dependencies, snapshotFiles: files })
 	expect(changes.map((row) => row.packageName)).toEqual(["parcel-reader", "parcel-legacy", "parcel-check"])
 	for (const row of changes) {
 		expect(row).toMatchObject({ ecosystem: "pypi", declaringWorkspacePaths: ["."], declarationPath: "pyproject.toml" })

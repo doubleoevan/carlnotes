@@ -1,6 +1,8 @@
-// read a commit's tree with the Git attributes that mark generated, vendored and documentation files applied to it
+// read a commit's tree with the Git attributes that mark generated, vendored and documentation files applied to it, and
+// with the files of .NET test projects marked
 import { reportError } from "@carlnotes/server/monitoring"
 import { runWithRetries } from "@carlnotes/server/retry"
+import { markDotnetTestProjects } from "./dotnetTestProjects"
 import { sharedExclusion } from "./inspectionFileRules"
 import {
 	type RepositoryName,
@@ -136,10 +138,20 @@ function applyAttributeRules(filePath: string, folderRules: AttributeRule[], act
 }
 
 /**
- * Applies Git attributes at the pinned commit. Marks folders with unreadable rules, and each file that the limit on
- * checks left unchecked.
+ * Reads the tree at the pinned commit and marks what its Git attributes exclude and the files of .NET test projects.
  */
 export async function readInspectionTree(
+	repositoryReader: Pick<RepositoryReader, "listTree" | "readFiles">,
+	repository: RepositoryName,
+	commitSha: string,
+): Promise<RepositoryTreeEntry[]> {
+	const treeEntries = await readAttributedTree(repositoryReader, repository, commitSha)
+	return markDotnetTestProjects(treeEntries, (paths) => repositoryReader.readFiles(repository, commitSha, paths))
+}
+
+// apply Git attributes at the pinned commit. mark folders with unreadable rules, and each file that the limit on checks
+// left unchecked
+async function readAttributedTree(
 	repositoryReader: Pick<RepositoryReader, "listTree" | "readFiles">,
 	repository: RepositoryName,
 	commitSha: string,

@@ -25,6 +25,9 @@ pub struct ReadRequest {
     pub snapshot_path: String,
     /// Lists every selected path.
     pub paths: Vec<String>,
+    /// Lists the files of the stream that the read does not return. The reader takes only what they declare.
+    #[serde(default)]
+    pub declaration_paths: Vec<String>,
     /// Holds the time, memory and thread limits.
     pub limits: ReadLimits,
 }
@@ -122,7 +125,7 @@ mod tests {
 
     /// Writes a request with one part replaced.
     fn to_request_json(replaced_part: &str, replacement: &str) -> String {
-        r#"{"version":1,"rulesVersion":5,"inspectionKind":"quality","snapshotPath":"-","paths":["index.ts"],
+        r#"{"version":1,"rulesVersion":6,"inspectionKind":"quality","snapshotPath":"-","paths":["index.ts"],
         "limits":{"timeMs":90000,"memoryBytes":805306368,"threads":2}}"#
             .replace(replaced_part, replacement)
     }
@@ -132,11 +135,17 @@ mod tests {
         let read_request = ReadRequest::parse(&to_request_json("", "")).unwrap();
         assert_eq!(read_request.inspection_kind, InspectionKind::Quality);
         assert_eq!(read_request.paths, ["index.ts"]);
+        assert!(read_request.declaration_paths.is_empty());
+
+        // a request can name the files that only declare names
+        let split_json = to_request_json(r#""limits""#, r#""declarationPaths":["src/Visits.cs"],"limits""#);
+        let split_request = ReadRequest::parse(&split_json).unwrap();
+        assert_eq!(split_request.declaration_paths, ["src/Visits.cs"]);
     }
 
     #[test]
     fn names_both_rules_versions() {
-        let error = ReadRequest::parse(&to_request_json(r#""rulesVersion":5"#, r#""rulesVersion":7"#)).unwrap_err();
+        let error = ReadRequest::parse(&to_request_json(r#""rulesVersion":6"#, r#""rulesVersion":7"#)).unwrap_err();
         assert_eq!(
             error.to_string(),
             format!("requested rules version 7 does not match the reader's rules version {RULES_VERSION}")

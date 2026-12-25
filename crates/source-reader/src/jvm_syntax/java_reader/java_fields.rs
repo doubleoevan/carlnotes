@@ -3,10 +3,10 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::is_type_private;
-use crate::jvm_syntax::facts::{FactId, JvmField, NO_FACT, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::java_reader::JavaReader;
 use crate::jvm_syntax::symbols::has_modifier;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::{FactId, FieldFact, NO_FACT, UNKNOWN_EXPRESSION};
 
 impl JavaReader<'_, '_> {
     /// Adds the fields that a body declares directly. An enum declares its fields after its constants.
@@ -29,7 +29,7 @@ impl JavaReader<'_, '_> {
             return;
         };
         let written_type = self.read_written_type(type_node, 0);
-        let jvm_field = JvmField {
+        let field_fact = FieldFact {
             name: self.fact_builder.intern(self.text(name_node)),
             owner: type_id,
             written_type,
@@ -37,9 +37,13 @@ impl JavaReader<'_, '_> {
             annotations: self.list_annotations(parameter_node),
             is_private: false,
             is_constant: false,
+            is_virtual: false,
+            is_fixed_size_list: false,
+            is_unlimited_select: false,
+            is_loaded_on_read: false,
         };
         let expression_id = self.fact_builder.declared_value(written_type, UNKNOWN_EXPRESSION);
-        self.fact_builder.add_field(jvm_field, expression_id);
+        self.fact_builder.add_field(field_fact, expression_id);
     }
 
     /// Gives each field the value that it starts as and marks a constant, once the walk read the initializers.
@@ -66,11 +70,11 @@ impl JavaReader<'_, '_> {
             let field_name = self.fact_builder.intern(self.text(name_node));
             let origin_id = self.value_of(value_node);
             let is_constant = is_static_final && self.fact_builder.is_constant(origin_id);
-            let Some(jvm_field) = self.fact_builder.find_field(field_name) else {
+            let Some(field_fact) = self.fact_builder.find_field(field_name) else {
                 continue;
             };
-            jvm_field.is_constant = is_constant;
-            let written_type = jvm_field.written_type;
+            field_fact.is_constant = is_constant;
+            let written_type = field_fact.written_type;
 
             // rebind the field to a constant, or to the initializer under the field's written type
             let expression_id = if is_constant {
@@ -88,7 +92,7 @@ impl JavaReader<'_, '_> {
             return;
         };
         let written_type = self.read_written_type(type_node, 0);
-        let jvm_annotations = self.list_annotations(field_node);
+        let annotation_facts = self.list_annotations(field_node);
         let is_private =
             has_modifier(field_node, self.source_text, "private") || is_type_private(&self.fact_builder, type_id);
 
@@ -100,17 +104,21 @@ impl JavaReader<'_, '_> {
             else {
                 continue;
             };
-            let jvm_field = JvmField {
+            let field_fact = FieldFact {
                 name: self.fact_builder.intern(self.text(name_node)),
                 owner: type_id,
                 written_type,
                 extension_receiver: NO_FACT,
-                annotations: jvm_annotations.clone(),
+                annotations: annotation_facts.clone(),
                 is_private,
                 is_constant: false,
+                is_virtual: false,
+                is_fixed_size_list: false,
+                is_unlimited_select: false,
+                is_loaded_on_read: false,
             };
             let expression_id = self.fact_builder.declared_value(written_type, UNKNOWN_EXPRESSION);
-            self.fact_builder.add_field(jvm_field, expression_id);
+            self.fact_builder.add_field(field_fact, expression_id);
         }
     }
 }

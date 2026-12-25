@@ -1,0 +1,1463 @@
+# names the operations of the C# Security checks and the values that no check counts.
+# a check reads the arguments of an operation by their indexes, and only one that can change counts. a literal, a constant,
+# a number and a setting cannot change.
+# an entry of operations names a type and its methods, on a value or on the name of the type. `isConstructed` counts a new
+# value of the type. an entry of extensions names the namespace of the methods, because the code has to see it
+
+# what cannot change, or not in a way that a visitor can shape
+knownValues:
+  # a value of one of these types is a number, a date, a key or one of the names that the code declares. a list of them
+  # counts too, unless the list can hold a text
+  safeTypes:
+    - BigInteger
+    - CancellationToken
+    - CancellationTokenSource
+    - DateOnly
+    - DateTime
+    - DateTimeOffset
+    - Enum
+    - Guid
+    - Half
+    - Int128
+    - TimeOnly
+    - TimeProvider
+    - TimeSpan
+    - UInt128
+    - Version
+    - bool
+    - byte
+    - char
+    - decimal
+    - double
+    - float
+    - int
+    - long
+    - nint
+    - nuint
+    - sbyte
+    - short
+    - uint
+    - ulong
+    - ushort
+  # a list of values of one of these types can hold a text
+  textElementTypes: [byte, char]
+  # a value of one of these types holds a setting or says something about the server, and so does everything that the code
+  # reads from it
+  trustedTypes:
+    - Microsoft.AspNetCore.Hosting.IHostingEnvironment
+    - Microsoft.AspNetCore.Hosting.IWebHostEnvironment
+    - Microsoft.Extensions.Configuration.ConfigurationBuilder
+    - Microsoft.Extensions.Configuration.ConfigurationManager
+    - Microsoft.Extensions.Configuration.IConfiguration
+    - Microsoft.Extensions.Configuration.IConfigurationRoot
+    - Microsoft.Extensions.Configuration.IConfigurationSection
+    - Microsoft.Extensions.Hosting.IHostEnvironment
+    - Microsoft.Extensions.Hosting.IHostingEnvironment
+    - Microsoft.Extensions.Options.IOptions`1
+    - Microsoft.Extensions.Options.IOptionsMonitor`1
+    - Microsoft.Extensions.Options.IOptionsSnapshot`1
+    - System.AppContext
+    - System.AppDomain
+    - System.Configuration.ConfigurationManager
+    - System.Configuration.ConnectionStringSettings
+    - System.Environment
+    - System.Globalization.CultureInfo
+    - System.Reflection.Assembly
+    - System.Type
+    - System.Web.Configuration.WebConfigurationManager
+    - System.Web.Hosting.HostingEnvironment
+    - System.Web.HttpRuntime
+  # a value of any other type with one of these words in its name holds settings too, unless a request fills the value
+  trustedTypeWords: [Config, Configuration, Options, Settings]
+  # these members of a value are numbers, or an address made of numbers
+  safeMembers: [ContentLength, Count, Length, RemoteIpAddress, UserHostAddress]
+  # nobody but the app chooses the key of a row, unless a request holds the row
+  keyMembers: [ID, Id]
+  # these calls on any value return a number, a type or true or false
+  safeCalls:
+    - Any
+    - AnyAsync
+    - Average
+    - AverageAsync
+    - CompareTo
+    - Contains
+    - ContainsKey
+    - Count
+    - CountAsync
+    - EndsWith
+    - Equals
+    - GetHashCode
+    - GetType
+    - IndexOf
+    - IndexOfAny
+    - LastIndexOf
+    - LongCount
+    - LongCountAsync
+    - StartsWith
+    - Sum
+    - SumAsync
+  # these operations return a number, or a text with nothing but letters, digits and signs such as `-`
+  safeOperations:
+    - type: System.BitConverter
+      operations: [ToString]
+    - type: System.Convert
+      operations:
+        - ToBoolean
+        - ToByte
+        - ToChar
+        - ToDateTime
+        - ToDecimal
+        - ToDouble
+        - ToHexString
+        - ToHexStringLower
+        - ToInt16
+        - ToInt32
+        - ToInt64
+        - ToSByte
+        - ToSingle
+        - ToUInt16
+        - ToUInt32
+        - ToUInt64
+    - { type: System.Random, operations: [GetHexString, Next, NextDouble, NextInt64, NextSingle] }
+    - { type: System.Security.Cryptography.RandomNumberGenerator, operations: [GetHexString, GetInt32] }
+
+# what comes from outside the code
+loadedData:
+  # a value of one of these types holds the rows of a database, or a query that reads them
+  types:
+    - Dapper.SqlMapper.GridReader
+    - FreeSql.ISelect`1
+    - Google.Cloud.Firestore.Query
+    - LiteDB.ILiteCollection`1
+    - LiteDB.ILiteQueryable`1
+    - MongoDB.Driver.IAggregateFluent`1
+    - MongoDB.Driver.IFindFluent`2
+    - MongoDB.Driver.IMongoCollection`1
+    - NHibernate.ICriteria
+    - NHibernate.IQuery
+    - NHibernate.IQueryOver`1
+    - SQLite.TableQuery`1
+    - SqlSugar.ISugarQueryable`1
+    - System.Data.DataRow
+    - System.Data.DataSet
+    - System.Data.DataTable
+    - System.Data.Entity.Infrastructure.DbRawSqlQuery`1
+    - System.Data.IDataRecord
+    - System.Linq.IQueryable`1
+    - YesSql.IQuery`1
+
+# how one value becomes a part of another
+passedValues:
+  # a new value of one of these types is made of its arguments. the lists and the text builder of .NET count without this
+  # list
+  passingTypes:
+    - Flurl.Http.FlurlRequest
+    - Flurl.Url
+    - Microsoft.Extensions.FileProviders.PhysicalFileProvider
+    - System.IO.DirectoryInfo
+    - System.IO.FileInfo
+    - System.IO.MemoryStream
+    - System.IO.StreamReader
+    - System.IO.StringReader
+    - System.IO.StringWriter
+    - System.Reflection.AssemblyName
+    - System.Uri
+    - System.UriBuilder
+  # any call can write its other arguments into a new value of one of these types, into a new list and into a new object of
+  # the repository
+  filledTypes: [StringBuilder, System.IO.MemoryStream, System.IO.StringWriter]
+  # each of these calls puts its arguments into the list or the text that it is on
+  fillOperations:
+    - Add
+    - AddFirst
+    - AddLast
+    - AddRange
+    - Append
+    - AppendFormat
+    - AppendJoin
+    - AppendLine
+    - Enqueue
+    - Insert
+    - InsertRange
+    - Prepend
+    - Push
+    - TryAdd
+    - UnionWith
+    - Write
+    - WriteLine
+  # each of these calls on a text returns the text, a changed copy or a part of it
+  textOperations:
+    - AsSpan
+    - Insert
+    - Normalize
+    - PadLeft
+    - PadRight
+    - Remove
+    - Replace
+    - Split
+    - Substring
+    - ToArray
+    - ToList
+    - ToLower
+    - ToLowerInvariant
+    - ToString
+    - ToUpper
+    - ToUpperInvariant
+    - Trim
+    - TrimEnd
+    - TrimStart
+  # each of these calls on a list returns what its lambda returns for each element, or for one of them
+  mapOperations: [ConvertAll, Max, MaxAsync, Min, MinAsync, Select, SelectMany]
+  # each of these calls returns one element of the list that it is on. the first argument picks it
+  lookupOperations: [ElementAt, ElementAtOrDefault, GetValueOrDefault]
+  # these calls join their arguments in their order, or return their one argument in another form
+  joiningOperations:
+    - { type: Microsoft.AspNetCore.WebUtilities.QueryHelpers, operations: [AddQueryString] }
+    - { type: System.Environment, operations: [ExpandEnvironmentVariables] }
+    - { type: System.IO.Path, operations: [GetFullPath] }
+    - { type: System.String, operations: [Concat, Format] }
+    - { type: System.Web.Hosting.HostingEnvironment, operations: [MapPath] }
+    - { type: System.Web.HttpRequest, operations: [MapPath] }
+    - { type: System.Web.HttpRequestBase, operations: [MapPath] }
+    - { type: System.Web.HttpServerUtility, operations: [MapPath] }
+    - { type: System.Web.HttpServerUtilityBase, operations: [MapPath] }
+    - { type: System.Web.UI.Control, operations: [ResolveClientUrl, ResolveUrl] }
+    - { type: System.Web.UI.Page, operations: [MapPath] }
+    - { type: string, operations: [Concat, Format] }
+  # these calls join the arguments after the first one
+  separatorOperations:
+    - { type: System.String, operations: [Join] }
+    - { type: string, operations: [Join] }
+  # these calls join the parts of a path with a slash between them
+  pathOperations:
+    - { type: Flurl.Url, operations: [Combine] }
+    - { type: System.IO.Path, operations: [Combine, Join] }
+  # each of these calls on a web address returns an address with the same host
+  addressOperations:
+    - AllowAnyHttpStatus
+    - AllowHttpStatus
+    - AppendPathSegment
+    - AppendPathSegments
+    - AppendQueryParam
+    - RemoveQueryParam
+    - RemoveQueryParams
+    - SetFragment
+    - SetQueryParam
+    - SetQueryParams
+    - WithAutoRedirect
+    - WithBasicAuth
+    - WithCookie
+    - WithCookies
+    - WithHeader
+    - WithHeaders
+    - WithOAuthBearerToken
+    - WithSettings
+    - WithTimeout
+  # any other call on a web address that returns one of these types keeps the host too
+  addressTypes:
+    - Flurl.Http.IFlurlRequest
+    - Flurl.Url
+    - System.Uri
+  # each of these members of a value is a web address that is made of the other members of the value
+  addressBuilders:
+    - { type: System.Uri, operations: [AbsoluteUri, OriginalString] }
+    - { type: System.UriBuilder, operations: [ToString, Uri] }
+  # these members of an address hold its host
+  hostMembers: [Host]
+  # a call with one of these words in its name takes back what an escape inside it did
+  decodingWords: [Decode, Decoded, Deserialize, FromBase64String, Unescape, Unescaped]
+
+# where the data of a visitor starts
+requestData:
+  # a value of one of these types holds what a visitor sent
+  types:
+    - Grpc.Core.IAsyncStreamReader`1
+    - Microsoft.AspNetCore.Components.Forms.IBrowserFile
+    - Microsoft.AspNetCore.Http.HttpRequest
+    - Microsoft.AspNetCore.Http.IFormCollection
+    - Microsoft.AspNetCore.Http.IFormFile
+    - Microsoft.AspNetCore.Http.IFormFileCollection
+    - Microsoft.AspNetCore.Http.IHeaderDictionary
+    - Microsoft.AspNetCore.Http.IQueryCollection
+    - Microsoft.AspNetCore.Http.IRequestCookieCollection
+    - Microsoft.AspNetCore.Http.QueryString
+    - Microsoft.AspNetCore.Routing.RouteData
+    - Microsoft.AspNetCore.Routing.RouteValueDictionary
+    - Microsoft.Azure.Functions.Worker.Http.HttpRequestData
+    - System.Web.HttpCookie
+    - System.Web.HttpFileCollection
+    - System.Web.HttpFileCollectionBase
+    - System.Web.HttpPostedFile
+    - System.Web.HttpPostedFileBase
+    - System.Web.HttpRequest
+    - System.Web.HttpRequestBase
+    - System.Web.Routing.RouteData
+    - System.Web.Routing.RouteValueDictionary
+  # a member with one of these names holds what a visitor sent too, if nothing tells its type
+  requestMembers: [ActionArguments, QueryString, Request, RequestHeaders, RouteData, RouteValues, ValueProvider]
+  # a call with one of these names returns what a visitor sent, or writes it into its first argument
+  requestCalls: [GetRouteData, GetRouteValue, TryUpdateModel, TryUpdateModelAsync, UpdateModel]
+  # these static members say something about the visitor at hand. any other static member holds a value of the app
+  visitorMembers:
+    - { type: System.Security.Claims.ClaimsPrincipal, operations: [Current] }
+    - { type: System.Threading.Thread, operations: [CurrentPrincipal] }
+    - { type: System.Web.HttpContext, operations: [Current] }
+  # a class can inherit these members from a type that no file declares and no rule lists. none of them names a type
+  # there
+  inheritedMembers:
+    - ActionContext
+    - Context
+    - ControllerContext
+    - HttpContext
+    - PageContext
+    - Request
+    - RouteData
+    - Session
+    - User
+    - ValueProvider
+    - ViewContext
+  # a public method of a class that extends one of these gets its arguments from a request or from a queue
+  handlerTypes:
+    - FastEndpoints.BaseEndpoint
+    - MassTransit.IConsumer`1
+    - MediatR.IRequestHandler`1
+    - MediatR.IRequestHandler`2
+    - Microsoft.AspNetCore.Mvc.Controller
+    - Microsoft.AspNetCore.Mvc.ControllerBase
+    - Microsoft.AspNetCore.SignalR.Hub
+    - Microsoft.AspNetCore.SignalR.Hub`1
+    - Microsoft.AspNet.SignalR.Hub
+    - Microsoft.AspNet.SignalR.Hub`1
+    - NServiceBus.IHandleMessages`1
+    - Rebus.Handlers.IHandleMessages`1
+    - System.Web.Http.ApiController
+    - System.Web.Mvc.Controller
+  # a public method gets its arguments from a request if its class or the method itself has one of these attributes
+  handlerAttributes:
+    - Microsoft.AspNetCore.Mvc.ApiControllerAttribute
+    - Microsoft.AspNetCore.Mvc.HttpDeleteAttribute
+    - Microsoft.AspNetCore.Mvc.HttpGetAttribute
+    - Microsoft.AspNetCore.Mvc.HttpPatchAttribute
+    - Microsoft.AspNetCore.Mvc.HttpPostAttribute
+    - Microsoft.AspNetCore.Mvc.HttpPutAttribute
+    - Microsoft.Azure.Functions.Worker.FunctionAttribute
+    - Microsoft.Azure.WebJobs.FunctionNameAttribute
+    - System.Web.Http.HttpDeleteAttribute
+    - System.Web.Http.HttpGetAttribute
+    - System.Web.Http.HttpPatchAttribute
+    - System.Web.Http.HttpPostAttribute
+    - System.Web.Http.HttpPutAttribute
+    - System.Web.Mvc.HttpDeleteAttribute
+    - System.Web.Mvc.HttpGetAttribute
+    - System.Web.Mvc.HttpPatchAttribute
+    - System.Web.Mvc.HttpPostAttribute
+    - System.Web.Mvc.HttpPutAttribute
+    - System.Web.Services.WebMethodAttribute
+  # a public method gets its arguments from a request if a parameter has one of these types
+  handlerParameterTypes: [Grpc.Core.ServerCallContext]
+  # a public method of a page gets its arguments from a request if its name starts with one of pageHandlerStarts
+  pageTypes: [Microsoft.AspNetCore.Mvc.RazorPages.PageModel]
+  pageHandlerStarts: [OnDelete, OnGet, OnHead, OnPatch, OnPost, OnPut]
+  # a function that the code gives to one of these calls gets its arguments from a request
+  routeOperations: [Map, MapDelete, MapFallback, MapGet, MapMethods, MapPatch, MapPost, MapPut]
+  # a request fills a property with one of these attributes, and each property of a class with one
+  boundAttributes:
+    - Microsoft.AspNetCore.Components.SupplyParameterFromFormAttribute
+    - Microsoft.AspNetCore.Components.SupplyParameterFromQueryAttribute
+    - Microsoft.AspNetCore.Mvc.BindPropertiesAttribute
+    - Microsoft.AspNetCore.Mvc.BindPropertyAttribute
+    - Microsoft.AspNetCore.Mvc.FromBodyAttribute
+    - Microsoft.AspNetCore.Mvc.FromFormAttribute
+    - Microsoft.AspNetCore.Mvc.FromHeaderAttribute
+    - Microsoft.AspNetCore.Mvc.FromQueryAttribute
+    - Microsoft.AspNetCore.Mvc.FromRouteAttribute
+  # a visitor fills these members of a control
+  inputMembers:
+    - { type: System.Web.UI.HtmlControls.HtmlInputControl, operations: [Value] }
+    - { type: System.Web.UI.HtmlControls.HtmlTextArea, operations: [Value] }
+    - { type: System.Web.UI.WebControls.FileUpload, operations: [FileName, PostedFile] }
+    - { type: System.Web.UI.WebControls.HiddenField, operations: [Value] }
+    - { type: System.Web.UI.WebControls.ListControl, operations: [SelectedItem, SelectedValue] }
+    - { type: System.Web.UI.WebControls.TextBox, operations: [Text] }
+  # a parameter of one of these types gets a service and no data of a visitor. so does one whose type is an interface
+  serviceTypes:
+    - Microsoft.AspNetCore.Http.HttpContext
+    - Microsoft.AspNetCore.Http.HttpResponse
+    - Microsoft.EntityFrameworkCore.DbContext
+    - System.Data.Entity.DbContext
+    - System.Net.Http.HttpClient
+    - System.Security.Claims.ClaimsPrincipal
+    - System.Web.HttpContext
+    - System.Web.HttpContextBase
+
+# `unsafeValue` says which value of an argument counts. without it a value counts if it can change
+#   any        every value, and a call with no argument too
+#   command    a text that can change. a list of arguments counts only if the program is a shell
+#   request    a value with a part that comes straight from a visitor
+#   path       a path that can change. a fixed file in a folder that can change counts only if a visitor sent the
+#              folder
+#   host       an address whose host can change
+# `canTakeOtherValues` marks operations that take a stream or bytes too, so only a value that the file shows to be a text
+# counts. `membersOfUnknownTypes` lists names that count on a value of any type that no rule lists and no file declares
+checks:
+  - checkName: shellCommand
+    subject: injection
+    shouldTrustServices: true
+    safeCallWords: [Escape, Escaped, Quote, Quoted]
+    # these escape a text for something else. so do the other lists of this name
+    otherEscapes:
+      - { type: System.Security.SecurityElement, operations: [Escape] }
+      - { type: System.Text.RegularExpressions.Regex, operations: [Escape] }
+    # a CliWrap command and a ProcessStartInfo are checked where the code fills them. an IPAddress holds only numbers
+    safeTypes: [CliWrap.Command, System.Diagnostics.ProcessStartInfo, IPAddress]
+    checkedArguments:
+      - argumentIndexes: [0, 1]
+        unsafeValue: command
+        operations:
+          - { type: System.Diagnostics.ProcessStartInfo, isConstructed: true }
+          - type: System.Diagnostics.Process
+            operations: [Run, RunAndCaptureText, RunAndCaptureTextAsync, RunAsync, Start, StartAndForget]
+          - { type: SimpleExec.Command, operations: [Read, ReadAsync, Run, RunAsync] }
+      - argumentIndexes: [0]
+        unsafeValue: command
+        operations:
+          - { type: CliWrap.Cli, operations: [Wrap] }
+          - { type: CliWrap.Command, operations: [WithArguments, WithTargetFile] }
+          - { type: Microsoft.VisualBasic.Interaction, operations: [Shell] }
+          - { type: Renci.SshNet.SshClient, operations: [CreateCommand, RunCommand] }
+          - { type: System.Management.Automation.PowerShell, operations: [AddCommand, AddScript] }
+          - { type: System.Management.Automation.Runspaces.CommandCollection, operations: [AddScript] }
+          - { type: System.Management.Automation.Runspaces.Runspace, operations: [CreatePipeline] }
+          - { type: System.Management.Automation.ScriptBlock, operations: [Create] }
+        writtenMembers:
+          - { type: System.Diagnostics.ProcessStartInfo, operations: [Arguments, FileName] }
+
+  - checkName: dynamicCode
+    subject: injection
+    checkedArguments:
+      - argumentIndexes: [0]
+        operations:
+          - { type: DynamicExpresso.Interpreter, operations: [Eval, Parse, ParseAsDelegate, ParseAsExpression] }
+          - { type: Jint.Engine, operations: [Evaluate, Execute] }
+          - type: Microsoft.CodeAnalysis.CSharp.Scripting.CSharpScript
+            operations: [Create, EvaluateAsync, RunAsync]
+          - { type: RazorEngine.Razor, operations: [Compile, Parse] }
+          - { type: RazorEngine.Templating.IRazorEngineService, operations: [Compile, RunCompile] }
+          - { type: RazorEngineCore.IRazorEngine, operations: [Compile, CompileAsync] }
+          - type: System.Reflection.Assembly
+            operations:
+              - Load
+              - LoadFile
+              - LoadFrom
+              - LoadWithPartialName
+              - ReflectionOnlyLoad
+              - ReflectionOnlyLoadFrom
+              - UnsafeLoadFrom
+          - type: System.Runtime.Loader.AssemblyLoadContext
+            operations: [LoadFromAssemblyName, LoadFromAssemblyPath, LoadFromStream]
+      - argumentIndexes: [1]
+        operations:
+          - { type: RazorLight.IRazorLightEngine, operations: [CompileRenderStringAsync] }
+          - { type: System.CodeDom.Compiler.CodeDomProvider, operations: [CompileAssemblyFromSource] }
+        membersOfUnknownTypes: [CompileRenderStringAsync]
+      # the name of a document can stand before the code
+      - argumentIndexes: [0, 1]
+        operations:
+          - { type: Microsoft.ClearScript.ScriptEngine, operations: [Evaluate, Execute, ExecuteCommand] }
+      # the text of a query of Dynamic LINQ is code. a text that only names the order of the rows is common, and it runs
+      # nothing
+      - argumentIndexes: [0]
+        canTakeOtherValues: true
+        extensions:
+          - namespace: System.Linq.Dynamic.Core
+            types: [System.Linq.IQueryable, System.Linq.IQueryable`1]
+            operations:
+              - All
+              - Any
+              - Average
+              - Count
+              - First
+              - FirstOrDefault
+              - GroupBy
+              - Last
+              - LastOrDefault
+              - LongCount
+              - Max
+              - Min
+              - Select
+              - SelectMany
+              - Single
+              - SingleOrDefault
+              - SkipWhile
+              - Sum
+              - TakeWhile
+              - Where
+      # a visitor can name any type of the app
+      - argumentIndexes: [0]
+        unsafeValue: request
+        operations:
+          - { type: System.Activator, operations: [CreateInstance] }
+          - { type: System.Reflection.Assembly, operations: [GetType] }
+          - { type: System.Type, operations: [GetType] }
+        # nothing tells the type of `typeof(Visit).Assembly`
+        membersOfUnknownTypes: [GetType]
+      - argumentIndexes: [1]
+        unsafeValue: request
+        operations:
+          - { type: System.Activator, operations: [CreateInstance] }
+      # these build an object of any type that their input names
+      - argumentIndexes: [0]
+        unsafeValue: any
+        operations:
+          - type: System.Runtime.Serialization.Formatters.Binary.BinaryFormatter
+            operations: [Deserialize, UnsafeDeserialize]
+          - { type: System.Runtime.Serialization.Formatters.Soap.SoapFormatter, operations: [Deserialize] }
+          - { type: System.Runtime.Serialization.NetDataContractSerializer, operations: [Deserialize, ReadObject] }
+          - { type: System.Web.Script.Serialization.SimpleTypeResolver, isConstructed: true }
+          - { type: System.Web.UI.LosFormatter, operations: [Deserialize] }
+          - { type: System.Web.UI.ObjectStateFormatter, operations: [Deserialize] }
+      # a serializer with one of these settings builds any type too, unless the setting is `None`
+      - argumentIndexes: [0]
+        unsafeValue: any
+        safeValueNames: [None]
+        writtenMembers:
+          - { type: Newtonsoft.Json.JsonSerializer, operations: [TypeNameHandling] }
+          - { type: Newtonsoft.Json.JsonSerializerSettings, operations: [TypeNameHandling] }
+        membersOfUnknownTypes: [TypeNameHandling]
+
+  # only the text of a query counts. the values after it are parameters
+  - checkName: rawQuery
+    subject: injection
+    safeCallWords: [Delimit, Escape, Escaped, Quote, Quoted]
+    otherEscapes: [{ type: System.Text.RegularExpressions.Regex, operations: [Escape] }]
+    # an address of a server is made of numbers
+    safeTypes: [IPAddress]
+    # a value with one of these words in its name names a table
+    safeNameWords: [Prefix, Schema, Table]
+    # any other call with one of these words in its name counts too, if one of its arguments is the text of a query
+    queryTextWords: [Command, Execute, Fetch, Fill, Query, Scalar, Select, Sql]
+    # these calls make a parameter of each value inside a text such as `$"… {name}"`, so they are clear
+    parameterOperations:
+      - ExecuteSql
+      - ExecuteSqlAsync
+      - ExecuteSqlInterpolated
+      - ExecuteSqlInterpolatedAsync
+      - FromSql
+      - FromSqlInterpolated
+      - SqlQuery
+    # a text typed into the console can break a query. in the other checks it is clear, because this person can open the
+    # file or run the command anyway
+    changingOperations: [{ type: System.Console, operations: [ReadLine] }]
+    # these write each value into the filter of a table as a value
+    safeOperations:
+      - { type: Azure.Data.Tables.TableClient, operations: [CreateQueryFilter] }
+      # the text that this returns has no quote
+      - { type: System.Convert, operations: [ToBase64String] }
+      - type: Microsoft.Azure.Cosmos.Table.TableQuery
+        operations:
+          - CombineFilters
+          - GenerateFilterCondition
+          - GenerateFilterConditionForBinary
+          - GenerateFilterConditionForBool
+          - GenerateFilterConditionForDate
+          - GenerateFilterConditionForDouble
+          - GenerateFilterConditionForGuid
+          - GenerateFilterConditionForInt
+          - GenerateFilterConditionForLong
+    checkedArguments:
+      - argumentIndexes: [0]
+        operations:
+          # ADO.NET. a driver's own command, batch and adapter count as these
+          - { type: System.Data.Common.DbBatchCommand, isConstructed: true }
+          - { type: System.Data.Common.DbDataAdapter, isConstructed: true }
+          - { type: System.Data.Common.DbDataSource, operations: [CreateCommand] }
+          - { type: System.Data.IDbCommand, isConstructed: true }
+          # the older Entity Framework
+          - type: System.Data.Entity.Core.Objects.ObjectContext
+            operations:
+              - CreateQuery
+              - ExecuteStoreCommand
+              - ExecuteStoreCommandAsync
+              - ExecuteStoreQuery
+              - ExecuteStoreQueryAsync
+          - type: System.Data.Entity.Database
+            operations: [ExecuteSqlCommand, ExecuteSqlCommandAsync, SqlQuery]
+          - { type: System.Data.Entity.DbSet, operations: [SqlQuery] }
+          - { type: System.Data.Entity.DbSet`1, operations: [SqlQuery] }
+          # Dapper
+          - { type: Dapper.CommandDefinition, isConstructed: true }
+          - type: Dapper.SqlBuilder
+            operations:
+              - AddTemplate
+              - GroupBy
+              - Having
+              - InnerJoin
+              - Intersect
+              - Join
+              - LeftJoin
+              - OrWhere
+              - OrderBy
+              - RightJoin
+              - Select
+              - Set
+              - Where
+          # other packages
+          - type: Microsoft.Azure.Cosmos.Container
+            operations: [GetItemQueryIterator, GetItemQueryStreamIterator]
+          - { type: Microsoft.Azure.Cosmos.QueryDefinition, isConstructed: true }
+          - { type: NHibernate.Criterion.Expression, operations: [Sql] }
+          - { type: NHibernate.Criterion.Projections, operations: [SqlGroupProjection, SqlProjection] }
+          - { type: NHibernate.ISession, operations: [CreateQuery, CreateSQLQuery] }
+          - { type: NHibernate.IStatelessSession, operations: [CreateQuery, CreateSQLQuery] }
+          - { type: Cassandra.ISession, operations: [Prepare, PrepareAsync] }
+          - { type: Cassandra.SimpleStatement, isConstructed: true }
+          - { type: Couchbase.ICluster, operations: [AnalyticsQueryAsync, QueryAsync] }
+          - { type: Couchbase.KeyValue.IScope, operations: [AnalyticsQueryAsync, QueryAsync] }
+          - { type: LiteDB.ILiteDatabase, operations: [Execute] }
+          - { type: MongoDB.Driver.JsonFilterDefinition`1, isConstructed: true }
+          - { type: Neo4j.Driver.IDriver, operations: [ExecutableQuery] }
+          - { type: Neo4j.Driver.Query, isConstructed: true }
+          - { type: NPoco.Sql, isConstructed: true }
+          - { type: PetaPoco.Sql, isConstructed: true }
+          - type: SQLite.ISQLiteConnection
+            operations:
+              - CreateCommand
+              - DeferredQuery
+              - DeferredQueryAsync
+              - Execute
+              - ExecuteAsync
+              - ExecuteScalar
+              - ExecuteScalarAsync
+              - FindWithQuery
+              - FindWithQueryAsync
+              - Query
+              - QueryAsync
+              - QueryScalars
+              - QueryScalarsAsync
+          - type: ServiceStack.OrmLite.SqlExpression`1
+            operations:
+              - UnsafeAnd
+              - UnsafeFrom
+              - UnsafeGroupBy
+              - UnsafeHaving
+              - UnsafeOr
+              - UnsafeOrderBy
+              - UnsafeSelect
+              - UnsafeWhere
+          - { type: SqlKata.Execution.QueryFactory, operations: [Select, SelectAsync, Statement, StatementAsync] }
+          - type: SqlKata.Query
+            operations:
+              - CombineRaw
+              - ExceptRaw
+              - FromRaw
+              - GroupByRaw
+              - HavingRaw
+              - IntersectRaw
+              - OrHavingRaw
+              - OrWhereRaw
+              - OrderByRaw
+              - SelectRaw
+              - UnionRaw
+              - WhereRaw
+          - type: SqlSugar.IAdo
+            operations:
+              - ExecuteCommand
+              - ExecuteCommandAsync
+              - GetDataReader
+              - GetDataReaderAsync
+              - GetDataSetAll
+              - GetDataSetAllAsync
+              - GetDataTable
+              - GetDataTableAsync
+              - GetInt
+              - GetIntAsync
+              - GetScalar
+              - GetScalarAsync
+              - GetString
+              - GetStringAsync
+              - SqlQuery
+              - SqlQueryAsync
+              - SqlQuerySingle
+              - SqlQuerySingleAsync
+          - { type: SqlSugar.ISqlSugarClient, operations: [SqlQueryable] }
+        extensions:
+          - namespace: Dapper
+            types: [System.Data.IDbConnection]
+            operations:
+              - Execute
+              - ExecuteAsync
+              - ExecuteReader
+              - ExecuteReaderAsync
+              - ExecuteScalar
+              - ExecuteScalarAsync
+              - Query
+              - QueryAsync
+              - QueryFirst
+              - QueryFirstAsync
+              - QueryFirstOrDefault
+              - QueryFirstOrDefaultAsync
+              - QueryMultiple
+              - QueryMultipleAsync
+              - QuerySingle
+              - QuerySingleAsync
+              - QuerySingleOrDefault
+              - QuerySingleOrDefaultAsync
+              - QueryUnbufferedAsync
+          - namespace: Microsoft.EntityFrameworkCore
+            types:
+              - Microsoft.EntityFrameworkCore.DbSet`1
+              - Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade
+            operations: [ExecuteSqlRaw, ExecuteSqlRawAsync, FromSqlRaw, SqlQueryRaw]
+          - namespace: LinqToDB.Data
+            types: [LinqToDB.IDataContext]
+            operations:
+              - Execute
+              - ExecuteAsync
+              - ExecuteReader
+              - ExecuteReaderAsync
+              - Query
+              - QueryAsync
+              - QueryMultiple
+              - QueryMultipleAsync
+              - QueryToArrayAsync
+              - QueryToAsyncEnumerable
+              - QueryToListAsync
+              - SetCommand
+          - namespace: RepoDb
+            types: [System.Data.IDbConnection]
+            operations:
+              - ExecuteNonQuery
+              - ExecuteNonQueryAsync
+              - ExecuteQuery
+              - ExecuteQueryAsync
+              - ExecuteQueryFirst
+              - ExecuteQueryFirstAsync
+              - ExecuteQueryMultiple
+              - ExecuteQueryMultipleAsync
+              - ExecuteQuerySingle
+              - ExecuteQuerySingleAsync
+              - ExecuteReader
+              - ExecuteReaderAsync
+              - ExecuteScalar
+              - ExecuteScalarAsync
+        writtenMembers:
+          - { type: System.Data.Common.DbBatchCommand, operations: [CommandText] }
+          - { type: System.Data.IDbCommand, operations: [CommandText] }
+        # the names with `Raw` and `Unsafe` belong to SqlKata and OrmLite
+        membersOfUnknownTypes:
+          - CombineRaw
+          - CommandText
+          - ExceptRaw
+          - FromRaw
+          - GroupByRaw
+          - HavingRaw
+          - IntersectRaw
+          - OrHavingRaw
+          - OrWhereRaw
+          - OrderByRaw
+          - SelectRaw
+          - UnionRaw
+          - UnsafeAnd
+          - UnsafeFrom
+          - UnsafeGroupBy
+          - UnsafeHaving
+          - UnsafeOr
+          - UnsafeOrderBy
+          - UnsafeSelect
+          - UnsafeWhere
+          - WhereRaw
+      # the app can read a whole document from a file, so only the data of a visitor counts
+      - argumentIndexes: [0]
+        unsafeValue: request
+        operations:
+          - { type: MongoDB.Bson.BsonDocument, operations: [Parse] }
+      # these take a key, a lambda or an object too
+      - argumentIndexes: [0]
+        canTakeOtherValues: true
+        operations:
+          - { type: Azure.Data.Tables.TableClient, operations: [Query, QueryAsync] }
+          - { type: Cassandra.ISession, operations: [Execute, ExecuteAsync] }
+          - type: Cassandra.Mapping.IMapper
+            operations:
+              - Delete
+              - DeleteAsync
+              - DeleteIf
+              - DeleteIfAsync
+              - Execute
+              - ExecuteAsync
+              - ExecuteConditional
+              - ExecuteConditionalAsync
+              - Fetch
+              - FetchAsync
+              - First
+              - FirstAsync
+              - FirstOrDefault
+              - FirstOrDefaultAsync
+              - Single
+              - SingleAsync
+              - SingleOrDefault
+              - SingleOrDefaultAsync
+              - Update
+              - UpdateAsync
+              - UpdateIf
+              - UpdateIfAsync
+          - type: FreeSql.IAdo
+            operations:
+              - ExecuteArray
+              - ExecuteArrayAsync
+              - ExecuteDataSet
+              - ExecuteDataSetAsync
+              - ExecuteDataTable
+              - ExecuteDataTableAsync
+              - ExecuteNonQuery
+              - ExecuteNonQueryAsync
+              - ExecuteReader
+              - ExecuteReaderAsync
+              - ExecuteScalar
+              - ExecuteScalarAsync
+              - Query
+              - QueryAsync
+              - QuerySingle
+              - QuerySingleAsync
+          - { type: FreeSql.IDelete`1, operations: [Where] }
+          - { type: FreeSql.ISelect`1, operations: [GroupBy, Having, OrderBy, Where, WithSql] }
+          - { type: FreeSql.IUpdate`1, operations: [SetRaw, Where] }
+          - { type: Microsoft.Azure.Cosmos.Table.TableQuery`1, operations: [Where] }
+          - type: MongoDB.Driver.IMongoCollection`1
+            operations:
+              - CountDocuments
+              - CountDocumentsAsync
+              - DeleteMany
+              - DeleteManyAsync
+              - DeleteOne
+              - DeleteOneAsync
+              - Find
+              - FindAsync
+              - FindOneAndDelete
+              - FindOneAndDeleteAsync
+              - FindOneAndReplace
+              - FindOneAndReplaceAsync
+              - FindOneAndUpdate
+              - FindOneAndUpdateAsync
+              - FindSync
+              - ReplaceOne
+              - ReplaceOneAsync
+              - UpdateMany
+              - UpdateManyAsync
+              - UpdateOne
+              - UpdateOneAsync
+          - { type: MongoDB.Driver.IMongoDatabase, operations: [RunCommand, RunCommandAsync] }
+          - { type: NHibernate.ISession, operations: [Delete, DeleteAsync] }
+          - { type: Neo4j.Driver.IAsyncQueryRunner, operations: [RunAsync] }
+          - type: NPoco.Sql
+            operations: [Append, From, GroupBy, InnerJoin, LeftJoin, OrderBy, RightJoin, Select, Where]
+          - type: PetaPoco.IDatabase
+            operations:
+              - Delete
+              - DeleteAsync
+              - Execute
+              - ExecuteAsync
+              - ExecuteScalar
+              - ExecuteScalarAsync
+              - Exists
+              - ExistsAsync
+              - Fetch
+              - FetchAsync
+              - First
+              - FirstAsync
+              - FirstOrDefault
+              - FirstOrDefaultAsync
+              - Query
+              - QueryAsync
+              - Single
+              - SingleAsync
+              - SingleOrDefault
+              - SingleOrDefaultAsync
+              - Update
+              - UpdateAsync
+          - type: PetaPoco.Sql
+            operations: [Append, From, GroupBy, InnerJoin, LeftJoin, OrderBy, Select, Set, Where]
+        extensions:
+          # Dapper.SimpleCRUD
+          - namespace: Dapper
+            types: [System.Data.IDbConnection]
+            operations: [DeleteList, DeleteListAsync, GetList, GetListAsync, RecordCount, RecordCountAsync]
+          - namespace: ServiceStack.OrmLite
+            types: [System.Data.IDbConnection]
+            operations:
+              - Column
+              - ColumnAsync
+              - ColumnDistinct
+              - ColumnDistinctAsync
+              - Count
+              - CountAsync
+              - Delete
+              - DeleteAsync
+              - Dictionary
+              - DictionaryAsync
+              - ExecuteNonQuery
+              - ExecuteNonQueryAsync
+              - ExecuteSql
+              - ExecuteSqlAsync
+              - Exists
+              - ExistsAsync
+              - KeyValuePairs
+              - KeyValuePairsAsync
+              - LoadSelect
+              - LoadSelectAsync
+              - LongScalar
+              - LongScalarAsync
+              - Lookup
+              - LookupAsync
+              - Scalar
+              - ScalarAsync
+              - Select
+              - SelectAsync
+              - Single
+              - SingleAsync
+              - SqlColumn
+              - SqlColumnAsync
+              - SqlList
+              - SqlListAsync
+              - SqlProcedure
+              - SqlProcedureAsync
+              - SqlScalar
+              - SqlScalarAsync
+        writtenMembers:
+          - { type: Microsoft.Azure.Cosmos.Table.TableQuery`1, operations: [FilterString] }
+      - argumentIndexes: [2]
+        canTakeOtherValues: true
+        operations:
+          - { type: PetaPoco.IDatabase, operations: [Page, PageAsync, SkipTake, SkipTakeAsync] }
+      - argumentIndexes: [1]
+        operations:
+          - { type: LinqToDB.Data.CommandInfo, isConstructed: true }
+          - type: MySql.Data.MySqlClient.MySqlHelper
+            operations:
+              - ExecuteDataRow
+              - ExecuteDataRowAsync
+              - ExecuteDataset
+              - ExecuteDatasetAsync
+              - ExecuteNonQuery
+              - ExecuteNonQueryAsync
+              - ExecuteReader
+              - ExecuteReaderAsync
+              - ExecuteScalar
+              - ExecuteScalarAsync
+
+  - checkName: rawHtml
+    subject: injection
+    safeCallWords: [Encode, Encoded, Escape, Escaped, Sanitize, Sanitized]
+    otherEscapes:
+      - { type: System.Text.RegularExpressions.Regex, operations: [Escape] }
+      - { type: System.Web.HttpUtility, operations: [UrlPathEncode] }
+    # the code that makes one of these has its own line. a translation is a text of the app, and an address of a server
+    # is made of numbers
+    safeTypes:
+      - IPAddress
+      - Microsoft.AspNetCore.Components.MarkupString
+      - Microsoft.AspNetCore.Html.IHtmlContent
+      - Microsoft.AspNetCore.Html.IHtmlContentBuilder
+      - Microsoft.AspNetCore.Mvc.Localization.IHtmlLocalizer
+      - Microsoft.AspNetCore.Mvc.Localization.IHtmlLocalizer`1
+      - Microsoft.AspNetCore.Mvc.Localization.IViewLocalizer
+      - Microsoft.Extensions.Localization.IStringLocalizer
+      - Microsoft.Extensions.Localization.IStringLocalizer`1
+      - Microsoft.Extensions.Localization.LocalizedString
+      - System.Resources.ResourceManager
+      - System.Web.HtmlString
+      - System.Web.IHtmlString
+    # these return markup with every value encoded. the serializer of System.Text.Json writes no `<` either
+    safeOperations:
+      - type: Microsoft.AspNetCore.Mvc.Rendering.IHtmlHelper
+        operations:
+          - ActionLink
+          - AntiForgeryToken
+          - CheckBox
+          - Display
+          - DropDownList
+          - Editor
+          - Hidden
+          - Label
+          - ListBox
+          - Partial
+          - PartialAsync
+          - Password
+          - RadioButton
+          - RouteLink
+          - TextArea
+          - TextBox
+          - ValidationMessage
+          - ValidationSummary
+      - { type: Microsoft.AspNetCore.Mvc.Rendering.IJsonHelper, operations: [Serialize] }
+      - type: Microsoft.AspNetCore.Mvc.ViewFeatures.IHtmlGenerator
+        operations:
+          - GenerateActionLink
+          - GenerateAntiforgery
+          - GenerateCheckBox
+          - GenerateForm
+          - GenerateHidden
+          - GenerateHiddenForCheckbox
+          - GenerateLabel
+          - GeneratePageForm
+          - GeneratePageLink
+          - GeneratePassword
+          - GenerateRadioButton
+          - GenerateRouteForm
+          - GenerateRouteLink
+          - GenerateSelect
+          - GenerateTextArea
+          - GenerateTextBox
+          - GenerateValidationMessage
+          - GenerateValidationSummary
+      - { type: Microsoft.AspNetCore.Mvc.IUrlHelper, operations: [Action, Link, RouteUrl] }
+      - { type: System.Convert, operations: [ToBase64String] }
+      - { type: System.Text.Json.JsonSerializer, operations: [Serialize] }
+    # this encoder writes a `<` as it is, and so does JsonSerializer if it uses the encoder
+    unsafeMembers:
+      - { type: System.Text.Encodings.Web.JavaScriptEncoder, operations: [UnsafeRelaxedJsonEscaping] }
+    checkedArguments:
+      - argumentIndexes: [0]
+        operations:
+          - { type: Microsoft.AspNetCore.Components.MarkupString, isConstructed: true }
+          - { type: Microsoft.AspNetCore.Html.HtmlString, isConstructed: true }
+          - { type: Microsoft.AspNetCore.Html.IHtmlContentBuilder, operations: [AppendHtml] }
+          - { type: Microsoft.AspNetCore.Mvc.Rendering.IHtmlHelper, operations: [Raw] }
+          - { type: Microsoft.AspNetCore.Razor.TagHelpers.TagHelperContent, operations: [AppendHtml, SetHtmlContent] }
+          - { type: System.Web.HtmlString, isConstructed: true }
+          - { type: System.Web.HttpResponse, operations: [Write] }
+          - { type: System.Web.HttpResponseBase, operations: [Write] }
+          - { type: System.Web.HttpWriter, operations: [Write, WriteLine] }
+          - { type: System.Web.Mvc.Controller, operations: [JavaScript] }
+          - { type: System.Web.Mvc.HtmlHelper, operations: [Raw] }
+          - { type: System.Web.Mvc.MvcHtmlString, operations: [Create], isConstructed: true }
+          - { type: System.Web.UI.LiteralControl, isConstructed: true }
+        extensions:
+          - namespace: Microsoft.AspNetCore.Html
+            types: [Microsoft.AspNetCore.Html.IHtmlContentBuilder]
+            operations: [AppendHtmlLine, SetHtmlContent]
+        writtenMembers:
+          - { type: System.Web.Mvc.TagBuilder, operations: [InnerHtml] }
+          - { type: System.Web.UI.HtmlControls.HtmlContainerControl, operations: [InnerHtml] }
+          - { type: System.Web.UI.WebControls.CheckBox, operations: [Text] }
+          - { type: System.Web.UI.WebControls.HyperLink, operations: [Text] }
+          - { type: System.Web.UI.WebControls.Label, operations: [Text] }
+          - { type: System.Web.UI.WebControls.LinkButton, operations: [Text] }
+          - { type: System.Web.UI.WebControls.Literal, operations: [Text] }
+          - { type: System.Web.UI.WebControls.TableCell, operations: [Text] }
+        membersOfUnknownTypes: [InnerHtml]
+      - argumentIndexes: [1]
+        operations:
+          - { type: Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder, operations: [AddMarkupContent] }
+          # the first argument can be a format
+          - { type: System.Web.HttpWriter, operations: [Write, WriteLine] }
+      # these return html only if the code names `text/html` as the type
+      - argumentIndexes: [0]
+        typeMembers: [ContentType]
+        operations:
+          - { type: Microsoft.AspNetCore.Http.Results, operations: [Content, Text] }
+          - { type: Microsoft.AspNetCore.Http.TypedResults, operations: [Content, Text] }
+          - { type: Microsoft.AspNetCore.Mvc.ControllerBase, operations: [Content] }
+          - { type: Microsoft.AspNetCore.Mvc.RazorPages.PageModel, operations: [Content] }
+          - { type: System.Net.Http.StringContent, isConstructed: true }
+          - { type: System.Web.Mvc.Controller, operations: [Content] }
+        extensions:
+          - namespace: Microsoft.AspNetCore.Http
+            types: [Microsoft.AspNetCore.Http.HttpResponse]
+            operations: [WriteAsync]
+        writtenMembers:
+          - { type: Microsoft.AspNetCore.Mvc.ContentResult, operations: [Content] }
+          - { type: System.Web.Mvc.ContentResult, operations: [Content] }
+      # with one argument this returns html, and mostly a text of the app
+      - argumentIndexes: [0]
+        hasOneArgument: true
+        unsafeValue: request
+        operations:
+          - { type: System.Web.Mvc.Controller, operations: [Content] }
+      # most of these write json, plain text or markup of the app
+      - argumentIndexes: [0]
+        unsafeValue: request
+        operations:
+          - { type: System.Web.UI.HtmlTextWriter, operations: [Write, WriteLine] }
+        extensions:
+          - namespace: Microsoft.AspNetCore.Http
+            types: [Microsoft.AspNetCore.Http.HttpResponse]
+            operations: [WriteAsync]
+      - argumentIndexes: [2]
+        unsafeValue: request
+        operations:
+          - type: System.Web.UI.ClientScriptManager
+            operations: [RegisterClientScriptBlock, RegisterStartupScript]
+      - argumentIndexes: [3]
+        unsafeValue: request
+        operations:
+          - type: System.Web.UI.ScriptManager
+            operations: [RegisterClientScriptBlock, RegisterStartupScript]
+
+  - checkName: fileSystemPath
+    subject: inputHandling
+    shouldTrustServices: true
+    safeCallWords: [Clean, Cleaned, Safe, Sanitize, Sanitized, Slug, Slugify]
+    # a call that gets these characters takes them out of the text. a slash is one of these characters
+    removedSigns: [{ type: System.IO.Path, operations: [GetInvalidFileNameChars] }]
+    # an open file is no path, and an address of a server is made of numbers
+    safeTypes: [IPAddress, Microsoft.Win32.SafeHandles.SafeFileHandle]
+    # these return the name of a file with no folder, or the paths of files that are there
+    safeOperations:
+      - type: System.IO.Directory
+        operations:
+          - EnumerateDirectories
+          - EnumerateFileSystemEntries
+          - EnumerateFiles
+          - GetDirectories
+          - GetFileSystemEntries
+          - GetFiles
+      - { type: System.IO.Path, operations: [GetExtension, GetFileName, GetFileNameWithoutExtension] }
+    # whoever makes an archive names the files in it
+    changingOperations:
+      - { type: System.Formats.Tar.TarReader, operations: [GetNextEntry, GetNextEntryAsync] }
+      - { type: System.IO.Compression.ZipArchive, operations: [Entries, GetEntry] }
+    # the name that a visitor gives a file keeps its ending through the calls above, and the ending decides whether the
+    # server runs the file
+    unsafeMembers:
+      - { type: Microsoft.AspNetCore.Components.Forms.IBrowserFile, operations: [Name] }
+      - { type: Microsoft.AspNetCore.Http.IFormFile, operations: [FileName] }
+      - { type: System.Web.HttpPostedFile, operations: [FileName] }
+      - { type: System.Web.HttpPostedFileBase, operations: [FileName] }
+      - { type: System.Web.UI.WebControls.FileUpload, operations: [FileName] }
+    checkedArguments:
+      - argumentIndexes: [0]
+        unsafeValue: path
+        operations:
+          - type: System.IO.File
+            operations:
+              - AppendAllBytes
+              - AppendAllBytesAsync
+              - AppendAllLines
+              - AppendAllLinesAsync
+              - AppendAllText
+              - AppendAllTextAsync
+              - AppendText
+              - Copy
+              - Create
+              - CreateText
+              - Delete
+              - Move
+              - Open
+              - OpenHandle
+              - OpenRead
+              - OpenText
+              - OpenWrite
+              - ReadAllBytes
+              - ReadAllBytesAsync
+              - ReadAllLines
+              - ReadAllLinesAsync
+              - ReadAllText
+              - ReadAllTextAsync
+              - ReadLines
+              - ReadLinesAsync
+              - Replace
+              - WriteAllBytes
+              - WriteAllBytesAsync
+              - WriteAllLines
+              - WriteAllLinesAsync
+              - WriteAllText
+              - WriteAllTextAsync
+          - type: System.IO.Directory
+            operations:
+              - CreateDirectory
+              - Delete
+              - EnumerateDirectories
+              - EnumerateFileSystemEntries
+              - EnumerateFiles
+              - GetDirectories
+              - GetFileSystemEntries
+              - GetFiles
+              - Move
+          - { type: System.IO.Abstractions.IDirectoryInfoFactory, operations: [New] }
+          - { type: System.IO.Abstractions.IFileInfoFactory, operations: [New] }
+          - { type: System.IO.Abstractions.IFileStreamFactory, operations: [New] }
+          - { type: System.IO.DirectoryInfo, isConstructed: true }
+          - { type: System.IO.FileInfo, isConstructed: true }
+          - { type: System.IO.FileStream, isConstructed: true }
+          # these libraries replace the file classes of .NET where a path is too long for Windows
+          - type: Alphaleonis.Win32.Filesystem.Directory
+            operations:
+              - CreateDirectory
+              - Delete
+              - EnumerateDirectories
+              - EnumerateFileSystemEntries
+              - EnumerateFiles
+              - GetDirectories
+              - GetFileSystemEntries
+              - GetFiles
+              - Move
+          - { type: Alphaleonis.Win32.Filesystem.DirectoryInfo, isConstructed: true }
+          - type: Alphaleonis.Win32.Filesystem.File
+            operations:
+              - AppendAllLines
+              - AppendAllText
+              - AppendText
+              - Copy
+              - Create
+              - CreateText
+              - Delete
+              - Move
+              - Open
+              - OpenRead
+              - OpenText
+              - OpenWrite
+              - ReadAllBytes
+              - ReadAllLines
+              - ReadAllText
+              - ReadLines
+              - Replace
+              - WriteAllBytes
+              - WriteAllLines
+              - WriteAllText
+          - { type: Alphaleonis.Win32.Filesystem.FileInfo, isConstructed: true }
+          - type: SchwabenCode.QuickIO.QuickIODirectory
+            operations:
+              - Create
+              - Delete
+              - EnumerateDirectories
+              - EnumerateDirectoryPaths
+              - EnumerateFilePaths
+              - EnumerateFileSystemEntries
+              - EnumerateFiles
+              - Move
+          - { type: SchwabenCode.QuickIO.QuickIODirectoryInfo, isConstructed: true }
+          - type: SchwabenCode.QuickIO.QuickIOFile
+            operations:
+              - AppendAllLines
+              - AppendAllText
+              - Copy
+              - Create
+              - CreateText
+              - Delete
+              - Move
+              - Open
+              - OpenAppend
+              - OpenRead
+              - OpenText
+              - OpenWrite
+              - ReadAllBytes
+              - ReadAllLines
+              - ReadAllText
+              - WriteAllBytes
+              - WriteAllLines
+              - WriteAllText
+          - { type: SchwabenCode.QuickIO.QuickIOFileInfo, isConstructed: true }
+          - { type: Microsoft.AspNetCore.Http.TypedResults, operations: [PhysicalFile, VirtualFile] }
+          - { type: Microsoft.AspNetCore.Mvc.ControllerBase, operations: [PhysicalFile] }
+          - { type: Microsoft.AspNetCore.Mvc.PhysicalFileResult, isConstructed: true }
+          - { type: Microsoft.AspNetCore.Mvc.RazorPages.PageModel, operations: [PhysicalFile] }
+          - { type: Microsoft.AspNetCore.Mvc.VirtualFileResult, isConstructed: true }
+          - { type: System.Web.HttpPostedFile, operations: [SaveAs] }
+          - { type: System.Web.HttpPostedFileBase, operations: [SaveAs] }
+          - { type: System.Web.HttpResponse, operations: [TransmitFile, WriteFile] }
+          - { type: System.Web.HttpResponseBase, operations: [TransmitFile, WriteFile] }
+          - { type: System.Web.UI.WebControls.FileUpload, operations: [SaveAs] }
+          - type: System.IO.Compression.ZipFile
+            operations:
+              - CreateFromDirectory
+              - CreateFromDirectoryAsync
+              - ExtractToDirectory
+              - ExtractToDirectoryAsync
+              - Open
+              - OpenAsync
+              - OpenRead
+              - OpenReadAsync
+        extensions:
+          # an archive can name a file outside the folder that the code extracts it to
+          - namespace: System.IO.Compression
+            types: [System.IO.Compression.ZipArchive, System.IO.Compression.ZipArchiveEntry]
+            operations: [ExtractToDirectory, ExtractToDirectoryAsync, ExtractToFile, ExtractToFileAsync]
+      # the second path of a call
+      - argumentIndexes: [1]
+        unsafeValue: path
+        operations:
+          - { type: System.IO.Directory, operations: [Move] }
+          - { type: Alphaleonis.Win32.Filesystem.Directory, operations: [Move] }
+          - { type: Alphaleonis.Win32.Filesystem.File, operations: [Copy, Move, Replace] }
+          - { type: SchwabenCode.QuickIO.QuickIODirectory, operations: [Move] }
+          - { type: SchwabenCode.QuickIO.QuickIOFile, operations: [Copy, Move] }
+          - { type: System.IO.File, operations: [Copy, Move, Replace] }
+          - { type: System.Net.WebClient, operations: [DownloadFile, DownloadFileAsync, DownloadFileTaskAsync] }
+          - type: System.IO.Compression.ZipFile
+            operations:
+              - CreateFromDirectory
+              - CreateFromDirectoryAsync
+              - ExtractToDirectory
+              - ExtractToDirectoryAsync
+      - argumentIndexes: [0]
+        unsafeValue: path
+        canTakeOtherValues: true
+        operations:
+          - { type: Microsoft.AspNetCore.Http.Results, operations: [File] }
+          - { type: Microsoft.AspNetCore.Mvc.ControllerBase, operations: [File] }
+          - { type: Microsoft.AspNetCore.Mvc.RazorPages.PageModel, operations: [File] }
+          - { type: SixLabors.ImageSharp.Image, operations: [Load, LoadAsync] }
+          - { type: SkiaSharp.SKBitmap, operations: [Decode] }
+          - { type: SkiaSharp.SKCodec, operations: [Create] }
+          - { type: SkiaSharp.SKData, operations: [Create] }
+          - { type: SkiaSharp.SKFileStream, isConstructed: true }
+          - { type: SkiaSharp.SKFileWStream, isConstructed: true }
+          - { type: SkiaSharp.SKImage, operations: [FromEncodedData] }
+          - { type: System.Drawing.Bitmap, isConstructed: true }
+          - { type: System.Drawing.Image, operations: [FromFile, Save] }
+          - { type: System.IO.StreamReader, isConstructed: true }
+          - { type: System.IO.StreamWriter, isConstructed: true }
+          - { type: System.Web.Mvc.Controller, operations: [File] }
+          - { type: System.Web.Mvc.FilePathResult, isConstructed: true }
+          - { type: System.Xml.Linq.XDocument, operations: [Load] }
+          - { type: System.Xml.Linq.XElement, operations: [Load] }
+          - { type: System.Xml.XmlDocument, operations: [Load, Save] }
+          - { type: System.Xml.XmlReader, operations: [Create] }
+          - { type: System.Xml.XmlTextWriter, isConstructed: true }
+          - { type: System.Xml.XmlWriter, operations: [Create] }
+          - { type: System.Xml.XPath.XPathDocument, isConstructed: true }
+        extensions:
+          - namespace: Microsoft.AspNetCore.Http
+            types: [Microsoft.AspNetCore.Http.HttpResponse]
+            operations: [SendFileAsync]
+          - namespace: SixLabors.ImageSharp
+            types: [SixLabors.ImageSharp.Image]
+            operations:
+              - Save
+              - SaveAsBmp
+              - SaveAsBmpAsync
+              - SaveAsGif
+              - SaveAsGifAsync
+              - SaveAsJpeg
+              - SaveAsJpegAsync
+              - SaveAsPng
+              - SaveAsPngAsync
+              - SaveAsTiff
+              - SaveAsTiffAsync
+              - SaveAsWebp
+              - SaveAsWebpAsync
+              - SaveAsync
+        membersOfUnknownTypes: [SaveAs]
+      # with more arguments the first one is the text to read, or an address that only names it
+      - argumentIndexes: [0]
+        hasOneArgument: true
+        canTakeOtherValues: true
+        unsafeValue: path
+        operations:
+          - { type: System.Xml.XmlTextReader, isConstructed: true }
+
+  - checkName: requestUrl
+    subject: inputHandling
+    shouldTrustServices: true
+    # the code that gives one of these its address has its own line. an `IPAddress` is not safe here, because it names the
+    # server that gets the request
+    safeTypes: [RestSharp.RestClientOptions, System.Net.Http.HttpClient]
+    checkedArguments:
+      - argumentIndexes: [0]
+        unsafeValue: host
+        operations:
+          - { type: HtmlAgilityPack.HtmlWeb, operations: [Load, LoadFromWebAsync] }
+          - { type: RestSharp.RestClient, isConstructed: true }
+          - { type: RestSharp.RestClientOptions, isConstructed: true }
+          - { type: RestSharp.RestRequest, isConstructed: true }
+          - type: System.Net.Http.HttpClient
+            operations:
+              - DeleteAsync
+              - GetAsync
+              - GetByteArrayAsync
+              - GetStreamAsync
+              - GetStringAsync
+              - PatchAsync
+              - PostAsync
+              - PutAsync
+          - type: System.Net.WebClient
+            operations:
+              - DownloadData
+              - DownloadDataAsync
+              - DownloadDataTaskAsync
+              - DownloadFile
+              - DownloadFileAsync
+              - DownloadFileTaskAsync
+              - DownloadString
+              - DownloadStringAsync
+              - DownloadStringTaskAsync
+              - OpenRead
+              - OpenReadAsync
+              - OpenReadTaskAsync
+              - OpenWrite
+              - OpenWriteAsync
+              - OpenWriteTaskAsync
+              - UploadData
+              - UploadDataAsync
+              - UploadDataTaskAsync
+              - UploadFile
+              - UploadFileAsync
+              - UploadFileTaskAsync
+              - UploadString
+              - UploadStringAsync
+              - UploadStringTaskAsync
+              - UploadValues
+              - UploadValuesAsync
+              - UploadValuesTaskAsync
+          - { type: System.Net.HttpWebRequest, operations: [Create, CreateHttp] }
+          - { type: System.Net.WebRequest, operations: [Create, CreateDefault, CreateHttp] }
+        extensions:
+          - namespace: System.Net.Http
+            types: [System.Net.Http.HttpClient]
+            operations: [PostAsJsonAsync, PostAsXmlAsync, PutAsJsonAsync, PutAsXmlAsync]
+          - namespace: System.Net.Http.Json
+            types: [System.Net.Http.HttpClient]
+            operations:
+              - DeleteFromJsonAsync
+              - GetFromJsonAsAsyncEnumerable
+              - GetFromJsonAsync
+              - PatchAsJsonAsync
+              - PostAsJsonAsync
+              - PutAsJsonAsync
+        writtenMembers:
+          - { type: RestSharp.RestClientOptions, operations: [BaseUrl] }
+          - { type: System.Net.Http.HttpClient, operations: [BaseAddress] }
+          - { type: System.Net.Http.HttpRequestMessage, operations: [RequestUri] }
+        membersOfUnknownTypes: [BaseAddress, RequestUri]
+      - argumentIndexes: [1]
+        unsafeValue: host
+        operations:
+          - { type: System.Net.Http.HttpRequestMessage, isConstructed: true }
+      # most of these reach a server that the app names
+      - argumentIndexes: [0]
+        unsafeValue: request
+        operations:
+          - { type: System.Net.Sockets.TcpClient, operations: [Connect, ConnectAsync], isConstructed: true }
+          - { type: System.Net.WebSockets.ClientWebSocket, operations: [ConnectAsync] }
+      # these calls of Flurl are on the address
+      - shouldCheckReceiver: true
+        unsafeValue: host
+        extensions:
+          - namespace: Flurl.Http
+            types: [Flurl.Http.IFlurlRequest, Flurl.Url, System.Uri, string]
+            operations:
+              - DeleteAsync
+              - DownloadFileAsync
+              - GetAsync
+              - GetBytesAsync
+              - GetJsonAsync
+              - GetStreamAsync
+              - GetStringAsync
+              - HeadAsync
+              - OptionsAsync
+              - PatchAsync
+              - PatchJsonAsync
+              - PatchStringAsync
+              - PostAsync
+              - PostJsonAsync
+              - PostMultipartAsync
+              - PostStringAsync
+              - PostUrlEncodedAsync
+              - PutAsync
+              - PutJsonAsync
+              - PutStringAsync
+              - SendAsync
+              - SendJsonAsync
+              - SendStringAsync
+              - SendUrlEncodedAsync

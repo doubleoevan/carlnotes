@@ -3,12 +3,12 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{MAXIMUM_CHAIN_CALLS, declare_local};
-use crate::jvm_syntax::facts::{CoroutineDispatcher, FactId, JvmContext, JvmContextKind, NO_FACT, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::kotlin_reader::kotlin_properties::list_declared_names;
-use crate::jvm_syntax::strip_whitespace;
 use crate::jvm_syntax::symbols::first_child_of_kind;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::{ContextFact, ContextKind, CoroutineDispatcher, FactId, UNKNOWN_EXPRESSION};
+use crate::typed_languages::strip_whitespace;
 
 /// Lists the scope functions that pass their receiver to the lambda unchanged.
 const SAME_VALUE_FUNCTIONS: [&str; 2] = ["let", "also"];
@@ -54,20 +54,18 @@ impl<'tree> KotlinReader<'_, 'tree> {
         };
 
         // open a context for the lambda and declare its parameters
-        let jvm_context = JvmContext {
-            parent: NO_FACT,
-            kind: JvmContextKind::Lambda,
+        let context_fact = ContextFact {
             name: self.fact_builder.intern(name_text),
             receiver: receiver_id,
             has_literal_source: first_argument_node
                 .is_some_and(|argument_node| name_text == "repeat" && argument_node.kind() == "integer_literal"),
-            is_awaited: false,
             dispatcher: first_argument_node.map_or(CoroutineDispatcher::Unset, |argument_node| {
                 self.to_dispatcher(argument_node)
             }),
             is_moved_by_chain: self.is_moved_by_chain(call_node),
+            ..ContextFact::new(ContextKind::Lambda)
         };
-        self.fact_builder.enter_context(lambda_node, jvm_context);
+        self.fact_builder.enter_context(lambda_node, context_fact);
         self.declare_lambda_parameters(lambda_node, name_text, receiver_id);
     }
 

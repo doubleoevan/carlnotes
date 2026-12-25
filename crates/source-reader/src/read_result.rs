@@ -299,6 +299,9 @@ pub enum PackageEcosystem {
     Maven,
     /// Marks a Composer package that a PHP file uses by a class or a function.
     Composer,
+    /// Marks a NuGet package that a C# file uses by a type or an extension method.
+    #[serde(rename = "nuget")]
+    NuGet,
 }
 
 /// Holds one use of an imported package.

@@ -8,6 +8,8 @@ export type StubRepository = {
 	releases?: { tagName: string; publishedAt: string; body: string }[]
 	// the text of each file at a tag, by the tag and then by the file's path
 	filesByTag?: Record<string, Record<string, string>>
+	// the commit of each release tag. a release can name a tag that the repository no longer has
+	commitByReleaseTag?: Record<string, string>
 }
 
 type StubPackageRegistry = {
@@ -106,12 +108,19 @@ function toGitHubResponse(stubRepositories: Record<string, StubRepository>, requ
 
 // the commit of a tag, or a file at a tag or at the tag's commit
 function toRepositoryFileResponse(
-	{ filesByTag = {} }: StubRepository,
+	{ filesByTag = {}, commitByReleaseTag = {} }: StubRepository,
 	repositoryResource: string,
 	requestedRef: string | null,
 ): Response {
 	const [resourceKind = "", ...resourceNames] = repositoryResource.split("/").map(decodeURIComponent)
 	const resourceName = resourceNames.join("/")
+	const [, releaseTag] = resourceName.match(/^refs\/tags\/(.+)$/) ?? []
+	if (releaseTag) {
+		const releaseCommit = commitByReleaseTag[releaseTag]
+		return new Response(releaseCommit ?? "No commit found for SHA", { status: releaseCommit ? 200 : 422 })
+	}
+
+	// the commit of a tag that has files
 	if (resourceKind === "commits" && filesByTag[resourceName]) {
 		return Response.json({ sha: toTagCommitSha(resourceName), commit: { committer: { date: "2026-12-01T00:00:00Z" } } })
 	}

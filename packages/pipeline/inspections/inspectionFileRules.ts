@@ -1,4 +1,5 @@
-import { inspectionPathExclusion, toSourceRootPath } from "@carlnotes/contracts/inspectionPackageChanges"
+import { inspectionPathExclusion, isDotnetPath, toSourceRootPath } from "@carlnotes/contracts/inspectionPackageChanges"
+import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // Match the reader’s supported source and configuration formats.
@@ -29,6 +30,14 @@ const sourceExtensions = new Set([
 	"cxx",
 	"hpp",
 	"cs",
+	// pages of ASP.NET, which hold markup with C# in it, and windows of a .NET app
+	"cshtml",
+	"razor",
+	"aspx",
+	"ascx",
+	"master",
+	"xaml",
+	"axaml",
 	"fs",
 	"php",
 	"phtml",
@@ -68,6 +77,38 @@ export function isInspectableSource(filePath: string): boolean {
 	return (fileExtension !== filePath && sourceExtensions.has(fileExtension)) || /\.(?:sql|pl|r)$/i.test(filePath)
 }
 
+/**
+ * Checks whether a path names C# source that the source reader parses.
+ */
+export function isCsharpPath(filePath: string): boolean {
+	return /\.cs$/i.test(filePath)
+}
+
+/**
+ * Checks whether a path names a page of ASP.NET. The source reader's dotnetPagePath pattern names the same files.
+ */
+export function isDotnetPagePath(filePath: string): boolean {
+	return /\.(?:ascx|aspx|cshtml|master|razor)$/i.test(filePath)
+}
+
+// the largest designer file that a snapshot keeps. a file of this size declares about 85 database tables
+const DESIGNER_FILE_SIZE_LIMIT_BYTES = 1_000_000
+
+/**
+ * Checks whether a path names C# code that a .NET designer writes. A snapshot holds such a file only to link the code
+ * that uses its classes.
+ */
+export function isDesignerFile(filePath: string): boolean {
+	return /\.designer\.cs$/i.test(filePath)
+}
+
+/**
+ * Returns the size of the largest file that a snapshot keeps at the path.
+ */
+export function toFileSizeLimitBytes(filePath: string): number {
+	return isDesignerFile(filePath) ? DESIGNER_FILE_SIZE_LIMIT_BYTES : INSPECTABLE_FILE_SIZE_LIMIT_BYTES
+}
+
 export const INSPECTABLE_EXTENSIONS = new Set([
 	...sourceExtensions,
 	// Configuration
@@ -84,6 +125,14 @@ export const INSPECTABLE_EXTENSIONS = new Set([
 	"gradle",
 	"mod",
 	"work",
+	// the files that build and set up a .NET project
+	"csproj",
+	"props",
+	"targets",
+	"projitems",
+	"sln",
+	"slnx",
+	"config",
 	// Schema
 	"sql",
 	"graphql",
@@ -132,6 +181,7 @@ const LOCKFILE_NAMES = new Set([
 	"mix.lock",
 	"Package.resolved",
 	"gradle.lockfile",
+	"packages.lock.json",
 ])
 
 const MINIFIED_NAME_PART = ".min."
@@ -148,6 +198,10 @@ const JVM_TEST_SOURCE_SET_PATTERN = /(?:^|\/)src\/(?:test|androidTest|testFixtur
 const JVM_TEST_NAME_PATTERN = /(?:^|\/)[^/]*(?:Tests?|TestCase|(?<=[a-z0-9])IT(?:Case)?)\.(?:java|kt)$/
 // a PHPUnit or Codeception class by the end of its name. a class that is named Test alone is production code
 const PHP_TEST_NAME_PATTERN = /(?:[^/]Test|TestCase|[^/]Ce[sp]t)\.php$/
+// a .NET test folder by the end of its name. the word counts after a separator, a digit or a lowercase letter, and its
+// plural after a capital letter too. so UITests is a test, and Contest and ABTest are not
+const DOTNET_TEST_FOLDER_PATTERN =
+	/(?:^|\/)(?:[Tt]ests?|[^/]*(?:[._-](?:[Tt]ests?|[Ss]pecs?)|[a-z0-9](?:Test|Spec)|[A-Za-z0-9](?:Tests|Specs)))\//
 
 export type SplitPath = { folderNames: string[]; folderPath: string; fileName: string }
 
@@ -161,7 +215,7 @@ export function toSplitPath(filePath: string): SplitPath {
 }
 
 export function isExcludedByFolder({ folderNames, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
-	// Read the folders of the path without the packages of Java or Kotlin and the namespaces of PHP.
+	// Read the folders of the path without the packages of Java or Kotlin and the namespaces of PHP and .NET.
 	const sourceRootPath = toSourceRootPath([...folderNames, fileName].join("/"))
 	const sourceRootFolderPath = sourceRootPath.slice(0, sourceRootPath.lastIndexOf("/") + 1)
 	const sourceRootFolderNames = sourceRootFolderPath.split("/").slice(0, -1)
@@ -219,6 +273,13 @@ export function isPhpTest(filePath: string): boolean {
 	return isPhpPath(filePath) && (/(?:^|\/)tests?\//i.test(filePath) || PHP_TEST_NAME_PATTERN.test(filePath))
 }
 
+/**
+ * Matches a .NET file in a folder that is named as a test, such as Clinic.Api.Tests.
+ */
+export function isDotnetTest(filePath: string): boolean {
+	return isDotnetPath(filePath) && DOTNET_TEST_FOLDER_PATTERN.test(filePath)
+}
+
 export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncludeTests: boolean): boolean {
 	// Exclude lockfiles, minified files and snapshots.
 	if (LOCKFILE_NAMES.has(fileName) || fileName.includes(MINIFIED_NAME_PART) || fileName.endsWith(".snap")) {
@@ -227,10 +288,15 @@ export function isExcludedByName({ folderPath, fileName }: SplitPath, shouldIncl
 
 	// Respect the kind’s test and generated file policy.
 	const filePath = `${folderPath}/${fileName}`
-	const isTestByName = isPythonTest(fileName) || isRustTest(filePath) || isJvmTest(fileName) || isPhpTest(filePath)
+	const isTestByName =
+		isPythonTest(fileName) ||
+		isJvmTest(fileName) ||
+		[isRustTest, isPhpTest, isDotnetTest].some((isTest) => isTest(filePath))
 	if (!shouldIncludeTests && isTestByName) {
 		return true
 	}
+
+	// Match a part of the name of a test or a generated file.
 	return [...(shouldIncludeTests ? [] : TEST_NAME_PARTS), ...GENERATED_NAME_PARTS].some((namePart) =>
 		fileName.includes(namePart),
 	)
@@ -258,7 +324,7 @@ export function sharedExclusion(entry: RepositoryTreeEntry): string | undefined 
 	if (
 		entry.size > 256_000 &&
 		/\.json$/i.test(entry.path) &&
-		!/(^|\/)(package|package-lock|npm-shrinkwrap|composer)\.json$/.test(entry.path)
+		!/(^|\/)(package|package-lock|npm-shrinkwrap|composer|packages\.lock)\.json$/.test(entry.path)
 	) {
 		return "data"
 	}

@@ -178,7 +178,7 @@ describe("measured size", () => {
 		expect(toInspectableFiles({ treeEntries, modulePaths: null }).inspectableBytes).toBe(200)
 	})
 
-	test("measures 12 to 25 MB for a full Performance selection at HEAD and excludes evals", () => {
+	test("measures 12 to 30 MB for a full Performance selection at HEAD and excludes evals", () => {
 		// list every blob at HEAD with its size
 		const listTreeResult = Bun.spawnSync(["git", "ls-tree", "-r", "-l", "-z", "HEAD"], { cwd: REPOSITORY_ROOT })
 		const treeRecords = listTreeResult.stdout.toString().split("\0").filter(Boolean)
@@ -192,7 +192,7 @@ describe("measured size", () => {
 			measureOnly: true,
 		})
 		expect(performanceSelection.inspectableBytes).toBeGreaterThanOrEqual(12_000_000)
-		expect(performanceSelection.inspectableBytes).toBeLessThanOrEqual(25_000_000)
+		expect(performanceSelection.inspectableBytes).toBeLessThanOrEqual(30_000_000)
 
 		// verify the committed evals exist in the tree and stay outside the Performance selection
 		expect(treeEntries.some((treeEntry) => treeEntry.path.startsWith("evals/"))).toBe(true)

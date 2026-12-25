@@ -112,10 +112,10 @@ test("every kind's policy key holds the source reader's rules version", () => {
 	}
 })
 
-test("the PHP selection rules change every kind's policy key and keep the map version", () => {
+test("the .NET selection rules change every kind's policy key and keep the map version", () => {
 	// compare each key with the key that the file rules version before these rules gives
-	const earlierFileRulesVersions = { performance: 8, security: 8, quality: 8, upgrades: 11 }
-	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 9, security: 9, quality: 9, upgrades: 12 })
+	const earlierFileRulesVersions = { performance: 9, security: 9, quality: 9, upgrades: 12 }
+	expect(INSPECTABLE_FILE_RULES_VERSION).toEqual({ performance: 10, security: 10, quality: 10, upgrades: 13 })
 	for (const inspectionKind of inspectionKinds) {
 		const [scopeVersion, fileRulesVersion, ...otherVersions] = inspectionPolicyKey(inspectionKind).split(".")
 		const earlierPolicyKey = [scopeVersion, earlierFileRulesVersions[inspectionKind], ...otherVersions].join(".")

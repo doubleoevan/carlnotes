@@ -16798,7 +16798,8 @@
 											"pypi",
 											"cargo",
 											"maven",
-											"composer"
+											"composer",
+											"nuget"
 										]
 									},
 									"packageName": {
@@ -17187,7 +17188,8 @@
 										"pypi",
 										"cargo",
 										"maven",
-										"composer"
+										"composer",
+										"nuget"
 									]
 								},
 								"packageName": {
@@ -17513,7 +17515,8 @@
 												"pypi",
 												"cargo",
 												"maven",
-												"composer"
+												"composer",
+												"nuget"
 											]
 										},
 										"packageName": {
@@ -18047,7 +18050,8 @@
 												"pypi",
 												"cargo",
 												"maven",
-												"composer"
+												"composer",
+												"nuget"
 											]
 										},
 										"packageName": {
@@ -18670,8 +18674,8 @@
 					"inspectionModel": {
 						"type": "string",
 						"enum": [
-							"anthropicPremium",
 							"anthropicStandard",
+							"anthropicPremium",
 							"openaiPremium",
 							"openaiStandard"
 						]
@@ -18679,8 +18683,8 @@
 					"defaultInspectionModel": {
 						"type": "string",
 						"enum": [
-							"anthropicPremium",
 							"anthropicStandard",
+							"anthropicPremium",
 							"openaiPremium",
 							"openaiStandard"
 						]
@@ -18857,8 +18861,8 @@
 						"inspectionModel": {
 							"type": "string",
 							"enum": [
-								"anthropicPremium",
 								"anthropicStandard",
+								"anthropicPremium",
 								"openaiPremium",
 								"openaiStandard"
 							]
@@ -19161,7 +19165,8 @@
 											"pypi",
 											"cargo",
 											"maven",
-											"composer"
+											"composer",
+											"nuget"
 										]
 									},
 									"packageName": {
@@ -19626,7 +19631,8 @@
 											"pypi",
 											"cargo",
 											"maven",
-											"composer"
+											"composer",
+											"nuget"
 										]
 									},
 									"packageName": {
@@ -20117,7 +20123,8 @@
 											"pypi",
 											"cargo",
 											"maven",
-											"composer"
+											"composer",
+											"nuget"
 										]
 									},
 									"packageName": {
@@ -20582,7 +20589,8 @@
 											"pypi",
 											"cargo",
 											"maven",
-											"composer"
+											"composer",
+											"nuget"
 										]
 									},
 									"packageName": {
@@ -20895,8 +20903,8 @@
 						"inspectionModel": {
 							"type": "string",
 							"enum": [
-								"anthropicPremium",
 								"anthropicStandard",
+								"anthropicPremium",
 								"openaiPremium",
 								"openaiStandard"
 							]
@@ -20994,8 +21002,8 @@
 					"defaultInspectionModel": {
 						"type": "string",
 						"enum": [
-							"anthropicPremium",
 							"anthropicStandard",
+							"anthropicPremium",
 							"openaiPremium",
 							"openaiStandard"
 						]

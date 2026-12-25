@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use crate::import_resolver::cargo_packages::CargoDependency;
+use crate::read_result::build_files::dotnet_build_file_rows::{DotnetBuildFile, DotnetSolution};
 use crate::read_result::build_files::gradle_build_rows::GradleBuild;
 use crate::read_result::build_files::gradle_settings_rows::GradleSettings;
 use crate::read_result::build_files::gradle_version_catalog_rows::GradleVersionCatalog;
@@ -85,6 +86,10 @@ pub enum PackageManifest {
     },
     /// Holds a `composer.json`. The larger rows are in a box, so a manifest stays small for every other file.
     Composer(Box<ComposerManifest>),
+    /// Holds a `.csproj`, a file that projects import or a `packages.config`.
+    DotnetBuildFile(Box<DotnetBuildFile>),
+    /// Holds a `.sln` or a `.slnx`.
+    DotnetSolution(Box<DotnetSolution>),
     /// Holds a `pom.xml`.
     MavenPom(Box<MavenPom>),
     /// Holds a `build.gradle` or a `build.gradle.kts`.

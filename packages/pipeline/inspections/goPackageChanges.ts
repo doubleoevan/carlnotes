@@ -3,7 +3,8 @@ import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/con
 import { createGoModuleEvidenceReader, isPublicGoModule } from "./goModuleEvidence"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import type { PackageChangeRead } from "./packageChangeFinder"
-import { createRegistryLookup, packageReleaseCoverageReasons } from "./packageCoverage"
+import { addPackageChanges, createPackageChangeList } from "./packageChangeList"
+import { createRegistryLookup, recordReleaseGaps } from "./packageCoverage"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 
@@ -28,7 +29,7 @@ export async function loadGoModuleChanges({
 	const loadModuleEvidence = toModuleEvidenceLoader(packageChangeRead, packageCoverageGaps, signal)
 
 	// look each module up once no matter how many workspaces require the module
-	const packageChanges: InspectionPackageChange[] = []
+	const packageChangeList = createPackageChangeList(packageCoverageGaps)
 	for (const [modulePath, moduleDependencies] of Map.groupBy(dependencies, ({ packageName }) => packageName)) {
 		const installedVersions = new Set(moduleDependencies.map((dependency) => dependency.installedPackageVersion))
 		const releaseEvidence = await loadModuleEvidence(modulePath, [...installedVersions])
@@ -37,30 +38,17 @@ export async function loadGoModuleChanges({
 		}
 
 		// workspaces on the same version share upstream release evidence
+		await recordReleaseGaps({ packageCoverageGaps, dependencies: moduleDependencies, releaseEvidence, asOf })
+		const { packageRepositoryUrl } = releaseEvidence
 		for (const moduleDependency of moduleDependencies) {
-			if (installedVersions.delete(moduleDependency.installedPackageVersion)) {
-				const packageCoverageReasons = packageReleaseCoverageReasons(moduleDependency, releaseEvidence, asOf)
-				packageCoverageGaps.push(
-					...packageCoverageReasons.map((packageCoverageReason) => ({
-						packageName: modulePath,
-						packageCoverageReason,
-					})),
-				)
-			}
-
 			// each workspace's own calls decide which changes matter to that workspace
-			for (const packageChange of packageChangeCandidates(
-				moduleDependency,
-				releaseEvidence,
-				undefined,
-				undefined,
-				asOf,
-			)) {
-				packageChanges.push({ ...packageChange, packageRepositoryUrl: releaseEvidence.packageRepositoryUrl })
+			const packageChanges = packageChangeCandidates(moduleDependency, releaseEvidence, undefined, undefined, asOf)
+			if (!(await addPackageChanges({ packageChangeList, packageChanges, packageRepositoryUrl }))) {
+				return packageChangeList.packageChanges
 			}
 		}
 	}
-	return packageChanges
+	return packageChangeList.packageChanges
 }
 
 function toModuleEvidenceLoader(

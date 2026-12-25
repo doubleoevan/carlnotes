@@ -4,12 +4,12 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::is_type_private;
-use crate::jvm_syntax::fact_builder::starts_with_uppercase;
-use crate::jvm_syntax::facts::{FactId, JvmField, NO_FACT, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::kotlin_reader::kotlin_written_types::first_type_child;
 use crate::jvm_syntax::symbols::{first_child_of_kind, has_modifier, to_type_body};
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::fact_builder::starts_with_uppercase;
+use crate::typed_languages::facts::{FactId, FieldFact, NO_FACT, UNKNOWN_EXPRESSION};
 
 impl KotlinReader<'_, '_> {
     /// Adds the parameters of a class's primary constructor as its properties.
@@ -24,7 +24,7 @@ impl KotlinReader<'_, '_> {
                 continue;
             };
             let written_type = self.read_optional_type(first_type_child(parameter_node));
-            let jvm_field = JvmField {
+            let field_fact = FieldFact {
                 name: self.fact_builder.intern(self.text(name_node)),
                 owner: type_id,
                 written_type,
@@ -33,9 +33,13 @@ impl KotlinReader<'_, '_> {
                 is_private: has_modifier(parameter_node, self.source_text, "private")
                     || is_type_private(&self.fact_builder, type_id),
                 is_constant: false,
+                is_virtual: false,
+                is_fixed_size_list: false,
+                is_unlimited_select: false,
+                is_loaded_on_read: false,
             };
             let expression_id = self.fact_builder.declared_value(written_type, UNKNOWN_EXPRESSION);
-            self.fact_builder.add_field(jvm_field, expression_id);
+            self.fact_builder.add_field(field_fact, expression_id);
         }
     }
 
@@ -47,7 +51,7 @@ impl KotlinReader<'_, '_> {
             }
 
             // read what the names of one declaration share
-            let jvm_annotations = self.list_annotations(property_node);
+            let annotation_facts = self.list_annotations(property_node);
             let is_private = has_modifier(property_node, self.source_text, "private")
                 || is_type_private(&self.fact_builder, type_id);
             let extension_receiver = self.read_extension_receiver(property_node);
@@ -56,17 +60,21 @@ impl KotlinReader<'_, '_> {
             // add one property for each declared name
             for (name_node, type_node) in list_declared_names(property_node) {
                 let written_type = self.read_property_type(property_node, type_node);
-                let jvm_field = JvmField {
+                let field_fact = FieldFact {
                     name: self.fact_builder.intern(self.text(name_node)),
                     owner: type_id,
                     written_type,
                     extension_receiver,
-                    annotations: jvm_annotations.clone(),
+                    annotations: annotation_facts.clone(),
                     is_private,
                     is_constant,
+                    is_virtual: false,
+                    is_fixed_size_list: false,
+                    is_unlimited_select: false,
+                    is_loaded_on_read: false,
                 };
                 let expression_id = self.unread_property_value(written_type, is_constant);
-                self.fact_builder.add_field(jvm_field, expression_id);
+                self.fact_builder.add_field(field_fact, expression_id);
             }
         }
     }
@@ -146,13 +154,13 @@ impl KotlinReader<'_, '_> {
     fn finish_properties(&mut self, declared_names: Vec<(Node<'_>, Option<Node<'_>>)>, origin_id: FactId) {
         for (name_node, _) in declared_names {
             let property_name = self.fact_builder.intern(self.text(name_node));
-            let jvm_field = self.fact_builder.find_field(property_name);
-            let Some(jvm_field) = jvm_field.filter(|jvm_field| !jvm_field.is_constant) else {
+            let field_fact = self.fact_builder.find_field(property_name);
+            let Some(field_fact) = field_fact.filter(|field_fact| !field_fact.is_constant) else {
                 continue;
             };
 
             // put the initializer under the property's type
-            let written_type = jvm_field.written_type;
+            let written_type = field_fact.written_type;
             let expression_id = self.fact_builder.declared_value(written_type, origin_id);
             self.fact_builder.rebind_field(property_name, expression_id);
         }

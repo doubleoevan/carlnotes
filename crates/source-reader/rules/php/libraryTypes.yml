@@ -193,6 +193,20 @@ memberTypes:
       - Magento\Sales\Model\ResourceModel\Order\Item\CollectionFactory
     members:
       create: Magento\Framework\Model\AbstractModel[]
+  # openai-php
+  - types: [OpenAI]
+    members: { client: OpenAI\Client, factory: OpenAI\Factory }
+  - types: [OpenAI\Factory]
+    members:
+      make: OpenAI\Client
+      withApiKey: static
+      withBaseUri: static
+      withHttpClient: static
+      withHttpHeader: static
+      withOrganization: static
+      withProject: static
+      withQueryParam: static
+      withStreamHandler: static
 # the class that October and Winter register with a global name, for the classes of their plugins to extend. a class
 # with no namespace is no such plugin
 registeredParents: { Model: October\Rain\Database\Model }

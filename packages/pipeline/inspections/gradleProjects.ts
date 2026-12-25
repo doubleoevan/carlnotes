@@ -2,9 +2,9 @@
 // the Gradle properties
 import { posix } from "node:path"
 import type { GradleBuild, SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
+import { listFolderChain } from "./folderChain"
 import { type GradleCatalog, toCatalogVersion, toGradleCatalog } from "./gradleCatalog"
 import type { DeclarationLine, ModelProperties, PropertyModel } from "./mavenPomModel"
-import { listFolderChain } from "./packageManifestPaths"
 
 export const SPRING_BOOT_PLUGIN_ID = "org.springframework.boot"
 

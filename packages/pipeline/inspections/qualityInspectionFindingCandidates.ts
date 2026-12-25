@@ -216,8 +216,8 @@ function listEntryPaths(
 		if (isRustPath(path)) {
 			return rustRootPaths.has(path)
 		}
-		// start no trace at a Java, Kotlin or PHP file, even a test, a script or a file of routes. the map cannot see what
-		// loads a class
+		// start no trace at a Java, Kotlin, PHP or C# file, even a test, a script, a program or a file of routes. the map
+		// cannot see what loads a class
 		if (isLoadedByClassName(path)) {
 			return false
 		}
@@ -254,7 +254,7 @@ function createTraceCheck({
 	packageFoldersByRustPath,
 }: QualityFileFacts): (filePath: string) => boolean {
 	// leave out a file that code outside the map can use. other repositories import the packages of a Go module with no
-	// program, an unknown loader can use any script, and a framework finds a Java, Kotlin or PHP class by itself
+	// program, an unknown loader can use any script, and a framework finds a Java, Kotlin, PHP or C# class by itself
 	const hasGoProgram = [...goProgramPaths].some((filePath) => !isGoTestPath(filePath))
 	const hasPythonProgram = !!pythonEntryPaths?.size && !hasUnknownPythonLoader
 	return (filePath) => {

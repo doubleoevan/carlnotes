@@ -76,6 +76,18 @@ test.each([
 	).toEqual(new Set(["AGENTS.md", ...buildPaths]))
 })
 
+test("a .NET solution's guide is read beside its solution, SDK version, shared settings and projects", () => {
+	const guidePaths = ["AGENTS.md", "Clinic.slnx", "global.json", "Directory.Packages.props", "src/Api/Api.csproj"]
+	const solutionFiles = new Map([
+		...guidePaths.map((path): [string, string] => [path, ""]),
+		["src/Api/Program.cs", "WebApplication.CreateBuilder(args).Build().Run();"],
+		["src/Api/appsettings.json", "{}"],
+	])
+	expect(
+		inspectionSubjectPaths({ files: solutionFiles, map: readTestMap(solutionFiles), subject: "agentReadiness" }),
+	).toEqual(new Set(guidePaths))
+})
+
 test("standalone manifest commands count toward the same Agent readiness threshold as imports", () => {
 	// List the same script twice and declare a second independent entry point.
 	const moduleFiles = new Map([

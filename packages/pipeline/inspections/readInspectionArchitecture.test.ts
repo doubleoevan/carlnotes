@@ -119,6 +119,31 @@ test.each(inspectionKinds)("%s reads the composer.json of a PHP application", as
 	expect(architecturePrompt).toContain(`composer.json:\n${composerText}`)
 })
 
+test.each(inspectionKinds)(
+	"the %s read sees the solution and the projects of a .NET repository",
+	async (inspectionKind) => {
+		// the solution, its project, the central package versions and a settings file that names no project
+		const snapshotFiles = new Map([
+			["Clinic.sln", 'Project("{9A19}") = "Api", "src\\Api\\Api.csproj", "{1B2C}"'],
+			["src/Api/Api.csproj", '<PackageReference Include="Dapper" />'],
+			["Directory.Packages.props", '<PackageVersion Include="Dapper" Version="2.1.35" />'],
+			["src/Api/appsettings.json", '{ "Region": "north" }'],
+		])
+		const { prompt } = await buildArchitectureReadPrompt({
+			inspectionKind,
+			treeEntries: Array.from(snapshotFiles.keys(), (path) => ({ path, size: 40 })),
+			snapshotFiles,
+			repository: PUBLIC_REPOSITORY,
+			findings: [],
+			riskPlaces: [],
+		})
+		expect(prompt).toContain('Clinic.sln:\nProject("{9A19}") = "Api"')
+		expect(prompt).toContain('src/Api/Api.csproj:\n<PackageReference Include="Dapper" />')
+		expect(prompt).toContain('Directory.Packages.props:\n<PackageVersion Include="Dapper" Version="2.1.35" />')
+		expect(prompt).not.toContain('"Region"')
+	},
+)
+
 test("another kind's read stores its texts as returned", async () => {
 	const { architecture } = await readArchitectureEchoingToken("quality")
 	expect(architecture.components[0]?.role).toBe(`Serves orders with ${README_TOKEN}`)

@@ -21,6 +21,18 @@ async function readOffline(fixtureName: TechStackFixtureName): ReturnType<typeof
 	return result
 }
 
+// the file, the action, the line and the symbol of each finding, in the report's order
+function listReportedActions({
+	inspectionFindings,
+}: Awaited<ReturnType<typeof readOffline>>["result"]): (string | number | null | undefined)[][] {
+	return inspectionFindings.map(({ filePath, findingType, focusLine, symbolName }) => [
+		filePath,
+		findingType,
+		focusLine,
+		symbolName,
+	])
+}
+
 // Refuse ranking alone. The independent architecture read must finish to pass the release gate.
 function refuseRankingAlone(): void {
 	stubInspectModel(async (modelRequest) => {
@@ -42,6 +54,7 @@ test.each<[TechStackFixtureName, number, number]>([
 	["tech-stack-rust", 3, 4],
 	["tech-stack-jvm", 3, 5],
 	["tech-stack-php", 3, 5],
+	["tech-stack-dotnet", 3, 5],
 ])("the %s fixture scores every label with no request", async (fixtureName, plantedCount, cleanCount) => {
 	refuseRankingAlone()
 	const { report } = await readOffline(fixtureName)
@@ -64,14 +77,7 @@ test("the Rust fixture reports its three actions in order and a gap for the crat
 	const { report, result } = await readOffline("tech-stack-rust")
 
 	// the adoption and the replacement cite their call, and the review cites the declaration of the yanked crate
-	expect(
-		result.inspectionFindings.map(({ filePath, findingType, focusLine, symbolName }) => [
-			filePath,
-			findingType,
-			focusLine,
-			symbolName,
-		]),
-	).toEqual([
+	expect(listReportedActions(result)).toEqual([
 		["tools/src/inventory.rs", "adoptPackageFeature", 4, "fetch"],
 		["tools/src/archive.rs", "replacePackage", 4, "write"],
 		["tools/Cargo.toml", "reviewPackageChange", 8, "parcel-check"],
@@ -91,14 +97,7 @@ test("the JVM fixture reports its three actions in order, two in the Maven build
 	const { report, result } = await readOffline("tech-stack-jvm")
 
 	// the adoption and the review cite their call, and the replacement cites the declaration of the moved artifact
-	expect(
-		result.inspectionFindings.map(({ filePath, findingType, focusLine, symbolName }) => [
-			filePath,
-			findingType,
-			focusLine,
-			symbolName,
-		]),
-	).toEqual([
+	expect(listReportedActions(result)).toEqual([
 		[
 			"orders/src/main/java/com/example/stock/orders/OrderReader.java",
 			"adoptPackageFeature",
@@ -121,14 +120,7 @@ test("the PHP fixture reports its three actions in order, two in the app and one
 	const { report: techStackReport, result: techStackResult } = await readOffline("tech-stack-php")
 
 	// expect the adoption and the review at their call, and the replacement where the code creates the old class
-	expect(
-		techStackResult.inspectionFindings.map(({ filePath, findingType, focusLine, symbolName }) => [
-			filePath,
-			findingType,
-			focusLine,
-			symbolName,
-		]),
-	).toEqual([
+	expect(listReportedActions(techStackResult)).toEqual([
 		["app/Services/SupplierPrices.php", "adoptPackageFeature", 15, "Client::request"],
 		["app/Exports/StockSheet.php", "replacePackage", 11, "PHPExcel"],
 		["labels/src/LabelFiles.php", "reviewPackageChange", 16, "Filesystem::listContents"],
@@ -147,6 +139,19 @@ test("the PHP fixture reports its three actions in order, two in the app and one
 			packageCoverageReason: UNKNOWN_CLASSES_REASON,
 		})),
 	)
+})
+
+test("the .NET fixture reports its three actions in order, two in the depot and one in the mailer", async () => {
+	refuseRankingAlone()
+	const { report, result } = await readOffline("tech-stack-dotnet")
+
+	// each action cites the first call that it changes
+	expect(listReportedActions(result)).toEqual([
+		["depot/Imports/SupplierFile.cs", "adoptPackageFeature", 14, "CsvReader.GetRecords"],
+		["depot/Queries/StockDatabase.cs", "replacePackage", 9, "SqlConnection"],
+		["mailer/DeliveryNotice.cs", "reviewPackageChange", 11, "SmtpClient.ConnectAsync"],
+	])
+	expect(report.packageCoverageGaps).toEqual([])
 })
 
 test("a fixture whose digest differs from the pinned digest is refused before any model call", async () => {

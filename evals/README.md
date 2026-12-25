@@ -437,7 +437,7 @@ release gate requires all 39 source issues and all 97 labels, including ten veri
 package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
 switch. Fix effort is reported separately.
 
-### Python, Rust, Java, Kotlin and PHP fixtures and the release gate
+### Python, Rust, Java, Kotlin, PHP and C# fixtures and the release gate
 
 `pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a
 model runs. Its paired predecessor exports a session factory from the initializer. The target drops that export.
@@ -549,16 +549,54 @@ the labels.
 | | | `LabelPrinter.php` | `setasign/fpdf` has a class map and no prefix, so no use binds to it |
 | | | `BarcodeLabel.php` | Two installed packages share the prefix `Barcodes\`, so no use binds to either |
 
-The Rust, Java, Kotlin and PHP suites have no `--suite` name of their own and the unflagged run leaves them out. Each
-language's suites run in its own plan alone. Their scores stay outside the 39 planted issues and the 97 labels.
+`clinic-scheduling` is an ASP.NET Core app that books appointments for clinics: an API project, a domain project with
+Entity Framework, a kiosk project and a test project. Its labels plant seven Performance issues, each beside a clean
+symbol that does the same work the right way.
 
-One runner, `pythonRelease.ts`, runs four ordered plans. `releasePlans.ts` holds the plans and prices their suites,
+| Planted: file, symbol, finding type | Clean symbol, what keeps it clean |
+|---|---|
+| `DaySheet.cs`, `BuildPatientRowsAsync`, `nPlusOneQuery` through lazy loading | `BuildRoomRowsAsync`, appointments whose query includes the practitioner |
+| `WaitingRoom.cs`, `BuildPractitionerRowsAsync`, `nPlusOneQuery` in the method that its loop calls | `BuildRoomRowsAsync`, one query that counts for every room |
+| `PaidInvoices.cs`, `ListPaidAsync`, `unboundedQuery` | `ListPaidAfterAsync`, a query with `Take` |
+| `ReminderSender.cs`, `SendRemindersAsync`, `unboundedFanOut` | `SendClosuresAsync`, five messages at a time behind a semaphore |
+| `AppointmentsController.Cover.cs`, `CheckCover`, `synchronousIoOnHotPath` in the second part of a partial class | `HolidayStartup.cs`, `LoadHolidays`, a blocking wait before the app takes its first request |
+| `TravelController.cs`, `EstimateDrive`, `synchronousIoOnHotPath` | `EstimateTransit`, the same request awaited on a client from the factory |
+| `VisitSummaries.cs`, `SummarizeVisitAsync`, `unboundedModelSpend` | `SummarizeReferralAsync`, a call within the clinic's allowance, with a limit on its letter and its reply |
+
+`dotnetCandidates.ts` checks the fixture's static candidates before the first model call of the C# plan, the seven
+planted operations and the seven clean symbols through `checkLabelledCandidates` in `labelledCandidates.ts`. No paid
+suite grades Security or Quality on this fixture either, so `securityAndQualityCandidates.ts` requires exactly five
+Security candidates and one Quality candidate, each by its path, line and check. `dotnetCandidates.test.ts` runs the
+check in `bun test` with no request. The domain project and the kiosk project both declare
+`ClinicScheduling.Domain.Queries.AppointmentQueries`, so a link that ignores the project references misses a planted
+query. The paired predecessor limits the rows that `PaidInvoices.ListPaidAsync` reads. The fixture's tree reads every
+row, and the incremental read has to reach the unchanged controller that calls it.
+
+`tech-stack-dotnet.json` is the .NET twin of `tech-stack.json`: a parts depot with its versions in the project file and
+a mailer with central versions and a `packages.lock.json`, and the release evidence of ten packages, frozen behind a
+digest. As in the PHP fixture, real package names have invented releases and each link names the owner
+`carlnotes-fixtures`. The suite passes if all 3 planted changes have the expected type and fix text, none of the 5 clean
+files is flagged and no row falls outside the labels.
+
+| Planted package | Change | Clean file | What keeps it clean |
+|---|---|---|---|
+| `CsvHelper` | A new feature for the method that `SupplierFile.cs` calls | `StockQueries.cs` | `Dapper` is already on its latest version |
+| `System.Data.SqlClient` | A deprecated package that names `Microsoft.Data.SqlClient`, cited where `StockDatabase.cs` uses its class | `StockCounts.cs` | Two declared packages ship `SqliteConnection`. `Microsoft.Data.Sqlite` brings `Microsoft.Data.Sqlite.Core` in and has the use. Only the notes of `Microsoft.Data.Sqlite.Core` name the call |
+| `MailKit` | A breaking release for the method that `DeliveryNotice.cs` calls, on a version that `Directory.Packages.props` sets | `NoticeLog.cs` | The newer Entity Framework release needs a newer .NET than the project's |
+| | | `PartNote.cs` | It calls the project's own class named `JsonConvert` |
+| | | `BarcodeLabel.cs` | The package tables do not list its library |
+
+The Rust, Java, Kotlin, PHP and C# suites have no `--suite` name of their own and the unflagged run leaves them out.
+Each language's suites run in its own plan alone. Their scores stay outside the 39 planted issues and the 97 labels.
+
+One runner, `pythonRelease.ts`, runs five ordered plans. `releasePlans.ts` holds the plans and prices their suites,
 and `releaseScores.ts` scores the results against the gate. `--suite python-release` runs inventory, Python Tech Stack,
 the eight incremental pairs and the remaining full suites. `--suite rust-release` runs `parcel-tracker` full,
 `tech-stack-rust` full and the `parcel-tracker` incremental pair first, then every suite of the Python plan in the
-same order. `--suite jvm-release` does the same with `order-fulfillment` and `tech-stack-jvm`, and `--suite php-release`
-with `recipe-marketplace` and `tech-stack-php`. `bun run eval:inspection-findings:rust-release` starts the Rust plan
-under Doppler, and the scripts that end in `jvm-release` and `php-release` start the other two.
+same order. `--suite jvm-release` does the same with `order-fulfillment` and `tech-stack-jvm`, `--suite php-release`
+with `recipe-marketplace` and `tech-stack-php`, and `--suite csharp-release` with `clinic-scheduling` and
+`tech-stack-dotnet`. `bun run eval:inspection-findings:rust-release` starts the Rust plan under Doppler, and the scripts
+that end in `jvm-release`, `php-release` and `csharp-release` start the other three.
 
 Add `--plan` for the unpaid rehearsal. It prints every plan with each suite's estimate and each plan's total, then
 checks the selected plan's unrun suites with no model call. Set `INSPECTION_EVAL_PRICE_LEDGER` to the price history,
@@ -568,10 +606,10 @@ the same file for every invocation. Set `INSPECTION_EVAL_LIMIT_DOLLARS=60`.
 An estimate takes the larger of the suite's recorded cost and its call count at the mean of the price history's
 latest 200 settled charges, then adds predecessor cost. The recorded cost comes from the price history's own `.json`
 checkpoint if that run finished the suite, and from the committed results if it did not. A fixture with no recorded
-cost takes a reference fixture's: `tech-stack` for the Python, Rust, JVM and PHP Tech Stack fixtures,
-`freight-gateway/performance` for the full read of `parcel-tracker`, `order-fulfillment` or `recipe-marketplace` and
-`model-calls` for their incremental pairs. Each of these two is the costliest Performance record of its read mode,
-because the three trees are at least three times the size of the inventory tree.
+cost takes a reference fixture's: `tech-stack` for the Python, Rust, JVM, PHP and .NET Tech Stack fixtures,
+`freight-gateway/performance` for the full read of `parcel-tracker`, `order-fulfillment`, `recipe-marketplace` or
+`clinic-scheduling` and `model-calls` for their incremental pairs. Each of these two is the costliest Performance record
+of its read mode, because the four trees are at least three times the size of the inventory tree.
 
 Remove `--plan` for the paid run. `pythonRelease.ts` saves the plan, settled and reserved spend, completed results
 and unrun prices beside the spend record in a file ending in `.json`. Keep both files. An interrupted run can reuse
@@ -613,6 +651,10 @@ reruns of these three suites and of both `inventory-service` suites on the final
 The PHP plan passed on 2026-12-24 with all 24 suites for $39.55: 39 of 39 planted issues and 97 of 97 labels in each
 read mode, 18 of 18 labels in both `recipe-marketplace` suites and 8 of 8 in `tech-stack-php`. That total includes two
 reruns of `tech-stack-php`, the last one on the final code.
+
+The three C# suites passed on 2026-12-24 for $6.72: 14 of 14 labels in both `clinic-scheduling` suites and 8 of 8 in
+`tech-stack-dotnet`. The other 21 suites of the C# plan were not run again. C# support changes none of their model
+requests, and all of them had passed in the PHP plan on the same day.
 
 ### Confirm an Opus deployment
 

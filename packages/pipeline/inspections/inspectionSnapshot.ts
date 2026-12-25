@@ -33,7 +33,8 @@ export async function storeInspectionSnapshot(snapshotOptions: InspectionSnapsho
 
 /**
  * Returns the snapshot's files as text by path, from storage, or from the archive with the snapshot written again if
- * none is stored. Keeps complete files from a bounded archive read.
+ * none is stored. Keeps complete files from a bounded archive read. The designer files among them are for the source
+ * reader alone, and splitDesignerFiles takes them out.
  */
 export async function readInspectionSnapshot(snapshotOptions: InspectionSnapshotOptions): Promise<Map<string, string>> {
 	// a missing snapshot is written again, and its files are returned with no second read

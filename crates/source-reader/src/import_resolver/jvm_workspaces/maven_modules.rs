@@ -6,8 +6,8 @@ mod pom_values;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-use crate::import_resolver::jvm_builds::WorkspaceDependency;
 use crate::import_resolver::jvm_workspaces::{POM_FILE_NAME, WorkspaceDependencies};
+use crate::import_resolver::workspace_builds::WorkspaceDependency;
 use crate::read_result::build_files::maven_pom_rows::{MavenDependency, MavenPom};
 use crate::repository_path::{join_path, to_file_name, to_folder};
 
@@ -177,9 +177,9 @@ fn to_parent_folder(maven_pom: &MavenPom, pom_folder: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::import_resolver::jvm_builds::JvmBuilds;
     use crate::import_resolver::jvm_workspaces::list_jvm_workspaces;
     use crate::import_resolver::jvm_workspaces::tests::{CONFIG_PATHS, list_dependency_folders, to_manifest_texts};
+    use crate::import_resolver::workspace_builds::WorkspaceBuilds;
 
     /// Writes a module's POM below the parent `com.acme:shop` with the dependencies that the test names.
     fn to_module_pom(artifact_id: &str, dependencies_text: &str) -> String {
@@ -209,20 +209,20 @@ mod tests {
             ("web/pom.xml", &to_module_pom("web", core_dependency)),
         ]);
         let jvm_workspaces = list_jvm_workspaces(&manifest_texts);
-        let jvm_builds = JvmBuilds::new(&jvm_workspaces);
+        let workspace_builds = WorkspaceBuilds::new(&jvm_workspaces);
 
         // `web` names `core` through two properties, and `core` passes `api` on
         assert_eq!(
-            jvm_builds.choose_paths("web/src/main/java/com/acme/Web.java", &CONFIG_PATHS),
+            workspace_builds.choose_paths("web/src/main/java/com/acme/Web.java", &CONFIG_PATHS),
             [0]
         );
         assert_eq!(
-            jvm_builds.choose_paths("tools/src/main/java/com/acme/Cli.java", &CONFIG_PATHS),
+            workspace_builds.choose_paths("tools/src/main/java/com/acme/Cli.java", &CONFIG_PATHS),
             [1]
         );
         let workspace_folders: Vec<&str> = jvm_workspaces
             .iter()
-            .map(|jvm_workspace| jvm_workspace.folder.as_str())
+            .map(|build_workspace| build_workspace.folder.as_str())
             .collect();
         assert_eq!(workspace_folders, ["", "api", "core", "tools", "web"]);
     }
@@ -243,15 +243,15 @@ mod tests {
             ("core/pom.xml", &to_module_pom("core", test_dependency)),
             ("web/pom.xml", &to_module_pom("web", core_dependency)),
         ]);
-        let jvm_builds = JvmBuilds::new(&list_jvm_workspaces(&manifest_texts));
+        let workspace_builds = WorkspaceBuilds::new(&list_jvm_workspaces(&manifest_texts));
 
         // `core` sees `api` and never the runtime dependency. `web` sees neither, so nothing settles the name
         assert_eq!(
-            jvm_builds.choose_paths("core/src/test/java/com/acme/CoreTest.java", &CONFIG_PATHS),
+            workspace_builds.choose_paths("core/src/test/java/com/acme/CoreTest.java", &CONFIG_PATHS),
             [0]
         );
         assert_eq!(
-            jvm_builds.choose_paths("web/src/main/java/com/acme/Web.java", &CONFIG_PATHS),
+            workspace_builds.choose_paths("web/src/main/java/com/acme/Web.java", &CONFIG_PATHS),
             [0, 1]
         );
     }

@@ -63,6 +63,8 @@ describe("the package files of each ecosystem", () => {
 		"packages.config",
 		"src/Orders/packages.lock.json",
 		"global.json",
+		"Orders.sln",
+		"src/Orders.slnx",
 		// Composer
 		"composer.json",
 		"packages/billing/composer.lock",
@@ -98,6 +100,16 @@ describe("the package files of each ecosystem", () => {
 			expect(readPackageText(filePath, nonComposerText)).toBeUndefined()
 		}
 		expect(readPackageText(`${filePath}.md`, fileText)).toBeUndefined()
+	})
+
+	test.each([
+		"<configuration><packageSources><add /></packageSources></configuration>",
+		"<configuration><packageSourceCredentials>",
+		"<apikeys>",
+		"<clientCertificates>",
+	])("a .config file of any name is a NuGet config by a section that only NuGet reads: %s", (fileText) => {
+		expect(readPackageText("ci/NuGet.Release.config", fileText)?.packageText).toBe(fileText)
+		expect(readPackageText("ci/NuGet.Release.xml", fileText)).toBeUndefined()
 	})
 
 	test.each([
@@ -275,6 +287,42 @@ describe("a credential of a package file's setting", () => {
 		["nuget.config", `<add key="ClearTextPassword" value="'ket>tle99" />`],
 		["nuget.config", `<apikeys><add key='acme' value='"kettle99' /></apikeys>`],
 		["nuget.config", '<apikeys >\n<add key="acme" value="kettle99" /></apikeys>'],
+		// a config that a command names, and the password of a client certificate
+		["ci/NuGet.Release.config", '<packageSourceCredentials><acme><add key="Password" value="kettle99" /></acme>'],
+		["nuget.config", '<clientCertificates><fileCert packageSource="acme" password="kettle99" /></clientCertificates>'],
+		["nuget.config", '<clientCertificates><fileCert path="a.pfx" clearTextPassword="kettle99" />'],
+		// a password with a word of a placeholder or a sign of a variable in it
+		["nuget.config", '<add key="ClearTextPassword" value="Example-ket!tle99" />'],
+		["nuget.config", `<add key="ClearTextPassword" value="ket\${9}tle99" />`],
+		["gradle.properties", "nexusPassword=xxxx-kettle99"],
+		// NuGet's commands in a project file, with a long and a short option, and with quotes of each kind
+		["App.csproj", '<Exec Command="dotnet nuget add source https://nuget.acme.example -u ci -p kettle99" />'],
+		["App.csproj", '<Exec Command="dotnet nuget update source acme --password &quot;kett tle99&quot;" />'],
+		["App.csproj", `<Exec Command='dotnet nuget update source acme -p "kettle99"' />`],
+		["App.csproj", `<Exec Command="dotnet nuget push a.nupkg -k 'kettle99'" />`],
+		["App.csproj", '<Exec Command="dotnet nuget push a.nupkg -k:kettle99" />'],
+		["App.csproj", '<Exec Command="dotnet nuget push a.nupkg --api-key=kettle99" />'],
+		["App.csproj", '<Exec Command="cmd /c &quot;dotnet nuget push a.nupkg -k kettle99&quot;" />'],
+		["App.csproj", '<Exec Command="dotnet nuget push a.nupkg -sk ket&amp;tle99" />'],
+		["Directory.Build.targets", '<Exec Command="nuget push a.nupkg -ApiKey kettle99 -Source acme" />'],
+		["Directory.Build.targets", '<Exec Command="nuget.exe push &quot;a b.nupkg&quot; kettle99 -Source acme" />'],
+		["Directory.Build.targets", '<Exec Command="nuget setapikey kettle99 -Source acme" />'],
+		// other commands that send a package, sign it or write to a database
+		["App.vbproj", "<PostBuildEvent>\nsigntool sign /f a.pfx /p kettle99 App.dll\n</PostBuildEvent>"],
+		["App.fsproj", '<Exec Command="curl -u ci:kettle99 -T a.nupkg https://nuget.acme.example" />'],
+		["App.fsproj", '<Exec Command="curl -H &quot;X-NuGet-ApiKey: kettle99&quot; https://nuget.acme.example" />'],
+		["App.sqlproj", '<Exec Command="sqlcmd -S db.acme.example -U sa -P kettle99 -i seed.sql" />'],
+		// a property, an attribute and a variable whose name says that it holds a credential
+		["Directory.Build.props", "<NuGetApiKey>\n  kettle99\n</NuGetApiKey>"],
+		["Directory.Build.props", "<Password Condition=\"'$(Password)' == ''\"><![CDATA[kettle99]]></Password>"],
+		["Directory.Build.props", "<SigningPassword><![CDATA[ket<b>tle99</b>&tle99]]></SigningPassword>"],
+		["Directory.Build.props", "<SigningPassword>$([System.String]::Copy('kettle99'))</SigningPassword>"],
+		["App.csproj", '<PushPackage ApiKey = "kettle99" />'],
+		["App.csproj", '<Exec Command="./push.sh" EnvironmentVariables="FEED_TOKEN=kettle99;DEBUG=1" />'],
+		[
+			"App.csproj",
+			'<Exec Command="./push.sh" EnvironmentVariables="FEED={&quot;password&quot;:&quot;kettle99&quot;}" />',
+		],
 		// a short name, and a value on the line after its name
 		["gradle.properties", "nexusPass=kettle99"],
 		["gradle.properties", "nexusPassword=\\\n    kettle99\nother=1"],
@@ -291,6 +339,25 @@ describe("a credential of a package file's setting", () => {
 		["package.json", '{"scripts":{"login":"npm config set //npm.acme.example/:_authToken $NPM_TOKEN"}}'],
 		["settings.xml", "<settings><server><password>$NEXUS_PASSWORD</password></server></settings>"],
 		[".yarnrc.yml", 'npmAuthToken:\n  npmRegistryServer: "https://npm.acme.example"'],
+		// a reference of each kind in a project file, a flag, a public key's token, and options that hold no credential
+		["App.csproj", '<Exec Command="dotnet nuget push a.nupkg -k $(NuGetApiKey) -s %FEED%" />'],
+		["App.csproj", '<Exec Command="dotnet nuget push a.nupkg --api-key $env:NUGET_KEY" />'],
+		["App.csproj", '<Exec Command="nuget push %(Package.FullPath) %(Package.ApiKey) -Source acme" />'],
+		["App.csproj", '<Exec Command="dotnet nuget push a.nupkg &amp;&amp; dotnet pack -p:Version=1.0 -o packages" />'],
+		["App.csproj", '<Exec Command="dotnet nuget push a.nupkg b.nupkg -s https://api.nuget.org/v3/index.json" />'],
+		["App.csproj", "<RequiresGitHubToken>true</RequiresGitHubToken>"],
+		["App.csproj", "<NuGetApiKey>$([System.Environment]::GetEnvironmentVariable('KEY'))</NuGetApiKey>"],
+		["App.csproj", "<NuGetApiKey>$([System.IO.File]::ReadAllText('../keys/nuget2.txt'))</NuGetApiKey>"],
+		[
+			"App.csproj",
+			'<Reference Include="Acme, PublicKeyToken=b77a5c561934e089"><SpecificVersion>false</SpecificVersion>',
+		],
+		["App.csproj", '<PackageReference Include="NuGet.Protocol" Version="6.9.1" PrivateAssets="all" />'],
+		["App.csproj", "<Description>Checks a password and a token: both stay on the device.</Description>"],
+		["Directory.Packages.props", '<PackageVersion Include="Duende.AccessToken" Version="7.0.6" />'],
+		// a placeholder that says where the password goes, and a variable with a digit in its name
+		["nuget.config", '<add key="ClearTextPassword" value="your-password-here" />'],
+		["nuget.config", `<add key="ClearTextPassword" value="\${NUGET_TOKEN_2}" />`],
 		// a setting after a section of keys that is empty
 		["nuget.config", '<apikeys /><config><add key="http_proxy" value="proxy.acme.local:8080" /></config>'],
 		["composer.json", '{"require":{"acme/http-basic":"^1.0","acme/password":"^2.0"}}'],
@@ -306,6 +373,23 @@ describe("a credential of a package file's setting", () => {
 			["nuget.config", `<add ${' key="password" value="'.repeat(8_000)}`],
 			["nuget.config", `<add key="${"password".repeat(25_000)}`],
 			["nuget.config", `<add key="password"${" value ".repeat(28_000)}`],
+			["nuget.config", "<clientCertificates password=".repeat(7_000)],
+			["App.csproj", "<Password".repeat(22_000)],
+			["App.csproj", `<Password>${"<![CDATA[".repeat(22_000)}`],
+			["App.csproj", `<Password>$([a]${"'".repeat(200_000)}</Password>`],
+			["App.csproj", `<Password>$([a]'${"1".repeat(200_000)}</Password>`],
+			["App.csproj", `<Password${" a".repeat(100_000)}`],
+			["App.csproj", `<Password>${" ".repeat(200_000)}`],
+			["App.csproj", "password".repeat(25_000)],
+			["App.csproj", "api".repeat(66_000)],
+			["App.csproj", "-password ".repeat(20_000)],
+			["App.csproj", `password${" ".repeat(200_000)}`],
+			["App.csproj", `password=${"&".repeat(200_000)}`],
+			["App.csproj", "nuget -p ".repeat(22_000)],
+			["App.csproj", "nuget push ".repeat(18_000)],
+			["App.csproj", `nuget push ${'"'.repeat(200_000)}`],
+			["App.csproj", `nuget push a${" ".repeat(200_000)}`],
+			["App.csproj", `curl${" -u a".repeat(40_000)}`],
 			[".yarnrc.yml", "npmAuthToken: ".repeat(14_000)],
 			["bunfig.toml", 'token = "'.repeat(22_000)],
 			["bunfig.toml", `token = "${"\\".repeat(200_000)}`],

@@ -2,6 +2,7 @@
 import { posix } from "node:path"
 import { setImmediate as waitForOtherJobs } from "node:timers/promises"
 import { MANIFEST_PARSE_FAILURE_REASON, type PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
+import { appendItems } from "./appendItems"
 import type { GradlePackage } from "./gradleCatalog"
 import { findLockedVersion, type LockedVersion, readGradleLock } from "./gradleLockfile"
 import { listPlatforms, listRowPackages, listSpringBoms } from "./gradlePackages"
@@ -21,13 +22,13 @@ import {
 	type JvmDependencyRead,
 	type JvmWorkspace,
 	type ReadJvmDependenciesOptions,
-	toDeclarationGap,
 	toJvmWorkspace,
 } from "./jvmDependencyRows"
 import { type DeclarationLine, toManagementKey } from "./mavenPomModel"
-import { createMavenPomReaders, type MavenPomReader, ROW_LIMIT_REASON } from "./mavenPomReader"
+import { createMavenPomReaders, type MavenPomReader } from "./mavenPomReader"
 import { decideWrittenVersion, type VersionDecision } from "./mavenPomVersions"
 import { toMavenPackageName } from "./mavenRegistry"
+import { ROW_LIMIT_REASON, toDeclarationGap } from "./packageCoverage"
 import { isGradleScript, isJvmManifest } from "./packageManifestPaths"
 
 /**
@@ -50,7 +51,10 @@ export async function readGradleDependencies({
 		const shippedRows = unreadableDependencies.filter(({ configuration: configurationName }) =>
 			isShippedConfiguration(configurationName),
 		)
-		packageCoverageGaps.push(...shippedRows.map(({ line }) => toComputedNameGap({ filePath, line })))
+		appendItems(
+			packageCoverageGaps,
+			shippedRows.map(({ line }) => toComputedNameGap({ filePath, line })),
+		)
 	}
 
 	// the projects of one build share its root files and the POMs that they need

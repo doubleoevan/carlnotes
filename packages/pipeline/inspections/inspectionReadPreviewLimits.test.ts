@@ -1,0 +1,57 @@
+// the estimates that the scheduled sweep makes in its own process: the source reader gets smaller limits than on the
+// inspections worker, and the sweep makes one estimate at a time
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { restoreConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import { NEXT_COMMIT_FILES, stubPreviewedRepository, toLastRead } from "./inspectionReadPlanTestFixtures"
+import { previewInspectionRead, previewInspectionReadHere } from "./inspectionReadPreview"
+import * as inspectionSnapshot from "./inspectionSnapshot"
+import * as inspectionSourceReader from "./inspectionSourceReader"
+import { restoreReaderTestSettings, useFixtureBinary } from "./sourceReadTestFixtures"
+
+// put the connection pool, the spies and the reader settings back
+afterEach(() => {
+	restoreConnectionPool()
+	mock.restore()
+	restoreReaderTestSettings()
+})
+
+test("the sweep gives the source reader smaller limits than the inspections worker does", async () => {
+	useFixtureBinary()
+	stubPreviewedRepository(toLastRead(), NEXT_COMMIT_FILES)
+	const sourceReads = spyOn(inspectionSourceReader, "readInspectionSource")
+
+	// the sweep reads a small selection itself, within 45 seconds and 512 MiB
+	const sweepQuote = await previewInspectionRead("topic-1", null, false)
+	expect(sweepQuote).toMatchObject({ mode: "incremental", topicId: "topic-1" })
+	expect(sourceReads.mock.calls.at(-1)?.[0]).toMatchObject({ timeLimitMs: 45_000, memoryLimitBytes: 536_870_912 })
+
+	// the worker quotes the same read with the source reader's own limits
+	const workerInput = { topicId: "topic-1", userId: null, ownerFull: false, includeFullInspection: false }
+	expect((await previewInspectionReadHere(workerInput))?.quote).toEqual(sweepQuote as NonNullable<typeof sweepQuote>)
+	expect(sourceReads.mock.calls.at(-1)?.[0]).toMatchObject({ timeLimitMs: undefined, memoryLimitBytes: undefined })
+})
+
+test("the sweep makes one estimate at a time", async () => {
+	useFixtureBinary()
+	stubPreviewedRepository(toLastRead(), NEXT_COMMIT_FILES)
+
+	// note when an estimate takes its snapshot and when its source is read
+	const estimateSteps: string[] = []
+	spyOn(inspectionSnapshot, "readInspectionSnapshot").mockImplementation(async () => {
+		estimateSteps.push("snapshot")
+		return NEXT_COMMIT_FILES
+	})
+
+	// call the source reader through its spy
+	const { readInspectionSource } = inspectionSourceReader
+	spyOn(inspectionSourceReader, "readInspectionSource").mockImplementation(async (readerOptions) => {
+		const sourceRead = await readInspectionSource(readerOptions)
+		estimateSteps.push("source")
+		return sourceRead
+	})
+
+	// ask for three estimates at once
+	const sweepQuotes = await Promise.all(Array.from({ length: 3 }, () => previewInspectionRead("topic-1", null, false)))
+	expect(sweepQuotes.every(Boolean)).toBe(true)
+	expect(estimateSteps).toEqual(["snapshot", "source", "snapshot", "source", "snapshot", "source"])
+})

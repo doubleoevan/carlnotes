@@ -1,0 +1,790 @@
+performance candidate src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs:11 blockingRequest C# Cover.Result
+performance candidate src/ClinicScheduling.Api/Controllers/TravelController.cs:14 blockingRequest C# HttpClient
+performance candidate src/ClinicScheduling.Api/Controllers/TravelController.cs:16 blockingRequest C# HttpClient.GetStringAsync.GetAwaiter.GetResult
+performance candidate src/ClinicScheduling.Api/Services/DaySheet.cs:15 loopQuery C# Appointment.Patient
+performance candidate src/ClinicScheduling.Api/Services/ReminderSender.cs:12 unboundedRead C# Task.WhenAll
+performance candidate src/ClinicScheduling.Api/Services/VisitSummaries.cs:14 modelCall C# ChatClient.CompleteChatAsync
+performance candidate src/ClinicScheduling.Api/Services/VisitSummaries.cs:31 modelCall C# ChatClient.CompleteChatAsync
+performance candidate src/ClinicScheduling.Api/Services/WaitingRoom.cs:21 loopQuery C# AppointmentQueries.CountWaitingAsync
+performance candidate src/ClinicScheduling.Api/Startup/JobServers.cs:11 workerQueue C# IServiceCollection.AddHangfireServer
+performance candidate src/ClinicScheduling.Api/Startup/JobServers.cs:17 workerQueue C# IServiceCollection.AddHangfireServer
+performance candidate src/ClinicScheduling.Api/Startup/JobServers.cs:24 workerQueue C# IServiceCollection.AddHostedService
+performance candidate src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:16 unboundedRead C# DbSet.ToListAsync
+performance file ClinicScheduling.slnx c9a93b8e1b8bbac963657446e06ae0303d3a5b30457c630ceb9fd1f4f355eee8 11
+performance file Directory.Build.props 30b55e97814a29c59599727133392b2c7fb2fae176f73fa1b5bd61d98e7b9446 8
+performance file Directory.Packages.props f77a55c3c42906095a193566f2f246d80686bc18ffc8d3c619a1d51bc801ec5c 16
+performance file README.md 682acbd2a9abca4e0dd70ccc592e288e0661ea84599696c49cfbcf59afc17288 19
+performance file src/ClinicScheduling.Api/ClinicScheduling.Api.csproj b5b970aa53d6bf3a4e1b0413e4687f54d3f47ce80888479de63c1b45ff05c9ab 12
+performance file src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs 88c9e3a51374508fd068a5ea537a6127943a0f1b1aa732a62f9d856d27d40689 15
+performance file src/ClinicScheduling.Api/Controllers/AppointmentsController.cs afef4f5f0cad9e8c6fc6aa76f8f5466234f97e801d41667c170cdbf35a9a162c 54
+performance file src/ClinicScheduling.Api/Controllers/DocumentsController.cs f436546045846c4380daf5a44a81c0778dafb2162185b2919388a80504edf37c 25
+performance file src/ClinicScheduling.Api/Controllers/ExportsController.cs 46db7621d39762662084bf0ea7eae44dc5cefdd413f1c7b8ebb12fa8a00adc39 26
+performance file src/ClinicScheduling.Api/Controllers/JobsController.cs 6ac3862a095805547142e62d74b0ed01009d8269c86733ceb1eca5d2a781ad16 41
+performance file src/ClinicScheduling.Api/Controllers/PatientsController.cs 54e91c6f31a39ea11a8e57b8e8da3a627273836925483afce2694f3138a6088a 24
+performance file src/ClinicScheduling.Api/Controllers/PractitionersController.cs b59b60bdf167914724c432b2ce50dab942d1fc480bb36f0dadc4e46ebc1f8a4f 37
+performance file src/ClinicScheduling.Api/Controllers/TravelController.cs 2586ff8fc20687e862f90ee1e737cab187b8a3e9af8f4bb7a1c723d9a7c987d3 30
+performance file src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs fd2148f3478f00fffb8b4dc95a453e37030366f39d4e4236abd492baa257b330 23
+performance file src/ClinicScheduling.Api/GlobalUsings.cs 1d2a0e9ba6fc6e924c4aabec1bc2ca96b818de39d942fba7d3e7112b1815dade 7
+performance file src/ClinicScheduling.Api/Jobs/JobQueues.cs 7a6325ab5c242ca59b2feabdfb8e18f11f606377d91fd9bedf0130060fb99a9f 9
+performance file src/ClinicScheduling.Api/Jobs/QueueWatch.cs 8dee92f6188f147d187a1c45eb254dadc4864725ec6188b6ac3e35a93aaea152 29
+performance file src/ClinicScheduling.Api/Jobs/ReminderJob.cs 61551f4f2de0fe4503d679d77e9cd4bf0860eb82ddb6541e3eee80cd4ec04e59 32
+performance file src/ClinicScheduling.Api/Jobs/SummaryJob.cs ae09d9a05392e709e2eeabbcec639868e9851082314208e7eb78776dfb80cf13 26
+performance file src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml d469334c32bbd9b2665a7b9563fb474c45c2cc905ac6303b08a37cbb19252636 13
+performance file src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs 6570a10cd047fcce6ed702c03eebe8ce9b2a6b21cf21114656f85e77de6d8161 21
+performance file src/ClinicScheduling.Api/Pages/_ViewImports.cshtml ad2a3b1d0ba3269f4ec81b26d5e98b629483f6b813219a96aedf315fe95826d3 3
+performance file src/ClinicScheduling.Api/Program.cs a4728f01f335e10d09fbe84e6690796a76e62be93bea4a1c4a50d0ca216f99eb 48
+performance file src/ClinicScheduling.Api/Services/CalendarFeeds.cs 7bacb6b3c9a831164c47484e0a7d66f22ec10df3bcea63601cad064339a652f9 18
+performance file src/ClinicScheduling.Api/Services/CoverClient.cs b59fe3707f2b78eefbcc83ce60b658f16a0cf36afec0b7a1c0332cc90672329d 13
+performance file src/ClinicScheduling.Api/Services/DaySheet.cs 1918eb6cc2b1deddb55c709bd3fcac8e7820d2946f2ae220aa31e1664ddc3afe 35
+performance file src/ClinicScheduling.Api/Services/HolidayCalendar.cs 2dec2cee953ca5ea30dc965a036f523e8addfc235d2eda39ae18580daf9643ec 15
+performance file src/ClinicScheduling.Api/Services/InvoiceCsv.cs 814e8e85016a9ee1b2de2c3294f99c65ef3f95d6825f343c351f12dd92f4ee5a 19
+performance file src/ClinicScheduling.Api/Services/LetterPrinter.cs 7511b44530540fca8cacfd12e46c43e557675444c3b6dbcee157990d1e1a2883 23
+performance file src/ClinicScheduling.Api/Services/ModelAllowance.cs 58f1a83c561d2f6952d9e5a03251412d9d9380ea1303e32516f7ddacfedd0678 22
+performance file src/ClinicScheduling.Api/Services/PatientSearch.cs 19d01a4792cd891b363a5fef1366e88c2d81439ac44c383d03ecbb314d386cc8 31
+performance file src/ClinicScheduling.Api/Services/ReminderSender.cs ecbd38e5f1a7b5346c817a9417ac1b5db708065e2cd6e07b85d51c889ce08370 41
+performance file src/ClinicScheduling.Api/Services/VisitSummaries.cs fa7d6b9ae04d7df48b5b21f24f899917cdbe834267d01a53b9c360a832b92219 39
+performance file src/ClinicScheduling.Api/Services/WaitingRoom.cs 35fe2adafdfff6cafac84d7fafe96c034f9def06f9b97f3cd3d5b51025f91b36 42
+performance file src/ClinicScheduling.Api/Startup/ChatClients.cs faf1da05b1d89e455a6564e43725a9b058c8d569ca9c9b38cd201ec79aa6fb05 18
+performance file src/ClinicScheduling.Api/Startup/HolidayStartup.cs 02da152924ca47f84683d6d3ac842660e689844ec7206747aa197e4ef84860b9 14
+performance file src/ClinicScheduling.Api/Startup/HttpClients.cs 149d332773fb3373e8b7d3b8d5c67a9c23679cb588e7b8834b5c95767fb503e6 25
+performance file src/ClinicScheduling.Api/Startup/JobServers.cs a5a629ed285be12415ca3910c9625cd35739bb9c8e06e05dbe75019dfabe5c18 27
+performance file src/ClinicScheduling.Api/appsettings.json c93df968dc23a450413d68ec1f2a9d4642124890388de0777eb87d10d9f9913e 12
+performance file src/ClinicScheduling.Domain/Billing/FeeCalculator.cs 93f936f6ff2f847ce750ef09cdc664c6803d2391b6100c6eeb8d807c6bf5385e 31
+performance file src/ClinicScheduling.Domain/Billing/Invoice.cs 2922ce9159043a5ff459b2f6c7afe04d590f335470905cd9bfc6cdd550128196 15
+performance file src/ClinicScheduling.Domain/Billing/PaidInvoices.cs 2cab1d9bd19044dfec886420acbddcf6e9dcab96b08af499303b50bd75bf6d1a 30
+performance file src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs d6cc96e287cd94bc0dd6e41371accb236d8030ed431e62c4a7f139f23fb51fb7 15
+performance file src/ClinicScheduling.Domain/ClinicDbContext.cs 06abb06fafff625eff173c5d1c82efefde14895353cce3b71b5ba3a19b3874f9 35
+performance file src/ClinicScheduling.Domain/ClinicScheduling.Domain.csproj 923f4857d3e708159c959f75ac369cae808f38a1834ee2bd217fa102e312652e 6
+performance file src/ClinicScheduling.Domain/Patients/Patient.cs 449c97ee2f293e5cf5d4ea7daf881a904f17a8cf6b363472becff7ce4302c5f4 15
+performance file src/ClinicScheduling.Domain/Patients/Referral.cs 9fc137c08eee25b79fb0905d482defe7bc186b1780540e7cac99b5d17d302772 15
+performance file src/ClinicScheduling.Domain/Patients/VisitNote.cs bf24d0b24b211058891f759d6fe763856664927dfc08a503d5121d638b2ef8bc 17
+performance file src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs a88e723fddc94c0f9c3349475907ed6c35b6d018e8542572fa04f85e84e4a787 47
+performance file src/ClinicScheduling.Domain/Scheduling/Appointment.cs 6ff3a34b9c6b9dd9e51495624467ba530daa4b72b7a18669032fedcc9001fa82 25
+performance file src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs 96156e2dc7cbf0bd01beb4ebf1f5218edf46dbf46629a152873a4635ffe5473c 10
+performance file src/ClinicScheduling.Domain/Scheduling/Clinic.cs 3c1f12183f5e47d8b5ed68c3c48bebc4850a625b9767321ea7b2e880973c5322 12
+performance file src/ClinicScheduling.Domain/Scheduling/Practitioner.cs ec85fd11d1f0587d6274fbc92e17f1191e672ec96bb4a61078a9ae458f31dd77 13
+performance file src/ClinicScheduling.Domain/Scheduling/Room.cs c60b09b99f4e503e326b50bccb83c783b9d54705717d6327ac283729d1ed69ba 11
+performance file src/ClinicScheduling.Kiosk/ClinicScheduling.Kiosk.csproj a1bfb5de69d37850f62bf8164409e40246567c2fd81fbe7faef5ba84a98d0921 3
+performance file src/ClinicScheduling.Kiosk/Program.cs 1bf0f3e15c0ba742598bcfc3c731edc496a07b61a3cc4acad93fdd0ed338ad0e 18
+performance file src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs de43a1e291eb6fbbe20ff457f69ef7c15b94701617a229f953fc7652cc2d1265 12
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Billing/FeeCalculator.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/Services/InvoiceCsv.cs
+performance reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/Billing/PaidInvoices.cs
+performance reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/ReminderJob.cs
+performance reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/SummaryJob.cs
+performance reference src/ClinicScheduling.Api/Controllers/PatientsController.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+performance reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+performance reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+performance reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+performance reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+performance reference src/ClinicScheduling.Api/Jobs/QueueWatch.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+performance reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+performance reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+performance reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+performance reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+performance reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+performance reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+performance reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+performance reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs
+performance reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+performance reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/ChatClients.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HolidayStartup.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HttpClients.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/JobServers.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+performance reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+performance reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+performance reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+performance reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+performance reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+performance reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+performance reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+performance reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+performance reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Api/GlobalUsings.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+performance reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Room.cs
+performance reference src/ClinicScheduling.Api/Startup/HolidayStartup.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+performance reference src/ClinicScheduling.Api/Startup/HttpClients.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+performance reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+performance reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/QueueWatch.cs
+performance reference src/ClinicScheduling.Domain/Billing/PaidInvoices.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+performance reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Room.cs
+performance reference src/ClinicScheduling.Domain/Patients/VisitNote.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+performance reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+performance reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+performance reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+performance reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+performance reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+performance reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+performance reference src/ClinicScheduling.Kiosk/Program.cs src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs
+quality candidate src/ClinicScheduling.Domain/Billing/FeeCalculator.cs:14 functionStructure IfStatement
+quality file AGENTS.md c8e02eace42f12060d36f48bedb7ae131de5cca77cc48f9459bcfef199cbdb40 32
+quality file ClinicScheduling.slnx c9a93b8e1b8bbac963657446e06ae0303d3a5b30457c630ceb9fd1f4f355eee8 11
+quality file Directory.Build.props 30b55e97814a29c59599727133392b2c7fb2fae176f73fa1b5bd61d98e7b9446 8
+quality file Directory.Packages.props f77a55c3c42906095a193566f2f246d80686bc18ffc8d3c619a1d51bc801ec5c 16
+quality file README.md 682acbd2a9abca4e0dd70ccc592e288e0661ea84599696c49cfbcf59afc17288 19
+quality file src/ClinicScheduling.Api/ClinicScheduling.Api.csproj b5b970aa53d6bf3a4e1b0413e4687f54d3f47ce80888479de63c1b45ff05c9ab 12
+quality file src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs 88c9e3a51374508fd068a5ea537a6127943a0f1b1aa732a62f9d856d27d40689 15
+quality file src/ClinicScheduling.Api/Controllers/AppointmentsController.cs afef4f5f0cad9e8c6fc6aa76f8f5466234f97e801d41667c170cdbf35a9a162c 54
+quality file src/ClinicScheduling.Api/Controllers/DocumentsController.cs f436546045846c4380daf5a44a81c0778dafb2162185b2919388a80504edf37c 25
+quality file src/ClinicScheduling.Api/Controllers/ExportsController.cs 46db7621d39762662084bf0ea7eae44dc5cefdd413f1c7b8ebb12fa8a00adc39 26
+quality file src/ClinicScheduling.Api/Controllers/JobsController.cs 6ac3862a095805547142e62d74b0ed01009d8269c86733ceb1eca5d2a781ad16 41
+quality file src/ClinicScheduling.Api/Controllers/PatientsController.cs 54e91c6f31a39ea11a8e57b8e8da3a627273836925483afce2694f3138a6088a 24
+quality file src/ClinicScheduling.Api/Controllers/PractitionersController.cs b59b60bdf167914724c432b2ce50dab942d1fc480bb36f0dadc4e46ebc1f8a4f 37
+quality file src/ClinicScheduling.Api/Controllers/TravelController.cs 2586ff8fc20687e862f90ee1e737cab187b8a3e9af8f4bb7a1c723d9a7c987d3 30
+quality file src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs fd2148f3478f00fffb8b4dc95a453e37030366f39d4e4236abd492baa257b330 23
+quality file src/ClinicScheduling.Api/GlobalUsings.cs 1d2a0e9ba6fc6e924c4aabec1bc2ca96b818de39d942fba7d3e7112b1815dade 7
+quality file src/ClinicScheduling.Api/Jobs/JobQueues.cs 7a6325ab5c242ca59b2feabdfb8e18f11f606377d91fd9bedf0130060fb99a9f 9
+quality file src/ClinicScheduling.Api/Jobs/QueueWatch.cs 8dee92f6188f147d187a1c45eb254dadc4864725ec6188b6ac3e35a93aaea152 29
+quality file src/ClinicScheduling.Api/Jobs/ReminderJob.cs 61551f4f2de0fe4503d679d77e9cd4bf0860eb82ddb6541e3eee80cd4ec04e59 32
+quality file src/ClinicScheduling.Api/Jobs/SummaryJob.cs ae09d9a05392e709e2eeabbcec639868e9851082314208e7eb78776dfb80cf13 26
+quality file src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml d469334c32bbd9b2665a7b9563fb474c45c2cc905ac6303b08a37cbb19252636 13
+quality file src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs 6570a10cd047fcce6ed702c03eebe8ce9b2a6b21cf21114656f85e77de6d8161 21
+quality file src/ClinicScheduling.Api/Pages/_ViewImports.cshtml ad2a3b1d0ba3269f4ec81b26d5e98b629483f6b813219a96aedf315fe95826d3 3
+quality file src/ClinicScheduling.Api/Program.cs a4728f01f335e10d09fbe84e6690796a76e62be93bea4a1c4a50d0ca216f99eb 48
+quality file src/ClinicScheduling.Api/Services/CalendarFeeds.cs 7bacb6b3c9a831164c47484e0a7d66f22ec10df3bcea63601cad064339a652f9 18
+quality file src/ClinicScheduling.Api/Services/CoverClient.cs b59fe3707f2b78eefbcc83ce60b658f16a0cf36afec0b7a1c0332cc90672329d 13
+quality file src/ClinicScheduling.Api/Services/DaySheet.cs 1918eb6cc2b1deddb55c709bd3fcac8e7820d2946f2ae220aa31e1664ddc3afe 35
+quality file src/ClinicScheduling.Api/Services/HolidayCalendar.cs 2dec2cee953ca5ea30dc965a036f523e8addfc235d2eda39ae18580daf9643ec 15
+quality file src/ClinicScheduling.Api/Services/InvoiceCsv.cs 814e8e85016a9ee1b2de2c3294f99c65ef3f95d6825f343c351f12dd92f4ee5a 19
+quality file src/ClinicScheduling.Api/Services/LetterPrinter.cs 7511b44530540fca8cacfd12e46c43e557675444c3b6dbcee157990d1e1a2883 23
+quality file src/ClinicScheduling.Api/Services/ModelAllowance.cs 58f1a83c561d2f6952d9e5a03251412d9d9380ea1303e32516f7ddacfedd0678 22
+quality file src/ClinicScheduling.Api/Services/PatientSearch.cs 19d01a4792cd891b363a5fef1366e88c2d81439ac44c383d03ecbb314d386cc8 31
+quality file src/ClinicScheduling.Api/Services/ReminderSender.cs ecbd38e5f1a7b5346c817a9417ac1b5db708065e2cd6e07b85d51c889ce08370 41
+quality file src/ClinicScheduling.Api/Services/VisitSummaries.cs fa7d6b9ae04d7df48b5b21f24f899917cdbe834267d01a53b9c360a832b92219 39
+quality file src/ClinicScheduling.Api/Services/WaitingRoom.cs 35fe2adafdfff6cafac84d7fafe96c034f9def06f9b97f3cd3d5b51025f91b36 42
+quality file src/ClinicScheduling.Api/Startup/ChatClients.cs faf1da05b1d89e455a6564e43725a9b058c8d569ca9c9b38cd201ec79aa6fb05 18
+quality file src/ClinicScheduling.Api/Startup/HolidayStartup.cs 02da152924ca47f84683d6d3ac842660e689844ec7206747aa197e4ef84860b9 14
+quality file src/ClinicScheduling.Api/Startup/HttpClients.cs 149d332773fb3373e8b7d3b8d5c67a9c23679cb588e7b8834b5c95767fb503e6 25
+quality file src/ClinicScheduling.Api/Startup/JobServers.cs a5a629ed285be12415ca3910c9625cd35739bb9c8e06e05dbe75019dfabe5c18 27
+quality file src/ClinicScheduling.Api/appsettings.json c93df968dc23a450413d68ec1f2a9d4642124890388de0777eb87d10d9f9913e 12
+quality file src/ClinicScheduling.Domain/Billing/FeeCalculator.cs 93f936f6ff2f847ce750ef09cdc664c6803d2391b6100c6eeb8d807c6bf5385e 31
+quality file src/ClinicScheduling.Domain/Billing/Invoice.cs 2922ce9159043a5ff459b2f6c7afe04d590f335470905cd9bfc6cdd550128196 15
+quality file src/ClinicScheduling.Domain/Billing/PaidInvoices.cs 2cab1d9bd19044dfec886420acbddcf6e9dcab96b08af499303b50bd75bf6d1a 30
+quality file src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs d6cc96e287cd94bc0dd6e41371accb236d8030ed431e62c4a7f139f23fb51fb7 15
+quality file src/ClinicScheduling.Domain/ClinicDbContext.cs 06abb06fafff625eff173c5d1c82efefde14895353cce3b71b5ba3a19b3874f9 35
+quality file src/ClinicScheduling.Domain/ClinicScheduling.Domain.csproj 923f4857d3e708159c959f75ac369cae808f38a1834ee2bd217fa102e312652e 6
+quality file src/ClinicScheduling.Domain/Patients/Patient.cs 449c97ee2f293e5cf5d4ea7daf881a904f17a8cf6b363472becff7ce4302c5f4 15
+quality file src/ClinicScheduling.Domain/Patients/Referral.cs 9fc137c08eee25b79fb0905d482defe7bc186b1780540e7cac99b5d17d302772 15
+quality file src/ClinicScheduling.Domain/Patients/VisitNote.cs bf24d0b24b211058891f759d6fe763856664927dfc08a503d5121d638b2ef8bc 17
+quality file src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs a88e723fddc94c0f9c3349475907ed6c35b6d018e8542572fa04f85e84e4a787 47
+quality file src/ClinicScheduling.Domain/Scheduling/Appointment.cs 6ff3a34b9c6b9dd9e51495624467ba530daa4b72b7a18669032fedcc9001fa82 25
+quality file src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs 96156e2dc7cbf0bd01beb4ebf1f5218edf46dbf46629a152873a4635ffe5473c 10
+quality file src/ClinicScheduling.Domain/Scheduling/Clinic.cs 3c1f12183f5e47d8b5ed68c3c48bebc4850a625b9767321ea7b2e880973c5322 12
+quality file src/ClinicScheduling.Domain/Scheduling/Practitioner.cs ec85fd11d1f0587d6274fbc92e17f1191e672ec96bb4a61078a9ae458f31dd77 13
+quality file src/ClinicScheduling.Domain/Scheduling/Room.cs c60b09b99f4e503e326b50bccb83c783b9d54705717d6327ac283729d1ed69ba 11
+quality file src/ClinicScheduling.Kiosk/ClinicScheduling.Kiosk.csproj a1bfb5de69d37850f62bf8164409e40246567c2fd81fbe7faef5ba84a98d0921 3
+quality file src/ClinicScheduling.Kiosk/Program.cs 1bf0f3e15c0ba742598bcfc3c731edc496a07b61a3cc4acad93fdd0ed338ad0e 18
+quality file src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs de43a1e291eb6fbbe20ff457f69ef7c15b94701617a229f953fc7652cc2d1265 12
+quality file tests/ClinicScheduling.Tests/ClinicScheduling.Tests.csproj 9686ce47b4a6e6eb13a41beca9ea416451e8277827ba278c173da09587d36c78 11
+quality file tests/ClinicScheduling.Tests/FeeCalculatorTests.cs e2b00aa53a2e2b5118d60edacc8e23c9f7b291ae3afa89db1981146da6f8f3bf 18
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Billing/FeeCalculator.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+quality reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/Services/InvoiceCsv.cs
+quality reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/Billing/PaidInvoices.cs
+quality reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/ReminderJob.cs
+quality reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/SummaryJob.cs
+quality reference src/ClinicScheduling.Api/Controllers/PatientsController.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+quality reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+quality reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+quality reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+quality reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+quality reference src/ClinicScheduling.Api/Jobs/QueueWatch.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+quality reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+quality reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+quality reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+quality reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+quality reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs
+quality reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/ChatClients.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HolidayStartup.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HttpClients.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/JobServers.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+quality reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+quality reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+quality reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+quality reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+quality reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+quality reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+quality reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Api/GlobalUsings.cs
+quality reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+quality reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+quality reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+quality reference src/ClinicScheduling.Api/Startup/HolidayStartup.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+quality reference src/ClinicScheduling.Api/Startup/HttpClients.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+quality reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+quality reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/QueueWatch.cs
+quality reference src/ClinicScheduling.Domain/Billing/PaidInvoices.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+quality reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Room.cs
+quality reference src/ClinicScheduling.Domain/Patients/VisitNote.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+quality reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+quality reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+quality reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+quality reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+quality reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+quality reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+quality reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+quality reference src/ClinicScheduling.Kiosk/Program.cs src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs
+quality reference tests/ClinicScheduling.Tests/FeeCalculatorTests.cs src/ClinicScheduling.Domain/Billing/FeeCalculator.cs
+security candidate src/ClinicScheduling.Api/Controllers/DocumentsController.cs:16 fileSystemPath C# DocumentsController.PhysicalFile
+security candidate src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml:9 rawHtml template output that is not escaped
+security candidate src/ClinicScheduling.Api/Services/CalendarFeeds.cs:8 requestUrl C# HttpClient.GetStringAsync
+security candidate src/ClinicScheduling.Api/Services/LetterPrinter.cs:10 shellCommand C# Process.Start
+security candidate src/ClinicScheduling.Api/Services/PatientSearch.cs:13 rawQuery C# DbSet.FromSqlRaw
+security file ClinicScheduling.slnx c9a93b8e1b8bbac963657446e06ae0303d3a5b30457c630ceb9fd1f4f355eee8 11
+security file Directory.Build.props 30b55e97814a29c59599727133392b2c7fb2fae176f73fa1b5bd61d98e7b9446 8
+security file Directory.Packages.props f77a55c3c42906095a193566f2f246d80686bc18ffc8d3c619a1d51bc801ec5c 16
+security file src/ClinicScheduling.Api/ClinicScheduling.Api.csproj b5b970aa53d6bf3a4e1b0413e4687f54d3f47ce80888479de63c1b45ff05c9ab 12
+security file src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs 88c9e3a51374508fd068a5ea537a6127943a0f1b1aa732a62f9d856d27d40689 15
+security file src/ClinicScheduling.Api/Controllers/AppointmentsController.cs afef4f5f0cad9e8c6fc6aa76f8f5466234f97e801d41667c170cdbf35a9a162c 54
+security file src/ClinicScheduling.Api/Controllers/DocumentsController.cs f436546045846c4380daf5a44a81c0778dafb2162185b2919388a80504edf37c 25
+security file src/ClinicScheduling.Api/Controllers/ExportsController.cs 46db7621d39762662084bf0ea7eae44dc5cefdd413f1c7b8ebb12fa8a00adc39 26
+security file src/ClinicScheduling.Api/Controllers/JobsController.cs 6ac3862a095805547142e62d74b0ed01009d8269c86733ceb1eca5d2a781ad16 41
+security file src/ClinicScheduling.Api/Controllers/PatientsController.cs 54e91c6f31a39ea11a8e57b8e8da3a627273836925483afce2694f3138a6088a 24
+security file src/ClinicScheduling.Api/Controllers/PractitionersController.cs b59b60bdf167914724c432b2ce50dab942d1fc480bb36f0dadc4e46ebc1f8a4f 37
+security file src/ClinicScheduling.Api/Controllers/TravelController.cs 2586ff8fc20687e862f90ee1e737cab187b8a3e9af8f4bb7a1c723d9a7c987d3 30
+security file src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs fd2148f3478f00fffb8b4dc95a453e37030366f39d4e4236abd492baa257b330 23
+security file src/ClinicScheduling.Api/GlobalUsings.cs 1d2a0e9ba6fc6e924c4aabec1bc2ca96b818de39d942fba7d3e7112b1815dade 7
+security file src/ClinicScheduling.Api/Jobs/JobQueues.cs 7a6325ab5c242ca59b2feabdfb8e18f11f606377d91fd9bedf0130060fb99a9f 9
+security file src/ClinicScheduling.Api/Jobs/QueueWatch.cs 8dee92f6188f147d187a1c45eb254dadc4864725ec6188b6ac3e35a93aaea152 29
+security file src/ClinicScheduling.Api/Jobs/ReminderJob.cs 61551f4f2de0fe4503d679d77e9cd4bf0860eb82ddb6541e3eee80cd4ec04e59 32
+security file src/ClinicScheduling.Api/Jobs/SummaryJob.cs ae09d9a05392e709e2eeabbcec639868e9851082314208e7eb78776dfb80cf13 26
+security file src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml d469334c32bbd9b2665a7b9563fb474c45c2cc905ac6303b08a37cbb19252636 13
+security file src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs 6570a10cd047fcce6ed702c03eebe8ce9b2a6b21cf21114656f85e77de6d8161 21
+security file src/ClinicScheduling.Api/Pages/_ViewImports.cshtml ad2a3b1d0ba3269f4ec81b26d5e98b629483f6b813219a96aedf315fe95826d3 3
+security file src/ClinicScheduling.Api/Program.cs a4728f01f335e10d09fbe84e6690796a76e62be93bea4a1c4a50d0ca216f99eb 48
+security file src/ClinicScheduling.Api/Services/CalendarFeeds.cs 7bacb6b3c9a831164c47484e0a7d66f22ec10df3bcea63601cad064339a652f9 18
+security file src/ClinicScheduling.Api/Services/CoverClient.cs b59fe3707f2b78eefbcc83ce60b658f16a0cf36afec0b7a1c0332cc90672329d 13
+security file src/ClinicScheduling.Api/Services/DaySheet.cs 1918eb6cc2b1deddb55c709bd3fcac8e7820d2946f2ae220aa31e1664ddc3afe 35
+security file src/ClinicScheduling.Api/Services/HolidayCalendar.cs 2dec2cee953ca5ea30dc965a036f523e8addfc235d2eda39ae18580daf9643ec 15
+security file src/ClinicScheduling.Api/Services/InvoiceCsv.cs 814e8e85016a9ee1b2de2c3294f99c65ef3f95d6825f343c351f12dd92f4ee5a 19
+security file src/ClinicScheduling.Api/Services/LetterPrinter.cs 7511b44530540fca8cacfd12e46c43e557675444c3b6dbcee157990d1e1a2883 23
+security file src/ClinicScheduling.Api/Services/ModelAllowance.cs 58f1a83c561d2f6952d9e5a03251412d9d9380ea1303e32516f7ddacfedd0678 22
+security file src/ClinicScheduling.Api/Services/PatientSearch.cs 19d01a4792cd891b363a5fef1366e88c2d81439ac44c383d03ecbb314d386cc8 31
+security file src/ClinicScheduling.Api/Services/ReminderSender.cs ecbd38e5f1a7b5346c817a9417ac1b5db708065e2cd6e07b85d51c889ce08370 41
+security file src/ClinicScheduling.Api/Services/VisitSummaries.cs fa7d6b9ae04d7df48b5b21f24f899917cdbe834267d01a53b9c360a832b92219 39
+security file src/ClinicScheduling.Api/Services/WaitingRoom.cs 35fe2adafdfff6cafac84d7fafe96c034f9def06f9b97f3cd3d5b51025f91b36 42
+security file src/ClinicScheduling.Api/Startup/ChatClients.cs faf1da05b1d89e455a6564e43725a9b058c8d569ca9c9b38cd201ec79aa6fb05 18
+security file src/ClinicScheduling.Api/Startup/HolidayStartup.cs 02da152924ca47f84683d6d3ac842660e689844ec7206747aa197e4ef84860b9 14
+security file src/ClinicScheduling.Api/Startup/HttpClients.cs 149d332773fb3373e8b7d3b8d5c67a9c23679cb588e7b8834b5c95767fb503e6 25
+security file src/ClinicScheduling.Api/Startup/JobServers.cs a5a629ed285be12415ca3910c9625cd35739bb9c8e06e05dbe75019dfabe5c18 27
+security file src/ClinicScheduling.Api/appsettings.json c93df968dc23a450413d68ec1f2a9d4642124890388de0777eb87d10d9f9913e 12
+security file src/ClinicScheduling.Domain/Billing/FeeCalculator.cs 93f936f6ff2f847ce750ef09cdc664c6803d2391b6100c6eeb8d807c6bf5385e 31
+security file src/ClinicScheduling.Domain/Billing/Invoice.cs 2922ce9159043a5ff459b2f6c7afe04d590f335470905cd9bfc6cdd550128196 15
+security file src/ClinicScheduling.Domain/Billing/PaidInvoices.cs 2cab1d9bd19044dfec886420acbddcf6e9dcab96b08af499303b50bd75bf6d1a 30
+security file src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs d6cc96e287cd94bc0dd6e41371accb236d8030ed431e62c4a7f139f23fb51fb7 15
+security file src/ClinicScheduling.Domain/ClinicDbContext.cs 06abb06fafff625eff173c5d1c82efefde14895353cce3b71b5ba3a19b3874f9 35
+security file src/ClinicScheduling.Domain/ClinicScheduling.Domain.csproj 923f4857d3e708159c959f75ac369cae808f38a1834ee2bd217fa102e312652e 6
+security file src/ClinicScheduling.Domain/Patients/Patient.cs 449c97ee2f293e5cf5d4ea7daf881a904f17a8cf6b363472becff7ce4302c5f4 15
+security file src/ClinicScheduling.Domain/Patients/Referral.cs 9fc137c08eee25b79fb0905d482defe7bc186b1780540e7cac99b5d17d302772 15
+security file src/ClinicScheduling.Domain/Patients/VisitNote.cs bf24d0b24b211058891f759d6fe763856664927dfc08a503d5121d638b2ef8bc 17
+security file src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs a88e723fddc94c0f9c3349475907ed6c35b6d018e8542572fa04f85e84e4a787 47
+security file src/ClinicScheduling.Domain/Scheduling/Appointment.cs 6ff3a34b9c6b9dd9e51495624467ba530daa4b72b7a18669032fedcc9001fa82 25
+security file src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs 96156e2dc7cbf0bd01beb4ebf1f5218edf46dbf46629a152873a4635ffe5473c 10
+security file src/ClinicScheduling.Domain/Scheduling/Clinic.cs 3c1f12183f5e47d8b5ed68c3c48bebc4850a625b9767321ea7b2e880973c5322 12
+security file src/ClinicScheduling.Domain/Scheduling/Practitioner.cs ec85fd11d1f0587d6274fbc92e17f1191e672ec96bb4a61078a9ae458f31dd77 13
+security file src/ClinicScheduling.Domain/Scheduling/Room.cs c60b09b99f4e503e326b50bccb83c783b9d54705717d6327ac283729d1ed69ba 11
+security file src/ClinicScheduling.Kiosk/ClinicScheduling.Kiosk.csproj a1bfb5de69d37850f62bf8164409e40246567c2fd81fbe7faef5ba84a98d0921 3
+security file src/ClinicScheduling.Kiosk/Program.cs 1bf0f3e15c0ba742598bcfc3c731edc496a07b61a3cc4acad93fdd0ed338ad0e 18
+security file src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs de43a1e291eb6fbbe20ff457f69ef7c15b94701617a229f953fc7652cc2d1265 12
+security file tests/ClinicScheduling.Tests/ClinicScheduling.Tests.csproj 9686ce47b4a6e6eb13a41beca9ea416451e8277827ba278c173da09587d36c78 11
+security file tests/ClinicScheduling.Tests/FeeCalculatorTests.cs e2b00aa53a2e2b5118d60edacc8e23c9f7b291ae3afa89db1981146da6f8f3bf 18
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Billing/FeeCalculator.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+security reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/Services/InvoiceCsv.cs
+security reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/Billing/PaidInvoices.cs
+security reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/ReminderJob.cs
+security reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/SummaryJob.cs
+security reference src/ClinicScheduling.Api/Controllers/PatientsController.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+security reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+security reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+security reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+security reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+security reference src/ClinicScheduling.Api/Jobs/QueueWatch.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+security reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+security reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+security reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+security reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+security reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+security reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+security reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs
+security reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/ChatClients.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HolidayStartup.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HttpClients.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/JobServers.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+security reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+security reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+security reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+security reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+security reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+security reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+security reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Api/GlobalUsings.cs
+security reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+security reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+security reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+security reference src/ClinicScheduling.Api/Startup/HolidayStartup.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+security reference src/ClinicScheduling.Api/Startup/HttpClients.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+security reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+security reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/QueueWatch.cs
+security reference src/ClinicScheduling.Domain/Billing/PaidInvoices.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+security reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Room.cs
+security reference src/ClinicScheduling.Domain/Patients/VisitNote.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+security reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+security reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+security reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+security reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+security reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+security reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+security reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+security reference src/ClinicScheduling.Kiosk/Program.cs src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs
+security reference tests/ClinicScheduling.Tests/FeeCalculatorTests.cs src/ClinicScheduling.Domain/Billing/FeeCalculator.cs
+upgrades call hangfire.core src/ClinicScheduling.Api/Controllers/JobsController.cs:16 Enqueue Enqueue
+upgrades call hangfire.core src/ClinicScheduling.Api/Controllers/JobsController.cs:23 Enqueue Enqueue
+upgrades call hangfire.core src/ClinicScheduling.Api/Controllers/JobsController.cs:30 Enqueue Enqueue
+upgrades call hangfire.core src/ClinicScheduling.Api/Controllers/JobsController.cs:37 Enqueue Enqueue
+upgrades call hangfire.core src/ClinicScheduling.Api/Jobs/QueueWatch.cs:22 IMonitoringApi EnqueuedCount
+upgrades call hangfire.core src/ClinicScheduling.Api/Jobs/QueueWatch.cs:22 JobStorage GetMonitoringApi
+upgrades call hangfire.core src/ClinicScheduling.Api/Jobs/ReminderJob.cs:6 QueueAttribute QueueAttribute
+upgrades call hangfire.core src/ClinicScheduling.Api/Jobs/SummaryJob.cs:6 AutomaticRetryAttribute AutomaticRetryAttribute
+upgrades call hangfire.core src/ClinicScheduling.Api/Jobs/SummaryJob.cs:7 QueueAttribute QueueAttribute
+upgrades call hangfire.core src/ClinicScheduling.Api/Startup/JobServers.cs:13 BackgroundJobServerOptions ServerName
+upgrades call hangfire.core src/ClinicScheduling.Api/Startup/JobServers.cs:14 BackgroundJobServerOptions Queues
+upgrades call hangfire.core src/ClinicScheduling.Api/Startup/JobServers.cs:15 BackgroundJobServerOptions WorkerCount
+upgrades call hangfire.core src/ClinicScheduling.Api/Startup/JobServers.cs:19 BackgroundJobServerOptions ServerName
+upgrades call hangfire.core src/ClinicScheduling.Api/Startup/JobServers.cs:20 BackgroundJobServerOptions Queues
+upgrades call hangfire.core src/ClinicScheduling.Api/Startup/JobServers.cs:21 BackgroundJobServerOptions WorkerCount
+upgrades call hangfire.netcore src/ClinicScheduling.Api/Program.cs:14 AddHangfire AddHangfire
+upgrades call hangfire.netcore src/ClinicScheduling.Api/Startup/JobServers.cs:11 AddHangfireServer AddHangfireServer
+upgrades call hangfire.netcore src/ClinicScheduling.Api/Startup/JobServers.cs:17 AddHangfireServer AddHangfireServer
+upgrades call hangfire.postgresql src/ClinicScheduling.Api/Program.cs:15 PostgreSqlBootstrapperOptions UseNpgsqlConnection
+upgrades call hangfire.postgresql src/ClinicScheduling.Api/Program.cs:15 UsePostgreSqlStorage UsePostgreSqlStorage
+upgrades call microsoft.entityframeworkcore microsoft.entityframeworkcore.relational src/ClinicScheduling.Api/Services/ModelAllowance.cs:10 ExecuteUpdateAsync ExecuteUpdateAsync
+upgrades call microsoft.entityframeworkcore microsoft.entityframeworkcore.relational src/ClinicScheduling.Api/Services/ModelAllowance.cs:11 UpdateSettersBuilder SetProperty
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Controllers/AppointmentsController.cs:48 DbSet Add
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Controllers/AppointmentsController.cs:49 DbContext SaveChangesAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/ReminderJob.cs:26 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/ReminderJob.cs:27 DbSet Take
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/ReminderJob.cs:28 DbSet Select
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/ReminderJob.cs:29 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/SummaryJob.cs:13 SingleAsync SingleAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/SummaryJob.cs:15 DbContext SaveChangesAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/SummaryJob.cs:21 SingleAsync SingleAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Jobs/SummaryJob.cs:23 DbContext SaveChangesAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs:14 Include Include
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs:15 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs:16 DbSet OrderByDescending
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs:17 DbSet Take
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs:18 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Program.cs:11 AddDbContext AddDbContext
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/ModelAllowance.cs:9 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:14 DbSet OrderBy
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:15 DbSet Take
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:16 DbSet Select
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:17 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:25 DbSet OrderBy
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:26 DbSet Take
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:27 DbSet Select
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/PatientSearch.cs:28 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:13 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:14 DbSet OrderBy
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:15 DbSet Take
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:16 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:32 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:33 DbSet OrderBy
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:34 DbSet Take
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:35 DbSet Select
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:37 DbSet Count
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Api/Services/WaitingRoom.cs:39 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:14 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:15 DbSet OrderBy
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:16 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:24 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:25 DbSet OrderBy
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:26 DbSet Take
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Billing/PaidInvoices.cs:27 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs:12 EntityTypeBuilder HasIndex
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs:12 ModelBuilder Entity
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs:8 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:11 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:13 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:15 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:17 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:19 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:21 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:25 ModelBuilder Entity
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:27 EntityTypeBuilder HasIndex
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:28 EntityTypeBuilder HasIndex
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:30 EntityTypeBuilder HasIndex
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:30 ModelBuilder Entity
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:31 EntityTypeBuilder HasIndex
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:31 ModelBuilder Entity
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:7 DbContext DbContext
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/ClinicDbContext.cs:9 DbContext Set
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs:18 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs:25 Include Include
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs:29 ToListAsync ToListAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs:36 DbSet Where
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs:37 CountAsync CountAsync
+upgrades call microsoft.entityframeworkcore src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs:44 DbSet Where
+upgrades call microsoft.entityframeworkcore.proxies src/ClinicScheduling.Api/Program.cs:13 UseLazyLoadingProxies UseLazyLoadingProxies
+upgrades call microsoft.entityframeworkcore.relational src/ClinicScheduling.Api/Services/PatientSearch.cs:13 FromSqlRaw FromSqlRaw
+upgrades call microsoft.entityframeworkcore.relational src/ClinicScheduling.Api/Services/PatientSearch.cs:24 FromSqlInterpolated FromSqlInterpolated
+upgrades call npgsql.entityframeworkcore.postgresql src/ClinicScheduling.Api/Program.cs:12 UseNpgsql UseNpgsql
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:14 ChatClient CompleteChatAsync
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:15 SystemChatMessage SystemChatMessage
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:15 UserChatMessage UserChatMessage
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:18 ChatCompletion Content
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:31 ChatClient CompleteChatAsync
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:32 SystemChatMessage SystemChatMessage
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:32 UserChatMessage UserChatMessage
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:33 ChatCompletionOptions ChatCompletionOptions
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:33 ChatCompletionOptions MaxOutputTokenCount
+upgrades call openai src/ClinicScheduling.Api/Services/VisitSummaries.cs:36 ChatCompletion Content
+upgrades call openai src/ClinicScheduling.Api/Startup/ChatClients.cs:13 OpenAIClientOptions OpenAIClientOptions
+upgrades call openai src/ClinicScheduling.Api/Startup/ChatClients.cs:15 ChatClient ChatClient
+upgrades call system.clientmodel src/ClinicScheduling.Api/Startup/ChatClients.cs:12 ApiKeyCredential ApiKeyCredential
+upgrades call system.clientmodel src/ClinicScheduling.Api/Startup/ChatClients.cs:13 ClientPipelineOptions NetworkTimeout
+upgrades file ClinicScheduling.slnx c9a93b8e1b8bbac963657446e06ae0303d3a5b30457c630ceb9fd1f4f355eee8 11
+upgrades file Directory.Build.props 30b55e97814a29c59599727133392b2c7fb2fae176f73fa1b5bd61d98e7b9446 8
+upgrades file Directory.Packages.props f77a55c3c42906095a193566f2f246d80686bc18ffc8d3c619a1d51bc801ec5c 16
+upgrades file src/ClinicScheduling.Api/ClinicScheduling.Api.csproj b5b970aa53d6bf3a4e1b0413e4687f54d3f47ce80888479de63c1b45ff05c9ab 12
+upgrades file src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs 88c9e3a51374508fd068a5ea537a6127943a0f1b1aa732a62f9d856d27d40689 15
+upgrades file src/ClinicScheduling.Api/Controllers/AppointmentsController.cs afef4f5f0cad9e8c6fc6aa76f8f5466234f97e801d41667c170cdbf35a9a162c 54
+upgrades file src/ClinicScheduling.Api/Controllers/DocumentsController.cs f436546045846c4380daf5a44a81c0778dafb2162185b2919388a80504edf37c 25
+upgrades file src/ClinicScheduling.Api/Controllers/ExportsController.cs 46db7621d39762662084bf0ea7eae44dc5cefdd413f1c7b8ebb12fa8a00adc39 26
+upgrades file src/ClinicScheduling.Api/Controllers/JobsController.cs 6ac3862a095805547142e62d74b0ed01009d8269c86733ceb1eca5d2a781ad16 41
+upgrades file src/ClinicScheduling.Api/Controllers/PatientsController.cs 54e91c6f31a39ea11a8e57b8e8da3a627273836925483afce2694f3138a6088a 24
+upgrades file src/ClinicScheduling.Api/Controllers/PractitionersController.cs b59b60bdf167914724c432b2ce50dab942d1fc480bb36f0dadc4e46ebc1f8a4f 37
+upgrades file src/ClinicScheduling.Api/Controllers/TravelController.cs 2586ff8fc20687e862f90ee1e737cab187b8a3e9af8f4bb7a1c723d9a7c987d3 30
+upgrades file src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs fd2148f3478f00fffb8b4dc95a453e37030366f39d4e4236abd492baa257b330 23
+upgrades file src/ClinicScheduling.Api/GlobalUsings.cs 1d2a0e9ba6fc6e924c4aabec1bc2ca96b818de39d942fba7d3e7112b1815dade 7
+upgrades file src/ClinicScheduling.Api/Jobs/JobQueues.cs 7a6325ab5c242ca59b2feabdfb8e18f11f606377d91fd9bedf0130060fb99a9f 9
+upgrades file src/ClinicScheduling.Api/Jobs/QueueWatch.cs 8dee92f6188f147d187a1c45eb254dadc4864725ec6188b6ac3e35a93aaea152 29
+upgrades file src/ClinicScheduling.Api/Jobs/ReminderJob.cs 61551f4f2de0fe4503d679d77e9cd4bf0860eb82ddb6541e3eee80cd4ec04e59 32
+upgrades file src/ClinicScheduling.Api/Jobs/SummaryJob.cs ae09d9a05392e709e2eeabbcec639868e9851082314208e7eb78776dfb80cf13 26
+upgrades file src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs 6570a10cd047fcce6ed702c03eebe8ce9b2a6b21cf21114656f85e77de6d8161 21
+upgrades file src/ClinicScheduling.Api/Program.cs a4728f01f335e10d09fbe84e6690796a76e62be93bea4a1c4a50d0ca216f99eb 48
+upgrades file src/ClinicScheduling.Api/Services/CalendarFeeds.cs 7bacb6b3c9a831164c47484e0a7d66f22ec10df3bcea63601cad064339a652f9 18
+upgrades file src/ClinicScheduling.Api/Services/CoverClient.cs b59fe3707f2b78eefbcc83ce60b658f16a0cf36afec0b7a1c0332cc90672329d 13
+upgrades file src/ClinicScheduling.Api/Services/DaySheet.cs 1918eb6cc2b1deddb55c709bd3fcac8e7820d2946f2ae220aa31e1664ddc3afe 35
+upgrades file src/ClinicScheduling.Api/Services/HolidayCalendar.cs 2dec2cee953ca5ea30dc965a036f523e8addfc235d2eda39ae18580daf9643ec 15
+upgrades file src/ClinicScheduling.Api/Services/InvoiceCsv.cs 814e8e85016a9ee1b2de2c3294f99c65ef3f95d6825f343c351f12dd92f4ee5a 19
+upgrades file src/ClinicScheduling.Api/Services/LetterPrinter.cs 7511b44530540fca8cacfd12e46c43e557675444c3b6dbcee157990d1e1a2883 23
+upgrades file src/ClinicScheduling.Api/Services/ModelAllowance.cs 58f1a83c561d2f6952d9e5a03251412d9d9380ea1303e32516f7ddacfedd0678 22
+upgrades file src/ClinicScheduling.Api/Services/PatientSearch.cs 19d01a4792cd891b363a5fef1366e88c2d81439ac44c383d03ecbb314d386cc8 31
+upgrades file src/ClinicScheduling.Api/Services/ReminderSender.cs ecbd38e5f1a7b5346c817a9417ac1b5db708065e2cd6e07b85d51c889ce08370 41
+upgrades file src/ClinicScheduling.Api/Services/VisitSummaries.cs fa7d6b9ae04d7df48b5b21f24f899917cdbe834267d01a53b9c360a832b92219 39
+upgrades file src/ClinicScheduling.Api/Services/WaitingRoom.cs 35fe2adafdfff6cafac84d7fafe96c034f9def06f9b97f3cd3d5b51025f91b36 42
+upgrades file src/ClinicScheduling.Api/Startup/ChatClients.cs faf1da05b1d89e455a6564e43725a9b058c8d569ca9c9b38cd201ec79aa6fb05 18
+upgrades file src/ClinicScheduling.Api/Startup/HolidayStartup.cs 02da152924ca47f84683d6d3ac842660e689844ec7206747aa197e4ef84860b9 14
+upgrades file src/ClinicScheduling.Api/Startup/HttpClients.cs 149d332773fb3373e8b7d3b8d5c67a9c23679cb588e7b8834b5c95767fb503e6 25
+upgrades file src/ClinicScheduling.Api/Startup/JobServers.cs a5a629ed285be12415ca3910c9625cd35739bb9c8e06e05dbe75019dfabe5c18 27
+upgrades file src/ClinicScheduling.Domain/Billing/FeeCalculator.cs 93f936f6ff2f847ce750ef09cdc664c6803d2391b6100c6eeb8d807c6bf5385e 31
+upgrades file src/ClinicScheduling.Domain/Billing/Invoice.cs 2922ce9159043a5ff459b2f6c7afe04d590f335470905cd9bfc6cdd550128196 15
+upgrades file src/ClinicScheduling.Domain/Billing/PaidInvoices.cs 2cab1d9bd19044dfec886420acbddcf6e9dcab96b08af499303b50bd75bf6d1a 30
+upgrades file src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs d6cc96e287cd94bc0dd6e41371accb236d8030ed431e62c4a7f139f23fb51fb7 15
+upgrades file src/ClinicScheduling.Domain/ClinicDbContext.cs 06abb06fafff625eff173c5d1c82efefde14895353cce3b71b5ba3a19b3874f9 35
+upgrades file src/ClinicScheduling.Domain/ClinicScheduling.Domain.csproj 923f4857d3e708159c959f75ac369cae808f38a1834ee2bd217fa102e312652e 6
+upgrades file src/ClinicScheduling.Domain/Patients/Patient.cs 449c97ee2f293e5cf5d4ea7daf881a904f17a8cf6b363472becff7ce4302c5f4 15
+upgrades file src/ClinicScheduling.Domain/Patients/Referral.cs 9fc137c08eee25b79fb0905d482defe7bc186b1780540e7cac99b5d17d302772 15
+upgrades file src/ClinicScheduling.Domain/Patients/VisitNote.cs bf24d0b24b211058891f759d6fe763856664927dfc08a503d5121d638b2ef8bc 17
+upgrades file src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs a88e723fddc94c0f9c3349475907ed6c35b6d018e8542572fa04f85e84e4a787 47
+upgrades file src/ClinicScheduling.Domain/Scheduling/Appointment.cs 6ff3a34b9c6b9dd9e51495624467ba530daa4b72b7a18669032fedcc9001fa82 25
+upgrades file src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs 96156e2dc7cbf0bd01beb4ebf1f5218edf46dbf46629a152873a4635ffe5473c 10
+upgrades file src/ClinicScheduling.Domain/Scheduling/Clinic.cs 3c1f12183f5e47d8b5ed68c3c48bebc4850a625b9767321ea7b2e880973c5322 12
+upgrades file src/ClinicScheduling.Domain/Scheduling/Practitioner.cs ec85fd11d1f0587d6274fbc92e17f1191e672ec96bb4a61078a9ae458f31dd77 13
+upgrades file src/ClinicScheduling.Domain/Scheduling/Room.cs c60b09b99f4e503e326b50bccb83c783b9d54705717d6327ac283729d1ed69ba 11
+upgrades file src/ClinicScheduling.Kiosk/ClinicScheduling.Kiosk.csproj a1bfb5de69d37850f62bf8164409e40246567c2fd81fbe7faef5ba84a98d0921 3
+upgrades file src/ClinicScheduling.Kiosk/Program.cs 1bf0f3e15c0ba742598bcfc3c731edc496a07b61a3cc4acad93fdd0ed338ad0e 18
+upgrades file src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs de43a1e291eb6fbbe20ff457f69ef7c15b94701617a229f953fc7652cc2d1265 12
+upgrades file tests/ClinicScheduling.Tests/ClinicScheduling.Tests.csproj 9686ce47b4a6e6eb13a41beca9ea416451e8277827ba278c173da09587d36c78 11
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Controllers/AppointmentsController.Cover.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Billing/FeeCalculator.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/AppointmentsController.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Api/Services/InvoiceCsv.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/Billing/PaidInvoices.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/ExportsController.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/ReminderJob.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/JobsController.cs src/ClinicScheduling.Api/Jobs/SummaryJob.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/PatientsController.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+upgrades reference src/ClinicScheduling.Api/Controllers/PractitionersController.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+upgrades reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+upgrades reference src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/QueueWatch.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/ReminderJob.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+upgrades reference src/ClinicScheduling.Api/Jobs/SummaryJob.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+upgrades reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+upgrades reference src/ClinicScheduling.Api/Pages/Patients/Notes.cshtml.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Endpoints/BoardEndpoints.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/CalendarFeeds.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/DaySheet.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/LetterPrinter.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/PatientSearch.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/ReminderSender.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/VisitSummaries.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Services/WaitingRoom.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/ChatClients.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HolidayStartup.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/HttpClients.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Api/Startup/JobServers.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Program.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+upgrades reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+upgrades reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+upgrades reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Api/Services/DaySheet.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+upgrades reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Services/InvoiceCsv.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+upgrades reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Services/ModelAllowance.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+upgrades reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Services/PatientSearch.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+upgrades reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Api/Services/ModelAllowance.cs
+upgrades reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+upgrades reference src/ClinicScheduling.Api/Services/VisitSummaries.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Api/GlobalUsings.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+upgrades reference src/ClinicScheduling.Api/Services/WaitingRoom.cs src/ClinicScheduling.Domain/Scheduling/Room.cs
+upgrades reference src/ClinicScheduling.Api/Startup/HolidayStartup.cs src/ClinicScheduling.Api/Services/HolidayCalendar.cs
+upgrades reference src/ClinicScheduling.Api/Startup/HttpClients.cs src/ClinicScheduling.Api/Services/CoverClient.cs
+upgrades reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/JobQueues.cs
+upgrades reference src/ClinicScheduling.Api/Startup/JobServers.cs src/ClinicScheduling.Api/Jobs/QueueWatch.cs
+upgrades reference src/ClinicScheduling.Domain/Billing/PaidInvoices.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/Billing/Invoice.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/Referral.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Patients/VisitNote.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Clinic.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+upgrades reference src/ClinicScheduling.Domain/ClinicDbContext.cs src/ClinicScheduling.Domain/Scheduling/Room.cs
+upgrades reference src/ClinicScheduling.Domain/Patients/VisitNote.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.Billing.cs
+upgrades reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/ClinicDbContext.cs
+upgrades reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/Appointment.cs
+upgrades reference src/ClinicScheduling.Domain/Queries/AppointmentQueries.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+upgrades reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Patients/Patient.cs
+upgrades reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/AppointmentStatus.cs
+upgrades reference src/ClinicScheduling.Domain/Scheduling/Appointment.cs src/ClinicScheduling.Domain/Scheduling/Practitioner.cs
+upgrades reference src/ClinicScheduling.Kiosk/Program.cs src/ClinicScheduling.Kiosk/Queries/AppointmentQueries.cs

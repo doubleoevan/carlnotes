@@ -33,8 +33,7 @@ import { type InspectionReadPlan, stageInspectionEvidence } from "./inspectionRe
 import {
 	EARLIER_POLICY_KEY,
 	planNextCommitRead,
-	toBaselineWithoutJvmSyntax,
-	toBaselineWithoutPhpSyntax,
+	toBaselineWithoutSyntax,
 	toRepositoryRowWithBaseline,
 	toStagedEvidence,
 } from "./inspectionReadPlanTestFixtures"
@@ -77,6 +76,23 @@ const PHP_SERVICE_TEXT = [
 	"}",
 	"",
 ].join("\n")
+const CSHARP_SERVICE_TEXT = [
+	"namespace Acme.Orders;",
+	"",
+	"public class OrderService(OrderContext context)",
+	"{",
+	"\tpublic List<Order> ListOrders()",
+	"\t{",
+	'\t\treturn context.Orders.FromSqlRaw("select id from orders").ToList();',
+	"\t}",
+	"",
+	"\tpublic void CloseOrders(List<Order> orders)",
+	"\t{",
+	"\t\tParallel.ForEach(orders, CloseOrder);",
+	"\t}",
+	"}",
+	"",
+].join("\n")
 
 // the last read's files with the class before the next commit changes its query. one large file keeps the change small
 const CATALOG_PATH = "src/catalog.ts"
@@ -91,6 +107,7 @@ function toLastReadFiles(servicePath: string, serviceText: string, jobFile: [str
 // the repository of each language: its last read's files, the class that the next commit changes and its baseline
 const JAVA_SERVICE_PATH = "src/main/java/com/acme/orders/OrderService.java"
 const PHP_SERVICE_PATH = "app/Services/OrderService.php"
+const CSHARP_SERVICE_PATH = "src/Orders/OrderService.cs"
 const LATER_LANGUAGES = [
 	{
 		languageName: "Java and Kotlin",
@@ -100,7 +117,7 @@ const LATER_LANGUAGES = [
 			"src/main/kotlin/com/acme/billing/InvoiceJob.kt",
 			"package com.acme.billing\n\nclass InvoiceJob\n",
 		]),
-		toLineBasedBaseline: toBaselineWithoutJvmSyntax,
+		lineBasedLanguages: ["java", "kotlin"],
 	},
 	{
 		languageName: "PHP",
@@ -110,7 +127,17 @@ const LATER_LANGUAGES = [
 			"app/Jobs/InvoiceJob.php",
 			"<?php\n\nnamespace App\\Jobs;\n\nfinal class InvoiceJob\n{\n}\n",
 		]),
-		toLineBasedBaseline: toBaselineWithoutPhpSyntax,
+		lineBasedLanguages: ["php"],
+	},
+	{
+		languageName: "C#",
+		servicePath: CSHARP_SERVICE_PATH,
+		serviceText: CSHARP_SERVICE_TEXT,
+		lastReadFiles: toLastReadFiles(CSHARP_SERVICE_PATH, CSHARP_SERVICE_TEXT, [
+			"src/Billing/InvoiceJob.cs",
+			"namespace Acme.Billing;\n\npublic class InvoiceJob\n{\n}\n",
+		]),
+		lineBasedLanguages: ["csharp"],
 	},
 ]
 type LaterLanguage = (typeof LATER_LANGUAGES)[number]
@@ -144,10 +171,10 @@ afterEach(() => {
 // stub the tables of a running incremental read whose Topic holds a baseline from before the language's support. the
 // steps that the binding writes are kept by their step key
 function stubRunningInspection(
-	{ lastReadFiles, toLineBasedBaseline }: LaterLanguage,
+	{ lastReadFiles, lineBasedLanguages }: LaterLanguage,
 	stepPayloadsByKey: Map<string, unknown>,
 ): SentQuery[] {
-	const earlierBaseline = toLineBasedBaseline(lastReadFiles)
+	const earlierBaseline = toBaselineWithoutSyntax(lastReadFiles, lineBasedLanguages)
 	return stubConnectionPool(({ text: queryText, values: queryValues }) => {
 		// return the repository's row with the earlier baseline
 		if (queryText.includes('from "topic_repositories"')) {

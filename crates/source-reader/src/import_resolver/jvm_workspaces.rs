@@ -9,9 +9,9 @@ mod maven_modules;
 
 use std::collections::HashMap;
 
-use crate::import_resolver::jvm_builds::{JvmWorkspace, WorkspaceDependency};
 use crate::import_resolver::jvm_workspaces::gradle_projects::add_gradle_dependencies;
 use crate::import_resolver::jvm_workspaces::maven_modules::add_maven_dependencies;
+use crate::import_resolver::workspace_builds::{BuildWorkspace, WorkspaceDependency};
 use crate::package_manifests::gradle_build::read_gradle_build;
 use crate::package_manifests::gradle_settings::read_gradle_settings;
 use crate::package_manifests::maven_pom::read_maven_pom;
@@ -61,7 +61,7 @@ impl WorkspaceDependencies {
 }
 
 /// Lists the workspaces of a snapshot's build files in path order of their folders.
-pub fn list_jvm_workspaces(manifest_texts: &[(String, String)]) -> Vec<JvmWorkspace> {
+pub fn list_jvm_workspaces(manifest_texts: &[(String, String)]) -> Vec<BuildWorkspace> {
     let mut maven_poms: HashMap<&str, Box<MavenPom>> = HashMap::new();
     let mut gradle_builds: Vec<(&str, Box<GradleBuild>)> = Vec::new();
     let mut gradle_settings: HashMap<&str, Box<GradleSettings>> = HashMap::new();
@@ -93,12 +93,13 @@ pub fn list_jvm_workspaces(manifest_texts: &[(String, String)]) -> Vec<JvmWorksp
     add_gradle_dependencies(&gradle_builds, &gradle_settings, &mut workspace_dependencies);
 
     // list the workspaces in path order of their folders
-    let mut jvm_workspaces: Vec<JvmWorkspace> = workspace_dependencies
+    let mut jvm_workspaces: Vec<BuildWorkspace> = workspace_dependencies
         .by_folder
         .into_iter()
-        .map(|(workspace_folder, folder_dependencies)| JvmWorkspace {
+        .map(|(workspace_folder, folder_dependencies)| BuildWorkspace {
             folder: workspace_folder,
             dependencies: folder_dependencies,
+            linked_files: Vec::new(),
         })
         .collect();
     jvm_workspaces.sort_by(|first_workspace, second_workspace| first_workspace.folder.cmp(&second_workspace.folder));
@@ -125,16 +126,17 @@ mod tests {
 
     /// Lists the folders that the workspace of a folder depends on.
     pub(super) fn list_dependency_folders<'workspaces>(
-        jvm_workspaces: &'workspaces [JvmWorkspace],
+        jvm_workspaces: &'workspaces [BuildWorkspace],
         workspace_folder: &str,
     ) -> Vec<&'workspaces str> {
         // find the workspace of the folder
-        let jvm_workspace = jvm_workspaces
+        let build_workspace = jvm_workspaces
             .iter()
-            .find(|jvm_workspace| jvm_workspace.folder == workspace_folder);
+            .find(|build_workspace| build_workspace.folder == workspace_folder);
 
         // read a folder with no workspace as a folder with no dependencies
-        let folder_dependencies = jvm_workspace.map_or(&[][..], |jvm_workspace| jvm_workspace.dependencies.as_slice());
+        let folder_dependencies =
+            build_workspace.map_or(&[][..], |build_workspace| build_workspace.dependencies.as_slice());
         folder_dependencies
             .iter()
             .map(|workspace_dependency| workspace_dependency.folder.as_str())

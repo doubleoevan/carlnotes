@@ -1,9 +1,8 @@
 // check the Quality leads of PHP files: length, nesting, many types in one file, module boundaries and copies, and no
 // claim that a PHP file, class, function or package is unused
 import { expect, test } from "bun:test"
-import { incrementalClonePaths } from "./incrementalClonePaths"
 import { withoutPhpImports } from "./inspectionClonePairs"
-import { findTestClones, listTestQualityLeads } from "./sourceReadTestFixtures"
+import { findTestClones, listCopiesOf, listTestQualityLeads } from "./sourceReadTestFixtures"
 
 test("a long method and a deeply nested function are Structure leads, with the closures in them", async () => {
 	const snapshotFiles = new Map([
@@ -157,12 +156,7 @@ test("equal imports are no copy, and an equal block below them is one", async ()
 		["app/Services/Shipments.php", toClassText("Shipments", importList)],
 	])
 	expect(findTestClones(snapshotFiles)).toEqual({ pairs: [], complete: true })
-	expect(
-		await incrementalClonePaths(
-			{ paths: ["app/Services/Invoices.php"], remainingBytes: 10_000 },
-			streamFiles(snapshotFiles),
-		),
-	).toEqual(["app/Services/Invoices.php"])
+	expect(await listCopiesOf("app/Services/Invoices.php", snapshotFiles)).toEqual(["app/Services/Invoices.php"])
 
 	// expect the lines of the block in the pair, in the whole search and in the search of an incremental read
 	const methodText = `
@@ -185,12 +179,10 @@ test("equal imports are no copy, and an equal block below them is one", async ()
 			right: { path: "app/Services/Refunds.php", line: 18, endLine: 29 },
 		},
 	])
-	expect(
-		await incrementalClonePaths(
-			{ paths: ["app/Services/Invoices.php"], remainingBytes: 10_000 },
-			streamFiles(snapshotFiles),
-		),
-	).toEqual(["app/Services/Invoices.php", "app/Services/Refunds.php"])
+	expect(await listCopiesOf("app/Services/Invoices.php", snapshotFiles)).toEqual([
+		"app/Services/Invoices.php",
+		"app/Services/Refunds.php",
+	])
 })
 
 test.each([
@@ -204,8 +196,3 @@ test.each([
 	withoutPhpImports(craftedText)
 	expect(performance.now() - startedAt).toBeLessThan(500)
 })
-
-// the files one at a time, as the reader child receives them
-async function* streamFiles(snapshotFiles: Map<string, string>): AsyncGenerator<[string, string]> {
-	yield* snapshotFiles
-}

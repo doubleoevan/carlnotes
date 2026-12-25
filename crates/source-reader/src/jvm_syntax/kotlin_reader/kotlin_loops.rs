@@ -3,10 +3,10 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{LOOP_CONTEXT, declare_local, parent_of_kind};
-use crate::jvm_syntax::facts::UNKNOWN_EXPRESSION;
 use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::kotlin_reader::kotlin_properties::list_declared_names;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::UNKNOWN_EXPRESSION;
 
 impl<'tree> KotlinReader<'_, 'tree> {
     /// Opens a loop.

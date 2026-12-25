@@ -10,7 +10,8 @@ import { type MavenCoordinate, toMavenCoordinate, toMavenPackageName } from "./m
 import type { PackageUsage } from "./packageCallSites"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import type { PackageChangeRead } from "./packageChangeFinder"
-import { packageReleaseCoverageReasons } from "./packageCoverage"
+import { addPackageChanges, createPackageChangeList, type PackageChangeList } from "./packageChangeList"
+import { recordReleaseGaps } from "./packageCoverage"
 import { type PackageDependency, toPackageVersionKey } from "./packageDependencies"
 import { createReleaseEnginesReader, type PackageReleaseEvidence } from "./packageReleaseEvidence"
 
@@ -58,21 +59,22 @@ export async function loadMavenPackageChanges({
 	// look each version of a package up once no matter how many workspaces use it
 	const loadReleaseEvidence = toReleaseEvidenceLoader({ packageChangeRead, mavenCentralReader, packageCoverageGaps })
 	const dependencies = [...jvmDependencies.dependencies.values()]
-	const packageChanges: InspectionPackageChange[] = []
+	const packageChangeList = createPackageChangeList(packageCoverageGaps)
 	let hasEvidence = false
 	for (const versionDependencies of Map.groupBy(dependencies, toPackageVersionKey).values()) {
-		const versionChanges = await findVersionChanges({
+		// a full list takes no change of another version
+		if (packageChangeList.remainingSteps <= 0) {
+			break
+		}
+		const hasListedChanges = await addVersionChanges({
+			packageChangeList,
 			versionDependencies,
 			loadReleaseEvidence,
-			packageCoverageGaps,
 			asOf,
 		})
-		hasEvidence ||= versionChanges !== null
-		for (const versionChange of versionChanges ?? []) {
-			packageChanges.push(versionChange)
-		}
+		hasEvidence ||= hasListedChanges
 	}
-	return { dependencies, packageChanges, hasEvidence, hasUnknownPackages }
+	return { dependencies, packageChanges: packageChangeList.packageChanges, hasEvidence, hasUnknownPackages }
 }
 
 type ReadBuildsOptions = Pick<LoadMavenPackageChangesOptions, "files" | "packageUsage"> & {
@@ -123,25 +125,25 @@ function toReleaseEvidenceLoader({
 	}
 }
 
-type FindVersionChangesOptions = {
+type AddVersionChangesOptions = {
+	packageChangeList: PackageChangeList
 	// one package at one version in each workspace that uses it
 	versionDependencies: PackageDependency[]
 	loadReleaseEvidence: ReleaseEvidenceLoader
-	packageCoverageGaps: PackageCoverageGap[]
 	asOf?: Date
 }
 
-// collect the changes in every workspace, or return null if Maven Central does not list the installed version
-async function findVersionChanges({
+// add the changes in every workspace, and return whether Maven Central lists the installed version
+async function addVersionChanges({
+	packageChangeList,
 	versionDependencies,
 	loadReleaseEvidence,
-	packageCoverageGaps,
 	asOf,
-}: FindVersionChangesOptions): Promise<InspectionPackageChange[] | null> {
+}: AddVersionChangesOptions): Promise<boolean> {
 	// every workspace shares the package and its version
 	const [firstDependency] = versionDependencies
 	if (!firstDependency) {
-		return null
+		return false
 	}
 	const { packageName, installedPackageVersion } = firstDependency
 
@@ -149,38 +151,40 @@ async function findVersionChanges({
 	const installedCoordinate = toMavenCoordinate({ packageName, packageVersion: installedPackageVersion })
 	const releaseEvidence = await loadReleaseEvidence(installedCoordinate)
 	if (!releaseEvidence) {
-		return null
+		return false
 	}
 
 	// record the gaps once. they are the same in every workspace
-	for (const packageCoverageReason of packageReleaseCoverageReasons(firstDependency, releaseEvidence, asOf)) {
-		packageCoverageGaps.push({ packageName, packageCoverageReason })
-	}
+	const { packageCoverageGaps } = packageChangeList
+	await recordReleaseGaps({ packageCoverageGaps, dependencies: [firstDependency], releaseEvidence, asOf })
 	const { packageMetadataByVersion, packageRepositoryUrl } = releaseEvidence
 	const installedMetadata = packageMetadataByVersion[installedPackageVersion]
 	if (!installedMetadata) {
-		return null
+		return false
 	}
 
 	// read the artifact that the author moved the package to
 	// ponytail: a successor that moved again gives a review with no name. follow the chain if builds hit one
 	const { replacementPackageName, replacementPackageVersion: replacementVersion = "" } = installedMetadata
-	const successorEvidence = replacementPackageName
+	const replacementEvidence = replacementPackageName
 		? await loadReleaseEvidence(
 				toMavenCoordinate({ packageName: replacementPackageName, packageVersion: replacementVersion }),
 			)
 		: null
 
 	// each workspace's own uses decide which changes matter to it
-	const readReleaseEngines = createReleaseEnginesReader(releaseEvidence, successorEvidence)
-	return versionDependencies.flatMap((dependency) => {
-		dependency.readReleaseEngines = readReleaseEngines
-		return packageChangeCandidates(
+	for (const dependency of versionDependencies) {
+		const packageChanges = packageChangeCandidates(
 			dependency,
 			releaseEvidence,
 			replacementPackageName,
-			successorEvidence ?? undefined,
+			replacementEvidence ?? undefined,
 			asOf,
-		).map((packageChange) => ({ ...packageChange, packageRepositoryUrl }))
-	})
+		)
+		dependency.readReleaseEngines = createReleaseEnginesReader({ packageChanges, releaseEvidence, replacementEvidence })
+		if (!(await addPackageChanges({ packageChangeList, packageChanges, packageRepositoryUrl }))) {
+			break
+		}
+	}
+	return true
 }

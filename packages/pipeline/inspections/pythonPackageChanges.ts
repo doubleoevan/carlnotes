@@ -2,7 +2,8 @@
 import type { InspectionPackageChange, PackageCoverageGap } from "@carlnotes/contracts/inspectionPackageChanges"
 import { packageChangeCandidates } from "./packageChangeCandidates"
 import type { PackageChangeRead } from "./packageChangeFinder"
-import { createRegistryLookup, packageReleaseCoverageReasons, unconfirmedPackageReason } from "./packageCoverage"
+import { addPackageChanges, createPackageChangeList, type PackageChangeList } from "./packageChangeList"
+import { createRegistryLookup, recordReleaseGaps, unconfirmedPackageReason } from "./packageCoverage"
 import type { PackageDependency } from "./packageDependencies"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { createPythonEvidenceReader, isPublicPythonRelease } from "./pythonRegistry"
@@ -14,20 +15,22 @@ type PythonEvidenceLoader = (
 	runtimes: string[],
 ) => Promise<PackageReleaseEvidence | null>
 
-function addChanges(
-	changes: InspectionPackageChange[],
-	gaps: PackageCoverageGap[],
+// add the changes of one package in every workspace, or return false once the list is full
+async function addChanges(
+	packageChangeList: PackageChangeList,
 	read: PackageChangeRead,
 	dependenciesToCheck: PackageDependency[],
 	evidence: PackageReleaseEvidence,
 	replacementEvidenceByName: ReadonlyMap<string, PackageReleaseEvidence>,
-): void {
+): Promise<boolean> {
+	// Record missing dates and notes without discarding independently proven changes.
+	await recordReleaseGaps({
+		packageCoverageGaps: packageChangeList.packageCoverageGaps,
+		dependencies: dependenciesToCheck,
+		releaseEvidence: evidence,
+		asOf: read.asOf,
+	})
 	for (const dependency of dependenciesToCheck) {
-		// Record missing dates and notes without discarding independently proven changes.
-		const packageName = dependency.packageName
-		for (const reason of packageReleaseCoverageReasons(dependency, evidence, read.asOf)) {
-			gaps.push({ packageName, packageCoverageReason: reason })
-		}
 		const installed = evidence.packageMetadataByVersion[dependency.installedPackageVersion]
 		if (!installed) {
 			continue
@@ -37,16 +40,19 @@ function addChanges(
 		const replacementEvidence = replacementPackageName
 			? replacementEvidenceByName.get(replacementPackageName)
 			: undefined
-		for (const change of packageChangeCandidates(
+		const packageChanges = packageChangeCandidates(
 			dependency,
 			evidence,
 			replacementPackageName,
 			replacementEvidence,
 			read.asOf,
-		)) {
-			changes.push({ ...change, packageRepositoryUrl: evidence.packageRepositoryUrl })
+		)
+		const { packageRepositoryUrl } = evidence
+		if (!(await addPackageChanges({ packageChangeList, packageChanges, packageRepositoryUrl }))) {
+			return false
 		}
 	}
+	return true
 }
 
 async function loadReplacementEvidence(
@@ -83,7 +89,7 @@ export async function loadPythonPackageChanges(
 	gaps: PackageCoverageGap[],
 	signal?: AbortSignal,
 ): Promise<{ changes: InspectionPackageChange[]; hasEvidence: boolean }> {
-	const changes: InspectionPackageChange[] = []
+	const packageChangeList = createPackageChangeList(gaps)
 	let hasEvidence = false
 	const load = read.loadPythonEvidence ?? createPythonEvidenceReader(read.asOf, signal)
 	const lookUpPackage = createRegistryLookup({ ecosystem: "pypi", packageCoverageGaps: gaps, signal })
@@ -132,7 +138,9 @@ export async function loadPythonPackageChanges(
 			runtimes,
 			lookUpDistribution,
 		)
-		addChanges(changes, gaps, read, dependenciesToCheck, evidence, replacementEvidenceByName)
+		if (!(await addChanges(packageChangeList, read, dependenciesToCheck, evidence, replacementEvidenceByName))) {
+			break
+		}
 	}
-	return { changes, hasEvidence }
+	return { changes: packageChangeList.packageChanges, hasEvidence }
 }

@@ -32,7 +32,7 @@ test("only selected Python files require a syntax-capable baseline, even with ze
 	expect(pythonSyntaxPlan.decision.mode).toBe("incremental")
 })
 
-// a Rust and a PHP file with no imports or calls, each with paths of its language that no read selects
+// a Rust, a PHP and a C# file with no imports or calls, each with paths of its language that no read selects
 const LATER_LANGUAGES = [
 	{
 		languageName: "Rust",
@@ -43,6 +43,11 @@ const LATER_LANGUAGES = [
 		languageName: "PHP",
 		laterLanguageFile: ["app/Support/Price.php", "<?php\n\nfinal class Price\n{\n}\n"] as const,
 		unselectedPaths: ["vendor/acme/kit/src/Kit.php", "bootstrap/cache/services.php"],
+	},
+	{
+		languageName: "C#",
+		laterLanguageFile: ["src/Support/Price.cs", "namespace Acme.Support;\n\npublic class Price\n{\n}\n"] as const,
+		unselectedPaths: ["src/Forms/Main.Designer.cs", "src/obj/Debug/net10.0/Clinic.AssemblyInfo.cs"],
 	},
 ]
 
@@ -80,7 +85,7 @@ test.each(LATER_LANGUAGES)(
 	},
 )
 
-test("a read staged under an older policy makes the next read of a Python, Rust or PHP selection full with reason baseline", async () => {
+test("a read staged under an older policy makes the next read of a Python, Rust, PHP or C# selection full with reason baseline", async () => {
 	// the last read's evidence as a pass that started under an older policy key staged it
 	const lastRead = {
 		...toLastRead(),
@@ -129,7 +134,7 @@ test.each(LATER_LANGUAGES)(
 test.each(LATER_LANGUAGES)(
 	"$languageName under excluded paths alone forces no full read of a line-based baseline",
 	async ({ unselectedPaths }) => {
-		// list the language in the commit's tree only below a dependency folder and a build output or cache folder
+		// list the language in the commit's tree only at paths that no read selects
 		const treeEntries = [...NEXT_COMMIT_FILES.keys(), ...unselectedPaths].map((filePath) => ({
 			path: filePath,
 			size: 1,
@@ -151,6 +156,17 @@ test("a selection whose only PHP is a Blade template keeps its line-based baseli
 	const inspectionReadPlan = await planAgainstBaseline({
 		readEvidence: toLastRead(new Map([...LAST_READ_FILES, templateFile])),
 		snapshotFiles: new Map([...NEXT_COMMIT_FILES, templateFile]),
+	})
+	expect(inspectionReadPlan.decision).toMatchObject({ mode: "incremental", reasons: [] })
+	expect(inspectionReadPlan.isBaselineUnusable).toBe(false)
+	expect(inspectionReadPlan.map.version).toBe(2)
+})
+
+test("a selection whose only .NET source is a page keeps its line-based baseline", async () => {
+	const pageFile = ["src/Pages/Index.cshtml", "@page\n<h1>Visits</h1>\n"] as const
+	const inspectionReadPlan = await planAgainstBaseline({
+		readEvidence: toLastRead(new Map([...LAST_READ_FILES, pageFile])),
+		snapshotFiles: new Map([...NEXT_COMMIT_FILES, pageFile]),
 	})
 	expect(inspectionReadPlan.decision).toMatchObject({ mode: "incremental", reasons: [] })
 	expect(inspectionReadPlan.isBaselineUnusable).toBe(false)

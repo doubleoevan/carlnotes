@@ -1,6 +1,7 @@
 import { INSPECTABLE_FILE_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
+import { isDotnetProject } from "@carlnotes/pipeline/inspections/dotnetManifestPaths"
 import { INSPECTION_ARCHIVE_LIMITS } from "@carlnotes/pipeline/inspections/inspectionArchive"
-import { isPhpPath } from "@carlnotes/pipeline/inspections/inspectionFileRules"
+import { isCsharpPath, isPhpPath } from "@carlnotes/pipeline/inspections/inspectionFileRules"
 import {
 	isCargoManifest,
 	isComposerManifest,
@@ -73,11 +74,11 @@ function isRepeatableModule(filePath: string, sourceText: string): boolean {
 		return PHP_OPENING_TAG.test(sourceText) === isPhpTagOpen
 	}
 
-	// repeat a Rust file that declares no module, and every Java and Kotlin file below its header
+	// repeat a Rust file that declares no module, and every Java, Kotlin and C# file below its header
 	if (isRustPath(filePath)) {
 		return !RUST_DECLARING_PATH.test(filePath) && !RUST_MODULE_DECLARATION.test(sourceText)
 	}
-	return isJvmSourcePath(filePath)
+	return isJvmSourcePath(filePath) || isCsharpPath(filePath)
 }
 
 // the file annotations, package and imports at the top of a Java or Kotlin file, with the comments between them. an
@@ -92,15 +93,27 @@ const PHP_OPENING_TAG = /^(?:#!.*\r?\n)?<\?php/i
 const PHP_FILE_HEADER =
 	/^(?:#!.*\r?\n)?<\?php(?:(?:\s|\/\/.*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:(?:declare|namespace)\b[^;{]*|use\b[^;{]*(?:\{[^}]*\}[ \t]*)?);[ \t]*\r?\n)*/i
 
-// split a Java, Kotlin or PHP file below its header, which a file holds once above its types. a Python or Rust module
-// and an HTML page repeat whole
+// the usings and the file's namespace at the top of a C# file, with the comments and compiler directives between them. a
+// `using` that opens a resource and a `namespace` with a block belong to the body
+const CSHARP_FILE_HEADER =
+	/^\uFEFF?(?:(?:\s|\/\/.*\n|#.*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*(?:extern\s+alias\s+\w+|(?:global\s+)?using\s+(?:static\s+)?[\w.:@]+(?:<[^;]*>)?\s*(?:=[^;]*)?|namespace\s+[\w.@]+\s*);.*\n)*/
+
+// split a Java, Kotlin, PHP or C# file below its header, which a file holds once above its types. a Python or Rust
+// module and an HTML page repeat whole
 function splitModule(path: string, sourceText: string): { fileHeader: string; fileBody: string } {
-	const headerPattern = isPhpPath(path) ? PHP_FILE_HEADER : isJvmSourcePath(path) ? JVM_FILE_HEADER : undefined
+	const [, headerPattern] = FILE_HEADERS.find(([isLanguagePath]) => isLanguagePath(path)) ?? []
 	const fileHeader = headerPattern?.exec(sourceText)?.[0] ?? ""
 	return { fileHeader, fileBody: sourceText.slice(fileHeader.length) }
 }
 
-// Keep tiny Python, Rust, Java, Kotlin and PHP projects inside the archive's entry limit at 345 MB.
+// the header that a file of each language holds once
+const FILE_HEADERS: [isLanguagePath: (path: string) => boolean, headerPattern: RegExp][] = [
+	[isPhpPath, PHP_FILE_HEADER],
+	[isJvmSourcePath, JVM_FILE_HEADER],
+	[isCsharpPath, CSHARP_FILE_HEADER],
+]
+
+// Keep tiny Python, Rust, Java, Kotlin, PHP and C# projects inside the archive's entry limit at 345 MB.
 // Repeat complete module bodies within one file so the grammar still parses every operation.
 function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles {
 	const { inspectableBytes } = measureSnapshotSize(files)
@@ -164,9 +177,10 @@ export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number,
 		scaledFiles.set(`copy-${copyIndex}/${sourceFile.path}`, sourceFile.sourceText)
 	}
 
-	// finish the last copy of a Maven, Gradle or Composer project. one module's imports can need another module's files
+	// finish the last copy of a Maven, Gradle, Composer or .NET project. a module can need the files of another one
 	const mustFinishLastCopy = sourceFiles.some(
-		(sourceFile) => isJvmManifest(sourceFile.path) || isComposerManifest(sourceFile.path),
+		(sourceFile) =>
+			isJvmManifest(sourceFile.path) || isComposerManifest(sourceFile.path) || isDotnetProject(sourceFile.path),
 	)
 
 	// add complete copies in input order until the target is reached

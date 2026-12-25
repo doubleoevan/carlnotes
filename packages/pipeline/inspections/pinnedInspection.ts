@@ -3,6 +3,7 @@ import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { eq, sql } from "drizzle-orm"
+import { type SplitSnapshot, splitDesignerFiles } from "./dotnetTreeRules"
 import { createStoredCheckpointStore, type InspectionCheckpointStore } from "./inspectionCheckpoint"
 import { readInspectionSnapshot } from "./inspectionSnapshot"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
@@ -35,8 +36,9 @@ export type PinnedInspectionRow = {
 	repository: RepositoryName & { githubRepositoryId: number; visibility: string }
 }
 
-// the commit's snapshot of inspectable files by path, and its whole tree
-export type InspectionCommit = { snapshotFiles: Map<string, string>; treeEntries: RepositoryTreeEntry[] }
+// the commit's snapshot of inspectable files by path, the designer files that link their code, and its whole tree
+export type InspectionCommit = Pick<SplitSnapshot, "snapshotFiles"> &
+	Partial<Pick<SplitSnapshot, "designerFiles">> & { treeEntries: RepositoryTreeEntry[] }
 
 /**
  * Returns a pinned Inspection with its Inspection Repository. Throws an error for a deleted Topic or a row with no pin.
@@ -109,7 +111,7 @@ export async function readInspectionCommit(
 	onMissing?: (paths: string[]) => void,
 ): Promise<InspectionCommit> {
 	repositoryReader ??= await inspectionRepositoryReader(topicId)
-	const [snapshotFiles, treeEntries] = await Promise.all([
+	const [storedFiles, treeEntries] = await Promise.all([
 		readInspectionSnapshot({
 			onMissing,
 			reader: repositoryReader,
@@ -122,7 +124,7 @@ export async function readInspectionCommit(
 		// Preserve the existence of excluded paths when checking whether an issue was fixed.
 		readInspectionTree(repositoryReader, repository, commitSha),
 	])
-	return { snapshotFiles, treeEntries }
+	return { ...splitDesignerFiles(storedFiles), treeEntries }
 }
 
 /**

@@ -19,6 +19,7 @@ import {
 	INSPECTION_READ_PREVIEW_TIMEOUT_MS,
 } from "../stageTimeouts"
 import { ReadPreviewWaitEndedError, runInspectionReadPreviewWorkflow } from "../temporalClient"
+import { splitDesignerFiles } from "./dotnetTreeRules"
 import { collectInspectionFindingCandidates } from "./inspectionCandidates"
 import { toFindingPass } from "./inspectionFindingPrompts"
 import { planInspectionRead } from "./inspectionReadEvidence"
@@ -26,6 +27,7 @@ import { limitInspectionMap } from "./inspectionRepositoryMap"
 import { inspectionPolicyKey, inspectionSubjectPaths, selectInspectionSnapshotFiles } from "./inspectionScopes"
 import { readInspectionSnapshot, toModulePathsHash } from "./inspectionSnapshot"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
+import type { InspectionSourceReaderOptions } from "./inspectionSourceReader"
 import { inspectionRepositoryReader } from "./installedRepositoryReader"
 import { measureRepository } from "./measureRepository"
 import type { RepositoryMetadata, RepositoryReader } from "./repositoryReader"
@@ -85,6 +87,10 @@ const SMALL_SELECTION_LIMIT_BYTES = 50_000_000
 // the sweep's own reads run one at a time, because its job has the memory for one selection
 const runOneSweepRead = createConcurrencyLimiter(1)
 
+// the source reader's limits for a read of the sweep. 50 MB of source take about a third of the seconds and half of the
+// memory on one CPU. a crafted repository cannot use up the job's memory
+const SWEEP_READER_LIMITS = { timeLimitMs: 45_000, memoryLimitBytes: 512 * 1024 * 1024 }
+
 /**
  * Previews a Topic's next read. A person's preview runs on the inspections worker, so the api never holds a
  * repository's files. A client that polls gets "pending" while the preview runs. The sweep reads a small selection in
@@ -115,7 +121,9 @@ export async function previewInspectionReadOptions(
 		const isSmallSelection = selectionBytes <= SMALL_SELECTION_LIMIT_BYTES
 		const readOptions = { ownerFull, includeFullInspection }
 		if (!userId && isSmallSelection) {
-			return await runOneSweepRead(() => estimateInspectionRead(previewRepository, userId, readOptions))
+			return await runOneSweepRead(() =>
+				estimateInspectionRead(previewRepository, userId, readOptions, SWEEP_READER_LIMITS),
+			)
 		}
 
 		// run or join the preview on the worker for as long as this caller can wait
@@ -175,7 +183,7 @@ export async function previewInspectionReadHere(
 	// estimate the read, and store a person's quotes for the start
 	try {
 		const readOptions = { ownerFull, includeFullInspection }
-		const inspectionQuotes = await estimateInspectionRead(previewRepository, userId, readOptions, signal)
+		const inspectionQuotes = await estimateInspectionRead(previewRepository, userId, readOptions, { signal })
 		if (userId && inspectionQuotes) {
 			await saveReadQuotes(await toReadQuotesKey(previewRepository, userId, ownerFull), inspectionQuotes)
 		}
@@ -280,12 +288,12 @@ async function estimateInspectionRead(
 	{ topicId, reader, repository, commitSha, ...repositoryRowFields }: PreviewRepository,
 	userId: string | null,
 	{ ownerFull, includeFullInspection }: Required<InspectionReadOptions>,
-	signal?: AbortSignal,
+	readerOptions: Pick<InspectionSourceReaderOptions, "signal" | "timeLimitMs" | "memoryLimitBytes">,
 ): Promise<InspectionQuotes | null> {
 	// read the snapshot files
 	const { inspectionKind, inspectionModel, modulePaths, ownerId, baseline } = repositoryRowFields
 	const readSource = { reader, topicId, repository, commitSha, modulePaths, inspectionKind }
-	const snapshotFiles = await readInspectionSnapshot(readSource)
+	const { snapshotFiles, designerFiles } = splitDesignerFiles(await readInspectionSnapshot(readSource))
 
 	// plan the read that the finding pass would make
 	const plan = await planInspectionRead({
@@ -298,7 +306,8 @@ async function estimateInspectionRead(
 		inspectionKind,
 		ownerFull: false,
 		snapshotFiles,
-		signal,
+		designerFiles,
+		...readerOptions,
 	})
 	const { mode, changedBytes, totalBytes, reasons, paths } = plan.decision
 	// Project the same evidence used by the finder. Without scanner data, the estimate covers the full fallback.

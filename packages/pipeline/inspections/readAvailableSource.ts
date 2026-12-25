@@ -1,5 +1,5 @@
-// read a selection through the source reader. split a failed run until each file that cannot be read is alone, and
-// degrade the read if the source reader cannot run
+// read a selection through the source reader. split a failed run until each file that cannot be read is alone, read the
+// other files together once more, and degrade the read if the source reader cannot run
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { SourceReaderResult } from "@carlnotes/contracts/sourceReader"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
@@ -25,6 +25,10 @@ const READER_SETUP_RETRY_MS = 250
 // the files that may each pass what is left of the output budget alone before the split ends. each batch that still
 // waits is then read once, because a spent budget fits few other files and each try starts a process
 const MAXIMUM_FILES_OVER_OUTPUT_BUDGET = 8
+
+// the time that all failed reads of a selection may take before the split ends. each batch that still waits is then
+// read once too. one file that always runs out of time takes about 25 minutes to find in the largest selection
+const MAXIMUM_FAILED_READ_MS = 60 * 60_000
 
 /**
  * Reads a whole snapshot once for the steps that have no read plan. The snapshot keeps the files that cannot be read,
@@ -92,24 +96,43 @@ async function readSplitSource(
 ): Promise<InspectionSourceRead> {
 	// every batch resolves its imports against the whole selection. the batches share one output budget
 	const unreadPaths = new Set<string>()
-	const readerResults: SourceReaderResult[] = []
 	const collectMemory = createMemoryCollection()
-	const outputBudget = toOutputBudget(options.files)
+	let readerResults: SourceReaderResult[] = []
+	let outputBudget = toOutputBudget(new Map([...options.files, ...(options.designerFiles ?? [])]))
 	let selectedFiles = options.files
+	let designerFiles = options.designerFiles
 	let filesOverOutputBudgetCount = 0
+	let failedReadMs = 0
+
+	// the two limits that end a split
+	const hasSpentOutputBudget = (): boolean => filesOverOutputBudgetCount >= MAXIMUM_FILES_OVER_OUTPUT_BUDGET
+	const hasSpentReadTime = (): boolean => failedReadMs >= MAXIMUM_FAILED_READ_MS
 
 	// read one batch and record the files that the binary itself could not read
 	const readBatchFiles = async (batchFiles: Map<string, string>): Promise<void> => {
+		const readStartedAtMs = performance.now()
 		try {
-			const readerResult = await readBatch({ ...options, files: batchFiles, selectedFiles, outputBudget })
+			const readerResult = await readBatch({
+				...options,
+				files: batchFiles,
+				selectedFiles,
+				designerFiles,
+				outputBudget,
+			})
 			readerResults.push(readerResult)
 			for (const { path } of readerResult.unreadPaths) {
 				unreadPaths.add(path)
 			}
 		} catch (error) {
-			// count a file whose result alone passes what is left of the output budget. the caller splits a larger batch
+			throwUnlessBatchFailed(error, options.signal)
+
+			// add the time of this read after the check, so the read that reaches the limit is still split
 			const isOverOutputBudget = error instanceof ReaderLimitError && error.reason === "output"
-			if (!isOverOutputBudget || filesOverOutputBudgetCount < MAXIMUM_FILES_OVER_OUTPUT_BUDGET) {
+			const hasSplitEnded = hasSpentReadTime() || (isOverOutputBudget && hasSpentOutputBudget())
+			failedReadMs += performance.now() - readStartedAtMs
+
+			// count a file whose result alone passes what is left of the output budget. the caller splits a larger batch
+			if (!hasSplitEnded) {
 				filesOverOutputBudgetCount += Number(isOverOutputBudget && batchFiles.size === 1)
 				throw error
 			}
@@ -118,6 +141,27 @@ async function readSplitSource(
 			for (const path of batchFiles.keys()) {
 				unreadPaths.add(path)
 			}
+		}
+	}
+
+	// read the files of all batches together once more. a batch has no link that needs the text of a file in another
+	// batch. the batches stay if this read fails
+	const readBatchesTogether = async (): Promise<void> => {
+		// a selection with no failing file and no designer file passed a limit as a whole
+		if (!unreadPaths.size && !options.designerFiles?.size) {
+			return
+		}
+
+		// read the designer files again only if a source file failed. if none did, they are what made the read fail
+		designerFiles = unreadPaths.size ? options.designerFiles : undefined
+		const batchResults = readerResults
+		readerResults = []
+
+		// give the read an output budget of its own
+		const readableEntries = [...options.files].filter(([filePath]) => !unreadPaths.has(filePath))
+		outputBudget = toOutputBudget(new Map(readableEntries))
+		if (!(await readBatchSafely(readableEntries, readBatchFiles, options.signal))) {
+			readerResults = batchResults
 		}
 	}
 
@@ -132,6 +176,9 @@ async function readSplitSource(
 	} catch (error) {
 		throwUnlessBatchFailed(error, options.signal)
 		await checkReaderReadsFile(options, readBatch)
+
+		// split without the designer files, because one of them can be the file that ended the read
+		designerFiles = undefined
 
 		// every batch streams the manifests. read the manifests alone first.
 		// no split could isolate a file if the manifests fail together. the manifests stay unread and out of every stream
@@ -155,6 +202,12 @@ async function readSplitSource(
 		}
 	}
 	options.signal?.throwIfAborted()
+
+	// the rest of the selection can be read whole once the files that fail are known. a split that a limit ended left
+	// whole batches unread
+	if (readerResults.length > 1 && !hasSpentOutputBudget() && !hasSpentReadTime()) {
+		await readBatchesTogether()
+	}
 
 	// a selection with no file that the source reader can read is degraded, never empty
 	if (unreadPaths.size >= options.files.size) {
@@ -204,6 +257,7 @@ async function checkReaderReadsFile(
 					...options,
 					files: readerCheckFiles,
 					selectedFiles: readerCheckFiles,
+					designerFiles: undefined,
 					metrics: {},
 					outputBudget: toOutputBudget(readerCheckFiles),
 				})

@@ -1,8 +1,8 @@
+import { setImmediate as waitForOtherJobs } from "node:timers/promises"
 import type { PackageCoverageGap, PackageEcosystem } from "@carlnotes/contracts/inspectionPackageChanges"
-import { isTransientDependency } from "@carlnotes/server/inspectionRetry"
 import { OversizedBodyError } from "@carlnotes/server/publicFetch"
 import type { PackageDependency } from "./packageDependencies"
-import { PackageRegistryError } from "./packageRegistryFetch"
+import { isRegistryOutage, PackageRegistryError } from "./packageRegistryFetch"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPackageReleaseNoteAvailable } from "./packageReleaseNotes"
 import { isLaterRelease } from "./packageReleaseSupport"
@@ -43,6 +43,44 @@ const REGISTRY_NAMES: Record<PackageEcosystem, RegistryNames> = {
 		metadataName: "Packagist metadata",
 		toStatusReason: (status) => toRegistryStatusReason("Packagist", status),
 	},
+	nuget: {
+		registryName: "NuGet",
+		metadataName: "NuGet metadata",
+		toStatusReason: (status) => toRegistryStatusReason("NuGet", status),
+	},
+}
+
+/** Why a repository's packages are not complete if its build files hold more rows than one Inspection reads. */
+export const ROW_LIMIT_REASON =
+	"The build files of this repository list more packages and properties than Carl reads, so Carl stopped before the rest."
+
+/** Why the uses of a package are not complete if a file that can hold one can't be read. */
+export const UNREAD_FILE_REASON = "Couldn’t parse this file to check package usage."
+
+/**
+ * Records that some uses of the packages can be missing from their call sites.
+ */
+export function markCallsIncomplete(dependencies: PackageDependency[]): void {
+	for (const dependency of dependencies) {
+		dependency.isPackageCallCoverageIncomplete = true
+	}
+}
+
+/** The file of a declaration and its line. A build file that changes an inherited package has no line that names it. */
+export type GapLocation = { filePath: string; line?: number }
+
+type DeclarationGapOptions = { packageName?: string; declaredAt: GapLocation; packageCoverageReason: string }
+
+/**
+ * Returns the gap of one declaration. The reason names the line if there is one.
+ */
+export function toDeclarationGap({
+	packageName,
+	declaredAt: { filePath, line },
+	packageCoverageReason,
+}: DeclarationGapOptions): PackageCoverageGap {
+	const lineReason = line ? `Line ${line}: ${packageCoverageReason}` : packageCoverageReason
+	return { packageName, filePath, packageCoverageReason: lineReason }
 }
 
 /**
@@ -84,7 +122,7 @@ export function createRegistryLookup({
 			const packageCoverageReason = packageRegistryFailureReason(error, ecosystem)
 			packageCoverageGaps.push({ packageName, packageCoverageReason })
 			// only a failure that outlasted its retries marks the registry as down
-			registryOutageReason = isTransientDependency(error, "registry") ? packageCoverageReason : undefined
+			registryOutageReason = isRegistryOutage(error) ? packageCoverageReason : undefined
 			return null
 		}
 	}
@@ -161,7 +199,7 @@ export function packageRegistryFailureReason(error: unknown, ecosystem: PackageE
 	return `Couldn’t read the package metadata from ${registryName}.`
 }
 
-// explain a failed request to Maven Central or Packagist. both registries refuse a request after too many others
+// explain a failed request to Maven Central, Packagist or NuGet. each of them refuses a request after too many others
 function toRegistryStatusReason(registryName: string, status: number): string {
 	// name no page for a package that the registry does not publish
 	if (status === 404) {
@@ -172,10 +210,42 @@ function toRegistryStatusReason(registryName: string, status: number): string {
 		: `${registryName} returned HTTP ${status} for the package.`
 }
 
+type RecordReleaseGapsOptions = {
+	packageCoverageGaps: PackageCoverageGap[]
+	// one package in the workspaces that use it
+	dependencies: PackageDependency[]
+	releaseEvidence: PackageReleaseEvidence
+	asOf?: Date
+}
+
 /**
- * Lists missing evidence between the installed version and the latest stable release.
+ * Records why the releases of a package are not complete. The workspaces on one version share its gaps.
  */
-export function packageReleaseCoverageReasons(
+export async function recordReleaseGaps({
+	packageCoverageGaps,
+	dependencies: packageDependencies,
+	releaseEvidence,
+	asOf,
+}: RecordReleaseGapsOptions): Promise<void> {
+	const dependenciesByVersion = Map.groupBy(
+		packageDependencies,
+		({ installedPackageVersion, isDeclaredPackageVersion }) => `${installedPackageVersion} ${isDeclaredPackageVersion}`,
+	)
+	for (const [firstDependency] of dependenciesByVersion.values()) {
+		if (!firstDependency) {
+			continue
+		}
+
+		// let the worker's other jobs run. a package of thousands of versions takes seconds
+		await waitForOtherJobs()
+		for (const packageCoverageReason of packageReleaseCoverageReasons(firstDependency, releaseEvidence, asOf)) {
+			packageCoverageGaps.push({ packageName: firstDependency.packageName, packageCoverageReason })
+		}
+	}
+}
+
+// explain what is missing between the installed version and the latest stable release
+function packageReleaseCoverageReasons(
 	dependency: PackageDependency,
 	source: PackageReleaseEvidence,
 	asOf = new Date(),

@@ -2,6 +2,7 @@ import { toChunks } from "@carlnotes/contracts/arrays"
 import { db } from "@carlnotes/db"
 import { inspectionSteps as steps } from "@carlnotes/db/schema/inspections"
 import { and, eq, like } from "drizzle-orm"
+import { splitDesignerFiles } from "./dotnetTreeRules"
 import type { InspectionCommit, PinnedInspectionRow } from "./pinnedInspection"
 
 type InspectionCommitPage = { entries: [string, string][]; tree: InspectionCommit["treeEntries"] }
@@ -14,7 +15,7 @@ export async function saveInspectionCommitPages(pinned: PinnedInspectionRow, com
 	let fileEntries: InspectionCommitPage["entries"] = []
 	let pageBytes = 0
 	// split source text into encrypted pages.
-	for (const entry of commit.snapshotFiles) {
+	for (const entry of [...commit.snapshotFiles, ...(commit.designerFiles ?? [])]) {
 		if (pageBytes >= 512_000) {
 			commitPages.push({ entries: fileEntries, tree: [] })
 			pageBytes = 0
@@ -51,7 +52,7 @@ export async function readInspectionCommitPages({
 	topicId,
 }: Pick<PinnedInspectionRow, "inspectionId" | "topicId">): Promise<InspectionCommit | null> {
 	// preserve order across pages
-	const snapshotFiles = new Map<string, string>()
+	const storedFiles = new Map<string, string>()
 	const treeEntries: InspectionCommit["treeEntries"] = []
 	let offset = 0
 	// read a bounded number of pages in stable order.
@@ -67,7 +68,7 @@ export async function readInspectionCommitPages({
 		for (const pageRow of storedPages) {
 			const page = pageRow.data as InspectionCommitPage
 			for (const [path, contents] of page.entries) {
-				snapshotFiles.set(path, contents)
+				storedFiles.set(path, contents)
 			}
 			treeEntries.push(...page.tree)
 		}
@@ -77,5 +78,5 @@ export async function readInspectionCommitPages({
 			break
 		}
 	}
-	return offset ? { snapshotFiles, treeEntries } : null
+	return offset ? { ...splitDesignerFiles(storedFiles), treeEntries } : null
 }

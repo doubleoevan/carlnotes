@@ -357,6 +357,20 @@ mod tests {
             ("Procfile", "web: bin/start", &[("release", 1)]),
             ("src/index.ts", "web: bin/start", &[]),
             ("settings/service.yml", "kind: Deployment", &[("release", 1)]),
+            // the folders of a C# project repeat its namespaces, so only a command counts there
+            ("src/Deployment/PlanStore.cs", "using Acme.Deployment;", &[]),
+            ("src/Deployment/Plan.cshtml", "@using Acme.Deployment", &[]),
+            (
+                "src/Deployment/Acme.Deployment.csproj",
+                "<RootNamespace>Acme.Deployment</RootNamespace>",
+                &[],
+            ),
+            ("src/Deployment/Program.cs", "app = builder.Build();", &[]),
+            (
+                "src/Deployment/Rollout.cs",
+                "var script = \"\"\"\n    kubectl apply -f api.yml\n    \"\"\";",
+                &[("release", 2)],
+            ),
             ("docs/deploy.yml", "kind: Deployment", &[]),
             // the folders of a PHP class repeat its namespace, so only a command counts there
             ("app/Deployment/PlanStore.php", "namespace App\\Deployment;", &[]),

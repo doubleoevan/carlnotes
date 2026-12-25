@@ -20,6 +20,8 @@ ast-grep-language = { version = "=0.51.4", default-features = false, features = 
 ] }
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 quick-xml = { version = "=0.43.0", default-features = false }
+# opens the packed tables of NuGet packages
+miniz_oxide = { version = "=0.9.1", default-features = false, features = ["with-alloc"] }
 # mimalloc gives the parser its memory. parser_allocator.rs says why
 libmimalloc-sys = { version = "=0.1.49", features = ["extended"] }
 regex = "=1.13.2"
@@ -28,6 +30,8 @@ serde_json = "=1.0.157"
 sha2 = "=0.11.3"
 thiserror = "=2.0.21"
 tree-sitter = "=0.27.3"
+# ast-grep ships an older C# grammar, and two versions of one grammar cannot be linked together
+tree-sitter-c-sharp = "=0.25.0"
 tree-sitter-php = "=0.25.2"
 
 # macOS reports a process's peak memory only through getrusage. on Linux the source reader reads /proc

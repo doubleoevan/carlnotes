@@ -30,6 +30,12 @@ declaration: '^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(class|type|interfac
 exportedDeclaration: '^\s*(?:export |pub |def |class )'
 quotedImport: '(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*)["'']([^"'']+)["'']'
 
+# the C# types that a page names: the model, the base class and the services of a Razor file, the class of a XAML window
+# and the class of a WebForms page. `@inject IVisitService Visits` names a value after the type
+razorType: '(?m)^[\uFEFF \t]*@(?:(?:model|inherits)[ \t]+([^\r\n;]+)|inject[ \t]+([^\r\n;]+?)[ \t]+@?\w+[ \t;]*\r?$)'
+windowClass: '\bx:Class\s*=\s*["'']([^"'']+)'
+webFormsClass: '(?i)<%@[^>]*?\sInherits\s*=\s*["'']([^"'',]+)'
+
 # code that reads a queue's depth, the list of queues that the code watches and the literal names in that list
 queueDepth: '\b(?:getWaitingCount|getJobCounts|getQueueLength|queueDepth|queue\.waiting)\b'
 watchedQueueList: '(?i)(?:\bof\s*|(?:watch|monitoredQueues|queuesToWatch)\s*[:=]\s*)\[([^\]]+)\]'
@@ -41,10 +47,10 @@ commentLine: '^\s*(?://|#|\*)'
 settingsPath: '(?i)\.(?:jsonc?|ya?ml|toml|properties)$'
 
 # files and settings that control a model call or a worker without a source import
-modelControlPath: '(?i)(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|sh)$'
-modelSetting: '(?i)\b(?:budget|token_limit|model_timeout|retry_policy)["'']?\s*[:=]'
-workerControlPath: '(?i)(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|sh)$|(?:^|/)config/horizon\.php$'
-workerSetting: '(?i)\b(?:workers?|queues?|replicas|autoscaling)["'']?\s*[:=]'
+modelControlPath: '(?i)(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|resilience|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|cs|sh)$'
+modelSetting: '(?i)\b(?:budget|token_limit|model_timeout|retry_policy|(?-i:MaxRetryAttempts|ModelTimeout|RetryPolicy|TokenLimit))["'']?\s*[:=]'
+workerControlPath: '(?i)(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|cs|sh)$|(?:^|/)config/horizon\.php$'
+workerSetting: '(?i)\b(?:workers?|queues?|replicas|autoscaling|(?-i:(?:[A-Z]\w*)?Worker(?:Count|s)|ConcurrentMessageLimit|MaxConcurren\w+|PrefetchCount))["'']?\s*[:=]'
 
 # a call that blocks the thread, and a database call with what surrounds it
 blockingCall: '\b(?:readFileSync|writeFileSync|execSync|spawnSync|statSync|readdirSync|openSync|requests\.(?:get|post))\s*\('
@@ -80,10 +86,32 @@ twigRawOutput: '\|\s*raw\b|\{%-?\s*autoescape\s+false\b'
 safeTemplateOutput: '\{!!\s*(?:\\?(?:e|clean|csrf_field|json_encode|method_field|nl2br\s*\(\s*e|view_render_event)\s*\(|\\?(?:\w+\\)*(?:Form|Html|Js|Purifier|Vite)::|\$(?:errors|slot|attributes|__env)\b|[^!]*->(?:links|render|toHtml|toJson)\s*\()|(?:["'']|\|\s*(?:(?:e|escape|json_encode|nl2br|purify|sanitize_html|url_encode)(?:\([^()]*\))?))\s*\|\s*raw\b|(?:^|>)[^<>=]*\{[{%][^{}]*\|\s*striptags(?:\(\s*\))?\s*\|\s*raw\b|\{\{-?\s*(?:block|encore_\w+|form\w*|importmap|include|parent|render\w*|source|vite_\w+)\s*\([^{}]*\)\s*\|\s*raw\b'
 templateComment: '\{\{--.*\{!!|\{#.*\|\s*raw\b'
 
+# a Razor file or a page of the older ASP.NET, and an expression in it that writes a value with no escape:
+# `@Html.Raw(Model.Body)`, `@(new HtmlString(Model.Body))`, `@((MarkupString)Body)` and `<%= Request["name"] %>`. a text
+# with no value in it is no match
+dotnetPagePath: '(?i)\.(?:ascx|aspx|cshtml|master|razor)$'
+webFormsPath: '(?i)\.(?:ascx|aspx|master)$'
+razorRawOutput: '(?:\bHtml\.Raw\(|\(MarkupString\)|\bnew\s+(?:[\w.]+\.)?(?:HtmlString|MarkupString)\(|\bMarkupString\s+\w+\s*=>?\s*new\(|\bWriteLiteral\()\s*(?:[^\s"@$)]|@[\w(]|[$@]+"(?:[^"{]|\{\{)*\{[^{]|@?"(?:[^"\\]|\\.)*"\s*\+)'
+webFormsRawOutput: '<%[=#]\s*(?:[^\s:"]|"(?:[^"\\]|\\.)*"\s*\+)'
+# the same with nothing but written texts, values that a call escapes or cleans, a text in the reader's language and
+# addresses that the framework builds. `Html.Raw("<b>" + Html.Encode(name) + "</b>")` is one of them, and
+# `Html.Raw(Html.Encode(name) + notes)` is not. a call after an escape can take it back, as `.Replace("&lt;", "<")`
+# does, so such a call can write only whole tags, as `.Replace("[b]", "<b>")` does, and no `<script>`. the options of
+# `JsonSerializer.Serialize(order, options)` can turn its escape off. `@@` writes a plain `@`
+safeRazorOutput: '@@Html\.Raw\(|Html\.Raw\(\s*(?i:\w*localizer|loc|[hlst])[\[(]\s*(?:"[^"]*"|nameof\([^()]*\))\s*[\])][\w.]*\s*\)|\(MarkupString\)\s*(?i:\w*localizer|loc|[hlst])\[\s*(?:"[^"]*"|[\w.]+|nameof\([^()]*\))\s*\]|(?:\b(?:Html\.Raw|HtmlString|MarkupString|WriteLiteral)\(|\(MarkupString\)\(?|\bMarkupString\s+\w+\s*=>?\s*new\()\s*(?:string\.Format\(|string\.Join\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\.Select\(\s*\w+\s*=>|(?:[^"+?()]|\([^()]*\))*\?)?\s*(?:(?:[$@]+"(?:[^"{\\]|\\.|\{\{|\{\s*(?:(?:(?:new\s+)?(?:[\w.]|\(\))*\.)?(?:\w*Encode|Sanitize\w*)|Json\.Serialize|Url\.\w+)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*(?:\)|$)(?:\??\.\w+(?:\(\s*(?:(?:"[^"&]*"|''[^'']*''|Environment\.NewLine|\d+)(?:"(?:[^"<>]|</?(?:[^"<>/sS][^"<>]*|[sS](?:[^"<>cC][^"<>]*)?)>)*"|''[^''<>]*''|Environment\.NewLine|[\s\d,])*)?\))?)*\s*\})*"|@?"(?:[^"\\]|\\.)*"|@?(?:(?:(?:new\s+)?(?:[\w.]|\(\))*\.)?(?:\w*Encode|Sanitize\w*)|Json\.Serialize|Url\.\w+)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*(?:\)|$)(?:\??\.\w+(?:\(\s*(?:(?:"[^"&]*"|''[^'']*''|Environment\.NewLine|\d+)(?:"(?:[^"<>]|</?(?:[^"<>/sS][^"<>]*|[sS](?:[^"<>cC][^"<>]*)?)>)*"|''[^''<>]*''|Environment\.NewLine|[\s\d,])*)?\))?)*|(?:[\w.]+\.)?JsonSerializer\.Serialize\((?:[^(),{}]|\([^()]*\)|\{[^{}]*\})*(?:\)|$))\s*(?:[+,:]\s*)?)+(?:[);<]|$)'
+# an output inside a tag whose value is escaped for a script alone. that escape writes a quote as `\"`, which ends the
+# attribute
+scriptTextInAttribute: '<\w(?:[^<>]|<%[^<>]*>)*(?:<%[=#]|\bHtml\.Raw\()\s*(?:[\w.]+\.)?JavaScriptStringEncode\(\s*(?:[^\s"]|"[^"]*"\s*\+)'
+# a line whose every `<%=` writes a text of the app's resources, one of two written texts, an id or a count of the page,
+# a number, the address of the site, an address that the framework builds or a value that a call escapes. a control's
+# list of rows is no output
+safeWebFormsOutput: '^(?:[^<]|\b(?:CommandArgument|DataSource|Enabled|Visible)\s*=\s*["'']<%#|<+(?:$|[^%<]|%(?:$|[^=#]|[=#]\s*(?::|\d|"[^"]*"\s*%>|[^%]*\?\s*(?:"[^"]*"|\d+)\s*:\s*(?:"[^"]*"|\d+)[\s)]*%>|DateTime\.|(?:\w+\.)*Resources\.[\w.]+\s*%>|(?:[\w.]+\.)?(?:ClientID|UniqueID|\w*Root)\s*%>|[\w.]+\.(?:Count|Length)\s*%>|(?:Html\.Raw\(\s*)?(?:[\w.]+\.)?(?:\w*Encode|Json\.Serialize)\(|(?:[\w.]+\.)?Resolve(?:Client)?Url\(|Url\.\w+\(|Html\.(?:Action|AntiForgery|Begin|CheckBox|Display|DropDown|Editor|Encode|End|Hidden|Label|ListBox|Partial|Password|Radio|Render|Route|Text|Validat)\w*\())))*$'
+
 # a file that deploys a service, and the lines that replace a running service
 deploymentPath: '(?i)(?:^|/)(?:[\w.-]+\.Dockerfile|(?:Dockerfile|Jenkinsfile|Procfile)(?:\.[\w.-]+)?|(?:docker-)?compose[\w.-]*\.ya?ml|fly\.toml|render\.ya?ml|\.gitlab-ci\.ya?ml|.*\.tf(?:\.json)?|.*(?:deploy|release|northflank|k8s|kubernetes|workflows)/?.*)$'
-# a file of a namespace, whose folders repeat the namespace. a PHP script that deploys has no capital letter in its path
-namespacePath: '(?:^|/)[A-Z][^/]*(?:/.*)?\.(?i:php|phtml)$'
+# a file of a namespace, whose folders repeat the namespace. a PHP script that deploys has no capital letter in its
+# path, and C# code, a page with C# in it and the file of a C# project deploy nothing
+namespacePath: '(?:^|/)[A-Z][^/]*(?:/.*)?\.(?i:php|phtml)$|(?i:\.(?:cs|cshtml|csproj|razor)$)'
 # one of these words is in each deployment line of a file whose path names no deployment. a comment can stand between
 # `kind` and its colon, so the `/` or the `<` that opens the comment counts too
 deploymentWord: '(?i)kubectl|helm|flyctl|aws|docker|northflank|kind\s*[:/<]'

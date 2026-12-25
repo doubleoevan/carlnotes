@@ -1,8 +1,11 @@
 // which lines of a file the focus line of an Inspection Finding can be
-import { isPhpPath } from "./inspectionFileRules"
+import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 
 // how much of a cited line the patterns below read. a line made to be slow can be as long as its file
 const MAX_CITED_LINE_LENGTH = 2000
+
+// a text in quotes, which can hold a brace or the start of a comment
+const QUOTED_TEXT_PATTERN = /'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g
 
 /**
  * Returns the trimmed text of a line by its number, cut to a length that the patterns read quickly.
@@ -19,6 +22,10 @@ export function isActionableLine(focusLineText: string, filePath: string): boole
 	if (isPhpPath(filePath)) {
 		return isActionablePhpLine(focusLineText)
 	}
+	if (isCsharpPath(filePath)) {
+		return isActionableCsharpLine(focusLineText)
+	}
+	// match a declaration with its modifiers up to the start of its body
 	const functionDeclarationPattern =
 		/^(?:(?:export|default|async|public|private|static)\s+)*(?:function|def|func|fn)\s+\w+\s*\([^)]*\)\s*(?:[:{;]|$)\s*$/
 	// match a Rust declaration with its visibility, generics and return type, up to the start of its body. a name follows
@@ -45,7 +52,7 @@ export function isActionableLine(focusLineText: string, filePath: string): boole
 // starts with an attribute is code, and so is a class that extends or implements another type, as a queued job does
 function isActionablePhpLine(focusLineText: string): boolean {
 	// read each text in quotes of a method's line as an empty one, because a default value can hold a brace
-	const methodText = focusLineText.replace(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/g, "''")
+	const methodText = focusLineText.replace(QUOTED_TEXT_PATTERN, "''")
 
 	// match a method and a type up to the start of its body, a namespace and an import. each can have a comment after it
 	const methodDeclarationPattern =
@@ -66,5 +73,28 @@ function isActionablePhpLine(focusLineText: string): boolean {
 		!isDeclaration &&
 		!/^(?:[{}()[\],;]+|<\?(?:php)?|\?>)$/i.test(focusLineText) &&
 		!/^(?:\/\/|#(?!\[)|\/\*|\*)/.test(focusLineText)
+	)
+}
+
+// reject a C# line that holds nothing but a comment, a directive, delimiters or a declaration with no code of its body. a
+// line that starts with an attribute is code, and so is a type that names its base, because the base can make it a worker
+function isActionableCsharpLine(focusLineText: string): boolean {
+	// leave out the texts in quotes and a comment after the code, and keep the type arguments of a call in one word with
+	// its name
+	const lineWithoutTexts = focusLineText.replace(QUOTED_TEXT_PATTERN, "''")
+	const codeText = lineWithoutTexts.replace(/\s*(?:\/\/|\/\*).*$/, "").replace(/,\s+/g, ",")
+	// match the marks of an expression: an arrow, what follows a parameter list, the first word and a sign between two words
+	const expressionPattern =
+		/=>|\)\s*:|^(?:and|as|ascending|await|by|case|descending|else|equals|from|goto|group|in|into|is|join|let|new|not|on|or|orderby|out|ref|return|select|throw|when|where|with|yield)\s|^[^(]*\s[^\w\s@(){}]+\s/
+	// any other line that starts with two words declares the second one, with parameters or accessors at most
+	const declarationPattern =
+		/^[@\w][^\s(){}=;"']*\s[^(){}=;"']*[\w>\]?]\s*(?:;|\([^{}]*(?:\{\s*(?:\}\s*)?)?|\{\s*(?:(?:(?:internal|private|protected|public|readonly)\s+)*(?:add|get|init|remove|set)\s*;\s*)*(?:\}\s*)?)?$/
+
+	// reject a declaration, empty delimiters, a directive and a line inside a comment
+	return (
+		Boolean(codeText) &&
+		(expressionPattern.test(codeText) || !declarationPattern.test(codeText)) &&
+		!/^[{}()[\],;]+$/.test(codeText) &&
+		!/^(?:#|\*)/.test(codeText)
 	)
 }

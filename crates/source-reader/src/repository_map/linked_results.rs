@@ -1,6 +1,6 @@
-//! Writes what the link of a file found into the file's reading. The link of the Java and Kotlin files and the link of
-//! the PHP files share it.
+//! Writes what the link of a file found into the file's reading.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::file_reading::FileReading;
@@ -13,10 +13,11 @@ use crate::read_result::{
 use crate::shared_text::{SharedText, TextPool};
 
 /// Holds one use of a class or a function from a package outside the selection.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PackageUse<'link> {
-    /// Names the class or the function in full, as an import writes it.
-    pub imported_name: &'link str,
+    /// Names the class or the function in full, as an import writes it. A use of C# names the packages that ship the
+    /// type or the method, with a space between two of them.
+    pub imported_name: Cow<'link, str>,
     /// Holds the name that the file's code writes for the class or the function.
     pub bound_name: &'link str,
     /// Names the member that the use calls or reads, or the class that the use constructs.
@@ -176,7 +177,7 @@ pub fn add_package_uses(
     };
     let package_call_sites = package_uses.iter().map(|package_use| PackageCallSite {
         ecosystem: package_ecosystem,
-        package_name: to_text(package_use.imported_name),
+        package_name: to_text(&package_use.imported_name),
         subpath: None,
         file_path: file_path.clone(),
         symbol_name: to_text(package_use.bound_name),

@@ -2,20 +2,7 @@
 // and the files that draw a page or a screen
 import { expect, test } from "bun:test"
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
-import { inspectionSubjectPaths } from "./inspectionScopes"
-import { readTestMap } from "./sourceReadTestFixtures"
-
-// the files that a subject reads of a selection with no static check candidate
-function listSubjectPaths(inspectionSubject: InspectionSubject, snapshotFiles: Map<string, string>): string[] {
-	return [
-		...inspectionSubjectPaths({
-			subject: inspectionSubject,
-			files: snapshotFiles,
-			map: readTestMap(snapshotFiles),
-			candidates: [],
-		}),
-	].sort()
-}
+import { listSubjectPaths } from "./sourceReadTestFixtures"
 
 test("PHP operations keep their files in scope under the names that only PHP gives them", () => {
 	const operationsBySubject: [InspectionSubject, string][] = [

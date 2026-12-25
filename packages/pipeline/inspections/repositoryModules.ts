@@ -3,8 +3,8 @@
 import { type RepositoryModule, ROOT_MODULE_PATH } from "@carlnotes/contracts/inspections"
 import { z } from "zod"
 import { toFileModulePath, toInspectableFiles } from "./inspectableFiles"
-import { toPhpTreeRules } from "./phpTreeRules"
 import { RepositoryReadError, type RepositoryTreeEntry } from "./repositoryReader"
+import { toRepositoryTreeRules } from "./repositoryTreeRules"
 
 // a root workspace manifest, the file that marks each member folder, and the reader of its member patterns
 type WorkspaceManifest = {
@@ -57,12 +57,12 @@ export function detectRepositoryModules({
 	// find the workspace members, then put every file in the one module it belongs to
 	const memberPaths = findWorkspaceMemberPaths({ treeEntries, manifestTexts })
 	const memberFolders = new Set(memberPaths)
-	const phpTreeRules = toPhpTreeRules(treeEntries)
 	const moduleTreeEntries = Map.groupBy(treeEntries, (treeEntry) =>
 		toFileModulePath({ path: treeEntry.path, memberFolders }),
 	)
 
 	// measure each module's own files by the inspectable rules, as an Inspection of that module alone reads them
+	const treeRules = toRepositoryTreeRules(treeEntries)
 	const repositoryModules = [...moduleTreeEntries].map(([modulePath, treeEntriesOfModule]) => ({
 		path: modulePath,
 		inspectableBytes: toInspectableFiles({
@@ -71,7 +71,7 @@ export function detectRepositoryModules({
 			inspectionKind,
 			modulePaths: [modulePath],
 			memberPaths: memberPaths.length ? [modulePath] : [],
-			phpTreeRules,
+			treeRules,
 		}).inspectableBytes,
 	}))
 

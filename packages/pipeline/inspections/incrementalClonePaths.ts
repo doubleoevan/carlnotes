@@ -1,5 +1,6 @@
 // find the copies of changed files in a whole selection. an incremental Quality read includes both sides of each copy
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
+import { isGeneratedCsharp } from "./generatedCsharp"
 import {
 	CLONE_TOKEN,
 	CLONE_WINDOW_TOKENS,
@@ -7,9 +8,9 @@ import {
 	lexicalTokens,
 	MAX_CLONE_WINDOWS,
 	matchingTokens,
+	toComparedText,
 	tokenWindowKey,
 	toVerifiedClonePair,
-	withoutPhpImports,
 } from "./inspectionClonePairs"
 import type { SnapshotFile } from "./snapshotStream"
 
@@ -34,10 +35,13 @@ export async function incrementalClonePaths(
 	{ paths: changedPaths, remainingBytes }: IncrementalCloneRequest,
 	files: AsyncIterable<SnapshotFile>,
 ): Promise<string[] | null> {
-	// hold every file compressed before the first round. a changed file can come last and each round rereads every file
+	// hold every file compressed before the first round. a changed file can come last and each round rereads every file.
+	// the duplicate check skips generated C# code, so its copies are no counterparts
 	const compressedFiles = new Map<string, Uint8Array>()
 	for await (const [filePath, fileText] of files) {
-		compressedFiles.set(filePath, Bun.zstdCompressSync(fileText, { level: 1 }))
+		if (!isGeneratedCsharp(filePath, fileText)) {
+			compressedFiles.set(filePath, Bun.zstdCompressSync(fileText, { level: 1 }))
+		}
 	}
 
 	// each round starts from the files that the last round added. an added file can have copies of its own
@@ -100,7 +104,7 @@ function* findCounterparts(
 	}
 }
 
-// a compressed file's text, or an empty text for a path outside the selection
+// a compressed file's text, or an empty text for a generated file or a path outside the selection
 function readCompressedFile(compressedFile: Uint8Array | undefined): string {
 	return compressedFile ? Bun.zstdDecompressSync(compressedFile).toString() : ""
 }
@@ -167,7 +171,7 @@ function findCloneStarts({ tokenNumbers, tokenPairs }: ChangedFilesSearch, fileT
 	let previousNumber: number | undefined
 
 	// check each token as a pair with the previous token
-	for (const [tokenText] of withoutPhpImports(fileText).matchAll(CLONE_TOKEN)) {
+	for (const [tokenText] of toComparedText(fileText).matchAll(CLONE_TOKEN)) {
 		const tokenNumber = tokenNumbers.get(tokenText)
 		const isChangedPair =
 			tokenNumber !== undefined &&

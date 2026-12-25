@@ -8,7 +8,7 @@ use regex::Regex;
 use source_reader::import_resolver::is_resolver_manifest;
 
 /// Names each resolver manifest of both lists and file names close to them that neither list holds.
-const FILE_NAMES: [&str; 29] = [
+const FILE_NAMES: [&str; 38] = [
     "package.json",
     "pnpm-workspace.yaml",
     "jsconfig.json",
@@ -24,6 +24,15 @@ const FILE_NAMES: [&str; 29] = [
     "settings.gradle.kts",
     "build.gradle",
     "build.gradle.kts",
+    "Clinic.Api.csproj",
+    "Directory.Build.props",
+    "Directory.Build.targets",
+    "Shared.projitems",
+    "Clinic.sln",
+    "Clinic.slnx",
+    "packages.config",
+    "Clinic.slnf",
+    "Clinic.Rules.fsproj",
     "gradle.properties",
     "gradle.lockfile",
     "libs.versions.toml",
@@ -61,5 +70,5 @@ fn names_the_same_resolver_manifests_as_the_pipeline() {
     }
 
     // fail if the lists stop naming the manifests. two lists that name nothing also agree
-    assert_eq!(manifest_count, 15);
+    assert_eq!(manifest_count, 22);
 }

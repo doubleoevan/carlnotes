@@ -8,6 +8,7 @@ import { join } from "node:path"
 import { toInspectionSnapshotKey } from "@carlnotes/db/inspectionObjectKeys"
 import * as store from "@carlnotes/db/store"
 import * as childRequests from "@carlnotes/server/childProcessRequest"
+import { splitDesignerFiles } from "./dotnetTreeRules"
 import {
 	createFixtureRepositoryReader,
 	type FixtureRepositoryReader,
@@ -23,7 +24,7 @@ import {
 	toModulePathsHash,
 } from "./inspectionSnapshot"
 import { readTestModelFiles } from "./packageRepositoryTestFixtures"
-import { prepareInspectionSnapshot, redactPerformanceConfigSecrets } from "./prepareInspectionSnapshot"
+import { prepareInspectionSnapshot } from "./prepareInspectionSnapshot"
 import { toSnapshotFrame } from "./snapshotStream"
 
 // the fixture repository, its GitHub id, and the child process's script that reads its archive
@@ -60,7 +61,26 @@ let storedObjects: Map<string, Uint8Array>
 // a fixture of its own for each test, and an object store in memory
 beforeEach(async () => {
 	folderPath = mkdtempSync(join(tmpdir(), "inspection-snapshot-"))
-	for (const [path, text] of Object.entries(TREE_FILES)) {
+	reader = await commitFixtureFiles(TREE_FILES)
+
+	// the object store's reads and writes go to the map
+	storedObjects = new Map()
+	spyOn(store, "attachmentExists").mockImplementation(async (key) => storedObjects.has(key))
+	spyOn(store, "getAttachmentBytes").mockImplementation(async (key) => storedObjects.get(key) ?? new Uint8Array())
+	spyOn(store, "uploadAttachment").mockImplementation(async (key, bytes) => {
+		storedObjects.set(key, bytes)
+	})
+})
+
+// remove the fixture and put back every spy
+afterEach(() => {
+	rmSync(folderPath, { recursive: true, force: true })
+	mock.restore()
+})
+
+// add files to the fixture's tree, and return a reader of the new commit
+async function commitFixtureFiles(treeFiles: Record<string, string>): Promise<FixtureRepositoryReader> {
+	for (const [path, text] of Object.entries(treeFiles)) {
 		await Bun.write(join(folderPath, "tree", path), text)
 	}
 
@@ -77,22 +97,8 @@ beforeEach(async () => {
 			contextPages: [],
 		}),
 	)
-	reader = await createFixtureRepositoryReader(folderPath)
-
-	// the object store's reads and writes go to the map
-	storedObjects = new Map()
-	spyOn(store, "attachmentExists").mockImplementation(async (key) => storedObjects.has(key))
-	spyOn(store, "getAttachmentBytes").mockImplementation(async (key) => storedObjects.get(key) ?? new Uint8Array())
-	spyOn(store, "uploadAttachment").mockImplementation(async (key, bytes) => {
-		storedObjects.set(key, bytes)
-	})
-})
-
-// remove the fixture and put back every spy
-afterEach(() => {
-	rmSync(folderPath, { recursive: true, force: true })
-	mock.restore()
-})
+	return createFixtureRepositoryReader(folderPath)
+}
 
 test("historical Quality grading requires the exact file rules even when only a different archive survives", async () => {
 	// Retain an archive on the checkpoint key, which used a different version from the source files.
@@ -170,21 +176,6 @@ test("Quality retains Python requirements and constraints while hiding private i
 	expect(visible.get("requirements-dev.in")).not.toMatch(/user|kettle|local\.invalid/)
 })
 
-test("redact credentials and queries across requirements continuations without moving the next declaration", () => {
-	// split the scheme, the password and a query across CRLF and LF boundaries
-	const source =
-		"ht\\\r\n  tps://name:secret\\\n   value@local.invalid/simple\nhttps://local.invalid/simple\\\n?token=hidden\n--extra-index-url\\\nhttps://account\\\n@local.invalid/simple\nrequests==2.31.0"
-	const files = new Map([["requirements.txt", source]])
-	for (const kind of ["quality", "security", "upgrades", "performance"] as const) {
-		const masked = readTestModelFiles(kind, files).get("requirements.txt")
-		// preserve the pinned original and the physical source coordinates
-		expect(masked).not.toMatch(/name|secret|value|local\.invalid|hidden|account/)
-		expect(masked?.match(/\r?\n/g)).toEqual(source.match(/\r?\n/g))
-		expect(masked?.split("\n")[8]).toBe("requests==2.31.0")
-		expect(files.get("requirements.txt")).toBe(source)
-	}
-})
-
 test("a hard archive reader exit preserves only complete selected files already delivered", async () => {
 	// Simulate losing the reader after one valid entry and before the final reply.
 	const options = await toSnapshotOptions(null)
@@ -226,6 +217,29 @@ test("a snapshot holds the inspectable files that the tree measured, with their 
 	expect(files.has("bun.lock")).toBe(false)
 	expect(files.has("packages/orders/dist/orders.js")).toBe(false)
 	expect(files.has("packages/billing/logo.png")).toBe(false)
+})
+
+test("a snapshot stores the large designer file of a data model apart from the files to inspect", async () => {
+	// an app with a data model, whose designer file is larger than any file that an Inspection reads
+	const largeText = "// written by a tool\n".repeat(15_000)
+	reader = await commitFixtureFiles({
+		"src/Shop.dbml": "<Database />",
+		"src/Shop.designer.cs": largeText,
+		"src/Orders.cs": largeText,
+		"src/Shop.cs": "public partial class ShopDataContext { }",
+	})
+
+	// the first read stores the snapshot, and the second one takes it from storage
+	const snapshotOptions = await toSnapshotOptions(null)
+	for (const storedFiles of [
+		await readInspectionSnapshot(snapshotOptions),
+		await readInspectionSnapshot(snapshotOptions),
+	]) {
+		const { snapshotFiles, designerFiles } = splitDesignerFiles(storedFiles)
+		expect([...designerFiles]).toEqual([["src/Shop.designer.cs", largeText]])
+		expect([...snapshotFiles.keys()].filter((path) => path.startsWith("src/"))).toEqual(["src/Shop.cs"])
+	}
+	expect(storedObjects.size).toBe(1)
 })
 
 test("a snapshot of picked module paths holds those modules' files alone", async () => {
@@ -437,11 +451,4 @@ test("Performance masks the same configuration on fresh and cached reads before 
 		expect(yaml).not.toContain("51Hq8ZtLkPq")
 		expect(yaml?.split("\n")).toHaveLength(TREE_FILES["deploy/worker.yaml"].split("\n").length)
 	}
-
-	// mask a password that counts only in a properties file
-	const propertiesFiles = new Map([
-		["application.properties", "server.port=8080\nspring.datasource.password=Tr0ub4dor"],
-	])
-	redactPerformanceConfigSecrets(propertiesFiles)
-	expect(propertiesFiles.get("application.properties")).toBe("server.port=8080\nspring.datasource.password=••••")
 })

@@ -13,10 +13,11 @@ import { priceReleasePlan, type ReleasePlanName, type ReleaseSuite } from "./rel
 // the hold that the stub suite takes for its one call, in cents
 export const STUB_HOLD_CENTS = 50
 
-// the keys of the Rust plan's, the JVM plan's and the PHP plan's own suites in run order
+// the keys of each language plan's own suites in run order
 export const RUST_SUITE_KEYS = ["full/parcel-tracker", "full/tech-stack-rust", "incremental/parcel-tracker"]
 export const JVM_SUITE_KEYS = ["full/order-fulfillment", "full/tech-stack-jvm", "incremental/order-fulfillment"]
 export const PHP_SUITE_KEYS = ["full/recipe-marketplace", "full/tech-stack-php", "incremental/recipe-marketplace"]
+export const CSHARP_SUITE_KEYS = ["full/clinic-scheduling", "full/tech-stack-dotnet", "incremental/clinic-scheduling"]
 
 // the files of one release run, all in a temporary folder
 type ReleaseRunPaths = { spendRecordPath: string; priceHistoryPath: string; progressPath: string }
@@ -78,7 +79,8 @@ export async function createReleaseRunPaths(suiteDollars: Record<string, number>
 	const rustPlan = await priceReleasePlan("rust-release", priceHistoryPath)
 	const jvmPlan = await priceReleasePlan("jvm-release", priceHistoryPath)
 	const phpPlan = await priceReleasePlan("php-release", priceHistoryPath)
-	const finishedReports = [...rustPlan, ...jvmPlan, ...phpPlan].map((pricedSuite) => [
+	const csharpPlan = await priceReleasePlan("csharp-release", priceHistoryPath)
+	const finishedReports = [...rustPlan, ...jvmPlan, ...phpPlan, ...csharpPlan].map((pricedSuite) => [
 		pricedSuite.key,
 		toFinishedReport({ ...pricedSuite, estimate: suiteDollars[pricedSuite.key] ?? 1 }),
 	])

@@ -10,9 +10,10 @@ import {
 	readCargoLock,
 	resolveLockedVersion,
 } from "./cargoLock"
+import { listFolderChain } from "./folderChain"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import type { PackageDependency } from "./packageDependencies"
-import { isCargoManifest, listFolderChain, rustToolchainFileNames } from "./packageManifestPaths"
+import { isCargoManifest, rustToolchainFileNames } from "./packageManifestPaths"
 import { compareRustVersions, isRustVersionNumber } from "./packageVersions"
 import { parseRepositoryToml } from "./parseRepositoryToml"
 import { type RustPackageFacts, readRustPackageFacts } from "./rustPackageFacts"

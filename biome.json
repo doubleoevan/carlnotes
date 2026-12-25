@@ -21,6 +21,7 @@
 			"!evals/inspection-findings/repositories",
 			"!apps/web/public",
 			"!apps/web/src/routeTree.gen.ts",
+			"!packages/pipeline/inspections/nugetPackageVersions.json",
 			"!packages/nightshift/tokens.css",
 			"!packages/nightshift/uniwind.css",
 			"!packages/nightshift/figma",

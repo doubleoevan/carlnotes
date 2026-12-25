@@ -105,6 +105,30 @@ test("verified token spans cover other languages and same-file disjoint copies",
 	expect(findTestClones(new Map([["a.py", cloneText]])).pairs).toHaveLength(0)
 })
 
+test.each([
+	["app.py", (line: string) => `# ${line}`],
+	["app.ts", (line: string) => `// ${line}`],
+	["App.java", (line: string) => `/* ${line} */`],
+])(
+	"an equal license at the top of two files is no copy, and an equal comment in the code is one: %s",
+	(fileName, toComment) => {
+		// a license with more than 50 words and signs on six lines
+		const licenseText = Array.from({ length: 6 }, (_, i) =>
+			toComment(`Licensed to Acme under one or more agreements, part ${i} of six.`),
+		).join("\n")
+		const files = new Map([
+			[`a/${fileName}`, `${licenseText}\n\nfirst = 1\n`],
+			[`b/${fileName}`, `${licenseText}\n\nsecond = 2\n`],
+		])
+		expect(findTestClones(files).pairs).toEqual([])
+
+		// the same text below the first line of code
+		files.set(`a/${fileName}`, `first = 1\n${licenseText}\n`)
+		files.set(`b/${fileName}`, `second = 2\n${licenseText}\n`)
+		expect(findTestClones(files).pairs).toMatchObject([{ left: { line: 2 }, right: { line: 2 } }])
+	},
+)
+
 test("Cleanup follows runner and framework entries and recognizes imported dependencies", async () => {
 	// Include a package that resolves inside the workspace and one used only through its types.
 	const workspaceFiles = new Map([

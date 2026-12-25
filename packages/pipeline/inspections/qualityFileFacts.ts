@@ -1,9 +1,10 @@
 // what the Quality checks keep of a snapshot after one pass over its files. each file is read once as the file arrives.
 // the checks hold no source text. their memory does not grow with the selection's size
 import { posix } from "node:path"
+import { isGeneratedCsharp } from "./generatedCsharp"
 import { isGoPath, isGoProgramFile } from "./goModules"
 import { createCloneFinder, type InspectionClones } from "./inspectionClonePairs"
-import { isPhpPath } from "./inspectionFileRules"
+import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { packageLockfileNames } from "./packageLockfiles"
@@ -22,6 +23,8 @@ export type QualityFileFacts = {
 	// each file's exported names that no importer's text holds and the files that an importer takes as a whole
 	unusedExportNames: Map<string, Set<string>>
 	wholeImportPaths: Set<string>
+	// the C# files that a tool wrote. no check reports a lead for one
+	generatedPaths: Set<string>
 	inspectionClones: InspectionClones
 } & RustPackageMaps
 
@@ -80,11 +83,11 @@ const WORD_PATTERN = /\w+/g
 const UNKNOWN_LOADER_PATTERN = /\b(?:import|require)\s*\(\s*[^'"\s]/
 
 /**
- * Checks whether a path names a Java, Kotlin or PHP file. These languages load a class by its name, so a framework can
- * use a class that no selected file imports.
+ * Checks whether a path names a Java, Kotlin, PHP or C# file. These languages load a class by its name, so a framework
+ * can use a class that no selected file imports.
  */
 export function isLoadedByClassName(filePath: string): boolean {
-	return isJvmPath(filePath) || isPhpPath(filePath)
+	return isJvmPath(filePath) || isPhpPath(filePath) || isCsharpPath(filePath)
 }
 
 /**
@@ -114,11 +117,17 @@ export async function readQualityFileFacts({
 			repositoryMap.files.map((mapFile) => [mapFile.path, toReportedExportNames(mapFile, rustFacts)]),
 		),
 		wholeImportPaths: new Set(),
+		generatedPaths: new Set(),
 	}
 	const rustPathsByExportName = toRustPathsByExportName(fileFacts.unusedExportNames)
 
 	// take each check's facts from a file before the next file arrives
 	for await (const [filePath, fileText] of files) {
+		// leave the code that a tool wrote out of every check
+		if (isGeneratedCsharp(filePath, fileText)) {
+			fileFacts.generatedPaths.add(filePath)
+			continue
+		}
 		cloneFinder.addFile(filePath, fileText)
 		if (
 			// Include constraints when checking direct Python declarations.
@@ -128,7 +137,7 @@ export async function readQualityFileFacts({
 			fileFacts.packageFiles.set(filePath, fileText)
 		}
 
-		// add the facts of a source file. a file outside the map is not a source file. a Java, Kotlin or PHP file adds
+		// add the facts of a source file. a file outside the map is not a source file. a Java, Kotlin, PHP or C# file adds
 		// none, because the map cannot see what loads a class. their `require` loads no JavaScript or TypeScript file
 		const mapFile = mapFilesByPath.get(filePath)
 		if (mapFile && !isLoadedByClassName(filePath)) {

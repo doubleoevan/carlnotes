@@ -34,17 +34,21 @@ type InspectionReadPlanInput = {
 	onUnread?: (paths: string[]) => void
 	treeEntries?: ReadonlyArray<{ path: string }>
 	metrics?: Record<string, number>
+	// cancel the source read or change the source reader's limits
 	signal?: AbortSignal
+	timeLimitMs?: number
+	memoryLimitBytes?: number
 	pinnedInspectionModel?: typeof inspectionRepositories.$inferSelect.inspectionModel | null
 	inspectionPayer?: "platform" | "customer"
 	topicId: string
 	inspectionKind: InspectionKind
 	commitSha: string
 	modulePaths: string[] | null
-	// the repository, its reader, and the snapshot
+	// the repository, its reader, the snapshot, and the designer files that only the source reader reads
 	repository: RepositoryName
 	reader: RepositoryReader
 	snapshotFiles: Map<string, string>
+	designerFiles?: Map<string, string>
 	ownerFull: boolean
 }
 
@@ -147,9 +151,12 @@ export async function planInspectionRead(readPlanInput: InspectionReadPlanInput)
 	const sourceRead = await (readPlanInput.onUnread ? readAvailableSource : readInspectionSource)({
 		onFailed: readPlanInput.onUnread,
 		files: snapshotFiles,
+		designerFiles: readPlanInput.designerFiles,
 		inspectionKind,
 		metrics: readPlanInput.metrics ?? {},
 		signal: readPlanInput.signal,
+		timeLimitMs: readPlanInput.timeLimitMs,
+		memoryLimitBytes: readPlanInput.memoryLimitBytes,
 	})
 
 	// load the repository's owner, last read and chosen model after the source read.

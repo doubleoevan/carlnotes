@@ -4,10 +4,14 @@ import type {
 	PackageEcosystem,
 } from "@carlnotes/contracts/inspectionPackageChanges"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
+import { appendItems } from "./appendItems"
+import { bindDotnetCallSites } from "./dotnetCallSites"
+import { readDotnetDependencies } from "./dotnetDependencies"
 import { readGoDependencies } from "./goDependencies"
 import type { VersionManager } from "./mavenPomVersions"
 import { readNpmDependencies } from "./npmDependencies"
 import { bindPackageCallSites, type PackageUsage, toWorkspacePackageKey } from "./packageCallSites"
+import { UNREAD_FILE_REASON } from "./packageCoverage"
 import type { ReleaseEnginesReader } from "./packageReleaseEvidence"
 import type { PackageReplacementReview } from "./packageReplacementReviews"
 import { bindPhpCallSites } from "./phpCallSites"
@@ -38,7 +42,8 @@ export type PackageDependency = {
 	hasPythonLock?: boolean
 	// the Rust version that a Cargo package promises to build on, or undefined if the project names none
 	rustVersion?: string
-	// returns the runtimes that a change's new version supports. set for a crate, a Composer package and a Maven package
+	// returns the runtimes that the new version of one of the workspace's own changes supports. set for a crate and for a
+	// Composer, NuGet or Maven package
 	readReleaseEngines?: ReleaseEnginesReader
 	declarationPath?: string
 	declarationLine?: number
@@ -53,6 +58,18 @@ export type PackageDependency = {
 	// the lowest PHP version that the project runs on, or undefined if the project names none
 	phpVersion?: string
 
+	// describe the .NET project of a NuGet package. targetFrameworks are the frameworks that use the package at this
+	// version, and sdkVersion is the SDK that global.json names. a solution that pins every version hides a package that
+	// is too old for another one
+	dotnetProject?: {
+		targetFrameworks: string[]
+		hasNugetLock: boolean
+		areVersionsPinned?: boolean
+		sdkVersion?: string
+	}
+	// finds a package by its name in every .NET project that is built with this one
+	findSolutionPackages?: (packageName: string) => PackageDependency[]
+
 	// describe a Maven package's declaration by the parent or BOM that manages its version, by whether the package is one
 	// itself, and by whether the version is only what a Gradle build asks for
 	versionManager?: VersionManager
@@ -61,7 +78,7 @@ export type PackageDependency = {
 	// record the Java release that the workspace builds for
 	javaRelease?: number
 	hasGradleLock?: boolean
-	// the folder that a Maven, Gradle or Composer command runs in, if it is not the workspace
+	// the folder that a Maven, Gradle, Composer or dotnet command runs in, if it is not the workspace
 	buildRootFolder?: string
 
 	// record the runtime and the checks of the workspace
@@ -97,7 +114,7 @@ export function readDependencies(
 
 	// add the Go dependencies. a Go module is a workspace of its own
 	const goDependencies = readGoDependencies({ files, packageManifests: packageUsage.packageManifests })
-	packageCoverageGaps.push(...goDependencies.packageCoverageGaps)
+	appendItems(packageCoverageGaps, goDependencies.packageCoverageGaps)
 	for (const dependency of goDependencies.dependencies) {
 		dependencies.set(`${dependency.workspace}:${dependency.packageName}`, dependency)
 	}
@@ -105,7 +122,7 @@ export function readDependencies(
 
 	// add the crates. a Cargo package is a workspace of its own
 	const rustDependencies = readRustDependencies({ files, sourceRead: packageUsage })
-	packageCoverageGaps.push(...rustDependencies.packageCoverageGaps)
+	appendItems(packageCoverageGaps, rustDependencies.packageCoverageGaps)
 	for (const dependency of rustDependencies.dependencies) {
 		// a crate that one package uses at more than one version has a row for each, and its calls join no row
 		const versionKey = dependency.isPackageCallCoverageIncomplete ? `:${dependency.installedPackageVersion}` : ""
@@ -116,8 +133,17 @@ export function readDependencies(
 	// add the Composer packages with the uses that their autoload rules bind
 	const phpDependencies = readPhpDependencies({ snapshotFiles: files, packageManifests: packageUsage.packageManifests })
 	bindPhpCallSites({ snapshotFiles: files, packageUsage, phpDependencies })
-	packageCoverageGaps.push(...phpDependencies.packageCoverageGaps)
+	appendItems(packageCoverageGaps, phpDependencies.packageCoverageGaps)
 	for (const [dependencyKey, dependency] of phpDependencies.dependenciesByPackageKey) {
+		dependencies.set(dependencyKey, dependency)
+	}
+	collectMemory()
+
+	// add the NuGet packages with the uses that their types and extension methods bind
+	const dotnetDependencies = readDotnetDependencies({ files, packageManifests: packageUsage.packageManifests })
+	bindDotnetCallSites({ files, packageUsage, dotnetDependencies })
+	appendItems(packageCoverageGaps, dotnetDependencies.packageCoverageGaps)
+	for (const [dependencyKey, dependency] of dotnetDependencies.dependencies) {
 		dependencies.set(dependencyKey, dependency)
 	}
 	collectMemory()
@@ -141,8 +167,7 @@ export function readDependencies(
 		files,
 		packageUsage,
 		dependencies,
-		onUnreadableFile: (filePath) =>
-			packageCoverageGaps.push({ filePath, packageCoverageReason: "Couldn’t parse this file to check package usage." }),
+		onUnreadableFile: (filePath) => packageCoverageGaps.push({ filePath, packageCoverageReason: UNREAD_FILE_REASON }),
 	})
 
 	attachPythonEnvironments(dependencies, environments)

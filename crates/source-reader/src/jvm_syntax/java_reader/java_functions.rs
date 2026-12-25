@@ -3,11 +3,11 @@
 use tree_sitter::Node;
 
 use crate::jvm_syntax::both_readers::{declare_local, declare_parameters, is_type_private};
-use crate::jvm_syntax::facts::{FactId, JvmFunction, NO_FACT, UNKNOWN_EXPRESSION};
 use crate::jvm_syntax::java_reader::JavaReader;
 use crate::jvm_syntax::symbols::{first_child_of_kind, has_modifier};
-use crate::jvm_syntax::to_line_id;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::facts::{FactId, FunctionFact, NO_FACT, UNKNOWN_EXPRESSION};
+use crate::typed_languages::to_line_id;
 
 impl<'tree> JavaReader<'_, 'tree> {
     /// Adds a method or a constructor and declares its parameters.
@@ -20,7 +20,7 @@ impl<'tree> JavaReader<'_, 'tree> {
 
         // add the function with the type around it as its owner
         let owner_id = self.fact_builder.current_type;
-        let jvm_function = JvmFunction {
+        let function_fact = FunctionFact {
             name: self.fact_builder.intern(self.text(name_node)),
             owner: owner_id,
             extension_receiver: NO_FACT,
@@ -31,8 +31,14 @@ impl<'tree> JavaReader<'_, 'tree> {
             is_private: has_modifier(function_node, self.source_text, "private")
                 || is_type_private(&self.fact_builder, owner_id),
             is_suspend: false,
+            is_local: false,
+            required_count: 0,
+            has_variable_arguments: false,
+            has_no_code: false,
+            is_public: false,
+            has_fixed_result: false,
         };
-        self.fact_builder.enter_function(function_node, jvm_function);
+        self.fact_builder.enter_function(function_node, function_fact);
         declare_parameters(&mut self.fact_builder, &jvm_parameters);
     }
 

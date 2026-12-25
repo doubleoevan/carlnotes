@@ -4,6 +4,8 @@
 mod projects;
 #[path = "../common/file_reads.rs"]
 mod support;
+#[path = "../common/timed_reads.rs"]
+mod timed_reads;
 
 // the names and the paths that lead from one file to another
 mod autoload;
@@ -32,6 +34,7 @@ mod framework_setup;
 mod named_classes;
 
 // the other Performance checks, and the rows that templates and API resources get
+mod model_calls;
 mod request_checks;
 mod resource_checks;
 mod template_checks;

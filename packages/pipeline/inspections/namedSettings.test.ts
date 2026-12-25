@@ -1,5 +1,4 @@
-// check that the secret finder reads a password from each language's calls, pairs and defaults, and from the settings
-// that only one file type writes
+// check that the secret finder reads a password from each language's calls, pairs and defaults
 import { expect, test } from "bun:test"
 import { findSecretValues } from "./secretValues"
 
@@ -74,20 +73,139 @@ test("finds a key in a header's call and leaves a short text under the same name
 	expect(findSecretValues('headers.set("x-api-key", "orders-v2")', "app.ts")).toEqual([])
 })
 
+test.each([
+	// the calls that log a user in, add a user or open a certificate
+	["src/Mail.cs", 'new System.Net.NetworkCredential("clinic", "SummerHoliday", "CLINIC")', "SummerHoliday"],
+	["src/Mail.cs", 'await client.AuthenticateAsync("clinic", "Tr0ub4dor");', "Tr0ub4dor"],
+	["src/Seed.cs", 'await userManager.CreateAsync(admin, "Tr0ub4dor");', "Tr0ub4dor"],
+	["src/Seed.cs", 'await _userManager.AddPasswordAsync(admin, "Tr0ub4dor");', "Tr0ub4dor"],
+	["src/Login.cs", 'await signInManager.PasswordSignInAsync("admin", "Tr0ub4dor", true, false);', "Tr0ub4dor"],
+	["src/Program.cs", 'new X509Certificate2("clinic.pfx", "Tr0ub4dor")', "Tr0ub4dor"],
+	["src/Program.cs", 'X509CertificateLoader.LoadPkcs12FromFile(certificatePath, "Tr0ub4dor")', "Tr0ub4dor"],
+	["src/Program.cs", 'listenOptions.UseHttps("clinic.pfx", "Tr0ub4dor");', "Tr0ub4dor"],
+	["src/Program.cs", 'new ClientSecretCredential(tenantId, clientId, "a8Fq2LpX9vRtZ3mWkQ7c")', "a8Fq2LpX9vRtZ3mWkQ7c"],
+	["src/Program.cs", 'new BasicAWSCredentials("a clinic", "a8Fq2LpX9vRtZ3mWkQ7c")', "a8Fq2LpX9vRtZ3mWkQ7c"],
+	["src/Program.cs", 'TwilioClient.Init(accountId, "a8Fq2LpX9vRtZ3mWkQ7c");', "a8Fq2LpX9vRtZ3mWkQ7c"],
+	["src/Program.cs", 'new HMACSHA256(Encoding.UTF8.GetBytes("a8Fq2LpX9vRtZ3mWkQ7c"))', "a8Fq2LpX9vRtZ3mWkQ7c"],
+	["src/Program.cs", 'new AuthenticationHeaderValue("Basic", "Y2xpbmljOlRyMHViNGRvcg==")', "Y2xpbmljOlRyMHViNGRvcg=="],
+	["src/Program.cs", 'request.Headers.Add("Ocp-Subscription-Key", "a8Fq2LpX9vRtZ3mWkQ7c");', "a8Fq2LpX9vRtZ3mWkQ7c"],
+	// the pairs of a connection string, and of the options of Redis
+	["src/appsettings.json", '"Default": "Server=db;User Id=clinic;Password = Tr0ub4dor;"', "Tr0ub4dor"],
+	["src/appsettings.json", '"Default": "Server=db;User Id=clinic;Password=SummerRain;"', "SummerRain"],
+	["src/appsettings.json", '"Default": "Server=db;User Id=clinic;Password=Tr0$$ub4dor;"', "Tr0$$ub4dor"],
+	["src/appsettings.json", '"Cache": "cache:6380,password=a8Fq2LpX9vRtZ3mWk=,ssl=True"', "a8Fq2LpX9vRtZ3mWk="],
+])("finds the credential of a .NET app in %s: %s", (filePath, settingText, credential) => {
+	expect(findSecretValues(settingText, filePath)).toEqual([credential])
+})
+
+test("leaves a plain word in a connection string or a query readable, because its mask would hide the word everywhere", () => {
+	expect(findSecretValues('"Default": "Server=db;User Id=clinic;Password=postgres;"', "appsettings.json")).toEqual([])
+	expect(findSecretValues('"SELECT id FROM users WHERE password = address1"', "Users.cs")).toEqual([])
+})
+
+test.each([
+	// a word after the password's name says where it is used
+	["config/production.yml", "db_password_prod: prod-7f3k9x2m4q8w1z5v", "prod-7f3k9x2m4q8w1z5v"],
+	["settings.py", 'DB_PASSWORD_STAGING = "hunter-two-two"', "hunter-two-two"],
+	["Orders.java", 'static final String PASSWORD_ADMIN = "SummerRain";', "SummerRain"],
+	// words about public keys and keywords beside the word for a secret
+	["app.ts", 'const publicKeyPassword = "Tr0ub4dor"', "Tr0ub4dor"],
+	["settings.py", 'PUBLIC_KEY_PASSPHRASE = "Tr0ub4dor"', "Tr0ub4dor"],
+	["app.ts", 'const keywordApiKey = "a8Fq2LpX9vRtZ3mWkQ7c"', "a8Fq2LpX9vRtZ3mWkQ7c"],
+	// signs that a template or a path can have too
+	["app.ts", 'const password = "Tr0ub{3}dor"', "Tr0ub{3}dor"],
+	["app.ts", 'const password = "@dmin.2024"', "@dmin.2024"],
+	["app.ts", 'const password = "@(4kPz!7wQ2x"', "@(4kPz!7wQ2x"],
+	// a key that a person typed
+	["src/appsettings.json", '"Jwt": { "Key": "my_super_secret_key_12345" }', "my_super_secret_key_12345"],
+	["src/appsettings.json", '"Jwt": { "Secret": "This is my custom Secret key" }', "This is my custom Secret key"],
+	["src/Tokens.cs", 'const string SigningKey = "MySuperSecretSigningKey";', "MySuperSecretSigningKey"],
+])("finds the credential in %s under its name: %s", (filePath, settingText, credential) => {
+	expect(findSecretValues(settingText, filePath)).toEqual([credential])
+})
+
+test("leaves a cancellation token out, which stops work and is no secret", () => {
+	expect(findSecretValues('var cancellationToken = "a8Fq2LpX9vRtZ3mWkQ7c";', "Visits.cs")).toEqual([])
+	expect(findSecretValues('var accessToken = "a8Fq2LpX9vRtZ3mWkQ7c";', "Visits.cs")).toEqual(["a8Fq2LpX9vRtZ3mWkQ7c"])
+})
+
 test("finds a passphrase, which can be plain words", () => {
 	expect(findSecretValues('createServer({ key, passphrase: "kettle steam" })', "app.ts")).toEqual(["kettle steam"])
 })
 
 test.each([
-	["config/application.properties", "server.ssl.key-store-password: Tr0ub4dor # the key store"],
-	["config/application.yml", "    key-store-password: Tr0ub4dor"],
-	["config/application.yaml", "spring.datasource.password: Tr0ub4dor"],
-	["pom.xml", "<db.password>Tr0ub4dor</db.password>"],
-	["config/persistence.xml", '<property name="jakarta.persistence.jdbc.password" value="Tr0ub4dor"/>'],
-	["config/hibernate.cfg.xml", '<property name="hibernate.connection.password">Tr0ub4dor</property>'],
-])("finds the password that only a file of this type writes this way: %s %s", (filePath, settingText) => {
-	expect(findSecretValues(settingText, filePath)).toEqual(["Tr0ub4dor"])
-	expect(findSecretValues(settingText, "notes.txt")).toEqual([])
+	// each form of a C# string
+	'const string ApiKey = "a8Fq2LpX9vRtZ3mWkQ7c";',
+	'const string ApiKey = @"a8Fq2LpX9vRtZ3mWkQ7c";',
+	'const string ApiKey = $"a8Fq2LpX9vRtZ3mWkQ7c";',
+	'const string ApiKey = $@"a8Fq2LpX9vRtZ3mWkQ7c";',
+	'const string ApiKey = """a8Fq2LpX9vRtZ3mWkQ7c""";',
+	'const string ApiKey = $$"""a8Fq2LpX9vRtZ3mWkQ7c""";',
+	'const string ApiKey = """\n\t\ta8Fq2LpX9vRtZ3mWkQ7c\n\t\t""";',
+	// a property with accessors, a setting, a fallback and an entry of a dictionary
+	'public string ApiKey { get; set; } = "a8Fq2LpX9vRtZ3mWkQ7c";',
+	'public string ApiKey { get; private init; } = "a8Fq2LpX9vRtZ3mWkQ7c";',
+	'settings["Payments:ApiKey"] = "a8Fq2LpX9vRtZ3mWkQ7c";',
+	'configuration["Payments:ApiKey"] ?? "a8Fq2LpX9vRtZ3mWkQ7c"',
+	'new Dictionary<string, string> { { "ApiKey", "a8Fq2LpX9vRtZ3mWkQ7c" } }',
+	// a type that holds a key, and the bytes of a key
+	'new ApiKeyCredential("a8Fq2LpX9vRtZ3mWkQ7c")',
+	'new Azure.AzureKeyCredential("a8Fq2LpX9vRtZ3mWkQ7c")',
+	'new StorageSharedKeyCredential(accountName, "a8Fq2LpX9vRtZ3mWkQ7c")',
+	'new SymmetricSecurityKey(Encoding.UTF8.GetBytes("a8Fq2LpX9vRtZ3mWkQ7c"))',
+	'var signingKey = Convert.FromBase64String("a8Fq2LpX9vRtZ3mWkQ7c");',
+	'new AuthenticationHeaderValue("Bearer", "a8Fq2LpX9vRtZ3mWkQ7c")',
+])("finds the key in C#: %s", (settingText) => {
+	expect(findSecretValues(settingText, "src/Payments.cs")).toEqual(["a8Fq2LpX9vRtZ3mWkQ7c"])
+})
+
+test.each([
+	// texts that the code fills in, names of things in code, and the settings of a configuration
+	["src/Keys.cs", 'var cacheKey = $"visits:{clinicId}:{day}:2026-page";'],
+	["src/Keys.cs", 'mailbox.SetPassword($"{prefix}abc123");'],
+	["src/Keys.cs", 'new ApiKeyCredential($"{prefix}-2026-clinic-key")'],
+	["src/Keys.cs", 'const string CacheKey = "Clinic.visits.byday.{0}-{1}";'],
+	["src/Keys.cs", 'const string HeaderKey = "X-Clinic-Request-Header";'],
+	["src/Keys.cs", 'const string EventKey = "VisitBookedHandlerCompleted";'],
+	["src/Keys.cs", 'const string ForgotPasswordPath = "ForgotPassword";'],
+	["src/Keys.cs", 'const string PasswordManagerFlag = "pm-39071-password-manager";'],
+	["src/Keys.cs", 'const string SystemKeyword = "EditVisit2026AttributeValue";'],
+	["src/Keys.cs", 'var apiKey = configuration["PaymentProvider2:ApiKey"];'],
+	["src/Keys.cs", 'names.Add(new() { "password", "address1" });'],
+	["src/Keys.cs", 'const string UseServiceForPasswordLogin = "use-service-for-password-login-2";'],
+	["src/Keys.cs", 'const string QueueKeyName = "Clinic:Queue:Client:VisitQueueName";'],
+	["src/Keys.cs", 'const string CustomerKeyName = "Settings:MySuperCustomKey:Name";'],
+	["src/Users.cs", 'user.PasswordHash = "stored-password-hash";'],
+	["src/Users.cs", 'user.PasswordSalt = "explicit-salt-value";'],
+	["infra/database.bicep", "passwordAuth: 'Disabled'"],
+	// the code beside a text
+	["src/Visits.cs", "\t\tPassword = visit?.Clinic?.Password2\n"],
+	["src/Visits.cs", `"WHERE password = '" + visitorPassword2 + "' AND active = 1"`],
+	["src/Visits.cs", 'header.Append("token=\\"").Append(settings.Token2).Append("\\", ");'],
+	["src/Visits.cs", '$"mssql://{UserName:uri}:{Password:uri}@{HostName}"'],
+	["src/Visits.razor", '<VisitRow ItemKey="visit => visit.RowKey2" TotalKey="@visit.GetTotalKey2(day)" />'],
+	["src/Visits.razor", '<input @onkeydown="SaveVisitOnEnterKeyDown2" />'],
+	["src/Visits.cshtml", `<li data-visit-key="@(visit.ClinicPath2 + '/' + visit.FileName)">`],
+	["src/Visits.cs", '[TestCase("Mode", "Basic", "none of Token2, OpenIdConnect and Unsecured")]'],
+	// the names, bindings and build variables of an XML file
+	["src/Visits.xaml", '<Style x:Key="VisitTitleStyle2026" TargetType="TextBlock" />'],
+	["src/Visits.xaml", '<PasswordBox PasswordChar="{TemplateBinding PasswordChar2}" />'],
+	["src/web.config", '<add key="ClientValidationEnabled2" value="true" />'],
+	["src/web.config", '<assemblyIdentity name="System.Web.Mvc" publicKeyToken="31bf3856ad364e35" />'],
+	["src/web.config", '<add assembly="System.Data, Version=4.0.0.0, PublicKeyToken=b77a5c561934e089" />'],
+	["src/web.config", '<add name="Members" passwordFormat="Hashed" />'],
+	["nuget.config", '<add key="ClearTextPassword" value="%NUGET_TOKEN_2%" />'],
+	["src/Clinic.csproj", "<ApiKey>$(PublishApiKey2)</ApiKey>"],
+	["src/Clinic.csproj", "<UserSecretsId>a1b2c3d4-5e6f-7a8b-9c0d-1e2f3a4b5c6d</UserSecretsId>"],
+	["src/Clinic.csproj", "<AssemblyOriginatorKeyFile>keys/Clinic2026.snk</AssemblyOriginatorKeyFile>"],
+	// the placeholders of a JSON file
+	["src/appsettings.json", `"Default": "Server=db;User Id=clinic;Password=\${DB_PASSWORD_2}"`],
+	["src/appsettings.json", '"Password": "__DbPassword2__"'],
+	["src/appsettings.json", '"Default": "Server=db;User Id=clinic;Password=YourPassword;"'],
+])("leaves the text of a .NET repository in %s out: %s", (filePath, settingText) => {
+	// a prompt is searched again with no path
+	expect(findSecretValues(settingText, filePath)).toEqual([])
+	expect(findSecretValues(settingText)).toEqual([])
 })
 
 test.each([
@@ -130,6 +248,11 @@ test.each([
 	["Long.java", 'password("'.repeat(20_000)],
 	["Long.java", `password(${" ".repeat(200_000)}x`],
 	["Long.java", 'getConnection("a", '.repeat(12_000)],
+	["Long.java", `password(${`${" ".repeat(99)}a,`.repeat(2)}${" ".repeat(199_000)}x`],
+	["Long.java", `getConnection(${`${" ".repeat(99)}a,`.repeat(2)}${" ".repeat(199_000)}x`],
+	["Long.java", `getConnection("a", "b",${" ".repeat(200_000)}x`],
+	["Long.java", `basic_auth(${" ".repeat(200_000)}x`],
+	["Long.java", "basic_auth(a,".repeat(15_000)],
 	["long.py", '("password", "'.repeat(15_000)],
 	["long.ts", `"${"password=a1b2c3&".repeat(12_000)}"`],
 	["long.ts", `"${"password=a1b2c3".repeat(13_000)}`],
@@ -142,6 +265,27 @@ test.each([
 	["wp-config.php", `define('AUTH_KEY',${" ".repeat(200_000)}x`],
 	["long.php", "password='$abcde';".repeat(11_000)],
 	["long.php", "'mysql://a:$abc@b' ".repeat(11_000)],
+	["Long.cs", `apiKey { get; set;${" ".repeat(200_000)}x`],
+	["Long.cs", "apiKey { get; set; } ".repeat(10_000)],
+	["Long.cs", `apiKey = """${" ".repeat(200_000)}x`],
+	["Long.cs", `apiKey = """${"a ".repeat(100_000)}`],
+	["Long.cs", 'apiKey="""'.repeat(20_000)],
+	["Long.cs", `new ${"Azure.".repeat(33_000)}`],
+	["Long.cs", "new ApiKeyCredential(".repeat(9_500)],
+	["Long.cs", '"Bearer", '.repeat(20_000)],
+	["Long.cs", `"Basic", "${"a".repeat(200_000)}`],
+	["Long.cs", `Server=a;${"password = a1b2c3;".repeat(11_000)}`],
+	["Long.cs", `"${"Server=a;".repeat(22_000)}password=a1b2c3"`],
+	["Long.cs", `SG.${"a-".repeat(100_000)}`],
+	["Long.cs", `apiKey = "${"long".repeat(50_000)}"`],
+	["Long.cs", `apiKey = "${"a_".repeat(100_000)}1"`],
+	["Long.cs", `${"publicKey".repeat(22_000)} = "a8Fq2LpX9vRtZ3mWkQ7c"`],
+	["Long.cs", `apiKey = "${"Visit".repeat(40_000)}1"`],
+	["Long.cs", `apiKey = "${"visit.".repeat(33_000)}!"`],
+	["long.config", `key="a"${" ".repeat(200_000)}x`],
+	["long.config", 'key="a" value='.repeat(14_000)],
+	["long.config", `name="password" serializeAs="String"${" ".repeat(200_000)}x`],
+	["long.csproj", "<a:".repeat(66_000)],
 ])("reads a long run of characters in linear time: %s", (filePath, craftedText) => {
 	// 200 KB of each crafted run, which a nested search would read in quadratic time
 	const startedAt = performance.now()

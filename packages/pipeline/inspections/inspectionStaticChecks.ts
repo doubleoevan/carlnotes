@@ -156,15 +156,22 @@ const jvmWorkerRegistration =
 // the PHP attributes, interfaces and calls that the same rule finds
 const phpWorkerRegistration =
 	/#\[[^\]]*\bAs(?:CronTask|MessageHandler|PeriodicTask)\b|\bimplements\b.*\bShouldQueue|(?:\bSchedule::|\$schedule->)(?:call|command|exec|job)\(|->basic_consume\(|\b(?:as_(?:enqueue_async|schedule_(?:cron|recurring|single))_action|wp_schedule_(?:single_)?event)\(/
+// the C# calls and attributes that the same rule finds. a dictionary has an AddOrUpdate too
+const csharpWorkerRegistration =
+	/\.(?:Add(?:Consumer(?:s(?:FromNamespaceContaining)?)?|HangfireServer|HostedService|HostedTemporalWorker|Quartz(?:HostedService)?)|ReceiveEndpoint|ScheduleJobs?|UseHangfireServer)[<(]|\b(?:_?r|R|IR)ecurringJobs?(?:Manager)?\.AddOrUpdate[<(]|\bnew\s+(?:BackgroundJobServer|TemporalWorker)\(|\[(?:Blob|CosmosDB|EventGrid|EventHub|Kafka|Queue|RabbitMQ|ServiceBus|Sql|Timer)Trigger\b/
 
 /**
  * Checks whether a line registers a worker or a queue outside quoted strings and comments.
  */
 export function isWorkerQueueLine(line: string): boolean {
 	const codeLine = line.replace(quotedStringsAndComments, " ").replace(/`[^`]*`/g, " ")
-	return [workerQueue, goWorkerRegistration, jvmWorkerRegistration, phpWorkerRegistration].some((workerPattern) =>
-		workerPattern.test(codeLine),
-	)
+	return [
+		workerQueue,
+		goWorkerRegistration,
+		jvmWorkerRegistration,
+		phpWorkerRegistration,
+		csharpWorkerRegistration,
+	].some((workerPattern) => workerPattern.test(codeLine))
 }
 
 const releaseInstruction =
@@ -173,12 +180,16 @@ const releaseInstruction =
 // recognize files that control deployment
 const deploymentFile =
 	/(?:^|\/)(?:[\w.-]+\.Dockerfile|(?:Dockerfile|Jenkinsfile|Procfile)(?:\.[\w.-]+)?|(?:docker-)?compose[\w.-]*\.ya?ml|fly\.toml|render\.ya?ml|\.gitlab-ci\.ya?ml|.*\.tf(?:\.json)?|.*(?:deploy|release|northflank|k8s|kubernetes|workflows)\/?.*)$/i
+// the folders of a C# file repeat its namespace, so a folder named Workflows says nothing about a deployment. the
+// source reader's namespacePath pattern has the same .NET endings
+const dotnetCodePath = /\.(?:cs|cshtml|csproj|razor)$/i
 
-// Config and operational helpers can change an invocation even without a source import.
+// Config and operational helpers can change an invocation even without a source import. A C# file named Provider does
+// not count, because in C# any helper that supplies a value has that name.
 const modelControlPath =
-	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider|reservation|cutoff|concurrency|limiter|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|sh)$/i
+	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider(?![^/]*\.cs$)|reservation|cutoff|concurrency|limiter|resilience|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|cs|sh)$/i
 const workerControlPath =
-	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|sh)$|(?:^|\/)config\/horizon\.php$/i
+	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|cs|sh)$|(?:^|\/)config\/horizon\.php$/i
 
 /**
  * Checks for external settings that can affect a model call or worker without a source import.
@@ -191,7 +202,7 @@ export function isPerformanceControlPath(
 	if (isPerformanceDocumentation(path)) {
 		return false
 	}
-	// A single config may govern both the provider and the worker.
+	// A single config may govern both the provider and the worker. .NET writes a setting's name with capital letters.
 	const config = SETTINGS_PATH_PATTERN.test(path) ? (text ?? "") : ""
 
 	// match model controls and provider settings
@@ -199,16 +210,20 @@ export function isPerformanceControlPath(
 		return (
 			modelControlPath.test(path) ||
 			providerRoute.test(config) ||
-			/\b(?:budget|token_limit|model_timeout|retry_policy)["']?\s*[:=]/i.test(config)
+			/\b(?:budget|token_limit|model_timeout|retry_policy|(?-i:MaxRetryAttempts|ModelTimeout|RetryPolicy|TokenLimit))["']?\s*[:=]/i.test(
+				config,
+			)
 		)
 	}
 
 	// check worker configuration and deployment files
 	return (
 		workerControlPath.test(path) ||
-		deploymentFile.test(path) ||
+		(deploymentFile.test(path) && !dotnetCodePath.test(path)) ||
 		releaseInstruction.test(config) ||
-		/\b(?:workers?|queues?|replicas|autoscaling)["']?\s*[:=]/i.test(config)
+		/\b(?:workers?|queues?|replicas|autoscaling|(?-i:(?:[A-Z]\w*)?Worker(?:Count|s)|ConcurrentMessageLimit|MaxConcurren\w+|PrefetchCount))["']?\s*[:=]/i.test(
+			config,
+		)
 	)
 }
 

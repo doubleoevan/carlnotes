@@ -1,45 +1,33 @@
 //! Reads Java and Kotlin files. A file's symbols are complete at once. Its declarations and uses are facts that the
 //! read links once it knows every file.
 
-// the facts of one file, the readers that build them and the file's symbols
+// the readers of both languages and the symbols of a file
 mod both_readers;
-pub mod fact_builder;
-pub mod facts;
 pub mod java_reader;
 pub mod kotlin_reader;
-pub mod packed_facts;
 pub mod symbols;
 
-// what the files of a read declare
-pub mod declarations;
-pub mod declared_names;
-pub mod link_index;
-pub mod project_types;
-pub mod selected_files;
+// the name rules of both languages
+pub mod bean_names;
+mod callable_names;
+pub mod full_names;
+mod type_names;
+mod used_members;
 
-// what the names and the uses of one file resolve to
-pub mod file_links;
-pub mod file_scope;
-pub mod value_types;
-pub mod value_typing;
-
-// the rule lists, the checks and the package uses
-pub mod check_candidates;
-pub mod linked_rules;
-pub mod package_uses;
-pub mod performance_checks;
+// what the link reads for these languages alone
 pub mod rule_files;
-pub mod security_checks;
+pub mod selected_files;
 
 use tree_sitter::Node;
 
-use crate::jvm_syntax::fact_builder::FactBuilder;
-use crate::jvm_syntax::facts::{FactId, FetchMode, JvmAnnotation, JvmFileFacts, NO_FACT, to_fact_id};
 use crate::jvm_syntax::java_reader::read_java;
 use crate::jvm_syntax::kotlin_reader::read_kotlin;
 use crate::language::SyntaxLanguage;
 use crate::name_table::SharedNames;
-use crate::syntax_tree::{SyntaxWalk, WalkStep, to_line, to_text};
+use crate::syntax_tree::{SyntaxWalk, WalkStep, to_text};
+use crate::typed_languages::fact_builder::FactBuilder;
+use crate::typed_languages::facts::{AnnotationFact, FetchMode, FileFacts, NO_FACT};
+use crate::typed_languages::{strip_whitespace, to_line_id};
 
 /// Limits the nodes that a search below one node visits.
 const MAXIMUM_SEARCHED_NODES: usize = 256;
@@ -47,26 +35,18 @@ const MAXIMUM_SEARCHED_NODES: usize = 256;
 /// Limits the characters of an annotation's literal that the facts keep.
 const MAXIMUM_LITERAL_LENGTH: usize = 120;
 
-/// Limits how deep a written type's arguments nest before the reader stops reading them.
-pub const MAXIMUM_TYPE_DEPTH: usize = 6;
-
 /// Reads a parsed Java or Kotlin file's declarations and uses.
 pub fn read_jvm_facts(
     root_node: Node<'_>,
     source_text: &str,
     language: SyntaxLanguage,
     jvm_names: &SharedNames,
-) -> JvmFileFacts {
+) -> FileFacts {
     if language == SyntaxLanguage::Kotlin {
         read_kotlin(root_node, source_text, jvm_names)
     } else {
         read_java(root_node, source_text, jvm_names)
     }
-}
-
-/// Returns a text without its spaces and line breaks. A dotted name can break across lines.
-pub fn strip_whitespace(text: &str) -> String {
-    text.chars().filter(|character| !character.is_whitespace()).collect()
 }
 
 /// Returns the text inside a string literal's quotes, or nothing for a string that holds a changing part.
@@ -110,7 +90,7 @@ pub fn to_annotation(
     annotation_name: &str,
     arguments_node: Option<Node<'_>>,
     source_text: &str,
-) -> JvmAnnotation {
+) -> AnnotationFact {
     let arguments_text = arguments_node.map_or("", |arguments_node| to_text(arguments_node, source_text));
     let literal_text = arguments_node
         .and_then(|arguments_node| find_literal_text(arguments_node, source_text))
@@ -124,7 +104,7 @@ pub fn to_annotation(
     } else {
         FetchMode::Unset
     };
-    JvmAnnotation {
+    AnnotationFact {
         name: fact_builder.intern(&strip_whitespace(annotation_name)),
         line: to_line_id(annotation_node),
         literal_id: literal_text.map_or(NO_FACT, |literal_text| fact_builder.intern(literal_text)),
@@ -146,11 +126,6 @@ fn has_join_fetch(arguments_text: &str) -> bool {
         previous_word = query_word;
         is_join_fetch
     })
-}
-
-/// Returns a node's line as a fact.
-pub fn to_line_id(node: Node<'_>) -> FactId {
-    to_fact_id(to_line(node))
 }
 
 #[cfg(test)]

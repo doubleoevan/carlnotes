@@ -7,7 +7,7 @@ use thiserror::Error;
 use crate::read_request::InspectionKind;
 
 /// Names the version of the embedded static check rules. `packages/contracts/sourceReader.ts` pins the same version.
-pub const RULES_VERSION: u32 = 5;
+pub const RULES_VERSION: u32 = 6;
 
 /// Holds one embedded rule file.
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +49,10 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "performance/text/blockingRequest.yml",
     "performance/text/loopQuery.yml",
     "performance/text/unboundedRead.yml",
+    "csharp/repositoryMap.yml",
+    "csharp/valueTypes.yml",
+    "performance/csharp/operations.yml",
+    "security/csharp/operations.yml",
     "jvm/repositoryMap.yml",
     "php/repositoryMap.yml",
     "php/databaseCalls.yml",
@@ -64,6 +68,7 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "security/php/operations.yml",
     "security/php/changingValues.yml",
     "security/text/rawHtml.yml",
+    "quality/csharp/functionStructure.yml",
     "quality/go/functionStructure.yml",
     "quality/java/functionStructure.yml",
     "quality/kotlin/functionStructure.yml",
@@ -86,6 +91,7 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "security/typescript/rawHtml.yml",
     "security/typescript/fileSystemPath.yml",
     "security/typescript/requestUrl.yml",
+    "security/text/dotnetRawHtml.yml",
     "text/patterns.yml",
 ];
 
@@ -146,7 +152,7 @@ mod tests {
     use super::*;
 
     /// Pins the rule files of the current rules version.
-    const RULES_DIGEST: &str = "d40ab35c4e08c79f117847b3a41ac2d1ad8140d796414a003fc6a0615dc6aa59";
+    const RULES_DIGEST: &str = "804bca4ca31c25b519e078a4efae1bfe1d14804ed5f0741f9410da5ed5965c43";
 
     /// Lists the files on disk below a folder of `rules/`.
     fn list_files_on_disk(folder: &Path) -> Vec<String> {

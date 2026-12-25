@@ -122,7 +122,7 @@ export async function findInspectionFindingsActivity({
 
 					// time snapshot I/O independently of the concurrent field notes read
 					const snapshotStartedAtMs = performance.now()
-					const [{ snapshotFiles, treeEntries }, fieldNotes] = await Promise.all([
+					const [{ snapshotFiles, designerFiles, treeEntries }, fieldNotes] = await Promise.all([
 						(async () => {
 							const storedCommit =
 								pinnedInspection.progressRevision != null ? await readInspectionCommitPages(pinnedInspection) : null
@@ -165,6 +165,7 @@ export async function findInspectionFindingsActivity({
 						...pinnedInspection,
 						reader: await inspectionRepositoryReader(pinnedInspection.topicId),
 						snapshotFiles,
+						designerFiles,
 						treeEntries,
 						ownerFull: pinnedInspection.readReasons?.includes("owner") ?? false,
 					})

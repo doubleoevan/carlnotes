@@ -1,0 +1,27 @@
+# finds a function over the line limit and a statement at the nesting limit. a candidate names the syntax that matched.
+# a lambda is no function of its own. its lines and its levels count toward the function around it. a long route group
+# in top-level statements has no function around it and is no candidate. an `if` right after an `else` and a `using`
+# right after another one continue their chain and add no level
+checkName: functionStructure
+subject: structure
+lineLimit: 80
+nestingLimit: 4
+functions:
+  - { kind: method_declaration, name: MethodDeclaration }
+  - { kind: constructor_declaration, name: ConstructorDeclaration }
+  - { kind: destructor_declaration, name: DestructorDeclaration }
+  - { kind: operator_declaration, name: OperatorDeclaration }
+  - { kind: conversion_operator_declaration, name: OperatorDeclaration }
+  - { kind: accessor_declaration, name: PropertyAccessor }
+  - { kind: local_function_statement, name: LocalFunction }
+nestedStatements:
+  - { kind: if_statement, unlessParent: if_statement, name: IfStatement }
+  - { kind: for_statement, name: ForStatement }
+  - { kind: foreach_statement, name: ForeachStatement }
+  - { kind: while_statement, name: WhileStatement }
+  - { kind: do_statement, name: DoWhileStatement }
+  - { kind: switch_statement, name: SwitchStatement }
+  - { kind: switch_expression, name: SwitchExpression }
+  - { kind: try_statement, name: TryStatement }
+  - { kind: using_statement, unlessParent: using_statement, name: UsingStatement }
+  - { kind: lock_statement, name: LockStatement }

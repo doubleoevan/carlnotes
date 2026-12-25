@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910071,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "clinic-scheduling",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "A group of clinics schedules its appointments, on ASP.NET Core",
+	"commitSha": "41b3c83929f70a1a281ad883d6c2f4188adce0b06706804246e609b5a5dbe48b",
+	"releases": [],
+	"contextPages": []
+}

@@ -174,7 +174,10 @@ test("a recheck compares a usable baseline and treats an outdated or unreadable 
 })
 
 // the languages that a read under the current policy lists, and the languages that a read parsed before Python
-const CURRENT_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin", "php"]
+const CURRENT_SYNTAX_LANGUAGES = [
+	...["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin"],
+	...["php", "csharp"],
+]
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
 
 // a path of each language that joined after the base languages. a Gradle Kotlin build script is Kotlin too
@@ -186,6 +189,7 @@ const LATER_LANGUAGE_PATHS = [
 	"build.gradle.kts",
 	"app/Order.php",
 	"modules/shop/shop.module",
+	"src/VisitService.cs",
 ]
 
 // the languages of the current list that joined before a language
@@ -300,34 +304,44 @@ test("a Java or Kotlin path needs a baseline unless the evidence lists its langu
 	expect(toEvidenceNamesWithoutBaseline(pathsOfOtherLanguages)).toEqual([])
 })
 
-test("a PHP path needs a baseline unless the evidence lists PHP, and a template path never does", () => {
-	// evidence from before the list, evidence whose list ends before PHP and evidence with the current list
-	const readEvidence = toReadEvidence(LAST_COMMIT_SHA)
-	const evidenceFromBeforePhp = [readEvidence, { ...readEvidence, syntaxLanguages: listSyntaxLanguagesBefore("php") }]
-	const currentEvidence = { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES }
+test.each([
+	{
+		languageName: "PHP",
+		syntaxLanguage: "php",
+		// each ending that the source reader parses as PHP, in any letter case
+		syntaxPaths: ["app/Order.php", "views/order.phtml", "modules/shop/shop.module", "LEGACY.PHP", "lib/db.inc"],
+		// a Blade or Twig template and a file with a longer ending are read as lines before and after PHP support
+		textPaths: ["resources/views/orders/index.blade.php", "templates/order.html.twig", "app/Order.php.txt"],
+	},
+	{
+		languageName: "C#",
+		syntaxLanguage: "csharp",
+		// a C# file, the code behind a page and an ending in capital letters
+		syntaxPaths: ["src/VisitService.cs", "Pages/Index.cshtml.cs", "LEGACY.CS"],
+		// a page, a window and a project file are read as text before and after C# support
+		textPaths: ["Pages/Index.cshtml", "Shared/Visits.razor", "MainWindow.xaml", "src/Clinic.csproj", "app.css"],
+	},
+])(
+	"a $languageName path needs a baseline unless the evidence lists $languageName, and a path of another type never does",
+	({ syntaxLanguage, syntaxPaths, textPaths }) => {
+		// evidence from before the list, evidence whose list ends before the language and evidence with the current list
+		const readEvidence = toReadEvidence(LAST_COMMIT_SHA)
+		const earlierEvidence = [
+			readEvidence,
+			{ ...readEvidence, syntaxLanguages: listSyntaxLanguagesBefore(syntaxLanguage) },
+		]
+		const currentEvidence = { ...readEvidence, syntaxLanguages: CURRENT_SYNTAX_LANGUAGES }
+		for (const syntaxPath of syntaxPaths) {
+			expect(earlierEvidence.map((evidence) => needsSyntaxBaseline(evidence, [syntaxPath]))).toEqual([true, true])
+			expect(needsSyntaxBaseline(currentEvidence, [syntaxPath])).toBe(false)
+		}
 
-	// count each ending that the source reader parses as PHP, in any letter case
-	for (const phpPath of [
-		"app/Order.php",
-		"views/order.phtml",
-		"modules/shop/shop.module",
-		"LEGACY.PHP",
-		"lib/db.inc",
-	]) {
-		expect(evidenceFromBeforePhp.map((earlierEvidence) => needsSyntaxBaseline(earlierEvidence, [phpPath]))).toEqual([
-			true,
-			true,
-		])
-		expect(needsSyntaxBaseline(currentEvidence, [phpPath])).toBe(false)
-	}
-
-	// expect no new read for a Blade or Twig template, which is read as lines before and after PHP support, or for a file
-	// with a longer ending
-	const templatePaths = ["resources/views/orders/index.blade.php", "templates/order.html.twig", "app/Order.php.txt"]
-	for (const earlierEvidence of evidenceFromBeforePhp) {
-		expect(needsSyntaxBaseline(earlierEvidence, templatePaths)).toBe(false)
-	}
-})
+		// the files of another type need no new read
+		for (const evidence of earlierEvidence) {
+			expect(needsSyntaxBaseline(evidence, textPaths)).toBe(false)
+		}
+	},
+)
 
 // a read's evidence whose map also holds a file of a later language, with the syntax fields of the read
 function toLaterLanguageEvidence(
@@ -347,6 +361,7 @@ test.each([
 	{ path: "src/lib.rs", language: "rust" },
 	{ path: "src/main/kotlin/com/acme/Report.kt", language: "kotlin" },
 	{ path: "app/Models/Order.php", language: "php" },
+	{ path: "src/VisitService.cs", language: "csharp" },
 ])(
 	"a line-based $language baseline supplies no shortcut for rechecks, and a baseline that lists $language compares again",
 	async (laterLanguageFile) => {

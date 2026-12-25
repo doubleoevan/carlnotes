@@ -11,7 +11,6 @@ pub mod packed_facts;
 // how a file is read into those facts
 mod declared_types;
 mod doc_comments;
-mod leading_comments;
 mod node_kinds;
 pub mod php_reader;
 mod symbols;

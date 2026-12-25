@@ -291,19 +291,25 @@ modelCall:
   subject: aiCalls
   # a call of one of these operations asks a model
   operations:
-    # openai-php, through its client, its facade and its global class
+    # openai-php, through its client and its facade
     - type: OpenAI\Client
-      operations: &openAiRequests [create, createStreamed, speech, speechStreamed, transcribe, transcribeStreamed]
-      chains: &openAiResources [chat, completions, responses, embeddings, images, audio, moderations]
+      operations: &openAiRequests
+        - create
+        - createStreamed
+        - edit
+        - variation
+        - speech
+        - speechStreamed
+        - transcribe
+        - transcribeStreamed
+        - translate
+      chains: &openAiResources [chat, completions, responses, decisions, embeddings, images, audio, moderations]
     - type: OpenAI\Contracts\ClientContract
       operations: *openAiRequests
       chains: *openAiResources
     - type: OpenAI\Laravel\Facades\OpenAI
       operations: *openAiRequests
       chains: *openAiResources
-    - type: OpenAI
-      operations: *openAiRequests
-      chains: [client.chat, client.completions, client.responses, client.embeddings, client.images, client.audio]
     # Prism, with the namespace of its first releases
     - type: Prism\Prism\Facades\Prism
       operations: &prismRequests
@@ -314,6 +320,7 @@ modelCall:
         - asDataStreamResponse
         - asBroadcast
         - asEmbeddings
+        - asModeration
         - asAudio
         - generate
       chains: ["*"]
@@ -326,14 +333,23 @@ modelCall:
       operations: &llphantRequests
         - generateText
         - generateTextOrReturnFunctionCalled
+        - generateTextOrReturnFunctionToCall
         - generateStreamOfText
         - generateChat
         - generateChatOrReturnFunctionCalled
+        - generateChatOrReturnFunctionToCall
         - generateChatStream
     - { type: LLPhant\Chat\OpenAIChat, operations: *llphantRequests }
     - { type: LLPhant\Chat\AnthropicChat, operations: *llphantRequests }
     - { type: LLPhant\Chat\MistralAIChat, operations: *llphantRequests }
     - { type: LLPhant\Chat\OllamaChat, operations: *llphantRequests }
+    - { type: LLPhant\Chat\GeminiAIChat, operations: *llphantRequests }
+    - { type: LLPhant\Chat\LmStudioChat, operations: *llphantRequests }
+    - type: LLPhant\Query\SemanticSearch\QuestionAnswering
+      operations: [answerQuestion, answerQuestionFromChat, answerQuestionStream]
+    - { type: LLPhant\Image\ImageInterface, operations: [generateImage] }
+    - { type: LLPhant\Image\OpenAIImage, operations: [generateImage] }
+    - { type: LLPhant\Audio\OpenAIAudio, operations: [transcribe, translate] }
     - type: LLPhant\Embeddings\EmbeddingGenerator\EmbeddingGeneratorInterface
       operations: [embedText, embedDocument, embedDocuments]
     # Laravel's AI SDK. an agent is a class of the project
@@ -342,24 +358,39 @@ modelCall:
       chains: ["", make]
     - { type: Laravel\Ai\Promptable, operations: *agentRequests, chains: ["", make] }
     - { type: Laravel\Ai\agent, operations: *agentRequests, chains: ["*"] }
-    - { type: Laravel\Ai\Embeddings, operations: [generate], chains: ["*"] }
+    - { type: Laravel\Ai\Classification, operations: [classify], chains: ["*"] }
+    - { type: Laravel\Ai\Reranking, operations: [rerank], chains: ["*"] }
+    - { type: Laravel\Ai\Embeddings, operations: [generate, queue], chains: ["*"] }
     - { type: Laravel\Ai\Image, operations: [generate, queue], chains: ["*"] }
     - { type: Laravel\Ai\Audio, operations: [generate, queue], chains: ["*"] }
     - { type: Laravel\Ai\Transcription, operations: [generate, queue], chains: ["*"] }
+    # the methods that the AI SDK adds to Laravel's strings
+    - type: Illuminate\Support\Str
+      operations: &stringRequests [toEmbeddings, toAudio, summarize, decide]
+      chains: ["*"]
+    - { type: str, operations: *stringRequests, chains: ["*"] }
     # the Anthropic SDK and the client of its community
     - type: Anthropic\Client
-      operations: &anthropicRequests [create, createStream, createStreamed]
+      operations: &anthropicRequests [create, createStream, createStreamed, toolRunner]
       chains: [messages, beta.messages]
     - { type: Anthropic\Laravel\Facades\Anthropic, operations: *anthropicRequests, chains: [messages] }
     - { type: Anthropic, operations: *anthropicRequests, chains: [client.messages] }
     # the Gemini clients
     - type: Gemini\Client
-      operations: &geminiRequests [generateContent, streamGenerateContent, embedContent, batchEmbedContents]
+      operations: &geminiRequests
+        - generateContent
+        - streamGenerateContent
+        - sendMessage
+        - streamSendMessage
+        - embedContent
+        - batchEmbedContents
       chains: ["*"]
     - { type: Gemini\Contracts\ClientContract, operations: *geminiRequests, chains: ["*"] }
     - { type: Gemini\Laravel\Facades\Gemini, operations: *geminiRequests, chains: ["*"] }
     - { type: Gemini, operations: *geminiRequests, chains: ["*"] }
-    - { type: GeminiAPI\Client, operations: [generateContent, generateContentStream, embedContent], chains: ["*"] }
+    - type: GeminiAPI\Client
+      operations: [generateContent, generateContentStream, sendMessage, sendMessageStream, embedContent]
+      chains: ["*"]
     # WordPress's AI client and the package that it is built on
     - type: wp_ai_client_prompt
       operations: &wordPressRequests
@@ -419,12 +450,15 @@ modelCall:
     - { type: Symfony\AI\Agent\AgentInterface, operations: [call] }
     - { type: Symfony\AI\Agent\Agent, operations: [call] }
     - { type: Symfony\AI\Chat\ChatInterface, operations: [submit] }
+    - { type: Symfony\AI\Store\Document\VectorizerInterface, operations: [vectorize] }
+    - { type: Symfony\AI\Store\Reranker\RerankerInterface, operations: [rerank] }
     # Neuron. an agent is a class of the project
     - type: NeuronAI\Agent
       operations: &neuronRequests [chat, chatAsync, stream, structured]
       chains: ["", make]
     - { type: NeuronAI\Agent\Agent, operations: *neuronRequests, chains: ["", make] }
     - { type: NeuronAI\AgentInterface, operations: *neuronRequests }
+    - { type: NeuronAI\RAG\RAG, operations: [chat, stream, structured, answer, streamAnswer], chains: ["", make] }
 
 workerQueue:
   checkName: workerQueue

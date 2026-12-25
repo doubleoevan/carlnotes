@@ -45,7 +45,7 @@ pub fn list_package_uses<'link>(
         let local_name = local_names.get(&used_name);
         let operation_line = used_operation.php_operation.line;
         Some(PackageUse {
-            imported_name,
+            imported_name: imported_name.into(),
             bound_name: local_name.map_or(own_name, |local_name| link_index.name_table.text(*local_name)),
             api_name: match used_operation.operation_kind {
                 OperationKind::Method | OperationKind::Property => {

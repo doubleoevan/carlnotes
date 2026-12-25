@@ -6,6 +6,7 @@ import type { MavenCentralRead, MavenCentralReader } from "./mavenCentralReader"
 import { type MavenModel, type ModelProperties, mergeMavenLineage } from "./mavenPomModel"
 import { isPublishedPom, type MavenArtifact, type MavenCoordinate, toMavenPackageName } from "./mavenRegistry"
 import { isExactMavenVersion } from "./mavenVersions"
+import { ROW_LIMIT_REASON } from "./packageCoverage"
 
 // how many published POMs one build can need, and how many levels its parents and imports can run deep
 export const MAX_PUBLISHED_POMS = 350
@@ -16,9 +17,6 @@ const MAX_INHERITED_ROWS = 10_000_000
 
 const POM_LIMIT_REASON = `This build reads more than ${MAX_PUBLISHED_POMS} parents and BOMs, so Carl stopped before one of them decided the version.`
 export const POM_LEVEL_REASON = `This build’s parents and BOMs run more than ${MAX_POM_LEVELS} levels deep, so Carl stopped before one of them decided the version.`
-/** Why a build file or a BOM is left out once a snapshot's build files passed a row limit. */
-export const ROW_LIMIT_REASON =
-	"The build files of this repository list more packages and properties than Carl reads, so Carl stopped before the rest."
 
 type ReadModelOptions = {
 	mavenPom: MavenPom

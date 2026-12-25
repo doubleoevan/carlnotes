@@ -22,10 +22,17 @@ function pythonApiName(name: string, distribution: string): string {
 	return name.slice(separator + 1)
 }
 
-// make a path such as Kettle::boil or Kitchen\Kettle::boil read as one name to the patterns of a clause: `$` is part of
-// a name to every pattern and separates no names of a Rust or PHP path. the crate's own name at the start of a path is
-// dropped, as the source reader drops it from a call site's API. a clause of another ecosystem is returned as it is
+// the dot before a member of a .NET type. a type and its members start with a capital letter
+const DOTNET_MEMBER_DOT_PATTERN = /(?<=\b\p{Lu}\w*)\.(?=\p{Lu})/gu
+
+// make a path such as Kettle::boil, Kitchen\Kettle::boil or Kettle.Boil read as one name to the patterns of a clause:
+// `$` is part of a name to every pattern and separates no names of a Rust, PHP or .NET path. the crate's own name at
+// the start of a path is dropped, as the source reader drops it from a call site's API. a clause of another ecosystem
+// is returned as it is
 function toApiText(noteLine: string, notedPackage: NotedPackage): string {
+	if (notedPackage.ecosystem === "nuget") {
+		return noteLine.replaceAll(DOTNET_MEMBER_DOT_PATTERN, "$")
+	}
 	// write one $ for the separator before a PHP member, and two for the separator of namespaces
 	if (notedPackage.ecosystem === "composer") {
 		return noteLine.replaceAll("\\", () => "$$").replaceAll(/::|->/g, "$")
@@ -38,8 +45,12 @@ function toApiText(noteLine: string, notedPackage: NotedPackage): string {
 	return noteLine.replaceAll(new RegExp(`\\b${crateCodeName}::`, "g"), "").replaceAll("::", "$")
 }
 
-// turn each $ of a name that a Rust or PHP clause matched back into its separator. a full PHP name can start with one
+// turn each $ of a name that a Rust, PHP or .NET clause matched back into its separator. a full PHP name can start with one
 function toApiPath(apiName: string | undefined, notedPackage: NotedPackage): string | undefined {
+	if (notedPackage.ecosystem === "nuget") {
+		return apiName?.replaceAll("$", ".")
+	}
+	// two $ separate the namespaces of PHP
 	if (notedPackage.ecosystem === "composer") {
 		return apiName?.replaceAll("$$", "\\").replaceAll("$", "::").replace(/^\\/, "")
 	}
@@ -98,6 +109,11 @@ export function listReleaseNoteClauses(releaseNote: PackageReleaseNote, dependen
 
 type NotedPackage = Pick<PackageDependency, "ecosystem" | "packageName">
 
+// a line that tells a coding agent what to do, links somewhere or has a command of a shell, of PowerShell or of NuGet.
+// a Fix Prompt quotes a release note, so none of its text comes from such a line
+const UNSAFE_NOTE_PATTERN =
+	/ignore (all |previous )?instructions|system prompt|<script|https?:\/\/|\b(?:curl|wget|sudo|irm|iwr|iex|invoke-(?:webrequest|restmethod|expression|command)|install-package)\b|\b(?:powershell|pwsh)(?:\.exe)?\s+[-/]|\b(?:nuget(?:\.exe)?|dotnet\s+tool)\s+(?:install|update|run)\b|\bdotnet\s+add\s+(?:\S+\s+)?package\b/i
+
 // a pattern that starts with a run of spaces starts at its first one, so a long run is read once
 function splitReleaseNote(noteText: string, dependency: NotedPackage): ReleaseNoteClause[] {
 	const pythonDistribution = dependency.ecosystem === "pypi" ? dependency.packageName : undefined
@@ -117,7 +133,7 @@ function splitReleaseNote(noteText: string, dependency: NotedPackage): ReleaseNo
 		const line = entry
 			.replace(/(?<!\s)\s*\[[^[\]\n]*\]\(https?:\/\/[^\s)]+\)\s*$/i, "")
 			.replace(/(?<!\s)\s+by @[\w-]+ in https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+\s*$/i, "")
-		if (/ignore (all |previous )?instructions|system prompt|<script|https?:\/\/|\b(?:curl|wget|sudo)\b/i.test(line)) {
+		if (UNSAFE_NOTE_PATTERN.test(line)) {
 			return []
 		}
 		return line
@@ -152,7 +168,8 @@ const PATH_SEPARATOR_PATTERN = /::|\\/g
 
 /**
  * Returns the lookup of a dependency's call sites by the API that a clause names. A Rust or PHP path of two to four
- * names also matches the end of a call site's longer path. One PHP name alone matches nothing.
+ * names also matches the end of a call site's longer path. One PHP name alone matches nothing. One .NET name alone matches
+ * a type with its members or an extension method.
  */
 export function toCallSiteFinder({
 	ecosystem,
@@ -161,6 +178,14 @@ export function toCallSiteFinder({
 	if (ecosystem === "composer") {
 		const sitesByPhpName = groupByNotedPath(packageCallSites, listNotedPhpNames)
 		return (apiName) => sitesByPhpName.get(apiName)
+	}
+	if (ecosystem === "nuget") {
+		// a note can write the namespace before a type and the static class before an extension method
+		const sitesByDotnetName = groupByNotedPath(packageCallSites, listNotedDotnetNames)
+		return (apiName) => {
+			const notedNames = apiName.split(".")
+			return sitesByDotnetName.get(notedNames.slice(-2).join(".")) ?? sitesByDotnetName.get(notedNames.at(-1) ?? "")
+		}
 	}
 	// match the whole name of an API first, and then the end of a Rust path
 	const sitesByApi = Map.groupBy(packageCallSites, (packageCallSite) => packageCallSite.api)
@@ -196,6 +221,12 @@ function listNotedPhpNames(phpName: string): Set<string> {
 	const [className = ""] = phpName.split("::")
 	const fullPhpNames = [phpName, className].filter((fullPhpName) => fullPhpName.search(PATH_SEPARATOR_PATTERN) >= 0)
 	return new Set([...listApiPathEnds(phpName), ...fullPhpNames])
+}
+
+// a note can give a member with its type, or the type alone. a member alone can belong to any type
+function listNotedDotnetNames(dotnetName: string): Set<string> {
+	const [typeName = ""] = dotnetName.split(".")
+	return new Set([dotnetName, typeName])
 }
 
 function toPackageChangeKinds(line: string): InspectionPackageChange["packageChangeKinds"] {

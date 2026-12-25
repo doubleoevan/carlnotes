@@ -1,7 +1,7 @@
 // the selection rules that read a PHP repository's path by the files beside it. a storage folder is Laravel's only
 // beside artisan, and a .module file is Drupal's only below the extension that it belongs to
 import { posix } from "node:path"
-import { listFolderChain } from "./packageManifestPaths"
+import { isBelowFolder } from "./folderChain"
 import type { RepositoryTreeEntry } from "./repositoryReader"
 
 // the folders that a framework fills or ships, Composer's credential files and the folders of Drupal's extensions
@@ -115,11 +115,4 @@ function listFrameworkFolders(
 		frameworkFolders.size > 0 &&
 		filePaths.some((filePath) => ownCodePattern.test(filePath) && !isBelowFolder(filePath, frameworkFolders))
 	return hasOwnCode ? [...frameworkFolders] : []
-}
-
-// check a file's own folder and each folder above it
-function isBelowFolder(filePath: string, folderPaths: ReadonlySet<string>): boolean {
-	return (
-		folderPaths.size > 0 && listFolderChain(posix.dirname(filePath)).some((folderPath) => folderPaths.has(folderPath))
-	)
 }

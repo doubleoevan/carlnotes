@@ -21,6 +21,8 @@ export type RepositoryTreeEntry = {
 	size: number
 	linguistExcluded?: boolean
 	isAttributeScopeMissing?: boolean
+	// set for a file of a .NET project that only its project file shows to be a test
+	isTestProject?: boolean
 }
 
 // one release, with its body as text
@@ -49,12 +51,10 @@ export function toCommitSubject(commitMessage: string): string | null {
 }
 
 /**
- * Checks that a folder path that an upstream author wrote stays inside the author's repository.
+ * Checks that a path that an upstream author wrote stays inside the author's repository.
  */
-export function isRepositoryDirectory(directory: string): boolean {
-	return directory
-		.split("/")
-		.every((folderName) => /^[\w.-]+$/.test(folderName) && folderName !== "." && folderName !== "..")
+export function isRepositoryPath(writtenPath: string): boolean {
+	return writtenPath.split("/").every((pathPart) => /^[\w.-]+$/.test(pathPart) && pathPart !== "." && pathPart !== "..")
 }
 
 /**
@@ -124,6 +124,8 @@ export type RepositoryReader = {
 	): Promise<{ text: string; committedAt: string | null } | undefined>
 	// a file's text at a tag, in one request. a missing tag and a missing file both return nothing
 	readFileAtTag?(repository: RepositoryName, tag: string, path: string): Promise<string | undefined>
+	// the commit that a tag names, or undefined if the repository has no such tag
+	readTagCommit?(repository: RepositoryName, tag: string): Promise<string | undefined>
 	readReleases(repository: RepositoryName, limit: number, page?: number): Promise<RepositoryRelease[]>
 }
 

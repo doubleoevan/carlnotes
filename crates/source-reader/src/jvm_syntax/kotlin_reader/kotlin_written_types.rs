@@ -2,11 +2,12 @@
 
 use tree_sitter::Node;
 
-use crate::jvm_syntax::facts::{FactId, JvmAnnotation, NO_FACT};
 use crate::jvm_syntax::kotlin_reader::KotlinReader;
 use crate::jvm_syntax::symbols::first_child_of_kind;
-use crate::jvm_syntax::{MAXIMUM_TYPE_DEPTH, to_annotation};
+use crate::jvm_syntax::to_annotation;
 use crate::syntax_tree::list_syntax_children;
+use crate::typed_languages::MAXIMUM_TYPE_DEPTH;
+use crate::typed_languages::facts::{AnnotationFact, FactId, NO_FACT};
 
 /// Says whether a node is a type as a file writes it.
 pub(super) fn is_type_node(node: Node<'_>) -> bool {
@@ -88,13 +89,13 @@ impl KotlinReader<'_, '_> {
     }
 
     /// Lists the annotations of a declaration, with or without a use-site such as `@field:`.
-    pub(super) fn list_annotations(&mut self, declaration_node: Node<'_>) -> Vec<JvmAnnotation> {
+    pub(super) fn list_annotations(&mut self, declaration_node: Node<'_>) -> Vec<AnnotationFact> {
         let Some(modifiers_node) = first_child_of_kind(declaration_node, "modifiers") else {
             return Vec::new();
         };
 
         // read each annotation among the modifiers
-        let mut jvm_annotations = Vec::new();
+        let mut annotation_facts = Vec::new();
         for annotation_node in list_syntax_children(modifiers_node) {
             if annotation_node.kind() != "annotation" {
                 continue;
@@ -107,7 +108,7 @@ impl KotlinReader<'_, '_> {
                 continue;
             };
             let annotation_name = self.to_type_name(name_node);
-            jvm_annotations.push(to_annotation(
+            annotation_facts.push(to_annotation(
                 &mut self.fact_builder,
                 annotation_node,
                 &annotation_name,
@@ -115,6 +116,6 @@ impl KotlinReader<'_, '_> {
                 self.source_text,
             ));
         }
-        jvm_annotations
+        annotation_facts
     }
 }

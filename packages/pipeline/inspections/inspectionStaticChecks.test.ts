@@ -76,16 +76,21 @@ test("a worker can invoke a model and keep a database hint on the same line", ()
 	expect([...checks.keys()].sort()).toEqual(["aiCalls", "capacityAndDeploys", "databaseQueries"])
 })
 
-test("a Rust or PHP file named after a model or worker control can hold its limits", () => {
+test("a Rust, PHP or C# file named after a model or worker control can hold its limits", () => {
 	for (const [modelControlPath, workerControlPath, plainFilePath] of [
 		["src/llm/retry.rs", "src/bin/worker.rs", "src/parcels.rs"],
 		["app/Support/RetryConfig.php", "config/horizon.php", "app/Models/Order.php"],
+		["src/Ai/RetryOptions.cs", "src/Workers/OrderLoop.cs", "src/Orders/Order.cs"],
 	] as const) {
 		expect(isPerformanceControlPath(modelControlPath, "aiCalls")).toBe(true)
 		expect(isPerformanceControlPath(workerControlPath, "capacityAndDeploys")).toBe(true)
 		expect(isPerformanceControlPath(plainFilePath, "aiCalls")).toBe(false)
 		expect(isPerformanceControlPath(plainFilePath, "capacityAndDeploys")).toBe(false)
 	}
+
+	// in C# a provider supplies any value, and a folder named Workflows is a part of the namespace
+	expect(isPerformanceControlPath("src/Culture/CultureProvider.cs", "aiCalls")).toBe(false)
+	expect(isPerformanceControlPath("src/Workflows/OrderSteps.cs", "capacityAndDeploys")).toBe(false)
 })
 
 test("the line and path checks agree with the source reader's rules", () => {
@@ -114,8 +119,18 @@ test("the line and path checks agree with the source reader's rules", () => {
 		["jobs.php", "# AsMessageHandler, ShouldQueue"],
 		["jobs.php", "$text = 'implements ShouldQueue';"],
 		["jobs.php", "#[Route('/orders')] class ListOrders {}"],
+		["Jobs.cs", "void Add(IServiceCollection services) { services.AddHostedService<OrderWorker>(); }"],
+		["Jobs.cs", "void Add(IServiceCollection services) { services.AddScoped<IOrderStore, OrderStore>(); }"],
+		["Jobs.cs", 'void Close([TimerTrigger("0 0 6 * * *")] string timer) { }'],
+		["Jobs.cs", 'void Plan() { RecurringJob.AddOrUpdate("close", () => Close(), "0 6 * * *"); }'],
+		[
+			"Jobs.cs",
+			"void Count(ConcurrentDictionary<int, int> rows) { rows.AddOrUpdate(1, 1, (id, count) => count + 1); }",
+		],
+		["Jobs.cs", "// services.AddHostedService<OrderWorker>();"],
+		["Jobs.cs", 'string Text = ".AddHostedService<OrderWorker>()";'],
 	] as const
-	// give each file what its language needs: the package clause of Go, and the import behind a Java or PHP name
+	// give each file what its language needs: the package clause of Go, and the import behind a Java, PHP or C# name
 	const fileStarts = new Map([
 		["jobs.go", "package jobs\n"],
 		[
@@ -126,9 +141,13 @@ test("the line and path checks agree with the source reader's rules", () => {
 			"Jobs.java",
 			"import io.temporal.worker.WorkerFactory;\nimport org.springframework.kafka.annotation.KafkaListener;\nclass Jobs {\n",
 		],
+		[
+			"Jobs.cs",
+			"using System.Collections.Concurrent;\nusing Hangfire;\nusing Microsoft.Azure.Functions.Worker;\nusing Microsoft.Extensions.DependencyInjection;\nclass Jobs {\n",
+		],
 	])
 	for (const [fileName, line] of queueLines) {
-		const fileText = `${fileStarts.get(fileName) ?? ""}${line}${fileName === "Jobs.java" ? "\n}" : ""}`
+		const fileText = `${fileStarts.get(fileName) ?? ""}${line}${/^Jobs\./.test(fileName) ? "\n}" : ""}`
 		const { candidates } = runSourceReader(new Map([[fileName, fileText]]), "performance")
 		const hasQueueCandidate = candidates.some((candidate) => candidate.checkName === "workerQueue")
 		expect({ line, isQueue: isWorkerQueueLine(line) }).toEqual({ line, isQueue: hasQueueCandidate })
@@ -143,6 +162,9 @@ test("the line and path checks agree with the source reader's rules", () => {
 		["docs/worker.yaml", "queues: 2"],
 		["config/application.properties", "orders.queues=2"],
 		["config/retry.properties", "attempts=3"],
+		["src/appsettings.json", '{"Hangfire": {"WorkerCount": 4}}'],
+		["src/appsettings.Production.json", '{"Coach": {"ModelTimeout": "00:00:30"}}'],
+		["src/launchSettings.json", '{"profiles": {"Shop": {"workingDirectory": "/app"}}}'],
 	])
 	for (const mapFile of runSourceReader(settingsFiles, "performance").files) {
 		const { path, performanceControls } = mapFile
@@ -155,7 +177,14 @@ test("the line and path checks agree with the source reader's rules", () => {
 	expect(codeFile?.performanceControls).toBeUndefined()
 
 	// a code file controls model calls or workers by its name in every language with syntax support
-	for (const fileName of ["retryConfig.ts", "retry_config.py", "retry.go", "RetryConfig.java", "RetryConfig.kt"]) {
+	for (const fileName of [
+		"retryConfig.ts",
+		"retry_config.py",
+		"retry.go",
+		"RetryConfig.java",
+		"RetryConfig.kt",
+		"RetryConfig.cs",
+	]) {
 		expect([fileName, isPerformanceControlPath(`src/${fileName}`, "aiCalls")]).toEqual([fileName, true])
 		expect([fileName, isPerformanceControlPath(`worker/${fileName}`, "capacityAndDeploys")]).toEqual([fileName, true])
 	}

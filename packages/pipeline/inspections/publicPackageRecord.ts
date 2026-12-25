@@ -2,18 +2,19 @@
 // package up only if it is on record, so its other package names never leave the system
 import { setNewestEntry } from "./setNewestEntry"
 
-// how many packages one record keeps. a new package removes the oldest one
+// how many packages one record keeps unless its registry needs more. a new package removes the oldest one
 const MAX_PUBLIC_PACKAGE_NAMES = 64
 
 type LockedPackageVersion = {
 	packageName: string
 	packageVersion: string
-	// what a lock writes beside the version: the checksum of a crate file or the commit of a Composer package
+	// what a lock writes beside the version: the checksum of a crate file or the commit of a Composer package. NuGet's list
+	// has no hash, so every version of it has the same mark
 	lockedHash: string
 }
 
 type PublicPackageRecord = {
-	// records every version of a package that the registry returned, each with its hash
+	// adds the versions of a package that the registry returned, each with its hash
 	recordVersions: (packageName: string, hashByVersion: Map<string, string>) => void
 	// checks for the same name, version and hash. a version with no hash is never on record
 	hasVersion: (lockedPackageVersion: LockedPackageVersion) => boolean
@@ -25,15 +26,16 @@ type PublicPackageRecord = {
 /**
  * Creates the record of one registry's public packages. No check sends a request.
  */
-export function createPublicPackageRecord(): PublicPackageRecord {
+export function createPublicPackageRecord(maxPackageCount = MAX_PUBLIC_PACKAGE_NAMES): PublicPackageRecord {
 	const hashesByPackageName = new Map<string, Map<string, string>>()
 	return {
 		recordVersions: (packageName, hashByVersion) =>
 			setNewestEntry({
 				entries: hashesByPackageName,
-				maxEntries: MAX_PUBLIC_PACKAGE_NAMES,
+				maxEntries: maxPackageCount,
 				key: packageName,
-				value: hashByVersion,
+				// an earlier read can have returned other versions of the package
+				value: new Map([...(hashesByPackageName.get(packageName) ?? []), ...hashByVersion]),
 			}),
 		hasVersion: ({ packageName, packageVersion, lockedHash }) =>
 			lockedHash !== "" && hashesByPackageName.get(packageName)?.get(packageVersion) === lockedHash,

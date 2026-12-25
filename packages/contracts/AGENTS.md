@@ -297,8 +297,9 @@ on the second Wednesday at 9:00 AM PT" that the apps, the emails, and the tools'
 stored evidence. `inspectionPathExclusion` names the rule that excludes a path from selection and from stored findings
 and package evidence. It reads the path through `toSourceRootPath`: below `src/<set>/java/` or `src/<set>/kotlin/` a
 folder is a package, so only the folders through the source root, a `generated` or `__generated__` package and the file
-name reach the folder rules. In a PHP file's path a folder that starts with a capital letter is part of a namespace, so
-it reaches no folder rule unless `NAMESPACE_LANGUAGES` lists its name as a category, as it does `Tests` and `Fixtures`.
+name reach the folder rules. In the path of a PHP or .NET file a folder that starts with a capital letter is part of a
+namespace, so it reaches no folder rule unless `NAMESPACE_FOLDER_RULES` finds a category in its name, such as PHP's
+`Tests` or the last word of `Clinic.Samples`.
 A path with no source root and no namespace folder keeps every folder rule. `inspectionKinds.ts` defines the
 inspection kinds, finding types, subjects, and each kind's limits and default estimate cents, and
 `inspectionEstimates.ts` the size limits, the reservation and start cents, each model's short- and long-context cost

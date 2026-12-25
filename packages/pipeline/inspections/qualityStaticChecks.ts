@@ -3,7 +3,7 @@ import type { InspectionSubject } from "@carlnotes/contracts/inspections"
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
 import { isGoPath } from "./goModules"
 import { toCloneSearchOrder } from "./inspectionClonePairs"
-import { isPhpPath } from "./inspectionFileRules"
+import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 import { type InspectionRepositoryMapFile, limitInspectionMap } from "./inspectionRepositoryMap"
 import { type InspectionRulebook, readInspectionRulebook } from "./inspectionRulebook"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
@@ -40,9 +40,9 @@ const LONG_FILE_LINES = 400
 const EMPTY_LIST = Object.freeze([]) as never[]
 
 // a Go file exports as many names as its package needs. a Rust module holds a type, its errors and its traits, and
-// a Kotlin file holds a sealed family by design. a Java file has one public top-level type
+// a Kotlin or C# file holds a family of small types by design. a Java file has one public top-level type
 function hasNoExportLimit(filePath: string): boolean {
-	return isGoPath(filePath) || isRustPath(filePath) || isJvmPath(filePath)
+	return isGoPath(filePath) || isRustPath(filePath) || isJvmPath(filePath) || isCsharpPath(filePath)
 }
 
 // the file's own public declarations. a member of a class is left out, and so is a function of a PHP file
@@ -58,7 +58,7 @@ function listPublicDeclarations(mapFile: InspectionRepositoryMapFile): typeof ma
 
 // the symbols of a file that a check reads
 function importableSymbols(file: InspectionRepositoryMapFile): typeof file.symbols {
-	// list only what the checks count, the public declarations of a PHP file and of a long Java or Kotlin file
+	// list only what the checks count, the public declarations of a PHP file and of a long Java, Kotlin or C# file
 	if (isLoadedByClassName(file.path)) {
 		return isPhpPath(file.path) || file.lines > LONG_FILE_LINES ? listPublicDeclarations(file) : []
 	}
@@ -82,17 +82,14 @@ export function toQualityStaticChecksInput(
 	files: Map<string, string>,
 	sourceRead: InspectionSourceRead,
 ): { request: QualityStaticChecksRequest; files: SnapshotFile[] } {
-	// keep the map entries of the script, Python, Go, Rust, Java, Kotlin and PHP files alone. the checks read the imports
-	// between these files. a Gradle build script is a manifest, so its entry is left out
+	// keep the map entries of the script, Python, Go, Rust, Java, Kotlin, PHP and C# files alone. the checks read the
+	// imports between these files. a Gradle build script is a manifest, so its entry is left out
 	const mappedSourceFiles = new Map(
 		[...files].filter(
 			([filePath]) =>
 				SCRIPT_PATH_PATTERN.test(filePath) ||
-				isGoPath(filePath) ||
 				filePath.endsWith(".py") ||
-				isRustPath(filePath) ||
-				isJvmSourcePath(filePath) ||
-				isPhpPath(filePath),
+				[isGoPath, isRustPath, isJvmSourcePath, isPhpPath, isCsharpPath].some((isSourcePath) => isSourcePath(filePath)),
 		),
 	)
 	const { files: mapFiles, ...mapFields } = limitInspectionMap(sourceRead.map, mappedSourceFiles)
@@ -110,7 +107,7 @@ export function toQualityStaticChecksInput(
 		routes: EMPTY_LIST,
 		jobs: EMPTY_LIST,
 		queries: EMPTY_LIST,
-		// drop the imports that a Java, Kotlin or PHP file resolves to no selected file. the dependency checks compare
+		// drop the imports that a Java, Kotlin, PHP or C# file resolves to no selected file. the dependency checks compare
 		// imports with npm, Go and Python declarations, and an import of these languages names none of those packages
 		unresolved: isLoadedByClassName(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.unresolved),
 		resolvedPackages: isLoadedByClassName(mapFile.path) ? EMPTY_LIST : shareEmptyList(mapFile.resolvedPackages ?? []),
@@ -161,6 +158,11 @@ export async function runQualityStaticChecks(
 		checkObservation,
 		matchingLocation,
 	) => {
+		// a person cannot act on a lead for code that a tool wrote
+		if (fileFacts.generatedPaths.has(path)) {
+			return
+		}
+
 		// a subject past the candidate limit keeps no more, and leaves the duplicate pairs incomplete
 		const count = counts.get(subject) ?? 0
 		if (count >= MAX_SUBJECT_CANDIDATES) {
@@ -239,7 +241,7 @@ export async function runQualityStaticChecks(
 			reportInspectionFindingCandidate("structure", path, line, "functionStructure", checkObservation)
 		}
 	}
-	// visit each edge once and identify back edges on the active path. leave Go, Rust, Java, Kotlin and PHP files out,
+	// visit each edge once and identify back edges on the active path. leave Go, Rust, Java, Kotlin, PHP and C# files out,
 	// because their compilers refuse a cycle of packages or their files can use each other without harm
 	const importEdges = new Map(
 		repositoryMap.files

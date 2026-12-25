@@ -252,6 +252,30 @@ test("a Composer project previews and starts, and PHP source with no composer.js
 	expect(inspectionRefusal).toMatchObject({ refusal: "unsupportedStack" })
 })
 
+test("a .NET project previews and starts, and C# source with no project file is refused", async () => {
+	// a project with its central versions, its lock and its build output, which does not count
+	const inspectionRequest = { inspectionKind: "upgrades" }
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "Directory.Packages.props", size: 50 },
+		{ path: "src/Api/Api.csproj", size: 100 },
+		{ path: "src/Api/packages.lock.json", size: 900 },
+		{ path: "src/Api/Program.cs", size: 200 },
+		{ path: "src/Api/obj/project.assets.json", size: 7_000 },
+	]
+	const [responseStatus, inspectionPreview] = await postInspectionTopic("/inspection-topics/preview", inspectionRequest)
+	expect(responseStatus).toBe(200)
+	expect(inspectionPreview).toMatchObject({ inspectableBytes: 1_250 })
+	expect((await postInspectionTopic("/inspection-topics", inspectionRequest))[0]).toBe(200)
+
+	// C# source with central versions and no project file declares no packages
+	stubbedInspectionTopicCreate.tree = [
+		{ path: "Directory.Packages.props", size: 50 },
+		{ path: "src/Api/Program.cs", size: 200 },
+	]
+	const [, inspectionRefusal] = await postInspectionTopic("/inspection-topics/preview", inspectionRequest)
+	expect(inspectionRefusal).toMatchObject({ refusal: "unsupportedStack" })
+})
+
 test("a repository with npm workspaces and a Go module starts one Inspection of both", async () => {
 	// the Go module is outside every npm workspace. the module belongs to the rest of the repository
 	stubbedInspectionTopicCreate.tree = [

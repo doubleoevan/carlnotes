@@ -70,6 +70,43 @@ fn references_a_kotlin_top_level_function_of_the_same_package() {
 }
 
 #[test]
+fn takes_the_kotlin_function_with_the_number_of_arguments() {
+    let api_path = "src/main/kotlin/com/acme/orders/Api.kt";
+    let source_files = [
+        (
+            api_path,
+            "package com.acme.orders\n\nfun read(order: Order) {\n    load().open()\n    load(1).close()\n    order.take().open()\n    order.take(1).close()\n}\n",
+        ),
+        (
+            "src/main/kotlin/com/acme/orders/Loaders.kt",
+            "package com.acme.orders\n\nfun load(): Order = Order()\n\nfun load(id: Int): Card = Card()\n\nfun Order.take(): Order = this\n\nfun Order.take(id: Int): Card = Card()\n",
+        ),
+        (
+            "src/main/kotlin/com/acme/orders/Order.kt",
+            "package com.acme.orders\n\nclass Order {\n    fun open() {}\n}\n",
+        ),
+        (
+            "src/main/kotlin/com/acme/orders/Card.kt",
+            "package com.acme.orders\n\nclass Card {\n    fun close() {}\n}\n",
+        ),
+    ];
+    let read_result = read_files("performance", &source_files);
+    assert_eq!(
+        list_calls(&read_result, api_path),
+        [
+            "load src/main/kotlin/com/acme/orders/Loaders.kt:4",
+            "open src/main/kotlin/com/acme/orders/Order.kt:4",
+            "load src/main/kotlin/com/acme/orders/Loaders.kt:5",
+            "close src/main/kotlin/com/acme/orders/Card.kt:5",
+            "take src/main/kotlin/com/acme/orders/Loaders.kt:6",
+            "open src/main/kotlin/com/acme/orders/Order.kt:6",
+            "take src/main/kotlin/com/acme/orders/Loaders.kt:7",
+            "close src/main/kotlin/com/acme/orders/Card.kt:7",
+        ]
+    );
+}
+
+#[test]
 fn leaves_a_shadowed_name_inside_its_file() {
     let routes_path = "src/main/kotlin/com/acme/routes/Routes.kt";
     let routes_text = "package com.acme.routes\n\nfun route(stops: List<String>): String {\n    fun planRoute(stops: List<String>): String = stops.last()\n    return planRoute(stops)\n}\n";

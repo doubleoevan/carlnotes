@@ -48,28 +48,48 @@ test("a subject with a static candidate is never empty", () => {
 	expect(emptySubjects).toContain("databaseQueries")
 })
 
+// list the Performance subjects that a repository gets no grade for, with the reason of each one
+function toUngradedSubjects(
+	snapshotFiles: Map<string, string>,
+): ReturnType<typeof toInspectionReportCard>["ungradedSubjects"] {
+	const { emptySubjects } = toInspectionApplicableSubjects({
+		inspectionKind: "performance",
+		snapshotFiles,
+		sourceRead: readTestSource(snapshotFiles),
+	})
+	return toInspectionReportCard({
+		inspectionKind: "performance",
+		findings: [],
+		inspectedLineCount: 1000,
+		fixedCount: 0,
+		emptySubjects,
+	}).ungradedSubjects
+}
+
+// the frontend subject of a repository that draws no screen
+const NO_FRONTEND = { subject: "frontendRenderingAndBundle", reason: "noEvidence" } as const
+
 test.each([
 	["src/main/java/com/acme/web/Orders.java", "@RestController class Orders {}"],
 	["internal/web/orders.go", 'package web\n\nimport "net/http"\n'],
 	["src/web/orders.rs", "use axum::Json;\npub async fn list() {}\n"],
 	["app/client/models.py", 'from sqlalchemy.orm import relationship\n\nitems = relationship("Item", lazy="select")\n'],
 	["client/src/Web/OrderController.php", "<?php\nnamespace App\\Web;\n\nclass OrderController {}\n"],
+	["src/Web/VisitsController.cs", "[ApiController]\npublic class VisitsController : ControllerBase { }\n"],
 ])("a backend with a folder named web or client gets no frontend grade: %s", (filePath, fileText) => {
-	// find the empty subjects of a service that draws no screen
-	const snapshotFiles = new Map([[filePath, fileText]])
-	const { emptySubjects } = toInspectionApplicableSubjects({
-		inspectionKind: "performance",
-		snapshotFiles,
-		sourceRead: readTestSource(snapshotFiles),
-	})
+	expect(toUngradedSubjects(new Map([[filePath, fileText]]))).toContainEqual(NO_FRONTEND)
+})
 
-	// grade the read
-	const { ungradedSubjects } = toInspectionReportCard({
-		inspectionKind: "performance",
-		findings: [],
-		inspectedLineCount: 1000,
-		fixedCount: 0,
-		emptySubjects,
-	})
-	expect(ungradedSubjects).toContainEqual({ subject: "frontendRenderingAndBundle", reason: "noEvidence" })
+test("mail templates and an error page give an ASP.NET Core API no frontend grade, and a page does", () => {
+	const apiFiles = new Map([
+		["src/Clinic/Clinic.csproj", '<Project Sdk="Microsoft.NET.Sdk.Web" />\n'],
+		["src/Clinic/VisitsController.cs", "[ApiController]\npublic class VisitsController : ControllerBase { }\n"],
+		["src/Clinic/Emails/Reminder.cshtml", "@model Visit\n<p>See you at @Model.Hour</p>\n"],
+		["src/Clinic/Pages/Error.cshtml", "@page\n<h1>Something went wrong</h1>\n"],
+	])
+	expect(toUngradedSubjects(apiFiles)).toContainEqual(NO_FRONTEND)
+
+	// one page of the app is enough for a grade
+	const appFiles = new Map([...apiFiles, ["src/Clinic/Pages/Index.cshtml", "@page\n<h1>Visits</h1>\n"]])
+	expect(toUngradedSubjects(appFiles)).not.toContainEqual(NO_FRONTEND)
 })

@@ -2,11 +2,9 @@
 
 use tree_sitter::Node;
 
-use crate::jvm_syntax::fact_builder::{FactBuilder, NewUse};
-use crate::jvm_syntax::facts::{
-    CoroutineDispatcher, FactId, JvmContext, JvmContextKind, JvmExpression, JvmUseKind, NO_FACT, UNKNOWN_EXPRESSION,
-};
 use crate::syntax_tree::{SyntaxWalk, WalkStep};
+use crate::typed_languages::fact_builder::{FactBuilder, NewOperation};
+use crate::typed_languages::facts::{ContextFact, ContextKind, Expression, FactId, OperationKind, UNKNOWN_EXPRESSION};
 
 /// Limits the calls of one chain that a reader follows from a lambda's call.
 pub(super) const MAXIMUM_CHAIN_CALLS: usize = 16;
@@ -21,16 +19,7 @@ pub(super) struct OpenNode<'tree> {
 }
 
 /// Holds the context that a loop opens with.
-pub(super) const LOOP_CONTEXT: JvmContext = JvmContext {
-    parent: NO_FACT,
-    kind: JvmContextKind::Loop,
-    name: NO_FACT,
-    receiver: UNKNOWN_EXPRESSION,
-    has_literal_source: false,
-    is_awaited: false,
-    dispatcher: CoroutineDispatcher::Unset,
-    is_moved_by_chain: false,
-};
+pub(super) const LOOP_CONTEXT: ContextFact = ContextFact::new(ContextKind::Loop);
 
 /// Reads the syntax tree of one language's files into facts.
 pub(super) trait SyntaxReader<'source, 'tree> {
@@ -89,7 +78,7 @@ pub(super) fn is_type_private(fact_builder: &FactBuilder<'_>, type_id: FactId) -
         .file_facts
         .types
         .get(type_id as usize)
-        .is_some_and(|jvm_type| jvm_type.is_private)
+        .is_some_and(|type_fact| type_fact.is_private)
 }
 
 /// Declares a local name with its written type and the value that it starts as.
@@ -120,18 +109,15 @@ pub(super) fn add_member_read(
     member_name: &str,
 ) {
     let member_name_id = fact_builder.intern(member_name);
-    let expression_id = if matches!(
-        fact_builder.file_facts.expression(receiver_id),
-        JvmExpression::TypeName(_)
-    ) {
-        fact_builder.add_expression(JvmExpression::Member {
+    let expression_id = if matches!(fact_builder.file_facts.expression(receiver_id), Expression::TypeName(_)) {
+        fact_builder.add_expression(Expression::Member {
             receiver_id,
             member_name: member_name_id,
         })
     } else {
-        fact_builder.add_use(NewUse {
+        fact_builder.add_operation(NewOperation {
             name_node: read_node,
-            kind: JvmUseKind::Read,
+            kind: OperationKind::Read,
             name: member_name_id,
             receiver: receiver_id,
             arguments: Vec::new(),

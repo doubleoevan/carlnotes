@@ -274,3 +274,18 @@ test.each([
 	// try a slow read again, because a nested search is slow each time and a busy machine is not
 	{ retry: 2 },
 )
+
+test("redact credentials and queries across requirements continuations without moving the next declaration", () => {
+	// split the scheme, the password and a query across CRLF and LF boundaries
+	const source =
+		"ht\\\r\n  tps://name:secret\\\n   value@local.invalid/simple\nhttps://local.invalid/simple\\\n?token=hidden\n--extra-index-url\\\nhttps://account\\\n@local.invalid/simple\nrequests==2.31.0"
+	const files = new Map([["requirements.txt", source]])
+	for (const kind of ["quality", "security", "upgrades", "performance"] as const) {
+		const masked = readTestModelFiles(kind, files).get("requirements.txt")
+		// preserve the pinned original and the physical source coordinates
+		expect(masked).not.toMatch(/name|secret|value|local\.invalid|hidden|account/)
+		expect(masked?.match(/\r?\n/g)).toEqual(source.match(/\r?\n/g))
+		expect(masked?.split("\n")[8]).toBe("requests==2.31.0")
+		expect(files.get("requirements.txt")).toBe(source)
+	}
+})

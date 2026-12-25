@@ -373,6 +373,20 @@ test("a rate limit pauses the reads of other repositories for a minute, and each
 	nowSpy.mockRestore()
 })
 
+test("a repository that later packages use again is read once", async () => {
+	const { readCrate, repositoryReader } = createStubUpstream({ releaseTagNames: ["kettle-v1.3.0"], filesByTagName: {} })
+	const readReleases = spyOn(repositoryReader, "readReleases")
+	const readUpstream = (repositoryName: string): Promise<PackageReleaseEvidence> =>
+		readCrate({ versions: ["1.0.0", "1.3.0"], repositoryUrl: `https://github.com/acme/${repositoryName}` })
+
+	// one Inspection keeps the releases of four repositories. a second package uses the first one before the fifth is read
+	for (const repositoryName of ["kettle", "teapot", "grinder", "filter", "kettle", "tray", "kettle"]) {
+		await readUpstream(repositoryName)
+	}
+	expect(readReleases).toHaveBeenCalledTimes(5)
+	readReleases.mockRestore()
+})
+
 test("only the newest 12 bare version tags have their manifests read", async () => {
 	const tagVersions = Array.from({ length: 14 }, (_, i) => `1.${14 - i}.0`)
 	const { releaseEvidence, tagReads } = await readCrateUpstream(

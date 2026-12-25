@@ -4,6 +4,7 @@ import type { InspectionPackageChange } from "@carlnotes/contracts/inspectionPac
 import { toEcosystemManifestName } from "@carlnotes/contracts/inspectionPackageChanges"
 import type { SourceReaderPackageManifest } from "@carlnotes/contracts/sourceReader"
 import { toComposerUpgradeSteps } from "./composerUpgradeSteps"
+import { toDotnetUpgradeSteps } from "./dotnetUpgradeSteps"
 import { toCodeLabel, toFolderLabel } from "./fixPromptLabels"
 import { toGoModulePath } from "./goModules"
 import { type InspectionDecision, verificationRejection } from "./inspectionDecisions"
@@ -42,12 +43,13 @@ export function verifyPackageChanges({
 	for (const row of orderedPackageChanges) {
 		const packageCallSite = row.packageCallSites[0]
 		const isDeclarationChange = isPackageDeclarationChange(row)
-		// find the dependency for the cited declaration or call site
+		// find the dependency for the cited declaration or call site. a declaration is cited in a workspace that has the
+		// change itself, because another workspace can be unable to run the new release
 		const dependency = dependenciesByPackageVersion
 			.get(toPackageVersionKey(row))
 			?.find((candidate) =>
 				isDeclarationChange
-					? row.declaringWorkspacePaths.includes(candidate.workspace)
+					? row.declaringWorkspacePaths.includes(candidate.workspace) && hasPackageChange(candidate, row)
 					: packageCallSite && candidate.packageCallSites.includes(packageCallSite),
 			)
 		// skip missing dependencies
@@ -93,6 +95,11 @@ export function verifyPackageChanges({
 		fixGuidanceByPackageChangeActionId[row.packageChangeActionId] = inspectionFinding.fix
 	}
 	return { inspectionFindings: [...inspectionFindingsByFingerprint.values()], fixGuidanceByPackageChangeActionId }
+}
+
+// whether a change is one of the workspace's own. an ecosystem that names no runtimes cannot tell
+function hasPackageChange({ readReleaseEngines }: PackageDependency, packageChange: InspectionPackageChange): boolean {
+	return !readReleaseEngines || !!readReleaseEngines(packageChange)
 }
 
 // Keep the most specific location available when a package action loses its supporting evidence.
@@ -243,6 +250,7 @@ const RUNTIME_LABELS: Partial<Record<NonNullable<InspectionPackageChange["ecosys
 	cargo: "Rust version",
 	maven: "Java release",
 	composer: "PHP version",
+	nuget: "target frameworks",
 }
 
 // the steps of an ecosystem that has its own file of steps, or undefined for any other ecosystem
@@ -253,6 +261,11 @@ function toUpgradeSteps(
 	if (packageChange.ecosystem === "maven") {
 		return toMavenUpgradeSteps(packageChange, packageDependency)
 	}
+	if (packageChange.ecosystem === "nuget") {
+		return toDotnetUpgradeSteps(packageChange, packageDependency)
+	}
+
+	// Composer has steps of its own and the other registries need none
 	return packageChange.ecosystem === "composer" ? toComposerUpgradeSteps(packageChange, packageDependency) : undefined
 }
 

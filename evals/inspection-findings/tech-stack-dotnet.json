@@ -1,0 +1,422 @@
+{
+	"files": {
+		"depot/PartsDepot.csproj": "<Project Sdk=\"Microsoft.NET.Sdk.Web\">\n\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <ImplicitUsings>enable</ImplicitUsings>\n    <Nullable>enable</Nullable>\n  </PropertyGroup>\n\n  <ItemGroup>\n    <PackageReference Include=\"CsvHelper\" Version=\"33.0.1\" />\n    <PackageReference Include=\"Dapper\" Version=\"2.1.66\" />\n    <PackageReference Include=\"Example.Barcodes\" Version=\"1.0.0\" />\n    <PackageReference Include=\"Microsoft.Data.Sqlite\" Version=\"8.0.11\" />\n    <PackageReference Include=\"Microsoft.Data.Sqlite.Core\" Version=\"8.0.11\" />\n    <PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" />\n    <PackageReference Include=\"System.Data.SqlClient\" Version=\"4.9.0\" />\n  </ItemGroup>\n\n</Project>\n",
+		"depot/Program.cs": "using System.Data;\nusing PartsDepot.Labels;\nusing PartsDepot.Queries;\n\nvar builder = WebApplication.CreateBuilder(args);\nbuilder.Services.AddScoped<StockDatabase>();\nbuilder.Services.AddScoped<IDbConnection>(services => services.GetRequiredService<StockDatabase>().Open());\nbuilder.Services.AddScoped<StockQueries>();\n\nvar app = builder.Build();\napp.MapGet(\"/stock/low\", (int limit, StockQueries stockQueries) => stockQueries.ListLowStockAsync(limit));\napp.MapGet(\"/parts/{partNumber}/label\", (string partNumber) => new BarcodeLabel().Draw(partNumber));\napp.Run();\n",
+		"depot/Imports/SupplierFile.cs": "using System.Globalization;\nusing CsvHelper;\n\nnamespace PartsDepot.Imports;\n\npublic record SupplierRow(string PartNumber, decimal Price);\n\npublic class SupplierFile\n{\n    public List<SupplierRow> Read(string path)\n    {\n        using var text = new StreamReader(path);\n        using var csv = new CsvReader(text, CultureInfo.InvariantCulture);\n        return csv.GetRecords<SupplierRow>().ToList();\n    }\n}\n",
+		"depot/Queries/StockDatabase.cs": "using System.Data.SqlClient;\n\nnamespace PartsDepot.Queries;\n\npublic class StockDatabase(IConfiguration configuration)\n{\n    public SqlConnection Open()\n    {\n        var connection = new SqlConnection(configuration.GetConnectionString(\"Stock\"));\n        connection.Open();\n        return connection;\n    }\n}\n",
+		"depot/Queries/StockQueries.cs": "using System.Data;\nusing Dapper;\n\nnamespace PartsDepot.Queries;\n\npublic record StockRow(string PartNumber, int Count);\n\npublic class StockQueries(IDbConnection connection)\n{\n    public Task<IEnumerable<StockRow>> ListLowStockAsync(int limit) =>\n        connection.QueryAsync<StockRow>(\n            \"select part_number, count from stock where count < @limit order by count\",\n            new { limit });\n}\n",
+		"depot/Queries/StockCounts.cs": "using Microsoft.Data.Sqlite;\n\nnamespace PartsDepot.Queries;\n\npublic class StockCounts(string connectionText)\n{\n    public long CountParts()\n    {\n        using var connection = new SqliteConnection(connectionText);\n        connection.Open();\n        using SqliteCommand command = connection.CreateCommand();\n        command.CommandText = \"select count(*) from stock\";\n        return (long)command.ExecuteScalar()!;\n    }\n}\n",
+		"depot/Labels/BarcodeLabel.cs": "using Example.Barcodes;\n\nnamespace PartsDepot.Labels;\n\npublic class BarcodeLabel\n{\n    public string Draw(string partNumber) => new BarcodeWriter().Write(partNumber);\n}\n",
+		"depot/Notes/JsonConvert.cs": "namespace PartsDepot.Notes;\n\npublic static class JsonConvert\n{\n    public static string SerializeObject(string text) => $\"\\\"{text.Replace(\"\\\"\", \"\\\\\\\"\")}\\\"\";\n}\n",
+		"depot/Notes/PartNote.cs": "namespace PartsDepot.Notes;\n\npublic class PartNote\n{\n    public string Write(string text) => JsonConvert.SerializeObject(text);\n}\n",
+		"mailer/Directory.Packages.props": "<Project>\n\n  <PropertyGroup>\n    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>\n  </PropertyGroup>\n\n  <ItemGroup>\n    <PackageVersion Include=\"MailKit\" Version=\"4.9.0\" />\n    <PackageVersion Include=\"Microsoft.EntityFrameworkCore.Sqlite\" Version=\"8.0.11\" />\n  </ItemGroup>\n\n</Project>\n",
+		"mailer/DepotMailer.csproj": "<Project Sdk=\"Microsoft.NET.Sdk\">\n\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>\n    <ImplicitUsings>enable</ImplicitUsings>\n    <Nullable>enable</Nullable>\n    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>\n  </PropertyGroup>\n\n  <ItemGroup>\n    <PackageReference Include=\"MailKit\" />\n    <PackageReference Include=\"Microsoft.EntityFrameworkCore.Sqlite\" />\n  </ItemGroup>\n\n</Project>\n",
+		"mailer/DeliveryNotice.cs": "using MailKit.Net.Smtp;\nusing MimeKit;\n\nnamespace DepotMailer;\n\npublic class DeliveryNotice\n{\n    public async Task SendAsync(MimeMessage message)\n    {\n        using var client = new SmtpClient();\n        await client.ConnectAsync(\"mail.example.com\", 587);\n        await client.SendAsync(message);\n        await client.DisconnectAsync(true);\n    }\n}\n",
+		"mailer/NoticeLog.cs": "using Microsoft.EntityFrameworkCore;\n\nnamespace DepotMailer;\n\npublic class NoticeLog : DbContext\n{\n    public DbSet<Notice> Notices => Set<Notice>();\n\n    protected override void OnConfiguring(DbContextOptionsBuilder options) =>\n        options.UseSqlite(\"Data Source=notices.db\");\n}\n\npublic class Notice\n{\n    public int Id { get; set; }\n\n    public DateTime SentAt { get; set; }\n}\n"
+	},
+	"metadata": {
+		"mailer/packages.lock.json": "{\n  \"version\": 2,\n  \"dependencies\": {\n    \"net8.0\": {\n      \"MailKit\": {\n        \"type\": \"Direct\",\n        \"requested\": \"[4.9.0, )\",\n        \"resolved\": \"4.9.0\",\n        \"contentHash\": \"K8XuCs+0SGc36paO+JufAzapWsN+1jYHby7WNDxpgLRXXLGKKc7qOn7+Vtr5pzdaEyJjWJhCV2nF+pkYPIcudg==\",\n        \"dependencies\": {\n          \"MimeKit\": \"4.9.0\",\n          \"System.Formats.Asn1\": \"8.0.1\"\n        }\n      },\n      \"Microsoft.EntityFrameworkCore.Sqlite\": {\n        \"type\": \"Direct\",\n        \"requested\": \"[8.0.11, )\",\n        \"resolved\": \"8.0.11\",\n        \"contentHash\": \"4a2qjRc4jPtseXwf4km4KXfapq/yr4xFWXdiEZHp5Nwf9he56O+ijsAZl8lId+0s/xnjF7HGzxo8wkCdUIyvIQ==\",\n        \"dependencies\": {\n          \"Microsoft.EntityFrameworkCore.Sqlite.Core\": \"8.0.11\",\n          \"SQLitePCLRaw.bundle_e_sqlite3\": \"2.1.6\"\n        }\n      },\n      \"BouncyCastle.Cryptography\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"2.5.0\",\n        \"contentHash\": \"g+Cm5TkwaPaER6+9RYxDrtepdpYpE7zeWCk9yVYryzu5BOKNn3cx6/yxArkuUcQV8p7sXtrag059Abz+KjVGhg==\"\n      },\n      \"Microsoft.Data.Sqlite.Core\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"8.0.11\",\n        \"contentHash\": \"iyG8/bSAnRAQEz7BiESXF6eX0SInVzsiRGKLvK55KNr5liMejFnQH67Q/JG1vHtzsGBAPO632WVyN84XCSOJug==\",\n        \"dependencies\": {\n          \"SQLitePCLRaw.core\": \"2.1.6\"\n        }\n      },\n      \"Microsoft.EntityFrameworkCore\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"8.0.11\",\n        \"contentHash\": \"OZ1XnDriX78KSmkbvf9EvHqkg36YHzkbgpcA4b1y4IH3iViQDJgAT/Xe976VqsyOOxhZVJd62tuuYh0Ruo1Gow==\",\n        \"dependencies\": {\n          \"Microsoft.EntityFrameworkCore.Abstractions\": \"8.0.11\"\n        }\n      },\n      \"Microsoft.EntityFrameworkCore.Abstractions\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"8.0.11\",\n        \"contentHash\": \"c7ht/1ukWywzKsgGZKwycCnf/CEnj7V5PaulfWtXITrzwT/JsNixCQm9Jp0rA5BvdvSoN3SjvgxwXQwcuQsrxQ==\"\n      },\n      \"Microsoft.EntityFrameworkCore.Relational\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"8.0.11\",\n        \"contentHash\": \"r+4fAiZiny7Ps3rniLqC5MtDg4NTjziNlZyERS/8bdfmM7RTxaNBmjCsC460bMFoeLczx2KJ+bek7YPbcun2Ow==\",\n        \"dependencies\": {\n          \"Microsoft.EntityFrameworkCore\": \"8.0.11\"\n        }\n      },\n      \"Microsoft.EntityFrameworkCore.Sqlite.Core\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"8.0.11\",\n        \"contentHash\": \"9H7glv1DKeF/NczHFTSeizNeU6Bdo5ivfSOFzFyk1sFWQqfrgNXC5hQTRCSFL91BetKUsci8OvQNjcIng245gw==\",\n        \"dependencies\": {\n          \"Microsoft.Data.Sqlite.Core\": \"8.0.11\",\n          \"Microsoft.EntityFrameworkCore.Relational\": \"8.0.11\"\n        }\n      },\n      \"MimeKit\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"4.9.0\",\n        \"contentHash\": \"EfOzvHN8HhcCCBM447Bx0WyQgTrVcrJCWgBU/yOXFaKEBy7o9wYmZdSv4TZZmVM8WPzkJSaJjUgO+S63C6ytQQ==\",\n        \"dependencies\": {\n          \"BouncyCastle.Cryptography\": \"2.5.0\"\n        }\n      },\n      \"SQLitePCLRaw.bundle_e_sqlite3\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"2.1.6\",\n        \"contentHash\": \"OURcGGTooYyOhosyhsY79AEbN2D3jKx1b164Vk3H5KfSsVRfwnIKQA1xpAnSNOUqiYKTw4upxBxTEBebecOzqg==\",\n        \"dependencies\": {\n          \"SQLitePCLRaw.core\": \"2.1.6\"\n        }\n      },\n      \"SQLitePCLRaw.core\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"2.1.6\",\n        \"contentHash\": \"c8+NWOF+VW8hGT+NrTa4FDkaM0XHhC7JIgq7b9wJuL1Xnr9qlBBtUoS5yDwtATciZHjn/+xzB6Up/F3omFpopw==\"\n      },\n      \"System.Formats.Asn1\": {\n        \"type\": \"Transitive\",\n        \"resolved\": \"8.0.1\",\n        \"contentHash\": \"1///fN5kw0skNiyKP9zYnxuBJr4DJpidbClTAKTE7Yw3iJjpw2aF+/q1v8UNzTbMB3MAwHXrujShM0WPvtN6jw==\"\n      }\n    }\n  }\n}\n"
+	},
+	"sources": {
+		"CsvHelper": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/CsvHelper",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/csvhelper",
+			"latest": "33.1.0",
+			"versions": {
+				"33.0.1": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"33.1.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"33.0.1": "2026-08-11T00:00:00Z",
+				"33.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "33.1.0",
+					"text": "## New features\n- `CsvReader.GetRecords()` now supports a row limit.",
+					"url": "https://github.com/carlnotes-fixtures/csvhelper/releases/tag/33.1.0"
+				}
+			],
+			"archived": false
+		},
+		"Dapper": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/Dapper",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/dapper",
+			"latest": "2.1.66",
+			"versions": {
+				"2.1.66": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"2.1.66": "2026-08-11T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "2.1.66",
+					"text": "## New features\n- `QueryAsync()` now supports a deadline.",
+					"url": "https://github.com/carlnotes-fixtures/dapper/releases/tag/2.1.66"
+				}
+			],
+			"archived": false
+		},
+		"Example.Barcodes": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/Example.Barcodes",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/example-barcodes",
+			"latest": "1.1.0",
+			"versions": {
+				"1.0.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"1.1.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"1.0.0": "2026-08-11T00:00:00Z",
+				"1.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "1.1.0",
+					"text": "## New features\n- `BarcodeWriter.Write()` now supports streaming.",
+					"url": "https://github.com/carlnotes-fixtures/example-barcodes/releases/tag/1.1.0"
+				}
+			],
+			"archived": false
+		},
+		"Microsoft.Data.Sqlite": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/Microsoft.Data.Sqlite",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/microsoft-data-sqlite",
+			"latest": "8.1.0",
+			"versions": {
+				"8.0.11": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"8.1.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"8.0.11": "2026-08-11T00:00:00Z",
+				"8.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "8.1.0",
+					"text": "## New features\n- `SqliteConnection.CreateFunction()` now supports a deadline.",
+					"url": "https://github.com/carlnotes-fixtures/microsoft-data-sqlite/releases/tag/8.1.0"
+				}
+			],
+			"archived": false
+		},
+		"Microsoft.Data.Sqlite.Core": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/Microsoft.Data.Sqlite.Core",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/microsoft-data-sqlite-core",
+			"latest": "8.1.0",
+			"versions": {
+				"8.0.11": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"8.1.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"8.0.11": "2026-08-11T00:00:00Z",
+				"8.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "8.1.0",
+					"text": "## New features\n- `SqliteConnection.Open()` now supports a deadline.",
+					"url": "https://github.com/carlnotes-fixtures/microsoft-data-sqlite-core/releases/tag/8.1.0"
+				}
+			],
+			"archived": false
+		},
+		"Newtonsoft.Json": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/Newtonsoft.Json",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/newtonsoft-json",
+			"latest": "13.1.0",
+			"versions": {
+				"13.0.3": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"13.1.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"13.0.3": "2026-08-11T00:00:00Z",
+				"13.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "13.1.0",
+					"text": "## New features\n- `JsonConvert.SerializeObject()` now supports a depth limit.",
+					"url": "https://github.com/carlnotes-fixtures/newtonsoft-json/releases/tag/13.1.0"
+				}
+			],
+			"archived": false
+		},
+		"System.Data.SqlClient": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/System.Data.SqlClient",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/system-data-sqlclient",
+			"latest": "4.9.0",
+			"versions": {
+				"4.9.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					},
+					"deprecated": "NuGet marks this version as deprecated because it is no longer maintained and names Microsoft.Data.SqlClient instead",
+					"replacementPackageName": "Microsoft.Data.SqlClient"
+				}
+			},
+			"dates": {
+				"4.9.0": "2026-08-11T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"Microsoft.Data.SqlClient": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/Microsoft.Data.SqlClient",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/microsoft-data-sqlclient",
+			"latest": "6.1.0",
+			"versions": {
+				"6.0.1": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"6.1.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"6.0.1": "2026-08-11T00:00:00Z",
+				"6.1.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [],
+			"archived": false
+		},
+		"MailKit": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/MailKit",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/mailkit",
+			"latest": "5.0.0",
+			"versions": {
+				"4.9.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"5.0.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"4.9.0": "2026-08-11T00:00:00Z",
+				"5.0.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "5.0.0",
+					"text": "Breaking: `SmtpClient.ConnectAsync()` now refuses a server without encryption.",
+					"url": "https://github.com/carlnotes-fixtures/mailkit/releases/tag/5.0.0"
+				}
+			],
+			"archived": false
+		},
+		"Microsoft.EntityFrameworkCore.Sqlite": {
+			"ecosystem": "nuget",
+			"url": "https://www.nuget.org/packages/Microsoft.EntityFrameworkCore.Sqlite",
+			"packageRepositoryUrl": "https://github.com/carlnotes-fixtures/microsoft-entityframeworkcore-sqlite",
+			"latest": "10.0.0",
+			"versions": {
+				"8.0.11": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net8.0",
+								"dependencies": []
+							}
+						]
+					}
+				},
+				"10.0.0": {
+					"engines": {
+						"dotnet": [
+							{
+								"targetFramework": "net10.0",
+								"dependencies": []
+							}
+						]
+					}
+				}
+			},
+			"dates": {
+				"8.0.11": "2026-08-11T00:00:00Z",
+				"10.0.0": "2026-11-05T00:00:00Z"
+			},
+			"changes": [
+				{
+					"version": "10.0.0",
+					"text": "## New features\n- `UseSqlite()` now supports a pool size.",
+					"url": "https://github.com/carlnotes-fixtures/microsoft-entityframeworkcore-sqlite/releases/tag/10.0.0"
+				}
+			],
+			"archived": false
+		}
+	},
+	"planted": ["depot/Imports/SupplierFile.cs", "depot/Queries/StockDatabase.cs", "mailer/DeliveryNotice.cs"],
+	"clean": [
+		"depot/Queries/StockQueries.cs",
+		"depot/Queries/StockCounts.cs",
+		"depot/Labels/BarcodeLabel.cs",
+		"depot/Notes/PartNote.cs",
+		"mailer/NoticeLog.cs"
+	],
+	"expected": {
+		"depot/Imports/SupplierFile.cs": [
+			"adopt",
+			"Move CsvHelper to 33.1.0",
+			"- `CsvReader.GetRecords()` now supports a row limit.",
+			"https://github.com/carlnotes-fixtures/csvhelper/releases/tag/33.1.0",
+			"Set 33.1.0 at `depot/PartsDepot.csproj:10`. In `depot`, run `dotnet build PartsDepot.csproj`. If NuGet reports NU1605, NU1107, NU1109 or NU1608, raise the older package that it names too, or keep 33.0.1 if that one has no release that fits.",
+			"depot/Imports/SupplierFile.cs:14"
+		],
+		"depot/Queries/StockDatabase.cs": [
+			"replace",
+			"Replace System.Data.SqlClient with Microsoft.Data.SqlClient",
+			"https://www.nuget.org/packages/System.Data.SqlClient",
+			"Replace each reference to System.Data.SqlClient with `Microsoft.Data.SqlClient` 6.1.0 and change each use. The version of System.Data.SqlClient is set at `depot/PartsDepot.csproj:16`. In `depot`, run `dotnet build PartsDepot.csproj`. If NuGet reports NU1605, NU1107, NU1109 or NU1608, raise the older package that it names too, or keep System.Data.SqlClient if that one has no release that fits.",
+			"depot/Queries/StockDatabase.cs:9, depot/Queries/StockDatabase.cs:10"
+		],
+		"mailer/DeliveryNotice.cs": [
+			"review",
+			"Check MailKit 5.0.0 for compatibility with the affected uses. Plan the necessary changes before upgrading.",
+			"https://github.com/carlnotes-fixtures/mailkit/releases/tag/5.0.0",
+			"Set 5.0.0 at `mailer/Directory.Packages.props:8`. In `mailer`, run `dotnet restore DepotMailer.csproj --force-evaluate` and `dotnet build DepotMailer.csproj`. Commit each changed packages.lock.json. If NuGet reports NU1605, NU1107, NU1109 or NU1608, raise the older package that it names too, or keep 4.9.0 if that one has no release that fits.",
+			"mailer/DeliveryNotice.cs:11"
+		]
+	}
+}

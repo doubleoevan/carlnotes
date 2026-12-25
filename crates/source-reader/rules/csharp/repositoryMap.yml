@@ -1,0 +1,156 @@
+# names what the walk of a C# file acts on: the routes, the jobs and the queries of the repository map, and the members,
+# casts, loops and relations that the checks read. a name counts by itself, because the walk sees one file and no
+# declaration of another
+
+# a call of one of these names registers a route
+routeCalls:
+  - MapControllerRoute
+  - MapDefaultControllerRoute
+  - MapDelete
+  - MapFallback
+  - MapFallbackToFile
+  - MapGet
+  - MapGrpcService
+  - MapHub
+  - MapMethods
+  - MapPatch
+  - MapPost
+  - MapPut
+  - MapRazorPages
+# an attribute of one of these names registers a route
+routeAttributes:
+  - AcceptVerbs
+  - HttpDelete
+  - HttpGet
+  - HttpHead
+  - HttpOptions
+  - HttpPatch
+  - HttpPost
+  - HttpPut
+  - HttpTrigger
+  - Route
+
+# a call of one of these names starts a worker or schedules a job
+jobCalls:
+  - AddConsumer
+  - AddConsumers
+  - AddHangfireServer
+  - AddHostedService
+  - AddHostedTemporalWorker
+  - AddJob
+  - AddOrUpdate
+  - AddQuartzHostedService
+  - AddQuartzServer
+  - ReceiveEndpoint
+  - ScheduleJob
+  - UseHangfireServer
+# a parameter with an attribute of one of these names gets the work of an Azure function
+jobAttributes:
+  - BlobTrigger
+  - CosmosDBTrigger
+  - EventGridTrigger
+  - EventHubTrigger
+  - KafkaTrigger
+  - QueueTrigger
+  - RabbitMQTrigger
+  - ServiceBusTrigger
+  - TimerTrigger
+
+# a call of one of these names runs a query
+queryCalls:
+  - ExecuteDelete
+  - ExecuteDeleteAsync
+  - ExecuteNonQuery
+  - ExecuteNonQueryAsync
+  - ExecuteReader
+  - ExecuteReaderAsync
+  - ExecuteScalar
+  - ExecuteScalarAsync
+  - ExecuteSql
+  - ExecuteSqlAsync
+  - ExecuteSqlCommand
+  - ExecuteSqlCommandAsync
+  - ExecuteSqlInterpolated
+  - ExecuteSqlInterpolatedAsync
+  - ExecuteSqlRaw
+  - ExecuteSqlRawAsync
+  - ExecuteUpdate
+  - ExecuteUpdateAsync
+  - FindAsync
+  - FirstAsync
+  - FirstOrDefaultAsync
+  - FromSql
+  - FromSqlInterpolated
+  - FromSqlRaw
+  - QueryAsync
+  - QueryFirstAsync
+  - QueryFirstOrDefaultAsync
+  - QueryMultipleAsync
+  - QuerySingleAsync
+  - QuerySingleOrDefaultAsync
+  - QueryUnbufferedAsync
+  - SaveChanges
+  - SaveChangesAsync
+  - SingleAsync
+  - SingleOrDefaultAsync
+  - SqlQuery
+  - SqlQueryRaw
+  - ToArrayAsync
+  - ToDictionaryAsync
+  - ToListAsync
+
+# a check reads the new value of one of these members
+writtenMembers:
+  - Arguments
+  - CommandText
+  - FileName
+  - MaxDegreeOfParallelism
+# only a Security check reads the new value of one of these members
+securityMembers:
+  - BaseAddress
+  - BaseUrl
+  - Content
+  - ContentType
+  - DeleteCommand
+  - FilterString
+  - InnerHtml
+  - InsertCommand
+  - RequestUri
+  - SelectCommand
+  - Text
+  - TypeNameHandling
+  - UpdateCommand
+# a new value of one of these types is kept if a member holds it. a check reads that too
+storedTypes: [HttpClient]
+# a check reads where the code reads one of these members
+readMembers: [IsCompleted, IsCompletedSuccessfully, Result, Status]
+# a cast to one of these types creates its value
+creatingCasts: [MarkupString]
+
+# a loop walks no rows if its condition calls or reads one of these. it looks for a free name and ends at the first one,
+# or it goes on until a time or until the program stops
+noRowsCalls:
+  - Any
+  - AnyAsync
+  - Count
+  - CountAsync
+  - Exists
+  - ExistsAsync
+  - LongCount
+  - LongCountAsync
+  - WaitForNextTickAsync
+noRowsMembers: [Elapsed, ElapsedMilliseconds, IsCancellationRequested, Now, UtcNow]
+# a loop with one of these words in its condition does the same work again until it succeeds
+retryWords: [attempt, retr, tries]
+# `await` on one of these calls waits for the tasks that the call gets
+joiningCalls: [WhenAll, WhenAny]
+# a call of one of these returns the task that it is called on
+sameTaskCalls: [AsTask, ConfigureAwait, WaitAsync]
+# a property whose code calls one of these with its own instance loads a relation on its first read
+relationLoaders: [Load]
+# a property whose code calls one of these loads a relation on its first read too. the designer of the older Entity
+# Framework writes such code
+relationReaders: [GetRelatedCollection, GetRelatedReference]
+# a property with one of these attributes loads a relation on its first read too. the designer of LINQ to SQL writes the
+# full names of the attributes
+relationAttributes: [System.Data.Linq.Mapping.AssociationAttribute]

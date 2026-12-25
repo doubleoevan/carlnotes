@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { INSPECTION_SIZE_LIMIT_BYTES } from "@carlnotes/contracts/inspections"
-import { readPackageMetadata, selectPackageMetadata } from "./pinnedPackageChangeRead"
+import { listOversizedManifestsAbove, readPackageMetadata, selectPackageMetadata } from "./pinnedPackageChangeRead"
 import { RepositoryReadError } from "./repositoryReader"
 
 test("workspace metadata respects the total read limit and marks omitted locks", () => {
@@ -18,6 +18,25 @@ test("workspace metadata respects the total read limit and marks omitted locks",
 	expect(paths.at(-1)).toBe(".nvmrc")
 	expect(paths).toHaveLength(fittingLockCount + 2)
 	expect(selectPackageMetadata(entries.slice(0, 1), manifests, []).packageMetadataGaps).toEqual([])
+})
+
+test("a manifest over the size limit counts only in a selected file's folder or above it", () => {
+	const manifestPaths = ["Shop.csproj", "src/Api/Api.csproj", "src/Jobs/Jobs.csproj", "src/Api/Views/Views.csproj"]
+	const treeEntries = [
+		...manifestPaths.map((path) => ({ path, size: 201_000 })),
+		{ path: "src/Api/Models/Models.csproj", size: 200 },
+	]
+	expect(listOversizedManifestsAbove(["src/Api/Models/Order.cs"], treeEntries)).toEqual([
+		"Shop.csproj",
+		"src/Api/Api.csproj",
+	])
+
+	// ten thousand large manifests beside forty thousand files take no more than one look each
+	const manyEntries = Array.from({ length: 10_000 }, (_, i) => ({ path: `old/p${i}/p${i}.csproj`, size: 201_000 }))
+	const manyPaths = Array.from({ length: 40_000 }, (_, i) => `src/folder${i % 100}/File${i}.cs`)
+	const startedAtMs = performance.now()
+	expect(listOversizedManifestsAbove(manyPaths, manyEntries)).toEqual([])
+	expect(performance.now() - startedAtMs).toBeLessThan(1_000)
 })
 
 test("a temporary failure keeps metadata on both sides, but losing repository access stops the read", async () => {

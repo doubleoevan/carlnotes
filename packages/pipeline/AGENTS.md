@@ -658,8 +658,8 @@ access withdraws both windows. `dashboardRebuild.ts` purges the cached copies an
 The source reader in `crates/source-reader/` parses an Inspection's files once. `inspections/sourceReader.ts` writes its
 request and the files to the standard input of `inspections/inspectionMapChild.ts`, which starts the binary on its own
 input and output, so the child holds neither the files nor the result. `SOURCE_READER_PATH` names another binary.
-Every stream starts with the selection's resolver manifests, each `Cargo.toml` and `composer.json` among them, and the
-PHP files that Composer loads for every request, which `inspections/composerLoadedFiles.ts` lists.
+Every stream starts with the selection's resolver manifests, each `Cargo.toml`, `composer.json` and .NET project file
+among them, and the PHP files that Composer loads for every request, which `inspections/composerLoadedFiles.ts` lists.
 `toSourceReaderResult` restores a record for each use of a package call that the binary grouped.
 `inspections/inspectionSourceReader.ts` runs one batch under its limits and output budget, and
 `inspections/readerTreeMemory.ts` samples its process tree's memory. `inspections/readAvailableSource.ts` reads every
@@ -789,8 +789,9 @@ memory as a map, so a path outside it reads nothing, and `toInspectionTool` make
 For Tech Stack, `inspections/pinnedPackageChangeRead.ts` reads metadata for the authorized commit.
 `inspections/packageLockfiles.ts` indexes the pinned locks once per read. `inspections/packageDependencies.ts` combines
 workspace declarations from `inspections/npmDependencies.ts`, `inspections/goDependencies.ts`,
-`inspections/pythonDependencies.ts`, `inspections/rustDependencies.ts` and `inspections/phpDependencies.ts`.
-`inspections/packageCallSites.ts` binds them to source calls, and `inspections/phpCallSites.ts` binds PHP's.
+`inspections/pythonDependencies.ts`, `inspections/rustDependencies.ts`, `inspections/phpDependencies.ts` and
+`inspections/dotnetDependencies.ts`. `inspections/packageCallSites.ts` binds them to source calls. PHP's are bound by
+`inspections/phpCallSites.ts` and C#'s by `inspections/dotnetCallSites.ts`.
 `inspections/packageCallSites.test.ts` covers imports, aliases and incomplete source reads.
 `inspections/npmRegistry.ts` reads npm version metadata. `inspections/packageReleaseEvidence.ts` matches it to public
 releases through `inspections/packageUpstreamEvidence.ts`, which reads a package's GitHub releases and changelog across
@@ -798,11 +799,11 @@ ecosystems. Packages of one repository share its reads. If GitHub refuses a repo
 repository of the same ecosystem is read for a minute. `inspections/packageReleaseNaming.ts` decides how the
 repository's tags and changelog headings name the package's versions, by the rule of its ecosystem.
 `inspections/packageReleaseSupport.ts` checks compatibility and maintenance. `inspections/packageRegistryFetch.ts` reads
-a document from npm, the Go module proxy, PyPI, crates.io, Maven Central or Packagist with retries and an entity tag
-cache, and follows no redirect. `inspections/packageCoverage.ts` explains missing registry or release evidence, and its
-`createRegistryLookup` ends the lookups of a Go, Python, Rust or PHP registry that stays down.
-`inspections/registryRequestPace.ts` paces the requests to crates.io and Packagist across every worker process, and
-`inspections/registryPackageChanges.ts` looks each package of these two registries up once.
+a document from npm, the Go module proxy, PyPI, crates.io, Maven Central, Packagist or nuget.org with retries and an
+entity tag cache, and follows no redirect. `inspections/packageCoverage.ts` explains missing registry or release
+evidence, and its `createRegistryLookup` ends the lookups of a Go, Python, Rust, PHP or .NET registry that stays down.
+`inspections/registryPackageChanges.ts` looks each package of crates.io, Packagist and nuget.org up once, and
+`inspections/registryRequestPace.ts` paces the requests to the first two across every worker process.
 `inspections/setNewestEntry.ts` keeps a cache within its number of entries.
 For Go, `inspections/goDependencies.ts` reads the direct requires from the source reader's manifest facts and `go.sum`.
 `inspections/goModuleProxy.ts` requests the Go module proxy, `inspections/goModuleEvidence.ts` builds a module's release
@@ -810,7 +811,8 @@ evidence from it and `inspections/goPackageChanges.ts` looks each module up once
 repository's unproven module names from leaving it. `inspections/goModules.ts` reads Go file names and module paths.
 `inspections/packageVersions.ts` names the version rules of every ecosystem, and parses and orders the versions of npm
 packages, Go modules, crates and Rust itself. `inspections/packageManifestPaths.ts` finds a file’s workspace and its
-npm, Go, Python, Cargo, Maven, Gradle or Composer declarations.
+npm, Go, Python, Cargo, Maven, Gradle, Composer or .NET declarations. `inspections/dotnetManifestPaths.ts` names the
+build files of .NET and finds the project of a C# file, and `inspections/folderChain.ts` lists the folders above a file.
 `inspections/pythonProjects.ts` and `inspections/pythonDependencies.ts` join Python declarations to the workspace pins
 that `inspections/pythonLockfiles.ts` reads from uv, Poetry and Pipenv. `inspections/parseRepositoryToml.ts` parses the
 TOML files of a repository for Python and Rust, and refuses one that would hold the worker.
@@ -842,7 +844,10 @@ each Maven module and Gradle project, `inspections/mavenRegistry.ts` requests Ma
 For PHP, `inspections/phpDependencies.ts` reads the packages that each `composer.json` requires at the versions that
 `inspections/composerLock.ts` reads from `composer.lock`, and `inspections/packagistRegistry.ts` requests Packagist. The
 inspections guide's [Composer packages](inspections/AGENTS.md#composer-packages) names every file and rule.
-`inspections/packageChangeCandidates.ts` matches release evidence to workspace calls, `inspections/packageChangeText.ts` writes what each change says, and `inspections/packageReleaseNotes.ts` splits a release note into the clauses it matches. `inspections/npmPackageChanges.ts` looks each npm package up once, and `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
+For C#, `inspections/dotnetDependencies.ts` reads the packages that each project ships at the versions that the project
+files and `packages.lock.json` decide, and `inspections/nugetRegistry.ts` requests nuget.org. The inspections guide's
+[NuGet packages](inspections/AGENTS.md#nuget-packages) names every file and rule.
+`inspections/packageChangeCandidates.ts` matches release evidence to workspace calls, `inspections/packageChangeText.ts` writes what each change says, and `inspections/packageReleaseNotes.ts` splits a release note into the clauses it matches. `inspections/groupPackageChanges.ts` combines the same change of several workspaces. `inspections/npmPackageChanges.ts` looks each npm package up once, and `inspections/packageChangeFinder.ts` saves the verified list. `inspections/verifyPackageChanges.ts` keeps one Inspection Finding per fingerprint and saves each action’s verified fix separately in the encrypted inspection. `inspections/rankPackageFeatureAdoptions.ts` scores at most 20 adoptions on the existing inspection alias.
 Its worker cache retains only numeric scores and a digest. Refresh access, release evidence and Takeaway versions before reuse.
 `inspections/repositoryJournal.ts` publishes an inspection read's Takeaways and saves a reader's vote, each under the
 pool's lock. `inspections/repositoryJournalReads.ts` returns the Takeaways a read, a script and the Codebase checklist
@@ -954,11 +959,11 @@ the visuals of `topicVideo/inspectionVisuals.ts`, read once from the snapshot an
 
 Use `--runs 3` for medians or `--scaled` for the first tree limit. `scripts/inspectionReaderBenchmark.ts` counts
 prepared bytes and lines and builds the synthetic copies. If the copies would pass the archive's 200,000 entries, it
-repeats the body of each Python, Rust, Java, Kotlin and PHP file inside the file, up to 16 times. A Java, Kotlin or PHP
-file keeps its imports once. A Python `__init__.py`, a Rust crate root, a `mod.rs` and a Rust file that declares a
-module in another file stay as written. So does a PHP file that opens with code and ends with HTML, or the reverse. If
-the last copy holds a file of one Cargo crate, the benchmark finishes every crate. It also finishes the last copy of a
-Maven, Gradle or Composer project. So each copy resolves its own imports and path dependencies.
+repeats the body of each Python, Rust, Java, Kotlin, PHP and C# file inside the file, up to 16 times. A Java, Kotlin,
+PHP or C# file keeps its imports once. A Python `__init__.py`, a Rust crate root, a `mod.rs` and a Rust file that
+declares a module in another file stay as written. So does a PHP file that opens with code and ends with HTML, or the
+reverse. If the last copy holds a file of one Cargo crate, the benchmark finishes every crate. It also finishes the last
+copy of a Maven, Gradle, Composer or .NET project. So each copy resolves its own imports and path dependencies.
 
 `--static-checks` measures the static check child of the kind, `--snapshot-child` measures `inspectionSnapshotChild.ts` on a packed copy of the files and then lets go of the texts it packed, so each slot's files are the only copies, and `--slots 2` runs two reads at once. `scripts/inspectionReadSlots.ts` holds in each slot what a finding pass holds before its first model call, and `scripts/slotChildMeasurements.ts` measures the child processes that a slot starts. Each run after a size's first also loads the first run's read evidence through its column once the source is read, as a later Inspection loads the last read, and every run packs and encrypts its own evidence at the end. `priorMapFiles` counts the files of the map it loaded, and a map that `decodeReadEvidence` rejects fails the run. `storedMapBytes` and `storedMapCalls` are the packed size and the call count of the map that a run stores.
 

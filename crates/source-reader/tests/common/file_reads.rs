@@ -12,14 +12,20 @@ use source_reader::snapshot_reader::read_snapshot;
 use source_reader::snapshot_stream::to_snapshot_frame;
 
 /// Reads the files of one inspection kind's request. The request selects `selected_paths`, which can name files
-/// that the read does not hold.
-pub fn read_selected(inspection_kind: &str, source_files: &[(&str, &str)], selected_paths: &[&str]) -> ReadResult {
+/// that the read does not hold. The files of `declaration_paths` belong to another part of a split read.
+pub fn read_part(
+    inspection_kind: &str,
+    source_files: &[(&str, &str)],
+    selected_paths: &[&str],
+    declaration_paths: &[&str],
+) -> ReadResult {
     let read_request = json!({
         "version": 1,
         "rulesVersion": RULES_VERSION,
         "inspectionKind": inspection_kind,
         "snapshotPath": "-",
         "paths": selected_paths,
+        "declarationPaths": declaration_paths,
         "limits": { "timeMs": 60_000, "memoryBytes": 805_306_368_u64, "threads": 2 },
     });
     let read_request = ReadRequest::parse(&read_request.to_string()).unwrap();
@@ -32,6 +38,11 @@ pub fn read_selected(inspection_kind: &str, source_files: &[(&str, &str)], selec
         .flat_map(|(path, source_text)| to_snapshot_frame(path, source_text))
         .collect();
     read_snapshot(&read_request, stream_bytes.as_slice()).unwrap()
+}
+
+/// Reads the files of a request that lists no file of another part.
+pub fn read_selected(inspection_kind: &str, source_files: &[(&str, &str)], selected_paths: &[&str]) -> ReadResult {
+    read_part(inspection_kind, source_files, selected_paths, &[])
 }
 
 /// Reads files that are the whole selection.

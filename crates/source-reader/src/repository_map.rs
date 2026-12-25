@@ -11,6 +11,6 @@ pub mod script_symbols;
 pub mod file_imports;
 pub mod go_file_names;
 pub mod go_references;
-pub mod jvm_references;
 pub mod linked_results;
 pub mod php_references;
+pub mod typed_references;

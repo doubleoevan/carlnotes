@@ -4,13 +4,13 @@ use tree_sitter::Node;
 
 use super::attributes::NEXT_PROPERTY;
 use super::{ChildReading, OpenFunction, OpenType, PhpReader};
+use crate::leading_comments::LeadingComments;
 use crate::php_syntax::declared_types::{join_types, read_type};
 use crate::php_syntax::doc_comments::read_doc_tags;
 use crate::php_syntax::facts::{
     AttributeTarget, CONSTANT_EXPRESSION, DeclaredType, FactId, NO_FACT, PhpConstant, PhpExpression, PhpFunction,
     PhpImport, PhpProperty, PhpType, PhpTypeKind, UNKNOWN_EXPRESSION, to_fact_id,
 };
-use crate::php_syntax::leading_comments::LeadingComments;
 use crate::php_syntax::node_kinds::{PHP_FIELDS, PhpKind, to_field};
 use crate::php_syntax::symbols::to_symbol;
 use crate::php_syntax::written_names::{NameKind, TABLE_CLASS_END, to_last_part};

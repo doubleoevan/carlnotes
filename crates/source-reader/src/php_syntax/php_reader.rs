@@ -30,10 +30,10 @@ use std::collections::HashMap;
 
 use tree_sitter::Node;
 
+use crate::leading_comments::LeadingComments;
 use crate::php_syntax::fact_builder::FactBuilder;
 use crate::php_syntax::fact_builder::variables::ScopedVariables;
 use crate::php_syntax::facts::{DeclaredType, FactId, NO_FACT, PhpFileFacts, UNKNOWN_EXPRESSION};
-use crate::php_syntax::leading_comments::LeadingComments;
 use crate::php_syntax::node_kinds::{PhpKind, to_php_kind};
 use crate::php_syntax::php_reader::loading_calls::LoadingCall;
 use crate::php_syntax::php_reader::page_values::PageTags;

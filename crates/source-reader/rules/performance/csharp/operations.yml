@@ -1,0 +1,1209 @@
+# names the types and the operations of the C# Performance checks.
+# a type counts by its full name alone, which a using or a declaration of the repository leads to. a generic type has the
+# number of its type parameters after its name. a type of the repository that extends a listed type counts as that type.
+# an entry of operations names a type and the operations on a value or on the name of that type. its chains list the
+# calls that can stand between the value and the operation. an entry with no chains allows none.
+# an entry of extensions names a namespace, the types that its extension methods extend and those methods. a call counts
+# if the file sees the namespace, if no file of the repository declares the method, and if the value before the call is
+# of such a type or of an unknown one.
+# in the lists of queries, loopQuery and databaseRead, a method counts with `Async` at the end of its name too
+
+queries:
+  # a value of one of these types is a query. it runs once the code reads its rows
+  queryTypes:
+    - System.Linq.IQueryable`1
+    - System.Data.Entity.Infrastructure.DbRawSqlQuery`1
+    - FreeSql.IDelete`1
+    - FreeSql.IInsert`1
+    - FreeSql.IInsertOrUpdate`1
+    - FreeSql.ISelect`1
+    - FreeSql.IUpdate`1
+    - Google.Cloud.Firestore.Query
+    - LiteDB.ILiteQueryable`1
+    - MongoDB.Driver.IFindFluent`2
+    - MongoDB.Driver.IAggregateFluent`1
+    - NHibernate.ICriteria
+    - NHibernate.IQuery
+    - NHibernate.IQueryOver`1
+    - ServiceStack.OrmLite.SqlExpression`1
+    - SqlKata.Query
+    - SQLite.TableQuery`1
+    - SqlSugar.ISugarQueryable`1
+    - YesSql.IQuery`1
+    - YesSql.IQueryIndex`1
+  # a parameter of one of these types is a whole table. a parameter of another query type can be limited already
+  tableTypes:
+    - Microsoft.EntityFrameworkCore.DbSet`1
+    - System.Data.Entity.DbSet`1
+    - System.Data.Entity.IDbSet`1
+    - System.Data.Entity.Core.Objects.IObjectSet`1
+    - System.Data.Entity.Core.Objects.ObjectSet`1
+    - System.Data.Linq.Table`1
+    - System.Data.Objects.IObjectSet`1
+    - System.Data.Objects.ObjectSet`1
+  # a call of one of these limits the rows of a query
+  limitOperations: [Limit, SetMaxResults, Take, TakeLast]
+  # a method with one of these words in its name can limit the rows of a query
+  limitWords: [Limit, Page, Paged, Paginate, Paginated, Pagination, Paging, Take, Top]
+  # the first argument of a call of one of these operations is the text of the query
+  textOperations:
+    - type: Microsoft.EntityFrameworkCore.DbSet`1
+      operations: [FromSql, FromSqlInterpolated, FromSqlRaw]
+    - type: Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade
+      operations: [SqlQuery, SqlQueryRaw]
+    - type: System.Data.Entity.DbSet`1
+      operations: [SqlQuery]
+    - type: System.Data.Entity.Database
+      operations: [SqlQuery]
+    - type: NHibernate.ISession
+      operations: [CreateQuery, CreateSQLQuery]
+  # a call of one of these reads every row of a query into memory
+  loadOperations:
+    - Get
+    - GetSnapshotAsync
+    - List
+    - ToArray
+    - ToDataTable
+    - ToDictionary
+    - ToDocuments
+    - ToEnumerable
+    - ToHashSet
+    - ToImmutableArray
+    - ToImmutableList
+    - ToList
+    - ToLookup
+  # a call of one of these runs a query for one row, for one value, for a change or for one row after another
+  runOperations:
+    - Aggregate
+    - All
+    - Any
+    - Average
+    - Avg
+    - BatchDelete
+    - BatchUpdate
+    - Contains
+    - Count
+    - CountDocuments
+    - Delete
+    - DeleteFromQuery
+    - ElementAt
+    - ElementAtOrDefault
+    - Enumerable
+    - ExecuteAffrows
+    - ExecuteDelete
+    - ExecuteDeleted
+    - ExecuteIdentity
+    - ExecuteInserted
+    - ExecuteUpdate
+    - ExecuteUpdated
+    - Exists
+    - First
+    - FirstOrDefault
+    - ForEachAsync
+    - InsertInto
+    - Last
+    - LastOrDefault
+    - Load
+    - LongCount
+    - Max
+    - Min
+    - NotExist
+    - Paginate
+    - RowCount
+    - RowCountInt64
+    - Single
+    - SingleOrDefault
+    - Sum
+    - ToAggregate
+    - ToOne
+    - UniqueResult
+    - UpdateFromQuery
+
+lists:
+  # a lambda of one of these calls runs once for each element of a list. on a query it is a part of the query
+  perElementOperations:
+    - Aggregate
+    - All
+    - Any
+    - Average
+    - ConvertAll
+    - Count
+    - DistinctBy
+    - Exists
+    - FindAll
+    - First
+    - FirstOrDefault
+    - GroupBy
+    - Last
+    - LastOrDefault
+    - LongCount
+    - Max
+    - MaxBy
+    - Min
+    - MinBy
+    - OrderBy
+    - OrderByDescending
+    - RemoveAll
+    - Select
+    - SelectAwait
+    - SelectMany
+    - Single
+    - SingleOrDefault
+    - SkipWhile
+    - Sum
+    - TakeWhile
+    - ThenBy
+    - ThenByDescending
+    - ToDictionary
+    - ToLookup
+    - TrueForAll
+    - Where
+    - WhereAwait
+  # a lambda of one of these calls runs in memory once for each element, on a query too
+  eachRowOperations: [Each, EachAsync, For, ForEach, ForEachAsync]
+  # a call of one of these splits a list into parts of many rows
+  chunkOperations: [Batch, Buffer, Chunk, ChunkBy, Partition]
+  # a method of the repository splits a list into parts if it returns a list of one of these. an array can be one row
+  partTypes: [ICollection`1, IEnumerable`1, IList`1, IReadOnlyCollection`1, IReadOnlyList`1, List`1]
+  # a call of one of these returns the messages of a queue, one by one for as long as the program runs
+  streamOperations: [ReadAllAsync]
+  # a list from one of these calls is as long as the code says
+  fixedSizeListOperations:
+    - { type: System.Enum, operations: [GetNames, GetValues, GetValuesAsUnderlyingType] }
+  # a list from one of these calls is as long as the code says if every argument is a number that the code writes
+  countedListOperations:
+    - { type: System.Linq.Enumerable, operations: [Range, Repeat] }
+  # a call of one of these adds items to a list
+  fillOperations: [Add, AddRange, Append, Enqueue, Insert, InsertRange, Push, TryAdd, UnionWith]
+  # one of these members says how many items a list has
+  countMembers: [Count, Length]
+  # a member with one of these words in its name holds a number that the code or its settings choose
+  countWords: [concurren, parallel, processor, thread, worker]
+
+loopQuery:
+  checkName: loopQuery
+  subject: databaseQueries
+  # a call of one of these operations runs a query
+  queryOperations:
+    - type: Microsoft.EntityFrameworkCore.DbContext
+      operations:
+        - BulkDelete
+        - BulkInsert
+        - BulkInsertOptimized
+        - BulkInsertOrUpdate
+        - BulkInsertOrUpdateOrDelete
+        - BulkMerge
+        - BulkRead
+        - BulkSaveChanges
+        - BulkSynchronize
+        - BulkUpdate
+        - Find
+        - SaveChanges
+        - Truncate
+    - type: Microsoft.EntityFrameworkCore.DbContext
+      operations: [Load, Reload]
+      chains: [Entry, Entry.Collection, Entry.Navigation, Entry.Reference]
+    - type: Microsoft.EntityFrameworkCore.DbSet`1
+      operations: [Find]
+    - type: Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade
+      operations: [ExecuteSql, ExecuteSqlCommand, ExecuteSqlInterpolated, ExecuteSqlRaw]
+    - type: System.Data.Entity.DbContext
+      operations: [BulkDelete, BulkInsert, BulkMerge, BulkSaveChanges, BulkSynchronize, BulkUpdate, SaveChanges]
+    - type: System.Data.Entity.DbContext
+      operations: [Load, Reload]
+      chains: [Entry, Entry.Collection, Entry.Reference]
+    - type: System.Data.Entity.DbSet`1
+      operations: [Find]
+    - type: System.Data.Entity.IDbSet`1
+      operations: [Find]
+    - type: System.Data.Entity.Database
+      operations: [ExecuteSqlCommand]
+    - type: System.Data.Entity.Core.Objects.ObjectContext
+      operations:
+        - ExecuteFunction
+        - ExecuteStoreCommand
+        - ExecuteStoreQuery
+        - GetObjectByKey
+        - LoadProperty
+        - Refresh
+        - SaveChanges
+        - TryGetObjectByKey
+    # LINQ to SQL
+    - type: System.Data.Linq.DataContext
+      operations: [ExecuteCommand, ExecuteMethodCall, ExecuteQuery, Refresh, SubmitChanges]
+    # a command and an adapter of any database
+    - type: System.Data.IDbCommand
+      operations: [ExecuteNonQuery, ExecuteReader, ExecuteScalar]
+    - type: System.Data.Common.DbDataAdapter
+      operations: [Fill, Update]
+    # Dapper.SimpleCRUD. its methods share the namespace of Dapper, so only a known connection counts
+    - type: System.Data.IDbConnection
+      operations: [Delete, DeleteList, Get, GetList, GetListPaged, Insert, RecordCount, Update]
+    # ASP.NET Core Identity and its older version for ASP.NET
+    - type: Microsoft.AspNetCore.Identity.UserManager`1
+      operations:
+        - AccessFailedAsync
+        - AddClaimAsync
+        - AddClaimsAsync
+        - AddLoginAsync
+        - AddPasswordAsync
+        - AddToRoleAsync
+        - AddToRolesAsync
+        - ChangeEmailAsync
+        - ChangePasswordAsync
+        - ChangePhoneNumberAsync
+        - ConfirmEmailAsync
+        - CreateAsync
+        - DeleteAsync
+        - FindByEmailAsync
+        - FindByIdAsync
+        - FindByLoginAsync
+        - FindByNameAsync
+        - GetAuthenticationTokenAsync
+        - GetClaimsAsync
+        - GetLoginsAsync
+        - GetRolesAsync
+        - GetUserAsync
+        - GetUsersForClaimAsync
+        - GetUsersInRoleAsync
+        - IsInRoleAsync
+        - RemoveAuthenticationTokenAsync
+        - RemoveClaimAsync
+        - RemoveClaimsAsync
+        - RemoveFromRoleAsync
+        - RemoveFromRolesAsync
+        - RemoveLoginAsync
+        - RemovePasswordAsync
+        - ReplaceClaimAsync
+        - ResetAccessFailedCountAsync
+        - ResetPasswordAsync
+        - SetAuthenticationTokenAsync
+        - SetEmailAsync
+        - SetLockoutEnabledAsync
+        - SetLockoutEndDateAsync
+        - SetPhoneNumberAsync
+        - SetTwoFactorEnabledAsync
+        - SetUserNameAsync
+        - UpdateAsync
+        - UpdateSecurityStampAsync
+    - type: Microsoft.AspNetCore.Identity.RoleManager`1
+      operations:
+        - AddClaimAsync
+        - CreateAsync
+        - DeleteAsync
+        - FindByIdAsync
+        - FindByNameAsync
+        - GetClaimsAsync
+        - RemoveClaimAsync
+        - RoleExistsAsync
+        - UpdateAsync
+    # MongoDB
+    - type: MongoDB.Driver.IMongoCollection`1
+      operations:
+        - BulkWrite
+        - CountDocuments
+        - DeleteMany
+        - DeleteOne
+        - Distinct
+        - EstimatedDocumentCount
+        - FindAsync
+        - FindOneAndDelete
+        - FindOneAndReplace
+        - FindOneAndUpdate
+        - FindSync
+        - InsertMany
+        - InsertOne
+        - ReplaceOne
+        - UpdateMany
+        - UpdateOne
+    # the repositories of ABP
+    - type: Volo.Abp.Domain.Repositories.IReadOnlyBasicRepository`1
+      operations:
+        - AnyAsync
+        - CountAsync
+        - DeleteDirectAsync
+        - FindAsync
+        - FirstAsync
+        - FirstOrDefaultAsync
+        - GetAsync
+        - GetCountAsync
+        - GetListAsync
+        - GetPagedListAsync
+        - SingleAsync
+        - SingleOrDefaultAsync
+        - ToArrayAsync
+        - ToListAsync
+    # the repositories of Ardalis.Specification. each write saves at once
+    - type: Ardalis.Specification.IReadRepositoryBase`1
+      operations:
+        - AddAsync
+        - AddRangeAsync
+        - AnyAsync
+        - CountAsync
+        - DeleteAsync
+        - DeleteRangeAsync
+        - FirstOrDefaultAsync
+        - GetByIdAsync
+        - ListAsync
+        - SaveChangesAsync
+        - SingleOrDefaultAsync
+        - UpdateAsync
+        - UpdateRangeAsync
+    # Marten, RavenDB and YesSql. their sessions keep each change until the code saves
+    - type: Marten.IQuerySession
+      operations: [CheckExistsAsync, LoadAsync, LoadManyAsync, QueryAsync, SaveChangesAsync]
+    - type: Raven.Client.Documents.Session.IAsyncDocumentSession
+      operations: [LoadAsync, SaveChangesAsync]
+    - type: Raven.Client.Documents.Session.IDocumentSession
+      operations: [Load, SaveChanges]
+    - type: YesSql.ISession
+      operations: [FlushAsync, GetAsync, SaveChangesAsync]
+    # SqlSugar
+    - type: SqlSugar.IDeleteable`1
+      operations: [ExecuteCommand, ExecuteCommandHasChange]
+    - type: SqlSugar.IInsertable`1
+      operations:
+        - ExecuteCommand
+        - ExecuteReturnBigIdentity
+        - ExecuteReturnEntity
+        - ExecuteReturnIdentity
+        - ExecuteReturnSnowflakeId
+    - type: SqlSugar.IUpdateable`1
+      operations: [ExecuteCommand, ExecuteCommandHasChange]
+    - type: SqlSugar.ISimpleClient`1
+      operations:
+        - Count
+        - Delete
+        - DeleteById
+        - GetById
+        - GetFirst
+        - GetList
+        - GetSingle
+        - Insert
+        - InsertOrUpdate
+        - IsAny
+        - Update
+    # Amazon DynamoDB and Azure Table Storage
+    - type: Amazon.DynamoDBv2.IAmazonDynamoDB
+      operations:
+        - DeleteItemAsync
+        - ExecuteStatementAsync
+        - GetItemAsync
+        - PutItemAsync
+        - QueryAsync
+        - ScanAsync
+        - UpdateItemAsync
+    - type: Amazon.DynamoDBv2.DataModel.IDynamoDBContext
+      operations: [DeleteAsync, LoadAsync, QueryAsync, SaveAsync, ScanAsync]
+    - type: Azure.Data.Tables.TableClient
+      operations: [AddEntity, DeleteEntity, GetEntity, GetEntityIfExists, Query, UpdateEntity, UpsertEntity]
+    # NHibernate
+    - type: NHibernate.ISession
+      operations: [Delete, Flush, Get, Insert, Merge, Persist, Refresh, Save, SaveOrUpdate, Update]
+    # PetaPoco, NPoco and AsyncPoco
+    - type: PetaPoco.IDatabase
+      operations:
+        - Delete
+        - Dictionary
+        - Execute
+        - ExecuteNonQueryProc
+        - ExecuteScalar
+        - ExecuteScalarProc
+        - Exists
+        - Fetch
+        - FetchMultiple
+        - FetchOneToMany
+        - FetchProc
+        - First
+        - FirstInto
+        - FirstOrDefault
+        - FirstOrDefaultInto
+        - Insert
+        - InsertBatch
+        - InsertBulk
+        - Page
+        - Query
+        - QueryMultiple
+        - QueryProc
+        - Save
+        - Single
+        - SingleById
+        - SingleInto
+        - SingleOrDefault
+        - SingleOrDefaultById
+        - SingleOrDefaultInto
+        - SkipTake
+        - Update
+        - UpdateBatch
+    # RepoDb
+    - type: RepoDb.BaseRepository`2
+      operations:
+        - Average
+        - AverageAll
+        - BatchQuery
+        - Count
+        - CountAll
+        - Delete
+        - DeleteAll
+        - ExecuteNonQuery
+        - ExecuteQuery
+        - ExecuteQueryFirst
+        - ExecuteQueryMultiple
+        - ExecuteQuerySingle
+        - ExecuteScalar
+        - Exists
+        - Insert
+        - InsertAll
+        - Max
+        - MaxAll
+        - Merge
+        - MergeAll
+        - Min
+        - MinAll
+        - Query
+        - QueryAll
+        - QueryFirst
+        - QueryMultiple
+        - QuerySingle
+        - SkipQuery
+        - Sum
+        - SumAll
+        - Truncate
+        - Update
+        - UpdateAll
+    # SqlKata
+    - type: SqlKata.Query
+      operations: [Decrement, Increment, Insert, InsertGetId, Update]
+      chains: ["*"]
+    - type: SqlKata.Execution.QueryFactory
+      operations:
+        - Aggregate
+        - Average
+        - Count
+        - Execute
+        - ExecuteScalar
+        - Exists
+        - First
+        - FirstOrDefault
+        - Get
+        - GetDictionary
+        - GetMultiple
+        - Max
+        - Min
+        - Paginate
+        - Select
+        - Statement
+        - Sum
+    # FreeSql
+    - type: FreeSql.IBaseRepository`1
+      operations: [Delete, Find, Get, Insert, InsertOrUpdate, SaveMany, Update]
+    - type: FreeSql.IAdo
+      operations:
+        - ExecuteArray
+        - ExecuteDataSet
+        - ExecuteDataTable
+        - ExecuteNonQuery
+        - ExecuteReader
+        - ExecuteScalar
+        - Query
+        - QuerySingle
+    - type: FreeSql.DbContext
+      operations: [SaveChanges]
+    # sqlite-net and LiteDB, for apps on a device
+    - type: SQLite.ISQLiteConnection
+      operations:
+        - DeferredQuery
+        - Delete
+        - DeleteAll
+        - Execute
+        - ExecuteScalar
+        - Find
+        - FindWithQuery
+        - Get
+        - Insert
+        - InsertAll
+        - InsertOrIgnore
+        - InsertOrIgnoreAll
+        - InsertOrReplace
+        - InsertOrReplaceAll
+        - Query
+        - QueryScalars
+        - Update
+        - UpdateAll
+    - type: LiteDB.ILiteCollection`1
+      operations:
+        - Count
+        - Delete
+        - DeleteAll
+        - DeleteMany
+        - Exists
+        - Find
+        - FindAll
+        - FindById
+        - FindOne
+        - Insert
+        - InsertBulk
+        - LongCount
+        - Max
+        - Min
+        - Update
+        - UpdateMany
+        - Upsert
+    - type: LiteDB.ILiteRepository
+      operations:
+        - Delete
+        - DeleteMany
+        - Fetch
+        - First
+        - FirstOrDefault
+        - Insert
+        - Single
+        - SingleById
+        - SingleOrDefault
+        - Update
+        - Upsert
+    # Elasticsearch, with its newer client
+    - type: Nest.IElasticClient
+      operations:
+        - Count
+        - Create
+        - CreateDocument
+        - Delete
+        - DeleteByQuery
+        - DocumentExists
+        - Exists
+        - Get
+        - GetSource
+        - Index
+        - IndexDocument
+        - Search
+        - Source
+        - Update
+        - UpdateByQuery
+    # Cassandra, Couchbase, Neo4j and Firestore
+    - type: Cassandra.ISession
+      operations: [Execute]
+    - type: Cassandra.Mapping.IMapper
+      operations:
+        - Delete
+        - DeleteIf
+        - Execute
+        - ExecuteConditional
+        - Fetch
+        - FetchPage
+        - First
+        - FirstOrDefault
+        - Insert
+        - InsertIfNotExists
+        - Single
+        - SingleOrDefault
+        - Update
+        - UpdateIf
+    - type: Couchbase.ICluster
+      operations: [QueryAsync]
+    - type: Couchbase.KeyValue.IScope
+      operations: [QueryAsync]
+    - type: Couchbase.KeyValue.ICouchbaseCollection
+      operations:
+        - ExistsAsync
+        - GetAndLockAsync
+        - GetAndTouchAsync
+        - GetAnyReplicaAsync
+        - GetAsync
+        - InsertAsync
+        - LookupInAsync
+        - MutateInAsync
+        - RemoveAsync
+        - ReplaceAsync
+        - TouchAsync
+        - UpsertAsync
+    - type: Neo4j.Driver.IAsyncQueryRunner
+      operations: [ExecuteReadAsync, ExecuteWriteAsync, ReadTransactionAsync, RunAsync, WriteTransactionAsync]
+    - type: Google.Cloud.Firestore.CollectionReference
+      operations: [AddAsync]
+    - type: Google.Cloud.Firestore.DocumentReference
+      operations: [CreateAsync, DeleteAsync, GetSnapshotAsync, SetAsync, UpdateAsync]
+    # Azure Cosmos DB and the older client of Azure Table Storage
+    - type: Microsoft.Azure.Cosmos.Table.CloudTable
+      operations: [Execute, ExecuteQuery, ExecuteQuerySegmented]
+    - type: Microsoft.Azure.Cosmos.Container
+      operations: [CreateItemAsync, DeleteItemAsync, PatchItemAsync, ReadItemAsync, ReplaceItemAsync, UpsertItemAsync]
+  # a call of one of these operations runs a query only if a later argument says so, as in `autoSave: true`
+  savingOperations:
+    - type: Volo.Abp.Domain.Repositories.IReadOnlyBasicRepository`1
+      operations: [DeleteAsync, DeleteManyAsync, InsertAsync, InsertManyAsync, UpdateAsync, UpdateManyAsync]
+  # a call of one of these operations runs a query if its first argument is a key and no row
+  keyOperations:
+    - type: Volo.Abp.Domain.Repositories.IReadOnlyBasicRepository`1
+      operations: [DeleteAsync]
+  # a call of one of these extension methods runs a query
+  queryExtensions:
+    - namespace: Dapper
+      types: [System.Data.IDbConnection]
+      operations:
+        - Execute
+        - ExecuteReader
+        - ExecuteScalar
+        - Query
+        - QueryFirst
+        - QueryFirstOrDefault
+        - QueryMultiple
+        - QuerySingle
+        - QuerySingleOrDefault
+        - QueryUnbufferedAsync
+    - namespace: Dapper.Contrib.Extensions
+      types: [System.Data.IDbConnection]
+      operations: [Delete, DeleteAll, Get, GetAll, Insert, Update]
+    - namespace: DapperExtensions
+      types: [System.Data.IDbConnection]
+      operations:
+        - Count
+        - Delete
+        - Get
+        - GetList
+        - GetMultiple
+        - GetPage
+        - GetPartial
+        - GetPartialList
+        - GetPartialPage
+        - GetPartialSet
+        - GetSet
+        - Insert
+        - Update
+        - UpdatePartial
+    - namespace: Dommel
+      types: [System.Data.IDbConnection]
+      operations:
+        - Any
+        - Count
+        - Delete
+        - DeleteAll
+        - DeleteMultiple
+        - FirstOrDefault
+        - From
+        - Get
+        - GetAll
+        - GetPaged
+        - Insert
+        - InsertAll
+        - Project
+        - ProjectAll
+        - ProjectPaged
+        - Scalar
+        - Select
+        - SelectPaged
+        - Update
+    - namespace: Dapper.FastCrud
+      types: [System.Data.IDbConnection]
+      operations: [BulkDelete, BulkUpdate, Count, Delete, Find, Get, Insert, Update]
+    - namespace: RepoDb
+      types: [System.Data.IDbConnection]
+      operations:
+        - Average
+        - AverageAll
+        - BatchQuery
+        - Count
+        - CountAll
+        - Delete
+        - DeleteAll
+        - ExecuteNonQuery
+        - ExecuteQuery
+        - ExecuteQueryFirst
+        - ExecuteQueryMultiple
+        - ExecuteQuerySingle
+        - ExecuteReader
+        - ExecuteScalar
+        - Exists
+        - Insert
+        - InsertAll
+        - Max
+        - MaxAll
+        - Merge
+        - MergeAll
+        - Min
+        - MinAll
+        - Query
+        - QueryAll
+        - QueryFirst
+        - QueryMultiple
+        - QuerySingle
+        - SkipQuery
+        - Sum
+        - SumAll
+        - Truncate
+        - Update
+        - UpdateAll
+    - namespace: ServiceStack.OrmLite
+      types: [System.Data.IDbConnection]
+      operations:
+        - BulkInsert
+        - BulkUpsert
+        - Column
+        - ColumnDistinct
+        - Count
+        - Delete
+        - DeleteAll
+        - DeleteById
+        - DeleteByIds
+        - DeleteNonDefaults
+        - DeleteWhere
+        - Dictionary
+        - ExecuteNonQuery
+        - ExecuteProcedure
+        - ExecuteSql
+        - Exists
+        - ExistsById
+        - Insert
+        - InsertAll
+        - InsertIntoSelect
+        - InsertOnly
+        - InsertUsingDefaults
+        - KeyValuePairs
+        - LoadReferences
+        - LoadSelect
+        - LoadSingleById
+        - LongScalar
+        - Lookup
+        - RowCount
+        - Save
+        - SaveAll
+        - SaveAllReferences
+        - SaveReferences
+        - Scalar
+        - Select
+        - SelectByIds
+        - SelectMulti
+        - SelectNonDefaults
+        - Single
+        - SingleById
+        - SingleWhere
+        - SqlColumn
+        - SqlList
+        - SqlProcedure
+        - SqlScalar
+        - Update
+        - UpdateAdd
+        - UpdateAll
+        - UpdateFrom
+        - UpdateNonDefaults
+        - UpdateOnly
+        - UpdateOnlyFields
+        - Upsert
+        - UpsertAll
+    # LinqToDB
+    - namespace: LinqToDB
+      types: [LinqToDB.IDataContext, System.Linq.IQueryable`1]
+      operations:
+        - Delete
+        - Insert
+        - InsertOrReplace
+        - InsertWithIdentity
+        - InsertWithInt32Identity
+        - InsertWithInt64Identity
+        - Update
+    - namespace: LinqToDB.Data
+      types: [LinqToDB.IDataContext]
+      operations: [BulkCopy, Execute, ExecuteProc, ExecuteReader, Query, QueryProc, QueryToArrayAsync, QueryToListAsync]
+  # the names of a database's commands. a call with one of these names runs a query if the reader does not know the
+  # class. a method of the repository runs a query only if its own code does
+  helperOperations:
+    - ExecuteDataSet
+    - ExecuteDataTable
+    - ExecuteDataset
+    - ExecuteNonQuery
+    - ExecuteReader
+    - ExecuteScalar
+    - ExecuteXmlReader
+    - SaveChanges
+  # a call whose name starts with one of these runs the query that its first argument writes, if the reader does not
+  # know the class
+  queryVerbs:
+    - Bulk
+    - Count
+    - Delete
+    - Exec
+    - Execute
+    - Exists
+    - Fetch
+    - Fill
+    - Find
+    - First
+    - Get
+    - Insert
+    - List
+    - Load
+    - Merge
+    - Query
+    - Read
+    - Run
+    - Save
+    - Search
+    - Select
+    - Single
+    - Update
+    - Upsert
+  # a type with type arguments whose name ends in Repository is the repository of a package, such as
+  # `IRepository<Order>`. a call on it runs a query if its name starts with one of repositoryVerbs. a call that starts
+  # with another one of queryVerbs runs one only if its name ends in Async
+  repositoryEndings: [Repository]
+  repositoryVerbs: [Count, Exists, Fetch, Find, First, Get, List, Load, Query, Read, Search, Select, Single]
+  # a call on a connection runs a query if its name starts with one of queryVerbs, no matter which package declares the
+  # method. the connectionMembers run none
+  connectionTypes: [System.Data.IDbConnection]
+  connectionMembers: [GetAwaiter, GetDialect, GetHashCode, GetSchema, GetSchemaAsync, GetType]
+  # a call with one of these words in its name runs its lambda at once, as ExecuteInTransactionAsync and UseConnection do.
+  # a query inside runs with the method around the call
+  immediateCallWords: [Connection, Execute, Retry, Run, Transaction]
+  # a method that uses something with one of these words in its name can leave its query out
+  cacheWords: [cache]
+  # a call that starts with one of these verbs only changes a cache. a query beside it runs every time
+  cacheChangeVerbs:
+    - Add
+    - Clear
+    - Delete
+    - Evict
+    - Expire
+    - Flush
+    - Invalidate
+    - Refresh
+    - Remove
+    - Reset
+    - Set
+    - TryRemove
+    - Update
+    - Upsert
+  # a call of one of these turns lazy loading on. a virtual relation of an entity then loads on its first read
+  lazyLoadingOperations: [UseLazyLoadingProxies]
+  # a value for one of these members turns the lazy loading of the older Entity Framework off
+  lazyLoadingMembers: [LazyLoadingEnabled, ProxyCreationEnabled]
+  # a class that extends one of these types says which types are entities: the ones of its tables or its type argument.
+  # an entity of lazyEntitySources loads a virtual relation with no setting
+  entitySources:
+    - Microsoft.EntityFrameworkCore.DbContext
+    - Microsoft.EntityFrameworkCore.IEntityTypeConfiguration`1
+  lazyEntitySources:
+    - System.Data.Entity.DbContext
+    - System.Data.Entity.ModelConfiguration.EntityTypeConfiguration`1
+  # a lambda or a text of one of these calls names a relation that the query loads with its rows
+  loadedRelationOperations: [Collection, Include, IncludeOptimized, LoadProperty, Reference, ThenInclude]
+  # a class that extends one of these types is a migration. so is a file below a folder with one of these words in its
+  # name, such as ManualMigrations, and a file with exactly such a name. a migration that has run can't be changed
+  migrationTypes:
+    - DbUp.Engine.IScript
+    - FluentMigrator.AutoReversingMigration
+    - FluentMigrator.ForwardOnlyMigration
+    - FluentMigrator.IMigration
+    - FluentMigrator.Migration
+    - FluentMigrator.MigrationBase
+    - Microsoft.EntityFrameworkCore.Migrations.Migration
+    - Orchard.Data.Migration.DataMigrationImpl
+    - Orchard.Data.Migration.IDataMigration
+    - OrchardCore.Data.Migration.DataMigration
+    - OrchardCore.Data.Migration.IDataMigration
+    - System.Data.Entity.Migrations.DbMigration
+    - Umbraco.Cms.Infrastructure.Migrations.AsyncMigrationBase
+    - Umbraco.Cms.Infrastructure.Migrations.MigrationBase
+    - Umbraco.Cms.Infrastructure.Migrations.UnscopedAsyncMigrationBase
+    - Umbraco.Cms.Infrastructure.Migrations.UnscopedMigrationBase
+  migrationFolders: [Migration, Migrations]
+
+databaseRead:
+  checkName: unboundedRead
+  subject: databaseQueries
+  # a call of one of these operations returns every row that matches. an object of the repository as an argument can
+  # hold a limit
+  loadOperations:
+    - type: Microsoft.AspNetCore.Identity.UserManager`1
+      operations: [GetUsersForClaimAsync, GetUsersInRoleAsync]
+    - type: Volo.Abp.Domain.Repositories.IReadOnlyBasicRepository`1
+      operations: [GetListAsync, ToArrayAsync, ToListAsync]
+    - type: Ardalis.Specification.IReadRepositoryBase`1
+      operations: [ListAsync]
+    - type: LiteDB.ILiteCollection`1
+      operations: [FindAll]
+    - type: RepoDb.BaseRepository`2
+      operations: [QueryAll]
+    - type: System.Data.IDbConnection
+      operations: [GetList]
+  # a call of one of these extension methods returns every row of a table
+  loadExtensions:
+    - { namespace: Dapper.Contrib.Extensions, types: [System.Data.IDbConnection], operations: [GetAll] }
+    - { namespace: DapperExtensions, types: [System.Data.IDbConnection], operations: [GetList, GetPartialList] }
+    - { namespace: Dommel, types: [System.Data.IDbConnection], operations: [GetAll, ProjectAll] }
+    - { namespace: RepoDb, types: [System.Data.IDbConnection], operations: [QueryAll] }
+  # a call of one of these operations or extension methods returns every row, unless the query or the text in its first
+  # argument limits them
+  textOperations:
+    - { type: FreeSql.IAdo, operations: [Query] }
+    - { type: PetaPoco.IDatabase, operations: [Fetch, Query] }
+    - { type: SQLite.ISQLiteConnection, operations: [DeferredQuery, Query] }
+    - { type: System.Data.Entity.Core.Objects.ObjectContext, operations: [ExecuteStoreQuery] }
+    - { type: System.Data.Linq.DataContext, operations: [ExecuteQuery] }
+  textExtensions:
+    - { namespace: Dapper, types: [System.Data.IDbConnection], operations: [Query] }
+    - { namespace: Dommel, types: [System.Data.IDbConnection], operations: [Select] }
+    - { namespace: ServiceStack.OrmLite, types: [System.Data.IDbConnection], operations: [LoadSelect, Select, SqlList] }
+
+blockingRequest:
+  checkName: blockingRequest
+  subject: hotPathIo
+  # a call or a read of one of these on a task blocks the thread until the task is done
+  taskOperations: [GetResult, Result, Wait]
+  # a task is done if the code asked it for one of these
+  completionMembers: [IsCompleted, IsCompletedSuccessfully, Status]
+  # a call of one of these operations blocks the thread
+  blockingOperations:
+    - { type: System.Threading.Tasks.Task, operations: [WaitAll, WaitAny] }
+    - { type: System.Threading.Thread, operations: [Sleep] }
+  # a lambda of one of these calls serves a request
+  requestOperations:
+    - Map
+    - MapDelete
+    - MapFallback
+    - MapGet
+    - MapMethods
+    - MapPatch
+    - MapPost
+    - MapPut
+    - Run
+    - Use
+  # a lambda of one of these operations runs on another thread
+  backgroundOperations:
+    - { type: System.Threading.Tasks.Task, operations: [Run] }
+    - { type: System.Threading.ThreadPool, operations: [QueueUserWorkItem, UnsafeQueueUserWorkItem] }
+  # the methods of a class that extends one of these serve requests
+  handlerTypes:
+    - FastEndpoints.BaseEndpoint
+    - MediatR.IRequestHandler`1
+    - MediatR.IRequestHandler`2
+    - Microsoft.AspNetCore.Http.IMiddleware
+    - Microsoft.AspNetCore.Mvc.Controller
+    - Microsoft.AspNetCore.Mvc.ControllerBase
+    - Microsoft.AspNetCore.Mvc.RazorPages.PageModel
+    - Microsoft.AspNetCore.Mvc.ViewComponent
+    - Microsoft.AspNetCore.SignalR.Hub
+    - Microsoft.AspNetCore.SignalR.Hub`1
+    - System.Web.Http.ApiController
+    - System.Web.IHttpHandler
+    - System.Web.Mvc.Controller
+    - System.Web.UI.Page
+  # the methods of a class with one of these attributes serve requests
+  handlerAttributes: [Microsoft.AspNetCore.Mvc.ApiControllerAttribute]
+  # a method of one of these names with a parameter of one of these types is a middleware
+  middlewareNames: [Invoke, InvokeAsync]
+  middlewareParameterTypes: [Microsoft.AspNetCore.Http.HttpContext]
+  # a new value of one of these types opens connections of its own
+  clientTypes: [System.Net.Http.HttpClient]
+  # a method with a parameter of one of these types runs once, while the program starts
+  startupTypes:
+    - Microsoft.AspNetCore.Builder.IApplicationBuilder
+    - Microsoft.AspNetCore.Builder.WebApplication
+    - Microsoft.AspNetCore.Builder.WebApplicationBuilder
+    - Microsoft.AspNetCore.Hosting.IWebHostBuilder
+    - Microsoft.Extensions.DependencyInjection.IServiceCollection
+    - Microsoft.Extensions.Hosting.IHostApplicationBuilder
+    - Microsoft.Extensions.Hosting.IHostBuilder
+    - Owin.IAppBuilder
+
+fanOut:
+  checkName: unboundedRead
+  subject: concurrencyAndJobs
+  # a call of one of these operations waits for every task of its list at once
+  waitOperations:
+    - { type: System.Threading.Tasks.Task, operations: [WhenAll] }
+  # a call of one of these makes a new list from what its lambda returns for each element
+  mapOperations: [ConvertAll, Select, SelectMany]
+  # a call of one of these operations works on the rows of its first argument side by side
+  parallelOperations:
+    - { type: System.Threading.Tasks.Parallel, operations: [ForEach] }
+  # an options value limits the rows in flight with one of these members
+  limitMembers: [MaxDegreeOfParallelism]
+  # a call of one of these operations starts work that the code does not wait for
+  startOperations:
+    - { type: System.Threading.Tasks.Task, operations: [Run] }
+    - { type: System.Threading.Tasks.Task, operations: [StartNew], chains: [Factory] }
+    - { type: System.Threading.Tasks.TaskFactory, operations: [StartNew] }
+  # a call of one of these operations waits for a free place before the code goes on
+  semaphoreOperations:
+    - { type: System.Threading.RateLimiting.RateLimiter, operations: [AcquireAsync, AttemptAcquire] }
+    - { type: System.Threading.Semaphore, operations: [WaitOne] }
+    - { type: System.Threading.SemaphoreSlim, operations: [Wait, WaitAsync] }
+
+modelCall:
+  checkName: modelCall
+  subject: aiCalls
+  # a call of one of these operations asks a model
+  operations:
+    # the OpenAI .NET SDK and Azure OpenAI
+    - type: OpenAI.Chat.ChatClient
+      operations: [CompleteChat, CompleteChatAsync, CompleteChatStreaming, CompleteChatStreamingAsync]
+    - type: OpenAI.Responses.ResponsesClient
+      operations: [CreateResponse, CreateResponseAsync, CreateResponseStreaming, CreateResponseStreamingAsync]
+    - type: OpenAI.Embeddings.EmbeddingClient
+      operations: [GenerateEmbedding, GenerateEmbeddingAsync, GenerateEmbeddings, GenerateEmbeddingsAsync]
+    - type: OpenAI.Images.ImageClient
+      operations:
+        - GenerateImage
+        - GenerateImageAsync
+        - GenerateImageEdit
+        - GenerateImageEditAsync
+        - GenerateImageEdits
+        - GenerateImageEditsAsync
+        - GenerateImages
+        - GenerateImagesAsync
+        - GenerateImageVariation
+        - GenerateImageVariationAsync
+        - GenerateImageVariations
+        - GenerateImageVariationsAsync
+    - type: OpenAI.Audio.AudioClient
+      operations:
+        - GenerateSpeech
+        - GenerateSpeechAsync
+        - GenerateSpeechStreamingAsync
+        - TranscribeAudio
+        - TranscribeAudioAsync
+        - TranscribeAudioStreamingAsync
+        - TranslateAudio
+        - TranslateAudioAsync
+    - type: OpenAI.Assistants.AssistantClient
+      operations:
+        - CreateRun
+        - CreateRunAsync
+        - CreateRunStreamingAsync
+        - CreateThreadAndRun
+        - CreateThreadAndRunAsync
+        - CreateThreadAndRunStreamingAsync
+    - type: Azure.AI.OpenAI.OpenAIClient
+      operations:
+        - GetChatCompletions
+        - GetChatCompletionsAsync
+        - GetChatCompletionsStreaming
+        - GetChatCompletionsStreamingAsync
+        - GetCompletions
+        - GetCompletionsAsync
+        - GetEmbeddings
+        - GetEmbeddingsAsync
+    # Semantic Kernel
+    - type: Microsoft.SemanticKernel.Kernel
+      operations: [InvokeAsync, InvokePromptAsync, InvokePromptStreamingAsync, InvokeStreamingAsync]
+    - type: Microsoft.SemanticKernel.KernelFunction
+      operations: [InvokeAsync, InvokeStreamingAsync]
+    - type: Microsoft.SemanticKernel.ChatCompletion.IChatCompletionService
+      operations: [GetChatMessageContentAsync, GetChatMessageContentsAsync, GetStreamingChatMessageContentsAsync]
+    - type: Microsoft.SemanticKernel.TextGeneration.ITextGenerationService
+      operations: [GetStreamingTextContentsAsync, GetTextContentAsync, GetTextContentsAsync]
+    - type: Microsoft.SemanticKernel.Embeddings.ITextEmbeddingGenerationService
+      operations: [GenerateEmbeddingAsync, GenerateEmbeddingsAsync]
+    - type: Microsoft.SemanticKernel.TextToImage.ITextToImageService
+      operations: [GenerateImageAsync, GetImageContentsAsync]
+    - type: Microsoft.SemanticKernel.TextToAudio.ITextToAudioService
+      operations: [GetAudioContentAsync, GetAudioContentsAsync]
+    - type: Microsoft.SemanticKernel.AudioToText.IAudioToTextService
+      operations: [GetTextContentAsync, GetTextContentsAsync]
+    - type: Microsoft.SemanticKernel.ImageToText.IImageToTextService
+      operations: [GetTextContentAsync, GetTextContentsAsync]
+    # Microsoft.Extensions.AI and the Microsoft Agent Framework
+    - type: Microsoft.Extensions.AI.IChatClient
+      operations: [GetResponseAsync, GetStreamingResponseAsync]
+    - type: Microsoft.Extensions.AI.IEmbeddingGenerator`2
+      operations: [GenerateAndZipAsync, GenerateAsync, GenerateVectorAsync]
+    - type: Microsoft.Extensions.AI.IImageGenerator
+      operations: [EditImageAsync, EditImagesAsync, GenerateAsync, GenerateImagesAsync]
+    - type: Microsoft.Extensions.AI.ISpeechToTextClient
+      operations: [GetStreamingTextAsync, GetTextAsync]
+    - type: Microsoft.Extensions.AI.ITextToSpeechClient
+      operations: [GetAudioAsync, GetStreamingAudioAsync]
+    - type: Microsoft.Agents.AI.AIAgent
+      operations: [RunAsync, RunStreamingAsync]
+    # Anthropic's own SDK
+    - type: Anthropic.IAnthropicClient
+      operations: [Create, CreateStreaming]
+      chains: [Beta.Messages, Messages]
+    - type: Anthropic.Services.IMessageService
+      operations: [Create, CreateStreaming]
+    # the AWS Bedrock runtime client
+    - type: Amazon.BedrockRuntime.IAmazonBedrockRuntime
+      operations:
+        - Converse
+        - ConverseAsync
+        - ConverseStream
+        - ConverseStreamAsync
+        - InvokeModel
+        - InvokeModelAsync
+        - InvokeModelWithBidirectionalStreamAsync
+        - InvokeModelWithResponseStream
+        - InvokeModelWithResponseStreamAsync
+    # Google's Gen AI SDK
+    - type: Google.GenAI.Client
+      operations:
+        - EditImageAsync
+        - EmbedContentAsync
+        - GenerateContentAsync
+        - GenerateContentStreamAsync
+        - GenerateImagesAsync
+        - GenerateVideosAsync
+      chains: [Models]
+  # a call of one of these extension methods asks a model
+  extensions:
+    - namespace: Microsoft.SemanticKernel
+      types: [Microsoft.SemanticKernel.Kernel]
+      operations: [InvokePromptAsync, InvokePromptStreamingAsync]
+    - namespace: Microsoft.SemanticKernel.ChatCompletion
+      types: [Microsoft.SemanticKernel.ChatCompletion.IChatCompletionService]
+      operations: [GetChatMessageContentAsync, GetChatMessageContentsAsync, GetStreamingChatMessageContentsAsync]
+    - namespace: Microsoft.Extensions.AI
+      types: [Microsoft.Extensions.AI.IChatClient]
+      operations: [GetResponseAsync, GetStreamingResponseAsync]
+
+workerQueue:
+  checkName: workerQueue
+  subject: capacityAndDeploys
+  # a call of one of these operations registers a worker. a new value of a constructed type is one
+  operations:
+    - { type: Hangfire.BackgroundJobServer, isConstructed: true }
+    - { type: Hangfire.RecurringJob, operations: [AddOrUpdate] }
+    - { type: Hangfire.IRecurringJobManager, operations: [AddOrUpdate] }
+    - { type: Quartz.IScheduler, operations: [ScheduleJob, ScheduleJobs] }
+    - { type: Temporalio.Worker.TemporalWorker, isConstructed: true }
+  # a call of one of these extension methods registers a worker
+  extensions:
+    - namespace: Microsoft.Extensions.DependencyInjection
+      types: [Microsoft.Extensions.DependencyInjection.IServiceCollection]
+      operations: [AddHostedService, AddHostedTemporalWorker]
+    - namespace: Hangfire
+      types:
+        - Microsoft.AspNetCore.Builder.IApplicationBuilder
+        - Microsoft.Extensions.DependencyInjection.IServiceCollection
+        - Owin.IAppBuilder
+      operations: [AddHangfireServer, UseHangfireServer]
+    - namespace: MassTransit
+      types:
+        - MassTransit.IBusFactoryConfigurator
+        - MassTransit.IBusRegistrationConfigurator
+        - MassTransit.IRegistrationConfigurator
+      operations: [AddConsumer, AddConsumers, AddConsumersFromNamespaceContaining, ReceiveEndpoint]
+    - namespace: Quartz
+      types: [Microsoft.Extensions.DependencyInjection.IServiceCollection]
+      operations: [AddQuartz, AddQuartzHostedService]
+  # a function with one of these attributes on itself or on a parameter is a worker of Azure Functions
+  attributes:
+    - Microsoft.Azure.Functions.Worker.BlobTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.CosmosDBTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.EventGridTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.EventHubTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.Extensions.Sql.SqlTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.KafkaTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.QueueTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.RabbitMQTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.ServiceBusTriggerAttribute
+    - Microsoft.Azure.Functions.Worker.TimerTriggerAttribute
+    - Microsoft.Azure.WebJobs.BlobTriggerAttribute
+    - Microsoft.Azure.WebJobs.CosmosDBTriggerAttribute
+    - Microsoft.Azure.WebJobs.EventHubTriggerAttribute
+    - Microsoft.Azure.WebJobs.Extensions.EventGrid.EventGridTriggerAttribute
+    - Microsoft.Azure.WebJobs.Extensions.Kafka.KafkaTriggerAttribute
+    - Microsoft.Azure.WebJobs.QueueTriggerAttribute
+    - Microsoft.Azure.WebJobs.RabbitMQTriggerAttribute
+    - Microsoft.Azure.WebJobs.ServiceBusTriggerAttribute
+    - Microsoft.Azure.WebJobs.SqlTriggerAttribute
+    - Microsoft.Azure.WebJobs.TimerTriggerAttribute

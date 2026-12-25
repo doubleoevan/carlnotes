@@ -86,6 +86,13 @@ Beside them at the root:
   tagged with the sha256 of the crate's files from `scripts/sourceReaderImage.ts`. The Dockerfile pulls the binary by
   the same tag and compiles the crate with `scripts/compile-source-reader.sh` only if the pull fails. No Northflank
   build compiles Rust.
+- `scripts/write-nuget-package-tables.ts` — `bun run nuget:package-tables` reads the listed NuGet packages from
+  nuget.org and writes the packed tables that tie a type in C# code to its package, for the source reader, and the list
+  of the packages' versions, for the pipeline. `--show <name>` prints one package. `scripts/dotnetAssembly.ts`,
+  `dotnetMetadata.ts`, `dotnetMethods.ts` and `dotnetSignatures.ts` read an assembly. `nugetPackageFile.ts`,
+  `nugetPackageTypes.ts`, `nugetShippedTypes.ts`, `nugetMemberTexts.ts`, `nugetMembersTable.ts` and
+  `nugetPackageTables.ts` read a package and write the tables. Their tests read `scripts/fixtures/AcmeKettle.dll`, whose
+  source is beside it.
 - `Dockerfile` — one target per kind of service: `web` for `app` and `web`, `worker` for the workers and jobs, and
   `all-services` for both. A push to `main` releases through CI: once migration replay passes and the source reader jobs finish,
   the `start-release` job starts Northflank's `release-main` workflow through its API, which builds both
@@ -112,9 +119,10 @@ Beside them at the root:
   the inspection findings eval under `inspection-findings/` with its fixture repositories, including `model-calls`,
   `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
   `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, the PHP
-  `recipe-marketplace` and `tech-stack-php.json` fixtures, and the Go `freight-gateway`.
-  The eval has the ordered `python-release`, `rust-release`, `jvm-release` and `php-release` plans in `releasePlans.ts`,
-  their runner in `pythonRelease.ts`, their scores in `releaseScores.ts`, fixture revision checks in
+  `recipe-marketplace` and `tech-stack-php.json` fixtures, the C# `clinic-scheduling` and `tech-stack-dotnet.json`
+  fixtures, and the Go `freight-gateway`.
+  The eval has the ordered `python-release`, `rust-release`, `jvm-release`, `php-release` and `csharp-release` plans in
+  `releasePlans.ts`, their runner in `pythonRelease.ts`, their scores in `releaseScores.ts`, fixture revision checks in
   `inspectionReleaseSuite.ts`, repeated fixture checks in `inspectionReliability.ts`, the guidance gate in
   `decisionRelease.ts`, the fresh Opus gate in `opusRelease.ts`, a pinned `--dogfood-carlnotes` check and model and
   read-mode comparisons in `evals/results/scoped-reads/`.
@@ -145,6 +153,8 @@ Generated or archived paths that burn context:
 - `apps/web/dist/`, `apps/docs/dist/` — built web app, component browser, and docs output
 - `packages/nightshift/tokens.css`, `packages/nightshift/mcpViewTokens.css`, `packages/nightshift/uniwind.css`,
   `packages/nightshift/figma/` — generated from the Nightshift TypeScript source
+- `crates/source-reader/data/nuget-package-tables.bin`, `packages/pipeline/inspections/nugetPackageVersions.json` — the
+  tables of NuGet packages that `bun run nuget:package-tables` writes
 - `apps/mobile/uniwind-types.d.ts` — the class-name declarations Uniwind generates from the theme; the source is
   `packages/nightshift/uniwindCss.ts`
 - `apps/mobile/.rnstorybook/storybook.requires.ts` — the stories index Storybook's Metro wrapper writes; the sources are

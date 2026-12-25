@@ -5,13 +5,14 @@ import type { PackageEcosystem } from "@carlnotes/contracts/inspectionPackageCha
 import { z } from "zod"
 import { parseGitHubRepositoryUrl } from "./githubRepositoryUrl"
 import type { RootArtifactReads } from "./mavenReleaseTags"
+import type { TagCommitCache } from "./nugetReleaseTags"
 import type { PackageReleaseEvidence } from "./packageReleaseEvidence"
 import { isPublished, type ReleaseNaming, toReleaseNaming } from "./packageReleaseNaming"
 import { toVersionRules } from "./packageVersions"
 import { parseRepositoryToml } from "./parseRepositoryToml"
 import { distributionName } from "./pythonProjects"
 import {
-	isRepositoryDirectory,
+	isRepositoryPath,
 	type RepositoryName,
 	RepositoryReadError,
 	type RepositoryReader,
@@ -20,6 +21,9 @@ import {
 import type { RootManifestReads } from "./rustReleaseTags"
 import { setNewestEntry } from "./setNewestEntry"
 
+// a changelog in a repository, and the commit, tag or branch to read it at
+export type UpstreamChangelog = { path: string; commitOrTag: string }
+
 // a package as its registry places it in a repository
 export type PackageUpstream = {
 	ecosystem: PackageEcosystem
@@ -27,11 +31,15 @@ export type PackageUpstream = {
 	repositoryUrl: string
 	// the package's folder if its repository holds more than one package
 	directory?: string
-	// the lowest version of a crate or a Maven package that the inspected repository uses. only the tags of later versions
-	// are checked
+	// the changelog that a NuGet package links as its release notes
+	changelog?: UpstreamChangelog
+	// the lowest version of a crate, a Maven package or a NuGet package that the inspected repository uses. only the tags
+	// of later versions are checked
 	earliestInstalledVersion?: string
 	// reads the tag that Maven Central names for a version of the package
 	readReleaseTag?: (releaseVersion: string) => Promise<string | undefined>
+	// reads the commit that NuGet names for a version of the package
+	readReleaseCommit?: (releaseVersion: string) => Promise<string | undefined>
 }
 
 // the releases of one repository, which every package of the repository shares in one Inspection
@@ -46,6 +54,8 @@ export type UpstreamReleases = {
 	rootManifestReads?: RootManifestReads
 	// the artifact that the root build file names by tag, once a Maven package of the repository reads one
 	rootArtifactReads?: RootArtifactReads
+	// the commit of each tag, once a NuGet package of the repository reads one
+	tagCommitCache?: TagCommitCache
 }
 
 // how many repositories keep their releases for the next package
@@ -119,25 +129,24 @@ async function readSharedReleases({
 	const { releasesByUpstreamKey } = upstreamReads
 	const upstreamKey = `${upstream.ecosystem}:${repositoryUrl.toLowerCase()}`
 	const pendingReleases = releasesByUpstreamKey.get(upstreamKey)
-	if (pendingReleases) {
-		return pendingReleases
-	}
 	// GitHub refuses every read while a rate limit lasts, so ask about no other repository until the pause ends
-	if (performance.now() < upstreamReads.pauseEndMs) {
+	if (!pendingReleases && performance.now() < upstreamReads.pauseEndMs) {
 		throw new Error("GitHub reads are paused after a rate limit")
 	}
 
 	// start the read of the repository's releases
 	const { ecosystem } = upstream
-	const upstreamReleases = readUpstreamReleases({ reader, repository, repositoryUrl, ecosystem }).catch((error) => {
-		// a read that a rate limit refused past its own retries starts the pause
-		if (error instanceof RepositoryReadError && error.httpStatus === 429) {
-			upstreamReads.pauseEndMs = performance.now() + RATE_LIMIT_PAUSE_MS
-		}
-		throw error
-	})
+	const startReleaseRead = (): Promise<UpstreamReleases> =>
+		readUpstreamReleases({ reader, repository, repositoryUrl, ecosystem }).catch((error) => {
+			// a read that a rate limit refused past its own retries starts the pause
+			if (error instanceof RepositoryReadError && error.httpStatus === 429) {
+				upstreamReads.pauseEndMs = performance.now() + RATE_LIMIT_PAUSE_MS
+			}
+			throw error
+		})
+	const upstreamReleases = pendingReleases ?? startReleaseRead()
 
-	// limit the retained release bodies if a selection spans many upstreams
+	// limit the retained release bodies if a selection spans many upstreams. a repository that is used again stays longer
 	setNewestEntry({
 		entries: releasesByUpstreamKey,
 		maxEntries: MAX_SHARED_UPSTREAMS,
@@ -362,12 +371,12 @@ async function addChangelog({
 		return
 	}
 	const changelogDirectory = releaseNaming.changelogDirectory ?? upstream.directory
-	if (changelogDirectory && !isRepositoryDirectory(changelogDirectory)) {
+	const path = upstream.changelog?.path ?? (changelogDirectory ? `${changelogDirectory}/CHANGELOG.md` : "CHANGELOG.md")
+	if (!isRepositoryPath(path)) {
 		return
 	}
 
 	// read the changelog as it was published with the latest release
-	const path = changelogDirectory ? `${changelogDirectory}/CHANGELOG.md` : "CHANGELOG.md"
 	const publishedCommitSha =
 		releaseEvidence.packageMetadataByVersion[releaseEvidence.latestStablePackageVersion]?.gitHead
 	const latestTagName = releaseNaming.latestTagName
@@ -375,8 +384,8 @@ async function addChangelog({
 	if (!changelog) {
 		return
 	}
-	// let the version rules and the published index decide which headings of a PyPI, Maven or Composer package qualify
-	const isAnyVersionForm = ["pypi", "maven", "composer"].includes(releaseEvidence.ecosystem ?? "")
+	// let the version rules and the published index decide which headings of these packages qualify
+	const isAnyVersionForm = ["pypi", "maven", "composer", "nuget"].includes(releaseEvidence.ecosystem ?? "")
 	const headingPattern = isAnyVersionForm ? /^#{1,3}\s+(?=\[?v?\d)/m : /^#{1,3}\s+(?=\[?v?\d+\.\d+\.\d+)/m
 	const versionPattern = isAnyVersionForm ? /^\[?v?(\d[^\]\s]*)(?:\]|\s|$)/ : /^\[?v?(\d+\.\d+\.\d+)(?:\]|\s|$)/
 	for (const section of changelog.text.slice(0, 300000).split(headingPattern)) {
@@ -421,6 +430,9 @@ async function readPublishedChangelog({
 	}
 
 	// a published commit can be missing from the upstream repository. keep the release tag as a fallback
+	if (!latestTagName) {
+		return null
+	}
 	const tagChangelog = await reader.readChangelog?.(repository, latestTagName, path)
 	return tagChangelog ? { ...tagChangelog, commitOrTag: latestTagName } : null
 }
