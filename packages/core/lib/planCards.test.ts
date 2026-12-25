@@ -89,16 +89,15 @@ describe("toPlanCardLines", () => {
 		expect(raisedLabels).toEqual(["7 daily Brews", "40 craft Brews a day"])
 	})
 
-	it("shows the weekly Quality frequency and the Security frequency on Growth and Scale", () => {
+	it("shows monthly or weekly for every kind on Growth, and On push as well on Scale", () => {
 		for (const plan of ["enterpriseGrowth", "enterpriseScale"] as const) {
 			const lines = toPlanCardLines({ plan, isYearly: false })
+			const frequencyLabel = plan === "enterpriseGrowth" ? "Monthly or weekly" : "Monthly, weekly or on push"
 			expect(lines.slice(3, 7).map(({ label }) => label)).toEqual([
-				"Monthly or weekly performance inspections",
-				plan === "enterpriseGrowth"
-					? "Weekly security inspections"
-					: "On every push to the default branch · security inspections",
-				"Monthly or weekly tech stack inspections",
-				"Monthly or weekly code quality inspections",
+				`${frequencyLabel} performance inspections`,
+				`${frequencyLabel} security inspections`,
+				`${frequencyLabel} tech stack inspections`,
+				`${frequencyLabel} code quality inspections`,
 			])
 		}
 	})
@@ -107,8 +106,8 @@ describe("toPlanCardLines", () => {
 		// each Enterprise plan's Security line at both billing intervals
 		const securityLines = {
 			enterprise: "Monthly security inspections",
-			enterpriseGrowth: "Weekly security inspections",
-			enterpriseScale: "On every push to the default branch · security inspections",
+			enterpriseGrowth: "Monthly or weekly security inspections",
+			enterpriseScale: "Monthly, weekly or on push security inspections",
 		} as const
 		for (const [plan, securityLine] of Object.entries(securityLines) as [Plan, string][]) {
 			for (const isYearly of [false, true]) {

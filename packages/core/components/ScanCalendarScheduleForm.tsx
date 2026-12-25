@@ -1,9 +1,9 @@
-// the schedule card's form for the Topic a press loaded: the Topic edit's schedule fields with the pause switch beside
+// the schedule card's form for the Topic a press loaded: the Topic edit's schedule fields with the pause switch under
 // them. A change saves at once, and the save's toast says so
 import type { ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
 import { toDeviceTimeZoneSchedule } from "@carlnotes/contracts/scheduleSaves"
 import { useState } from "react"
-import { SCAN_CALENDAR_PAUSE_LABEL } from "../lib/scanCalendarCopy"
+import { toSchedulePauseLabel } from "../lib/scanCalendarCopy"
 import type { ScanCalendarScheduleDraft } from "../lib/scanCalendarScheduleDraft"
 import type { ScheduleTimeZoneLineProps } from "../lib/topicSchedule"
 import type { ScanCalendarScheduleElements } from "./ScanCalendarScheduleCard"
@@ -41,22 +41,22 @@ export function ScanCalendarScheduleForm({
 		})
 	}
 
-	// a changed field reads the schedule in the device's time zone, as the Topic edit does, and the pause keeps the
-	// time zone
+	// a changed field reads the schedule in the device's time zone, as the Topic edit does, and turns the pause off.
+	// the time zone line and the pause keep the other
 	const changeDraft = (changedDraft: ScanCalendarScheduleDraft): void =>
-		saveDraft({ ...changedDraft, scheduledTimeZone: deviceTimeZone })
+		saveDraft({ ...changedDraft, scheduledTimeZone: deviceTimeZone, isSchedulePaused: false })
 	const timeZoneLine: ScheduleTimeZoneLineProps = {
 		scheduledTimeZone: draft.scheduledTimeZone,
 		deviceTimeZone,
-		onUseDeviceTimeZone: () => changeDraft(draft),
+		onUseDeviceTimeZone: () => saveDraft({ ...draft, scheduledTimeZone: deviceTimeZone }),
 	}
 	return (
-		<Group className="flex flex-row flex-wrap items-end justify-between gap-3 pt-1">
-			<Group className="min-w-0 flex-1">
+		<Group className="flex flex-col gap-1.5 pt-1">
+			<Group className={draft.isSchedulePaused ? "opacity-60" : undefined}>
 				<ScheduleFields topic={topic} draft={draft} onDraftChange={changeDraft} timeZoneLine={timeZoneLine} />
 			</Group>
 			<Switch
-				label={SCAN_CALENDAR_PAUSE_LABEL}
+				label={toSchedulePauseLabel(!!draft.isSchedulePaused)}
 				isChecked={draft.isSchedulePaused ?? false}
 				onChange={(isSchedulePaused) => saveDraft({ ...draft, isSchedulePaused })}
 			/>
@@ -70,7 +70,7 @@ function toScheduleDraft(topic: ScanCalendarTopic, deviceTimeZone: string, now: 
 	const { frequency, scheduledWeekOfMonth } = topic
 	const { scheduledTime, scheduledDayOfWeek, scheduledTimeZone } = toDeviceTimeZoneSchedule({
 		schedule: topic,
-		frequency: topic.inspectionKind ? topic.scheduledFrequency : frequency,
+		frequency: topic.inspectionKind ? topic.slotFrequency : frequency,
 		deviceTimeZone,
 		now,
 	})

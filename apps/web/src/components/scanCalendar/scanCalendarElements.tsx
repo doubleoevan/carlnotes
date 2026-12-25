@@ -8,6 +8,7 @@ import type { ScanCalendarScheduleElements } from "@carlnotes/core/components/Sc
 import { cn } from "@carlnotes/nightshift/classNames"
 import { CalendarDays, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react"
 import { type ComponentProps, useId, useState } from "react"
+import { LabeledSwitch } from "@/components/common/LabeledSwitch"
 import { ConfirmDialog } from "@/components/common/pageDialogs"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { inspectionFilterElements } from "@/components/inspection/InspectionFilter"
@@ -15,7 +16,6 @@ import { Button } from "@/components/primitives/button"
 import { Calendar } from "@/components/primitives/calendar"
 import { Dialog, DialogContent, DialogTitle } from "@/components/primitives/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
-import { Switch } from "@/components/primitives/switch"
 import { TopicImage } from "@/components/primitives/topic-image"
 import { ResultTitleLink } from "@/components/search/PublishedResultRow"
 import { TopicSearchResultDetails } from "@/components/search/TopicSearchResultDetails"
@@ -126,7 +126,7 @@ export const WEB_SCAN_CALENDAR_ELEMENTS: ScanCalendarElements = {
 				</SelectContent>
 			</Select>
 		),
-		Switch: ScanCalendarSwitch,
+		Switch: LabeledSwitch,
 		UserLink: ({ user }) => <UserProfileLink user={user} avatarClassName="size-5" className="text-sm" />,
 	},
 
@@ -182,19 +182,6 @@ function ScanCalendarTopicRow({ topic, titleAside, action }: ComponentProps<Scan
 				</div>
 				{action}
 			</div>
-		</div>
-	)
-}
-
-// a switch with its label beside it, as tall as a select so it centers on their row, which a press on either turns
-function ScanCalendarSwitch({ label, isChecked, onChange }: ComponentProps<ScanCalendarScheduleElements["Switch"]>) {
-	const switchId = useId()
-	return (
-		<div className="flex h-9 items-center gap-2">
-			<Switch id={switchId} checked={isChecked} onCheckedChange={onChange} />
-			<label htmlFor={switchId} className="text-foreground text-sm">
-				{label}
-			</label>
 		</div>
 	)
 }

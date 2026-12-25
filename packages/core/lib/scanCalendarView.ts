@@ -41,6 +41,7 @@ const ENTRY_VARIANT_BY_STATE: Record<ScanCalendarEntry["state"], CalendarEntryVa
 	scheduled: "outlined",
 	retry: "dashed",
 	skipped: "struckThrough",
+	paused: "outlined",
 }
 
 /**
@@ -79,12 +80,9 @@ export function toFilteredEntries(
 		return []
 	}
 
-	// each Topic's frequency: an inspection Topic's is the one its repository saves, else the one its plan gives
+	// each Topic's frequency: an inspection Topic's is the one its slots follow, none if it starts on each push
 	const frequencyByTopicId = new Map(
-		scanCalendar.topics.map((topic) => [
-			topic.id,
-			topic.inspectionKind ? (topic.scheduledFrequency ?? topic.slotFrequency) : topic.frequency,
-		]),
+		scanCalendar.topics.map((topic) => [topic.id, topic.inspectionKind ? topic.slotFrequency : topic.frequency]),
 	)
 
 	// an entry of a shown kind, of a shown frequency, and of a Topic the user did not clear
@@ -108,6 +106,6 @@ export function toCalendarEvent(entry: ScanCalendarEntry, droppedAt: Date | null
 		startsAt,
 		variant: ENTRY_VARIANT_BY_STATE[entry.state],
 		isFailed: entry.state === "failed",
-		isPast: toCalendarEntryEnd(startsAt) <= now,
+		isMuted: toCalendarEntryEnd(startsAt) <= now || entry.state === "paused" || entry.state === "skipped",
 	}
 }

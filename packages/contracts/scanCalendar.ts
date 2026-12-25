@@ -93,10 +93,10 @@ export const topicSchedulePayload = updateTopicPayload
 		scheduledDayOfWeek: true,
 		scheduledFrequency: true,
 		scheduledWeekOfMonth: true,
+		isSchedulePaused: true,
 	})
 	.extend({
 		scheduledTimeZone: timeZonePayload,
-		isSchedulePaused: z.boolean().optional(),
 		scheduleVersion: scheduleVersionPayload,
 	})
 export type TopicSchedulePayload = z.infer<typeof topicSchedulePayload>
@@ -155,8 +155,8 @@ export function toScanCalendarEntryKind(topic: { inspectionKind: string | null }
 }
 
 // an entry's state: a past Scan or Inspection that succeeded or failed, a running one, an upcoming Scheduled Slot, the
-// retry that follows a failed scheduled Inspection, and a skipped slot
-const scanCalendarEntryStates = ["succeeded", "failed", "running", "scheduled", "retry", "skipped"] as const
+// retry that follows a failed scheduled Inspection, a skipped slot, and a slot of a paused schedule
+const scanCalendarEntryStates = ["succeeded", "failed", "running", "scheduled", "retry", "skipped", "paused"] as const
 export type ScanCalendarEntryState = (typeof scanCalendarEntryStates)[number]
 
 // one Scan Calendar Entry: a Scan or Inspection by its id, or a Scheduled Slot by its Topic and date, at the instant it
@@ -223,9 +223,14 @@ const scanCalendarTopic = z.object({
 	scheduledTimeZone: z.string(),
 	// the Sunday of a week a biweekly Topic runs in, and null for any other
 	scheduledWeekStart: z.iso.date().nullable(),
+	// the frequency an inspection Topic runs at, and null for a scan Topic
 	scheduledFrequency: z.enum(scheduledInspectionFrequencies).nullable(),
 	// the frequency its slots follow, an inspection Topic's from its plan, and null for a Topic with no slots
 	slotFrequency: z.enum(frequencies).nullable(),
+	// whether an inspection Topic's owner's plan allows a weekly schedule, and a start on each push, which Enterprise
+	// Scale with the GitHub App allows
+	canScheduleWeekly: z.boolean(),
+	canStartOnPush: z.boolean(),
 	scheduleVersion: scheduleVersionPayload,
 	isSchedulePaused: z.boolean(),
 	canEdit: z.boolean(),

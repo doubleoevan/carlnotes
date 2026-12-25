@@ -360,9 +360,10 @@ public issue.
 
 ### When Security runs
 
-Security runs monthly on Enterprise and weekly on Growth. On Scale it runs on every push to the default branch. It
-starts once pushes stop for 5 minutes, or 15 minutes after the first push, and at most once an hour. A Scale topic
-without the GitHub App's push events runs weekly. You can't choose another frequency for Security.
+Security runs monthly on Enterprise and weekly on Growth and Scale. On Growth and Scale you can switch it between
+monthly and weekly, like any other inspection. On Scale, a repository with the GitHub App can also pick On push, which
+runs an inspection once pushes to the default branch stop for 5 minutes, or 15 minutes after the first push, and at
+most once a day. Without the GitHub App's push events, an On push inspection runs weekly.
 
 ## What you need
 

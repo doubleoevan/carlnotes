@@ -14,7 +14,7 @@ import {
 	type ScanCalendarTopic,
 	toScanCalendarEntryKind,
 } from "@carlnotes/contracts/scanCalendar"
-import { toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
+import { PUSH_SCHEDULE_SENTENCE, toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import { useState } from "react"
 import {
 	toMovedAllToastText,
@@ -191,12 +191,14 @@ export function useScanCalendarActions({
 		topic: ScanCalendarTopic,
 		draft: ScanCalendarScheduleDraft,
 	): Promise<boolean> => {
+		// the toast names the pause, a start on each push, or the new schedule's sentence
 		const kind = toScanCalendarEntryKind(topic)
 		const frequency = draft.scheduledFrequency ?? draft.frequency
 		const isPausing = draft.isSchedulePaused === true && !topic.isSchedulePaused
+		const scheduleSentence = frequency === "push" ? PUSH_SCHEDULE_SENTENCE : toScheduleSentence({ ...draft, frequency })
 		const saveScheduleResult = await runWrite(topic, kind, {
 			write: () => sendTopicSchedule(topic.id, { ...draft, scheduleVersion: topic.scheduleVersion }),
-			successText: isPausing ? toPausedToastText(kind) : `${toScheduleSentence({ ...draft, frequency })}.`,
+			successText: isPausing ? toPausedToastText(kind) : `${scheduleSentence}.`,
 		})
 		return saveScheduleResult.status === "saved"
 	}

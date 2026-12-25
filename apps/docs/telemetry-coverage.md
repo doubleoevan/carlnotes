@@ -506,7 +506,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `PUT /api/topics/:id/journal/:memoryId/feedback` | +`topic_memory_rated` +`inspection_field_note_rated` | API | rating |
 | `DELETE /api/topics/:id` | =`topic_deleted` | API | owner flag |
 | `DELETE /api/topics/:id/sources/:sourceId` | =`source_removed` | API | kind |
-| `PATCH /api/topics/:id` | =`topic_updated` ~`source_added` ~`source_removed` | API | field count, Source kind |
+| `PATCH /api/topics/:id` | =`topic_updated` ~`source_added` ~`source_removed` | API | field count with the schedule's Pause, Source kind |
 | `POST /api/topics` | =`topic_created` ~`source_added` | API | Source count |
 | `POST /api/topics/suggest-sources` | =`sources_suggested` | API | count |
 | `POST /api/topic-posts/:id/discussion/regenerate` | =`social_topic_post_discussion_regenerate` | API | count |

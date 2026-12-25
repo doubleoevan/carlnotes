@@ -38,7 +38,7 @@ alone, and a tap shows the topic's name in the **Edit Carl's Schedule** card:
 - A dashed entry is a retry Carl scheduled after a failed brew.
 - A brew that is running is marked **Carl is Brewing…** and stays put until it finishes.
 - A skipped brew is struck through, or faded where only its image shows, until you put it back.
-- A paused topic shows its past brews and no upcoming ones.
+- A paused topic's upcoming brews are faded. Click or tap one to load the topic and turn **Paused** off.
 
 The calendar updates on its own. An upcoming brew turns into a past one when Carl finishes it. If a daily topic runs
 weekly for the rest of the month because its budget is spent, the calendar shows the weekly brews that will really run.
@@ -54,9 +54,10 @@ opens the topic, and what it will cost you this month if you pay for it.
 
 If you own the topic or are on its team, the card also shows:
 
-- The topic's **Frequency** fields, like daily at 9:00 AM. A change moves every brew.
-- **Pause**, which stops every scheduled brew until you turn it off. The schedule stays as it was, and **Brew** on the
-  topic's page still starts one.
+- The topic's **Frequency** fields, like daily at 9:00 AM. A change moves every brew. An inspection on Enterprise Scale
+  with the GitHub App can also pick **On push**.
+- **Pause**, which stops every scheduled brew and reads **Paused** until you turn it off. The schedule stays as it was,
+  and **Brew** on the topic's page still starts one. A change to the **Frequency** fields turns it off too.
 - **Next brew**, with the **Day** and **Time** of the topic's next brew and a **Skip** switch. A new day or time moves
   only that brew.
 

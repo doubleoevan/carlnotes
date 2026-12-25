@@ -25,7 +25,9 @@ export const inspectionRepositoryLine = z.object({
 	isPrivateRepository: z.boolean().optional(),
 	...inspectionReadFields,
 	frequency: z.enum(["weekly", "monthly", "push"]).optional(),
+	// whether an editor may pick Weekly, and On push, which Enterprise Scale with the GitHub App allows
 	canScheduleWeekly: z.boolean().optional(),
+	canStartOnPush: z.boolean().optional(),
 	githubOwner: z.string(),
 	githubName: z.string(),
 	commitSha: z.string().nullable(),

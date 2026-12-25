@@ -141,6 +141,33 @@ export const InspectionTopicInAnotherZone: Story = {
 	},
 }
 
+// a paused inspection Topic on Enterprise Scale, whose muted selects offer Monthly, Weekly and On push above the Pause,
+// and whose Pause a changed select turns off
+export const PausedInspectionTopic: Story = {
+	args: {
+		topic: toTestTopicResponse({
+			name: "bean-market performance",
+			inspectionKind: "performance",
+			inspectionRepository: {
+				...INSPECTION_STORY_REPOSITORY,
+				frequency: "weekly",
+				canScheduleWeekly: true,
+				canStartOnPush: true,
+			},
+			isSchedulePaused: true,
+		}),
+	},
+	play: async () => {
+		// the switch starts on as Paused, and picking On push turns it off as Pause
+		const pauseSwitch = await screen.findByRole("switch", { name: "Paused" })
+		await expect(pauseSwitch).toBeChecked()
+		await userEvent.click(screen.getByRole("combobox", { name: "Frequency" }))
+		await userEvent.click(await screen.findByRole("option", { name: "On push" }))
+		await waitFor(() => expect(pauseSwitch).not.toBeChecked())
+		await expect(pauseSwitch).toHaveAccessibleName("Pause")
+	},
+}
+
 // The Share action must keep the saved visibility for a private repository.
 export const PrivateInspection: Story = {
 	args: {

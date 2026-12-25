@@ -10,7 +10,7 @@ import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { scheduleChanges } from "@carlnotes/db/schema/scanCalendar"
 import { topics } from "@carlnotes/db/schema/topics"
 import { and, eq, gt, sql } from "drizzle-orm"
-import type { ScheduleVersionConflict } from "../scanCalendar/scheduleVersions"
+import { markInspectionCheckDue, type ScheduleVersionConflict } from "../scanCalendar/scheduleVersions"
 import { toScheduledTimeWithoutSeconds } from "./helpers"
 
 // the columns that make up a Topic's schedule
@@ -121,11 +121,14 @@ export async function saveTopicSchedule(
 	}
 
 	// an inspection Topic's repository takes its frequency and week, and its next check is due now, because a changed
-	// schedule can make the next Inspection due earlier. a field left out keeps its stored value
+	// schedule can make the next Inspection due earlier. a field left out keeps its stored value, and a new frequency
+	// forgets the pushes that came before it
 	if (inspectionRepository) {
+		const pushWindowFields =
+			repositoryFields.scheduledFrequency === undefined ? {} : { firstPushAt: null, latestPushAt: null }
 		await transaction
 			.update(inspectionRepositories)
-			.set({ ...repositoryFields, nextInspectionCheckAt: now })
+			.set({ ...repositoryFields, ...pushWindowFields, nextInspectionCheckAt: now })
 			.where(eq(inspectionRepositories.topicId, topic.id))
 	}
 
@@ -184,6 +187,38 @@ export async function saveEditedTopicSchedule(
 	})
 }
 
+/**
+ * Saves the schedule an editor sent, then its pause at the version the schedule's save left, so a save over another
+ * writer's schedule writes nothing.
+ */
+export async function saveEditedTopicScheduleAndPause(
+	transaction: DbTransaction,
+	topic: typeof topics.$inferSelect,
+	payload: Parameters<typeof saveEditedTopicSchedule>[2] & Pick<UpdateTopicPayload, "isSchedulePaused">,
+): Promise<
+	| Exclude<SaveTopicScheduleResult, { status: "conflict" }>
+	| ScheduleVersionConflict
+	| { status: "saved"; scheduleVersion: number }
+> {
+	// the schedule first, and a conflict stops the save
+	const savedSchedule = await saveEditedTopicSchedule(transaction, topic, payload)
+	if (savedSchedule.status === "conflict") {
+		return savedSchedule
+	}
+
+	// the pause, guarded by the version the schedule's save left
+	const scheduleVersion =
+		savedSchedule.status === "saved"
+			? savedSchedule.scheduleVersion
+			: (payload.scheduleVersion ?? topic.scheduleVersion)
+	const pauseSave = await saveSchedulePause(transaction, {
+		topic,
+		isSchedulePaused: payload.isSchedulePaused,
+		scheduleVersion,
+	})
+	return pauseSave.status === "unchanged" ? savedSchedule : pauseSave
+}
+
 // a schedule value as a save and a row both write it: a time to the minute, and every other value as it is
 function toComparableScheduleValue(value: string | null): string | null {
 	return value && /^\d\d:\d\d(:\d\d)?$/.test(value) ? toScheduledTimeWithoutSeconds(value) : value
@@ -201,4 +236,47 @@ function toChangedWeekStart({
 }): TopicScheduleFields {
 	const scheduledWeekStart = toSavedWeekStart({ topic, schedule: { ...topic, ...changedFields }, now })
 	return scheduledWeekStart === topic.scheduledWeekStart ? {} : { scheduledWeekStart }
+}
+
+/**
+ * Pauses or resumes a Topic's schedule at the next version, guarded by the version the editor read or the schedule
+ * save stored, and changes nothing for a save that names no change to the pause.
+ */
+async function saveSchedulePause(
+	transaction: DbTransaction,
+	{
+		topic,
+		isSchedulePaused,
+		scheduleVersion,
+	}: { topic: typeof topics.$inferSelect; isSchedulePaused: boolean | undefined; scheduleVersion: number },
+): Promise<{ status: "unchanged" } | { status: "saved"; scheduleVersion: number } | ScheduleVersionConflict> {
+	// a save that keeps the pause as it is
+	if (isSchedulePaused === undefined || isSchedulePaused === (topic.schedulePausedAt !== null)) {
+		return { status: "unchanged" }
+	}
+
+	// the pause at the next version, or a conflict with a write from a stale read
+	const [savedTopic] = await transaction
+		.update(topics)
+		.set({
+			schedulePausedAt: isSchedulePaused ? new Date() : null,
+			scheduleVersion: sql`${topics.scheduleVersion} + 1`,
+		})
+		.where(and(eq(topics.id, topic.id), eq(topics.scheduleVersion, scheduleVersion)))
+		.returning({ scheduleVersion: topics.scheduleVersion })
+	if (!savedTopic) {
+		return { status: "conflict" }
+	}
+
+	// a paused inspection Topic is not checked again until it resumes
+	if (isSchedulePaused) {
+		await transaction
+			.update(inspectionRepositories)
+			.set({ nextInspectionCheckAt: sql`'infinity'::timestamptz` })
+			.where(eq(inspectionRepositories.topicId, topic.id))
+	} else {
+		// a resumed one is checked now
+		await markInspectionCheckDue(transaction, topic.id)
+	}
+	return { status: "saved", scheduleVersion: savedTopic.scheduleVersion }
 }

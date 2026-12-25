@@ -129,6 +129,7 @@ name.
 
 | Component | Kind | Reason |
 | --- | --- | --- |
+| `LabeledSwitch` | platform API | Both apps show a switch with its label after it. Web pairs the Radix switch with a label element, and Expo pairs the native switch, with its platform-sized touch target, with a text. |
 | `ChapterPlaylistSlot` | platform API | Web uses inline video elements and WebVTT. Expo uses native video players and embedded subtitle tracks. Both use the shared chapter playlist. |
 | `topicMemoriesDialogElements` | platform API | Both apps render the shared `TopicMemoriesDialog`. Web uses the Nightshift dialog and a DOM form. Native uses a focus-restoring Sheet and the keyboard-aware BottomSheetTextInput. |
 | `personalSourcesElements` | platform API | Adapts the shared `TopicPersonalSourcesElements` contract to DOM elements and React Native views, selectable text, links, and confirmation controls. Both apps render the same core Personal sources components. |

@@ -110,6 +110,7 @@ function toInspectionRows(text: string): unknown[][] | null {
 				"second",
 				"unavailable",
 				"enterpriseGrowth",
+				"user",
 				repositoryKind,
 				null,
 				"public",
@@ -148,12 +149,16 @@ test("a saved monthly schedule shows weekly as an option only to editors", async
 	expect(visitor.inspectionRepository?.canScheduleWeekly).toBeUndefined()
 })
 
-test("a Growth Security Topic shows its plan's weekly schedule with no choice, whatever was saved", async () => {
-	// a Security Topic that saved a monthly choice
+test("a Growth Security Topic keeps its saved monthly choice and offers weekly", async () => {
+	// a Security Topic that saved a monthly choice, with no GitHub App
 	repositoryKind = "security"
 	savedFrequency = "monthly"
 	const ownerPageFields = await loadInspectionTopicPageFields("owner-1", INSPECTION_TOPIC)
-	expect(ownerPageFields.inspectionRepository).toMatchObject({ frequency: "weekly", canScheduleWeekly: false })
+	expect(ownerPageFields.inspectionRepository).toMatchObject({
+		frequency: "monthly",
+		canScheduleWeekly: true,
+		canStartOnPush: false,
+	})
 })
 
 test("the visitors' shared copy holds the repository line and the Inspection log with no reason and no permission", async () => {
@@ -216,7 +221,7 @@ test("the editor receives restricted visibility options for an active private re
 	restoreConnectionPool()
 	stubConnectionPool(({ text }) =>
 		text.includes('from "topic_repositories"')
-			? [["acme", "shop", null, null, "second", null, "enterprise", "performance", "grant-1", "private"]]
+			? [["acme", "shop", null, null, "second", null, "enterprise", "user", "performance", "grant-1", "private"]]
 			: (toInspectionRows(text) ?? []),
 	)
 	const fields = await loadInspectionTopicPageFields("owner-1", { ...INSPECTION_TOPIC, visibility: "private" })
@@ -253,7 +258,7 @@ test("an Inspection Repository that reads the whole repository has null module p
 	restoreConnectionPool()
 	stubConnectionPool(({ text }) =>
 		text.includes('from "topic_repositories"')
-			? [["acme", "shop", null, null, "second", null, "enterprise", "performance", null, "public"]]
+			? [["acme", "shop", null, null, "second", null, "enterprise", "user", "performance", null, "public"]]
 			: (toInspectionRows(text) ?? []),
 	)
 	const inspectionTopicPageFields = await loadInspectionTopicPageFields(null, INSPECTION_TOPIC)

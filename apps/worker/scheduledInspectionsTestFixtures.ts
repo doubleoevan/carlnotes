@@ -24,7 +24,8 @@ type FakeInspectionRepository = {
 	commitCheckedAt: Date | null
 	budgetNoticeSentAt: Date | null
 
-	// the first and latest pending pushes, and the last push Inspection's start
+	// the first and latest pending pushes, and the last push Inspection's start, of a Security Topic saved On push on
+	// Enterprise Scale
 	push?: { first: Date; latest: Date; lastStart: Date | null }
 
 	// when the sweep next checks the repository, unset for one it has not checked yet
@@ -213,13 +214,14 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 			...(inspectionRepository.push
 				? [
 						"enterpriseScale",
+						"user",
 						"grant-1",
 						inspectionRepository.push.first.toISOString(),
 						inspectionRepository.push.latest.toISOString(),
 						inspectionRepository.push.lastStart?.toISOString() ?? null,
-						null,
+						"push",
 					]
-				: ["enterprise", null, null, null, null, inspectionRepository.scheduledFrequency ?? null]),
+				: ["enterprise", "user", null, null, null, null, inspectionRepository.scheduledFrequency ?? null]),
 			inspectionRepository.hasReadBaseline ?? false,
 			toStoredNextInspectionCheckAt(inspectionRepository),
 		])

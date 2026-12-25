@@ -1,6 +1,6 @@
 // calendar read tests: past Scans and Inspections of any trigger, the upcoming starts of each frequency, a running
 // Scan, an Inspection's retry, a skip with who made it, a Topic paused by the daily topic limit, the daily Scans cutoff
-// in December 2026, a paused repository, followed Topics read-only and hidden by default, both counts, the month's
+// in December 2026, a paused repository, a paused schedule's muted slots, followed Topics read-only and hidden by default, both counts, the month's
 // estimate on the Topics the user pays for, and the route's own checks
 import { afterEach, beforeEach, expect, type Mock, mock, setSystemTime, spyOn, test } from "bun:test"
 import type { ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
@@ -68,6 +68,7 @@ function toInspectionTopic(id: string, isPaused: boolean): TopicScheduledSlotSch
 			inspectionKind: "upgrades",
 			schedule: inspectionSchedule,
 			isPaused,
+			isRepositoryPaused: false,
 		},
 	}
 }
@@ -397,6 +398,100 @@ test("a followed Topic is hidden by default and read-only when shown, and its st
 	expect(shownCalendar.topics.find(({ id }) => id === "followed")).toMatchObject({ canEdit: false })
 	expect(shownCalendar.entries.filter(({ topicId }) => topicId === "followed")).toHaveLength(4)
 	expect(shownCalendar.scansLeftCount).toBe(1)
+})
+
+test("a followed inspection Topic hides whether its owner may pick Weekly or On push", async () => {
+	// an Enterprise Scale owner's inspection Topic with the GitHub App, once editable and once followed
+	const toScaleInspection = (id: string): TopicScheduledSlotSchedule => {
+		const inspectionTopic = toInspectionTopic(id, false)
+		const inspectionScheduledSlotSchedule = inspectionTopic.inspectionScheduledSlotSchedule
+		return inspectionScheduledSlotSchedule
+			? {
+					...inspectionTopic,
+					inspectionScheduledSlotSchedule: {
+						...inspectionScheduledSlotSchedule,
+						plan: "enterpriseScale",
+						hasInstallation: true,
+					},
+				}
+			: inspectionTopic
+	}
+	const editableInspection = toScaleInspection("scale-inspection")
+	const followedInspection = toScaleInspection("followed-inspection")
+	stubTopics([editableInspection], [followedInspection])
+	const calendar = await loadScanCalendar({
+		userId: "owner-1",
+		from: RANGE_FROM,
+		to: RANGE_TO,
+		isFollowedShown: true,
+		now: NOW,
+	})
+
+	// the editor sees both choices, and the follower neither
+	const findCalendarTopic = (topicId: string) => calendar.topics.find(({ id }) => id === topicId)
+	expect(findCalendarTopic("scale-inspection")).toMatchObject({
+		canEdit: true,
+		canScheduleWeekly: true,
+		canStartOnPush: true,
+	})
+	expect(findCalendarTopic("followed-inspection")).toMatchObject({
+		canEdit: false,
+		canScheduleWeekly: false,
+		canStartOnPush: false,
+	})
+})
+
+test("a paused Topic's slots show as paused and count for nothing, and a paused repository's show not at all", async () => {
+	// a weekly scan Topic and an inspection Topic paused by their Pause, and an inspection Topic whose repository is paused
+	const pausedAt = new Date("2026-12-01T00:00:00Z")
+	const pausedScanTopic = toScanTopic(
+		"paused-weekly",
+		toTestScanSchedule({
+			frequency: "weekly",
+			scheduledTime: "09:00:00",
+			scheduledDayOfWeek: "thursday",
+			scheduledTimeZone: "UTC",
+		}),
+		{ schedulePausedAt: pausedAt },
+	)
+	// the paused inspection Topic is the one whose scheduled Inspection failed on the 9th, due a retry if it were running
+	const pausedInspectionTopic = toInspectionTopic("inspection", true)
+	const pausedRepositoryTopic = toInspectionTopic("paused-repository", true)
+	stubCalendarDatabase()
+	stubTopics([
+		{ ...pausedScanTopic, schedule: null },
+		{ ...pausedInspectionTopic, topic: { ...pausedInspectionTopic.topic, schedulePausedAt: pausedAt } },
+		{
+			...pausedRepositoryTopic,
+			topic: { ...pausedRepositoryTopic.topic, schedulePausedAt: pausedAt },
+			inspectionScheduledSlotSchedule: {
+				...(pausedRepositoryTopic.inspectionScheduledSlotSchedule as NonNullable<
+					TopicScheduledSlotSchedule["inspectionScheduledSlotSchedule"]
+				>),
+				isRepositoryPaused: true,
+			},
+		},
+	])
+	const scanCalendar = await loadScanCalendar({
+		userId: "owner-1",
+		from: RANGE_FROM,
+		to: RANGE_TO,
+		isFollowedShown: false,
+		now: NOW,
+	})
+
+	// the Thursdays and the Wednesdays after today's as paused entries, none for the paused repository, and nothing
+	// counted or next
+	const toStates = (topicId: string) =>
+		scanCalendar.entries.filter((entry) => entry.topicId === topicId).map(({ state }) => state)
+	expect(toStates("paused-weekly")).toEqual(["paused", "paused", "paused", "paused"])
+	expect(toStates("inspection")).toEqual(["failed", "paused", "paused", "paused"])
+	expect(toStates("paused-repository")).toEqual([])
+
+	// no count and no next start
+	expect(scanCalendar.scansLeftCount).toBe(0)
+	expect(scanCalendar.inspectionsLeftCount).toBe(0)
+	expect(scanCalendar.topics.map(({ nextStartsAt }) => nextStartsAt)).toEqual([null, null, null])
 })
 
 test("a weekdays Topic within its owner's daily topic limit starts each weekday from the slot owed now", async () => {

@@ -1,20 +1,14 @@
 // the calendar schedule card's save: the Topic edit's schedule fields and the pause, with the edit's checks
 
 import type { TopicSchedulePayload } from "@carlnotes/contracts/scanCalendar"
-import type { DbTransaction } from "@carlnotes/db"
 import { db } from "@carlnotes/db"
 import { topics } from "@carlnotes/db/schema/topics"
 import { refreshChangedTopic } from "@carlnotes/pipeline/topicIndexing"
 import { trackEvent } from "@carlnotes/server/analytics"
-import { and, eq, sql } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { authorizeNewDailyTopic, type DailyFrequencyRejection } from "../topic/saveHelpers"
-import { saveEditedTopicSchedule } from "../topic/saveTopicSchedule"
-import {
-	authorizeScheduleEdit,
-	markInspectionCheckDue,
-	type ScheduleEditRefusal,
-	type ScheduleVersionConflict,
-} from "./scheduleVersions"
+import { saveEditedTopicScheduleAndPause } from "../topic/saveTopicSchedule"
+import { authorizeScheduleEdit, type ScheduleEditRefusal, type ScheduleVersionConflict } from "./scheduleVersions"
 
 // what the card's save did: saved at a version, a Topic the user may not see or edit, a daily frequency past the
 // owner's limit, or a write from a stale read with the version stored now
@@ -51,21 +45,9 @@ export async function updateTopicSchedule({
 	}
 
 	// the schedule through its one writer, then the pause. a save that changes nothing keeps the version
-	const scheduleSave = await db.transaction(async (transaction) => {
-		const savedSchedule = await saveEditedTopicSchedule(transaction, topic, payload)
-		if (savedSchedule.status === "conflict") {
-			return savedSchedule
-		}
-
-		// the pause, guarded by the version the schedule's save left
-		const scheduleVersion = savedSchedule.status === "saved" ? savedSchedule.scheduleVersion : payload.scheduleVersion
-		const pauseSave = await saveSchedulePause(transaction, {
-			topic,
-			isSchedulePaused: payload.isSchedulePaused,
-			scheduleVersion,
-		})
-		return pauseSave.status === "unchanged" ? savedSchedule : pauseSave
-	})
+	const scheduleSave = await db.transaction((transaction) =>
+		saveEditedTopicScheduleAndPause(transaction, topic, payload),
+	)
 
 	// a conflict returns as it is, and a save that changed nothing returns the version
 	if (scheduleSave.status === "conflict") {
@@ -83,37 +65,4 @@ export async function updateTopicSchedule({
 		isSchedulePaused: payload.isSchedulePaused ?? topic.schedulePausedAt !== null,
 	})
 	return { status: "saved", scheduleVersion: scheduleSave.scheduleVersion }
-}
-
-// a pause or a resume of a Topic's schedule at the next version, guarded by the version the card read or the schedule
-// save stored, and nothing for a save that names no change to the pause
-async function saveSchedulePause(
-	transaction: DbTransaction,
-	{
-		topic,
-		isSchedulePaused,
-		scheduleVersion,
-	}: { topic: typeof topics.$inferSelect; isSchedulePaused: boolean | undefined; scheduleVersion: number },
-): Promise<{ status: "unchanged" } | { status: "saved"; scheduleVersion: number } | ScheduleVersionConflict> {
-	// a save that keeps the pause as it is
-	if (isSchedulePaused === undefined || isSchedulePaused === (topic.schedulePausedAt !== null)) {
-		return { status: "unchanged" }
-	}
-
-	// the pause at the next version, or a conflict with a write from a stale read
-	const [savedTopic] = await transaction
-		.update(topics)
-		.set({
-			schedulePausedAt: isSchedulePaused ? new Date() : null,
-			scheduleVersion: sql`${topics.scheduleVersion} + 1`,
-		})
-		.where(and(eq(topics.id, topic.id), eq(topics.scheduleVersion, scheduleVersion)))
-		.returning({ scheduleVersion: topics.scheduleVersion })
-	if (!savedTopic) {
-		return { status: "conflict" }
-	}
-
-	// a resumed inspection Topic is checked again now
-	await markInspectionCheckDue(transaction, topic.id)
-	return { status: "saved", scheduleVersion: savedTopic.scheduleVersion }
 }

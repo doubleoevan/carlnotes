@@ -43,6 +43,24 @@ export const InspectionTopicInAnotherZone: Story = {
 	},
 }
 
+// a paused inspection Topic on Enterprise Scale, whose muted selects offer Monthly, Weekly and On push above the Pause
+export const PausedInspectionTopic: Story = {
+	args: {
+		topic: {
+			...STORY_TOPIC_PAGE,
+			name: "bean-market performance",
+			inspectionKind: "performance",
+			inspectionRepository: {
+				...INSPECTION_STORY_REPOSITORY,
+				frequency: "weekly",
+				canScheduleWeekly: true,
+				canStartOnPush: true,
+			},
+			isSchedulePaused: true,
+		},
+	},
+}
+
 export const PrivateInspection: Story = {
 	args: {
 		topic: {

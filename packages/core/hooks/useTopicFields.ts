@@ -46,6 +46,11 @@ export type TopicFields<Attachment> = {
 	scheduledTimeZone: string
 	deviceTimeZone: string
 	useDeviceTimeZone: () => void
+	// whether an existing Topic's schedule is paused, which a changed schedule field turns off, and none for a new Topic
+	isSchedulePaused?: boolean
+	setIsSchedulePaused: (isSchedulePaused: boolean) => void
+	// the pause the form loaded, so a save that left it alone sends none and keeps another editor's
+	loadedIsSchedulePaused?: boolean
 	// who may see the topic and how many findings a scan keeps
 	visibility: Visibility
 	setVisibility: (visibility: Visibility) => void
@@ -107,10 +112,14 @@ export function useTopicFields<Attachment>(
 	// the device's time zone, so the server keeps the Topic's time zone on a save that changes no schedule field
 	const [deviceTimeZone] = useState(toDeviceTimeZone)
 	const [scheduledTimeZone, setScheduledTimeZone] = useState(deviceSchedule?.scheduledTimeZone ?? deviceTimeZone)
+
+	// an existing Topic's pause, which a changed schedule field turns off with the time zone set to the device's
+	const [isSchedulePaused, setIsSchedulePaused] = useState(topic?.isSchedulePaused)
 	function toDeviceTimeZoneSetter<Value>(setValue: (value: Value) => void): (value: Value) => void {
 		return (value) => {
 			setValue(value)
 			setScheduledTimeZone(deviceTimeZone)
+			setIsSchedulePaused((wasSchedulePaused) => (wasSchedulePaused === undefined ? undefined : false))
 		}
 	}
 	// a new topic defaults to invite for sharing without showing up automatically in the popular section
@@ -164,14 +173,19 @@ export function useTopicFields<Attachment>(
 		scheduledDayOfWeek,
 		setScheduledDayOfWeek: toDeviceTimeZoneSetter(setScheduledDayOfWeek),
 		scheduledFrequency,
-		setScheduledFrequency: topic?.inspectionRepository?.canScheduleWeekly
-			? toDeviceTimeZoneSetter(setScheduledFrequency)
-			: undefined,
+		// an editor, whose repository line names the weekly allowance, may change an inspection Topic's frequency
+		setScheduledFrequency:
+			topic?.inspectionRepository?.canScheduleWeekly !== undefined
+				? toDeviceTimeZoneSetter(setScheduledFrequency)
+				: undefined,
 		scheduledWeekOfMonth,
 		setScheduledWeekOfMonth: toDeviceTimeZoneSetter(setScheduledWeekOfMonth),
 		scheduledTimeZone,
 		deviceTimeZone,
 		useDeviceTimeZone: () => setScheduledTimeZone(deviceTimeZone),
+		isSchedulePaused,
+		setIsSchedulePaused,
+		loadedIsSchedulePaused: topic?.isSchedulePaused,
 		visibility: topic?.inspectionRepository?.isVisibilityLocked ? "private" : visibility,
 		setVisibility,
 		maxTopicFindings,
@@ -237,6 +251,9 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 		scheduledWeekOfMonth: fields.scheduledWeekOfMonth,
 		scheduledTimeZone: fields.scheduledTimeZone,
 		...(fields.scheduledFrequency ? { scheduledFrequency: fields.scheduledFrequency } : {}),
+		...(fields.isSchedulePaused !== undefined && fields.isSchedulePaused !== fields.loadedIsSchedulePaused
+			? { isSchedulePaused: fields.isSchedulePaused }
+			: {}),
 		visibility: fields.visibility,
 		maxTopicFindings: fields.maxTopicFindings,
 		inviteEmails: fields.visibility !== "private" ? fields.emailInvites : [],

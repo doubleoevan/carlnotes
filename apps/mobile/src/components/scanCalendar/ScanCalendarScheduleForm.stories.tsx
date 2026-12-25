@@ -1,5 +1,5 @@
-// the schedule card's form for an owned Topic, a paused one, and an inspection Topic, inside a card as the schedule
-// card shows it
+// the schedule card's form for an owned Topic, a paused one, an inspection Topic, and one that starts on each push,
+// inside a card as the schedule card shows it
 import { ScanCalendarScheduleForm } from "@carlnotes/core/components/ScanCalendarScheduleForm"
 import { SCAN_CALENDAR_STORY_NOW, SCAN_CALENDAR_STORY_TOPICS } from "@carlnotes/core/lib/scanCalendarStories"
 import type { Meta, StoryObj } from "@storybook/react-native"
@@ -35,12 +35,17 @@ type Story = StoryObj<typeof meta>
 // an owned daily Topic, whose fields save as they change
 export const Owner: Story = {}
 
-// an inspection Topic at its plan's monthly frequency
+// an inspection Topic at its monthly frequency, whose select offers Weekly and On push
 export const Inspection: Story = {
 	args: { topic: SCAN_CALENDAR_STORY_TOPICS.inspection },
 }
 
-// a paused schedule, whose switch saves at once
+// an inspection Topic that starts on each push, with no week, day or time
+export const InspectionOnPush: Story = {
+	args: { topic: { ...SCAN_CALENDAR_STORY_TOPICS.inspection, scheduledFrequency: "push", slotFrequency: null } },
+}
+
+// a paused schedule, whose switch saves at once, under the muted selects
 export const Paused: Story = { args: { topic: { ...SCAN_CALENDAR_STORY_TOPICS.owned, isSchedulePaused: true } } }
 
 // the owner's form in dark mode

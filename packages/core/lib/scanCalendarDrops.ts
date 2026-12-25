@@ -13,6 +13,7 @@ import { MINUTE_MS, toTimeZoneDateInstant } from "@carlnotes/contracts/time"
 import {
 	SCAN_CALENDAR_PUSH_REFUSAL_TEXT,
 	toAlreadyRanRefusalText,
+	toPausedRefusalText,
 	toRetryRefusalText,
 	toSkippedRefusalText,
 } from "./scanCalendarCopy"
@@ -75,7 +76,7 @@ export function toDropDecision({
 }
 
 // why an entry cannot move at all, or null for an upcoming slot of a Topic the user may edit: a followed Topic, a past
-// or running Scan or Inspection, a retry, a push inspection, and a skipped slot
+// or running Scan or Inspection, a retry, a push inspection, a paused schedule's slot, and a skipped slot
 function toUnmovableText(entry: ScanCalendarEntry, topic: ScanCalendarTopic): string | null {
 	// who may move it
 	if (!topic.canEdit) {
@@ -90,10 +91,15 @@ function toUnmovableText(entry: ScanCalendarEntry, topic: ScanCalendarTopic): st
 		return toAlreadyRanRefusalText(entry.kind)
 	}
 
-	// starts with no slot to move, and a skipped slot
+	// a start with no slot to move, and a paused schedule's slot
 	if (entry.state === "retry") {
 		return toRetryRefusalText(entry.kind)
 	}
+	if (entry.state === "paused") {
+		return toPausedRefusalText(entry.kind)
+	}
+
+	// a Topic that starts on each push, and a skipped slot
 	if (topic.slotFrequency === null) {
 		return SCAN_CALENDAR_PUSH_REFUSAL_TEXT
 	}

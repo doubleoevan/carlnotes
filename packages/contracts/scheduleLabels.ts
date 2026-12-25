@@ -86,6 +86,9 @@ export function toScheduleSentence({
 	return `${toFrequencyLabel(frequency)} at ${time}`
 }
 
+// the schedule sentence of an inspection Topic that starts on each push
+export const PUSH_SCHEDULE_SENTENCE = "On push"
+
 /**
  * Returns a calendar Topic's schedule sentence: "Daily at 9:00 AM PT", or "On push" for an inspection Topic with no
  * slots.
@@ -96,7 +99,7 @@ export function toScanCalendarScheduleSentence(
 		"slotFrequency" | "scheduledTime" | "scheduledDayOfWeek" | "scheduledWeekOfMonth" | "scheduledTimeZone"
 	>,
 ): string {
-	return topic.slotFrequency ? toScheduleSentence({ ...topic, frequency: topic.slotFrequency }) : "On push"
+	return topic.slotFrequency ? toScheduleSentence({ ...topic, frequency: topic.slotFrequency }) : PUSH_SCHEDULE_SENTENCE
 }
 
 /**

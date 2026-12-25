@@ -32,7 +32,7 @@ import {
 import { savePromptVersion } from "./promptVersions"
 import { authorizeNewDailyTopic, startPendingSourceScreens, toResolvedPayloadSources } from "./saveHelpers"
 import { toTopicSaveRejection } from "./saveTopicGate"
-import { saveEditedTopicSchedule } from "./saveTopicSchedule"
+import { saveEditedTopicScheduleAndPause } from "./saveTopicSchedule"
 import { reconcileTopicSources } from "./saveTopicSources"
 
 // the outcome of a topic edit, where a schedule saved over another writer's is a conflict
@@ -189,8 +189,8 @@ export async function updateTopic(
 			return { status: "repositoryUnavailable" as const }
 		}
 
-		// the schedule first, so a save over another writer's schedule writes nothing
-		const scheduleSave = await saveEditedTopicSchedule(transaction, topic, payload)
+		// the schedule and its pause first, so a save over another writer's schedule writes nothing
+		const scheduleSave = await saveEditedTopicScheduleAndPause(transaction, topic, payload)
 		if (scheduleSave.status === "conflict") {
 			return { status: "scheduleConflict" as const }
 		}
@@ -285,10 +285,12 @@ function toChangedTopicFieldNames(topic: typeof topics.$inferSelect, payload: Up
 		scheduledDayOfWeek: payload.scheduledDayOfWeek,
 		visibility: payload.visibility,
 		maxTopicFindings: payload.maxTopicFindings,
+		isSchedulePaused: payload.isSchedulePaused ?? topic.schedulePausedAt !== null,
 	}
 	const rowFields = {
 		...topic,
 		tags: topic.tags.join("\n"),
+		isSchedulePaused: topic.schedulePausedAt !== null,
 		scheduledTime: toScheduledTimeWithoutSeconds(topic.scheduledTime),
 	}
 	return Object.entries(payloadFields)

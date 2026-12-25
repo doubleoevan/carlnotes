@@ -23,7 +23,7 @@ const renderStoryEvent = (event: CalendarEvent) => (
 	<span
 		className={cn(
 			"flex h-full",
-			calendarEntryBoxVariants({ variant: event.variant, isFailed: event.isFailed, isPast: event.isPast }),
+			calendarEntryBoxVariants({ variant: event.variant, isFailed: event.isFailed, isMuted: event.isMuted }),
 		)}
 	>
 		<span className={cn("truncate", calendarEntryTitleVariants({ variant: event.variant }))}>

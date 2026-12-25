@@ -1,12 +1,13 @@
 // schedule save tests: a rename writes no schedule, a time saved from Los Angeles stores its time zone, a changed
-// schedule clears the pending moves and keeps the skips, a stale version is a conflict, and monthly takes no daily
-// Topic
+// schedule clears the pending moves and keeps the skips, a stale version is a conflict, monthly takes no daily Topic,
+// and the edit form's Pause saves after the schedule at the version the schedule's save left
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { db } from "@carlnotes/db"
 import { restoreConnectionPool, type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
+import type { topics } from "@carlnotes/db/schema/topics"
 import * as topicScanAuthorization from "@carlnotes/db/topicScanAuthorization"
 import { authorizeNewDailyTopic } from "./saveHelpers"
-import { saveTopicSchedule, type TopicScheduleFields } from "./saveTopicSchedule"
+import { saveEditedTopicScheduleAndPause, saveTopicSchedule, type TopicScheduleFields } from "./saveTopicSchedule"
 
 // the connection pool's own query and the spies, put back after each test
 afterEach(() => {
@@ -157,4 +158,102 @@ test("an inspection Topic's week saves on its repository, bumps the version, and
 	)
 	expect(repositoryUpdate?.values).toContain("third")
 	expect(repositoryUpdate?.values).toContain(NOW.toISOString())
+})
+
+test("a time change that turns the Pause off saves the time, then the resume at the version the time's save left", async () => {
+	// a paused Topic at version 3, whose time's save returns version 4 and whose resume returns version 5
+	const pausedTopic = {
+		...UTC_TOPIC,
+		ownerId: "owner-1",
+		inspectionKind: null,
+		scheduleVersion: 3,
+		schedulePausedAt: new Date("2026-12-01T00:00:00Z"),
+	} as typeof topics.$inferSelect
+
+	// each Topic update returns the next version
+	let savedVersion = 3
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (!text.startsWith('update "topics"')) {
+			return []
+		}
+		savedVersion += 1
+		return [[savedVersion]]
+	})
+
+	// a new time from Los Angeles with the Pause off
+	const result = await db.transaction((transaction) =>
+		saveEditedTopicScheduleAndPause(transaction, pausedTopic, {
+			frequency: "daily",
+			scheduledTime: "10:00",
+			scheduledDayOfWeek: "monday",
+			scheduledTimeZone: "America/Los_Angeles",
+			scheduleVersion: 3,
+			isSchedulePaused: false,
+		}),
+	)
+
+	// the resume names the version the time's save stored
+	expect(result).toEqual({ status: "saved", scheduleVersion: 5 })
+	const updates = sentQueries.filter(({ text }) => text.startsWith('update "topics"'))
+	expect(updates).toHaveLength(2)
+	expect(updates[1]?.text).toContain('"schedule_paused_at" = $1')
+	expect(updates[1]?.values?.[0]).toBeNull()
+	expect(updates[1]?.values?.at(-1)).toBe(4)
+})
+
+test("a Pause saved alone changes no schedule field and guards the Topic's own version", async () => {
+	// a running Topic at version 3, paused from the edit form with no field changed
+	const runningTopic = {
+		...UTC_TOPIC,
+		ownerId: "owner-1",
+		inspectionKind: null,
+		scheduleVersion: 3,
+		schedulePausedAt: null,
+	} as typeof topics.$inferSelect
+	const sentQueries = stubConnectionPool(({ text }) => (text.startsWith('update "topics"') ? [[4]] : []))
+	const result = await db.transaction((transaction) =>
+		saveEditedTopicScheduleAndPause(transaction, runningTopic, {
+			frequency: "daily",
+			scheduledTime: "09:00",
+			scheduledDayOfWeek: "monday",
+			isSchedulePaused: true,
+		}),
+	)
+	expect(result).toEqual({ status: "saved", scheduleVersion: 4 })
+	const topicUpdates = sentQueries.filter(({ text }) => text.startsWith('update "topics"'))
+	expect(topicUpdates).toHaveLength(1)
+	expect(topicUpdates[0]?.text).toContain('"schedule_paused_at" = $1')
+	expect(topicUpdates[0]?.values?.at(-1)).toBe(3)
+
+	// an inspection Topic's repository is not checked again until the Pause is turned off
+	const repositoryUpdate = sentQueries.find(({ text }) => text.startsWith('update "topic_repositories"'))
+	expect(repositoryUpdate?.text).toContain(`"next_inspection_check_at" = 'infinity'::timestamptz`)
+})
+
+test("a new inspection frequency forgets the pushes that came before it, and a new week keeps them", async () => {
+	// the repository's monthly schedule, and the Topic's write at version 5
+	const sentQueries = stubConnectionPool(({ text }) => {
+		if (text.startsWith('select "scheduled_frequency"')) {
+			return [["monthly", "first"]]
+		}
+		return text.startsWith('update "topics"') ? [[5]] : []
+	})
+
+	// a save of the given fields that returns its repository update
+	const inspectionTopic = { ...UTC_TOPIC, frequency: "weekly", inspectionKind: "security" } as const
+	const saveRepositoryFields = async (scheduleFields: Parameters<typeof saveTopicSchedule>[1]["scheduleFields"]) => {
+		sentQueries.length = 0
+		await db.transaction((transaction) =>
+			saveTopicSchedule(transaction, { topic: inspectionTopic, scheduleFields, now: NOW }),
+		)
+		return sentQueries.find(({ text }) => text.startsWith('update "topic_repositories"'))?.text
+	}
+
+	// a switch to On push clears the window, and a week change leaves it
+	expect(await saveRepositoryFields({ scheduledFrequency: "push", scheduledTimeZone: "UTC" })).toContain(
+		'"first_push_at" = $',
+	)
+	expect(await saveRepositoryFields({ scheduledWeekOfMonth: "third", scheduledTimeZone: "UTC" })).not.toContain(
+		"first_push_at",
+	)
 })

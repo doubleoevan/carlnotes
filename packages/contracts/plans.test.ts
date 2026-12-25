@@ -5,6 +5,7 @@ import { expect, test } from "bun:test"
 import { billingIntervals, plans, WEB_BILLING_PROVIDER } from "./enums"
 import {
 	canScheduleWeeklyInspections,
+	canStartInspectionsOnPush,
 	inspectionOwnerFrequency,
 	isOverageBillable,
 	MAX_TOPIC_POST_BODY_IMAGE_BYTES,
@@ -210,18 +211,39 @@ test("a cutoff the reserve lowers is marked lowered, and one at the plan's share
 })
 
 // a fraction of a cent rounds to the nearest cent
-test("Security runs at its plan's frequency whatever was saved, and only the other kinds offer weekly", () => {
-	// Growth's weekly Security ignores a saved monthly choice, while Quality keeps it
-	expect(inspectionOwnerFrequency("enterpriseGrowth", "security", false, "monthly")).toBe("weekly")
-	expect(inspectionOwnerFrequency("enterpriseGrowth", "quality", false, "monthly")).toBe("monthly")
+test("a saved frequency holds where the plan and the GitHub App allow it, and every kind offers weekly alike", () => {
+	// a saved monthly choice holds for every kind, Security included
+	expect(inspectionOwnerFrequency("enterpriseGrowth", "security", false, "monthly")).toBe("monthly")
+	expect(inspectionOwnerFrequency("enterpriseScale", "security", true, "monthly")).toBe("monthly")
 
-	// Scale reads Security on every push with the GitHub App and weekly without it
-	expect(inspectionOwnerFrequency("enterpriseScale", "security", true, "monthly")).toBe("push")
-	expect(inspectionOwnerFrequency("enterpriseScale", "security", false, "monthly")).toBe("weekly")
+	// with nothing saved, Scale reads Security weekly with or without the GitHub App
+	expect(inspectionOwnerFrequency("enterpriseScale", "security", true)).toBe("weekly")
+	expect(inspectionOwnerFrequency("enterpriseScale", "security", false)).toBe("weekly")
 
-	// the weekly choice, which a weekly plan frequency offers for every kind but Security
-	expect(canScheduleWeeklyInspections("enterpriseGrowth", "security", false)).toBe(false)
-	expect(canScheduleWeeklyInspections("enterpriseScale", "security", false)).toBe(false)
+	// a saved push starts on a push on Enterprise Scale with the GitHub App, and falls back to the plan's schedule
+	// anywhere else
+	expect(inspectionOwnerFrequency("enterpriseScale", "quality", true, "push")).toBe("push")
+	expect(inspectionOwnerFrequency("enterpriseScale", "quality", false, "push")).toBe("weekly")
+	expect(inspectionOwnerFrequency("enterprise", "quality", true, "push")).toBe("monthly")
+	expect(inspectionOwnerFrequency("enterpriseGrowth", "quality", true, "push")).toBe("weekly")
+	expect(canStartInspectionsOnPush("enterpriseScale", true)).toBe(true)
+	expect(canStartInspectionsOnPush("enterpriseGrowth", true)).toBe(false)
+
+	// an admin may pick On push on any plan to test it, still only with the GitHub App
+	expect(inspectionOwnerFrequency("premium", "quality", true, "push", true)).toBe("push")
+	expect(canStartInspectionsOnPush("premium", true, true)).toBe(true)
+	expect(canStartInspectionsOnPush("premium", false, true)).toBe(false)
+
+	// a saved weekly choice runs monthly where the plan allows only monthly
+	expect(inspectionOwnerFrequency("enterprise", "quality", false, "weekly")).toBe("monthly")
+
+	// a plan without inspections reads the Enterprise column
+	expect(inspectionOwnerFrequency("premium", "upgrades", false)).toBe("weekly")
+	expect(inspectionOwnerFrequency("premium", "quality", false)).toBe("monthly")
+
+	// the weekly choice, which a weekly or push plan frequency offers for every kind
+	expect(canScheduleWeeklyInspections("enterpriseGrowth", "security", false)).toBe(true)
+	expect(canScheduleWeeklyInspections("enterpriseScale", "security", false)).toBe(true)
 	expect(canScheduleWeeklyInspections("enterpriseGrowth", "quality", false)).toBe(true)
 	expect(canScheduleWeeklyInspections("enterprise", "quality", false)).toBe(false)
 })

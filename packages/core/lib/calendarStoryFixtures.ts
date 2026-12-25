@@ -9,7 +9,7 @@ const toDecemberDate = (day: number, hours: number, minutes = 0): Date => new Da
 export const CALENDAR_STORY_NOW = toDecemberDate(10, 10, 30)
 
 // the entries by look, before each is muted or not by its end
-const CALENDAR_STORY_ENTRIES: Omit<CalendarEvent, "isPast">[] = [
+const CALENDAR_STORY_ENTRIES: Omit<CalendarEvent, "isMuted">[] = [
 	// past entries, one of them failed
 	{ id: "ai-news-tuesday", startsAt: toDecemberDate(8, 9), variant: "filled", isFailed: false },
 	{ id: "rust-weekly", startsAt: toDecemberDate(9, 14), variant: "filled", isFailed: true },
@@ -34,7 +34,7 @@ const CALENDAR_STORY_ENTRIES: Omit<CalendarEvent, "isPast">[] = [
 /** The entries the Calendar stories draw, by look, muted once they end, with their titles in `CALENDAR_STORY_TITLES`. */
 export const CALENDAR_STORY_EVENTS: CalendarEvent[] = CALENDAR_STORY_ENTRIES.map((entry) => ({
 	...entry,
-	isPast: toCalendarEntryEnd(entry.startsAt) <= CALENDAR_STORY_NOW,
+	isMuted: toCalendarEntryEnd(entry.startsAt) <= CALENDAR_STORY_NOW,
 }))
 
 /** Each story entry's title, by its id. */

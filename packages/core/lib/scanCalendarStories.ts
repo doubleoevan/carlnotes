@@ -60,7 +60,21 @@ const STORY_TOPICS: ScanCalendarTopic[] = [
 		scheduledDayOfWeek: "monday",
 		scheduledFrequency: "monthly",
 		slotFrequency: "monthly",
+		canScheduleWeekly: true,
+		canStartOnPush: true,
 		nextStartsAt: "2026-12-10T18:00:00.000Z",
+	},
+	{
+		...STORY_TOPIC,
+		id: "topic-latte",
+		name: "Latte art",
+		image: STORY_TOPIC_IMAGE,
+		frequency: "weekly",
+		scheduledTime: "08:00",
+		scheduledDayOfWeek: "thursday",
+		slotFrequency: "weekly",
+		isSchedulePaused: true,
+		nextStartsAt: null,
 	},
 ]
 
@@ -71,8 +85,8 @@ function toStoryEntry(
 	return { kind: "scan" as const, scanId: null, scheduledSlotDate: null, scheduleChange: null, ...entry }
 }
 
-// the week's entries: past Scans and Inspections, the running Scan, the upcoming slots, a skip, a move and an
-// Inspection's retry
+// the week's entries: past Scans and Inspections, the running Scan, the upcoming slots, a skip, a move, an
+// Inspection's retry, and a paused schedule's slot
 const STORY_ENTRIES: ScanCalendarEntry[] = [
 	// the owned daily Topic
 	toStoryEntry({
@@ -174,6 +188,15 @@ const STORY_ENTRIES: ScanCalendarEntry[] = [
 		state: "retry",
 		startsAt: "2026-12-10T18:00:00.000Z",
 	}),
+
+	// the paused weekly Topic's slot
+	toStoryEntry({
+		id: "topic-latte:2026-12-10",
+		topicId: "topic-latte",
+		state: "paused",
+		startsAt: "2026-12-10T16:00:00.000Z",
+		scheduledSlotDate: "2026-12-10",
+	}),
 ]
 
 /**
@@ -258,11 +281,12 @@ export const SCAN_CALENDAR_STORY_TOPICS = {
 	team: SCAN_CALENDAR_STORY_RESPONSE.topics[1] as ScanCalendarTopic,
 	followed: SCAN_CALENDAR_STORY_RESPONSE.topics[2] as ScanCalendarTopic,
 	inspection: SCAN_CALENDAR_STORY_RESPONSE.topics[3] as ScanCalendarTopic,
+	paused: SCAN_CALENDAR_STORY_RESPONSE.topics[4] as ScanCalendarTopic,
 }
 
 /**
  * The story entries the schedule card's stories load: a past Scan, an upcoming slot, a teammate's skip, a followed
- * slot, and a retry.
+ * slot, a retry, and a paused schedule's slot.
  */
 export const SCAN_CALENDAR_STORY_ENTRIES = {
 	pastScan: STORY_ENTRIES[0] as ScanCalendarEntry,
@@ -270,4 +294,5 @@ export const SCAN_CALENDAR_STORY_ENTRIES = {
 	skipped: STORY_ENTRIES[4] as ScanCalendarEntry,
 	followed: STORY_ENTRIES[10] as ScanCalendarEntry,
 	inspection: STORY_ENTRIES[12] as ScanCalendarEntry,
+	paused: STORY_ENTRIES[13] as ScanCalendarEntry,
 }

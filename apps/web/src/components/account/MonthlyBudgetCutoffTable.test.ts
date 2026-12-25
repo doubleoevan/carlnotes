@@ -41,7 +41,7 @@ test("each plan's cell is its share, the cutoff's label without a fixed share, o
 		premium: "—",
 		enterprise: "monthly",
 		enterpriseGrowth: "monthly or weekly",
-		enterpriseScale: "monthly or weekly",
+		enterpriseScale: "monthly, weekly or on push",
 	})
 	expect(monthlyBudgetCutoffRows[4]?.planCells).toEqual({
 		free: "15%",

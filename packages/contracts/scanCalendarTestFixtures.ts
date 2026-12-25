@@ -49,6 +49,8 @@ export function toTestScanCalendarTopic(overrides: Partial<ScanCalendarTopic> = 
 		scheduledWeekStart: null,
 		scheduledFrequency: null,
 		slotFrequency: "daily",
+		canScheduleWeekly: false,
+		canStartOnPush: false,
 		scheduleVersion: 3,
 		isSchedulePaused: false,
 		canEdit: true,

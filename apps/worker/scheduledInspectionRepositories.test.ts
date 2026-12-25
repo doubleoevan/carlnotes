@@ -45,7 +45,7 @@ test("a pending push survives a busy Topic and cooldown, then checks the live he
 	const pendingPush = {
 		first: new Date(NOW.getTime() - 16 * MINUTE_MS),
 		latest: NOW,
-		lastStart: new Date(NOW.getTime() - 59 * MINUTE_MS),
+		lastStart: new Date(NOW.getTime() - (24 * 60 - 1) * MINUTE_MS),
 	}
 	addDueInspectionRepository("topic-1", { push: pendingPush, commitCheckedAt: NOW })
 	spyOn(installedReader, "inspectionRepositoryReader").mockResolvedValue(toFakeRepositoryReader())
@@ -58,7 +58,7 @@ test("a pending push survives a busy Topic and cooldown, then checks the live he
 	expect(readRepositoryIds).toEqual([])
 	expect(toPushSettlements()).toHaveLength(0)
 
-	// only a started Inspection clears the pending push and starts a new hourly cooldown
+	// only a started Inspection clears the pending push and starts a new daily cooldown
 	fakeInspections.pop()
 	requestInspectionCheck("topic-1")
 	setInspectionStartResult({ status: "underWay", inspectionId: "manual-inspection" })

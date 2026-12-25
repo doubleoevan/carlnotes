@@ -2,6 +2,8 @@
 // there, the Topics they belong to, the Scans and Inspections left this UTC month, and the month's estimate on the
 // Topics the user pays for
 
+import { effectiveInspectionFrequency } from "@carlnotes/contracts/inspectionSchedule"
+import { canScheduleWeeklyInspections, canStartInspectionsOnPush } from "@carlnotes/contracts/plans"
 import {
 	type ScanCalendarEntry,
 	type ScanCalendarResponse,
@@ -25,11 +27,18 @@ import { toProfileIdentity } from "../avatars"
 import { loadLatestPodcastEpisodeSummaries } from "../podcast/latestPodcastEpisodes"
 import { toScheduledTimeWithoutSeconds } from "../topic/helpers"
 import { loadScanCalendarEstimate } from "./scanCalendarEstimates"
-import { loadTopicScheduledSlotSchedules, type TopicScheduledSlotSchedule } from "./topicScheduledSlotSchedules"
+import {
+	loadTopicScheduledSlotSchedules,
+	type TopicScheduledSlotSchedule,
+	toPausedTopicScheduledSlotSchedule,
+} from "./topicScheduledSlotSchedules"
 import { loadUpcomingStarts } from "./upcomingStarts"
 
 // a Topic on the calendar with whether the user may edit it
 type CalendarTopicScheduledSlotSchedule = TopicScheduledSlotSchedule & { canEdit: boolean }
+
+// an upcoming start, or a slot of a paused schedule, as an entry shows it
+type CalendarEntryStart = Omit<UpcomingStart, "state"> & { state: ScanCalendarEntry["state"] }
 
 /**
  * Returns the calendar of the Topics a user owns or may edit through their Team, and of the Topics they follow while
@@ -64,14 +73,26 @@ export async function loadScanCalendar({
 		: []
 	const calendarTopics: CalendarTopicScheduledSlotSchedule[] = [...editableTopics, ...followedTopics]
 
-	// each Topic's upcoming starts from the range's start, far enough ahead for its next
+	// each Topic's upcoming starts from the range's start, far enough ahead for its next, and the slots a paused
+	// schedule would have, which show muted and count for nothing
 	const projectionTo = new Date(Math.max(to.getTime(), now.getTime() + SCHEDULED_SLOT_LOOKAHEAD_MS))
-	const upcomingStartsByTopicId = await loadUpcomingStarts({
-		calendarTopics,
-		from,
-		to: projectionTo,
-		now,
+
+	// a paused Topic projects the slots its schedule would have, in the same read as every other Topic
+	const pausedTopicIds = new Set<string>()
+	const projectedTopics = calendarTopics.map((calendarTopic) => {
+		const pausedTopic = toPausedTopicScheduledSlotSchedule(calendarTopic)
+		if (pausedTopic) {
+			pausedTopicIds.add(calendarTopic.topic.id)
+		}
+		return pausedTopic ?? calendarTopic
 	})
+
+	// every Topic's starts in one read
+	const startsByTopicId = await loadUpcomingStarts({ calendarTopics: projectedTopics, from, to: projectionTo, now })
+
+	// a paused Topic's slots show muted with no retry, and every other Topic's starts are its upcoming starts
+	const upcomingStartsByTopicId = new Map([...startsByTopicId].filter(([topicId]) => !pausedTopicIds.has(topicId)))
+	const pausedStartsByTopicId = new Map([...startsByTopicId].filter(([topicId]) => pausedTopicIds.has(topicId)))
 
 	// the range's past Scans and Inspections, the upcoming starts, who changed each slot, the month's estimate, and
 	// each Topic's latest podcast episode the user may listen to
@@ -92,7 +113,10 @@ export async function loadScanCalendar({
 		),
 	])
 	const upcomingEntries = calendarTopics.flatMap(({ topic }) =>
-		(upcomingStartsByTopicId.get(topic.id) ?? [])
+		[
+			...(upcomingStartsByTopicId.get(topic.id) ?? []),
+			...(pausedStartsByTopicId.get(topic.id) ?? []).filter(({ state }) => state !== "retry").map(toPausedStart),
+		]
 			.filter(({ startsAt }) => startsAt >= from && startsAt < to)
 			.map((upcomingStart) => toUpcomingEntry(topic, upcomingStart, scheduleChangeAuthors)),
 	)
@@ -115,8 +139,26 @@ export async function loadScanCalendar({
 				inspectionScheduledSlotSchedule?.schedule.scheduledWeekOfMonth ?? topic.scheduledWeekOfMonth,
 			scheduledTimeZone: topic.scheduledTimeZone,
 			scheduledWeekStart: topic.scheduledWeekStart,
-			scheduledFrequency: inspectionScheduledSlotSchedule?.schedule.scheduledFrequency ?? null,
+			scheduledFrequency: inspectionScheduledSlotSchedule
+				? (effectiveInspectionFrequency(inspectionScheduledSlotSchedule) ?? null)
+				: null,
 			slotFrequency,
+			canScheduleWeekly:
+				canEdit &&
+				!!inspectionScheduledSlotSchedule &&
+				canScheduleWeeklyInspections(
+					inspectionScheduledSlotSchedule.plan ?? "unknown",
+					inspectionScheduledSlotSchedule.inspectionKind,
+					!!inspectionScheduledSlotSchedule.hasInstallation,
+				),
+			canStartOnPush:
+				canEdit &&
+				!!inspectionScheduledSlotSchedule &&
+				canStartInspectionsOnPush(
+					inspectionScheduledSlotSchedule.plan ?? "unknown",
+					!!inspectionScheduledSlotSchedule.hasInstallation,
+					inspectionScheduledSlotSchedule.isOwnerAdmin,
+				),
 			scheduleVersion: topic.scheduleVersion,
 			isSchedulePaused: topic.schedulePausedAt !== null,
 			canEdit,
@@ -271,10 +313,15 @@ async function loadScheduleChangeAuthors({
 	return scheduleChangeAuthors
 }
 
+// a slot of a paused schedule, which keeps its skip
+function toPausedStart(upcomingStart: UpcomingStart): CalendarEntryStart {
+	return { ...upcomingStart, state: upcomingStart.state === "skipped" ? "skipped" : "paused" }
+}
+
 // an upcoming start as an entry. a slot names its change, if it has one
 function toUpcomingEntry(
 	topic: CalendarTopicScheduledSlotSchedule["topic"],
-	{ scheduledSlotDate, startsAt, state }: UpcomingStart,
+	{ scheduledSlotDate, startsAt, state }: CalendarEntryStart,
 	scheduleChangeAuthors: Map<string, NonNullable<ScanCalendarEntry["scheduleChange"]>>,
 ): ScanCalendarEntry {
 	return {

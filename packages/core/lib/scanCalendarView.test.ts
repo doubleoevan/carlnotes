@@ -1,10 +1,10 @@
-// what a drop on the calendar does, and what a press on an entry opens, over the story week
+// what a drop on the calendar does, what a press on an entry opens, and which entries show muted, over the story week
 import { describe, expect, test } from "bun:test"
 import type { ScanCalendarEntry } from "@carlnotes/contracts/scanCalendar"
 import { SCAN_CALENDAR_FORBIDDEN_TEXT, toScheduleRefusalText } from "@carlnotes/contracts/scanCalendarRefusals"
 import { QUARTER_HOUR_MINUTES } from "@carlnotes/contracts/scheduleChangeRules"
 import { CALENDAR_SNAP_MINUTES } from "@carlnotes/nightshift/components/calendar"
-import { toAlreadyRanRefusalText } from "./scanCalendarCopy"
+import { toAlreadyRanRefusalText, toPausedRefusalText } from "./scanCalendarCopy"
 import { type ScanCalendarDropDecision, toDropDecision, toQuarterHour } from "./scanCalendarDrops"
 import { toNextScheduledSlotDays } from "./scanCalendarScheduleDraft"
 import {
@@ -13,7 +13,7 @@ import {
 	SCAN_CALENDAR_STORY_RESPONSE,
 	SCAN_CALENDAR_STORY_TOPICS,
 } from "./scanCalendarStories"
-import { SCAN_CALENDAR_NO_FILTERS, toFilteredEntries } from "./scanCalendarView"
+import { SCAN_CALENDAR_NO_FILTERS, toCalendarEvent, toFilteredEntries } from "./scanCalendarView"
 
 // the week's entries, and an entry of the story week by its id
 const { entries } = SCAN_CALENDAR_STORY_RESPONSE
@@ -82,6 +82,17 @@ describe("a drop", () => {
 
 	test("of a weekdays slot on a weekday that already has one is refused", () => {
 		expect(dropWeekdays("2026-12-10T13:00:00.000Z").kind).toBe("refused")
+	})
+
+	test("of a paused schedule's slot is refused until the Pause is off", () => {
+		const paused = toDropDecision({
+			entry: SCAN_CALENDAR_STORY_ENTRIES.paused,
+			topic: SCAN_CALENDAR_STORY_TOPICS.paused,
+			entries,
+			movedTo: new Date("2026-12-10T19:00:00.000Z"),
+			now: SCAN_CALENDAR_STORY_NOW,
+		})
+		expect(paused).toEqual({ kind: "refused", text: toPausedRefusalText("scan") })
 	})
 
 	test("of a followed Topic's slot or a past brew is refused with its own reason", () => {
@@ -163,6 +174,15 @@ test("an inspection Topic with no saved frequency goes by the frequency its slot
 			.filter((topicId) => topicId === "topic-inspection")
 	expect(inspectionTopicIds({ monthly: false })).not.toHaveLength(0)
 	expect(inspectionTopicIds({ weekly: false })).toHaveLength(0)
+})
+
+test("a past, a paused, and a skipped entry show muted, and an upcoming one does not", () => {
+	const isEntryMuted = (entry: ScanCalendarEntry): boolean =>
+		toCalendarEvent(entry, null, SCAN_CALENDAR_STORY_NOW).isMuted
+	expect(isEntryMuted(SCAN_CALENDAR_STORY_ENTRIES.pastScan)).toBe(true)
+	expect(isEntryMuted(SCAN_CALENDAR_STORY_ENTRIES.paused)).toBe(true)
+	expect(isEntryMuted(SCAN_CALENDAR_STORY_ENTRIES.skipped)).toBe(true)
+	expect(isEntryMuted(SCAN_CALENDAR_STORY_ENTRIES.scheduled)).toBe(false)
 })
 
 test("a drop snaps to the quarter hour the move rules allow", () => {

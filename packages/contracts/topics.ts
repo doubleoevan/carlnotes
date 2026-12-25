@@ -92,6 +92,8 @@ const topicDetails = z.object({
 	scheduledWeekOfMonth: displayEnum(weeksOfMonth).optional(),
 	scheduledTimeZone: z.string().optional(),
 	scheduleVersion: z.number().int().optional(),
+	// whether the schedule is paused. absent from an api older than the field
+	isSchedulePaused: z.boolean().optional(),
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: z.number(),
 	// the inspection kind of an inspection Topic, which an app that does not know the kind reads as a label. null for a

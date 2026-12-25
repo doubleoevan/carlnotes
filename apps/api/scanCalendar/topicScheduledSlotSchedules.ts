@@ -1,7 +1,7 @@
 // Topics' schedules as their Scheduled Slots read them, for the calendar's writes, its read, and its tools: a scan
 // Topic's own schedule, or an inspection Topic's from its owner's plan and its repository
 
-import type { Frequency } from "@carlnotes/contracts/enums"
+import { type Frequency, isAdminRole } from "@carlnotes/contracts/enums"
 import { type InspectionScheduleOptions, toInspectionScanSchedule } from "@carlnotes/contracts/inspectionSchedule"
 import { type ScanSchedule, type ScheduledSlotChange, toScanSchedule } from "@carlnotes/contracts/scanSchedule"
 import { db } from "@carlnotes/db"
@@ -11,13 +11,14 @@ import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
 import { eq, type SQL } from "drizzle-orm"
 
-// an inspection Topic's schedule as the inspection schedule reads it, and whether its repository or its schedule is
-// paused
+// an inspection Topic's schedule as the inspection schedule reads it, whether its repository or its schedule is
+// paused, and whether its repository is
 type InspectionScheduledSlotSchedule = Pick<
 	InspectionScheduleOptions,
-	"plan" | "hasInstallation" | "inspectionKind" | "schedule"
+	"plan" | "isOwnerAdmin" | "hasInstallation" | "inspectionKind" | "schedule"
 > & {
 	isPaused: boolean
+	isRepositoryPaused: boolean
 }
 
 // a Topic's row, its schedule, null for a paused schedule and for an inspection Topic that starts on a push or after
@@ -54,6 +55,7 @@ export async function loadTopicScheduledSlotSchedules(
 		.select({
 			topic: topics,
 			plan: users.plan,
+			ownerRole: users.role,
 			scheduledFrequency: inspectionRepositories.scheduledFrequency,
 			inspectionWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
 			githubGrantId: inspectionRepositories.githubGrantId,
@@ -85,6 +87,7 @@ export async function loadTopicScheduledSlotSchedules(
 		// an inspection Topic's frequency and week come from its plan and its repository
 		const inspectionScheduledSlotSchedule: InspectionScheduledSlotSchedule = {
 			plan: row.plan,
+			isOwnerAdmin: isAdminRole(row.ownerRole),
 			hasInstallation: !!row.githubGrantId,
 			inspectionKind: topic.inspectionKind,
 			schedule: {
@@ -93,6 +96,7 @@ export async function loadTopicScheduledSlotSchedules(
 				scheduledWeekOfMonth: row.inspectionWeekOfMonth ?? topic.scheduledWeekOfMonth,
 			},
 			isPaused: row.pausedAt !== null || isSchedulePaused,
+			isRepositoryPaused: row.pausedAt !== null,
 		}
 		const scheduledSlotSchedule = toInspectionScanSchedule({
 			...inspectionScheduledSlotSchedule,
@@ -107,4 +111,26 @@ export async function loadTopicScheduledSlotSchedules(
 			inspectionScheduledSlotSchedule,
 		}
 	})
+}
+
+/**
+ * Returns a paused Topic's schedule with its Pause off, for the muted slots the calendar shows it, or null for a Topic
+ * whose Pause is off and for an inspection Topic whose repository is paused.
+ */
+export function toPausedTopicScheduledSlotSchedule(
+	topicScheduledSlotSchedule: TopicScheduledSlotSchedule,
+): TopicScheduledSlotSchedule | null {
+	// a Topic that is not paused, and a paused repository, which no Pause can turn on again
+	const { topic, inspectionScheduledSlotSchedule } = topicScheduledSlotSchedule
+	if (!topic.schedulePausedAt || inspectionScheduledSlotSchedule?.isRepositoryPaused) {
+		return null
+	}
+
+	// an inspection Topic reads its inspection schedule, and a scan Topic its own
+	return inspectionScheduledSlotSchedule
+		? {
+				...topicScheduledSlotSchedule,
+				inspectionScheduledSlotSchedule: { ...inspectionScheduledSlotSchedule, isPaused: false },
+			}
+		: { ...topicScheduledSlotSchedule, schedule: toScanSchedule(topic) }
 }

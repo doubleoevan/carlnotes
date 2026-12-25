@@ -144,6 +144,7 @@ test("an inspection Topic reads its existing estimate", async () => {
 			inspectionKind: "upgrades",
 			schedule: inspectionSchedule,
 			isPaused: false,
+			isRepositoryPaused: false,
 		},
 		slotFrequency: "weekly",
 	})

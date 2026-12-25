@@ -11,7 +11,11 @@ import type {
 import { usesLegacyMonthlySchedule } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_KINDS } from "@carlnotes/contracts/inspections"
 import type { InspectionFrequency } from "@carlnotes/contracts/plans"
-import { toScheduledTimeWithTimeZoneLabel, toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
+import {
+	PUSH_SCHEDULE_SENTENCE,
+	toScheduledTimeWithTimeZoneLabel,
+	toScheduleSentence,
+} from "@carlnotes/contracts/scheduleLabels"
 import { UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import {
@@ -21,10 +25,13 @@ import {
 	toInspectionScheduledSlotFrequency,
 } from "./topicSchedule"
 
-// both apps use the same frequency choices for new and existing inspections
+// both apps use the same frequency choices for new and existing inspections: the frequency, its change, and whether
+// the select offers Weekly, which the owner's plan allows, and On push, which the GitHub App allows
 export type InspectionScheduleFieldProps = {
 	frequency?: InspectionFrequency
 	onFrequencyChange?: (frequency: ScheduledInspectionFrequency) => void
+	canScheduleWeekly?: boolean
+	canStartOnPush?: boolean
 	// select a time and calendar position
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
@@ -49,23 +56,34 @@ export const INSPECTION_SCHEDULE_COPY = {
 } as const
 
 // older previews omit the frequency and show the monthly schedule
-export const INSPECTION_FREQUENCY_OPTIONS = [{ value: "monthly", label: "Monthly", isDisabled: false }]
-const WEEKLY_OPTION = { value: "weekly", label: "Weekly", isDisabled: false }
+type InspectionFrequencyOption = { value: InspectionFrequency; label: string; isDisabled: boolean }
+export const INSPECTION_FREQUENCY_OPTIONS: InspectionFrequencyOption[] = [
+	{ value: "monthly", label: "Monthly", isDisabled: false },
+]
+const WEEKLY_OPTION: InspectionFrequencyOption = { value: "weekly", label: "Weekly", isDisabled: false }
+const PUSH_OPTION: InspectionFrequencyOption = { value: "push", label: PUSH_SCHEDULE_SENTENCE, isDisabled: false }
 
-/** Lists the available schedules, including Weekly when the owner's plan allows it. */
+/**
+ * Lists the frequencies an inspection Topic's select offers: Monthly, Weekly where the owner's plan allows it, and On
+ * push where the GitHub App is installed, or the frequency alone if the select cannot change it.
+ */
 export function toInspectionFrequencyOptions(
 	frequency: InspectionFrequency,
-	canChangeFrequency = false,
+	frequencyChoices?: { canScheduleWeekly?: boolean; canStartOnPush?: boolean },
 ): typeof INSPECTION_FREQUENCY_OPTIONS {
-	// an owner who may change it sees both, and anyone else the saved one alone
-	if (canChangeFrequency) {
-		return [...INSPECTION_FREQUENCY_OPTIONS, WEEKLY_OPTION]
+	// a fixed schedule lists its own frequency
+	if (!frequencyChoices) {
+		return frequency === "monthly"
+			? INSPECTION_FREQUENCY_OPTIONS
+			: [frequency === "weekly" ? WEEKLY_OPTION : PUSH_OPTION]
 	}
-	// restrict a fixed schedule to its frequency
-	if (frequency === "monthly") {
-		return INSPECTION_FREQUENCY_OPTIONS
-	}
-	return frequency === "weekly" ? [WEEKLY_OPTION] : [{ value: frequency, label: "On push", isDisabled: false }]
+
+	// a choice lists Monthly, and Weekly and On push where they are allowed or already picked
+	return [
+		...INSPECTION_FREQUENCY_OPTIONS,
+		...(frequencyChoices.canScheduleWeekly || frequency === "weekly" ? [WEEKLY_OPTION] : []),
+		...(frequencyChoices.canStartOnPush || frequency === "push" ? [PUSH_OPTION] : []),
+	]
 }
 
 /**

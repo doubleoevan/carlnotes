@@ -21,10 +21,15 @@ type ScheduleSelectProps<Value extends string> = {
 	onChange?: (value: Value) => void
 }
 
-/** Shows a monthly schedule and the weekly option when the owner’s plan allows it. */
+/**
+ * Shows an inspection Topic's frequency, with Weekly and On push where they are allowed, and the week, day and time of
+ * a scheduled frequency.
+ */
 export function InspectionScheduleField({
 	frequency = "monthly",
 	onFrequencyChange,
+	canScheduleWeekly,
+	canStartOnPush,
 	scheduledTime,
 	scheduledDayOfWeek,
 	scheduledWeekOfMonth,
@@ -40,46 +45,49 @@ export function InspectionScheduleField({
 			<FieldLabel htmlFor={frequencySelectId}>{INSPECTION_SCHEDULE_COPY.frequencyLabel}</FieldLabel>
 
 			{/* the frequency, the week of the month, the weekday, and the time in one row of a dialog's width, each select
-			    as wide as its longest option with a little less padding than a select's default */}
+			    as wide as its longest option with a little less padding than a select's default. On push has no slot */}
 			<div className="flex flex-wrap gap-2">
 				<ScheduleSelect
 					id={frequencySelectId}
 					value={frequency}
-					options={toInspectionFrequencyOptions(frequency, !!onFrequencyChange)}
+					options={toInspectionFrequencyOptions(
+						frequency,
+						onFrequencyChange ? { canScheduleWeekly, canStartOnPush } : undefined,
+					)}
 					className="w-25 px-2.5"
-					onChange={(value) => {
-						if (value === "weekly" || value === "monthly") {
-							onFrequencyChange?.(value)
-						}
-					}}
+					onChange={onFrequencyChange}
 					isDisabled={isDisabled}
 				/>
-				{frequency === "monthly" && (
-					<ScheduleSelect
-						label={INSPECTION_SCHEDULE_COPY.weekLabel}
-						value={scheduledWeekOfMonth}
-						options={WEEK_OF_MONTH_OPTIONS}
-						className="w-24 px-2.5"
-						isDisabled={isDisabled}
-						onChange={onScheduledWeekOfMonthChange}
-					/>
+				{frequency !== "push" && (
+					<>
+						{frequency === "monthly" && (
+							<ScheduleSelect
+								label={INSPECTION_SCHEDULE_COPY.weekLabel}
+								value={scheduledWeekOfMonth}
+								options={WEEK_OF_MONTH_OPTIONS}
+								className="w-24 px-2.5"
+								isDisabled={isDisabled}
+								onChange={onScheduledWeekOfMonthChange}
+							/>
+						)}
+						<ScheduleSelect
+							label={INSPECTION_SCHEDULE_COPY.dayLabel}
+							value={scheduledDayOfWeek}
+							options={DAY_OF_WEEK_OPTIONS}
+							className="w-31 px-2.5"
+							isDisabled={isDisabled}
+							onChange={onScheduledDayOfWeekChange}
+						/>
+						<TimePicker
+							scheduledTime={scheduledTime}
+							isDisabled={isDisabled}
+							className="w-26 px-2.5"
+							onChange={onScheduledTimeChange}
+						/>
+					</>
 				)}
-				<ScheduleSelect
-					label={INSPECTION_SCHEDULE_COPY.dayLabel}
-					value={scheduledDayOfWeek}
-					options={DAY_OF_WEEK_OPTIONS}
-					className="w-31 px-2.5"
-					isDisabled={isDisabled}
-					onChange={onScheduledDayOfWeekChange}
-				/>
-				<TimePicker
-					scheduledTime={scheduledTime}
-					isDisabled={isDisabled}
-					className="w-26 px-2.5"
-					onChange={onScheduledTimeChange}
-				/>
 			</div>
-			{timeZoneLine && <ScheduleTimeZoneLine {...timeZoneLine} />}
+			{timeZoneLine && frequency !== "push" && <ScheduleTimeZoneLine {...timeZoneLine} />}
 		</div>
 	)
 }

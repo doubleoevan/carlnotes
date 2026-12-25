@@ -5,6 +5,7 @@ import { type InspectionKind, isInspectionEnabled, isPaidPlan } from "@carlnotes
 import { INSPECTION_KIND_NAMES } from "@carlnotes/contracts/inspectionKinds"
 import {
 	type BillingInterval,
+	canStartInspectionsOnPush,
 	type EnterprisePlan,
 	INSPECTION_FREQUENCY,
 	isEnterprisePlan,
@@ -69,19 +70,15 @@ const PODCAST_QUOTA_LABELS = {
 	short: "Short podcast for latest brew only",
 } as const
 
-const inspectionFrequencyLabels = {
-	monthly: "monthly",
-	weekly: "weekly",
-	push: "on every push to the default branch",
-} as const
 export const plannedInspectionKinds: InspectionKind[] = ["performance", "security", "upgrades", "quality"]
 
-// show the available choices on both the plan cards and the budget table
+// show the available choices on both the plan cards and the budget table: monthly alone, weekly too where the plan
+// runs the kind weekly, and on push too on Enterprise Scale
 function inspectionScheduleLabel(enterprisePlan: EnterprisePlan, inspectionKind: InspectionKind): string {
-	const frequency = INSPECTION_FREQUENCY[enterprisePlan][inspectionKind]
-	return frequency === "weekly" && inspectionKind !== "security"
-		? "monthly or weekly"
-		: inspectionFrequencyLabels[frequency]
+	if (INSPECTION_FREQUENCY[enterprisePlan][inspectionKind] === "monthly") {
+		return "monthly"
+	}
+	return canStartInspectionsOnPush(enterprisePlan, true) ? "monthly, weekly or on push" : "monthly or weekly"
 }
 
 // Share the schedule with Feature windows without parsing the card's display text.
@@ -108,10 +105,9 @@ function toInspectionPlanLine(plan: Plan, inspectionKind: InspectionKind, isSecu
 		return ""
 	}
 
-	// Put the schedule first, including Scale's default-branch push trigger.
-	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
+	// put the schedule first
 	const label = inspectionScheduleLabel(plan, inspectionKind)
-	const frequencyLabel = label.charAt(0).toUpperCase() + label.slice(1) + (frequency === "push" ? " ·" : "")
+	const frequencyLabel = label.charAt(0).toUpperCase() + label.slice(1)
 	return `${frequencyLabel} ${INSPECTION_KIND_NAMES[inspectionKind].toLowerCase()} inspections${inspectionAvailabilitySuffix(inspectionKind, isSecurityEnabled)}`
 }
 

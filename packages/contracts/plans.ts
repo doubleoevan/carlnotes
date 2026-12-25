@@ -162,58 +162,63 @@ export type InspectionFrequency = ScheduledInspectionFrequency | "push"
 export const INSPECTION_FREQUENCY = {
 	enterprise: { performance: "monthly", quality: "monthly", security: "monthly", upgrades: "weekly" },
 	enterpriseGrowth: { performance: "weekly", quality: "weekly", security: "weekly", upgrades: "weekly" },
-	enterpriseScale: { performance: "weekly", quality: "weekly", security: "push", upgrades: "weekly" },
-} as const satisfies Record<EnterprisePlan, Record<InspectionKind, InspectionFrequency>>
+	enterpriseScale: { performance: "weekly", quality: "weekly", security: "weekly", upgrades: "weekly" },
+} as const satisfies Record<EnterprisePlan, Record<InspectionKind, ScheduledInspectionFrequency>>
 
-// The inspection owner determines the schedule even when a teammate opens the editor.
+/**
+ * Returns whether an owner's inspection Topics may start on each push: on Enterprise Scale or for an admin who tests
+ * it, with the GitHub App installed.
+ */
+export function canStartInspectionsOnPush(
+	plan: Plan | "unknown",
+	hasInstallation: boolean,
+	isOwnerAdmin = false,
+): boolean {
+	return (plan === "enterpriseScale" || isOwnerAdmin) && hasInstallation
+}
+
+/**
+ * Returns the frequency an inspection Topic runs at, from its owner's plan even when a teammate opens the editor, and
+ * from the saved choice: a saved push where the plan and the GitHub App allow it, a saved monthly choice always, and a
+ * saved weekly choice, or a push they do not allow, weekly where the plan allows it and monthly where it does not. A
+ * plan without inspections reads the Enterprise plan's frequencies.
+ */
 export function inspectionOwnerFrequency(
 	plan: Plan | "unknown",
 	inspectionKind: InspectionKind,
 	hasInstallation: boolean,
 	scheduledFrequency?: ScheduledInspectionFrequency | null,
+	isOwnerAdmin = false,
 ): InspectionFrequency {
-	// a saved monthly choice survives upgrades. a downgrade limits weekly to the owner's current allowance
-	const planFrequency = inspectionFrequency(
-		isEnterprisePlan(plan) ? plan : "enterprise",
-		inspectionKind,
-		hasInstallation,
-	)
-	return scheduledFrequency === "monthly" && planFrequency === "weekly" && hasFrequencyChoice(inspectionKind)
-		? "monthly"
-		: planFrequency
+	// the plan's frequency, and a saved push or monthly choice that holds as it is
+	const planFrequency = INSPECTION_FREQUENCY[isEnterprisePlan(plan) ? plan : "enterprise"][inspectionKind]
+	const isSavedPushAllowed =
+		scheduledFrequency === "push" && canStartInspectionsOnPush(plan, hasInstallation, isOwnerAdmin)
+	if (isSavedPushAllowed || scheduledFrequency === "monthly") {
+		return scheduledFrequency
+	}
+
+	// a saved weekly choice, or a push the plan or the GitHub App does not allow, as the plan allows
+	if (scheduledFrequency === "weekly" || scheduledFrequency === "push") {
+		return planFrequency === "monthly" ? "monthly" : "weekly"
+	}
+	return planFrequency
 }
 
 /**
- * Returns whether the owner may choose between monthly and weekly: a kind with a choice, on a plan that allows weekly.
+ * Returns whether the owner's plan allows a weekly schedule of a kind: one it runs weekly or on a push.
  */
 export function canScheduleWeeklyInspections(
 	plan: Plan | "unknown",
 	inspectionKind: InspectionKind,
 	hasInstallation: boolean,
 ): boolean {
-	return (
-		hasFrequencyChoice(inspectionKind) && inspectionOwnerFrequency(plan, inspectionKind, hasInstallation) === "weekly"
-	)
-}
-
-// Security always runs at its plan's frequency, so its owner has no monthly or weekly choice
-function hasFrequencyChoice(inspectionKind: InspectionKind): boolean {
-	return inspectionKind !== "security"
+	return inspectionOwnerFrequency(plan, inspectionKind, hasInstallation) !== "monthly"
 }
 
 /** Whether a plan includes paid repository inspections. */
 export function isEnterprisePlan(plan: Plan | "unknown"): plan is EnterprisePlan {
 	return Object.hasOwn(INSPECTION_FREQUENCY, plan)
-}
-
-/** Resolve URL-only push schedules to weekly. Only executable kinds can enter the worker. */
-export function inspectionFrequency(
-	plan: EnterprisePlan,
-	inspectionKind: InspectionKind,
-	hasInstallation: boolean,
-): InspectionFrequency {
-	const frequency = INSPECTION_FREQUENCY[plan][inspectionKind]
-	return frequency === "push" && !hasInstallation ? "weekly" : frequency
 }
 
 const OWN_KEY_MONTHLY_CENTS = {

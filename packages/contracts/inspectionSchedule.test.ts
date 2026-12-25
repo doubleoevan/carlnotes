@@ -325,16 +325,28 @@ test("the calendar shows a weekly Inspection's next slots, its skipped slot, and
 })
 
 test("a Topic that starts on a push has no upcoming start", () => {
-	// no kind of today's Topics starts on a push, so the plan's push kind stands for one
+	// a Scale Security Topic saved On push with the GitHub App
 	const upcomingStarts = toUpcomingInspectionStarts({
 		plan: "enterpriseScale",
 		hasInstallation: true,
 		inspectionKind: "security" as InspectionKind,
-		schedule: SCHEDULE,
+		schedule: { ...SCHEDULE, scheduledFrequency: "push" },
 		inspectionHistory: [toHistoryRow("manual", "succeeded", "2026-12-07T09:00:00Z")],
 		from: new Date("2026-12-06T00:00:00Z"),
 		to: new Date("2026-12-21T00:00:00Z"),
 		now: new Date("2026-12-07T12:00:00Z"),
 	})
 	expect(upcomingStarts).toEqual([])
+
+	// and no scheduled Inspection for the month's estimate, before its first Inspection too
+	expect(
+		toScheduledInspectionCount({
+			plan: "enterpriseScale",
+			hasInstallation: true,
+			inspectionKind: "security" as InspectionKind,
+			schedule: { ...SCHEDULE, scheduledFrequency: "push" },
+			inspectionHistory: [],
+			now: new Date("2026-12-07T12:00:00Z"),
+		}),
+	).toBe(0)
 })

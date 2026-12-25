@@ -147,10 +147,11 @@ export const updateTopicPayload = z.object({
 	// an inspection Topic's frequency, and the week of the month of an inspection Topic or a monthly Topic
 	scheduledFrequency: z.enum(scheduledInspectionFrequencies).optional(),
 	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
-	// the device's time zone, which a changed schedule is read in, and the schedule version the editor read. absent
-	// from an app older than the fields
+	// the device's time zone, which a changed schedule is read in, the schedule version the editor read, and whether the
+	// schedule is paused. absent from an app older than the fields
 	scheduledTimeZone: timeZonePayload.optional(),
 	scheduleVersion: scheduleVersionPayload.optional(),
+	isSchedulePaused: z.boolean().optional(),
 	visibility: z.enum(visibilities),
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: maxTopicFindingsPayload,

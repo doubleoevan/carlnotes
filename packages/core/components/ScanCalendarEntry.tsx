@@ -1,7 +1,9 @@
 // one Scan Calendar Entry inside the calendar: its Topic's image at the thumbnail size and its title, in its state's
 // look, or the image alone in a narrow column. The calendar's own press opens the entry, so neither the image nor the
 // title is a button
+
 import type { ScanCalendarEntry as ScanCalendarEntryRow, ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
+import { cn } from "@carlnotes/nightshift/classNames"
 import {
 	type CalendarEntryVariant,
 	calendarEntryBoxVariants,
@@ -28,7 +30,7 @@ export function ScanCalendarEntry({
 	topic,
 	variant,
 	isFailed,
-	isPast,
+	isMuted,
 	isImageOnly,
 	elements: { Box, Title, TopicImage },
 }: {
@@ -36,7 +38,7 @@ export function ScanCalendarEntry({
 	topic: ScanCalendarTopic
 	variant: CalendarEntryVariant
 	isFailed: boolean
-	isPast: boolean
+	isMuted: boolean
 	isImageOnly: boolean
 	elements: ScanCalendarEntryElements
 }) {
@@ -47,7 +49,7 @@ export function ScanCalendarEntry({
 		: ""
 	const label = `${topic.name}, ${SCAN_CALENDAR_ENTRY_STATE_LABELS[entry.state]}${authorLabel}`
 	return (
-		<Box className={calendarEntryBoxVariants({ variant, isFailed, isPast, isImageOnly })} label={label}>
+		<Box className={cn(calendarEntryBoxVariants({ variant, isFailed, isMuted, isImageOnly }))} label={label}>
 			<TopicImage
 				image={topic.image}
 				size="thumbnail"

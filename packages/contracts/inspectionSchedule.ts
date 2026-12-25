@@ -3,7 +3,7 @@
 
 import type { DayOfWeek, InspectionKind, ScheduledInspectionFrequency, WeekOfMonth } from "./enums"
 import { INSPECTION_KINDS, type InspectionStatus, type InspectionTrigger } from "./inspections"
-import { type InspectionFrequency, inspectionOwnerFrequency, isEnterprisePlan, type Plan } from "./plans"
+import { type InspectionFrequency, inspectionOwnerFrequency, type Plan } from "./plans"
 import {
 	SCHEDULED_SLOT_LOOKAHEAD_MS,
 	type ScanSchedule,
@@ -40,6 +40,7 @@ export type InspectionSchedule = {
 // is read at
 export type InspectionScheduleOptions = {
 	plan?: Plan
+	isOwnerAdmin?: boolean
 	hasInstallation?: boolean
 	inspectionKind: InspectionKind
 	schedule: InspectionSchedule
@@ -50,19 +51,29 @@ export type InspectionScheduleOptions = {
 	now: Date
 }
 
-// a schedule without a plan or a saved choice keeps the original interval for older callers
-function effectiveInspectionFrequency({
+/**
+ * Returns the frequency an inspection Topic's schedule runs at, or undefined for a schedule read with no plan and no
+ * saved choice, which keeps its kind's interval of days unless the kind is monthly.
+ */
+export function effectiveInspectionFrequency({
 	plan,
+	isOwnerAdmin,
 	inspectionKind,
 	hasInstallation,
 	schedule,
-}: Pick<InspectionScheduleOptions, "plan" | "inspectionKind" | "hasInstallation" | "schedule">):
+}: Pick<InspectionScheduleOptions, "plan" | "isOwnerAdmin" | "inspectionKind" | "hasInstallation" | "schedule">):
 	| InspectionFrequency
 	| undefined {
-	if ((!plan || !isEnterprisePlan(plan)) && !schedule.scheduledFrequency) {
+	if (!plan && !schedule.scheduledFrequency) {
 		return usesLegacyMonthlySchedule(inspectionKind) ? "monthly" : undefined
 	}
-	return inspectionOwnerFrequency(plan ?? "unknown", inspectionKind, !!hasInstallation, schedule.scheduledFrequency)
+	return inspectionOwnerFrequency(
+		plan ?? "unknown",
+		inspectionKind,
+		!!hasInstallation,
+		schedule.scheduledFrequency,
+		isOwnerAdmin,
+	)
 }
 
 /**
@@ -258,8 +269,8 @@ export function hasReachedMonthlyInspectionLimit(options: InspectionScheduleOpti
  * Returns how many scheduled Inspections the Topic still has before the UTC month ends.
  */
 export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOptions): number {
-	// a month that already has its scheduled Inspection holds no other
-	if (hasReachedMonthlyInspectionLimit(scheduleOptions)) {
+	// a Topic that starts on a push, or a month that already has its scheduled Inspection, holds no scheduled one
+	if (effectiveInspectionFrequency(scheduleOptions) === "push" || hasReachedMonthlyInspectionLimit(scheduleOptions)) {
 		return 0
 	}
 

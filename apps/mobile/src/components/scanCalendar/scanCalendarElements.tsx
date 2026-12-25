@@ -11,7 +11,7 @@ import { type ComponentProps, useState } from "react"
 import { View } from "react-native"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { ConfirmDialog } from "@/components/common/ConfirmDialog"
-import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
+import { LabeledSwitch } from "@/components/common/LabeledSwitch"
 import { Sheet } from "@/components/common/Sheet"
 import { UserProfileLink } from "@/components/common/UserProfileLink"
 import { inspectionFilterElements } from "@/components/inspection/InspectionFilter"
@@ -103,12 +103,7 @@ export const MOBILE_SCAN_CALENDAR_ELEMENTS: ScanCalendarElements = {
 		TopicRow: ScanCalendarTopicRow,
 		ScheduleFields: ScanCalendarScheduleFields,
 		Select: (props) => <ChoiceSelect {...props} />,
-		Switch: ({ label, isChecked, onChange }) => (
-			<View className="flex-row items-center justify-between gap-2">
-				<Text className="text-sm text-foreground">{label}</Text>
-				<PreferenceSwitch label={label} isChecked={isChecked} onChange={onChange} />
-			</View>
-		),
+		Switch: LabeledSwitch,
 		UserLink: UserProfileLink,
 	},
 

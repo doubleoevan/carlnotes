@@ -1,6 +1,11 @@
 import type { InspectionKind, ScheduledInspectionFrequency } from "@carlnotes/contracts/enums"
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
-import { canOwnInspectionTopics, inspectionOwnerFrequency, PLANS } from "@carlnotes/contracts/plans"
+import {
+	canOwnInspectionTopics,
+	canScheduleWeeklyInspections,
+	canStartInspectionsOnPush,
+	PLANS,
+} from "@carlnotes/contracts/plans"
 import { eq } from "drizzle-orm"
 import { hasUserBlockBetween } from "./contentFilters"
 import { canRateTopic, canRateTopicMemories } from "./findingPermissions"
@@ -262,19 +267,28 @@ async function decideInspectionCapability(
 	return capability === "inspection:start" ? hasInspectionPlan(topic.ownerId) : true
 }
 
-/** Applies the owner's weekly allowance to a schedule chosen by the owner or a team editor. */
+/**
+ * Returns the frequency a schedule chosen by the owner or a team editor saves: a push on Enterprise Scale or for an admin,
+ * which runs on a push only while the GitHub App is installed, weekly where the owner's plan allows it, and monthly otherwise.
+ */
 export async function resolveScheduledInspectionFrequency(
 	ownerId: string,
 	inspectionKind: InspectionKind,
 	requestedFrequency: ScheduledInspectionFrequency | null = "monthly",
 	transaction?: DbHandle,
 ): Promise<ScheduledInspectionFrequency> {
-	if (requestedFrequency !== "weekly") {
+	// a monthly choice saves as it is
+	if (requestedFrequency === "monthly" || requestedFrequency === null) {
 		return "monthly"
 	}
-	// share the editor’s transaction so a plan lookup needs no second connection
-	const { plan } = await loadUserAccess(ownerId, transaction)
-	return inspectionOwnerFrequency(plan, inspectionKind, false) === "weekly" ? "weekly" : "monthly"
+
+	// share the editor’s transaction so a plan lookup needs no second connection. a push off Enterprise Scale saves
+	// the weekly choice instead
+	const { plan, isAdmin } = await loadUserAccess(ownerId, transaction)
+	if (requestedFrequency === "push" && canStartInspectionsOnPush(plan, true, isAdmin)) {
+		return "push"
+	}
+	return canScheduleWeeklyInspections(plan, inspectionKind, false) ? "weekly" : "monthly"
 }
 
 /**

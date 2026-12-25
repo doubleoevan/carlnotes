@@ -137,7 +137,7 @@ export function ScanCalendar({
 					{...entryAndTopic}
 					variant={event.variant}
 					isFailed={event.isFailed}
-					isPast={event.isPast}
+					isMuted={event.isMuted}
 					isImageOnly={isEntryImageOnly}
 					elements={elements.Entry}
 				/>

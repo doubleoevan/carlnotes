@@ -3,8 +3,13 @@
 // month's cost for whoever sees the owner's details, its Inspection log, and its Binder's count of field notes with
 // whether the user may rate them
 
+import { isAdminRole } from "@carlnotes/contracts/enums"
 import type { InspectionRepositoryLineData } from "@carlnotes/contracts/inspectionRepositories"
-import { canScheduleWeeklyInspections, inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
+import {
+	canScheduleWeeklyInspections,
+	canStartInspectionsOnPush,
+	inspectionOwnerFrequency,
+} from "@carlnotes/contracts/plans"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { db } from "@carlnotes/db"
 import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
@@ -81,6 +86,7 @@ export async function loadInspectionTopicPageFields(
 		inspectionRepository: inspectionRepository && {
 			...inspectionRepository,
 			canScheduleWeekly: canEdit ? inspectionRepository.canScheduleWeekly : undefined,
+			canStartOnPush: canEdit ? inspectionRepository.canStartOnPush : undefined,
 			isPrivateRepository: canEdit ? inspectionRepository.isPrivateRepository : undefined,
 			isVisibilityLocked: canEdit ? inspectionRepository.isVisibilityLocked : undefined,
 			isProviderPaused: userId === topic.ownerId ? inspectionRepository.isProviderPaused : undefined,
@@ -145,6 +151,7 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 				scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
 				pauseReason: inspectionRepositories.pauseReason,
 				plan: users.plan,
+				ownerRole: users.role,
 				kind: inspectionRepositories.inspectionKind,
 				grant: inspectionRepositories.githubGrantId,
 				repositoryVisibility: inspectionRepositories.repositoryVisibility,
@@ -175,17 +182,19 @@ async function loadInspectionRepositoryLine(topicId: string): Promise<Inspection
 		return null
 	}
 
-	// the owner's plan and installation stay private
-	const { plan, kind, grant, repositoryVisibility, legacyPublicInspection, scheduledFrequency, ...line } =
+	// the owner's plan, role and installation stay private
+	const { plan, ownerRole, kind, grant, repositoryVisibility, legacyPublicInspection, scheduledFrequency, ...line } =
 		inspectionRepository
+	const isOwnerAdmin = isAdminRole(ownerRole)
 	return {
 		...line,
 		// Retired public runs were paused with the old unavailable marker. Their repositories may still be public.
 		pauseReason: legacyPublicInspection && line.pauseReason === "unavailable" ? "unknown" : line.pauseReason,
 		isPrivateRepository: repositoryVisibility !== "public",
 		isVisibilityLocked: line.pauseReason === "unavailable",
-		frequency: inspectionOwnerFrequency(plan, kind, !!grant, scheduledFrequency),
+		frequency: inspectionOwnerFrequency(plan, kind, !!grant, scheduledFrequency, isOwnerAdmin),
 		canScheduleWeekly: canScheduleWeeklyInspections(plan, kind, !!grant),
+		canStartOnPush: canStartInspectionsOnPush(plan, !!grant, isOwnerAdmin),
 		readMode: lastInspection?.readMode,
 		baseCommitSha: lastInspection?.baseCommitSha,
 		readReasons: lastInspection?.readReasons,

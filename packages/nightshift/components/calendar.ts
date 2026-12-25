@@ -30,8 +30,8 @@ export type CalendarEvent = {
 	startsAt: Date
 	variant: CalendarEntryVariant
 	isFailed: boolean
-	// whether its drawn time has ended, which mutes it
-	isPast: boolean
+	// whether it shows muted: its drawn time has ended, or it will not start
+	isMuted: boolean
 }
 
 /**
@@ -106,14 +106,14 @@ export const calendarEntryBoxVariants = cva(
 			} satisfies Record<CalendarEntryVariant, string>,
 			// a failed entry's border, over its look's
 			isFailed: { true: "border-destructive", false: "" },
-			// an entry whose time has ended, muted
-			isPast: { true: "opacity-60", false: "" },
+			// an entry whose time has ended, or that will not start, muted
+			isMuted: { true: "opacity-60", false: "" },
 			// an entry with its image and no title. a column stretches the image's box to the entry's width in both apps
 			isImageOnly: { true: "w-full flex-col items-stretch justify-center p-0", false: "" },
 		},
-		// a skipped entry with no title to strike through, more muted than a past one
+		// a skipped entry with no title to strike through, more muted than a past one. cn keeps this opacity over isMuted's
 		compoundVariants: [{ variant: "struckThrough", isImageOnly: true, className: "opacity-40" }],
-		defaultVariants: { variant: "outlined", isFailed: false, isPast: false, isImageOnly: false },
+		defaultVariants: { variant: "outlined", isFailed: false, isMuted: false, isImageOnly: false },
 	},
 )
 

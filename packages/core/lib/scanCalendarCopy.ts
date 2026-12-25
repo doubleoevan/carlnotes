@@ -47,6 +47,7 @@ export const SCAN_CALENDAR_ENTRY_STATE_LABELS: Record<ScanCalendarEntryState, st
 	scheduled: "Upcoming",
 	retry: "Retry",
 	skipped: "Skipped",
+	paused: "Paused",
 }
 
 // the loading, empty and failed page
@@ -60,7 +61,6 @@ export const SCAN_CALENDAR_SCAN_NOTE_UNAVAILABLE_TEXT = "Carl couldn't find that
 export const SCAN_CALENDAR_OPEN_SCAN_NOTE_LABEL = "Open brew"
 export const SCAN_CALENDAR_DAY_LABEL = "Day"
 export const SCAN_CALENDAR_TIME_LABEL = "Time"
-export const SCAN_CALENDAR_PAUSE_LABEL = "Pause"
 export const SCAN_CALENDAR_SKIP_LABEL = "Skip"
 
 // the dialog a drop opens, and a push inspection's refusal
@@ -210,6 +210,20 @@ export function toRetryRefusalText(kind: ScanCalendarEntryKind): string {
  */
 export function toSkippedRefusalText(kind: ScanCalendarEntryKind): string {
 	return `This ${toScanCalendarEntryNoun(kind)} is skipped. Turn off Skip to move it.`
+}
+
+/**
+ * Returns the toast a drop of a paused schedule's slot gets.
+ */
+export function toPausedRefusalText(kind: ScanCalendarEntryKind): string {
+	return `This ${toScanCalendarEntryNoun(kind)} is paused. Unpause it to move it.`
+}
+
+/**
+ * Returns the label of a schedule's pause switch: "Paused" while it is on, and "Pause" while it is off.
+ */
+export function toSchedulePauseLabel(isSchedulePaused: boolean): string {
+	return isSchedulePaused ? "Paused" : "Pause"
 }
 
 /**

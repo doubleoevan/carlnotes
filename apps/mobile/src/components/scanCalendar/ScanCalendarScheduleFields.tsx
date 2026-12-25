@@ -8,8 +8,8 @@ import { InspectionScheduleField } from "@/components/inspection/InspectionSched
 import { ScheduleFields } from "@/components/topic/EditTopicFields"
 
 /**
- * Shows the schedule card's schedule fields: the Topic edit's own, or an inspection Topic's at the frequency its plan
- * gives. A daily frequency past the owner's limit is refused by the save, whose toast says why.
+ * Shows the schedule card's schedule fields: the Topic edit's own, or an inspection Topic's with the frequencies its
+ * plan and its GitHub App allow. A daily frequency past the owner's limit is refused by the save, whose toast says why.
  */
 export function ScanCalendarScheduleFields({
 	topic,
@@ -23,17 +23,21 @@ export function ScanCalendarScheduleFields({
 	timeZoneLine: ScheduleTimeZoneLineProps
 }) {
 	// each field's change, the week a monthly schedule reads, and an inspection Topic's frequency
-	const { scheduledWeekOfMonth, inspectionFrequency, onFrequencyChange, changes } = toScanCalendarScheduleFieldChanges({
-		topic,
-		draft,
-		onDraftChange,
-	})
+	const { scheduledWeekOfMonth, inspectionFrequency, onFrequencyChange, onInspectionFrequencyChange, changes } =
+		toScanCalendarScheduleFieldChanges({
+			topic,
+			draft,
+			onDraftChange,
+		})
 
-	// an inspection Topic keeps its plan's frequency
+	// an inspection Topic offers the frequencies its plan and its GitHub App allow
 	if (inspectionFrequency) {
 		return (
 			<InspectionScheduleField
 				frequency={inspectionFrequency}
+				onFrequencyChange={onInspectionFrequencyChange}
+				canScheduleWeekly={topic.canScheduleWeekly}
+				canStartOnPush={topic.canStartOnPush}
 				scheduledTime={draft.scheduledTime}
 				scheduledDayOfWeek={draft.scheduledDayOfWeek}
 				scheduledWeekOfMonth={scheduledWeekOfMonth}

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { isInspectionPushDue } from "./inspectionPush"
 
-test("push waits for five quiet minutes, up to fifteen, subject to the hourly cooldown", () => {
+test("push waits for five quiet minutes, up to fifteen, subject to the daily cooldown", () => {
 	// check the quiet period after a push
 	const window = { firstPushAt: new Date(0), latestPushAt: new Date(60000), lastPushInspectionAt: null }
 	expect(isInspectionPushDue(window, new Date(359999))).toBe(false)
@@ -11,6 +11,6 @@ test("push waits for five quiet minutes, up to fifteen, subject to the hourly co
 	expect(isInspectionPushDue(burst, new Date(900000))).toBe(true)
 	// respect the last inspection time
 	const cooldown = { ...burst, lastPushInspectionAt: new Date(10000) }
-	expect(isInspectionPushDue(cooldown, new Date(3600000))).toBe(false)
-	expect(isInspectionPushDue(cooldown, new Date(3610000))).toBe(true)
+	expect(isInspectionPushDue(cooldown, new Date(86400000))).toBe(false)
+	expect(isInspectionPushDue(cooldown, new Date(86410000))).toBe(true)
 })

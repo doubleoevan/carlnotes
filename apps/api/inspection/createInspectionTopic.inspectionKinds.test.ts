@@ -58,14 +58,13 @@ test("a public Security request is created private, as a private repository's is
 	expect(topicInsert?.values).not.toContain("public")
 })
 
-test("a Growth Security preview starts at the plan's weekly frequency and offers no choice", async () => {
+test("a Growth Security preview starts at the plan's weekly frequency and offers the choice", async () => {
 	// an owner on Growth, whose plan reads Security weekly
 	stubbedInspectionTopicCreate.ownerPlan = "enterpriseGrowth"
 	spyOn(rollout, "isInspectionEnabled").mockReturnValue(true)
 	const [status, preview] = await postInspectionTopic("/inspection-topics/preview", { inspectionKind: "security" })
 	expect(status).toBe(200)
-	expect(preview).toMatchObject({ frequency: "weekly" })
-	expect(preview).not.toHaveProperty("canScheduleWeekly")
+	expect(preview).toMatchObject({ frequency: "weekly", canScheduleWeekly: true })
 
 	// a Growth Performance preview starts monthly with the weekly choice
 	const [, performancePreview] = await postInspectionTopic("/inspection-topics/preview", {})

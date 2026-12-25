@@ -238,8 +238,10 @@ past Scan's note SHALL open from "Open brew" in the schedule card once a press l
 
 Each scheduled Scan and Inspection that has yet to start SHALL show as an outlined entry at the instant the sweep
 will start it. The calendar SHALL read the Topic's schedule, its pause, its time zone, its Schedule Changes, the daily
-topic limit and the daily Scans cutoff to place it. An inspection Topic that starts on a push and a Topic whose
-schedule is paused SHALL show no upcoming entry.
+topic limit and the daily Scans cutoff to place it. An inspection Topic that starts on a push SHALL show no upcoming
+entry. A Topic whose schedule is paused SHALL show each slot it would have, outlined and muted, until the Pause is
+turned off, and those entries SHALL add nothing to the counts or the estimate. An inspection Topic whose repository is
+paused SHALL show no upcoming entry.
 
 #### Scenario: A Topic paused for the daily topic limit
 
@@ -249,7 +251,14 @@ schedule is paused SHALL show no upcoming entry.
 #### Scenario: A paused schedule
 
 - **WHEN** an editor turns on a Topic's Pause in the schedule card
-- **THEN** the calendar shows the Topic's past Scans and no upcoming entry until the Pause is turned off
+- **THEN** the calendar shows the Topic's past Scans and its upcoming slots outlined and muted, and the counts and the
+  estimate leave them out until the Pause is turned off
+
+#### Scenario: A paused entry opens the card
+
+- **GIVEN** a weekly Topic whose Pause is on
+- **WHEN** an editor presses its muted entry on Friday
+- **THEN** the schedule card loads the Topic with Pause on, and turning it off makes the entry outlined again
 
 #### Scenario: Past the daily Scans cutoff
 
@@ -265,9 +274,9 @@ schedule is paused SHALL show no upcoming entry.
 
 ### Requirement: A running entry is locked, a retry is a dashed ghost, and a skipped one is struck through
 
-A running Scan or Inspection SHALL show as running. The one retry that follows a failed scheduled Inspection SHALL
-show as a dashed entry at the time it will start. A skipped occurrence SHALL show struck through at the time it held.
-Where an entry shows its image alone, a skipped one SHALL show muted instead.
+A running Scan or Inspection SHALL show as running. The one retry that follows a failed scheduled Inspection SHALL show
+as a dashed entry at the time it will start. A skipped occurrence SHALL show struck through and muted at the time it
+held. Where an entry shows its image alone, a skipped one SHALL show more muted instead of struck through.
 
 #### Scenario: A running Scan
 
@@ -283,15 +292,15 @@ Where an entry shows its image alone, a skipped one SHALL show muted instead.
 #### Scenario: A skipped Scan
 
 - **WHEN** an editor skips Friday's Scan
-- **THEN** Friday's entry shows struck through, and no outlined entry shows that day
+- **THEN** Friday's entry shows struck through and muted, and no outlined entry shows that day
 
 ### Requirement: Every entry drags, and a refused drop returns it with a toast that says why
 
 Every entry SHALL drag. A drop of an entry that cannot move SHALL return the entry to its place and show a toast that
-says why: a Topic the user may not edit, a running Scan or Inspection, one
-that already ran, a retry, an inspection Topic that starts on a push, and a skipped slot. A running Inspection SHALL
-read "This one is running right now.", and an inspection Topic's lines SHALL say "inspection" for "brew". A drop of an
-upcoming slot follows the scan-schedule-changes rules.
+says why: a Topic the user may not edit, a running Scan or Inspection, one that already ran, a retry, an inspection
+Topic that starts on a push, a skipped slot, and a slot of a paused schedule. A running Inspection SHALL read "This one
+is running right now.", and an inspection Topic's lines SHALL say "inspection" for "brew". A drop of an upcoming slot
+follows the scan-schedule-changes rules.
 
 #### Scenario: A running Scan is dropped
 
@@ -307,6 +316,11 @@ upcoming slot follows the scan-schedule-changes rules.
 
 - **WHEN** an editor drags a skipped Scan to a new time and lets go
 - **THEN** the entry returns to its place, and a toast reads "This brew is skipped. Turn off Skip to move it."
+
+#### Scenario: A paused Scan is dropped
+
+- **WHEN** an editor drags a muted Scan of a paused Topic to a new time and lets go
+- **THEN** the entry returns to its place, and a toast reads "This brew is paused. Unpause it to move it."
 
 #### Scenario: A retry is dropped
 
@@ -384,16 +398,31 @@ that brew's note." if the note cannot be read.
 ### Requirement: An editor's card holds the schedule fields, the Pause and the next slot
 
 For a user who may edit a Topic that has slots, the card SHALL show under the row the Topic edit's schedule fields, or
-an inspection Topic's schedule field, with a "Pause" switch beside them, then a "Next brew" section for the Topic's
-next slot. While the schedule is paused "Carl won't start a brew until you turn this off." SHALL show in place of
-that section. A follower's Topic and an inspection Topic that starts on a push SHALL show the schedule sentence
-alone.
+an inspection Topic's schedule field, with a switch under the frequency selects that reads "Paused" while on and "Pause"
+while off, as far below the selects and above the next section as the selects sit below their label, then a "Next brew"
+section for the Topic's next slot. While the schedule is paused the selects SHALL look muted, a change to one SHALL save
+with the Pause turned off, and "Carl won't start a brew until you turn this off." SHALL show in place of that section.
+An inspection Topic that starts on a push SHALL show its schedule field with On push picked and no next slot. A
+follower's Topic SHALL show the schedule sentence alone.
 
 #### Scenario: Pause
 
 - **WHEN** an editor turns on Pause
-- **THEN** a toast reads "Paused brews.", the "Next brew" section gives way to "Carl won't start a brew until you turn
-  this off.", and the Topic's upcoming entries leave the calendar
+- **THEN** a toast reads "Paused brews.", the selects look muted, the "Next brew" section gives way to "Carl won't
+  start a brew until you turn this off.", and the Topic's upcoming entries turn muted
+
+#### Scenario: A change to a select turns the Pause off
+
+- **GIVEN** a weekly Topic whose Pause is on
+- **WHEN** an editor picks Thursday in the card
+- **THEN** one save stores Thursday with the Pause off, and the selects are no longer muted
+
+#### Scenario: A push inspection switches to a schedule
+
+- **GIVEN** an inspection Topic that starts on a push
+- **WHEN** its owner picks Monthly in the card's frequency select
+- **THEN** the card shows the week, day and time selects and a "Next inspection" section, and the calendar shows the
+  Topic's monthly entries
 
 #### Scenario: A followed Topic
 

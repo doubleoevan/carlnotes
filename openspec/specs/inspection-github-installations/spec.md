@@ -40,7 +40,9 @@ Uninstall, suspension or lost repository access SHALL apply the unavailable paus
 
 ### Requirement: Default branch pushes coalesce
 
-For a push-enabled kind the system SHALL verify signed deliveries, deduplicate them, wait five quiet minutes or at most fifteen minutes from the first event, and start at most once per hour per Topic. Only one inspection can run at once across triggers.
+For a Topic that starts on a push, whether its plan gives On push or an editor picked it, the system SHALL verify signed
+deliveries, deduplicate them, wait five quiet minutes or at most fifteen minutes from the first event, and start at
+most once a day per Topic. Only one inspection can run at once across triggers.
 
 #### Scenario: Overlapping starts
 

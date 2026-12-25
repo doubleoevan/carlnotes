@@ -2,6 +2,7 @@
 // closing and whose next check has come, a page of Topics at a time, and the due ones among them, by a push's quiet
 // period or the Topic's schedule, with their Inspections
 
+import { isAdminRole } from "@carlnotes/contracts/enums"
 import { isInspectionPushDue, toInspectionPushDueAt } from "@carlnotes/contracts/inspectionPush"
 import {
 	hasReachedMonthlyInspectionLimit,
@@ -9,7 +10,7 @@ import {
 	type ScheduledInspectionHistoryRow,
 	toNextScheduledInspectionAt,
 } from "@carlnotes/contracts/inspectionSchedule"
-import { inspectionFrequency, isEnterprisePlan } from "@carlnotes/contracts/plans"
+import { inspectionOwnerFrequency } from "@carlnotes/contracts/plans"
 import type { ScheduledSlotChange } from "@carlnotes/contracts/scanSchedule"
 import { DAY_MS, MINUTE_MS, toInstantFromLocalTime, toLocalDateTime, UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
@@ -56,10 +57,14 @@ export type ScheduledInspectionRepository = ScheduledInspectionRepositoryColumns
 		inspectionHistory: (ScheduledInspectionHistoryRow & { modulePaths: string[] | null })[]
 	}
 
-// an Inspection Repository as one page of the read returns it, with its owner's plan, before its Inspections are read
+// an Inspection Repository as one page of the read returns it, with its owner's plan and role, before its Inspections
+// are read
 type InspectionRepositoryPageRow = ScheduledInspectionRepositoryColumns &
 	InspectionSchedule &
-	Pick<typeof users.$inferSelect, "plan"> & { hasReadBaseline: boolean; storedNextInspectionCheckAt: string | null }
+	Pick<typeof users.$inferSelect, "plan"> & { ownerRole: string } & {
+		hasReadBaseline: boolean
+		storedNextInspectionCheckAt: string | null
+	}
 
 // read the Inspection Repositories that are not paused and whose scheduled Inspection is due, with their Inspections,
 // the longest waiting first and up to one sweep's limit. only the rows whose next check has come are read, a page at a
@@ -148,6 +153,7 @@ function loadInspectionRepositoryPage(now: Date, dueTopicIds: string[]): Promise
 			scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
 			scheduledTimeZone: topics.scheduledTimeZone,
 			plan: users.plan,
+			ownerRole: users.role,
 			githubGrantId: inspectionRepositories.githubGrantId,
 			firstPushAt: inspectionRepositories.firstPushAt,
 			latestPushAt: inspectionRepositories.latestPushAt,
@@ -223,9 +229,19 @@ async function toDueInspectionRepositories(
 	return dueInspectionRepositories
 }
 
-// whether an owner's plan inspects the repository after a push instead of on a calendar
-function isPushSchedule({ plan, inspectionKind, githubGrantId }: InspectionRepositoryPageRow): boolean {
-	return !!plan && isEnterprisePlan(plan) && inspectionFrequency(plan, inspectionKind, !!githubGrantId) === "push"
+// whether the repository is inspected after a push instead of on a calendar, by its owner's plan or its saved choice
+function isPushSchedule({
+	plan,
+	ownerRole,
+	inspectionKind,
+	githubGrantId,
+	scheduledFrequency,
+}: InspectionRepositoryPageRow): boolean {
+	const isOwnerAdmin = isAdminRole(ownerRole)
+	return (
+		!!plan &&
+		inspectionOwnerFrequency(plan, inspectionKind, !!githubGrantId, scheduledFrequency, isOwnerAdmin) === "push"
+	)
 }
 
 // when the sweep next checks a Topic: now or earlier if its scheduled Inspection is due, and within a day otherwise.
@@ -235,7 +251,7 @@ function toNextInspectionCheckAt({
 	scheduleChanges,
 	now,
 }: {
-	inspectionRepository: ScheduledInspectionRepository & Pick<InspectionRepositoryPageRow, "plan">
+	inspectionRepository: ScheduledInspectionRepository & Pick<InspectionRepositoryPageRow, "plan" | "ownerRole">
 	scheduleChanges: ScheduledSlotChange[]
 	now: Date
 }): Date {
@@ -250,11 +266,12 @@ function toNextInspectionCheckAt({
 	}
 
 	// the Topic's next scheduled time, no sooner than a day after its last commit read
-	const { plan, githubGrantId, inspectionKind, commitCheckedAt } = inspectionRepository
+	const { plan, ownerRole, githubGrantId, inspectionKind, commitCheckedAt } = inspectionRepository
 	const { scheduledTime, scheduledDayOfWeek, scheduledFrequency, scheduledWeekOfMonth } = inspectionRepository
 	const scheduledTimeZone = inspectionRepository.scheduledTimeZone ?? UTC_TIME_ZONE
 	const scheduleOptions = {
 		plan,
+		isOwnerAdmin: isAdminRole(ownerRole),
 		hasInstallation: !!githubGrantId,
 		inspectionKind,
 		schedule: { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth, scheduledTimeZone },

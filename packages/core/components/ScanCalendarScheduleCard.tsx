@@ -173,8 +173,8 @@ function LoadedTopicSchedule({
 	const { Text } = elements
 	const kind = toScanCalendarEntryKind(topic)
 
-	// a follower, and an inspection Topic that starts on a push, read the sentence
-	if (!topic.canEdit || topic.slotFrequency === null) {
+	// a follower reads the sentence
+	if (!topic.canEdit) {
 		const schedule = { schedule: topic, frequency: topic.slotFrequency, deviceTimeZone: actions.deviceTimeZone, now }
 		return (
 			<Text className="text-muted-foreground text-sm">

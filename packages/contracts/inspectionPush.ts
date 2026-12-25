@@ -1,4 +1,6 @@
-// The first push bounds a burst. Never let one Topic start more than once per hour from pushes.
+import { DAY_MS } from "./time"
+
+// The first push bounds a burst. Never let one Topic start more than once a day from pushes.
 type PushWindow = { firstPushAt: Date | null; latestPushAt: Date | null; lastPushInspectionAt: Date | null }
 export function isInspectionPushDue(pushWindow: PushWindow, now: Date): boolean {
 	const pushDueAt = toInspectionPushDueAt(pushWindow)
@@ -17,6 +19,6 @@ export function toInspectionPushDueAt({ firstPushAt, latestPushAt, lastPushInspe
 	// combine the quiet period and deadline with the cooldown
 	const quiet = latestPushAt.getTime() + 300000
 	const deadline = firstPushAt.getTime() + 900000
-	const cooldown = lastPushInspectionAt ? lastPushInspectionAt.getTime() + 3600000 : 0
+	const cooldown = lastPushInspectionAt ? lastPushInspectionAt.getTime() + DAY_MS : 0
 	return new Date(Math.max(Math.min(quiet, deadline), cooldown))
 }

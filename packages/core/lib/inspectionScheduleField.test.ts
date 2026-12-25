@@ -37,7 +37,8 @@ describe("inspection schedule field", () => {
 	test("weekly is optional and a monthly Tech Stack schedule names its week", () => {
 		// both the new and edit fields keep monthly available after switching to weekly
 		for (const frequency of ["monthly", "weekly"] as const) {
-			expect(toInspectionFrequencyOptions(frequency, true).map((row) => row.label)).toEqual(["Monthly", "Weekly"])
+			const options = toInspectionFrequencyOptions(frequency, { canScheduleWeekly: true })
+			expect(options.map((row) => row.label)).toEqual(["Monthly", "Weekly"])
 		}
 		expect(
 			toInspectionScheduleLabel({
@@ -48,6 +49,17 @@ describe("inspection schedule field", () => {
 				scheduledTime: "09:00",
 			}),
 		).toBe("Monthly on the last Friday at 9:00 AM UTC")
+	})
+
+	test("On push shows where the GitHub App is installed or already picked", () => {
+		const frequencyChoices = { canScheduleWeekly: false, canStartOnPush: true }
+		expect(toInspectionFrequencyOptions("monthly", frequencyChoices).map((row) => row.label)).toEqual([
+			"Monthly",
+			"On push",
+		])
+		expect(toInspectionFrequencyOptions("push", {}).map((row) => row.label)).toEqual(["Monthly", "On push"])
+		expect(toInspectionFrequencyOptions("weekly", {}).map((row) => row.label)).toEqual(["Monthly", "Weekly"])
+		expect(toInspectionFrequencyOptions("push").map((row) => row.label)).toEqual(["On push"])
 	})
 
 	test("the monthly schedule includes the week of the month and the weekday", () => {

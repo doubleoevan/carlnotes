@@ -23,7 +23,7 @@ const renderStoryEvent = (event: CalendarEvent) => (
 	<View
 		className={cn(
 			"flex-1",
-			calendarEntryBoxVariants({ variant: event.variant, isFailed: event.isFailed, isPast: event.isPast }),
+			calendarEntryBoxVariants({ variant: event.variant, isFailed: event.isFailed, isMuted: event.isMuted }),
 		)}
 	>
 		<Text className={calendarEntryTitleVariants({ variant: event.variant })} numberOfLines={1}>

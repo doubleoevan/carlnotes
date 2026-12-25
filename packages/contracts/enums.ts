@@ -203,8 +203,8 @@ export const paidPlans = plans.filter((plan): plan is PaidPlanValue => plan !== 
 	PaidPlanValue,
 	...PaidPlanValue[],
 ]
-// the calendar choices in the inspection editor
-export const scheduledInspectionFrequencies = ["monthly", "weekly"] as const
+// the frequency choices in the inspection editor: a monthly or a weekly slot, or a start on each push
+export const scheduledInspectionFrequencies = ["monthly", "weekly", "push"] as const
 export type ScheduledInspectionFrequency = (typeof scheduledInspectionFrequencies)[number]
 
 // the platform model selected when an inspection Topic is created

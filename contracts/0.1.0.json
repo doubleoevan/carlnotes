@@ -123,6 +123,12 @@
 								"monthScanCount": {
 									"type": "number"
 								},
+								"monthFoundCount": {
+									"type": "number"
+								},
+								"monthKeptCount": {
+									"type": "number"
+								},
 								"subscriberCount": {
 									"type": "number"
 								},
@@ -846,6 +852,163 @@
 							]
 						}
 					},
+					"subscriptionCounts": {
+						"type": "object",
+						"properties": {
+							"rowCount": {
+								"type": "number"
+							},
+							"activeCount": {
+								"type": "number"
+							},
+							"emailOnCount": {
+								"type": "number"
+							}
+						},
+						"required": [
+							"rowCount",
+							"activeCount",
+							"emailOnCount"
+						]
+					},
+					"invites": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"inviteId": {
+									"type": "string"
+								},
+								"topicId": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"inviteeEmail": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"invitee": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"userId": {
+													"type": "string"
+												},
+												"username": {
+													"type": "string"
+												},
+												"avatarSource": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"userId",
+												"username",
+												"avatarSource",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"invitedAt": {
+									"type": "string"
+								},
+								"subscribedAt": {
+									"type": [
+										"string",
+										"null"
+									]
+								}
+							},
+							"required": [
+								"inviteId",
+								"topicId",
+								"name",
+								"inviteeEmail",
+								"invitee",
+								"invitedAt",
+								"subscribedAt"
+							]
+						}
+					},
+					"inviteCounts": {
+						"type": "object",
+						"properties": {
+							"rowCount": {
+								"type": "number"
+							},
+							"acceptedCount": {
+								"type": "number"
+							}
+						},
+						"required": [
+							"rowCount",
+							"acceptedCount"
+						]
+					}
+				},
+				"required": [
+					"user",
+					"scanSpendCents",
+					"chatSpendCents",
+					"podcastEpisodeSpendCents",
+					"inspectionSpendCents",
+					"budgetCents",
+					"monthlyBudgetCutoffs",
+					"topics",
+					"subscriptions",
+					"invites"
+				]
+			}
+		},
+		"activityClient.fetchActivityInvites": {
+			"method": "GET",
+			"path": "/api/activity/invites",
+			"request": {
+				"query": {
+					"type": "object",
+					"properties": {
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						},
+						"pageSize": {
+							"type": "number"
+						},
+						"sortKey": {
+							"type": "string"
+						},
+						"descending": {
+							"type": "string",
+							"const": "1"
+						},
+						"userId": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
 					"invites": {
 						"type": "array",
 						"items": {
@@ -925,16 +1088,358 @@
 					}
 				},
 				"required": [
-					"user",
-					"scanSpendCents",
-					"chatSpendCents",
-					"podcastEpisodeSpendCents",
-					"inspectionSpendCents",
-					"budgetCents",
-					"monthlyBudgetCutoffs",
-					"topics",
-					"subscriptions",
 					"invites"
+				]
+			}
+		},
+		"activityClient.fetchActivitySubscriptions": {
+			"method": "GET",
+			"path": "/api/activity/subscriptions",
+			"request": {
+				"query": {
+					"type": "object",
+					"properties": {
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						},
+						"pageSize": {
+							"type": "number"
+						},
+						"sortKey": {
+							"type": "string"
+						},
+						"descending": {
+							"type": "string",
+							"const": "1"
+						},
+						"userId": {
+							"type": "string"
+						}
+					}
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"subscriptions": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"topicId": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"owner": {
+									"type": "object",
+									"properties": {
+										"userId": {
+											"type": "string"
+										},
+										"username": {
+											"type": "string"
+										},
+										"avatarSource": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"avatarVersion": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"userId",
+										"username",
+										"avatarSource",
+										"avatarVersion"
+									]
+								},
+								"team": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"teamId": {
+													"type": "string"
+												},
+												"name": {
+													"type": "string"
+												},
+												"avatarVersion": {
+													"type": [
+														"string",
+														"null"
+													]
+												}
+											},
+											"required": [
+												"teamId",
+												"name",
+												"avatarVersion"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"visibility": {
+									"type": "string",
+									"enum": [
+										"public",
+										"invite",
+										"private"
+									]
+								},
+								"subscribedAt": {
+									"type": "string"
+								},
+								"isActive": {
+									"type": "boolean"
+								},
+								"isEmailEnabled": {
+									"type": "boolean"
+								},
+								"inviteId": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"latestPodcastEpisode": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"audioUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"video": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"videoUrl": {
+																	"type": "string"
+																},
+																"captionsUrl": {
+																	"type": "string"
+																},
+																"posterUrl": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"videoUrl",
+																"captionsUrl"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"id": {
+													"type": "string"
+												},
+												"title": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"description": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"season": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"episodeNumber": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"durationSeconds": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"publishedAt": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"pagePath": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"chapterCount": {
+													"type": "number"
+												},
+												"image": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"page": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"list": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"thumbnail": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																}
+															},
+															"required": [
+																"page",
+																"list",
+																"thumbnail"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"hasVideo": {
+													"type": "boolean"
+												},
+												"videoPosterUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"inspectionModulePaths": {
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"title",
+												"description",
+												"season",
+												"episodeNumber",
+												"durationSeconds",
+												"publishedAt",
+												"pagePath",
+												"chapterCount",
+												"image"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"topicId",
+								"name",
+								"owner",
+								"team",
+								"visibility",
+								"subscribedAt",
+								"isActive",
+								"isEmailEnabled",
+								"inviteId",
+								"latestPodcastEpisode"
+							]
+						}
+					}
+				},
+				"required": [
+					"subscriptions"
 				]
 			}
 		},
@@ -967,6 +1472,112 @@
 						"inviterUsername"
 					]
 				}
+			}
+		},
+		"activityClient.fetchTopicMonthScans": {
+			"method": "GET",
+			"path": "/api/activity/topics/:id/scans",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				},
+				"query": {
+					"type": "object",
+					"properties": {
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						},
+						"pageSize": {
+							"type": "number"
+						},
+						"sortKey": {
+							"type": "string"
+						},
+						"descending": {
+							"type": "string",
+							"const": "1"
+						}
+					}
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"scans": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"status": {
+									"type": "string",
+									"enum": [
+										"running",
+										"succeeded",
+										"failed",
+										"unknown"
+									]
+								},
+								"error": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"startedAt": {
+									"type": "string"
+								},
+								"finishedAt": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"stoppedAt": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"foundCount": {
+									"type": "number"
+								},
+								"keptCount": {
+									"type": "number"
+								},
+								"costCents": {
+									"type": "number"
+								}
+							},
+							"required": [
+								"id",
+								"status",
+								"error",
+								"startedAt",
+								"finishedAt",
+								"stoppedAt",
+								"foundCount",
+								"keptCount",
+								"costCents"
+							]
+						}
+					}
+				},
+				"required": [
+					"scans"
+				]
 			}
 		},
 		"activityClient.sendAcceptInvite": {
@@ -7253,6 +7864,14 @@
 				"query": {
 					"type": "object",
 					"properties": {
+						"cursor": {
+							"type": "string",
+							"maxLength": 512
+						},
+						"openTopicIds": {
+							"type": "string",
+							"maxLength": 512
+						},
 						"sharedMembers": {
 							"type": "string",
 							"const": "1"
@@ -7360,6 +7979,9 @@
 											"avatarVersion"
 										]
 									}
+								},
+								"additionalMemberCount": {
+									"type": "number"
 								}
 							},
 							"required": [
@@ -7372,10 +7994,17 @@
 								"chatRoomMembers"
 							]
 						}
+					},
+					"nextCursor": {
+						"type": [
+							"string",
+							"null"
+						]
 					}
 				},
 				"required": [
-					"rooms"
+					"rooms",
+					"nextCursor"
 				]
 			}
 		},
@@ -18290,7 +18919,8 @@
 							"type": "string",
 							"enum": [
 								"monthly",
-								"weekly"
+								"weekly",
+								"push"
 							]
 						},
 						"scheduledWeekOfMonth": {
@@ -22927,6 +23557,9 @@
 															"canScheduleWeekly": {
 																"type": "boolean"
 															},
+															"canStartOnPush": {
+																"type": "boolean"
+															},
 															"githubOwner": {
 																"type": "string"
 															},
@@ -25106,6 +25739,12 @@
 												"monthScanCount": {
 													"type": "number"
 												},
+												"monthFoundCount": {
+													"type": "number"
+												},
+												"monthKeptCount": {
+													"type": "number"
+												},
 												"subscriberCount": {
 													"type": "number"
 												},
@@ -26087,32 +26726,6 @@
 									"totalCount"
 								]
 							},
-							"profileTopicRankChoices": {
-								"type": "array",
-								"items": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"name": {
-											"type": "string"
-										},
-										"isPublic": {
-											"type": "boolean"
-										},
-										"isOwned": {
-											"type": "boolean"
-										}
-									},
-									"required": [
-										"id",
-										"name",
-										"isPublic",
-										"isOwned"
-									]
-								}
-							},
 							"profileTopicPodcastEpisodeVideos": {
 								"type": "array",
 								"items": {
@@ -26904,32 +27517,6 @@
 										"summary",
 										"reactionCount",
 										"path",
-										"isTopicPublic"
-									]
-								}
-							},
-							"profileTopicPostRankChoices": {
-								"type": "array",
-								"items": {
-									"type": "object",
-									"properties": {
-										"id": {
-											"type": "string"
-										},
-										"title": {
-											"type": "string"
-										},
-										"topicName": {
-											"type": "string"
-										},
-										"isTopicPublic": {
-											"type": "boolean"
-										}
-									},
-									"required": [
-										"id",
-										"title",
-										"topicName",
 										"isTopicPublic"
 									]
 								}
@@ -29197,6 +29784,9 @@
 										"type": "integer",
 										"minimum": -9007199254740991,
 										"maximum": 9007199254740991
+									},
+									"isSchedulePaused": {
+										"type": "boolean"
 									},
 									"maxTopicFindings": {
 										"type": "number"
@@ -33119,6 +33709,9 @@
 													"canScheduleWeekly": {
 														"type": "boolean"
 													},
+													"canStartOnPush": {
+														"type": "boolean"
+													},
 													"githubOwner": {
 														"type": "string"
 													},
@@ -36891,6 +37484,9 @@
 											"canScheduleWeekly": {
 												"type": "boolean"
 											},
+											"canStartOnPush": {
+												"type": "boolean"
+											},
 											"githubOwner": {
 												"type": "string"
 											},
@@ -40312,6 +40908,12 @@
 										"monthScanCount": {
 											"type": "number"
 										},
+										"monthFoundCount": {
+											"type": "number"
+										},
+										"monthKeptCount": {
+											"type": "number"
+										},
 										"subscriberCount": {
 											"type": "number"
 										},
@@ -41293,32 +41895,6 @@
 							"totalCount"
 						]
 					},
-					"profileTopicRankChoices": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"id": {
-									"type": "string"
-								},
-								"name": {
-									"type": "string"
-								},
-								"isPublic": {
-									"type": "boolean"
-								},
-								"isOwned": {
-									"type": "boolean"
-								}
-							},
-							"required": [
-								"id",
-								"name",
-								"isPublic",
-								"isOwned"
-							]
-						}
-					},
 					"profileTopicPodcastEpisodeVideos": {
 						"type": "array",
 						"items": {
@@ -42114,32 +42690,6 @@
 							]
 						}
 					},
-					"profileTopicPostRankChoices": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"id": {
-									"type": "string"
-								},
-								"title": {
-									"type": "string"
-								},
-								"topicName": {
-									"type": "string"
-								},
-								"isTopicPublic": {
-									"type": "boolean"
-								}
-							},
-							"required": [
-								"id",
-								"title",
-								"topicName",
-								"isTopicPublic"
-							]
-						}
-					},
 					"pinnedTopicPostCount": {
 						"type": "integer",
 						"minimum": 0,
@@ -42184,6 +42734,83 @@
 					"pinnedPodcastEpisodeCount",
 					"profileTopicPosts",
 					"pinnedTopicPostCount"
+				]
+			}
+		},
+		"profileClient.fetchProfileRankChoicesPage": {
+			"method": "GET",
+			"path": "/api/profile-order",
+			"request": {
+				"query": {
+					"type": "object",
+					"properties": {
+						"page": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 10000
+						},
+						"section": {
+							"type": "string",
+							"enum": [
+								"topics",
+								"posts"
+							]
+						}
+					},
+					"required": [
+						"page",
+						"section"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"rankChoices": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"topicName": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"isFeatured": {
+									"type": "boolean"
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"topicName",
+								"isFeatured"
+							]
+						}
+					},
+					"nextPage": {
+						"anyOf": [
+							{
+								"type": "integer",
+								"minimum": -9007199254740991,
+								"maximum": 9007199254740991
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"rankChoices",
+					"nextPage"
 				]
 			}
 		},
@@ -43338,6 +43965,12 @@
 											]
 										},
 										"monthScanCount": {
+											"type": "number"
+										},
+										"monthFoundCount": {
+											"type": "number"
+										},
+										"monthKeptCount": {
 											"type": "number"
 										},
 										"subscriberCount": {
@@ -44867,7 +45500,8 @@
 										"running",
 										"scheduled",
 										"retry",
-										"skipped"
+										"skipped",
+										"paused"
 									]
 								},
 								"startsAt": {
@@ -45338,7 +45972,8 @@
 											"type": "string",
 											"enum": [
 												"monthly",
-												"weekly"
+												"weekly",
+												"push"
 											]
 										},
 										{
@@ -45362,6 +45997,12 @@
 											"type": "null"
 										}
 									]
+								},
+								"canScheduleWeekly": {
+									"type": "boolean"
+								},
+								"canStartOnPush": {
+									"type": "boolean"
 								},
 								"scheduleVersion": {
 									"type": "integer",
@@ -45412,7 +46053,8 @@
 														"running",
 														"scheduled",
 														"retry",
-														"skipped"
+														"skipped",
+														"paused"
 													]
 												},
 												"startsAt": {
@@ -45542,6 +46184,8 @@
 								"scheduledWeekStart",
 								"scheduledFrequency",
 								"slotFrequency",
+								"canScheduleWeekly",
+								"canStartOnPush",
 								"scheduleVersion",
 								"isSchedulePaused",
 								"canEdit",
@@ -46393,7 +47037,8 @@
 							"type": "string",
 							"enum": [
 								"monthly",
-								"weekly"
+								"weekly",
+								"push"
 							]
 						},
 						"scheduledWeekOfMonth": {
@@ -46406,12 +47051,12 @@
 								"last"
 							]
 						},
+						"isSchedulePaused": {
+							"type": "boolean"
+						},
 						"scheduledTimeZone": {
 							"type": "string",
 							"maxLength": 64
-						},
-						"isSchedulePaused": {
-							"type": "boolean"
 						},
 						"scheduleVersion": {
 							"type": "integer",
@@ -56460,6 +57105,9 @@
 												"minimum": -9007199254740991,
 												"maximum": 9007199254740991
 											},
+											"isSchedulePaused": {
+												"type": "boolean"
+											},
 											"maxTopicFindings": {
 												"type": "number"
 											},
@@ -57660,6 +58308,9 @@
 						"type": "integer",
 						"minimum": -9007199254740991,
 						"maximum": 9007199254740991
+					},
+					"isSchedulePaused": {
+						"type": "boolean"
 					},
 					"maxTopicFindings": {
 						"type": "number"
@@ -61582,6 +62233,9 @@
 									"canScheduleWeekly": {
 										"type": "boolean"
 									},
+									"canStartOnPush": {
+										"type": "boolean"
+									},
 									"githubOwner": {
 										"type": "string"
 									},
@@ -62732,7 +63386,8 @@
 							"type": "string",
 							"enum": [
 								"monthly",
-								"weekly"
+								"weekly",
+								"push"
 							]
 						},
 						"scheduledWeekOfMonth": {
@@ -62754,6 +63409,9 @@
 							"minimum": 0,
 							"maximum": 9007199254740991
 						},
+						"isSchedulePaused": {
+							"type": "boolean"
+						},
 						"visibility": {
 							"type": "string",
 							"enum": [
@@ -62766,6 +63424,7 @@
 							"type": "number"
 						},
 						"inviteEmails": {
+							"maxItems": 1000,
 							"type": "array",
 							"items": {
 								"type": "string"
@@ -63265,7 +63924,8 @@
 							"type": "string",
 							"enum": [
 								"monthly",
-								"weekly"
+								"weekly",
+								"push"
 							]
 						},
 						"scheduledWeekOfMonth": {
@@ -63287,6 +63947,9 @@
 							"minimum": 0,
 							"maximum": 9007199254740991
 						},
+						"isSchedulePaused": {
+							"type": "boolean"
+						},
 						"visibility": {
 							"type": "string",
 							"enum": [
@@ -63299,6 +63962,7 @@
 							"type": "number"
 						},
 						"inviteEmails": {
+							"maxItems": 1000,
 							"type": "array",
 							"items": {
 								"type": "string"

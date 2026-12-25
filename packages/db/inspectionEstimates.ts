@@ -154,6 +154,11 @@ export async function loadInspectionHistories(
 	topicIds: string[],
 	handle: DbHandle = db,
 ): Promise<Map<string, ScheduledInspectionHistoryRow[]>> {
+	// no Topics need no query
+	if (topicIds.length === 0) {
+		return new Map()
+	}
+
 	// each Topic's latest Inspections, ranked newest first within the Topic
 	const inspectionRank = sql<number>`row_number() over (partition by ${inspections.topicId} order by ${inspections.startedAt} desc)`
 	const rankedInspections = handle

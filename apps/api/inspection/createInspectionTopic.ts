@@ -118,8 +118,9 @@ export async function previewInspectionTopic(
 			...(checked.customerModelId ? { customerModelId: checked.customerModelId } : {}),
 			...(repository.visibility !== "public" ? { isPrivateRepository: true } : {}),
 			commitSha: checked.commitSha,
-			// a new Topic starts monthly if its owner may choose weekly, and otherwise at its plan's frequency
-			frequency: canScheduleWeekly ? "monthly" : planFrequency,
+			// a new Topic starts monthly if its owner may choose weekly, and otherwise at its plan's frequency, as a new
+			// Security Topic always does
+			frequency: canScheduleWeekly && request.inspectionKind !== "security" ? "monthly" : planFrequency,
 			...(canScheduleWeekly ? { canScheduleWeekly: true } : {}),
 			githubOwner,
 			githubName,
@@ -181,12 +182,14 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 		return saveRejection
 	}
 
-	// the Topic, its Inspection Repository, and its first Inspection, where a duplicate that raced past the check is refused
-	const scheduledFrequency = await resolveScheduledInspectionFrequency(
-		userId,
-		inspectionKind,
-		request.scheduledFrequency,
-	)
+	// the Topic, its Inspection Repository, and its first Inspection, where a duplicate that raced past the check is
+	// refused. a Security Topic with no choice keeps its plan's frequency
+	const scheduledFrequency =
+		inspectionKind === "security" && !request.scheduledFrequency
+			? null
+			: await resolveScheduledInspectionFrequency(userId, inspectionKind, request.scheduledFrequency)
+
+	// the new Topic's id, and the write's outcome
 	const topicId = crypto.randomUUID()
 	let written: InspectionCreateRefused | InspectionCreateUnavailable | { inspectionId: string }
 	try {

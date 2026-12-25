@@ -73,12 +73,14 @@ export function toDeviceClockTime(instant: Date): string {
 }
 
 // the schedule card's field values over its draft and each field's change: the week a monthly schedule reads, the
-// frequency an inspection Topic's plan gives, null for a scan Topic, and the time, day and week changes both kinds
-// share
+// frequency an inspection Topic runs at, null for a scan Topic, and the time, day and week changes both kinds share
 export type ScanCalendarScheduleFieldChanges = {
 	scheduledWeekOfMonth: ScanCalendarTopic["scheduledWeekOfMonth"]
 	inspectionFrequency: NonNullable<ScanCalendarScheduleDraft["scheduledFrequency"]> | null
 	onFrequencyChange: (frequency: ScanCalendarScheduleDraft["frequency"]) => void
+	onInspectionFrequencyChange: (
+		scheduledFrequency: NonNullable<ScanCalendarScheduleDraft["scheduledFrequency"]>,
+	) => void
 	changes: {
 		onScheduledTimeChange: (scheduledTime: string) => void
 		onScheduledDayOfWeekChange: (scheduledDayOfWeek: ScanCalendarScheduleDraft["scheduledDayOfWeek"]) => void
@@ -87,8 +89,8 @@ export type ScanCalendarScheduleFieldChanges = {
 }
 
 /**
- * Returns the schedule card's field values and changes over its draft. An inspection Topic keeps its plan's frequency,
- * monthly if the draft names none.
+ * Returns the schedule card's field values and changes over its draft. An inspection Topic's frequency is monthly if
+ * the draft names none.
  */
 export function toScanCalendarScheduleFieldChanges({
 	topic,
@@ -103,6 +105,7 @@ export function toScanCalendarScheduleFieldChanges({
 		scheduledWeekOfMonth: draft.scheduledWeekOfMonth ?? topic.scheduledWeekOfMonth,
 		inspectionFrequency: topic.inspectionKind ? (draft.scheduledFrequency ?? "monthly") : null,
 		onFrequencyChange: (frequency) => onDraftChange({ ...draft, frequency }),
+		onInspectionFrequencyChange: (scheduledFrequency) => onDraftChange({ ...draft, scheduledFrequency }),
 		changes: {
 			onScheduledTimeChange: (scheduledTime) => onDraftChange({ ...draft, scheduledTime }),
 			onScheduledDayOfWeekChange: (scheduledDayOfWeek) => onDraftChange({ ...draft, scheduledDayOfWeek }),

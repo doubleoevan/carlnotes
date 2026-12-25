@@ -5,10 +5,11 @@ import {
 	githubRepositoryGrants as grants,
 	inspectionRepositories,
 } from "@carlnotes/db/schema/inspections"
+import { topics } from "@carlnotes/db/schema/topics"
 
 import { trackBotEvent } from "@carlnotes/server/analytics"
 import { isGitHubAppDelivery } from "@carlnotes/server/githubApp"
-import { and, eq, inArray, isNull, sql } from "drizzle-orm"
+import { and, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm"
 import { z } from "zod"
 import type { AppContext } from "../currentUser"
 
@@ -158,6 +159,12 @@ async function queuePush(deliveryId: string, webhookDelivery: Delivery): Promise
 					isNull(grants.revokedAt),
 				),
 			)
+
+		// leave out the Topics whose schedule is paused
+		const pausedTopicIdsQuery = transaction
+			.select({ id: topics.id })
+			.from(topics)
+			.where(isNotNull(topics.schedulePausedAt))
 		await transaction
 			.update(inspectionRepositories)
 			.set({
@@ -171,6 +178,7 @@ async function queuePush(deliveryId: string, webhookDelivery: Delivery): Promise
 					eq(inspectionRepositories.githubRepositoryId, repository.id),
 					inArray(inspectionRepositories.githubGrantId, activeGrantIdsQuery),
 					isNull(inspectionRepositories.pausedAt),
+					notInArray(inspectionRepositories.topicId, pausedTopicIdsQuery),
 				),
 			)
 		return true

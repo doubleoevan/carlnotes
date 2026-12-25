@@ -269,6 +269,7 @@ function buildTopicFeed(
 		scheduledWeekOfMonth: topic.scheduledWeekOfMonth,
 		scheduledTimeZone: topic.scheduledTimeZone,
 		scheduleVersion: topic.scheduleVersion,
+		isSchedulePaused: topic.schedulePausedAt !== null,
 		maxTopicFindings: topic.maxTopicFindings,
 		inspectionKind: topic.inspectionKind,
 		// the topic owner to show

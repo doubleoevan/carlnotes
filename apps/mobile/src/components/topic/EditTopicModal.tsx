@@ -13,14 +13,17 @@ import { toUpdateTopicPayload, useTopicFields } from "@carlnotes/core/hooks/useT
 import { useTopicTeamChoice } from "@carlnotes/core/hooks/useTopicTeamChoice"
 import { isInspectionTopic, toEditTopicTitle } from "@carlnotes/core/lib/inspectionTopicPage"
 import { DAILY_TOPIC_LIMIT_HINTS, MISSING_FIELD_NOTES, saveTopic } from "@carlnotes/core/lib/saveTopic"
+import { toSchedulePauseLabel } from "@carlnotes/core/lib/scanCalendarCopy"
 import { PODCAST_COMMENTS_LABEL } from "@carlnotes/core/lib/socialLabels"
 import { TOPIC_IMAGE_LABEL, toTopicImageEditorKey } from "@carlnotes/core/lib/topicImageEditor"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
+import { cn } from "@carlnotes/nightshift/classNames"
 import { Link, X } from "lucide-react-native"
 import { useRef, useState } from "react"
 import { Share, View } from "react-native"
 import { PlansLink } from "@/components/account/PlansLink"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
+import { LabeledSwitch } from "@/components/common/LabeledSwitch"
 import { PreferenceSwitch } from "@/components/common/PreferenceSwitch"
 import { deletePickedFile } from "@/components/common/pickedFileCache"
 import { Sheet } from "@/components/common/Sheet"
@@ -167,31 +170,13 @@ export function EditTopicModal({
 					</View>
 				)}
 				<TagPicker tags={fields.tags} knownTags={knownTags} onTagsChange={fields.setTags} />
-				{/* an inspection Topic's schedule, or a Topic's scan frequency, its time, and its day (weekly only) */}
-				{isInspection ? (
-					<InspectionScheduleField
-						frequency={fields.scheduledFrequency ?? topic?.inspectionRepository?.frequency}
-						onFrequencyChange={fields.setScheduledFrequency}
-						scheduledTime={fields.scheduledTime}
-						scheduledDayOfWeek={fields.scheduledDayOfWeek}
-						onScheduledTimeChange={fields.setScheduledTime}
-						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
-						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
-						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
-						timeZoneLine={{
-							scheduledTimeZone: fields.scheduledTimeZone,
-							deviceTimeZone: fields.deviceTimeZone,
-							onUseDeviceTimeZone: fields.useDeviceTimeZone,
-						}}
-					/>
-				) : (
-					<ScheduleFields
-						fields={fields}
-						dailyTopicsRemaining={topicFeed?.dailyTopicsRemaining}
-						dailyTopicLimit={topicFeed?.dailyTopicLimit}
-						topicFrequency={topic?.frequency}
-					/>
-				)}
+				<TopicScheduleFields
+					topic={topic}
+					fields={fields}
+					isInspection={isInspection}
+					dailyTopicsRemaining={topicFeed?.dailyTopicsRemaining}
+					dailyTopicLimit={topicFeed?.dailyTopicLimit}
+				/>
 				<TopicVisibilityFields
 					fields={fields}
 					isInspection={isInspection}
@@ -266,15 +251,12 @@ export function EditTopicModal({
 						/>
 						{/* the owner's switch for comments in the topic's podcast episodes */}
 						{fields.isPodcastEnabled && (
-							<View className="flex-row items-center gap-2">
-								<PreferenceSwitch
-									label={PODCAST_COMMENTS_LABEL}
-									isChecked={fields.isPodcastCommentsEnabled}
-									isDisabled={!topic.isTopicOwner}
-									onChange={fields.setIsPodcastCommentsEnabled}
-								/>
-								<Text>{PODCAST_COMMENTS_LABEL}</Text>
-							</View>
+							<LabeledSwitch
+								label={PODCAST_COMMENTS_LABEL}
+								isChecked={fields.isPodcastCommentsEnabled}
+								isDisabled={!topic.isTopicOwner}
+								onChange={fields.setIsPodcastCommentsEnabled}
+							/>
 						)}
 					</View>
 				)}
@@ -304,6 +286,67 @@ export function EditTopicModal({
 				</View>
 			</View>
 		</Sheet>
+	)
+}
+
+// The schedule's fields, an inspection Topic's or a scan Topic's, muted while paused, with an existing Topic's Pause
+// under them.
+function TopicScheduleFields({
+	topic,
+	fields,
+	isInspection,
+	dailyTopicsRemaining,
+	dailyTopicLimit,
+}: {
+	topic: TopicResponse | undefined
+	fields: ReturnType<typeof useTopicFields<TopicAttachmentFile>>
+	isInspection: boolean
+	dailyTopicsRemaining?: number
+	dailyTopicLimit?: number
+}) {
+	return (
+		// the schedule with an existing Topic's Pause under it, as far below the selects and above the next field as the
+		// selects sit below their label
+		<View className={cn("gap-2", fields.isSchedulePaused !== undefined && "-mb-2")}>
+			{/* an inspection Topic's schedule, or a Topic's scan frequency, its time, and its day (weekly only), muted
+		    while paused */}
+			<View className={fields.isSchedulePaused ? "opacity-60" : undefined}>
+				{isInspection ? (
+					<InspectionScheduleField
+						frequency={fields.scheduledFrequency ?? topic?.inspectionRepository?.frequency}
+						onFrequencyChange={fields.setScheduledFrequency}
+						canScheduleWeekly={topic?.inspectionRepository?.canScheduleWeekly}
+						canStartOnPush={topic?.inspectionRepository?.canStartOnPush}
+						scheduledTime={fields.scheduledTime}
+						scheduledDayOfWeek={fields.scheduledDayOfWeek}
+						onScheduledTimeChange={fields.setScheduledTime}
+						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
+						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
+						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
+						timeZoneLine={{
+							scheduledTimeZone: fields.scheduledTimeZone,
+							deviceTimeZone: fields.deviceTimeZone,
+							onUseDeviceTimeZone: fields.useDeviceTimeZone,
+						}}
+					/>
+				) : (
+					<ScheduleFields
+						fields={fields}
+						dailyTopicsRemaining={dailyTopicsRemaining}
+						dailyTopicLimit={dailyTopicLimit}
+						topicFrequency={topic?.frequency}
+					/>
+				)}
+			</View>
+			{/* an existing Topic's Pause under the schedule's selects */}
+			{fields.isSchedulePaused !== undefined && (
+				<LabeledSwitch
+					label={toSchedulePauseLabel(fields.isSchedulePaused)}
+					isChecked={fields.isSchedulePaused}
+					onChange={fields.setIsSchedulePaused}
+				/>
+			)}
+		</View>
 	)
 }
 
@@ -392,15 +435,12 @@ function PodcastSwitch({
 }) {
 	return (
 		<>
-			<View className="flex-row items-center gap-2">
-				<PreferenceSwitch
-					label="Podcast"
-					isChecked={isPodcastEnabled}
-					isDisabled={!isTopicOwner}
-					onChange={onPodcastChange}
-				/>
-				<Text>Podcast</Text>
-			</View>
+			<LabeledSwitch
+				label="Podcast"
+				isChecked={isPodcastEnabled}
+				isDisabled={!isTopicOwner}
+				onChange={onPodcastChange}
+			/>
 			{/* the free plan's short podcast episode, and the owner's link to the Plans screen */}
 			{!topicPodcast.hasFullPodcastEpisodes && (
 				<Text className="text-xs text-muted-foreground">
