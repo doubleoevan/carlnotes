@@ -43,11 +43,11 @@ export async function checkPublicPodcastFeed(): Promise<void> {
 		(await request({ path: `/topics/${inviteTopicId}/podcast.xml`, userId: null })).status === 404,
 	)
 
-	// a feed within the byte limit is cached in Redis. a feed past the limit lists every podcast episode and is not
-	// cached. 100 older podcast episodes with long descriptions take the feed past a megabyte of xml
+	// a feed whose compressed xml is within the byte limit is cached in Redis. a feed past the limit lists every podcast
+	// episode and is not cached. 100 older podcast episodes with random descriptions, which do not compress, take the
+	// feed past a megabyte of xml
 	const podcastFeedCacheKey = toPodcastFeedCacheKey({ topicId: publicTopicId, listenerUserId: null })
 	check("a short feed is cached in Redis", (await readRedisJson(podcastFeedCacheKey)) !== null)
-	const longDescription = "Carl and Vienna read the week's findings. ".repeat(300)
 	const olderPodcastEpisodeRows = await db
 		.insert(podcastEpisodes)
 		.values(
@@ -57,7 +57,7 @@ export async function checkPublicPodcastFeed(): Promise<void> {
 				model: "smoke-speech-model",
 				status: "published" as const,
 				title: `Older podcast episode ${i + 1}`,
-				description: longDescription,
+				description: Buffer.from(crypto.getRandomValues(new Uint8Array(6000))).toString("hex"),
 				season: 2025,
 				episodeNumber: i + 1,
 				durationSeconds: 60,
