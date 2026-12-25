@@ -30,6 +30,19 @@ export const InspectionTopic: Story = {
 	},
 }
 
+// an inspection Topic on the fourth Monday in Tokyo, with the time zone line under its schedule
+export const InspectionTopicInAnotherZone: Story = {
+	args: {
+		topic: {
+			...STORY_TOPIC_PAGE,
+			name: "bean-market performance",
+			inspectionKind: "performance",
+			inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, scheduledWeekOfMonth: "fourth" },
+			scheduledTimeZone: "Asia/Tokyo",
+		},
+	},
+}
+
 export const PrivateInspection: Story = {
 	args: {
 		topic: {
@@ -40,6 +53,34 @@ export const PrivateInspection: Story = {
 			inspectionRepository: { ...INSPECTION_STORY_REPOSITORY, isPrivateRepository: true },
 		},
 	},
+}
+
+// a monthly Topic on the second Wednesday, with the week select beside the day
+export const MonthlyTopic: Story = {
+	args: {
+		topic: {
+			...STORY_TOPIC_PAGE,
+			frequency: "monthly",
+			scheduledWeekOfMonth: "second",
+			scheduledDayOfWeek: "wednesday",
+		},
+	},
+}
+
+// a Topic every 2 weeks on Monday, with the day select beside the time as a weekly Topic has, light and dark
+export const BiweeklyTopic: Story = {
+	args: { topic: { ...STORY_TOPIC_PAGE, frequency: "biweekly", scheduledDayOfWeek: "monday" } },
+}
+export const BiweeklyTopicDark: Story = { ...BiweeklyTopic, globals: { backgrounds: { value: "dark" } } }
+
+// a Topic whose schedule reads in Tokyo, with the time zone line and the button that moves it to the device's time zone
+export const TopicInAnotherZone: Story = {
+	args: { topic: { ...STORY_TOPIC_PAGE, scheduledTimeZone: "Asia/Tokyo" } },
+}
+
+// a Topic that a calendar move set to 9:15, off the half hour
+export const QuarterPastTime: Story = {
+	args: { topic: { ...STORY_TOPIC_PAGE, scheduledTime: "09:15" } },
 }
 
 // mount the sheet from a persistent trigger, so closing it returns focus there

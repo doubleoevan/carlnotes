@@ -27,6 +27,7 @@ import * as podcast from "./schema/podcast"
 import * as pushDevices from "./schema/pushDevices"
 import * as releases from "./schema/releases"
 import * as reports from "./schema/reports"
+import * as scanCalendar from "./schema/scanCalendar"
 import * as scans from "./schema/scans"
 import * as social from "./schema/social"
 import * as spendControlSettings from "./schema/spendControlSettings"
@@ -102,6 +103,7 @@ export const schema = {
 	...releases,
 	...reports,
 	...dailyCounts,
+	...scanCalendar,
 	...scans,
 	...social,
 	...spendControlSettings,

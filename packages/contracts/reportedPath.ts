@@ -19,6 +19,7 @@ const ROUTE_SLUG_SHAPES = new Map([["topics", ":slug"]])
 // public Starlight pages, checked against the published docs tree
 const documentationPaths = new Set([
 	"/docs/account/add-to-ai",
+	"/docs/account/carls-calendar",
 	"/docs/account/notifications",
 	"/docs/account/plans-and-limits",
 	"/docs/account/reporting-and-blocking",
@@ -48,13 +49,23 @@ const documentationPaths = new Set([
 	"/docs/topics/topic-widget",
 	"/docs/topics/writing-a-prompt",
 ])
+// the api paths whose segment after them is a private token, and the shape each one reports as
+const API_TOKEN_PATH_SHAPES = [["/api/calendar-feeds/", "/api/calendar-feeds/:tokenFile"]] as const
 
 /**
- * Returns the path as a report names it, with an id segment and a topic's slug replaced by their route's shapes.
+ * Returns the path as a report names it, with an id segment, a topic's slug and an api route's private token replaced
+ * by their route's shapes.
  */
 export function toReportedPath(pathname: string): string {
 	// strip search text, sign-in codes, and fragments before shaping any route
 	const requestPath = (pathname.split(/[?#]/, 1)[0] ?? "").replace(/\/+$/, "") || "/"
+
+	// an api path's private token reports as its route's shape, whatever follows it
+	const apiTokenPathShape = API_TOKEN_PATH_SHAPES.find(([tokenPath]) => requestPath.startsWith(tokenPath))
+	if (apiTokenPathShape) {
+		return apiTokenPathShape[1]
+	}
+
 	// preserve known API collections without retaining dynamic IDs
 	if (requestPath.startsWith("/api/")) {
 		return apiRoute(requestPath)
@@ -136,7 +147,7 @@ function addNestedRoute(nestedRouteSegments: string[], reportedSegments: string[
 }
 
 function staticPage(requestPath: string): string {
-	return /^\/(?:account|activity|admin|blog|chat|open-web|settings|sign-up|docs|episodes|invite|login|mcp|plans|privacy|profiles|releases|reset-password|search|sign-in|signup|specials|teams|terms|topics|trust|unsubscribe)?$/.test(
+	return /^\/(?:account|activity|admin|blog|calendar|chat|open-web|settings|sign-up|docs|episodes|invite|login|mcp|plans|privacy|profiles|releases|reset-password|search|sign-in|signup|specials|teams|terms|topics|trust|unsubscribe)?$/.test(
 		requestPath,
 	) || ["/mcp/consent", "/specials/day"].includes(requestPath)
 		? requestPath
@@ -246,7 +257,10 @@ const apiRouteSegments = new Set([
 	"role",
 	"room",
 	"rooms",
+	"scan-calendar",
 	"scans",
+	"schedule",
+	"schedule-changes",
 	"search",
 	"signup-gate",
 	"specials",

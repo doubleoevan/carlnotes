@@ -47,8 +47,9 @@ AI Agent sends and emails share one provisional ceiling of **200 accepted sends 
 Yearly billing costs ten times the monthly price instead of twelve, so you get two months free. Yearly plans get higher
 daily limits instead of overage. A yearly subscription has no monthly invoice to add overage to.
 
-"Topics on a daily schedule" limits how many of your topics run **Daily** or **Weekdays**. Weekly topics don't count
-against this limit. "Brews a day" counts scheduled and manual brews together. The count resets at midnight UTC.
+"Topics on a daily schedule" limits how many of your topics run **Daily** or **Weekdays**. Weekly and monthly topics
+don't count against this limit. "Brews a day" counts scheduled and manual brews together. The count resets at midnight
+UTC.
 
 ## Buy a plan in the app
 
@@ -126,8 +127,8 @@ same, and strikes through each cutoff the month has passed.
 ## Track your budget
 
 Go to your own **Profile** page. Your topics table has a **Cost** column with each topic's total for the month. Expand a
-topic to see the brews that charged it. The last row shows the month's total. The **Cost** column tells you which topics
-spent the most.
+topic to see the brews that charged it. Each brew's cost includes the podcast episode and the film it led to. The last
+row shows the month's total. The **Cost** column tells you which topics spent the most.
 
 ![Your profile's topics table, with the per-topic Cost column and the month's
 total](../../../assets/screenshots/activity-spend-bar.png)
@@ -147,8 +148,8 @@ limits tighten:
 - If you're over the topic limit, you can't create new topics until you're back under it. Your existing topics keep
   working.
 - If you're over the new daily-schedule limit, your oldest daily topics keep their schedule. The newer ones stop brewing
-  on their own. They keep their findings, and you can still brew them by hand. Switch them to a **Weekly** schedule, and
-  they no longer count against the daily limit.
+  on their own. They keep their findings, and you can still brew them by hand. Switch them to a **Weekly** or
+  **Monthly** schedule, and they no longer count against the daily limit.
 
 ## Closing your account
 

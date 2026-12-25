@@ -74,17 +74,18 @@ films a replica renders at once, and production's film service sets 2. A film co
 off, and a backfill concurrency of 0 turns the backfill off, which `isTopicVideoBackfillEnabled` returns. The generated
 image setting, `TOPIC_VIDEO_GENERATED_CHAPTER_IMAGE_LIMIT`, is the default of the spend control settings' limit: the 40
 generated images one film draws at most, where 0 turns them off. `scanSettings.ts` reads `SCAN_DISPATCH_LIMIT`, the 100
-Scans one sweep may hand to Temporal, where 0 starts none. `topicMemorySettings.ts` reads `TOPIC_MEMORY_CONCURRENCY`,
-the 2 topic memory updates one worker replica runs at once, where 0 reads as 2. `inspectionSettings.ts` reads
-`DEFAULT_INSPECTION_MODEL`, the model of every kind but Security if a Topic chose none. Unset, it is Claude Fable 5.2,
-and a value that names no inspection model throws an error. It reads `INSPECTION_CONCURRENCY`, the 2 long Inspection
-steps one inspection replica runs at once, and throws an error on anything but a whole number above zero.
-`podcastCoverPaths.ts` signs a cover's key through `hmac.ts` with
-`toPodcastCoverKey` and builds its path with `toPodcastCoverPath`, over the sizes and the
-`PodcastCover` shape in `@carlnotes/contracts/podcastEpisodes`. `toLatestPodcastCoverPath` signs the kind and id alone,
-so the summary email's cover keeps loading after the podcast episode publishes. `docsContent.ts` names the docs markdown
-folder that the api's documents and the worker's docs embed read, and `sourceFileTestFixtures.ts` lists the source files
-under repo folders for the tests that scan them.
+Scans one sweep may hand to Temporal, where 0 starts none, and `SCAN_LATE_REPORT_MINUTES`, the 60 minutes past its slot
+a scheduled Topic may wait before the sweep reports it, where 0 reads as 60. `topicMemorySettings.ts` reads
+`TOPIC_MEMORY_CONCURRENCY`, the 2 topic memory updates one worker replica runs at once, where 0 reads as 2.
+`inspectionSettings.ts` reads `DEFAULT_INSPECTION_MODEL`, the model of every kind but Security if a Topic chose none.
+Unset, it is Claude Fable 5.2, and a value that names no inspection model throws an error. It reads
+`INSPECTION_CONCURRENCY`, the 2 long Inspection steps one inspection replica runs at once, and throws an error on
+anything but a whole number above zero. `podcastCoverPaths.ts` signs a cover's key through `hmac.ts` with
+`toPodcastCoverKey` and builds its path with `toPodcastCoverPath`, over the sizes and the `PodcastCover` shape in
+`@carlnotes/contracts/podcastEpisodes`. `toLatestPodcastCoverPath` signs the kind and id alone, so the summary email's
+cover keeps loading after the podcast episode publishes. `docsContent.ts` names the docs markdown folder that the api's
+documents and the worker's docs embed read, and `sourceFileTestFixtures.ts` lists the source files under repo folders
+for the tests that scan them.
 
 `childProcessRequest.ts` sends one request to a Bun child process of its own and stops it once it replies, passes its
 time limit, or exits: `runChildProcessRequest` runs the attachment extraction and the card element draw in the

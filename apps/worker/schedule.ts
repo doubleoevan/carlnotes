@@ -41,7 +41,7 @@ import {
 	startUndispatchedScans,
 } from "./scanQueue"
 import { startScheduledInspections } from "./scheduledInspections"
-import { startScheduledTopicScanPages, type TopicSweepSummary } from "./scheduledTopicScans"
+import { reportLateScheduledScans, startScheduledTopicScanPages, type TopicSweepSummary } from "./scheduledTopicScans"
 import { takeSweepReportSlot } from "./sweepReportSlots"
 import { syncViewerCounts } from "./syncViewerCounts"
 
@@ -117,7 +117,7 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 		`scheduled inspection sweep: ${inspectionSummary.started} started, ${inspectionSummary.unchanged} unchanged, ${inspectionSummary.paused} paused, ${inspectionSummary.skippedForBudget} skipped for budget, ${inspectionSummary.failed} failed, of ${inspectionSummary.scheduled} scheduled, and ${deletedInspectionObjectCount} expired inspection objects deleted`,
 	)
 
-	// log a summary line for the sweep
+	// log a summary line for the sweep, then report a wait past the late report setting
 	const {
 		started,
 		skippedWaitingScan,
@@ -129,10 +129,12 @@ async function sweepScheduledTopics(signal: AbortSignal): Promise<TopicSweepSumm
 		skippedOverBacklog,
 		skippedTemporalOutage,
 		failed,
+		longestWaitMinutes,
 	} = topicSweepSummary
 	console.log(
-		`scheduled scan sweep: ${started} started, ${skippedWaitingScan} with a Scan still waiting, ${skippedOverDailySpendCutoff} past the scheduled scans cutoff, ${skippedOverQuota} over quota, ${skippedOverDailyLimit} over the daily topic limit, ${skippedOverDailyScanCutoff} weekly past the daily scans cutoff, ${skippedOverBudget} over budget, ${skippedOverBacklog} left for the next sweep behind the backlog, ${skippedTemporalOutage} left for the next sweep because Temporal could not be reached, ${failed} could not start, of ${topicSweepSummary.scheduled} scheduled`,
+		`scheduled scan sweep: ${started} started, ${skippedWaitingScan} with a Scan still waiting, ${skippedOverDailySpendCutoff} past the scheduled scans cutoff, ${skippedOverQuota} over quota, ${skippedOverDailyLimit} over the daily topic limit, ${skippedOverDailyScanCutoff} weekly past the daily scans cutoff, ${skippedOverBudget} over budget, ${skippedOverBacklog} waiting for the next sweep behind the backlog for up to ${longestWaitMinutes} minutes past their slot, ${skippedTemporalOutage} left for the next sweep because Temporal could not be reached, ${failed} could not start, of ${topicSweepSummary.scheduled} scheduled`,
 	)
+	reportLateScheduledScans(topicSweepSummary)
 	return topicSweepSummary
 }
 

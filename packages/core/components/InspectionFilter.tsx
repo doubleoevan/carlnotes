@@ -1,6 +1,6 @@
 import type { InspectionIssueType } from "@carlnotes/contracts/inspectionFindings"
 import type { ComponentType, ReactNode } from "react"
-import type { DashboardChoice } from "../lib/dashboardCharts"
+import type { DashboardChoice, DashboardSelectProps } from "../lib/dashboardCharts"
 import { visitAction } from "../lib/visitActions"
 
 // a menu of choices any of which may be checked: its name, its button's word, and the checked choices' labels
@@ -19,11 +19,21 @@ export type InspectionFilterProps = {
 	}
 }
 
+// the menu, whose button is the standard field or, on a page's row of buttons, the plain page button, a group under a
+// divider, and a choice with its check
+// a choice's icon by name, which each app draws, or an emoji in its place
+export type FilterChoiceIcon = "clock" | "calendarDays" | "calendarClock" | "brews" | "inspection" | "followed" | "🚀"
+
 export type InspectionFilterElements = {
-	Menu: ComponentType<Pick<InspectionFilterProps, "label" | "buttonLabel" | "valueLabel"> & { children: ReactNode }>
+	Menu: ComponentType<
+		Pick<InspectionFilterProps, "label" | "buttonLabel" | "valueLabel"> & {
+			triggerVariant?: DashboardSelectProps["triggerVariant"]
+			children: ReactNode
+		}
+	>
 	Group: ComponentType<{ label: string; children: ReactNode }>
 	Choice: ComponentType<{
-		icon?: "clock" | "🚀"
+		icon?: FilterChoiceIcon
 		count?: number
 		label: string
 		isSelected: boolean

@@ -17,6 +17,7 @@ test("a link's path comes without its scheme and host", () => {
 // the account screens and the chat routes need a session, the reading pages do not
 test("the account screens and chat routes are behind sign-in", () => {
 	expect(isSignedInPath("/activity")).toBe(true)
+	expect(isSignedInPath("/calendar")).toBe(true)
 	expect(isSignedInPath("/teams")).toBe(true)
 	expect(isSignedInPath("/teams/specials")).toBe(true)
 	expect(isSignedInPath("/topics/topic-1/chat")).toBe(true)

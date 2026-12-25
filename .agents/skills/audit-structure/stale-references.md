@@ -1210,3 +1210,18 @@
   `loadDailyTopicsForOwners`, `loadDailyTopicIdsForOwners`, `loadRemainingScansForOwners`, and `toOwnedDailyTopicFilter`
   in `packages/db/quotas.ts` (now `packages/db/dailyTopicLimits.ts`); `setFeaturedOrder` in
   `packages/db/featuredOrder.ts` (now `setFeaturedOrders`)
+- `apps/api/inspection/inspectionMonthCost.ts` with `toInspectionCostSince` (now `toTopicCostSince` in
+  `packages/db/topicMonthCosts.ts`), `toLastCompletedScans`, `toScheduledTopicFilter` and `frequencyWindowMs` in
+  `apps/worker/scheduledTopicFilter.ts` (now `loadScanTopicScheduleRows` and `toScheduledTopicSlots` there),
+  `loadScheduledTopicIds` in `apps/worker/scheduledTopicPages.ts` (now `loadScheduledTopicSlots`),
+  `INSPECTION_WEEK_OPTIONS` in `packages/core/lib/inspectionScheduleField.ts` (now `WEEK_OF_MONTH_OPTIONS` in
+  `packages/core/lib/topicSchedule.ts`), `INSPECTION_DAY_OPTIONS` there (now `DAY_OF_WEEK_OPTIONS` in
+  `topicSchedule.ts`), `toScheduledTimeLabel` in `apps/api/topic/helpers.ts` (now `toScheduledTimeWithoutSeconds`),
+  `toMonthlyScheduledMoment` in `packages/contracts/inspectionSchedule.ts` (removed), `toScheduleLabel` in
+  `packages/core/lib/labels.ts` (now `toScheduleSentence` in `packages/contracts/scheduleLabels.ts`), `toTimeLabel`
+  there (now `toTwelveHourTimeLabel` in `packages/contracts/scheduleLabels.ts`),
+  `comparableInspections`, `completedInspectionCost`, `completedCostsCents` and `projectInspectionBytes` in
+  `packages/contracts/inspectionSchedule.ts` (now `comparableInspectionCosts`, `succeededInspectionCost`,
+  `succeededCostsCents` and `toProjectedSubjectBytes` in `packages/contracts/inspectionEstimates.ts`), and `toEstimate`
+  in `packages/contracts/inspectionSchedule.test.ts` (now `toTestInspectionEstimateCents` in
+  `packages/contracts/inspectionEstimates.test.ts`)

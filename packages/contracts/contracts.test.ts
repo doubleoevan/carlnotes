@@ -142,6 +142,29 @@ test("updateTopicFieldsPayload takes a name or a visibility alone and rejects an
 	expect(updateTopicFieldsPayload.safeParse({}).success).toBe(false)
 })
 
+// an app older than the schedule fields sends none of them, and a newer one sends a monthly schedule in its time zone
+test("a topic save parses without the zone, the week, and the version, and with a monthly schedule in a zone", () => {
+	// the payload without them parses, and the draft starts on the first week with no time zone
+	expect(updateTopicPayload.safeParse(topicPayload([])).success).toBe(true)
+	expect(chatTurnPayload.safeParse({ question: "Make it monthly" }).success).toBe(true)
+
+	// a monthly schedule on the second week in Los Angeles at a version parses
+	const monthlyPayload = {
+		...topicPayload([]),
+		frequency: "monthly",
+		scheduledWeekOfMonth: "second",
+		scheduledTimeZone: "America/Los_Angeles",
+		scheduleVersion: 3,
+	}
+	expect(updateTopicPayload.safeParse(monthlyPayload).success).toBe(true)
+	expect(updateTopicFieldsPayload.safeParse({ frequency: "monthly", scheduledWeekOfMonth: "last" }).success).toBe(true)
+
+	// a time zone that is not an IANA time zone and a negative version are refused
+	expect(updateTopicPayload.safeParse({ ...monthlyPayload, scheduledTimeZone: "Pacific" }).success).toBe(false)
+	expect(updateTopicPayload.safeParse({ ...monthlyPayload, scheduleVersion: -1 }).success).toBe(false)
+	expect(chatTurnPayload.safeParse({ question: "Hi", scheduledTimeZone: "Mars/Olympus_Mons" }).success).toBe(false)
+})
+
 // a tool that returned more than the payload accepts must not reject every later question in that conversation
 test("a long tool call output is clipped to what the chat turn payload accepts", () => {
 	const longToolCall = {

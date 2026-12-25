@@ -11,6 +11,7 @@ import {
 import { toTopicPostTitle } from "@carlnotes/core/lib/topicPosts"
 import { cn } from "@carlnotes/nightshift/classNames"
 import {
+	CalendarDays,
 	ChevronDown,
 	ChevronRight,
 	Coffee,
@@ -57,6 +58,7 @@ const NEWS_EVENT_ICONS: Record<NewsEventKind, LucideIcon> = {
 	comment: MessageCircle,
 	reaction: Heart,
 	finding: Globe,
+	scheduleChange: CalendarDays,
 }
 
 import { PODCAST_EPISODE_PLAY_BUTTON_ELEMENTS, PodcastEpisodePlayControl } from "../podcast/PodcastEpisodePlayButton"

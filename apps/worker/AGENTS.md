@@ -31,9 +31,10 @@ in the `startup` stage before its Workers poll and in `worker` after, and the pr
 starts only as the process's entry, so a test imports it without starting a worker), `schedule.ts` (the sweep, `bun run
 schedule`, or `bun run dev:worker` on a minute's interval: it reads the daily spend cutoffs once through
 `@carlnotes/db/dailySpendCutoffs`, starts as many scheduled scans as the backlog allows through
-`scheduledTopicScans.ts`, a daily topic past its owner's daily scans cutoff once a week, and no scheduled scan of a free
-owner past the scheduled scans cutoff or of a Topic whose first scan still waits, then copies the viewer and listener
-counts through `syncViewerCounts.ts`, deletes a batch of expired sessions, retries the pending object deletions through
+`scheduledTopicScans.ts`, each at its Scheduled Slot, a daily topic past its owner's daily scans cutoff once a week, and
+no scheduled scan of a free owner past the scheduled scans cutoff or of a Topic whose first scan still waits, then
+copies the viewer and listener counts through `syncViewerCounts.ts`, deletes a batch of expired sessions, retries the
+pending object deletions through
 `retryPendingObjectDeletions.ts`, checks the unchecked images again through `checkUncheckedImages` in
 `@carlnotes/pipeline/uncheckedImageChecks` for two minutes a sweep, mails the support inbox one reminder for each
 content report open past twelve hours through `reportReminders.ts`, sends the day's notifications emails through
@@ -41,9 +42,10 @@ content report open past twelve hours through `reportReminders.ts`, sends the da
 `GLOBAL_DAILY_SPEND_ALERT_USD` and warns once the past hour's signups reach the `hourly-signups` threshold from the
 spend control settings, and reports a Firecrawl credit that a review found spent, once, through
 `reportFirecrawlCreditSpent` in `@carlnotes/pipeline/firecrawlCredit`. It starts the due scheduled Inspections through
-`scheduledInspections.ts`, which reads the Inspection Repositories whose next check has come, a page of 500 Topics at a
-time and up to 50 due ones a sweep, through `scheduledInspectionRepositories.ts`, which writes a repository's next check
-only if its stored check is still the one the sweep read, tested in `scheduledInspections.test.ts` for the starts and
+`scheduledInspections.ts`, each in its Topic's time zone with its Schedule Changes from `@carlnotes/db/scheduleChanges`,
+which reads the Inspection Repositories whose next check has come, a page of 500 Topics at a time and up to 50 due ones
+a sweep, through `scheduledInspectionRepositories.ts`, which writes a repository's next check only if its stored check
+is still the one the sweep read, tested in `scheduledInspections.test.ts` for the starts and
 `scheduledInspectionRepositories.test.ts` for which repositories are read and when, with the fake tables, reader, and
 stubs in `scheduledInspectionsTestFixtures.ts`. Tech Stack checks releases on the selected schedule even if the branch
 is unchanged. The sweep sends one budget notice per UTC month and deletes Inspection snapshots and checkpoints older
@@ -67,25 +69,33 @@ dispatched are sized by `topic-scans`'s backlog and the scheduled Scans by `topi
 queue that cannot be read starts no scheduled Scan. It reads the limit each sweep through `scanDispatchLimit` in
 `@carlnotes/server/scanSettings`, and 0 starts no scheduled Scan. `scanQueue.test.ts` tests its dispatch and
 `scanQueueReads.test.ts` its queue reads, dispatch counts, and limit), `scheduledTopicScans.ts` (the scheduled Topics'
-Scans, started a page at a time within each owner's quota, daily topic limit, daily scans cutoff, and budget, the failed
-Scan that a spent budget saves, and the topic sweep summary, tested in `scheduledTopicScans.test.ts` and, for its pages,
-`scheduledTopicScanPages.test.ts`), `scheduledTopicFilter.ts` (the filter that selects the scheduled Topics over each
-Topic's last completed Scan, which `toLastCompletedScans` returns as a subquery to join laterally, and the frequency
-window between their Scans), `scheduledTopicPages.ts` (the scheduled Topics' ids in sweep order, a Topic that never
-completed a Scan first and then the oldest last completed Scan, up to 1,000 ids after a cursor, and the Topics of a page
-of those ids, which `startScheduledTopicScanPages` in `scheduledTopicScans.ts` reads until the sweep has started as many
+Scans, started a page at a time within each owner's quota, daily topic limit, daily scans cutoff, and budget, each Scan
+and the failed Scan that a spent budget saves recording its slot, and the topic sweep summary with the Topics left
+waiting behind the backlog and the longest wait past a slot, which `reportLateScheduledScans` reports once a sweep as
+`scan-late` past `SCAN_LATE_REPORT_MINUTES`, 60 by default, through `scanLateReportMinutes` in
+`@carlnotes/server/scanSettings`. Tested in `scheduledTopicScans.test.ts` and, for its pages and the shared slot,
+`scheduledTopicScanPages.test.ts`), `scheduledTopicFilter.ts` (the slot rule's read: one narrow schedule row for each
+scan Topic with whether it has a completed Scan. The slots its completed scheduled Scans recorded in the past month and
+a day come from `loadRecordedScheduledSlotAts` in `packages/db/scheduledScanReads.ts`, which the calendar reads too. The
+rule itself has one home, `toCurrentScheduledSlot` in `packages/contracts/scanSchedule.ts`, which
+`toScheduledTopicSlots` calls for each Topic, so the calendar and the sweep never disagree. A Topic is due its slot from
+the slot's start until its day, week, or month ends, and Brew now records no slot), `scheduledTopicPages.ts` (the
+scheduled Topics in sweep order with the slot each one records, a Topic that never completed a Scan first, then the
+earliest slot, then the Topic id, whatever the owner's plan, from the scan Topics' schedule rows read 1,000 at a time by
+Topic id, and the Topics of a page of those ids, which `startScheduledTopicScanPages` in `scheduledTopicScans.ts` reads until the sweep has started as many
 Scans as it may, with a page of the starts it has left, between 20 and 200 Topics), `scheduledTopicLimits.ts` (the
 limits that the sweep reads together for the owners of a page's Topics: the daily topic limit, the daily topics that
-scan weekly past the daily scans cutoff, with each owner's cutoff cached in Redis for an hour, the owners whose key
-budget is spent, cached for a minute, and the free owners past the scheduled scans cutoff, read in one query only while
-that cutoff is passed, with `scheduledTopicTestFixtures.ts` for the scheduled topic and the started Scan that its tests,
-the sweep's, and the scan queue's share), `resetMonthlyBudgets.ts` (the monthly budget reset, a daily job run as `bun
-run reset:monthly-budgets`, which replaces each user's LiteLLM key through `@carlnotes/models/litellm`), `docsSync.ts`
-(`bun run docs:embed`, which splits the pages under `apps/docs/src/content/docs` into sections and embeds them into
-`docs_chunks`, the sections chat quotes for a question about the app; a section whose hash is unchanged is not embedded
-again), and `runMonitoredJob.ts` (the wrapper every Northflank job's root script runs its command through, inside
-`doppler run`: the sweep and the reset check in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and
-with their result, and a failed release job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
+scan weekly past the daily scans cutoff, with each owner's cutoff cached in Redis for an hour by
+`loadDailyScansCutoffOwnerIds` in `packages/db/scheduledScanReads.ts`, the owners whose key budget is spent, cached for a
+minute, and the free owners past the scheduled scans cutoff, read in one query only while that cutoff is passed, with
+`scheduledTopicTestFixtures.ts` for the scheduled topic and the started Scan that its tests, the sweep's, and the scan
+queue's share), `resetMonthlyBudgets.ts` (the monthly budget reset, a daily job run as `bun run reset:monthly-budgets`,
+which replaces each user's LiteLLM key through `@carlnotes/models/litellm`), `docsSync.ts` (`bun run docs:embed`, which
+splits the pages under `apps/docs/src/content/docs` into sections and embeds them into `docs_chunks`, the sections chat
+quotes for a question about the app; a section whose hash is unchanged is not embedded again), and `runMonitoredJob.ts`
+(the wrapper every Northflank job's root script runs its command through, inside `doppler run`: the sweep and the reset
+check in to their Sentry cron monitors from `CRON_MONITOR_CONFIGS` at start and with their result, and a failed release
+job, `migrate`, `docs-sync`, or `edge-purge`, is reported in the `job` stage).
 
 - The sweep and the reset each run under a job lease from `@carlnotes/db/jobLease`, so two overlapping runs cannot
   do the work twice. Each takes the lease's abort signal and checks it between batches: the sweep before each stage and

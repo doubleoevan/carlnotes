@@ -1,12 +1,14 @@
 // an Inspection's estimates and limits: the minimum estimate, the recording's reservation, the inspection size limit,
-// what an Inspection reserves and needs to start, and the default estimate of a Topic with no succeeded Inspection
+// what an Inspection reserves and needs to start, the default estimate of a Topic with no succeeded Inspection, and the
+// estimate from comparable complete reads
 
 import type { InspectionKind, InspectionModel } from "./enums"
 import { INSPECTION_KINDS } from "./inspectionKinds"
 import { toDefaultInspectionModel } from "./inspectionProviders"
+import type { SucceededInspectionCost } from "./inspectionRepositories"
 
 // every inspection estimate is at least this many cents, above what the smallest repositories' runs cost
-export const MIN_INSPECTION_ESTIMATE_CENTS = 500
+const MIN_INSPECTION_ESTIMATE_CENTS = 500
 
 // what an Inspection's reservation holds from its recording stage on, for its podcast episode of up to 30 finding
 // chapters and its topic video
@@ -135,4 +137,137 @@ export function toDefaultInspectionEstimateCents({
 	const fixedCents = FIXED_REPORT_CENTS + fixedReaderCents * aiModelCostRatios.shortContext + scriptCents
 	const cents = fixedCents + (defaultEstimateCentsPerMegabyte * priceWeightedBytes) / BYTES_PER_MEGABYTE
 	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(cents))
+}
+
+/**
+ * Prices each subject by weighted bytes and adds finishing costs. Tech Stack uses up to three complete totals.
+ */
+export function toInspectionEstimateCents({
+	inspectionKind,
+	inspectionModel,
+	defaultInspectionModel,
+	succeededInspectionCosts,
+	inspectableBytes,
+	scopeBytes,
+}: {
+	scopeBytes?: Record<string, number>
+	inspectionKind: InspectionKind
+	inspectionModel?: InspectionModel
+	defaultInspectionModel: InspectionModel
+	succeededInspectionCosts: SucceededInspectionCost[]
+	inspectableBytes: number
+}): number {
+	// the selected model's default estimate
+	const selectedInspectionModel = inspectionModel ?? toDefaultInspectionModel(inspectionKind, defaultInspectionModel)
+	const defaultEstimateCents = toDefaultInspectionEstimateCents({
+		inspectionKind,
+		inspectableBytes,
+		inspectionModel: selectedInspectionModel,
+		defaultInspectionModel,
+	})
+	// a Tech Stack Inspection: the mean of the last three succeeded totals
+	if (inspectionKind === "upgrades") {
+		const succeededCostsCents = succeededInspectionCosts
+			.slice(0, 3)
+			.map((succeededInspectionCost) => succeededInspectionCost.totalCostDollars * 100)
+		return succeededCostsCents.length
+			? Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(mean(succeededCostsCents)))
+			: defaultEstimateCents
+	}
+	// the planned subjects at their expected sizes, and the fixed part of the estimate
+	const projectedSubjectBytes = toProjectedSubjectBytes(inspectionKind, inspectableBytes)
+	const selectedSubjectBytes = scopeBytes ?? projectedSubjectBytes
+	const fixedEstimateCents = toDefaultInspectionEstimateCents({
+		inspectionKind,
+		inspectableBytes: 0,
+		inspectionModel: selectedInspectionModel,
+		defaultInspectionModel,
+	})
+	const priceSubjectBytes = (subjectBytes: number): number =>
+		toPriceWeightedInspectionBytes(subjectBytes, selectedInspectionModel)
+	// the projected weighted bytes, and the succeeded reads to compare with
+	const projectedWeightedBytes = Object.values(projectedSubjectBytes).reduce(
+		(weightedByteCount, subjectBytes) => weightedByteCount + priceSubjectBytes(subjectBytes),
+		0,
+	)
+	const comparableInspectionCosts = succeededInspectionCosts
+		.filter(
+			(succeededInspectionCost) =>
+				succeededInspectionCost.finderDollars !== undefined &&
+				succeededInspectionCost.subjectBytes &&
+				Object.values(succeededInspectionCost.subjectBytes).some((subjectBytes) => subjectBytes > 0) &&
+				succeededInspectionCost.finderDollars > 0 &&
+				succeededInspectionCost.totalCostDollars >= succeededInspectionCost.finderDollars,
+		)
+		.slice(0, 3)
+	// with no comparable read, the default estimate, or the fixed part alone for an empty selection
+	if (!comparableInspectionCosts.length) {
+		return Object.values(selectedSubjectBytes).some((bytes) => bytes > 0) ? defaultEstimateCents : fixedEstimateCents
+	}
+	const finishingCostsCents = comparableInspectionCosts.map(
+		(succeededInspectionCost) =>
+			(succeededInspectionCost.totalCostDollars - (succeededInspectionCost.finderDollars ?? 0)) * 100,
+	)
+	// one rate for each shared subject, or the complete total of a known legacy roster
+	let estimatedCents = mean(finishingCostsCents)
+	for (const [inspectionSubject, subjectBytes] of Object.entries(selectedSubjectBytes)) {
+		if (!subjectBytes) {
+			continue
+		}
+		// a unit cost from each comparable read
+		const centsPerWeightedByte = comparableInspectionCosts.flatMap((succeededInspectionCost) => {
+			const previousSubjectBytes = succeededInspectionCost.subjectBytes?.[inspectionSubject] ?? 0
+			if (!previousSubjectBytes) {
+				return []
+			}
+			// a measured zero-dollar subject stays free
+			const subjectDollars = succeededInspectionCost.subjectDollars?.[inspectionSubject]
+			if (subjectDollars !== undefined && subjectDollars >= 0) {
+				return [(100 * subjectDollars) / priceSubjectBytes(previousSubjectBytes)]
+			}
+
+			// a legacy total spread over its original subjects
+			const previousWeightedBytes = Object.values(succeededInspectionCost.subjectBytes ?? {}).reduce(
+				(weightedByteCount, priorSubjectBytes) => weightedByteCount + priceSubjectBytes(priorSubjectBytes),
+				0,
+			)
+			return previousWeightedBytes ? [(100 * (succeededInspectionCost.finderDollars ?? 0)) / previousWeightedBytes] : []
+		})
+		// the fitted rate for a subject absent from history
+		const defaultRate = projectedWeightedBytes
+			? (defaultEstimateCents - fixedEstimateCents) / projectedWeightedBytes
+			: 0
+		const subjectRate = centsPerWeightedByte.length ? mean(centsPerWeightedByte) : defaultRate
+		estimatedCents += priceSubjectBytes(subjectBytes) * subjectRate
+	}
+	// round once after combining all subjects
+	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(Number(estimatedCents.toFixed(6))))
+}
+
+// preserve a documented mix for each kind if only the repository tree is available
+function toProjectedSubjectBytes(inspectionKind: InspectionKind, inspectableBytes: number): Record<string, number> {
+	const subjectFractions: Record<string, number> = {
+		databaseQueries: 0.599,
+		frontendRenderingAndBundle: 0.099,
+		concurrencyAndJobs: 0.347,
+		aiCalls: 0.122,
+		capacityAndDeploys: 0.087,
+		agentReadiness: 0.732,
+		accessControl: 0.932,
+		inputHandling: 0.932,
+		cryptography: 0.538,
+		configuration: 0.9,
+		secrets: 0.925,
+		injection: 0.888,
+	}
+	return Object.fromEntries(
+		INSPECTION_KINDS[inspectionKind].subjects.map((subjectName) => [
+			subjectName,
+			Math.ceil(inspectableBytes * (subjectFractions[subjectName] ?? 1)),
+		]),
+	)
+}
+
+function mean(numbers: number[]): number {
+	return numbers.reduce((runningTotal, sampleValue) => runningTotal + sampleValue, 0) / numbers.length
 }

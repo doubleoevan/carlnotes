@@ -9,6 +9,7 @@ import type { StoredScanSourceResults, StoredSourceResult } from "@carlnotes/con
 import { stubConnectionPool, toAdminGateRows, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import * as dailySpendCutoffs from "@carlnotes/db/dailySpendCutoffs"
 import * as monthlyBudgetCutoffs from "@carlnotes/db/monthlyBudgetCutoffs"
+import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import * as litellm from "@carlnotes/models/litellm"
@@ -328,6 +329,34 @@ const STORED_SOURCE_RESULTS: StoredScanSourceResults = {
 	earlierFoundCount: 9,
 }
 
+// scan-1's own columns, and the Scan the note returns from them with its cost for an owner
+const SCAN_COLUMNS = {
+	id: "scan-1",
+	topicId: "topic-1",
+	ownerId: "owner-1",
+	status: "succeeded",
+	startedAt: "2026-12-08T17:00:00.000Z",
+	finishedAt: "2026-12-08T17:04:00.000Z",
+	foundCount: 9,
+	keptCount: 4,
+	filteredCount: 5,
+	cost: "0.120000",
+	scanSummary: "Carl's notes",
+}
+const SCAN_VIEW = {
+	id: "scan-1",
+	status: "succeeded",
+	startedAt: "2026-12-08T17:00:00.000Z",
+	finishedAt: "2026-12-08T17:04:00.000Z",
+	stoppedAt: null,
+	foundCount: 9,
+	keptCount: 4,
+	filteredCount: 5,
+	costDollars: 0.12,
+	error: null,
+	podcastEpisode: null,
+}
+
 // stub the connection pool to return one scan on a public topic owned by owner-1, with the stored results given, and
 // the access row of admin-1 as an admin's and of every other user as a free user's
 function stubScanNoteRows(storedSourceResults: unknown): void {
@@ -335,7 +364,7 @@ function stubScanNoteRows(storedSourceResults: unknown): void {
 	stubConnectionPool((sentQuery) => {
 		// the scan row with its topic's columns
 		if (sentQuery.text.includes('from "scans" inner join "topics"')) {
-			return [["Carl's notes", storedSourceResults, ...topicRow]]
+			return [[...toTableRow(scans, { ...SCAN_COLUMNS, sourceResults: storedSourceResults }), ...topicRow]]
 		}
 
 		// each user's access row, and no rows for any other query
@@ -358,8 +387,9 @@ test("the owner and an admin read every source result's cost, reason, and full l
 		earlierKeptCount: 4,
 		earlierFoundCount: 9,
 	}
-	expect(await readScanNote("owner-1")).toEqual({ scanSummary: "Carl's notes", sourceResults: ownerSourceResults })
-	expect(await readScanNote("admin-1")).toEqual({ scanSummary: "Carl's notes", sourceResults: ownerSourceResults })
+	const ownerScanNote = { scanSummary: "Carl's notes", sourceResults: ownerSourceResults, scan: SCAN_VIEW }
+	expect(await readScanNote("owner-1")).toEqual(ownerScanNote)
+	expect(await readScanNote("admin-1")).toEqual(ownerScanNote)
 })
 
 // a visitor gets the counts, statuses, modes, and times, a url Source by its host, and no cost or reason
@@ -376,6 +406,7 @@ test("a signed-out visitor reads no cost or reason and a url Source by its host"
 			earlierKeptCount: 4,
 			earlierFoundCount: 9,
 		},
+		scan: { ...SCAN_VIEW, costDollars: null },
 	})
 })
 
@@ -409,5 +440,5 @@ test("an unknown stored field never reaches the response", () => {
 test("a malformed stored value and an older scan both return no results", async () => {
 	expect(toSourceResultsView({ sources: "not a list" }, true)).toBeNull()
 	stubScanNoteRows(null)
-	expect(await readScanNote("owner-1")).toEqual({ scanSummary: "Carl's notes", sourceResults: null })
+	expect(await readScanNote("owner-1")).toEqual({ scanSummary: "Carl's notes", sourceResults: null, scan: SCAN_VIEW })
 })

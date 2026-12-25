@@ -37,6 +37,7 @@ export const RESERVED_USERNAMES = new Set([
 	"teams",
 	"activity",
 	"account",
+	"calendar",
 	"plans",
 	"privacy",
 	"trust",

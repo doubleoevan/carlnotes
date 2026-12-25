@@ -1,15 +1,14 @@
 import type { DayOfWeek, WeekOfMonth } from "@carlnotes/contracts/enums"
 import {
-	INSPECTION_DAY_OPTIONS,
 	INSPECTION_SCHEDULE_COPY,
-	INSPECTION_WEEK_OPTIONS,
 	type InspectionScheduleFieldProps,
 	toInspectionFrequencyOptions,
 } from "@carlnotes/core/lib/inspectionScheduleField"
+import { DAY_OF_WEEK_OPTIONS, WEEK_OF_MONTH_OPTIONS } from "@carlnotes/core/lib/topicSchedule"
 import { View } from "react-native"
 import { ChoiceSelect } from "@/components/common/ChoiceSelect"
 import { Text } from "@/components/primitives/text"
-import { ScheduleRow } from "@/components/topic/EditTopicFields"
+import { ScheduleRow, ScheduleTimeZoneLine } from "@/components/topic/EditTopicFields"
 
 /** Shows a monthly schedule and the weekly option when the owner’s plan allows it. */
 export function InspectionScheduleField({
@@ -22,6 +21,7 @@ export function InspectionScheduleField({
 	onScheduledTimeChange,
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
+	timeZoneLine,
 }: InspectionScheduleFieldProps) {
 	return (
 		<View className="gap-2">
@@ -49,7 +49,7 @@ export function InspectionScheduleField({
 							<ChoiceSelect
 								label={INSPECTION_SCHEDULE_COPY.weekLabel}
 								value={scheduledWeekOfMonth}
-								options={INSPECTION_WEEK_OPTIONS}
+								options={WEEK_OF_MONTH_OPTIONS}
 								isDisabled={isDisabled}
 								onChange={(week) => onScheduledWeekOfMonthChange(week as WeekOfMonth)}
 							/>
@@ -57,13 +57,14 @@ export function InspectionScheduleField({
 						<ChoiceSelect
 							label={INSPECTION_SCHEDULE_COPY.dayLabel}
 							value={scheduledDayOfWeek}
-							options={INSPECTION_DAY_OPTIONS}
+							options={DAY_OF_WEEK_OPTIONS}
 							isDisabled={isDisabled}
 							onChange={(day) => onScheduledDayOfWeekChange(day as DayOfWeek)}
 						/>
 					</>
 				}
 			/>
+			{timeZoneLine && <ScheduleTimeZoneLine {...timeZoneLine} />}
 		</View>
 	)
 }

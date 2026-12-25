@@ -6,7 +6,7 @@ import {
 	type TopicUpdatesListRowProps,
 } from "@carlnotes/core/components/TopicUpdatesList"
 import { toTopicPostTitle } from "@carlnotes/core/lib/topicPosts"
-import { Globe, Heart, type LucideIcon, MessageCircle, Mic, PenLine } from "lucide-react"
+import { CalendarDays, Globe, Heart, type LucideIcon, MessageCircle, Mic, PenLine } from "lucide-react"
 import { type ComponentProps, useState } from "react"
 import { DotSeparatedTexts } from "@/components/common/DotSeparatedTexts"
 import { Pagination } from "@/components/common/Pagination"
@@ -31,6 +31,7 @@ const NEWS_EVENT_ICONS: Record<NewsEventKind, LucideIcon> = {
 	comment: MessageCircle,
 	reaction: Heart,
 	finding: Globe,
+	scheduleChange: CalendarDays,
 }
 
 export const TOPIC_UPDATES_LIST_ELEMENTS: TopicUpdatesListElements = {

@@ -89,11 +89,12 @@ const QUERY_STRING_FIELDS = new Set(["url.query", "http.query", "query_string"])
 // a value that reads as a url or a path, whose query string starts at its "?" and its fragment at its "#"
 const URL_OR_PATH_PATTERN = /^(https?:\/\/|\/)/
 
-// private invitation and podcast-feed tokens in paths
+// private invitation, podcast-feed and calendar-feed tokens in paths
 const PRIVATE_TOKEN_PATH_PATTERNS = [
 	/(\/invite\/)[^/?#]+/g,
 	/(\/invites\/)[^/?#]+(?=\/(?:head|preview\.png)(?:$|[/?#]))/g,
 	/(\/podcast-feeds\/)[^/?#]+/g,
+	/(\/calendar-feeds\/)[^/?#]+/g,
 ]
 
 /**

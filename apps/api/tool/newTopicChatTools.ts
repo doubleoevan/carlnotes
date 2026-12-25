@@ -224,7 +224,7 @@ export function toCreateTopicText(createTopicFromDraftResult: CreateTopicFromDra
 	switch (createTopicFromDraftResult.status) {
 		// the topic, its first scan already under way
 		case "created":
-			return `Created ${createTopicFromDraftResult.name}. Its first brew is under way, and the reader is being taken to it.${toAddTeamText(createTopicFromDraftResult)}`
+			return `Created ${createTopicFromDraftResult.name}, brewing ${createTopicFromDraftResult.scheduleLabel}. Its first brew is under way, and the reader is being taken to it.${toAddTeamText(createTopicFromDraftResult)}`
 		// a topic draft not ready to save
 		case "incomplete":
 			return "The draft needs a title and a prompt first. Write them with draftTopic."

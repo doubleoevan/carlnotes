@@ -41,6 +41,8 @@ export type TopicEditSaveBinding = {
 	analyticsProperties?: AnalyticsProperties
 	// false if the edit names its own team change, so a topic made public or invite skips the default team
 	isDefaultTeamApplied?: boolean
+	// the time zone of the saver's device, which a changed schedule that names no time zone reads in
+	deviceTimeZone?: string
 }
 
 /**
@@ -177,7 +179,15 @@ async function saveTopicPromptEdit(
  * result text.
  */
 async function saveTopicFieldsEdit(
-	{ userId, topicId, origin, toolCalls, analyticsProperties, isDefaultTeamApplied }: TopicEditSaveBinding,
+	{
+		userId,
+		topicId,
+		origin,
+		toolCalls,
+		analyticsProperties,
+		isDefaultTeamApplied,
+		deviceTimeZone,
+	}: TopicEditSaveBinding,
 	topicFields: Parameters<typeof updateTopicFields>[0]["topicFields"],
 ): Promise<string> {
 	// count the call before the write. a failed write still counts
@@ -189,6 +199,7 @@ async function saveTopicFieldsEdit(
 		promptVersionOrigin: origin,
 		analyticsProperties,
 		isDefaultTeamApplied,
+		deviceTimeZone,
 	})
 	if (updateTopicFieldsResult.status !== "saved") {
 		toolCalls.topicSaveRejections.push(

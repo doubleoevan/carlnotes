@@ -2,9 +2,10 @@ import { DAILY_TOPICS_USED_LABEL } from "@carlnotes/contracts/scanFailure"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { INSPECTION_CLIPBOARD_COPY, toClipboardWorkspaces } from "@carlnotes/core/lib/inspectionRepositoryLine"
-import { toInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
+import { toTopicInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
 import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
-import { toAgeLabel, toDollarLabel, toDurationLabel, toScheduleLabel } from "@carlnotes/core/lib/labels"
+import { toAgeLabel, toDollarLabel, toDurationLabel } from "@carlnotes/core/lib/labels"
+import { toDeviceScheduleLabel } from "@carlnotes/core/lib/topicSchedule"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import type { ReactNode } from "react"
 import { View } from "react-native"
@@ -33,9 +34,7 @@ export function TopicSettingsCard({ topic, personalSources }: { topic: TopicResp
 		<CollapsibleSection title="Artisanal Blend" hasClosedDivider>
 			<View className={INFO_CARD_CLASS}>
 				<InfoSection label="Frequency" isFirst>
-					<Text className="text-sm">
-						{toScheduleLabel(topic.frequency, topic.scheduledTime, topic.scheduledDayOfWeek)}
-					</Text>
+					<Text className="text-sm">{toDeviceScheduleLabel(topic)}</Text>
 					{/* paused daily frequency */}
 					{topic.isDailyFrequencyPaused ? (
 						<Text className="text-xs text-muted-foreground">
@@ -83,13 +82,7 @@ function InspectionClipboardCard({
 	inspectionKind: NonNullable<TopicResponse["inspectionKind"]>
 }) {
 	// the schedule's line, and the workspaces section, which an api older than the field leaves out
-	const scheduleLabel = toInspectionScheduleLabel({
-		frequency: topic.inspectionRepository?.frequency,
-		inspectionKind,
-		scheduledTime: topic.scheduledTime,
-		scheduledDayOfWeek: topic.scheduledDayOfWeek,
-		scheduledWeekOfMonth: topic.inspectionRepository?.scheduledWeekOfMonth,
-	})
+	const scheduleLabel = toTopicInspectionScheduleLabel(topic, inspectionKind)
 	const workspaces = toClipboardWorkspaces(topic.inspectionRepository)
 	// the sections as a keyed list, because the dashed lines go between the items of a list and not a fragment's
 	const clipboard = [

@@ -1,8 +1,10 @@
+import { toDeviceTimeZone } from "@carlnotes/client/deviceTimeZone"
 import { maxTopicFindingsOptions, type Visibility, visibilities } from "@carlnotes/contracts/enums"
 import { CUSTOM_SOURCE_OPTIONS, DEFAULT_SOURCES } from "@carlnotes/contracts/sources"
+import { UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import type { AddTopicSourcePayload, TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import { MAX_TOPIC_SOURCES, TOPIC_NAME_CHARS, TOPIC_PROMPT_CHARS } from "@carlnotes/contracts/topics"
-import { useId, useRef } from "react"
+import { useId, useRef, useState } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { ScrollBox } from "@/components/common/ScrollBox"
 import { Button } from "@/components/primitives/button"
@@ -38,6 +40,10 @@ export function TopicDraftEditor({
 	const { topicDraftOptions } = useMcpViewData()
 	const sourceCount = countMcpTopicDraftSources(topicDraft.sources)
 	const sourceIds = useRef(new WeakMap<AddTopicSourcePayload, string>())
+	// a schedule change reads in the device's time zone, and a draft that names no time zone is stored in UTC
+	const [deviceTimeZone] = useState(toDeviceTimeZone)
+	const changeSchedule = (scheduleFields: Partial<TopicDraft>): void =>
+		onChange({ ...topicDraft, ...scheduleFields, scheduledTimeZone: deviceTimeZone })
 	const toSourceId = (source: AddTopicSourcePayload): string => {
 		const existingId = sourceIds.current.get(source)
 		if (existingId) {
@@ -91,15 +97,22 @@ export function TopicDraftEditor({
 				{/* scheduling keeps server-side plan validation */}
 				<ScheduleFields
 					frequency={topicDraft.frequency}
-					onFrequencyChange={(frequency) => onChange({ ...topicDraft, frequency })}
+					onFrequencyChange={(frequency) => changeSchedule({ frequency })}
 					hasDailySlot
 					dailyTopicsRemaining={undefined}
 					dailyTopicLimit={undefined}
 					shouldShowQuota={false}
 					scheduledTime={topicDraft.scheduledTime}
-					onScheduledTimeChange={(scheduledTime) => onChange({ ...topicDraft, scheduledTime })}
+					onScheduledTimeChange={(scheduledTime) => changeSchedule({ scheduledTime })}
 					scheduledDayOfWeek={topicDraft.scheduledDayOfWeek}
-					onScheduledDayOfWeekChange={(scheduledDayOfWeek) => onChange({ ...topicDraft, scheduledDayOfWeek })}
+					onScheduledDayOfWeekChange={(scheduledDayOfWeek) => changeSchedule({ scheduledDayOfWeek })}
+					scheduledWeekOfMonth={topicDraft.scheduledWeekOfMonth}
+					onScheduledWeekOfMonthChange={(scheduledWeekOfMonth) => changeSchedule({ scheduledWeekOfMonth })}
+					timeZoneLine={{
+						scheduledTimeZone: topicDraft.scheduledTimeZone ?? UTC_TIME_ZONE,
+						deviceTimeZone,
+						onUseDeviceTimeZone: () => changeSchedule({}),
+					}}
 				/>
 				<div>
 					<FieldLabel htmlFor={`${id}-findings`}>Max findings</FieldLabel>

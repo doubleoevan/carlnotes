@@ -89,9 +89,27 @@ const STORY_KIND_ROWS: Omit<NewsEvent, "id" | "occurredAt" | "topicId" | "topicN
 	},
 ]
 
+// the week's oldest row, a teammate's move of every Scan, which reads the same in every time zone. it closes the week
+// so the five kinds above keep their pages
+const STORY_SCHEDULE_CHANGE_ROW: (typeof STORY_KIND_ROWS)[number] = {
+	...STORY_ROW_DEFAULTS,
+	kind: "scheduleChange",
+	path: "/calendar",
+	actor: { userId: "user-maria", username: "maria" },
+	scheduleChange: {
+		kind: "moveAll",
+		movedTo: "2026-11-09T22:00:00.000Z",
+		scheduledSlotDate: null,
+		scheduleSentence: "Daily at 2:00 PM PT",
+	},
+}
+
 // the week's rows, each an hour older than the one before it. a Finding's row has no image, so its kind's icon shows
 const STORY_NEWS_EVENTS: NewsEvent[] = Array.from({ length: STORY_ROW_COUNT }, (_, i) => {
-	const kindRow = STORY_KIND_ROWS[i % STORY_KIND_ROWS.length] as (typeof STORY_KIND_ROWS)[number]
+	const kindRow =
+		i === STORY_ROW_COUNT - 1
+			? STORY_SCHEDULE_CHANGE_ROW
+			: (STORY_KIND_ROWS[i % STORY_KIND_ROWS.length] as (typeof STORY_KIND_ROWS)[number])
 	return {
 		...kindRow,
 		...STORY_TOPIC,

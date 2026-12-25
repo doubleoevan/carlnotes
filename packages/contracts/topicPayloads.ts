@@ -11,7 +11,7 @@ import {
 } from "./enums"
 import { socialId } from "./social"
 import { customSourceKeys, defaultSourceKeys } from "./sources"
-import { scheduledTimePayload } from "./time"
+import { scheduledTimePayload, timeZonePayload } from "./time"
 import {
 	MAX_ATTACHMENT_CONTEXT_CHARS,
 	MAX_DRAFT_INVITES,
@@ -40,6 +40,9 @@ const maxTopicFindingsPayload = z
 	.number()
 	.refine((value) => (maxTopicFindingsOptions as readonly number[]).includes(value))
 
+// a Topic's schedule version, which each schedule write names so a write from a stale read is refused
+export const scheduleVersionPayload = z.number().int().nonnegative()
+
 // the settings that a topic and a topic draft both have. each is optional, so a call names only the settings it changes
 export const topicSettingsShape = {
 	name: z.string().trim().min(1).max(TOPIC_NAME_CHARS).optional(),
@@ -48,6 +51,9 @@ export const topicSettingsShape = {
 	frequency: z.enum(frequencies).optional(),
 	scheduledTime: scheduledTimePayload.optional(),
 	scheduledDayOfWeek: z.enum(daysOfWeek).optional(),
+	// a monthly Topic's week of the month, and the time zone the schedule is read in, from the device that saves it
+	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
+	scheduledTimeZone: timeZonePayload.optional(),
 	maxTopicFindings: maxTopicFindingsPayload.optional(),
 }
 
@@ -91,6 +97,9 @@ export const topicDraftPayload = z.object({
 	frequency: z.enum(frequencies).default("weekly"),
 	scheduledTime: scheduledTimePayload.default("09:00"),
 	scheduledDayOfWeek: z.enum(daysOfWeek).default("wednesday"),
+	scheduledWeekOfMonth: z.enum(weeksOfMonth).default("first"),
+	// the device's time zone, which the saved schedule is read in. absent from an app older than the field
+	scheduledTimeZone: timeZonePayload.optional(),
 	maxTopicFindings: maxTopicFindingsPayload.default(10),
 	// whether the topic's podcast is on. absent on an instance with no speech model, which has no podcast
 	isPodcastEnabled: z.boolean().optional(),
@@ -135,9 +144,13 @@ export const updateTopicPayload = z.object({
 	frequency: z.enum(frequencies),
 	scheduledTime: scheduledTimePayload,
 	scheduledDayOfWeek: z.enum(daysOfWeek),
-	// an inspection Topic's week of the month, which any other topic leaves out
+	// an inspection Topic's frequency, and the week of the month of an inspection Topic or a monthly Topic
 	scheduledFrequency: z.enum(scheduledInspectionFrequencies).optional(),
 	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
+	// the device's time zone, which a changed schedule is read in, and the schedule version the editor read. absent
+	// from an app older than the fields
+	scheduledTimeZone: timeZonePayload.optional(),
+	scheduleVersion: scheduleVersionPayload.optional(),
 	visibility: z.enum(visibilities),
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: maxTopicFindingsPayload,

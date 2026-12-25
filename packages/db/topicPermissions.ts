@@ -167,8 +167,11 @@ export function toPersonalSourcesTopicFilter(userId: string | SQLWrapper): SQL {
 	return sql`(${toEditableTopicFilter(userId)} and ${topics.inspectionKind} is null)`
 }
 
-// require active membership for both the sender and the owning Team's Topic owner
-function toOwningTeamEditFilter(userId: string | SQLWrapper): SQL {
+/**
+ * Returns the filter for the Topics a user may edit in SQL: their own, and their owning Team's while the Topic's owner
+ * and the user are both active members.
+ */
+export function toOwningTeamEditFilter(userId: string | SQLWrapper): SQL {
 	return sql`(${topics.ownerId} = ${userId} or (
 		exists (select 1 from ${teamMembers} where ${teamMembers.teamId} = ${topics.teamId}
 			and ${teamMembers.userId} = ${userId} and ${teamMembers.isActive} = true)

@@ -1,6 +1,7 @@
 import { type DashboardPageName, isTeamDashboardPath, toDashboardPageLinks } from "@carlnotes/contracts/dashboards"
 import { toPlatformDashboardWindow } from "@carlnotes/contracts/platformDashboard"
 import { toProfilePageTitle } from "@carlnotes/contracts/profilePage"
+import { SCAN_CALENDAR_PATH } from "@carlnotes/contracts/scanCalendar"
 import { toProfilePath } from "@carlnotes/contracts/seo"
 import type { ComponentType, ReactNode } from "react"
 
@@ -13,6 +14,7 @@ type UserMenuIcon =
 	| "Teams"
 	| "Activity"
 	| "Account"
+	| "Calendar"
 	| DashboardPageName
 	| "Plans"
 	| "Brew with Carl"
@@ -74,6 +76,7 @@ export function UserMenuItems({
 		{ label: "Teams", href: "/teams", badgeLabel: "Teams" },
 		{ label: "Activity", href: "/activity", badgeLabel: "Activity" },
 		{ label: "Account", href: "/account", badgeLabel: null },
+		{ label: "Calendar", href: SCAN_CALENDAR_PATH, badgeLabel: null },
 	]
 	// the Dashboard pages: the user's own Topic and Podcast Dashboards, and Team Dashboard, which opens their first team's
 	// and stays selected on any team's

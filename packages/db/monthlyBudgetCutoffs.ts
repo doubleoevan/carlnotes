@@ -10,7 +10,7 @@ import {
 	toMonthlyBudgetCutoffs,
 	userBudgetCents,
 } from "@carlnotes/contracts/plans"
-import { DAY_MS, isUtcWeekend } from "@carlnotes/contracts/time"
+import { DAY_MS, isUtcWeekend, toNextUtcMonthStart } from "@carlnotes/contracts/time"
 import { and, desc, eq, type SQL, sql } from "drizzle-orm"
 import { loadDailyTopicsForOwners, loadDailyTopicsWithinLimit } from "./dailyTopicLimits"
 import { db } from "./index"
@@ -201,7 +201,7 @@ export function toDailyScanCentsLeft({
 }): number {
 	// the mean scan cost, and the days and weekdays until the month that resets the budget
 	const meanScanCents = toMeanCostCents(recentScanCostDollars) ?? SCAN_COST_CENTS
-	const nextMonthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+	const nextMonthStartMs = toNextUtcMonthStart(now).getTime()
 	const daysLeft = (nextMonthStartMs - now.getTime()) / DAY_MS
 	const weekdaysLeft = toWeekdaysLeft(now, nextMonthStartMs)
 	return (dailyTopicCount * daysLeft + weekdaysTopicCount * weekdaysLeft) * meanScanCents

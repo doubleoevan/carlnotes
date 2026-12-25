@@ -123,6 +123,27 @@ test("the daily Topics on weekly scans are those of owners past the cutoff that 
 	expect(sentQueries[0]?.values).not.toContain("d")
 })
 
+// the cutoff turns daily Scans weekly and never reaches a biweekly or a monthly Topic, so neither runs more often than
+// its own slot
+test("an owner past the cutoff keeps a biweekly and a monthly Topic at their own slots", async () => {
+	// owner-1 is past the daily scans cutoff and holds only a biweekly and a monthly Topic
+	stubRedisClient()
+	const sentQueries = stubConnectionPool(() => [["a"]])
+	const isCutoffPassedSpy = spyOn(monthlyBudgetCutoffs, "loadDailyScansCutoffPassedByUserId").mockResolvedValue(
+		new Map([["owner-1", true]]),
+	)
+	const scheduledTopics = [
+		{ ...toScheduledTopic("a"), frequency: "biweekly" as const },
+		{ ...toScheduledTopic("b"), frequency: "monthly" as const },
+	]
+
+	// no cutoff read and no Scan read, so the sweep starts each only at its slot
+	const now = new Date("2026-10-20T00:00:00Z")
+	expect(await loadDailyTopicOnWeeklyScanIds(scheduledTopics, now)).toEqual(new Set())
+	expect(isCutoffPassedSpy).not.toHaveBeenCalled()
+	expect(sentQueries).toHaveLength(0)
+})
+
 // an owner's daily scans cutoff is cached in Redis, so a second sweep within the hour reads no cutoff
 test("a second sweep within the hour reads no daily scans cutoff", async () => {
 	// owner-1 is past the daily scans cutoff, and their daily topic a scanned this week

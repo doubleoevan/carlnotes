@@ -29,11 +29,13 @@ import { loadModelRoomQuestionChars } from "./roomQuestion"
 import { notifyChatRoomMessage } from "./roomStream"
 import { postModelRejection, runModelChatRoomTurn } from "./roomTurns"
 
-// what a post reports with, and whether the chat message was spoken, which marks it and carl's reply
+// what a post reports with, whether the chat message was spoken, which marks it and carl's reply, and the time zone of
+// the poster's device, which a schedule edit that the chat message agrees to reads in
 export type PostChatRoomMessageOptions = {
 	customerChat?: CustomerChat
 	analyticsProperties?: AnalyticsProperties
 	isSpoken?: boolean
+	deviceTimeZone?: string
 }
 
 /**
@@ -49,7 +51,7 @@ export async function postChatRoomMessage(
 	content: string,
 	replyToChatMessageId: number | null,
 	attachments: ChatAttachment[],
-	{ analyticsProperties, isSpoken = false, customerChat }: PostChatRoomMessageOptions = {},
+	{ analyticsProperties, isSpoken = false, customerChat, deviceTimeZone }: PostChatRoomMessageOptions = {},
 ): Promise<{ chatMessageId: number; rejectionReason: string | null } | ChatRoomAttachmentRejection | null> {
 	const chatRoom = await loadChatRoom(userId, topicId, teamId)
 	if (!chatRoom) {
@@ -110,7 +112,7 @@ export async function postChatRoomMessage(
 	// carl's chat turn runs after the post returns, its chat messages read serialized by the chat room lock.
 	// its reservation is released once the turn has saved its spend row or failed
 	if (isModelChatTurn) {
-		runModelChatRoomTurn(userId, chatRoom.topic, teamId, chatMessageId, customerChat)
+		runModelChatRoomTurn(userId, chatRoom.topic, teamId, chatMessageId, customerChat, deviceTimeZone)
 			.catch(async (error) => {
 				if (!isBudgetRejection(error)) {
 					reportError(new Error("Chat room reply failed"), "chat", { teamId })

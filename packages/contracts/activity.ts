@@ -21,7 +21,7 @@ const activityScan = z.object({
 	finishedAt: z.string().nullable(),
 	// set if the user stopped the scan, which the recap line reads
 	stoppedAt: z.string().nullable(),
-	// what the scan found, kept, and cost
+	// what the scan found and kept, and what it cost with the podcast episode and the film it led to
 	foundCount: z.number(),
 	keptCount: z.number(),
 	costCents: z.number(),
@@ -46,6 +46,7 @@ export const ownerTopic = z.object({
 	subscriberCount: z.number(),
 	createdAt: z.string(),
 	updatedAt: z.string(),
+	// what the topic cost this month: its scans with what they led to, or an inspection topic's inspections
 	monthCostCents: z.number(),
 	// how many emails the topic sent this month that resend accepted
 	monthEmailCount: z.number(),

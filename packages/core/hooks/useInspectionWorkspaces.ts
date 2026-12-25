@@ -3,7 +3,7 @@ import {
 	sendInspectionRepositoryModulePaths,
 } from "@carlnotes/client/inspectionClient"
 import { DEFAULT_INSPECTION_MODEL, type InspectionKind, type UnknownCase } from "@carlnotes/contracts/enums"
-import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionSchedule"
+import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionEstimates"
 import { INSPECTION_SIZE_LIMIT_BYTES, type RepositoryModule } from "@carlnotes/contracts/inspections"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"

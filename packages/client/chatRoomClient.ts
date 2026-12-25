@@ -14,6 +14,7 @@ import {
 } from "@carlnotes/contracts/chat"
 import type { ChatAttachment } from "@carlnotes/contracts/payloads"
 import { ApiResponseError, apiClient, fetchApi, readApiErrorMessage, readApiResponse } from "./apiClient"
+import { toDeviceTimeZone } from "./deviceTimeZone"
 
 /**
  * Loads the chat room's latest chat messages. Null means this user has no chat room here, "failed" means a server or
@@ -120,7 +121,8 @@ export async function sendChatRoomMessage({
 				})
 			: await apiClient().api.topics[":id"].rooms[":teamId"].$post({
 					param: { id: topicId, teamId },
-					json: { content, replyToChatMessageId, attachments, isSpoken },
+					// the device's time zone, which a schedule edit that this chat message agrees to reads in
+					json: { content, replyToChatMessageId, attachments, isSpoken, scheduledTimeZone: toDeviceTimeZone() },
 				})
 	// only the errors the route names are attachment problems. anything else the validator rejected is a plain failure
 	if (response.status === 400) {

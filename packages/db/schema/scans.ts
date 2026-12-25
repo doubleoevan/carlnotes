@@ -58,6 +58,9 @@ export const scans = pgTable(
 		stoppedAt: timestamp("stopped_at", { withTimezone: true }),
 		// true if the owner triggered this scan by hand with "Run now". scheduled and seeded scans stay false
 		isManual: boolean("is_manual").notNull().default(false),
+		// the Scheduled Slot a scheduled Scan recorded, by the instant its schedule named. null for a manual and a
+		// first Scan
+		scheduledSlotAt: timestamp("scheduled_slot_at", { withTimezone: true }),
 		// what it cost and how many resources the scan found, kept, and filtered
 		cost: numeric("cost", { precision: 12, scale: 6 }).notNull().default("0"),
 		foundCount: integer("found_count").notNull().default(0),
@@ -98,6 +101,10 @@ export const scans = pgTable(
 		// the few Scans still running, oldest first, which the sweep reads for the ones no worker was sent and the
 		// reaper for the ones that went quiet
 		index("scans_running_started_idx").on(table.startedAt, table.id).where(sql`${table.status} = 'running'`),
+		// a Topic's recorded Scheduled Slots, which the sweep reads for the current period
+		index("scans_topic_scheduled_slot_idx")
+			.on(table.topicId, table.scheduledSlotAt)
+			.where(sql`${table.scheduledSlotAt} is not null`),
 	],
 )
 

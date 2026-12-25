@@ -60,7 +60,7 @@ async function postChatRoomMessageRoute(
 	}
 
 	// the post, after the Terms, the chat room's access, and the moderation
-	const { content, replyToChatMessageId, attachments, isSpoken } = context.req.valid("json")
+	const { content, replyToChatMessageId, attachments, isSpoken, scheduledTimeZone } = context.req.valid("json")
 	const postResult = await postCheckedChatRoomMessage({
 		userId,
 		isTermsCurrent: isSessionTermsCurrent(context),
@@ -71,6 +71,7 @@ async function postChatRoomMessageRoute(
 		attachments,
 		analyticsProperties: toAnalyticsProperties(context),
 		isSpoken,
+		deviceTimeZone: scheduledTimeZone,
 	})
 
 	// the posted chat message, or the response for why nothing posted

@@ -5,7 +5,18 @@ import { UserMenuItems as SharedUserMenuItems, type UserMenuElements } from "@ca
 import { useUserMenuUpdateBadges } from "@carlnotes/core/hooks/useUpdateCounts"
 import { cn } from "@carlnotes/nightshift/classNames"
 import { useLocation } from "@tanstack/react-router"
-import { Activity, BookOpen, Coffee, Columns3Cog, Laptop, LogOut, ShieldUser, User, Users } from "lucide-react"
+import {
+	Activity,
+	BookOpen,
+	CalendarDays,
+	Coffee,
+	Columns3Cog,
+	Laptop,
+	LogOut,
+	ShieldUser,
+	User,
+	Users,
+} from "lucide-react"
 import { useState } from "react"
 import { UserAvatar } from "@/components/branding/UserAvatar"
 import { AnchorLink } from "@/components/common/AnchorLink"
@@ -149,6 +160,7 @@ const MENU_ICONS = {
 	Teams: Users,
 	Activity,
 	Account: User,
+	Calendar: CalendarDays,
 	...toValuesByDashboardPageName(DASHBOARD_PAGE_ICONS),
 	Plans: Columns3Cog,
 	"What CarlNotes Is": BookOpen,

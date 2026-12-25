@@ -26,6 +26,7 @@ import {
 	type TopicFeed,
 	toToolTopicId,
 } from "./results"
+import { registerScanCalendarTools } from "./scanCalendarTools"
 import { registerScanTools } from "./scanTools"
 import { searchForTool, toSearchText } from "./searchResults"
 import { registerSocialTools } from "./socialTools"
@@ -84,8 +85,9 @@ export function registerTools(registerToolsOptions: RegisterToolsOptions): void 
 	registerNewsTool(registerToolsOptions)
 	registerTopicPostTools(registerToolsOptions)
 	registerDashboardTool(registerToolsOptions)
-	// register the inspection tools last, so every tool before them keeps its place
+	// register the inspection tools, then the calendar tools last
 	registerInspectionTools(registerToolsOptions)
+	registerScanCalendarTools(registerToolsOptions)
 }
 
 // register the read tools, the site search, and the consumed write

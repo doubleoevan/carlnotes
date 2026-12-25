@@ -1,22 +1,30 @@
 import {
+	DAY_OF_WEEK_OPTIONS,
 	FREQUENCY_OPTIONS,
 	isPlanLimitedFrequency,
+	SCHEDULED_DAY_LABEL,
+	SCHEDULED_WEEK_LABEL,
+	type ScheduleTimeZoneLineProps,
 	toDailyTopicQuotaDescription,
 	toDailyTopicQuotaLabel,
+	toScheduledDayFields,
+	toScheduleTimeZoneLine,
+	WEEK_OF_MONTH_OPTIONS,
 } from "@carlnotes/core/lib/topicSchedule"
 
 export { hasDailySlotLeft } from "@carlnotes/core/lib/topicSchedule"
 
-import { type DayOfWeek, daysOfWeek, type Frequency } from "@carlnotes/contracts/enums"
+import type { DayOfWeek, Frequency, WeekOfMonth } from "@carlnotes/contracts/enums"
 import { ADMIN_QUOTA } from "@carlnotes/contracts/plans"
+import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
-import { capitalize } from "@carlnotes/core/lib/labels"
 import { useNavigate } from "@tanstack/react-router"
 import { Coffee, X } from "lucide-react"
 import { useId, useState } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { InviteEditor } from "@/components/invite/InviteEditor"
+import { Button } from "@/components/primitives/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
 import { FULL_SOURCES_NOTE } from "./AddSourceButtons"
@@ -24,7 +32,8 @@ import { ScanQuotaLink } from "./ScanQuotaLink"
 import { TimePicker } from "./TimePicker"
 import { TopicTeamSelect } from "./TopicTeamSelect"
 
-// the frequency select, the scheduled-time picker, and the day select (weekly only)
+// the frequency select, the scheduled-time picker, the week select for a monthly scan, the day select for a weekly,
+// biweekly or monthly scan, and the time zone line if the schedule's time zone is not the device's
 export function ScheduleFields({
 	frequency,
 	onFrequencyChange,
@@ -35,6 +44,9 @@ export function ScheduleFields({
 	onScheduledTimeChange,
 	scheduledDayOfWeek,
 	onScheduledDayOfWeekChange,
+	scheduledWeekOfMonth,
+	onScheduledWeekOfMonthChange,
+	timeZoneLine,
 	shouldShowQuota = true,
 }: {
 	frequency: Frequency
@@ -46,6 +58,9 @@ export function ScheduleFields({
 	onScheduledTimeChange: (scheduledTime: string) => void
 	scheduledDayOfWeek: DayOfWeek
 	onScheduledDayOfWeekChange: (dayOfWeek: DayOfWeek) => void
+	scheduledWeekOfMonth: WeekOfMonth
+	onScheduledWeekOfMonthChange: (weekOfMonth: WeekOfMonth) => void
+	timeZoneLine?: ScheduleTimeZoneLineProps
 	shouldShowQuota?: boolean
 }) {
 	// the navigate that opens the plans page on a pick of a plan-limited frequency, the id that ties the label to the
@@ -67,6 +82,23 @@ export function ScheduleFields({
 		}
 	}
 
+	// the day fields the frequency shows, and the day select, which a weekly and a monthly scan both show
+	const scheduledDayFields = toScheduledDayFields(frequency)
+	const dayOfWeekSelect = (
+		<Select value={scheduledDayOfWeek} onValueChange={(day) => onScheduledDayOfWeekChange(day as DayOfWeek)}>
+			<SelectTrigger className="w-32" aria-label={SCHEDULED_DAY_LABEL}>
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				{DAY_OF_WEEK_OPTIONS.map((dayOption) => (
+					<SelectItem key={dayOption.value} value={dayOption.value}>
+						{dayOption.label}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	)
+
 	return (
 		<div>
 			{/* how many daily slots the plan has left, so the user sees their limit before they select a frequency */}
@@ -83,7 +115,8 @@ export function ScheduleFields({
 					open={isFrequencyListOpen}
 					onOpenChange={setIsFrequencyListOpen}
 				>
-					<SelectTrigger id={frequencySelectId} className="w-32">
+					{/* wide enough for "Every 2 weeks" */}
+					<SelectTrigger id={frequencySelectId} className="w-36">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
@@ -93,23 +126,55 @@ export function ScheduleFields({
 					</SelectContent>
 				</Select>
 				<TimePicker scheduledTime={scheduledTime} onChange={onScheduledTimeChange} />
-				{/* the day only matters for a weekly scan, so it's hidden otherwise */}
-				{frequency === "weekly" && (
-					<Select value={scheduledDayOfWeek} onValueChange={(day) => onScheduledDayOfWeekChange(day as DayOfWeek)}>
-						<SelectTrigger className="w-32" aria-label="Scheduled day of week">
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							{daysOfWeek.map((dayOption) => (
-								<SelectItem key={dayOption} value={dayOption}>
-									{capitalize(dayOption)}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
+				{/* a weekly or biweekly scan's day sits beside the time, and a monthly scan's week and day take their own line,
+				    so they read together as "Second Wednesday" */}
+				{scheduledDayFields === "dayOfWeek" && dayOfWeekSelect}
+				{scheduledDayFields === "weekOfMonthAndDayOfWeek" && (
+					<div className="flex basis-full gap-2">
+						<Select
+							value={scheduledWeekOfMonth}
+							onValueChange={(week) => onScheduledWeekOfMonthChange(week as WeekOfMonth)}
+						>
+							<SelectTrigger className="w-32" aria-label={SCHEDULED_WEEK_LABEL}>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{WEEK_OF_MONTH_OPTIONS.map((weekOption) => (
+									<SelectItem key={weekOption.value} value={weekOption.value}>
+										{weekOption.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						{dayOfWeekSelect}
+					</div>
 				)}
 			</div>
+			{timeZoneLine && <ScheduleTimeZoneLine {...timeZoneLine} />}
 		</div>
+	)
+}
+
+/**
+ * Names the schedule's time zone if it is not the device's, with the button that moves the schedule to the device's
+ * time zone at the same clock time.
+ */
+export function ScheduleTimeZoneLine({
+	scheduledTimeZone,
+	deviceTimeZone,
+	onUseDeviceTimeZone,
+}: ScheduleTimeZoneLineProps) {
+	const timeZoneLine = toScheduleTimeZoneLine({ scheduledTimeZone, deviceTimeZone })
+	if (!timeZoneLine) {
+		return null
+	}
+	return (
+		<p className="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-2 text-xs">
+			{timeZoneLine.text}
+			<Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onUseDeviceTimeZone}>
+				{timeZoneLine.buttonLabel}
+			</Button>
+		</p>
 	)
 }
 
@@ -151,7 +216,7 @@ function DailyTopicQuotaLink({
  */
 export function FrequencyOption({ frequency, hasDailySlot }: { frequency: Frequency; hasDailySlot: boolean }) {
 	if (!isPlanLimitedFrequency({ frequency, hasDailySlot })) {
-		return <SelectItem value={frequency}>{capitalize(frequency)}</SelectItem>
+		return <SelectItem value={frequency}>{toFrequencyLabel(frequency)}</SelectItem>
 	}
 	return (
 		<Tooltip>
@@ -159,7 +224,7 @@ export function FrequencyOption({ frequency, hasDailySlot }: { frequency: Freque
 			    reaches the select */}
 			<TooltipTrigger asChild>
 				<SelectItem value={frequency} aria-disabled="true" className="cursor-pointer opacity-50">
-					{capitalize(frequency)}
+					{toFrequencyLabel(frequency)}
 					{/* a coffee cup where the check mark sits, marking a frequency the plan has to buy */}
 					<span className="absolute right-2 flex size-3.5 items-center justify-center">
 						<Coffee className="size-4" />

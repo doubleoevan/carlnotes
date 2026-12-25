@@ -126,5 +126,7 @@ export function toFencedNewsEvent(
 		reactionType: newsEvent.reactionType,
 		reactionCount: newsEvent.reactionCount,
 		commentAuthorUsername: toFencedUsername(toFencedText, newsEvent.commentAuthor),
+		// a Schedule Change's move, skip, or new schedule, in Carl's own words and instants
+		...(newsEvent.scheduleChange ? { scheduleChange: newsEvent.scheduleChange } : {}),
 	}
 }

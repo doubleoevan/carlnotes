@@ -9,6 +9,7 @@ import { cn } from "@carlnotes/nightshift/classNames"
 import {
 	Activity,
 	BookOpen,
+	CalendarDays,
 	Coffee,
 	Columns3Cog,
 	Laptop,
@@ -34,6 +35,7 @@ const MENU_ICONS = {
 	Teams: Users,
 	Activity,
 	Account: User,
+	Calendar: CalendarDays,
 	...toValuesByDashboardPageName(DASHBOARD_PAGE_ICONS),
 	Plans: Columns3Cog,
 	"What CarlNotes Is": BookOpen,

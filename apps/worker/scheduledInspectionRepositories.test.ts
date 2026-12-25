@@ -11,6 +11,7 @@ import {
 	addDueInspectionRepository,
 	type FakeInspection,
 	fakeInspections,
+	fakeScheduleChanges,
 	NOW,
 	quietRepositoryIds,
 	readRepositoryIds,
@@ -151,6 +152,56 @@ test("a scheduled Inspection on March's first Monday holds the Topic until April
 	// not due on April's first Monday before 9:00, and due after it
 	expect((await runScheduledInspectionsStage(new Date("2026-04-06T08:30:00Z"))).scheduled).toBe(0)
 	await runScheduledInspectionsStage(new Date("2026-04-06T09:30:00Z"))
+	expect(startedTopicIds).toEqual(["topic-1"])
+})
+
+test("a moved Inspection is due at its new time, and not at its old one", async () => {
+	// March's scheduled Inspection, and April's first Monday moved to Wednesday the 8th at 15:00
+	addDueInspectionRepository("topic-1")
+	Object.assign(fakeInspections[0] as FakeInspection, { startedAt: new Date("2026-03-02T09:00:00Z") })
+	fakeScheduleChanges.push({
+		topicId: "topic-1",
+		kind: "move",
+		scheduledSlotDate: "2026-04-06",
+		movedTo: new Date("2026-04-08T15:00:00Z"),
+	})
+
+	// not due on Monday after 9:00, and due on Wednesday after 15:00
+	expect((await runScheduledInspectionsStage(new Date("2026-04-06T09:30:00Z"))).scheduled).toBe(0)
+	await runScheduledInspectionsStage(new Date("2026-04-08T15:30:00Z"))
+	expect(startedTopicIds).toEqual(["topic-1"])
+})
+
+test("a skipped Inspection is not due that month, and the next month's is", async () => {
+	// March's scheduled Inspection, and April's first Monday skipped
+	addDueInspectionRepository("topic-1")
+	Object.assign(fakeInspections[0] as FakeInspection, { startedAt: new Date("2026-03-02T09:00:00Z") })
+	fakeScheduleChanges.push({ topicId: "topic-1", kind: "skip", scheduledSlotDate: "2026-04-06", movedTo: null })
+
+	// nothing is due in April, and May's first Monday, the 4th, is due at 9:00
+	expect((await runScheduledInspectionsStage(new Date("2026-04-06T09:30:00Z"))).scheduled).toBe(0)
+	expect((await runScheduledInspectionsStage(new Date("2026-04-20T09:30:00Z"))).scheduled).toBe(0)
+	await runScheduledInspectionsStage(new Date("2026-05-04T09:30:00Z"))
+	expect(startedTopicIds).toEqual(["topic-1"])
+})
+
+test("a Los Angeles Topic's last Monday at 6:00 PM is due in its own zone, after the UTC month has turned", async () => {
+	// October's scheduled Inspection, and a schedule of the last Monday at 6:00 PM in Los Angeles
+	addDueInspectionRepository("topic-1", {
+		schedule: {
+			scheduledTime: "18:00:00",
+			scheduledDayOfWeek: "monday",
+			scheduledWeekOfMonth: "last",
+			scheduledTimeZone: "America/Los_Angeles",
+		},
+	})
+	Object.assign(fakeInspections[0] as FakeInspection, { startedAt: new Date("2026-10-27T01:00:00Z") })
+
+	// 6:30 PM UTC on November 30 is 10:30 AM in Los Angeles, so nothing is due
+	expect((await runScheduledInspectionsStage(new Date("2026-11-30T18:30:00Z"))).scheduled).toBe(0)
+
+	// 2:30 AM UTC on December 1 is 6:30 PM on November 30 in Los Angeles, and November's Inspection is due
+	await runScheduledInspectionsStage(new Date("2026-12-01T02:30:00Z"))
 	expect(startedTopicIds).toEqual(["topic-1"])
 })
 

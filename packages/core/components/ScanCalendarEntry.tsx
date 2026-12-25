@@ -1,0 +1,50 @@
+// one Scan Calendar Entry inside the calendar: its Topic's image at the thumbnail size and its title, in its state's
+// look. The calendar's own press opens the entry, so neither the image nor the title is a button
+import type { ScanCalendarEntry as ScanCalendarEntryRow, ScanCalendarTopic } from "@carlnotes/contracts/scanCalendar"
+import {
+	type CalendarEntryVariant,
+	calendarEntryBoxVariants,
+	calendarEntryTitleVariants,
+} from "@carlnotes/nightshift/components/calendar"
+import type { ComponentType, ReactNode } from "react"
+import { SCAN_CALENDAR_ENTRY_STATE_LABELS, toScheduleChangeAuthorLabel } from "../lib/scanCalendarCopy"
+import type { TopicImageProps } from "./TopicImage"
+
+// each app's elements: the entry's box with its name for a screen reader, the title's text, and the Topic image
+export type ScanCalendarEntryElements = {
+	Box: ComponentType<{ className: string; label: string; children: ReactNode }>
+	Title: ComponentType<{ className: string; children: string }>
+	TopicImage: ComponentType<TopicImageProps>
+}
+
+/**
+ * Draws an entry with its Topic's image and title in its state's look, muted once its time has ended.
+ */
+export function ScanCalendarEntry({
+	entry,
+	topic,
+	variant,
+	isFailed,
+	isPast,
+	elements: { Box, Title, TopicImage },
+}: {
+	entry: ScanCalendarEntryRow
+	topic: ScanCalendarTopic
+	variant: CalendarEntryVariant
+	isFailed: boolean
+	isPast: boolean
+	elements: ScanCalendarEntryElements
+}) {
+	// the entry's name for a screen reader: its Topic, its state, and who moved or skipped it
+	const { scheduleChange } = entry
+	const authorLabel = scheduleChange?.author
+		? `, ${toScheduleChangeAuthorLabel(scheduleChange.kind, scheduleChange.author.username)}`
+		: ""
+	const label = `${topic.name}, ${SCAN_CALENDAR_ENTRY_STATE_LABELS[entry.state]}${authorLabel}`
+	return (
+		<Box className={calendarEntryBoxVariants({ variant, isFailed, isPast })} label={label}>
+			<TopicImage image={topic.image} size="thumbnail" name={topic.name} />
+			<Title className={calendarEntryTitleVariants({ variant })}>{topic.name}</Title>
+		</Box>
+	)
+}

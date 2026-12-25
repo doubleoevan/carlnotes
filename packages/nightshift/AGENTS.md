@@ -44,26 +44,28 @@ read, and the component contracts both apps' implementations build on. `tokens.c
   after its title. The web stylesheet scans it. The mobile app's cards stack in one column, so it reads neither.
 - `pagination.ts` — the card fill, border, muted label and current-page highlight used by both apps' numbered
   pagination and table footer controls. Both stylesheets scan it; native labels read its text classes separately.
-- `components/` — the component contracts, one module per component both apps share. `topic-memories-list.ts` supplies the
-  card, typography, insets, and skeleton metrics for the web, mobile, and MCP Journal. `rating-with-feedback.ts`
+- `components/` — the component contracts, one module per component both apps share. `topic-memories-list.ts` supplies
+  the card, typography, insets, and skeleton metrics for the web, mobile, and MCP Journal. `rating-with-feedback.ts`
   supplies the shared feedback field and thumbs layout used in Findings and topic memories, including its skeleton.
-  Other contracts include `button.ts`, `badge.ts`, and
-  `expandable-row.ts`. The expandable row contract supplies shared content props and item/section classes; the
-  section variant uses the existing muted `sectionLabel` type role without outer vertical padding. Core owns disclosure
-  state and composition, and each app supplies semantic controls at `primitives/expandable-row.tsx`. A
-  contract exports its variant names, and a Button its size names, as tuples with their unions, its defaults, its box
-  classes for the container and its text classes for the label, built with class-variance-authority, its variant props
-  type, the props both platforms share, such as Button's `variant`, `size`, `disabled`, and `asChild`, and `platforms`,
-  the apps that keep an implementation, typed by `componentPlatforms.ts`. The box and text classes are only classes both
-  the web and Uniwind on native draw. `buttonHeightsRem` is each Button size's height, which the mobile Button draws and
-  grows to its touch target through a hit slop. Each app's implementation, at `src/components/primitives/<name>.tsx`,
-  adds its platform's classes in records keyed by those unions, so a variant added or renamed here fails `tsc -b` in
-  both apps until both implementations match. Event props stay with each implementation: `onClick` on the web and
-  `onPress` on mobile. React Native text does not inherit its container's color, so the mobile implementation gives the
-  text classes to the label through a context. `scripts/check-component-parity.ts` fails preflight if a contract is
-  missing an implementation, an implementation imports no value from its contract or has no story, or an app file other
-  than the implementation, a story, or a test imports a contract. The contracts keep the web's variant names, unused
-  ones included. Renaming or removing a variant is a change of its own.
+  Other contracts include `button.ts`, `badge.ts`, and `expandable-row.ts`. `calendar.ts` holds the Calendar's shared
+  props, its Day, Week and Month view names, the entry box's filled, outlined, dashed, locked and struck-through looks,
+  the compact month's day cells, the 15-minute snap, and the entry's length and hour height both apps draw. The
+  expandable row contract supplies shared content props and item/section classes; the section variant uses the existing
+  muted `sectionLabel` type role without outer vertical padding. Core owns disclosure state and composition, and each
+  app supplies semantic controls at `primitives/expandable-row.tsx`. A contract exports its variant names, and a Button
+  its size names, as tuples with their unions, its defaults, its box classes for the container and its text classes for
+  the label, built with class-variance-authority, its variant props type, the props both platforms share, such as
+  Button's `variant`, `size`, `disabled`, and `asChild`, and `platforms`, the apps that keep an implementation, typed by
+  `componentPlatforms.ts`. The box and text classes are only classes both the web and Uniwind on native draw.
+  `buttonHeightsRem` is each Button size's height, which the mobile Button draws and grows to its touch target through a
+  hit slop. Each app's implementation, at `src/components/primitives/<name>.tsx`, adds its platform's classes in records
+  keyed by those unions, so a variant added or renamed here fails `tsc -b` in both apps until both implementations
+  match. Event props stay with each implementation: `onClick` on the web and `onPress` on mobile. React Native text does
+  not inherit its container's color, so the mobile implementation gives the text classes to the label through a context.
+  `scripts/check-component-parity.ts` fails preflight if a contract is missing an implementation, an implementation
+  imports no value from its contract or has no story, or an app file other than the implementation, a story, or a test
+  imports a contract. The contracts keep the web's variant names, unused ones included. Renaming or removing a variant
+  is a change of its own.
 - `assets/` — the shared Carl and Vienna avatar PNGs, imported by both apps through `@carlnotes/nightshift/assets/`.
 - `aiProviderIcons.ts` — the shared monochrome AI platform paths from Lobe Icons, pinned with its MIT attribution. Claude and Claude Code have distinct marks. Both apps use these paths in conversation links and Add to AI.
 - `inspectionReadmeBadge.ts` draws the flat README badge and shares the overall score colors with both report cards.

@@ -24,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { TableCard } from "@/components/table/TableCard"
 import {
 	HIGHLIGHTED_SELECT_CLASS,
-	PLAIN_PAGE_BUTTON_CLASS,
+	PLAIN_PAGE_SELECT_CLASS,
 	SECTIONS_UNDER_AVATAR_HEADER_CLASS,
 } from "@/lib/styleClasses"
 
@@ -117,7 +117,7 @@ const WEB_DASHBOARD_ELEMENTS: Omit<DashboardElements, keyof DashboardChartRender
 				size={triggerVariant === "plain" ? "default" : "sm"}
 				aria-label={label}
 				className={cn(
-					triggerVariant === "plain" && [PLAIN_PAGE_BUTTON_CLASS, "border-border hover:bg-card"],
+					triggerVariant === "plain" && PLAIN_PAGE_SELECT_CLASS,
 					triggerVariant === "highlighted" && HIGHLIGHTED_SELECT_CLASS,
 				)}
 			>

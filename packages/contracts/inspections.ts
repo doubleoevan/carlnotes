@@ -9,7 +9,6 @@ export {
 	INSPECTION_RECORDING_RESERVATION_CENTS,
 	INSPECTION_SIZE_LIMIT_BYTES,
 	INSPECTION_TREE_LIMIT_BYTES,
-	MIN_INSPECTION_ESTIMATE_CENTS,
 	toDefaultInspectionEstimateCents,
 	toInspectionKeptCents,
 	toInspectionReservationCents,
@@ -45,7 +44,7 @@ import {
 	visibilities,
 	weeksOfMonth,
 } from "./enums"
-import { scheduledTimePayload } from "./time"
+import { scheduledTimePayload, timeZonePayload } from "./time"
 import { displayEnum } from "./tolerantReads"
 
 // the most Inspections a topic page read lists in the Inspection log, newest first, and the rows the log shows a page
@@ -228,6 +227,7 @@ export const inspectionCreatePayload = z.strictObject({
 	scheduledDayOfWeek: z.enum(daysOfWeek).optional(),
 	scheduledFrequency: z.enum(scheduledInspectionFrequencies).optional(),
 	scheduledWeekOfMonth: z.enum(weeksOfMonth).optional(),
+	scheduledTimeZone: timeZonePayload.optional(),
 	teamId: z.string().min(1).optional(),
 })
 export type InspectionCreatePayload = Omit<z.infer<typeof inspectionCreatePayload>, "usesFreePublicInspectionAllowance">

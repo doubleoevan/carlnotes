@@ -48,10 +48,11 @@ const API_RATE_LIMIT_EXEMPT_PATHS = [
 	/^\/api\/unsubscribe$/,
 ]
 
-// the api files the general limit skips on a read: a Topic's private podcast feed, a podcast episode's files, a Topic
-// Post Discussion's audio, and the share cards that crawlers fetch
+// the api files the general limit skips on a read: a Topic's private podcast feed, a user's calendar feed, a podcast
+// episode's files, a Topic Post Discussion's audio, and the share cards that crawlers fetch
 const API_RATE_LIMIT_EXEMPT_FILE_PATHS = [
 	/^\/api\/topics\/[^/]+\/podcast-feed$/,
+	/^\/api\/calendar-feeds\/[^/]+\.ics$/,
 	/^\/api\/episodes\/[^/]+\/(audio\.mp3|video\.mp4|captions\.vtt|chapters\.json|transcript\.html|preview\.png)$/,
 	/^\/api\/topic-posts\/[^/]+\/discussion\/audio\.mp3$/,
 	/^\/api\/(invites|profiles|teams|topics|topic-posts)\/[^/]+\/preview\.png$/,

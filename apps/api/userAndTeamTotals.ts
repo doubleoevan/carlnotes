@@ -7,6 +7,7 @@ import { EMBED_DIMENSIONS, findings, resources, scans } from "@carlnotes/db/sche
 import { teamMembers } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { attachments, topics } from "@carlnotes/db/schema/topics"
+import { toScanCostWithPodcastEpisode } from "@carlnotes/db/topicMonthCosts"
 import { and, count, eq, gte, inArray, isNotNull, type SQL, sql } from "drizzle-orm"
 import { type AnyPgColumn, unionAll } from "drizzle-orm/pg-core"
 
@@ -134,12 +135,12 @@ export function toTopicCountsByTeamQuery() {
  * in its own room.
  */
 export function toSpendByTeamQuery(spentSince: Date) {
-	// each scan's and each topic chat turn's cost beside the topic's team
+	// each scan's cost with what it led to, and each topic chat turn's cost, beside the topic's team
 	const scanCosts = db
 		.select({
 			teamId: sql<string>`${topics.teamId}`.as("spend_team_id"),
 			spendKind: sql<string>`'scan'`.as("spend_kind"),
-			cost: sql<string>`${scans.cost}`.as("cost"),
+			cost: sql<string>`${toScanCostWithPodcastEpisode()}`.as("cost"),
 		})
 		.from(scans)
 		.innerJoin(topics, eq(topics.id, scans.topicId))

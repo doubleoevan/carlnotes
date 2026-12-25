@@ -5,6 +5,7 @@ import type { PodcastEpisodeSummary } from "@carlnotes/contracts/podcast"
 import { db } from "@carlnotes/db"
 import { topicEmailSends } from "@carlnotes/db/schema/topicEmailSends"
 import { subscriptions, topics } from "@carlnotes/db/schema/topics"
+import { toTopicCostSince } from "@carlnotes/db/topicMonthCosts"
 import { and, count, eq, gte, inArray } from "drizzle-orm"
 import {
 	loadMonthScanTotals,
@@ -12,6 +13,7 @@ import {
 	type MonthScanRow,
 	type MonthScanTotals,
 	toActivityScan,
+	toCents,
 } from "./activityScans"
 import { loadTopicChatMentions } from "./chat/mentions"
 import { loadLatestPodcastEpisodeSummaries } from "./podcast/latestPodcastEpisodes"
@@ -32,6 +34,8 @@ type TopicRow = {
 	// the times the activity list sorts and dates its rows by
 	createdAt: Date
 	updatedAt: Date
+	// what the topic cost this month, as a dollars string, from the cost read every page shares
+	monthCostDollars: string
 }
 
 // the topics to build rows for, the signed-in user viewing the rows, and the user whose chat mentions the rows show
@@ -82,6 +86,7 @@ export async function loadTopics({
 				frequency: topics.frequency,
 				createdAt: topics.createdAt,
 				updatedAt: topics.updatedAt,
+				monthCostDollars: toTopicCostSince(topics.id, monthStart),
 			})
 			.from(topics)
 			.where(inArray(topics.id, topicIds)),
@@ -179,7 +184,7 @@ export function toActivityTopics({
 			subscriberCount: subscriberCountByTopic.get(topic.id) ?? 0,
 			createdAt: topic.createdAt.toISOString(),
 			updatedAt: topic.updatedAt.toISOString(),
-			monthCostCents: scanTotals?.costCents ?? 0,
+			monthCostCents: toCents(topic.monthCostDollars),
 			// the number of emails sent to the topic's owner this month
 			monthEmailCount: emailCountByTopic.get(topic.id) ?? 0,
 			// the owner holds a subscription to their own topic, and a missing row reads as on, matching the column default

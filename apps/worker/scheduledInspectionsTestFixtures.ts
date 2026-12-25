@@ -1,6 +1,7 @@
 // the fake Inspection Repositories and Inspections, the fake reader, the stubbed plan, start, pause, and notice, and
 // the stage run that the scheduled Inspection tests share
 import { spyOn } from "bun:test"
+import type { ScheduledSlotChangeKind } from "@carlnotes/contracts/enums"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import * as authorization from "@carlnotes/db/authorization"
 import { type SentQuery, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
@@ -31,6 +32,22 @@ type FakeInspectionRepository = {
 
 	// whether the repository holds a last read, which a scheduled Inspection is estimated against before it starts
 	hasReadBaseline?: boolean
+
+	// the Topic's schedule, the first Monday at 9:00 UTC unless a test sets it
+	schedule?: {
+		scheduledTime: string
+		scheduledDayOfWeek: string
+		scheduledWeekOfMonth: string
+		scheduledTimeZone: string
+	}
+}
+
+// a move or a skip of one of a Topic's Scheduled Slots as the fake table holds it
+type FakeScheduleChange = {
+	topicId: string
+	kind: ScheduledSlotChangeKind
+	scheduledSlotDate: string
+	movedTo: Date | null
 }
 
 // one of a Topic's Inspections as the fake table holds it
@@ -47,9 +64,12 @@ export type FakeInspection = {
 export const NOW = new Date("2026-04-10T12:00:00Z")
 const INSPECTED_SHA = "a".repeat(40)
 
-// the fake tables, the repositories each read named, the starts, the notices, and the queries sent
+// the fake tables
 let fakeInspectionRepositories: FakeInspectionRepository[]
 export let fakeInspections: FakeInspection[]
+export let fakeScheduleChanges: FakeScheduleChange[]
+
+// the repositories each read named, the starts, the notices, and the queries sent
 export let readRepositoryIds: number[]
 export let quietRepositoryIds: Set<number>
 export let startedTopicIds: string[]
@@ -182,7 +202,14 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 				inspectionRepository.inspectedCommitSha,
 				inspectionRepository.commitCheckedAt?.toISOString(),
 			],
-			...["09:00:00", "monday", "first"],
+			...Object.values(
+				inspectionRepository.schedule ?? {
+					scheduledTime: "09:00:00",
+					scheduledDayOfWeek: "monday",
+					scheduledWeekOfMonth: "first",
+					scheduledTimeZone: "UTC",
+				},
+			),
 			...(inspectionRepository.push
 				? [
 						"enterpriseScale",
@@ -211,6 +238,13 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 	if (text.startsWith('update "topic_repositories" set "next_inspection_check_at"')) {
 		writeFakeNextChecks(values)
 		return []
+	}
+
+	// the moves and skips of the Topics' Scheduled Slots
+	if (text.startsWith('select "topic_id", "kind", "scheduled_slot_date", "moved_to" from "schedule_changes"')) {
+		return fakeScheduleChanges.map(({ topicId, kind, scheduledSlotDate, movedTo }) => [
+			...[topicId, kind, scheduledSlotDate, movedTo?.toISOString() ?? null],
+		])
 	}
 
 	// each Topic's Inspections, newest first
@@ -245,6 +279,7 @@ function answerQuery({ text, values }: SentQuery): unknown[][] {
 export function stubScheduledInspectionStage(): void {
 	fakeInspectionRepositories = []
 	fakeInspections = []
+	fakeScheduleChanges = []
 	readRepositoryIds = []
 	quietRepositoryIds = new Set()
 	startedTopicIds = []

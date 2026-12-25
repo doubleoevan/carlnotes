@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm"
 import {
 	boolean,
 	check,
+	date,
 	index,
 	integer,
 	jsonb,
@@ -29,6 +30,7 @@ import {
 	timestamps,
 	toCiphertextCheckSql,
 	visibility,
+	weekOfMonth,
 } from "./columns"
 import { teams } from "./teams"
 import { users } from "./users"
@@ -49,8 +51,18 @@ export const topics = pgTable(
 		frequency: frequency("frequency").notNull().default("daily"),
 		// the time of day a scan runs. stored as HH:MM:SS, the format drizzle's time column returns
 		scheduledTime: time("scheduled_time").notNull().default("09:00:00"),
-		// the day a weekly scan runs on. ignored for every other frequency
+		// the day a weekly, biweekly or monthly scan runs on, and which of a month's such days a monthly scan runs on
 		scheduledDayOfWeek: dayOfWeek("scheduled_day_of_week").notNull().default("monday"),
+		scheduledWeekOfMonth: weekOfMonth("scheduled_week_of_month").notNull().default("first"),
+		// the Sunday of a week a biweekly scan runs in, so it runs every other week from it, and null otherwise
+		scheduledWeekStart: date("scheduled_week_start", { mode: "string" }),
+		// the IANA time zone the time, the day and the week are read in
+		scheduledTimeZone: text("scheduled_time_zone").notNull().default("UTC"),
+		// when the schedule was last saved, so no slot before it starts a Scan, and the version a calendar write names
+		scheduleSetAt: timestamp("schedule_set_at", { withTimezone: true }).defaultNow().notNull(),
+		scheduleVersion: integer("schedule_version").notNull().default(0),
+		// when an editor paused the schedule, so no slot starts a Scan or an Inspection, and null while it runs
+		schedulePausedAt: timestamp("schedule_paused_at", { withTimezone: true }),
 		visibility: visibility("visibility").notNull().default("private"),
 		// the team that holds this topic, or null for a topic on no team
 		teamId: text("team_id").references(() => teams.id, { onDelete: "set null" }),

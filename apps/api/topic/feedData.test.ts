@@ -28,11 +28,13 @@ test("the feed card reads the newest recap that was written beside the latest su
 		`(select "recap_scans"."scan_summary" from "scans" "recap_scans" where "recap_scans"."topic_id" = "topics"."id" and "recap_scans"."status" = 'succeeded' and "recap_scans"."scan_summary" <> '' order by "recap_scans"."started_at" desc limit 1)`,
 	)
 
-	// the other columns are each topic's latest succeeded scan's, from a lateral read stopped at one row
+	// the other columns are each topic's latest succeeded scan's, its cost with what it led to, from a lateral read
+	// stopped at one row
 	expect(text).toStartWith('select "topics"."id", "latest_scans"."started_at", "latest_scans"."finished_at", (select')
 	expect(text).toContain(
-		'from "topics" inner join lateral (select "started_at", "finished_at", "cost" from "scans" where ("scans"."topic_id" = "topics"."id"',
+		'from "topics" inner join lateral (select "started_at", "finished_at", ("scans"."cost" + coalesce(',
 	)
+	expect(text).toContain('as "cost" from "scans" where ("scans"."topic_id" = "topics"."id"')
 	expect(text).toContain(
 		'order by "scans"."started_at" desc limit $2) "latest_scans" on true where "topics"."id" in ($3)',
 	)

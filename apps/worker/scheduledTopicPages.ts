@@ -1,70 +1,47 @@
-// the scheduled Topics' ids a limited number at a time in sweep order, the Topic whose last completed Scan is oldest
-// first, and the Topics of some of those ids
+// the Topics scheduled for a Scan now, read a page of scan Topics at a time and put in sweep order with the slot each
+// one records, and the Topics of one page of them
 
 import { db } from "@carlnotes/db"
+import { loadScheduleChanges } from "@carlnotes/db/scheduleChanges"
+import { loadRecordedScheduledSlotAts } from "@carlnotes/db/scheduledScanReads"
 import { topics } from "@carlnotes/db/schema/topics"
-import { and, asc, gt, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm"
-import { toLastCompletedScans, toScheduledTopicFilter } from "./scheduledTopicFilter"
+import { inArray } from "drizzle-orm"
+import {
+	compareScheduledTopicSlots,
+	loadScanTopicScheduleRows,
+	SCAN_TOPIC_SCHEDULE_ROWS_PER_READ,
+	type ScheduledTopicSlot,
+	toScheduledTopicSlots,
+} from "./scheduledTopicFilter"
 import type { Topic } from "./scheduledTopicScans"
 
-// how many ids one read returns. each read orders every scheduled Topic, so one read serves many pages of Topics
-const SCHEDULED_TOPIC_IDS_PER_READ = 1000
-
-// the cursor after one read's last Topic: when its last completed Scan started, null if it has none, and its id
-export type ScheduledTopicCursor = { lastCompletedScanStartedAt: string | null; topicId: string }
-
-// one read's Topic ids, how many Topics are scheduled from this read on, and the cursor after its last Topic
-export type ScheduledTopicIdPage = {
-	topicIds: string[]
-	scheduledTopicCount: number
-	nextCursor: ScheduledTopicCursor | undefined
-}
-
 /**
- * Returns the ids of the Topics scheduled for a Scan now, up to 1,000 of them after a cursor. A Topic that never
- * completed a Scan comes first, then the Topic whose last completed Scan is oldest, with a Topic's id to order a tie,
- * so a sweep that cannot start every Topic leaves the ones that scanned most recently. The count covers only the
- * scheduled Topics after the cursor.
+ * Returns the Topics scheduled for a Scan now, with the slot each one records, in sweep order: first Scans, then the
+ * earliest slot, then the Topic id. The scan Topics are read 1,000 at a time, each page with its own moves, skips, and
+ * recorded slots.
  */
-export async function loadScheduledTopicIdPage(
-	now: Date,
-	cursor?: ScheduledTopicCursor,
-): Promise<ScheduledTopicIdPage> {
-	// the scheduled Topics over each Topic's last completed Scan, oldest last completed Scan first
-	const lastCompletedScans = toLastCompletedScans()
-	const topicRows = await db
-		.select({
-			topicId: topics.id,
-			lastCompletedScanStartedAt: sql<string | null>`${lastCompletedScans.startedAt}::text`,
-			scheduledTopicCount: sql<string>`count(*) over ()`,
-		})
-		.from(topics)
-		.leftJoinLateral(lastCompletedScans, sql`true`)
-		.where(
-			and(
-				toScheduledTopicFilter(now, lastCompletedScans.startedAt),
-				cursor && toAfterCursorFilter(lastCompletedScans.startedAt, cursor),
-			),
+export async function loadScheduledTopicSlots(now: Date): Promise<ScheduledTopicSlot[]> {
+	const scheduledTopicSlots: ScheduledTopicSlot[] = []
+	let afterTopicId: string | undefined
+	while (true) {
+		// one page of scan Topics' schedule rows, their recent moves and skips, and the slots they recorded in the past
+		// month
+		const scheduleRows = await loadScanTopicScheduleRows(afterTopicId)
+		const topicIds = scheduleRows.map((scheduleRow) => scheduleRow.topicId)
+		const [scheduleChangesByTopicId, recordedScheduledSlotAtsByTopicId] = await Promise.all([
+			loadScheduleChanges({ now, topicIds }),
+			loadRecordedScheduledSlotAts(topicIds, now),
+		])
+		scheduledTopicSlots.push(
+			...toScheduledTopicSlots({ scheduleRows, recordedScheduledSlotAtsByTopicId, scheduleChangesByTopicId, now }),
 		)
-		.orderBy(sql`${lastCompletedScans.startedAt} asc nulls first`, asc(topics.id))
-		.limit(SCHEDULED_TOPIC_IDS_PER_READ)
-	return {
-		topicIds: topicRows.map((topicRow) => topicRow.topicId),
-		scheduledTopicCount: Number(topicRows[0]?.scheduledTopicCount ?? 0),
-		nextCursor: topicRows.at(-1),
-	}
-}
 
-// the Topics after a cursor. Topics with no completed Scan sort first, so a cursor on one is followed by the rest of
-// them and then every Topic with a completed Scan
-function toAfterCursorFilter(
-	startedAt: SQL.Aliased<Date | null>,
-	{ lastCompletedScanStartedAt, topicId }: ScheduledTopicCursor,
-): SQL | undefined {
-	if (lastCompletedScanStartedAt === null) {
-		return or(isNotNull(startedAt), gt(topics.id, topicId))
+		// stop after a short page, which is the last one
+		afterTopicId = topicIds.at(-1)
+		if (scheduleRows.length < SCAN_TOPIC_SCHEDULE_ROWS_PER_READ) {
+			return scheduledTopicSlots.sort(compareScheduledTopicSlots)
+		}
 	}
-	return sql`(${startedAt}, ${topics.id}) > (${lastCompletedScanStartedAt}::timestamptz, ${topicId})`
 }
 
 /**

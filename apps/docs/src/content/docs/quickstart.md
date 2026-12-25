@@ -63,8 +63,8 @@ To give him more places to look, press **+ add a source** and pick a kind: **url
 **reddit**, **youtube**, **podcast**, **bluesky**, or **x**. Press **Recommend**, and Carl picks sources for you based
 on your title and prompt. A topic can read from up to 10 sources.
 
-Set the **Frequency** to how often the topic brews: **Daily**, **Weekdays**, or **Weekly**, at a time you pick. The
-default is Weekly on Monday at 9:00 AM. Then press **Save**.
+Set the **Frequency** to how often the topic brews: **Daily**, **Weekdays**, **Weekly**, or **Monthly**, at a time
+you pick in your own time zone. The default is Weekly on Monday at 9:00 AM. Then press **Save**.
 
 ## 5. Read your first findings
 

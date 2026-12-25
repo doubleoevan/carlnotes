@@ -11,8 +11,9 @@ import {
 import { PODCAST_STORY_EPISODE, PODCAST_STORY_FILM_EPISODE } from "./podcastEpisodeStories"
 import { toTopicUpdatesStoryPage } from "./topicUpdatesStories"
 
-// the story's first rows, which hold one row of each kind
-const STORY_ROWS = toTopicUpdatesStoryPage(1).newsEvents
+// the story's week of seven pages. the first page holds one row of each kind, and the week's last row is a Schedule
+// Change
+const STORY_ROWS = Array.from({ length: 7 }, (_, i) => toTopicUpdatesStoryPage(i + 1).newsEvents).flat()
 
 // the story's row of a kind
 const toStoryRow = (kind: NewsEvent["kind"]): NewsEvent => {
@@ -28,6 +29,30 @@ test("each kind of row reads as its own line", () => {
 	expect(toNewsEventText(toStoryRow("topicPost"), null)).toBe("Evan posted Why I weigh every shot")
 	expect(toNewsEventText(toStoryRow("finding"), null)).toBe("Why pressure profiling changes espresso")
 	expect(toNewsEventText(toStoryRow("comment"), null)).toStartWith("RoastFan: https://example.com/burrs says")
+})
+
+test("a Schedule Change names who made it, its Topic, and what changed", () => {
+	// a move on the device's clock, built from local parts so any time zone reads Friday at 2:00 PM
+	const scheduleChangeRow = { ...toStoryRow("scheduleChange"), topicName: "AI News" }
+	const movedTo = new Date(2026, 11, 11, 14, 0).toISOString()
+	const move = { kind: "move" as const, movedTo, scheduledSlotDate: "2026-12-10", scheduleSentence: null }
+	expect(toNewsEventText({ ...scheduleChangeRow, scheduleChange: move }, null)).toBe(
+		"maria moved AI News's brew to Friday at 2:00 PM",
+	)
+
+	// a skip names its slot's weekday, and an inspection Topic says inspection
+	const skip = { kind: "skip" as const, movedTo: null, scheduledSlotDate: "2026-12-11", scheduleSentence: null }
+	expect(toNewsEventText({ ...scheduleChangeRow, scheduleChange: skip }, null)).toBe(
+		"maria skipped AI News's Friday brew",
+	)
+	const inspectionRow = { ...scheduleChangeRow, topicInspectionKind: "quality" as const, scheduleChange: skip }
+	expect(toNewsEventText(inspectionRow, null)).toBe("maria skipped AI News's Friday inspection")
+
+	// a move of them all names its schedule, and a deleted account reads as Someone
+	expect(toNewsEventText(scheduleChangeRow, null)).toBe("maria rescheduled AI News: Daily at 2:00 PM PT")
+	expect(toNewsEventText({ ...scheduleChangeRow, actor: null }, null)).toBe(
+		"Someone rescheduled AI News: Daily at 2:00 PM PT",
+	)
 })
 
 test("a Podcast Episode's line is its search result's, and every other row names its Topic", () => {

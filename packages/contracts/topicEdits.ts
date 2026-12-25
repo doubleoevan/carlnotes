@@ -1,5 +1,5 @@
 // a topic's fields in the topic card's shape, and an edit previewed over them
-import { toKnownDayOfWeek, toKnownFrequency } from "./enums"
+import { toKnownDayOfWeek, toKnownFrequency, toKnownWeekOfMonth } from "./enums"
 import { CUSTOM_SOURCE_OPTIONS, DEFAULT_SOURCES } from "./sources"
 import type { ProposeTopicEditPayload, TopicDraft } from "./topicPayloads"
 import type { TopicResponse } from "./topics"
@@ -13,13 +13,17 @@ export type EditableTopicFields = Pick<
 	| "team"
 	| "tags"
 	| "frequency"
-	// the schedule reads as two fields, the time of day and the day a weekly scan runs
+	// the schedule reads as the time of day, the day a weekly, biweekly or monthly scan runs, the week of a monthly
+	// one, and the time zone the schedule is read in
 	| "scheduledTime"
 	| "scheduledDayOfWeek"
+	| "scheduledWeekOfMonth"
+	| "scheduledTimeZone"
 	| "maxTopicFindings"
 	// include podcast and invitation settings
 	| "podcast"
 	| "inviteEmails"
+	// each Source as its option key and summary, and each invite as its email
 > & {
 	// narrow each source and invitation to its editable fields
 	sources: Pick<TopicResponse["sources"][number], "id" | "sourceKind" | "summary">[]
@@ -51,13 +55,27 @@ export function toEditableTopicDraft(
 		visibility: proposedTopicEdit?.visibility ?? topic.visibility,
 		team: topic.team ? { teamId: topic.team.teamId, name: topic.team.name } : null,
 		tags: proposedTopicEdit?.tags ?? topic.tags,
-		// an unknown schedule value seeds the editor's default
-		frequency: proposedTopicEdit?.frequency ?? toKnownFrequency(topic.frequency),
-		scheduledTime: proposedTopicEdit?.scheduledTime ?? topic.scheduledTime,
-		scheduledDayOfWeek: proposedTopicEdit?.scheduledDayOfWeek ?? toKnownDayOfWeek(topic.scheduledDayOfWeek),
+		...toEditableTopicSchedule(topic, proposedTopicEdit),
 		maxTopicFindings: proposedTopicEdit?.maxTopicFindings ?? topic.maxTopicFindings,
 		// the podcast setting as proposed or as saved, absent for a topic with no podcast
 		isPodcastEnabled: topic.podcast ? (proposedTopicEdit?.isPodcastEnabled ?? topic.podcast.isEnabled) : undefined,
+	}
+}
+
+// a topic's schedule as proposed or as saved, where an unknown schedule value seeds the editor's default
+function toEditableTopicSchedule(
+	topic: EditableTopicFields,
+	proposedTopicEdit?: ProposeTopicEditPayload | null,
+): Pick<
+	TopicDraft,
+	"frequency" | "scheduledTime" | "scheduledDayOfWeek" | "scheduledWeekOfMonth" | "scheduledTimeZone"
+> {
+	return {
+		frequency: proposedTopicEdit?.frequency ?? toKnownFrequency(topic.frequency),
+		scheduledTime: proposedTopicEdit?.scheduledTime ?? topic.scheduledTime,
+		scheduledDayOfWeek: proposedTopicEdit?.scheduledDayOfWeek ?? toKnownDayOfWeek(topic.scheduledDayOfWeek),
+		scheduledWeekOfMonth: proposedTopicEdit?.scheduledWeekOfMonth ?? toKnownWeekOfMonth(topic.scheduledWeekOfMonth),
+		scheduledTimeZone: proposedTopicEdit?.scheduledTimeZone ?? topic.scheduledTimeZone,
 	}
 }
 

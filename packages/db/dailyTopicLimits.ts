@@ -1,5 +1,5 @@
 // the daily Topics within each owner's plan limit, and the scans each owner has left today, for one owner or a page of them
-import { dailyFrequencies } from "@carlnotes/contracts/enums"
+import { dailyFrequencies, isDailyFrequency } from "@carlnotes/contracts/enums"
 import { ADMIN_QUOTA, PLANS } from "@carlnotes/contracts/plans"
 import { and, count, eq, gte, inArray, isNull, ne, type SQL } from "drizzle-orm"
 import { db } from "./index"
@@ -20,6 +20,17 @@ const isDailyTopic = and(inArray(topics.frequency, [...dailyFrequencies]), isNul
 export async function dailyTopicIdsWithinLimit(userId: string): Promise<Set<string>> {
 	const dailyTopics = await loadDailyTopicsWithinLimit(userId)
 	return new Set(dailyTopics.map((dailyTopic) => dailyTopic.id))
+}
+
+/**
+ * Returns whether the owner's daily topic limit still runs this Topic. A Topic on any frequency but daily or weekdays
+ * draws on no daily allowance.
+ */
+export function isWithinDailyTopicLimit(
+	topic: { id: string; frequency: string },
+	ownerDailyTopicIds: Set<string> | undefined,
+): boolean {
+	return !isDailyFrequency(topic.frequency) || Boolean(ownerDailyTopicIds?.has(topic.id))
 }
 
 /**

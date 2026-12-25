@@ -1,0 +1,37 @@
+/* the classic theme's colors read from Nightshift's tokens, so the calendar follows light and dark with the page. the
+   classic palette stylesheet is not imported, and these hold only inside a Calendar */
+.nightshift-calendar {
+	--fc-classic-button: var(--color-secondary);
+	--fc-classic-button-border: var(--color-border);
+	--fc-classic-button-strong: var(--color-accent);
+	--fc-classic-button-strong-border: var(--color-input);
+	--fc-classic-button-outline: var(--color-ring);
+	--fc-classic-button-foreground: var(--color-secondary-foreground);
+	--fc-classic-primary: var(--color-primary);
+	--fc-classic-primary-foreground: var(--color-primary-foreground);
+	--fc-classic-highlight: color-mix(in oklab, var(--color-primary) 20%, transparent);
+	--fc-classic-today: color-mix(in oklab, var(--color-primary) 12%, transparent);
+	--fc-classic-now: var(--color-destructive);
+	--fc-classic-small-dot-width: 8px;
+	--fc-classic-large-dot-width: 10px;
+	--fc-classic-background: var(--color-card);
+	--fc-classic-faint: color-mix(in oklab, var(--color-muted) 40%, transparent);
+	--fc-classic-muted: var(--color-muted);
+	--fc-classic-strong: var(--color-accent);
+	--fc-classic-foreground: var(--color-foreground);
+	--fc-classic-faint-foreground: var(--color-muted-foreground);
+	--fc-classic-muted-foreground: var(--color-muted-foreground);
+	--fc-classic-border: var(--color-separator);
+	--fc-classic-strong-border: var(--color-border);
+	--fc-classic-background-event: var(--color-muted);
+	--fc-classic-background-event-opacity: 40%;
+	--fc-classic-background-event-foreground-opacity: 60%;
+}
+
+/* the compact month draws no grid lines and no fill, so only its round day cells show */
+.nightshift-calendar-compact {
+	--fc-classic-border: transparent;
+	--fc-classic-strong-border: transparent;
+	--fc-classic-background: transparent;
+	--fc-classic-today: transparent;
+}

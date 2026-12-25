@@ -1,7 +1,8 @@
 // a live smoke test for the news read against the dev database: the windows, the three groups and their order, ties,
 // the reactions on one Comment as one row, a Finding rated thumbs down, an invite Topic's activation, the user blocks
 // in both directions, the person's own Topic Posts, what hangs on the person's post and Comments on someone else's Topic,
-// a reply that fits the own group two ways, someone else's profile, an admin's read and audiences, and the pages.
+// a reply that fits the own group two ways, someone else's profile, an admin's read and audiences, the pages, and who
+// reads a Schedule Change.
 // the profile's Team Topics share the news's membership rule, so a profile check runs on the same rows
 // run it with: bun run smoke:news. needs Doppler secrets
 
@@ -13,6 +14,7 @@ import {
 	checkTeamRecentUpdatesVideo,
 	checkTeamVisibility,
 } from "./recentUpdatesVideoSmoke"
+import { checkScheduleChangeNews } from "./scheduleChangeNewsSmoke"
 
 // the run's connection pool
 const { connectionPool } = await import("@carlnotes/db")
@@ -351,6 +353,9 @@ try {
 	await checkRecentUpdatesVideoPlans(check)
 	await checkTeamVisibility(check)
 	await checkRecentUpdatesVideoBoundaries(check)
+
+	// who reads a teammate's Schedule Change
+	await checkScheduleChangeNews(check)
 } finally {
 	// undo the run's rows whether a check threw or not
 	await cleanUp()

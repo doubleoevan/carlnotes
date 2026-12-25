@@ -20,6 +20,7 @@ import { chatConversationResponse } from "@carlnotes/contracts/routeShapes"
 import { toSafeSuggestedReply } from "@carlnotes/contracts/suggestedReplies"
 import type { TopicDraft, TopicDraftTeam } from "@carlnotes/contracts/topicPayloads"
 import { fetchApi, readApiErrorMessage, readApiResponse } from "./apiClient"
+import { toDeviceTimeZone } from "./deviceTimeZone"
 
 // why a chat turn was rejected, kept apart so that the panel can prompt an upgrade, say the chat is paused until the
 // day turns, ask the user to verify their email, or name a file it could not read instead of a generic error
@@ -116,6 +117,8 @@ export async function sendChatTurn({
 				topicDraft,
 				isSpoken,
 				podcastEpisodeChapter,
+				// the device's time zone, which a schedule that carl saves in this chat turn reads in
+				scheduledTimeZone: toDeviceTimeZone(),
 				// a question asked from a topic post's page names the post, and one from the podcast player never does
 				topicPostId: podcastEpisodeChapter ? undefined : page.topicPost?.id,
 				history: historyChatTurns.map((chatTurn, index) => ({

@@ -4,6 +4,7 @@ import { TopicVideoDialogProvider } from "@carlnotes/core/components/TopicVideoD
 import "../global.css"
 import { configureApiClient } from "@carlnotes/client/apiClient"
 import { authClient } from "@carlnotes/client/authClient"
+import { configureDeviceTimeZone } from "@carlnotes/client/deviceTimeZone"
 import { configureVoiceClient } from "@carlnotes/client/voiceClient"
 import { toTolerantResponseSchema } from "@carlnotes/contracts/tolerantReads"
 import { badgeVisitKind } from "@carlnotes/contracts/visitAnalytics"
@@ -30,6 +31,7 @@ import { PortalHost } from "@rn-primitives/portal"
 import * as Sentry from "@sentry/react-native"
 import { File } from "expo-file-system"
 import { useFonts } from "expo-font"
+import { getCalendars } from "expo-localization"
 import {
 	ErrorBoundary as ExpoErrorBoundary,
 	router,
@@ -49,6 +51,7 @@ import { SpokenAnswerAudio } from "@/components/chat/SpokenAnswerAudio"
 import { clearFileCaches } from "@/components/common/pickedFileCache"
 import { PodcastEpisodeAudio } from "@/components/podcast/PodcastEpisodeAudio"
 import { PodcastPlayer } from "@/components/podcast/PodcastPlayer"
+import { Toaster } from "@/components/primitives/sonner"
 import { PushNotifications, PushPermissionSheet } from "@/components/push/PushNotifications"
 import { AppUpdateNotice } from "@/components/session/AppUpdateNotice"
 import { TermsAcceptanceSheet } from "@/components/session/TermsAcceptanceSheet"
@@ -101,6 +104,9 @@ configureStorePurchases()
 // limit the spoken audio cache to 8 MB, about 17 minutes of 64 kbps answers. the phone holds the cache in the app's own
 // memory beside a podcast playing in the background
 configureSpokenAudioCache({ maxBytes: 8_000_000 })
+
+// read the device calendar's time zone if Hermes's Intl names none
+configureDeviceTimeZone({ readTimeZone: () => getCalendars()[0]?.timeZone })
 
 // report route render failures while retaining Expo Router's retry screen
 const ReportedExpoErrorBoundary = Sentry.wrapExpoRouterErrorBoundary(ExpoErrorBoundary)
@@ -260,6 +266,7 @@ function RootLayout() {
 											<Stack.Screen name="chat" />
 											<Stack.Screen name="account" />
 											<Stack.Screen name="activity" />
+											<Stack.Screen name="calendar" />
 											<Stack.Screen name="teams/index" />
 											<Stack.Screen name="teams/[teamId]/chat" />
 											<Stack.Screen name="teams/specials" />
@@ -284,6 +291,8 @@ function RootLayout() {
 				</BottomSheetModalProvider>
 				{/* anchor dropdowns above both screens and the modal provider's sheets */}
 				<PortalHost />
+				{/* the app's one toast host, above every screen and sheet */}
+				<Toaster />
 			</TopicFeedProvider>
 		</GestureHandlerRootView>
 	)

@@ -1,9 +1,10 @@
 import { DAILY_TOPICS_USED_LABEL } from "@carlnotes/contracts/scanFailure"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { INSPECTION_CLIPBOARD_COPY, toClipboardWorkspaces } from "@carlnotes/core/lib/inspectionRepositoryLine"
-import { toInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
+import { toTopicInspectionScheduleLabel } from "@carlnotes/core/lib/inspectionScheduleField"
 import { isInspectionTopic } from "@carlnotes/core/lib/inspectionTopicPage"
-import { toAgeLabel, toDollarLabel, toDurationLabel, toScheduleLabel } from "@carlnotes/core/lib/labels"
+import { toAgeLabel, toDollarLabel, toDurationLabel } from "@carlnotes/core/lib/labels"
+import { toDeviceScheduleLabel } from "@carlnotes/core/lib/topicSchedule"
 import type { ReactNode } from "react"
 import { AnchorLink } from "@/components/common/AnchorLink"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/primitives/tooltip"
@@ -49,7 +50,8 @@ export function TopicSettingsCard({
 				<div className={INFO_CARD_SECTIONS_CLASS}>
 					{/* the frequency, its time and (weekly only) day, the last scan age, and how long that scan took */}
 					<InfoSection label="Frequency">
-						{toScheduleLabel(topic.frequency, topic.scheduledTime, topic.scheduledDayOfWeek)}
+						{/* the schedule in the browser's time zone, which the server's markup can't know */}
+						<span suppressHydrationWarning>{toDeviceScheduleLabel(topic)}</span>
 						{topic.isDailyFrequencyPaused && <PausedFrequencyNote />}
 						{/* the age is relative to now, so the server's markup can differ */}
 						<div className="text-muted-foreground mt-0.5 text-xs" suppressHydrationWarning>
@@ -69,7 +71,7 @@ export function TopicSettingsCard({
 					{/* where Carl looks */}
 					<TopicSourcesSection sources={topic.sources} topic={topic} personalSources={personalSources} isCard />
 
-					{/* the month's scan cost on the left for the owner or an admin,
+					{/* the month's cost on the left for the owner or an admin,
 					    and whether the podcast is on at the right, in one row */}
 					{(topic.monthCostDollars !== null || topic.podcast) && (
 						<div className={INFO_SECTION_PAIR_CLASS}>
@@ -105,17 +107,16 @@ function InspectionClipboardCard({
 	onMakeTopicPublic?: () => void
 }) {
 	// the schedule's line, and the workspaces section, which an api older than the field leaves out
-	const scheduleLabel = toInspectionScheduleLabel({
-		frequency: topic.inspectionRepository?.frequency,
-		inspectionKind,
-		scheduledTime: topic.scheduledTime,
-		scheduledDayOfWeek: topic.scheduledDayOfWeek,
-		scheduledWeekOfMonth: topic.inspectionRepository?.scheduledWeekOfMonth,
-	})
+	const scheduleLabel = toTopicInspectionScheduleLabel(topic, inspectionKind)
 	const workspaces = toClipboardWorkspaces(topic.inspectionRepository)
 	const clipboard = (
 		<>
-			{scheduleLabel && <InfoSection label="Schedule">{scheduleLabel}</InfoSection>}
+			{/* the schedule in the browser's time zone, which the server's markup can't know */}
+			{scheduleLabel && (
+				<InfoSection label="Schedule">
+					<span suppressHydrationWarning>{scheduleLabel}</span>
+				</InfoSection>
+			)}
 			{workspaces && (
 				<InfoSection label={workspaces.label}>
 					{workspaces.paths.length > 0 ? (

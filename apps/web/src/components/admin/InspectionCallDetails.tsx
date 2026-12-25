@@ -1,7 +1,7 @@
 import { fetchAdminInspectionCalls } from "@carlnotes/client/billingClient"
 import type { AdminInspectionWeekRow } from "@carlnotes/contracts/admin"
 import type { InspectionModelAttempt } from "@carlnotes/contracts/inspectionModelCalls"
-import { capitalize } from "@carlnotes/core/lib/labels"
+import { capitalize } from "@carlnotes/contracts/scheduleLabels"
 import { ChevronRight } from "lucide-react"
 import { useEffect, useState } from "react"
 import { Button } from "@/components/primitives/button"

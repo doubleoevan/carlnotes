@@ -10,10 +10,12 @@ import {
 	toNextScheduledInspectionAt,
 } from "@carlnotes/contracts/inspectionSchedule"
 import { inspectionFrequency, isEnterprisePlan } from "@carlnotes/contracts/plans"
-import { DAY_MS, MINUTE_MS } from "@carlnotes/contracts/time"
+import type { ScheduledSlotChange } from "@carlnotes/contracts/scanSchedule"
+import { DAY_MS, MINUTE_MS, toInstantFromLocalTime, toLocalDateTime, UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import { toOpenAccountFilter } from "@carlnotes/db/accountClosing"
 import { authorizedRepositoryColumns, pinnedModulePaths } from "@carlnotes/db/inspectionMetadata"
+import { loadScheduleChanges } from "@carlnotes/db/scheduleChanges"
 import { inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
@@ -128,8 +130,9 @@ function toInspectionCheckDueFilter(now: Date): SQL | undefined {
 	)
 }
 
-// one page of the Inspection Repositories to check that are not paused and whose owner is not closing, the longest
-// waiting first and without the due ones already found, with their scheduled time, weekday, and week of the month
+// one page of the Inspection Repositories to check that are not paused, whose Topic's schedule is not paused, and whose
+// owner is not closing, the longest waiting first and without the due ones already found, with their scheduled time,
+// weekday, week of the month, and time zone
 function loadInspectionRepositoryPage(now: Date, dueTopicIds: string[]): Promise<InspectionRepositoryPageRow[]> {
 	return db
 		.select({
@@ -143,6 +146,7 @@ function loadInspectionRepositoryPage(now: Date, dueTopicIds: string[]): Promise
 			scheduledTime: topics.scheduledTime,
 			scheduledDayOfWeek: topics.scheduledDayOfWeek,
 			scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
+			scheduledTimeZone: topics.scheduledTimeZone,
 			plan: users.plan,
 			githubGrantId: inspectionRepositories.githubGrantId,
 			firstPushAt: inspectionRepositories.firstPushAt,
@@ -159,6 +163,7 @@ function loadInspectionRepositoryPage(now: Date, dueTopicIds: string[]): Promise
 		.where(
 			and(
 				isNull(inspectionRepositories.pausedAt),
+				isNull(topics.schedulePausedAt),
 				toOpenAccountFilter(),
 				toInspectionCheckDueFilter(now),
 				dueTopicIds.length > 0 ? notInArray(inspectionRepositories.topicId, dueTopicIds) : undefined,
@@ -185,6 +190,12 @@ async function toDueInspectionRepositories(
 			.map(({ topicId }) => topicId),
 	)
 
+	// each scheduled Topic's moves and skips of its scheduled Inspections
+	const scheduleChangesByTopicId = await loadScheduleChanges({
+		now,
+		topicIds: pageInspectionRepositories.filter(({ isPush }) => !isPush).map(({ topicId }) => topicId),
+	})
+
 	// split the due Topics from the ones to check later
 	const dueInspectionRepositories: ScheduledInspectionRepository[] = []
 	const nextInspectionChecks: NextInspectionCheck[] = []
@@ -194,8 +205,11 @@ async function toDueInspectionRepositories(
 			inspectionHistory: inspectionHistoriesByTopicId.get(pageInspectionRepository.topicId) ?? [],
 		}
 
+		// the repository's next check, read with its moves and skips
+		const scheduleChanges = scheduleChangesByTopicId.get(inspectionRepository.topicId) ?? []
+		const nextInspectionCheckAt = toNextInspectionCheckAt({ inspectionRepository, scheduleChanges, now })
+
 		// keep the repository if it is due, or its next check if it is not
-		const nextInspectionCheckAt = toNextInspectionCheckAt(inspectionRepository, now)
 		if (nextInspectionCheckAt.getTime() <= now.getTime()) {
 			dueInspectionRepositories.push(inspectionRepository)
 		} else {
@@ -214,11 +228,17 @@ function isPushSchedule({ plan, inspectionKind, githubGrantId }: InspectionRepos
 	return !!plan && isEnterprisePlan(plan) && inspectionFrequency(plan, inspectionKind, !!githubGrantId) === "push"
 }
 
-// when the sweep next checks a Topic: now or earlier if its scheduled Inspection is due, and within a day otherwise
-function toNextInspectionCheckAt(
-	inspectionRepository: ScheduledInspectionRepository & Pick<InspectionRepositoryPageRow, "plan">,
-	now: Date,
-): Date {
+// when the sweep next checks a Topic: now or earlier if its scheduled Inspection is due, and within a day otherwise.
+// a scheduled Topic is read in its time zone with its moves and skips
+function toNextInspectionCheckAt({
+	inspectionRepository,
+	scheduleChanges,
+	now,
+}: {
+	inspectionRepository: ScheduledInspectionRepository & Pick<InspectionRepositoryPageRow, "plan">
+	scheduleChanges: ScheduledSlotChange[]
+	now: Date
+}): Date {
 	const nextDayMs = now.getTime() + DAY_MS
 	const { isPush, inspectionHistory } = inspectionRepository
 	if (isPush) {
@@ -232,19 +252,23 @@ function toNextInspectionCheckAt(
 	// the Topic's next scheduled time, no sooner than a day after its last commit read
 	const { plan, githubGrantId, inspectionKind, commitCheckedAt } = inspectionRepository
 	const { scheduledTime, scheduledDayOfWeek, scheduledFrequency, scheduledWeekOfMonth } = inspectionRepository
+	const scheduledTimeZone = inspectionRepository.scheduledTimeZone ?? UTC_TIME_ZONE
 	const scheduleOptions = {
 		plan,
 		hasInstallation: !!githubGrantId,
 		inspectionKind,
-		schedule: { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth },
+		schedule: { scheduledFrequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth, scheduledTimeZone },
+		scheduleChanges,
 		inspectionHistory,
 	}
 	const scheduledMs = toNextScheduledInspectionAt(scheduleOptions).getTime()
 	const nextCheckMs = Math.max(scheduledMs, commitCheckedAt ? commitCheckedAt.getTime() + DAY_MS : 0)
 
-	// a due Topic whose month already has its scheduled Inspection waits for the next month
+	// a due Topic whose month already has its scheduled Inspection waits for the next month in its time zone
 	if (nextCheckMs <= now.getTime() && hasReachedMonthlyInspectionLimit({ ...scheduleOptions, now })) {
-		const nextMonthMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+		const { year, month } = toLocalDateTime(now, scheduledTimeZone)
+		const nextMonthStart = { year, month: month + 1, day: 1, hour: 0, minute: 0 }
+		const nextMonthMs = toInstantFromLocalTime(nextMonthStart, scheduledTimeZone).getTime()
 		return new Date(Math.min(nextMonthMs, nextDayMs))
 	}
 	return new Date(Math.min(nextCheckMs, nextDayMs))

@@ -67,6 +67,7 @@ export function toTopicScansTableColumns({
 			key: "cost",
 			label: "Cost",
 			width: 112,
+			tooltip: "What each brew cost, with the podcast episode and film it led to",
 			render: (scan) => renderText(toCentsLabel(scan.costCents)),
 			footer: renderText(toCentsLabel(costCents)),
 		},

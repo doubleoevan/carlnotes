@@ -387,7 +387,9 @@ When you return, open **Choose a repository** under **Connect GitHub** and choos
    empty url box, the right arrow key fills in `https://github.com/`. In the app,
    swipe right on the empty box.
 3. Keep the suggested title or type your own. For `doubleoevan/chatwar`, the Performance suggestion is **Chatwar Performance inspection**. Changing the inspection type updates only the suggested title. The tags start with **Health Code**. Take it off or add your own.
-4. New inspections default to **Monthly**. Choose **Weekly** if your plan offers it. Pick a weekday and time in UTC. For a monthly inspection, also pick the week of the month. For private repositories, choose **invite** (the default) to share with specific people or **private**.
+4. New inspections default to **Monthly**. Choose **Weekly** if your plan offers it. Pick a weekday and a time, which
+   reads in your own time zone. For a monthly inspection, also pick the week of the month: first through fourth, or
+   last. For private repositories, choose **invite** (the default) to share with specific people or **private**.
 5. Switch on workspaces if you want Carl to read less of the repo. The estimate follows what you pick and flashes as it
    changes.
 6. Choose **AI model** below the estimate. Claude Fable 5.2 is the default. Claude Opus 5.6, GPT-6.2 Astra and
@@ -580,7 +582,13 @@ If an earlier inspection read Rust, Java, Kotlin or PHP as plain text, Carl also
 Gradle build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust),
 [Java and Kotlin](#java-and-kotlin) and [PHP](#php) list what the local checks look for.
 
-The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete read. A change of model needs one new full read. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged commits. Tech Stack checks for new releases even on an unchanged commit.
+The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete
+read. A change of model needs one new full read. After that, a monthly inspection starts on the weekday of the week you
+picked, at your time in the time zone the schedule was saved from. The default is the first Monday at 9:00 AM. A month
+holds at most one scheduled inspection. Carl's Calendar shows each scheduled inspection, and you can move or skip one
+there. All Enterprise plans offer weekly Tech Stack inspections. Growth and Scale also offer weekly Performance and
+Code Quality inspections. Change the frequency under **Edit inspection**. Performance and Code Quality skip unchanged
+commits. Tech Stack checks for new releases even on an unchanged commit.
 
 Choose **Inspect** to check a change sooner. Carl reads the changed files and follows their connections to other
 code. He checks earlier issues, including those you marked fixed. If the change is too broad or the last full

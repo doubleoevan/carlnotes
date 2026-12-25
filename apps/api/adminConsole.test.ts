@@ -80,9 +80,11 @@ function toTeamDatabase(): Database {
 		create table team_topics (team_id text, topic_id text);
 	`)
 
-	// the scans and chat turns the spend sums
+	// the scans with the podcast episodes and films they led to, and the chat turns the spend sums
 	teamDatabase.exec(`
-		create table scans (topic_id text, started_at text, cost numeric);
+		create table scans (id text, topic_id text, started_at text, cost numeric);
+		create table episodes (id text, scan_id text, cost numeric);
+		create table topic_videos (episode_id text, cost numeric);
 		create table chat_turns (topic_id text, team_id text, kind text, created_at text, cost numeric);
 	`)
 
@@ -93,8 +95,8 @@ function toTeamDatabase(): Database {
 		insert into team_members values ('team-1', 'member-1', 1);
 		insert into topics values ('topic-a', 'team-1'), ('topic-b', 'team-1'), ('topic-c', 'other-team');
 		insert into team_topics values ('team-1', 'topic-b'), ('team-1', 'topic-c');
-		insert into scans values ('topic-a', '${thisMonth}', 1), ('topic-b', '${thisMonth}', 0.5),
-			('topic-c', '${thisMonth}', 5);
+		insert into scans values ('scan-a', 'topic-a', '${thisMonth}', 1), ('scan-b', 'topic-b', '${thisMonth}', 0.5),
+			('scan-c', 'topic-c', '${thisMonth}', 5);
 		insert into chat_turns values ('topic-a', null, 'private', '${thisMonth}', 0.25),
 			('topic-c', null, 'private', '${thisMonth}', 2), (null, 'team-1', 'chat_room', '${thisMonth}', 0.1);
 	`)

@@ -13,6 +13,7 @@ export const OPEN_WEB_PATH = "/open-web"
 const SIGNED_IN_PATHS = new Set([
 	"/account",
 	"/activity",
+	"/calendar",
 	"/chat",
 	"/plans/billing",
 	"/settings",

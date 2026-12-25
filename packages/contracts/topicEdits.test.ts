@@ -35,6 +35,7 @@ test("a topic maps to a topic draft, dropping an invite with no email and a sour
 		frequency: "weekly",
 		scheduledTime: "09:00",
 		scheduledDayOfWeek: "wednesday",
+		scheduledWeekOfMonth: "first",
 		maxTopicFindings: 10,
 	})
 })

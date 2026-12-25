@@ -1709,6 +1709,13 @@
       "when": 1798152730167,
       "tag": "0243_next_inspection_check",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1798170062594,
+      "tag": "0244_scan_calendar",
+      "breakpoints": true
     }
   ]
 }

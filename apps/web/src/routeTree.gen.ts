@@ -25,6 +25,7 @@ import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as LayoutSignedInAccountRouteImport } from './routes/_layout/_signedIn/account'
 import { Route as LayoutSignedInActivityRouteImport } from './routes/_layout/_signedIn/activity'
 import { Route as LayoutSignedInAdminRouteImport } from './routes/_layout/_signedIn/admin'
+import { Route as LayoutSignedInCalendarRouteImport } from './routes/_layout/_signedIn/calendar'
 import { Route as LayoutProfilesUserIdRouteImport } from './routes/_layout/profiles.$userId'
 import { Route as LayoutSpecialsDayRouteImport } from './routes/_layout/specials_.day'
 import { Route as LayoutTeamsTeamIdRouteImport } from './routes/_layout/teams.$teamId'
@@ -118,6 +119,11 @@ const LayoutSignedInActivityRoute = LayoutSignedInActivityRouteImport.update({
 const LayoutSignedInAdminRoute = LayoutSignedInAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => LayoutSignedInRoute,
+} as any)
+const LayoutSignedInCalendarRoute = LayoutSignedInCalendarRouteImport.update({
+  id: '/calendar',
+  path: '/calendar',
   getParentRoute: () => LayoutSignedInRoute,
 } as any)
 const LayoutProfilesUserIdRoute = LayoutProfilesUserIdRouteImport.update({
@@ -226,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/account': typeof LayoutSignedInAccountRoute
   '/activity': typeof LayoutSignedInActivityRoute
   '/admin': typeof LayoutSignedInAdminRoute
+  '/calendar': typeof LayoutSignedInCalendarRoute
   '/profiles/$userId': typeof LayoutProfilesUserIdRoute
   '/specials/day': typeof LayoutSpecialsDayRoute
   '/teams/$teamId': typeof LayoutTeamsTeamIdRoute
@@ -258,6 +265,7 @@ export interface FileRoutesByTo {
   '/account': typeof LayoutSignedInAccountRoute
   '/activity': typeof LayoutSignedInActivityRoute
   '/admin': typeof LayoutSignedInAdminRoute
+  '/calendar': typeof LayoutSignedInCalendarRoute
   '/profiles/$userId': typeof LayoutProfilesUserIdRoute
   '/specials/day': typeof LayoutSpecialsDayRoute
   '/teams/$teamId': typeof LayoutTeamsTeamIdRoute
@@ -293,6 +301,7 @@ export interface FileRoutesById {
   '/_layout/_signedIn/account': typeof LayoutSignedInAccountRoute
   '/_layout/_signedIn/activity': typeof LayoutSignedInActivityRoute
   '/_layout/_signedIn/admin': typeof LayoutSignedInAdminRoute
+  '/_layout/_signedIn/calendar': typeof LayoutSignedInCalendarRoute
   '/_layout/profiles/$userId': typeof LayoutProfilesUserIdRoute
   '/_layout/specials_/day': typeof LayoutSpecialsDayRoute
   '/_layout/teams/$teamId': typeof LayoutTeamsTeamIdRoute
@@ -327,6 +336,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/activity'
     | '/admin'
+    | '/calendar'
     | '/profiles/$userId'
     | '/specials/day'
     | '/teams/$teamId'
@@ -359,6 +369,7 @@ export interface FileRouteTypes {
     | '/account'
     | '/activity'
     | '/admin'
+    | '/calendar'
     | '/profiles/$userId'
     | '/specials/day'
     | '/teams/$teamId'
@@ -393,6 +404,7 @@ export interface FileRouteTypes {
     | '/_layout/_signedIn/account'
     | '/_layout/_signedIn/activity'
     | '/_layout/_signedIn/admin'
+    | '/_layout/_signedIn/calendar'
     | '/_layout/profiles/$userId'
     | '/_layout/specials_/day'
     | '/_layout/teams/$teamId'
@@ -534,6 +546,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutSignedInAdminRouteImport
       parentRoute: typeof LayoutSignedInRoute
     }
+    '/_layout/_signedIn/calendar': {
+      id: '/_layout/_signedIn/calendar'
+      path: '/calendar'
+      fullPath: '/calendar'
+      preLoaderRoute: typeof LayoutSignedInCalendarRouteImport
+      parentRoute: typeof LayoutSignedInRoute
+    }
     '/_layout/profiles/$userId': {
       id: '/_layout/profiles/$userId'
       path: '/profiles/$userId'
@@ -653,6 +672,7 @@ interface LayoutSignedInRouteChildren {
   LayoutSignedInAccountRoute: typeof LayoutSignedInAccountRoute
   LayoutSignedInActivityRoute: typeof LayoutSignedInActivityRoute
   LayoutSignedInAdminRoute: typeof LayoutSignedInAdminRoute
+  LayoutSignedInCalendarRoute: typeof LayoutSignedInCalendarRoute
   LayoutSignedInMcpConsentRoute: typeof LayoutSignedInMcpConsentRoute
   LayoutSignedInTeamsSpecialsRoute: typeof LayoutSignedInTeamsSpecialsRoute
   LayoutSignedInTeamsIndexRoute: typeof LayoutSignedInTeamsIndexRoute
@@ -662,6 +682,7 @@ const LayoutSignedInRouteChildren: LayoutSignedInRouteChildren = {
   LayoutSignedInAccountRoute: LayoutSignedInAccountRoute,
   LayoutSignedInActivityRoute: LayoutSignedInActivityRoute,
   LayoutSignedInAdminRoute: LayoutSignedInAdminRoute,
+  LayoutSignedInCalendarRoute: LayoutSignedInCalendarRoute,
   LayoutSignedInMcpConsentRoute: LayoutSignedInMcpConsentRoute,
   LayoutSignedInTeamsSpecialsRoute: LayoutSignedInTeamsSpecialsRoute,
   LayoutSignedInTeamsIndexRoute: LayoutSignedInTeamsIndexRoute,

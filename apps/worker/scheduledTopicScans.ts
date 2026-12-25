@@ -1,24 +1,26 @@
 // the scheduled Topics' Scan starts, a page at a time, within each owner's quota, daily limits, and budget
 
 import { SCHEDULED_SCAN_SPENT_BUDGET_REASON } from "@carlnotes/contracts/scanFailure"
+import { MINUTE_MS } from "@carlnotes/contracts/time"
 import { db } from "@carlnotes/db"
 import type { DailySpendCutoffState } from "@carlnotes/db/dailySpendCutoffs"
-import { loadRemainingScansForOwners } from "@carlnotes/db/dailyTopicLimits"
+import { isWithinDailyTopicLimit, loadRemainingScansForOwners } from "@carlnotes/db/dailyTopicLimits"
 import { scansRemainingToday } from "@carlnotes/db/quotas"
 import { scans } from "@carlnotes/db/schema/scans"
 import type { topics } from "@carlnotes/db/schema/topics"
 import { clearStatusReads } from "@carlnotes/db/statusReadCaches"
 import { startTopicScan } from "@carlnotes/pipeline/scan"
 import { isTemporalTransportFailure } from "@carlnotes/pipeline/temporalClient"
-import { reportError } from "@carlnotes/server/monitoring"
+import { reportError, reportThresholdCrossing } from "@carlnotes/server/monitoring"
+import { scanLateReportMinutes } from "@carlnotes/server/scanSettings"
 import { and, eq } from "drizzle-orm"
-import { isWithinDailyTopicLimit, loadDailySpendCutoffOwnerIds, loadScheduledTopicLimits } from "./scheduledTopicLimits"
-import { loadScheduledTopicIdPage, loadScheduledTopics } from "./scheduledTopicPages"
+import { loadDailySpendCutoffOwnerIds, loadScheduledTopicLimits } from "./scheduledTopicLimits"
+import { loadScheduledTopicSlots, loadScheduledTopics } from "./scheduledTopicPages"
 
 // a persisted Topic, and what one topic sweep did
 export type Topic = typeof topics.$inferSelect
 // biome-ignore format: one line keeps the summary's fields under the comment-density hook's limit
-export type TopicSweepSummary = { scheduled: number; started: number; skippedWaitingScan: number; skippedOverDailySpendCutoff: number; skippedOverQuota: number; skippedOverDailyLimit: number; skippedOverDailyScanCutoff: number; skippedOverBudget: number; skippedOverBacklog: number; skippedTemporalOutage: number; failed: number }
+export type TopicSweepSummary = { scheduled: number; started: number; skippedWaitingScan: number; skippedOverDailySpendCutoff: number; skippedOverQuota: number; skippedOverDailyLimit: number; skippedOverDailyScanCutoff: number; skippedOverBudget: number; skippedOverBacklog: number; skippedTemporalOutage: number; failed: number; longestWaitMinutes: number }
 
 // the fewest and the most Topics that one page holds. a page is as long as the Scans the sweep may still start, so an
 // owner's limits are read only for Topics the sweep can reach, within these bounds: the lower one keeps a sweep with a
@@ -37,8 +39,8 @@ type StartScheduledTopicScanPagesOptions = {
 }
 
 /**
- * Starts the scheduled Topics' Scans a page at a time, the Topic whose last completed Scan is oldest first, until the
- * sweep has started as many Scans as it may or no scheduled Topic is left, and returns what the sweep did. The limits
+ * Starts the scheduled Topics' Scans a page at a time, first Scans first and then the earliest slot, until the sweep
+ * has started as many Scans as it may or no scheduled Topic is left, and returns what the sweep did. The limits
  * that the owners' plans and budgets set are read for one page's Topics at a time, so a sweep that may start a
  * hundred Scans reads no limit for the thousands of Topics behind them. A queue that could not be read means a
  * Temporal server that a start would not reach either, so that sweep starts none and every Topic stays scheduled.
@@ -49,51 +51,50 @@ export async function startScheduledTopicScanPages({
 	dispatchableScanCount,
 	...startOptions
 }: StartScheduledTopicScanPagesOptions): Promise<TopicSweepSummary> {
-	// read the first ids of the scheduled Topics, which counts them all for the summary, and leave them all if the queue
-	// could not be read
-	let scheduledTopicIdPage = await loadScheduledTopicIdPage(now)
-	const topicSweepSummary = emptyTopicSweepSummary(scheduledTopicIdPage.scheduledTopicCount)
+	// read the scheduled Topics once in sweep order with their slots, count them for the summary, and leave them all if
+	// the queue could not be read
+	const scheduledTopicSlots = await loadScheduledTopicSlots(now)
+	const scheduledTopicIds = scheduledTopicSlots.map((scheduledTopicSlot) => scheduledTopicSlot.topicId)
+	const scheduledSlotAtByTopicId = new Map(
+		scheduledTopicSlots.map((scheduledTopicSlot) => [scheduledTopicSlot.topicId, scheduledTopicSlot.scheduledSlotAt]),
+	)
+	const startsAtByTopicId = new Map(
+		scheduledTopicSlots.map((scheduledTopicSlot) => [scheduledTopicSlot.topicId, scheduledTopicSlot.startsAt]),
+	)
+	const topicSweepSummary = emptyTopicSweepSummary(scheduledTopicIds.length)
 	if (dispatchableScanCount === null) {
 		return { ...topicSweepSummary, skippedTemporalOutage: topicSweepSummary.scheduled }
 	}
 
-	// each owner's remaining scan count is read once across the pages
+	// each owner's remaining scan count is read once across the pages, and the Topics left behind the backlog are kept
 	const remainingScanCountByOwner = new Map<string, number>()
-	let unreadTopicIds = scheduledTopicIdPage.topicIds
+	const backlogTopicIds: string[] = []
 	let readTopicCount = 0
-	while (topicSweepSummary.started < dispatchableScanCount && readTopicCount < topicSweepSummary.scheduled) {
-		// read the next ids once every Topic of the ones before was read
-		if (unreadTopicIds.length === 0) {
-			scheduledTopicIdPage = await loadScheduledTopicIdPage(now, scheduledTopicIdPage.nextCursor)
-			unreadTopicIds = scheduledTopicIdPage.topicIds
-		}
-		if (unreadTopicIds.length === 0) {
-			break
-		}
-
+	while (topicSweepSummary.started < dispatchableScanCount && readTopicCount < scheduledTopicIds.length) {
 		// read as many Topics as the sweep may still start
 		const remainingStartCount = dispatchableScanCount - topicSweepSummary.started
 		const pageSize = toScheduledTopicPageSize(remainingStartCount)
-		const pageTopicIds = unreadTopicIds.slice(0, pageSize)
-		unreadTopicIds = unreadTopicIds.slice(pageSize)
+		const pageTopicIds = scheduledTopicIds.slice(readTopicCount, readTopicCount + pageSize)
 		const scheduledTopics = await loadScheduledTopics(pageTopicIds)
 		readTopicCount += pageTopicIds.length
 
 		// load the limits of this page's owners, and the owners past the scheduled scans cutoff, then start its Scans
 		const scheduledTopicLimits = await loadScheduledTopicLimits(scheduledTopics, now)
 		const dailySpendCutoffOwnerIds = await loadDailySpendCutoffOwnerIds(scheduledTopics, cutoffState)
-		const { topicSweepSummary: pageSummary, isTemporalUnreachable } = await startScheduledTopicPage({
+		const pageStart = await startScheduledTopicPage({
 			scheduledTopics,
 			...scheduledTopicLimits,
 			dailySpendCutoffOwnerIds,
 			dispatchableScanCount: remainingStartCount,
 			remainingScanCountByOwner,
+			scheduledSlotAtByTopicId,
 			...startOptions,
 		})
-		addTopicSweepCounts(topicSweepSummary, pageSummary)
+		addTopicSweepCounts(topicSweepSummary, pageStart.topicSweepSummary)
+		backlogTopicIds.push(...pageStart.backlogTopicIds)
 
 		// a Temporal server that could not be reached leaves every Topic after the failed start, read or not
-		if (isTemporalUnreachable) {
+		if (pageStart.isTemporalUnreachable) {
 			topicSweepSummary.skippedTemporalOutage += Math.max(topicSweepSummary.scheduled - readTopicCount, 0)
 			return topicSweepSummary
 		}
@@ -101,6 +102,14 @@ export async function startScheduledTopicScanPages({
 
 	// if the sweep started as many Scans as it may, the Topics it never read stay scheduled behind the backlog
 	topicSweepSummary.skippedOverBacklog += Math.max(topicSweepSummary.scheduled - readTopicCount, 0)
+	backlogTopicIds.push(...scheduledTopicIds.slice(readTopicCount))
+
+	// the longest that a Topic left behind the backlog has waited past its slot. a first Scan has no slot
+	const waitedMinutes = backlogTopicIds.map((topicId) => {
+		const startsAt = startsAtByTopicId.get(topicId)
+		return startsAt ? Math.floor((now.getTime() - startsAt.getTime()) / MINUTE_MS) : 0
+	})
+	topicSweepSummary.longestWaitMinutes = waitedMinutes.reduce((longest, minutes) => Math.max(longest, minutes), 0)
 	return topicSweepSummary
 }
 
@@ -109,10 +118,27 @@ function toScheduledTopicPageSize(remainingStartCount: number): number {
 	return Math.min(Math.max(remainingStartCount, MIN_SCHEDULED_TOPIC_PAGE_SIZE), MAX_SCHEDULED_TOPIC_PAGE_SIZE)
 }
 
-// add one page's outcome counts to the sweep's. the scheduled count is the sweep's own
+/**
+ * Reports once a sweep, through its report slot, that the sweep left a Topic waiting past its slot for longer than
+ * SCAN_LATE_REPORT_MINUTES. The report names how many Topics wait.
+ */
+export function reportLateScheduledScans(topicSweepSummary: TopicSweepSummary): void {
+	if (topicSweepSummary.longestWaitMinutes > scanLateReportMinutes()) {
+		reportThresholdCrossing({
+			condition: "scan-late",
+			message: "scheduled Scans are starting late",
+			values: {
+				waitingCount: topicSweepSummary.skippedOverBacklog,
+				longestWaitMinutes: topicSweepSummary.longestWaitMinutes,
+			},
+		})
+	}
+}
+
+// add one page's outcome counts to the sweep's. the scheduled count and the longest wait are the sweep's own
 function addTopicSweepCounts(topicSweepSummary: TopicSweepSummary, pageSummary: TopicSweepSummary): void {
 	for (const outcome of Object.keys(pageSummary) as (keyof TopicSweepSummary)[]) {
-		if (outcome !== "scheduled") {
+		if (outcome !== "scheduled" && outcome !== "longestWaitMinutes") {
 			topicSweepSummary[outcome] += pageSummary[outcome]
 		}
 	}
@@ -131,12 +157,19 @@ export type StartScheduledTopicPageOptions = {
 	dispatchableScanCount: number
 	// each owner's remaining scan count, which a sweep that starts its Topics a page at a time shares across its pages
 	remainingScanCountByOwner: Map<string, number>
+	// the slot each Topic's Scan records, none for a first Scan or a Topic the map leaves out
+	scheduledSlotAtByTopicId?: Map<string, Date | null>
 	signal: AbortSignal
 }
 
 // what starting one page of scheduled Topics did, and whether a start could not reach the Temporal server, which
 // ends the sweep's starts
-type ScheduledTopicPageStart = { topicSweepSummary: TopicSweepSummary; isTemporalUnreachable: boolean }
+type ScheduledTopicPageStart = {
+	topicSweepSummary: TopicSweepSummary
+	isTemporalUnreachable: boolean
+	// the Topics the page left for a later sweep because the sweep had started as many Scans as it may
+	backlogTopicIds: string[]
+}
 
 /**
  * Starts a Scan for each of one page's scheduled Topics within its owner's quota, daily topic limit, daily scans
@@ -155,10 +188,13 @@ export async function startScheduledTopicPage({
 	dailySpendCutoffOwnerIds,
 	dispatchableScanCount,
 	remainingScanCountByOwner,
+	scheduledSlotAtByTopicId = new Map(),
 	signal,
 }: StartScheduledTopicPageOptions): Promise<ScheduledTopicPageStart> {
-	// what the sweep does. each owner's remaining scan count is read once per sweep
+	// what the sweep does, and the Topics it leaves behind the backlog. each owner's remaining scan count is read once
+	// per sweep
 	const topicSweepSummary = emptyTopicSweepSummary(scheduledTopics.length)
+	const backlogTopicIds: string[] = []
 
 	// Prefetch only owners who can enter this page. Reuse the sweep's decremented balances across pages.
 	signal.throwIfAborted()
@@ -184,6 +220,7 @@ export async function startScheduledTopicPage({
 		// leave a Topic for the next sweep once this sweep has started as many Scans as the backlog allows
 		if (topicSweepSummary.started >= dispatchableScanCount) {
 			topicSweepSummary.skippedOverBacklog++
+			backlogTopicIds.push(topic.id)
 			continue
 		}
 
@@ -205,14 +242,16 @@ export async function startScheduledTopicPage({
 			continue
 		}
 
-		// a Topic whose owner's budget is spent gets a failed Scan instead of a start, unless one is still running
+		// a Topic whose owner's budget is spent gets a failed Scan for its slot instead of a start, unless one is
+		// running
+		const scheduledSlotAt = scheduledSlotAtByTopicId.get(topic.id) ?? null
 		if (budgetExhaustedOwnerIds.has(topic.ownerId)) {
-			await failTopicOverBudget(topic, topicSweepSummary)
+			await failTopicOverBudget(topic, scheduledSlotAt, topicSweepSummary)
 			continue
 		}
 
 		// hand the Topic's Scan to Temporal
-		switch (await startScheduledTopicScan(topic, topicSweepSummary)) {
+		switch (await startScheduledTopicScan(topic, scheduledSlotAt, topicSweepSummary)) {
 			// a new Scan lowers the owner's remaining scan count
 			case "started":
 				remainingScanCountByOwner.set(topic.ownerId, remainingScanCount - 1)
@@ -221,25 +260,26 @@ export async function startScheduledTopicPage({
 			// so the Topics after this one stay scheduled for the next sweep
 			case "unreachable":
 				topicSweepSummary.skippedTemporalOutage = scheduledTopics.length - topicIndex - 1
-				return { topicSweepSummary, isTemporalUnreachable: true }
+				return { topicSweepSummary, isTemporalUnreachable: true, backlogTopicIds }
 		}
 	}
-	return { topicSweepSummary, isTemporalUnreachable: false }
+	return { topicSweepSummary, isTemporalUnreachable: false, backlogTopicIds }
 }
 
 // how one scheduled Topic's start ended: a new Scan started, one was already running, the start failed, or the start
 // could not reach the Temporal server
 type ScheduledScanStart = "started" | "running" | "failed" | "unreachable"
 
-// start one scheduled Topic's Scan and count it, returning how the start ended.
+// start one scheduled Topic's Scan for its slot and count it, returning how the start ended.
 // a Scan already running spends nothing, and a failed start is counted and reported
 async function startScheduledTopicScan(
 	topic: Topic,
+	scheduledSlotAt: Date | null,
 	topicSweepSummary: TopicSweepSummary,
 ): Promise<ScheduledScanStart> {
 	try {
 		// start the Scan, unless one is already running
-		const scanStart = await startTopicScan(topic.id, topic.ownerId, "scheduled")
+		const scanStart = await startTopicScan(topic.id, topic.ownerId, "scheduled", scheduledSlotAt)
 		if (scanStart.status === "running") {
 			return "running"
 		}
@@ -298,15 +338,20 @@ export function emptyTopicSweepSummary(scheduledTopicCount: number): TopicSweepS
 		skippedOverBacklog: 0,
 		skippedTemporalOutage: 0,
 		failed: 0,
+		longestWaitMinutes: 0,
 	}
 }
 
 // save a failed Scan with the budget reason for a Topic whose owner's budget is spent, unless one of its Scans is running
-async function failTopicOverBudget(topic: Topic, topicSweepSummary: TopicSweepSummary): Promise<void> {
+async function failTopicOverBudget(
+	topic: Topic,
+	scheduledSlotAt: Date | null,
+	topicSweepSummary: TopicSweepSummary,
+): Promise<void> {
 	if (await hasRunningScan(topic.id)) {
 		return
 	}
-	await saveFailedScan(topic)
+	await saveFailedScan(topic, scheduledSlotAt)
 	topicSweepSummary.skippedOverBudget++
 }
 
@@ -320,9 +365,9 @@ async function hasRunningScan(topicId: string): Promise<boolean> {
 	return runningScan !== undefined
 }
 
-// save a failed Scan for a scheduled Topic whose owner's budget is spent, and clear the Topic's scan status copy.
-// a failed save is reported, and the Topic stays scheduled for the next sweep
-async function saveFailedScan(topic: Topic): Promise<void> {
+// save a failed Scan for a scheduled Topic whose owner's budget is spent, which records its slot, and clear the Topic's
+// scan status copy. a failed save is reported, and the Topic stays scheduled for the next sweep
+async function saveFailedScan(topic: Topic, scheduledSlotAt: Date | null): Promise<void> {
 	const now = new Date()
 	await db
 		.insert(scans)
@@ -331,6 +376,7 @@ async function saveFailedScan(topic: Topic): Promise<void> {
 			ownerId: topic.ownerId,
 			status: "failed",
 			error: SCHEDULED_SCAN_SPENT_BUDGET_REASON,
+			scheduledSlotAt,
 			startedAt: now,
 			finishedAt: now,
 		})
@@ -341,6 +387,8 @@ async function saveFailedScan(topic: Topic): Promise<void> {
 	await clearStatusReads("scan", topic.id)
 }
 
+// read in one query the remaining scan counts of the page's owners whose Topics the page may start, if there are two
+// or more of them and the sweep may still start a Scan
 async function prefetchScanLimits({
 	scheduledTopics,
 	remainingScanCountByOwner,
@@ -349,6 +397,7 @@ async function prefetchScanLimits({
 	dispatchableScanCount,
 }: Pick<
 	StartScheduledTopicPageOptions,
+	// the page's Topics, the counts already read, and what skips a Topic before its count is read
 	| "scheduledTopics"
 	| "remainingScanCountByOwner"
 	| "waitingScanTopicIds"
@@ -357,6 +406,7 @@ async function prefetchScanLimits({
 >): Promise<void> {
 	// collect distinct owners that still need a quota lookup
 	if (dispatchableScanCount > 0) {
+		// the owners with no count read yet whose Topics no waiting Scan or cutoff skips
 		const ownerIds = [
 			...new Set(
 				scheduledTopics
@@ -368,6 +418,8 @@ async function prefetchScanLimits({
 					.map((topic) => topic.ownerId),
 			),
 		]
+
+		// their counts, read together
 		if (ownerIds.length > 1) {
 			// load the remaining counts together
 			const remaining = await loadRemainingScansForOwners(ownerIds)

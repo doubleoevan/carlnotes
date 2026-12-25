@@ -180,8 +180,8 @@ test("each tool reports one sanitized outcome through the common registration wr
 			}
 		}
 
-		// check coverage across all callers and transports
-		expect(registeredToolNames.size).toBe(53)
+		// check coverage across all callers and transports, the calendar's three tools included
+		expect(registeredToolNames.size).toBe(56)
 	} finally {
 		// restore the real senders
 		trackBotEventSpy.mockRestore()

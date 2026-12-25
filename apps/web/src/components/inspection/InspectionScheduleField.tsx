@@ -1,13 +1,13 @@
 import {
-	INSPECTION_DAY_OPTIONS,
 	INSPECTION_SCHEDULE_COPY,
-	INSPECTION_WEEK_OPTIONS,
 	type InspectionScheduleFieldProps,
 	toInspectionFrequencyOptions,
 } from "@carlnotes/core/lib/inspectionScheduleField"
+import { DAY_OF_WEEK_OPTIONS, WEEK_OF_MONTH_OPTIONS } from "@carlnotes/core/lib/topicSchedule"
 import { useId } from "react"
 import { FieldLabel } from "@/components/common/FieldLabel"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/primitives/select"
+import { ScheduleTimeZoneLine } from "@/components/topic/EditTopicFields"
 import { TimePicker } from "@/components/topic/TimePicker"
 
 // one of the field's selects: its value, its options, its width, and its name for a screen reader or its label's id
@@ -32,6 +32,7 @@ export function InspectionScheduleField({
 	onScheduledTimeChange,
 	onScheduledDayOfWeekChange,
 	onScheduledWeekOfMonthChange,
+	timeZoneLine,
 }: InspectionScheduleFieldProps) {
 	const frequencySelectId = useId()
 	return (
@@ -57,7 +58,7 @@ export function InspectionScheduleField({
 					<ScheduleSelect
 						label={INSPECTION_SCHEDULE_COPY.weekLabel}
 						value={scheduledWeekOfMonth}
-						options={INSPECTION_WEEK_OPTIONS}
+						options={WEEK_OF_MONTH_OPTIONS}
 						className="w-24 px-2.5"
 						isDisabled={isDisabled}
 						onChange={onScheduledWeekOfMonthChange}
@@ -66,7 +67,7 @@ export function InspectionScheduleField({
 				<ScheduleSelect
 					label={INSPECTION_SCHEDULE_COPY.dayLabel}
 					value={scheduledDayOfWeek}
-					options={INSPECTION_DAY_OPTIONS}
+					options={DAY_OF_WEEK_OPTIONS}
 					className="w-31 px-2.5"
 					isDisabled={isDisabled}
 					onChange={onScheduledDayOfWeekChange}
@@ -78,6 +79,7 @@ export function InspectionScheduleField({
 					onChange={onScheduledTimeChange}
 				/>
 			</div>
+			{timeZoneLine && <ScheduleTimeZoneLine {...timeZoneLine} />}
 		</div>
 	)
 }

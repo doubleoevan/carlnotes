@@ -1,5 +1,6 @@
 // Share the new Inspection dialog’s choices, estimates and refusal messages across web and mobile.
 
+import { toDeviceTimeZone } from "@carlnotes/client/deviceTimeZone"
 import {
 	type DayOfWeek,
 	type InspectionKind,
@@ -162,6 +163,8 @@ export function toInspectionRefusalLine({
 	if (refusal === "unsupportedStack" && unsupportedWorkspaces?.length) {
 		return `Leave out ${unsupportedWorkspaces.map(toModuleLabel).join(", ")}. ${REFUSAL_LINES.unsupportedStack}`
 	}
+
+	// a short budget names how short it is
 	if (refusal === "short") {
 		return shortCents
 			? `This month's budget is short by ${toCentsLabel(shortCents)} for this inspection.`
@@ -326,6 +329,7 @@ export function canCreateInspection(
 	state: NewInspectionState,
 	settings: NewInspectionSettings = DEFAULT_NEW_INSPECTION_SETTINGS,
 ): boolean {
+	// a preview with no refusal, a pick under the limit, and a title
 	return (
 		state.inspectionPreview !== null && state.refusal === null && !!toNewInspectionTopicName(state, settings).trim()
 	)
@@ -373,6 +377,8 @@ export function toInspectionCreatePayload({
 			: {}),
 		...(name === null ? {} : { name: name.trim() }),
 		...{ tags, visibility: inspectionTopicVisibility, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth },
+		// the schedule reads in the time zone of the device that set it
+		scheduledTimeZone: toDeviceTimeZone(),
 		...(state.inspectionPreview?.canScheduleWeekly && settings.scheduledFrequency
 			? { scheduledFrequency: settings.scheduledFrequency }
 			: {}),

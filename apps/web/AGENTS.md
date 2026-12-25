@@ -764,6 +764,14 @@ Weekly Specials and Daily Specials use the public route leaves `routes/_layout/s
 
 `components/social/topicUpdatesLayout.tsx` shares the Brews News card and loading rows without loading note popovers on sign-in.
 
+`pages/ScanCalendarPage.tsx` is the Scan Calendar at `/calendar`, behind sign-in, over core's `ScanCalendar` with the
+web's toasts and the phone layout below 48rem from `hooks/useIsPhoneWidth.ts`. `components/scanCalendar/` holds its
+adapters: `scanCalendarElements.tsx`, the elements and dialogs core's calendar draws with, `ScanCalendarScanNote.tsx`, a
+past Scan's note in a Dialog, `ScanCalendarScheduleFields.tsx`, the schedule card's fields over the Topic page's own
+pieces, and `ScanCalendarFeedDialog.tsx`, the header's Subscribe button and its feed Dialog over the podcast feed
+dialog's elements. `components/primitives/calendar.tsx` wraps FullCalendar's MIT core in the Nightshift Calendar
+contract.
+
 ## Telemetry
 
 `src/lib/browserMonitoring.ts` gates Sentry before hydration. `src/lib/documentVisits.ts` starts telemetry for server HTML. `vite.config.ts` keeps private maps outside public output. Keep widget boot free of browser Sentry.

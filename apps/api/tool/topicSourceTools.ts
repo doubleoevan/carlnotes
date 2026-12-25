@@ -35,7 +35,13 @@ const COST_AVERAGE_SCAN_COUNT = 5
 const FALLBACK_SOURCE_COUNT = 5
 
 // how many scans a month each frequency starts
-const SCANS_PER_MONTH: Record<(typeof frequencies)[number], number> = { daily: 30, weekdays: 22, weekly: 4 }
+const SCANS_PER_MONTH: Record<(typeof frequencies)[number], number> = {
+	daily: 30,
+	weekdays: 22,
+	weekly: 4,
+	biweekly: 2,
+	monthly: 1,
+}
 
 // what a paid kind's ingester spends per scan at most, in dollars: five search queries, or the x ingester's read limit
 // and its one author

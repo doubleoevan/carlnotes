@@ -1,10 +1,8 @@
-// saving a topic's edit: its fields, its invites and its Sources, and an event with the names of the changed fields
+// saving an edited topic: the update with its schedule, its invites and Sources, and its changed-field events
 
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { type DbTransaction, db } from "@carlnotes/db"
-import { resolveScheduledInspectionFrequency } from "@carlnotes/db/authorization"
 import { assertPersonalSourcesConverted, lockPersonalSourcesTopic } from "@carlnotes/db/personalSourcesLocks"
-import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
 import { invites } from "@carlnotes/db/schema/invites"
 import { topics } from "@carlnotes/db/schema/topics"
 import { type ReleasedTopicFeaturedOrders, releaseTopicFeaturedOrders } from "@carlnotes/db/topicFeaturedOrders"
@@ -22,6 +20,7 @@ import { toStoredInspectionTopicName } from "../inspection/inspectionTopicNames"
 import { startInviteEmails } from "../invite/emails"
 import { checkTopicInvitees } from "../invite/userInvites"
 import type { TopicSaveRejection } from "./createTopic"
+import { toScheduledTimeWithoutSeconds } from "./helpers"
 import {
 	checkInspectionTopicEdit,
 	type InspectionTopicRejection,
@@ -33,17 +32,70 @@ import {
 import { savePromptVersion } from "./promptVersions"
 import { authorizeNewDailyTopic, startPendingSourceScreens, toResolvedPayloadSources } from "./saveHelpers"
 import { toTopicSaveRejection } from "./saveTopicGate"
+import { saveEditedTopicSchedule } from "./saveTopicSchedule"
 import { reconcileTopicSources } from "./saveTopicSources"
 
-// the outcome of a topic edit
+// the outcome of a topic edit, where a schedule saved over another writer's is a conflict
 export type UpdateTopicResult =
 	| { status: "saved" }
+	| { status: "scheduleConflict" }
 	| { status: "forbidden" }
 	| { status: "missing" }
+	// an inspection Topic's rejections, and the text gate's
 	| InspectionTopicRejection
 	| RepositoryUnavailableRejection
 	| SecurityVisibilityRejection
 	| TopicSaveRejection
+
+/**
+ * Reconciles an edited Topic's invites: drops the removed emails, makes a re-invited decliner pending again, and
+ * inserts the new invites. inviteEmails is null if the saver may not manage invites.
+ */
+async function reconcileEditedTopicInvites(
+	transaction: DbTransaction,
+	{
+		topicId,
+		userId,
+		inviteEmails,
+		inviteeCheck,
+	}: {
+		topicId: string
+		userId: string
+		inviteEmails: string[] | null
+		inviteeCheck: { invitedUserIdByEmail: Map<string, string | null>; newInvites: string[]; reinvitedEmails: string[] }
+	},
+): Promise<void> {
+	// drop the removed emails. only invites naming an address are reconciled, and a declined row stays for reputation
+	if (inviteEmails) {
+		const emailInvites = and(eq(invites.topicId, topicId), isNotNull(invites.email), isNull(invites.declinedAt))
+		const staleInviteFilter =
+			inviteEmails.length > 0 ? and(emailInvites, notInArray(invites.email, inviteEmails)) : emailInvites
+		await transaction.delete(invites).where(staleInviteFilter)
+	}
+
+	// an explicitly re-invited decliner becomes pending again: declinedAt clears and invitedAt moves to now
+	if (inviteeCheck.reinvitedEmails.length > 0) {
+		await transaction
+			.update(invites)
+			.set({ declinedAt: null, invitedAt: new Date() })
+			.where(and(eq(invites.topicId, topicId), inArray(invites.email, inviteeCheck.reinvitedEmails)))
+	}
+
+	// insert the newly invited emails, each with the account its address resolved to
+	if (inviteeCheck.newInvites.length > 0) {
+		await transaction
+			.insert(invites)
+			.values(
+				inviteeCheck.newInvites.map((email) => ({
+					topicId,
+					email,
+					invitedUserId: inviteeCheck.invitedUserIdByEmail.get(email) ?? null,
+					invitedByUserId: userId,
+				})),
+			)
+			.onConflictDoNothing()
+	}
+}
 
 /**
  * Applies the edit modal's saved fields and reconciles the invitee and source lists. Only a user who may edit the topic can save it.
@@ -72,7 +124,7 @@ export async function updateTopic(
 		return rejection
 	}
 
-	// On a settings-only edit, keep the generated private title out of plaintext fields.
+	// on a settings-only edit, keep the generated private title out of plaintext fields
 	const storedName = await toStoredInspectionTopicName(topic, payload.name)
 	// an edit moving the topic onto a daily frequency takes a slot from the owner who funds its scans
 	const dailyFrequency = await authorizeNewDailyTopic(topic.ownerId, payload, topic.frequency)
@@ -81,7 +133,7 @@ export async function updateTopic(
 	}
 
 	// a topic other people read is checked before anything is written, including the edit that opens a private one
-	const { name, prompt, tags, frequency, scheduledTime, scheduledDayOfWeek, visibility, maxTopicFindings } = payload
+	const { name, prompt, tags, visibility, maxTopicFindings } = payload
 	const topicSaveRejection = await toTopicSaveRejection({
 		name,
 		prompt,
@@ -134,7 +186,13 @@ export async function updateTopic(
 		// serialize confirmation with publication and invitation reconciliation
 		await lockPersonalSourcesTopic(transaction, topicId)
 		if (await isVisibilityLockedByPause(topic, visibility, transaction)) {
-			return null
+			return { status: "repositoryUnavailable" as const }
+		}
+
+		// the schedule first, so a save over another writer's schedule writes nothing
+		const scheduleSave = await saveEditedTopicSchedule(transaction, topic, payload)
+		if (scheduleSave.status === "conflict") {
+			return { status: "scheduleConflict" as const }
 		}
 		if (needsConvertedSources) {
 			await assertPersonalSourcesConverted(transaction, topicId)
@@ -144,25 +202,13 @@ export async function updateTopic(
 		// its uploader alone before the topic's row is written
 		uncheckedImageSubjects = await unpublishTopicUncheckedImages(transaction, { topicId, visibility })
 
-		// An unchanged generated title stays in encrypted repository metadata.
+		// keep an unchanged generated title in encrypted repository metadata
 		await transaction
 			.update(topics)
-			.set({
-				name: storedName,
-				prompt,
-				tags,
-				frequency,
-				scheduledTime,
-				scheduledDayOfWeek,
-				visibility,
-				maxTopicFindings,
-			})
+			.set({ name: storedName, prompt, tags, visibility, maxTopicFindings })
 			.where(eq(topics.id, topicId))
 
-		// keep the inspection schedule separate from the scan frequency
-		await writeInspectionSchedule(transaction, topic, payload)
-
-		// save a prompt version when the prompt changed
+		// save a prompt version if the prompt changed
 		await savePromptVersion(transaction, { topicId, prompt, userId, origin: "editor", previousPrompt: topic.prompt })
 
 		// only a public topic can be featured, so changing the visibility from public drops it from the home topics and
@@ -171,37 +217,13 @@ export async function updateTopic(
 			releasedFeaturedOrders = await releaseTopicFeaturedOrders(topicId, transaction)
 		}
 
-		// drop the removed emails. only invites naming an address are reconciled, and a declined row stays for reputation
-		if (mayReconcileInvites) {
-			const emailInvites = and(eq(invites.topicId, topicId), isNotNull(invites.email), isNull(invites.declinedAt))
-			const staleInviteFilter =
-				inviteEmails.length > 0 ? and(emailInvites, notInArray(invites.email, inviteEmails)) : emailInvites
-			await transaction.delete(invites).where(staleInviteFilter)
-		}
-
-		// an explicitly re-invited decliner becomes pending again: declinedAt clears and invitedAt moves to now
-		if (inviteeCheck.reinvitedEmails.length > 0) {
-			await transaction
-				.update(invites)
-				.set({ declinedAt: null, invitedAt: new Date() })
-				.where(and(eq(invites.topicId, topicId), inArray(invites.email, inviteeCheck.reinvitedEmails)))
-		}
-
-		// insert the newly invited emails, each with the account its address resolved to
-		if (inviteeCheck.newInvites.length > 0) {
-			await transaction
-				.insert(invites)
-				.values(
-					inviteeCheck.newInvites.map((email) => ({
-						topicId,
-						email,
-						invitedUserId: inviteeCheck.invitedUserIdByEmail.get(email) ?? null,
-						invitedByUserId: userId,
-					})),
-				)
-				.onConflictDoNothing()
-		}
-
+		// the invite list, then the Sources
+		await reconcileEditedTopicInvites(transaction, {
+			topicId,
+			userId,
+			inviteEmails: mayReconcileInvites ? inviteEmails : null,
+			inviteeCheck,
+		})
 		return reconcileTopicSources({
 			transaction,
 			topicId,
@@ -209,8 +231,9 @@ export async function updateTopic(
 			podcastNames,
 		})
 	})
-	if (removedSourceKinds === null) {
-		return { status: "repositoryUnavailable" }
+	// a paused repository or another writer's schedule wrote nothing
+	if ("status" in removedSourceKinds) {
+		return removedSourceKinds
 	}
 
 	// draw again what was drawn from an image that went back to its uploader
@@ -251,35 +274,6 @@ export async function updateTopic(
 	return { status: "saved" }
 }
 
-// write the inspection schedule fields that the payload includes, and make the Inspection check due now
-async function writeInspectionSchedule(
-	transaction: DbTransaction,
-	topic: typeof topics.$inferSelect,
-	payload: UpdateTopicPayload,
-): Promise<void> {
-	if (!topic.inspectionKind) {
-		return
-	}
-
-	// omitted fields keep their stored values, and any saved time or weekday can make the next Inspection due earlier
-	const scheduledFrequency = payload.scheduledFrequency
-		? await resolveScheduledInspectionFrequency(
-				topic.ownerId,
-				topic.inspectionKind,
-				payload.scheduledFrequency,
-				transaction,
-			)
-		: undefined
-	await transaction
-		.update(inspectionRepositories)
-		.set({
-			scheduledFrequency,
-			scheduledWeekOfMonth: payload.scheduledWeekOfMonth,
-			nextInspectionCheckAt: new Date(),
-		})
-		.where(eq(inspectionRepositories.topicId, topic.id))
-}
-
 // the names of the payload's fields that differ from the row. the row's time has seconds the payload's does not
 function toChangedTopicFieldNames(topic: typeof topics.$inferSelect, payload: UpdateTopicPayload): string[] {
 	const payloadFields = {
@@ -292,7 +286,11 @@ function toChangedTopicFieldNames(topic: typeof topics.$inferSelect, payload: Up
 		visibility: payload.visibility,
 		maxTopicFindings: payload.maxTopicFindings,
 	}
-	const rowFields = { ...topic, tags: topic.tags.join("\n"), scheduledTime: topic.scheduledTime.slice(0, 5) }
+	const rowFields = {
+		...topic,
+		tags: topic.tags.join("\n"),
+		scheduledTime: toScheduledTimeWithoutSeconds(topic.scheduledTime),
+	}
 	return Object.entries(payloadFields)
 		.filter(([field, value]) => rowFields[field as keyof typeof payloadFields] !== value)
 		.map(([field]) => field)

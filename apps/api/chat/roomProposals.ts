@@ -57,6 +57,8 @@ type AnswerChatRoomProposalOptions = ChatRoomProposalRef & {
 	question: string
 	toolCalls: ChatTurnToolCalls
 	litellmApiKey?: string
+	// the time zone of the member's device, which a schedule edit reads in
+	deviceTimeZone?: string
 }
 
 /**
@@ -70,6 +72,7 @@ export async function answerChatRoomProposal({
 	question,
 	toolCalls,
 	litellmApiKey,
+	deviceTimeZone,
 }: AnswerChatRoomProposalOptions): Promise<ChatProposalResult> {
 	// take the member's waiting preview, and stop if none was waiting
 	const storedTopicEdit = await takeChatRoomProposal({ userId, topicId, teamId })
@@ -90,7 +93,8 @@ export async function answerChatRoomProposal({
 		question: toWordsWithoutModelMention(question),
 		toolCalls,
 		litellmApiKey,
-		applyProposal: () => applyTopicEdit({ userId, topicId, origin: "chat", toolCalls }, topicEditResult.data),
+		applyProposal: () =>
+			applyTopicEdit({ userId, topicId, origin: "chat", toolCalls, deviceTimeZone }, topicEditResult.data),
 	})
 }
 

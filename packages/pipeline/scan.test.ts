@@ -6,7 +6,7 @@ import type { scans } from "@carlnotes/db/schema/scans"
 import * as statusReadCaches from "@carlnotes/db/statusReadCaches"
 import { toScanSummary } from "./ingest/index"
 import type { NewResource } from "./ingest/ingester"
-import { failUnstartedScan, scanTopic, stopTopicScan } from "./scan"
+import { failUnstartedScan, scanTopic, startTopicScan, stopTopicScan } from "./scan"
 import * as scanWorkflowClient from "./scanWorkflowClient"
 
 // the connection pool's own query, put back after each test along with the spies
@@ -114,6 +114,58 @@ test("stopTopicScan returns idle when no waiting Scan and no workflow is running
 
 	// no waiting Scan stopped, so the Topic's scan status copy stays
 	expect(clearStatusReadsSpy).not.toHaveBeenCalled()
+})
+
+// a scheduled Scan records its slot, and a manual and a first Scan record none whatever they are passed
+test("startTopicScan records the Scheduled Slot of a scheduled Scan alone", async () => {
+	// a start that succeeds, over a Topic with no open row
+	spyOn(scanWorkflowClient, "startTopicScanWorkflow").mockResolvedValue({
+		status: "started",
+		whenFinished: async () => {},
+	})
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	const scheduledSlotAt = new Date("2026-12-11T17:00:00Z")
+
+	// the values of the insert that each trigger sends
+	async function toInsertValues(trigger: "scheduled" | "manual" | "creation"): Promise<unknown[]> {
+		const sentQueries = stubConnectionPool((sentQuery) => (sentQuery.text.startsWith("select") ? [] : [["scan-1"]]))
+		await startTopicScan("topic-1", "owner-1", trigger, scheduledSlotAt)
+
+		// the scans insert names the slot column
+		const insert = sentQueries.find((sentQuery) => sentQuery.text.startsWith('insert into "scans"'))
+		expect(insert?.text).toContain('"scheduled_slot_at"')
+		return insert?.values ?? []
+	}
+	expect(await toInsertValues("scheduled")).toContain(scheduledSlotAt.toISOString())
+	expect(await toInsertValues("manual")).not.toContain(scheduledSlotAt.toISOString())
+	expect(await toInsertValues("creation")).not.toContain(scheduledSlotAt.toISOString())
+})
+
+// a manual start that takes an open scheduled row keeps the slot that row records, and a scheduled start sets its own
+test("startTopicScan keeps a taken row's Scheduled Slot unless the start is scheduled", async () => {
+	// a start that succeeds, over a Topic with an open row that no workflow runs yet
+	spyOn(scanWorkflowClient, "startTopicScanWorkflow").mockResolvedValue({
+		status: "started",
+		whenFinished: async () => {},
+	})
+	spyOn(statusReadCaches, "clearStatusReads").mockResolvedValue()
+	const scheduledSlotAt = new Date("2026-12-11T17:00:00Z")
+
+	// the set clause and values of the update that takes the open row for each trigger
+	async function toTakenRowUpdate(trigger: "scheduled" | "manual"): Promise<{ setClause: string; values: unknown[] }> {
+		const sentQueries = stubConnectionPool(() => [["scan-1"]])
+		await startTopicScan("topic-1", "owner-1", trigger, scheduledSlotAt)
+		const update = sentQueries.find((sentQuery) => sentQuery.text.startsWith('update "scans" set "owner_id"'))
+		return { setClause: update?.text.split(" where ")[0] ?? "", values: update?.values ?? [] }
+	}
+
+	// a manual start leaves the slot alone, and a scheduled one sets its own
+	const manualUpdate = await toTakenRowUpdate("manual")
+	expect(manualUpdate.setClause).toContain('"is_manual"')
+	expect(manualUpdate.setClause).not.toContain('"scheduled_slot_at"')
+	const scheduledUpdate = await toTakenRowUpdate("scheduled")
+	expect(scheduledUpdate.setClause).toContain('"scheduled_slot_at"')
+	expect(scheduledUpdate.values).toContain(scheduledSlotAt.toISOString())
 })
 
 // a fake Resource with just the url and resource kind

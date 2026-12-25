@@ -187,8 +187,8 @@ export function EditTopicModal({
 					<TagPicker tags={fields.tags} knownTags={knownTags} canCreate onTagsChange={fields.setTags} />
 				</div>
 
-				{/* an inspection Topic's schedule, or a Topic's scan frequency, its scheduled time, and the day (weekly
-				    only) */}
+				{/* an inspection Topic's schedule, or a Topic's scan frequency, its scheduled time, the week (monthly
+				    only), the day (weekly and monthly), and the zone line */}
 				{isInspection ? (
 					<InspectionScheduleField
 						frequency={fields.scheduledFrequency ?? topic?.inspectionRepository?.frequency}
@@ -199,6 +199,11 @@ export function EditTopicModal({
 						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
 						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
 						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
+						timeZoneLine={{
+							scheduledTimeZone: fields.scheduledTimeZone,
+							deviceTimeZone: fields.deviceTimeZone,
+							onUseDeviceTimeZone: fields.useDeviceTimeZone,
+						}}
 					/>
 				) : (
 					<ScheduleFields
@@ -211,6 +216,13 @@ export function EditTopicModal({
 						onScheduledTimeChange={fields.setScheduledTime}
 						scheduledDayOfWeek={fields.scheduledDayOfWeek}
 						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
+						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
+						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
+						timeZoneLine={{
+							scheduledTimeZone: fields.scheduledTimeZone,
+							deviceTimeZone: fields.deviceTimeZone,
+							onUseDeviceTimeZone: fields.useDeviceTimeZone,
+						}}
 					/>
 				)}
 

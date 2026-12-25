@@ -35,6 +35,8 @@ export async function runModelChatRoomTurn(
 	teamId: string,
 	promptChatMessageId: number,
 	customerChat?: CustomerChat,
+	// the time zone of the poster's device, which a schedule edit that the chat message agrees to reads in
+	deviceTimeZone?: string,
 ): Promise<void> {
 	// each customer attempt reserves against the owner's monthly limit
 	const litellmApiKey = await loadRoomChatKey({ postingUserId, teamId, customerChat })
@@ -72,6 +74,7 @@ export async function runModelChatRoomTurn(
 		question: promptChatMessageText ?? "",
 		toolCalls,
 		litellmApiKey,
+		deviceTimeZone,
 	})
 
 	// the same reply path the private chat uses
@@ -168,6 +171,8 @@ type AnswerChatRoomTopicEditOptions = {
 	question: string
 	toolCalls: ChatTurnToolCalls
 	litellmApiKey: string
+	// the time zone of the member's device, which a schedule edit reads in
+	deviceTimeZone?: string
 }
 
 // answer the preview standing for the member who addressed carl, if that member may edit the topic
@@ -178,6 +183,7 @@ async function answerChatRoomTopicEdit({
 	question,
 	toolCalls,
 	litellmApiKey,
+	deviceTimeZone,
 }: AnswerChatRoomTopicEditOptions): Promise<{ isTopicEditor: boolean; chatProposalResult?: ChatProposalResult }> {
 	// Only editors of scan Topics can preview changes in a room.
 	if (!topic || topic.inspectionKind || !(await isAllowed(postingUserId, "topic:edit", topic))) {
@@ -192,6 +198,7 @@ async function answerChatRoomTopicEdit({
 		question,
 		toolCalls,
 		litellmApiKey,
+		deviceTimeZone,
 	})
 	return { isTopicEditor: true, chatProposalResult }
 }

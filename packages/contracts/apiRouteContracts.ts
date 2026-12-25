@@ -10,6 +10,7 @@ import { inspectionRouteContracts } from "./inspectionRouteContracts"
 import { pageReadRouteContracts } from "./pageReadRouteContracts"
 import { personalSourcesRouteContracts } from "./personalSourcesRouteContracts"
 import { podcastRouteContracts } from "./podcastRouteContracts"
+import { scanCalendarRouteContracts } from "./scanCalendarRouteContracts"
 import { socialRouteContracts } from "./socialRouteContracts"
 import { statusReadRouteContracts } from "./statusReadRouteContracts"
 import { teamRouteContracts } from "./teamRouteContracts"
@@ -56,6 +57,8 @@ export const API_ROUTE_HELPERS: readonly string[] = [
 	"clientWrite.showFailedWrite",
 	"clientWrite.WRITE_FAILED_TEXT",
 	"pendingWork.sendUntilDone",
+	"deviceTimeZone.configureDeviceTimeZone",
+	"deviceTimeZone.toDeviceTimeZone",
 	"topicUpdatesClient.addTopicUpdatesWriteListener",
 	"topicUpdatesClient.notifyTopicUpdatesWrite",
 	"podcastEpisodeClient.isPodcastEpisodeAccessDenied",
@@ -86,6 +89,7 @@ export const API_ROUTE_CONTRACTS: Record<string, ApiRouteContract> = {
 	...pageReadRouteContracts,
 	...personalSourcesRouteContracts,
 	...podcastRouteContracts,
+	...scanCalendarRouteContracts,
 	...socialRouteContracts,
 	...statusReadRouteContracts,
 	...teamRouteContracts,

@@ -57,9 +57,18 @@ pages and from the best pages that the smaller number left out.
 
 ## Schedule
 
-**Frequency** is **Daily**, **Weekdays**, or **Weekly**, at the time you pick. Weekly topics also take a day of the
-week. Your plan limits how many topics run daily or on weekdays. The editor shows what's left as "N daily Brews left".
-Weekly topics don't count against that limit. You can also start a brew at any time with the **Brew** button, up to your
+**Frequency** is **Daily**, **Weekdays**, **Weekly**, **Every 2 weeks**, or **Monthly**, at the time you pick. Weekly
+and every 2 weeks topics also take a day of the week. An every 2 weeks topic brews on that day every other week,
+starting with the first one after you save. Monthly topics take a week of the month and a day, like the second
+Wednesday. Pick **Last** for the last one in the month. Your plan limits how many topics run daily or on weekdays. The
+editor shows what's left as "N daily Brews left". Weekly, every 2 weeks, and monthly topics don't count against that
+limit.
+
+The time reads in the time zone of the device that saved the schedule, so a 9:00 AM brew stays at 9:00 AM when the
+clocks change. A topic made before CarlNotes kept time zones opens in your zone at the same moment. If a topic's zone
+is another one, the editor names it under the time, like "Times are in Eastern Time.", with a
+button that moves the schedule to your zone at the same clock time. The schedule shows the zone too, like "Daily at
+9:00 AM PT". You can also start a brew at any time with the **Brew** button, up to your
 plan's daily brew count, or past it as overage on a monthly paid plan with a card. See
 [Plans and limits](/docs/account/plans-and-limits/).
 

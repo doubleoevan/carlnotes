@@ -1,5 +1,5 @@
-// the one set of columns every kind of news row selects, in one order and under one set of names, so the six reads
-// union together
+// the one set of columns every kind of news row selects, in one order and under one set of names, so the reads union
+// together
 
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { ReactionType } from "@carlnotes/contracts/social"

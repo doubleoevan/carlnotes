@@ -186,6 +186,9 @@ Visitors and connected accounts see the same tool catalog. Sign in to read priva
 | `read_fix_prompt` | Returns a finding's fix prompt as an agent prompt or a GitHub issue, with the tested model lines. It is built from the finding at once. | Requires the topic's owner or a member of its owning team. A member of a team the topic is only shared into is refused. Free. Read-only. |
 | `mark_inspection_finding_fixed` | Marks a finding fixed. It reads "Marked fixed" until the next inspection confirms the fix or reopens the finding. | Requires the topic's owner or a member of its owning team. Repeating it has the same effect. Restoring a finding happens on the topic's page. |
 | `dismiss_inspection_finding` | Dismisses a finding as won't fix or false positive. | Requires the topic's owner or a member of its owning team. A fixed finding can't be dismissed. Repeating it has the same effect. Restoring a finding happens on the topic's page. |
+| `read_scan_calendar` | Reads your Carl's Calendar for the dates you name, or the next seven days: each past and upcoming brew and inspection with its start in the topic's time zone or yours, each topic's schedule, the brews and inspections left this month, and the month's estimate for the topics you pay for. | Needs an account. Covers the topics you own or edit through a team, and the topics you follow if you ask. A teammate's topic shows no cost. Read-only. |
+| `move_scan` | Moves one scheduled brew or inspection to a new time, or all of a topic's brews from that one on. | Requires the topic's owner or a member of its team. A daily brew stays on its own day, a weekly one in its own week, and a monthly one in its own month. Nothing moves into the past, and times fall on the quarter hour. The move shows on the calendar and in Brews News. |
+| `skip_scan` | Skips one scheduled brew or inspection, or puts a skipped one back. | Requires the topic's owner or a member of its team. A brew that has started stays. The skip shows on the calendar and in Brews News. |
 
 Account tools carry conservative change annotations, so your AI app can ask before calling them. That prompt does
 not replace CarlNotes' permission checks. For a public-visibility change, a source removal, or adding a non-public
@@ -253,6 +256,9 @@ calls a tool when you ask, and never on its own.
 | "write a fix prompt", "fix this finding" | `read_fix_prompt` |
 | "mark this fixed", "I fixed this finding" | `mark_inspection_finding_fixed` |
 | "won't fix", "this is a false positive", "dismiss this finding" | `dismiss_inspection_finding` |
+| "what's on my calendar", "when does this topic brew next" | `read_scan_calendar` |
+| "move this brew", "move Friday's brew to 2 PM" | `move_scan` |
+| "skip this brew", "skip my AI News brew Friday" | `skip_scan` |
 
 ### Send and suggestion arguments
 

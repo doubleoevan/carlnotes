@@ -109,7 +109,9 @@ the in-place section fixtures. Personal sources stay outside the fetched Source 
   invite stores; and `useUpdateBadges.ts`, the 45-second poll of the chat mention count and the waiting topic
   invitations while the app is focused and online, which reloads the chat rooms into the store when the count changes
   and drops a response from a replaced account; and `usePolledCounts.ts`, a page's viewer, follower, or listener counts
-  read once the page shows and then every minute while the app is focused and online.
+  read once the page shows and then every minute while the app is focused and online; and `useScanCalendar.ts`, the
+  Scan Calendar's range read at once and every minute while the app is focused and online, with each running entry's
+  status read at its Topic page's rate and the range read again once that entry stops running.
 - `lib/` — pure rules and formatting: `pageReads.ts` (a topic's and a podcast episode's page read as the page's
   result, and the counts a page was read with, which its counts poll shows first), `pageUserStates.ts` (merges the user
   state into a shared profile, team page, or Topic Post read, which web and mobile both call), `dashboardCharts.ts` (the
@@ -786,6 +788,27 @@ viewer-specific page at a time and keeps correction drafts through failed saves.
 `components/PlatformDashboardCharts.tsx` renders the same chart cards for a loading shell and a published window.
 
 `lib/inspectionFindingFilters.ts` holds the status choices and filter labels for the Topics feed and the Topic page.
+
+## The Scan Calendar
+
+`components/ScanCalendar.tsx` is the Scan Calendar on the web page and the mobile screen: `ScanCalendarHeader` (the
+title and the feed's button), `ScanCalendarMonthCard` (Today, previous and next, and the month's title, over the compact
+month), `ScanCalendarScheduleCard` beside it (the Scans left, `ScanCalendarEstimate`, and `ScanCalendarScheduleForm`
+with the fields of the Topic a press loaded and `ScanCalendarScheduledSlotFields` for its next and skipped Scheduled
+Slots), `ScanCalendarViewRow` (`ScanCalendarFilterMenu` on the inspection
+checklist menu's elements, the date in view with the time zone, and the view select), the Day, Week and Month views of
+`ScanCalendarEntry` rows, `ScanCalendarStatus` for the loading, empty and failed states, and `ScanCalendarDialogs`,
+which opens the drop dialog and a past Scan's note. `hooks/useScanCalendarActions.ts` owns the presses, the drops and
+the writes, and `hooks/useScanCalendarScanNote.ts` reads a past Scan's note. `lib/scanCalendarView.ts` holds the range a
+date reads, the filters, and each entry's look, `lib/scanCalendarDrops.ts` the drop rules and the requests a move sends,
+and `lib/scanCalendarScheduleDraft.ts` the schedule draft with its field changes and the next Scheduled Slot's days and
+times. `lib/scanCalendarWrites.ts` runs a move, a skip or a schedule save with its toast, its Undo and its refusal text.
+`lib/scanCalendarCopy.ts` holds the calendar's lines, with the refusals and the schedule sentence in contracts, which
+the MCP tools say too, and `lib/scanCalendarStories.ts` the week both apps' stories show, with
+`lib/calendarStoryFixtures.ts` the Calendar primitive's story entries. Each app supplies
+`ScanCalendarElements`. `components/ScanCalendarFeedDialog.tsx` shows the private feed url with its copy button and its
+reset confirmation, drawn with each app's podcast feed dialog elements, and `hooks/useScanCalendarFeed.ts` reads the url
+and resets it.
 
 ## Telemetry
 

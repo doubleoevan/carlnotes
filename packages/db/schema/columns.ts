@@ -28,6 +28,7 @@ import {
 	reportSubjectKinds,
 	resourceKinds,
 	scanStatuses,
+	scheduleChangeKinds,
 	sourceKinds,
 	sourceVisibilities,
 	storedTopicImageOrigins,
@@ -57,6 +58,7 @@ export const visibility = pgEnum("visibility", visibilities)
 export const frequency = pgEnum("frequency", frequencies)
 export const dayOfWeek = pgEnum("day_of_week", daysOfWeek)
 export const weekOfMonth = pgEnum("week_of_month", weeksOfMonth)
+export const scheduleChangeKind = pgEnum("schedule_change_kind", scheduleChangeKinds)
 // the enums for a scan's outcome, a podcast episode's status, a finding, and a user's account
 export const scanStatus = pgEnum("scan_status", scanStatuses)
 export const podcastEpisodeStatus = pgEnum("episode_status", podcastEpisodeStatuses)

@@ -5,8 +5,9 @@
 // for each cutoff and the buttons that save, reset, and default the cutoffs together
 
 import type { DailySpendCutoffKind, WorstCaseMonthlySpend } from "@carlnotes/contracts/admin"
+import { capitalize } from "@carlnotes/contracts/scheduleLabels"
 import { useNow } from "@carlnotes/core/hooks/useNow"
-import { capitalize, toWholeDollarLabel } from "@carlnotes/core/lib/labels"
+import { toWholeDollarLabel } from "@carlnotes/core/lib/labels"
 import {
 	DAILY_SIGNUP_RATES,
 	toCutoffMonthlySpendCents,

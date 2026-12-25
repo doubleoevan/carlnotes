@@ -1,6 +1,6 @@
 {
 	"appVersion": "0.1.0",
-	"frozenAt": "2026-12-15",
+	"frozenAt": "2026-12-25",
 	"routes": {
 		"activityClient.fetchActivity": {
 			"method": "GET",
@@ -115,7 +115,9 @@
 									"enum": [
 										"daily",
 										"weekdays",
-										"weekly"
+										"weekly",
+										"biweekly",
+										"monthly"
 									]
 								},
 								"monthScanCount": {
@@ -2978,7 +2980,9 @@
 								"enum": [
 									"daily",
 									"weekdays",
-									"weekly"
+									"weekly",
+									"biweekly",
+									"monthly"
 								]
 							},
 							"scheduledTime": {
@@ -2999,6 +3003,21 @@
 									"saturday"
 								]
 							},
+							"scheduledWeekOfMonth": {
+								"default": "first",
+								"type": "string",
+								"enum": [
+									"first",
+									"second",
+									"third",
+									"fourth",
+									"last"
+								]
+							},
+							"scheduledTimeZone": {
+								"type": "string",
+								"maxLength": 64
+							},
 							"maxTopicFindings": {
 								"default": 10,
 								"type": "number"
@@ -3018,6 +3037,7 @@
 							"frequency",
 							"scheduledTime",
 							"scheduledDayOfWeek",
+							"scheduledWeekOfMonth",
 							"maxTopicFindings"
 						]
 					},
@@ -3462,7 +3482,9 @@
 								"enum": [
 									"daily",
 									"weekdays",
-									"weekly"
+									"weekly",
+									"biweekly",
+									"monthly"
 								]
 							},
 							"scheduledTime": {
@@ -3483,6 +3505,21 @@
 									"saturday"
 								]
 							},
+							"scheduledWeekOfMonth": {
+								"default": "first",
+								"type": "string",
+								"enum": [
+									"first",
+									"second",
+									"third",
+									"fourth",
+									"last"
+								]
+							},
+							"scheduledTimeZone": {
+								"type": "string",
+								"maxLength": 64
+							},
 							"maxTopicFindings": {
 								"default": 10,
 								"type": "number"
@@ -3502,6 +3539,7 @@
 							"frequency",
 							"scheduledTime",
 							"scheduledDayOfWeek",
+							"scheduledWeekOfMonth",
 							"maxTopicFindings"
 						]
 					},
@@ -3957,7 +3995,9 @@
 								"enum": [
 									"daily",
 									"weekdays",
-									"weekly"
+									"weekly",
+									"biweekly",
+									"monthly"
 								]
 							},
 							"scheduledTime": {
@@ -3978,6 +4018,21 @@
 									"saturday"
 								]
 							},
+							"scheduledWeekOfMonth": {
+								"default": "first",
+								"type": "string",
+								"enum": [
+									"first",
+									"second",
+									"third",
+									"fourth",
+									"last"
+								]
+							},
+							"scheduledTimeZone": {
+								"type": "string",
+								"maxLength": 64
+							},
 							"maxTopicFindings": {
 								"default": 10,
 								"type": "number"
@@ -3997,6 +4052,7 @@
 							"frequency",
 							"scheduledTime",
 							"scheduledDayOfWeek",
+							"scheduledWeekOfMonth",
 							"maxTopicFindings"
 						]
 					},
@@ -4343,7 +4399,9 @@
 									"enum": [
 										"daily",
 										"weekdays",
-										"weekly"
+										"weekly",
+										"biweekly",
+										"monthly"
 									]
 								},
 								"scheduledTime": {
@@ -4364,6 +4422,21 @@
 										"saturday"
 									]
 								},
+								"scheduledWeekOfMonth": {
+									"default": "first",
+									"type": "string",
+									"enum": [
+										"first",
+										"second",
+										"third",
+										"fourth",
+										"last"
+									]
+								},
+								"scheduledTimeZone": {
+									"type": "string",
+									"maxLength": 64
+								},
 								"maxTopicFindings": {
 									"default": 10,
 									"type": "number"
@@ -4372,6 +4445,10 @@
 									"type": "boolean"
 								}
 							}
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
 						},
 						"isSpoken": {
 							"default": false,
@@ -4573,7 +4650,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -4594,6 +4673,21 @@
 													"saturday"
 												]
 											},
+											"scheduledWeekOfMonth": {
+												"default": "first",
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
+											},
 											"maxTopicFindings": {
 												"default": 10,
 												"type": "number"
@@ -4613,6 +4707,7 @@
 											"frequency",
 											"scheduledTime",
 											"scheduledDayOfWeek",
+											"scheduledWeekOfMonth",
 											"maxTopicFindings"
 										]
 									},
@@ -4652,7 +4747,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -4670,6 +4767,20 @@
 													"friday",
 													"saturday"
 												]
+											},
+											"scheduledWeekOfMonth": {
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
 											},
 											"maxTopicFindings": {
 												"type": "number"
@@ -5124,7 +5235,9 @@
 									"enum": [
 										"daily",
 										"weekdays",
-										"weekly"
+										"weekly",
+										"biweekly",
+										"monthly"
 									]
 								},
 								"scheduledTime": {
@@ -5145,6 +5258,21 @@
 										"saturday"
 									]
 								},
+								"scheduledWeekOfMonth": {
+									"default": "first",
+									"type": "string",
+									"enum": [
+										"first",
+										"second",
+										"third",
+										"fourth",
+										"last"
+									]
+								},
+								"scheduledTimeZone": {
+									"type": "string",
+									"maxLength": 64
+								},
 								"maxTopicFindings": {
 									"default": 10,
 									"type": "number"
@@ -5153,6 +5281,10 @@
 									"type": "boolean"
 								}
 							}
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
 						},
 						"isSpoken": {
 							"default": false,
@@ -5331,7 +5463,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -5352,6 +5486,21 @@
 													"saturday"
 												]
 											},
+											"scheduledWeekOfMonth": {
+												"default": "first",
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
+											},
 											"maxTopicFindings": {
 												"default": 10,
 												"type": "number"
@@ -5371,6 +5520,7 @@
 											"frequency",
 											"scheduledTime",
 											"scheduledDayOfWeek",
+											"scheduledWeekOfMonth",
 											"maxTopicFindings"
 										]
 									},
@@ -5410,7 +5560,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -5428,6 +5580,20 @@
 													"friday",
 													"saturday"
 												]
+											},
+											"scheduledWeekOfMonth": {
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
 											},
 											"maxTopicFindings": {
 												"type": "number"
@@ -5893,7 +6059,9 @@
 									"enum": [
 										"daily",
 										"weekdays",
-										"weekly"
+										"weekly",
+										"biweekly",
+										"monthly"
 									]
 								},
 								"scheduledTime": {
@@ -5914,6 +6082,21 @@
 										"saturday"
 									]
 								},
+								"scheduledWeekOfMonth": {
+									"default": "first",
+									"type": "string",
+									"enum": [
+										"first",
+										"second",
+										"third",
+										"fourth",
+										"last"
+									]
+								},
+								"scheduledTimeZone": {
+									"type": "string",
+									"maxLength": 64
+								},
 								"maxTopicFindings": {
 									"default": 10,
 									"type": "number"
@@ -5922,6 +6105,10 @@
 									"type": "boolean"
 								}
 							}
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
 						},
 						"isSpoken": {
 							"default": false,
@@ -6100,7 +6287,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -6121,6 +6310,21 @@
 													"saturday"
 												]
 											},
+											"scheduledWeekOfMonth": {
+												"default": "first",
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
+											},
 											"maxTopicFindings": {
 												"default": 10,
 												"type": "number"
@@ -6140,6 +6344,7 @@
 											"frequency",
 											"scheduledTime",
 											"scheduledDayOfWeek",
+											"scheduledWeekOfMonth",
 											"maxTopicFindings"
 										]
 									},
@@ -6179,7 +6384,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -6197,6 +6404,20 @@
 													"friday",
 													"saturday"
 												]
+											},
+											"scheduledWeekOfMonth": {
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
 											},
 											"maxTopicFindings": {
 												"type": "number"
@@ -7418,6 +7639,10 @@
 									}
 								]
 							}
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
 						}
 					},
 					"required": [
@@ -7638,6 +7863,10 @@
 									}
 								]
 							}
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
 						}
 					},
 					"required": [
@@ -8141,7 +8370,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -8159,6 +8390,20 @@
 													"friday",
 													"saturday"
 												]
+											},
+											"scheduledWeekOfMonth": {
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
 											},
 											"maxTopicFindings": {
 												"type": "number"
@@ -8484,7 +8729,9 @@
 												"enum": [
 													"daily",
 													"weekdays",
-													"weekly"
+													"weekly",
+													"biweekly",
+													"monthly"
 												]
 											},
 											"scheduledTime": {
@@ -8502,6 +8749,20 @@
 													"friday",
 													"saturday"
 												]
+											},
+											"scheduledWeekOfMonth": {
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string",
+												"maxLength": 64
 											},
 											"maxTopicFindings": {
 												"type": "number"
@@ -12412,7 +12673,8 @@
 														"topicPost",
 														"comment",
 														"reaction",
-														"finding"
+														"finding",
+														"scheduleChange"
 													]
 												},
 												"occurredAt": {
@@ -12937,6 +13199,43 @@
 														{
 															"type": "null"
 														}
+													]
+												},
+												"scheduleChange": {
+													"type": "object",
+													"properties": {
+														"kind": {
+															"type": "string",
+															"enum": [
+																"move",
+																"skip",
+																"moveAll"
+															]
+														},
+														"movedTo": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduledSlotDate": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduleSentence": {
+															"type": [
+																"string",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"kind",
+														"movedTo",
+														"scheduledSlotDate",
+														"scheduleSentence"
 													]
 												}
 											},
@@ -13359,7 +13658,8 @@
 														"topicPost",
 														"comment",
 														"reaction",
-														"finding"
+														"finding",
+														"scheduleChange"
 													]
 												},
 												"occurredAt": {
@@ -13884,6 +14184,43 @@
 														{
 															"type": "null"
 														}
+													]
+												},
+												"scheduleChange": {
+													"type": "object",
+													"properties": {
+														"kind": {
+															"type": "string",
+															"enum": [
+																"move",
+																"skip",
+																"moveAll"
+															]
+														},
+														"movedTo": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduledSlotDate": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduleSentence": {
+															"type": [
+																"string",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"kind",
+														"movedTo",
+														"scheduledSlotDate",
+														"scheduleSentence"
 													]
 												}
 											},
@@ -15792,14 +16129,57 @@
 									}
 								]
 							},
+							"relatedSubjects": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"databaseQueries",
+										"hotPathIo",
+										"memoryAndAllocation",
+										"frontendRenderingAndBundle",
+										"concurrencyAndJobs",
+										"aiCalls",
+										"capacityAndDeploys",
+										"duplication",
+										"cleanup",
+										"structure",
+										"namingAndComments",
+										"consistency",
+										"conventions",
+										"agentReadiness",
+										"stackHealth",
+										"injection",
+										"accessControl",
+										"secrets",
+										"inputHandling",
+										"cryptography",
+										"configuration"
+									]
+								}
+							},
 							"packageChange": {
 								"type": "object",
 								"properties": {
+									"ecosystem": {
+										"type": "string",
+										"enum": [
+											"npm",
+											"go",
+											"pypi",
+											"cargo",
+											"maven",
+											"composer"
+										]
+									},
 									"packageName": {
 										"type": "string"
 									},
 									"installedPackageVersion": {
 										"type": "string"
+									},
+									"isDeclaredPackageVersion": {
+										"type": "boolean"
 									},
 									"latestStablePackageVersion": {
 										"type": "string"
@@ -15824,6 +16204,12 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"declarationPath": {
+										"type": "string"
+									},
+									"declarationLine": {
+										"type": "number"
 									},
 									"packageCallSites": {
 										"type": "array",
@@ -15985,6 +16371,9 @@
 								]
 							},
 							"isNotInspected": {
+								"type": "boolean"
+							},
+							"isUnverified": {
 								"type": "boolean"
 							},
 							"isNew": {
@@ -16161,11 +16550,25 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"ecosystem": {
+									"type": "string",
+									"enum": [
+										"npm",
+										"go",
+										"pypi",
+										"cargo",
+										"maven",
+										"composer"
+									]
+								},
 								"packageName": {
 									"type": "string"
 								},
 								"installedPackageVersion": {
 									"type": "string"
+								},
+								"isDeclaredPackageVersion": {
+									"type": "boolean"
 								},
 								"latestStablePackageVersion": {
 									"type": "string"
@@ -16190,6 +16593,12 @@
 									"items": {
 										"type": "string"
 									}
+								},
+								"declarationPath": {
+									"type": "string"
+								},
+								"declarationLine": {
+									"type": "number"
 								},
 								"packageCallSites": {
 									"type": "array",
@@ -16435,14 +16844,57 @@
 										}
 									]
 								},
+								"relatedSubjects": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"databaseQueries",
+											"hotPathIo",
+											"memoryAndAllocation",
+											"frontendRenderingAndBundle",
+											"concurrencyAndJobs",
+											"aiCalls",
+											"capacityAndDeploys",
+											"duplication",
+											"cleanup",
+											"structure",
+											"namingAndComments",
+											"consistency",
+											"conventions",
+											"agentReadiness",
+											"stackHealth",
+											"injection",
+											"accessControl",
+											"secrets",
+											"inputHandling",
+											"cryptography",
+											"configuration"
+										]
+									}
+								},
 								"packageChange": {
 									"type": "object",
 									"properties": {
+										"ecosystem": {
+											"type": "string",
+											"enum": [
+												"npm",
+												"go",
+												"pypi",
+												"cargo",
+												"maven",
+												"composer"
+											]
+										},
 										"packageName": {
 											"type": "string"
 										},
 										"installedPackageVersion": {
 											"type": "string"
+										},
+										"isDeclaredPackageVersion": {
+											"type": "boolean"
 										},
 										"latestStablePackageVersion": {
 											"type": "string"
@@ -16467,6 +16919,12 @@
 											"items": {
 												"type": "string"
 											}
+										},
+										"declarationPath": {
+											"type": "string"
+										},
+										"declarationLine": {
+											"type": "number"
 										},
 										"packageCallSites": {
 											"type": "array",
@@ -16628,6 +17086,9 @@
 									]
 								},
 								"isNotInspected": {
+									"type": "boolean"
+								},
+								"isUnverified": {
 									"type": "boolean"
 								},
 								"isNew": {
@@ -16917,14 +17378,57 @@
 										}
 									]
 								},
+								"relatedSubjects": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"databaseQueries",
+											"hotPathIo",
+											"memoryAndAllocation",
+											"frontendRenderingAndBundle",
+											"concurrencyAndJobs",
+											"aiCalls",
+											"capacityAndDeploys",
+											"duplication",
+											"cleanup",
+											"structure",
+											"namingAndComments",
+											"consistency",
+											"conventions",
+											"agentReadiness",
+											"stackHealth",
+											"injection",
+											"accessControl",
+											"secrets",
+											"inputHandling",
+											"cryptography",
+											"configuration"
+										]
+									}
+								},
 								"packageChange": {
 									"type": "object",
 									"properties": {
+										"ecosystem": {
+											"type": "string",
+											"enum": [
+												"npm",
+												"go",
+												"pypi",
+												"cargo",
+												"maven",
+												"composer"
+											]
+										},
 										"packageName": {
 											"type": "string"
 										},
 										"installedPackageVersion": {
 											"type": "string"
+										},
+										"isDeclaredPackageVersion": {
+											"type": "boolean"
 										},
 										"latestStablePackageVersion": {
 											"type": "string"
@@ -16949,6 +17453,12 @@
 											"items": {
 												"type": "string"
 											}
+										},
+										"declarationPath": {
+											"type": "string"
+										},
+										"declarationLine": {
+											"type": "number"
 										},
 										"packageCallSites": {
 											"type": "array",
@@ -17112,6 +17622,9 @@
 								"isNotInspected": {
 									"type": "boolean"
 								},
+								"isUnverified": {
+									"type": "boolean"
+								},
 								"isNew": {
 									"type": "boolean"
 								},
@@ -17218,6 +17731,17 @@
 										"type": "number",
 										"minimum": 0,
 										"maximum": 100
+									},
+									"issueCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"isPartial": {
+										"type": "boolean"
+									},
+									"coverageLabel": {
+										"type": "string"
 									},
 									"severityCounts": {
 										"type": "object",
@@ -17382,6 +17906,12 @@
 											]
 										}
 									},
+									"modelNote": {
+										"type": "string"
+									},
+									"skipNote": {
+										"type": "string"
+									},
 									"scoreChange": {
 										"type": [
 											"number",
@@ -17421,6 +17951,43 @@
 					},
 					"canFixAll": {
 						"type": "boolean"
+					},
+					"coverage": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"offset": {
+								"type": "number"
+							},
+							"total": {
+								"type": "number"
+							},
+							"lines": {
+								"type": "array",
+								"items": {
+									"type": "object",
+									"properties": {
+										"reason": {
+											"type": "string"
+										},
+										"item": {
+											"type": "string"
+										}
+									},
+									"required": [
+										"reason"
+									]
+								}
+							}
+						},
+						"required": [
+							"id",
+							"offset",
+							"total",
+							"lines"
+						]
 					},
 					"isPackageCoverageIncomplete": {
 						"type": "boolean"
@@ -17480,6 +18047,15 @@
 							"openaiStandard"
 						]
 					},
+					"defaultInspectionModel": {
+						"type": "string",
+						"enum": [
+							"anthropicPremium",
+							"anthropicStandard",
+							"openaiPremium",
+							"openaiStandard"
+						]
+					},
 					"modules": {
 						"type": "array",
 						"items": {
@@ -17518,11 +18094,40 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					},
+					"omittedFileCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
 					"succeededInspectionCosts": {
 						"type": "array",
 						"items": {
 							"type": "object",
 							"properties": {
+								"finderDollars": {
+									"type": "number",
+									"minimum": 0
+								},
+								"subjectBytes": {
+									"type": "object",
+									"propertyNames": {
+										"type": "string"
+									},
+									"additionalProperties": {
+										"type": "number",
+										"minimum": 0
+									}
+								},
+								"subjectDollars": {
+									"type": "object",
+									"propertyNames": {
+										"type": "string"
+									},
+									"additionalProperties": {
+										"type": "number",
+										"minimum": 0
+									}
+								},
 								"totalCostDollars": {
 									"type": "number",
 									"minimum": 0
@@ -17694,8 +18299,13 @@
 								"first",
 								"second",
 								"third",
+								"fourth",
 								"last"
 							]
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
 						},
 						"teamId": {
 							"type": "string",
@@ -17881,14 +18491,57 @@
 									}
 								]
 							},
+							"relatedSubjects": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"databaseQueries",
+										"hotPathIo",
+										"memoryAndAllocation",
+										"frontendRenderingAndBundle",
+										"concurrencyAndJobs",
+										"aiCalls",
+										"capacityAndDeploys",
+										"duplication",
+										"cleanup",
+										"structure",
+										"namingAndComments",
+										"consistency",
+										"conventions",
+										"agentReadiness",
+										"stackHealth",
+										"injection",
+										"accessControl",
+										"secrets",
+										"inputHandling",
+										"cryptography",
+										"configuration"
+									]
+								}
+							},
 							"packageChange": {
 								"type": "object",
 								"properties": {
+									"ecosystem": {
+										"type": "string",
+										"enum": [
+											"npm",
+											"go",
+											"pypi",
+											"cargo",
+											"maven",
+											"composer"
+										]
+									},
 									"packageName": {
 										"type": "string"
 									},
 									"installedPackageVersion": {
 										"type": "string"
+									},
+									"isDeclaredPackageVersion": {
+										"type": "boolean"
 									},
 									"latestStablePackageVersion": {
 										"type": "string"
@@ -17913,6 +18566,12 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"declarationPath": {
+										"type": "string"
+									},
+									"declarationLine": {
+										"type": "number"
 									},
 									"packageCallSites": {
 										"type": "array",
@@ -18074,6 +18733,9 @@
 								]
 							},
 							"isNotInspected": {
+								"type": "boolean"
+							},
+							"isUnverified": {
 								"type": "boolean"
 							},
 							"isNew": {
@@ -18294,14 +18956,57 @@
 									}
 								]
 							},
+							"relatedSubjects": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"databaseQueries",
+										"hotPathIo",
+										"memoryAndAllocation",
+										"frontendRenderingAndBundle",
+										"concurrencyAndJobs",
+										"aiCalls",
+										"capacityAndDeploys",
+										"duplication",
+										"cleanup",
+										"structure",
+										"namingAndComments",
+										"consistency",
+										"conventions",
+										"agentReadiness",
+										"stackHealth",
+										"injection",
+										"accessControl",
+										"secrets",
+										"inputHandling",
+										"cryptography",
+										"configuration"
+									]
+								}
+							},
 							"packageChange": {
 								"type": "object",
 								"properties": {
+									"ecosystem": {
+										"type": "string",
+										"enum": [
+											"npm",
+											"go",
+											"pypi",
+											"cargo",
+											"maven",
+											"composer"
+										]
+									},
 									"packageName": {
 										"type": "string"
 									},
 									"installedPackageVersion": {
 										"type": "string"
+									},
+									"isDeclaredPackageVersion": {
+										"type": "boolean"
 									},
 									"latestStablePackageVersion": {
 										"type": "string"
@@ -18326,6 +19031,12 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"declarationPath": {
+										"type": "string"
+									},
+									"declarationLine": {
+										"type": "number"
 									},
 									"packageCallSites": {
 										"type": "array",
@@ -18487,6 +19198,9 @@
 								]
 							},
 							"isNotInspected": {
+								"type": "boolean"
+							},
+							"isUnverified": {
 								"type": "boolean"
 							},
 							"isNew": {
@@ -18733,14 +19447,57 @@
 									}
 								]
 							},
+							"relatedSubjects": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"databaseQueries",
+										"hotPathIo",
+										"memoryAndAllocation",
+										"frontendRenderingAndBundle",
+										"concurrencyAndJobs",
+										"aiCalls",
+										"capacityAndDeploys",
+										"duplication",
+										"cleanup",
+										"structure",
+										"namingAndComments",
+										"consistency",
+										"conventions",
+										"agentReadiness",
+										"stackHealth",
+										"injection",
+										"accessControl",
+										"secrets",
+										"inputHandling",
+										"cryptography",
+										"configuration"
+									]
+								}
+							},
 							"packageChange": {
 								"type": "object",
 								"properties": {
+									"ecosystem": {
+										"type": "string",
+										"enum": [
+											"npm",
+											"go",
+											"pypi",
+											"cargo",
+											"maven",
+											"composer"
+										]
+									},
 									"packageName": {
 										"type": "string"
 									},
 									"installedPackageVersion": {
 										"type": "string"
+									},
+									"isDeclaredPackageVersion": {
+										"type": "boolean"
 									},
 									"latestStablePackageVersion": {
 										"type": "string"
@@ -18765,6 +19522,12 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"declarationPath": {
+										"type": "string"
+									},
+									"declarationLine": {
+										"type": "number"
 									},
 									"packageCallSites": {
 										"type": "array",
@@ -18926,6 +19689,9 @@
 								]
 							},
 							"isNotInspected": {
+								"type": "boolean"
+							},
+							"isUnverified": {
 								"type": "boolean"
 							},
 							"isNew": {
@@ -19146,14 +19912,57 @@
 									}
 								]
 							},
+							"relatedSubjects": {
+								"type": "array",
+								"items": {
+									"type": "string",
+									"enum": [
+										"databaseQueries",
+										"hotPathIo",
+										"memoryAndAllocation",
+										"frontendRenderingAndBundle",
+										"concurrencyAndJobs",
+										"aiCalls",
+										"capacityAndDeploys",
+										"duplication",
+										"cleanup",
+										"structure",
+										"namingAndComments",
+										"consistency",
+										"conventions",
+										"agentReadiness",
+										"stackHealth",
+										"injection",
+										"accessControl",
+										"secrets",
+										"inputHandling",
+										"cryptography",
+										"configuration"
+									]
+								}
+							},
 							"packageChange": {
 								"type": "object",
 								"properties": {
+									"ecosystem": {
+										"type": "string",
+										"enum": [
+											"npm",
+											"go",
+											"pypi",
+											"cargo",
+											"maven",
+											"composer"
+										]
+									},
 									"packageName": {
 										"type": "string"
 									},
 									"installedPackageVersion": {
 										"type": "string"
+									},
+									"isDeclaredPackageVersion": {
+										"type": "boolean"
 									},
 									"latestStablePackageVersion": {
 										"type": "string"
@@ -19178,6 +19987,12 @@
 										"items": {
 											"type": "string"
 										}
+									},
+									"declarationPath": {
+										"type": "string"
+									},
+									"declarationLine": {
+										"type": "number"
 									},
 									"packageCallSites": {
 										"type": "array",
@@ -19339,6 +20154,9 @@
 								]
 							},
 							"isNotInspected": {
+								"type": "boolean"
+							},
+							"isUnverified": {
 								"type": "boolean"
 							},
 							"isNew": {
@@ -19528,10 +20346,29 @@
 						"minimum": 0,
 						"maximum": 9007199254740991
 					},
+					"omittedFileCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
 					"estimateCents": {
 						"type": "integer",
 						"exclusiveMinimum": 0,
 						"maximum": 9007199254740991
+					},
+					"overBudgetCents": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
+					"defaultInspectionModel": {
+						"type": "string",
+						"enum": [
+							"anthropicPremium",
+							"anthropicStandard",
+							"openaiPremium",
+							"openaiStandard"
+						]
 					}
 				},
 				"required": [
@@ -19607,6 +20444,11 @@
 						"exclusiveMinimum": 0,
 						"maximum": 9007199254740991
 					},
+					"overBudgetCents": {
+						"type": "integer",
+						"exclusiveMinimum": 0,
+						"maximum": 9007199254740991
+					},
 					"changedBytes": {
 						"type": "integer",
 						"minimum": 0,
@@ -19666,6 +20508,11 @@
 								"type": "string"
 							},
 							"estimateCents": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991
+							},
+							"overBudgetCents": {
 								"type": "integer",
 								"exclusiveMinimum": 0,
 								"maximum": 9007199254740991
@@ -19793,6 +20640,11 @@
 			"response": {
 				"type": "object",
 				"properties": {
+					"omittedFileCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
 					"modulePaths": {
 						"anyOf": [
 							{
@@ -22124,6 +22976,7 @@
 																	"first",
 																	"second",
 																	"third",
+																	"fourth",
 																	"last",
 																	"unknown"
 																]
@@ -22141,6 +22994,16 @@
 																	{
 																		"type": "null"
 																	}
+																]
+															},
+															"isWaitingForRead": {
+																"type": "boolean"
+															},
+															"mediaStage": {
+																"type": "string",
+																"enum": [
+																	"recording",
+																	"rendering"
 																]
 															},
 															"pauseReason": {
@@ -22191,6 +23054,68 @@
 															"inspectionStatus",
 															"pauseReason",
 															"failureReason"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"image": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"page": {
+																"type": "object",
+																"properties": {
+																	"url": {
+																		"type": "string"
+																	},
+																	"url2x": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"url",
+																	"url2x"
+																]
+															},
+															"list": {
+																"type": "object",
+																"properties": {
+																	"url": {
+																		"type": "string"
+																	},
+																	"url2x": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"url",
+																	"url2x"
+																]
+															},
+															"thumbnail": {
+																"type": "object",
+																"properties": {
+																	"url": {
+																		"type": "string"
+																	},
+																	"url2x": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"url",
+																	"url2x"
+																]
+															}
+														},
+														"required": [
+															"page",
+															"list",
+															"thumbnail"
 														]
 													},
 													{
@@ -24173,7 +25098,9 @@
 													"enum": [
 														"daily",
 														"weekdays",
-														"weekly"
+														"weekly",
+														"biweekly",
+														"monthly"
 													]
 												},
 												"monthScanCount": {
@@ -26079,7 +27006,8 @@
 														"topicPost",
 														"comment",
 														"reaction",
-														"finding"
+														"finding",
+														"scheduleChange"
 													]
 												},
 												"occurredAt": {
@@ -26604,6 +27532,43 @@
 														{
 															"type": "null"
 														}
+													]
+												},
+												"scheduleChange": {
+													"type": "object",
+													"properties": {
+														"kind": {
+															"type": "string",
+															"enum": [
+																"move",
+																"skip",
+																"moveAll"
+															]
+														},
+														"movedTo": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduledSlotDate": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduleSentence": {
+															"type": [
+																"string",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"kind",
+														"movedTo",
+														"scheduledSlotDate",
+														"scheduleSentence"
 													]
 												}
 											},
@@ -27026,7 +27991,8 @@
 														"topicPost",
 														"comment",
 														"reaction",
-														"finding"
+														"finding",
+														"scheduleChange"
 													]
 												},
 												"occurredAt": {
@@ -27551,6 +28517,43 @@
 														{
 															"type": "null"
 														}
+													]
+												},
+												"scheduleChange": {
+													"type": "object",
+													"properties": {
+														"kind": {
+															"type": "string",
+															"enum": [
+																"move",
+																"skip",
+																"moveAll"
+															]
+														},
+														"movedTo": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduledSlotDate": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduleSentence": {
+															"type": [
+																"string",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"kind",
+														"movedTo",
+														"scheduledSlotDate",
+														"scheduleSentence"
 													]
 												}
 											},
@@ -28155,6 +29158,8 @@
 											"daily",
 											"weekdays",
 											"weekly",
+											"biweekly",
+											"monthly",
 											"unknown"
 										]
 									},
@@ -28173,6 +29178,25 @@
 											"saturday",
 											"unknown"
 										]
+									},
+									"scheduledWeekOfMonth": {
+										"type": "string",
+										"enum": [
+											"first",
+											"second",
+											"third",
+											"fourth",
+											"last",
+											"unknown"
+										]
+									},
+									"scheduledTimeZone": {
+										"type": "string"
+									},
+									"scheduleVersion": {
+										"type": "integer",
+										"minimum": -9007199254740991,
+										"maximum": 9007199254740991
 									},
 									"maxTopicFindings": {
 										"type": "number"
@@ -32144,6 +33168,7 @@
 															"first",
 															"second",
 															"third",
+															"fourth",
 															"last",
 															"unknown"
 														]
@@ -32161,6 +33186,16 @@
 															{
 																"type": "null"
 															}
+														]
+													},
+													"isWaitingForRead": {
+														"type": "boolean"
+													},
+													"mediaStage": {
+														"type": "string",
+														"enum": [
+															"recording",
+															"rendering"
 														]
 													},
 													"pauseReason": {
@@ -32251,6 +33286,12 @@
 										"items": {
 											"type": "object",
 											"properties": {
+												"coverage": {
+													"type": "array",
+													"items": {
+														"type": "string"
+													}
+												},
 												"readMode": {
 													"type": "string",
 													"enum": [
@@ -35899,6 +36940,7 @@
 													"first",
 													"second",
 													"third",
+													"fourth",
 													"last",
 													"unknown"
 												]
@@ -35916,6 +36958,16 @@
 													{
 														"type": "null"
 													}
+												]
+											},
+											"isWaitingForRead": {
+												"type": "boolean"
+											},
+											"mediaStage": {
+												"type": "string",
+												"enum": [
+													"recording",
+													"rendering"
 												]
 											},
 											"pauseReason": {
@@ -35966,6 +37018,68 @@
 											"inspectionStatus",
 											"pauseReason",
 											"failureReason"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"image": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"page": {
+												"type": "object",
+												"properties": {
+													"url": {
+														"type": "string"
+													},
+													"url2x": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"url",
+													"url2x"
+												]
+											},
+											"list": {
+												"type": "object",
+												"properties": {
+													"url": {
+														"type": "string"
+													},
+													"url2x": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"url",
+													"url2x"
+												]
+											},
+											"thumbnail": {
+												"type": "object",
+												"properties": {
+													"url": {
+														"type": "string"
+													},
+													"url2x": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"url",
+													"url2x"
+												]
+											}
+										},
+										"required": [
+											"page",
+											"list",
+											"thumbnail"
 										]
 									},
 									{
@@ -39190,7 +40304,9 @@
 											"enum": [
 												"daily",
 												"weekdays",
-												"weekly"
+												"weekly",
+												"biweekly",
+												"monthly"
 											]
 										},
 										"monthScanCount": {
@@ -42216,7 +43332,9 @@
 											"enum": [
 												"daily",
 												"weekdays",
-												"weekly"
+												"weekly",
+												"biweekly",
+												"monthly"
 											]
 										},
 										"monthScanCount": {
@@ -43687,6 +44805,1761 @@
 				},
 				"required": [
 					"ok"
+				]
+			}
+		},
+		"scanCalendarClient.fetchScanCalendar": {
+			"method": "GET",
+			"path": "/api/scan-calendar",
+			"request": {
+				"query": {
+					"type": "object",
+					"properties": {
+						"from": {
+							"type": "string",
+							"format": "date-time",
+							"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+						},
+						"to": {
+							"type": "string",
+							"format": "date-time",
+							"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+						},
+						"followed": {
+							"type": "string",
+							"enum": [
+								"true"
+							]
+						}
+					},
+					"required": [
+						"from",
+						"to"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"entries": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"topicId": {
+									"type": "string"
+								},
+								"kind": {
+									"type": "string",
+									"enum": [
+										"scan",
+										"inspection"
+									]
+								},
+								"state": {
+									"type": "string",
+									"enum": [
+										"succeeded",
+										"failed",
+										"running",
+										"scheduled",
+										"retry",
+										"skipped"
+									]
+								},
+								"startsAt": {
+									"type": "string",
+									"format": "date-time",
+									"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+								},
+								"scanId": {
+									"type": [
+										"string",
+										"null"
+									]
+								},
+								"scheduledSlotDate": {
+									"anyOf": [
+										{
+											"type": "string",
+											"format": "date",
+											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"scheduleChange": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string"
+												},
+												"kind": {
+													"type": "string",
+													"enum": [
+														"move",
+														"skip"
+													]
+												},
+												"username": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"author": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"userId": {
+																	"type": "string"
+																},
+																"username": {
+																	"type": "string"
+																},
+																"avatarSource": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																},
+																"avatarVersion": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"userId",
+																"username",
+																"avatarSource",
+																"avatarVersion"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"kind",
+												"username",
+												"author"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"id",
+								"topicId",
+								"kind",
+								"state",
+								"startsAt",
+								"scanId",
+								"scheduledSlotDate",
+								"scheduleChange"
+							]
+						}
+					},
+					"topics": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"name": {
+									"type": "string"
+								},
+								"inspectionKind": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"performance",
+												"quality",
+												"upgrades",
+												"security"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"image": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"page": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												},
+												"list": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												},
+												"thumbnail": {
+													"type": "object",
+													"properties": {
+														"url": {
+															"type": "string"
+														},
+														"url2x": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"url",
+														"url2x"
+													]
+												}
+											},
+											"required": [
+												"page",
+												"list",
+												"thumbnail"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"viewerCount": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"subscriberCount": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"latestPodcastEpisode": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"inspectionKind": {
+													"anyOf": [
+														{
+															"type": "string",
+															"enum": [
+																"performance",
+																"quality",
+																"upgrades",
+																"security",
+																"unknown"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"audioUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"video": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"videoUrl": {
+																	"type": "string"
+																},
+																"captionsUrl": {
+																	"type": "string"
+																},
+																"posterUrl": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																}
+															},
+															"required": [
+																"videoUrl",
+																"captionsUrl"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"id": {
+													"type": "string"
+												},
+												"title": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"description": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"season": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"episodeNumber": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"durationSeconds": {
+													"type": [
+														"number",
+														"null"
+													]
+												},
+												"publishedAt": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"pagePath": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"chapterCount": {
+													"type": "number"
+												},
+												"image": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"page": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"list": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																},
+																"thumbnail": {
+																	"type": "object",
+																	"properties": {
+																		"url": {
+																			"type": "string"
+																		},
+																		"url2x": {
+																			"type": "string"
+																		}
+																	},
+																	"required": [
+																		"url",
+																		"url2x"
+																	]
+																}
+															},
+															"required": [
+																"page",
+																"list",
+																"thumbnail"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"hasVideo": {
+													"type": "boolean"
+												},
+												"videoPosterUrl": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"inspectionModulePaths": {
+													"anyOf": [
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"title",
+												"description",
+												"season",
+												"episodeNumber",
+												"durationSeconds",
+												"publishedAt",
+												"pagePath",
+												"chapterCount",
+												"image"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"frequency": {
+									"type": "string",
+									"enum": [
+										"daily",
+										"weekdays",
+										"weekly",
+										"biweekly",
+										"monthly"
+									]
+								},
+								"scheduledTime": {
+									"type": "string"
+								},
+								"scheduledDayOfWeek": {
+									"type": "string",
+									"enum": [
+										"sunday",
+										"monday",
+										"tuesday",
+										"wednesday",
+										"thursday",
+										"friday",
+										"saturday"
+									]
+								},
+								"scheduledWeekOfMonth": {
+									"type": "string",
+									"enum": [
+										"first",
+										"second",
+										"third",
+										"fourth",
+										"last"
+									]
+								},
+								"scheduledTimeZone": {
+									"type": "string"
+								},
+								"scheduledWeekStart": {
+									"anyOf": [
+										{
+											"type": "string",
+											"format": "date",
+											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"scheduledFrequency": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"monthly",
+												"weekly"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"slotFrequency": {
+									"anyOf": [
+										{
+											"type": "string",
+											"enum": [
+												"daily",
+												"weekdays",
+												"weekly",
+												"biweekly",
+												"monthly"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"scheduleVersion": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								},
+								"isSchedulePaused": {
+									"type": "boolean"
+								},
+								"canEdit": {
+									"type": "boolean"
+								},
+								"nextStartsAt": {
+									"anyOf": [
+										{
+											"type": "string",
+											"format": "date-time",
+											"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+										},
+										{
+											"type": "null"
+										}
+									]
+								},
+								"nextEntry": {
+									"anyOf": [
+										{
+											"type": "object",
+											"properties": {
+												"id": {
+													"type": "string"
+												},
+												"topicId": {
+													"type": "string"
+												},
+												"kind": {
+													"type": "string",
+													"enum": [
+														"scan",
+														"inspection"
+													]
+												},
+												"state": {
+													"type": "string",
+													"enum": [
+														"succeeded",
+														"failed",
+														"running",
+														"scheduled",
+														"retry",
+														"skipped"
+													]
+												},
+												"startsAt": {
+													"type": "string",
+													"format": "date-time",
+													"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+												},
+												"scanId": {
+													"type": [
+														"string",
+														"null"
+													]
+												},
+												"scheduledSlotDate": {
+													"anyOf": [
+														{
+															"type": "string",
+															"format": "date",
+															"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"scheduleChange": {
+													"anyOf": [
+														{
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string"
+																},
+																"kind": {
+																	"type": "string",
+																	"enum": [
+																		"move",
+																		"skip"
+																	]
+																},
+																"username": {
+																	"type": [
+																		"string",
+																		"null"
+																	]
+																},
+																"author": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"userId": {
+																					"type": "string"
+																				},
+																				"username": {
+																					"type": "string"
+																				},
+																				"avatarSource": {
+																					"type": [
+																						"string",
+																						"null"
+																					]
+																				},
+																				"avatarVersion": {
+																					"type": [
+																						"string",
+																						"null"
+																					]
+																				}
+																			},
+																			"required": [
+																				"userId",
+																				"username",
+																				"avatarSource",
+																				"avatarVersion"
+																			]
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": [
+																"id",
+																"kind",
+																"username",
+																"author"
+															]
+														},
+														{
+															"type": "null"
+														}
+													]
+												}
+											},
+											"required": [
+												"id",
+												"topicId",
+												"kind",
+												"state",
+												"startsAt",
+												"scanId",
+												"scheduledSlotDate",
+												"scheduleChange"
+											]
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": [
+								"id",
+								"name",
+								"inspectionKind",
+								"image",
+								"viewerCount",
+								"subscriberCount",
+								"latestPodcastEpisode",
+								"frequency",
+								"scheduledTime",
+								"scheduledDayOfWeek",
+								"scheduledWeekOfMonth",
+								"scheduledTimeZone",
+								"scheduledWeekStart",
+								"scheduledFrequency",
+								"slotFrequency",
+								"scheduleVersion",
+								"isSchedulePaused",
+								"canEdit",
+								"nextStartsAt",
+								"nextEntry"
+							]
+						}
+					},
+					"scansLeftCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"inspectionsLeftCount": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"estimate": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"monthCostCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"forecastCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"monthEstimateCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"topics": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"topicId": {
+													"type": "string"
+												},
+												"monthCostCents": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991
+												},
+												"scheduledLeftCount": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991
+												},
+												"monthEstimateCents": {
+													"type": "integer",
+													"minimum": 0,
+													"maximum": 9007199254740991
+												}
+											},
+											"required": [
+												"topicId",
+												"monthCostCents",
+												"scheduledLeftCount",
+												"monthEstimateCents"
+											]
+										}
+									}
+								},
+								"required": [
+									"monthCostCents",
+									"forecastCents",
+									"monthEstimateCents",
+									"topics"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"entries",
+					"topics",
+					"scansLeftCount",
+					"inspectionsLeftCount",
+					"estimate"
+				]
+			}
+		},
+		"scanCalendarClient.fetchScanCalendarFeedUrl": {
+			"method": "GET",
+			"path": "/api/scan-calendar/feed",
+			"request": {},
+			"response": {
+				"type": "object",
+				"properties": {
+					"feedUrl": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"feedUrl"
+				]
+			}
+		},
+		"scanCalendarClient.fetchScanCalendarScanNote": {
+			"method": "GET",
+			"path": "/api/scans/:id",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"scanSummary": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"sourceResults": {
+						"default": null,
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"sources": {
+										"maxItems": 50,
+										"type": "array",
+										"items": {
+											"oneOf": [
+												{
+													"type": "object",
+													"properties": {
+														"sourceId": {
+															"type": "string"
+														},
+														"sourceKind": {
+															"type": "string"
+														},
+														"label": {
+															"type": "string",
+															"maxLength": 200
+														},
+														"foundCount": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														"keptCount": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														"costDollars": {
+															"anyOf": [
+																{
+																	"type": "number",
+																	"minimum": 0
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"durationMs": {
+															"type": "number",
+															"minimum": 0
+														},
+														"status": {
+															"type": "string",
+															"const": "ok"
+														}
+													},
+													"required": [
+														"sourceId",
+														"sourceKind",
+														"label",
+														"foundCount",
+														"keptCount",
+														"costDollars",
+														"durationMs",
+														"status"
+													]
+												},
+												{
+													"type": "object",
+													"properties": {
+														"sourceId": {
+															"type": "string"
+														},
+														"sourceKind": {
+															"type": "string"
+														},
+														"label": {
+															"type": "string",
+															"maxLength": 200
+														},
+														"foundCount": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														"keptCount": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														"costDollars": {
+															"anyOf": [
+																{
+																	"type": "number",
+																	"minimum": 0
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"durationMs": {
+															"type": "number",
+															"minimum": 0
+														},
+														"status": {
+															"type": "string",
+															"const": "fallback"
+														},
+														"fallbackMode": {
+															"type": "string"
+														}
+													},
+													"required": [
+														"sourceId",
+														"sourceKind",
+														"label",
+														"foundCount",
+														"keptCount",
+														"costDollars",
+														"durationMs",
+														"status",
+														"fallbackMode"
+													]
+												},
+												{
+													"type": "object",
+													"properties": {
+														"sourceId": {
+															"type": "string"
+														},
+														"sourceKind": {
+															"type": "string"
+														},
+														"label": {
+															"type": "string",
+															"maxLength": 200
+														},
+														"foundCount": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														"keptCount": {
+															"type": "integer",
+															"minimum": 0,
+															"maximum": 9007199254740991
+														},
+														"costDollars": {
+															"anyOf": [
+																{
+																	"type": "number",
+																	"minimum": 0
+																},
+																{
+																	"type": "null"
+																}
+															]
+														},
+														"durationMs": {
+															"type": "number",
+															"minimum": 0
+														},
+														"status": {
+															"type": "string",
+															"const": "failed"
+														},
+														"reason": {
+															"anyOf": [
+																{
+																	"type": "string",
+																	"maxLength": 300
+																},
+																{
+																	"type": "null"
+																}
+															]
+														}
+													},
+													"required": [
+														"sourceId",
+														"sourceKind",
+														"label",
+														"foundCount",
+														"keptCount",
+														"costDollars",
+														"durationMs",
+														"status",
+														"reason"
+													]
+												}
+											]
+										}
+									},
+									"earlierKeptCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"earlierFoundCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"sources",
+									"earlierKeptCount",
+									"earlierFoundCount"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"scan": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string"
+							},
+							"status": {
+								"type": "string",
+								"enum": [
+									"running",
+									"succeeded",
+									"failed",
+									"unknown"
+								]
+							},
+							"startedAt": {
+								"type": "string"
+							},
+							"finishedAt": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"stoppedAt": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"foundCount": {
+								"type": "number"
+							},
+							"keptCount": {
+								"type": "number"
+							},
+							"filteredCount": {
+								"type": "number"
+							},
+							"costDollars": {
+								"type": [
+									"number",
+									"null"
+								]
+							},
+							"error": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"podcastEpisode": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"inspectionKind": {
+												"anyOf": [
+													{
+														"type": "string",
+														"enum": [
+															"performance",
+															"quality",
+															"upgrades",
+															"security",
+															"unknown"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"audioUrl": {
+												"type": [
+													"string",
+													"null"
+												]
+											},
+											"video": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"videoUrl": {
+																"type": "string"
+															},
+															"captionsUrl": {
+																"type": "string"
+															},
+															"posterUrl": {
+																"type": [
+																	"string",
+																	"null"
+																]
+															}
+														},
+														"required": [
+															"videoUrl",
+															"captionsUrl"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"id": {
+												"type": "string"
+											},
+											"title": {
+												"type": [
+													"string",
+													"null"
+												]
+											},
+											"description": {
+												"type": [
+													"string",
+													"null"
+												]
+											},
+											"season": {
+												"type": "number"
+											},
+											"episodeNumber": {
+												"type": "number"
+											},
+											"durationSeconds": {
+												"type": [
+													"number",
+													"null"
+												]
+											},
+											"publishedAt": {
+												"type": [
+													"string",
+													"null"
+												]
+											},
+											"pagePath": {
+												"type": [
+													"string",
+													"null"
+												]
+											},
+											"chapterCount": {
+												"type": "number"
+											},
+											"image": {
+												"anyOf": [
+													{
+														"type": "object",
+														"properties": {
+															"page": {
+																"type": "object",
+																"properties": {
+																	"url": {
+																		"type": "string"
+																	},
+																	"url2x": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"url",
+																	"url2x"
+																]
+															},
+															"list": {
+																"type": "object",
+																"properties": {
+																	"url": {
+																		"type": "string"
+																	},
+																	"url2x": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"url",
+																	"url2x"
+																]
+															},
+															"thumbnail": {
+																"type": "object",
+																"properties": {
+																	"url": {
+																		"type": "string"
+																	},
+																	"url2x": {
+																		"type": "string"
+																	}
+																},
+																"required": [
+																	"url",
+																	"url2x"
+																]
+															}
+														},
+														"required": [
+															"page",
+															"list",
+															"thumbnail"
+														]
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"hasVideo": {
+												"type": "boolean"
+											},
+											"videoPosterUrl": {
+												"type": [
+													"string",
+													"null"
+												]
+											},
+											"inspectionModulePaths": {
+												"anyOf": [
+													{
+														"type": "array",
+														"items": {
+															"type": "string"
+														}
+													},
+													{
+														"type": "null"
+													}
+												]
+											}
+										},
+										"required": [
+											"id",
+											"title",
+											"description",
+											"season",
+											"episodeNumber",
+											"durationSeconds",
+											"publishedAt",
+											"pagePath",
+											"chapterCount",
+											"image"
+										]
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": [
+							"id",
+							"status",
+							"startedAt",
+							"finishedAt",
+							"stoppedAt",
+							"foundCount",
+							"keptCount",
+							"filteredCount",
+							"costDollars",
+							"error",
+							"podcastEpisode"
+						]
+					}
+				},
+				"required": [
+					"scanSummary",
+					"sourceResults",
+					"scan"
+				]
+			}
+		},
+		"scanCalendarClient.sendResetScanCalendarFeed": {
+			"method": "POST",
+			"path": "/api/scan-calendar/feed/reset",
+			"request": {},
+			"response": {
+				"type": "object",
+				"properties": {
+					"feedUrl": {
+						"type": "string"
+					}
+				},
+				"required": [
+					"feedUrl"
+				]
+			}
+		},
+		"scanCalendarClient.sendScheduleChange": {
+			"method": "POST",
+			"path": "/api/topics/:id/schedule-changes",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				},
+				"body": {
+					"oneOf": [
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "move"
+								},
+								"scheduledSlotDate": {
+									"type": "string",
+									"format": "date",
+									"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+								},
+								"movedTo": {
+									"type": "string",
+									"format": "date-time",
+									"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+								},
+								"scheduleVersion": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": [
+								"kind",
+								"scheduledSlotDate",
+								"movedTo",
+								"scheduleVersion"
+							]
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "skip"
+								},
+								"scheduledSlotDate": {
+									"type": "string",
+									"format": "date",
+									"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+								},
+								"scheduleVersion": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": [
+								"kind",
+								"scheduledSlotDate",
+								"scheduleVersion"
+							]
+						},
+						{
+							"type": "object",
+							"properties": {
+								"kind": {
+									"type": "string",
+									"const": "moveAll"
+								},
+								"scheduledSlotDate": {
+									"type": "string",
+									"format": "date",
+									"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+								},
+								"movedTo": {
+									"type": "string",
+									"format": "date-time",
+									"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+								},
+								"timeZone": {
+									"type": "string",
+									"maxLength": 64
+								},
+								"scheduleVersion": {
+									"type": "integer",
+									"minimum": 0,
+									"maximum": 9007199254740991
+								}
+							},
+							"required": [
+								"kind",
+								"scheduledSlotDate",
+								"movedTo",
+								"timeZone",
+								"scheduleVersion"
+							]
+						}
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"scheduleChangeId": {
+						"type": "string"
+					},
+					"scheduleVersion": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"topicEstimate": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"topicId": {
+										"type": "string"
+									},
+									"monthCostCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"scheduledLeftCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"monthEstimateCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"topicId",
+									"monthCostCents",
+									"scheduledLeftCount",
+									"monthEstimateCents"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"scheduleChangeId",
+					"scheduleVersion",
+					"topicEstimate"
+				]
+			}
+		},
+		"scanCalendarClient.sendTopicSchedule": {
+			"method": "PATCH",
+			"path": "/api/topics/:id/schedule",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id"
+					]
+				},
+				"body": {
+					"type": "object",
+					"properties": {
+						"frequency": {
+							"type": "string",
+							"enum": [
+								"daily",
+								"weekdays",
+								"weekly",
+								"biweekly",
+								"monthly"
+							]
+						},
+						"scheduledTime": {
+							"type": "string",
+							"pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+						},
+						"scheduledDayOfWeek": {
+							"type": "string",
+							"enum": [
+								"sunday",
+								"monday",
+								"tuesday",
+								"wednesday",
+								"thursday",
+								"friday",
+								"saturday"
+							]
+						},
+						"scheduledFrequency": {
+							"type": "string",
+							"enum": [
+								"monthly",
+								"weekly"
+							]
+						},
+						"scheduledWeekOfMonth": {
+							"type": "string",
+							"enum": [
+								"first",
+								"second",
+								"third",
+								"fourth",
+								"last"
+							]
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
+						},
+						"isSchedulePaused": {
+							"type": "boolean"
+						},
+						"scheduleVersion": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						}
+					},
+					"required": [
+						"frequency",
+						"scheduledTime",
+						"scheduledDayOfWeek",
+						"scheduledTimeZone",
+						"scheduleVersion"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"scheduleVersion": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"topicEstimate": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"topicId": {
+										"type": "string"
+									},
+									"monthCostCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"scheduledLeftCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"monthEstimateCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"topicId",
+									"monthCostCents",
+									"scheduledLeftCount",
+									"monthEstimateCents"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"scheduleVersion",
+					"topicEstimate"
+				]
+			}
+		},
+		"scanCalendarClient.sendUndoScheduleChange": {
+			"method": "DELETE",
+			"path": "/api/topics/:id/schedule-changes/:scheduleChangeId",
+			"request": {
+				"params": {
+					"type": "object",
+					"properties": {
+						"id": {
+							"type": "string"
+						},
+						"scheduleChangeId": {
+							"type": "string"
+						}
+					},
+					"required": [
+						"id",
+						"scheduleChangeId"
+					]
+				},
+				"body": {
+					"type": "object",
+					"properties": {
+						"scheduleVersion": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
+						}
+					},
+					"required": [
+						"scheduleVersion"
+					]
+				}
+			},
+			"response": {
+				"type": "object",
+				"properties": {
+					"scheduleVersion": {
+						"type": "integer",
+						"minimum": 0,
+						"maximum": 9007199254740991
+					},
+					"topicEstimate": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"topicId": {
+										"type": "string"
+									},
+									"monthCostCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"scheduledLeftCount": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									},
+									"monthEstimateCents": {
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								},
+								"required": [
+									"topicId",
+									"monthCostCents",
+									"scheduledLeftCount",
+									"monthEstimateCents"
+								]
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"scheduleVersion",
+					"topicEstimate"
 				]
 			}
 		},
@@ -48135,7 +51008,8 @@
 														"topicPost",
 														"comment",
 														"reaction",
-														"finding"
+														"finding",
+														"scheduleChange"
 													]
 												},
 												"occurredAt": {
@@ -48660,6 +51534,43 @@
 														{
 															"type": "null"
 														}
+													]
+												},
+												"scheduleChange": {
+													"type": "object",
+													"properties": {
+														"kind": {
+															"type": "string",
+															"enum": [
+																"move",
+																"skip",
+																"moveAll"
+															]
+														},
+														"movedTo": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduledSlotDate": {
+															"type": [
+																"string",
+																"null"
+															]
+														},
+														"scheduleSentence": {
+															"type": [
+																"string",
+																"null"
+															]
+														}
+													},
+													"required": [
+														"kind",
+														"movedTo",
+														"scheduledSlotDate",
+														"scheduleSentence"
 													]
 												}
 											},
@@ -53509,6 +56420,8 @@
 													"daily",
 													"weekdays",
 													"weekly",
+													"biweekly",
+													"monthly",
 													"unknown"
 												]
 											},
@@ -53527,6 +56440,25 @@
 													"saturday",
 													"unknown"
 												]
+											},
+											"scheduledWeekOfMonth": {
+												"type": "string",
+												"enum": [
+													"first",
+													"second",
+													"third",
+													"fourth",
+													"last",
+													"unknown"
+												]
+											},
+											"scheduledTimeZone": {
+												"type": "string"
+											},
+											"scheduleVersion": {
+												"type": "integer",
+												"minimum": -9007199254740991,
+												"maximum": 9007199254740991
 											},
 											"maxTopicFindings": {
 												"type": "number"
@@ -54689,6 +57621,8 @@
 							"daily",
 							"weekdays",
 							"weekly",
+							"biweekly",
+							"monthly",
 							"unknown"
 						]
 					},
@@ -54707,6 +57641,25 @@
 							"saturday",
 							"unknown"
 						]
+					},
+					"scheduledWeekOfMonth": {
+						"type": "string",
+						"enum": [
+							"first",
+							"second",
+							"third",
+							"fourth",
+							"last",
+							"unknown"
+						]
+					},
+					"scheduledTimeZone": {
+						"type": "string"
+					},
+					"scheduleVersion": {
+						"type": "integer",
+						"minimum": -9007199254740991,
+						"maximum": 9007199254740991
 					},
 					"maxTopicFindings": {
 						"type": "number"
@@ -58678,6 +61631,7 @@
 											"first",
 											"second",
 											"third",
+											"fourth",
 											"last",
 											"unknown"
 										]
@@ -58695,6 +61649,16 @@
 											{
 												"type": "null"
 											}
+										]
+									},
+									"isWaitingForRead": {
+										"type": "boolean"
+									},
+									"mediaStage": {
+										"type": "string",
+										"enum": [
+											"recording",
+											"rendering"
 										]
 									},
 									"pauseReason": {
@@ -58785,6 +61749,12 @@
 						"items": {
 							"type": "object",
 							"properties": {
+								"coverage": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
 								"readMode": {
 									"type": "string",
 									"enum": [
@@ -59737,7 +62707,9 @@
 							"enum": [
 								"daily",
 								"weekdays",
-								"weekly"
+								"weekly",
+								"biweekly",
+								"monthly"
 							]
 						},
 						"scheduledTime": {
@@ -59769,8 +62741,18 @@
 								"first",
 								"second",
 								"third",
+								"fourth",
 								"last"
 							]
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
+						},
+						"scheduleVersion": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
 						},
 						"visibility": {
 							"type": "string",
@@ -60258,7 +63240,9 @@
 							"enum": [
 								"daily",
 								"weekdays",
-								"weekly"
+								"weekly",
+								"biweekly",
+								"monthly"
 							]
 						},
 						"scheduledTime": {
@@ -60290,8 +63274,18 @@
 								"first",
 								"second",
 								"third",
+								"fourth",
 								"last"
 							]
+						},
+						"scheduledTimeZone": {
+							"type": "string",
+							"maxLength": 64
+						},
+						"scheduleVersion": {
+							"type": "integer",
+							"minimum": 0,
+							"maximum": 9007199254740991
 						},
 						"visibility": {
 							"type": "string",
@@ -65418,7 +68412,8 @@
 										"topicPost",
 										"comment",
 										"reaction",
-										"finding"
+										"finding",
+										"scheduleChange"
 									]
 								},
 								"occurredAt": {
@@ -65943,6 +68938,43 @@
 										{
 											"type": "null"
 										}
+									]
+								},
+								"scheduleChange": {
+									"type": "object",
+									"properties": {
+										"kind": {
+											"type": "string",
+											"enum": [
+												"move",
+												"skip",
+												"moveAll"
+											]
+										},
+										"movedTo": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"scheduledSlotDate": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"scheduleSentence": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"kind",
+										"movedTo",
+										"scheduledSlotDate",
+										"scheduleSentence"
 									]
 								}
 							},
@@ -66407,7 +69439,8 @@
 										"topicPost",
 										"comment",
 										"reaction",
-										"finding"
+										"finding",
+										"scheduleChange"
 									]
 								},
 								"occurredAt": {
@@ -66932,6 +69965,43 @@
 										{
 											"type": "null"
 										}
+									]
+								},
+								"scheduleChange": {
+									"type": "object",
+									"properties": {
+										"kind": {
+											"type": "string",
+											"enum": [
+												"move",
+												"skip",
+												"moveAll"
+											]
+										},
+										"movedTo": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"scheduledSlotDate": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"scheduleSentence": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"kind",
+										"movedTo",
+										"scheduledSlotDate",
+										"scheduleSentence"
 									]
 								}
 							},
@@ -67388,7 +70458,8 @@
 										"topicPost",
 										"comment",
 										"reaction",
-										"finding"
+										"finding",
+										"scheduleChange"
 									]
 								},
 								"occurredAt": {
@@ -67913,6 +70984,43 @@
 										{
 											"type": "null"
 										}
+									]
+								},
+								"scheduleChange": {
+									"type": "object",
+									"properties": {
+										"kind": {
+											"type": "string",
+											"enum": [
+												"move",
+												"skip",
+												"moveAll"
+											]
+										},
+										"movedTo": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"scheduledSlotDate": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"scheduleSentence": {
+											"type": [
+												"string",
+												"null"
+											]
+										}
+									},
+									"required": [
+										"kind",
+										"movedTo",
+										"scheduledSlotDate",
+										"scheduleSentence"
 									]
 								}
 							},

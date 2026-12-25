@@ -75,3 +75,8 @@ test("a topic widget's path reports its id by the topic route's shape", () => {
 	expect(toReportedPath("/embed/topics/topic-1")).toBe("/embed/topics/:id")
 	expect(toReportedPath("/embed/topics/topic-1?theme=dark")).toBe("/embed/topics/:id")
 })
+
+test("a calendar feed token reports as its route's shape", () => {
+	expect(toReportedPath("/api/calendar-feeds/Zm9vYmFyLXRva2Vu.ics")).toBe("/api/calendar-feeds/:tokenFile")
+	expect(toReportedPath("/api/calendar-feeds/Zm9vYmFyLXRva2Vu.ics?x=1")).not.toContain("Zm9v")
+})

@@ -1,14 +1,22 @@
-import { daysOfWeek } from "@carlnotes/contracts/enums"
+import type { WeekOfMonth } from "@carlnotes/contracts/enums"
 import { PLANS_PATH, PURCHASE_COPY } from "@carlnotes/contracts/plans"
+import { toFrequencyLabel } from "@carlnotes/contracts/scheduleLabels"
+import { toClockTime, toClockTimeParts } from "@carlnotes/contracts/time"
 import type { TopicFields } from "@carlnotes/core/hooks/useTopicFields"
 import type { TopicTeamField } from "@carlnotes/core/hooks/useTopicTeamChoice"
-import { capitalize } from "@carlnotes/core/lib/labels"
 import {
+	DAY_OF_WEEK_OPTIONS,
 	FREQUENCY_OPTIONS,
 	hasDailySlotLeft,
 	isPlanLimitedFrequency,
+	SCHEDULED_DAY_LABEL,
+	SCHEDULED_WEEK_LABEL,
+	type ScheduleTimeZoneLineProps,
 	toDailyTopicQuotaDescription,
 	toDailyTopicQuotaLabel,
+	toScheduledDayFields,
+	toScheduleTimeZoneLine,
+	WEEK_OF_MONTH_OPTIONS,
 } from "@carlnotes/core/lib/topicSchedule"
 import { usePurchaseOffers } from "@carlnotes/core/stores/purchaseOffersStore"
 import DateTimePicker from "@react-native-community/datetimepicker"
@@ -26,19 +34,38 @@ import { Text } from "@/components/primitives/text"
 import { useColorMode } from "@/theme"
 import { TopicTeamSelect } from "./TopicTeamSelect"
 
+// the schedule's fields and their setters, which the Topic editor's fields and the schedule card draft both hold
+type ScheduleFieldsState = Pick<
+	TopicFields<unknown>,
+	| "frequency"
+	| "setFrequency"
+	| "scheduledTime"
+	| "setScheduledTime"
+	| "scheduledDayOfWeek"
+	| "setScheduledDayOfWeek"
+	| "scheduledWeekOfMonth"
+	| "setScheduledWeekOfMonth"
+	| "scheduledTimeZone"
+	| "deviceTimeZone"
+	| "useDeviceTimeZone"
+>
+
 /**
  * Keeps the web schedule choices and uses the device's time picker.
  */
-export function ScheduleFields<Attachment>({
+export function ScheduleFields({
 	fields,
 	dailyTopicsRemaining,
 	dailyTopicLimit,
 	topicFrequency,
+	shouldShowQuota = true,
 }: {
-	fields: TopicFields<Attachment>
+	fields: ScheduleFieldsState
 	dailyTopicsRemaining?: number
 	dailyTopicLimit?: number
 	topicFrequency?: string
+	// the daily topic allowance's line, which the schedule card leaves to its save's toast
+	shouldShowQuota?: boolean
 }) {
 	const hasDailySlot = hasDailySlotLeft(dailyTopicsRemaining, topicFrequency)
 	const quotaLabel = toDailyTopicQuotaLabel(dailyTopicsRemaining)
@@ -52,18 +79,29 @@ export function ScheduleFields<Attachment>({
 			...(canPurchase ? [{ text: PURCHASE_COPY.seePlans, onPress: () => router.push(PLANS_PATH) }] : []),
 		])
 	}
+	// the day fields the frequency shows, and the day select, which a weekly, a biweekly and a monthly scan all show
+	const scheduledDayFields = toScheduledDayFields(fields.frequency)
+	const dayOfWeekSelect = (
+		<ChoiceSelect
+			label={SCHEDULED_DAY_LABEL}
+			value={fields.scheduledDayOfWeek}
+			options={DAY_OF_WEEK_OPTIONS}
+			onChange={(day) => fields.setScheduledDayOfWeek(day as typeof fields.scheduledDayOfWeek)}
+		/>
+	)
 	return (
 		<View className="gap-2">
 			<View className="flex-row flex-wrap items-center gap-2">
 				<Text className="text-sm font-medium">Frequency</Text>
 				{/* daily topic allowance */}
-				{canPurchase ? (
-					<PlansLink label={quotaLabel} className="text-xs" />
-				) : (
-					<Text className="text-xs text-muted-foreground" accessibilityLabel={`Daily topic allowance. ${quotaLabel}`}>
-						{quotaLabel}
-					</Text>
-				)}
+				{shouldShowQuota &&
+					(canPurchase ? (
+						<PlansLink label={quotaLabel} className="text-xs" />
+					) : (
+						<Text className="text-xs text-muted-foreground" accessibilityLabel={`Daily topic allowance. ${quotaLabel}`}>
+							{quotaLabel}
+						</Text>
+					))}
 			</View>
 			<ScheduleRow
 				scheduledTime={fields.scheduledTime}
@@ -74,7 +112,7 @@ export function ScheduleFields<Attachment>({
 						value={fields.frequency}
 						options={FREQUENCY_OPTIONS.map((frequency) => ({
 							value: frequency,
-							label: capitalize(frequency),
+							label: toFrequencyLabel(frequency),
 							icon: isPlanLimitedFrequency({ frequency, hasDailySlot }) ? Coffee : undefined,
 						}))}
 						onChange={(frequency) => {
@@ -87,16 +125,58 @@ export function ScheduleFields<Attachment>({
 					/>
 				}
 				end={
-					fields.frequency === "weekly" && (
-						<ChoiceSelect
-							label="Scheduled day of week"
-							value={fields.scheduledDayOfWeek}
-							options={daysOfWeek.map((day) => ({ value: day, label: capitalize(day) }))}
-							onChange={(day) => fields.setScheduledDayOfWeek(day as typeof fields.scheduledDayOfWeek)}
-						/>
+					scheduledDayFields === "weekOfMonthAndDayOfWeek" ? (
+						// a monthly scan's week and day take their own line, so they read together as "Second
+						// Wednesday"
+						<View className="basis-full flex-row flex-wrap gap-2">
+							<ChoiceSelect
+								label={SCHEDULED_WEEK_LABEL}
+								value={fields.scheduledWeekOfMonth}
+								options={WEEK_OF_MONTH_OPTIONS}
+								onChange={(week) => fields.setScheduledWeekOfMonth(week as WeekOfMonth)}
+							/>
+							{dayOfWeekSelect}
+						</View>
+					) : (
+						// a weekly or biweekly scan's day sits beside the time
+						scheduledDayFields === "dayOfWeek" && dayOfWeekSelect
 					)
 				}
 			/>
+			<ScheduleTimeZoneLine
+				scheduledTimeZone={fields.scheduledTimeZone}
+				deviceTimeZone={fields.deviceTimeZone}
+				onUseDeviceTimeZone={fields.useDeviceTimeZone}
+			/>
+		</View>
+	)
+}
+
+/**
+ * Names the schedule's time zone if it is not the device's, with the button that moves the schedule to the device's
+ * time zone at the same clock time.
+ */
+export function ScheduleTimeZoneLine({
+	scheduledTimeZone,
+	deviceTimeZone,
+	onUseDeviceTimeZone,
+}: ScheduleTimeZoneLineProps) {
+	const timeZoneLine = toScheduleTimeZoneLine({ scheduledTimeZone, deviceTimeZone })
+	if (!timeZoneLine) {
+		return null
+	}
+	return (
+		<View className="flex-row flex-wrap items-center gap-x-2">
+			<Text className="text-xs text-muted-foreground">{timeZoneLine.text}</Text>
+			<Button
+				accessibilityLabel={timeZoneLine.buttonLabel}
+				variant="link"
+				size="sm"
+				className="h-auto min-h-11 px-0"
+				onPress={onUseDeviceTimeZone}
+			>
+				<Text className="text-xs">{timeZoneLine.buttonLabel}</Text>
+			</Button>
 		</View>
 	)
 }
@@ -122,8 +202,8 @@ export function ScheduleRow({
 	const colorMode = useColorMode()
 	const accent = useCSSVariable("--color-primary") as string
 	const [isPickingTime, setIsPickingTime] = useState(false)
-	const [hours, minutes] = scheduledTime.split(":").map(Number)
-	const time = new Date(2026, 0, 1, hours, minutes)
+	const { hour, minute } = toClockTimeParts(scheduledTime)
+	const time = new Date(2026, 0, 1, hour, minute)
 	return (
 		<View className="gap-2">
 			<View className="flex-row flex-wrap gap-2">
@@ -151,9 +231,7 @@ export function ScheduleRow({
 							setIsPickingTime(false)
 						}
 						if (value && event.type === "set") {
-							onScheduledTimeChange(
-								`${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`,
-							)
+							onScheduledTimeChange(toClockTime({ hour: value.getHours(), minute: value.getMinutes() }))
 						}
 					}}
 				/>

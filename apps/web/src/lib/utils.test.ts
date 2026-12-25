@@ -2,6 +2,7 @@
 
 import { afterEach, expect, setSystemTime, test } from "bun:test"
 import type { TopicFinding } from "@carlnotes/contracts/findings"
+import { toScheduleSentence, toTwelveHourTimeLabel } from "@carlnotes/contracts/scheduleLabels"
 import { DAY_MS } from "@carlnotes/contracts/time"
 import {
 	durationMsBetween,
@@ -9,8 +10,6 @@ import {
 	toClockLabel,
 	toDurationLabel,
 	toPodcastEpisodeDurationLabel,
-	toScheduleLabel,
-	toTimeLabel,
 } from "@carlnotes/core/lib/labels"
 import { isFindingRatedDown, matchesTopicFindingFilter } from "@carlnotes/core/lib/topicFindingFilters"
 import { toSortedTopicFindings } from "@carlnotes/core/lib/topicFindingSorts"
@@ -62,20 +61,45 @@ test("toDurationLabel reads seconds under a minute and minutes above", () => {
 	expect(toDurationLabel(264_000)).toBe("4.4 min")
 })
 
-test("toTimeLabel leaves the hour unpadded and crosses noon and midnight", () => {
-	expect(toTimeLabel("09:00")).toBe("9:00 AM")
-	expect(toTimeLabel("00:00")).toBe("12:00 AM")
-	expect(toTimeLabel("12:00")).toBe("12:00 PM")
-	expect(toTimeLabel("23:30")).toBe("11:30 PM")
+test("toTwelveHourTimeLabel leaves the hour unpadded and crosses noon and midnight", () => {
+	expect(toTwelveHourTimeLabel("09:00")).toBe("9:00 AM")
+	expect(toTwelveHourTimeLabel("00:00")).toBe("12:00 AM")
+	expect(toTwelveHourTimeLabel("12:00")).toBe("12:00 PM")
+	expect(toTwelveHourTimeLabel("23:30")).toBe("11:30 PM")
 })
 
-test("toScheduleLabel names the day only for weekly", () => {
-	expect(toScheduleLabel("daily", "09:00", "monday")).toBe("Daily at 9:00 AM")
-	expect(toScheduleLabel("weekdays", "09:00", "monday")).toBe("Weekdays at 9:00 AM")
-	expect(toScheduleLabel("weekly", "09:00", "friday")).toBe("Weekly on Friday at 9:00 AM")
-	// an unknown frequency or day is left out of the label
-	expect(toScheduleLabel("unknown", "09:00", "friday")).toBe("Scheduled at 9:00 AM")
-	expect(toScheduleLabel("weekly", "09:00", "unknown")).toBe("Weekly at 9:00 AM")
+test("toScheduleSentence names the day for weekly, the week and the day for monthly, and the zone", () => {
+	// the time at 9:00 AM on a Monday, in Los Angeles
+	const schedule = {
+		scheduledTime: "09:00",
+		scheduledDayOfWeek: "monday",
+		scheduledTimeZone: "America/Los_Angeles",
+	} as const
+	expect(toScheduleSentence({ ...schedule, frequency: "daily" })).toBe("Daily at 9:00 AM PT")
+	expect(toScheduleSentence({ ...schedule, frequency: "weekdays" })).toBe("Weekdays at 9:00 AM PT")
+	expect(toScheduleSentence({ ...schedule, frequency: "weekly", scheduledTimeZone: "UTC" })).toBe(
+		"Weekly on Monday at 9:00 AM UTC",
+	)
+	expect(toScheduleSentence({ ...schedule, frequency: "biweekly" })).toBe("Every 2 weeks on Monday at 9:00 AM PT")
+	expect(
+		toScheduleSentence({
+			...schedule,
+			frequency: "monthly",
+			scheduledDayOfWeek: "wednesday",
+			scheduledWeekOfMonth: "second",
+		}),
+	).toBe("Monthly on the second Wednesday at 9:00 AM PT")
+
+	// an unknown frequency, day or week is left out of the label, and no time zone names none
+	expect(toScheduleSentence({ ...schedule, frequency: "unknown", scheduledTimeZone: undefined })).toBe(
+		"Scheduled at 9:00 AM",
+	)
+	expect(toScheduleSentence({ ...schedule, frequency: "weekly", scheduledDayOfWeek: "unknown" })).toBe(
+		"Weekly at 9:00 AM PT",
+	)
+	expect(toScheduleSentence({ ...schedule, frequency: "monthly", scheduledWeekOfMonth: "unknown" })).toBe(
+		"Monthly at 9:00 AM PT",
+	)
 })
 
 // a clock label pads the seconds and adds the hours from one hour up

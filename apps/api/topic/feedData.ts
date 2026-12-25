@@ -6,12 +6,12 @@ import { teamMembers, teams } from "@carlnotes/db/schema/teams"
 import { teamTopics } from "@carlnotes/db/schema/teamTopics"
 import { attachments, sources, topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm"
+import { toScanCostWithPodcastEpisode, toTopicCostSince } from "@carlnotes/db/topicMonthCosts"
+import { and, count, desc, eq, inArray, lte, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { memberTopicIds, subscribedTopicIds } from "../authorization"
 import { toTeamIdentity } from "../avatars"
 import { loadTopicChatMentions } from "../chat/mentions"
-import { toInspectionCostSince } from "../inspection/inspectionMonthCost"
 import { loadLatestPodcastEpisodes } from "../podcast/latestPodcastEpisodes"
 import {
 	TOPIC_FINDING_COLUMNS,
@@ -201,7 +201,11 @@ export async function loadLastSucceededScanRows(
 ): Promise<Pick<typeof scans.$inferSelect, "topicId" | "startedAt" | "finishedAt" | "scanSummary" | "cost">[]> {
 	// each topic's latest succeeded scan, read newest first on the topic's scans index and stopped at one row
 	const latestScans = db
-		.select({ startedAt: scans.startedAt, finishedAt: scans.finishedAt, cost: scans.cost })
+		.select({
+			startedAt: scans.startedAt,
+			finishedAt: scans.finishedAt,
+			cost: toScanCostWithPodcastEpisode().as("cost"),
+		})
 		.from(scans)
 		.where(and(eq(scans.topicId, topics.id), eq(scans.status, "succeeded")))
 		.orderBy(desc(scans.startedAt))
@@ -224,16 +228,10 @@ export async function loadLastSucceededScanRows(
 		.where(inArray(topics.id, topicIds))
 }
 
-// this month's spend per topic: its scans', and an inspection topic's Inspections'
+// this month's spend per topic: its scans' with what they led to, and an inspection topic's Inspections'
 async function loadMonthCostRows(topicIds: string[]): Promise<{ topicId: string; monthCost: string }[]> {
-	const monthStart = startOfUtcMonth(new Date())
-	const scanMonthCost = sql<string>`(select coalesce(sum(${scans.cost}), 0) from ${scans}
-		where ${and(eq(scans.topicId, topics.id), gte(scans.startedAt, monthStart))})`
 	return db
-		.select({
-			topicId: topics.id,
-			monthCost: sql<string>`${scanMonthCost} + ${toInspectionCostSince(topics.id, monthStart)}`,
-		})
+		.select({ topicId: topics.id, monthCost: toTopicCostSince(topics.id, startOfUtcMonth(new Date())) })
 		.from(topics)
 		.where(inArray(topics.id, topicIds))
 }

@@ -1,9 +1,8 @@
 // values turned into the text a user sees: dates, durations, money, sizes, and counts
 
-import { UNKNOWN_CASE } from "@carlnotes/contracts/enums"
 import { toCountLabel, toCountNoun } from "@carlnotes/contracts/text"
 import { DAY_MS } from "@carlnotes/contracts/time"
-import type { TopicDetails, TopicScan } from "@carlnotes/contracts/topics"
+import type { TopicScan } from "@carlnotes/contracts/topics"
 import type { UpdatesFinding } from "@carlnotes/contracts/updates"
 
 // the label of a button that has Carl write or draw something again: an image, a discussion, or a take
@@ -152,45 +151,6 @@ export function toSharePercent(share: number): number {
  */
 export function toSharePercentLabel(share: number): string {
 	return `${toSharePercent(share)}%`
-}
-
-/**
- * A 12-hour label from a "HH:MM" 24-hour time, the hour unpadded the way a clock reads it: "9:00 AM".
- */
-export function toTimeLabel(time: string): string {
-	const [hours = 0, minutes = 0] = time.split(":").map(Number)
-	return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })
-}
-
-/**
- * The schedule sentence for a topic's frequency, time, and (for weekly) day: "Daily at 9:00 AM",
- * "Weekly on Monday at 9:00 AM".
- */
-export function toScheduleLabel(
-	frequency: TopicDetails["frequency"],
-	scheduledTime: string,
-	scheduledDayOfWeek: TopicDetails["scheduledDayOfWeek"],
-): string {
-	const time = toTimeLabel(scheduledTime)
-	// an unknown frequency names the time alone
-	if (frequency === UNKNOWN_CASE) {
-		return `Scheduled at ${time}`
-	}
-
-	// only weekly includes a day, capitalized for display, and left off for an unknown day
-	if (frequency === "weekly") {
-		return scheduledDayOfWeek === UNKNOWN_CASE
-			? `Weekly at ${time}`
-			: `Weekly on ${capitalize(scheduledDayOfWeek)} at ${time}`
-	}
-	return `${capitalize(frequency)} at ${time}`
-}
-
-/**
- * A word with its first letter capitalized, for display.
- */
-export function capitalize(word: string): string {
-	return word.charAt(0).toUpperCase() + word.slice(1)
 }
 
 /**

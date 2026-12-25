@@ -15,6 +15,8 @@ export function toTestChatContext(overrides: Partial<ChatContext> = {}): ChatCon
 			frequency: "weekly",
 			scheduledTime: "09:00:00",
 			scheduledDayOfWeek: "monday",
+			scheduledWeekOfMonth: "first",
+			scheduledTimeZone: "UTC",
 			visibility: "private",
 			tags: ["ai", "hiring"],
 			maxTopicFindings: 10,

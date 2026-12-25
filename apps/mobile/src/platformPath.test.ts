@@ -5,6 +5,7 @@ test("canonical topic and note links retain platform routes and page context", (
 	expect(toPlatformPath("https://carlnotes.com/topics/topic-1/coffee?sort=oldest")).toBe("/topics/topic-1?sort=oldest")
 	expect(toPlatformPath("https://carlnotes.com/topics/topic-1/notes/note-1")).toBe("/topics/topic-1/notes/note-1")
 	expect(toPlatformPath("https://carlnotes.com/teams/team-1/notes/note-1")).toBe("/teams/team-1/notes/note-1")
+	expect(toPlatformPath("https://carlnotes.com/calendar?date=2026-12-11")).toBe("/calendar?date=2026-12-11")
 })
 
 test("public footer pages and unrelated sites retain their browser destinations", () => {
@@ -49,6 +50,7 @@ test("hasNativeRoute is true for a native route path and false for any other", (
 	for (const path of [
 		"/",
 		"/search?q=x",
+		"/calendar",
 		"/topics/t1",
 		"/topics/t1/episodes/2026/7",
 		"/topics/t1/posts/p1",

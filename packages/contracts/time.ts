@@ -1,4 +1,5 @@
-// time units, time limits, the jittered backoff wait that every module shares, and the time of day a schedule names
+// time units, time limits, the jittered backoff wait that every module shares, the time of day a schedule names as
+// HH:MM, and local time in a time zone
 import { z } from "zod"
 
 // the time of day a Scan or a scheduled Inspection runs, as HH:MM
@@ -104,3 +105,147 @@ export function toLastCompletedUtcDay(now: Date = new Date()): string {
 export function toUtcMonth(moment: Date): string {
 	return moment.toISOString().slice(0, 7)
 }
+
+/**
+ * Returns the start of the UTC month after the one that holds the moment.
+ */
+export function toNextUtcMonthStart(moment: Date): Date {
+	return new Date(Date.UTC(moment.getUTCFullYear(), moment.getUTCMonth() + 1, 1))
+}
+
+// a time of day as its hour and minute
+export type ClockTimeParts = { hour: number; minute: number }
+
+/**
+ * Returns a time of day as HH:MM: 9:05 is "09:05".
+ */
+export function toClockTime({ hour, minute }: ClockTimeParts): string {
+	return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`
+}
+
+/**
+ * Returns the hour and the minute of a time written as HH:MM or HH:MM:SS, with a missing part as 0.
+ */
+export function toClockTimeParts(clockTime: string): ClockTimeParts {
+	const [hour = 0, minute = 0] = clockTime.split(":").map(Number)
+	return { hour, minute }
+}
+
+// the time zone a schedule saved before time zones were stored reads in
+export const UTC_TIME_ZONE = "UTC"
+
+// a local date and time in a time zone. The month counts from 1
+export type LocalDateTime = { year: number; month: number; day: number; hour: number; minute: number }
+
+// one local time formatter for each time zone, built once. A time zone's id is matched without case, as Intl reads it,
+// so a client's spelling cannot grow the map
+const localDateTimeFormatters = new Map<string, Intl.DateTimeFormat>()
+
+/**
+ * Returns an instant's local date and time in a time zone, to the minute.
+ */
+export function toLocalDateTime(instant: Date, timeZone: string): LocalDateTime {
+	// the formatter for the time zone, built once
+	const formatterKey = timeZone.toLowerCase()
+	let formatter = localDateTimeFormatters.get(formatterKey)
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat("en-US", {
+			timeZone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "numeric",
+			day: "numeric",
+			hour: "numeric",
+			minute: "numeric",
+		})
+		localDateTimeFormatters.set(formatterKey, formatter)
+	}
+
+	// each part as a number, and an hour of 24 as midnight on an engine that writes it so
+	const parts = new Map(formatter.formatToParts(instant).map((part) => [part.type, Number(part.value)]))
+	return {
+		year: parts.get("year") ?? 0,
+		month: parts.get("month") ?? 1,
+		day: parts.get("day") ?? 1,
+		hour: (parts.get("hour") ?? 0) % 24,
+		minute: parts.get("minute") ?? 0,
+	}
+}
+
+/**
+ * Returns the instant a local date and time names in a time zone. A time the clocks skip takes the offset from
+ * before the change, so 2:30 AM reads as 3:30 AM, and a time the clocks repeat takes the first of the two, as RFC
+ * 5545 does.
+ */
+export function toInstantFromLocalTime(wallClock: LocalDateTime, timeZone: string): Date {
+	// the local time read as UTC, and the time zone's offsets a day before and a day after, which bracket a change
+	const { year, month, day, hour, minute } = wallClock
+	const wallClockMs = Date.UTC(year, month - 1, day, hour, minute)
+	const offsetBeforeMs = toTimeZoneOffsetMs(wallClockMs - DAY_MS, timeZone)
+	const offsetAfterMs = toTimeZoneOffsetMs(wallClockMs + DAY_MS, timeZone)
+
+	// the earlier instant that reads back as the local time, or the offset before a change the time falls inside
+	for (const offsetMs of [offsetBeforeMs, offsetAfterMs]) {
+		if (toTimeZoneOffsetMs(wallClockMs - offsetMs, timeZone) === offsetMs) {
+			return new Date(wallClockMs - offsetMs)
+		}
+	}
+	return new Date(wallClockMs - offsetBeforeMs)
+}
+
+/**
+ * Returns the instant an ISO date at a whole hour names in a time zone. An hour of 24 is the next day's midnight.
+ */
+export function toTimeZoneDateInstant(date: string, hour: number, timeZone: string): Date {
+	const [year = 0, month = 1, day = 1] = date.split("-").map(Number)
+	return toInstantFromLocalTime({ year, month, day, hour, minute: 0 }, timeZone)
+}
+
+// how far ahead of UTC a time zone's local time is at an instant, in milliseconds
+function toTimeZoneOffsetMs(instantMs: number, timeZone: string): number {
+	const wallClock = toLocalDateTime(new Date(instantMs), timeZone)
+	const wallClockMs = Date.UTC(wallClock.year, wallClock.month - 1, wallClock.day, wallClock.hour, wallClock.minute)
+	return wallClockMs - Math.floor(instantMs / MINUTE_MS) * MINUTE_MS
+}
+
+/**
+ * Returns a time zone's name, short ("PT") or long ("Pacific Time"), with UTC as itself. A runtime that lacks the
+ * generic names gets the specific one ("PST"), and a time zone the runtime does not know gets its IANA id.
+ */
+export function toTimeZoneLabel(timeZone: string, style: "short" | "long", at: Date = new Date()): string {
+	if (timeZone === UTC_TIME_ZONE || timeZone === "Etc/UTC") {
+		return UTC_TIME_ZONE
+	}
+
+	// the generic name first, then the specific one
+	const timeZoneNames = style === "short" ? (["shortGeneric", "short"] as const) : (["longGeneric", "long"] as const)
+	for (const timeZoneName of timeZoneNames) {
+		try {
+			const parts = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName }).formatToParts(at)
+			const label = parts.find((part) => part.type === "timeZoneName")?.value
+
+			// a style that writes no name falls through to the next
+			if (label) {
+				return label
+			}
+		} catch {
+			// this runtime lacks the name style or the time zone, so the next one is tried
+		}
+	}
+	return timeZone
+}
+
+/**
+ * Returns whether a string is a time zone this runtime knows by its IANA id.
+ */
+export function isTimeZone(timeZone: string): boolean {
+	try {
+		new Intl.DateTimeFormat("en-US", { timeZone })
+		return true
+	} catch {
+		return false
+	}
+}
+
+// a time zone a client sends, by its IANA id
+export const timeZonePayload = z.string().max(64).refine(isTimeZone, "expected an IANA time zone")

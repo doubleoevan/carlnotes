@@ -10,7 +10,8 @@ import {
 	toVisibleTopicMemoryGroups,
 	type VisibleTopicMemoryGroups,
 } from "@carlnotes/db/topicMemories"
-import { and, desc, eq, gt, gte, isNull, type SQL, sql } from "drizzle-orm"
+import { toScanCostWithPodcastEpisode, toTopicCostSince } from "@carlnotes/db/topicMonthCosts"
+import { and, desc, eq, gt, isNull, type SQL, sql } from "drizzle-orm"
 import { toLastTopicScanFields, toScanHistory } from "./helpers"
 import { startOfUtcMonth } from "./quotas"
 
@@ -177,8 +178,7 @@ function toScanRowsSelect({
 
 	// the month's cost, stopped scans included, summed once with the newest scan. a page's rows count the history's scans
 	const monthCost = sql<number | null>`case when ${isNewestScan}
-		then (select coalesce(sum(${scans.cost}), 0) from ${scans}
-			where ${and(eq(scans.topicId, topicId), gte(scans.startedAt, startOfUtcMonth(new Date())))}) end`.mapWith(Number)
+		then ${toTopicCostSince(topicId, startOfUtcMonth(new Date()))} end`.mapWith(Number)
 	const scanCount = isScanCountRead ? sql<number>`count(*) over ()`.mapWith(Number) : sql<null>`null`
 	return db
 		.select({
@@ -190,7 +190,7 @@ function toScanRowsSelect({
 			foundCount: scans.foundCount,
 			keptCount: scans.keptCount,
 			filteredCount: scans.filteredCount,
-			cost: scans.cost,
+			cost: toScanCostWithPodcastEpisode(),
 			error: scans.error,
 			topicMemoryGroups,
 			shownFindingCount,
@@ -237,7 +237,7 @@ export async function withLastSuccessfulScan(
 			foundCount: scans.foundCount,
 			keptCount: scans.keptCount,
 			filteredCount: scans.filteredCount,
-			cost: scans.cost,
+			cost: toScanCostWithPodcastEpisode(),
 			error: scans.error,
 		})
 		.from(scans)

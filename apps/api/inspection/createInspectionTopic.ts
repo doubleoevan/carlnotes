@@ -47,8 +47,8 @@ import { savePromptVersion } from "../topic/promptVersions"
 import { attachDraftTeam } from "../topic/saveHelpers"
 import { type ObjectionableRejection, type TermsOutdatedRejection, toTopicSaveRejection } from "../topic/saveTopicGate"
 
-// a create's request: the preview's, the Topic's title and tags, its visibility, the UTC time, weekday, and week of the
-// month of its scheduled Inspections, and the Team to add it to
+// a create's request: the preview's, the Topic's title and tags, its visibility, the time, weekday, week of the month,
+// and time zone of its scheduled Inspections, and the Team to add it to
 type InspectionCreateRequest = InspectionTopicRequest &
 	Partial<InspectionSchedule> & {
 		// the confirmed preview, and the payer, commit, and estimate the owner expects
@@ -206,6 +206,7 @@ export async function createInspectionTopic(request: InspectionCreateRequest): P
 					scheduledTime: request.scheduledTime,
 					scheduledDayOfWeek: request.scheduledDayOfWeek,
 					scheduledWeekOfMonth: request.scheduledWeekOfMonth,
+					scheduledTimeZone: request.scheduledTimeZone,
 				},
 				handle: transaction,
 			}),
@@ -289,7 +290,7 @@ async function writeInspectionTopic(
 
 	// the Topic, invite-only by default, with its tags, its podcast on, no Sources, no Scan, and the schedule asked or the
 	// column's default, and its first prompt version
-	const { scheduledTime, scheduledDayOfWeek } = schedule
+	const { scheduledTime, scheduledDayOfWeek, scheduledTimeZone } = schedule
 	await handle.insert(topics).values({
 		id: topicId,
 		ownerId: userId,
@@ -301,6 +302,7 @@ async function writeInspectionTopic(
 		inspectionKind,
 		...(scheduledTime ? { scheduledTime } : {}),
 		...(scheduledDayOfWeek ? { scheduledDayOfWeek } : {}),
+		...(scheduledTimeZone ? { scheduledTimeZone } : {}),
 	})
 	await savePromptVersion(handle, { topicId, prompt, userId, origin: "editor" })
 
@@ -396,6 +398,7 @@ function inspectionTopicFields(
 		inspectionKind,
 	})
 	const { repository } = checked
+
 	// Keep the generated private name out of plaintext metadata and image prompts.
 	const defaultName = toInspectionTopicName(repository, inspectionKind)
 	const name =

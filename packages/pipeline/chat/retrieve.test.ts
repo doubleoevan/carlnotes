@@ -66,7 +66,9 @@ test("chat retrieval leaves personal Sources out and gates Scan summaries", asyn
 	spyOn(models, "embedVector").mockResolvedValue([0.1, 0.2, 0.3])
 	spyOn(models, "embedVectors").mockResolvedValue([[0.1, 0.2, 0.3]])
 	const sentQueries = stubConnectionPool((query) =>
-		query.text.startsWith('select "name"') ? [["Topic", "Prompt", "daily", null, null, "invite", [], 10]] : [],
+		query.text.startsWith('select "name"')
+			? [["Topic", "Prompt", "daily", null, null, "first", "UTC", "invite", [], 10]]
+			: [],
 	)
 	await retrieveChatContext("topic-1", "what changed", "invited-reader", false, { litellmApiKey: "fixture-key" })
 

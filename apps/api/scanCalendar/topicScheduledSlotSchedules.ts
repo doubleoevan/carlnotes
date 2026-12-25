@@ -1,0 +1,110 @@
+// Topics' schedules as their Scheduled Slots read them, for the calendar's writes, its read, and its tools: a scan
+// Topic's own schedule, or an inspection Topic's from its owner's plan and its repository
+
+import type { Frequency } from "@carlnotes/contracts/enums"
+import { type InspectionScheduleOptions, toInspectionScanSchedule } from "@carlnotes/contracts/inspectionSchedule"
+import { type ScanSchedule, type ScheduledSlotChange, toScanSchedule } from "@carlnotes/contracts/scanSchedule"
+import { db } from "@carlnotes/db"
+import { loadScheduleChanges } from "@carlnotes/db/scheduleChanges"
+import { inspectionRepositories } from "@carlnotes/db/schema/inspections"
+import { topics } from "@carlnotes/db/schema/topics"
+import { users } from "@carlnotes/db/schema/users"
+import { eq, type SQL } from "drizzle-orm"
+
+// an inspection Topic's schedule as the inspection schedule reads it, and whether its repository or its schedule is
+// paused
+type InspectionScheduledSlotSchedule = Pick<
+	InspectionScheduleOptions,
+	"plan" | "hasInstallation" | "inspectionKind" | "schedule"
+> & {
+	isPaused: boolean
+}
+
+// a Topic's row, its schedule, null for a paused schedule and for an inspection Topic that starts on a push or after
+// its kind's days, the frequency its slots follow even while paused, the moves and skips of its slots, and an
+// inspection Topic's inspection schedule
+export type TopicScheduledSlotSchedule = {
+	topic: typeof topics.$inferSelect
+	schedule: ScanSchedule | null
+	slotFrequency: Frequency | null
+	scheduleChanges: ScheduledSlotChange[]
+	inspectionScheduledSlotSchedule: InspectionScheduledSlotSchedule | null
+}
+
+/**
+ * Returns a Topic's row with its schedule and its moves and skips, or null if no Topic has the id.
+ */
+export async function loadTopicScheduledSlotSchedule(
+	topicId: string,
+	now: Date,
+): Promise<TopicScheduledSlotSchedule | null> {
+	const [topicScheduledSlotSchedule] = await loadTopicScheduledSlotSchedules(eq(topics.id, topicId), now)
+	return topicScheduledSlotSchedule ?? null
+}
+
+/**
+ * Returns the rows of the Topics a filter names, each with its schedule and its moves and skips.
+ */
+export async function loadTopicScheduledSlotSchedules(
+	topicFilter: SQL | undefined,
+	now: Date,
+): Promise<TopicScheduledSlotSchedule[]> {
+	// the Topics, their owners' plans, and each inspection Topic's repository
+	const topicRows = await db
+		.select({
+			topic: topics,
+			plan: users.plan,
+			scheduledFrequency: inspectionRepositories.scheduledFrequency,
+			inspectionWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
+			githubGrantId: inspectionRepositories.githubGrantId,
+			pausedAt: inspectionRepositories.pausedAt,
+		})
+		.from(topics)
+		.innerJoin(users, eq(users.id, topics.ownerId))
+		.leftJoin(inspectionRepositories, eq(inspectionRepositories.topicId, topics.id))
+		.where(topicFilter)
+
+	// each Topic's moves and skips, read at once
+	const scheduleChangesByTopicId = await loadScheduleChanges({ now, topicIds: topicRows.map((row) => row.topic.id) })
+	return topicRows.map((row) => {
+		// a scan Topic's own schedule, null while it is paused
+		const { topic } = row
+		const isSchedulePaused = topic.schedulePausedAt !== null
+		const scheduleChanges = scheduleChangesByTopicId.get(topic.id) ?? []
+		if (!topic.inspectionKind) {
+			const scanSchedule = isSchedulePaused ? null : toScanSchedule(topic)
+			return {
+				topic,
+				schedule: scanSchedule,
+				slotFrequency: topic.frequency,
+				scheduleChanges,
+				inspectionScheduledSlotSchedule: null,
+			}
+		}
+
+		// an inspection Topic's frequency and week come from its plan and its repository
+		const inspectionScheduledSlotSchedule: InspectionScheduledSlotSchedule = {
+			plan: row.plan,
+			hasInstallation: !!row.githubGrantId,
+			inspectionKind: topic.inspectionKind,
+			schedule: {
+				...topic,
+				scheduledFrequency: row.scheduledFrequency,
+				scheduledWeekOfMonth: row.inspectionWeekOfMonth ?? topic.scheduledWeekOfMonth,
+			},
+			isPaused: row.pausedAt !== null || isSchedulePaused,
+		}
+		const scheduledSlotSchedule = toInspectionScanSchedule({
+			...inspectionScheduledSlotSchedule,
+			schedule: { ...inspectionScheduledSlotSchedule.schedule, scheduleSetAt: topic.scheduleSetAt },
+		})
+		const scanSchedule = inspectionScheduledSlotSchedule.isPaused ? null : scheduledSlotSchedule
+		return {
+			topic,
+			schedule: scanSchedule,
+			slotFrequency: scheduledSlotSchedule?.frequency ?? null,
+			scheduleChanges,
+			inspectionScheduledSlotSchedule,
+		}
+	})
+}

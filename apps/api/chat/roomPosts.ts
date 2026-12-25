@@ -24,6 +24,8 @@ export type ChatRoomPost = {
 	attachments: ChatAttachment[]
 	analyticsProperties: AnalyticsProperties
 	isSpoken?: boolean
+	// the time zone of the poster's device, which a schedule edit that the chat message agrees to reads in
+	deviceTimeZone?: string
 }
 
 // the error a rejected shared file names
@@ -72,6 +74,7 @@ export async function postCheckedChatRoomMessage({
 	attachments,
 	analyticsProperties,
 	isSpoken,
+	deviceTimeZone,
 }: ChatRoomPost): Promise<ChatRoomPostResult> {
 	// a member who has not accepted the current Terms is asked to first
 	if (!isTermsCurrent) {
@@ -117,7 +120,7 @@ export async function postCheckedChatRoomMessage({
 		content,
 		replyToChatMessageId,
 		attachments,
-		{ analyticsProperties, isSpoken, customerChat },
+		{ analyticsProperties, isSpoken, customerChat, deviceTimeZone },
 	)
 	if (typeof postChatMessageResult === "string") {
 		return { status: "attachmentRejected", error: CHAT_ROOM_ATTACHMENT_ERRORS[postChatMessageResult] }

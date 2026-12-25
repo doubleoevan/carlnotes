@@ -1,7 +1,7 @@
 // the time left until the daily limits reset at midnight UTC and the monthly budget resets on the first of the UTC
 // month, with the labels the reset clocks show
 
-import { DAY_MS, HOUR_MS, MINUTE_MS } from "@carlnotes/contracts/time"
+import { DAY_MS, HOUR_MS, MINUTE_MS, toNextUtcMonthStart } from "@carlnotes/contracts/time"
 
 // the time left until a reset and its share of the whole period
 export type UtcReset = { timeLeftMs: number; share: number }
@@ -21,7 +21,7 @@ export function toUtcMonthReset(now: number): UtcReset {
 	// this month's first moment and the next month's
 	const moment = new Date(now)
 	const monthStartMs = Date.UTC(moment.getUTCFullYear(), moment.getUTCMonth(), 1)
-	const nextMonthStartMs = Date.UTC(moment.getUTCFullYear(), moment.getUTCMonth() + 1, 1)
+	const nextMonthStartMs = toNextUtcMonthStart(moment).getTime()
 
 	// the time left and its share of the month's length
 	const timeLeftMs = nextMonthStartMs - now

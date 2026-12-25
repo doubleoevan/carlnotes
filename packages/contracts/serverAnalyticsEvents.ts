@@ -259,6 +259,10 @@ export type UserAnalyticsEvent =
 	// distinguish scan outcomes and invite actions
 	| "scan_completed"
 	| "scan_stopped"
+	| "schedule_change_saved"
+	| "schedule_change_undone"
+	| "topic_schedule_updated"
+	| "scan_calendar_feed_reset"
 	| "first_scan_completed"
 	| "invite_created"
 	| "invite_reused"

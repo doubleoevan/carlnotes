@@ -17,7 +17,7 @@ import { loadPrivateInspectionNames } from "../inspection/inspectionTopicNames"
 import { loadReactionSummaries } from "../social/reactionRows"
 import { loadTopicFeedData } from "./feedData"
 import { filteredTopicFindings, newTopicFindingCount, toTopicFinding } from "./findings"
-import { toScanDurationMs, toScheduledTimeLabel } from "./helpers"
+import { toScanDurationMs, toScheduledTimeWithoutSeconds } from "./helpers"
 import { toTopicSourceSummary } from "./topicSourceSummary"
 import { loadUserTopicSection } from "./userTopicSection"
 
@@ -264,8 +264,11 @@ function buildTopicFeed(
 		prompt: topic.prompt,
 		tags: topic.tags,
 		frequency: topic.frequency,
-		scheduledTime: toScheduledTimeLabel(topic.scheduledTime),
+		scheduledTime: toScheduledTimeWithoutSeconds(topic.scheduledTime),
 		scheduledDayOfWeek: topic.scheduledDayOfWeek,
+		scheduledWeekOfMonth: topic.scheduledWeekOfMonth,
+		scheduledTimeZone: topic.scheduledTimeZone,
+		scheduleVersion: topic.scheduleVersion,
 		maxTopicFindings: topic.maxTopicFindings,
 		inspectionKind: topic.inspectionKind,
 		// the topic owner to show

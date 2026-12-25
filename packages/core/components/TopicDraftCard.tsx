@@ -1,7 +1,7 @@
+import { toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import { DEFAULT_SOURCES } from "@carlnotes/contracts/sources"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import type { ComponentType, ReactNode } from "react"
-import { toScheduleLabel } from "../lib/labels"
 
 type Container = ComponentType<{ children: ReactNode }>
 export type TopicDraftFile = { name: string; size: number; lastModified: number }
@@ -56,11 +56,7 @@ export function TopicDraftCard({
 	const topicDraftHeading = topicId ? "Topic draft" : "Topic preview"
 	const topicSourceLines = toTopicSourceLines({ topicDraft, isNewTopicDraft: !topicId })
 	const topicTagLabel = topicDraft.tags.join(", ") || "None"
-	const topicScheduleLabel = toScheduleLabel(
-		topicDraft.frequency,
-		topicDraft.scheduledTime,
-		topicDraft.scheduledDayOfWeek,
-	)
+	const topicScheduleLabel = toScheduleSentence(topicDraft)
 	return (
 		<Frame heading={topicDraftHeading}>
 			<Scroll topicDraft={topicDraft}>

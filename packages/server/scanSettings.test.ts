@@ -1,10 +1,11 @@
-// the scan dispatch limit setting: how many Scans one sweep may hand to Temporal
+// the scan settings: how many Scans one sweep may hand to Temporal, and how late a scheduled Scan starts before a
+// report
 import { afterEach, expect, test } from "bun:test"
 import { saveEnvSettings } from "./savedEnvSettings"
-import { scanDispatchLimit } from "./scanSettings"
+import { scanDispatchLimit, scanLateReportMinutes } from "./scanSettings"
 
 // the setting, put back after each test
-const restoreEnvSettings = saveEnvSettings(["SCAN_DISPATCH_LIMIT"])
+const restoreEnvSettings = saveEnvSettings(["SCAN_DISPATCH_LIMIT", "SCAN_LATE_REPORT_MINUTES"])
 afterEach(restoreEnvSettings)
 
 // unset, empty, and an unreadable value read as 100 Scans, a whole number is used, and zero reads as none
@@ -26,4 +27,19 @@ test("the scan dispatch limit defaults to 100, reads a whole number, and reads z
 	expect(scanDispatchLimit()).toBe(100)
 	Bun.env.SCAN_DISPATCH_LIMIT = "lots"
 	expect(scanDispatchLimit()).toBe(100)
+})
+
+// unset, zero, and an unreadable value read as an hour, and a whole number is used
+test("the late report setting defaults to 60 minutes and reads a whole number", () => {
+	// unset and zero read as the default
+	delete Bun.env.SCAN_LATE_REPORT_MINUTES
+	expect(scanLateReportMinutes()).toBe(60)
+	Bun.env.SCAN_LATE_REPORT_MINUTES = "0"
+	expect(scanLateReportMinutes()).toBe(60)
+
+	// a whole number is used, and a word reads as the default
+	Bun.env.SCAN_LATE_REPORT_MINUTES = "90"
+	expect(scanLateReportMinutes()).toBe(90)
+	Bun.env.SCAN_LATE_REPORT_MINUTES = "late"
+	expect(scanLateReportMinutes()).toBe(60)
 })

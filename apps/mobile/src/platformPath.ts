@@ -38,7 +38,7 @@ export function toPlatformPath(href: string): string {
 		return pathname + url.search + url.hash
 	}
 	// strip the site origin while preserving the path, query and fragment
-	if (/^\/(?:account|plans|activity|teams|profiles)(?:\/|$)/.test(url.pathname)) {
+	if (/^\/(?:account|plans|activity|calendar|teams|profiles)(?:\/|$)/.test(url.pathname)) {
 		return `${url.pathname}${url.search}${url.hash}`
 	}
 	return href
@@ -47,7 +47,7 @@ export function toPlatformPath(href: string): string {
 // the native routes under app/, as path patterns, with the tab and session screens
 const NATIVE_ROUTE_PATTERNS = [
 	/^\/$/,
-	/^\/(search|settings|account|activity|chat|plans|sign-in|sign-up|teams)$/,
+	/^\/(search|settings|account|activity|calendar|chat|plans|sign-in|sign-up|teams)$/,
 	/^\/invite\/[^/]+$/,
 	/^\/profiles\/[^/]+(\/specials\/(topics|podcasts))?$/,
 	/^\/teams\/[^/]+(\/chat|\/specials|\/notes\/[^/]+)?$/,

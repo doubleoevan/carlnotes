@@ -1,6 +1,7 @@
 // the news read's pure parts: each Topic in its first group, the first page and its counts, a later page across the
 // groups, the cursor, a row as the news shows it, and an admin's read of someone's news
 import { expect, spyOn, test } from "bun:test"
+import { SCAN_CALENDAR_PATH } from "@carlnotes/contracts/scanCalendar"
 import * as authorization from "@carlnotes/db/authorization"
 import { restoreConnectionPool, stubConnectionPool } from "@carlnotes/db/connectionPoolStub"
 import { toTopicIdsByUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
@@ -80,6 +81,10 @@ test("a Comment on a Topic Post names the post and keeps its Topic's image", () 
 	const newsEvent = toNewsEvent(toNewsEventRow({ ...commentRow, topicImageHash: "topichash" }))
 	expect(newsEvent.topicPostId).toBe("post-1")
 	expect(newsEvent.image?.thumbnail.url).toBe("/api/topic-images/topic-1/topichash/thumbnail.webp")
+})
+
+test("a Schedule Change's row opens the calendar", () => {
+	expect(toNewsEvent(toNewsEventRow({ kind: "scheduleChange", id: "change-1" })).path).toBe(SCAN_CALENDAR_PATH)
 })
 
 test("a Podcast Episode's row includes its listeners, and every other row none", () => {

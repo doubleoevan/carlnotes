@@ -1,6 +1,6 @@
 // inspection estimate tests over SQLite fixtures that run the production SQL: the estimate's totals hold each
 // Inspection's podcast episode and topic video and leave a failed Inspection out, the size each Inspection read scales
-// them to the pick, and the reserve skips a paused Topic
+// them to the pick, and the reserve skips a paused Topic and a skipped Inspection
 import { Database } from "bun:sqlite"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toSqliteRows } from "./connectionPoolStub"
@@ -18,7 +18,8 @@ create table billing_subscriptions(user_id text,inspection_payer text);
  insert into users(id,plan) values ('owner','enterprise');
  create table topic_repositories (topic_id text, owner_id text, inspection_kind text, inspectable_bytes integer,
 			paused_at text, inspection_model text default 'anthropicPremium', scheduled_frequency text, scheduled_week_of_month text,github_grant_id text, github_repository_id integer default 1, repository_priority integer);
-		create table topics (id text, scheduled_time text, scheduled_day_of_week text);
+		create table topics (id text, scheduled_time text, scheduled_day_of_week text, scheduled_time_zone text default 'UTC');
+		create table schedule_changes (topic_id text, kind text, scheduled_slot_date text, moved_to text);
 		create table inspections (id text, topic_id text, trigger text, status text, started_at text, cost numeric,
 			inspectable_bytes integer,read_mode text default 'full',inspection_kind text default 'performance',customer_model_cents integer default 0, resumed_from text,
 			owner_id text default 'owner', inspection_payer text default 'platform', read_alias text, read_reasons text, report_card text default '{}',
@@ -126,7 +127,7 @@ test("Tech Stack averages full and incremental charges without scaling by source
 test("the reserve uses the stored schedule for Tech Stack", async () => {
 	// the same estimate covers one monthly start or four Monday starts
 	fixtures.exec(`
-		insert into topics values ('stack','09:00:00','monday');
+		insert into topics(id, scheduled_time, scheduled_day_of_week) values ('stack','09:00:00','monday');
 		insert into topic_repositories(topic_id,owner_id,inspection_kind,inspectable_bytes,scheduled_frequency,scheduled_week_of_month)
 			values ('stack','owner','upgrades',1000000,'monthly','first');
 		insert into inspections(id,topic_id,trigger,status,started_at,cost,inspectable_bytes)
@@ -145,7 +146,7 @@ test("the reserve sums each Topic left to schedule this month, and a paused Topi
 	// Separate scheduled work from paused and completed Topics.
 	// of the month is under way
 	fixtures.exec(`
-		insert into topics values
+		insert into topics(id, scheduled_time, scheduled_day_of_week) values
 			('due', '09:00:00', 'monday'),
 			('paused', '09:00:00', 'monday'),
 			('running', '09:00:00', 'monday'),
@@ -164,6 +165,13 @@ test("the reserve sums each Topic left to schedule this month, and a paused Topi
 	expect(await loadScheduledInspectionCentsLeft("owner", new Date("2026-12-03T00:00:00Z"))).toBe(
 		Number(await loadInspectionEstimateCents("due")),
 	)
+
+	// a skip of December 7 leaves the month with nothing to reserve, and putting it back restores it
+	fixtures.exec("insert into schedule_changes values ('due', 'skip', '2026-12-07', null)")
+	expect(await loadScheduledInspectionCentsLeft("owner", new Date("2026-12-03T00:00:00Z"))).toBe(0)
+	fixtures.exec("delete from schedule_changes")
+
+	// an own-key owner reserves the recording alone
 	fixtures.exec("insert into billing_subscriptions values ('owner','customer')")
 	expect(await loadScheduledInspectionCentsLeft("owner", new Date("2026-12-03T00:00:00Z"))).toBe(1500)
 	expect(await loadScheduledInspectionCentsLeft("nobody", new Date("2026-12-03T00:00:00Z"))).toBe(0)

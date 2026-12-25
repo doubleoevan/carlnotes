@@ -68,6 +68,8 @@ export const TOPIC_CHAT_CONTEXT: ChatContext = {
 		frequency: "weekly",
 		scheduledTime: "07:00:00",
 		scheduledDayOfWeek: "saturday",
+		scheduledWeekOfMonth: "first",
+		scheduledTimeZone: "UTC",
 		visibility: "public",
 		tags: ["coffee", "espresso"],
 		maxTopicFindings: 10,

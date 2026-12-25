@@ -278,9 +278,10 @@ the chat streams:
   `/api/topic-podcast-episode-video-images`, `/api/topic-post-images`, and `/api/topic-post-body-images`
 - the one exact path `/api/health/ready`, so the external monitor watches the service that renders pages
 
-`/api/podcast-feeds` stays on `app`, because its one route counts a play with its place. Northflank's own probes reach
-each service by its port, whatever the public routes say. `GET /api/health` names the process that answered, `api` or
-`web`, so one request on the public domain shows where a route sends a path.
+`/api/podcast-feeds` stays on `app`, because its one route counts a play with its place. `/api/calendar-feeds` stays on
+`app` too, with no route of its own, because a user's calendar feed is a small private document and not a public image.
+Northflank's own probes reach each service by its port, whatever the public routes say. `GET /api/health` names the
+process that answered, `api` or `web`, so one request on the public domain shows where a route sends a path.
 
 A page render on `web` reads the api of its own process, because `API_ORIGIN` is unset. The page reads' queries then
 run off the process that holds the chat streams, and a render never meets another build's api in the middle of a
@@ -353,6 +354,18 @@ the next sweeps check each one again:
 
 ```sql
 UPDATE "topic_repositories" SET "next_inspection_check_at" = NULL WHERE "next_inspection_check_at" IS NOT NULL;
+```
+
+The Scan Calendar release adds its index's column in the same migration, `0244_scan_calendar.sql`. Add the
+nullable column by hand first, which changes only the table's definition, with a lock timeout so a busy table never
+queues traffic behind it. If the timeout ends the statement, run it again. Then build the index with steps 1 to 3.
+The migration declares both with `IF NOT EXISTS`.
+
+```sql
+SET lock_timeout = '5s';
+ALTER TABLE "scans" ADD COLUMN IF NOT EXISTS "scheduled_slot_at" timestamp with time zone;
+RESET lock_timeout;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "scans_topic_scheduled_slot_idx" ON "scans" USING btree ("topic_id","scheduled_slot_at") WHERE "scans"."scheduled_slot_at" is not null;
 ```
 
 The launch hardening release holds eleven, in `0187_launch_hardening.sql`:
@@ -927,7 +940,7 @@ The sweep's lines, every 15 minutes:
 | `"gauges":"daily-spend"` `totalDollars` | a day's largest total ran from $1.11 to $22.73 | `daily-spend` at `GLOBAL_DAILY_SPEND_ALERT_USD` | compare it with the cutoffs you set in step 1 |
 | the same line's `platformDollars` and `otherDollars` | no lines before this release | none | the platform's own spend, which no cutoff reads, and the users' paid fetches and searches, both inside `totalDollars` |
 | the same line's `newUserCount` | 0 to 2 a day | `hourly-signups` at the hourly signup alert, 50 by default | the wave has started |
-| `scheduled scan sweep: ...` | 0 started on most runs | none | "left for the next sweep behind the backlog" above 0 means the scan dispatch limit held Scans back, and "because Temporal could not be reached" above 0 means the sweep could not read the queue or start a Scan |
+| `scheduled scan sweep: ...` | 0 started on most runs, and more at popular slots such as 9:00 | `scan-late` once a sweep if a Topic waits past its slot for longer than `SCAN_LATE_REPORT_MINUTES`, 60 by default | "waiting for the next sweep behind the backlog" above 0 means the scan dispatch limit held Scans back, and its minutes say how far past their slot they wait. A Topic waits until its day, week, or month ends, so raise `SCAN_DISPATCH_LIMIT` or add a replica if the minutes grow. "because Temporal could not be reached" above 0 means the sweep could not read the queue or start a Scan |
 | `dispatching ... waiting scans` | not logged while nothing waits | none | Scans are waiting on a cutoff or on the unverified accounts switch |
 
 ### How to add capacity

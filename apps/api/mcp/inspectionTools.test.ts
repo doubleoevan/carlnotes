@@ -83,14 +83,15 @@ function toFinding(index: number, isAtLimits = false): InspectionFinding {
 // a read_inspection_findings page's structured content
 type FindingsPage = { items: Record<string, unknown>[]; nextCursor: string; counts: unknown }
 
-test("the eight inspection tools follow the 45 tools before them, with their titles and hints, and no MCP view", () => {
-	// Keep existing tools in order and append the inspection tools.
+test("the eight inspection tools follow the 45 tools before them and precede the three calendar tools, with their titles and hints, and no MCP view", () => {
+	// Keep existing tools in order, then the inspection tools, then the calendar tools last.
 	for (const toolCaller of [USER, VISITOR]) {
 		const registeredTools = toRegisteredTools(toolCaller)
 		const toolNames = [...registeredTools.keys()]
-		expect(toolNames).toHaveLength(53)
+		expect(toolNames).toHaveLength(56)
 		expect(toolNames.slice(0, 45).at(-1)).toBe("read_dashboard")
-		expect(toolNames.slice(45)).toEqual(INSPECTION_TOOL_NAMES)
+		expect(toolNames.slice(45, 53)).toEqual(INSPECTION_TOOL_NAMES)
+		expect(toolNames.slice(53)).toEqual(["read_scan_calendar", "move_scan", "skip_scan"])
 	}
 
 	// the contract, and no view, restore, or start of an existing Topic's Inspection

@@ -34,6 +34,7 @@ import { NOTE_COMMENT_MAX_CHARS, NOTE_HTML_MAX_CHARS, NOTE_NAME_MAX_CHARS } from
 import { podcastEpisodeFormats } from "./podcast"
 import { PODCAST_EPISODE_CHAPTER_POSITION_MAX } from "./podcastEpisodes"
 import { storePlans } from "./storeBilling"
+import { timeZonePayload } from "./time"
 import { topicDraftPayload } from "./topicPayloads"
 
 // the shape that every chat attachment includes whatever its kind
@@ -78,6 +79,9 @@ export const chatRoomMessagePayload = z
 		get attachments() {
 			return z.array(chatAttachmentPayload).max(CHAT_MAX_ATTACHMENTS).default([])
 		},
+		// the device's time zone, which a schedule edit that the chat message agrees to reads in. absent from an app
+		// older than the field
+		scheduledTimeZone: timeZonePayload.optional(),
 	})
 	// a chat message may be attachments alone, but never nothing at all
 	.refine((chatMessage) => chatMessage.content !== "" || chatMessage.attachments.length > 0)
@@ -253,6 +257,8 @@ export const chatTurnPayload = z
 		attachments: z.array(chatAttachmentPayload).max(CHAT_MAX_ATTACHMENTS).default([]),
 		// the chat's new topic draft as the browser holds it
 		topicDraft: topicDraftPayload.optional(),
+		// the device's time zone, which a schedule that carl saves is read in. absent from an app older than the field
+		scheduledTimeZone: timeZonePayload.optional(),
 		// whether the question was spoken, which marks the chat turn and has carl answer out loud
 		isSpoken: z.boolean().default(false),
 	})

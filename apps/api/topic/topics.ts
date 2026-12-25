@@ -25,7 +25,7 @@ import {
 	toHomeTopics,
 	toInviteAndScanFields,
 	toScanHistory,
-	toScheduledTimeLabel,
+	toScheduledTimeWithoutSeconds,
 	toTeamFields,
 } from "./helpers"
 import { loadEditorImageRegenerationQuota } from "./imageEdits"
@@ -223,8 +223,11 @@ export async function loadTopicPageWithHeadRows(
 		prompt: topic.prompt,
 		tags: topic.tags,
 		frequency: topic.frequency,
-		scheduledTime: toScheduledTimeLabel(topic.scheduledTime),
+		scheduledTime: toScheduledTimeWithoutSeconds(topic.scheduledTime),
 		scheduledDayOfWeek: topic.scheduledDayOfWeek,
+		scheduledWeekOfMonth: topic.scheduledWeekOfMonth,
+		scheduledTimeZone: topic.scheduledTimeZone,
+		scheduleVersion: topic.scheduleVersion,
 		maxTopicFindings: topic.maxTopicFindings,
 		visibility: topic.visibility,
 		// what this user may do with the topic

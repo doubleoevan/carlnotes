@@ -28,6 +28,9 @@ session-only account routes. The one-time key response must remain in the curren
   `toTolerantResponseSchema`), throws `ApiResponseError` naming the route and never the body when it does not parse,
   and reports the entries a tolerant parse dropped to `onTolerantReadIssue`. A 426 from any transport calls
   `onAppVersionOutdated` with the rejection body, so the app opens its update notice, and the response still returns.
+- `deviceTimeZone.ts` — `toDeviceTimeZone`, the IANA time zone of the browser or the device, read from `Intl` first,
+  then from the read an app passes to `configureDeviceTimeZone` (the mobile app's `expo-localization`), then `UTC`. The
+  chat and chat room clients send it with each message, and `@carlnotes/core` sends it with a schedule save.
 - `authClient.ts` — the Better Auth client, typed by the api's `auth` through `inferAdditionalFields`. An app calls
   `configureAuthClient({ baseURL, plugins, headers, onAppVersionOutdated })` once at startup, before the first screen,
   and gets its client typed with its plugins back. Optional headers include native device descriptions through sign-in,
@@ -53,24 +56,28 @@ session-only account routes. The one-time key response must remain in the curren
   public topic's through `toReadRequestInit` without credentials so the edge can cache them, as `dashboardClient.ts`
   does. `statusReadClient.ts` reads the status reads a page's poll sends in place of its page, a film's, a Topic Post
   Discussion's, a Topic's latest Scan's, and an inspection Topic's latest Inspection's, a public subject's without
-  credentials, each null on a failed read. `inspectionClient.ts` previews and creates an inspection Topic and starts an
-  Inspection of one, each returning its body or its refusal, the preview's with the modules of a repository over the
-  limit and the start's with the cents short. It reads a page of Inspection Findings, one finding by its id, null if the
-  reader may not see it, and up to 50 findings by id in one request. It sends a reader's thumbs through
-  `showFailedWrite`, and sends mark fixed, dismiss, and restore, and for an editor it reads and saves the Inspection
-  Repository's module paths and sends Check again. `fixPromptClient.ts` reads an Inspection Finding's Fix Prompt through
-  `readFixPrompt`, and the export of the issues list's statuses through `readFixPromptExport`, each of which throws an
-  error with the api's reason on a failed read. `userBlockClient.ts` blocks and unblocks a user and reads the block
-  list, `pushClient.ts` registers and unregisters the phone's push token and saves one push preference, passing the
-  token through and keeping nothing, `reportClient.ts` reads the admin console's open reports and resolves one, and
-  `termsClient.ts` records the signed-in user's acceptance of the published Terms. `apiClient()`'s fetch calls the app's
-  `onTermsOutdated` on a 403 whose body is the terms rejection, so the app opens its acceptance dialog. `voiceClient.ts`
-  posts a recording as a `VoiceRecordingBody`, the browser's `Blob` or the app's `NativeFilePart`, which
-  `apiClient.ts`'s `appendNativeFilePart` adds to a form as the attachment and avatar uploads do. It reads a spoken
-  part's audio through the reader that `configureVoiceClient({ readSpokenPartAudio })` sets. The browser keeps the
-  `Blob` default, and the mobile app reads the bytes and their content type. `voiceClientTestFixtures.ts` holds the
-  voice tests' topic voice chat page and spoken question timings. `fetchTestFixtures.ts` holds `stubFetch` and
-  `stubFailingFetch`, the fetch stubs the client tests share.
+  credentials, each null on a failed read.
+  `scanCalendarClient.ts` reads the Scan Calendar's range through `fetchScanCalendar`, null on a failed read, and sends
+  its writes: a Schedule Change through `sendScheduleChange`, its Undo through `sendUndoScheduleChange`, and the
+  schedule card's schedule through `sendTopicSchedule`, each returning the saved version or why the write was refused.
+  `inspectionClient.ts` previews and creates an inspection Topic and starts an Inspection of one, each returning its
+  body or its refusal, the preview's with the modules of a repository over the limit and the start's with the cents
+  short. It reads a page of Inspection Findings, one finding by its id, null if the reader may not see it, and up to 50
+  findings by id in one request. It sends a reader's thumbs through `showFailedWrite`, and sends mark fixed, dismiss,
+  and restore, and for an editor it reads and saves the Inspection Repository's module paths and sends Check again.
+  `fixPromptClient.ts` reads an Inspection Finding's Fix Prompt through `readFixPrompt`, and the export of the issues
+  list's statuses through `readFixPromptExport`, each of which throws an error with the api's reason on a failed read.
+  `userBlockClient.ts` blocks and unblocks a user and reads the block list, `pushClient.ts` registers and unregisters
+  the phone's push token and saves one push preference, passing the token through and keeping nothing, `reportClient.ts`
+  reads the admin console's open reports and resolves one, and `termsClient.ts` records the signed-in user's acceptance
+  of the published Terms. `apiClient()`'s fetch calls the app's `onTermsOutdated` on a 403 whose body is the terms
+  rejection, so the app opens its acceptance dialog.
+  `voiceClient.ts` posts a recording as a `VoiceRecordingBody`, the browser's `Blob` or the app's `NativeFilePart`,
+  which `apiClient.ts`'s `appendNativeFilePart` adds to a form as the attachment and avatar uploads do. It reads a
+  spoken part's audio through the reader that `configureVoiceClient({ readSpokenPartAudio })` sets. The browser keeps
+  the `Blob` default, and the mobile app reads the bytes and their content type.
+  `voiceClientTestFixtures.ts` holds the voice tests' topic voice chat page and spoken question timings.
+  `fetchTestFixtures.ts` holds `stubFetch` and `stubFailingFetch`, the fetch stubs the client tests share.
 - A client returns values and never touches the browser. `billingClient.ts` returns the Checkout and Customer Portal
   urls, and the web app sends the browser to them; `apps/web/src/lib/inviteUrl.ts` builds an
   invite token's url on the page's origin; and an error shows through the `showError` the app configures.

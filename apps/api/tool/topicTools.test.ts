@@ -1,9 +1,10 @@
-// topic tool tests for the prompt version write, the settings tool's podcast switch, and a visibility change whose
-// unchecked images could not go back to their uploaders
+// topic tool tests for the prompt version write, the settings tool's podcast switch, a visibility change whose
+// unchecked images could not go back to their uploaders, and the time zone a schedule edit keeps or takes
 import { afterEach, expect, mock, spyOn, test } from "bun:test"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
 import * as publishedUncheckedImages from "@carlnotes/pipeline/publishedUncheckedImages"
+import * as topicIndexing from "@carlnotes/pipeline/topicIndexing"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import * as authorization from "../authorization"
 import { savePromptVersion } from "../topic/promptVersions"
@@ -84,4 +85,35 @@ test("the settings tool offers the podcast switch only if a speech model is conf
 		// put the setting back as the environment had it
 		restoreEnvSettings()
 	}
+})
+
+// an edit that names no time zone keeps the Topic's time zone, and one from a chat on a device in another time zone
+// takes that time zone
+test("a schedule edit that names no zone keeps the topic's zone unless the saver's device names one", async () => {
+	const topicRow = toTableRow(topics, {
+		id: "topic-1",
+		ownerId: "owner-1",
+		name: "T",
+		visibility: "private",
+		frequency: "daily",
+		scheduledTime: "09:00:00",
+		scheduledTimeZone: "America/Los_Angeles",
+	})
+	spyOn(authorization, "isAllowed").mockResolvedValue(true)
+	spyOn(topicIndexing, "refreshChangedTopic").mockResolvedValue(undefined)
+	const topicEdit = { userId: "owner-1", topicId: "topic-1", promptVersionOrigin: "mcp" } as const
+
+	// a tool edit to 10:00 writes the time and leaves the time zone
+	const toolQueries = stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [topicRow] : []))
+	await updateTopicFields({ ...topicEdit, topicFields: { scheduledTime: "10:00" } })
+	const toolUpdate = toolQueries.find(({ text }) => text.startsWith('update "topics"'))
+	expect(toolUpdate?.text).toContain('"scheduled_time"')
+	expect(toolUpdate?.text).not.toContain('"scheduled_time_zone"')
+
+	// the same edit from a chat on a device in New York stores New York's time zone
+	restoreConnectionPool()
+	const chatQueries = stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [topicRow] : []))
+	await updateTopicFields({ ...topicEdit, topicFields: { scheduledTime: "10:00" }, deviceTimeZone: "America/New_York" })
+	const chatUpdate = chatQueries.find(({ text }) => text.startsWith('update "topics"'))
+	expect(chatUpdate?.values).toContain("America/New_York")
 })

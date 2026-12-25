@@ -55,13 +55,20 @@ schema reconciliation; released migrations stay unchanged.
 `@carlnotes/emails`, `models`, and `pipeline`, `apps/api`, and `apps/worker` import it; it imports `@carlnotes/server`
 and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 
-- `schema/` — the schema, one file per domain: `users.ts` (users and Better Auth's tables), `topics.ts`, `scans.ts`
-  (scans, resources, findings, the finding markers, `filtered_findings`, the row that a Topic's max-results filter
-  leaves for a Finding it removes, keyed by Topic and Resource with the two hashes the page was scored against, its
-  score, and its bonus, and no text, and `resource_images`, the images of a Resource's own page that its films show,
-  with `resources.images_fetched_at` and `images_filter_version` recording that their fetch ran and under which version
-  of the image filter), `topicEmailSends.ts` (the emails a Topic sent), `teams.ts`, `teamTopics.ts` (the topics shared
-  into a team beyond its owning team), `invites.ts`, `chat.ts`, `notes.ts`, `podcast.ts`, `billing.ts` (each user's one
+- `schema/` — the schema, one file per domain: `users.ts` (users and Better Auth's tables), `topics.ts` (topics, each
+  with its schedule: the frequency, the time, the day, `scheduled_week_of_month` for a monthly scan Topic,
+  `scheduled_week_start` (the Sunday of a week a biweekly Topic runs in), the IANA `scheduled_time_zone` they are all
+  read in, `schedule_set_at`, the last save, before which no Scheduled Slot starts a Scan, and `schedule_version`, which
+  a calendar write names to refuse a stale save), `scanCalendar.ts` (`schedule_changes`, the moves and skips of a
+  Topic's Scheduled Slots, one move or skip for a slot date by a partial unique index, and the record of each move of
+  them all with what Undo restores, and `scan_calendar_feed_tokens`, each user's private Scan Calendar Feed token),
+  `scans.ts` (scans, each scheduled Scan's `scheduled_slot_at`, the slot it spent, with its partial index by Topic,
+  resources, findings, the finding markers, `filtered_findings`, the row that a Topic's max-results filter leaves for a
+  Finding it removes, keyed by Topic and Resource with the two hashes the page was scored against, its score, and its
+  bonus, and no text, and `resource_images`, the images of a Resource's own page that its films show, with
+  `resources.images_fetched_at` and `images_filter_version` recording that their fetch ran and under which version of
+  the image filter), `topicEmailSends.ts` (the emails a Topic sent), `teams.ts`, `teamTopics.ts` (the topics shared into
+  a team beyond its owning team), `invites.ts`, `chat.ts`, `notes.ts`, `podcast.ts`, `billing.ts` (each user's one
   billing subscription and the provider that bills it, or `admin` for an admin plan change, and `admin_plan_changes`,
   the log of each admin plan change's admin and plan), `releases.ts`, `jobLeases.ts` (each job's lease row),
   `storage.ts` (favicons and the pending object deletions), `mobileMinimumVersions.ts` (the minimum app version of each
@@ -232,7 +239,8 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   `releaseTopicVideoProfileOrders` for the films of removed podcast episodes, and `releaseTopicPostProfileOrder` for a
   deleted post. `featuredOrder.ts` is the write and the release both share, and it writes the positions that changed in
   one statement. `topic_posts.home_order` and `topic_posts.profile_order` hold a Topic Post's two orders.
-- `dailyTopicLimits.ts` — the daily Topics within each owner's plan limit, and the scans each owner has left today.
+- `dailyTopicLimits.ts` — the daily Topics within each owner's plan limit, `isWithinDailyTopicLimit`, which the sweep
+  and the calendar ask of each Topic, and the scans each owner has left today.
 - `redisSubscriptions.ts` — the channels this process listens to, on one subscriber connection that subscribes them
   again after a drop. `redis.ts` publishes.
 - `quotas.ts` — the derived per-user limits, and `loadUserAccess`, the one read of a user's role, plan, budget override,
@@ -250,6 +258,14 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
 - `spends.ts` — `recordSpend` writes a dated charge. `saveTopicVideoWithSpend` records the Podcast Episode owner,
   episode, kind, amount and date in the transaction that adds that amount to both film cost columns. The full
   `topic_videos.cost` serves display and the Reaper's zero-cost check.
+- `scheduledScanReads.ts` — the reads of a scan Topic's schedule that the scan sweep and the calendar share:
+  `isCompletedScan`, `loadRecordedScheduledSlotAts` (the slots each Topic's completed scheduled Scans recorded in the
+  past month and a day), and `loadDailyScansCutoffOwnerIds` (the owners past the daily Scans cutoff, each result
+  cached in Redis for an hour under the owner and the UTC month, and the owners Redis does not hold read together
+  through `loadDailyScansCutoffPassedByUserId`).
+- `scheduleChanges.ts` — `loadScheduleChanges`, each Topic's moves and skips of single Scheduled Slots dated a month
+  and a day back or later, which the scan sweep, the Inspection sweep, and `inspectionEstimates.ts` read for the rule
+  in `@carlnotes/contracts/scanSchedule`.
 - `inviteLimits.ts` — the daily invite limit. `toAccountSignalWeight` is the age and reputation factor that the invite
   limit and a Finding's reaction signal share.
 - `socialLimits.ts` — `countSocialWriteToday`, the flat daily count of an account's reaction saves and comment posts and
@@ -274,6 +290,12 @@ and `@carlnotes/contracts`, with `drizzle-orm` and `@neondatabase/serverless`.
   estimates of the scheduled Inspections left this UTC month of a user's inspection Topics that are not paused.
   `loadInspectionHistories` reads each Topic's two latest Inspections for the schedule, and
   `loadSucceededInspectionCosts` the totals and sizes that scale the estimate, which the workspaces read returns too.
+- `scanEstimates.ts` — `loadScanEstimateCents`, each scan Topic's estimate for one Scan: the average of its ten latest
+  succeeded Scans that were not stopped, each with what it led to, else its owner's, else the default.
+- `topicMonthCosts.ts` — the one read of a Topic's cost this month that the Topic page, the inspection Topic page, the
+  feed, the activity page, and the calendar share: `toTopicCostSince`, its Scans with the Podcast Episodes and films
+  they led to and its Inspections the platform did not sponsor, and `toScanCostWithPodcastEpisode`, one Scan's cost with
+  what it led to, which the activity drill-down, the Topic page's history, and a Team's spend read.
 - `fixPromptModelRecommendations.ts` — `loadFixPromptModelLines`, the model lines of an inspection kind and case in
   order of position, from one copy of the whole table cached a minute in Redis across replicas, which the Fix Prompt
   dialog and `read_fix_prompt` show, and `clearFixPromptModelLines`, which an admin's save and delete call.

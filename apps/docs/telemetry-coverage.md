@@ -315,6 +315,8 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Web `/profiles/:userId/specials/podcasts` · Mobile `/profiles/:userId/specials/podcasts` | =`$pageview` =`$screen` ~`social_dashboard_view` | Both | navigation, display |
 | Web `/specials` · Mobile `/specials` | =`$pageview` =`$screen` +`visit_platform_dashboard_viewed` | Both | navigation, display |
 | Web `/specials/day` · Mobile `/specials/day` | =`$pageview` =`$screen` +`visit_platform_dashboard_viewed` | Both | navigation, display |
+| Web `/calendar` · Mobile `/calendar` | =`$pageview` =`$screen` | Both | navigation, display |
+| Scan Calendar • the schedule card's film button | =`visit_episode_video_dialog_opened` with surface `calendar` | Both | none |
 | Web `/topics/:topicId` and `/topics/:topicId/:topicSlug` · Mobile `/topics/:topicId` | =`$pageview` =`$screen` =`visit_topic_viewed` | Both | navigation, display |
 | Web `/topics/:topicId/:topicSlug/episodes/:season/:episodeNumber` · Mobile `/topics/:topicId/episodes/:season/:episodeNumber` | =`$pageview` =`$screen` =`visit_episode_played` | Both | navigation, display |
 | Web `/topics/:topicId/:topicSlug/posts/:topicPostId` and `/topics/:topicId/:topicSlug/posts/:topicPostId/:postSlug` · Mobile `/topics/:topicId/posts/:topicPostId` | =`$pageview` =`$screen` +`visit_topic_post_editor_opened` | Both | navigation, display |
@@ -370,7 +372,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | Email links • invite, verification, reset, Topic, unsubscribe and notifications landing | +`visit_email_link_opened` | Both | link kind |
 | Web • /blog, /blog/:slug, /releases, /releases/:tag, /api/unsubscribe landing | +`$pageview` +`$pageleave` | Web | navigation ms, vitals |
 | Web • /docs missing page | +`$pageview` +`$pageleave` | Web | navigation ms, vitals |
-| Docs • `/docs/account/` `add-to-ai`, `notifications`, `plans-and-limits`, `reporting-and-blocking`, `specials` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
+| Docs • `/docs/account/` `add-to-ai`, `carls-calendar`, `notifications`, `plans-and-limits`, `reporting-and-blocking`, `specials` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/feed/` `chat`, `coffee-break`, `editing-a-topic-in-chat`, `hot-takes`, `making-a-topic-in-chat`, `open-mic`, `reading-your-feed`, `searching`, `tasting-notes` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/` `get-the-app`, `index`, `quickstart` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
 | Docs • `/docs/teams/` `group-chat`, `teaming-up` | +`$pageview` +`$pageleave` | Web | navigation, vitals |
@@ -429,6 +431,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `POST /api/invites/:id/decline` | =`invite_declined` | API | page kind |
 | `POST /api/recent-updates-video` | +`recent_updates_video_requested` | API | clip count |
 | `POST /api/recent-updates-video/media/:id/played` | +`recent_updates_video_part_played` | API | part kind |
+| `POST /api/scan-calendar/feed/reset` | +`scan_calendar_feed_reset` | API | none |
 | `DELETE /api/notes/:id/comments/:commentId` | +`note_comment_deleted` | API | count |
 | `POST /api/notes/:id/comments` | =`note_comment_added` | API | count |
 | `DELETE /api/notes/:id` | +`note_deleted` | API | visibility |
@@ -493,6 +496,8 @@ This is one table for the feature author and reviewer. Its first four groups com
 | `POST /api/topic-findings/:id/view` | ~`finding_opened` +`finding_view_recorded` | API | view kind |
 | `POST /api/topics/:id/scan` | =`scan_requested` =`scan_quota_reached` | API | trigger, reason |
 | `POST /api/topics/:id/scan/stop` | =`scan_stopped` | API | outcome |
+| `POST /api/topics/:id/schedule-changes` · `DELETE /api/topics/:id/schedule-changes/:scheduleChangeId` | +`schedule_change_saved` +`schedule_change_undone` | API | kind |
+| `PATCH /api/topics/:id/schedule` | +`topic_schedule_updated` | API | frequency, isSchedulePaused |
 | `DELETE /api/topics/:id/invite` | +`topic_invite_revoked` | API | kind |
 | `DELETE /api/topics/:id/subscription` | =`topic_unsubscribed` | API | source |
 | `POST /api/topics/:id/subscription` | =`topic_subscribed` =`topic_unsubscribed` | API | source |
@@ -568,6 +573,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | MCP `list_topics` | =`mcp_tool_called` | Tool | result count where available |
 | MCP `mark_finding_consumed` | =`mcp_tool_called` ~`finding_read` ~`finding_unread` | Tool | outcome |
 | MCP `mark_inspection_finding_fixed` | =`mcp_tool_called` +`inspection_finding_marked_fixed` | Tool | outcome |
+| MCP `move_scan` | =`mcp_tool_called` +`schedule_change_saved` | Tool | outcome |
 | MCP `post_hot_take` | =`mcp_tool_called` =`social_{target}_hot_take` | Tool | outcome |
 | MCP `post_to_team_room` | =`mcp_tool_called` ~`room_message_sent` | Tool | outcome |
 | MCP `rate_finding` | =`mcp_tool_called` ~`finding_rated` +`finding_rating_cleared` | Tool | outcome |
@@ -583,6 +589,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | MCP `read_news` | =`mcp_tool_called` | Tool | result count where available |
 | MCP `read_notes` | =`mcp_tool_called` | Tool | result count where available |
 | MCP `read_profile` | =`mcp_tool_called` | Tool | result count where available |
+| MCP `read_scan_calendar` | =`mcp_tool_called` | Tool | result count where available |
 | MCP `read_scan_status` | =`mcp_tool_called` | Tool | result count where available |
 | MCP `read_team` | =`mcp_tool_called` | Tool | result count where available |
 | MCP `read_topic_context` | =`mcp_tool_called` | Tool | result count where available |
@@ -603,6 +610,7 @@ This is one table for the feature author and reviewer. Its first four groups com
 | MCP `send_invite` | =`mcp_tool_called` ~`invite_created` ~`invite_reused` | Tool | outcome |
 | MCP `send_to_topic` | =`mcp_tool_called` =`personal_source_entry_received` =`personal_sources_send_rejected` =`personal_sources_quota_reached` | Tool | outcome |
 | MCP `set_topic_image` | =`mcp_tool_called` =`topic_image_upload` | Tool | outcome |
+| MCP `skip_scan` | =`mcp_tool_called` +`schedule_change_saved` | Tool | outcome |
 | MCP `start_scan` | =`mcp_tool_called` =`scan_requested` =`scan_quota_reached` | Tool | outcome |
 | MCP `stop_scan` | =`mcp_tool_called` =`scan_stopped` | Tool | outcome |
 | MCP `suggest_sources` | =`mcp_tool_called` ~`sources_suggested` | Tool | outcome |

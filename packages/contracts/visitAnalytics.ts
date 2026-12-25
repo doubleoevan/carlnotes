@@ -124,10 +124,12 @@ export type TopicVideoDialogSurface =
 	| "chapter"
 	// the play button over the film's poster in a topic's info
 	| "topic-info"
-	// the Video button on a podcast episode's search result
+	// the Video button on a podcast episode's search result, and the film button on a Topic's search result
 	| "search"
 	// the Video pill before a podcast episode's pill in a Topic's Brew diary or Inspection log
 	| "history"
+	// the film button on the Topic row of the Scan Calendar's schedule card
+	| "calendar"
 
 // the film visit events, each with only the ids and short codes it holds
 export type FilmVisitEvents = {

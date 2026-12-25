@@ -15,6 +15,7 @@ import {
 	topicSectionKeys,
 	type UnknownCase,
 	visibilities,
+	weeksOfMonth,
 } from "./enums"
 import { topicFinding } from "./findings"
 import { podcastEpisodeCard } from "./home"
@@ -82,9 +83,15 @@ const topicDetails = z.object({
 	prompt: z.string(),
 	tags: z.array(z.string()),
 	frequency: displayEnum(frequencies),
-	// the time of day that a scan runs, "HH:MM" 24-hour. scheduledDayOfWeek only matters when frequency is weekly
+	// the time of day that a scan runs, "HH:MM" 24-hour. scheduledDayOfWeek only matters if frequency is weekly,
+	// biweekly or monthly, and scheduledWeekOfMonth if it is monthly
 	scheduledTime: z.string(),
 	scheduledDayOfWeek: displayEnum(daysOfWeek),
+	// the week of the month, the time zone the schedule is read in, and the version a calendar write names. absent from
+	// an api older than the fields
+	scheduledWeekOfMonth: displayEnum(weeksOfMonth).optional(),
+	scheduledTimeZone: z.string().optional(),
+	scheduleVersion: z.number().int().optional(),
 	// how many findings a scan is set to keep for this topic
 	maxTopicFindings: z.number(),
 	// the inspection kind of an inspection Topic, which an app that does not know the kind reads as a label. null for a
@@ -127,7 +134,8 @@ const topicDetails = z.object({
 	lastScanAt: z.string().nullable(),
 	// how long the latest succeeded scan took, in milliseconds. null until a scan has succeeded
 	lastScanDurationMs: z.number().nullable(),
-	// this calendar month's total scan cost in dollars, for the owner (and admins on the topic detail page). null otherwise
+	// this calendar month's cost in dollars, each scan with the podcast episode and the film it led to, for the owner
+	// (and admins on the topic detail page). null otherwise
 	monthCostDollars: z.number().nullable(),
 	// an AI generated recap of the latest scan. null until a scan has succeeded
 	scanSummary: z.string().nullable(),
@@ -178,7 +186,7 @@ const topicFeed = topicDetails.extend({
 export type TopicFeed = z.infer<typeof topicFeed>
 
 // a scan in the topic page history
-const topicScan = z.object({
+export const topicScan = z.object({
 	id: z.string(),
 	status: displayEnum(scanStatuses),
 	// when the scan ran. finishedAt stays null while it is running
@@ -190,7 +198,8 @@ const topicScan = z.object({
 	foundCount: z.number(),
 	keptCount: z.number(),
 	filteredCount: z.number(),
-	// the scan cost in dollars. null unless the user owns the topic or holds the platform admin role
+	// the scan cost in dollars with the podcast episode and the film it led to. null unless the user owns the topic or
+	// holds the platform admin role
 	costDollars: z.number().nullable(),
 	// why the scan failed
 	error: z.string().nullable(),

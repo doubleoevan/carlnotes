@@ -286,7 +286,7 @@ export async function toDailyFrequencyPaused(
 /**
  * The scheduled time with its seconds dropped, which drizzle's time column always returns ("09:00:00" to "09:00").
  */
-export function toScheduledTimeLabel(scheduledTime: string): string {
+export function toScheduledTimeWithoutSeconds(scheduledTime: string): string {
 	return scheduledTime.slice(0, 5)
 }
 

@@ -1,5 +1,6 @@
 // the editable topic fields for the edit modal, and the payload they save as
 
+import { toDeviceTimeZone } from "@carlnotes/client/deviceTimeZone"
 import {
 	type DayOfWeek,
 	type Frequency,
@@ -15,6 +16,7 @@ import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { MAX_ATTACHMENT_CONTEXT_CHARS, type TopicResponse } from "@carlnotes/contracts/topics"
 import { type Dispatch, type SetStateAction, useState } from "react"
 import { toPossibleSourceUrls } from "../lib/topicPromptUrls"
+import { toDeviceTimeZoneTopicSchedule, toInspectionScheduledSlotFrequency } from "../lib/topicSchedule"
 
 export type AddedSource = { optionKey: string; value: string; name?: string }
 
@@ -34,11 +36,16 @@ export type TopicFields<Attachment> = {
 	setScheduledTime: (scheduledTime: string) => void
 	scheduledDayOfWeek: DayOfWeek
 	setScheduledDayOfWeek: (scheduledDayOfWeek: DayOfWeek) => void
-	// the inspection frequency and week of the month
+	// the inspection frequency and the week of the month of a monthly scan or inspection
 	scheduledFrequency?: ScheduledInspectionFrequency
 	setScheduledFrequency?: (frequency: ScheduledInspectionFrequency) => void
 	scheduledWeekOfMonth: WeekOfMonth
 	setScheduledWeekOfMonth: (scheduledWeekOfMonth: WeekOfMonth) => void
+	// the time zone the schedule is read in, the device's time zone, and the time zone button that moves the schedule
+	// to the device's
+	scheduledTimeZone: string
+	deviceTimeZone: string
+	useDeviceTimeZone: () => void
 	// who may see the topic and how many findings a scan keeps
 	visibility: Visibility
 	setVisibility: (visibility: Visibility) => void
@@ -85,15 +92,27 @@ export function useTopicFields<Attachment>(
 	const [prompt, setPrompt] = useState(topic?.prompt ?? "")
 	const [tags, setTags] = useState(topic?.tags ?? [])
 	const [frequency, setFrequency] = useState<Frequency>(toKnownFrequency(topic?.frequency ?? "weekly"))
-	const [scheduledTime, setScheduledTime] = useState(topic?.scheduledTime ?? "09:00")
+	// a Topic still in UTC reads in the device's time zone, so a save stores that time zone
+	const [deviceSchedule] = useState(() => toDeviceTimeZoneTopicFieldsSchedule(topic))
+	const [scheduledTime, setScheduledTime] = useState(deviceSchedule?.scheduledTime ?? "09:00")
 	const [scheduledDayOfWeek, setScheduledDayOfWeek] = useState<DayOfWeek>(
-		toKnownDayOfWeek(topic?.scheduledDayOfWeek ?? "monday"),
+		toKnownDayOfWeek(deviceSchedule?.scheduledDayOfWeek ?? "monday"),
 	)
-	// save the inspection frequency only when the editor changes it
+	// save the inspection frequency only if the editor changes it. an inspection's week is its repository's
 	const [scheduledFrequency, setScheduledFrequency] = useState<ScheduledInspectionFrequency>()
 	const [scheduledWeekOfMonth, setScheduledWeekOfMonth] = useState<WeekOfMonth>(
-		toKnownWeekOfMonth(topic?.inspectionRepository?.scheduledWeekOfMonth),
+		toKnownWeekOfMonth(topic?.inspectionRepository?.scheduledWeekOfMonth ?? topic?.scheduledWeekOfMonth),
 	)
+	// the schedule reads in the Topic's time zone, and a new Topic's in the device's. a changed schedule field saves in
+	// the device's time zone, so the server keeps the Topic's time zone on a save that changes no schedule field
+	const [deviceTimeZone] = useState(toDeviceTimeZone)
+	const [scheduledTimeZone, setScheduledTimeZone] = useState(deviceSchedule?.scheduledTimeZone ?? deviceTimeZone)
+	function toDeviceTimeZoneSetter<Value>(setValue: (value: Value) => void): (value: Value) => void {
+		return (value) => {
+			setValue(value)
+			setScheduledTimeZone(deviceTimeZone)
+		}
+	}
 	// a new topic defaults to invite for sharing without showing up automatically in the popular section
 	const [visibility, setVisibility] = useState<Visibility>(toStartingVisibility(topic, isMakingTopicPublic))
 	const [maxTopicFindings, setMaxTopicFindings] = useState(topic?.maxTopicFindings ?? 10)
@@ -139,15 +158,20 @@ export function useTopicFields<Attachment>(
 		tags,
 		setTags,
 		frequency,
-		setFrequency,
+		setFrequency: toDeviceTimeZoneSetter(setFrequency),
 		scheduledTime,
-		setScheduledTime,
+		setScheduledTime: toDeviceTimeZoneSetter(setScheduledTime),
 		scheduledDayOfWeek,
-		setScheduledDayOfWeek,
+		setScheduledDayOfWeek: toDeviceTimeZoneSetter(setScheduledDayOfWeek),
 		scheduledFrequency,
-		setScheduledFrequency: topic?.inspectionRepository?.canScheduleWeekly ? setScheduledFrequency : undefined,
+		setScheduledFrequency: topic?.inspectionRepository?.canScheduleWeekly
+			? toDeviceTimeZoneSetter(setScheduledFrequency)
+			: undefined,
 		scheduledWeekOfMonth,
-		setScheduledWeekOfMonth,
+		setScheduledWeekOfMonth: toDeviceTimeZoneSetter(setScheduledWeekOfMonth),
+		scheduledTimeZone,
+		deviceTimeZone,
+		useDeviceTimeZone: () => setScheduledTimeZone(deviceTimeZone),
 		visibility: topic?.inspectionRepository?.isVisibilityLocked ? "private" : visibility,
 		setVisibility,
 		maxTopicFindings,
@@ -211,6 +235,7 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 		scheduledTime: fields.scheduledTime,
 		scheduledDayOfWeek: fields.scheduledDayOfWeek,
 		scheduledWeekOfMonth: fields.scheduledWeekOfMonth,
+		scheduledTimeZone: fields.scheduledTimeZone,
 		...(fields.scheduledFrequency ? { scheduledFrequency: fields.scheduledFrequency } : {}),
 		visibility: fields.visibility,
 		maxTopicFindings: fields.maxTopicFindings,
@@ -223,6 +248,16 @@ export function toUpdateTopicPayload<Attachment>(fields: TopicFields<Attachment>
 			...fields.promptSourceUrls.map((url) => ({ sourceKind: "url" as const, config: { url } })),
 		],
 	}
+}
+
+// a Topic's schedule read in the device's time zone if it is still in UTC or names no time zone, or none for a new
+// Topic
+function toDeviceTimeZoneTopicFieldsSchedule(topic: TopicResponse | undefined) {
+	if (!topic) {
+		return undefined
+	}
+	const inspectionFrequency = toInspectionScheduledSlotFrequency(topic.inspectionRepository?.frequency)
+	return toDeviceTimeZoneTopicSchedule(topic, topic.inspectionKind ? inspectionFrequency : topic.frequency)
 }
 
 // the visibility the modal opens on. the Share menu asks for public, and everything else opens on the topic's own

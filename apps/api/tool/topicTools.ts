@@ -33,6 +33,7 @@ import {
 } from "../topic/inspectionTopicEdits"
 import { type PromptVersionOrigin, savePromptVersion } from "../topic/promptVersions"
 import { authorizeNewDailyTopic, type DailyFrequencyRejection } from "../topic/saveHelpers"
+import { saveTopicSchedule } from "../topic/saveTopicSchedule"
 
 // a tool's result when the gate rejects. a topic the user cannot see is missing, one they may not edit is forbidden
 // a topic the user cannot see is missing, one they may not edit is forbidden, and a Scan edit of an inspection Topic
@@ -116,6 +117,7 @@ export async function updateTopicFields({
 	promptVersionOrigin,
 	analyticsProperties,
 	isDefaultTeamApplied = true,
+	deviceTimeZone,
 }: {
 	userId: string | null
 	topicId: string
@@ -124,6 +126,8 @@ export async function updateTopicFields({
 	analyticsProperties?: AnalyticsProperties
 	// whether a topic made public or invite goes on its owner's default team if no team holds it
 	isDefaultTeamApplied?: boolean
+	// the time zone of the saver's device, which a changed schedule that names no time zone reads in
+	deviceTimeZone?: string
 }): Promise<UpdateTopicFieldsResult> {
 	// drop the podcast switches if Podcast Episode recording is not configured
 	const { isPodcastEnabled, isPodcastCommentsEnabled, ...topicSettings } = topicFields
@@ -183,7 +187,18 @@ export async function updateTopicFields({
 			const { visibility } = topicFields
 			uncheckedImageSubjects = await unpublishTopicUncheckedImages(transaction, { topicId, visibility })
 		}
-		await transaction.update(topics).set(namedFields).where(eq(topics.id, topicId))
+		// the schedule through its one writer, and every other named field as it is
+		const { frequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth, scheduledTimeZone, ...otherFields } =
+			namedFields as typeof topicFieldsToSave
+		await saveTopicSchedule(transaction, {
+			topic: editableTopic.topic,
+			scheduleFields: { frequency, scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth, scheduledTimeZone },
+			deviceTimeZone,
+		})
+		if (Object.keys(otherFields).length > 0) {
+			await transaction.update(topics).set(otherFields).where(eq(topics.id, topicId))
+		}
+
 		// drop the topic from the home topics and from its owner's featured profile items if it stops being public
 		if (topicFields.visibility && topicFields.visibility !== "public") {
 			releasedFeaturedOrders = await releaseTopicFeaturedOrders(topicId, transaction)

@@ -1,70 +1,106 @@
-// the filter that selects the Topics scheduled for a Scan, each Topic's last completed Scan that the filter reads,
-// and the frequency window it waits between Scans
+// the rule that picks the Topics scheduled for a Scan now, from one narrow schedule row for each scan Topic, the
+// Scheduled Slots its completed scheduled Scans recorded and its Schedule Changes, and the read of those schedule rows
 
-import type { Frequency } from "@carlnotes/contracts/enums"
-import { DAY_MS, isUtcWeekend } from "@carlnotes/contracts/time"
+import { type ScanSchedule, type ScheduledSlotChange, toCurrentScheduledSlot } from "@carlnotes/contracts/scanSchedule"
 import { db } from "@carlnotes/db"
+import { isCompletedScan } from "@carlnotes/db/scheduledScanReads"
 import { scans } from "@carlnotes/db/schema/scans"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { and, eq, inArray, isNotNull, isNull, lt, max, notExists, or, type SQL, sql } from "drizzle-orm"
+import { and, asc, eq, gt, isNotNull, isNull, notExists, sql } from "drizzle-orm"
+
+// how many scan Topics' schedule rows one read returns
+export const SCAN_TOPIC_SCHEDULE_ROWS_PER_READ = 1000
+
+// one scan Topic's schedule, and whether it has any completed Scan
+export type ScanTopicScheduleRow = ScanSchedule & { topicId: string; hasCompletedScan: boolean }
+
+// a Topic scheduled for a Scan now, the slot that Scan records, null for a first Scan, and the instant that slot
+// started
+export type ScheduledTopicSlot = { topicId: string; scheduledSlotAt: Date | null; startsAt: Date | null }
 
 /**
- * Returns the start of each Topic's last completed Scan, as a subquery that a query joins laterally to its Topics, so
- * the start is read once for a Topic however many times the query names it. A running Scan never spends the
- * frequency window, and neither does a failed Scan that was handed to Temporal but never picked up.
+ * Returns the Topics scheduled for a Scan now, with the slot each one records. A Topic with no completed Scan comes
+ * first, for its first Scan, which records no slot. The others follow by the instant their slot started, then by Topic
+ * id, so two Topics that share a slot start in id order whatever their owners' plans.
  */
-// biome-ignore lint/nursery/useExplicitReturnType: drizzle's subquery type is generated, and naming it here would break on an upgrade
-export function toLastCompletedScans() {
+export function toScheduledTopicSlots({
+	scheduleRows,
+	recordedScheduledSlotAtsByTopicId,
+	scheduleChangesByTopicId,
+	now,
+}: {
+	scheduleRows: ScanTopicScheduleRow[]
+	recordedScheduledSlotAtsByTopicId: Map<string, Date[]>
+	scheduleChangesByTopicId: Map<string, ScheduledSlotChange[]>
+	now: Date
+}): ScheduledTopicSlot[] {
+	// a first Scan, or the slot the schedule module says is due
+	const scheduledTopicSlots = scheduleRows.flatMap(
+		({ topicId, hasCompletedScan, ...schedule }): ScheduledTopicSlot[] => {
+			if (!hasCompletedScan) {
+				return [{ topicId, scheduledSlotAt: null, startsAt: null }]
+			}
+
+			// a Topic with no slot due is left out
+			const scheduledSlot = toCurrentScheduledSlot({
+				schedule,
+				scheduleChanges: scheduleChangesByTopicId.get(topicId) ?? [],
+				recordedScheduledSlotAts: recordedScheduledSlotAtsByTopicId.get(topicId) ?? [],
+				now,
+			})
+			return scheduledSlot
+				? [{ topicId, scheduledSlotAt: scheduledSlot.scheduledAt, startsAt: scheduledSlot.startsAt }]
+				: []
+		},
+	)
+
+	// first Scans first, then the earliest slot, then the Topic id
+	return scheduledTopicSlots.sort(compareScheduledTopicSlots)
+}
+
+/**
+ * Orders two Topics scheduled for a Scan in sweep order: a first Scan first, then the earlier slot, then the Topic id.
+ */
+export function compareScheduledTopicSlots(left: ScheduledTopicSlot, right: ScheduledTopicSlot): number {
+	const toSortTime = (scheduledTopicSlot: ScheduledTopicSlot): number => scheduledTopicSlot.startsAt?.getTime() ?? 0
+	return toSortTime(left) - toSortTime(right) || left.topicId.localeCompare(right.topicId)
+}
+
+/**
+ * Returns one narrow schedule row for each scan Topic whose schedule runs, up to 1,000 of them after a Topic id, by
+ * Topic id. An inspection Topic runs Inspections and never a Scan, a paused schedule starts nothing, and a closing
+ * account's Topics are left out.
+ */
+// ponytail: every scan Topic's schedule row each sweep, a page at a time. Keep a next slot column, or move the rule
+// into sql, if scan Topics reach the hundreds of thousands
+export async function loadScanTopicScheduleRows(afterTopicId?: string): Promise<ScanTopicScheduleRow[]> {
 	return db
-		.select({ startedAt: max(scans.startedAt).as("last_completed_scan_started_at") })
-		.from(scans)
+		.select({
+			topicId: topics.id,
+			frequency: topics.frequency,
+			scheduledTime: topics.scheduledTime,
+			scheduledDayOfWeek: topics.scheduledDayOfWeek,
+			scheduledWeekOfMonth: topics.scheduledWeekOfMonth,
+			scheduledTimeZone: topics.scheduledTimeZone,
+			scheduledWeekStart: topics.scheduledWeekStart,
+			scheduleSetAt: topics.scheduleSetAt,
+			hasCompletedScan: sql<boolean>`exists (select 1 from ${scans} where ${scans.topicId} = ${topics.id} and ${isCompletedScan})`,
+		})
+		.from(topics)
 		.where(
-			sql`${scans.topicId} = ${topics.id} and ${scans.status} <> 'running' and not (${scans.status} = 'failed' and ${scans.dispatchedAt} is not null and ${scans.pickedUpAt} is null)`,
+			and(
+				isNull(topics.inspectionKind),
+				isNull(topics.schedulePausedAt),
+				afterTopicId === undefined ? undefined : gt(topics.id, afterTopicId),
+				notExists(
+					db
+						.select({ id: users.id })
+						.from(users)
+						.where(and(eq(users.id, topics.ownerId), isNotNull(users.closingAt))),
+				),
+			),
 		)
-		.as("last_completed_scans")
-}
-
-/**
- * Returns the filter that selects the Topics scheduled for a Scan now, given the start of each Topic's last completed
- * Scan.
- * A Topic is scheduled if it has no completed Scan, or if its last completed Scan is older than its frequency window.
- * A failed Scan counts as completed.
- * A scanned weekdays Topic is never scheduled on a UTC weekend, and an inspection Topic or a closing account's Topic is
- * never scheduled.
- */
-export function toScheduledTopicFilter(
-	now: Date,
-	lastCompletedScanStartedAt: SQL.Aliased<Date | null>,
-): SQL | undefined {
-	// select a Topic never scanned or last scanned longer ago than its frequency window.
-	// a scanned weekdays Topic skips the weekend
-	const scheduledDailyFrequencies = isUtcWeekend(now) ? ["daily" as const] : ["daily" as const, "weekdays" as const]
-	const scheduledFrequencyFilter = or(
-		isNull(lastCompletedScanStartedAt),
-		and(
-			eq(topics.frequency, "weekly"),
-			lt(lastCompletedScanStartedAt, new Date(now.getTime() - frequencyWindowMs("weekly"))),
-		),
-		and(
-			inArray(topics.frequency, scheduledDailyFrequencies),
-			lt(lastCompletedScanStartedAt, new Date(now.getTime() - frequencyWindowMs("daily"))),
-		),
-	)
-
-	// a closing account's Topics wait for its close to delete them, so none of them is scheduled
-	const openOwnerFilter = notExists(
-		db
-			.select({ id: users.id })
-			.from(users)
-			.where(and(eq(users.id, topics.ownerId), isNotNull(users.closingAt))),
-	)
-
-	// an inspection Topic runs Inspections on its own schedule and never a Scan
-	return and(isNull(topics.inspectionKind), openOwnerFilter, scheduledFrequencyFilter)
-}
-
-// how long a Topic's frequency keeps it from re-scanning. daily and weekdays rescan after a day, weekly after a week
-export function frequencyWindowMs(frequency: Frequency): number {
-	return frequency === "weekly" ? 7 * DAY_MS : DAY_MS
+		.orderBy(asc(topics.id))
+		.limit(SCAN_TOPIC_SCHEDULE_ROWS_PER_READ)
 }

@@ -22,11 +22,11 @@ and the package boundary check fails anything else, a type-only import of `@carl
   screen, through the same platform routes, and the Dashboard screens, `profiles/[userId]/specials/topics.tsx`,
   `profiles/[userId]/specials/podcasts.tsx`, and `teams/[teamId]/specials.tsx`. `teams/specials.tsx` opens the user's
   first team's Team Dashboard in alphabetical order, or Teams for a user with no team. Account, with the three
-  Dashboard rows, Activity, personal Teams, Settings, chat, and `teams/specials.tsx` require sign-in, and
-  `+native-intent.ts` opens sign-in for a visitor's link to one of them, then the linked screen. Retired sessions cannot
-  open public reading until their session is cleared. A visitor also sees `sign-in.tsx`, Google, GitHub, and Apple
-  and the email form, and `sign-up.tsx`, the email form behind the app signup gate, with the web's prompt for the
-  action that sent the visitor there. `storybook.tsx` is the component
+  Dashboard rows, Activity, the Scan Calendar (`calendar.tsx`), personal Teams, Settings, chat, and `teams/specials.tsx`
+  require sign-in, and `+native-intent.ts` opens sign-in for a visitor's link to one of them, then the linked screen.
+  Retired sessions cannot open public reading until their session is cleared. A visitor also sees `sign-in.tsx`,
+  Google, GitHub, and Apple and the email form, and `sign-up.tsx`, the email form behind the app signup gate, with the
+  web's prompt for the action that sent the visitor there. `storybook.tsx` is the component
   browser, which the layout shows only in a
   development build. A route's component is a screen (`HomeScreen`), the native word for what the web calls a page.
 - `src/` — the app's own modules. `authClient.ts` configures the shared auth client at module load with the api base
@@ -587,6 +587,15 @@ card, editor, info, and page use `.rnstorybook/focusedStorybook.ts`. The selecte
 Search and Brews News render Findings with the same `TopicFindingResultRow` and load their lists with `TitleAndDetailsRowsSkeleton`. Episodes and Topic Posts share the complete `PublishedResultRow` with Topic updates. The thumbnail and title of a Finding open its Topic Finding popup. The film and audio pills have independent actions.
 
 `app/specials/index.tsx` and `app/specials/day.tsx` open `src/components/dashboard/PlatformDashboardScreen.tsx`. The Weekly or Daily dropdown uses the solid, neutral page-button style and forms the first word of the heading. It shares the web chart choices and uses the existing native Dashboard renderers, detail sheet and pull-to-refresh. `PlatformDashboardScreen.stories.tsx` provides both windows for the on-device component browser. The Day trend draws a single point for each counted series.
+
+`app/calendar.tsx` is the Scan Calendar behind sign-in, over core's `ScanCalendar` in `PageScreen` with sonner-native
+toasts. `src/components/scanCalendar/` holds its adapters: `scanCalendarElements.tsx`, the elements, sheets and alert
+core's calendar draws with, `ScanCalendarScanNote.tsx`, a past Scan's note in a native `Sheet`,
+`ScanCalendarScheduleFields.tsx`, the schedule card's fields over the Topic screen's own pieces, and
+`ScanCalendarFeedDialog.tsx`, the header's Subscribe button and its
+feed `Sheet` over the podcast feed dialog's elements, with on-device stories beside the web's.
+`components/primitives/calendar.tsx` wraps `@super-calendar/native` in the Nightshift Calendar contract: a long press
+drags, and a refused drop returns with its toast. The drag marks no drop time or day as not allowed.
 
 ## Telemetry
 

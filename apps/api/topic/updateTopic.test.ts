@@ -1,6 +1,6 @@
 // a save that changes a topic's visibility saves its vectors again, a failed vector save never fails the topic's save,
 // and a save whose unchecked images could not go back to their uploaders writes no visibility
-import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test"
 import type { UpdateTopicPayload } from "@carlnotes/contracts/topicPayloads"
 import { restoreConnectionPool, stubConnectionPool, toTableRow } from "@carlnotes/db/connectionPoolStub"
 import { topics } from "@carlnotes/db/schema/topics"
@@ -27,6 +27,7 @@ test("a save whose unchecked images could not go back writes no visibility", asy
 		id: "topic-1",
 		ownerId: "owner-1",
 		visibility: "private",
+		scheduledDayOfWeek: "monday",
 		...topicFields,
 	})
 	const sentQueries = stubConnectionPool(({ text }) => (text.includes('from "topics"') ? [privateTopicRow] : []))
@@ -74,15 +75,25 @@ test("an inspection edit uses the owner's weekly allowance and preserves the fre
 		inviteEmails: [],
 		sources: [],
 	}
-	// stub the topic and account queries
+	// the inspection Topic's row, its Growth owner read by id, its repository's schedule from before a frequency was
+	// saved, and the saved schedule's next version
 	const topic = toTableRow(topics, { ...payload, id: "topic-1", ownerId: "owner", inspectionKind: "quality" })
 	const queries = stubConnectionPool(({ text, values }) => {
 		if (text.includes('from "users"') && values.includes("owner")) {
 			return [["user", "enterpriseGrowth", null]]
 		}
+		if (text.startsWith('select "scheduled_frequency"')) {
+			return [[null, "first"]]
+		}
+
+		// the schedule's write saves at the next version
+		if (text.startsWith('update "topics" set "schedule_set_at"')) {
+			return [[1]]
+		}
 		return text.includes('from "topics"') ? [topic] : []
 	})
-	// control authorization and publication side effects
+
+	// the editor may edit but not invite, the text passes the gate, and the steps after the write do nothing
 	spyOn(authorization, "isAllowed").mockImplementation(async (_userId, capability) => capability !== "topic:invite")
 	spyOn(saveTopicGate, "toTopicSaveRejection").mockResolvedValue(null)
 	spyOn(publishedUncheckedImages, "unpublishTopicUncheckedImages").mockResolvedValue([])
@@ -92,10 +103,12 @@ test("an inspection edit uses the owner's weekly allowance and preserves the fre
 	for (const scheduledFrequency of ["weekly", "monthly", undefined] as const) {
 		const result = await updateTopic("editor", "topic-1", { ...payload, scheduledFrequency }, {} as never)
 		expect(result.status).toBe("saved")
-		// inspect the most recent save
+
+		// the Inspection Repository's row takes the week, and the frequency only if the client sent one
 		const saved = queries.findLast(({ text }) => text.startsWith('update "topic_repositories"'))
 		expect(saved?.values).toContain("last")
-		// check how the optional frequency is persisted
+
+		// a sent frequency is written, and an omitted one leaves the column alone
 		if (scheduledFrequency) {
 			expect(saved?.values).toContain(scheduledFrequency)
 		} else {
@@ -124,4 +137,45 @@ test("a failed vector save is reported and does not throw", async () => {
 	// the save resolves, and the failure is reported with the topic
 	await saveTopicVectorsOnVisibilityChange({ topicId: "topic-1", visibility: "public", previousVisibility: "invite" })
 	expect(reportErrorSpy).toHaveBeenCalledWith(expect.any(Error), "database", { topicId: "topic-1" })
+})
+
+test("a weekly Topic saved as every 2 weeks from Los Angeles stores biweekly and the week it runs from", async () => {
+	// Wednesday December 9, 2026 at noon in Los Angeles, after that week's Monday slot
+	setSystemTime(new Date("2026-12-09T20:00:00Z"))
+	const payload: UpdateTopicPayload = {
+		name: "T",
+		prompt: "P",
+		tags: [],
+		frequency: "biweekly",
+		scheduledTime: "09:00",
+		scheduledDayOfWeek: "monday",
+		scheduledTimeZone: "America/Los_Angeles",
+		visibility: "private",
+		maxTopicFindings: 10,
+		inviteEmails: [],
+		sources: [],
+	}
+
+	// the owner's weekly Topic, which the save reads and then writes at the next schedule version
+	const topic = toTableRow(topics, { ...payload, id: "topic-1", ownerId: "owner-1", frequency: "weekly" })
+	const queries = stubConnectionPool(({ text }) => {
+		if (text.startsWith('update "topics" set "frequency"')) {
+			return [[1]]
+		}
+		return text.includes('from "topics"') ? [topic] : []
+	})
+
+	// the owner may edit, the text passes the gate, and the steps after the write do nothing
+	spyOn(authorization, "isAllowed").mockImplementation(async (_userId, capability) => capability !== "topic:invite")
+	spyOn(saveTopicGate, "toTopicSaveRejection").mockResolvedValue(null)
+	spyOn(publishedUncheckedImages, "unpublishTopicUncheckedImages").mockResolvedValue([])
+	spyOn(publishedUncheckedImages, "redrawUnpublishedImageFiles").mockResolvedValue(undefined)
+	spyOn(topicIndexing, "refreshChangedTopic").mockResolvedValue(undefined)
+
+	// the schedule's write names biweekly and the Sunday of the week of its first Monday slot
+	const result = await updateTopic("owner-1", "topic-1", payload, {} as never)
+	setSystemTime()
+	expect(result.status).toBe("saved")
+	const scheduleWrite = queries.find(({ text }) => text.startsWith('update "topics" set "frequency"'))
+	expect(scheduleWrite?.values).toEqual(expect.arrayContaining(["biweekly", "2026-12-13"]))
 })

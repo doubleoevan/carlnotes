@@ -120,6 +120,8 @@ type AnswerChatProposalOptions = ChatProposalRef & {
 	toolCalls: ChatTurnToolCalls
 	analyticsProperties: AnalyticsProperties
 	litellmApiKey?: string
+	// the time zone of the device that agreed, which a new Topic's schedule or a changed schedule reads in
+	deviceTimeZone?: string
 }
 
 /**
@@ -284,7 +286,7 @@ function toNewTopicChatProposal(topicDraft?: TopicDraft): ChatProposal | null {
 
 // apply an agreed proposal, and return each save as a call of the tool it went through
 async function applyChatProposal(
-	{ userId, page, toolCalls, analyticsProperties }: AnswerChatProposalOptions,
+	{ userId, page, toolCalls, analyticsProperties, deviceTimeZone }: AnswerChatProposalOptions,
 	chatProposal: ChatProposal,
 ): Promise<ChatToolCall[]> {
 	// the new-topic chat creates the topic from the agreed draft
@@ -292,7 +294,10 @@ async function applyChatProposal(
 		const createTopicText = await createTopicInChat({
 			userId,
 			toolCalls,
-			topicDraft: chatProposal.topicDraft,
+			topicDraft: {
+				...chatProposal.topicDraft,
+				scheduledTimeZone: chatProposal.topicDraft.scheduledTimeZone ?? deviceTimeZone,
+			},
 			analyticsProperties,
 		})
 		return [{ toolName: "createTopic", input: {}, output: createTopicText }]
@@ -300,7 +305,7 @@ async function applyChatProposal(
 
 	// apply the topic edit's saves
 	return applyTopicEdit(
-		{ userId, topicId: page.topicId ?? "", origin: "chat", toolCalls, analyticsProperties },
+		{ userId, topicId: page.topicId ?? "", origin: "chat", toolCalls, analyticsProperties, deviceTimeZone },
 		chatProposal.topicEdit,
 	)
 }

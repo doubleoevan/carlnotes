@@ -36,7 +36,15 @@ export type RetrievedFinding = {
 // the settings a topic is scanned and shown with, so the chat can know and edit them
 export type TopicSettings = Pick<
 	typeof topics.$inferSelect,
-	"frequency" | "scheduledTime" | "scheduledDayOfWeek" | "visibility" | "tags" | "maxTopicFindings"
+	| "frequency"
+	| "scheduledTime"
+	| "scheduledDayOfWeek"
+	| "scheduledWeekOfMonth"
+	| "scheduledTimeZone"
+	// who sees it, and how it reads
+	| "visibility"
+	| "tags"
+	| "maxTopicFindings"
 >
 
 // everything one chat turn puts in front of the model, assembled from what the topic already holds
@@ -92,6 +100,8 @@ export async function retrieveChatContext(
 			frequency: topics.frequency,
 			scheduledTime: topics.scheduledTime,
 			scheduledDayOfWeek: topics.scheduledDayOfWeek,
+			scheduledWeekOfMonth: topics.scheduledWeekOfMonth,
+			scheduledTimeZone: topics.scheduledTimeZone,
 			visibility: topics.visibility,
 			tags: topics.tags,
 			maxTopicFindings: topics.maxTopicFindings,

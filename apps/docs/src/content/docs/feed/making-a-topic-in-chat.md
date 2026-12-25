@@ -61,8 +61,9 @@ rewrites that field.
 6. **Who reads along.** Up to 20 email addresses, one per person. You can skip this.
 7. **A file.** Attach a PDF, a spreadsheet, or notes with the paperclip. Carl reads it for that turn, and it waits in
    the draft. You can skip this.
-8. **The settings.** Up to 10 tags, how often to brew (daily, weekdays, or weekly), the time and day it brews, and how
-   many findings a brew keeps (5, 10, 15, or 20). Say what you want or skip it. The defaults are weekly and 10 findings.
+8. **The settings.** Up to 10 tags, how often to brew (daily, weekdays, weekly, or monthly), the time and day it brews,
+   and how many findings a brew keeps (5, 10, 15, or 20). The time reads in your device's time zone. Say what you want
+   or skip it. The defaults are weekly and 10 findings.
    If you ask for daily and your plan has no daily topics left, the save says so and keeps the draft for another try.
 9. **The read-back.** He reads the draft back, its team and your other teams included, and asks for a yes. Yes creates
    the topic.

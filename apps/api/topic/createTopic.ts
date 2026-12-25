@@ -138,6 +138,8 @@ export async function createTopic(
 				frequency,
 				scheduledTime,
 				scheduledDayOfWeek,
+				scheduledWeekOfMonth: payload.scheduledWeekOfMonth,
+				scheduledTimeZone: payload.scheduledTimeZone,
 				visibility,
 				maxTopicFindings,
 				isPodcastEnabled: payload.isPodcastEnabled,

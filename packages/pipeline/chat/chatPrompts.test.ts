@@ -19,7 +19,7 @@ test("the chat prompt states the topic's settings and its weekly scan day", asyn
 	const { prompt } = await buildTopicChatPrompt(toTestChatContext())
 	expect(prompt).toContain("Visibility: private")
 	expect(prompt).toContain("Tags: ai, hiring")
-	expect(prompt).toContain("Brews: weekly on monday at 09:00, keeping 10 findings each")
+	expect(prompt).toContain("Brews: weekly on monday at 09:00 UTC, keeping 10 findings each")
 })
 
 // a daily scan has no day, and a topic with no tags says so
@@ -27,7 +27,28 @@ test("a daily scan names no day and empty tags read as none", async () => {
 	const topicSettings = { ...toTestChatContext().topicSettings, frequency: "daily" as const, tags: [] }
 	const { prompt } = await buildTopicChatPrompt(toTestChatContext({ topicSettings }))
 	expect(prompt).toContain("Tags: (none)")
-	expect(prompt).toContain("Brews: daily at 09:00, keeping 10 findings each")
+	expect(prompt).toContain("Brews: daily at 09:00 UTC, keeping 10 findings each")
+})
+
+// a biweekly scan names its day, as a weekly one does
+test("a biweekly scan names its day", async () => {
+	const topicSettings = { ...toTestChatContext().topicSettings, frequency: "biweekly" as const }
+	const { prompt } = await buildTopicChatPrompt(toTestChatContext({ topicSettings }))
+	expect(prompt).toContain("Brews: biweekly on monday at 09:00 UTC, keeping 10 findings each")
+})
+
+// a monthly scan names its week and day, and its time zone
+test("a monthly scan names its week, its day, and its zone", async () => {
+	const topicSettings = {
+		...toTestChatContext().topicSettings,
+		frequency: "monthly" as const,
+		scheduledWeekOfMonth: "last" as const,
+		scheduledDayOfWeek: "friday" as const,
+		scheduledTime: "14:00:00",
+		scheduledTimeZone: "America/Los_Angeles",
+	}
+	const { prompt } = await buildTopicChatPrompt(toTestChatContext({ topicSettings }))
+	expect(prompt).toContain("Brews: monthly on the last friday at 14:00 America/Los_Angeles, keeping 10 findings each")
 })
 
 // a user's own kept chat attachments reach the model in their own labeled section
@@ -285,7 +306,7 @@ test("the new-topic prompt shows the draft as data and names the tools", async (
 	expect(prompt).toContain("Visibility: public")
 	// the topic draft's team and the leader teams both reach carl
 	expect(prompt).toContain("Team: Notes of Carl")
-	expect(prompt).toContain("Brews: weekly, keeping 10 findings each")
+	expect(prompt).toContain("Brews: weekly on wednesday at 09:00, keeping 10 findings each")
 	expect(prompt).toContain("Notes of Carl (teamId: team-1)")
 	expect(prompt).toContain("draftTopic")
 	expect(prompt).toContain("createTopic")

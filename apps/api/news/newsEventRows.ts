@@ -1,5 +1,5 @@
-// one group of a person's news as rows: the group's Podcast Episodes, Topic Posts, Comments, reactions, and Findings
-// inside a window, read together newest first with the group's row count
+// one group of a person's news as rows: the group's Podcast Episodes, Topic Posts, Comments, reactions, Findings, and
+// Schedule Changes inside a window, read together newest first with the group's row count
 
 import { db, isFindingShown } from "@carlnotes/db"
 import {
@@ -9,12 +9,13 @@ import {
 	toVisibleAuthorFilter,
 } from "@carlnotes/db/contentFilters"
 import { podcastEpisodes } from "@carlnotes/db/schema/podcast"
+import { scheduleChanges } from "@carlnotes/db/schema/scanCalendar"
 import { findings, resources, scans } from "@carlnotes/db/schema/scans"
 import { comments, reactions } from "@carlnotes/db/schema/social"
 import { topicPosts } from "@carlnotes/db/schema/topicPosts"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
-import { toTopicAccessFilter } from "@carlnotes/db/topicPermissions"
+import { toOwningTeamEditFilter, toTopicAccessFilter } from "@carlnotes/db/topicPermissions"
 import type { TopicIdsByUpdatesGroup, TopicUpdatesGroup } from "@carlnotes/db/topicUpdatesGroups"
 import { and, asc, type Column, count, desc, eq, inArray, isNotNull, isNull, max, or, type SQL, sql } from "drizzle-orm"
 import { alias, unionAll } from "drizzle-orm/pg-core"
@@ -71,7 +72,7 @@ export async function loadNewsEventRows(options: LoadNewsEventRowsOptions) {
 		return []
 	}
 
-	// the five kinds of row, read together
+	// the rows of every kind, read together
 	const newsEvents = db
 		.$with("news_events")
 		.as(
@@ -82,6 +83,7 @@ export async function loadNewsEventRows(options: LoadNewsEventRowsOptions) {
 				toReactionRows(options),
 				toCommentReactionRows(options),
 				toFindingRows(options),
+				toScheduleChangeRows(options),
 			),
 		)
 	return db
@@ -366,6 +368,36 @@ function toFindingRows(options: LoadNewsEventRowsOptions) {
 				toWindowFilter(findings.createdAt, options),
 				isFindingShown,
 				toActivatedScanFilter(options.readerUserId),
+			),
+		)
+}
+
+// the group's Schedule Changes saved in the window, for a user who may edit their Topic, on their home, their own
+// profile, or a Team's news. a follower and a user on another person's profile get none, and an undone change is
+// deleted
+// biome-ignore lint/nursery/useExplicitReturnType: the union needs the query's generated type
+function toScheduleChangeRows(options: LoadNewsEventRowsOptions) {
+	const { readerUserId, profileUserId } = options
+	const isOwnNewsRead = readerUserId !== null && (profileUserId === null || profileUserId === readerUserId)
+	return db
+		.select(
+			toNewsEventColumns({
+				kind: "scheduleChange",
+				id: scheduleChanges.id,
+				occurredAt: scheduleChanges.createdAt,
+				actorUserId: actors.id,
+				actorUsername: actors.username,
+			}),
+		)
+		.from(scheduleChanges)
+		.innerJoin(topics, eq(topics.id, scheduleChanges.topicId))
+		.leftJoin(actors, eq(actors.id, scheduleChanges.userId))
+		.where(
+			and(
+				toGroupTopicFilter(scheduleChanges.topicId, options),
+				toWindowFilter(scheduleChanges.createdAt, options),
+				isOwnNewsRead ? toOwningTeamEditFilter(readerUserId) : sql`false`,
+				toVisibleAuthorFilter(readerUserId, scheduleChanges.userId),
 			),
 		)
 }

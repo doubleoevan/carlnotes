@@ -11,6 +11,9 @@ import * as monitoring from "@carlnotes/server/monitoring"
 import { emptyTopicSweepSummary } from "./scheduledTopicScans"
 import { STARTED_TOPIC_SCAN_START, startScheduledTestPage, toScheduledTopic } from "./scheduledTopicTestFixtures"
 
+// the slot that a scheduled Topic's Scan records
+const SCHEDULED_SLOT_AT = new Date("2026-12-14T17:00:00Z")
+
 // put each spied function and the connection pool's own query back after each test, whether its assertions pass or not
 afterEach(() => {
 	restoreConnectionPool()
@@ -56,6 +59,7 @@ test("ten scheduled topics of one owner with two remaining scans read the quota 
 		skippedOverBacklog: 0,
 		skippedTemporalOutage: 0,
 		failed: 0,
+		longestWaitMinutes: 0,
 	})
 })
 
@@ -137,6 +141,7 @@ test("a running scan spends nothing and a failed start is counted", async () => 
 		skippedOverBacklog: 0,
 		skippedTemporalOutage: 0,
 		failed: 1,
+		longestWaitMinutes: 0,
 	})
 })
 
@@ -180,10 +185,14 @@ test("each Topic whose owner's budget is spent saves a failed Scan with the budg
 		],
 		dailyTopicIdsByOwner: new Map(),
 		budgetExhaustedOwnerIds: new Set(["owner-1"]),
+		scheduledSlotAtByTopicId: new Map([
+			["a", SCHEDULED_SLOT_AT],
+			["c", SCHEDULED_SLOT_AT],
+		]),
 	})
 
-	// owner-2's Topic starts, and owner-1's two Topics are counted over budget
-	expect(startTopicScanSpy.mock.calls.map(([topicId]) => topicId)).toEqual(["c"])
+	// owner-2's Topic starts for its slot, and owner-1's two Topics are counted over budget
+	expect(startTopicScanSpy.mock.calls).toEqual([["c", "owner-2", "scheduled", SCHEDULED_SLOT_AT]])
 	expect(topicSweepSummary).toEqual({
 		scheduled: 3,
 		started: 1,
@@ -196,14 +205,22 @@ test("each Topic whose owner's budget is spent saves a failed Scan with the budg
 		skippedOverBacklog: 0,
 		skippedTemporalOutage: 0,
 		failed: 0,
+		longestWaitMinutes: 0,
 	})
 
-	// each of owner-1's Topics saved a failed Scan with the budget reason
+	// each of owner-1's Topics saved one failed Scan with the budget reason, which records the slot it names
 	const scanInserts = sentQueries.filter((sentQuery) => sentQuery.text.startsWith('insert into "scans"'))
 	expect(scanInserts.map((scanInsert) => scanInsert.values)).toEqual([
-		expect.arrayContaining(["a", "owner-1", "failed", SCHEDULED_SCAN_SPENT_BUDGET_REASON]),
+		expect.arrayContaining([
+			"a",
+			"owner-1",
+			"failed",
+			SCHEDULED_SCAN_SPENT_BUDGET_REASON,
+			SCHEDULED_SLOT_AT.toISOString(),
+		]),
 		expect.arrayContaining(["b", "owner-1", "failed", SCHEDULED_SCAN_SPENT_BUDGET_REASON]),
 	])
+	expect(scanInserts[1]?.values).not.toContain(SCHEDULED_SLOT_AT.toISOString())
 
 	// each failed Scan clears its Topic's scan status copy
 	expect(clearStatusReadsSpy.mock.calls).toEqual([
@@ -357,6 +374,7 @@ test("a topic sweep summary counts starts instead of outcomes", () => {
 	const topicSweepSummary = emptyTopicSweepSummary(1)
 	expect(Object.keys(topicSweepSummary).sort()).toEqual([
 		"failed",
+		"longestWaitMinutes",
 		"scheduled",
 		"skippedOverBacklog",
 		"skippedOverBudget",

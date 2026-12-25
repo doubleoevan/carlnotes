@@ -8,6 +8,7 @@ import type { TopicVideoDialogSurface } from "@carlnotes/contracts/visitAnalytic
 import type { PublishedResultDetailsProps } from "../components/PublishedResultRow"
 import { toTimeAgoLabel } from "./chatMessages"
 import { toPodcastEpisodeKindLabel } from "./inspectionTopicPage"
+import { toScheduleChangeNewsText } from "./scanCalendarCopy"
 import { CARL_NAME } from "./socialLabels"
 
 /**
@@ -34,7 +35,23 @@ export function toNewsEventText(newsEvent: NewsEvent, readerUserId: string | nul
 		// a Finding reads as its title
 		case "finding":
 			return topicOrTitle
+		// a Schedule Change names who made it, its Topic, and what changed
+		case "scheduleChange":
+			return toScheduleChangeText(newsEvent)
 	}
+}
+
+// a Schedule Change's line. a change by a deleted account names no one
+function toScheduleChangeText(newsEvent: NewsEvent): string {
+	if (!newsEvent.scheduleChange) {
+		return newsEvent.topicName
+	}
+	return toScheduleChangeNewsText({
+		actorName: newsEvent.actor?.username ?? "Someone",
+		topicName: newsEvent.topicName,
+		kind: newsEvent.topicInspectionKind ? "inspection" : "scan",
+		scheduleChange: newsEvent.scheduleChange,
+	})
 }
 
 // the reactions on one Comment, counted, with whose Comment it is

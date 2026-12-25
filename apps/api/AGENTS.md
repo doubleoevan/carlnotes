@@ -139,7 +139,7 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   height its widget posts, from this app's origin alone, cached for an hour. `renderTopicWidgetPage.test.ts` and
   `topicWidgetScript.test.ts` test them.
 - Domain folders: `topic/`, `team/`, `chat/`, `invite/`, `note/`, `podcast/`, `social/`, `share/`, `tool/`, `mcp/`,
-  `home/`, `dashboard/`, `inspection/`. Root files serve more than one domain (auth, billing, admin, avatars, favicons, profiles, SEO,
+  `home/`, `dashboard/`, `inspection/`, `scanCalendar/`. Root files serve more than one domain (auth, billing, admin, avatars, favicons, profiles, SEO,
   `likePattern.ts` for the contains pattern the name and text searches match with, `canonicalJson.ts` for the json a
   keyed digest signs, `content.ts` for the blog under `content/blog/`, and `seed.ts`, the entry behind `bun run db:seed`
   over `@carlnotes/db/seed`). `profileCards.ts` reads the cards of a profile's three Featured sections in one profile
@@ -372,6 +372,8 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   `topicUpdatesCaches.ts` caches the first page of each window for 60 seconds. Visitors share a profile's
   `visitor-news:` entry. A person's own page uses `own-news:` on their profile and `home-topic-updates:` on Home.
   `clearOwnTopicUpdates` clears those entries after a Comment, reaction, Topic Post publish or delete, or subscription change.
+  `newsScheduleChanges.ts` reads the Schedule Changes that list in the news of a user who may edit their
+  Topic, and `scheduleChangeNewsSmoke.ts` holds the news smoke's Schedule Change check.
   `readTopicUpdates.ts` reads one page. Its first read fixes the window's end and each group's row count in the cursor.
   `packages/db/topicUpdatesGroups.ts` groups accessible Topics by ownership, Team membership, then subscription.
   Each Topic belongs to the first group that contains it. `newsEventRows.ts` reads the group's Podcast Episodes,
@@ -494,6 +496,22 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   the public one, and `loadDashboard`, the snapshot at that access), and `dashboardPageHead.ts` (a Dashboard page's head
   from the public snapshot alone, with Carl's AI summary or the summary as its description and the share image as its
   card).
+- `scanCalendar/` — the Scan Calendar: `scanCalendarRoute.ts` (`GET /api/scan-calendar`, the feed's url and its reset,
+  the feed itself at `/api/calendar-feeds/:tokenFile`, `POST /api/topics/:id/schedule-changes`, its `DELETE` for Undo
+  and "Put it back", and `PATCH /api/topics/:id/schedule` for the schedule card), `scanCalendarRead.ts` (the entries of
+  a range and the month's counts and estimate), `upcomingStarts.ts` (each Topic's upcoming starts as its sweep runs
+  them, with the slot due now), `scanCalendarEstimates.ts` (the month's estimate on the Topics the user pays for, and
+  one Topic's after each write), `topicScheduledSlotSchedules.ts` (a Topic's schedule with its moves and skips, an
+  inspection Topic's from its repository row), `scheduleChangeSaves.ts` (a move, a skip, and a move of them all, each
+  behind `topic:edit` and the schedule version), `scheduleChangeUndo.ts` (Undo and "Put it back" behind the same checks,
+  and the lookup of a slot's skip), `editableScheduledSlots.ts` (the Topic a user may edit with its schedule, the slot
+  of a date that has yet to start, and what a write that did not save returns), `updateTopicSchedule.ts` (the schedule
+  card's save through `topic/saveTopicSchedule.ts`, the one schedule writer), `scheduleVersions.ts` (who may edit a
+  schedule, the conflict of a write from a stale read, and the version's lock and bump that every schedule write
+  shares, with `markInspectionCheckDue` making an inspection Topic's next check due at once),
+  `scanCalendarFeedTokens.ts` (the feed's secret token), and `scanCalendarFeed.ts` (the iCal serializer, one
+  recurring event for each scheduled Topic the user may edit). `mcp/scanCalendarTools.ts` and
+  `mcp/scanCalendarWriteTools.ts` call the same functions.
 - `chat/roomStream.ts` fans a stored chat message out across replicas over Redis pub/sub through `@carlnotes/db/redis`.
   It delivers to its own instance's subscribers first, publishes a payload that names the instance, and skips the echo
   of its own publish. Nothing missed while a subscriber was down is replayed. Chat catches up from its cursor.
@@ -506,83 +524,89 @@ authenticated encryption itself lives in `@carlnotes/server/privateText`.
   limits in `index.ts`, allowing an absent header, production, and the configured app origin), `tools.ts` (the reads,
   the site search, and the per-user writes it registers, with their schemas and annotations), `feedbackTools.ts`
   (`rate_finding`, `read_finding_rating_note`, `bookmark_finding`, `send_finding_feedback`, and `follow_topic`),
-  `topicEditTools.ts` (`edit_topic`, `suggest_sources`, and `create_topic`), `topicImageTool.ts` (`set_topic_image`, a regenerate or a
-  public image url, returning the topic MCP view. If the image set from a url stays unchecked, it returns the Topic's
-  current image and says only the caller can see the new one), `topicAttachmentTool.ts` (`add_topic_attachment`, a url's
-  page or pasted text, owner only), `noteTools.ts` (`read_notes`, `save_note`, and `delete_note` through the note
-  routes' own reads and writes, with body saves on the note body save limit), `noteResults.ts` (what `read_notes`
-  returns: a page's notes fenced and paged, or one note with its html cut at a top-level block and no version once cut),
-  `teamTools.ts` (`list_teams` and `read_team`, the team page as the caller may see it with the chat's latest messages
-  for a member), `teamResults.ts` (what they return: each list limited, the room's newest messages in what is left of
-  the result limit, and everything people wrote fenced), `teamWriteTools.ts` (`request_to_join_team`, `send_invite`,
-  `respond_to_invite`, and `post_to_team_room` through the team, invite, and chat room modules the web's routes call),
-  `profileTool.ts` (`read_profile`, a person's profile page as the caller may see it with its week's news, which a
-  visitor reads from the profile page read's visitor copy and a user reads beside their news), `profileResults.ts` (what
-  it returns: each section limited and every name fenced), `activityTool.ts` (`read_activity`, the caller's topics and
-  the topic and team invites with the ids `respond_to_invite` takes), `accountTool.ts` (`read_account`, the plan, the
-  spend meter, the day's scans, and the regenerations left, with links to the plans and account pages), `reportTools.ts`
-  (`report_content` and `block_user`, through `flagContent` and the user block functions the site's routes call),
-  `socialTools.ts` (`save_reaction`, `read_hot_takes`, `post_hot_take`, and `delete_hot_take`, over the same writes and
-  limits as the site's routes, with a thread's bodies fenced), `toolShapes.ts` (the topic id argument, the registration
-  options, and the result shapes every tool shares), `topicEdits.ts` (the `edit_topic` flow: the topic read as its page
-  reads it, the preview, and the save through the chat's save path), `topicEditConfirmations.ts` (the keyed confirmation
-  that making a topic public or removing a source needs), `searchResults.ts` (what the `search` tool returns, under the
-  search rate limit), `scanTools.ts` (`start_scan`, `read_scan_status`, and `stop_scan`), `scanResults.ts` (a Scan's
-  status as those tools return it), `dashboardTool.ts` (`read_dashboard`, a person's Topic or Podcast Dashboard or a
-  team's Team Dashboard under the page's access rules, defaulting to the caller or the caller's first team, with the
-  summary, Carl's fenced AI summary, the day, and the page url, and the read for the dashboard MCP view),
-  `inspectionTools.ts` (registered last: `create_inspection` from `createInspectionTool.ts`, `read_inspection_findings`,
+  `topicEditTools.ts` (`edit_topic`, `suggest_sources`, and `create_topic`), `topicImageTool.ts` (`set_topic_image`, a
+  regenerate or a public image url, returning the topic MCP view. If the image set from a url stays unchecked, it
+  returns the Topic's current image and says only the caller can see the new one), `topicAttachmentTool.ts`
+  (`add_topic_attachment`, a url's page or pasted text, owner only), `noteTools.ts` (`read_notes`, `save_note`, and
+  `delete_note` through the note routes' own reads and writes, with body saves on the note body save limit),
+  `noteResults.ts` (what `read_notes` returns: a page's notes fenced and paged, or one note with its html cut at a
+  top-level block and no version once cut), `teamTools.ts` (`list_teams` and `read_team`, the team page as the caller
+  may see it with the chat's latest messages for a member), `teamResults.ts` (what they return: each list limited, the
+  room's newest messages in what is left of the result limit, and everything people wrote fenced), `teamWriteTools.ts`
+  (`request_to_join_team`, `send_invite`, `respond_to_invite`, and `post_to_team_room` through the team, invite, and
+  chat room modules the web's routes call), `profileTool.ts` (`read_profile`, a person's profile page as the caller may
+  see it with its week's news, which a visitor reads from the profile page read's visitor copy and a user reads beside
+  their news), `profileResults.ts` (what it returns: each section limited and every name fenced), `activityTool.ts`
+  (`read_activity`, the caller's topics and the topic and team invites with the ids `respond_to_invite` takes),
+  `accountTool.ts` (`read_account`, the plan, the spend meter, the day's scans, and the regenerations left, with links
+  to the plans and account pages), `reportTools.ts` (`report_content` and `block_user`, through `flagContent` and the
+  user block functions the site's routes call), `socialTools.ts` (`save_reaction`, `read_hot_takes`, `post_hot_take`,
+  and `delete_hot_take`, over the same writes and limits as the site's routes, with a thread's bodies fenced),
+  `toolShapes.ts` (the topic id argument, the registration options, and the result shapes every tool shares),
+  `topicEdits.ts` (the `edit_topic` flow: the topic read as its page reads it, the preview, and the save through the
+  chat's save path), `topicEditConfirmations.ts` (the keyed confirmation that making a topic public or removing a source
+  needs), `searchResults.ts` (what the `search` tool returns, under the search rate limit), `scanTools.ts`
+  (`start_scan`, `read_scan_status`, and `stop_scan`), `scanResults.ts` (a Scan's status as those tools return it),
+  `dashboardTool.ts` (`read_dashboard`, a person's Topic or Podcast Dashboard or a team's Team Dashboard under the
+  page's access rules, defaulting to the caller or the caller's first team, with the summary, Carl's fenced AI summary,
+  the day, and the page url, and the read for the dashboard MCP view), `inspectionTools.ts` (registered after every tool
+  but the calendar's: `create_inspection` from `createInspectionTool.ts`, `read_inspection_findings`,
   `read_inspection_report_card` from `inspectionReportCardTool.ts`, `read_fix_prompt`, `mark_inspection_finding_fixed`,
-  and `dismiss_inspection_finding`, each through the function its inspection route calls, with no MCP view, and a findings page of whole findings in its own item shape within the result limit),
-  `inspectionUpgradesTool.ts` (`read_inspection_upgrades` for Tech Stack). `inspectionToolTestFixtures.ts` sets up the shared permissions and signed confirmations for `inspectionTools.test.ts`, `createInspectionTool.test.ts` and `inspectionUpgradesTool.test.ts`.
+  and `dismiss_inspection_finding`, each through the function its inspection route calls, with no MCP view, and a
+  findings page of whole findings in its own item shape within the result limit), `scanCalendarTools.ts` (registered
+  last: `read_scan_calendar`, the calendar page's read with each start in a time zone and the estimate in dollars, then
+  the write tools), `scanCalendarWriteTools.ts` (`move_scan` and `skip_scan`, the page's Schedule Change writes under
+  its rules, each reading the schedule version itself), `scanCalendarResults.ts` (what the calendar tools return: the
+  read's result, a start's and a slot date's words, and why a write did not save), `inspectionUpgradesTool.ts`
+  (`read_inspection_upgrades` for Tech Stack). `inspectionToolTestFixtures.ts` sets up the shared permissions and signed
+  confirmations for `inspectionTools.test.ts`, `createInspectionTool.test.ts` and `inspectionUpgradesTool.test.ts`.
   `createInspectionResults.ts` (what `create_inspection` returns: the preview with the estimate in cents and a
-  confirmation, the created Topic, and each refusal's words), `fixPromptResults.ts` (what `read_fix_prompt` returns:
-  the Fix Prompt in the asked format, `agentPrompt` by default, fenced as untrusted repository text with the variant
-  that keeps backticks, with its commit line and the model table, and a refusal for a member of a team the Topic is
-  only shared into), `signedConfirmations.ts` (the keyed confirmation over a purpose, a subject, and an expiry that
-  `create_topic`, `edit_topic`, and `create_inspection` share),
-  `updatesTool.ts` (`read_updates`, the one reader of the updates list; `topic/updatesRoute.ts` is `GET
-  /api/updates/recap`, the day's recap alone for the signed-in home, which marks no Finding read,
-  `topic/updatesRecap.ts` stores the day's recap and, for a read that ends with no recap, a null marker under the
-  recap's own key for 60 seconds that a recap a slower call stores replaces, and `GET /api/profiles/:userId/recap`, the
-  recap a person's home shows, for an admin), `topicContextTool.ts` (`read_topic_context`), `topicContextResults.ts`
-  (the Findings and excerpts it returns), `uiResources.ts` (the MCP Apps view resources, each html written from the
-  bundle `build:ui` makes in `apps/web/dist/mcp-views`, with the dashboard MCP view's own script and the script every
-  other MCP view shares, every stored bundle's version read back from object storage, and the `_meta` a tool names its
-  MCP view with), `mcpViewData.ts` (what a tool result gives its MCP view in `_meta`: the caller, the podcast episodes
-  with play tokens and, while `MCP_VIEW_FILM_PLAYBACK` is on, their films' video and captions urls, the findings MCP
-  view's topic and findings, the updates list's Topics, the Scan status, the Dashboard read, the podcast episodes of a
-  profile's and a team's cards, and the caller's private annotations), `noteMcpViewData.ts` (the note MCP view's page of
-  notes and its opened note), `topicsMcpViewData.ts` (the topics MCP view's section cards or similar topics),
-  `toolCaller.ts` (the tool caller: the visitor or user an access token resolves to, verified in-process against the
-  auth server's signing keys), `oauthClientNames.ts` (the registered name of each MCP client, which the tool caller, the
-  consent page's route, and the app connection report read. That route, `GET /api/mcp/clients/:clientId` in `server.ts`,
-  also returns the host of the authorize request's redirect address if `toUnknownRedirectHost` in
-  `@carlnotes/contracts/aiAgentIdentity` does not know it, which the consent page shows as its one warning line),
-  `results.ts` (what the finding tools return for a visitor or a user, paged under a client's result limit, and the
-  paging helpers), and `topicResults.ts` (what `list_topics` returns). `mcp.smoke.ts` runs the sections in
-  `mcpSmokeSections.ts` and the oauth flow in `mcpOAuthSmokeSections.ts` over the fixtures in `mcpSmokeFixtures.ts`
-  (with both routes' paths and a connected client each section shares), and stops the first scan of the topic it creates
-  through `topic/firstScanSmoke.ts`. `mcpContractTestFixtures.ts` holds the tool title, annotation, and phrase matrix
-  shared by unit and smoke checks. `mcpDirectorySmokeFixtures.ts` seeds isolated private access, large feed, and search
-  rows. `mcpDirectorySmokeSections.ts` checks both transports' Origin and identity cases, including a former follower
-  losing private Topic access; `mcpResultSmokeSections.ts` checks complete cursor traversal and measures text,
-  structured results, and MCP view metadata separately, and `mcpTopicToolSmokeSections.ts` checks
-  `send_finding_feedback`, `read_updates`, `read_topic_context`, and the Scan tools on both routes.
-  `mcpTopicWriteSmokeSections.ts` checks the owner's `set_topic_image` and `add_topic_attachment` on both routes.
-  `mcpNoteSmokeSections.ts` creates, reads, saves, and deletes the owner's note on both routes, with a stale version, a
-  visitor's list, and a long note read cut inside the result bounds. `mcpTeamSmokeSections.ts` seeds the owner's team, a
-  second team, and a friend, and checks the chat post, the team list and page, the ask to join, a username invite, and a
-  missing invite's answer, with the bound route reaching no team. `mcpAccountSmokeSections.ts` seeds a stranger with a
-  public and a private topic and checks the owner's own profile, the stranger's with its public topic alone, the
-  activity, and the account, with the bound route reading no profile. `mcpReportSmokeSections.ts` reports a finding to
-  Resend's test inbox and finds it in the admin console's open reports, blocks and unblocks a person, and posts and
-  deletes a hot take, with the bound route reporting and blocking nothing. `mcpTopicPostSmokeSections.ts` seeds a
-  published Topic Post and a draft and checks `read_news`, `read_topic_posts`, and `read_topic_post` for a visitor and a
-  user on both routes. The OAuth smoke verifies discovery, refresh, revocation, and already-issued JWT behavior. All
-  fixture rows are removed in `finally`. Run `bun run smoke:mcp` before handing off an MCP change. Its deterministic
-  Origin and tool-contract assertions also run in `bun run check`. `toolTestFixtures.ts` holds the registered tools and
-  the callers the tool tests share.
+  confirmation, the created Topic, and each refusal's words), `fixPromptResults.ts` (what `read_fix_prompt` returns: the
+  Fix Prompt in the asked format, `agentPrompt` by default, fenced as untrusted repository text with the variant that
+  keeps backticks, with its commit line and the model table, and a refusal for a member of a team the Topic is only
+  shared into), `signedConfirmations.ts` (the keyed confirmation over a purpose, a subject, and an expiry that
+  `create_topic`, `edit_topic`, and `create_inspection` share), `updatesTool.ts` (`read_updates`, the one reader of the
+  updates list; `topic/updatesRoute.ts` is `GET /api/updates/recap`, the day's recap alone for the signed-in home, which
+  marks no Finding read, `topic/updatesRecap.ts` stores the day's recap and, for a read that ends with no recap, a null
+  marker under the recap's own key for 60 seconds that a recap a slower call stores replaces, and `GET
+  /api/profiles/:userId/recap`, the recap a person's home shows, for an admin), `topicContextTool.ts`
+  (`read_topic_context`), `topicContextResults.ts` (the Findings and excerpts it returns), `uiResources.ts` (the MCP
+  Apps view resources, each html written from the bundle `build:ui` makes in `apps/web/dist/mcp-views`, with the
+  dashboard MCP view's own script and the script every other MCP view shares, every stored bundle's version read back
+  from object storage, and the `_meta` a tool names its MCP view with), `mcpViewData.ts` (what a tool result gives its
+  MCP view in `_meta`: the caller, the podcast episodes with play tokens and, while `MCP_VIEW_FILM_PLAYBACK` is on,
+  their films' video and captions urls, the findings MCP view's topic and findings, the updates list's Topics, the Scan
+  status, the Dashboard read, the podcast episodes of a profile's and a team's cards, and the caller's private
+  annotations), `noteMcpViewData.ts` (the note MCP view's page of notes and its opened note), `topicsMcpViewData.ts`
+  (the topics MCP view's section cards or similar topics), `toolCaller.ts` (the tool caller: the visitor or user an
+  access token resolves to, verified in-process against the auth server's signing keys), `oauthClientNames.ts` (the
+  registered name of each MCP client, which the tool caller, the consent page's route, and the app connection report
+  read. That route, `GET /api/mcp/clients/:clientId` in `server.ts`, also returns the host of the authorize request's
+  redirect address if `toUnknownRedirectHost` in `@carlnotes/contracts/aiAgentIdentity` does not know it, which the
+  consent page shows as its one warning line), `results.ts` (what the finding tools return for a visitor or a user,
+  paged under a client's result limit, and the paging helpers), and `topicResults.ts` (what `list_topics` returns).
+  `mcp.smoke.ts` runs the sections in `mcpSmokeSections.ts` and the oauth flow in `mcpOAuthSmokeSections.ts` over the
+  fixtures in `mcpSmokeFixtures.ts` (with both routes' paths and a connected client each section shares), and stops the
+  first scan of the topic it creates through `topic/firstScanSmoke.ts`. `mcpContractTestFixtures.ts` holds the tool
+  title, annotation, and phrase matrix shared by unit and smoke checks. `mcpDirectorySmokeFixtures.ts` seeds isolated
+  private access, large feed, and search rows. `mcpDirectorySmokeSections.ts` checks both transports' Origin and
+  identity cases, including a former follower losing private Topic access; `mcpResultSmokeSections.ts` checks complete
+  cursor traversal and measures text, structured results, and MCP view metadata separately, and
+  `mcpTopicToolSmokeSections.ts` checks `send_finding_feedback`, `read_updates`, `read_topic_context`, and the Scan
+  tools on both routes. `mcpTopicWriteSmokeSections.ts` checks the owner's `set_topic_image` and `add_topic_attachment`
+  on both routes. `mcpNoteSmokeSections.ts` creates, reads, saves, and deletes the owner's note on both routes, with a
+  stale version, a visitor's list, and a long note read cut inside the result bounds. `mcpTeamSmokeSections.ts` seeds
+  the owner's team, a second team, and a friend, and checks the chat post, the team list and page, the ask to join, a
+  username invite, and a missing invite's answer, with the bound route reaching no team. `mcpAccountSmokeSections.ts`
+  seeds a stranger with a public and a private topic and checks the owner's own profile, the stranger's with its public
+  topic alone, the activity, and the account, with the bound route reading no profile. `mcpReportSmokeSections.ts`
+  reports a finding to Resend's test inbox and finds it in the admin console's open reports, blocks and unblocks a
+  person, and posts and deletes a hot take, with the bound route reporting and blocking nothing.
+  `mcpTopicPostSmokeSections.ts` seeds a published Topic Post and a draft and checks `read_news`, `read_topic_posts`,
+  and `read_topic_post` for a visitor and a user on both routes. The OAuth smoke verifies discovery, refresh,
+  revocation, and already-issued JWT behavior. All fixture rows are removed in `finally`. Run `bun run smoke:mcp` before
+  handing off an MCP change. Its deterministic Origin and tool-contract assertions also run in `bun run check`.
+  `toolTestFixtures.ts` holds the registered tools and the callers the tool tests share.
 - `home/` — the home page's payload: `homeRoute.ts` (`GET /api/home`, the home topics, films, podcast episodes, and
   Topic Posts and the first page of a user's topics as cards, `GET /api/home/your-topics`, each later page of six, and
   the later pages of the week's new films, podcast episodes, and Topic Posts), `homeCardIds.ts` (the featured topics,

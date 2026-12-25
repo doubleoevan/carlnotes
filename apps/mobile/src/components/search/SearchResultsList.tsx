@@ -209,6 +209,7 @@ function SearchRowDetails({ searchRow }: { searchRow: OtherSearchRow }) {
 					viewerCount={searchRow.count ?? 0}
 					subscriberCount={searchRow.subscriberCount}
 					latestPodcastEpisode={searchRow.topic.latestPodcastEpisode}
+					videoSurface="search"
 				/>
 			)
 		case "team":

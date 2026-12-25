@@ -27,7 +27,7 @@ export const nonPublicVisibilities = visibilities.filter((visibility) => visibil
 export type Visibility = (typeof visibilities)[number]
 // how many findings a public topic needs before it is shown to others
 export const MINIMUM_SHOWN_FINDINGS = 3
-export const frequencies = ["daily", "weekdays", "weekly"] as const
+export const frequencies = ["daily", "weekdays", "weekly", "biweekly", "monthly"] as const
 export type Frequency = (typeof frequencies)[number]
 
 /**
@@ -89,7 +89,7 @@ export function isDailyFrequency(frequency: string): boolean {
 	return dailyFrequencies.includes(frequency as (typeof dailyFrequencies)[number])
 }
 
-// the day a weekly scan runs on. ignored for non-weekly frequencies
+// the day a weekly, biweekly or monthly scan runs on. ignored for daily and weekdays
 export const daysOfWeek = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const
 export type DayOfWeek = (typeof daysOfWeek)[number]
 
@@ -100,9 +100,17 @@ export function toKnownDayOfWeek(dayOfWeek: string): DayOfWeek {
 	return toKnownValue(daysOfWeek, dayOfWeek, "monday")
 }
 
-// which of a UTC month's scheduled weekdays a monthly Inspection starts on
-export const weeksOfMonth = ["first", "second", "third", "last"] as const
+// which of a month's scheduled weekdays a monthly Scan or Inspection starts on, in its schedule time zone
+export const weeksOfMonth = ["first", "second", "third", "fourth", "last"] as const
 export type WeekOfMonth = (typeof weeksOfMonth)[number]
+
+/**
+ * Returns every week of the month a monthly schedule can name, as one sentence fragment with "or" before the last, for
+ * the tool descriptions that name them.
+ */
+export function toWeeksOfMonthSentence(): string {
+	return toOrSentence(weeksOfMonth)
+}
 
 /**
  * Returns a week of the month the editor can offer: the value itself, or first for an unknown or absent value.
@@ -110,6 +118,14 @@ export type WeekOfMonth = (typeof weeksOfMonth)[number]
 export function toKnownWeekOfMonth(weekOfMonth: string | undefined): WeekOfMonth {
 	return toKnownValue(weeksOfMonth, weekOfMonth ?? "first", "first")
 }
+
+// what one Schedule Change does: moves one Scheduled Slot, skips one, or moves them all, which saves a new schedule
+export const scheduleChangeKinds = ["move", "skip", "moveAll"] as const
+export type ScheduleChangeKind = (typeof scheduleChangeKinds)[number]
+
+// what a Schedule Change does to one Scheduled Slot: moves it or skips it
+export const scheduledSlotChangeKinds = ["move", "skip"] as const
+export type ScheduledSlotChangeKind = (typeof scheduledSlotChangeKinds)[number]
 
 // the value if the list names it, else the fallback
 function toKnownValue<Value extends string>(values: readonly Value[], value: string, fallback: Value): Value {

@@ -2,18 +2,16 @@
 // Topics, which keeps the manual Inspections cutoff below what those Inspections need
 
 import type { InspectionKind, InspectionModel } from "@carlnotes/contracts/enums"
+import { toInspectionEstimateCents } from "@carlnotes/contracts/inspectionEstimates"
 import type { SucceededInspectionCost } from "@carlnotes/contracts/inspectionRepositories"
 import { isActiveRepository } from "@carlnotes/contracts/inspectionRepositoryChoices"
-import {
-	type ScheduledInspectionHistoryRow,
-	toInspectionEstimateCents,
-	toScheduledInspectionCount,
-} from "@carlnotes/contracts/inspectionSchedule"
+import { type ScheduledInspectionHistoryRow, toScheduledInspectionCount } from "@carlnotes/contracts/inspectionSchedule"
 import { INSPECTION_RECORDING_RESERVATION_CENTS } from "@carlnotes/contracts/inspections"
 import { PLANS } from "@carlnotes/contracts/plans"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
 import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { type DbHandle, db } from "./index"
+import { loadScheduleChanges } from "./scheduleChanges"
 import { billingSubscriptions } from "./schema/billing"
 import { inspectionModelCalls, inspectionRepositories, inspections } from "./schema/inspections"
 import { podcastEpisodes, topicVideos } from "./schema/podcast"
@@ -78,7 +76,8 @@ export async function loadInspectionEstimateCents(
  * cost. A Topic whose Inspection Repository is paused adds nothing.
  */
 export async function loadScheduledInspectionCentsLeft(userId: string, now: Date = new Date()): Promise<number> {
-	// the user's inspection Topics that are not paused, with their scheduled time, weekday, and week of the month
+	// the user's inspection Topics that are not paused, with their scheduled time, weekday, week of the month, and time
+	// zone
 	const ownedTopics = await db
 		.select({
 			topicId: inspectionRepositories.topicId,
@@ -88,6 +87,7 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 			scheduledTime: topics.scheduledTime,
 			scheduledDayOfWeek: topics.scheduledDayOfWeek,
 			scheduledWeekOfMonth: inspectionRepositories.scheduledWeekOfMonth,
+			scheduledTimeZone: topics.scheduledTimeZone,
 			plan: users.plan,
 			role: users.role,
 			pausedAt: inspectionRepositories.pausedAt,
@@ -114,14 +114,15 @@ export async function loadScheduledInspectionCentsLeft(userId: string, now: Date
 		return 0
 	}
 
-	// each Topic's scheduled Inspections left this month at its estimate
-	const historyByTopicId = await loadInspectionHistories(
-		estimatedTopics.map((estimatedTopic) => estimatedTopic.topicId),
-	)
+	// each Topic's scheduled Inspections left this month, less its skips, at its estimate
+	const estimatedTopicIds = estimatedTopics.map((estimatedTopic) => estimatedTopic.topicId)
+	const historyByTopicId = await loadInspectionHistories(estimatedTopicIds)
+	const scheduleChangesByTopicId = await loadScheduleChanges({ now, topicIds: estimatedTopicIds })
 	const scheduledTopics = estimatedTopics.flatMap((estimatedTopic) => {
 		const scheduledInspectionCount = toScheduledInspectionCount({
 			inspectionKind: estimatedTopic.inspectionKind,
 			schedule: estimatedTopic,
+			scheduleChanges: scheduleChangesByTopicId.get(estimatedTopic.topicId) ?? [],
 			plan: estimatedTopic.plan,
 			hasInstallation: !!estimatedTopic.githubGrantId,
 			inspectionHistory: historyByTopicId.get(estimatedTopic.topicId) ?? [],

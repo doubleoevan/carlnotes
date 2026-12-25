@@ -240,26 +240,43 @@ export function toTopicDraftBlock(topicDraft?: TopicDraft): string {
 		`Visibility: ${topicDraft.visibility}`,
 		`Team: ${topicDraft.team?.name ?? "(none)"}`,
 		`Tags: ${topicDraft.tags.join(", ") || "(none)"}`,
-		`Brews: ${topicDraft.frequency}, keeping ${topicDraft.maxTopicFindings} findings each`,
+		`Brews: ${toPromptScheduleText(topicDraft)}, keeping ${topicDraft.maxTopicFindings} findings each`,
 		`Invites: ${topicDraft.inviteEmails.join(", ") || "(none)"}`,
 	].join("\n")
 }
 
 // the topic's settings as carl reads them, one line each, in the words the draft block uses
 function toTopicSettingsBlock(topicSettings: TopicSettings, isInspection: boolean): string {
-	const { frequency, scheduledTime, scheduledDayOfWeek, visibility, tags, maxTopicFindings } = topicSettings
+	const { visibility, tags, maxTopicFindings } = topicSettings
 	// Inspection reports have no scan result limit or brew schedule.
 	const settings = [`Visibility: ${visibility}`, `Tags: ${tags.join(", ") || "(none)"}`]
 	if (isInspection) {
 		return settings.join("\n")
 	}
+	return [...settings, `Brews: ${toPromptScheduleText(topicSettings)}, keeping ${maxTopicFindings} findings each`].join(
+		"\n",
+	)
+}
 
-	// only a weekly scan has a day, and the stored time drops its seconds
-	const scanDay = frequency === "weekly" ? ` on ${scheduledDayOfWeek}` : ""
-	return [
-		...settings,
-		`Brews: ${frequency}${scanDay} at ${scheduledTime.slice(0, 5)}, keeping ${maxTopicFindings} findings each`,
-	].join("\n")
+// a schedule in the values the topic tools take: the frequency, a weekly or biweekly day or a monthly week and day,
+// the time without its seconds, and the timeZoneSuffix if one is known
+function toPromptScheduleText({
+	frequency,
+	scheduledTime,
+	scheduledDayOfWeek,
+	scheduledWeekOfMonth,
+	scheduledTimeZone,
+}: Pick<TopicSettings, "frequency" | "scheduledTime" | "scheduledDayOfWeek"> & {
+	scheduledWeekOfMonth?: string | null
+	scheduledTimeZone?: string | null
+}): string {
+	const scanDay = {
+		weekly: ` on ${scheduledDayOfWeek}`,
+		biweekly: ` on ${scheduledDayOfWeek}`,
+		monthly: ` on the ${scheduledWeekOfMonth ?? "first"} ${scheduledDayOfWeek}`,
+	}[frequency as string]
+	const timeZoneSuffix = scheduledTimeZone ? ` ${scheduledTimeZone}` : ""
+	return `${frequency}${scanDay ?? ""} at ${scheduledTime.slice(0, 5)}${timeZoneSuffix}`
 }
 
 // the teams the user leads, one per line with the id draftTopic takes, or a plain line for none

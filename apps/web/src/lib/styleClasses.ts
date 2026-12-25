@@ -298,6 +298,12 @@ const PAGE_BUTTON_SIZE_CLASS =
 export const PLAIN_PAGE_BUTTON_CLASS = `${PAGE_BUTTON_SIZE_CLASS} bg-card text-muted-foreground hover:text-foreground`
 
 /**
+ * A plain page button that opens a select or a menu: PLAIN_PAGE_BUTTON_CLASS with the page's border, keeping the
+ * card's fill on hover.
+ */
+export const PLAIN_PAGE_SELECT_CLASS = `${PLAIN_PAGE_BUTTON_CLASS} border-border hover:bg-card`
+
+/**
  * The one highlighted button at the right of a page's top row of buttons or of a titled header row. It differs from
  * the plain button in its fill alone.
  */

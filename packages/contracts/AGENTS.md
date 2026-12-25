@@ -105,8 +105,9 @@ usernames. `mcpScanStatusTestFixtures.ts` supplies the Scan statuses the api tes
 smoke tests read. `topicFeedTestFixtures.ts` supplies complete Feed, Topic, and Finding payloads for client/core/mobile
 tests and native stories. `chatTestFixtures.ts` holds the podcast episode note that the contracts and web chat tests
 share, `podcastEpisodeTestFixtures.ts` the podcast episode, summary, and chapter fixtures the contracts, core, web, and
-mobile tests and the component stories share, and `textOrderTestFixtures.ts` holds `hasSubstringsInOrder`, the text
-order check that the api and web tests share.
+mobile tests and the component stories share, `scanCalendarTestFixtures.ts` the schedule, the calendar Topic, and the
+Los Angeles local time that the scan calendar's contracts, core, api, and worker tests and stories build on, and
+`textOrderTestFixtures.ts` holds `hasSubstringsInOrder`, the text order check that the api and web tests share.
 
 - Universal: the root rule. It imports no `@carlnotes` package.
 - A shape both sides need lives here once. A shape only one module reads stays in that module.
@@ -162,14 +163,14 @@ the query and param schemas the api validates with, `okResponse`, the chat reply
 recording's multipart post.
 `apiRouteContracts.ts` is the route contracts the contract freeze serializes: every capability the app reaches, keyed as
 the client parity check names it, with its method, path, and schemas, and `API_ROUTE_HELPERS` for a client export that
-calls no route or only wraps another export. It holds the `ApiRouteContract` type and spreads eight part files, one per
-area, that import the type back: `topicRouteContracts.ts` (topics, topic findings, viewer counts, notes, and the site
-search), `chatRouteContracts.ts` (the private chat, the chat rooms, and the four voice routes), `teamRouteContracts.ts`
-(teams, blocks, and reports), `accountRouteContracts.ts` (activity, the app sign-up gate, billing, profiles and the
-account, and the Terms), `podcastRouteContracts.ts` (podcast episodes), `socialRouteContracts.ts` (reactions, comment
-threads, the news, and Topic Posts), `personalSourcesRouteContracts.ts` (Personal sources), and
-`dashboardRouteContracts.ts` (a Dashboard's snapshot). The part files load every other contract, and nothing loads
-them back.
+calls no route or only wraps another export. It holds the `ApiRouteContract` type and spreads twelve part files, one per
+area, that import the type back, among them `topicRouteContracts.ts` (topics, topic findings, viewer counts, notes, and
+the site search), `chatRouteContracts.ts` (the private chat, the chat rooms, and the four voice routes),
+`teamRouteContracts.ts` (teams, blocks, and reports), `accountRouteContracts.ts` (activity, the app sign-up gate,
+billing, profiles and the account, and the Terms), `podcastRouteContracts.ts` (podcast episodes),
+`socialRouteContracts.ts` (reactions, comment threads, the news, and Topic Posts), `personalSourcesRouteContracts.ts`
+(Personal sources), `dashboardRouteContracts.ts` (a Dashboard's snapshot), and `scanCalendarRouteContracts.ts` (Carl's
+Calendar, its feed, and Schedule Changes). The part files load every other contract, and nothing loads them back.
 A stream contract may set `lineKindField: "type"`, which says its reader skips a line kind it does not know. The freeze
 check then passes a new line kind against a live snapshot and still compares every frozen kind, and the in-process
 compatibility test skips the new kind. The three `sendChatTurn` contracts set it, for the `saved` and
@@ -270,11 +271,27 @@ shapes, Check again, and the repository picker. Each response enum a later kind 
 `fixPrompts.ts` holds a Fix Prompt's two formats, `agentPrompt` and `githubIssue`, its case names, the model lines with
 the model table's text, an admin's save of one, the read's response, and `toFixPromptCommitLine`. `inspectionWork.ts`
 holds the task queues, the workflow names, and the workflow ids of an Inspection and its podcast episode, for the
-worker, its workflows, the api, and the Temporal client. `pendingWork.ts` holds the `X-Pending-Wait` header and the 202
-body of a request that returns before its work ends.
-`inspectionSchedule.ts` holds an inspection Topic's schedule, when its next scheduled Inspection is due, a monthly
-kind's on the first scheduled weekday of a UTC month at the scheduled time, and how many are left in the UTC month,
-and `toInspectionEstimateCents`, the estimate from comparable complete reads or the kind’s cost per eligible megabyte.
+worker, its workflows, the api, and the Temporal client. `scanSchedule.ts` is the one home of a Topic's schedule rules,
+read in the Topic's time zone: `toScheduledSlots` names the Scheduled Slots in a range with their moves and skips,
+`toScheduledSlotPeriod` the day, week, or month a slot belongs to, and `toCurrentScheduledSlot` the slot the sweep owes.
+The sweep, the inspection schedule, the calendar, the feed, and the estimates all read it. `scheduleChangeRules.ts`
+holds a Schedule Change's rules: `toScheduleChangeRefusal` why a move is refused, `canMoveAllScheduledSlots` whether a
+move may move them all, and `toMovedSchedule` the rule an "All brews" move saves. `scheduleDates.ts` holds the dates a
+schedule counts in: a date as a count of days since 1970, a biweekly schedule's week start, `toTimeZoneDateString`,
+`toWeekOfMonth`, and `toScheduledDayOfMonth` the Nth weekday of a month, with the 29th to the 31st as the last.
+`scheduleSaves.ts` holds the schedule a save stores: `toDeviceTimeZoneSchedule`, a schedule still in UTC read in the
+device's time zone, and `toSavedWeekStart`, a biweekly schedule's week start. `inspectionSchedule.ts` holds an
+inspection Topic's schedule, when its next scheduled Inspection is due from the same slot rules, how many are left in
+the UTC month, and its upcoming starts with the retry. `upcomingScans.ts` holds a scan Topic's upcoming starts as the
+sweep runs them, with the daily Scans cutoff's seven day spacing, for the calendar's entries and its counts.
+`scanCalendar.ts` holds the calendar's read and writes: its query and response, a Schedule Change's request and what
+Undo restores, and the refusal reasons. `scanCalendarRefusals.ts` holds the refusals' words, the noun an entry's kind
+reads as, and the failed and forbidden lines, which both apps' toasts and the calendar's MCP tools say.
+`scanEstimates.ts` holds `DEFAULT_SCAN_ESTIMATE_CENTS` and `toScanEstimateCents`, one Scan's estimate from the Topic's
+or its owner's latest costs. `scheduleLabels.ts` holds a schedule's words: `toTwelveHourTimeLabel`,
+`toScheduledTimeWithTimeZoneLabel` with the time zone's short name, `toScheduleSentence`, the sentence such as "Monthly
+on the second Wednesday at 9:00 AM PT" that the apps, the emails, and the tools' results read,
+`toScanCalendarScheduleSentence`, a calendar Topic's sentence or "On push", and `capitalize`.
 
 `inspectionPackageChanges.ts` defines Tech Stack package changes, their filters and sorting, and compatibility with
 stored evidence. `inspectionPathExclusion` names the rule that excludes a path from selection and from stored findings
@@ -285,7 +302,8 @@ it reaches no folder rule unless `NAMESPACE_LANGUAGES` lists its name as a categ
 A path with no source root and no namespace folder keeps every folder rule. `inspectionKinds.ts` defines the
 inspection kinds, finding types, subjects, and each kind's limits and default estimate cents, and
 `inspectionEstimates.ts` the size limits, the reservation and start cents, each model's short- and long-context cost
-ratios, and the default estimate. `inspections.ts` exports them alongside the request and response schemas.
+ratios, the default estimate, and `toInspectionEstimateCents`, the estimate from comparable complete reads or the
+kind's cost per eligible megabyte. `inspections.ts` exports them alongside the request and response schemas.
 
 ## Telemetry
 

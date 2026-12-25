@@ -61,11 +61,9 @@ test("each public fallback names only the selected category and its unit", () =>
 		["audio", "podcast episodes", "play"],
 	] as const) {
 		expect(toPlatformDashboardFallback("week", selection, leadingBar)).toBe(
-			"Over the last seven days, “Coffee” topped the list of " + category + " with 1 " + unit + ".",
+			`Over the last seven days, “Coffee” topped the list of ${category} with 1 ${unit}.`,
 		)
-		expect(toPlatformDashboardFallback("day", selection)).toBe(
-			"Yesterday, there were no " + unit + "s for " + category + ".",
-		)
+		expect(toPlatformDashboardFallback("day", selection)).toBe(`Yesterday, there were no ${unit}s for ${category}.`)
 	}
 })
 

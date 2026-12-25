@@ -1,12 +1,11 @@
 // the inspection schedule field's tests: the Clipboard's schedule line and the week and weekday choices
 import { describe, expect, test } from "bun:test"
 import {
-	INSPECTION_DAY_OPTIONS,
 	INSPECTION_FREQUENCY_OPTIONS,
-	INSPECTION_WEEK_OPTIONS,
 	toInspectionFrequencyOptions,
 	toInspectionScheduleLabel,
 } from "./inspectionScheduleField"
+import { DAY_OF_WEEK_OPTIONS, WEEK_OF_MONTH_OPTIONS } from "./topicSchedule"
 
 describe("inspection schedule field", () => {
 	test("the schedule line names the week of the month, the weekday, and the UTC time", () => {
@@ -55,7 +54,7 @@ describe("inspection schedule field", () => {
 		expect(INSPECTION_FREQUENCY_OPTIONS.filter(({ isDisabled }) => !isDisabled).map(({ label }) => label)).toEqual([
 			"Monthly",
 		])
-		expect(INSPECTION_WEEK_OPTIONS.map(({ label }) => label)).toEqual(["First", "Second", "Third", "Last"])
-		expect(INSPECTION_DAY_OPTIONS.find(({ value }) => value === "friday")?.label).toBe("Friday")
+		expect(WEEK_OF_MONTH_OPTIONS.map(({ label }) => label)).toEqual(["First", "Second", "Third", "Fourth", "Last"])
+		expect(DAY_OF_WEEK_OPTIONS.find(({ value }) => value === "friday")?.label).toBe("Friday")
 	})
 })

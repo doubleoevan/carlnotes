@@ -285,9 +285,15 @@ results, and no podcast switch, and its edit SHALL open the form with no choice 
 
 #### Scenario: The owner moves the schedule
 
-- **WHEN** the owner saves the second Friday at 2:00 PM from the edit form
-- **THEN** the Topic's scheduled week is `second`, its scheduled day is `friday`, and its scheduled time is `14:00`,
-  and its Clipboard card reads "Monthly on the second Friday at 2:00 PM UTC"
+- **WHEN** the owner saves the second Friday at 2:00 PM from the edit form on a device whose time zone is `UTC`
+- **THEN** the Topic's scheduled week is `second`, its scheduled day is `friday`, its scheduled time is `14:00`, and
+  its time zone is `UTC`, and its Clipboard card reads "Monthly on the second Friday at 2:00 PM UTC"
+
+#### Scenario: The owner moves the schedule from another time zone
+
+- **WHEN** the owner saves the second Friday at 2:00 PM from the edit form on a device in `America/Los_Angeles`
+- **THEN** the Topic's scheduled time is `14:00` and its time zone is `America/Los_Angeles`, and its Clipboard card
+  reads "Monthly on the second Friday at 2:00 PM PT"
 
 #### Scenario: The owner saves a new pick with the form
 
@@ -303,7 +309,8 @@ results, and no podcast switch, and its edit SHALL open the form with no choice 
 #### Scenario: The owner renames the Topic
 
 - **WHEN** the owner saves a new name from the edit form
-- **THEN** the Topic has the new name, and its Inspection Repository, its module paths, and its schedule are as they were
+- **THEN** the Topic has the new name, and its Inspection Repository, its module paths, and its schedule are as they
+  were
 
 #### Scenario: The owner changes the tags
 
@@ -1100,12 +1107,15 @@ recording pause or topic video pause, or an empty speech model, SHALL be refused
 - **WHEN** a user on the Enterprise plan creates an inspection Topic
 - **THEN** the create is refused as paused, and nothing is written
 
-### Requirement: A Performance inspection is scheduled on a chosen weekday of a UTC month
+### Requirement: A Performance inspection is scheduled on a chosen weekday of a month in its Topic's time zone
 
 A Topic whose plan sets a monthly frequency for its inspection kind SHALL be scheduled at its
-`scheduledTime` in UTC on the first, second, third, or last `scheduledDayOfWeek` of a UTC month, as its Topic
-Repository's `scheduledWeekOfMonth` names, the first such moment after its last Inspection started, in a month with no
-scheduled Inspection yet. A new one SHALL default to the first Monday at 09:00. Its `frequency` SHALL NOT be read.
+`scheduledTime` on the first, second, third, fourth, or last `scheduledDayOfWeek` of a month, as its Topic
+Repository's `scheduledWeekOfMonth` names, with the time, the day and the month read in its Topic's time zone, the
+first such moment after its last Inspection started, in a month with no scheduled Inspection yet. A Schedule Change
+SHALL replace one month's moment with the instant it was moved to, or remove it. A new one SHALL default to the first
+Monday at 09:00 in the time zone its creation names, or in `UTC` if it names none. A Topic created before time zones
+were stored SHALL hold `UTC`. Its `frequency` SHALL NOT be read.
 
 #### Scenario: The second and last weekdays of a month
 
@@ -1137,12 +1147,25 @@ scheduled Inspection yet. A new one SHALL default to the first Monday at 09:00. 
 - **WHEN** the owner's daily Topics are counted against their daily topic limit
 - **THEN** the inspection Topic is not counted, and it is never shown as paused for that limit
 
-### Requirement: A Topic of a monthly inspection kind has one scheduled Inspection in a UTC month
+#### Scenario: A Topic in Los Angeles
+
+- **GIVEN** a Topic scheduled on the first Monday at 09:00 in `America/Los_Angeles`
+- **WHEN** January 2027 is read
+- **THEN** the Topic is scheduled on Monday January 4, 2027 at 17:00 UTC, which is 9:00 AM in Los Angeles
+
+#### Scenario: The month is the Topic's, not UTC's
+
+- **GIVEN** a Topic scheduled on the last Thursday at 20:00 in `America/Los_Angeles`
+- **WHEN** December 2026 is read
+- **THEN** the Topic is scheduled on Thursday December 31 at 8:00 PM in Los Angeles, which is January 1, 2027 at
+  04:00 UTC, and that Inspection is December's
+
+### Requirement: A Topic of a monthly inspection kind has one scheduled Inspection in a month of its Topic's time zone
 
 A Topic with a monthly inspection frequency SHALL never be
-scheduled for a second scheduled Inspection in one UTC month. The rule SHALL count a scheduled Inspection of that month
-that succeeded or is under way. It SHALL NOT count a failed one, and it SHALL NOT count a `creation` or a manual
-Inspection. Weekly inspections follow their UTC weekday independently.
+scheduled for a second scheduled Inspection in one month of its Topic's time zone. The rule SHALL count a scheduled
+Inspection of that month that succeeded or is under way. It SHALL NOT count a failed one, and it SHALL NOT count a
+`creation` or a manual Inspection. Weekly inspections follow their weekday in the Topic's time zone independently.
 
 #### Scenario: Never twice in a UTC month
 
@@ -1166,7 +1189,16 @@ Inspection. Weekly inspections follow their UTC weekday independently.
 #### Scenario: A kind with a shorter frequency
 
 - **WHEN** the plan sets a weekly frequency for an inspection kind
-- **THEN** the month rule does not hold its Topics back, and each is scheduled on its chosen UTC weekday
+- **THEN** the month rule does not hold its Topics back, and each is scheduled on its chosen weekday in its Topic's
+  time zone
+
+#### Scenario: An Inspection that starts in the next UTC month
+
+- **GIVEN** a Topic scheduled on the last Thursday at 20:00 in `America/Los_Angeles` whose December Inspection
+  started on January 1, 2027 at 04:00 UTC and succeeded
+- **WHEN** the sweep reaches the Topic on Thursday January 28, 2027 at 8:00 PM in Los Angeles
+- **THEN** the month rule does not hold it back, because the earlier Inspection is December's in the Topic's time
+  time zone
 
 ### Requirement: A scheduled Inspection is skipped while the commit has not moved
 
@@ -1244,7 +1276,7 @@ Except for an owner's confirmed Full re-read, a manual start SHALL be refused wi
 ### Requirement: A failed scheduled Inspection is scheduled again a day later, once
 
 A scheduled Inspection that fails SHALL be scheduled again one day after it started, once. A failed Inspection is not
-counted by the UTC month rule, so that rule SHALL NOT hold the retry back. A retry at the same commit SHALL resume the
+counted by the month rule, so that rule SHALL NOT hold the retry back. A retry at the same commit SHALL resume the
 finding pass from its checkpoint, as `inspection-findings` rules. If the retry fails too, the Topic SHALL wait for its
 next scheduled moment after the retry started.
 
@@ -1252,7 +1284,7 @@ next scheduled moment after the retry started.
 
 - **GIVEN** a scheduled Inspection that started and failed on day 30
 - **WHEN** the sweep reaches the Topic on day 31
-- **THEN** one more scheduled Inspection starts, in the same UTC month or the next
+- **THEN** one more scheduled Inspection starts, in the same month or the next
 
 #### Scenario: The retry resumes at the same commit
 
@@ -2063,12 +2095,17 @@ A valid grant SHALL permit an unarchived private repository through the same pre
 
 ### Requirement: Plan and kind determine frequency
 
-Free public Quality and future free Tech Stack always use monthly frequency. For paid work, Quality follows Performance. The system SHALL resolve frequency from the plan and kind for previews, scheduled checks, estimates and push eligibility. Web, mobile, API and MCP SHALL use `frequency` for the inspection schedule in previews and repository details. Unbuilt kinds SHALL never start. A push kind on a public URL without an installation SHALL use weekly scheduling.
+Free public Quality and future free Tech Stack always use monthly frequency. For paid work, Quality follows Performance.
+The system SHALL resolve frequency from the plan and kind for previews, scheduled checks, estimates and push
+eligibility. Web, mobile, API and MCP SHALL use `frequency` for the inspection schedule in previews and repository
+details. Unbuilt kinds SHALL never start. A push kind on a public URL without an installation SHALL use weekly
+scheduling.
 
 #### Scenario: Weekly slot
 
-- **WHEN** a Growth Performance Topic is due at its chosen UTC weekday and time
-- **THEN** start at most once in that UTC week apart from the existing failed-start retry
+- **WHEN** a Growth Performance Topic is due at its chosen weekday and time in its Topic's time zone
+- **THEN** start at most once in that Sunday to Saturday week of the Topic's time zone apart from the existing
+  failed-start retry
 
 #### Scenario: No installation
 
@@ -2082,12 +2119,15 @@ Free public Quality and future free Tech Stack always use monthly frequency. For
 
 ### Requirement: The free public repository allowance follows the monthly schedule
 
-Each signed-in owner SHALL have one free monthly Quality inspection for a public GitHub repo. The Topic defaults to private and follows ordinary visibility rules. The platform funds the inspection under daily limits. It uses no ordinary Topic slot and remains monthly after a plan downgrade. A paused Topic keeps its allowance. Require a public GitHub URL and pause on loss of public access.
+Each signed-in owner SHALL have one free monthly Quality inspection for a public GitHub repo. The Topic defaults to
+private and follows ordinary visibility rules. The platform funds the inspection under daily limits. It uses no ordinary
+Topic slot and remains monthly after a plan downgrade. A paused Topic keeps its allowance. Require a public GitHub URL
+and pause on loss of public access.
 
 #### Scenario: The first inspection
 
 - **WHEN** the owner chooses a free inspection on any plan, including Growth and Scale
-- **THEN** start with a full read and use monthly UTC scheduling thereafter
+- **THEN** start with a full read and use monthly scheduling in the Topic's time zone thereafter
 
 #### Scenario: A changed default branch
 
@@ -2107,7 +2147,8 @@ Each signed-in owner SHALL have one free monthly Quality inspection for a public
 #### Scenario: No duplicate conversion
 
 - **WHEN** an owner wants paid Quality on the same repository
-- **THEN** offer explicit conversion after paid checks, showing the paid frequency and preserving Topic history, weekday, time and visibility while releasing the free allowance
+- **THEN** offer explicit conversion after paid checks, showing the paid frequency and preserving Topic history,
+  weekday, time and visibility while releasing the free allowance
 
 ### Requirement: Quality scopes every snapshot and read
 
@@ -2200,7 +2241,8 @@ Gradle build file, and PHP with `composer.json`. Unsupported choices SHALL grant
 
 ### Requirement: A weekly Tech Stack inspection refreshes external evidence
 
-A due Tech Stack Topic SHALL refresh once per UTC week even at the same commit, subject to payment, access and the established retry policy. This exception supersedes the unchanged-commit skip for this kind.
+A due Tech Stack Topic SHALL refresh once per week of its Topic's time zone even at the same commit, subject to payment,
+access and the established retry policy. This exception supersedes the unchanged-commit skip for this kind.
 
 #### Scenario: No commit moved
 
@@ -3396,3 +3438,39 @@ next sweep. A check that finds its repository changed since it was read SHALL le
 
 - **WHEN** a push arrives while a sweep checks the same Inspection Repository
 - **THEN** the check's own next time does not replace the push's, and the next sweep checks the repository again
+
+### Requirement: A paused schedule starts no scheduled Inspection
+
+An inspection Topic whose schedule is paused, one whose `schedule_paused_at` is set, SHALL start no scheduled
+Inspection and no retry while it stays paused, whatever its kind's frequency. Its Inspect button SHALL still start one,
+and turning the pause off SHALL let the next scheduled moment start as before.
+
+#### Scenario: A paused monthly inspection Topic
+
+- **GIVEN** a monthly inspection Topic scheduled on the first Monday at 09:00 whose owner paused its schedule
+- **WHEN** the sweep reaches the first Monday at 09:00
+- **THEN** no Inspection starts, and Carl's Calendar shows no upcoming Inspection for it
+
+### Requirement: The inspection schedule field offers five weeks and shows the Topic's time zone
+
+The inspection schedule field, in the new inspection dialog and in the edit form, SHALL offer the first, second,
+third, fourth and last week of a month. It SHALL show the Topic's time zone by the rules the Topic's schedule fields
+follow, and a save that changes the schedule SHALL store the time zone of the browser or the device that saved it.
+
+#### Scenario: The fourth week
+
+- **WHEN** an owner saves the fourth Wednesday at 9:00 AM
+- **THEN** December 2026's scheduled Inspection is on Wednesday December 23, and not on December 30
+
+#### Scenario: A new inspection Topic from Los Angeles
+
+- **WHEN** an owner whose browser is in `America/Los_Angeles` creates an inspection Topic with the default schedule
+- **THEN** the Topic holds the first Monday at 09:00 in `America/Los_Angeles`, and its Clipboard card reads "Monthly
+  on the first Monday at 9:00 AM PT"
+
+#### Scenario: An inspection Topic that existed before
+
+- **WHEN** a user in `America/Los_Angeles` opens the page of an inspection Topic created before time zones were stored,
+  scheduled on the first Monday at 17:00 in `UTC`, in December
+- **THEN** its Clipboard card reads "Monthly on the first Monday at 9:00 AM PT", and its Inspections start when they
+  did

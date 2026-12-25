@@ -27,6 +27,7 @@ beforeAll(async () => {
 	for (const name of [
 		"button",
 		"badge",
+		"calendar",
 		"expandable-row",
 		"card",
 		"topic-image",

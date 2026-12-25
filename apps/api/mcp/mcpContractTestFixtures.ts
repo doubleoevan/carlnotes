@@ -55,6 +55,9 @@ const EXPECTED_TOOL_ANNOTATIONS = {
 	dismiss_inspection_finding: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
 	read_inspection_upgrades: { readOnlyHint: true },
 	read_upgrade_fix_prompt: { readOnlyHint: true },
+	read_scan_calendar: { readOnlyHint: true },
+	move_scan: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+	skip_scan: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 }
 
 // the writes that delete or overwrite what the caller cannot get back, which the host confirms. every other write is
@@ -134,6 +137,9 @@ const EXPECTED_TOOL_PHRASES: Record<string, readonly string[]> = {
 	dismiss_inspection_finding: ["won't fix", "false positive", "Health Code Inspection"],
 	read_inspection_upgrades: ["Tech Stack", "Health Code Inspection"],
 	read_upgrade_fix_prompt: ["fix prompt", "Health Code Inspection"],
+	read_scan_calendar: ["what's on my calendar", "when does this topic brew next"],
+	move_scan: ["move this brew"],
+	skip_scan: ["skip this brew"],
 }
 
 // wording that asks a model to act unprompted. a sentence that opens with Never forbids it instead

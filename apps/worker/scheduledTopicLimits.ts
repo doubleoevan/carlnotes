@@ -2,25 +2,21 @@
 // Topics that run weekly past the daily scans cutoff, the owners whose key budget is spent, and the free owners past the
 // scheduled scans cutoff
 import { isDailyFrequency } from "@carlnotes/contracts/enums"
-import { HOUR_MS, MINUTE_MS, toUtcMonth } from "@carlnotes/contracts/time"
+import { MINUTE_MS } from "@carlnotes/contracts/time"
+import { DAILY_SCANS_CUTOFF_SPACING_MS } from "@carlnotes/contracts/upcomingScans"
 import { db } from "@carlnotes/db"
 import { type DailySpendCutoffState, isDailySpendCutoffPassed } from "@carlnotes/db/dailySpendCutoffs"
 import { dailyTopicIdsWithinLimit, loadDailyTopicIdsForOwners } from "@carlnotes/db/dailyTopicLimits"
-import { loadDailyScansCutoffPassedByUserId } from "@carlnotes/db/monthlyBudgetCutoffs"
 import { toPlanUserIdQuery } from "@carlnotes/db/recordedSpend"
 import { cacheJsonBatch } from "@carlnotes/db/redis"
 import { runWithRequestMemo } from "@carlnotes/db/requestMemo"
+import { loadDailyScansCutoffOwnerIds } from "@carlnotes/db/scheduledScanReads"
 import { scans } from "@carlnotes/db/schema/scans"
 import { users } from "@carlnotes/db/schema/users"
 import { loadBudgetExhaustedUserIds } from "@carlnotes/models/litellm"
 import { reportError } from "@carlnotes/server/monitoring"
 import { and, eq, gte, inArray, sql } from "drizzle-orm"
-import { frequencyWindowMs } from "./scheduledTopicFilter"
 import type { StartScheduledTopicPageOptions, Topic } from "./scheduledTopicScans"
-
-// how long an owner's daily scans cutoff result stays in Redis, so a daily Topic held to weekly reads its owner's cutoff
-// once an hour instead of on every sweep
-const DAILY_SCANS_CUTOFF_TTL_MS = HOUR_MS
 
 // how long an owner's key budget result stays in Redis, so an owner whose Topics are on several of a sweep's pages,
 // or in a sweep that follows within the minute, has the proxy asked once
@@ -46,17 +42,6 @@ export function loadScheduledTopicLimits(scheduledTopics: Topic[], now: Date): P
 		])
 		return { dailyTopicIdsByOwner, dailyTopicOnWeeklyScanIds, budgetExhaustedOwnerIds }
 	})
-}
-
-/**
- * Whether the sweep still runs this Topic under its owner's daily topic limit. A Topic on a weekly frequency
- * draws on no daily allowance at all, so the limit never touches it.
- */
-export function isWithinDailyTopicLimit(
-	topic: Pick<Topic, "id" | "frequency">,
-	ownerDailyTopicIds: Set<string> | undefined,
-): boolean {
-	return !isDailyFrequency(topic.frequency) || Boolean(ownerDailyTopicIds?.has(topic.id))
 }
 
 // the daily Topics that each owner's plan can run, keyed by the owner for reuse
@@ -96,13 +81,7 @@ export async function loadBudgetExhaustedOwnerIds(scheduledTopics: Pick<Topic, "
 export async function loadDailyTopicOnWeeklyScanIds(scheduledTopics: Topic[], now: Date): Promise<Set<string>> {
 	// the distinct owners of the scheduled daily Topics whose spend is past the daily scans cutoff
 	const { dailyTopics, ownerIds } = toDailyTopicOwners(scheduledTopics)
-	const cutoffPassedOwnerIds = await loadMatchingOwnerIds({
-		ownerIds,
-		readDescription: "the daily scans cutoffs",
-		toKey: (ownerId) => `daily-scans-cutoff:${toUtcMonth(now)}:${ownerId}`,
-		ttlMs: DAILY_SCANS_CUTOFF_TTL_MS,
-		loadMissing: loadDailyScansCutoffPassedByUserId,
-	})
+	const cutoffPassedOwnerIds = await loadDailyScansCutoffOwnerIds({ ownerIds, now, stage: "scheduled-scan" })
 
 	// the daily Topics of the owners past the cutoff. none means no Scan read
 	const cutoffPassedDailyTopicIds = dailyTopics
@@ -120,7 +99,7 @@ export async function loadDailyTopicOnWeeklyScanIds(scheduledTopics: Topic[], no
 			and(
 				inArray(scans.topicId, cutoffPassedDailyTopicIds),
 				eq(scans.status, "succeeded"),
-				gte(scans.startedAt, new Date(now.getTime() - frequencyWindowMs("weekly"))),
+				gte(scans.startedAt, new Date(now.getTime() - DAILY_SCANS_CUTOFF_SPACING_MS)),
 			),
 		)
 	return new Set(scannedTopicRows.flatMap((scannedTopicRow) => scannedTopicRow.topicId ?? []))

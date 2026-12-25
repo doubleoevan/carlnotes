@@ -178,6 +178,11 @@ export function EditTopicModal({
 						onScheduledDayOfWeekChange={fields.setScheduledDayOfWeek}
 						scheduledWeekOfMonth={fields.scheduledWeekOfMonth}
 						onScheduledWeekOfMonthChange={fields.setScheduledWeekOfMonth}
+						timeZoneLine={{
+							scheduledTimeZone: fields.scheduledTimeZone,
+							deviceTimeZone: fields.deviceTimeZone,
+							onUseDeviceTimeZone: fields.useDeviceTimeZone,
+						}}
 					/>
 				) : (
 					<ScheduleFields

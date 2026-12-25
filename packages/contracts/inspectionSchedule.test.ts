@@ -1,15 +1,17 @@
-// inspection schedule tests: when a Topic is next due, how many scheduled Inspections are left in its month, its
-// estimate, and how the reserve lowers the manual Inspections cutoff alone
+// inspection schedule tests: when a Topic is next due, how many scheduled Inspections are left in its month, and how
+// the reserve lowers the manual Inspections cutoff alone
 import { expect, test } from "bun:test"
+import type { InspectionKind } from "./enums"
 import {
+	hasReachedMonthlyInspectionLimit,
 	type InspectionSchedule,
 	type ScheduledInspectionHistoryRow,
-	toInspectionEstimateCents,
-	toMonthlyScheduledMoment,
 	toNextScheduledInspectionAt,
 	toScheduledInspectionCount,
+	toUpcomingInspectionStarts,
 } from "./inspectionSchedule"
 import { type MonthlyBudgetCutoff, toMonthlyBudgetCutoffs } from "./plans"
+import type { ScheduledSlotChange } from "./scanSchedule"
 
 // an Enterprise user, one Topic's estimate, and its schedule: the first Monday of each month at 9:00 UTC
 const ENTERPRISE_ACCESS = { isAdmin: false, plan: "enterprise", budgetOverrideCents: null } as const
@@ -46,43 +48,6 @@ function toNextAt(inspectionHistory: ScheduledInspectionHistoryRow[]): Date {
 function toShare(cutoffs: MonthlyBudgetCutoff[], kind: MonthlyBudgetCutoff["kind"]): number | undefined {
 	return cutoffs.find((cutoff) => cutoff.kind === kind)?.budgetShare
 }
-
-test("a monthly kind's moment is the month's first scheduled weekday at the scheduled time, in UTC", () => {
-	// December 2026 starts on a Tuesday, so its first Monday is the 7th, and November 2026 starts on a Sunday
-	expect(toMonthlyScheduledMoment({ year: 2026, month: 11, schedule: SCHEDULE })).toEqual(
-		new Date("2026-12-07T09:00:00Z"),
-	)
-	expect(
-		toMonthlyScheduledMoment({
-			year: 2026,
-			month: 10,
-			schedule: { scheduledTime: "21:30", scheduledDayOfWeek: "sunday", scheduledWeekOfMonth: "first" },
-		}),
-	).toEqual(new Date("2026-11-01T21:30:00Z"))
-
-	// a month past December is January of the next year
-	expect(toMonthlyScheduledMoment({ year: 2026, month: 12, schedule: SCHEDULE })).toEqual(
-		new Date("2027-01-04T09:00:00Z"),
-	)
-})
-
-test("the second, third, and last scheduled weekdays count on from the first one or back from the month's last day", () => {
-	// December 2026's Mondays are the 7th, 14th, 21st, and 28th, and its last day, the 31st, is a Thursday
-	const toDecemberMoment = (scheduledWeekOfMonth: InspectionSchedule["scheduledWeekOfMonth"]): Date =>
-		toMonthlyScheduledMoment({ year: 2026, month: 11, schedule: { ...SCHEDULE, scheduledWeekOfMonth } })
-	expect(toDecemberMoment("second")).toEqual(new Date("2026-12-14T09:00:00Z"))
-	expect(toDecemberMoment("third")).toEqual(new Date("2026-12-21T09:00:00Z"))
-	expect(toDecemberMoment("last")).toEqual(new Date("2026-12-28T09:00:00Z"))
-
-	// a last weekday that is the month's last day is that day, here Thursday the 31st
-	expect(
-		toMonthlyScheduledMoment({
-			year: 2026,
-			month: 11,
-			schedule: { ...SCHEDULE, scheduledDayOfWeek: "thursday", scheduledWeekOfMonth: "last" },
-		}),
-	).toEqual(new Date("2026-12-31T09:00:00Z"))
-})
 
 test("a Topic is next due at the first scheduled moment after its last Inspection started, whatever started it", () => {
 	// a creation Inspection, then a manual one after December's moment that moves the schedule to January
@@ -145,35 +110,6 @@ test("a Topic is in the month's reserve for one scheduled Inspection", () => {
 	// a scheduled Inspection that succeeded this month holds the month
 	const succeeded = toHistoryRow("scheduled", "succeeded", "2026-12-07T09:00:00Z")
 	expect(toCount([succeeded], "2026-12-15T00:00:00Z")).toBe(0)
-})
-
-test("the estimate scales the size default by the last succeeded totals, held at 500 cents", () => {
-	// totals that read the size estimated average to their mean, and a low mean is held at the minimum
-	const toEstimate = (succeededTotalCostDollars: number[], readBytes: number, inspectableBytes: number): number =>
-		toInspectionEstimateCents({
-			inspectionKind: "performance",
-			defaultInspectionModel: "anthropicPremium",
-			scopeBytes: succeededTotalCostDollars.length ? { hotPathIo: inspectableBytes } : undefined,
-			succeededInspectionCosts: succeededTotalCostDollars.map((totalCostDollars) => ({
-				totalCostDollars,
-				inspectableBytes: readBytes,
-				finderDollars: totalCostDollars - 2,
-				subjectBytes: { hotPathIo: readBytes },
-			})),
-			inspectableBytes,
-		})
-	expect(toEstimate([22.1, 23.4, 25], 3_000_000, 3_000_000)).toBe(2350)
-	expect(toEstimate([9, 10, 11], 3_000_000, 3_000_000)).toBe(1000)
-	expect(toEstimate([3, 4, 5], 3_000_000, 3_000_000)).toBe(500)
-
-	// Keep the two dollars of finishing spend fixed while halving finder work.
-	expect(toEstimate([90.8], 14_800_000, 14_800_000)).toBe(9080)
-	expect(toEstimate([90.8], 14_800_000, 7_400_000)).toBe(4640)
-
-	// with no succeeded Inspection the measured size sets it
-	expect(toEstimate([], 0, 2_900_000)).toBe(15567)
-	expect(toEstimate([], 0, 14_800_000)).toBe(75079)
-	expect(toEstimate([], 0, 600_000)).toBe(4065)
 })
 
 test("the reserve lowers the manual Inspections cutoff and no other", () => {
@@ -272,57 +208,133 @@ test("Growth and Scale keep the UTC weekday and one retry across a month boundar
 	}
 })
 
-test("a first full quote prices overlapping Performance areas once", () => {
-	const inspection = {
+test("a Los Angeles Topic's month and weekday are read in Los Angeles", () => {
+	// December 2026's last Thursday is the 31st, and 6:00 PM there is 02:00 UTC on January 1
+	const schedule: InspectionSchedule = {
+		scheduledFrequency: "monthly",
+		scheduledTime: "18:00",
+		scheduledDayOfWeek: "thursday",
+		scheduledWeekOfMonth: "last",
+		scheduledTimeZone: "America/Los_Angeles",
+	}
+	const creation = toHistoryRow("creation", "succeeded", "2026-11-30T12:00:00Z")
+	const options = {
+		plan: "enterprise" as const,
 		inspectionKind: "performance" as const,
-		defaultInspectionModel: "anthropicPremium" as const,
-		inspectableBytes: 6_564_979,
-		succeededInspectionCosts: [],
+		schedule,
+		inspectionHistory: [creation],
 	}
-	// Replay the saved file sizes with no complete baseline.
-	const scopeBytes = {
-		aiCalls: 93_521,
-		hotPathIo: 6_564_979,
-		databaseQueries: 4_592_321,
-		capacityAndDeploys: 1_257_520,
-		concurrencyAndJobs: 4_075_765,
-		memoryAndAllocation: 6_564_979,
-		frontendRenderingAndBundle: 3_608_715,
-	}
-	expect(toInspectionEstimateCents({ ...inspection, scopeBytes })).toBe(toInspectionEstimateCents(inspection))
+	expect(toNextScheduledInspectionAt(options).toISOString()).toBe("2027-01-01T02:00:00.000Z")
+
+	// that Inspection records December in Los Angeles, though it started in January in UTC
+	const success = toHistoryRow("scheduled", "succeeded", "2027-01-01T02:00:00Z")
+	const completed = { ...options, inspectionHistory: [success, creation] }
+	expect(hasReachedMonthlyInspectionLimit({ ...completed, now: new Date("2027-01-01T03:00:00Z") })).toBe(true)
+	expect(toNextScheduledInspectionAt(completed).toISOString()).toBe("2027-01-29T02:00:00.000Z")
+
+	// a weekly Monday at 6:00 PM in Los Angeles is Tuesday in UTC, and the creation's own Monday evening comes first
+	const weeklySchedule: InspectionSchedule = { ...schedule, scheduledFrequency: "weekly", scheduledDayOfWeek: "monday" }
+	const weekly = { ...options, plan: "enterpriseGrowth" as const, schedule: weeklySchedule }
+	expect(toNextScheduledInspectionAt(weekly).toISOString()).toBe("2026-12-01T02:00:00.000Z")
 })
 
-test("a five-subject baseline scales only paid reading as subjects narrow and new ones enter", () => {
-	const subjectBytes = {
-		hotPathIo: 1000000,
-		memoryAndAllocation: 1000000,
-		databaseQueries: 1000000,
-		concurrencyAndJobs: 1000000,
-		frontendRenderingAndBundle: 1000000,
-	}
-	const completedInspectionCost = { totalCostDollars: 110, finderDollars: 100, inspectableBytes: 1000000, subjectBytes }
-	const estimateOptions = {
+test("a moved Inspection is due at its new time and a skipped one waits for the next slot", () => {
+	// a weekly Monday Topic on Growth, created on November 30
+	const options = {
+		plan: "enterpriseGrowth" as const,
 		inspectionKind: "performance" as const,
-		inspectionModel: "anthropicPremium" as const,
-		defaultInspectionModel: "anthropicPremium" as const,
-		inspectableBytes: 1000000,
-		succeededInspectionCosts: [completedInspectionCost],
+		schedule: { ...SCHEDULE, scheduledFrequency: "weekly" as const },
+		inspectionHistory: [toHistoryRow("creation", "succeeded", "2026-11-30T12:00:00Z")],
 	}
-	// Reduce two old scopes by half and keep the ten dollars of fixed work.
-	const smallerSubjectBytes = { ...subjectBytes, concurrencyAndJobs: 500000, databaseQueries: 500000 }
-	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: subjectBytes })).toBe(11000)
-	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: smallerSubjectBytes })).toBe(9000)
-	// Use the measured default rate for the two subjects absent from that read.
-	const expanded = { ...smallerSubjectBytes, aiCalls: 122000, capacityAndDeploys: 87000 }
-	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: expanded })).toBe(9322)
-	expect(toInspectionEstimateCents({ ...estimateOptions, scopeBytes: {} })).toBe(1000)
-	// Preserve an observed free subject when the rest of the pass cost money.
-	const measured = { ...completedInspectionCost, subjectDollars: { hotPathIo: 0, databaseQueries: 100 } }
+	const moved: ScheduledSlotChange[] = [
+		{ kind: "move", scheduledSlotDate: "2026-12-07", movedTo: new Date("2026-12-09T15:00:00Z") },
+	]
+	const skipped: ScheduledSlotChange[] = [{ kind: "skip", scheduledSlotDate: "2026-12-07", movedTo: null }]
+	expect(toNextScheduledInspectionAt({ ...options, scheduleChanges: moved }).toISOString()).toBe(
+		"2026-12-09T15:00:00.000Z",
+	)
+	expect(toNextScheduledInspectionAt({ ...options, scheduleChanges: skipped }).toISOString()).toBe(
+		"2026-12-14T09:00:00.000Z",
+	)
+
+	// the skipped Monday leaves December with three
+	const now = new Date("2026-12-01")
+	expect(toScheduledInspectionCount({ ...options, now })).toBe(4)
+	expect(toScheduledInspectionCount({ ...options, now, scheduleChanges: skipped })).toBe(3)
+
+	// a skipped month waits for the next one
+	const monthlySchedule: InspectionSchedule = {
+		...SCHEDULE,
+		scheduledFrequency: "monthly",
+		scheduledWeekOfMonth: "last",
+	}
+	const skippedMonth: ScheduledSlotChange[] = [{ kind: "skip", scheduledSlotDate: "2026-12-28", movedTo: null }]
 	expect(
-		toInspectionEstimateCents({
-			...estimateOptions,
-			scopeBytes: { hotPathIo: 1000000 },
-			succeededInspectionCosts: [measured],
-		}),
-	).toBe(1000)
+		toNextScheduledInspectionAt({ ...options, schedule: monthlySchedule, scheduleChanges: skippedMonth }).toISOString(),
+	).toBe("2027-01-25T09:00:00.000Z")
+
+	// three skipped months in a row, past one lookahead window, wait for the fourth month's last Monday
+	const skippedMonths: ScheduledSlotChange[] = ["2026-12-28", "2027-01-25", "2027-02-22"].map((scheduledSlotDate) => ({
+		kind: "skip",
+		scheduledSlotDate,
+		movedTo: null,
+	}))
+	expect(
+		toNextScheduledInspectionAt({
+			...options,
+			schedule: monthlySchedule,
+			scheduleChanges: skippedMonths,
+		}).toISOString(),
+	).toBe("2027-03-29T09:00:00.000Z")
+})
+
+// the calendar's starts of a weekly Upgrades Topic, which starts each Monday at 9:00 UTC, from December 6 to 20, 2026
+function toUpcomingLabels(
+	inspectionHistory: ScheduledInspectionHistoryRow[],
+	now: string,
+	scheduleChanges: ScheduledSlotChange[] = [],
+): string[] {
+	return toUpcomingInspectionStarts({
+		plan: "enterprise",
+		inspectionKind: "upgrades",
+		schedule: SCHEDULE,
+		scheduleChanges,
+		inspectionHistory,
+		from: new Date("2026-12-06T00:00:00Z"),
+		to: new Date("2026-12-21T00:00:00Z"),
+		now: new Date(now),
+	}).map(({ startsAt, state }) => `${startsAt.toISOString()} ${state}`)
+}
+
+test("the calendar shows a weekly Inspection's next slots, its skipped slot, and its retry", () => {
+	// a succeeded Inspection on December 7 leaves the 14th, and a skip of the 14th shows it skipped
+	const succeeded = [toHistoryRow("scheduled", "succeeded", "2026-12-07T09:00:00Z")]
+	expect(toUpcomingLabels(succeeded, "2026-12-07T12:00:00Z")).toEqual(["2026-12-14T09:00:00.000Z scheduled"])
+	expect(
+		toUpcomingLabels(succeeded, "2026-12-07T12:00:00Z", [
+			{ kind: "skip", scheduledSlotDate: "2026-12-14", movedTo: null },
+		]),
+	).toEqual(["2026-12-14T09:00:00.000Z skipped"])
+
+	// a failed scheduled Inspection retries once a day later, then waits for the next slot
+	const failed = [toHistoryRow("scheduled", "failed", "2026-12-07T09:00:00Z")]
+	expect(toUpcomingLabels(failed, "2026-12-07T12:00:00Z")).toEqual([
+		"2026-12-08T09:00:00.000Z retry",
+		"2026-12-14T09:00:00.000Z scheduled",
+	])
+})
+
+test("a Topic that starts on a push has no upcoming start", () => {
+	// no kind of today's Topics starts on a push, so the plan's push kind stands for one
+	const upcomingStarts = toUpcomingInspectionStarts({
+		plan: "enterpriseScale",
+		hasInstallation: true,
+		inspectionKind: "security" as InspectionKind,
+		schedule: SCHEDULE,
+		inspectionHistory: [toHistoryRow("manual", "succeeded", "2026-12-07T09:00:00Z")],
+		from: new Date("2026-12-06T00:00:00Z"),
+		to: new Date("2026-12-21T00:00:00Z"),
+		now: new Date("2026-12-07T12:00:00Z"),
+	})
+	expect(upcomingStarts).toEqual([])
 })

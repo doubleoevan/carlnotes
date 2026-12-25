@@ -1,7 +1,7 @@
 // the mcp edit_topic flow: an edit saves each field through the chat's save path, and making a topic public or removing
 // a source waits for a confirmation issued for that edit over the topic as it stands
 import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test"
-import type { ProposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
+import { type ProposeTopicEditPayload, proposeTopicEditPayload } from "@carlnotes/contracts/topicPayloads"
 import type { TopicResponse } from "@carlnotes/contracts/topics"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import * as teams from "../team/teams"
@@ -127,6 +127,28 @@ test("an edit saves each field through the chat's save path with the mcp origin"
 		}),
 	)
 	expect(addTopicSourceSpy).toHaveBeenCalledWith(expect.objectContaining({ sourceOption: "rss", origin: "mcp" }))
+})
+
+test("an edit to every 2 weeks saves biweekly with its day, its time and its zone", async () => {
+	// the tool's input takes biweekly as it takes every other frequency
+	const topicEdit = proposeTopicEditPayload.parse({
+		frequency: "biweekly",
+		scheduledDayOfWeek: "monday",
+		scheduledTime: "09:00",
+		scheduledTimeZone: "America/Los_Angeles",
+	})
+	const editTopicResult = await editTopic(toEditTopicOptions(topicEdit))
+	expect(editTopicResult.status).toBe("saved")
+	expect(updateTopicFieldsSpy).toHaveBeenCalledWith(
+		expect.objectContaining({
+			topicFields: expect.objectContaining({
+				frequency: "biweekly",
+				scheduledDayOfWeek: "monday",
+				scheduledTime: "09:00",
+				scheduledTimeZone: "America/Los_Angeles",
+			}),
+		}),
+	)
 })
 
 test("the result shows the topic before and after, and names each save", async () => {

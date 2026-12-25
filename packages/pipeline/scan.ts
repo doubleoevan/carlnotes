@@ -26,8 +26,15 @@ export type TopicScanStart = { status: "started"; scan: Scan; whenFinished: () =
  * the trigger holds what asked for the Scan, which decides what its conclusion announces.
  * The daily quota counts scheduled and manual Scans the same way.
  * ownerId is saved to the Scan so its spend and quota attribution survive the topic being deleted.
+ * A scheduled Scan records its Scheduled Slot, and a manual or a first Scan records none. A manual start that
+ * takes an open scheduled row keeps the slot that row records.
  */
-export async function startTopicScan(topicId: string, ownerId: string, trigger: ScanTrigger): Promise<TopicScanStart> {
+export async function startTopicScan(
+	topicId: string,
+	ownerId: string,
+	trigger: ScanTrigger,
+	scheduledSlotAt: Date | null = null,
+): Promise<TopicScanStart> {
 	// a Topic can already have an open scan row with no workflow for it yet a missing dispatchedAt field is
 	const [openScan] = await db
 		.select()
@@ -36,14 +43,18 @@ export async function startTopicScan(topicId: string, ownerId: string, trigger: 
 		.orderBy(desc(scans.startedAt))
 		.limit(1)
 
-	// the scan row is written before the workflow starts, so the topic page shows a scan already under way
+	// the scan row is written before the workflow starts, so the topic page shows a scan already under way. A taken row
+	// changes its slot only for a scheduled start
 	const scanFields = { ownerId, isManual: trigger === "manual" }
-	const takenFields = { ...scanFields, startedAt: new Date() }
+	const slotFields = { scheduledSlotAt: trigger === "scheduled" ? scheduledSlotAt : null }
+	const takenFields = { ...scanFields, ...(trigger === "scheduled" ? slotFields : {}), startedAt: new Date() }
+
+	// take the open row, or insert a new one
 	const [scan] = openScan
 		? await db.update(scans).set(takenFields).where(eq(scans.id, openScan.id)).returning()
 		: await db
 				.insert(scans)
-				.values({ ...scanFields, topicId })
+				.values({ ...scanFields, ...slotFields, topicId })
 				.returning()
 
 	// no scan row means the write itself failed, so there is nothing for a workflow to run

@@ -11,12 +11,12 @@ import { authorizedRepositoryColumns } from "@carlnotes/db/inspectionMetadata"
 import { inspectionFindings, inspectionRepositories, inspections } from "@carlnotes/db/schema/inspections"
 import { topics } from "@carlnotes/db/schema/topics"
 import { users } from "@carlnotes/db/schema/users"
+import { toTopicCostSince } from "@carlnotes/db/topicMonthCosts"
 import { count, desc, eq } from "drizzle-orm"
 import { isAllowed } from "../authorization"
 import { startOfUtcMonth } from "../topic/quotas"
 import { loadInspectionFieldNoteCount } from "./inspectionFieldNotesPage"
 import { loadInspectionLog } from "./inspectionLog"
-import { toInspectionCostSince } from "./inspectionMonthCost"
 
 // the inspection fields of a Topic's page
 type InspectionTopicPageFields = Pick<
@@ -96,7 +96,7 @@ export async function loadInspectionTopicPageFields(
 // a Topic's Inspection cost this month
 async function loadInspectionMonthCost(topicId: string): Promise<number> {
 	const [costRow] = await db
-		.select({ dollars: toInspectionCostSince(topics.id, startOfUtcMonth(new Date())).mapWith(Number) })
+		.select({ dollars: toTopicCostSince(topics.id, startOfUtcMonth(new Date())).mapWith(Number) })
 		.from(topics)
 		.where(eq(topics.id, topicId))
 	return costRow?.dollars ?? 0

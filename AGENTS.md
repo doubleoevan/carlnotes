@@ -34,12 +34,12 @@ Apps, the deployable entry points:
 - `apps/api/` — the Hono server: routes, authorization, billing, chat rooms, tasting notes, teams, invites, share cards,
 	  sender-only Personal sources and account-scoped agent routes under `personalSources/`, Topic Posts under
 	  `topicPost/`, the Topic Widget's page and resize script under `topicWidget/`, the news under `news/`, a podcast
-	  episode's film beside it under `podcast/`, the Dashboard pages' reads under `dashboard/`, inspection Topics, their
-	  Inspection Findings, and Fix Prompts under `inspection/`, the site search, page head data, viewer and listener
-	  counts, the MCP server and its MCP Apps views, and the document routes (public inspection badges, the sitemap, the
-	  feeds, the llms files, the IndexNow key, and security.txt). Two services start its one entry: `app`, and `web` under
-	  the process name `web` (`bun run web`), which the public domain's path routes send the pages, documents, and public
-	  images to.
+	  episode's film beside it under `podcast/`, the Dashboard pages' reads under `dashboard/`, the Scan Calendar's reads
+	  and writes and its feed under `scanCalendar/`, inspection Topics, their Inspection Findings, and Fix Prompts under
+	  `inspection/`, the site search, page head data, viewer and listener counts, the MCP server and its MCP Apps views,
+	  and the document routes (public inspection badges, the sitemap, the feeds, the llms files, the IndexNow key, and
+	  security.txt). Two services start its one entry: `app`, and `web` under the process name `web` (`bun run web`), which
+	  the public domain's path routes send the pages, documents, and public images to.
 - `apps/worker/` — the Temporal worker, its workflows and their activities under `workflows/`, an Inspection's
   among them, the scheduled sweep, the monthly budget reset, the docs embed, the nightly dashboard
   snapshots, and the modules only the sweep reads.

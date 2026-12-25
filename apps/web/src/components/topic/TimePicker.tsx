@@ -1,4 +1,4 @@
-import { toTimeLabel } from "@carlnotes/core/lib/labels"
+import { toTwelveHourTimeLabel } from "@carlnotes/contracts/scheduleLabels"
 import { cn } from "@carlnotes/nightshift/classNames"
 import * as SelectPrimitive from "@radix-ui/react-select"
 import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/primitives/select"
@@ -25,12 +25,21 @@ export function TimePicker({
 	className?: string
 	onChange: (scheduledTime: string) => void
 }) {
+	// a time off the half hour, such as one a calendar move set, is listed above the half hours so the list shows it
+	// picked
+	const isOffHalfHour = !TIME_ROWS.some(({ am, pm }) => am === scheduledTime || pm === scheduledTime)
 	return (
 		<Select value={scheduledTime} disabled={isDisabled} onValueChange={onChange}>
 			<SelectTrigger className={cn("w-32", className)} aria-label="Scheduled time">
-				<SelectValue>{toTimeLabel(scheduledTime)}</SelectValue>
+				<SelectValue>{toTwelveHourTimeLabel(scheduledTime)}</SelectValue>
 			</SelectTrigger>
 			<SelectContent className="w-48">
+				{/* the off-half-hour time alone, in a half-width slot */}
+				{isOffHalfHour && (
+					<div className="flex">
+						<TimeSlot time={scheduledTime} />
+					</div>
+				)}
 				{/* one row per half-hour, its AM slot on the left and its PM slot on the right */}
 				{TIME_ROWS.map(({ am, pm }) => (
 					<div key={am} className="flex gap-1">
@@ -53,7 +62,7 @@ function TimeSlot({ time }: { time: string }) {
 				"flex min-h-9 w-1/2 cursor-default items-center rounded-sm px-2 text-sm outline-hidden select-none",
 			)}
 		>
-			<SelectPrimitive.ItemText>{toTimeLabel(time)}</SelectPrimitive.ItemText>
+			<SelectPrimitive.ItemText>{toTwelveHourTimeLabel(time)}</SelectPrimitive.ItemText>
 		</SelectPrimitive.Item>
 	)
 }

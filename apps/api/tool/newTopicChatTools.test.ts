@@ -1,8 +1,9 @@
-// new-topic chat tool tests for the tool list, the draft writes, the default team, and the tool text
-import { expect, test } from "bun:test"
-import { EMPTY_TOPIC_DRAFT, type TopicDraft } from "@carlnotes/contracts/topicPayloads"
+// new-topic chat tool tests for the tool list, the draft writes, the default team, the tool text, and a monthly create
+import { afterEach, expect, mock, spyOn, test } from "bun:test"
+import { EMPTY_TOPIC_DRAFT, type TopicDraft, topicDraftPayload } from "@carlnotes/contracts/topicPayloads"
 import { saveEnvSettings } from "@carlnotes/server/savedEnvSettings"
 import { TEST_ANALYTICS_PROPERTIES } from "../analyticsTestFixtures"
+import * as createTopicModule from "../topic/createTopic"
 import { toEmptyChatTurnToolCalls } from "./chatTools"
 import {
 	toCreateTopicReason,
@@ -11,6 +12,12 @@ import {
 	toSuggestionsText,
 	toTopicDraftOnDefaultTeam,
 } from "./newTopicChatTools"
+import { createTopicFromDraft } from "./topicDraftTools"
+
+// every spy goes back after each test
+afterEach(() => {
+	mock.restore()
+})
 
 // the new-topic chat's saving tools are draftTopic alone: no tool creates the topic, and the suggestion tool is bound
 // apart from them
@@ -131,18 +138,19 @@ test("draftTopic starts the podcast on, keeps it off once named, and leaves it o
 
 // the create and suggestion text is plain words
 test("the create and suggestion text is plain words", () => {
-	expect(
-		toCreateTopicText({ status: "created", topicId: "topic-1", name: "Hoops", teamName: null, addTeamRejection: null }),
-	).toContain("Created Hoops")
-	expect(
-		toCreateTopicText({
-			status: "created",
-			topicId: "topic-1",
-			name: "Hoops",
-			teamName: "Notes of Carl",
-			addTeamRejection: null,
-		}),
-	).toContain("It is on Notes of Carl")
+	// the created text names the topic and its stored schedule
+	const created = {
+		status: "created",
+		topicId: "topic-1",
+		name: "Hoops",
+		scheduleLabel: "Weekly on Wednesday at 9:00 AM UTC",
+	} as const
+	expect(toCreateTopicText({ ...created, teamName: null, addTeamRejection: null })).toContain(
+		"Created Hoops, brewing Weekly on Wednesday at 9:00 AM UTC.",
+	)
+	expect(toCreateTopicText({ ...created, teamName: "Notes of Carl", addTeamRejection: null })).toContain(
+		"It is on Notes of Carl",
+	)
 	expect(toCreateTopicText({ status: "incomplete" })).toContain("title and a prompt")
 	expect(toCreateTopicText({ status: "inviteeRejected", email: "a@b.co" })).toContain("a@b.co")
 	expect(toSuggestionsText({ status: "ok", sources: [{ sourceOption: "reddit", value: "r/hoops" }] })).toContain(
@@ -156,4 +164,63 @@ test("a rejected create names what stopped it", () => {
 	expect(toCreateTopicReason({ status: "quota" })).toBe("Your plan holds all the topics it allows.")
 	expect(toCreateTopicReason({ status: "inviteeRejected", email: "a@b.co" })).toBe("a@b.co doesn't take invites.")
 	expect(toCreateTopicReason({ status: "limit", limit: 10 })).toBe("That's more than the 10 sources a topic can have.")
+})
+
+// a monthly Topic from a tool stores its week, its day, its time, and its time zone, and the result reads the schedule
+test("a monthly topic draft creates a monthly topic in its zone and reads its schedule back", async () => {
+	const createTopicSpy = spyOn(createTopicModule, "createTopic").mockResolvedValue({
+		status: "created",
+		id: "topic-1",
+		team: null,
+	} as never)
+	const topicDraft = topicDraftPayload.parse({
+		name: "Hoops",
+		prompt: "Runs after work",
+		frequency: "monthly",
+		scheduledWeekOfMonth: "last",
+		scheduledDayOfWeek: "friday",
+		scheduledTime: "14:00",
+		scheduledTimeZone: "America/Los_Angeles",
+	})
+	const createTopicFromDraftResult = await createTopicFromDraft({
+		userId: "user-1",
+		topicDraft,
+		origin: "mcp",
+		analyticsProperties: TEST_ANALYTICS_PROPERTIES,
+	})
+
+	// the create path is sent the whole schedule, and the result reads it as the schedule sentence
+	expect(createTopicSpy.mock.calls[0]?.[1]).toMatchObject({
+		frequency: "monthly",
+		scheduledWeekOfMonth: "last",
+		scheduledDayOfWeek: "friday",
+		scheduledTime: "14:00",
+		scheduledTimeZone: "America/Los_Angeles",
+	})
+	expect(toCreateTopicText(createTopicFromDraftResult)).toContain("Monthly on the last Friday at 2:00 PM PT")
+})
+
+// a biweekly Topic from a tool stores its day, its time, and its time zone, and the result reads every 2 weeks
+test("a biweekly topic draft creates a biweekly topic and reads its schedule back", async () => {
+	const createTopicSpy = spyOn(createTopicModule, "createTopic").mockResolvedValue({
+		status: "created",
+		id: "topic-1",
+		team: null,
+	} as never)
+	const topicDraft = topicDraftPayload.parse({
+		name: "Hoops",
+		prompt: "Runs after work",
+		frequency: "biweekly",
+		scheduledDayOfWeek: "monday",
+		scheduledTime: "09:00",
+		scheduledTimeZone: "America/Los_Angeles",
+	})
+	const createTopicFromDraftResult = await createTopicFromDraft({
+		userId: "user-1",
+		topicDraft,
+		origin: "mcp",
+		analyticsProperties: TEST_ANALYTICS_PROPERTIES,
+	})
+	expect(createTopicSpy.mock.calls[0]?.[1]).toMatchObject({ frequency: "biweekly", scheduledDayOfWeek: "monday" })
+	expect(toCreateTopicText(createTopicFromDraftResult)).toContain("Every 2 weeks on Monday at 9:00 AM PT")
 })

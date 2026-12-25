@@ -11,6 +11,7 @@ import {
 	toSuggestionsText,
 	toSuggestTopicSourcesTool,
 } from "@carlnotes/api/tool/newTopicChatTools"
+import { toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import { CHAT_COST_PER_MILLION_TOKENS, tokenCost } from "@carlnotes/models/budget"
 import { chatModel } from "@carlnotes/models/models"
 import { toModelMessages } from "@carlnotes/pipeline/chat/chatMessages"
@@ -129,6 +130,7 @@ async function resolveCaseProposal(
 					status: "created",
 					topicId: "eval-topic",
 					name: newTopicToolBinding.topicDraft.name,
+					scheduleLabel: toScheduleSentence(newTopicToolBinding.topicDraft),
 					teamName: null,
 					addTeamRejection: null,
 				}),

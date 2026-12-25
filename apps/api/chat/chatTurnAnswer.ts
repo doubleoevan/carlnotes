@@ -145,6 +145,7 @@ export async function answerChatTurn(
 					toolCalls,
 					analyticsProperties,
 					litellmApiKey,
+					deviceTimeZone: chatTurnPayload.scheduledTimeZone,
 				})
 			: undefined
 

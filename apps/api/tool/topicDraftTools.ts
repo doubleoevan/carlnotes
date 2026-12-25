@@ -1,6 +1,8 @@
 // the topic draft tools: creating a topic from a draft, and suggesting sources for one
 
+import { toScheduleSentence } from "@carlnotes/contracts/scheduleLabels"
 import { DEFAULT_SOURCES } from "@carlnotes/contracts/sources"
+import { UTC_TIME_ZONE } from "@carlnotes/contracts/time"
 import type { TopicDraft } from "@carlnotes/contracts/topicPayloads"
 import { MAX_TOPIC_SOURCES } from "@carlnotes/contracts/topics"
 import { incrementDaySuggestionCount } from "@carlnotes/db/quotas"
@@ -19,7 +21,16 @@ export type CreateTopicFromDraftResult =
 	| { status: "incomplete" }
 	| { status: "invalid"; value: string }
 	| { status: "limit"; limit: number }
-	| { status: "created"; topicId: string; name: string; teamName: string | null; addTeamRejection: string | null }
+	// a created Topic, with its schedule sentence and its Team
+	| {
+			status: "created"
+			topicId: string
+			name: string
+			scheduleLabel: string
+			// the Team it was added to, or why it wasn't
+			teamName: string | null
+			addTeamRejection: string | null
+	  }
 	| Exclude<Awaited<ReturnType<typeof createTopic>>, { status: "created" }>
 
 /**
@@ -88,6 +99,8 @@ export async function createTopicFromDraft({
 			frequency: topicDraft.frequency,
 			scheduledTime: topicDraft.scheduledTime,
 			scheduledDayOfWeek: topicDraft.scheduledDayOfWeek,
+			scheduledWeekOfMonth: topicDraft.scheduledWeekOfMonth,
+			scheduledTimeZone: topicDraft.scheduledTimeZone,
 			visibility: topicDraft.visibility,
 			maxTopicFindings: topicDraft.maxTopicFindings,
 			isPodcastEnabled: topicDraft.isPodcastEnabled,
@@ -106,6 +119,11 @@ export async function createTopicFromDraft({
 		status: "created",
 		topicId: createTopicResult.id,
 		name: topicDraft.name,
+		// the schedule as it was stored, in UTC if the draft named no time zone
+		scheduleLabel: toScheduleSentence({
+			...topicDraft,
+			scheduledTimeZone: topicDraft.scheduledTimeZone ?? UTC_TIME_ZONE,
+		}),
 		teamName: createTopicResult.team?.teamName ?? null,
 		addTeamRejection: createTopicResult.team?.addTeamRejection ?? null,
 	}

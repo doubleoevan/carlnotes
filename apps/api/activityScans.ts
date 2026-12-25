@@ -6,6 +6,7 @@ import type { TableQuery } from "@carlnotes/contracts/pagination"
 import { toCentsFromDollars } from "@carlnotes/contracts/plans"
 import { db } from "@carlnotes/db"
 import { scans } from "@carlnotes/db/schema/scans"
+import { toScanCostWithPodcastEpisode } from "@carlnotes/db/topicMonthCosts"
 import { and, count, desc, gte, inArray, lte, type SQL, sql } from "drizzle-orm"
 import { toPageWindow, toSortOrder } from "./tableSorts"
 import { startOfUtcMonth } from "./topic/quotas"
@@ -21,10 +22,10 @@ const MONTH_SCAN_COLUMNS = {
 	finishedAt: scans.finishedAt,
 	// set if the user stopped the scan, which the recap line reads
 	stoppedAt: scans.stoppedAt,
-	// what the scan found, kept, and cost
+	// what the scan found and kept, and what it cost with the podcast episode and the film it led to
 	foundCount: scans.foundCount,
 	keptCount: scans.keptCount,
-	costDollars: scans.cost,
+	costDollars: toScanCostWithPodcastEpisode().as("cost_dollars"),
 }
 
 // one of a topic's scans as the queries read it
@@ -41,8 +42,8 @@ export type MonthScanRow = {
 	costDollars: string
 }
 
-// a topic's scans this month, counted and summed, with each scan's cost rounded to cents before the sum
-export type MonthScanTotals = { scanCount: number; foundCount: number; keptCount: number; costCents: number }
+// a topic's scans this month, counted and summed
+export type MonthScanTotals = { scanCount: number; foundCount: number; keptCount: number }
 
 /**
  * Loads the month's scan totals of each topic that has a scan this month, keyed by topic id.
@@ -54,7 +55,6 @@ export async function loadMonthScanTotals(topicIds: string[]): Promise<Map<strin
 			scanCount: count(),
 			foundCount: sql<number>`sum(${scans.foundCount})`.mapWith(Number),
 			keptCount: sql<number>`sum(${scans.keptCount})`.mapWith(Number),
-			costCents: sql<number>`sum(round(${scans.cost} * 100))`.mapWith(Number),
 		})
 		.from(scans)
 		.where(toMonthScansFilter(topicIds))
@@ -121,8 +121,7 @@ export function toActivityScan(scan: Omit<MonthScanRow, "topicId">): ActivitySca
 }
 
 /**
- * Returns the cents of a dollars string, the format that scans.cost is stored in. A null or malformed value reads as
- * zero.
+ * Returns the cents of a dollars string, the format that a cost is stored in. A null or malformed value reads as zero.
  */
 export function toCents(costDollars: string | null): number {
 	const dollarAmount = Number(costDollars)
@@ -142,6 +141,6 @@ function toScanOrder(table: TableQuery): SQL[] {
 		read: sql`${scans.foundCount}`,
 		kept: sql`${scans.keptCount}`,
 		time: sql`${scans.finishedAt} - ${scans.startedAt}`,
-		cost: sql`${scans.cost}`,
+		cost: toScanCostWithPodcastEpisode(),
 	})
 }

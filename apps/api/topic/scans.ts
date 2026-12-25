@@ -25,6 +25,7 @@ import { isAllowed, loadManualScanAuthorization, loadMonthlyBudgetCutoffStatus }
 import { reportManualScanOverage } from "../billing"
 import type { AnalyticsProperties } from "../currentUser"
 import { type AppEnv, currentUser, toAnalyticsProperties } from "../currentUser"
+import { toTopicScan } from "./helpers"
 import { INSPECTION_TOPIC_SCAN_REFUSAL, type InspectionTopicRejection } from "./inspectionTopicEdits"
 import { stopManualScan } from "./stopManualScan"
 
@@ -249,7 +250,7 @@ export const scansRoute = new Hono<AppEnv>()
 	.get("/scans/:id", async (context) => {
 		// the scan with its topic, so the topic's own visibility decides who may read the recap
 		const [scanRow] = await db
-			.select({ scanSummary: scans.scanSummary, sourceResults: scans.sourceResults, topic: topics })
+			.select({ scan: scans, topic: topics })
 			.from(scans)
 			.innerJoin(topics, eq(topics.id, scans.topicId))
 			.where(eq(scans.id, context.req.param("id")))
@@ -262,10 +263,12 @@ export const scansRoute = new Hono<AppEnv>()
 		// the recap, and the source results with costs and failure reasons for the owner and admins alone
 		const canViewOwnerDetails = await isAllowed(userId, "topic:viewOwnerDetails", scanRow.topic)
 		const scanNote: ScanNote = {
-			scanSummary: scanRow.scanSummary,
-			sourceResults: toSourceResultsView(scanRow.sourceResults, canViewOwnerDetails),
+			scanSummary: scanRow.scan.scanSummary,
+			sourceResults: toSourceResultsView(scanRow.scan.sourceResults, canViewOwnerDetails),
 		}
-		return context.json(scanNote)
+
+		// the Scan's row in the Topic page's shape, which a calendar entry opens the note with
+		return context.json({ ...scanNote, scan: toTopicScan(scanRow.scan, canViewOwnerDetails) })
 	})
 	.post("/topics/:id/scan", async (context) => {
 		// reject a signed-out visitor

@@ -1,6 +1,6 @@
 // Topic updates list a window's News Events in pages on Home, profiles and Teams.
 import { z } from "zod"
-import { inspectionKinds, reactionTypes } from "./enums"
+import { inspectionKinds, reactionTypes, scheduleChangeKinds } from "./enums"
 import { findingSearchTopic, topicFinding } from "./findings"
 import { podcastEpisode } from "./podcast"
 import { profileQuery } from "./profiles"
@@ -42,14 +42,33 @@ export const TOPIC_UPDATES_FAILED_TEXT = "Carl couldn't get the news. He'll try 
 export type TopicUpdatesPlace = "home" | "profile" | "team"
 
 // the kinds of News Event, in the order that rows of one time read
-export const newsEventKinds = ["podcastEpisode", "topicPost", "comment", "reaction", "finding"] as const
+export const newsEventKinds = [
+	"podcastEpisode",
+	"topicPost",
+	"comment",
+	"reaction",
+	"finding",
+	"scheduleChange",
+] as const
 
 export type NewsEventKind = (typeof newsEventKinds)[number]
 
 // a person a row names: who wrote, posted, or reacted, or whose Comment the reactions are on
 const newsEventUser = z.object({ userId: z.string(), username: z.string() })
 
-// one row of the news. the id is unique in a read, and the path opens the row's page, Finding, or Comment
+// what a Schedule Change's row changed: a move of one slot to its new start, a skip of one slot by its date in the
+// Topic's time zone, or a move of them all with the schedule sentence it set
+const newsEventScheduleChange = z.object({
+	kind: z.enum(scheduleChangeKinds),
+	movedTo: z.string().nullable(),
+	scheduledSlotDate: z.string().nullable(),
+	scheduleSentence: z.string().nullable(),
+})
+
+export type NewsEventScheduleChange = z.infer<typeof newsEventScheduleChange>
+
+// one row of the news. the id is unique in a read, and the path opens the row's page, Finding, Comment, or the
+// calendar for a Schedule Change
 const newsEvent = z.object({
 	id: z.string(),
 	kind: z.enum(newsEventKinds),
@@ -82,6 +101,8 @@ const newsEvent = z.object({
 	reactionType: z.enum(reactionTypes).nullable(),
 	reactionCount: z.number().nullable(),
 	commentAuthor: newsEventUser.nullable(),
+	// a Schedule Change's row's change. absent on every other kind of row
+	scheduleChange: newsEventScheduleChange.optional(),
 })
 
 export type NewsEvent = z.infer<typeof newsEvent>

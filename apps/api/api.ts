@@ -60,6 +60,7 @@ import { profilesRoute } from "./profiles"
 import { pushDevicesRoute } from "./pushDevices"
 import { apiRateLimiter } from "./rateLimit"
 import { flagContentRoute } from "./report/flagContent"
+import { scanCalendarRoute } from "./scanCalendar/scanCalendarRoute"
 import { searchRoute } from "./search/search"
 import { pageHeadRoute } from "./share/pageHead"
 import { previewCardsRoute } from "./share/previewCardsRoute"
@@ -197,9 +198,10 @@ export const apiRoute = new Hono<AppEnv>()
 	.route("/", unsubscribeRoute)
 	// public: the home's and the topics page's sections. a signed-out visitor gets home and popular, just no "yours"
 	.route("/", topicFeedRoute)
-	// the site search, then the topic routes
+	// the site search, then the topic routes, with the calendar's schedule writes
 	.route("/", searchRoute)
 	.route("/", topicsRoute)
+	.route("/", scanCalendarRoute)
 	.route("/", topicMemoriesRoute)
 	.route("/", topicImagesRoute)
 	.route("/", podcastEpisodeImagesRoute)

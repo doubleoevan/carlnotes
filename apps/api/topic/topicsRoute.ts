@@ -249,6 +249,10 @@ export const topicsRoute = new Hono<AppEnv>()
 		if (updateTopicResult.status === "dailyFrequency") {
 			return context.json({ error: "daily topic limit reached", dailyTopicLimit: updateTopicResult.limit }, 429)
 		}
+		// a schedule saved over another writer's is a conflict
+		if (updateTopicResult.status === "scheduleConflict") {
+			return context.json({ error: "conflict" }, 409)
+		}
 		// a rejected invitee is returned with its email, and a spent invite limit is returned with its error
 		if (updateTopicResult.status === "inviteeRejected") {
 			return context.json({ error: "invitee-not-accepting", email: updateTopicResult.email }, 409)

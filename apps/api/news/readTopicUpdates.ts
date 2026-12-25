@@ -1,5 +1,6 @@
 // One page of Topic updates, ordered by the target's own, Team and subscribed groups.
 
+import { SCAN_CALENDAR_PATH } from "@carlnotes/contracts/scanCalendar"
 import { toCommentPath, toSocialTargetPath, toTopicPostPath } from "@carlnotes/contracts/seo"
 import { toCommentFirstLine } from "@carlnotes/contracts/socialText"
 import { DAY_MS } from "@carlnotes/contracts/time"
@@ -24,6 +25,7 @@ import { z } from "zod"
 import { parseJsonCursor, toJsonCursor } from "../cursors"
 import { loadTopicUpdateFindings } from "../search/findingSearch"
 import { loadNewsEventRows, type NewsEventRow } from "./newsEventRows"
+import { loadNewsScheduleChanges } from "./newsScheduleChanges"
 import { loadTopicUpdatesPodcastEpisodes } from "./topicUpdatesPodcastEpisodes"
 
 // a window as its first read fixed it: the window, the time that read happened at, and each group's row count. a later
@@ -117,12 +119,13 @@ export async function readTopicUpdates({
 			? firstTopicUpdatesPage.newsEventRows
 			: await loadNewsEventRowsFrom({ offset: (page - 1) * pageSize, groupTotals, pageSize }, loadGroupRows)
 	// recheck availability on a fresh window, including cursors issued before availability was recorded
-	const [findingRows, podcastEpisodes, playable] = await Promise.all([
+	const [findingRows, podcastEpisodes, newsScheduleChanges, playable] = await Promise.all([
 		loadTopicUpdateFindings(
 			newsEventRows.flatMap((row) => (row.kind === "finding" && row.findingId ? [row.findingId] : [])),
 			userId,
 		),
 		loadTopicUpdatesPodcastEpisodes(newsEventRows, userId),
+		loadNewsScheduleChanges(newsEventRows),
 		(target.teamId ? undefined : windowCursor?.v) ??
 			hasRecentUpdatesVideo({ topicIds: Object.values(topicIds).flat(), userId, since, until }),
 	])
@@ -132,8 +135,13 @@ export async function readTopicUpdates({
 		recentUpdatesVideoAnchor: anchor,
 		hasRecentUpdatesVideo: playable,
 		newsEvents: newsEventRows.map((row) => {
+			// a Finding's row with its popup data, and a Schedule Change's row with its change
 			const event = toNewsEvent(row)
 			const details = row.kind === "finding" && findingRows.find((item) => item.id === row.findingId)
+			const scheduleChange = newsScheduleChanges.get(row.id)
+			if (scheduleChange) {
+				return { ...event, scheduleChange }
+			}
 			return details ? { ...event, findingDetails: { finding: details.finding, topic: details.topic } } : event
 		}),
 		podcastEpisodes,
@@ -191,7 +199,7 @@ export async function loadNewsEventRowsFrom<Row>(
 }
 
 /**
- * Returns a row as the news shows it, with the path that opens its page, its Finding, or its Comment.
+ * Returns a row as the news shows it, with the path that opens its page, its Finding, its Comment, or the calendar.
  */
 export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEvent {
 	// the page of the row: a Topic Post's own page, a Finding on its Topic's page, a Podcast Episode's page, or the Topic
@@ -221,7 +229,7 @@ export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEven
 		topicName: topic.name,
 		topicInspectionKind: newsEventRow.topicInspectionKind,
 		image,
-		path: newsEventRow.commentId ? toCommentPath(pagePath, newsEventRow.commentId) : pagePath,
+		path: toNewsEventPath(newsEventRow, pagePath),
 		// the Finding and the Podcast Episode the row is about, which its play button reads
 		findingId: newsEventRow.findingId,
 		podcastEpisodeId,
@@ -238,6 +246,14 @@ export function toNewsEvent(newsEventRow: Omit<NewsEventRow, "total">): NewsEven
 				? { userId: commentAuthorUserId, username: commentAuthorUsername }
 				: null,
 	}
+}
+
+// a row's link: a Schedule Change opens the calendar, a Comment opens on its page, and any other row opens its page
+function toNewsEventPath(newsEventRow: Pick<NewsEventRow, "kind" | "commentId">, pagePath: string): string {
+	if (newsEventRow.kind === "scheduleChange") {
+		return SCAN_CALENDAR_PATH
+	}
+	return newsEventRow.commentId ? toCommentPath(pagePath, newsEventRow.commentId) : pagePath
 }
 
 // Only a fresh first page can sign a window that has a playable chapter.

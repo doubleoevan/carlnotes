@@ -1,26 +1,18 @@
-import { type InspectionFrequency, inspectionOwnerFrequency, isEnterprisePlan, type Plan } from "./plans"
-// an inspection Topic's schedule and estimate: when its next scheduled Inspection is due, how many scheduled
-// Inspections the rest of a UTC month holds, and what one Inspection is estimated to cost
+// an inspection Topic's schedule: when its next scheduled Inspection is due, how many scheduled Inspections the rest of
+// a UTC month holds, and its upcoming starts with the retry
 
+import type { DayOfWeek, InspectionKind, ScheduledInspectionFrequency, WeekOfMonth } from "./enums"
+import { INSPECTION_KINDS, type InspectionStatus, type InspectionTrigger } from "./inspections"
+import { type InspectionFrequency, inspectionOwnerFrequency, isEnterprisePlan, type Plan } from "./plans"
 import {
-	type DayOfWeek,
-	daysOfWeek,
-	type InspectionKind,
-	type InspectionModel,
-	type ScheduledInspectionFrequency,
-	type WeekOfMonth,
-} from "./enums"
-import { toPriceWeightedInspectionBytes } from "./inspectionEstimates"
-import { toDefaultInspectionModel } from "./inspectionProviders"
-import type { SucceededInspectionCost } from "./inspectionRepositories"
-import {
-	INSPECTION_KINDS,
-	type InspectionStatus,
-	type InspectionTrigger,
-	MIN_INSPECTION_ESTIMATE_CENTS,
-	toDefaultInspectionEstimateCents,
-} from "./inspections"
-import { DAY_MS } from "./time"
+	SCHEDULED_SLOT_LOOKAHEAD_MS,
+	type ScanSchedule,
+	type ScheduledSlotChange,
+	toScheduledSlots,
+} from "./scanSchedule"
+import { toTimeZoneDateString } from "./scheduleDates"
+import { DAY_MS, toNextUtcMonthStart, UTC_TIME_ZONE } from "./time"
+import { toUpcomingStart, type UpcomingStart } from "./upcomingScans"
 
 // an inspection kind scheduled this many days apart or more has one scheduled Inspection a UTC month
 const MONTHLY_FREQUENCY_DAYS = 28
@@ -28,27 +20,32 @@ const MONTHLY_FREQUENCY_DAYS = 28
 // how long after a failed scheduled Inspection started it is started once more
 const SCHEDULED_RETRY_MS = DAY_MS
 
-// how many weeks after a month's first scheduled weekday the first, second, and third ones fall
-const WEEKS_AFTER_FIRST = { first: 0, second: 1, third: 2 } as const
+// how many lookahead windows the next slot is searched in: five of 93 days reach past the year that skips can cover
+const NEXT_SCHEDULED_SLOT_WINDOW_COUNT = 5
 
 // one of a Topic's Inspections as the schedule reads it
 export type ScheduledInspectionHistoryRow = { trigger: InspectionTrigger; status: InspectionStatus; startedAt: Date }
 
-// the time of day, HH:MM or HH:MM:SS in UTC, the weekday, and which of that weekday's days in a UTC month a monthly kind
-// starts on
+// the time of day as HH:MM or HH:MM:SS, the weekday, which of that weekday's days in a month a monthly kind starts on,
+// and the time zone all of them are read in, UTC if the schedule names none
 export type InspectionSchedule = {
 	scheduledFrequency?: ScheduledInspectionFrequency | null
 	scheduledTime: string
 	scheduledDayOfWeek: DayOfWeek
 	scheduledWeekOfMonth: WeekOfMonth
+	scheduledTimeZone?: string
 }
 
-// a Topic's kind, its schedule, and its Inspections, newest first, with the moment the schedule is read at
+// a Topic's kind, its schedule, its moves and skips, and its Inspections, newest first, with the moment the schedule
+// is read at
 export type InspectionScheduleOptions = {
 	plan?: Plan
 	hasInstallation?: boolean
 	inspectionKind: InspectionKind
 	schedule: InspectionSchedule
+
+	// the moves and skips of its Scheduled Slots, none if it has none
+	scheduleChanges?: ScheduledSlotChange[]
 	inspectionHistory: ScheduledInspectionHistoryRow[]
 	now: Date
 }
@@ -59,11 +56,47 @@ function effectiveInspectionFrequency({
 	inspectionKind,
 	hasInstallation,
 	schedule,
-}: Omit<InspectionScheduleOptions, "now">): InspectionFrequency | undefined {
+}: Pick<InspectionScheduleOptions, "plan" | "inspectionKind" | "hasInstallation" | "schedule">):
+	| InspectionFrequency
+	| undefined {
 	if ((!plan || !isEnterprisePlan(plan)) && !schedule.scheduledFrequency) {
 		return usesLegacyMonthlySchedule(inspectionKind) ? "monthly" : undefined
 	}
 	return inspectionOwnerFrequency(plan ?? "unknown", inspectionKind, !!hasInstallation, schedule.scheduledFrequency)
+}
+
+/**
+ * Returns an inspection Topic's schedule as its Scheduled Slots read it, or null for a Topic that starts on a push or
+ * after its kind's days, which has no Scheduled Slots.
+ */
+export function toInspectionScanSchedule(
+	options: Pick<InspectionScheduleOptions, "plan" | "inspectionKind" | "hasInstallation"> & {
+		schedule: InspectionSchedule & { scheduleSetAt: Date }
+	},
+): ScanSchedule | null {
+	// only a weekly or a monthly Inspection has slots
+	const frequency = effectiveInspectionFrequency(options)
+	if (frequency !== "weekly" && frequency !== "monthly") {
+		return null
+	}
+	return { ...toScheduledSlotSchedule(options.schedule, frequency), scheduleSetAt: options.schedule.scheduleSetAt }
+}
+
+// an inspection schedule as its Scheduled Slots read it at a weekly or a monthly frequency: in UTC if it names no
+// time zone, and with no biweekly week start
+function toScheduledSlotSchedule(
+	schedule: InspectionSchedule,
+	frequency: "weekly" | "monthly",
+): Omit<ScanSchedule, "scheduleSetAt"> {
+	const { scheduledTime, scheduledDayOfWeek, scheduledWeekOfMonth, scheduledTimeZone } = schedule
+	return {
+		frequency,
+		scheduledTime,
+		scheduledDayOfWeek,
+		scheduledWeekOfMonth,
+		scheduledTimeZone: scheduledTimeZone ?? UTC_TIME_ZONE,
+		scheduledWeekStart: null,
+	}
 }
 
 /** Returns the next scheduled start in UTC, including one retry after a failed scheduled inspection. */
@@ -77,11 +110,12 @@ export function toNextScheduledInspectionAt(options: Omit<InspectionScheduleOpti
 
 	// a manual start cannot erase the next weekly slot
 	const frequency = effectiveInspectionFrequency(options)
+	const scheduleChanges = options.scheduleChanges ?? []
 	if (frequency === "push") {
 		return new Date(8_640_000_000_000_000)
 	}
 	if (frequency === "weekly") {
-		return nextWeeklyInspection(inspectionHistory, schedule)
+		return nextWeeklyInspection(inspectionHistory, schedule, scheduleChanges)
 	}
 
 	// the kind's frequency, and when the latest Inspection started
@@ -93,9 +127,10 @@ export function toNextScheduledInspectionAt(options: Omit<InspectionScheduleOpti
 		previousInspection !== undefined &&
 		isFailedScheduled(previousInspection) &&
 		(frequency === "monthly"
-			? startedMs < toNextMonthlyScheduledMoment(previousInspection.startedAt.getTime(), schedule).getTime()
+			? startedMs < toNextScheduledMs(previousInspection.startedAt.getTime(), "monthly", schedule, scheduleChanges)
 			: startedMs - previousInspection.startedAt.getTime() < frequencyMs)
-	// the retry starts a day after the failed Inspection
+
+	// the retry, a day after the failed start
 	if (isFailedScheduled(latestInspection) && !isRetry) {
 		return new Date(startedMs + SCHEDULED_RETRY_MS)
 	}
@@ -105,49 +140,101 @@ export function toNextScheduledInspectionAt(options: Omit<InspectionScheduleOpti
 	if (frequency !== "monthly") {
 		return new Date(startedMs + frequencyMs)
 	}
-	const nextMoment = toNextMonthlyScheduledMoment(startedMs, schedule)
-	return hasScheduledInspectionInMonth(inspectionHistory, nextMoment)
-		? toNextMonthlyScheduledMoment(nextMoment.getTime(), schedule)
-		: nextMoment
+	const nextMomentMs = toNextScheduledMs(startedMs, "monthly", schedule, scheduleChanges)
+	return new Date(
+		hasScheduledInspectionInMonth(inspectionHistory, new Date(nextMomentMs), schedule)
+			? toNextScheduledMs(nextMomentMs, "monthly", schedule, scheduleChanges)
+			: nextMomentMs,
+	)
 }
 
 /**
- * Returns the moment a monthly kind's scheduled Inspection of a UTC month is due: the month's first, second, third, or
- * last scheduled weekday at the scheduled time, in UTC.
+ * Returns an inspection Topic's upcoming starts inside a range: the one retry after a failed scheduled Inspection, the
+ * next scheduled start and each one after it, and the skipped slots of a weekly or a monthly schedule. A Topic that
+ * starts on a push has none.
  */
-export function toMonthlyScheduledMoment({
-	year,
-	month,
-	schedule,
-}: {
-	year: number
-	month: number
-	schedule: InspectionSchedule
-}): Date {
-	// the scheduled time's hours and minutes, and the scheduled weekday's number
-	const [hours = 0, minutes = 0] = schedule.scheduledTime.split(":").map(Number)
-	const weekday = daysOfWeek.indexOf(schedule.scheduledDayOfWeek)
-
-	// the last one counts back from the month's last day
-	if (schedule.scheduledWeekOfMonth === "last") {
-		const lastDate = new Date(Date.UTC(year, month + 1, 0))
-		const daysBeforeLast = (lastDate.getUTCDay() - weekday + 7) % 7
-		return new Date(Date.UTC(year, month, lastDate.getUTCDate() - daysBeforeLast, hours, minutes))
+export function toUpcomingInspectionStarts(
+	options: InspectionScheduleOptions & { from: Date; to: Date },
+): UpcomingStart[] {
+	// a Topic that starts on a push has no scheduled start
+	const frequency = effectiveInspectionFrequency(options)
+	if (frequency === "push") {
+		return []
 	}
 
-	// the first, second, or third one counts on from the month's 1st
-	const daysAfterFirst = (weekday - new Date(Date.UTC(year, month, 1)).getUTCDay() + 7) % 7
-	const weeksAfterFirst = WEEKS_AFTER_FIRST[schedule.scheduledWeekOfMonth]
-	return new Date(Date.UTC(year, month, 1 + daysAfterFirst + 7 * weeksAfterFirst, hours, minutes))
+	// the next start, now for a Topic with no Inspection yet, and whether it retries the latest scheduled Inspection
+	const { inspectionKind, inspectionHistory, schedule, from, to, now } = options
+	const nextAtMs = toNextScheduledInspectionAt(options).getTime()
+	const nextStartMs = nextAtMs === 0 ? now.getTime() : nextAtMs
+	const latestScheduledInspection = inspectionHistory.find((inspection) => inspection.trigger === "scheduled")
+
+	// the retry, if the next start is one and falls inside the range
+	const isRetry =
+		latestScheduledInspection?.status === "failed" &&
+		nextStartMs === latestScheduledInspection.startedAt.getTime() + SCHEDULED_RETRY_MS
+	const retryStarts: UpcomingStart[] =
+		isRetry && nextStartMs >= from.getTime() && nextStartMs < to.getTime()
+			? [{ scheduledSlotDate: null, startsAt: new Date(nextStartMs), state: "retry" }]
+			: []
+
+	// a weekly or a monthly schedule's slots from the next start on, after a retry, and its skipped slots
+	if (frequency === "weekly" || frequency === "monthly") {
+		const scheduledSlots = toScheduledSlots({
+			schedule: toScheduledSlotSchedule(schedule, frequency),
+			scheduleChanges: options.scheduleChanges ?? [],
+			from,
+			to,
+		})
+		const firstScheduledSlotMs = isRetry ? nextStartMs + 1 : nextStartMs
+		const scheduledSlotStarts = scheduledSlots
+			.filter((scheduledSlot) => scheduledSlot.isSkipped || scheduledSlot.startsAt.getTime() >= firstScheduledSlotMs)
+			.map(toUpcomingStart)
+		return [...retryStarts, ...scheduledSlotStarts].sort(
+			(left, right) => left.startsAt.getTime() - right.startsAt.getTime(),
+		)
+	}
+
+	// any other kind starts every number of its days after the next start
+	const frequencyMs = INSPECTION_KINDS[inspectionKind].frequencyDays * DAY_MS
+	const intervalStarts: UpcomingStart[] = []
+
+	// after a retry, the next one waits the kind's days from it
+	const firstStartMs = nextStartMs + (isRetry ? frequencyMs : 0)
+	for (let startsAtMs = firstStartMs; startsAtMs < to.getTime(); startsAtMs += frequencyMs) {
+		// a start before the range is left out
+		if (startsAtMs >= from.getTime()) {
+			intervalStarts.push({ scheduledSlotDate: null, startsAt: new Date(startsAtMs), state: "scheduled" })
+		}
+	}
+	return [...retryStarts, ...intervalStarts]
 }
 
-// the first monthly scheduled moment after a moment: the one of its own month, or else the next month's
-function toNextMonthlyScheduledMoment(afterMs: number, schedule: InspectionSchedule): Date {
-	const after = new Date(afterMs)
-	const year = after.getUTCFullYear()
-	const month = after.getUTCMonth()
-	const monthMoment = toMonthlyScheduledMoment({ year, month, schedule })
-	return monthMoment.getTime() > afterMs ? monthMoment : toMonthlyScheduledMoment({ year, month: month + 1, schedule })
+// the first scheduled moment of a weekly or monthly schedule after a moment, with its moves applied and its skips left
+// out, in milliseconds. Skips reach at most a year ahead, so the lookahead windows that follow the moment always find
+// one. If none does, the last window's end is returned
+function toNextScheduledMs(
+	afterMs: number,
+	frequency: "weekly" | "monthly",
+	schedule: InspectionSchedule,
+	scheduleChanges: ScheduledSlotChange[],
+): number {
+	// each window in turn, until one holds a slot that is not skipped
+	const scheduledSlotSchedule = toScheduledSlotSchedule(schedule, frequency)
+	const searchStartMs = afterMs + 1
+	for (let windowIndex = 0; windowIndex < NEXT_SCHEDULED_SLOT_WINDOW_COUNT; windowIndex++) {
+		const windowStartMs = searchStartMs + windowIndex * SCHEDULED_SLOT_LOOKAHEAD_MS
+		const scheduledSlots = toScheduledSlots({
+			schedule: scheduledSlotSchedule,
+			scheduleChanges,
+			from: new Date(windowStartMs),
+			to: new Date(windowStartMs + SCHEDULED_SLOT_LOOKAHEAD_MS),
+		})
+		const nextSlot = scheduledSlots.find((scheduledSlot) => !scheduledSlot.isSkipped)
+		if (nextSlot) {
+			return nextSlot.startsAt.getTime()
+		}
+	}
+	return searchStartMs + NEXT_SCHEDULED_SLOT_WINDOW_COUNT * SCHEDULED_SLOT_LOOKAHEAD_MS
 }
 
 /**
@@ -163,7 +250,7 @@ export function usesLegacyMonthlySchedule(inspectionKind: InspectionKind): boole
 export function hasReachedMonthlyInspectionLimit(options: InspectionScheduleOptions): boolean {
 	return (
 		effectiveInspectionFrequency(options) === "monthly" &&
-		hasScheduledInspectionInMonth(options.inspectionHistory, options.now)
+		hasScheduledInspectionInMonth(options.inspectionHistory, options.now, options.schedule)
 	)
 }
 
@@ -178,19 +265,23 @@ export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOp
 
 	// a Topic next due after the month ends has none left in it
 	const { inspectionKind, now } = scheduleOptions
-	const nextMonthStartMs = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+	const nextMonthStartMs = toNextUtcMonthStart(now).getTime()
 	const nextDueMs = toNextScheduledInspectionAt(scheduleOptions).getTime()
 	if (nextDueMs >= nextMonthStartMs) {
 		return 0
 	}
 
-	// Use the calendar for weekly forecasts, including a due retry and month boundaries.
+	// a weekly kind has the next one due and each later slot before the month ends, a skipped one left out
 	const { schedule } = scheduleOptions
 	const frequency = effectiveInspectionFrequency(scheduleOptions)
 	if (frequency === "weekly") {
-		const after = Math.max(now.getTime(), nextDueMs)
-		const following = weeklyMoment(after, schedule)
-		return 1 + Math.max(0, Math.ceil((nextMonthStartMs - following) / (7 * DAY_MS)))
+		const laterScheduledSlots = toScheduledSlots({
+			schedule: toScheduledSlotSchedule(schedule, frequency),
+			scheduleChanges: scheduleOptions.scheduleChanges ?? [],
+			from: new Date(Math.max(now.getTime(), nextDueMs) + 1),
+			to: new Date(nextMonthStartMs),
+		})
+		return 1 + laterScheduledSlots.filter((scheduledSlot) => !scheduledSlot.isSkipped).length
 	}
 
 	// a monthly kind has one, and a kind scheduled more often has one for each of its days left in the month
@@ -201,147 +292,20 @@ export function toScheduledInspectionCount(scheduleOptions: InspectionScheduleOp
 	return 1 + Math.floor((nextMonthStartMs - 1 - Math.max(nextDueMs, now.getTime())) / (frequencyDays * DAY_MS))
 }
 
-/**
- * Prices each subject by weighted bytes and adds finishing costs. Tech Stack uses up to three complete totals.
- */
-export function toInspectionEstimateCents({
-	inspectionKind,
-	inspectionModel,
-	defaultInspectionModel,
-	succeededInspectionCosts,
-	inspectableBytes,
-	scopeBytes,
-}: {
-	scopeBytes?: Record<string, number>
-	inspectionKind: InspectionKind
-	inspectionModel?: InspectionModel
-	defaultInspectionModel: InspectionModel
-	succeededInspectionCosts: SucceededInspectionCost[]
-	inspectableBytes: number
-}): number {
-	// Price script and film work independently of source volume.
-	const selectedInspectionModel = inspectionModel ?? toDefaultInspectionModel(inspectionKind, defaultInspectionModel)
-	const defaultEstimateCents = toDefaultInspectionEstimateCents({
-		inspectionKind,
-		inspectableBytes,
-		inspectionModel: selectedInspectionModel,
-		defaultInspectionModel,
-	})
-	// Use complete package totals for Tech Stack.
-	if (inspectionKind === "upgrades") {
-		const completedCostsCents = succeededInspectionCosts
-			.slice(0, 3)
-			.map((completedInspectionCost) => completedInspectionCost.totalCostDollars * 100)
-		return completedCostsCents.length
-			? Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(mean(completedCostsCents)))
-			: defaultEstimateCents
-	}
-	// Price only the planned subjects at their expected sizes.
-	const projectedSubjectBytes = projectInspectionBytes(inspectionKind, inspectableBytes)
-	const selectedSubjectBytes = scopeBytes ?? projectedSubjectBytes
-	const fixedEstimateCents = toDefaultInspectionEstimateCents({
-		inspectionKind,
-		inspectableBytes: 0,
-		inspectionModel: selectedInspectionModel,
-		defaultInspectionModel,
-	})
-	const priceSubjectBytes = (subjectBytes: number): number =>
-		toPriceWeightedInspectionBytes(subjectBytes, selectedInspectionModel)
-	// Compare work with completed reads on the same route.
-	const projectedWeightedBytes = Object.values(projectedSubjectBytes).reduce(
-		(weightedByteCount, subjectBytes) => weightedByteCount + priceSubjectBytes(subjectBytes),
-		0,
-	)
-	const comparableInspections = succeededInspectionCosts
-		.filter(
-			(completedInspectionCost) =>
-				completedInspectionCost.finderDollars !== undefined &&
-				completedInspectionCost.subjectBytes &&
-				Object.values(completedInspectionCost.subjectBytes).some((subjectBytes) => subjectBytes > 0) &&
-				completedInspectionCost.finderDollars > 0 &&
-				completedInspectionCost.totalCostDollars >= completedInspectionCost.finderDollars,
-		)
-		.slice(0, 3)
-	// The fitted rate already includes overlapping areas per repository megabyte.
-	if (!comparableInspections.length) {
-		return Object.values(selectedSubjectBytes).some((bytes) => bytes > 0) ? defaultEstimateCents : fixedEstimateCents
-	}
-	const finishingCostsCents = comparableInspections.map(
-		(completedInspectionCost) =>
-			(completedInspectionCost.totalCostDollars - (completedInspectionCost.finderDollars ?? 0)) * 100,
-	)
-	// Learn one rate per shared subject, or use the complete aggregate of a known legacy roster.
-	let estimatedCents = mean(finishingCostsCents)
-	for (const [inspectionSubject, subjectBytes] of Object.entries(selectedSubjectBytes)) {
-		if (!subjectBytes) {
-			continue
-		}
-		// Recover a unit cost from each comparable read.
-		const centsPerWeightedByte = comparableInspections.flatMap((completedInspectionCost) => {
-			const previousSubjectBytes = completedInspectionCost.subjectBytes?.[inspectionSubject] ?? 0
-			if (!previousSubjectBytes) {
-				return []
-			}
-			// Keep measured zero-dollar subjects free.
-			const subjectDollars = completedInspectionCost.subjectDollars?.[inspectionSubject]
-			if (subjectDollars !== undefined && subjectDollars >= 0) {
-				return [(100 * subjectDollars) / priceSubjectBytes(previousSubjectBytes)]
-			}
-
-			// Distribute legacy totals over their original subjects.
-			const previousWeightedBytes = Object.values(completedInspectionCost.subjectBytes ?? {}).reduce(
-				(weightedByteCount, priorSubjectBytes) => weightedByteCount + priceSubjectBytes(priorSubjectBytes),
-				0,
-			)
-			return previousWeightedBytes ? [(100 * (completedInspectionCost.finderDollars ?? 0)) / previousWeightedBytes] : []
-		})
-		// Use the fitted rate for a subject absent from history.
-		const defaultRate = projectedWeightedBytes
-			? (defaultEstimateCents - fixedEstimateCents) / projectedWeightedBytes
-			: 0
-		const subjectRate = centsPerWeightedByte.length ? mean(centsPerWeightedByte) : defaultRate
-		estimatedCents += priceSubjectBytes(subjectBytes) * subjectRate
-	}
-	// Round once after combining all subjects.
-	return Math.max(MIN_INSPECTION_ESTIMATE_CENTS, Math.ceil(Number(estimatedCents.toFixed(6))))
-}
-
-// Preserve a documented per-kind mix when only the repository tree is available.
-function projectInspectionBytes(inspectionKind: InspectionKind, inspectableBytes: number): Record<string, number> {
-	const subjectFractions: Record<string, number> = {
-		databaseQueries: 0.599,
-		frontendRenderingAndBundle: 0.099,
-		concurrencyAndJobs: 0.347,
-		aiCalls: 0.122,
-		capacityAndDeploys: 0.087,
-		agentReadiness: 0.732,
-		accessControl: 0.932,
-		inputHandling: 0.932,
-		cryptography: 0.538,
-		configuration: 0.9,
-		secrets: 0.925,
-		injection: 0.888,
-	}
-	return Object.fromEntries(
-		INSPECTION_KINDS[inspectionKind].subjects.map((subjectName) => [
-			subjectName,
-			Math.ceil(inspectableBytes * (subjectFractions[subjectName] ?? 1)),
-		]),
-	)
-}
-
-function mean(numbers: number[]): number {
-	return numbers.reduce((runningTotal, sampleValue) => runningTotal + sampleValue, 0) / numbers.length
-}
-
-// whether a scheduled Inspection that succeeded or is under way started in a moment's UTC month
-function hasScheduledInspectionInMonth(inspectionHistory: ScheduledInspectionHistoryRow[], moment: Date): boolean {
+// whether a scheduled Inspection that succeeded or is under way started in a moment's month, in the schedule's time
+// zone
+function hasScheduledInspectionInMonth(
+	inspectionHistory: ScheduledInspectionHistoryRow[],
+	moment: Date,
+	schedule: InspectionSchedule,
+): boolean {
+	const timeZone = schedule.scheduledTimeZone ?? UTC_TIME_ZONE
+	const month = toTimeZoneDateString(moment, timeZone).slice(0, 7)
 	return inspectionHistory.some(
 		(inspection) =>
 			inspection.trigger === "scheduled" &&
 			inspection.status !== "failed" &&
-			inspection.startedAt.getUTCFullYear() === moment.getUTCFullYear() &&
-			inspection.startedAt.getUTCMonth() === moment.getUTCMonth(),
+			toTimeZoneDateString(inspection.startedAt, timeZone).slice(0, 7) === month,
 	)
 }
 
@@ -350,30 +314,29 @@ function isFailedScheduled(inspection: ScheduledInspectionHistoryRow): boolean {
 	return inspection.trigger === "scheduled" && inspection.status === "failed"
 }
 
-// The first selected UTC weekday and time strictly after the previous start.
-function weeklyMoment(after: number, schedule: InspectionSchedule): number {
-	const date = new Date(after)
-	const [hours = 0, minutes = 0] = schedule.scheduledTime.split(":").map(Number)
-	const days = (daysOfWeek.indexOf(schedule.scheduledDayOfWeek) - date.getUTCDay() + 7) % 7
-	const slot = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days, hours, minutes)
-	return slot > after ? slot : slot + 7 * DAY_MS
-}
-
 // Retry at most once per scheduled slot. Ignore interleaved manual starts for retry identity.
-function nextWeeklyInspection(history: ScheduledInspectionHistoryRow[], schedule: InspectionSchedule): Date {
-	// the latest two scheduled Inspections, or the latest Inspection if none was scheduled
+function nextWeeklyInspection(
+	history: ScheduledInspectionHistoryRow[],
+	schedule: InspectionSchedule,
+	scheduleChanges: ScheduledSlotChange[],
+): Date {
+	// a Topic with no Inspection is due now
 	const [latest, previous] = history.filter((entry) => entry.trigger === "scheduled")
 	const anchor = latest ?? history[0]
 	if (!anchor) {
 		return new Date(0)
 	}
-	// retry a failed scheduled Inspection a day later unless it was the retry itself
+
+	// a failed scheduled Inspection is retried a day later, unless it was that retry itself
 	const start = anchor.startedAt.getTime()
 	const retried =
-		previous && isFailedScheduled(previous) && start < weeklyMoment(previous.startedAt.getTime(), schedule)
+		previous &&
+		isFailedScheduled(previous) &&
+		start < toNextScheduledMs(previous.startedAt.getTime(), "weekly", schedule, scheduleChanges)
 	if (latest && isFailedScheduled(latest) && !retried) {
 		return new Date(start + SCHEDULED_RETRY_MS)
 	}
-	// otherwise the next weekly slot after the latest start
-	return new Date(weeklyMoment(start, schedule))
+
+	// otherwise the next weekly slot that is not skipped
+	return new Date(toNextScheduledMs(start, "weekly", schedule, scheduleChanges))
 }

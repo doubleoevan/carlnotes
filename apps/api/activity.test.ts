@@ -29,8 +29,8 @@ test("toCents converts the dollars string and zeroes malformed values", () => {
 	expect(toCents("not a number")).toBe(0)
 })
 
-// each owned topic includes its month scan count, cost sum, and subtable rows
-test("toActivityTopics groups the newest scans per topic and shows the month's totals", () => {
+// each owned topic includes its month scan totals, its month cost, and subtable rows
+test("toActivityTopics groups the newest scans per topic and shows the month's totals and cost", () => {
 	const topicRows = [
 		{
 			id: "t1",
@@ -42,6 +42,7 @@ test("toActivityTopics groups the newest scans per topic and shows the month's t
 			frequency: "daily" as const,
 			createdAt: new Date("2026-07-01T00:00:00Z"),
 			updatedAt: new Date("2026-07-20T00:00:00Z"),
+			monthCostDollars: "0.35",
 		},
 		{
 			id: "t2",
@@ -53,6 +54,7 @@ test("toActivityTopics groups the newest scans per topic and shows the month's t
 			frequency: "weekly" as const,
 			createdAt: new Date("2026-07-02T00:00:00Z"),
 			updatedAt: new Date("2026-07-02T00:00:00Z"),
+			monthCostDollars: "0",
 		},
 	]
 	const scanRows = [
@@ -88,11 +90,12 @@ test("toActivityTopics groups the newest scans per topic and shows the month's t
 	const [agents, quiet] = toActivityTopics({
 		topicRows,
 		scanRows,
-		scanTotalsByTopic: new Map([["t1", { scanCount: 60, foundCount: 700, keptCount: 90, costCents: 35 }]]),
+		scanTotalsByTopic: new Map([["t1", { scanCount: 60, foundCount: 700, keptCount: 90 }]]),
 		subscriberCountByTopic: new Map([["t1", 3]]),
 	})
 
-	// the topic's figures count every scan of the month, past the newest ones the row holds
+	// the topic's figures count every scan of the month, past the newest ones the row holds, and its cost is the cost read
+	// every page shares
 	expect(agents?.monthScanCount).toBe(60)
 	expect(agents?.monthFoundCount).toBe(700)
 	expect(agents?.monthKeptCount).toBe(90)
@@ -146,6 +149,7 @@ function ownedTopicRow(topicId: string): Parameters<typeof toActivityTopics>[0][
 		frequency: "weekly",
 		createdAt: new Date("2026-07-01T00:00:00Z"),
 		updatedAt: new Date("2026-07-01T00:00:00Z"),
+		monthCostDollars: "0",
 	}
 }
 
