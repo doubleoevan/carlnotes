@@ -2,6 +2,7 @@
 // Skip files outside the snapshot and keep unresolved findings open. Save each paid result with its cost.
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import { MODULE_SYMBOL_NAME } from "@carlnotes/contracts/inspectionFindings"
+import { COMPONENT_PATH_PATTERN } from "./componentFiles"
 import type { InspectionRecheckResult } from "./inspectionCheckpoint"
 import { holdsSymbolName, readSymbolLines, type SymbolLines } from "./inspectionFindingFingerprint"
 import { currentGuidanceEvidence, type SnapshotEvidence } from "./inspectionGuidanceEvidence"
@@ -104,10 +105,16 @@ export function verifyStoredEvidence(
 		return "possiblyMoved"
 	}
 
+	// A component can take its name from the path without spelling it anywhere in the file.
+	const hasMatchingComponentSymbol =
+		COMPONENT_PATH_PATTERN.test(inspectionFinding.filePath) &&
+		snapshotEvidence.mapFilesByPath
+			.get(inspectionFinding.filePath)
+			?.symbols.some((symbol) => symbol.name === inspectionFinding.symbolName)
 	// Look for a moved symbol before treating it as absent.
 	if (
 		!treePaths.has(inspectionFinding.filePath) ||
-		(fileText !== undefined && !holdsFindingSymbol(fileText, inspectionFinding))
+		(fileText !== undefined && !hasMatchingComponentSymbol && !holdsFindingSymbol(fileText, inspectionFinding))
 	) {
 		// A matching name elsewhere can be a move or an unrelated namesake. Neither proves a fix.
 		if (inspectionFinding.symbolName === MODULE_SYMBOL_NAME) {

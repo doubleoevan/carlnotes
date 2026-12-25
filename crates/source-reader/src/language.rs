@@ -3,6 +3,7 @@
 use ast_grep_language::{LanguageExt, SupportLang};
 use tree_sitter::Language;
 
+use crate::component_syntax::component_script::ComponentFramework;
 use crate::repository_path::to_file_name;
 
 /// Says how the source reader reads a language.
@@ -10,6 +11,9 @@ use crate::repository_path::to_file_name;
 pub enum LanguageSupport {
     /// Reads syntax with a grammar for symbols, imports, calls and syntax rules.
     Syntax(SyntaxLanguage),
+    /// Reads a component's scripts and its template as one script. A component in a language with no grammar is read
+    /// as lines.
+    Component(ComponentFramework),
     /// Reads lines with text rules.
     Lines,
     /// Reads lines with text rules, and the types of C# files that the page names.
@@ -155,10 +159,15 @@ pub fn to_file_language(path: &str) -> FileLanguage {
         };
     }
 
-    // read every other language as lines
+    // read a component as a script, and every other language as lines
+    let support = match extension {
+        "vue" => LanguageSupport::Component(ComponentFramework::Vue),
+        "svelte" => LanguageSupport::Component(ComponentFramework::Svelte),
+        _ => LanguageSupport::Lines,
+    };
     FileLanguage {
         name: to_line_language_name(&file_name, extension),
-        support: LanguageSupport::Lines,
+        support,
     }
 }
 

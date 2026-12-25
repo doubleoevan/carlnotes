@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 /// Lists the suffixes that an import can leave out. The search tries each suffix in this order.
-const MODULE_SUFFIXES: [&str; 22] = [
+const MODULE_SUFFIXES: [&str; 25] = [
     "",
     ".ts",
     ".tsx",
@@ -26,6 +26,10 @@ const MODULE_SUFFIXES: [&str; 22] = [
     "/index.d.ts",
     "/index.mjs",
     "/index.mts",
+    // Vue's older build tools find a component without its extension
+    ".vue",
+    "/index.vue",
+    ".svelte",
 ];
 
 /// Lists the source extensions that a built extension can stand for, as TypeScript resolves them.

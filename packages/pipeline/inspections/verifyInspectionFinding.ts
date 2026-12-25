@@ -1,6 +1,7 @@
 // code's verification of a reported Inspection Finding against the snapshot, with no model: its fields and their
 // limits, its finding type, its subject, its file, its line range, its focus line, and its symbol. a refusal returns a
 // reason the model can correct, and a repeat report of a fingerprint replaces the first report's fields
+
 import type { InspectionKind } from "@carlnotes/contracts/enums"
 import type { InspectionFindingSeverity } from "@carlnotes/contracts/inspectionFindings"
 import {
@@ -11,6 +12,7 @@ import {
 	isPerformanceControlSubject,
 } from "@carlnotes/contracts/inspections"
 import type { SourceReaderCandidate } from "@carlnotes/contracts/sourceReader"
+import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFiles"
 import type { InspectionDecision } from "./inspectionDecisions"
 import { toFileLines, toInspectionFindingFingerprint } from "./inspectionFindingFingerprint"
 import { verifyFindingLocations } from "./inspectionFindingLocations"
@@ -119,7 +121,13 @@ export function verifyInspectionFinding({
 
 	// refuse a finding type outside the kind's
 	const { findingType, subject } = parsedReport.data
-	const kindFindingTypes: readonly string[] = INSPECTION_KINDS[inspectionKind].findingTypes
+	const kindFindingTypes: readonly string[] = listSnapshotFindingTypes(
+		inspectionKind,
+		inspectionKind === "performance" &&
+			// A partial map can omit a component that still enables the loader's finding type.
+			(snapshotFiles.keys().some((filePath) => COMPONENT_PATH_PATTERN.test(filePath)) ||
+				!!mapFilesByPath?.keys().some((filePath) => COMPONENT_PATH_PATTERN.test(filePath))),
+	)
 	if (!isInspectionFindingType(findingType, kindFindingTypes)) {
 		return { status: "refused", reason: `findingType must be one of: ${kindFindingTypes.join(", ")}` }
 	}

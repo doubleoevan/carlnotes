@@ -188,6 +188,14 @@ test("the path filter reads a folder below a source root as a package and keeps 
 	expect(inspectionPathExclusion("src/main/kotlin/.gradle/Accessors.kt")).toBe("generated")
 })
 
+test.each([".nuxt", ".output", ".svelte-kit"])("exclude generated framework output under %s", (folder) => {
+	// Keep similarly named source directories at the root and in workspaces.
+	for (const root of ["", "apps/web/"]) {
+		expect(inspectionPathExclusion(`${root}${folder}/Page.vue`)).toBe("generated")
+		expect(inspectionPathExclusion(`${root}${folder}-source/Page.vue`)).toBeUndefined()
+	}
+})
+
 test("the path filter excludes the Gradle cache folder and generated source folders, and keeps the gradle folder", () => {
 	const excludedPaths = [
 		".gradle/8.5/kotlin-dsl/Accessors.kt",

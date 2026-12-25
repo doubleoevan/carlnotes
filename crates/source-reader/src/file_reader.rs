@@ -3,6 +3,9 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use crate::component_syntax::component_script::ComponentScript;
+use crate::component_syntax::imported_tags::list_imported_tags;
+use crate::component_syntax::security_checks::path_is_framework_script;
 use crate::content_hash::to_content_hash;
 use crate::csharp_syntax::async_names::parse_csharp;
 use crate::csharp_syntax::csharp_file_reader::CSharpFileReader;
@@ -17,7 +20,7 @@ use crate::language::{FileLanguage, LanguageSupport, SyntaxLanguage, to_file_lan
 use crate::name_table::SharedNames;
 use crate::package_call_sites::go_call_sites::{GoSyntax, list_go_call_sites};
 use crate::package_call_sites::imported_calls::{ScriptSyntax, list_imported_calls};
-use crate::package_call_sites::script_call_sites::list_script_call_sites;
+use crate::package_call_sites::script_call_sites::{add_tag_call_sites, list_script_call_sites};
 use crate::package_manifests::composer_json::read_composer_json;
 use crate::package_manifests::go_mod::{read_go_mod, read_go_work};
 use crate::package_manifests::gradle_build::read_gradle_build;
@@ -31,7 +34,7 @@ use crate::python_syntax::{PythonChecks, manifests::python_manifest, read_python
 use crate::read_request::InspectionKind;
 use crate::read_result::{PackageManifest, SourceFile, UnreadReason, remove_repeated_candidates};
 use crate::reading_linker::ReadingLinker;
-use crate::repository_map::file_imports::{add_calls, add_go_imports, add_imports};
+use crate::repository_map::file_imports::{add_calls, add_go_imports, add_imports, add_tag_calls};
 use crate::repository_map::go_file_names::GoFileNames;
 use crate::repository_map::go_symbols::list_go_symbols;
 use crate::repository_map::line_symbols::LineSymbols;
@@ -77,6 +80,8 @@ pub struct FileReader {
     is_quality: bool,
     /// Lists the files of the stream that belong to another part of a split read.
     pub declaration_paths: HashSet<String>,
+    /// Select checks that depend on the component's template.
+    inspection_kind: InspectionKind,
 }
 
 impl FileReader {
@@ -101,6 +106,7 @@ impl FileReader {
             jvm_names: SharedNames::default(),
             jvm_rule_files: JvmRuleFiles::load(inspection_kind)?,
             php_file_reader: PhpFileReader::load(inspection_kind)?,
+            inspection_kind,
             is_quality: inspection_kind == InspectionKind::Quality,
             declaration_paths: HashSet::new(),
             should_read_packages: matches!(inspection_kind, InspectionKind::Quality | InspectionKind::Upgrades),
@@ -183,14 +189,45 @@ impl FileReader {
         file_reading.package_manifest = package_manifest.flatten().or(build_file.flatten()).map(Box::new);
 
         // read a language with a grammar as syntax and any other language as lines. a manifest alone ends here
+        let mut component_script = match support {
+            LanguageSupport::Component(framework) => Some(ComponentScript::read(source_text, framework)),
+            _ => None,
+        };
         let parsed_root = match support {
             LanguageSupport::Syntax(SyntaxLanguage::CSharp) => {
                 Some((SyntaxLanguage::CSharp, Rc::new(parse_csharp(source_text)?)))
             }
             LanguageSupport::Syntax(language) => Some((language, parse_file(source_text, language)?)),
+            LanguageSupport::Component(_) => component_script
+                .as_mut()
+                .and_then(|script| Some((script.to_syntax_language()?, script)))
+                .map(|(language, script)| {
+                    // Give one file a single time allowance across both parses.
+                    let started_at = std::time::Instant::now();
+                    let syntax_root = parse_file(&script.code, language)?;
+                    if to_tree(&syntax_root).root_node().has_error()
+                        && !script.script_blocks.is_empty()
+                        && let Some(script_code) = script.scripts_only()
+                        && script_code != script.code
+                    {
+                        // Prefer a clean script tree over a recovered tree that loses a declaration.
+                        let time_left = crate::syntax_tree::PARSE_TIME_LIMIT.saturating_sub(started_at.elapsed());
+                        let script_tree = crate::syntax_tree::parse_source(&script_code, language, time_left)?;
+                        if !to_tree(&script_tree).root_node().has_error() {
+                            script.code = script_code;
+                            // Return the recovered script with its original language.
+                            return Ok((language, Rc::new(script_tree)));
+                        }
+                    }
+                    Ok((language, syntax_root))
+                })
+                .transpose()?,
             LanguageSupport::Lines | LanguageSupport::Page(_) => None,
             LanguageSupport::ManifestRows => return Ok(file_reading),
         };
+        let code_text = component_script
+            .as_ref()
+            .map_or(source_text, |script| script.code.as_str());
         let parsed_file = parsed_root.as_ref().map(|(language, syntax_root)| ParsedFile {
             language: *language,
             syntax_root,
@@ -229,13 +266,17 @@ impl FileReader {
                 self.csharp_file_reader
                     .read_file(root_node, source_text, &mut file_reading);
             }
-            // read a PHP file, a script, a page that names C# types and then the lines of any other file
+            // read a PHP file
             Some(parsed_file) if parsed_file.language == SyntaxLanguage::Php => {
                 let root_node = to_tree(parsed_file.syntax_root).root_node();
                 self.php_file_reader
                     .read_file(root_node, source_text, &mut file_reading);
             }
-            Some(parsed_file) => self.read_script(source_text, parsed_file, &mut file_reading),
+            // read a script and a component, whose code stands at the lines of its file
+            Some(parsed_file) => {
+                self.read_script(code_text, parsed_file, component_script.as_ref(), &mut file_reading);
+            }
+            // read a page that names C# types and then the lines of any other file
             None if let LanguageSupport::Page(page_language) = support => {
                 self.csharp_file_reader
                     .read_page(page_language, source_text, &mut file_reading);
@@ -273,7 +314,7 @@ impl FileReader {
         };
         if let Some(parsed) = parsed_file.filter(has_traced_jobs) {
             file_reading.source_file.submitted_jobs =
-                crate::job_dispatch::submitted_jobs(to_tree(parsed.syntax_root).root_node(), source_text);
+                crate::job_dispatch::submitted_jobs(to_tree(parsed.syntax_root).root_node(), code_text);
         }
         file_reading.call_sites.limit_calls(&file_reading.source_file.path);
         // Compact repeated locations after enforcing the existing per-file bound.
@@ -285,6 +326,46 @@ impl FileReader {
             source_text,
             parsed_file,
         ));
+        if let Some(parsed) = parsed_file
+            && self.inspection_kind == InspectionKind::Security
+            && (component_script.is_some()
+                || path_is_framework_script(&file_reading.source_file.path, &self.import_resolver))
+        {
+            crate::component_syntax::security_checks::check_security(
+                &mut file_reading,
+                component_script.as_ref(),
+                code_text,
+                to_tree(parsed.syntax_root).root_node(),
+            );
+        }
+        if self.is_quality
+            && let Some(script) = &component_script
+        {
+            // Exclude functions synthesized for template events and loop scopes.
+            let mut script_lines = std::collections::HashSet::new();
+            let mut line = 1;
+            let mut previous = 0;
+            for range in &script.script_blocks {
+                line += code_text.as_bytes()[previous..range.start]
+                    .iter()
+                    .filter(|byte| **byte == b'\n')
+                    .count();
+                // Count the lines inside this script block.
+                let last = line
+                    + code_text.as_bytes()[range.clone()]
+                        .iter()
+                        .filter(|byte| **byte == b'\n')
+                        .count();
+                // Keep only functions that begin inside a script.
+                script_lines.extend(line..=last);
+                previous = range.end;
+                line = last;
+            }
+            file_reading
+                .candidates
+                .retain(|lead| lead.check_name != "functionStructure" || script_lines.contains(&lead.line));
+        }
+        // Use the existing deduplication rules for other languages.
         if is_python_or_rust {
             remove_repeated_candidates(&mut file_reading.candidates);
         }
@@ -292,7 +373,13 @@ impl FileReader {
     }
 
     /// Reads a TypeScript or JavaScript file's symbols, imports and calls.
-    fn read_script(&self, source_text: &str, parsed_file: ParsedFile<'_>, file_reading: &mut FileReading) {
+    fn read_script(
+        &self,
+        source_text: &str,
+        parsed_file: ParsedFile<'_>,
+        component_script: Option<&ComponentScript>,
+        file_reading: &mut FileReading,
+    ) {
         let root_node = to_tree(parsed_file.syntax_root).root_node();
         let file_path = file_reading.source_file.path.clone();
         let script_syntax = ScriptSyntax::read(&file_path, source_text, root_node);
@@ -308,6 +395,44 @@ impl FileReader {
         add_calls(&mut file_reading.source_file, &imported_calls, &imported_files);
         if self.should_read_packages {
             file_reading.call_sites = list_script_call_sites(&script_syntax, &imported_calls, &call_counts);
+        }
+
+        crate::component_syntax::framework_links::read_links(
+            &script_syntax,
+            component_script,
+            &self.import_resolver,
+            file_reading,
+            self.should_read_packages,
+        );
+
+        if self.inspection_kind == InspectionKind::Performance
+            && (component_script.is_some() || path_is_framework_script(&file_path, &self.import_resolver))
+        {
+            crate::component_syntax::page_requests::read_requests(
+                root_node,
+                source_text,
+                component_script,
+                file_reading,
+            );
+        }
+        // a tag of a component's template uses the import that has its name
+        if let Some(component_script) = component_script {
+            let imported_tags = list_imported_tags(&script_syntax, component_script);
+            crate::component_syntax::reactive_symbols::add_reactive_symbols(
+                root_node,
+                source_text,
+                &mut file_reading.source_file.symbols,
+            );
+            component_script.finish_symbols(&file_path, &mut file_reading.source_file.symbols);
+            add_tag_calls(&mut file_reading.source_file, &imported_tags, &imported_files);
+            if self.should_read_packages {
+                add_tag_call_sites(
+                    &mut file_reading.call_sites,
+                    &imported_tags,
+                    &imported_files,
+                    &file_path,
+                );
+            }
         }
     }
 
@@ -371,123 +496,4 @@ fn read_jvm_build_file(path: &str, source_text: &str) -> Option<PackageManifest>
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::repository_map::file_imports::MAXIMUM_CALLS;
-
-    /// Reads one file of a selection.
-    fn read_file(paths: &[&str], source_text: &str) -> FileReading {
-        let selected_paths: Vec<String> = paths.iter().map(|path| (*path).to_owned()).collect();
-        let import_resolver = ImportResolver::new(&selected_paths, &[]);
-        FileReader::new(InspectionKind::Quality, import_resolver)
-            .unwrap()
-            .read(selected_paths[0].clone(), source_text)
-            .unwrap()
-    }
-
-    /// Writes each call as its name, its path and its line.
-    fn to_call_names(file_reading: &FileReading) -> Vec<String> {
-        let calls = file_reading.source_file.calls.iter();
-        calls
-            .map(|call| format!("{} {}:{}", call.name, call.path, call.line))
-            .collect()
-    }
-
-    #[test]
-    fn reads_python_bindings_and_limits_method_ranges() {
-        let file = read_file(
-            &["src/app.py", "src/items.py"],
-            "from items import fetch as load\nclass Shop:\n    @cached\n    async def list(self):\n        return load()\n\ndef helper(load):\n    return load()\n",
-        );
-        assert_eq!(to_call_names(&file), ["fetch src/items.py:5"]);
-        assert_eq!(file.source_file.symbols[1].start_line.map(u32::from), Some(3));
-        assert_eq!(file.source_file.symbols[1].end_line, 5);
-    }
-
-    #[test]
-    fn reads_a_script() {
-        let file_reading = read_file(
-            &["src/index.ts", "src/store.ts", "src/money.ts"],
-            "import { findOrders as find } from './store'\nimport * as money from './money'\nimport hono from 'hono'\n\
-             import other from './other'\nfind()\nmoney.format(5)\nhono()\nexport function run() {}\n",
-        );
-        let source_file = &file_reading.source_file;
-        assert_eq!((source_file.lines, &*source_file.language), (9, "typescript"));
-        assert_eq!(source_file.references, ["src/money.ts", "src/store.ts"]);
-        assert_eq!(source_file.unresolved, ["./other", "hono"]);
-        assert_eq!(source_file.symbols.len(), 1);
-        assert_eq!(
-            to_call_names(&file_reading),
-            ["findOrders src/store.ts:5", "format src/money.ts:6"]
-        );
-        assert_eq!(file_reading.call_sites.package_call_sites.len(), 1);
-    }
-
-    #[test]
-    fn limits_the_calls_of_one_file() {
-        let call_lines = "find()\n".repeat(MAXIMUM_CALLS + 100);
-        let source_text = format!("import {{ find }} from './store'\n{call_lines}");
-        let file_reading = read_file(&["src/index.ts", "src/store.ts"], &source_text);
-        assert_eq!(file_reading.source_file.calls.len(), MAXIMUM_CALLS);
-    }
-
-    #[test]
-    fn reads_a_blade_template_as_lines() {
-        let template_path = "resources/views/orders/index.blade.php";
-        let source_text = "@php\n$rows = Order::all();\n@endphp\n@foreach ($orders as $order)\n{{ $order->total }}\n@endforeach\n\
-                           <?php foreach ($rows as $row) { DB::select('select 1'); } ?>\n";
-        let template_file = read_file(&[template_path, "app/Models/Order.php"], source_text).source_file;
-
-        // expect no symbols, no calls and no signals of the map
-        assert_eq!(&*template_file.language, "blade");
-        assert_eq!(to_file_language(template_path).support, LanguageSupport::Lines);
-        assert_eq!((template_file.symbols.len(), template_file.calls.len()), (0, 0));
-        assert!(template_file.routes.is_empty() && template_file.jobs.is_empty() && template_file.queries.is_empty());
-    }
-
-    #[test]
-    fn reads_a_drupal_module_as_php() {
-        let module_path = "modules/shop/shop.module";
-        let module_file = read_file(&[module_path], "<?php\n\nfunction shop_theme() {}\n").source_file;
-        assert_eq!(&*module_file.language, "php");
-        assert!(matches!(
-            to_file_language(module_path).support,
-            LanguageSupport::Syntax(SyntaxLanguage::Php)
-        ));
-        assert_eq!(module_file.symbols[0].describe_symbol(), "Function shop_theme 3-3-3");
-    }
-
-    #[test]
-    fn reads_no_script_import_from_a_template() {
-        for template_path in ["resources/views/import.blade.php", "templates/import.html.twig"] {
-            let source_text = "<h1>{{ trans('entities.import') }}</h1>\n<p>{{ trans('entities.import_desc') }}</p>\n";
-            let template_file = read_file(&[template_path], source_text).source_file;
-            assert!(
-                template_file.unresolved.is_empty(),
-                "{template_path}: {:?}",
-                template_file.unresolved
-            );
-        }
-    }
-
-    #[test]
-    fn reads_a_php_file_as_syntax() {
-        let source_text =
-            "<?php\nclass OrderController\n{\n    public function index() { return Cache::get('orders'); }\n}\n";
-        let source_file = read_file(&["app/Http/Controllers/OrderController.php"], source_text).source_file;
-        assert_eq!((source_file.lines, &*source_file.language), (6, "php"));
-        assert_eq!(source_file.symbols.len(), 2);
-        assert!(source_file.routes.is_empty());
-    }
-
-    #[test]
-    fn reads_a_file_without_a_grammar() {
-        let file_reading = read_file(
-            &["lib/index.lua", "lib/store.lua"],
-            "local store = require('./store')\nfunction run()\nend",
-        );
-        assert_eq!(file_reading.source_file.language, "lua");
-        assert_eq!(file_reading.source_file.symbols[0].name, "run");
-        assert_eq!(file_reading.source_file.unresolved, ["./store"]);
-    }
-}
+mod tests;

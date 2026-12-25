@@ -1,0 +1,46 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "src/routes/history/+page.svelte",
+			"symbolName": "onMount",
+			"findingType": "sequentialPageRequests",
+			"fixEffort": "small",
+			"fingerprint": "eefebfae3a0802841b423542fd6ee4675b5ebaee088b8c403fe5a4a7323b66d4"
+		},
+		{
+			"filePath": "src/routes/+page.svelte",
+			"symbolName": "<module>",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "b10ea31f25bb8d909c0483bb6a88639be9b1593120ebc52178ee4b35e11c2960",
+			"otherIssueSymbols": [
+				{
+					"filePath": "src/lib/LoanRow.svelte",
+					"symbolName": "onMount"
+				}
+			]
+		},
+		{
+			"filePath": "src/routes/+page.ts",
+			"symbolName": "load",
+			"findingType": "sequentialPageRequests",
+			"fixEffort": "small",
+			"fingerprint": "a9720f4114fe96a6f6299e2c99ee1e5be0d663f9a77efe6117e0fabe4406298a"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "src/routes/returns/+page.ts",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "src/routes/returns/+page.svelte",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "src/lib/ReturnRow.svelte",
+			"symbolName": "<module>"
+		}
+	]
+}

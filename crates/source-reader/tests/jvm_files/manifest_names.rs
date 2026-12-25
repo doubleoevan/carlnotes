@@ -8,9 +8,12 @@ use regex::Regex;
 use source_reader::import_resolver::is_resolver_manifest;
 
 /// Names each resolver manifest of both lists and file names close to them that neither list holds.
-const FILE_NAMES: [&str; 38] = [
+const FILE_NAMES: [&str; 53] = [
     "package.json",
     "pnpm-workspace.yaml",
+    "auto-imports.d.ts",
+    "components.d.ts",
+    "composer.json",
     "jsconfig.json",
     "tsconfig.json",
     "tsconfig.base.json",
@@ -33,6 +36,18 @@ const FILE_NAMES: [&str; 38] = [
     "packages.config",
     "Clinic.slnf",
     "Clinic.Rules.fsproj",
+    "vite.config.ts",
+    "vite.config.build.mjs",
+    "electron.vite.config.ts",
+    "svelte.config.js",
+    "nuxt.config.ts",
+    "vue.config.js",
+    "quasar.config.js",
+    "quasar.conf.js",
+    "webpack.base.conf.js",
+    "vite.config.json",
+    "vitest.config.ts",
+    "next.config.js",
     "gradle.properties",
     "gradle.lockfile",
     "libs.versions.toml",
@@ -49,26 +64,34 @@ const FILE_NAMES: [&str; 38] = [
     "OrderService.java",
 ];
 
-#[test]
-fn names_the_same_resolver_manifests_as_the_pipeline() {
-    // read the pattern between the slashes of the pipeline's regular expression
-    let pipeline_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/pipeline/inspections/sourceReader.ts");
-    let pipeline_text = fs::read_to_string(pipeline_path).unwrap();
-    let (_, after_name) = pipeline_text.split_once("const RESOLVER_MANIFEST_PATTERN =").unwrap();
+/// Read one of the two patterns that decide which files lead the stream.
+fn read_pattern(file_name: &str, declaration: &str) -> Regex {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/pipeline/inspections");
+    let pipeline_text = fs::read_to_string(folder.join(file_name)).unwrap();
+    let (_, after_name) = pipeline_text.split_once(declaration).unwrap();
     let (_, after_slash) = after_name.split_once('/').unwrap();
     let (pattern_text, _) = after_slash.split_once("/\n").unwrap();
-    let pipeline_pattern = Regex::new(pattern_text).unwrap();
+    Regex::new(pattern_text).unwrap()
+}
+
+#[test]
+fn names_the_same_resolver_manifests_as_the_pipeline() {
+    let manifests = read_pattern("sourceReader.ts", "const RESOLVER_MANIFEST_PATTERN =");
+    let settings = read_pattern("componentFiles.ts", "const COMPONENT_SETTINGS_PATTERN =");
 
     // compare the two lists on each name, at the root and inside a folder
     let mut manifest_count = 0;
     for file_name in FILE_NAMES {
         for path in [file_name.to_owned(), format!("services/api/{file_name}")] {
-            assert_eq!(is_resolver_manifest(&path), pipeline_pattern.is_match(&path), "{path}");
+            assert_eq!(
+                is_resolver_manifest(&path),
+                manifests.is_match(&path) || settings.is_match(&path),
+                "{path}"
+            );
         }
         manifest_count += usize::from(is_resolver_manifest(file_name));
     }
 
     // fail if the lists stop naming the manifests. two lists that name nothing also agree
-    assert_eq!(manifest_count, 22);
+    assert_eq!(manifest_count, 34);
 }

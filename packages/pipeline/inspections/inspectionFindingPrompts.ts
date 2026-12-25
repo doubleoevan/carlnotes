@@ -1,7 +1,8 @@
 // each inspection kind's finding pass and the prompts it sends: the system prompt, the shared context, and each subject
 // session's task with its record of reads
+
 import type { InspectionKind } from "@carlnotes/contracts/enums"
-import { FINDING_TYPE_SUBJECTS, INSPECTION_KINDS, type InspectionSubject } from "@carlnotes/contracts/inspections"
+import { FINDING_TYPE_SUBJECTS, type InspectionSubject } from "@carlnotes/contracts/inspections"
 import type { Anthropic } from "@carlnotes/models/models"
 import { type BuiltPrompt, fetchPromptTemplate, type PromptName } from "@carlnotes/models/prompts/fetch"
 import {
@@ -10,6 +11,7 @@ import {
 	loadSecurityConductBlock,
 } from "@carlnotes/models/prompts/fragment"
 import { fenceRepositoryText, writePrompt } from "@carlnotes/models/prompts/write"
+import { COMPONENT_PATH_PATTERN, listSnapshotFindingTypes } from "./componentFiles"
 import type { InspectionFindingPassCheckpoint } from "./inspectionCheckpoint"
 import { writeInspectionFieldNotesBlock } from "./inspectionFieldNotes"
 import type { InspectionFindingPassPrompts } from "./inspectionFindingTurn"
@@ -122,7 +124,14 @@ export async function buildInspectionFindingPassPrompts({
 	const [taskLine, compaction, { prompt: systemPrompt }, fieldNotesBlock, placeholderExplanation] = await Promise.all([
 		loadPromptFragment(toFindingPass(inspectionKind).taskPromptName),
 		loadPromptFragment("inspection-finding-pass-compaction"),
-		buildInspectionFindingsPrompt(modulePaths, inspectionKind),
+		buildInspectionFindingsPrompt(
+			modulePaths,
+			inspectionKind,
+			// A small shared session omits the directory and injects no snapshot text.
+			modelFiles.keys().some((path) => COMPONENT_PATH_PATTERN.test(path)) ||
+				map?.files.some((file) => COMPONENT_PATH_PATTERN.test(file.path)) ||
+				snapshotFiles.keys().some((path) => COMPONENT_PATH_PATTERN.test(path)),
+		),
 		writeInspectionFieldNotesBlock(fieldNotes, pass.nonce),
 		loadServerPlaceholderExplanation(modelFiles.values()),
 	])
@@ -154,6 +163,7 @@ export async function buildInspectionFindingPassPrompts({
 export async function buildInspectionFindingsPrompt(
 	modulePaths: string[] | null,
 	inspectionKind: InspectionKind = "performance",
+	hasComponents = false,
 ): Promise<BuiltPrompt> {
 	// the kind's system prompt and the fragments it splices
 	const [
@@ -184,7 +194,11 @@ export async function buildInspectionFindingsPrompt(
 			performanceControlsBlock,
 			performanceSeverityBlock,
 			findingResponseBlock,
-			checks: INSPECTION_KINDS[inspectionKind].findingTypes
+			componentFindingsBlock:
+				hasComponents && inspectionKind === "performance"
+					? `\n${await loadPromptFragment("inspection-component-findings")}`
+					: "",
+			checks: listSnapshotFindingTypes(inspectionKind, hasComponents)
 				.map((findingType) => `${findingType} (${FINDING_TYPE_SUBJECTS[findingType]})`)
 				.join(", "),
 		},
@@ -273,6 +287,10 @@ function toScopeCandidate(
 		return inspectionFindingCandidate
 	}
 	const { queryPath, queryLine, ...scopeCandidate } = inspectionFindingCandidate
+	// Keep the same boundary for paths embedded in component observations.
+	if (queryPath && !allowedPaths.has(queryPath) && scopeCandidate.checkObservation?.includes(queryPath)) {
+		delete scopeCandidate.checkObservation
+	}
 	return {
 		...scopeCandidate,
 		entry: allowedPaths.has(scopeCandidate.entry) ? scopeCandidate.entry : scopeCandidate.path,

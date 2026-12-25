@@ -26,6 +26,8 @@ pub struct PackageJson {
     pub entry_paths: Vec<String>,
     /// Lists each export with the files that the export can stand for.
     pub package_exports: Vec<PackageExport>,
+    /// Lists each private import, such as `#lib/*`, with the files that the import can stand for.
+    pub private_imports: Vec<PackageExport>,
     /// Lists the globs that name the workspaces below this folder.
     pub workspace_globs: Vec<String>,
     /// Lists each declared dependency with its line.
@@ -61,6 +63,7 @@ impl PackageJson {
                 .filter_map(|field_name| manifest.get(field_name)?.to_string_value())
                 .collect(),
             package_exports: manifest.get("exports").map(list_package_exports).unwrap_or_default(),
+            private_imports: manifest.get("imports").map(list_private_imports).unwrap_or_default(),
             workspace_globs: workspace_globs.unwrap_or_default(),
             requires: list_requires(manifest),
         })
@@ -83,6 +86,19 @@ fn list_package_exports(exports: JsonValue<'_>) -> Vec<PackageExport> {
     }
     path_entries
         .into_iter()
+        .map(|entry| PackageExport {
+            pattern: entry.key,
+            file_paths: list_condition_paths(entry.value),
+        })
+        .collect()
+}
+
+/// Lists a manifest's private imports. Their names start with `#`.
+fn list_private_imports(imports: JsonValue<'_>) -> Vec<PackageExport> {
+    imports
+        .list_entries()
+        .into_iter()
+        .filter(|entry| entry.key.starts_with('#'))
         .map(|entry| PackageExport {
             pattern: entry.key,
             file_paths: list_condition_paths(entry.value),

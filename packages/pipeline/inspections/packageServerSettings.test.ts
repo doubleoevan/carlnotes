@@ -105,6 +105,20 @@ describe("a setting that names a server", () => {
 		expect(replaceServerSettings({ packageText }, createServerPlaceholders(1))).toBe(packageText)
 	})
 
+	test.each(["rs", "vue", "svelte"])("a .%s server with a port hides its credential and host", (suffix) => {
+		// Distinguish an explicit server from a local source path.
+		const host = `packages.acme.${suffix}`
+		const packageText = `registry=reader:token@${host}:8080/nuget`
+		expect(replaceServerSettings({ packageText }, createServerPlaceholders(1))).toBe(
+			`registry=[hidden]@${toHostPlaceholder(host)}:8080/${toPathPlaceholder("nuget")}`,
+		)
+		expect(replaceServerSettings({ packageText })).toBe(`registry=[hidden]@${host}:8080/nuget`)
+		// Hide the same private host with no credential.
+		expect(replaceServerSettings({ packageText: `registry=${host}:8080` }, createServerPlaceholders(1))).toBe(
+			`registry=${toHostPlaceholder(host)}:8080`,
+		)
+	})
+
 	test("a proxy's credential is hidden for a private and for a public repository", () => {
 		// a password with an at sign, and a server with no dot in its name
 		expect(

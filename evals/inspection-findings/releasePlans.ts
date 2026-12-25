@@ -18,6 +18,7 @@ export const RELEASE_PLAN_NAMES = [
 	"jvm-release",
 	"php-release",
 	"csharp-release",
+	"component-release",
 ] as const
 export type ReleasePlanName = (typeof RELEASE_PLAN_NAMES)[number]
 export const pairedFixtureNames = [
@@ -29,8 +30,7 @@ export const pairedFixtureNames = [
 	"security-portal",
 	"tech-stack",
 ]
-// the suites of the Rust, JVM, PHP and C# plans in run order. each is scored apart from the 39 planted issues and 97
-// labels
+// Score each language's own suites separately from the Python plan's 39 planted issues and 97 labels.
 export const RUST_SUITES: [fixtureName: string, readMode: InspectionReadMode][] = [
 	["parcel-tracker", "full"],
 	["tech-stack-rust", "full"],
@@ -40,6 +40,11 @@ export const JVM_SUITES: typeof RUST_SUITES = [
 	["order-fulfillment", "full"],
 	["tech-stack-jvm", "full"],
 	["order-fulfillment", "incremental"],
+]
+export const COMPONENT_SUITES: typeof RUST_SUITES = [
+	["event-tickets", "full"],
+	["library-loans", "full"],
+	["event-tickets", "incremental"],
 ]
 export const PHP_SUITES: typeof RUST_SUITES = [
 	["recipe-marketplace", "full"],
@@ -54,7 +59,10 @@ export const CSHARP_SUITES: typeof RUST_SUITES = [
 // the fixture whose recorded cost prices a newer suite until the newer suite has a recorded cost of its own, by the
 // newer suite's key. the trees of the parcel, order, recipe and clinic fixtures are at least three times the inventory
 // fixture's, so each of their suites takes the costliest Performance record of its read mode
-const PRICE_REFERENCE_NAMES: Record<string, string> = {
+export const PRICE_REFERENCE_NAMES: Record<string, string> = {
+	"full/event-tickets": "freight-gateway/performance",
+	"full/library-loans": "freight-gateway/performance",
+	"incremental/event-tickets": "model-calls",
 	"full/tech-stack-python": "tech-stack",
 	"full/tech-stack-rust": "tech-stack",
 	"full/tech-stack-jvm": "tech-stack",
@@ -70,7 +78,7 @@ const PRICE_REFERENCE_NAMES: Record<string, string> = {
 	"incremental/clinic-scheduling": "model-calls",
 }
 // how many of the latest settled charges give the mean price of one call
-const RECENT_CHARGE_COUNT = 200
+export const RECENT_CHARGE_COUNT = 200
 
 /**
  * Returns the key that names a suite in a plan, a checkpoint and the price references.
@@ -102,13 +110,14 @@ export function priceSuites(
 		}
 		return { fixtureName, mode: readMode, key: suiteKey, estimate: estimateCost(costReference, meanCallPrice) }
 	}
-	// Give each other language the first three reads of its own plan.
+	// Run each plan’s language-specific suites first.
 	const languageSuites = {
 		"python-release": [],
 		"rust-release": RUST_SUITES,
 		"jvm-release": JVM_SUITES,
 		"php-release": PHP_SUITES,
 		"csharp-release": CSHARP_SUITES,
+		"component-release": COMPONENT_SUITES,
 	}[planName]
 	// Give Python the next three reads and reserve the original release bars for their original fixtures.
 	return [

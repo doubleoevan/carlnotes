@@ -322,7 +322,8 @@ test("a fixture run refuses a request to GitHub and to each package registry, an
 test("each label in a fully supported language names a symbol whose lines the map holds", async () => {
 	refuseRequests()
 	const labelsPaths = [...new Bun.Glob("*/labels*.json").scanSync(FIXTURE_REPOSITORIES_PATH)]
-	expect(labelsPaths).toHaveLength(14)
+	expect(labelsPaths).toHaveLength(16)
+	expect(labelsPaths).toEqual(expect.arrayContaining(["event-tickets/labels.json", "library-loans/labels.json"]))
 	for (const labelsPath of labelsPaths) {
 		// a fixture is named by its folder and by its inspection kind if each kind has labels of its own
 		const fixtureName = labelsPath.replace(/\/labels-?/, "/").replace(/\/?\.json$/, "")

@@ -60,7 +60,7 @@
   `inspectionReadHistory.ts` counts a baseline as missing if a selected path is of a language that the list lacks.
   `planInspectionRead` and `unchangedInspectionEvidence` both call it, so the preview, the read and the rechecks agree.
   Its table names the extensions of each language that gained syntax support after map version 2: `.py`, `.rs`, `.java`,
-  `.kt`, `.kts`, the PHP and Drupal endings of `PHP_PATH_PATTERN`, and `.cs`. A lone `build.gradle.kts` therefore
+  `.kt`, `.kts`, the PHP and Drupal endings of `PHP_PATH_PATTERN`, `.cs`, `.vue` and `.svelte`. A lone `build.gradle.kts` therefore
   counts as Kotlin, and a Blade or Twig template or a Razor page as no language. Evidence stored before the list reads
   as TypeScript, TSX, JavaScript and Go, and as Python too if it holds `hasPythonSyntax`. A pass that started under an
   earlier policy key stores those four alone, so its Topic's next read with a later language is full.
@@ -235,8 +235,23 @@ Kotlin files. An operation that a static check finds needs no name there.
 
 `jvmReadEdges.test.ts` covers the imports and calls of Java and Kotlin in both maps.
 `inspectionSyntaxBaselineRefresh.test.ts` covers the first read after an older baseline and
-`inspectionSyntaxBaselineResume.test.ts` a resumed pass, for Java, Kotlin, PHP and C# from one table each.
+`inspectionSyntaxBaselineResume.test.ts` a resumed pass, for Java, Kotlin, PHP, C#, Vue and Svelte.
 `jvmStructure.test.ts` and `jvmCleanup.test.ts` cover the Quality leads through `jvmQualityTestFixtures.ts`.
+
+### Vue and Svelte selection
+
+Use `componentFiles.ts` for component suffixes, entry points, script comparisons and finding types.
+Exclude `.nuxt`, `.output` and `.svelte-kit` in every kind. Keep app and bundler settings, `components.d.ts`
+and `auto-imports.d.ts` for resolution. Apply test rules to stories, specs, tests and companion scripts.
+Security checks test secrets, Quality reads tests after application code, and Performance and Tech Stack
+omit test source. A component alone can establish an npm workspace.
+
+Use the selected repository's file names for the Performance prompt even when a small session omits the
+directory. Include the extra types and the component fragment together. An older baseline without the
+matching syntax needs a full read with reason `baseline` only on a selected component path. Resume before
+pinning with that full plan. After pinning finish the selection, record the gap and keep the last good
+baseline. A successful refresh retains the existing distinct calls through re-exports. Recheck component
+names against the file's map entry because the filename can supply the name.
 
 ### PHP selection
 
@@ -557,7 +572,7 @@ exclusions as stored package evidence and applies Git attributes before measurin
 production code, manifests, configuration, rulebooks and tests. `inspectionFilePriority.ts` puts manifests, rules,
 runtime paths and relevant tests in that order, sorts by UTF-8 path order inside a group and keeps the files that fit
 the size limit. A file selection change raises the affected kind’s entry in `INSPECTABLE_FILE_RULES_VERSION`.
-Performance, Security and Quality are at 10 and Tech Stack at 13.
+Performance, Security and Quality are at 11 and Tech Stack at 14.
 Performance and Tech Stack leave out the files that a language's test rule matches, such as `isRustTest`, and Quality
 and Security keep them behind production code. For Tech Stack a picked Cargo member also reads the `Cargo.toml` of each
 folder above it, because any of them can be its workspace root, and a picked .NET project every MSBuild settings file of

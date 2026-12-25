@@ -1,12 +1,16 @@
 // what the Quality checks keep of a snapshot after one pass over its files. each file is read once as the file arrives.
 // the checks hold no source text. their memory does not grow with the selection's size
+
 import { posix } from "node:path"
+import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
+import { readComponentScripts } from "./componentFiles"
 import { isGeneratedCsharp } from "./generatedCsharp"
 import { isGoPath, isGoProgramFile } from "./goModules"
 import { createCloneFinder, type InspectionClones } from "./inspectionClonePairs"
 import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 import type { InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
 import type { InspectionSourceRead } from "./inspectionSourceRead"
+import { SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import { packageLockfileNames } from "./packageLockfiles"
 import { isJvmPath, isPythonPackageFile, isRustPath } from "./packageManifestPaths"
 import { isTraceableRustPackage, type RustPackageMaps, readRustPackageFacts } from "./rustPackageFacts"
@@ -20,6 +24,8 @@ export type QualityFileFacts = {
 	pythonEntryPaths?: Set<string>
 	hasUnknownPythonLoader?: boolean
 	hasUnknownLoader: boolean
+	scriptLineCountsByPath?: Map<string, number>
+	implicitComponentRoots?: Set<string>
 	// each file's exported names that no importer's text holds and the files that an importer takes as a whole
 	unusedExportNames: Map<string, Set<string>>
 	wholeImportPaths: Set<string>
@@ -83,6 +89,48 @@ const WORD_PATTERN = /\w+/g
 const UNKNOWN_LOADER_PATTERN = /\b(?:import|require)\s*\(\s*[^'"\s]/
 
 /**
+ * Finds the package boundary of a component or dynamic loader.
+ */
+export function findComponentPackageFolder(files: ReadonlyMap<string, string>, filePath: string): string {
+	let folder = posix.dirname(filePath)
+	while (folder !== "." && folder !== "/" && !files.has(posix.join(folder, "package.json"))) {
+		folder = posix.dirname(folder)
+	}
+	return folder
+}
+
+function recordComponentLoader(
+	facts: Pick<QualityFileFacts, "packageFiles" | "implicitComponentRoots">,
+	path: string,
+	text: string,
+): void {
+	if (!facts.implicitComponentRoots) {
+		return
+	}
+	const folder = posix.dirname(path)
+	// Protect the known folder of a literal glob, even across a package boundary.
+	const pattern = /\b(?:import\.meta\.glob(?:Eager)?|require\.context)\s*\(\s*['"\x60](\.\.?\/[^'"\x60*$?{]*)/g
+	for (const [loader, prefix] of text.matchAll(pattern)) {
+		if (!prefix) {
+			continue
+		}
+		// Resolve the directory part of the static prefix.
+		const base = prefix.endsWith("/") || loader.startsWith("require.context") ? prefix : posix.dirname(prefix)
+		facts.implicitComponentRoots.add(posix.join(folder, base).replace(/\/$/, ""))
+	}
+	// A registration or an unknown pattern can cover any component in the package.
+	if (
+		/\b(?:app|Vue)\.component\s*\(|unplugin-vue-components|<component\s+[^>]*:is\b|\b(?:import\.meta\.glob|require\.context)\s*\((?!\s*['"\x60]\.\.?\/)/.test(
+			text,
+		) ||
+		(posix.basename(path) === "package.json" && /"nuxt"\s*:/.test(text)) ||
+		UNKNOWN_LOADER_PATTERN.test(text)
+	) {
+		facts.implicitComponentRoots.add(findComponentPackageFolder(facts.packageFiles, path))
+	}
+}
+
+/**
  * Checks whether a path names a Java, Kotlin, PHP or C# file. These languages load a class by its name, so a framework
  * can use a class that no selected file imports.
  */
@@ -105,17 +153,32 @@ export async function readQualityFileFacts({
 }): Promise<QualityFileFacts> {
 	const cloneFinder = createCloneFinder()
 	const repositoryMap = sourceRead.map
-	const mapFilesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
+	const collectMemory = createMemoryCollection()
+	const mapFilesByPath = new Map<string, InspectionRepositoryMapFile>()
+	const unusedExportNames = new Map<string, Set<string>>()
 	const rustFacts = readRustPackageFacts(sourceRead, paths)
+	// Avoid a separate path tuple and an empty set for every script in a large selection.
+	for (const file of repositoryMap.files) {
+		mapFilesByPath.set(file.path, file)
+		if (SCRIPT_PATH_PATTERN.test(file.path) && (!file.callers.length || !file.symbols.length)) {
+			continue
+		}
+		unusedExportNames.set(file.path, toReportedExportNames(file, rustFacts))
+	}
+	// Keep the snapshot order without materializing a second list of entries.
+	const packageFiles = new Map<string, string>()
+	for (const path of paths) {
+		packageFiles.set(path, "")
+	}
 	const fileFacts: Omit<QualityFileFacts, "inspectionClones"> = {
-		packageFiles: new Map(paths.map((path) => [path, ""])),
+		packageFiles,
 		goProgramPaths: new Set(),
 		pythonEntryPaths: new Set(),
 		hasUnknownLoader: false,
+		scriptLineCountsByPath: new Map(),
+		implicitComponentRoots: new Set(),
 		...rustFacts,
-		unusedExportNames: new Map(
-			repositoryMap.files.map((mapFile) => [mapFile.path, toReportedExportNames(mapFile, rustFacts)]),
-		),
+		unusedExportNames,
 		wholeImportPaths: new Set(),
 		generatedPaths: new Set(),
 	}
@@ -128,7 +191,7 @@ export async function readQualityFileFacts({
 			fileFacts.generatedPaths.add(filePath)
 			continue
 		}
-		cloneFinder.addFile(filePath, fileText)
+		cloneFinder.addFile(filePath, addComponentFacts(fileFacts, filePath, fileText))
 		if (
 			// Include constraints when checking direct Python declarations.
 			isPythonPackageFile(filePath) ||
@@ -144,7 +207,24 @@ export async function readQualityFileFacts({
 			addSourceFacts({ fileFacts, mapFile, fileText, rustPathsByExportName })
 		}
 	}
+	// Release the file index before collecting clone pairs and checking reachability.
+	mapFilesByPath.clear()
+	collectMemory()
 	return { ...fileFacts, inspectionClones: cloneFinder.finish() }
+}
+
+// add a component's script lines and its loaders to the facts. returns the code that the clone search compares
+function addComponentFacts(
+	fileFacts: Omit<QualityFileFacts, "inspectionClones">,
+	filePath: string,
+	fileText: string,
+): string {
+	const { sourceCode, scriptLineCount } = readComponentScripts(filePath, fileText)
+	if (scriptLineCount !== undefined) {
+		fileFacts.scriptLineCountsByPath?.set(filePath, scriptLineCount)
+	}
+	recordComponentLoader(fileFacts, filePath, fileText)
+	return sourceCode
 }
 
 // the exported names of a file that Cleanup can report. a Rust file reports its functions, constants and statics
@@ -295,10 +375,10 @@ function addSourceFacts({
 		}
 
 		// remove each name that appears anywhere in the file. the name counts as used
-		const unusedNames = fileFacts.unusedExportNames.get(importedPath) ?? new Set()
-		for (const exportedName of unusedNames) {
+		const unusedNames = fileFacts.unusedExportNames.get(importedPath)
+		for (const exportedName of unusedNames ?? []) {
 			if (fileText.includes(exportedName)) {
-				unusedNames.delete(exportedName)
+				unusedNames?.delete(exportedName)
 			}
 		}
 	}

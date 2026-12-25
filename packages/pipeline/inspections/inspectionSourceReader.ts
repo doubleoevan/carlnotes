@@ -16,10 +16,12 @@ import { type InspectionSourceRead, joinSourceReads } from "./inspectionSourceRe
 import { type ReaderMetrics, recordPeakResidentMemory, sampleReaderTree, toPeakResidentBytes } from "./readerTreeMemory"
 import { toSnapshotStream } from "./snapshotStream"
 import {
+	listComponentSupportFiles,
 	READER_MEMORY_LIMIT_BYTES,
 	READER_TIME_LIMIT_MS,
 	ReaderLimitError,
 	type SourceReaderReply,
+	SourceReaderSetupError,
 	toDeclarationFiles,
 	toRequestLine,
 	toSourceReaderPath,
@@ -104,18 +106,39 @@ export async function readInspectionSource(options: InspectionSourceReaderOption
 /**
  * Runs the source reader once over a batch of files. The batch's imports resolve against every selected path.
  */
-export async function readSourceBatch({
-	files: snapshotFiles,
-	inspectionKind,
-	selectedFiles = snapshotFiles,
-	designerFiles = new Map(),
-	metrics: readerMetrics,
-	signal: cancellationSignal,
-	script: readerScriptUrl,
-	timeLimitMs = READER_TIME_LIMIT_MS,
-	memoryLimitBytes = READER_MEMORY_LIMIT_BYTES,
-	outputBudget = toOutputBudget(selectedFiles),
-}: InspectionSourceReaderOptions): Promise<SourceReaderResult> {
+export async function readSourceBatch(options: InspectionSourceReaderOptions): Promise<SourceReaderResult> {
+	const { files, selectedFiles = files } = options
+	const supportFiles = listComponentSupportFiles(files, selectedFiles)
+	if (supportFiles.size) {
+		try {
+			// Discard supporting files from this result. Their own batches count them exactly once.
+			return await readBatchStream(options, supportFiles)
+		} catch (error) {
+			options.signal?.throwIfAborted()
+			if (error instanceof SourceReaderSetupError) {
+				throw error
+			}
+			// A failed companion must not prevent isolation of a readable file.
+		}
+	}
+	return readBatchStream(options)
+}
+
+async function readBatchStream(
+	{
+		files: snapshotFiles,
+		inspectionKind,
+		selectedFiles = snapshotFiles,
+		designerFiles = new Map(),
+		metrics: readerMetrics,
+		signal: cancellationSignal,
+		script: readerScriptUrl,
+		timeLimitMs = READER_TIME_LIMIT_MS,
+		memoryLimitBytes = READER_MEMORY_LIMIT_BYTES,
+		outputBudget = toOutputBudget(selectedFiles),
+	}: InspectionSourceReaderOptions,
+	supportFiles?: ReadonlyMap<string, string>,
+): Promise<SourceReaderResult> {
 	// reset only the reader observations when a caller reuses its snapshot measurements
 	for (const readerMetricKey of readerMetricKeys) {
 		delete readerMetrics[readerMetricKey]
@@ -173,6 +196,11 @@ export async function readSourceBatch({
 		// other batches. the reader returns nothing about those C# files
 		const streamFiles = new Map([...toStreamFiles(snapshotFiles, selectedFiles), ...designerFiles])
 		const declarationFiles = toDeclarationFiles(snapshotFiles, selectedFiles)
+		if (supportFiles) {
+			for (const [path, text] of supportFiles) {
+				streamFiles.set(path, text)
+			}
+		}
 		const readerRequest = toSourceReaderRequest({
 			inspectionKind,
 			paths: [...selectedFiles.keys(), ...designerFiles.keys()],
@@ -257,8 +285,16 @@ export async function readSourceBatch({
 		// collect garbage before this result is parsed. resident memory stays near the memory that the reads still use
 		const outputText = await takeOutputText()
 		collectMemory()
-		const readerResult = toBatchResult(toSourceReaderResult(readerReply, outputText), streamFiles, snapshotFiles)
-		outputBudget.remainingBytes -= outputText.length
+		const readerResult = toBatchResult({
+			readerResult: toSourceReaderResult(readerReply, outputText),
+			streamFiles,
+			batchFiles: snapshotFiles,
+			supportFiles,
+		})
+		// Count only the batch's own output across retries. Each stream still has the full remaining byte limit.
+		outputBudget.remainingBytes -= supportFiles
+			? Buffer.byteLength(JSON.stringify(readerResult))
+			: Buffer.byteLength(outputText)
 		return readerResult
 	} finally {
 		// keep the original error if a measurement is unavailable
@@ -320,11 +356,17 @@ async function readLimitedOutput(readerOutput: ReadableStream<Uint8Array>, outpu
 }
 
 // checks that the reply accounts for every file of the stream, then keeps the batch's own files
-function toBatchResult(
-	readerResult: SourceReaderResult,
-	streamFiles: ReadonlyMap<string, string>,
-	batchFiles: ReadonlyMap<string, string>,
-): SourceReaderResult {
+function toBatchResult({
+	readerResult,
+	streamFiles,
+	batchFiles,
+	supportFiles,
+}: {
+	readerResult: SourceReaderResult
+	streamFiles: ReadonlyMap<string, string>
+	batchFiles: ReadonlyMap<string, string>
+	supportFiles?: ReadonlyMap<string, string>
+}): SourceReaderResult {
 	// check that each file has one entry or is listed once as unread
 	const { files, unreadPaths } = readerResult
 	if (
@@ -340,12 +382,14 @@ function toBatchResult(
 	}
 
 	// keep the batch's own files. a manifest of another batch and a designer file were read only to resolve names.
-	// a candidate names no query in such a file
+	// a candidate names no query in such a file. it can name one in a companion file, which another batch of the selection
+	// owns
 	if (streamFiles.size === batchFiles.size) {
 		return readerResult
 	}
 	const isBatchPath = ({ path }: { path: string }): boolean => batchFiles.has(path)
 	const isBatchFilePath = ({ filePath }: { filePath: string }): boolean => batchFiles.has(filePath)
+	const isSelectedPath = (path: string): boolean => batchFiles.has(path) || !!supportFiles?.has(path)
 	return {
 		...readerResult,
 		files: files.filter(isBatchPath),
@@ -353,7 +397,7 @@ function toBatchResult(
 		candidates: readerResult.candidates
 			.filter(isBatchPath)
 			.map(({ queryPath, queryLine, ...candidate }) =>
-				queryPath && batchFiles.has(queryPath) ? { ...candidate, queryPath, queryLine } : candidate,
+				queryPath && isSelectedPath(queryPath) ? { ...candidate, queryPath, queryLine } : candidate,
 			),
 		packageCallSites: readerResult.packageCallSites.filter(isBatchFilePath),
 		incompletePackages: readerResult.incompletePackages.filter(isBatchFilePath),

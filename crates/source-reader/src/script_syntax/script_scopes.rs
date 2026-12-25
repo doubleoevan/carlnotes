@@ -76,12 +76,15 @@ pub struct ScriptScopes<'tree> {
     bindings_by_node_id: HashMap<usize, BindingId>,
     /// Holds the nodes that read each declared name.
     reads_by_binding: HashMap<BindingId, Vec<Node<'tree>>>,
+    /// Holds the names of the module's own scope.
+    module_names: HashMap<Box<str>, BindingId>,
 }
 
 impl<'tree> ScriptScopes<'tree> {
     /// Resolves every name of a file.
-    pub fn read(root_node: Node<'tree>, source_text: &str) -> Self {
+    pub fn read(root_node: Node<'tree>, source_text: &str, is_svelte: bool) -> Self {
         let mut scope_reader = ScopeReader::new(source_text);
+        scope_reader.is_svelte = is_svelte;
         for walk_step in SyntaxWalk::new(root_node) {
             match walk_step {
                 WalkStep::Enter(node) => scope_reader.enter(node),
@@ -94,6 +97,12 @@ impl<'tree> ScriptScopes<'tree> {
     /// Returns the declaration that a name's node refers to.
     pub fn to_binding(&self, name_node: Node<'_>) -> Option<BindingId> {
         self.bindings_by_node_id.get(&name_node.id()).copied()
+    }
+
+    /// Finds a name that the module's own scope declares.
+    pub fn find_module_name(&self, name: &str) -> Option<(&str, BindingId)> {
+        let (module_name, binding) = self.module_names.get_key_value(name)?;
+        Some((module_name, *binding))
     }
 
     /// Says whether nothing assigns to a name after its declaration.
@@ -110,6 +119,8 @@ impl<'tree> ScriptScopes<'tree> {
 /// Follows the open scopes during the walk.
 #[derive(Default)]
 struct ScopeReader<'tree, 'text> {
+    /// Allow Svelte store subscriptions in this file.
+    is_svelte: bool,
     /// Holds the file's text.
     source_text: &'text str,
     /// Holds every scope met so far.

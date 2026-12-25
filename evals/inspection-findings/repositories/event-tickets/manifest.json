@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910091,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "event-tickets",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Organizers check in ticket holders and walk-ins at the door.",
+	"commitSha": "cf739a379253fceae329a8deb66322cb21d724e16e6cacdc58736ad4dcad71ec",
+	"releases": [],
+	"contextPages": []
+}

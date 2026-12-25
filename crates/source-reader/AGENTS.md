@@ -94,7 +94,8 @@ opens sockets joins `Cargo.lock`.
   Only a Quality read takes candidates, package uses, imports and calls from test code inside a production file. Every
   kind lists the symbols of that code.
 - `language.rs` maps a path to its language and its support. TypeScript, TSX, JavaScript, Go, Python, Rust, Java,
-  Kotlin, PHP and C# have a grammar. Every other language is read as lines through text patterns, and so are the `blade`
+  Kotlin, PHP and C# have a grammar. Vue and Svelte use the script grammars for code and template expressions.
+  Every other language is read as lines through text patterns, and so are the `blade`
   and `twig` templates and the Razor, XAML and WebForms pages. A page also references the C# files of the types that it
   names. A Python, Rust, Java, Kotlin, PHP or C# file takes only the `release` line rule, because its own reader
   supplies every other check.
@@ -286,6 +287,25 @@ opens sockets joins `Cargo.lock`.
   `tests/go_rules.rs` and `tests/rust_rules/main.rs` both include it with `#[path]`. `tests/common/mod.rs` writes a
   request, runs the built binary and reads its result for `tests/binary.rs` and `tests/golden.rs`. A unit test in
   `src/` that builds a resolver from paths and texts splits them with `to_selection` in `import_resolver.rs`.
+
+### Vue and Svelte
+
+`src/component_syntax/` keeps the original offsets of scripts, expressions, tags and directives. Run JS
+and TS checks on the combined module and recover scripts separately when markup breaks the parse.
+`svelte_component/each_bindings.rs` scopes list variables through the end of each repeated branch.
+`framework_projects.rs` and `framework_links.rs` bound implicit imports to the selected application.
+Use `framework_links/implicit_exports.rs` for export stars and `page_requests/row_requests.rs` for repeated rows.
+In `page_requests/`, `growing_lists.rs` follows response rows to template loops. `request_waits.rs` checks
+whether each request at page startup uses an earlier result. Keep the “Independent page requests” prefix
+for the Performance check. Use `nested_walk.rs` to track ancestors during a full walk. Looking up each
+node's parent from the root repeatedly costs more as the tree gets deeper. The regression cases live
+in `tests/component_files/page_requests.rs` and `tests/component_files/crafted_files.rs`.
+`src/import_resolver/bundler_aliases/` reads literal settings without loading plugins. Its
+`settings_reader/alias_target.rs` bounds local path expansion. The resolver and bundler each have a
+`tests.rs` beside their code.
+`rules/component-library-tags.json` holds published names and registrations. Prefer a unique declared
+owner to a dependency one level below it. Test components in `tests/component_files/` and individual
+reads in `src/file_reader/tests.rs`.
 
 ## Commands
 

@@ -77,7 +77,11 @@ async function verifyTarget(fixtureScore: FixtureScore, modelName: string, readM
 
 async function verifyTechStackTarget(fixtureScore: FixtureScore): Promise<string> {
 	// Authenticate the frozen files and labels before reconstructing a missing target.
-	const fixture = await Bun.file(new URL("./tech-stack.json", import.meta.url)).json()
+	const currentFixture = await Bun.file(new URL("./tech-stack.json", import.meta.url)).json()
+	// Reconstruct the paid revision, before the component call site was added.
+	const { "src/views/Preview.vue": preview, ...files } = currentFixture.files
+	expect(preview).toContain("page(title)")
+	const fixture = { ...currentFixture, files }
 	const digest = new Bun.CryptoHasher("sha256").update(`${JSON.stringify(fixture, null, 2)}\n`).digest("hex")
 	expect(fixtureScore.digest).toBe(digest)
 

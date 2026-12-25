@@ -139,7 +139,7 @@ function stackSelection(
 		// count the file for or against its workspace
 		if (manifestPath && !oversizedManifests.has(manifestPath)) {
 			supported.add(workspace)
-		} else if (/\.(?:go|rs|py|rb|java|kt|php|swift|cs|cpp|c|[cm]?[jt]sx?)$/.test(path)) {
+		} else if (/\.(?:go|rs|py|rb|java|kt|php|vue|svelte|swift|cs|cpp|c|[cm]?[jt]sx?)$/.test(path)) {
 			other.add(workspace)
 		}
 	}

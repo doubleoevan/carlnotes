@@ -437,6 +437,40 @@ release gate requires all 39 source issues and all 97 labels, including ten veri
 package controls. A refusal, failed fixture, unpriced model attempt, incomplete read or off-route model blocks the
 switch. Fix effort is reported separately.
 
+### Vue and Svelte release checks
+
+`event-tickets` is a Nuxt admissions app. `library-loans` is a SvelteKit dashboard. Each has three planted
+Performance issues with clean controls. A paired Nuxt read changes one schedule helper. Check the labels,
+candidate lines, implicit callers and the npm fixture's two `page-kit` sites before any model call.
+Build the trees in isolated copies with Bun, using Nuxt build and Svelte check plus Vite build.
+
+Record each plan locally with the supplied `record-eval-requests.ts`, once on main and again after the change.
+Use only complete recordings whose suites finished. Keep the recorder's request blocks and spend stubs
+outside the price and spend ledgers. Set these environment variables before the rehearsal.
+
+| Variable | Value |
+| --- | --- |
+| `INSPECTION_EVAL_REQUESTS_BEFORE` | Original `rows.jsonl` |
+| `INSPECTION_EVAL_REQUESTS_AFTER` | Updated `rows.jsonl` |
+| `INSPECTION_EVAL_PRICE_LEDGER` | Read-only SQLite history with settled charges |
+| `INSPECTION_EVAL_LEDGER` | Separate SQLite file shared by all attempts in the change |
+| `INSPECTION_EVAL_LIMIT_DOLLARS` | `60` |
+
+Run `bun run eval:inspection-findings:component-release --plan`. Compare the proof beside the ledger.
+The plan groups requests by suite and hashes each sorted list including repeated calls. Missing evidence
+for an existing suite blocks the run. Only new or changed lists get a price. The three existing reliability
+suites still require two passes in three separately priced attempts if affected. Each other suite must
+pass its own checks. Legacy denominators stay unchanged. When a changed baseline Performance
+fixture reports an extra, require all three same-mode reports to prove the combined allowance.
+An unchanged request hash cannot establish an absent report's extra count. Leave the verdict
+unconfirmed in that case and do not pay for unchanged peers.
+
+Remove `--plan` to run the quoted fixtures. A partial report fails its round. A repeated suite needs
+all three reports and two passing rounds. A missing report, a budget stop or a refusal blocks the gate. Preserve
+the checkpoint for review. If a correction changes requests, compare the last recording with the corrected
+recording on the same ledger. The earlier checkpoint stays intact. Always compare the final recording
+against main as well.
+
 ### Python, Rust, Java, Kotlin, PHP and C# fixtures and the release gate
 
 `pythonCandidates.ts` checks the four planted operations and three clean controls in `inventory-service` before a

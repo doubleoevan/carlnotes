@@ -57,7 +57,7 @@ export type InspectionFindingCandidate<Kind extends InspectionKind = InspectionK
 }[Kind]
 
 // a JavaScript or TypeScript file
-export const SCRIPT_PATH_PATTERN = /\.[cm]?[jt]sx?$/i
+export const SCRIPT_PATH_PATTERN = /\.(?:[cm]?[jt]sx?|vue|svelte)$/i
 
 // a settings file. the source reader's settingsPath pattern names the same files
 export const SETTINGS_PATH_PATTERN = /\.(?:jsonc?|ya?ml|toml|properties)$/i
@@ -187,9 +187,9 @@ const dotnetCodePath = /\.(?:cs|cshtml|csproj|razor)$/i
 // Config and operational helpers can change an invocation even without a source import. A C# file named Provider does
 // not count, because in C# any helper that supplies a value has that name.
 const modelControlPath =
-	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider(?![^/]*\.cs$)|reservation|cutoff|concurrency|limiter|resilience|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|cs|sh)$/i
+	/(?:budget|retry|gateway|timeout|checkpoint|litellm|proxy|provider(?![^/]*\.cs$)|reservation|cutoff|concurrency|limiter|resilience|models?Client|modelCall|worker)[^/]*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|php|cs|sh)$/i
 const workerControlPath =
-	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|py|rb|go|rs|java|kts?|php|cs|sh)$|(?:^|\/)config\/horizon\.php$/i
+	/(?:deploy|release|worker|queue|demand|autoscal|gauge|capacity|kubernetes|northflank|k8s|alert|drain|rollout).*\.(?:jsonc?|ya?ml|toml|properties|[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kts?|php|cs|sh)$|(?:^|\/)config\/horizon\.php$/i
 
 /**
  * Checks for external settings that can affect a model call or worker without a source import.

@@ -189,7 +189,7 @@ export function isInheritedManifest(filePath: string): boolean {
  * Returns the manifest of a source file's language, or undefined for a language that Tech Stack does not read.
  */
 export function toPackageManifestName(filePath: string): PackageManifestName | undefined {
-	if (/\.[cm]?[jt]sx?$/.test(filePath)) {
+	if (/\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(filePath)) {
 		return "package.json"
 	}
 	// Apply the Python project search to source modules.

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
+use crate::component_syntax::imported_tags::ImportedTag;
 use crate::go_syntax::go_imports::GoImportSpec;
 use crate::import_resolver::{GoImport, ImportResolution, ImportResolver};
 use crate::package_call_sites::imported_calls::{CalledMember, ImportedCall};
@@ -95,6 +96,27 @@ pub struct GoFileImports {
     pub folder_imports: Vec<GoFolderImport>,
     /// Lists the imports of modules outside the selection.
     pub module_imports: Vec<GoImportSpec>,
+}
+
+/// Adds the tags of a component that stand for an import as calls to the other component. The calls keep the order of
+/// their lines.
+pub fn add_tag_calls(
+    source_file: &mut SourceFile,
+    imported_tags: &[ImportedTag<'_>],
+    imported_files: &HashMap<String, String>,
+) {
+    let tag_calls = imported_tags.iter().filter_map(|imported_tag| {
+        let file_path = imported_files.get(&imported_tag.imported_name.specifier)?;
+        Some(SourceCall {
+            name: imported_tag.to_component_name().into(),
+            path: file_path.as_str().into(),
+            line: imported_tag.line,
+        })
+    });
+
+    source_file.calls.extend(tag_calls);
+    source_file.calls.sort_by_key(|source_call| source_call.line);
+    source_file.calls.truncate(MAXIMUM_CALLS);
 }
 
 /// Adds a file's calls to the symbols that the file imports from other files.

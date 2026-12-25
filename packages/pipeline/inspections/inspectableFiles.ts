@@ -6,6 +6,7 @@ import {
 	INSPECTION_SIZE_LIMIT_BYTES,
 	ROOT_MODULE_PATH,
 } from "@carlnotes/contracts/inspections"
+import { COMPONENT_SETTINGS_PATTERN } from "./componentFiles"
 import { isDotnetBuildFile } from "./dotnetManifestPaths"
 import { isBuildOutput, isLinkedDesignerFile } from "./dotnetTreeRules"
 import { isInspectionSupportPath, selectInspectionFiles } from "./inspectionFilePriority"
@@ -37,7 +38,7 @@ import type { RepositoryTreeEntry } from "./repositoryReader"
 import { type RepositoryTreeRules, toRepositoryTreeRules } from "./repositoryTreeRules"
 
 // Change only the affected snapshot keys when an inspection kind changes its file selection.
-export const INSPECTABLE_FILE_RULES_VERSION = { performance: 10, security: 10, quality: 10, upgrades: 13 } as const
+export const INSPECTABLE_FILE_RULES_VERSION = { performance: 11, security: 11, quality: 11, upgrades: 14 } as const
 
 export { INSPECTABLE_FILE_SIZE_LIMIT_BYTES }
 
@@ -242,6 +243,7 @@ function isManifestEvidence(path: string): boolean {
 	}
 	// Keep existing package and test configuration evidence.
 	return (
+		COMPONENT_SETTINGS_PATTERN.test(name) ||
 		isProjectManifest(name) ||
 		packageLockfileNames.includes(name) ||
 		/^(go\.sum|go\.work\.sum|\.nvmrc|\.bun-version|(?:vitest|jest|playwright|cypress)\.config\.[cm]?[jt]s)$/.test(name)

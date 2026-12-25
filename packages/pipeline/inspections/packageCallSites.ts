@@ -161,7 +161,7 @@ function toDeclaredName(ecosystem: PackageEcosystem, importedName: string, modul
 }
 
 function canContainPackageCalls(path: string): boolean {
-	const isScript = /\.[cm]?[jt]sx?$/.test(path) && !/\.d\.[cm]?ts$/.test(path)
+	const isScript = /\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(path) && !/\.d\.[cm]?ts$/.test(path)
 	return /\.py$/i.test(path) || isGoPath(path) || isRustPath(path) || isScript
 }
 

@@ -109,6 +109,19 @@ const JAVA_SERVICE_PATH = "src/main/java/com/acme/orders/OrderService.java"
 const PHP_SERVICE_PATH = "app/Services/OrderService.php"
 const CSHARP_SERVICE_PATH = "src/Orders/OrderService.cs"
 const LATER_LANGUAGES = [
+	...["vue", "svelte"].map((extension) => {
+		// Change the query but keep the limits of the previous selection.
+		const servicePath = `src/Orders.${extension}`
+		const serviceText =
+			'<script>async function listOrders(){return fetch("/orders?query=select id");}\nasync function closeOrders(orders){return Promise.all(orders.map(closeOrder));}</script>'
+		return {
+			languageName: extension,
+			servicePath,
+			serviceText,
+			lastReadFiles: toLastReadFiles(servicePath, serviceText, [`src/Job.${extension}`, "<script>let job</script>"]),
+			lineBasedLanguages: ["vue", "svelte"],
+		}
+	}),
 	{
 		languageName: "Java and Kotlin",
 		servicePath: JAVA_SERVICE_PATH,

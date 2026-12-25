@@ -100,6 +100,25 @@ Only admin reads expose these aggregates. The cost and finding shares use their 
   `staticCheckMs` describe the kind’s candidate pass before model verification.
 - `readAttemptCount`, `completedReadCount` and `failedReadCount` count reads. `totalParseWallMs` adds elapsed time across observed attempts. `maxPeakResidentBytes` takes their maximum. A later failure leaves the latest complete map intact and adds `partial_` fields for observed values.
 
+### Component reads
+
+Vue and Svelte reuse the Inspection events, selected file and byte totals, reader measurements, per-subject
+cost and coverage rows. No new client action or PostHog event is needed. Check the first `baseline` read and
+later incremental reads separately. Use the existing reader error name and gap reason to investigate a
+stopped step. Keep source, paths, package declarations and prompts out of logs and event properties.
+Keep fixture request recordings in local ignored storage.
+
+For each kind, the Nuxt, SvelteKit and mixed trees ran three times with two concurrent slots at the
+345 MB limit in fresh, network-disabled 8 GiB Linux arm64 containers. Each slot read the whole input. The container figure
+includes 450 MB for the idle worker. Peaks include both slots and every repetition. There were no
+failed parses or missing measurements.
+
+All 12 combinations completed. The slowest step took 33.435 seconds against a 45-second limit.
+The largest process tree used 375.25 MiB of 384 MiB. The highest container peak was 3.20 GiB of 4 GiB.
+
+See the [deployment guide](deployment.md#vue-and-svelte-checks) for the 12 measurements, the command
+and the remaining native linux/amd64 checks.
+
 ## Comparing readers
 
 Run `bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/model-calls/tree --kind performance`.

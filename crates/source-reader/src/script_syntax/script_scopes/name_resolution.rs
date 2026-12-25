@@ -50,8 +50,26 @@ impl<'tree> ScopeReader<'tree, '_> {
                 visible_bindings.entry(name).or_default().push(*binding);
             }
             for use_index in &use_indexes_by_scope[scope.0] {
+                // Try a store binding only for a Svelte subscription.
                 let name = to_text(self.name_uses[*use_index].node, self.source_text);
-                found_bindings[*use_index] = visible_bindings.get(name).and_then(|bindings| bindings.last()).copied();
+                found_bindings[*use_index] = visible_bindings
+                    .get(name)
+                    .and_then(|bindings| bindings.last())
+                    .or_else(|| {
+                        // Svelte's runes and generated names are never store subscriptions.
+                        let store_name = name.strip_prefix('$')?;
+                        if !self.is_svelte
+                            || store_name.starts_with('$')
+                            || matches!(
+                                store_name,
+                                "state" | "derived" | "effect" | "props" | "bindable" | "inspect" | "host"
+                            )
+                        {
+                            return None;
+                        }
+                        visible_bindings.get(store_name)?.last()
+                    })
+                    .copied();
             }
 
             // leave the scope after the scopes inside it
@@ -94,10 +112,18 @@ impl<'tree> ScopeReader<'tree, '_> {
                 self.bindings[binding.0].is_constant = false;
             }
         }
+
+        // keep the names of the outermost scope for the tags of a component's template
+        let module_scope = self.scopes.first();
+        let module_names = module_scope
+            .iter()
+            .flat_map(|scope| scope.names.iter().map(|(name, binding)| (Box::from(*name), *binding)))
+            .collect();
         ScriptScopes {
             bindings: self.bindings,
             bindings_by_node_id,
             reads_by_binding,
+            module_names,
         }
     }
 }

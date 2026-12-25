@@ -271,7 +271,7 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 	expect(await runStubRelease({ releaseRunPaths, limitSetting: "60", suiteStub, isPlanOnly: true })).toBe(0)
 	// Print the Python plan's 21 suites and the 24 of each other plan, each plan with its total.
 	const [pythonPlan, ...printedLanguagePlans] = printedOutput.loggedTables as ReleaseSuite[][]
-	expect(printedOutput.loggedLines.slice(0, 10)).toEqual([
+	expect(printedOutput.loggedLines.slice(0, 12)).toEqual([
 		"Plan python-release",
 		"Estimated total 21.00",
 		"Plan rust-release",
@@ -281,6 +281,8 @@ test("a rehearsal prints every plan with its estimates and makes no paid call", 
 		"Plan php-release",
 		"Estimated total 24.00",
 		"Plan csharp-release",
+		"Estimated total 24.00",
+		"Plan component-release",
 		"Estimated total 24.00",
 	])
 	expect(pythonPlan).toHaveLength(21)

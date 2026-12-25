@@ -106,9 +106,14 @@ export function limitSourceRead<SourceRead extends Pick<InspectionSourceRead, "m
 			if (!isLineVisible(sourceCandidate.path, sourceCandidate.line)) {
 				return []
 			}
-			return queryPath && queryLine && isLineVisible(queryPath, queryLine)
-				? [{ ...sourceCandidate, queryPath, queryLine }]
-				: [sourceCandidate]
+			if (queryPath && queryLine && isLineVisible(queryPath, queryLine)) {
+				return [{ ...sourceCandidate, queryPath, queryLine }]
+			}
+			// An observation may repeat the location of a hidden row request.
+			if (queryPath && sourceCandidate.checkObservation?.includes(queryPath)) {
+				delete sourceCandidate.checkObservation
+			}
+			return [sourceCandidate]
 		}),
 	}
 }

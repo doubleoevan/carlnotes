@@ -1,7 +1,9 @@
 // Run a release plan's fixtures in priority order. Keep reference results out of the write path.
+
 import { copyFile, rename } from "node:fs/promises"
 import type { InspectionModel } from "@carlnotes/contracts/enums"
 import { defaultInspectionModel } from "@carlnotes/server/inspectionSettings"
+import { runComponentRelease } from "./componentRelease"
 import { checkClinicCandidates } from "./dotnetCandidates"
 import { evaluationSpend, withReleaseLedger } from "./inspectionEvalSpend"
 import { GO_FIXTURE_NAMES, loadNamedFixture } from "./inspectionFixtures"
@@ -117,15 +119,17 @@ export async function runRelease(
 	}
 	// Own the checkpoint before looking for previous results.
 	const runNamedPlan = (): Promise<number> =>
-		runReleasePlan({
-			planName,
-			spendRecordPath,
-			priceHistoryPath,
-			limitSetting: Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS,
-			isPlanOnly,
-			inspectionModel: inspectionModel ?? defaultInspectionModel(),
-			shouldRerunFailed,
-		})
+		planName === "component-release"
+			? runComponentRelease(spendRecordPath, priceHistoryPath, inspectionModel ?? defaultInspectionModel(), isPlanOnly)
+			: runReleasePlan({
+					planName,
+					spendRecordPath,
+					priceHistoryPath,
+					limitSetting: Bun.env.INSPECTION_EVAL_LIMIT_DOLLARS,
+					isPlanOnly,
+					inspectionModel: inspectionModel ?? defaultInspectionModel(),
+					shouldRerunFailed,
+				})
 	return isPlanOnly ? runNamedPlan() : withReleaseLedger(spendRecordPath, runNamedPlan)
 }
 
@@ -246,6 +250,8 @@ async function checkPlanCandidates(planName: ReleasePlanName): Promise<void> {
 		"jvm-release": { fixtureName: "order-fulfillment", checkCandidates: checkOrderCandidates },
 		"php-release": { fixtureName: "recipe-marketplace", checkCandidates: checkRecipeCandidates },
 		"csharp-release": { fixtureName: "clinic-scheduling", checkCandidates: checkClinicCandidates },
+		// the component plan has its own runner, which checks its fixtures
+		"component-release": undefined,
 	}[planName]
 	await languageCheck?.checkCandidates(await loadNamedFixture(languageCheck.fixtureName))
 	// Every plan reads the inventory fixture.

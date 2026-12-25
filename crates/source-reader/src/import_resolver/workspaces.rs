@@ -132,22 +132,58 @@ impl Workspaces {
         })
     }
 
-    /// Says whether a manifest from the importer's folder up to the root declares the package of an import.
+    /// Lists the folders whose manifest declares a package.
+    pub fn list_dependent_folders(&self, package_name: &str) -> impl Iterator<Item = &str> {
+        let declares_package = move |manifest: &PackageJson| {
+            let mut requires = manifest.requires.iter();
+            requires.any(|require| require.package_name == package_name)
+        };
+
+        // take the folder of each manifest that has the package
+        self.manifests_by_folder
+            .iter()
+            .filter(move |(_, manifest)| declares_package(manifest))
+            .map(|(folder, _)| folder.as_str())
+    }
+
+    /// Finds the selected file behind a private import such as `#lib/money`, which the nearest manifest declares.
+    pub fn resolve_private_import(
+        &self,
+        importer_folder: &str,
+        specifier: &str,
+        selected_paths: &SelectedPaths,
+    ) -> Option<String> {
+        let (package_folder, manifest) = to_folder_chain(importer_folder)
+            .find_map(|folder| Some((folder, self.manifests_by_folder.get(folder)?)))?;
+
+        // put the text behind the star into each path that the import can stand for
+        let base_paths = manifest.private_imports.iter().flat_map(|private_import| {
+            let wildcard_text = match_wildcard(&private_import.pattern, specifier);
+            let file_paths = private_import.file_paths.iter();
+            file_paths.filter_map(move |file_path| join_path(package_folder, &file_path.replace('*', wildcard_text?)))
+        });
+
+        // take the first path with a selected file
+        base_paths
+            .into_iter()
+            .find_map(|base_path| selected_paths.find_module(&base_path))
+    }
+
+    /// Check only the dependency declarations of this project.
+    pub fn declares_here(&self, folder: &str, package: &str) -> bool {
+        self.manifests_by_folder
+            .get(folder)
+            .is_some_and(|manifest| manifest.requires.iter().any(|require| require.package_name == package))
+    }
+
+    /// Look for the package in this folder or a containing workspace.
     pub fn declares(&self, importer_folder: &str, specifier: &str) -> bool {
         let Some(SpecifierPackage { package_name, .. }) = to_specifier_package(specifier) else {
             return false;
         };
 
         // a dependency declared at any folder up to the root counts
-        to_folder_chain(importer_folder)
-            .filter_map(|folder| self.manifests_by_folder.get(folder))
-            // each manifest lists its own dependencies
-            .any(|manifest| {
-                manifest
-                    .requires
-                    .iter()
-                    .any(|require| require.package_name == package_name)
-            })
+        to_folder_chain(importer_folder).any(|folder| self.declares_here(folder, package_name))
     }
 }
 

@@ -1,4 +1,5 @@
 // which lines of a file the focus line of an Inspection Finding can be
+import { COMPONENT_PATH_PATTERN } from "./componentFiles"
 import { isCsharpPath, isPhpPath } from "./inspectionFileRules"
 
 // how much of a cited line the patterns below read. a line made to be slow can be as long as its file
@@ -19,6 +20,13 @@ export function toCitedLine(fileLines: string[], lineNumber: number): string {
  * comment alone.
  */
 export function isActionableLine(focusLineText: string, filePath: string): boolean {
+	if (
+		COMPONENT_PATH_PATTERN.test(filePath) &&
+		/^(?:<\/?(?:script|style|template)\b[^>]*>|<!--.*-->)$/.test(focusLineText)
+	) {
+		return false
+	}
+	// Keep the existing language-specific declaration filters.
 	if (isPhpPath(filePath)) {
 		return isActionablePhpLine(focusLineText)
 	}

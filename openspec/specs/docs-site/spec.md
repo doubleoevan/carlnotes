@@ -757,10 +757,10 @@ The existing guide SHALL describe the files each graded subject reads, scanner r
 
 ### Requirement: The Health Code Inspection page lists language support
 
-The guide SHALL list TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP and C# as fully supported and SHALL say
+The guide SHALL list TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP, C#, Vue and Svelte as fully supported and SHALL say
 that every other inspectable language is read-only. It SHALL say in customer language what each level covers: symbols
 and imports, static checks, verification by symbol and Tech Stack. It SHALL name the limits of Java and Kotlin support,
-of PHP support and of C# support.
+of PHP and C# support, and of Vue and Svelte support.
 
 #### Scenario: A reader has a Go service
 
@@ -828,6 +828,21 @@ of PHP support and of C# support.
   read
 - **AND** it says a floating version needs a lockfile, and a package that Carl doesn't know gets no adoption finding
 - **AND** it says Unity packages and Paket files are not read, and that XML external entities are not checked
+
+#### Scenario: A reader has a Vue or Svelte project
+
+- **WHEN** the reader checks what a Health Code Inspection covers
+- **THEN** the guide explains that scripts and templates belong to one file, that findings link to the
+  original lines and that Tech Stack uses the project's npm dependencies and verified component uses
+- **AND** it explains how a selected component previously read as text leads to one full read, while
+  ordinary TypeScript and JavaScript modules alone do not require that refresh
+
+#### Scenario: Framework conventions and their limits
+
+- **WHEN** a reader checks how Carl follows a component
+- **THEN** give examples of Nuxt auto-imports, SvelteKit routes and `$lib`, and static aliases
+- **AND** explain that Carl keeps unresolvable uses in scope without guessing their targets, runs no project
+  configuration and reads only a damaged block as text while checking the rest as code
 
 ### Requirement: Docs pages state the current inspection size limit
 

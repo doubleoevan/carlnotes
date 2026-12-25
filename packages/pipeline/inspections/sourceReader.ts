@@ -8,6 +8,7 @@ import {
 	type SourceReaderResult,
 } from "@carlnotes/contracts/sourceReader"
 import { sourceReaderPath } from "@carlnotes/server/inspectionSettings"
+import { COMPONENT_PATH_PATTERN, COMPONENT_SETTINGS_PATTERN } from "./componentFiles"
 import { listComposerLoadedFiles } from "./composerLoadedFiles"
 import { isCsharpPath } from "./inspectionFileRules"
 
@@ -20,9 +21,10 @@ const SOURCE_READER_THREADS = 2
 // the snapshot path that names the rest of standard input
 const STANDARD_INPUT_PATH = "-"
 
-// the files that imports and the names of packages resolve against. these files lead every stream
+// the files that imports and the names of packages resolve against. these files lead every stream. a bundler's settings
+// hold import aliases
 const RESOLVER_MANIFEST_PATTERN =
-	/(?:^|\/)(?:[Pp]ackages\.config|package\.json|pnpm-workspace\.yaml|jsconfig\.json|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|[^/]+\.(?:csproj|props|targets|projitems|slnx?))$/
+	/(?:^|\/)(?:[Pp]ackages\.config|package\.json|pnpm-workspace\.yaml|tsconfig[^/]*\.json|go\.mod|go\.work|pyproject\.toml|__init__\.py|Cargo\.toml|composer\.json|pom\.xml|(?:settings|build)\.gradle(?:\.kts)?|[^/]+\.(?:csproj|props|targets|projitems|slnx?))$/
 
 // the files that can name a type of a C# file: C# code, and the pages and windows of .NET
 const CSHARP_TYPE_USER_PATTERN = /\.(?:ascx|aspx|axaml|cs|cshtml|master|razor|xaml)$/i
@@ -96,6 +98,45 @@ export function toSourceReaderRequest({
 }
 
 /**
+ * Lists supporting files for resolving implicit calls after a split.
+ */
+export function listComponentSupportFiles(
+	batchFiles: ReadonlyMap<string, string>,
+	selectedFiles: ReadonlyMap<string, string>,
+): Map<string, string> {
+	const supportFiles = new Map<string, string>()
+	// Skip whole reads and batches that contain metadata alone.
+	if (
+		batchFiles.size === selectedFiles.size ||
+		!batchFiles.keys().some((path) => !isResolverManifestPath(path) && /\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(path)) ||
+		!selectedFiles.keys().some((path) => COMPONENT_PATH_PATTERN.test(path))
+	) {
+		return supportFiles
+	}
+	// Limit optional companions to keep a failed read recoverable.
+	let remainingBytes = 2 * 1024 * 1024
+	for (const [path, source] of selectedFiles) {
+		if (batchFiles.has(path) || isResolverManifestPath(path)) {
+			continue
+		}
+		// Use the same Rust resolver for star exports, registrations and requests behind a row.
+		if (
+			!COMPONENT_PATH_PATTERN.test(path) &&
+			!(/\.[cm]?[jt]sx?$/.test(path) && /\bexport\b|\.component\s*\(/.test(source))
+		) {
+			continue
+		}
+		// Bound both source bytes and path count.
+		remainingBytes -= Buffer.byteLength(source)
+		if (remainingBytes < 0 || supportFiles.size >= 1024) {
+			return new Map()
+		}
+		supportFiles.set(path, source)
+	}
+	return supportFiles
+}
+
+/**
  * Returns the files that one run reads. Every manifest of the selection leads. The files that Composer loads for every
  * request and the batch's other files follow.
  */
@@ -126,7 +167,7 @@ export function toDeclarationFiles(
  * Checks whether imports resolve against the file. Every run streams such a file first.
  */
 export function isResolverManifestPath(filePath: string): boolean {
-	return RESOLVER_MANIFEST_PATTERN.test(filePath)
+	return RESOLVER_MANIFEST_PATTERN.test(filePath) || COMPONENT_SETTINGS_PATTERN.test(filePath)
 }
 
 /**

@@ -72,6 +72,51 @@ service builds the `worker` target, which reads none of them.
 `--platform=linux/amd64` matters on Apple Silicon. The Doppler CLI is copied from `dopplerhq/cli:3.77.0`, which
 publishes amd64 only.
 
+### Vue and Svelte checks
+
+Deploy the reader image and worker with matching rules. The first selected component read can refresh an
+older line-only baseline. No migration or backfill is required. Include the Performance findings prompt
+and its component fragment in the normal post-deploy prompt sync. Measure the current limit in a fresh 8 GiB
+Linux container per kind with two slots, static checks, a snapshot child and 450 MB of idle worker usage.
+Keep three repetitions and report peak memory and wall time. See [telemetry coverage](telemetry-coverage.md#component-reads).
+
+Run each combination in a fresh, network-disabled container with the release binary. For example,
+
+```sh
+bun run benchmark:inspection-reader --path evals/inspection-findings/repositories/event-tickets/tree --kind performance --scaled --size-mb 345 --slots 2 --static-checks --snapshot-child --idle-worker-mb 450 --runs 3 --json
+```
+
+For SvelteKit, substitute `library-loans` for `event-tickets`. For the mixed read, use
+`evals/inspection-findings/repositories`. Repeat with `quality`, `security` and `upgrades`.
+Verify `outcome`, `completedRuns` and `missingMeasurements` in the JSON. The command also returns
+success when a size step stops for insufficient headroom.
+
+All 12 combinations completed. The slowest step took 33.435 seconds against a 45-second limit.
+The largest process tree used 375.25 MiB of 384 MiB. The highest container peak was 3.20 GiB of 4 GiB.
+
+The table gives the highest values across both slots and all three trials on Linux arm64. Each slot
+read the complete tree. Peak process memory uses decimal MB, with a limit of 384 MiB (402.65 MB).
+
+| Tree | Kind | Bytes | Mapped files | Slowest step (ms) | Peak process tree (MB) | Container (GiB) |
+|---|---|---:|---:|---:|---:|---:|
+| Nuxt | Performance | 345,023,410 | 143,300 | 33,435 | 325.2 | 2.91 |
+| SvelteKit | Performance | 345,008,412 | 132,048 | 19,728 | 259.2 | 2.88 |
+| Mixed | Performance | 345,833,562 | 76,162 | 29,914 | 307.8 | 2.60 |
+| Nuxt | Quality | 345,023,410 | 143,300 | 17,683 | 334.9 | 2.78 |
+| SvelteKit | Quality | 345,008,412 | 132,048 | 10,714 | 393.5 | 3.02 |
+| Mixed | Quality | 345,428,115 | 77,381 | 22,887 | 307.1 | 3.20 |
+| Nuxt | Security | 345,023,410 | 143,300 | 22,515 | 324.3 | 2.31 |
+| SvelteKit | Security | 345,008,412 | 132,048 | 17,763 | 254.9 | 2.61 |
+| Mixed | Security | 345,896,544 | 76,384 | 21,955 | 304.9 | 2.46 |
+| Nuxt | Tech Stack | 345,023,410 | 143,300 | 16,647 | 331.0 | 2.58 |
+| SvelteKit | Tech Stack | 345,025,773 | 121,671 | 10,465 | 270.1 | 2.75 |
+| Mixed | Tech Stack | 346,158,152 | 67,744 | 23,455 | 313.7 | 3.06 |
+
+The local Linux arm64 release target occupied 301 MiB, including a 21.5 MB binary. This measures the
+release target, excluding downloaded crates and the debug build. Check the native linux/amd64 job's
+disk and worker timings before production rollout. An early run under emulation timed out after two
+repetitions. Emulation on Apple Silicon cannot verify native worker performance.
+
 ### The source reader's binary
 
 No Northflank build compiles Rust. The source reader, the Rust binary that reads source files for an Inspection, is

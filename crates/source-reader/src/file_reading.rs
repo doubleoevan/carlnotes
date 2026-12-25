@@ -1,6 +1,7 @@
 //! Holds what one file says: its map entry, its candidates, its package calls and what it declares as a manifest.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::package_call_sites::FileCallSites;
 use crate::read_result::{PackageManifest, SourceCandidate, SourceFile, to_calls_on_line};
@@ -14,6 +15,10 @@ use crate::typed_languages::facts::FactId;
 pub struct FileReading {
     /// Holds the map entry.
     pub source_file: SourceFile,
+    /// Keep row request facts through the framework join.
+    pub page_requests: Option<Arc<crate::component_syntax::page_requests::PageRequests>>,
+    /// Keep component links until the other files have been read.
+    pub framework_links: Option<Box<crate::component_syntax::framework_links::FrameworkLinks>>,
     /// Lists the candidates in line order.
     pub candidates: Vec<SourceCandidate>,
     /// Holds the uses of imported packages.
@@ -94,6 +99,16 @@ impl FileReading {
         for signal_lines in [&mut source_file.routes, &mut source_file.jobs, &mut source_file.queries] {
             signal_lines.sort_unstable();
             signal_lines.dedup();
+        }
+    }
+
+    /// Reuse only identical, unresolved facts from this thread. All destinations stay file-specific.
+    pub fn share_component_facts(&mut self, earlier: &Self) {
+        if let (Some(links), Some(previous)) = (&mut self.framework_links, &earlier.framework_links) {
+            links.share_names(previous);
+        }
+        if self.page_requests == earlier.page_requests {
+            self.page_requests.clone_from(&earlier.page_requests);
         }
     }
 

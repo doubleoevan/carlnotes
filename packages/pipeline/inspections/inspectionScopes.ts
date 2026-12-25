@@ -14,11 +14,12 @@ import {
 	type InspectionFindingCandidate,
 	isPerformanceControlPath,
 	MAX_SUBJECT_CANDIDATES,
+	SCRIPT_PATH_PATTERN,
 } from "./inspectionStaticChecks"
 import { findScreenLibraryPattern, hasSubjectOperation } from "./inspectionSubjectPatterns"
 
 export const INSPECTION_SCOPE_VERSION = 1
-export const INSPECTION_SCANNER_VERSIONS = { cleanup: 9, structure: 10, duplication: 5, secrets: 11 } as const
+export const INSPECTION_SCANNER_VERSIONS = { cleanup: 10, structure: 11, duplication: 6, secrets: 12 } as const
 
 // Invalidate only confirmations for a kind whose eligibility or scanner evidence changed.
 export function inspectionPolicyKey(inspectionKind: InspectionKind): string {
@@ -62,7 +63,6 @@ const serverPathPattern =
 // Recognize source, guidance and worker entry points.
 const serverEntryPattern =
 	/['"]use server['"]|\b(?:getServerSideProps|createServerFn|defineEventHandler)\b|\bexport\s+(?:default\s+)?(?:async\s+)?(?:function|const)\s+(?:GET|PUT|POST|PATCH|DELETE|HEAD|OPTIONS)\b/
-const webModulePattern = /\.[cm]?[jt]sx?$/i
 // recognize a server by its framework, browser code by its directive or its file type, and a worker by its path
 const serverRouterPattern = /['"](?:express|koa|@koa\/router|hono|fastify|node:http|@nestjs\/common)['"]/
 const clientDirectivePattern = /^[ \t]*['"]use client['"]/m
@@ -126,7 +126,7 @@ function isServerSource(filePath: string, fileText: string, mapFile?: Inspection
 	// Retain server handlers in shared browser and server languages.
 	return (
 		!frontendPathPattern.test(filePath) ||
-		(!webModulePattern.test(filePath) && !browserAssetPattern.test(filePath)) ||
+		(!SCRIPT_PATH_PATTERN.test(filePath) && !browserAssetPattern.test(filePath)) ||
 		serverEntryPattern.test(fileText) ||
 		(!!mapFile?.routes.length && serverRouterPattern.test(fileText))
 	)

@@ -1,5 +1,7 @@
 // find the copies of changed files in a whole selection. an incremental Quality read includes both sides of each copy
+
 import { createMemoryCollection } from "@carlnotes/server/memoryCollection"
+import { readComponentScripts } from "./componentFiles"
 import { isGeneratedCsharp } from "./generatedCsharp"
 import {
 	CLONE_TOKEN,
@@ -40,7 +42,10 @@ export async function incrementalClonePaths(
 	const compressedFiles = new Map<string, Uint8Array>()
 	for await (const [filePath, fileText] of files) {
 		if (!isGeneratedCsharp(filePath, fileText)) {
-			compressedFiles.set(filePath, Bun.zstdCompressSync(fileText, { level: 1 }))
+			compressedFiles.set(
+				filePath,
+				Bun.zstdCompressSync(readComponentScripts(filePath, fileText).sourceCode, { level: 1 }),
+			)
 		}
 	}
 

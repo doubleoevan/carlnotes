@@ -1,0 +1,11 @@
+{
+	"githubRepositoryId": 910092,
+	"githubOwner": "carlnotes-fixtures",
+	"githubName": "library-loans",
+	"defaultBranch": "main",
+	"homepage": null,
+	"description": "Library members view outstanding loans and their return dates.",
+	"commitSha": "ab4e1d2982657ff6bf8f3482e1661ae4273cb9ab7b16055bc2f83dfcc8270ab0",
+	"releases": [],
+	"contextPages": []
+}

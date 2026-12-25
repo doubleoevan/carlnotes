@@ -116,6 +116,7 @@
 		"eval:inspection-findings:jvm-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite jvm-release",
 		"eval:inspection-findings:php-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite php-release",
 		"eval:inspection-findings:csharp-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite csharp-release",
+		"eval:inspection-findings:component-release": "doppler run -- bun evals/inspection-findings/inspectionFindingsEval.ts --suite component-release",
 		"visual:select": "bun ui-tests/selection/selectImageCaptures.ts",
 		"visual:web": "bun ui-tests/capture/webImageCaptures.ts",
 		"visual:report": "bun ui-tests/report/writeRunReport.ts",

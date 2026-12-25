@@ -28,7 +28,7 @@ pub struct ScriptSyntax<'tree, 'text> {
 impl<'tree, 'text> ScriptSyntax<'tree, 'text> {
     /// Resolves a parsed file's names and imports.
     pub fn read(path: &'text str, source_text: &'text str, root_node: Node<'tree>) -> Self {
-        let scopes = ScriptScopes::read(root_node, source_text);
+        let scopes = ScriptScopes::read(root_node, source_text, path.ends_with(".svelte"));
         let imports = ScriptImports::read(root_node, source_text, &scopes);
         Self {
             path,

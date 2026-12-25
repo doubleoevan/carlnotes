@@ -28,6 +28,7 @@ import continueInspectionSubjectTemplate from "./continue-inspection-subject.md"
 import currentDayContextTemplate from "./current-day-context.md" with { type: "text" }
 import summaryNamesTemplate from "./dashboard-summary-names.md" with { type: "text" }
 import inspectionArchitectureReadTemplate from "./inspection-architecture-read.md" with { type: "text" }
+import inspectionComponentFindingsTemplate from "./inspection-component-findings.md" with { type: "text" }
 import inspectionFieldNotesTemplate from "./inspection-field-notes.md" with { type: "text" }
 import inspectionFieldNotesBackgroundTemplate from "./inspection-field-notes-background.md" with { type: "text" }
 import inspectionFindingPassCompactionTemplate from "./inspection-finding-pass-compaction.md" with { type: "text" }
@@ -131,6 +132,7 @@ export const FALLBACK_PROMPT_TEMPLATES = {
 	"inspection-fix-guidance": inspectionFixGuidanceTemplate,
 	"inspection-performance-controls": inspectionPerformanceControlsTemplate,
 	"inspection-hot-path": inspectionHotPathTemplate,
+	"inspection-component-findings": inspectionComponentFindingsTemplate,
 	"inspection-performance-severity": inspectionPerformanceSeverityTemplate,
 	"current-day-context": currentDayContextTemplate,
 	"topic-memory-background": topicMemoryBackgroundTemplate,

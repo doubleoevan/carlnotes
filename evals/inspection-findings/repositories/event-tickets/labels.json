@@ -1,0 +1,42 @@
+{
+	"modulePaths": null,
+	"plantedFindings": [
+		{
+			"filePath": "components/GuestList.vue",
+			"symbolName": "watch",
+			"findingType": "deepWatchOnGrowingData",
+			"fixEffort": "small",
+			"fingerprint": "f5bf4459b9eedce872f3f1ca0079ffad0b40cf6a249423ad48dc953512b97c62"
+		},
+		{
+			"filePath": "pages/index.vue",
+			"symbolName": "<module>",
+			"findingType": "nPlusOneQuery",
+			"fixEffort": "small",
+			"fingerprint": "6feb52ddfb0b4548792f0c7b87aa487873d565afd22fb52eed396e9aa941b287",
+			"otherIssueSymbols": [
+				{
+					"filePath": "components/TicketRow.vue",
+					"symbolName": "onMounted"
+				}
+			]
+		},
+		{
+			"filePath": "composables/useSchedule.ts",
+			"symbolName": "useSchedule",
+			"findingType": "sequentialPageRequests",
+			"fixEffort": "small",
+			"fingerprint": "101044223db641a247377f79f1ab7efee66998e0969d84477c8c39a96a99ab1f"
+		}
+	],
+	"cleanSymbols": [
+		{
+			"filePath": "pages/archive.vue",
+			"symbolName": "<module>"
+		},
+		{
+			"filePath": "components/HistoryRow.vue",
+			"symbolName": "<module>"
+		}
+	]
+}

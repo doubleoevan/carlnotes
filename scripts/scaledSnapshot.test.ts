@@ -139,6 +139,24 @@ test("each copied crate keeps its manifest and its module tree", () => {
 		"copy-0/store/src/lib.rs",
 	])
 })
+test.each(["vue", "svelte"])("scale complete %s trees and preserve the single setup block", (extension) => {
+	const rowPath = `src/Row.${extension}`
+	const body = "<section><h1>Recent books</h1><p>Borrow a book</p></section>"
+	const script = "<script>const books = []</script>\n"
+	const markup = extension === "vue" ? `<template>${body}</template>` : body
+	const project = new Map([
+		["package.json", "{}"],
+		[rowPath, script + markup],
+	])
+	expect(scaleSnapshot(project, 1).size).toBe(2)
+
+	// Exercise the archive limit without allocating the expanded file bytes.
+	const scaled = scaleSnapshot(project, 16_000_000)
+	expect(scaled.size % 2).toBe(0)
+	expect(scaled.size).toBeLessThan(200_000)
+	expect(scaled.get(`copy-0/${rowPath}`)).toBe(script + markup.replace(body, body.repeat(16)))
+	expect(measureSnapshotSize(scaled).inspectableBytes).toBeGreaterThanOrEqual(16_000_000)
+})
 
 // list the calls that the source reader resolved in one file, each as its name and the file that the call resolves to
 function toResolvedCalls(

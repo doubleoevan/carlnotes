@@ -16,14 +16,9 @@ import {
 } from "./releasePlans"
 import { passesFixture } from "./releaseScores"
 
-const workerSuites = ["full/worker-deploys", "incremental/worker-deploys"]
-export const reliabilitySuites = [...workerSuites, "full/freight-gateway/quality"]
-const attemptsPerSuite = 3
+import { attemptsPerSuite, passesReliabilityGate, reliabilitySuites, workerSuites } from "./reliabilityRules"
 
-// Count whole, independent attempts. Never pool labels or let two passes hide a missing third run.
-export function passesReliabilityGate(attempts: readonly boolean[]): boolean {
-	return attempts.length === attemptsPerSuite && attempts.filter(Boolean).length >= 2
-}
+export { passesReliabilityGate, reliabilitySuites } from "./reliabilityRules"
 
 type ReliabilityReference = {
 	inspectionModel?: InspectionModel

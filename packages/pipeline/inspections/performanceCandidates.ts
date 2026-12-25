@@ -22,7 +22,7 @@ export function isWorkerDispatch(
 		candidate.checkName === "workerQueue" &&
 		candidate.subject === "capacityAndDeploys" &&
 		!!candidate.checkObservation &&
-		/\.[cm]?[jt]sx?$/.test(candidate.path)
+		/\.(?:[cm]?[jt]sx?|vue|svelte)$/.test(candidate.path)
 	)
 }
 
@@ -74,7 +74,9 @@ export function collectPerformanceCandidates({
 				line,
 				checkName: checkName as InspectionFindingCandidate<"performance">["checkName"],
 				entry: requestRoots.get(path) ?? path,
-				...(checkName === "workerQueue" && checkObservation ? { checkObservation } : {}),
+				...((checkName === "workerQueue" || subject === "frontendRenderingAndBundle") && checkObservation
+					? { checkObservation }
+					: {}),
 				...(queryPath ? { queryPath, queryLine } : {}),
 			})),
 		)
@@ -109,13 +111,21 @@ function keepRequestCandidates(
 	// the lines with a blocking call that a request reaches
 	const blockingLines = new Set(
 		sourceCandidates
-			.filter(({ checkName, path }) => checkName === "blockingRequest" && requestRoots.has(path))
+			.filter(
+				({ checkName, path, subject }) =>
+					subject !== "frontendRenderingAndBundle" && checkName === "blockingRequest" && requestRoots.has(path),
+			)
 			.map(({ path, line }) => `${path}:${line}`),
 	)
 
 	// every other check stands by itself
-	return sourceCandidates.filter(({ subject, checkName, path, line }) => {
+	return sourceCandidates.filter(({ subject, checkName, path, line, checkObservation }) => {
+		// Retain a page wait without a server request root.
+		if (checkName === "blockingRequest" && subject === "frontendRenderingAndBundle") {
+			return !!checkObservation?.startsWith("Independent page requests")
+		}
 		const isOnBlockingLine = blockingLines.has(`${path}:${line}`)
+		// Keep unrelated database checks outside the blocking lines.
 		return checkName === "blockingRequest"
 			? isOnBlockingLine
 			: subject !== "databaseQueries" || !isOnBlockingLine || !DATABASE_CHECK_NAMES.has(checkName)

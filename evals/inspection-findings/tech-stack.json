@@ -1,6 +1,7 @@
 {
 	"files": {
 		"package.json": "{\"engines\":{\"node\":\">=22\"},\"dependencies\":{\"page-kit\":\"1.0.0\",\"queue-kit\":\"1.0.0\",\"date-kit\":\"1.0.0\",\"text-kit\":\"1.0.0\",\"form-kit\":\"1.0.0\",\"old-kit\":\"1.0.0\",\"retired-kit\":\"1.0.0\",\"node-fetch\":\"1.0.0\",\"inactive-kit\":\"1.0.0\",\"slow-kit\":\"1.0.0\",\"clean-0\":\"1.0.0\",\"clean-1\":\"1.0.0\",\"clean-2\":\"1.0.0\",\"clean-3\":\"1.0.0\",\"clean-4\":\"1.0.0\",\"clean-5\":\"1.0.0\",\"clean-6\":\"1.0.0\",\"clean-7\":\"1.0.0\",\"clean-8\":\"1.0.0\",\"clean-9\":\"1.0.0\"},\"scripts\":{\"test\":\"bun test\"}}",
+		"src/views/Preview.vue": "<script setup lang=\"ts\">\nimport { page } from 'page-kit'\nconst title='Sample'\n</script>\n<template><output>{{ page(title) }}</output></template>\n",
 		"src/page-kit.ts": "import { page } from \"page-kit\"\nexport function exportRows(input: string) { return page(input) }\n",
 		"src/queue-kit.ts": "import { enqueue } from \"queue-kit\"\nexport function exportRows(input: string) { return enqueue(input) }\n",
 		"src/date-kit.ts": "import { formatDate } from \"date-kit\"\nexport function exportRows(input: string) { return formatDate(input) }\n",

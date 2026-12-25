@@ -45,6 +45,8 @@ const predecessorEdits: Record<string, [string, string, string]> = {
 		"order by price_cents, carrier limit 1",
 		"order by price_cents limit 1",
 	],
+	"event-tickets": ["composables/useSchedule.ts", "/api/opening-time", "/api/doors-open"],
+	"library-loans": ["src/routes/+page.ts", "/api/loans?limit=60", "/api/loans?limit=40"],
 	"recipe-marketplace": [
 		"app/Evaluation/ReviewDigest.php",
 		"foreach (Review::all() as $review) {",

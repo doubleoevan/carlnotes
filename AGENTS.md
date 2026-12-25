@@ -120,10 +120,12 @@ Beside them at the root:
   `worker-deploys`, the Python `inventory-service` and `tech-stack-python.json` fixtures, the Rust `parcel-tracker` and
   `tech-stack-rust.json` fixtures, the Java and Kotlin `order-fulfillment` and `tech-stack-jvm.json` fixtures, the PHP
   `recipe-marketplace` and `tech-stack-php.json` fixtures, the C# `clinic-scheduling` and `tech-stack-dotnet.json`
-  fixtures, and the Go `freight-gateway`.
-  The eval has the ordered `python-release`, `rust-release`, `jvm-release`, `php-release` and `csharp-release` plans in
-  `releasePlans.ts`, their runner in `pythonRelease.ts`, their scores in `releaseScores.ts`, fixture revision checks in
-  `inspectionReleaseSuite.ts`, repeated fixture checks in `inspectionReliability.ts`, the guidance gate in
+  fixtures, the Go `freight-gateway`, and the Vue and Svelte `event-tickets` and `library-loans`.
+  The eval has the ordered `python-release`, `rust-release`, `jvm-release`, `php-release`, `csharp-release` and
+  `component-release` plans in `releasePlans.ts`, their runner in `pythonRelease.ts`, their scores in
+  `releaseScores.ts`, fixture revision checks in `inspectionReleaseSuite.ts`, repeat rules in `reliabilityRules.ts`,
+  request comparisons in `componentRelease.ts`, component evidence in `componentCandidates.ts`, repeated fixture checks
+  in `inspectionReliability.ts`, the guidance gate in
   `decisionRelease.ts`, the fresh Opus gate in `opusRelease.ts`, a pinned `--dogfood-carlnotes` check and model and
   read-mode comparisons in `evals/results/scoped-reads/`.
   The promptfoo evals share `evalHarness.ts`. Evals make real model calls, so none runs in `bun test`.

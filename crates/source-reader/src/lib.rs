@@ -29,6 +29,7 @@ pub mod syntax_tree;
 pub mod type_ref;
 
 // the syntax of each language
+pub mod component_syntax;
 pub mod csharp_syntax;
 pub mod go_syntax;
 pub mod jvm_syntax;

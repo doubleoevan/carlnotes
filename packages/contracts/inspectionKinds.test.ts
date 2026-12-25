@@ -39,7 +39,7 @@ test("Security is switched on by default and switches off with its flag alone", 
 	expect(isInspectionEnabled("performance", true, false)).toBe(true)
 })
 
-test("Performance appends two subjects and nine distinct issue types", () => {
+test("Performance keeps its seven subjects and appends two component finding types", () => {
 	// The first five rows retain their positions in older reports.
 	const { findingTypes, subjects } = INSPECTION_KINDS.performance
 	expect(subjects).toEqual([
@@ -55,9 +55,13 @@ test("Performance appends two subjects and nine distinct issue types", () => {
 		"AI guardrails",
 		"Worker reliability",
 	])
-	expect(new Set(findingTypes).size).toBe(13)
+	// Keep the nine earlier additions in order before the two component types.
+	expect(new Set(findingTypes).size).toBe(15)
+	expect(findingTypes.slice(-2)).toEqual(["deepWatchOnGrowingData", "sequentialPageRequests"])
 	expect(findingTypes.slice(4).map((type) => FINDING_TYPE_SUBJECTS[type])).toEqual([
 		...Array(6).fill("aiCalls"),
 		...Array(3).fill("capacityAndDeploys"),
+		"frontendRenderingAndBundle",
+		"frontendRenderingAndBundle",
 	])
 })

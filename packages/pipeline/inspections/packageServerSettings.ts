@@ -58,7 +58,7 @@ const PACKAGE_PROTOCOL_PATTERN = /^(?:npm|jsr|workspace|file|link|portal|patch|c
 const DOTTED_HOST_PATTERN = /^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+$/u
 const VERSION_PATTERN = /^v?\d+\.(?:\d|x\b)/i
 const FILE_NAME_PATTERN =
-	/\.(?:[cm]?[jt]sx?|json5?|ya?ml|toml|xml|xsd|html?|css|md|txt|lock|cfg|ini|conf|config|properties|gradle|kts?|java|jar|war|pom|py|pyi|whl|rs|go|rb|php|sh|bat|cmd|ps1|exe|dll|cs|fs|vb|csproj|props|targets|slnx?|nupkg|zip|t?gz|tar|png|jpe?g|gif|svg|ico|webp|sqlite3?|db|env)$/i
+	/\.(?:[cm]?[jt]sx?|vue|svelte|json5?|ya?ml|toml|xml|xsd|html?|css|md|txt|lock|cfg|ini|conf|config|properties|gradle|kts?|java|jar|war|pom|py|pyi|whl|rs|go|rb|php|sh|bat|cmd|ps1|exe|dll|cs|fs|vb|csproj|props|targets|slnx?|nupkg|zip|t?gz|tar|png|jpe?g|gif|svg|ico|webp|sqlite3?|db|env)$/i
 const REVERSED_DOMAIN_PATTERN = /^(?:com|org|net|edu|gov|io)\./
 
 // an address of a private network, which almost no version of a package looks like
@@ -306,6 +306,14 @@ function isServerAddress(addressParts: AddressParts): boolean {
 	const hasUserNameOnly = addressCredential !== undefined && !addressCredential.includes(":")
 	if (!["", "/"].includes(addressParts.pathStart) || hasUserNameOnly) {
 		return false
+	}
+
+	// Hide explicit server credentials and ports even when the host ends like a source filename.
+	if (
+		addressCredential?.includes(":") ||
+		(addressPort && DOTTED_HOST_PATTERN.test(addressHost) && !VERSION_PATTERN.test(addressHost))
+	) {
+		return true
 	}
 
 	// a port, a path or the end of a common domain tells a server from another dotted name. a name with a capital letter

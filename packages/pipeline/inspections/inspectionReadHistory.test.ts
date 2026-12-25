@@ -176,7 +176,7 @@ test("a recheck compares a usable baseline and treats an outdated or unreadable 
 // the languages that a read under the current policy lists, and the languages that a read parsed before Python
 const CURRENT_SYNTAX_LANGUAGES = [
 	...["typescript", "tsx", "javascript", "go", "python", "rust", "java", "kotlin"],
-	...["php", "csharp"],
+	...["php", "csharp", "vue", "svelte"],
 ]
 const BASE_SYNTAX_LANGUAGES = ["typescript", "tsx", "javascript", "go"]
 
@@ -362,6 +362,8 @@ test.each([
 	{ path: "src/main/kotlin/com/acme/Report.kt", language: "kotlin" },
 	{ path: "app/Models/Order.php", language: "php" },
 	{ path: "src/VisitService.cs", language: "csharp" },
+	{ path: "src/Order.vue", language: "vue" },
+	{ path: "routes/+page.svelte", language: "svelte" },
 ])(
 	"a line-based $language baseline supplies no shortcut for rechecks, and a baseline that lists $language compares again",
 	async (laterLanguageFile) => {
@@ -411,5 +413,12 @@ test("a partial refresh stores no read evidence and adds the incomplete reason",
 	expect(partialUpdate?.values).toContain(null)
 	expect(JSON.stringify(partialUpdate?.values)).toContain("incomplete")
 	const decodedStates = partialUpdate?.values.map((sentValue) => decodeReadEvidence(sentValue, "topic-1").state)
+	// Keep an incomplete pass out of the usable baseline.
 	expect(decodedStates).not.toContain("usable")
+})
+test("only selected components need the first syntax read", () => {
+	const earlier = { ...toReadEvidence(LAST_COMMIT_SHA), syntaxLanguages: listSyntaxLanguagesBefore("vue") }
+	expect(needsSyntaxBaseline(earlier, ["Cart.VUE"])).toBe(true)
+	expect(needsSyntaxBaseline(earlier, ["Cart.Svelte"])).toBe(true)
+	expect(needsSyntaxBaseline(earlier, ["Cart.svelte.ts", "cart.vue.d.ts", "cart.php"])).toBe(false)
 })

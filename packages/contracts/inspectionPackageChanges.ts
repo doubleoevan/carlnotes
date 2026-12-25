@@ -11,7 +11,7 @@ const exclusions: [string, RegExp][] = [
 	["editor", /(^|\/)\.(claude|codex|cursor|vscode|idea|worktrees?)\//i],
 	[
 		"generated",
-		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.cache|bootstrap\/cache|\.phpstorm\.meta\.php)\/|\.(?:min|gen|generated|pb)\.|_pb2\.|(^|\/)(?:_ide_helper[^/]*|\.phpstorm\.meta)\.php$|\.(?:designer|g(?:\.i)?)\.cs$|(?:(?:context|db)|(^|\/)migrations\/[^/]+)modelsnapshot\.cs$|(^|\/)(?:bin|obj)\/.*\.cs$/i,
+		/(^|\/)(vendor(?:ed)?|third[-_]?party|dist|target|build|node_modules|__generated__|generated|generated-(?:test-)?sources|coverage|out|__pycache__|\.?venv|env|site-packages|\.(?:tox|nox|mypy_cache|pytest_cache|ruff_cache|gradle)|[^/]+\.egg-info|\.next|\.nuxt|\.output|\.svelte-kit|\.cache|bootstrap\/cache|\.phpstorm\.meta\.php)\/|\.(?:min|gen|generated|pb)\.|_pb2\.|(^|\/)(?:_ide_helper[^/]*|\.phpstorm\.meta)\.php$|\.(?:designer|g(?:\.i)?)\.cs$|(?:(?:context|db)|(^|\/)migrations\/[^/]+)modelsnapshot\.cs$|(^|\/)(?:bin|obj)\/.*\.cs$/i,
 	],
 	[
 		"data",

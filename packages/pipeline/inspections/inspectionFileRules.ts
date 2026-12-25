@@ -145,6 +145,9 @@ export const INSPECTABLE_EXTENSIONS = new Set([
 
 // Exclude dependency stores and build output at any depth.
 const EXCLUDED_FOLDER_NAMES = new Set([
+	".nuxt",
+	".output",
+	".svelte-kit",
 	"node_modules",
 	"vendor",
 	"dist",
@@ -185,7 +188,7 @@ const LOCKFILE_NAMES = new Set([
 ])
 
 const MINIFIED_NAME_PART = ".min."
-const TEST_NAME_PARTS = [".test.", ".spec."]
+const TEST_NAME_PARTS = [".test.", ".spec.", ".stories.", ".story."]
 const GENERATED_NAME_PARTS = [".gen.", ".generated.", "_pb2.", ".pb."]
 
 const MIGRATIONS_FOLDER_NAME = "migrations"

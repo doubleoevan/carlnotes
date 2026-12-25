@@ -532,8 +532,8 @@ on the language.
 
 | Support | Languages | What Carl's local checks do |
 | --- | --- | --- |
-| Full | TypeScript, JavaScript, Go, Python, Rust, Java, Kotlin, PHP and C#, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, PHP packages on Packagist, and .NET packages on nuget.org. |
-| Read-only | Scala, C, C++, F#, Objective-C, Swift, Ruby, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Vue, Svelte and Astro files, Blade and Twig templates, Razor, WebForms and XAML pages, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
+| Full | TypeScript, JavaScript, Vue, Svelte, Go, Python, Rust, Java, Kotlin, PHP and C#, with JSX and TSX | Parse each file. They list its functions and types, follow imports and calls between files, and point Carl to code worth checking, such as a query in a loop, an unsafe call or an overgrown function. Tech Stack reads npm packages, Go modules, Python packages on PyPI, Rust crates on crates.io, Java and Kotlin packages on Maven Central, PHP packages on Packagist, and .NET packages on nuget.org. |
+| Read-only | Scala, C, C++, F#, Objective-C, Swift, Ruby, Elixir, Erlang, Clojure, Dart, Lua, Zig and shell scripts, plus Astro files, Blade and Twig templates, Razor, WebForms and XAML pages, HTML, stylesheets, SQL, schemas and configuration | Match patterns in the text. They find secrets, repeated code and likely queries, but they can miss how files connect. Tech Stack doesn’t check these languages’ packages. |
 
 Carl reads the code itself in both groups and reports the Performance, Code Quality and Security issues he finds. He
 checks that each issue points at real lines in your repo. In a fully supported language, he also checks that those lines
@@ -551,6 +551,27 @@ code. A backend with no frontend code gets no grade for **Frontend rendering and
 
 If the local checks can't read a file, Carl inspects the rest. **Report** lists the file with **Files Carl could not
 read**.
+
+### Vue and Svelte
+
+Carl reads a `.vue` or `.svelte` file as one component. Issue links point to the original lines, including
+template expressions and event handlers. He follows explicit imports, literal aliases, Nuxt components and
+composables, and SvelteKit loaders. For example, Nuxt's `<TicketRow>` can lead to `components/TicketRow.vue`
+and `useTickets()` to `composables/useTickets.ts`. In SvelteKit, `+page.svelte` uses the data from `+page.ts`
+and `$lib/LoanRow.svelte` can lead to `src/lib/LoanRow.svelte`.
+
+Carl can follow a literal alias such as `@` for `./src` without running the repository's configuration.
+If a plugin chooses a component at runtime, he keeps the file in scope and leaves that link unresolved.
+If a block uses an unsupported language such as Pug, he can still read its text and check the other blocks.
+
+Performance checks for a request per row, a growing list rendered in full, a deep watcher that saves a whole
+list on every edit and independent requests that delay the page by running in sequence. Security checks raw
+HTML and calls that use untrusted values. Code Quality compares scripts for repeated code and follows template
+uses before suggesting cleanup.
+
+Tech Stack uses npm release evidence and points to scripts and tags in the Fix Prompt. When the code gives
+a tag no owner, Carl checks the declared packages and their component lists. He leaves ambiguous names
+unassigned. Generated output in `.nuxt`, `.output` and `.svelte-kit` stays out of the read.
 
 ### Rust
 
@@ -669,9 +690,10 @@ Carl follows Python calls through packages, including names exported from `__ini
 Django or SQLAlchemy queries, blocking work in an async handler and unbounded batches of tasks. If an earlier
 inspection read Python as plain text, Carl reads the selected code in full once to learn these connections.
 
-If an earlier inspection read Rust, Java, Kotlin, PHP or C# as plain text, Carl also reads the selected code in full
-once. A Gradle build script in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust),
-[Java and Kotlin](#java-and-kotlin), [PHP](#php) and [C#](#c) list what the local checks look for.
+If an earlier inspection read Rust, Java, Kotlin, PHP, C#, Vue or Svelte as plain text, Carl also reads the selected
+code in full once. Files ending in `.svelte.ts` or `.svelte.js` alone keep the existing read mode. A Gradle build script
+in Kotlin, such as `build.gradle.kts`, counts as Kotlin here. [Rust](#rust), [Java and Kotlin](#java-and-kotlin),
+[PHP](#php), [C#](#c) and [Vue and Svelte](#vue-and-svelte) list what the local checks look for.
 
 The first complete inspection sets the baseline for your selection. A narrower check can reuse a previous complete
 read. A change of model needs one new full read. After that, a monthly inspection starts on the weekday of the week you

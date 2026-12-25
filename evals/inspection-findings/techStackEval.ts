@@ -79,11 +79,15 @@ export const TECH_STACK_FIXTURES = {
 		toExpectedFix: joinFixLines,
 	},
 	"tech-stack": {
-		digest: "fd1548f87b933b69ced690124301fca1caab97bdfedbbc81752b8978bf8c8386",
+		digest: "08725a53a0e3dcc3d13989c3724c99c6f80899313f1b41c7eac00f79deaefda7",
 		minimumFoundCount: 9,
 		maximumExtraCount: 2,
 		toExpectedFix: (lines: string[], filePath: string): string =>
-			[...lines, "Refresh the lockfile with npm. npm run test.", filePath.concat(":2")].join("\n"),
+			[
+				...lines,
+				"Refresh the lockfile with npm. npm run test.",
+				filePath === "src/page-kit.ts" ? "src/page-kit.ts:2, src/views/Preview.vue:5" : filePath.concat(":2"),
+			].join("\n"),
 	},
 	"tech-stack-go": {
 		digest: "5df14f3bc481bb4f8b88681ae41f285a756efba61d9a069827023ce49e3349cb",

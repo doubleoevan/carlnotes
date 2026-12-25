@@ -15,6 +15,8 @@ const performanceFindingTypes = [
 	"sharedWorkerPool",
 	"unwatchedQueue",
 	"deployInterruptsLongWork",
+	"deepWatchOnGrowingData",
+	"sequentialPageRequests",
 ] as const
 
 // the Quality checks share one type for a module’s naming and comment evidence
@@ -175,6 +177,8 @@ export const FINDING_TYPE_SUBJECTS: Record<InspectionFindingType, InspectionSubj
 	replacePackage: "stackHealth",
 	reviewPackageChange: "stackHealth",
 	nPlusOneQuery: "databaseQueries",
+	deepWatchOnGrowingData: "frontendRenderingAndBundle",
+	sequentialPageRequests: "frontendRenderingAndBundle",
 	duplicateLogic: "duplication",
 	duplicateContract: "duplication",
 	duplicateValue: "duplication",

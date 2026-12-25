@@ -6,7 +6,7 @@ import { inspectionSubjects, performanceControlSubjects } from "./inspectionKind
 import { packageEcosystems } from "./inspectionPackageChanges"
 
 // the version of the static check rules that the source reader embeds
-export const SOURCE_READER_RULES_VERSION = 6
+export const SOURCE_READER_RULES_VERSION = 7
 
 // the exit codes that say why the source reader ended with no result. any other exit is a crash
 export const SOURCE_READER_EXIT_CODES = { invalidRequest: 2, timeLimit: 3, memoryLimit: 4 } as const
@@ -37,6 +37,8 @@ export const SYNTAX_LANGUAGES: readonly string[] = [
 	"kotlin",
 	"php",
 	"csharp",
+	"vue",
+	"svelte",
 ]
 
 // where a Cargo dependency comes from. a workspace dependency that the workspace root does not declare is unresolved

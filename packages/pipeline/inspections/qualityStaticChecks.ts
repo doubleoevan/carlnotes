@@ -133,6 +133,27 @@ export function toQualityStaticChecksInput(
 	}
 }
 
+// Exclude languages whose compilers disallow package cycles or resolve references without imports.
+function indexImportEdges(files: readonly InspectionRepositoryMapFile[]): Map<string, readonly string[]> {
+	const importEdges = new Map<string, readonly string[]>()
+	// Skip empty entries without allocating a path and array pair for each file.
+	for (const { path, references } of files) {
+		if (references.length && !isGoPath(path) && !isRustPath(path) && !isLoadedByClassName(path)) {
+			importEdges.set(path, references)
+		}
+	}
+	return importEdges
+}
+
+// Use physical lines for ordinary modules and the script ranges for components.
+function countCodeLines(
+	scriptLineCountsByPath: ReadonlyMap<string, number> | undefined,
+	path: string,
+	fileLineCount: number,
+): number {
+	return scriptLineCountsByPath?.get(path) ?? fileLineCount
+}
+
 /**
  * Checks the files and their source read with no file resolver, config discovery or repository plugins.
  */
@@ -226,13 +247,14 @@ export async function runQualityStaticChecks(
 		// count the file's own public declarations
 		const path = mapFile.path
 		const declaredSymbols = listPublicDeclarations(mapFile)
-		if (mapFile.lines > LONG_FILE_LINES || (declaredSymbols.length >= 3 && !hasNoExportLimit(path))) {
+		const sourceLineCount = countCodeLines(fileFacts.scriptLineCountsByPath, path, mapFile.lines)
+		if (sourceLineCount > LONG_FILE_LINES || (declaredSymbols.length >= 3 && !hasNoExportLimit(path))) {
 			reportInspectionFindingCandidate(
 				"structure",
 				path,
 				1,
 				"fileStructure",
-				`${mapFile.lines} lines, ${declaredSymbols.length} public declarations`,
+				`${sourceLineCount} lines, ${declaredSymbols.length} public declarations`,
 			)
 		}
 
@@ -241,13 +263,8 @@ export async function runQualityStaticChecks(
 			reportInspectionFindingCandidate("structure", path, line, "functionStructure", checkObservation)
 		}
 	}
-	// visit each edge once and identify back edges on the active path. leave Go, Rust, Java, Kotlin, PHP and C# files out,
-	// because their compilers refuse a cycle of packages or their files can use each other without harm
-	const importEdges = new Map(
-		repositoryMap.files
-			.filter(({ path }) => !isGoPath(path) && !isRustPath(path) && !isLoadedByClassName(path))
-			.map((mapFile) => [mapFile.path, mapFile.references]),
-	)
+	// Visit each edge once. A leaf cannot complete an import cycle.
+	const importEdges = indexImportEdges(repositoryMap.files)
 	const seen = new Set<string>()
 	const active = new Set<string>()
 	function visit(path: string): void {

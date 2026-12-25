@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use crate::component_syntax::imported_tags::ImportedTag;
 use crate::package_call_sites::FileCallSites;
 use crate::package_call_sites::imported_calls::{CalledMember, ImportedCall, ScriptSyntax};
 use crate::package_call_sites::node_fetch::{NODE_FETCH, has_unlisted_fetch_use, is_simple_fetch};
@@ -57,6 +58,43 @@ pub fn list_script_call_sites(
         call_sites.add_incomplete_package(PackageEcosystem::Npm, package_name, script_syntax.path);
     }
     call_sites
+}
+
+/// Adds the tags of a component that stand for a package's component. The uses keep the order of their lines. A tag
+/// whose import leads to a file of the repository uses no package.
+pub fn add_tag_call_sites(
+    call_sites: &mut FileCallSites,
+    imported_tags: &[ImportedTag<'_>],
+    imported_files: &HashMap<String, String>,
+    file_path: &str,
+) {
+    // count the tags on each line
+    let mut tag_counts: HashMap<usize, usize> = HashMap::new();
+    for imported_tag in imported_tags {
+        *tag_counts.entry(imported_tag.line).or_default() += 1;
+    }
+
+    let package_tags = imported_tags
+        .iter()
+        .filter(|imported_tag| !imported_files.contains_key(&imported_tag.imported_name.specifier));
+    let tag_call_sites = package_tags.filter_map(|imported_tag| {
+        let specifier_package = to_specifier_package(&imported_tag.imported_name.specifier)?;
+        Some(PackageCallSite {
+            subpath: specifier_package.subpath.map(SharedText::from),
+            calls_on_line: to_calls_on_line(&tag_counts, imported_tag.line),
+            ..PackageCallSite::new(&PackageCallSiteOptions {
+                ecosystem: PackageEcosystem::Npm,
+                package_name: specifier_package.package_name,
+                file_path,
+                symbol_name: imported_tag.symbol_name,
+                line: imported_tag.line,
+                api: imported_tag.to_component_name(),
+            })
+        })
+    });
+
+    call_sites.package_call_sites.extend(tag_call_sites);
+    call_sites.package_call_sites.sort_by_key(|call_site| call_site.line);
 }
 
 /// Holds a package's name and the path that a specifier takes inside the package.

@@ -1,5 +1,7 @@
 // Parse manifest and Knip data in memory. No package resolution, config loader or repository tool participates.
+
 import { posix } from "node:path"
+import { COMPONENT_ENTRY_PATTERN, COMPONENT_PATH_PATTERN } from "./componentFiles"
 import { isGoPath, isGoTestPath } from "./goModules"
 import { inspectionManifestTargets } from "./inspectionAgentReadiness"
 import type { InspectionRepositoryMap, InspectionRepositoryMapFile } from "./inspectionRepositoryMap"
@@ -8,7 +10,7 @@ import type { InspectionSourceRead } from "./inspectionSourceRead"
 import { type InspectionFindingCandidate, MAX_SUBJECT_CANDIDATES, SCRIPT_PATH_PATTERN } from "./inspectionStaticChecks"
 import { isRustPath } from "./packageManifestPaths"
 import { addDependencyCandidates } from "./qualityDependencyCandidates"
-import { isLoadedByClassName, type QualityFileFacts } from "./qualityFileFacts"
+import { findComponentPackageFolder, isLoadedByClassName, type QualityFileFacts } from "./qualityFileFacts"
 import { isTraceableRustPackage } from "./rustPackageFacts"
 
 type QualityInspectionFindingCandidate = InspectionFindingCandidate<"quality">
@@ -139,6 +141,22 @@ function addUnusedExports(
 	}
 }
 // Trace reachability from known application roots.
+function isImplicitComponent(fileFacts: QualityFileFacts, path: string): boolean {
+	if (!fileFacts.implicitComponentRoots?.size || !COMPONENT_PATH_PATTERN.test(path)) {
+		return false
+	}
+	const packageFolder = findComponentPackageFolder(fileFacts.packageFiles, path)
+	let folder = posix.dirname(path)
+	// Stop at the first package boundary.
+	while (folder !== packageFolder && folder !== "/" && folder !== ".") {
+		if (fileFacts.implicitComponentRoots.has(folder)) {
+			return true
+		}
+		folder = posix.dirname(folder)
+	}
+	return fileFacts.implicitComponentRoots.has(packageFolder)
+}
+
 function findUnreferencedCode(
 	fileFacts: QualityFileFacts,
 	repositoryMap: InspectionRepositoryMap,
@@ -163,6 +181,7 @@ function findUnreferencedCode(
 		// Limit reachability candidates to source files with a static import graph.
 		if (
 			!isTraceable(mapFile.path) ||
+			isImplicitComponent(fileFacts, mapFile.path) ||
 			entryPaths.has(mapFile.path) ||
 			qualityInspectionFindingCandidates.length >= MAX_SUBJECT_CANDIDATES
 		) {
@@ -183,8 +202,11 @@ function findUnreferencedCode(
 			}
 			continue
 		}
-		addUnusedExports(qualityInspectionFindingCandidates, fileFacts, mapFile)
+		if (!COMPONENT_PATH_PATTERN.test(mapFile.path)) {
+			addUnusedExports(qualityInspectionFindingCandidates, fileFacts, mapFile)
+		}
 	}
+	// Return only candidates whose caller evidence survived.
 	return qualityInspectionFindingCandidates
 }
 
@@ -199,14 +221,16 @@ function isInSourceFolder(
 
 // list the files that a runtime, a tool or a manifest starts from
 function listEntryPaths(
-	{ goProgramPaths, pythonEntryPaths, rustPackagesByFolder }: QualityFileFacts,
+	{ goProgramPaths, pythonEntryPaths, rustPackagesByFolder, scriptLineCountsByPath }: QualityFileFacts,
 	repositoryMap: InspectionRepositoryMap,
 	entries: Bun.Glob[],
 ): Set<string> {
 	// a Cargo package starts from the root files of its targets
 	const rustRootPaths = new Set([...rustPackagesByFolder.values()].flatMap((rustPackage) => rustPackage.rootPaths))
 	const isScriptEntry = (filePath: string): boolean =>
-		entryPath.test(filePath) || entries.some((pathPattern) => pathPattern.match(filePath))
+		entryPath.test(filePath) ||
+		(!!scriptLineCountsByPath?.size && COMPONENT_ENTRY_PATTERN.test(filePath)) ||
+		entries.some((pathPattern) => pathPattern.match(filePath))
 
 	// keep the files that start a program of their own language
 	const entryFiles = repositoryMap.files.filter(({ path }) => {
@@ -229,8 +253,16 @@ function listEntryPaths(
 
 // follow each mapped edge from the entries at most once
 function listReachablePaths(repositoryMap: InspectionRepositoryMap, entryPaths: Set<string>): Set<string> {
-	const filesByPath = new Map(repositoryMap.files.map((mapFile) => [mapFile.path, mapFile]))
-	const goPathsByFolder = Map.groupBy([...filesByPath.keys()].filter(isGoPath), (filePath) => posix.dirname(filePath))
+	const filesByPath = new Map<string, InspectionRepositoryMapFile>()
+	const goPathsByFolder = new Map<string, string[]>()
+	// Index Go package peers in the same pass as ordinary imports.
+	for (const file of repositoryMap.files) {
+		filesByPath.set(file.path, file)
+		if (isGoPath(file.path)) {
+			goPathsByFolder.getOrInsertComputed(posix.dirname(file.path), () => []).push(file.path)
+		}
+	}
+	// Walk the roots without holding a temporary list of every path.
 	const reachablePaths = new Set(entryPaths)
 	for (const filePath of reachablePaths) {
 		for (const dependency of filesByPath.get(filePath)?.references ?? []) {
@@ -266,7 +298,9 @@ function createTraceCheck({
 		if (isRustPath(filePath)) {
 			return isTraceableRustPackage(rustPackagesByFolder.get(packageFoldersByRustPath.get(filePath) ?? ""))
 		}
-		return isGoPath(filePath) ? hasGoProgram : SCRIPT_PATH_PATTERN.test(filePath) && !hasUnknownLoader
+		return isGoPath(filePath)
+			? hasGoProgram
+			: SCRIPT_PATH_PATTERN.test(filePath) && (!hasUnknownLoader || COMPONENT_PATH_PATTERN.test(filePath))
 	}
 }
 

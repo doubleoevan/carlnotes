@@ -106,6 +106,38 @@ function splitModule(path: string, sourceText: string): { fileHeader: string; fi
 	return { fileHeader, fileBody: sourceText.slice(fileHeader.length) }
 }
 
+function vueTemplateRange(source: string): [number, number] {
+	const templateTag = /<template(?:\s[^>]*)?>/i.exec(source)
+	return [templateTag ? templateTag.index + templateTag[0].length : -1, source.lastIndexOf("</template>")]
+}
+
+// Keep Svelte scripts and styles outside the repeated markup.
+function svelteMarkupRange(source: string): [number, number] {
+	const scriptEndTag = source.lastIndexOf("</script>")
+	const markupStart = scriptEndTag < 0 ? 0 : scriptEndTag + "</script>".length
+	const styleStart = source.indexOf("<style", markupStart)
+	return [source[markupStart] === "\n" ? markupStart + 1 : markupStart, styleStart < 0 ? source.length : styleStart]
+}
+// Repeat only the rendered region. Keep module and instance scripts, imports and styles once.
+function scaleComponent(path: string, source: string): string {
+	const isVueComponent = path.endsWith(".vue")
+	const [markupStart, markupEnd] = isVueComponent ? vueTemplateRange(source) : svelteMarkupRange(source)
+	if (markupStart < 0 || markupEnd <= markupStart) {
+		return source
+	}
+	// Leave non-repeatable elements and uncommon block layouts intact.
+	const markup = source.slice(markupStart, markupEnd)
+	if (!markup.trim() || /<(?:script|style|svelte:(?:head|window|body|options|document))\b/i.test(markup)) {
+		return source
+	}
+	// Fit extra copies inside the existing per-file limit.
+	const bytesLeft = INSPECTABLE_FILE_SIZE_LIMIT_BYTES - Buffer.byteLength(source)
+	const extraCopyCount = Math.min(15, Math.floor(bytesLeft / Buffer.byteLength(markup)))
+	return extraCopyCount > 0
+		? source.slice(0, markupEnd) + markup.repeat(extraCopyCount) + source.slice(markupEnd)
+		: source
+}
+
 // the header that a file of each language holds once
 const FILE_HEADERS: [isLanguagePath: (path: string) => boolean, headerPattern: RegExp][] = [
 	[isPhpPath, PHP_FILE_HEADER],
@@ -124,7 +156,11 @@ function scaledModules(files: SnapshotFiles, targetBytes: number): SnapshotFiles
 	// Keep declarations and initializers once per project and preserve relative import paths.
 	return new Map(
 		[...files].map(([path, source]) => {
+			if (/\.(vue|svelte)$/.test(path)) {
+				return [path, scaleComponent(path, source)]
+			}
 			if (!source.trim() || !isRepeatableModule(path, source)) {
+				// Keep a nonrepeatable module unchanged.
 				return [path, source]
 			}
 			const { fileHeader, fileBody } = splitModule(path, source.endsWith("\n") ? source : `${source}\n`)
@@ -180,7 +216,10 @@ export function scaleSnapshot(snapshotFiles: SnapshotFiles, targetBytes: number,
 	// finish the last copy of a Maven, Gradle, Composer or .NET project. a module can need the files of another one
 	const mustFinishLastCopy = sourceFiles.some(
 		(sourceFile) =>
-			isJvmManifest(sourceFile.path) || isComposerManifest(sourceFile.path) || isDotnetProject(sourceFile.path),
+			isJvmManifest(sourceFile.path) ||
+			isComposerManifest(sourceFile.path) ||
+			isDotnetProject(sourceFile.path) ||
+			/\.(vue|svelte)$/.test(sourceFile.path),
 	)
 
 	// add complete copies in input order until the target is reached

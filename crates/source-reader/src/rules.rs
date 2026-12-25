@@ -7,7 +7,7 @@ use thiserror::Error;
 use crate::read_request::InspectionKind;
 
 /// Names the version of the embedded static check rules. `packages/contracts/sourceReader.ts` pins the same version.
-pub const RULES_VERSION: u32 = 6;
+pub const RULES_VERSION: u32 = 7;
 
 /// Holds one embedded rule file.
 #[derive(Clone, Copy, Debug)]
@@ -93,6 +93,7 @@ const RULE_FILES: &[RuleFile] = embed_rules![
     "security/typescript/requestUrl.yml",
     "security/text/dotnetRawHtml.yml",
     "text/patterns.yml",
+    "component-library-tags.json",
 ];
 
 /// Holds the named text patterns. `RULE_FILES` lists the same file.
@@ -152,7 +153,7 @@ mod tests {
     use super::*;
 
     /// Pins the rule files of the current rules version.
-    const RULES_DIGEST: &str = "804bca4ca31c25b519e078a4efae1bfe1d14804ed5f0741f9410da5ed5965c43";
+    const RULES_DIGEST: &str = "602297786a2774ada083ce8dd2c6be28a27b11bc5e1d84eeef75b0360c280c6b";
 
     /// Lists the files on disk below a folder of `rules/`.
     fn list_files_on_disk(folder: &Path) -> Vec<String> {

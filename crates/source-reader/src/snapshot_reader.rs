@@ -2,7 +2,7 @@
 //!
 //! The stream waits for the threads. The source reader holds only the files being read and never the whole snapshot.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
@@ -167,6 +167,7 @@ fn send_files(
 fn read_waiting_files(file_reader: &FileReader, file_receiver: &Mutex<Receiver<SnapshotFile>>) -> ThreadReadings {
     let mut thread_readings = ThreadReadings::default();
     let mut text_pool = TextPool::default();
+    let mut component_indexes = HashMap::<String, usize>::new();
     loop {
         // take the next waiting file. the lock is held only while this thread waits for the file
         let waiting_file = file_receiver.lock().unwrap_or_else(PoisonError::into_inner).recv();
@@ -183,6 +184,16 @@ fn read_waiting_files(file_reader: &FileReader, file_receiver: &Mutex<Receiver<S
         match caught_reading.unwrap_or(Err(UnreadReason::ParseFailure)) {
             Ok(mut file_reading) => {
                 file_reading.share_texts(&mut text_pool);
+                // Use the content hash only to locate a possible match, then compare the actual facts.
+                if file_reading.framework_links.is_some() || file_reading.page_requests.is_some() {
+                    let hash = &file_reading.source_file.hash;
+                    if let Some(&index) = component_indexes.get(hash) {
+                        file_reading.share_component_facts(&thread_readings.file_readings[index]);
+                    } else if component_indexes.len() < 1024 {
+                        // Bound the index independently of the number of distinct files.
+                        component_indexes.insert(hash.clone(), thread_readings.file_readings.len());
+                    }
+                }
                 thread_readings.file_readings.push(Box::new(file_reading));
             }
             Err(reason) => thread_readings.unread_paths.push(UnreadPath { path, reason }),

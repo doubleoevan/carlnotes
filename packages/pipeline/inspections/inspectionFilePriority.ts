@@ -76,7 +76,14 @@ function supportGroup(filePath: string): number {
 	const isLanguageTest =
 		isDotnetTest(filePath) ||
 		[isPythonTest, isRustTest, isJvmTest, isPhpTest].some((isTestPath) => isTestPath(sourceRootPath))
-	if (isLanguageTest || /(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e)\./i.test(sourceRootPath)) {
+	// Count a story as a test, except a page below a route folder that is named stories.
+	if (
+		isLanguageTest ||
+		(/(?:^|\/)(?:__stories__|stories)\/.*\.(?:vue|svelte|[jt]sx?)$/i.test(sourceRootPath) &&
+			!/(?:^|\/)(?:routes|pages)\/stories\//.test(sourceRootPath)) ||
+		/(^|\/)(__)?(tests?|specs?)(__)?\/|[._-](test|spec|e2e|stories|story)\./i.test(sourceRootPath)
+	) {
+		// Group stories with tests after production code.
 		return 2
 	}
 	// Read every other file as production code.

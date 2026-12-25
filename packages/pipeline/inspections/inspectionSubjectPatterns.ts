@@ -1,5 +1,6 @@
 // The words and the libraries that say which subject a file's code belongs to.
 import type { InspectionSubject } from "@carlnotes/contracts/inspections"
+import { COMPONENT_PATH_PATTERN } from "./componentFiles"
 import { isGoPath } from "./goModules"
 import { isCsharpPath, isDotnetPagePath, isPhpPath } from "./inspectionFileRules"
 import { isJvmSourcePath, isRustPath } from "./packageManifestPaths"
@@ -131,7 +132,11 @@ export function hasSubjectOperation(
 	}
 	// Look for the shared words and for the names of the file's own language.
 	return (
+		(COMPONENT_PATH_PATTERN.test(filePath) &&
+			((inspectionSubject === "injection" && /v-html|@html|:innerHTML/.test(sourceCode)) ||
+				(inspectionSubject === "frontendRenderingAndBundle" && /v-for|#each|watch\(|onMount/.test(sourceCode)))) ||
 		!!operationPatternsBySubject[inspectionSubject]?.test(sourceCode) ||
+		// Preserve the language-specific operation checks.
 		(isRustPath(filePath) && !!rustOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
 		(isJvmSourcePath(filePath) && !!jvmOperationPatternsBySubject[inspectionSubject]?.test(sourceCode)) ||
 		(isPhpPath(filePath) && !!phpOperationPatternsBySubject[inspectionSubject]?.test(sourceCode))

@@ -1,4 +1,4 @@
-//! Links the readings of the PHP, C#, Java and Kotlin files to each other once every file is read.
+//! Link framework calls and cross-file PHP, C#, Java and Kotlin references after parsing.
 
 use crate::csharp_syntax::csharp_file_reader::CSharpFileReader;
 use crate::file_reading::FileReading;
@@ -32,9 +32,10 @@ pub struct ReadingLinker {
 }
 
 impl ReadingLinker {
-    /// Links the PHP files, then the C# files and then the Java and Kotlin files. No link shares a name with another
-    /// one. Returns the indexes of the readings whose link failed.
+    /// Links the component, PHP, C# and JVM files. Returns the indexes of the readings whose link failed.
     pub fn link_readings(self, request_paths: &[String], file_readings: &mut [Box<FileReading>]) -> Vec<usize> {
+        crate::component_syntax::framework_links::link_framework_files(file_readings);
+        crate::component_syntax::page_requests::link_requests(file_readings);
         let mut failed_indexes =
             self.php_file_reader
                 .add_references(request_paths, &self.composer_projects, file_readings);

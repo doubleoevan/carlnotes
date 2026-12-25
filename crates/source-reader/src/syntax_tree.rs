@@ -69,26 +69,37 @@ pub fn parse_source(
     }))
 }
 
+/// Share immutable syntax only within the parsing thread.
+type ParsedTree = Rc<AstGrep<SyntaxDocument>>;
+
 // Bound syntax reuse by both file count and source bytes per reader thread.
 thread_local! {
-    static PYTHON_TREES:RefCell<VecDeque<Rc<AstGrep<SyntaxDocument>>>>=const {RefCell::new(VecDeque::new())};
+    static RECENT_TREES:RefCell<VecDeque<(SyntaxLanguage, ParsedTree)>>=const {RefCell::new(VecDeque::new())};
 }
 
 /// Reuse only identical syntax. Resolve paths, bindings and candidates in each file's own context.
 pub fn parse_file(source: &str, language: SyntaxLanguage) -> Result<Rc<AstGrep<SyntaxDocument>>, UnreadReason> {
-    if language != SyntaxLanguage::Python || source.len() > 48 * 1024 {
+    if !matches!(
+        language,
+        SyntaxLanguage::Python | SyntaxLanguage::JavaScript | SyntaxLanguage::TypeScript | SyntaxLanguage::Tsx
+    ) || source.len() > 48 * 1024
+    {
         return parse_source(source, language, PARSE_TIME_LIMIT).map(Rc::new);
     }
-    PYTHON_TREES.with_borrow_mut(|trees| {
-        if let Some(tree) = trees.iter().find(|tree| tree.root().get_doc().src == source) {
+    // Cache by grammar and complete source, including the blank regions around scripts.
+    RECENT_TREES.with_borrow_mut(|trees| {
+        if let Some((_, tree)) = trees
+            .iter()
+            .find(|(grammar, tree)| *grammar == language && tree.root().get_doc().src == source)
+        {
             return Ok(Rc::clone(tree));
         }
         // Discard old trees before accepting another syntax tree.
-        if trees.len() >= 8 {
+        if trees.len() >= 16 {
             trees.pop_front();
         }
         let tree = Rc::new(parse_source(source, language, PARSE_TIME_LIMIT)?);
-        trees.push_back(Rc::clone(&tree));
+        trees.push_back((language, Rc::clone(&tree)));
         Ok(tree)
     })
 }
